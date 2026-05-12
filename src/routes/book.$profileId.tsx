@@ -148,7 +148,7 @@ function Input({ label, value, onChange, error, ...rest }: any) {
     </div>
   );
 }
-function Select({ label, value, onChange, options, error }: any) {
+function Select({ label, value, onChange, options, error }: { label: string; value: any; onChange: (v: any) => void; options: any[]; error?: string }) {
   return (
     <div>
       <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-2">{label}</label>

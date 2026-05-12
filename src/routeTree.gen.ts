@@ -13,6 +13,7 @@ import { Route as ProfilesRouteImport } from './routes/profiles'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ProfilesIdRouteImport } from './routes/profiles.$id'
 import { Route as BookProfileIdRouteImport } from './routes/book.$profileId'
+import { Route as BookProfileIdPayRouteImport } from './routes/book.$profileId.pay'
 
 const ProfilesRoute = ProfilesRouteImport.update({
   id: '/profiles',
@@ -34,38 +35,62 @@ const BookProfileIdRoute = BookProfileIdRouteImport.update({
   path: '/book/$profileId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BookProfileIdPayRoute = BookProfileIdPayRouteImport.update({
+  id: '/pay',
+  path: '/pay',
+  getParentRoute: () => BookProfileIdRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/profiles': typeof ProfilesRouteWithChildren
-  '/book/$profileId': typeof BookProfileIdRoute
+  '/book/$profileId': typeof BookProfileIdRouteWithChildren
   '/profiles/$id': typeof ProfilesIdRoute
+  '/book/$profileId/pay': typeof BookProfileIdPayRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/profiles': typeof ProfilesRouteWithChildren
-  '/book/$profileId': typeof BookProfileIdRoute
+  '/book/$profileId': typeof BookProfileIdRouteWithChildren
   '/profiles/$id': typeof ProfilesIdRoute
+  '/book/$profileId/pay': typeof BookProfileIdPayRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/profiles': typeof ProfilesRouteWithChildren
-  '/book/$profileId': typeof BookProfileIdRoute
+  '/book/$profileId': typeof BookProfileIdRouteWithChildren
   '/profiles/$id': typeof ProfilesIdRoute
+  '/book/$profileId/pay': typeof BookProfileIdPayRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/profiles' | '/book/$profileId' | '/profiles/$id'
+  fullPaths:
+    | '/'
+    | '/profiles'
+    | '/book/$profileId'
+    | '/profiles/$id'
+    | '/book/$profileId/pay'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/profiles' | '/book/$profileId' | '/profiles/$id'
-  id: '__root__' | '/' | '/profiles' | '/book/$profileId' | '/profiles/$id'
+  to:
+    | '/'
+    | '/profiles'
+    | '/book/$profileId'
+    | '/profiles/$id'
+    | '/book/$profileId/pay'
+  id:
+    | '__root__'
+    | '/'
+    | '/profiles'
+    | '/book/$profileId'
+    | '/profiles/$id'
+    | '/book/$profileId/pay'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ProfilesRoute: typeof ProfilesRouteWithChildren
-  BookProfileIdRoute: typeof BookProfileIdRoute
+  BookProfileIdRoute: typeof BookProfileIdRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -98,6 +123,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BookProfileIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/book/$profileId/pay': {
+      id: '/book/$profileId/pay'
+      path: '/pay'
+      fullPath: '/book/$profileId/pay'
+      preLoaderRoute: typeof BookProfileIdPayRouteImport
+      parentRoute: typeof BookProfileIdRoute
+    }
   }
 }
 
@@ -113,10 +145,22 @@ const ProfilesRouteWithChildren = ProfilesRoute._addFileChildren(
   ProfilesRouteChildren,
 )
 
+interface BookProfileIdRouteChildren {
+  BookProfileIdPayRoute: typeof BookProfileIdPayRoute
+}
+
+const BookProfileIdRouteChildren: BookProfileIdRouteChildren = {
+  BookProfileIdPayRoute: BookProfileIdPayRoute,
+}
+
+const BookProfileIdRouteWithChildren = BookProfileIdRoute._addFileChildren(
+  BookProfileIdRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ProfilesRoute: ProfilesRouteWithChildren,
-  BookProfileIdRoute: BookProfileIdRoute,
+  BookProfileIdRoute: BookProfileIdRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
