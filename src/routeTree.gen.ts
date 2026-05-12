@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as ProfilesRouteImport } from './routes/profiles'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ProfilesIdRouteImport } from './routes/profiles.$id'
+import { Route as BookProfileIdRouteImport } from './routes/book.$profileId'
 
 const ProfilesRoute = ProfilesRouteImport.update({
   id: '/profiles',
@@ -28,34 +29,43 @@ const ProfilesIdRoute = ProfilesIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => ProfilesRoute,
 } as any)
+const BookProfileIdRoute = BookProfileIdRouteImport.update({
+  id: '/book/$profileId',
+  path: '/book/$profileId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/profiles': typeof ProfilesRouteWithChildren
+  '/book/$profileId': typeof BookProfileIdRoute
   '/profiles/$id': typeof ProfilesIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/profiles': typeof ProfilesRouteWithChildren
+  '/book/$profileId': typeof BookProfileIdRoute
   '/profiles/$id': typeof ProfilesIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/profiles': typeof ProfilesRouteWithChildren
+  '/book/$profileId': typeof BookProfileIdRoute
   '/profiles/$id': typeof ProfilesIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/profiles' | '/profiles/$id'
+  fullPaths: '/' | '/profiles' | '/book/$profileId' | '/profiles/$id'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/profiles' | '/profiles/$id'
-  id: '__root__' | '/' | '/profiles' | '/profiles/$id'
+  to: '/' | '/profiles' | '/book/$profileId' | '/profiles/$id'
+  id: '__root__' | '/' | '/profiles' | '/book/$profileId' | '/profiles/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ProfilesRoute: typeof ProfilesRouteWithChildren
+  BookProfileIdRoute: typeof BookProfileIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -81,6 +91,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfilesIdRouteImport
       parentRoute: typeof ProfilesRoute
     }
+    '/book/$profileId': {
+      id: '/book/$profileId'
+      path: '/book/$profileId'
+      fullPath: '/book/$profileId'
+      preLoaderRoute: typeof BookProfileIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -99,6 +116,7 @@ const ProfilesRouteWithChildren = ProfilesRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ProfilesRoute: ProfilesRouteWithChildren,
+  BookProfileIdRoute: BookProfileIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
