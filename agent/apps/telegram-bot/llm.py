@@ -50,10 +50,11 @@ _SYSTEM_PROMPT = """\
 async def call_llm(
     messages: list[dict[str, str]],
     memory_snippets: list[str] | None = None,
+    chat_id: int = 0,
 ) -> LLMResult:
     """
     Call LLM with conversation history and optional memory context.
-    Injects memory as additional system context before calling.
+    Priority: Anthropic key → OpenAI key → Bridge (Claude Code session).
     """
     system = _SYSTEM_PROMPT
     if memory_snippets:
@@ -70,9 +71,8 @@ async def call_llm(
     if openai_key:
         return await _call_openai(messages, system, openai_key)
 
-    raise RuntimeError(
-        "No LLM API key configured. Set ANTHROPIC_API_KEY or OPENAI_API_KEY."
-    )
+    # Bridge mode — route through Claude Code session (no external key needed)
+    return await _call_bridge(messages, memory_snippets, chat_id)
 
 
 async def _call_claude(
@@ -120,6 +120,23 @@ async def _call_openai(
         input_tokens=inp,
         output_tokens=out,
         cost_usd=inp * _GPT4O_INPUT + out * _GPT4O_OUTPUT,
+    )
+
+
+async def _call_bridge(
+    messages: list[dict[str, str]],
+    memory_snippets: list[str] | None,
+    chat_id: int,
+) -> LLMResult:
+    """Bridge mode: Claude Code session serves as LLM backend."""
+    from bridge import ask_claude
+    content = await ask_claude(messages, memory_snippets, chat_id=chat_id)
+    return LLMResult(
+        content=content,
+        model="claude-bridge",
+        input_tokens=0,
+        output_tokens=0,
+        cost_usd=0.0,
     )
 
 

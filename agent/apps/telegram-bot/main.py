@@ -215,7 +215,7 @@ async def process_message(
 
     # Call LLM
     try:
-        result: LLMResult = await call_llm(history, memory_snippets=memory_snippets)
+        result: LLMResult = await call_llm(history, memory_snippets=memory_snippets, chat_id=chat_id)
         daily_cost[0] += result.cost_usd
         log.info(
             "[%s] model=%s in=%d out=%d cost=$%.4f daily=$%.4f",
