@@ -3,10 +3,10 @@ name = "telegram-bot"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
-    "requests>=2.31",
+    "httpx>=0.27",
     "asyncpg>=0.29",
     "anthropic>=0.28",
-    "openai>=1.30",   # optional: fallback LLM + embeddings
+    "openai>=1.30",
     "core",
     "kill_switch",
 ]

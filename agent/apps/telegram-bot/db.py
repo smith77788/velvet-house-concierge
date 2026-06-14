@@ -2,12 +2,12 @@
 Conversation persistence layer — PostgreSQL.
 
 Stores every message and session; survives bot restarts.
+Daily cost is persisted here so it survives process restarts.
 """
 from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
 from typing import Any
 
 import asyncpg
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE TABLE IF NOT EXISTS messages (
     id          BIGSERIAL PRIMARY KEY,
     chat_id     BIGINT NOT NULL,
-    role        TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+    role        TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
     content     TEXT NOT NULL,
     metadata    JSONB NOT NULL DEFAULT '{}',
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -36,6 +36,18 @@ CREATE TABLE IF NOT EXISTS messages (
 
 CREATE INDEX IF NOT EXISTS idx_messages_chat_created
     ON messages (chat_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS cost_ledger (
+    id           BIGSERIAL PRIMARY KEY,
+    chat_id      BIGINT,
+    model        TEXT NOT NULL,
+    input_tokens  INT NOT NULL DEFAULT 0,
+    output_tokens INT NOT NULL DEFAULT 0,
+    cost_usd     NUMERIC(10,6) NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cost_created ON cost_ledger (created_at DESC);
 """
 
 
@@ -61,8 +73,8 @@ async def upsert_session(
             INSERT INTO sessions (chat_id, user_id, username, first_name, updated_at)
             VALUES ($1, $2, $3, $4, NOW())
             ON CONFLICT (chat_id) DO UPDATE
-                SET user_id = EXCLUDED.user_id,
-                    username = EXCLUDED.username,
+                SET user_id    = EXCLUDED.user_id,
+                    username   = EXCLUDED.username,
                     first_name = EXCLUDED.first_name,
                     updated_at = NOW()
             """,
@@ -95,24 +107,60 @@ async def load_history(
     chat_id: int,
     limit: int = 20,
 ) -> list[dict[str, str]]:
-    """Return last `limit` messages as list of {role, content} dicts, oldest first."""
+    """Return last `limit` user/assistant messages, oldest first."""
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
             SELECT role, content FROM messages
             WHERE chat_id = $1
+              AND role IN ('user', 'assistant')
             ORDER BY created_at DESC
             LIMIT $2
             """,
             chat_id, limit,
         )
-    # reverse so oldest is first (for LLM context)
     return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
 
 
 async def clear_history(pool: asyncpg.Pool, chat_id: int) -> int:
     async with pool.acquire() as conn:
-        result = await conn.execute("DELETE FROM messages WHERE chat_id = $1", chat_id)
+        result = await conn.execute(
+            "DELETE FROM messages WHERE chat_id = $1", chat_id
+        )
         count = int(result.split()[-1])
         log.info("Cleared %d messages for chat_id=%s", count, chat_id)
         return count
+
+
+async def record_cost(
+    pool: asyncpg.Pool,
+    *,
+    chat_id: int,
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    cost_usd: float,
+) -> None:
+    """Persist LLM cost to DB so daily totals survive restarts."""
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO cost_ledger
+                (chat_id, model, input_tokens, output_tokens, cost_usd)
+            VALUES ($1, $2, $3, $4, $5)
+            """,
+            chat_id, model, input_tokens, output_tokens, cost_usd,
+        )
+
+
+async def load_daily_cost(pool: asyncpg.Pool) -> float:
+    """Sum today's costs from DB — survives restarts."""
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT COALESCE(SUM(cost_usd), 0) AS total
+            FROM cost_ledger
+            WHERE created_at >= CURRENT_DATE
+            """,
+        )
+        return float(row["total"])

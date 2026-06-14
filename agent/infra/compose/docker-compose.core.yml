@@ -77,7 +77,6 @@ services:
       KNOWLEDGE_DB_NAME: ${KNOWLEDGE_DB_NAME:-agent_knowledge}
       # Settings
       COST_DAILY_HARD_LIMIT_USD: ${COST_DAILY_HARD_LIMIT_USD:-20.0}
-      OWNER_TELEGRAM_ID: ${OWNER_TELEGRAM_ID:-0}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     networks: [agent-net]
     depends_on:

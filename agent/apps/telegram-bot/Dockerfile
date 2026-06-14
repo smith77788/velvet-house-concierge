@@ -9,10 +9,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Install dependencies
 COPY apps/telegram-bot/pyproject.toml /app/pyproject.toml
 RUN pip install --no-cache-dir \
-    requests>=2.31 \
-    asyncpg>=0.29 \
-    anthropic>=0.28 \
-    openai>=1.30
+    "httpx>=0.27" \
+    "asyncpg>=0.29" \
+    "anthropic>=0.28" \
+    "openai>=1.30"
 
 # Copy shared packages
 COPY packages/core /app/packages/core
