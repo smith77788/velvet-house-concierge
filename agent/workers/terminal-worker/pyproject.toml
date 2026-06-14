@@ -1,0 +1,10 @@
+[project]
+name = "terminal-worker"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["core", "kill_switch", "audit"]
+
+[tool.uv.sources]
+core = { workspace = true }
+kill_switch = { workspace = true }
+audit = { workspace = true }

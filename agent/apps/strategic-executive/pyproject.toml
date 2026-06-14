@@ -1,0 +1,20 @@
+[project]
+name = "strategic-executive"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.111",
+    "uvicorn[standard]>=0.30",
+    "httpx>=0.27",
+    "asyncpg>=0.29",
+    "core",
+    "kill_switch",
+    "events",
+    "audit",
+]
+
+[tool.uv.sources]
+core = { workspace = true }
+kill_switch = { workspace = true }
+events = { workspace = true }
+audit = { workspace = true }

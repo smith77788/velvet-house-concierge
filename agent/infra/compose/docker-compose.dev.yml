@@ -1,0 +1,161 @@
+version: "3.9"
+
+networks:
+  agent-net:
+    driver: bridge
+
+volumes:
+  pg-ops-data:
+  pg-know-data:
+  redis-data:
+  grafana-data:
+  prometheus-data:
+
+services:
+  # ── Infrastructure ───────────────────────────────────────────────────────────
+
+  postgres-ops:
+    image: timescale/timescaledb:latest-pg16
+    container_name: agent-postgres-ops
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: ${OPERATIONAL_DB_PASSWORD:-devpassword}
+      POSTGRES_DB: agent_ops
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-ops-data:/var/lib/postgresql/data
+    networks: [agent-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent -d agent_ops"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-know:
+    image: ankane/pgvector:latest
+    container_name: agent-postgres-know
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: ${KNOWLEDGE_DB_PASSWORD:-devpassword}
+      POSTGRES_DB: agent_knowledge
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg-know-data:/var/lib/postgresql/data
+    networks: [agent-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent -d agent_knowledge"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: agent-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD:-devpassword}
+      --appendonly yes
+      --appendfsync everysec
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks: [agent-net]
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-devpassword}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Vault Proxy (internal only — no external ports) ──────────────────────────
+  vault-proxy:
+    build:
+      context: ../../apps/vault-proxy
+      dockerfile: Dockerfile
+    container_name: agent-vault-proxy
+    restart: unless-stopped
+    environment:
+      INFISICAL_URL: ${INFISICAL_URL:-http://localhost:8080}
+      INFISICAL_TOKEN: ${INFISICAL_TOKEN:-}
+    # NO ports exposed — internal network only
+    networks: [agent-net]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8100/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ── LLM Gateway ──────────────────────────────────────────────────────────────
+  llm-gateway:
+    build:
+      context: ../../apps/llm-gateway
+      dockerfile: Dockerfile
+    container_name: agent-llm-gateway
+    restart: unless-stopped
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-devpassword}@redis:6379/0
+      COST_DAILY_HARD_LIMIT_USD: ${COST_DAILY_HARD_LIMIT_USD:-20.0}
+      COST_HOURLY_SOFT_LIMIT_USD: ${COST_HOURLY_SOFT_LIMIT_USD:-5.0}
+    ports:
+      - "8000:8000"
+    networks: [agent-net]
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ── Telegram Bot ─────────────────────────────────────────────────────────────
+  telegram-bot:
+    build:
+      context: ../../apps/telegram-bot
+      dockerfile: Dockerfile
+    container_name: agent-telegram-bot
+    restart: unless-stopped
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN}
+      OWNER_TELEGRAM_ID: ${OWNER_TELEGRAM_ID:-0}
+      LLM_GATEWAY_URL: http://llm-gateway:8000
+      REDIS_URL: redis://:${REDIS_PASSWORD:-devpassword}@redis:6379/0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks: [agent-net]
+    depends_on:
+      redis:
+        condition: service_healthy
+      llm-gateway:
+        condition: service_healthy
+
+  # ── Monitoring ───────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: agent-prometheus
+    restart: unless-stopped
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    networks: [agent-net]
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: agent-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    volumes:
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    networks: [agent-net]
+    depends_on: [prometheus]
