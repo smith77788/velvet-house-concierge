@@ -1,0 +1,87 @@
+# Minimal stack for conversational core.
+# Brings up: postgres-ops, postgres-know (pgvector), telegram-bot.
+# No microservices — bot talks to Claude directly.
+#
+# Usage:
+#   cp agent/.env.example agent/.env   # fill BOT_TOKEN + ANTHROPIC_API_KEY
+#   docker compose -f infra/compose/docker-compose.core.yml up -d
+#   docker compose -f infra/compose/docker-compose.core.yml logs -f telegram-bot
+
+version: "3.9"
+
+networks:
+  agent-net:
+    driver: bridge
+
+volumes:
+  pg-ops-data:
+  pg-know-data:
+
+services:
+  postgres-ops:
+    image: postgres:16-alpine
+    container_name: agent-postgres-ops
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${OPERATIONAL_DB_USER:-agent}
+      POSTGRES_PASSWORD: ${OPERATIONAL_DB_PASSWORD:-devpassword}
+      POSTGRES_DB: ${OPERATIONAL_DB_NAME:-agent_ops}
+    volumes:
+      - pg-ops-data:/var/lib/postgresql/data
+    networks: [agent-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${OPERATIONAL_DB_USER:-agent}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres-know:
+    image: pgvector/pgvector:pg16
+    container_name: agent-postgres-know
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${KNOWLEDGE_DB_USER:-agent}
+      POSTGRES_PASSWORD: ${KNOWLEDGE_DB_PASSWORD:-devpassword}
+      POSTGRES_DB: ${KNOWLEDGE_DB_NAME:-agent_knowledge}
+    volumes:
+      - pg-know-data:/var/lib/postgresql/data
+    networks: [agent-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${KNOWLEDGE_DB_USER:-agent}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  telegram-bot:
+    build:
+      context: ../..
+      dockerfile: apps/telegram-bot/Dockerfile
+    container_name: agent-telegram-bot
+    restart: unless-stopped
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN}
+      OWNER_TELEGRAM_ID: ${OWNER_TELEGRAM_ID:-0}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # Operational DB
+      OPERATIONAL_DB_HOST: postgres-ops
+      OPERATIONAL_DB_PORT: 5432
+      OPERATIONAL_DB_USER: ${OPERATIONAL_DB_USER:-agent}
+      OPERATIONAL_DB_PASSWORD: ${OPERATIONAL_DB_PASSWORD:-devpassword}
+      OPERATIONAL_DB_NAME: ${OPERATIONAL_DB_NAME:-agent_ops}
+      # Knowledge DB
+      KNOWLEDGE_DB_HOST: postgres-know
+      KNOWLEDGE_DB_PORT: 5432
+      KNOWLEDGE_DB_USER: ${KNOWLEDGE_DB_USER:-agent}
+      KNOWLEDGE_DB_PASSWORD: ${KNOWLEDGE_DB_PASSWORD:-devpassword}
+      KNOWLEDGE_DB_NAME: ${KNOWLEDGE_DB_NAME:-agent_knowledge}
+      # Settings
+      COST_DAILY_HARD_LIMIT_USD: ${COST_DAILY_HARD_LIMIT_USD:-20.0}
+      OWNER_TELEGRAM_ID: ${OWNER_TELEGRAM_ID:-0}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks: [agent-net]
+    depends_on:
+      postgres-ops:
+        condition: service_healthy
+      postgres-know:
+        condition: service_healthy

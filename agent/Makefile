@@ -4,6 +4,7 @@
 PYTHON := python3
 UV := uv
 DC := docker compose -f infra/compose/docker-compose.dev.yml
+DC_CORE := docker compose -f infra/compose/docker-compose.core.yml
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -51,8 +52,20 @@ migrate:  ## Run all DB migrations
 	$(UV) run python infra/migrations/operational/001_initial.py
 	$(UV) run python infra/migrations/knowledge/001_extensions.py
 
+up-core:  ## Start minimal conversational stack (bot + 2x Postgres)
+	$(DC_CORE) up -d
+
+down-core:  ## Stop minimal conversational stack
+	$(DC_CORE) down
+
+logs-core:  ## Tail bot logs (conversational stack)
+	$(DC_CORE) logs -f telegram-bot
+
 build:  ## Build all Docker images
 	$(DC) build
+
+build-core:  ## Build telegram-bot image only
+	$(DC_CORE) build telegram-bot
 
 clean:  ## Remove __pycache__ and .pytest_cache
 	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true

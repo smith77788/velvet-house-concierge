@@ -1,4 +1,3 @@
-from .commands import handle_commands
-from .messages import handle_message
+from .commands import handle_command
 
-__all__ = ["handle_commands", "handle_message"]
+__all__ = ["handle_command"]

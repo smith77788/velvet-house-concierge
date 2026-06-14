@@ -2,15 +2,28 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-RUN pip install uv --no-cache-dir
+# Install system deps
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc libpq-dev && rm -rf /var/lib/apt/lists/*
 
-# Copy workspace root for uv
-COPY ../../pyproject.toml /workspace/pyproject.toml
-COPY ../../packages /workspace/packages
-COPY . /workspace/apps/telegram-bot
+# Install dependencies
+COPY apps/telegram-bot/pyproject.toml /app/pyproject.toml
+RUN pip install --no-cache-dir \
+    requests>=2.31 \
+    asyncpg>=0.29 \
+    anthropic>=0.28 \
+    openai>=1.30
 
-WORKDIR /workspace/apps/telegram-bot
+# Copy shared packages
+COPY packages/core /app/packages/core
+COPY packages/kill_switch /app/packages/kill_switch
 
-RUN uv pip install --system -e . -e ../../packages/core -e ../../packages/kill_switch
+# Install shared packages
+RUN pip install --no-cache-dir -e /app/packages/core -e /app/packages/kill_switch
+
+# Copy app source
+COPY apps/telegram-bot/ /app/
+
+WORKDIR /app
 
 CMD ["python", "main.py"]
