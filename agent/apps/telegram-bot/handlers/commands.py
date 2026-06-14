@@ -9,6 +9,7 @@ COMMANDS = {
     "/help": "справка",
     "/status": "статус системы и расходы",
     "/forget": "очистить историю этого чата",
+    "/setkey": "установить API ключ (только owner)",
     "/stop": "экстренная остановка всех операций",
 }
 
@@ -52,9 +53,21 @@ async def handle_command(
         )
 
     if text.startswith("/forget"):
-        return "__FORGET__"  # sentinel — caller handles DB clear
+        return "__FORGET__"
+
+    if text.startswith("/setkey") and is_owner:
+        # Format: /setkey anthropic=sk-ant-... or /setkey openai=sk-...
+        parts = text.split(None, 1)
+        if len(parts) < 2 or "=" not in parts[1]:
+            return (
+                "🔑 *Формат:*\n"
+                "`/setkey anthropic=sk-ant-...`\n"
+                "`/setkey openai=sk-...`\n\n"
+                "Ключ будет установлен немедленно и сообщение удалено."
+            )
+        return f"__SETKEY__{parts[1].strip()}"
 
     if text.startswith("/stop") and is_owner:
-        return "__STOP__"  # sentinel — caller handles kill switch
+        return "__STOP__"
 
     return None

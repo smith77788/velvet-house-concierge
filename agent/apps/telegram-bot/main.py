@@ -107,6 +107,29 @@ async def _get_updates(client: httpx.AsyncClient, offset: int | None) -> dict:
 
 # ── Core message handler ──────────────────────────────────────────────────────
 
+async def _handle_setkey(
+    client: httpx.AsyncClient, chat_id: int, msg_id: int, kv: str
+) -> None:
+    """Set an API key from /setkey command, then delete the message."""
+    # Delete the message immediately so the key isn't visible in chat history
+    await _tg(client, "deleteMessage", chat_id=chat_id, message_id=msg_id)
+    try:
+        provider, key = kv.split("=", 1)
+        provider = provider.strip().lower()
+        key = key.strip()
+        if provider == "anthropic":
+            os.environ["ANTHROPIC_API_KEY"] = key
+            await _send(client, chat_id, "✅ Anthropic API ключ установлен. Бот готов к работе!")
+        elif provider == "openai":
+            os.environ["OPENAI_API_KEY"] = key
+            await _send(client, chat_id, "✅ OpenAI API ключ установлен.")
+        else:
+            await _send(client, chat_id, f"❌ Неизвестный провайдер: `{provider}`. Используй `anthropic` или `openai`.")
+        log.info("API key set for provider: %s", provider)
+    except Exception as exc:
+        await _send(client, chat_id, f"❌ Ошибка установки ключа: {exc}")
+
+
 async def process_message(
     client: httpx.AsyncClient,
     ops_pool,
@@ -114,6 +137,7 @@ async def process_message(
     vector_ready: bool,
     daily_cost: list[float],  # mutable box so it survives across calls
     chat_id: int,
+    msg_id: int,
     user: dict,
     text: str,
 ) -> None:
@@ -158,6 +182,9 @@ async def process_message(
     if cmd_reply == "__STOP__":
         _halted = True
         await _send(client, chat_id, "🛑 Агент остановлен. Все операции прекращены.")
+        return
+    if cmd_reply and cmd_reply.startswith("__SETKEY__"):
+        await _handle_setkey(client, chat_id, msg_id, cmd_reply[10:])
         return
     if cmd_reply:
         await _send(client, chat_id, cmd_reply)
@@ -290,6 +317,7 @@ async def main() -> None:
                     continue
                 msg = update["message"]
                 chat_id = msg["chat"]["id"]
+                msg_id = msg.get("message_id", 0)
                 user = msg.get("from", {})
                 text = msg.get("text", "").strip()
                 if not text:
@@ -298,7 +326,7 @@ async def main() -> None:
                 try:
                     await process_message(
                         client, ops_pool, know_pool, vector_ready,
-                        daily_cost, chat_id, user, text,
+                        daily_cost, chat_id, msg_id, user, text,
                     )
                 except Exception as exc:
                     log.error("[%s] Unhandled error: %s", chat_id, exc, exc_info=True)
