@@ -123,8 +123,12 @@ async def _handle_setkey(
         elif provider == "openai":
             os.environ["OPENAI_API_KEY"] = key
             await _send(client, chat_id, "✅ OpenAI API ключ установлен.")
+        elif provider == "glm":
+            os.environ["GLM_API_KEY"] = key
+            model = os.environ.get("GLM_MODEL", "glm-4-flash")
+            await _send(client, chat_id, f"✅ GLM API ключ установлен. Модель: `{model}` (бесплатно, Zhipu AI).")
         else:
-            await _send(client, chat_id, f"❌ Неизвестный провайдер: `{provider}`. Используй `anthropic` или `openai`.")
+            await _send(client, chat_id, f"❌ Неизвестный провайдер: `{provider}`. Используй `anthropic`, `openai` или `glm`.")
         log.info("API key set for provider: %s", provider)
     except Exception as exc:
         await _send(client, chat_id, f"❌ Ошибка установки ключа: {exc}")

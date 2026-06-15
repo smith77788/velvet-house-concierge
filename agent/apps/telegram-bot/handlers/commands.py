@@ -44,25 +44,35 @@ async def handle_command(
         )
 
     if text.startswith("/status"):
-        cost_str = f"${daily_cost:.4f}" if daily_cost else "не отслеживается"
+        import os
+        cost_str = f"${daily_cost:.4f}" if daily_cost else "$0.0000"
+        if os.environ.get("ANTHROPIC_API_KEY"):
+            llm_label = "Claude claude-sonnet-4-6"
+        elif os.environ.get("OPENAI_API_KEY"):
+            llm_label = "GPT-4o"
+        elif os.environ.get("GLM_API_KEY"):
+            model = os.environ.get("GLM_MODEL", "glm-4-flash")
+            llm_label = f"GLM {model} (бесплатно)"
+        else:
+            llm_label = "Bridge (Claude Code)"
         return (
             "✅ *Статус: онлайн*\n\n"
             f"Расходы сегодня: {cost_str}\n"
             "Память: PostgreSQL + pgvector\n"
-            "LLM: Claude claude-sonnet-4-6"
+            f"LLM: {llm_label}"
         )
 
     if text.startswith("/forget"):
         return "__FORGET__"
 
     if text.startswith("/setkey") and is_owner:
-        # Format: /setkey anthropic=sk-ant-... or /setkey openai=sk-...
         parts = text.split(None, 1)
         if len(parts) < 2 or "=" not in parts[1]:
             return (
                 "🔑 *Формат:*\n"
                 "`/setkey anthropic=sk-ant-...`\n"
-                "`/setkey openai=sk-...`\n\n"
+                "`/setkey openai=sk-...`\n"
+                "`/setkey glm=<zhipuai-key>`\n\n"
                 "Ключ будет установлен немедленно и сообщение удалено."
             )
         return f"__SETKEY__{parts[1].strip()}"

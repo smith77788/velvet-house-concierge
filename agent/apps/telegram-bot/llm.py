@@ -1,24 +1,27 @@
 """
 LLM client with conversation history + memory context injection.
 
-Primary: Claude (claude-sonnet-4-6)
-Fallback: GPT-4o (if OPENAI_API_KEY set)
-Embeddings: text-embedding-3-small (if OPENAI_API_KEY set), else None
+Priority: Claude → OpenAI → GLM-4-Flash (free, Zhipu AI) → Bridge
+Embeddings: text-embedding-3-small (OpenAI) or none
 """
 from __future__ import annotations
 
 import logging
 import os
 from dataclasses import dataclass
-from typing import Any
 
 log = logging.getLogger(__name__)
 
 # Token pricing (per token)
-_CLAUDE_INPUT = 3.00 / 1_000_000
-_CLAUDE_OUTPUT = 15.00 / 1_000_000
-_GPT4O_INPUT = 5.00 / 1_000_000
-_GPT4O_OUTPUT = 15.00 / 1_000_000
+_CLAUDE_INPUT   = 3.00  / 1_000_000
+_CLAUDE_OUTPUT  = 15.00 / 1_000_000
+_GPT4O_INPUT    = 5.00  / 1_000_000
+_GPT4O_OUTPUT   = 15.00 / 1_000_000
+_GLM_INPUT      = 0.0   / 1_000_000   # glm-4-flash is free
+_GLM_OUTPUT     = 0.0   / 1_000_000
+
+_GLM_BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
+_GLM_MODEL    = os.environ.get("GLM_MODEL", "glm-4-flash")
 
 
 @dataclass
@@ -71,6 +74,10 @@ async def call_llm(
     if openai_key:
         return await _call_openai(messages, system, openai_key)
 
+    glm_key = os.environ.get("GLM_API_KEY", "")
+    if glm_key:
+        return await _call_glm(messages, system, glm_key)
+
     # Bridge mode — route through Claude Code session (no external key needed)
     return await _call_bridge(messages, memory_snippets, chat_id)
 
@@ -120,6 +127,31 @@ async def _call_openai(
         input_tokens=inp,
         output_tokens=out,
         cost_usd=inp * _GPT4O_INPUT + out * _GPT4O_OUTPUT,
+    )
+
+
+async def _call_glm(
+    messages: list[dict[str, str]], system: str, api_key: str
+) -> LLMResult:
+    """GLM-4-Flash via Zhipu AI (OpenAI-compatible). Free tier, no cost."""
+    from openai import AsyncOpenAI
+
+    client = AsyncOpenAI(api_key=api_key, base_url=_GLM_BASE_URL)
+    all_msgs = [{"role": "system", "content": system}] + messages
+    resp = await client.chat.completions.create(
+        model=_GLM_MODEL,
+        messages=all_msgs,
+        max_tokens=2048,
+    )
+    content = resp.choices[0].message.content or ""
+    inp = resp.usage.prompt_tokens if resp.usage else 0
+    out = resp.usage.completion_tokens if resp.usage else 0
+    return LLMResult(
+        content=content,
+        model=_GLM_MODEL,
+        input_tokens=inp,
+        output_tokens=out,
+        cost_usd=0.0,
     )
 
 
