@@ -21,7 +21,7 @@ _GLM_INPUT      = 0.0   / 1_000_000   # glm-4-flash is free
 _GLM_OUTPUT     = 0.0   / 1_000_000
 
 _GLM_BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
-_GLM_MODEL    = os.environ.get("GLM_MODEL", "glm-4-flash")
+_GLM_MODEL    = os.environ.get("GLM_MODEL", "glm-4-flash")  # glm-4-flash = free tier
 
 
 @dataclass
@@ -66,6 +66,11 @@ async def call_llm(
         )
         system = system + memory_block
 
+    # GLM is primary — free tier, no per-token cost
+    glm_key = os.environ.get("GLM_API_KEY", "")
+    if glm_key:
+        return await _call_glm(messages, system, glm_key)
+
     anthropic_key = os.environ.get("ANTHROPIC_API_KEY", "")
     if anthropic_key:
         return await _call_claude(messages, system, anthropic_key)
@@ -73,10 +78,6 @@ async def call_llm(
     openai_key = os.environ.get("OPENAI_API_KEY", "")
     if openai_key:
         return await _call_openai(messages, system, openai_key)
-
-    glm_key = os.environ.get("GLM_API_KEY", "")
-    if glm_key:
-        return await _call_glm(messages, system, glm_key)
 
     # Bridge mode — route through Claude Code session (no external key needed)
     return await _call_bridge(messages, memory_snippets, chat_id)

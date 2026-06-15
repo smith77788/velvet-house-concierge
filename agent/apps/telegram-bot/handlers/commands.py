@@ -46,13 +46,13 @@ async def handle_command(
     if text.startswith("/status"):
         import os
         cost_str = f"${daily_cost:.4f}" if daily_cost else "$0.0000"
-        if os.environ.get("ANTHROPIC_API_KEY"):
+        if os.environ.get("GLM_API_KEY"):
+            model = os.environ.get("GLM_MODEL", "glm-4-flash")
+            llm_label = f"GLM {model} (основная, бесплатно)"
+        elif os.environ.get("ANTHROPIC_API_KEY"):
             llm_label = "Claude claude-sonnet-4-6"
         elif os.environ.get("OPENAI_API_KEY"):
             llm_label = "GPT-4o"
-        elif os.environ.get("GLM_API_KEY"):
-            model = os.environ.get("GLM_MODEL", "glm-4-flash")
-            llm_label = f"GLM {model} (бесплатно)"
         else:
             llm_label = "Bridge (Claude Code)"
         return (
