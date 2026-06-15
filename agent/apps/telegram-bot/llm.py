@@ -21,7 +21,7 @@ _GLM_INPUT      = 0.0   / 1_000_000   # glm-4-flash is free
 _GLM_OUTPUT     = 0.0   / 1_000_000
 
 _GLM_BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
-_GLM_MODEL    = os.environ.get("GLM_MODEL", "glm-4-flash")  # glm-4-flash = free tier
+_GLM_MODEL    = os.environ.get("GLM_MODEL", "glm-4.7-flash")  # latest free GLM from Zhipu AI
 
 
 @dataclass
