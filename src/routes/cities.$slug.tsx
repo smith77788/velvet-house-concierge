@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { ArrowRight } from "lucide-react";
 import { getCity, CITIES, COUNTRIES } from "@/lib/cities";
 import { filterProfiles } from "@/lib/profiles";
+import { useCatalog } from "@/lib/useCatalog";
 import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton, useMainButton, haptic } from "@/lib/telegram";
@@ -24,7 +25,8 @@ function CityPage() {
     nav({ to: "/contact" });
   });
 
-  const profiles = useMemo(() => filterProfiles({ city: slug }), [slug]);
+  const { profiles: all } = useCatalog();
+  const profiles = useMemo(() => filterProfiles(all, { city: slug }), [all, slug]);
   const others = CITIES.filter((c) => c.slug !== slug).slice(0, 6);
 
   if (!city) {

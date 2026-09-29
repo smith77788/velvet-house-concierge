@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import { getProfile } from "@/lib/profiles";
+import { useCatalog } from "@/lib/useCatalog";
 import { InquiryForm } from "@/components/site/InquiryForm";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton } from "@/lib/telegram";
@@ -13,7 +14,8 @@ function BookPage() {
   const { profileId } = Route.useParams();
   const nav = useNavigate();
   const { t } = useI18n();
-  const profile = getProfile(profileId);
+  const { profiles } = useCatalog();
+  const profile = getProfile(profiles, profileId);
 
   useBackButton(() => nav({ to: "/profiles/$id", params: { id: profileId } }));
 

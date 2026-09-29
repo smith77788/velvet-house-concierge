@@ -1,0 +1,336 @@
+import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
+import type { Message } from "grammy/types";
+import { parseProfileCaption, type ParsedProfile } from "./parser";
+import { adminIds } from "@/server/telegram-auth";
+import {
+  dbAvailable,
+  insertProfile,
+  addPhoto,
+  listProfiles,
+  deleteProfile,
+  updateProfile,
+  setSetting,
+  getSettings,
+} from "@/server/db";
+import { savePhoto } from "@/server/uploads";
+import { CITIES } from "@/lib/cities";
+
+let started = false;
+let bot: Bot | null = null;
+
+const WEBAPP_URL = process.env.WEBAPP_URL || "";
+
+function isAdmin(id?: number): boolean {
+  const ids = adminIds();
+  if (ids.length === 0) return true; // no ADMIN_IDS set → open (set ADMIN_IDS in prod)
+  return !!id && ids.includes(id);
+}
+
+function launchKeyboard() {
+  if (!WEBAPP_URL) return undefined;
+  return new Keyboard().webApp("✦ Открыть Velvet House", WEBAPP_URL).resized();
+}
+
+function previewText(p: ParsedProfile, photos: number, missing: string[]): string {
+  const city = CITIES.find((c) => c.slug === p.citySlug);
+  const lines = [
+    "🔍 <b>Предпросмотр анкеты</b> (БД не подключена — не сохранено)",
+    "",
+    `Имя: <b>${p.name || "—"}</b>`,
+    `Возраст: ${p.age || "—"}`,
+    `Город: ${city ? city.ru : p.cityRaw || "—"}`,
+    p.heightCm ? `Рост: ${p.heightCm}` : null,
+    `Языки: ${p.languages.join(", ") || "—"}`,
+    `Интересы: ${p.interests.join(", ") || "—"}`,
+    `Статус: ${p.availability}`,
+    `Поездки: ${p.travelAvailable ? "да" : "нет"}`,
+    p.featured ? "⭐ Featured" : null,
+    `Фото: ${photos}`,
+    p.bio ? `\nОписание:\n${p.bio}` : null,
+  ].filter(Boolean);
+  if (missing.length) lines.push("", `⚠️ Не хватает: ${missing.join(", ")}`);
+  lines.push("", "Подключите DATABASE_URL, чтобы анкеты сохранялись.");
+  return lines.join("\n");
+}
+
+function esc(s = ""): string {
+  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+async function downloadPhoto(fileId: string): Promise<Buffer | null> {
+  const token = process.env.BOT_TOKEN;
+  if (!token || !bot) return null;
+  try {
+    const file = await bot.api.getFile(fileId);
+    if (!file.file_path) return null;
+    const res = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
+    if (!res.ok) return null;
+    return Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    console.error("downloadPhoto failed:", e);
+    return null;
+  }
+}
+
+function largestPhotoId(msg: Message): string | null {
+  const photos = msg.photo;
+  if (photos && photos.length) return photos[photos.length - 1].file_id;
+  return null;
+}
+
+// Handle one logical post (single message or a collected media group).
+async function handleProfilePost(ctx: any, messages: Message[]) {
+  const caption =
+    messages.map((m) => m.caption ?? m.text ?? "").find((c) => c && c.trim().length > 0) || "";
+  const photoIds = messages.map(largestPhotoId).filter((x): x is string => !!x);
+
+  if (!caption && photoIds.length === 0) return;
+
+  const { data, missing } = parseProfileCaption(caption);
+
+  if (!dbAvailable()) {
+    await ctx.reply(previewText(data, photoIds.length, missing), { parse_mode: "HTML" });
+    return;
+  }
+
+  if (missing.length) {
+    await ctx.reply(
+      `⚠️ Не хватает полей: <b>${esc(missing.join(", "))}</b>.\n` +
+        "Добавьте их в подпись и перешлите пост снова.\n\n" +
+        "Шаблон:\nИмя: …\nВозраст: …\nГород: …\nЯзыки: …\nИнтересы: …\nОписание: …",
+      { parse_mode: "HTML" },
+    );
+    return;
+  }
+
+  try {
+    const id = await insertProfile({
+      name: data.name,
+      age: data.age,
+      city_slug: data.citySlug,
+      languages: data.languages,
+      interests: data.interests,
+      short_intro: data.shortIntro,
+      bio: data.bio,
+      height_cm: data.heightCm,
+      availability: data.availability,
+      travel_available: data.travelAvailable,
+      featured: data.featured,
+      status: "published",
+      source_message_id: messages[0]?.message_id ?? null,
+    });
+
+    let saved = 0;
+    for (let i = 0; i < photoIds.length; i++) {
+      const buf = await downloadPhoto(photoIds[i]);
+      if (!buf) continue;
+      const name = await savePhoto(buf, ".jpg");
+      await addPhoto(id, name, i);
+      saved++;
+    }
+
+    const kb = new InlineKeyboard();
+    if (WEBAPP_URL) kb.webApp("Открыть в приложении", `${WEBAPP_URL}/profiles/${id}`);
+    await ctx.reply(
+      `✅ Анкета сохранена: <b>${esc(data.name)}</b> (${data.age}), фото: ${saved}.\n` +
+        `ID: <code>${id}</code>\n` +
+        `Команды: /list · /hide ${id.slice(0, 8)} · /feature ${id.slice(0, 8)} · /delete ${id.slice(0, 8)}`,
+      { parse_mode: "HTML", reply_markup: kb.inline_keyboard.length ? kb : undefined },
+    );
+  } catch (e) {
+    console.error("save profile failed:", e);
+    await ctx.reply("❌ Не удалось сохранить анкету. Проверьте DATABASE_URL и логи.");
+  }
+}
+
+// ---- media group buffering ----
+type Bucket = { messages: Message[]; timer: ReturnType<typeof setTimeout>; ctx: any };
+const groups = new Map<string, Bucket>();
+
+async function resolveByShortId(short: string) {
+  const all = await listProfiles();
+  return all.find((p) => p.id === short || p.id.startsWith(short));
+}
+
+export function startBot(): void {
+  if (started) return;
+  const token = process.env.BOT_TOKEN;
+  if (!token) {
+    console.log("[bot] BOT_TOKEN not set — bot disabled.");
+    return;
+  }
+  started = true;
+  bot = new Bot(token);
+
+  bot.command("start", async (ctx) => {
+    await ctx.reply(
+      [
+        "<b>Velvet House</b>",
+        "Частное международное агентство сопровождения.",
+        "",
+        WEBAPP_URL ? "Откройте приложение кнопкой ниже." : "Приложение подключается…",
+        isAdmin(ctx.from?.id)
+          ? "\n<b>Админ:</b> перешлите пост-анкету из канала (фото + подпись по шаблону), чтобы добавить модель. /help — команды."
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+      { parse_mode: "HTML", reply_markup: launchKeyboard() },
+    );
+  });
+
+  bot.command("help", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return;
+    await ctx.reply(
+      [
+        "<b>Команды администратора</b>",
+        "Переслать/отправить пост (фото + подпись по шаблону) — добавить анкету.",
+        "",
+        "Шаблон подписи:",
+        "<code>Имя: Алиса",
+        "Возраст: 24",
+        "Город: Москва",
+        "Рост: 175",
+        "Языки: Русский, Английский",
+        "Интересы: Искусство, Гастрономия",
+        "Статус: свободна",
+        "Поездки: да",
+        "Featured: нет",
+        "Описание: текст…</code>",
+        "",
+        "/list — список анкет",
+        "/feature &lt;id&gt; — вкл/выкл «избранное»",
+        "/hide &lt;id&gt; — скрыть, /show &lt;id&gt; — опубликовать",
+        "/delete &lt;id&gt; — удалить",
+        "/settings — контакты, /set &lt;ключ&gt; &lt;значение&gt;",
+        "(ключи: telegram, whatsapp, email, phone, hours)",
+      ].join("\n"),
+      { parse_mode: "HTML" },
+    );
+  });
+
+  bot.command("list", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const all = await listProfiles();
+    if (!all.length) return ctx.reply("Анкет пока нет. Перешлите пост из канала.");
+    const lines = all
+      .slice(0, 50)
+      .map(
+        (p) =>
+          `${p.featured ? "⭐" : "•"} <b>${esc(p.name)}</b> ${p.age}, ${esc(p.city_slug)} ` +
+          `[${p.status === "published" ? "виден" : "скрыт"}] <code>${p.id.slice(0, 8)}</code>`,
+      );
+    await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
+  });
+
+  const adminAction = (
+    name: string,
+    fn: (id: string, ctx: any) => Promise<string>,
+  ) =>
+    bot!.command(name, async (ctx) => {
+      if (!isAdmin(ctx.from?.id)) return;
+      if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+      const arg = ctx.match?.toString().trim();
+      if (!arg) return ctx.reply(`Укажите id: /${name} <id>`);
+      const p = await resolveByShortId(arg);
+      if (!p) return ctx.reply("Анкета не найдена.");
+      const msg = await fn(p.id, ctx);
+      await ctx.reply(msg, { parse_mode: "HTML" });
+    });
+
+  adminAction("delete", async (id) => {
+    await deleteProfile(id);
+    return "🗑 Удалено.";
+  });
+  adminAction("feature", async (id, ctx) => {
+    const p = await resolveByShortId(id);
+    await updateProfile(id, { featured: !p!.featured });
+    return p!.featured ? "Снято с «избранного»." : "⭐ Добавлено в «избранное».";
+  });
+  adminAction("hide", async (id) => {
+    await updateProfile(id, { status: "draft" });
+    return "Скрыто из каталога.";
+  });
+  adminAction("show", async (id) => {
+    await updateProfile(id, { status: "published" });
+    return "Опубликовано.";
+  });
+
+  bot.command("settings", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const s = await getSettings();
+    const keys = ["telegram", "whatsapp", "email", "phone", "hours"];
+    await ctx.reply(
+      ["<b>Контакты</b>", ...keys.map((k) => `${k}: ${esc(s[k] || "—")}`), "", "Изменить: /set &lt;ключ&gt; &lt;значение&gt;"].join("\n"),
+      { parse_mode: "HTML" },
+    );
+  });
+
+  bot.command("set", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const arg = ctx.match?.toString().trim() ?? "";
+    const sp = arg.indexOf(" ");
+    if (sp < 0) return ctx.reply("Формат: /set <ключ> <значение>");
+    const key = arg.slice(0, sp).trim().toLowerCase();
+    const value = arg.slice(sp + 1).trim();
+    const allowed = ["telegram", "whatsapp", "email", "phone", "hours"];
+    if (!allowed.includes(key)) return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
+    await setSetting(key, value);
+    await ctx.reply(`✅ ${key} = ${esc(value)}`);
+  });
+
+  // Posts with photos (single or media group) → profile.
+  bot.on("message:photo", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return;
+    const msg = ctx.message;
+    const gid = msg.media_group_id;
+    if (!gid) {
+      await handleProfilePost(ctx, [msg]);
+      return;
+    }
+    const existing = groups.get(gid);
+    if (existing) {
+      existing.messages.push(msg);
+      clearTimeout(existing.timer);
+      existing.timer = setTimeout(() => flushGroup(gid), 1500);
+    } else {
+      const bucket: Bucket = {
+        messages: [msg],
+        ctx,
+        timer: setTimeout(() => flushGroup(gid), 1500),
+      };
+      groups.set(gid, bucket);
+    }
+  });
+
+  // Text-only template post (no photos).
+  bot.on("message:text", async (ctx, next) => {
+    if (ctx.message.text?.startsWith("/")) return next();
+    if (!isAdmin(ctx.from?.id)) return;
+    if (/[:：]/.test(ctx.message.text || "")) {
+      await handleProfilePost(ctx, [ctx.message]);
+    }
+  });
+
+  bot.catch((err) => {
+    const e = err.error;
+    if (e instanceof GrammyError) console.error("[bot] API error:", e.description);
+    else if (e instanceof HttpError) console.error("[bot] network error:", e);
+    else console.error("[bot] error:", e);
+  });
+
+  bot.start({
+    drop_pending_updates: true,
+    onStart: (info) => console.log(`[bot] @${info.username} started (long polling).`),
+  });
+}
+
+function flushGroup(gid: string) {
+  const bucket = groups.get(gid);
+  if (!bucket) return;
+  groups.delete(gid);
+  handleProfilePost(bucket.ctx, bucket.messages).catch((e) => console.error("flushGroup:", e));
+}

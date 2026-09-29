@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { MapPin, Plane, Ruler } from "lucide-react";
 import { useMemo } from "react";
 import { getProfile, filterProfiles } from "@/lib/profiles";
+import { useCatalog } from "@/lib/useCatalog";
 import { AVAILABILITY_TONE, getCity, COUNTRIES } from "@/lib/cities";
 import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
@@ -16,7 +17,8 @@ function ProfileDetail() {
   const { id } = Route.useParams();
   const nav = useNavigate();
   const { t, locale } = useI18n();
-  const profile = getProfile(id);
+  const { profiles } = useCatalog();
+  const profile = getProfile(profiles, id);
 
   useBackButton(() => nav({ to: "/profiles" }));
   useMainButton(
@@ -31,11 +33,11 @@ function ProfileDetail() {
   const similar = useMemo(
     () =>
       profile
-        ? filterProfiles({ city: profile.citySlug })
+        ? filterProfiles(profiles, { city: profile.citySlug })
             .filter((p) => p.id !== profile.id)
             .slice(0, 4)
         : [],
-    [profile],
+    [profiles, profile],
   );
 
   if (!profile) {
@@ -93,6 +95,17 @@ function ProfileDetail() {
               )}
             </div>
           </motion.div>
+
+          {/* Gallery */}
+          {profile.gallery.length > 1 && (
+            <div className="grid grid-cols-4 gap-2 mt-2">
+              {profile.gallery.slice(1, 5).map((src, i) => (
+                <div key={i} className="aspect-square bg-card gold-border overflow-hidden">
+                  <img src={src} alt="" loading="lazy" className="w-full h-full object-cover hover-zoom" />
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Info */}
           <motion.div

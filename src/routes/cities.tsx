@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import { CITIES, COUNTRIES, type Country } from "@/lib/cities";
 import { countByCity } from "@/lib/profiles";
+import { useCatalog } from "@/lib/useCatalog";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
@@ -14,6 +15,7 @@ export const Route = createFileRoute("/cities")({
 
 function CitiesPage() {
   const { t, locale } = useI18n();
+  const { profiles } = useCatalog();
   const groups = (Object.keys(COUNTRIES) as Country[]).map((code) => ({
     code,
     name: locale === "ru" ? COUNTRIES[code].ru : COUNTRIES[code].en,
@@ -37,7 +39,7 @@ function CitiesPage() {
               <div className="text-[11px] uppercase tracking-[0.25em] text-gold mb-4">{g.name}</div>
               <div className="grid gap-3">
                 {g.cities.map((c, i) => {
-                  const count = countByCity(c.slug);
+                  const count = countByCity(profiles, c.slug);
                   return (
                     <motion.div
                       key={c.slug}

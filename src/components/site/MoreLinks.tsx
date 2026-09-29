@@ -1,16 +1,21 @@
 import { Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { BRAND } from "@/lib/site";
-import { haptic } from "@/lib/telegram";
+import { haptic, isTelegram } from "@/lib/telegram";
 
 // Lightweight in-content footer with secondary navigation (About / FAQ / Legal).
 // Replaces a heavy web footer — better suited to a Mini App.
 export function MoreLinks() {
   const { t } = useI18n();
+  // Show the admin entry only inside Telegram (client-only to avoid hydration mismatch).
+  const [tgClient, setTgClient] = useState(false);
+  useEffect(() => setTgClient(isTelegram()), []);
   const links = [
     { to: "/about", label: t("nav.about") },
     { to: "/faq", label: t("nav.faq") },
     { to: "/legal", label: t("nav.legal") },
+    ...(tgClient ? [{ to: "/admin", label: "Админ" }] : []),
   ];
   return (
     <div className="border-t border-gold/10 mt-8">
