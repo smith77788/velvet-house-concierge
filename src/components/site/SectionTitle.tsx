@@ -28,7 +28,7 @@ export function SectionTitle({
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
         transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-        className="serif text-4xl md:text-5xl lg:text-6xl text-ivory leading-[1.05] text-balance"
+        className="serif text-3xl md:text-4xl text-ivory leading-[1.08] text-balance"
       >
         {title}
       </motion.h2>

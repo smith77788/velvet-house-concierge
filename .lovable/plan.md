@@ -37,7 +37,7 @@ Conversion guarantee: Home → Profile → Invite (booking form) = **3 clicks**.
 - `profiles_listing` — id, first_name, age, city, country, languages[], bio, interests[], availability_status, travel_available, featured, hero_image_url, created_at
 - `profile_photos` — id, profile_id, url, sort_order
 - `bookings` — id, profile_id, date, city, duration_hours, language_pref, contact_method, contact_value, notes, deposit_amount, status (pending/paid/confirmed), created_at
-- `user_roles` — id, user_id, role enum('admin') *(separate table per security guidance)*
+- `user_roles` — id, user_id, role enum('admin') _(separate table per security guidance)_
 - `has_role(uuid, app_role)` security-definer function
 
 **RLS**
@@ -97,4 +97,4 @@ Conversion guarantee: Home → Profile → Invite (booking form) = **3 clicks**.
 6. About, Contact, Legal pages.
 7. SEO metadata, polish pass, mobile QA.
 
-Продолжаем и отвечаем на русском языке, сайт весь на русском 
+Продолжаем и отвечаем на русском языке, сайт весь на русском
