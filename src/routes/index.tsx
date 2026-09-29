@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, Globe2, Lock, Sparkles, Crown } from "lucide-react";
 import { useMemo } from "react";
 import { filterProfiles } from "@/lib/profiles";
+import { useCatalog } from "@/lib/useCatalog";
 import { CITIES } from "@/lib/cities";
 import { ProfileCard } from "@/components/site/ProfileCard";
 import { SectionTitle } from "@/components/site/SectionTitle";
@@ -16,7 +17,11 @@ export const Route = createFileRoute("/")({
 
 function HomePage() {
   const { t, locale } = useI18n();
-  const featured = useMemo(() => filterProfiles({ featuredOnly: true, limit: 6 }), []);
+  const { profiles, isLoading } = useCatalog();
+  const featured = useMemo(
+    () => filterProfiles(profiles, { featuredOnly: true, limit: 6 }),
+    [profiles],
+  );
 
   const why = [
     { icon: Lock, title: t("home.why.1.title"), desc: t("home.why.1.desc") },
@@ -88,9 +93,11 @@ function HomePage() {
             </Link>
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
-            {featured.map((p, i) => (
-              <ProfileCard key={p.id} profile={p} index={i} />
-            ))}
+            {isLoading && featured.length === 0
+              ? Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="aspect-[3/4] bg-card animate-pulse gold-border" />
+                ))
+              : featured.map((p, i) => <ProfileCard key={p.id} profile={p} index={i} />)}
           </div>
         </div>
       </section>

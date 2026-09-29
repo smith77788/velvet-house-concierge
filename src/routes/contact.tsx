@@ -5,6 +5,7 @@ import { InquiryForm } from "@/components/site/InquiryForm";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { CONTACTS } from "@/lib/site";
 import { useI18n } from "@/lib/i18n";
+import { useSettings } from "@/lib/useCatalog";
 import { tg, haptic } from "@/lib/telegram";
 
 export const Route = createFileRoute("/contact")({
@@ -13,6 +14,16 @@ export const Route = createFileRoute("/contact")({
 
 function ContactPage() {
   const { t } = useI18n();
+  const settings = useSettings();
+
+  // Owner-editable settings (DB) take precedence over static config.
+  const c = {
+    telegram: settings?.telegram || CONTACTS.telegram,
+    whatsapp: settings?.whatsapp || CONTACTS.whatsapp,
+    email: settings?.email || CONTACTS.email,
+    phone: settings?.phone || CONTACTS.phone,
+    hours: settings?.hours || CONTACTS.hours,
+  };
 
   const open = (url: string, telegram = false) => {
     haptic.tap();
@@ -29,26 +40,26 @@ function ContactPage() {
     {
       icon: Send,
       label: "Telegram",
-      value: CONTACTS.telegram,
-      onClick: () => open(CONTACTS.telegram, true),
+      value: c.telegram,
+      onClick: () => open(c.telegram, true),
     },
     {
       icon: MessageCircle,
       label: "WhatsApp",
-      value: CONTACTS.whatsapp,
-      onClick: () => open(CONTACTS.whatsapp),
+      value: c.whatsapp,
+      onClick: () => open(c.whatsapp),
     },
     {
       icon: Mail,
       label: "Email",
-      value: CONTACTS.email,
-      onClick: () => open(`mailto:${CONTACTS.email}`),
+      value: c.email,
+      onClick: () => open(`mailto:${c.email}`),
     },
     {
       icon: Phone,
       label: t("form.method"),
-      value: CONTACTS.phone,
-      onClick: () => open(`tel:${CONTACTS.phone}`),
+      value: c.phone,
+      onClick: () => open(`tel:${c.phone}`),
     },
   ];
 
@@ -89,7 +100,7 @@ function ContactPage() {
               ))}
             </div>
             <p className="mt-4 inline-flex items-center gap-2 text-[11px] text-ivory/50">
-              <Clock className="w-3.5 h-3.5 text-gold" /> {t("contact.hours")}: {CONTACTS.hours}
+              <Clock className="w-3.5 h-3.5 text-gold" /> {t("contact.hours")}: {c.hours}
             </p>
           </div>
         </div>

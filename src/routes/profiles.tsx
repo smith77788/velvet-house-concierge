@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { filterProfiles } from "@/lib/profiles";
+import { useCatalog } from "@/lib/useCatalog";
 import { ProfileCard } from "@/components/site/ProfileCard";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { CITIES, LANGUAGES } from "@/lib/cities";
@@ -23,9 +24,10 @@ function ProfilesPage() {
   const [travel, setTravel] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
+  const { profiles: all, isLoading } = useCatalog();
   const profiles = useMemo(
-    () => filterProfiles({ search, city, language, availability, travel }),
-    [search, city, language, availability, travel],
+    () => filterProfiles(all, { search, city, language, availability, travel }),
+    [all, search, city, language, availability, travel],
   );
 
   const reset = () => {
@@ -124,7 +126,13 @@ function ProfilesPage() {
             </button>
           </div>
 
-          {profiles.length === 0 ? (
+          {isLoading && profiles.length === 0 ? (
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="aspect-[3/4] bg-card animate-pulse gold-border" />
+              ))}
+            </div>
+          ) : profiles.length === 0 ? (
             <div className="py-16 text-center">
               <div className="serif text-2xl text-ivory mb-3">{t("catalog.empty.title")}</div>
               <p className="text-sm text-ivory/60 mb-6">{t("catalog.empty.lede")}</p>

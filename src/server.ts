@@ -2,6 +2,16 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { serveUpload } from "./server/uploads";
+import { startBot } from "./bot";
+
+// Start the Telegram bot alongside the web server (single Railway service).
+// No-op when BOT_TOKEN is unset. Guarded so a failure never breaks HTTP serving.
+try {
+  startBot();
+} catch (e) {
+  console.error("startBot failed:", e);
+}
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -69,6 +79,10 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      const url = new URL(request.url);
+      if (url.pathname.startsWith("/uploads/")) {
+        return await serveUpload(url.pathname);
+      }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);

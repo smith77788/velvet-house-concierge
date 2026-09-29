@@ -1,0 +1,76 @@
+import { createServerFn } from "@tanstack/react-start";
+import { PLACEHOLDER_PROFILES, type ProfileRow } from "./profiles";
+import {
+  dbAvailable,
+  listProfiles,
+  listPhotosFor,
+  getSettings,
+  type DBProfile,
+  type DBPhoto,
+} from "@/server/db";
+
+export const uploadUrl = (fileName: string) => `/uploads/${fileName}`;
+
+function mapProfile(p: DBProfile, photos: DBPhoto[]): ProfileRow {
+  const gallery = photos
+    .filter((ph) => ph.profile_id === p.id)
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((ph) => uploadUrl(ph.file_name));
+  return {
+    id: p.id,
+    name: p.name,
+    age: p.age,
+    citySlug: p.city_slug,
+    languages: p.languages ?? [],
+    interests: p.interests ?? [],
+    shortIntro: p.short_intro ?? "",
+    bio: p.bio ?? "",
+    heightCm: p.height_cm ?? null,
+    availability: p.availability,
+    travelAvailable: p.travel_available,
+    featured: p.featured,
+    heroImageUrl: gallery[0] ?? null,
+    gallery,
+  };
+}
+
+/** Public catalogue (published profiles). Falls back to placeholders. */
+export const fetchCatalog = createServerFn({ method: "GET" }).handler(async (): Promise<ProfileRow[]> => {
+  if (!dbAvailable()) return PLACEHOLDER_PROFILES;
+  try {
+    const profiles = await listProfiles({ onlyPublished: true });
+    if (profiles.length === 0) return PLACEHOLDER_PROFILES;
+    const photos = await listPhotosFor(profiles.map((p) => p.id));
+    return profiles.map((p) => mapProfile(p, photos));
+  } catch (e) {
+    console.error("fetchCatalog failed:", e);
+    return PLACEHOLDER_PROFILES;
+  }
+});
+
+export type PublicSettings = {
+  telegram: string;
+  whatsapp: string;
+  email: string;
+  phone: string;
+  hours: string;
+};
+
+/** Public contact settings (owner-editable via admin). Empty when unset. */
+export const fetchSettings = createServerFn({ method: "GET" }).handler(async (): Promise<PublicSettings> => {
+  const empty: PublicSettings = { telegram: "", whatsapp: "", email: "", phone: "", hours: "" };
+  if (!dbAvailable()) return empty;
+  try {
+    const s = await getSettings();
+    return {
+      telegram: s.telegram ?? "",
+      whatsapp: s.whatsapp ?? "",
+      email: s.email ?? "",
+      phone: s.phone ?? "",
+      hours: s.hours ?? "",
+    };
+  } catch (e) {
+    console.error("fetchSettings failed:", e);
+    return empty;
+  }
+});
