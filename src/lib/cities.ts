@@ -1,27 +1,147 @@
-export const NL_CITIES = [
-  "Амстердам",
-  "Роттердам",
-  "Гаага",
-  "Утрехт",
-  "Эйндховен",
-  "Гронинген",
-  "Маастрихт",
-  "Тилбург",
-] as const;
+// Geography model — Russia + UAE, built to scale (add an entry to grow coverage).
+// City copy is descriptive context only; no invented statistics or claims.
+
+export type Country = "RU" | "AE";
+
+export type City = {
+  slug: string;
+  ru: string;
+  en: string;
+  country: Country;
+  /** genitive / prepositional forms for natural Russian headings ("в Москве") */
+  ruIn: string;
+  timezone: string;
+  /** unique short intro per city — avoids duplicate SEO content */
+  introRu: string;
+  introEn: string;
+};
+
+export const COUNTRIES: Record<Country, { ru: string; en: string }> = {
+  RU: { ru: "Россия", en: "Russia" },
+  AE: { ru: "ОАЭ", en: "UAE" },
+};
+
+export const CITIES: City[] = [
+  {
+    slug: "moscow",
+    ru: "Москва",
+    en: "Moscow",
+    country: "RU",
+    ruIn: "в Москве",
+    timezone: "GMT+3",
+    introRu:
+      "Столичный ритм, закрытые рестораны и деловые вечера — сопровождение в Москве для тех, кто ценит безупречный тон и полную приватность.",
+    introEn:
+      "The capital's tempo, private dining and business evenings — companionship in Moscow for those who value impeccable manners and full discretion.",
+  },
+  {
+    slug: "saint-petersburg",
+    ru: "Санкт-Петербург",
+    en: "Saint Petersburg",
+    country: "RU",
+    ruIn: "в Санкт-Петербурге",
+    timezone: "GMT+3",
+    introRu:
+      "Северная столица с её театрами, набережными и особой эстетикой — сопровождение в Санкт-Петербурге для утончённых сценариев.",
+    introEn:
+      "The northern capital of theatres, embankments and its own aesthetic — companionship in Saint Petersburg for refined occasions.",
+  },
+  {
+    slug: "sochi",
+    ru: "Сочи",
+    en: "Sochi",
+    country: "RU",
+    ruIn: "в Сочи",
+    timezone: "GMT+3",
+    introRu:
+      "Море, курортные вечера и приватные резиденции — сопровождение в Сочи для отдыха в высоком стиле.",
+    introEn:
+      "The sea, resort evenings and private residences — companionship in Sochi for leisure in high style.",
+  },
+  {
+    slug: "ekaterinburg",
+    ru: "Екатеринбург",
+    en: "Ekaterinburg",
+    country: "RU",
+    ruIn: "в Екатеринбурге",
+    timezone: "GMT+5",
+    introRu:
+      "Деловой центр Урала — сопровождение в Екатеринбурге для бизнес-визитов и светских мероприятий.",
+    introEn:
+      "The business heart of the Urals — companionship in Ekaterinburg for corporate visits and social events.",
+  },
+  {
+    slug: "kazan",
+    ru: "Казань",
+    en: "Kazan",
+    country: "RU",
+    ruIn: "в Казани",
+    timezone: "GMT+3",
+    introRu:
+      "Город с характером и гастрономией — сопровождение в Казани для визитов, форумов и приватных вечеров.",
+    introEn:
+      "A city of character and cuisine — companionship in Kazan for visits, forums and private evenings.",
+  },
+  {
+    slug: "novosibirsk",
+    ru: "Новосибирск",
+    en: "Novosibirsk",
+    country: "RU",
+    ruIn: "в Новосибирске",
+    timezone: "GMT+7",
+    introRu:
+      "Крупнейший центр Сибири — сопровождение в Новосибирске для деловых поездок и мероприятий.",
+    introEn: "Siberia's largest hub — companionship in Novosibirsk for business trips and events.",
+  },
+  {
+    slug: "dubai",
+    ru: "Дубай",
+    en: "Dubai",
+    country: "AE",
+    ruIn: "в Дубае",
+    timezone: "GMT+4",
+    introRu:
+      "Международный курорт и деловая столица залива — сопровождение в Дубае для поездок, ужинов и яхт-вечеров на высшем уровне.",
+    introEn:
+      "An international resort and Gulf business capital — companionship in Dubai for travel, fine dining and yacht evenings at the highest level.",
+  },
+  {
+    slug: "abu-dhabi",
+    ru: "Абу-Даби",
+    en: "Abu Dhabi",
+    country: "AE",
+    ruIn: "в Абу-Даби",
+    timezone: "GMT+4",
+    introRu:
+      "Столица ОАЭ с приватной роскошью и культурной программой — сопровождение в Абу-Даби для взыскательных сценариев.",
+    introEn:
+      "The UAE capital of private luxury and culture — companionship in Abu Dhabi for the most discerning occasions.",
+  },
+];
+
+export const getCity = (slug: string): City | undefined => CITIES.find((c) => c.slug === slug);
+
+export const cityBySlug = (): Record<string, City> =>
+  Object.fromEntries(CITIES.map((c) => [c.slug, c]));
+
+/** Plain name list (Russian) for select inputs / filters. */
+export const CITY_NAMES = CITIES.map((c) => c.ru);
 
 export const LANGUAGES = [
   "Русский",
   "Английский",
-  "Голландский",
-  "Немецкий",
+  "Арабский",
   "Французский",
   "Итальянский",
   "Испанский",
-  "Португальский",
+  "Немецкий",
 ] as const;
 
-export const AVAILABILITY_LABELS: Record<string, { label: string; tone: string }> = {
-  available: { label: "Свободна", tone: "text-emerald-400 border-emerald-400/40" },
-  limited: { label: "Ограниченно", tone: "text-amber-400 border-amber-400/40" },
-  unavailable: { label: "Занята", tone: "text-rose-400/80 border-rose-400/40" },
+export type Availability = "available" | "limited" | "unavailable";
+
+/** Visual tone per availability; human labels come from the i18n dictionary. */
+export const AVAILABILITY_TONE: Record<Availability, string> = {
+  available: "text-emerald-400 border-emerald-400/40",
+  limited: "text-amber-400 border-amber-400/40",
+  unavailable: "text-rose-400/80 border-rose-400/40",
 };

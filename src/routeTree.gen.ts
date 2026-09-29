@@ -9,99 +9,170 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as ProfilesRouteImport } from './routes/profiles'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as ProfilesIdRouteImport } from './routes/profiles.$id'
+import { Route as AboutRouteImport } from './routes/about'
+import { Route as CitiesRouteImport } from './routes/cities'
+import { Route as ContactRouteImport } from './routes/contact'
+import { Route as FaqRouteImport } from './routes/faq'
+import { Route as LegalRouteImport } from './routes/legal'
+import { Route as ProfilesRouteImport } from './routes/profiles'
+import { Route as ServicesRouteImport } from './routes/services'
 import { Route as BookProfileIdRouteImport } from './routes/book.$profileId'
-import { Route as BookProfileIdPayRouteImport } from './routes/book.$profileId.pay'
+import { Route as CitiesSlugRouteImport } from './routes/cities.$slug'
+import { Route as ProfilesIdRouteImport } from './routes/profiles.$id'
 
-const ProfilesRoute = ProfilesRouteImport.update({
-  id: '/profiles',
-  path: '/profiles',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ProfilesIdRoute = ProfilesIdRouteImport.update({
-  id: '/$id',
-  path: '/$id',
-  getParentRoute: () => ProfilesRoute,
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CitiesRoute = CitiesRouteImport.update({
+  id: '/cities',
+  path: '/cities',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ContactRoute = ContactRouteImport.update({
+  id: '/contact',
+  path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FaqRoute = FaqRouteImport.update({
+  id: '/faq',
+  path: '/faq',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LegalRoute = LegalRouteImport.update({
+  id: '/legal',
+  path: '/legal',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfilesRoute = ProfilesRouteImport.update({
+  id: '/profiles',
+  path: '/profiles',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ServicesRoute = ServicesRouteImport.update({
+  id: '/services',
+  path: '/services',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const BookProfileIdRoute = BookProfileIdRouteImport.update({
   id: '/book/$profileId',
   path: '/book/$profileId',
   getParentRoute: () => rootRouteImport,
 } as any)
-const BookProfileIdPayRoute = BookProfileIdPayRouteImport.update({
-  id: '/pay',
-  path: '/pay',
-  getParentRoute: () => BookProfileIdRoute,
+const CitiesSlugRoute = CitiesSlugRouteImport.update({
+  id: '/$slug',
+  path: '/$slug',
+  getParentRoute: () => CitiesRoute,
+} as any)
+const ProfilesIdRoute = ProfilesIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => ProfilesRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/cities': typeof CitiesRouteWithChildren
+  '/contact': typeof ContactRoute
+  '/faq': typeof FaqRoute
+  '/legal': typeof LegalRoute
   '/profiles': typeof ProfilesRouteWithChildren
-  '/book/$profileId': typeof BookProfileIdRouteWithChildren
+  '/services': typeof ServicesRoute
+  '/book/$profileId': typeof BookProfileIdRoute
+  '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
-  '/book/$profileId/pay': typeof BookProfileIdPayRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/cities': typeof CitiesRouteWithChildren
+  '/contact': typeof ContactRoute
+  '/faq': typeof FaqRoute
+  '/legal': typeof LegalRoute
   '/profiles': typeof ProfilesRouteWithChildren
-  '/book/$profileId': typeof BookProfileIdRouteWithChildren
+  '/services': typeof ServicesRoute
+  '/book/$profileId': typeof BookProfileIdRoute
+  '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
-  '/book/$profileId/pay': typeof BookProfileIdPayRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/cities': typeof CitiesRouteWithChildren
+  '/contact': typeof ContactRoute
+  '/faq': typeof FaqRoute
+  '/legal': typeof LegalRoute
   '/profiles': typeof ProfilesRouteWithChildren
-  '/book/$profileId': typeof BookProfileIdRouteWithChildren
+  '/services': typeof ServicesRoute
+  '/book/$profileId': typeof BookProfileIdRoute
+  '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
-  '/book/$profileId/pay': typeof BookProfileIdPayRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/about'
+    | '/cities'
+    | '/contact'
+    | '/faq'
+    | '/legal'
     | '/profiles'
+    | '/services'
     | '/book/$profileId'
+    | '/cities/$slug'
     | '/profiles/$id'
-    | '/book/$profileId/pay'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/about'
+    | '/cities'
+    | '/contact'
+    | '/faq'
+    | '/legal'
     | '/profiles'
+    | '/services'
     | '/book/$profileId'
+    | '/cities/$slug'
     | '/profiles/$id'
-    | '/book/$profileId/pay'
   id:
     | '__root__'
     | '/'
+    | '/about'
+    | '/cities'
+    | '/contact'
+    | '/faq'
+    | '/legal'
     | '/profiles'
+    | '/services'
     | '/book/$profileId'
+    | '/cities/$slug'
     | '/profiles/$id'
-    | '/book/$profileId/pay'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AboutRoute: typeof AboutRoute
+  CitiesRoute: typeof CitiesRouteWithChildren
+  ContactRoute: typeof ContactRoute
+  FaqRoute: typeof FaqRoute
+  LegalRoute: typeof LegalRoute
   ProfilesRoute: typeof ProfilesRouteWithChildren
-  BookProfileIdRoute: typeof BookProfileIdRouteWithChildren
+  ServicesRoute: typeof ServicesRoute
+  BookProfileIdRoute: typeof BookProfileIdRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/profiles': {
-      id: '/profiles'
-      path: '/profiles'
-      fullPath: '/profiles'
-      preLoaderRoute: typeof ProfilesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/': {
       id: '/'
       path: '/'
@@ -109,12 +180,54 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/profiles/$id': {
-      id: '/profiles/$id'
-      path: '/$id'
-      fullPath: '/profiles/$id'
-      preLoaderRoute: typeof ProfilesIdRouteImport
-      parentRoute: typeof ProfilesRoute
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cities': {
+      id: '/cities'
+      path: '/cities'
+      fullPath: '/cities'
+      preLoaderRoute: typeof CitiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/contact': {
+      id: '/contact'
+      path: '/contact'
+      fullPath: '/contact'
+      preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/faq': {
+      id: '/faq'
+      path: '/faq'
+      fullPath: '/faq'
+      preLoaderRoute: typeof FaqRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/legal': {
+      id: '/legal'
+      path: '/legal'
+      fullPath: '/legal'
+      preLoaderRoute: typeof LegalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/profiles': {
+      id: '/profiles'
+      path: '/profiles'
+      fullPath: '/profiles'
+      preLoaderRoute: typeof ProfilesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/services': {
+      id: '/services'
+      path: '/services'
+      fullPath: '/services'
+      preLoaderRoute: typeof ServicesRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/book/$profileId': {
       id: '/book/$profileId'
@@ -123,15 +236,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BookProfileIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/book/$profileId/pay': {
-      id: '/book/$profileId/pay'
-      path: '/pay'
-      fullPath: '/book/$profileId/pay'
-      preLoaderRoute: typeof BookProfileIdPayRouteImport
-      parentRoute: typeof BookProfileIdRoute
+    '/cities/$slug': {
+      id: '/cities/$slug'
+      path: '/$slug'
+      fullPath: '/cities/$slug'
+      preLoaderRoute: typeof CitiesSlugRouteImport
+      parentRoute: typeof CitiesRoute
+    }
+    '/profiles/$id': {
+      id: '/profiles/$id'
+      path: '/$id'
+      fullPath: '/profiles/$id'
+      preLoaderRoute: typeof ProfilesIdRouteImport
+      parentRoute: typeof ProfilesRoute
     }
   }
 }
+
+interface CitiesRouteChildren {
+  CitiesSlugRoute: typeof CitiesSlugRoute
+}
+
+const CitiesRouteChildren: CitiesRouteChildren = {
+  CitiesSlugRoute: CitiesSlugRoute,
+}
+
+const CitiesRouteWithChildren =
+  CitiesRoute._addFileChildren(CitiesRouteChildren)
 
 interface ProfilesRouteChildren {
   ProfilesIdRoute: typeof ProfilesIdRoute
@@ -145,23 +276,27 @@ const ProfilesRouteWithChildren = ProfilesRoute._addFileChildren(
   ProfilesRouteChildren,
 )
 
-interface BookProfileIdRouteChildren {
-  BookProfileIdPayRoute: typeof BookProfileIdPayRoute
-}
-
-const BookProfileIdRouteChildren: BookProfileIdRouteChildren = {
-  BookProfileIdPayRoute: BookProfileIdPayRoute,
-}
-
-const BookProfileIdRouteWithChildren = BookProfileIdRoute._addFileChildren(
-  BookProfileIdRouteChildren,
-)
-
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AboutRoute: AboutRoute,
+  CitiesRoute: CitiesRouteWithChildren,
+  ContactRoute: ContactRoute,
+  FaqRoute: FaqRoute,
+  LegalRoute: LegalRoute,
   ProfilesRoute: ProfilesRouteWithChildren,
-  BookProfileIdRoute: BookProfileIdRouteWithChildren,
+  ServicesRoute: ServicesRoute,
+  BookProfileIdRoute: BookProfileIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}
