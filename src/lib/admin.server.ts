@@ -85,9 +85,19 @@ export const adminSetSettings = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
-    const allowed = ["telegram", "whatsapp", "email", "phone", "hours"];
     for (const [k, v] of Object.entries(data.values)) {
-      if (allowed.includes(k)) await setSetting(k, v);
+      if ((SETTING_KEYS as readonly string[]).includes(k)) await setSetting(k, v);
     }
     return { ok: true as const };
   });
+
+// All owner-editable settings keys (contacts + moderation/source controls).
+export const SETTING_KEYS = [
+  "telegram",
+  "whatsapp",
+  "email",
+  "phone",
+  "hours",
+  "auto_publish", // "1" publish forwarded profiles immediately, "0" save as draft
+  "source_channel", // if set, bot accepts profile forwards only from this channel
+] as const;

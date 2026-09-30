@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import type { Message } from "grammy/types";
 import { parseProfileCaption, type ParsedProfile } from "./parser";
@@ -93,6 +94,25 @@ async function handleProfilePost(ctx: any, messages: Message[]) {
     return;
   }
 
+  const settings = await getSettings();
+
+  // Optional: accept profile posts only when forwarded from the configured channel.
+  const src = (settings.source_channel || "").trim().replace(/^@/, "").toLowerCase();
+  if (src) {
+    const origin = (messages[0] as any).forward_origin;
+    const chat = origin?.chat;
+    const candidates = [chat?.username?.toLowerCase(), String(chat?.id ?? ""), chat?.title?.toLowerCase()].filter(Boolean);
+    if (!candidates.includes(src)) {
+      await ctx.reply(
+        `Принимаю анкеты только пересылкой из канала @${esc(src)}. Перешлите пост оттуда.`,
+        { parse_mode: "HTML" },
+      );
+      return;
+    }
+  }
+
+  const status: "draft" | "published" = settings.auto_publish === "0" ? "draft" : "published";
+
   if (missing.length) {
     await ctx.reply(
       `⚠️ Не хватает полей: <b>${esc(missing.join(", "))}</b>.\n` +
@@ -116,7 +136,7 @@ async function handleProfilePost(ctx: any, messages: Message[]) {
       availability: data.availability,
       travel_available: data.travelAvailable,
       featured: data.featured,
-      status: "published",
+      status,
       source_message_id: messages[0]?.message_id ?? null,
     });
 
@@ -133,6 +153,7 @@ async function handleProfilePost(ctx: any, messages: Message[]) {
     if (WEBAPP_URL) kb.webApp("Открыть в приложении", `${WEBAPP_URL}/profiles/${id}`);
     await ctx.reply(
       `✅ Анкета сохранена: <b>${esc(data.name)}</b> (${data.age}), фото: ${saved}.\n` +
+        `Статус: ${status === "published" ? "опубликована" : "черновик — /show " + id.slice(0, 8)}\n` +
         `ID: <code>${id}</code>\n` +
         `Команды: /list · /hide ${id.slice(0, 8)} · /feature ${id.slice(0, 8)} · /delete ${id.slice(0, 8)}`,
       { parse_mode: "HTML", reply_markup: kb.inline_keyboard.length ? kb : undefined },
@@ -261,9 +282,19 @@ export function startBot(): void {
     if (!isAdmin(ctx.from?.id)) return;
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const s = await getSettings();
-    const keys = ["telegram", "whatsapp", "email", "phone", "hours"];
+    const contact = ["telegram", "whatsapp", "email", "phone", "hours"];
     await ctx.reply(
-      ["<b>Контакты</b>", ...keys.map((k) => `${k}: ${esc(s[k] || "—")}`), "", "Изменить: /set &lt;ключ&gt; &lt;значение&gt;"].join("\n"),
+      [
+        "<b>Контакты</b>",
+        ...contact.map((k) => `${k}: ${esc(s[k] || "—")}`),
+        "",
+        "<b>Настройки</b>",
+        `auto_publish: ${s.auto_publish === "0" ? "0 (черновик)" : "1 (сразу публиковать)"}`,
+        `source_channel: ${esc(s.source_channel || "— (любой источник)")}`,
+        "",
+        "Изменить: /set &lt;ключ&gt; &lt;значение&gt;",
+        "Напр.: /set auto_publish 0 · /set source_channel @mychannel",
+      ].join("\n"),
       { parse_mode: "HTML" },
     );
   });
@@ -276,7 +307,7 @@ export function startBot(): void {
     if (sp < 0) return ctx.reply("Формат: /set <ключ> <значение>");
     const key = arg.slice(0, sp).trim().toLowerCase();
     const value = arg.slice(sp + 1).trim();
-    const allowed = ["telegram", "whatsapp", "email", "phone", "hours"];
+    const allowed = ["telegram", "whatsapp", "email", "phone", "hours", "auto_publish", "source_channel"];
     if (!allowed.includes(key)) return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
     await setSetting(key, value);
     await ctx.reply(`✅ ${key} = ${esc(value)}`);

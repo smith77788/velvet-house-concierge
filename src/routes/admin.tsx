@@ -286,6 +286,8 @@ function SettingsAdmin() {
     email: data?.email ?? "",
     phone: data?.phone ?? "",
     hours: data?.hours ?? "",
+    auto_publish: data?.auto_publish ?? "1",
+    source_channel: data?.source_channel ?? "",
   };
 
   const save = useMutation({
@@ -321,6 +323,32 @@ function SettingsAdmin() {
           />
         </div>
       ))}
+
+      <div className="pt-2 border-t border-gold/10">
+        <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">
+          Публикация анкет из бота
+        </label>
+        <select
+          className={inp}
+          value={values.auto_publish ?? "1"}
+          onChange={(e) => setForm({ ...values, auto_publish: e.target.value })}
+        >
+          <option value="1">Публиковать сразу</option>
+          <option value="0">Сохранять черновиком (модерация)</option>
+        </select>
+      </div>
+      <div>
+        <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">
+          Канал-источник (необязательно)
+        </label>
+        <input
+          className={inp}
+          value={values.source_channel ?? ""}
+          placeholder="@mychannel — принимать пересылки только отсюда"
+          onChange={(e) => setForm({ ...values, source_channel: e.target.value })}
+        />
+      </div>
+
       <button
         onClick={() => { haptic.tap(); save.mutate(); }}
         disabled={save.isPending}
