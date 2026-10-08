@@ -5,8 +5,16 @@ import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton } from "@/lib/telegram";
+import { seo } from "@/lib/site";
 
 export const Route = createFileRoute("/about")({
+  head: () =>
+    seo({
+      title: "О компании",
+      description:
+        "Velvet House — частное агентство премиального сопровождения и lifestyle-консьержа. Приватность, вкус и надёжная организация на каждом этапе.",
+      path: "/about",
+    }),
   component: AboutPage,
 });
 

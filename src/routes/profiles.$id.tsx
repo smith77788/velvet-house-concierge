@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
-import { MapPin, Plane, Ruler } from "lucide-react";
+import { MapPin, Plane, Ruler, Star } from "lucide-react";
 import { useMemo } from "react";
 import { getProfile, filterProfiles } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
@@ -8,8 +8,16 @@ import { AVAILABILITY_TONE, getCity, COUNTRIES } from "@/lib/cities";
 import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton, useMainButton, haptic } from "@/lib/telegram";
+import { seo } from "@/lib/site";
 
 export const Route = createFileRoute("/profiles/$id")({
+  head: ({ params }) =>
+    seo({
+      title: "Анкета сопровождения",
+      description:
+        "Анкета сопровождения Velvet House. Условия и стоимость — по запросу у консьержа. Сервис доступен только совершеннолетним (18+).",
+      path: `/profiles/${params.id}`,
+    }),
   component: ProfileDetail,
 });
 
@@ -89,8 +97,11 @@ function ProfileDetail() {
                 {t(`avail.${profile.availability}` as const)}
               </span>
               {profile.featured && (
-                <span className="text-[10px] uppercase tracking-[0.2em] px-3 py-1 bg-gold text-onyx">
-                  ★
+                <span
+                  className="inline-flex items-center px-3 py-1 bg-gold text-onyx"
+                  aria-label={t("home.featured.eyebrow")}
+                >
+                  <Star className="w-3 h-3 fill-current" aria-hidden="true" />
                 </span>
               )}
             </div>
@@ -129,7 +140,7 @@ function ProfileDetail() {
               )}
               {profile.heightCm && (
                 <span className="inline-flex items-center gap-1.5 text-ivory/50">
-                  <Ruler className="w-3.5 h-3.5" /> {profile.heightCm} см
+                  <Ruler className="w-3.5 h-3.5" /> {profile.heightCm} {locale === "ru" ? "см" : "cm"}
                 </span>
               )}
             </div>

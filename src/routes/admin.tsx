@@ -16,6 +16,12 @@ import { CITIES } from "@/lib/cities";
 import { tg, useBackButton, haptic } from "@/lib/telegram";
 
 export const Route = createFileRoute("/admin")({
+  head: () => ({
+    meta: [
+      { title: "Admin — Velvet House" },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+  }),
   component: AdminPage,
 });
 

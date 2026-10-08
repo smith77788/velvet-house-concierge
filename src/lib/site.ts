@@ -41,3 +41,60 @@ export const LOCALES: { code: LocaleCode; label: string; dir: "ltr" | "rtl" }[] 
 ];
 
 export const DEFAULT_LOCALE: LocaleCode = "ru";
+
+/**
+ * Absolute URL for a given path, used by canonical tags, the sitemap and OG.
+ * Always returns a trailing-slash-free absolute URL.
+ */
+export const absoluteUrl = (path = "/"): string => {
+  const clean = path === "/" ? "" : `/${path.replace(/^\/+|\/+$/g, "")}`;
+  return `${SITE_URL}${clean}`;
+};
+
+type SeoInput = {
+  /** Page title without the brand suffix (the suffix is added automatically). */
+  title: string;
+  description: string;
+  /** Route path, e.g. "/profiles" or "/cities/moscow". Powers canonical + og:url. */
+  path?: string;
+  /** Absolute image URL for social cards; falls back to the brand OG image. */
+  image?: string;
+  /** Set true on pages that should not be indexed (e.g. booking funnel, admin). */
+  noindex?: boolean;
+};
+
+/**
+ * Builds the `head()` payload (meta + canonical link) for a route.
+ * Metadata is authored in the default locale (RU) to match SSR output and the
+ * served `<html lang>`. Nothing here is an invented factual claim.
+ */
+export function seo({ title, description, path = "/", image, noindex }: SeoInput) {
+  const fullTitle = title.includes(BRAND.name) ? title : `${title} — ${BRAND.name}`;
+  const url = absoluteUrl(path);
+  const ogImage = image ?? absoluteUrl("/og.jpg");
+
+  const meta: Array<Record<string, string>> = [
+    { title: fullTitle },
+    { name: "description", content: description },
+    // Open Graph
+    { property: "og:type", content: "website" },
+    { property: "og:site_name", content: BRAND.name },
+    { property: "og:locale", content: "ru_RU" },
+    { property: "og:title", content: fullTitle },
+    { property: "og:description", content: description },
+    { property: "og:url", content: url },
+    { property: "og:image", content: ogImage },
+    // Twitter / X
+    { name: "twitter:card", content: "summary_large_image" },
+    { name: "twitter:title", content: fullTitle },
+    { name: "twitter:description", content: description },
+    { name: "twitter:image", content: ogImage },
+  ];
+
+  if (noindex) meta.push({ name: "robots", content: "noindex, nofollow" });
+
+  return {
+    meta,
+    links: [{ rel: "canonical", href: url }],
+  };
+}

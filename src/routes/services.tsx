@@ -1,13 +1,21 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { motion } from "framer-motion";
-import { Wine, Briefcase, Plane, Moon, Sparkles, Gem, ArrowRight } from "lucide-react";
+import { Wine, Briefcase, Plane, Users, Sparkles, Gem, ArrowRight } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { haptic } from "@/lib/telegram";
+import { seo } from "@/lib/site";
 
 export const Route = createFileRoute("/services")({
+  head: () =>
+    seo({
+      title: "Услуги и форматы сопровождения",
+      description:
+        "Светское и деловое сопровождение, поездки, частные приёмы и lifestyle-консьерж. Форматы описывают возможные сценарии; условия согласовываются индивидуально.",
+      path: "/services",
+    }),
   component: ServicesPage,
 });
 
@@ -17,7 +25,7 @@ function ServicesPage() {
     { icon: Wine, title: "services.1.title", desc: "services.1.desc" },
     { icon: Briefcase, title: "services.2.title", desc: "services.2.desc" },
     { icon: Plane, title: "services.3.title", desc: "services.3.desc" },
-    { icon: Moon, title: "services.4.title", desc: "services.4.desc" },
+    { icon: Users, title: "services.4.title", desc: "services.4.desc" },
     { icon: Sparkles, title: "services.5.title", desc: "services.5.desc" },
     { icon: Gem, title: "services.6.title", desc: "services.6.desc" },
   ];

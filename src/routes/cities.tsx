@@ -8,8 +8,16 @@ import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
+import { seo } from "@/lib/site";
 
 export const Route = createFileRoute("/cities")({
+  head: () =>
+    seo({
+      title: "Города присутствия",
+      description:
+        "География Velvet House: Москва, Санкт-Петербург, Сочи, Екатеринбург, Казань, Новосибирск, Дубай и Абу-Даби. Выберите город, чтобы узнать формат сопровождения.",
+      path: "/cities",
+    }),
   component: CitiesPage,
 });
 

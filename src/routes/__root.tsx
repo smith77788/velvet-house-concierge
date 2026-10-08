@@ -14,7 +14,21 @@ import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
 import { I18nProvider } from "@/lib/i18n";
 import { initTelegram } from "@/lib/telegram";
-import { BRAND } from "@/lib/site";
+import { BRAND, SITE_URL, absoluteUrl } from "@/lib/site";
+import { CITIES, COUNTRIES } from "@/lib/cities";
+
+// Organization structured data. Built only from real, non-fabricated values
+// (name, URL, description, the cities actually served). No invented facts.
+const ORG_JSONLD = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: BRAND.name,
+  url: SITE_URL,
+  description: BRAND.taglineRu,
+  areaServed: [
+    ...new Set(CITIES.map((c) => COUNTRIES[c.country].en)),
+  ].map((country) => ({ "@type": "Country", name: country })),
+});
 
 import appCss from "../styles.css?url";
 
@@ -66,8 +80,22 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         name: "viewport",
         content: "width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover",
       },
-      { title: `${BRAND.name} — агентство сопровождения` },
+      { title: `${BRAND.name} — частное агентство сопровождения` },
+      {
+        name: "description",
+        content: BRAND.taglineRu,
+      },
       { name: "theme-color", content: "#0a0a0b" },
+      { name: "format-detection", content: "telephone=no" },
+      // Open Graph / social defaults — overridden per route by seo().
+      { property: "og:type", content: "website" },
+      { property: "og:site_name", content: BRAND.name },
+      { property: "og:locale", content: "ru_RU" },
+      { property: "og:title", content: `${BRAND.name} — частное агентство сопровождения` },
+      { property: "og:description", content: BRAND.taglineRu },
+      { property: "og:url", content: SITE_URL },
+      { property: "og:image", content: absoluteUrl("/og.jpg") },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
@@ -78,7 +106,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Playfair+Display:wght@400;500;600;700&display=swap",
       },
     ],
-    scripts: [{ src: "https://telegram.org/js/telegram-web-app.js" }],
+    scripts: [
+      { src: "https://telegram.org/js/telegram-web-app.js" },
+      { type: "application/ld+json", children: ORG_JSONLD },
+    ],
   }),
   shellComponent: RootShell,
   component: RootComponent,

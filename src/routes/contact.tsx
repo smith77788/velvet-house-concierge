@@ -7,8 +7,16 @@ import { CONTACTS } from "@/lib/site";
 import { useI18n } from "@/lib/i18n";
 import { useSettings } from "@/lib/useCatalog";
 import { tg, haptic } from "@/lib/telegram";
+import { seo } from "@/lib/site";
 
 export const Route = createFileRoute("/contact")({
+  head: () =>
+    seo({
+      title: "Контакты и частный запрос",
+      description:
+        "Оставьте частный запрос — консьерж Velvet House свяжется с вами по выбранному каналу. Регистрация не требуется, данные передаются по защищённому каналу.",
+      path: "/contact",
+    }),
   component: ContactPage,
 });
 

@@ -78,9 +78,9 @@ export const CITIES: City[] = [
     ruIn: "в Казани",
     timezone: "GMT+3",
     introRu:
-      "Город с характером и гастрономией — сопровождение в Казани для визитов, форумов и приватных вечеров.",
+      "Город с характером и гастрономией — сопровождение в Казани для визитов, форумов и культурной программы.",
     introEn:
-      "A city of character and cuisine — companionship in Kazan for visits, forums and private evenings.",
+      "A city of character and cuisine — companionship in Kazan for visits, forums and a cultural programme.",
   },
   {
     slug: "novosibirsk",

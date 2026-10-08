@@ -3,8 +3,16 @@ import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton } from "@/lib/telegram";
+import { seo } from "@/lib/site";
 
 export const Route = createFileRoute("/legal")({
+  head: () =>
+    seo({
+      title: "Правовая информация",
+      description:
+        "Политика конфиденциальности и условия использования сервиса Velvet House. Сервис доступен только совершеннолетним (18+).",
+      path: "/legal",
+    }),
   component: LegalPage,
 });
 

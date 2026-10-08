@@ -348,15 +348,58 @@ export function startBot(): void {
 
   bot.catch((err) => {
     const e = err.error;
-    if (e instanceof GrammyError) console.error("[bot] API error:", e.description);
-    else if (e instanceof HttpError) console.error("[bot] network error:", e);
-    else console.error("[bot] error:", e);
+    if (e instanceof GrammyError) {
+      console.error(`[bot] API error (${e.error_code}):`, e.description);
+      // 409 Conflict surfaces here (not as a bot.start() rejection) when the
+      // getUpdates loop collides with another consumer of this token.
+      if (e.error_code === 409) {
+        console.error(
+          "[bot] 409 Conflict — another process is polling this BOT_TOKEN. " +
+            "Run exactly ONE replica (Railway: set replicas = 1) and make sure " +
+            "no webhook is set for this token.",
+        );
+      }
+    } else if (e instanceof HttpError) {
+      console.error("[bot] network error:", e);
+    } else {
+      console.error("[bot] handler error:", e);
+    }
   });
 
-  bot.start({
-    drop_pending_updates: true,
-    onStart: (info) => console.log(`[bot] @${info.username} started (long polling).`),
-  });
+  // bot.start() resolves only once polling STOPS, so it must not be awaited
+  // here. Run the pre-flight + launch in the background and surface any
+  // startup rejection loudly — otherwise a failed start is silently swallowed.
+  void launchPolling(bot);
+}
+
+// Clear any webhook (a set webhook makes getUpdates fail with 409) and start
+// long polling. Logs loudly on failure without crashing the HTTP server.
+async function launchPolling(b: Bot): Promise<void> {
+  try {
+    // If a webhook is configured, bot.start() (getUpdates) fails with 409.
+    // Deleting it first is the single most common fix for "bot won't start".
+    await b.api.deleteWebhook({ drop_pending_updates: true });
+    console.log("[bot] webhook cleared — starting long polling…");
+  } catch (e) {
+    // Non-fatal: continue to bot.start(), which will report the real problem.
+    console.error("[bot] deleteWebhook failed (continuing to start anyway):", e);
+  }
+
+  try {
+    await b.start({
+      drop_pending_updates: true,
+      onStart: (info) => console.log(`[bot] @${info.username} started (long polling).`),
+    });
+  } catch (e) {
+    console.error("[bot] FAILED to start long polling:", e);
+    console.error(
+      "[bot] A 409 Conflict means another process is calling getUpdates for this " +
+        "BOT_TOKEN — ensure only ONE replica runs (Railway: set replicas = 1), " +
+        "and that no webhook is set for this token.",
+    );
+    // Leave `started` = true: a single clear failure beats a per-request retry
+    // storm. Fix the cause (replicas/webhook/token) and redeploy.
+  }
 }
 
 function flushGroup(gid: string) {

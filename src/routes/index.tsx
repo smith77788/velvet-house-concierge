@@ -10,8 +10,16 @@ import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
+import { seo } from "@/lib/site";
 
 export const Route = createFileRoute("/")({
+  head: () =>
+    seo({
+      title: "Velvet House — частное международное агентство сопровождения",
+      description:
+        "Премиальное светское сопровождение и lifestyle-консьерж для приёмов, деловых и культурных событий, поездок. Москва, Санкт-Петербург, города России, Дубай и Абу-Даби.",
+      path: "/",
+    }),
   component: HomePage,
 });
 

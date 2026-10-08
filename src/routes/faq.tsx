@@ -10,8 +10,16 @@ import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { useBackButton } from "@/lib/telegram";
+import { seo } from "@/lib/site";
 
 export const Route = createFileRoute("/faq")({
+  head: () =>
+    seo({
+      title: "Частые вопросы",
+      description:
+        "Как оставить запрос, приватность, города присутствия, стоимость и условия использования сервиса Velvet House — ответы на частые вопросы.",
+      path: "/faq",
+    }),
   component: FaqPage,
 });
 

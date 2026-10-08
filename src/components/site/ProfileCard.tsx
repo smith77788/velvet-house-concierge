@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { motion } from "framer-motion";
-import { MapPin, Plane } from "lucide-react";
+import { MapPin, Plane, Star } from "lucide-react";
 import { AVAILABILITY_TONE, getCity } from "@/lib/cities";
 import type { ProfileRow } from "@/lib/profiles";
 import { useI18n } from "@/lib/i18n";
@@ -44,8 +44,11 @@ export function ProfileCard({ profile, index = 0 }: { profile: ProfileRow; index
 
           <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2">
             {profile.featured && (
-              <span className="text-[9px] uppercase tracking-[0.22em] px-2.5 py-1 bg-gold text-onyx">
-                ★
+              <span
+                className="inline-flex items-center gap-1 text-[9px] uppercase tracking-[0.22em] px-2.5 py-1 bg-gold text-onyx"
+                aria-label={t("home.featured.eyebrow")}
+              >
+                <Star className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
               </span>
             )}
             <span

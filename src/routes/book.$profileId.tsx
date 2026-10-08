@@ -5,8 +5,16 @@ import { useCatalog } from "@/lib/useCatalog";
 import { InquiryForm } from "@/components/site/InquiryForm";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton } from "@/lib/telegram";
+import { seo } from "@/lib/site";
 
 export const Route = createFileRoute("/book/$profileId")({
+  head: ({ params }) =>
+    seo({
+      title: "Частное приглашение",
+      description: "Оформление частного запроса. Консьерж свяжется с вами по выбранному каналу.",
+      path: `/book/${params.profileId}`,
+      noindex: true,
+    }),
   component: BookPage,
 });
 

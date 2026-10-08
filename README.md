@@ -51,7 +51,35 @@ URL сборки указывается боту как `WEBAPP_URL`.
 
 ## Бот
 
-См. [`bot/README.md`](bot/README.md). Важно: Mini App нужно открывать из
-**reply-keyboard кнопки** `/start` — только так работает отправка заявок
-(`WebApp.sendData`). Вне этого контекста приложение показывает подтверждение
-внутри себя (graceful fallback).
+Бот (grammY) запускается тем же Railway-сервисом, что и веб: `src/server.ts`
+(Nitro node-server entry) вызывает `startBot()` на старте процесса. Используется
+**long polling** (getUpdates), поэтому вебхук для токена должен быть снят — при
+старте бот сам вызывает `deleteWebhook({ drop_pending_updates: true })`.
+
+Важно: Mini App нужно открывать из **reply-keyboard кнопки** `/start` — только
+так работает отправка заявок (`WebApp.sendData`). Вне этого контекста приложение
+показывает подтверждение внутри себя (graceful fallback).
+
+### Проверка в логах Railway (бот запустился)
+
+После деплоя в Deploy Logs должны по очереди появиться строки:
+
+```
+[boot] server entry evaluated — initializing Telegram bot…
+[bot] webhook cleared — starting long polling…
+[bot] @<username> started (long polling).
+```
+
+Если третьей строки нет, ищите причину в логах:
+
+- `[bot] BOT_TOKEN not set — bot disabled.` — не задан `BOT_TOKEN`.
+- `[bot] FAILED to start long polling: …` — стартовая ошибка (показана целиком).
+- `[bot] API error (409) …` / `409 Conflict` — токен уже кто-то опрашивает:
+  **запустите ровно ОДНУ реплику** (Railway → Settings → Replicas = 1) и
+  убедитесь, что для токена не задан вебхук и не запущен второй процесс
+  (локальный dev с тем же `BOT_TOKEN`).
+
+Бот не роняет HTTP-сервер: любые ошибки старта логируются с префиксом `[bot]`,
+а сайт продолжает отвечать.
+
+См. также [`bot/README.md`](bot/README.md).

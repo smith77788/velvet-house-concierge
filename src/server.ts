@@ -6,11 +6,19 @@ import { serveUpload } from "./server/uploads";
 import { startBot } from "./bot";
 
 // Start the Telegram bot alongside the web server (single Railway service).
+//
+// This runs at module-evaluation time. Because this file is the Nitro
+// node-server entry (vite.config.ts → tanstackStart.server.entry = "server"),
+// Nitro imports it once at container boot to register the request handler, so
+// this side effect executes at process start — not lazily on first request.
+// The boot log below confirms that in Railway deploy logs.
+//
 // No-op when BOT_TOKEN is unset. Guarded so a failure never breaks HTTP serving.
+console.log("[boot] server entry evaluated — initializing Telegram bot…");
 try {
   startBot();
 } catch (e) {
-  console.error("startBot failed:", e);
+  console.error("[bot] startBot() threw synchronously:", e);
 }
 
 type ServerEntry = {

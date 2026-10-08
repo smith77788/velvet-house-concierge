@@ -10,8 +10,16 @@ import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { haptic } from "@/lib/telegram";
+import { seo } from "@/lib/site";
 
 export const Route = createFileRoute("/profiles")({
+  head: () =>
+    seo({
+      title: "Каталог анкет",
+      description:
+        "Актуальные анкеты сопровождения Velvet House. Поиск и фильтры по городу, языку и статусу — подберите вариант под ваш повод и формат встречи.",
+      path: "/profiles",
+    }),
   component: ProfilesPage,
 });
 
@@ -56,9 +64,11 @@ function ProfilesPage() {
             <div className="flex-1 relative">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ivory/40" />
               <input
+                type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t("catalog.search")}
+                aria-label={t("catalog.search")}
                 className="w-full pl-10 pr-4 py-3 bg-card gold-border text-ivory text-sm focus:outline-none focus:border-gold transition-colors"
               />
             </div>
@@ -69,8 +79,9 @@ function ProfilesPage() {
               }}
               className="px-4 gold-border text-ivory inline-flex items-center gap-2 text-xs uppercase tracking-[0.15em]"
               aria-expanded={filtersOpen}
+              aria-label={t("catalog.filters")}
             >
-              <SlidersHorizontal className="w-4 h-4" />
+              <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
               {activeFilters > 0 && (
                 <span className="bg-gold text-onyx text-[10px] px-1.5 rounded-full">
                   {activeFilters}
@@ -101,7 +112,7 @@ function ProfilesPage() {
             <Select
               value={availability}
               onChange={setAvailability}
-              label="—"
+              label={t("catalog.filter.avail")}
               options={[
                 { value: "all", label: t("catalog.filter.avail") },
                 { value: "available", label: t("avail.available") },

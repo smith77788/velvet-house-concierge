@@ -42,7 +42,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "home.why.eyebrow": "Why Velvet House",
   "home.why.title": "Private-club attention to detail.",
   "home.why.lede":
-    "Every request is handled personally: selection, arrangements and logistics — with no unnecessary questions or traces.",
+    "Every request is handled personally: selection, arrangements and logistics — attentive, run to a clear standard and respectful of your time.",
   "home.why.1.title": "Absolute privacy",
   "home.why.1.desc": "Secure channels and careful handling of your data by default.",
   "home.why.2.title": "Personal selection",
@@ -66,6 +66,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "catalog.filter.city": "All cities",
   "catalog.filter.lang": "Any language",
   "catalog.filter.avail": "Any status",
+  "catalog.filters": "Filters",
   "catalog.empty.title": "Nothing found",
   "catalog.empty.lede":
     "Adjust the filters or contact the concierge — we'll help you individually.",
@@ -96,8 +97,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "services.2.desc": "Accompaniment at negotiations, forums and corporate events.",
   "services.3.title": "Travel",
   "services.3.desc": "Trips across Russia and to the UAE by arrangement, logistics handled.",
-  "services.4.title": "Private evenings",
-  "services.4.desc": "Bespoke scenarios in an atmosphere of complete confidentiality.",
+  "services.4.title": "Private receptions & events",
+  "services.4.desc": "Companionship at closed receptions, private dinners and intimate-scale events — handled with business tact and discretion.",
   "services.5.title": "Lifestyle concierge",
   "services.5.desc": "Help with restaurant, transfer and event details.",
   "services.6.title": "Bespoke request",

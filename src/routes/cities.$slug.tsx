@@ -8,8 +8,18 @@ import { useCatalog } from "@/lib/useCatalog";
 import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton, useMainButton, haptic } from "@/lib/telegram";
+import { seo } from "@/lib/site";
 
 export const Route = createFileRoute("/cities/$slug")({
+  head: ({ params }) => {
+    const city = getCity(params.slug);
+    if (!city) return seo({ title: "Город", description: "", path: `/cities/${params.slug}` });
+    return seo({
+      title: `Сопровождение ${city.ruIn}`,
+      description: city.introRu,
+      path: `/cities/${city.slug}`,
+    });
+  },
   component: CityPage,
 });
 
