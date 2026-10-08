@@ -1,0 +1,22 @@
+// Nitro v3 server plugin — runs ONCE at server startup (container boot),
+// independent of the SSR request entry. This is the reliable place to launch
+// the Telegram bot: unlike a side effect in the SSR server entry (src/server.ts),
+// which Nitro may evaluate lazily on the first HTTP request, a plugin is
+// executed when the Node server process initializes — so the bot starts even if
+// nobody has opened the website yet.
+//
+// Registered via vite.config.ts → nitro.plugins. startBot() is idempotent
+// (guarded by an internal `started` flag) and a no-op when BOT_TOKEN is unset,
+// so running it here in addition to the server entry is safe.
+import { definePlugin } from "nitro";
+
+import { startBot } from "../bot";
+
+export default definePlugin(() => {
+  console.log("[boot] nitro plugin — initializing Telegram bot…");
+  try {
+    startBot();
+  } catch (e) {
+    console.error("[bot] startBot() threw inside nitro plugin:", e);
+  }
+});

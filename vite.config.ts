@@ -17,5 +17,8 @@ export default defineConfig({
   },
   nitro: {
     preset: "node-server",
+    // Nitro v3 server plugin: launches the Telegram bot at container boot,
+    // regardless of whether/when the SSR entry is evaluated. See the file.
+    plugins: ["./src/nitro/start-bot.ts"],
   },
 });
