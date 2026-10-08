@@ -19,7 +19,18 @@ import { CITIES } from "@/lib/cities";
 let started = false;
 let bot: Bot | null = null;
 
-const WEBAPP_URL = process.env.WEBAPP_URL || "";
+// Telegram accepts Web App buttons ONLY with an https:// URL. If WEBAPP_URL is
+// set as a bare host (e.g. "x.up.railway.app"), every reply carrying the button
+// is rejected with 400 and the bot looks silent — so normalize it here.
+function normalizeWebAppUrl(raw?: string): string {
+  const v = (raw || "").trim().replace(/\/+$/, "");
+  if (!v) return "";
+  if (/^https:\/\//i.test(v)) return v;
+  if (/^http:\/\//i.test(v)) return v.replace(/^http:\/\//i, "https://");
+  return `https://${v}`;
+}
+
+const WEBAPP_URL = normalizeWebAppUrl(process.env.WEBAPP_URL);
 
 function isAdmin(id?: number): boolean {
   const ids = adminIds();
@@ -182,22 +193,40 @@ export function startBot(): void {
   }
   started = true;
   bot = new Bot(token);
+  console.log(
+    `[bot] config: webapp=${WEBAPP_URL || "—"} admins=${adminIds().length} db=${dbAvailable() ? "on" : "off"}`,
+  );
+
+  // Diagnostics: log every incoming update so Railway logs show whether
+  // messages reach the bot at all (no message bodies beyond a short preview).
+  bot.use(async (ctx, next) => {
+    const text = ctx.message?.text ?? ctx.message?.caption ?? "";
+    console.log(
+      `[bot] update #${ctx.update.update_id} from ${ctx.from?.id ?? "?"}` +
+        `${isAdmin(ctx.from?.id) ? " (admin)" : ""}: ${text.slice(0, 40) || "[non-text]"}`,
+    );
+    await next();
+  });
 
   bot.command("start", async (ctx) => {
-    await ctx.reply(
-      [
-        "<b>Velvet House</b>",
-        "Частное международное агентство сопровождения.",
-        "",
-        WEBAPP_URL ? "Откройте приложение кнопкой ниже." : "Приложение подключается…",
-        isAdmin(ctx.from?.id)
-          ? "\n<b>Админ:</b> перешлите пост-анкету из канала (фото + подпись по шаблону), чтобы добавить модель. /help — команды."
-          : "",
-      ]
-        .filter(Boolean)
-        .join("\n"),
-      { parse_mode: "HTML", reply_markup: launchKeyboard() },
-    );
+    const text = [
+      "<b>Velvet House</b>",
+      "Частное международное агентство сопровождения.",
+      "",
+      WEBAPP_URL ? "Откройте приложение кнопкой ниже." : "Приложение подключается…",
+      isAdmin(ctx.from?.id)
+        ? "\n<b>Админ:</b> перешлите пост-анкету из канала (фото + подпись по шаблону), чтобы добавить анкету. /help — команды."
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    try {
+      await ctx.reply(text, { parse_mode: "HTML", reply_markup: launchKeyboard() });
+    } catch (e) {
+      // Most likely an invalid Web App button URL — never leave the user unanswered.
+      console.error("[bot] /start reply with keyboard failed, retrying without it:", e);
+      await ctx.reply(text, { parse_mode: "HTML" });
+    }
   });
 
   bot.command("help", async (ctx) => {
