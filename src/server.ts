@@ -4,6 +4,7 @@ import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { serveUpload } from "./server/uploads";
 import { startBot } from "./bot";
+import { getBotStatus } from "./bot/status";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -34,6 +35,29 @@ async function getServerEntry(): Promise<ServerEntry> {
     );
   }
   return serverEntryPromise;
+}
+
+// GET /healthz — liveness + Telegram bot diagnostics. The payload comes from
+// getBotStatus(), which holds only booleans, timestamps, the public bot
+// username and a redacted last error — never BOT_TOKEN or DATABASE_URL.
+function healthzResponse(): Response {
+  // Self-heal: if the bot was never started in this process (and a token is
+  // configured), start it now. startBot() is idempotent and never runs twice.
+  if (!getBotStatus().started) {
+    try {
+      startBot();
+    } catch (e) {
+      console.error("[bot] startBot() threw from /healthz:", e);
+    }
+  }
+  return new Response(JSON.stringify({ ok: true, web: true, bot: getBotStatus() }), {
+    status: 200,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-robots-tag": "noindex",
+    },
+  });
 }
 
 function brandedErrorResponse(): Response {
@@ -90,6 +114,9 @@ export default {
       const url = new URL(request.url);
       if (url.pathname.startsWith("/uploads/")) {
         return await serveUpload(url.pathname);
+      }
+      if (url.pathname === "/healthz" && (request.method === "GET" || request.method === "HEAD")) {
+        return healthzResponse();
       }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

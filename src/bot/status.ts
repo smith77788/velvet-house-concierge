@@ -1,0 +1,81 @@
+// In-memory runtime status of the Telegram bot, for remote diagnostics
+// (GET /healthz and the admin /status command). Contains NO secrets: never put
+// BOT_TOKEN, DATABASE_URL or any other credential in here.
+
+export type BotStatus = {
+  /** BOT_TOKEN is set. */
+  enabled: boolean;
+  /** startBot() ran past its guards and created the bot. */
+  started: boolean;
+  /** grammY onStart fired — getUpdates long polling is live. */
+  polling: boolean;
+  /** Bot username reported by Telegram (without "@"). */
+  username: string | null;
+  /** ISO timestamp of when startBot() created the bot. */
+  startedAt: string | null;
+  /** ISO timestamp of when long polling actually began. */
+  pollingSince: string | null;
+  /** DATABASE_URL is set (profiles are persisted). */
+  dbAvailable: boolean;
+  /** Last startup/runtime error seen by the bot, if any. */
+  lastError: { message: string; at: string } | null;
+};
+
+// Kept on globalThis (not a plain module-level const) so that, if the bundler
+// ever evaluates this module twice (e.g. once for the Nitro plugin and once for
+// the SSR server entry), /healthz still sees the same status as the bot.
+const g = globalThis as typeof globalThis & { __velvetHouseBotStatus?: BotStatus };
+const state: BotStatus = (g.__velvetHouseBotStatus ??= {
+  enabled: false,
+  started: false,
+  polling: false,
+  username: null,
+  startedAt: null,
+  pollingSince: null,
+  dbAvailable: false,
+  lastError: null,
+});
+
+const SECRET_KEYS = ["BOT_TOKEN", "DATABASE_URL"] as const;
+
+/** Strip any secret env values that might appear inside an error message. */
+function redact(message: string): string {
+  let out = message;
+  for (const key of SECRET_KEYS) {
+    const value = process.env[key];
+    if (value && value.length >= 6) out = out.split(value).join(`<${key}>`);
+  }
+  // Telegram file/API URLs embed the token as /bot<token>/ — mask generically too.
+  out = out.replace(/bot\d{5,}:[A-Za-z0-9_-]{20,}/g, "bot<BOT_TOKEN>");
+  return out.length > 500 ? `${out.slice(0, 500)}…` : out;
+}
+
+export function markStatus(patch: Partial<Omit<BotStatus, "lastError">>): void {
+  Object.assign(state, patch);
+}
+
+export function recordBotError(error: unknown): void {
+  const raw =
+    error instanceof Error
+      ? `${error.name}: ${error.message}`
+      : typeof error === "string"
+        ? error
+        : (() => {
+            try {
+              return JSON.stringify(error);
+            } catch {
+              return String(error);
+            }
+          })();
+  state.lastError = { message: redact(raw), at: new Date().toISOString() };
+}
+
+/** A copy of the current status (safe to serialize to clients). */
+export function getBotStatus(): BotStatus {
+  return {
+    ...state,
+    enabled: !!process.env.BOT_TOKEN,
+    dbAvailable: !!process.env.DATABASE_URL,
+    lastError: state.lastError ? { ...state.lastError } : null,
+  };
+}

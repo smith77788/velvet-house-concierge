@@ -15,6 +15,7 @@ import {
 } from "@/server/db";
 import { savePhoto } from "@/server/uploads";
 import { CITIES } from "@/lib/cities";
+import { getBotStatus, markStatus, recordBotError } from "./status";
 
 let started = false;
 let bot: Bot | null = null;
@@ -42,6 +43,32 @@ function launchKeyboard() {
   if (!WEBAPP_URL) return undefined;
   return new Keyboard().webApp("✦ Открыть Velvet House", WEBAPP_URL).resized();
 }
+
+// Reply with a Web App button, falling back to a plain reply if Telegram
+// rejects it (typically an invalid WEBAPP_URL → 400 on the button). The user is
+// never left unanswered because of a broken button.
+async function replyWithWebAppFallback(
+  ctx: any,
+  text: string,
+  other: Record<string, unknown> & { reply_markup?: unknown },
+): Promise<void> {
+  if (!other.reply_markup) {
+    await ctx.reply(text, other);
+    return;
+  }
+  try {
+    await ctx.reply(text, other);
+  } catch (e) {
+    console.error("[bot] reply with Web App button failed, retrying without it:", e);
+    recordBotError(e);
+    const rest = { ...other };
+    delete rest.reply_markup;
+    await ctx.reply(text, rest);
+  }
+}
+
+const NON_ADMIN_HINT =
+  "Здравствуйте! Чтобы открыть Velvet House, отправьте /start и нажмите кнопку приложения.";
 
 function previewText(p: ParsedProfile, photos: number, missing: string[]): string {
   const city = CITIES.find((c) => c.slug === p.citySlug);
@@ -162,7 +189,8 @@ async function handleProfilePost(ctx: any, messages: Message[]) {
 
     const kb = new InlineKeyboard();
     if (WEBAPP_URL) kb.webApp("Открыть в приложении", `${WEBAPP_URL}/profiles/${id}`);
-    await ctx.reply(
+    await replyWithWebAppFallback(
+      ctx,
       `✅ Анкета сохранена: <b>${esc(data.name)}</b> (${data.age}), фото: ${saved}.\n` +
         `Статус: ${status === "published" ? "опубликована" : "черновик — /show " + id.slice(0, 8)}\n` +
         `ID: <code>${id}</code>\n` +
@@ -185,7 +213,9 @@ async function resolveByShortId(short: string) {
 }
 
 export function startBot(): void {
-  if (started) return;
+  // Also check the shared (globalThis) status: if this module were ever
+  // evaluated twice, a second poller would cause a 409 Conflict.
+  if (started || getBotStatus().started) return;
   const token = process.env.BOT_TOKEN;
   if (!token) {
     console.log("[bot] BOT_TOKEN not set — bot disabled.");
@@ -193,6 +223,7 @@ export function startBot(): void {
   }
   started = true;
   bot = new Bot(token);
+  markStatus({ started: true, startedAt: new Date().toISOString() });
   console.log(
     `[bot] config: webapp=${WEBAPP_URL || "—"} admins=${adminIds().length} db=${dbAvailable() ? "on" : "off"}`,
   );
@@ -220,17 +251,15 @@ export function startBot(): void {
     ]
       .filter(Boolean)
       .join("\n");
-    try {
-      await ctx.reply(text, { parse_mode: "HTML", reply_markup: launchKeyboard() });
-    } catch (e) {
-      // Most likely an invalid Web App button URL — never leave the user unanswered.
-      console.error("[bot] /start reply with keyboard failed, retrying without it:", e);
-      await ctx.reply(text, { parse_mode: "HTML" });
-    }
+    // Falls back to a plain reply if the Web App button is rejected.
+    await replyWithWebAppFallback(ctx, text, { parse_mode: "HTML", reply_markup: launchKeyboard() });
   });
 
   bot.command("help", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return;
+    if (!isAdmin(ctx.from?.id)) {
+      await ctx.reply(NON_ADMIN_HINT);
+      return;
+    }
     await ctx.reply(
       [
         "<b>Команды администратора</b>",
@@ -254,6 +283,39 @@ export function startBot(): void {
         "/delete &lt;id&gt; — удалить",
         "/settings — контакты, /set &lt;ключ&gt; &lt;значение&gt;",
         "(ключи: telegram, whatsapp, email, phone, hours)",
+        "/status — состояние бота и БД",
+      ].join("\n"),
+      { parse_mode: "HTML" },
+    );
+  });
+
+  bot.command("status", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return;
+    const st = getBotStatus();
+    let profilesLine = "Анкет: — (БД не подключена)";
+    if (st.dbAvailable) {
+      try {
+        const all = await listProfiles();
+        const published = all.filter((p) => p.status === "published").length;
+        profilesLine = `Анкет: ${all.length} (опубликовано: ${published})`;
+      } catch (e) {
+        console.error("[bot] /status listProfiles failed:", e);
+        profilesLine = "Анкет: ошибка запроса к БД (см. логи)";
+      }
+    }
+    const yn = (v: boolean) => (v ? "да" : "нет");
+    await ctx.reply(
+      [
+        "<b>Статус бота</b>",
+        `Бот: ${st.username ? "@" + esc(st.username) : "—"}`,
+        `Запущен: ${yn(st.started)}${st.startedAt ? ` (${st.startedAt})` : ""}`,
+        `Long polling: ${yn(st.polling)}${st.pollingSince ? ` (с ${st.pollingSince})` : ""}`,
+        `WEBAPP_URL: ${WEBAPP_URL ? esc(WEBAPP_URL) : "не задан"}`,
+        `БД: ${st.dbAvailable ? "подключена" : "не подключена"}`,
+        profilesLine,
+        st.lastError
+          ? `Последняя ошибка (${st.lastError.at}):\n<code>${esc(st.lastError.message)}</code>`
+          : "Ошибок не зафиксировано.",
       ].join("\n"),
       { parse_mode: "HTML" },
     );
@@ -369,7 +431,10 @@ export function startBot(): void {
   // Text-only template post (no photos).
   bot.on("message:text", async (ctx, next) => {
     if (ctx.message.text?.startsWith("/")) return next();
-    if (!isAdmin(ctx.from?.id)) return;
+    if (!isAdmin(ctx.from?.id)) {
+      await ctx.reply(NON_ADMIN_HINT);
+      return;
+    }
     if (/[:：]/.test(ctx.message.text || "")) {
       await handleProfilePost(ctx, [ctx.message]);
     }
@@ -377,6 +442,7 @@ export function startBot(): void {
 
   bot.catch((err) => {
     const e = err.error;
+    recordBotError(e);
     if (e instanceof GrammyError) {
       console.error(`[bot] API error (${e.error_code}):`, e.description);
       // 409 Conflict surfaces here (not as a bot.start() rejection) when the
@@ -412,14 +478,27 @@ async function launchPolling(b: Bot): Promise<void> {
   } catch (e) {
     // Non-fatal: continue to bot.start(), which will report the real problem.
     console.error("[bot] deleteWebhook failed (continuing to start anyway):", e);
+    recordBotError(e);
   }
 
   try {
     await b.start({
       drop_pending_updates: true,
-      onStart: (info) => console.log(`[bot] @${info.username} started (long polling).`),
+      onStart: (info) => {
+        markStatus({
+          polling: true,
+          username: info.username,
+          pollingSince: new Date().toISOString(),
+        });
+        console.log(`[bot] @${info.username} started (long polling).`);
+      },
     });
+    // bot.start() resolves only when polling stops (e.g. bot.stop()).
+    markStatus({ polling: false });
+    console.log("[bot] long polling stopped.");
   } catch (e) {
+    markStatus({ polling: false });
+    recordBotError(e);
     console.error("[bot] FAILED to start long polling:", e);
     console.error(
       "[bot] A 409 Conflict means another process is calling getUpdates for this " +
