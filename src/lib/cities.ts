@@ -139,9 +139,36 @@ export const LANGUAGES = [
 
 export type Availability = "available" | "limited" | "unavailable";
 
-/** Visual tone per availability; human labels come from the i18n dictionary. */
+/**
+ * Discreet availability marker: the colour of a small status dot (a Tailwind
+ * background class). Human labels come from the i18n dictionary.
+ */
 export const AVAILABILITY_TONE: Record<Availability, string> = {
-  available: "text-emerald-400 border-emerald-400/40",
-  limited: "text-amber-400 border-amber-400/40",
-  unavailable: "text-rose-400/80 border-rose-400/40",
+  available: "bg-brand",
+  limited: "bg-signal-limited",
+  unavailable: "bg-signal-off",
+};
+
+/**
+ * Display label for a language stored in profile data (stored in Russian).
+ * Unknown values are returned unchanged, so owner-entered data always renders.
+ */
+const LANGUAGE_EN: Record<string, string> = {
+  Русский: "Russian",
+  Английский: "English",
+  Арабский: "Arabic",
+  Французский: "French",
+  Итальянский: "Italian",
+  Испанский: "Spanish",
+  Немецкий: "German",
+};
+
+export const languageLabel = (lang: string, locale: string): string =>
+  locale === "ru" ? lang : (LANGUAGE_EN[lang] ?? lang);
+
+/** Localised city name, falling back to the raw slug for unknown cities. */
+export const cityName = (slug: string, locale: string): string => {
+  const c = getCity(slug);
+  if (!c) return slug;
+  return locale === "ru" ? c.ru : c.en;
 };

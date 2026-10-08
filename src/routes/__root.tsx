@@ -14,7 +14,7 @@ import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
 import { I18nProvider } from "@/lib/i18n";
 import { initTelegram } from "@/lib/telegram";
-import { BRAND, SITE_URL, absoluteUrl } from "@/lib/site";
+import { BRAND, DEFAULT_LOCALE, LOCALE_REGISTRY, SITE_URL, absoluteUrl } from "@/lib/site";
 import { CITIES, COUNTRIES } from "@/lib/cities";
 
 // Organization structured data. Built only from real, non-fabricated values
@@ -90,7 +90,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       // Open Graph / social defaults — overridden per route by seo().
       { property: "og:type", content: "website" },
       { property: "og:site_name", content: BRAND.name },
-      { property: "og:locale", content: "ru_RU" },
+      { property: "og:locale", content: LOCALE_REGISTRY[DEFAULT_LOCALE].ogLocale },
       { property: "og:title", content: `${BRAND.name} — частное агентство сопровождения` },
       { property: "og:description", content: BRAND.taglineRu },
       { property: "og:url", content: SITE_URL },
@@ -103,7 +103,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Playfair+Display:wght@400;500;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Noto+Serif+Display:ital,wght@0,300;0,400;0,500;1,300;1,400&display=swap",
       },
     ],
     scripts: [
@@ -117,9 +117,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
+// SSR always renders the default locale (the client locale is resolved after
+// mount from storage / Telegram / browser). I18nProvider then syncs lang + dir
+// on <html>, so React never sees a hydration mismatch on these attributes.
+const SSR_LOCALE = LOCALE_REGISTRY[DEFAULT_LOCALE];
+
 function RootShell({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ru" className="dark">
+    <html lang={SSR_LOCALE.htmlLang} dir={SSR_LOCALE.dir} className="dark" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>

@@ -81,6 +81,66 @@ export function tg(): TelegramWebApp | null {
   return window.Telegram?.WebApp ?? null;
 }
 
+/**
+ * Raw signed initData for server-side verification. Primary source is
+ * WebApp.initData; as a fallback we read the launch params Telegram puts in
+ * the URL hash (#tgWebAppData=…) or that telegram-web-app.js persists in
+ * sessionStorage — this covers the SDK executing late or client-side routing
+ * having dropped the hash before the SDK parsed it.
+ */
+export function getInitData(): string {
+  if (typeof window === "undefined") return "";
+  const fromSdk = tg()?.initData;
+  if (fromSdk) return fromSdk;
+  try {
+    const hash = window.location.hash.replace(/^#/, "");
+    if (hash) {
+      const v = new URLSearchParams(hash).get("tgWebAppData");
+      if (v) return v;
+    }
+  } catch {
+    /* ignore */
+  }
+  try {
+    const raw = window.sessionStorage.getItem("__telegram__initParams");
+    if (raw) {
+      const v = (JSON.parse(raw) as Record<string, unknown>)?.tgWebAppData;
+      if (typeof v === "string" && v) return v;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "";
+}
+
+/**
+ * Wait (briefly) for telegram-web-app.js to execute and for initData to be
+ * populated. Resolves with the initData, or "" after timeoutMs.
+ */
+export function waitForInitData(timeoutMs = 3000, stepMs = 100): Promise<string> {
+  if (typeof window === "undefined") return Promise.resolve("");
+  const now = getInitData();
+  if (now) return Promise.resolve(now);
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      const v = getInitData();
+      if (v || Date.now() - started >= timeoutMs) {
+        window.clearInterval(timer);
+        resolve(v);
+      }
+    }, stepMs);
+  });
+}
+
+/** How the page is running — used to explain an empty initData. */
+export function launchContext(): "no_sdk" | "browser" | "telegram" {
+  const w = tg();
+  if (!w) return "no_sdk";
+  if (!w.platform || w.platform === "unknown") return "browser";
+  return "telegram";
+}
+
 /** True when running inside the real Telegram client (not a plain browser). */
 export function isTelegram(): boolean {
   const w = tg();

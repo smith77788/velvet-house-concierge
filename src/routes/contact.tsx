@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Send, MessageCircle, Mail, Phone, Clock } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { InquiryForm } from "@/components/site/InquiryForm";
 import { MoreLinks } from "@/components/site/MoreLinks";
@@ -45,73 +45,61 @@ function ContactPage() {
   };
 
   const channels = [
-    {
-      icon: Send,
-      label: "Telegram",
-      value: c.telegram,
-      onClick: () => open(c.telegram, true),
-    },
-    {
-      icon: MessageCircle,
-      label: "WhatsApp",
-      value: c.whatsapp,
-      onClick: () => open(c.whatsapp),
-    },
-    {
-      icon: Mail,
-      label: "Email",
-      value: c.email,
-      onClick: () => open(`mailto:${c.email}`),
-    },
-    {
-      icon: Phone,
-      label: t("form.method"),
-      value: c.phone,
-      onClick: () => open(`tel:${c.phone}`),
-    },
+    { label: "Telegram", value: c.telegram, onClick: () => open(c.telegram, true) },
+    { label: "WhatsApp", value: c.whatsapp, onClick: () => open(c.whatsapp) },
+    { label: "Email", value: c.email, onClick: () => open(`mailto:${c.email}`) },
+    { label: t("contact.phone"), value: c.phone, onClick: () => open(`tel:${c.phone}`) },
   ];
 
   return (
     <>
-      <section className="pt-8 pb-4">
-        <div className="container-luxe">
-          <SectionTitle eyebrow={t("contact.eyebrow")} title={t("contact.title")}>
-            {t("contact.lede")}
-          </SectionTitle>
-        </div>
+      <section className="container-page pt-8 md:pt-16 pb-12 md:pb-16">
+        <SectionTitle as="h1" size="xl" eyebrow={t("contact.eyebrow")} title={t("contact.title")} rule={false}>
+          {t("contact.lede")}
+        </SectionTitle>
       </section>
 
-      <section className="pb-8">
-        <div className="container-luxe">
+      <section className="container-page grid lg:grid-cols-12 gap-x-16 gap-y-16">
+        <div className="lg:col-span-7 lg:order-2">
           <InquiryForm />
+        </div>
 
-          <div className="mt-10">
-            <div className="text-[10px] uppercase tracking-[0.25em] text-gold mb-4">
-              {t("contact.channels")}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              {channels.map((c) => (
+        <aside className="lg:col-span-5 lg:order-1" aria-labelledby="channels-title">
+          <h2 id="channels-title" className="flex items-center gap-3 meta text-ink-muted mb-2">
+            {t("contact.channels")}
+            <span className="h-px flex-1 bg-line" aria-hidden="true" />
+          </h2>
+          <ul>
+            {channels.map((ch) => (
+              <li key={ch.label} className="border-b border-line">
                 <button
-                  key={c.label}
-                  onClick={c.value ? c.onClick : undefined}
-                  disabled={!c.value}
-                  className="flex items-center gap-3 p-3.5 gold-border text-left disabled:opacity-70 hover:border-gold transition-colors"
+                  type="button"
+                  onClick={ch.value ? ch.onClick : undefined}
+                  disabled={!ch.value}
+                  className="group w-full flex items-center justify-between gap-4 min-h-16 py-4 text-start disabled:cursor-default"
                 >
-                  <c.icon className="w-4 h-4 text-gold shrink-0" />
                   <span className="min-w-0">
-                    <span className="block text-xs text-ivory">{c.label}</span>
-                    <span className="block text-[11px] text-ivory/50 truncate">
-                      {c.value || t("contact.onRequest")}
+                    <span className="block serif text-[1.375rem] leading-tight text-ink">{ch.label}</span>
+                    <span className="mt-1 block text-[13px] text-ink-muted truncate">
+                      {ch.value || t("contact.onRequest")}
                     </span>
                   </span>
+                  {ch.value && (
+                    <ArrowUpRight
+                      className="w-5 h-5 shrink-0 text-ink-muted group-hover:text-ink transition-colors rtl:-scale-x-100"
+                      strokeWidth={1.25}
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
-              ))}
-            </div>
-            <p className="mt-4 inline-flex items-center gap-2 text-[11px] text-ivory/50">
-              <Clock className="w-3.5 h-3.5 text-gold" /> {t("contact.hours")}: {c.hours}
-            </p>
-          </div>
-        </div>
+              </li>
+            ))}
+          </ul>
+          <dl className="mt-8 flex items-baseline justify-between gap-6">
+            <dt className="meta text-ink-muted">{t("contact.hours")}</dt>
+            <dd className="text-[0.9375rem] text-ink tabular-nums">{c.hours}</dd>
+          </dl>
+        </aside>
       </section>
 
       <MoreLinks />

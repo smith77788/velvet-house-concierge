@@ -246,13 +246,40 @@ export function startBot(): void {
       "",
       WEBAPP_URL ? "Откройте приложение кнопкой ниже." : "Приложение подключается…",
       isAdmin(ctx.from?.id)
-        ? "\n<b>Админ:</b> перешлите пост-анкету из канала (фото + подпись по шаблону), чтобы добавить анкету. /help — команды."
+        ? "\n<b>Админ:</b> перешлите пост-анкету из канала (фото + подпись по шаблону), чтобы добавить анкету. /admin — админ-панель, /help — команды."
         : "",
     ]
       .filter(Boolean)
       .join("\n");
     // Falls back to a plain reply if the Web App button is rejected.
     await replyWithWebAppFallback(ctx, text, { parse_mode: "HTML", reply_markup: launchKeyboard() });
+  });
+
+  // Admin panel: an INLINE Web App button. Mini Apps opened from a reply-keyboard
+  // button (or a plain link) do not receive signed initData with the user, so
+  // the /admin page could never authorize them. Inline buttons always do.
+  bot.command("admin", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) {
+      console.log(`[bot] /admin refused for ${ctx.from?.id ?? "?"} (not in ADMIN_IDS)`);
+      await ctx.reply(NON_ADMIN_HINT);
+      return;
+    }
+    if (!WEBAPP_URL) {
+      await ctx.reply("WEBAPP_URL не задан на сервере — кнопку админки показать нельзя.");
+      return;
+    }
+    const kb = new InlineKeyboard().webApp("⚙︎ Открыть админку", `${WEBAPP_URL}/admin`);
+    await replyWithWebAppFallback(
+      ctx,
+      [
+        "<b>Админка Velvet House</b>",
+        "Нажмите кнопку ниже — она открывает панель с подписанными данными Telegram.",
+        `Ваш Telegram ID: <code>${ctx.from?.id ?? "—"}</code>`,
+        "",
+        "Если кнопка не появилась — проверьте WEBAPP_URL командой /status.",
+      ].join("\n"),
+      { parse_mode: "HTML", reply_markup: kb },
+    );
   });
 
   bot.command("help", async (ctx) => {
@@ -277,6 +304,7 @@ export function startBot(): void {
         "Featured: нет",
         "Описание: текст…</code>",
         "",
+        "/admin — открыть админ-панель (кнопка Mini App)",
         "/list — список анкет",
         "/feature &lt;id&gt; — вкл/выкл «избранное»",
         "/hide &lt;id&gt; — скрыть, /show &lt;id&gt; — опубликовать",

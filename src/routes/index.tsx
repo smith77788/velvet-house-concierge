@@ -1,14 +1,19 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { motion } from "framer-motion";
-import { ArrowRight, Globe2, Lock, Sparkles, Crown } from "lucide-react";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useMemo } from "react";
-import { filterProfiles } from "@/lib/profiles";
+import { filterProfiles, type ProfileRow } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
-import { CITIES } from "@/lib/cities";
-import { ProfileCard } from "@/components/site/ProfileCard";
+import { CITIES, COUNTRIES, cityName } from "@/lib/cities";
+import {
+  PortraitPlaceholder,
+  ProfileCard,
+  ProfileCardSkeleton,
+} from "@/components/site/ProfileCard";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
+import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
+import type { DictKey } from "@/lib/locales/ru";
 import { haptic } from "@/lib/telegram";
 import { seo } from "@/lib/site";
 
@@ -23,158 +28,268 @@ export const Route = createFileRoute("/")({
   component: HomePage,
 });
 
+const pad = (n: number) => String(n).padStart(2, "0");
+
 function HomePage() {
   const { t, locale } = useI18n();
   const { profiles, isLoading } = useCatalog();
-  const featured = useMemo(
-    () => filterProfiles(profiles, { featuredOnly: true, limit: 6 }),
-    [profiles],
-  );
+  const loading = isLoading && profiles.length === 0;
 
-  const why = [
-    { icon: Lock, title: t("home.why.1.title"), desc: t("home.why.1.desc") },
-    { icon: Crown, title: t("home.why.2.title"), desc: t("home.why.2.desc") },
-    { icon: Globe2, title: t("home.why.3.title"), desc: t("home.why.3.desc") },
-    { icon: Sparkles, title: t("home.why.4.title"), desc: t("home.why.4.desc") },
+  const featured = useMemo(() => {
+    const f = filterProfiles(profiles, { featuredOnly: true, limit: 6 });
+    return f.length ? f : filterProfiles(profiles, { limit: 6 });
+  }, [profiles]);
+  const cover = featured[0];
+
+  const why: { title: DictKey; desc: DictKey }[] = [
+    { title: "home.why.1.title", desc: "home.why.1.desc" },
+    { title: "home.why.2.title", desc: "home.why.2.desc" },
+    { title: "home.why.3.title", desc: "home.why.3.desc" },
+    { title: "home.why.4.title", desc: "home.why.4.desc" },
   ];
+  const steps: DictKey[] = ["services.how.1", "services.how.2", "services.how.3"];
 
   return (
     <>
-      {/* HERO */}
-      <section className="relative overflow-hidden noise">
-        <div className="absolute inset-0 gradient-onyx" />
-        <div
-          className="absolute inset-0 opacity-40"
-          style={{
-            backgroundImage:
-              "radial-gradient(ellipse at 25% 15%, oklch(0.78 0.11 85 / 0.16), transparent 55%), radial-gradient(ellipse at 80% 85%, oklch(0.78 0.11 85 / 0.09), transparent 55%)",
-          }}
-        />
-        <div className="relative container-luxe pt-16 pb-14">
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <div className="text-[10px] uppercase tracking-[0.35em] text-gold mb-6">
-              — {t("home.eyebrow")}
-            </div>
-            <h1 className="serif text-4xl sm:text-5xl lg:text-6xl text-ivory leading-[0.98] text-balance">
-              {t("home.h1a")}
-              <br />
-              <em className="not-italic text-gold">{t("home.h1b")}</em>
+      {/* ------------------------------------------------------------------ */}
+      {/* Hero                                                                */}
+      {/* ------------------------------------------------------------------ */}
+      <section className="container-page pt-8 md:pt-16 lg:pt-20 pb-16 md:pb-24">
+        <div className="grid md:grid-cols-12 gap-x-10 gap-y-12 items-end">
+          <div className="md:col-span-7 lg:col-span-8">
+            <p className="meta text-ink-muted animate-fade-up">{t("home.eyebrow")}</p>
+            <h1 className="mt-6 md:mt-8 display-xl text-ink animate-fade-up delay-1">
+              {t("home.h1a")}{" "}
+              <em className="font-light text-brand">{t("home.h1b")}</em>
             </h1>
-            <p className="mt-6 text-base text-ivory/70 max-w-md leading-relaxed">
-              {t("home.lede")}
-            </p>
-            <div className="mt-8 flex flex-col sm:flex-row gap-3">
-              <Link
-                to="/profiles"
-                onClick={() => haptic.tap()}
-                className="group inline-flex items-center justify-center gap-2.5 px-7 py-3.5 bg-gold text-onyx text-xs uppercase tracking-[0.25em] hover:bg-gold-soft transition-all shadow-gold-glow"
-              >
-                {t("cta.catalog")}
-                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
-              </Link>
-              <Link
-                to="/contact"
-                onClick={() => haptic.tap()}
-                className="inline-flex items-center justify-center gap-2 px-7 py-3.5 gold-border text-ivory text-xs uppercase tracking-[0.25em] hover:bg-ivory/5 transition-colors"
-              >
-                {t("cta.inquiry")}
-              </Link>
+            <div className="mt-8 md:mt-10 grid md:grid-cols-[minmax(0,26rem)_auto] gap-8 md:gap-12 items-end animate-fade-up delay-2">
+              <p className="lede">{t("home.lede")}</p>
+              <div className="flex flex-col sm:flex-row md:flex-col lg:flex-row gap-3 md:gap-5 sm:items-center md:items-start lg:items-center">
+                <Link to="/profiles" onClick={() => haptic.tap()} className="btn-primary">
+                  {t("cta.catalog")}
+                  <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/contact"
+                  onClick={() => haptic.tap()}
+                  className="self-center sm:self-auto min-h-11 inline-flex items-center"
+                >
+                  <span className="link-line text-[0.9375rem] text-ink">{t("cta.inquiry")}</span>
+                </Link>
+              </div>
             </div>
-          </motion.div>
+          </div>
+
+          {/* Cover portrait (desktop / tablet) */}
+          <div className="hidden md:block md:col-span-5 lg:col-span-4 animate-fade-in delay-3">
+            {cover ? (
+              <CoverPortrait profile={cover} />
+            ) : (
+              <div className="aspect-[3/4] skeleton-luxe" aria-hidden="true" />
+            )}
+          </div>
         </div>
       </section>
 
-      {/* FEATURED */}
-      <section className="py-14">
-        <div className="container-luxe">
-          <div className="flex items-end justify-between gap-4 mb-8">
-            <SectionTitle eyebrow={t("home.featured.eyebrow")} title={t("home.featured.title")} />
+      {/* ------------------------------------------------------------------ */}
+      {/* 01 Featured                                                         */}
+      {/* ------------------------------------------------------------------ */}
+      <section className="pb-20 md:pb-32" aria-labelledby="featured-title">
+        <div className="container-page">
+          <div className="flex items-end justify-between gap-6 mb-8 md:mb-12">
+            <div className="flex-1 min-w-0">
+              <SectionTitle index="01" eyebrow={t("home.featured.eyebrow")} title={t("home.featured.title")} />
+            </div>
             <Link
               to="/profiles"
-              className="shrink-0 text-[11px] uppercase tracking-[0.2em] text-gold gold-underline"
+              className="hidden sm:inline-flex shrink-0 min-h-11 items-center text-[0.9375rem] text-ink"
             >
-              {t("cta.allCatalog")} →
+              <span className="link-line">{t("cta.allCatalog")}</span>
             </Link>
           </div>
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
-            {isLoading && featured.length === 0
-              ? Array.from({ length: 6 }).map((_, i) => (
-                  <div key={i} className="aspect-[3/4] bg-card animate-pulse gold-border" />
+        </div>
+
+        <div className="container-page">
+          <div
+            className="-mx-5 px-5 md:mx-0 md:px-0 flex gap-4 overflow-x-auto snap-x snap-mandatory scroll-px-5 no-scrollbar md:grid md:grid-cols-3 md:gap-x-8 md:gap-y-14 md:overflow-visible md:[&>*:nth-child(3n+2)]:mt-20"
+            aria-busy={loading || undefined}
+          >
+            {loading
+              ? Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="w-[72vw] max-w-[320px] md:w-auto md:max-w-none shrink-0 snap-start">
+                    <ProfileCardSkeleton />
+                  </div>
                 ))
-              : featured.map((p, i) => <ProfileCard key={p.id} profile={p} index={i} />)}
+              : featured.map((p, i) => (
+                  <div key={p.id} className="w-[72vw] max-w-[320px] md:w-auto md:max-w-none shrink-0 snap-start">
+                    <ProfileCard
+                      profile={p}
+                      index={i}
+                      sizes="(min-width: 768px) 33vw, 72vw"
+                    />
+                  </div>
+                ))}
           </div>
+          <Link
+            to="/profiles"
+            onClick={() => haptic.tap()}
+            className="sm:hidden mt-8 btn-secondary w-full"
+          >
+            {t("cta.allCatalog")}
+          </Link>
         </div>
       </section>
 
-      {/* WHY */}
-      <section className="py-14 bg-gradient-to-b from-onyx to-card/40">
-        <div className="container-luxe">
-          <SectionTitle eyebrow={t("home.why.eyebrow")} title={t("home.why.title")}>
-            {t("home.why.lede")}
-          </SectionTitle>
-          <div className="mt-10 grid sm:grid-cols-2 gap-px bg-gold/15">
+      {/* ------------------------------------------------------------------ */}
+      {/* 02 Approach                                                         */}
+      {/* ------------------------------------------------------------------ */}
+      <section className="pb-20 md:pb-32">
+        <div className="container-page grid md:grid-cols-12 gap-x-10 gap-y-10">
+          <div className="md:col-span-5">
+            <div className="md:sticky md:top-28">
+              <SectionTitle index="02" eyebrow={t("home.why.eyebrow")} title={t("home.why.title")}>
+                {t("home.why.lede")}
+              </SectionTitle>
+            </div>
+          </div>
+          <ol className="md:col-span-7 md:col-start-6 lg:col-span-6 lg:col-start-7 border-t border-line">
             {why.map((item, i) => (
-              <motion.div
-                key={item.title}
-                initial={{ opacity: 0, y: 16 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: i * 0.06 }}
-                className="bg-card p-6"
-              >
-                <item.icon className="w-5 h-5 text-gold mb-4" strokeWidth={1.3} />
-                <h3 className="serif text-xl text-ivory mb-2">{item.title}</h3>
-                <p className="text-sm text-ivory/60 leading-relaxed">{item.desc}</p>
-              </motion.div>
+              <Reveal as="li" key={item.title} delay={i * 0.05} className="border-b border-line py-7 md:py-9 grid grid-cols-[2.5rem_minmax(0,1fr)] md:grid-cols-[4rem_minmax(0,1fr)] gap-x-4">
+                <span className="numeral text-2xl md:text-3xl text-ink-muted leading-none pt-1">
+                  {pad(i + 1)}
+                </span>
+                <div>
+                  <h3 className="display-sm text-ink">{t(item.title)}</h3>
+                  <p className="mt-2.5 text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">
+                    {t(item.desc)}
+                  </p>
+                </div>
+              </Reveal>
             ))}
-          </div>
+          </ol>
         </div>
       </section>
 
-      {/* GEOGRAPHY */}
-      <section className="py-14">
-        <div className="container-luxe">
-          <SectionTitle eyebrow={t("home.geo.eyebrow")} title={t("home.geo.title")}>
+      {/* ------------------------------------------------------------------ */}
+      {/* 03 Process                                                          */}
+      {/* ------------------------------------------------------------------ */}
+      <section className="py-20 md:py-28 bg-paper-2">
+        <div className="container-page">
+          <SectionTitle index="03" eyebrow={t("home.how.eyebrow")} title={t("services.how.title")} />
+          <ol className="mt-12 md:mt-16 grid md:grid-cols-3 gap-x-10 gap-y-10">
+            {steps.map((s, i) => (
+              <Reveal as="li" key={s} delay={i * 0.08} className="border-t border-ink/80 pt-6">
+                <span className="numeral text-[3.5rem] md:text-[4.5rem] leading-none text-ink">
+                  {i + 1}
+                </span>
+                <p className="mt-5 text-[1.0625rem] leading-relaxed text-ink-2 max-w-xs">{t(s)}</p>
+              </Reveal>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* 04 Geography                                                        */}
+      {/* ------------------------------------------------------------------ */}
+      <section className="py-20 md:py-32">
+        <div className="container-page">
+          <SectionTitle index="04" eyebrow={t("home.geo.eyebrow")} title={t("home.geo.title")}>
             {t("home.geo.lede")}
           </SectionTitle>
-          <div className="mt-8 flex flex-wrap gap-2.5">
-            {CITIES.map((c) => (
-              <Link
-                key={c.slug}
-                to="/cities/$slug"
-                params={{ slug: c.slug }}
-                onClick={() => haptic.tap()}
-                className="px-4 py-2 gold-border text-sm text-ivory/85 hover:text-gold hover:border-gold transition-colors"
-              >
-                {locale === "ru" ? c.ru : c.en}
-              </Link>
+          <ul className="mt-12 md:mt-16 grid md:grid-cols-2 md:gap-x-12 border-t border-line md:border-t-0">
+            {CITIES.map((c, i) => (
+              <li key={c.slug} className="md:border-t border-line">
+                <Link
+                  to="/cities/$slug"
+                  params={{ slug: c.slug }}
+                  onClick={() => haptic.tap()}
+                  className="group grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 py-5 md:py-6 border-b border-line md:border-b-0"
+                >
+                  <span className="meta text-ink-muted">{pad(i + 1)}</span>
+                  <span className="min-w-0">
+                    <span className="block serif text-[1.75rem] md:text-[2.125rem] leading-[1.1] tracking-[-0.02em] text-ink transition-transform duration-700 ease-[var(--ease-editorial)] group-hover:translate-x-1.5 rtl:group-hover:-translate-x-1.5">
+                      {locale === "ru" ? c.ru : c.en}
+                    </span>
+                    <span className="mt-1 block meta text-ink-muted">
+                      {locale === "ru" ? COUNTRIES[c.country].ru : COUNTRIES[c.country].en} · {c.timezone}
+                    </span>
+                  </span>
+                  <ArrowUpRight
+                    className="w-5 h-5 text-ink-muted group-hover:text-ink transition-colors rtl:-scale-x-100"
+                    strokeWidth={1.25}
+                    aria-hidden="true"
+                  />
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       </section>
 
-      {/* CTA */}
-      <section className="py-14">
-        <div className="container-luxe">
-          <div className="glass p-8 text-center">
-            <h2 className="serif text-2xl md:text-3xl text-ivory">{t("home.cta.title")}</h2>
-            <p className="mt-3 text-sm text-ivory/65 max-w-sm mx-auto">{t("home.cta.lede")}</p>
+      {/* ------------------------------------------------------------------ */}
+      {/* Closing CTA                                                         */}
+      {/* ------------------------------------------------------------------ */}
+      <section className="container-page">
+        <Reveal className="bg-brand text-paper px-6 py-14 md:px-16 md:py-24 grid md:grid-cols-12 gap-8 items-end">
+          <div className="md:col-span-8">
+            <p className="meta text-paper/60">{t("home.cta.eyebrow")}</p>
+            <h2 className="mt-5 display-md text-paper">{t("home.cta.title")}</h2>
+            <p className="mt-5 text-[1.0625rem] leading-relaxed text-paper/75 max-w-lg">
+              {t("home.cta.lede")}
+            </p>
+          </div>
+          <div className="md:col-span-4 md:justify-self-end">
             <Link
               to="/contact"
               onClick={() => haptic.tap()}
-              className="mt-6 inline-flex items-center gap-2 px-8 py-3.5 bg-gold text-onyx text-xs uppercase tracking-[0.25em] hover:bg-gold-soft transition-colors shadow-gold-glow"
+              className="inline-flex items-center justify-center gap-2.5 min-h-12 px-7 rounded-full bg-paper text-ink text-[0.9375rem] font-medium hover:bg-white transition-colors duration-500 w-full md:w-auto"
             >
-              {t("cta.inquiry")} <ArrowRight className="w-4 h-4" />
+              {t("cta.inquiry")}
+              <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
             </Link>
           </div>
-        </div>
+        </Reveal>
       </section>
 
       <MoreLinks />
     </>
+  );
+}
+
+/** Large editorial cover portrait with caption, linking to the profile. */
+function CoverPortrait({ profile }: { profile: ProfileRow }) {
+  const { t, locale } = useI18n();
+  return (
+    <Link
+      to="/profiles/$id"
+      params={{ id: profile.id }}
+      onClick={() => haptic.tap()}
+      className="group block"
+    >
+      <figure>
+        <div className="frame aspect-[3/4]">
+          {profile.heroImageUrl ? (
+            <img
+              src={profile.heroImageUrl}
+              alt={profile.name}
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
+              width={800}
+              height={1067}
+              sizes="(min-width: 1024px) 33vw, 42vw"
+              className="absolute inset-0 w-full h-full object-cover img-zoom group-hover:scale-[1.03]"
+            />
+          ) : (
+            <PortraitPlaceholder name={profile.name} size="lg" caption={t("profile.photoSoon")} />
+          )}
+        </div>
+        <figcaption className="mt-3 flex items-baseline justify-between gap-4">
+          <span className="serif text-xl text-ink">{profile.name}</span>
+          <span className="meta text-ink-muted">{cityName(profile.citySlug, locale)}</span>
+        </figcaption>
+      </figure>
+    </Link>
   );
 }

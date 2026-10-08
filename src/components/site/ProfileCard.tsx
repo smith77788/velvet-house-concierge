@@ -1,90 +1,199 @@
 import { Link } from "@tanstack/react-router";
-import { motion } from "framer-motion";
-import { MapPin, Plane, Star } from "lucide-react";
-import { AVAILABILITY_TONE, getCity } from "@/lib/cities";
+import { AVAILABILITY_TONE, cityName as cityLabel, languageLabel } from "@/lib/cities";
 import type { ProfileRow } from "@/lib/profiles";
+import type { Availability } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
+import { Reveal } from "./Reveal";
 
-export function ProfileCard({ profile, index = 0 }: { profile: ProfileRow; index?: number }) {
+/* -------------------------------------------------------------------------- */
+/* Placeholder imagery                                                         */
+/* -------------------------------------------------------------------------- */
+
+// Four muted tonal grounds, chosen deterministically per name so a catalogue
+// without photos still has rhythm (and SSR/CSR agree). Real portraits replace
+// these 1:1 — the frame ratio never changes, so there is no layout shift.
+const TONES = [
+  ["#e7dfcf", "#d2c5ad"], // sand
+  ["#e5e2db", "#c9c4b8"], // stone
+  ["#e0e3d9", "#c2c9ba"], // sage
+  ["#e9ddd2", "#d1bead"], // clay
+] as const;
+
+const toneFor = (seed: string) => {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return TONES[h % TONES.length];
+};
+
+/**
+ * Tasteful stand-in for a missing portrait: soft tonal gradient + film grain +
+ * a faint italic initial, with an optional discreet caption. Fills its
+ * fixed-ratio parent.
+ */
+export function PortraitPlaceholder({
+  name,
+  size = "md",
+  caption,
+}: {
+  name: string;
+  size?: "sm" | "md" | "lg";
+  caption?: string;
+}) {
+  const [a, b] = toneFor(name);
+  const initial = name.trim().slice(0, 1).toUpperCase() || "·";
+  const glyph =
+    size === "lg"
+      ? "text-[9rem] md:text-[12rem]"
+      : size === "sm"
+        ? "text-3xl"
+        : "text-[5.5rem] md:text-[7rem]";
+  return (
+    <div
+      className="absolute inset-0 grain flex items-center justify-center"
+      style={{
+        backgroundImage: `radial-gradient(120% 70% at 50% 18%, rgb(255 255 255 / 0.45), transparent 60%), linear-gradient(172deg, ${a} 0%, ${b} 100%)`,
+      }}
+      aria-hidden={caption ? undefined : true}
+    >
+      <span
+        className={`serif italic font-light leading-none text-ink/[0.09] select-none ${glyph}`}
+        aria-hidden="true"
+      >
+        {initial}
+      </span>
+      {caption && (
+        <span className="absolute bottom-4 inset-x-4 flex items-center gap-3 meta text-ink/55">
+          <span className="h-px w-6 bg-ink/30" aria-hidden="true" />
+          {caption}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Back-compat alias (earlier code imported ProfileMonogram). */
+export function ProfileMonogram(props: {
+  name: string;
+  size?: "md" | "lg";
+  caption?: string;
+}) {
+  return <PortraitPlaceholder {...props} />;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Availability                                                                */
+/* -------------------------------------------------------------------------- */
+
+/** Discreet availability: small dot + text, never a loud pill. */
+export function AvailabilityMark({
+  value,
+  className = "",
+}: {
+  value: Availability;
+  className?: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <span className={`inline-flex items-center gap-1.5 ${className}`}>
+      <span
+        className={`w-1.5 h-1.5 rounded-full shrink-0 ${AVAILABILITY_TONE[value]}`}
+        aria-hidden="true"
+      />
+      {t(`avail.${value}` as const)}
+    </span>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Card                                                                        */
+/* -------------------------------------------------------------------------- */
+
+/** Layout-matched placeholder for a ProfileCard (same ratio + text rows → no CLS). */
+export function ProfileCardSkeleton() {
+  return (
+    <div aria-hidden="true">
+      <div className="aspect-[3/4] skeleton-luxe" />
+      <div className="mt-3.5 space-y-2">
+        <span className="block h-4 w-1/2 skeleton-luxe" />
+        <span className="block h-2.5 w-2/3 skeleton-luxe" />
+      </div>
+    </div>
+  );
+}
+
+export function ProfileCard({
+  profile,
+  index = 0,
+  priority = false,
+  sizes = "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50vw",
+}: {
+  profile: ProfileRow;
+  index?: number;
+  /** Eager-load the image (first row above the fold). */
+  priority?: boolean;
+  sizes?: string;
+}) {
   const { t, locale } = useI18n();
-  const tone = AVAILABILITY_TONE[profile.availability];
-  const city = getCity(profile.citySlug);
-  const cityName = city ? (locale === "ru" ? city.ru : city.en) : profile.citySlug;
-  const availLabel = t(`avail.${profile.availability}` as const);
+  const city = cityLabel(profile.citySlug, locale);
+  const eager = priority || index < 2;
+  const langs = profile.languages
+    .slice(0, 3)
+    .map((l) => languageLabel(l, locale))
+    .join(", ");
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 24 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-40px" }}
-      transition={{ duration: 0.6, delay: Math.min(index * 0.05, 0.3), ease: [0.22, 1, 0.36, 1] }}
-      className="group"
-    >
+    <Reveal delay={Math.min((index % 4) * 0.06, 0.24)} y={14}>
       <Link
         to="/profiles/$id"
         params={{ id: profile.id }}
         onClick={() => haptic.tap()}
-        className="block"
+        className="group block focus-visible:outline-offset-4"
       >
-        <div className="relative aspect-[3/4] overflow-hidden bg-card gold-border">
+        <div className="frame aspect-[3/4]">
           {profile.heroImageUrl ? (
             <img
               src={profile.heroImageUrl}
-              alt={profile.name}
-              loading="lazy"
-              className="w-full h-full object-cover hover-zoom"
+              alt=""
+              loading={eager ? "eager" : "lazy"}
+              fetchPriority={priority ? "high" : "auto"}
+              decoding="async"
+              sizes={sizes}
+              width={600}
+              height={800}
+              className="absolute inset-0 w-full h-full object-cover img-zoom group-hover:scale-[1.03]"
             />
           ) : (
-            <div className="absolute inset-0 grid place-items-center bg-gradient-to-br from-card to-onyx">
-              <span className="serif text-6xl text-gold/25">{profile.name[0]}</span>
-            </div>
+            <PortraitPlaceholder name={profile.name} caption={t("profile.photoSoon")} />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-onyx via-onyx/25 to-transparent opacity-90" />
-
-          <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2">
-            {profile.featured && (
-              <span
-                className="inline-flex items-center gap-1 text-[9px] uppercase tracking-[0.22em] px-2.5 py-1 bg-gold text-onyx"
-                aria-label={t("home.featured.eyebrow")}
-              >
-                <Star className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
-              </span>
-            )}
-            <span
-              className={`ml-auto text-[9px] uppercase tracking-[0.18em] px-2.5 py-1 border ${tone} bg-onyx/60 backdrop-blur`}
-            >
-              {availLabel}
+          {profile.featured && (
+            <span className="absolute top-3 left-3 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
+              {t("home.featured.eyebrow")}
             </span>
-          </div>
-
-          <div className="absolute bottom-0 inset-x-0 p-4">
-            <h3 className="serif text-2xl text-ivory leading-none">
-              {profile.name}
-              <span className="text-ivory/50 ml-2 text-lg">{profile.age}</span>
-            </h3>
-            <div className="mt-2 flex items-center gap-3 text-[11px] text-ivory/70">
-              <span className="inline-flex items-center gap-1">
-                <MapPin className="w-3 h-3" /> {cityName}
-              </span>
-              {profile.travelAvailable && (
-                <span className="inline-flex items-center gap-1 text-gold/80">
-                  <Plane className="w-3 h-3" /> {t("common.travels")}
-                </span>
-              )}
-            </div>
-          </div>
+          )}
         </div>
 
-        <div className="mt-2.5 flex items-center justify-between">
-          <span className="text-[10px] uppercase tracking-[0.18em] text-ivory/50">
-            {profile.languages.slice(0, 3).join(" · ")}
-          </span>
-          <span className="text-[10px] uppercase tracking-[0.22em] text-gold gold-underline">
-            {t("cta.viewProfile")} →
-          </span>
+        <div className="pt-3.5">
+          <div className="flex items-baseline justify-between gap-3">
+            <h3 className="serif text-[1.375rem] md:text-2xl leading-tight text-ink truncate">
+              {profile.name}
+              <span className="ml-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em]">
+                {profile.age}
+              </span>
+            </h3>
+          </div>
+          <p className="mt-1 text-[13px] text-ink-muted truncate">
+            {city}
+            {langs && <span className="hidden sm:inline"> · {langs}</span>}
+          </p>
+          <p className="mt-1.5 text-[12px] text-ink-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <AvailabilityMark value={profile.availability} />
+            {profile.travelAvailable && (
+              <span className="text-ink-muted">{t("common.travels")}</span>
+            )}
+          </p>
         </div>
       </Link>
-    </motion.div>
+    </Reveal>
   );
 }

@@ -18,19 +18,28 @@ function adminIds(): number[] {
     .filter((n) => Number.isFinite(n) && n > 0);
 }
 
+export type InitDataFailure = "no_bot_token" | "no_init_data" | "bad_signature" | "expired";
+
+export type InitDataResult =
+  | { ok: true; user: TgUser; authDate: number }
+  | { ok: false; reason: InitDataFailure; authDate?: number };
+
 /**
- * Verify initData signature against BOT_TOKEN and return the user, or null.
+ * Verify initData signature against BOT_TOKEN and explain the outcome.
+ * Never returns or logs the token, the hash or the raw initData.
  * Rejects data older than maxAgeSeconds (default 24h).
  */
-export function verifyInitData(initData: string, maxAgeSeconds = 86400): TgUser | null {
-  const token = process.env.BOT_TOKEN;
-  if (!token || !initData) return null;
+export function verifyInitDataDetailed(initData: string, maxAgeSeconds = 86400): InitDataResult {
+  const token = process.env.BOT_TOKEN?.trim();
+  if (!token) return { ok: false, reason: "no_bot_token" };
+  if (!initData || !initData.trim()) return { ok: false, reason: "no_init_data" };
 
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");
-  if (!hash) return null;
+  if (!hash) return { ok: false, reason: "no_init_data" };
   params.delete("hash");
 
+  // Every field except `hash` (including the newer `signature`) takes part.
   const dataCheckString = [...params.entries()]
     .map(([k, v]) => `${k}=${v}`)
     .sort()
@@ -41,19 +50,35 @@ export function verifyInitData(initData: string, maxAgeSeconds = 86400): TgUser 
 
   // constant-time compare
   const a = Buffer.from(computed, "hex");
-  const b = Buffer.from(hash, "hex");
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  const b = Buffer.from(/^[0-9a-f]+$/i.test(hash) ? hash : "", "hex");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { ok: false, reason: "bad_signature" };
+  }
 
   const authDate = Number(params.get("auth_date") || 0);
-  if (authDate && Date.now() / 1000 - authDate > maxAgeSeconds) return null;
+  if (authDate && Date.now() / 1000 - authDate > maxAgeSeconds) {
+    return { ok: false, reason: "expired", authDate };
+  }
 
   try {
     const userJson = params.get("user");
-    if (!userJson) return null;
-    return JSON.parse(userJson) as TgUser;
+    // Signed but without a user (e.g. some launch modes) — nothing to authorize.
+    if (!userJson) return { ok: false, reason: "no_init_data", authDate };
+    const user = JSON.parse(userJson) as TgUser;
+    if (!user || typeof user.id !== "number") return { ok: false, reason: "no_init_data", authDate };
+    return { ok: true, user, authDate };
   } catch {
-    return null;
+    return { ok: false, reason: "no_init_data", authDate };
   }
+}
+
+/**
+ * Verify initData signature against BOT_TOKEN and return the user, or null.
+ * Rejects data older than maxAgeSeconds (default 24h).
+ */
+export function verifyInitData(initData: string, maxAgeSeconds = 86400): TgUser | null {
+  const r = verifyInitDataDetailed(initData, maxAgeSeconds);
+  return r.ok ? r.user : null;
 }
 
 export function isAdminUser(user: TgUser | null): boolean {

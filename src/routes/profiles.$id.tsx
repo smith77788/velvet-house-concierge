@@ -1,13 +1,14 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { motion } from "framer-motion";
-import { MapPin, Plane, Ruler, Star } from "lucide-react";
-import { useMemo } from "react";
-import { getProfile, filterProfiles } from "@/lib/profiles";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { getProfile, similarProfiles } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
-import { AVAILABILITY_TONE, getCity, COUNTRIES } from "@/lib/cities";
-import { ProfileCard } from "@/components/site/ProfileCard";
+import { getCity, COUNTRIES, languageLabel } from "@/lib/cities";
+import { AvailabilityMark, ProfileCard } from "@/components/site/ProfileCard";
+import { ProfileGallery } from "@/components/site/ProfileGallery";
+import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
-import { useBackButton, useMainButton, haptic } from "@/lib/telegram";
+import { useBackButton, useMainButton, haptic, isTelegram } from "@/lib/telegram";
 import { seo } from "@/lib/site";
 
 export const Route = createFileRoute("/profiles/$id")({
@@ -25,8 +26,13 @@ function ProfileDetail() {
   const { id } = Route.useParams();
   const nav = useNavigate();
   const { t, locale } = useI18n();
-  const { profiles } = useCatalog();
+  const { profiles, isLoading } = useCatalog();
   const profile = getProfile(profiles, id);
+
+  // Inside Telegram the native MainButton is the CTA; elsewhere we render our
+  // own sticky bar. Resolved after mount to keep SSR deterministic.
+  const [tgClient, setTgClient] = useState<boolean | null>(null);
+  useEffect(() => setTgClient(isTelegram()), []);
 
   useBackButton(() => nav({ to: "/profiles" }));
   useMainButton(
@@ -39,27 +45,24 @@ function ProfileDetail() {
   );
 
   const similar = useMemo(
-    () =>
-      profile
-        ? filterProfiles(profiles, { city: profile.citySlug })
-            .filter((p) => p.id !== profile.id)
-            .slice(0, 4)
-        : [],
+    () => (profile ? similarProfiles(profiles, profile, 4) : []),
     [profiles, profile],
   );
 
+  if (!profile && isLoading) return <ProfileSkeleton />;
+
   if (!profile) {
     return (
-      <div className="pt-16 container-luxe text-center">
-        <div className="serif text-3xl text-ivory mb-4">{t("profile.notFound")}</div>
-        <Link to="/profiles" className="text-gold gold-underline">
-          ← {t("profile.toCatalog")}
+      <div className="container-narrow pt-20 pb-16 text-center">
+        <p className="meta text-ink-muted">404</p>
+        <h1 className="mt-4 display-md text-ink">{t("profile.notFound")}</h1>
+        <Link to="/profiles" className="mt-8 btn-secondary">
+          {t("profile.toCatalog")}
         </Link>
       </div>
     );
   }
 
-  const tone = AVAILABILITY_TONE[profile.availability];
   const city = getCity(profile.citySlug);
   const cityName = city ? (locale === "ru" ? city.ru : city.en) : profile.citySlug;
   const countryName = city
@@ -67,144 +70,228 @@ function ProfileDetail() {
       ? COUNTRIES[city.country].ru
       : COUNTRIES[city.country].en
     : "";
+  const images =
+    profile.gallery.length > 0
+      ? profile.gallery
+      : profile.heroImageUrl
+        ? [profile.heroImageUrl]
+        : [];
+
+  const goBook = () => {
+    haptic.tap();
+    nav({ to: "/book/$profileId", params: { profileId: profile.id } });
+  };
+
+  const details: { label: string; value: React.ReactNode }[] = [
+    { label: t("common.city"), value: countryName ? `${cityName}, ${countryName}` : cityName },
+    ...(profile.languages.length
+      ? [
+          {
+            label: t("common.language"),
+            value: profile.languages.map((l) => languageLabel(l, locale)).join(", "),
+          },
+        ]
+      : []),
+    ...(profile.heightCm
+      ? [{ label: t("profile.height"), value: `${profile.heightCm} ${t("profile.cm")}` }]
+      : []),
+    ...(profile.travelAvailable
+      ? [{ label: t("profile.travel"), value: t("profile.travelYes") }]
+      : []),
+    { label: t("catalog.status"), value: <AvailabilityMark value={profile.availability} /> },
+  ];
+
+  const showStickyCta = tgClient === false;
+  let n = 0;
+  const num = () => String(++n).padStart(2, "0");
 
   return (
     <>
-      <section className="pt-4 pb-10">
-        <div className="container-luxe">
-          {/* Image */}
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-            className="aspect-[4/5] bg-card gold-border overflow-hidden relative"
-          >
-            {profile.heroImageUrl ? (
-              <img
-                src={profile.heroImageUrl}
-                alt={profile.name}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full grid place-items-center bg-gradient-to-br from-card to-onyx">
-                <span className="serif text-8xl text-gold/25">{profile.name[0]}</span>
-              </div>
-            )}
-            <div className="absolute top-3 left-3 flex gap-2">
-              <span
-                className={`text-[10px] uppercase tracking-[0.2em] px-3 py-1 border ${tone} bg-onyx/60 backdrop-blur`}
-              >
-                {t(`avail.${profile.availability}` as const)}
-              </span>
-              {profile.featured && (
-                <span
-                  className="inline-flex items-center px-3 py-1 bg-gold text-onyx"
-                  aria-label={t("home.featured.eyebrow")}
-                >
-                  <Star className="w-3 h-3 fill-current" aria-hidden="true" />
-                </span>
+      <section className={`pt-2 md:pt-6 pb-16 md:pb-24 ${showStickyCta ? "max-lg:pb-32" : ""}`}>
+        <div className="container-page">
+          {/* Breadcrumbs — also the web back-navigation outside Telegram */}
+          <nav aria-label={t("profile.breadcrumbs")} className="mb-2 md:mb-6">
+            <ol className="flex items-center gap-2 meta text-ink-muted min-w-0">
+              <li>
+                <Link to="/profiles" className="inline-flex items-center min-h-11 hover:text-ink transition-colors">
+                  {t("nav.catalog")}
+                </Link>
+              </li>
+              {city && (
+                <li className="inline-flex items-center gap-2">
+                  <span aria-hidden="true">/</span>
+                  <Link
+                    to="/cities/$slug"
+                    params={{ slug: city.slug }}
+                    className="inline-flex items-center min-h-11 hover:text-ink transition-colors"
+                  >
+                    {cityName}
+                  </Link>
+                </li>
               )}
-            </div>
-          </motion.div>
-
-          {/* Gallery */}
-          {profile.gallery.length > 1 && (
-            <div className="grid grid-cols-4 gap-2 mt-2">
-              {profile.gallery.slice(1, 5).map((src, i) => (
-                <div key={i} className="aspect-square bg-card gold-border overflow-hidden">
-                  <img src={src} alt="" loading="lazy" className="w-full h-full object-cover hover-zoom" />
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Info */}
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.08 }}
-            className="mt-6"
-          >
-            <h1 className="serif text-4xl text-ivory leading-none">
-              {profile.name} <span className="text-ivory/50 text-2xl">{profile.age}</span>
-            </h1>
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ivory/70">
-              <span className="inline-flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-gold" /> {cityName}
-                {countryName ? `, ${countryName}` : ""}
-              </span>
-              {profile.travelAvailable && (
-                <span className="inline-flex items-center gap-1.5 text-gold/90">
-                  <Plane className="w-3.5 h-3.5" /> {t("common.travels")}
+              <li className="inline-flex items-center gap-2 min-w-0">
+                <span aria-hidden="true">/</span>
+                <span aria-current="page" className="truncate text-ink">
+                  {profile.name}
                 </span>
-              )}
-              {profile.heightCm && (
-                <span className="inline-flex items-center gap-1.5 text-ivory/50">
-                  <Ruler className="w-3.5 h-3.5" /> {profile.heightCm} {locale === "ru" ? "см" : "cm"}
-                </span>
-              )}
-            </div>
+              </li>
+            </ol>
+          </nav>
 
-            {profile.shortIntro && (
-              <p className="mt-6 serif text-lg text-ivory/85 leading-snug italic">
-                «{profile.shortIntro}»
-              </p>
-            )}
-
-            <div className="mt-6">
-              <div className="text-[10px] uppercase tracking-[0.25em] text-gold mb-2">
-                {t("profile.about")}
-              </div>
-              <p className="text-ivory/65 leading-relaxed text-[15px]">{profile.bio}</p>
-            </div>
-
-            <div className="mt-6 grid grid-cols-2 gap-5">
-              <div>
-                <div className="text-[10px] uppercase tracking-[0.25em] text-gold mb-2.5">
-                  {t("common.language")}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {profile.languages.map((l) => (
-                    <span key={l} className="text-xs px-2.5 py-1 gold-border text-ivory/80">
-                      {l}
+          <div className="lg:grid lg:grid-cols-12 lg:gap-x-12 xl:gap-x-20 lg:items-start">
+            {/* Gallery — full-bleed on phones */}
+            <div className="-mx-5 md:mx-0 lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] animate-fade-in">
+              <ProfileGallery
+                images={images}
+                name={profile.name}
+                overlay={
+                  profile.featured ? (
+                    <span className="pointer-events-none absolute top-4 left-4 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
+                      {t("home.featured.eyebrow")}
                     </span>
-                  ))}
-                </div>
-              </div>
-              {profile.interests.length > 0 && (
-                <div>
-                  <div className="text-[10px] uppercase tracking-[0.25em] text-gold mb-2.5">
-                    {t("profile.interests")}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {profile.interests.map((l) => (
-                      <span key={l} className="text-xs px-2.5 py-1 bg-card text-ivory/70">
-                        {l}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
+                  ) : undefined
+                }
+              />
             </div>
 
-            <p className="mt-6 text-[11px] text-ivory/40">{t("profile.priceNote")}</p>
+            {/* Info */}
+            <div className="mt-8 lg:mt-0 lg:col-span-5">
+              <div className="animate-fade-up">
+                <p className="meta text-ink-muted">
+                  {countryName ? `${cityName} · ${countryName}` : cityName}
+                </p>
+                <h1 className="mt-4 display-lg text-ink">
+                  {profile.name}
+                  <span className="ms-3 font-sans text-[1.125rem] md:text-xl font-normal tracking-normal text-ink-muted tabular-nums align-[0.35em]">
+                    {profile.age}
+                  </span>
+                </h1>
+                <p className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[0.875rem] text-ink-2">
+                  <AvailabilityMark value={profile.availability} />
+                  {profile.travelAvailable && (
+                    <span className="text-ink-muted">{t("common.travels")}</span>
+                  )}
+                </p>
+              </div>
 
-            {/* Fallback CTA (browsers without Telegram MainButton) */}
-            <button
-              onClick={() => nav({ to: "/book/$profileId", params: { profileId: profile.id } })}
-              className="mt-6 w-full py-4 bg-gold text-onyx text-xs uppercase tracking-[0.25em] hover:bg-gold-soft transition-colors shadow-gold-glow"
-            >
-              {t("cta.invite")} — {profile.name}
-            </button>
-          </motion.div>
+              {profile.shortIntro && (
+                <p className="mt-8 serif italic font-light text-[1.5rem] md:text-[1.75rem] leading-[1.3] text-ink text-balance animate-fade-up delay-1">
+                  {profile.shortIntro}
+                </p>
+              )}
+
+              {/* CTA hierarchy: request (primary) → concierge (secondary) */}
+              <div className="mt-9 animate-fade-up delay-2">
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <button type="button" onClick={goBook} className="btn-primary sm:flex-1">
+                    {t("cta.invite")}
+                    <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
+                  </button>
+                  <Link
+                    to="/contact"
+                    onClick={() => haptic.tap()}
+                    className="btn-secondary sm:flex-1"
+                  >
+                    {t("profile.askConcierge")}
+                  </Link>
+                </div>
+                <p className="mt-3 text-[12px] text-ink-muted">{t("profile.priceNote")}</p>
+              </div>
+
+              {profile.bio && (
+                <Reveal className="mt-14">
+                  <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
+                    <span className="text-ink">{num()}</span>
+                    <span aria-hidden="true">—</span>
+                    {t("profile.about")}
+                  </h2>
+                  <p className="text-[1rem] leading-[1.7] text-ink-2 whitespace-pre-line">
+                    {profile.bio}
+                  </p>
+                </Reveal>
+              )}
+
+              <Reveal className="mt-14">
+                <h2 className="flex items-center gap-3 meta text-ink-muted mb-2">
+                  <span className="text-ink">{num()}</span>
+                  <span aria-hidden="true">—</span>
+                  {t("profile.details")}
+                </h2>
+                <dl className="border-t border-line">
+                  {details.map((d) => (
+                    <div
+                      key={d.label}
+                      className="flex items-baseline justify-between gap-6 py-4 border-b border-line"
+                    >
+                      <dt className="text-[13px] text-ink-muted shrink-0">{d.label}</dt>
+                      <dd className="text-[0.9375rem] text-ink text-end">{d.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </Reveal>
+
+              {profile.interests.length > 0 && (
+                <Reveal className="mt-14">
+                  <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
+                    <span className="text-ink">{num()}</span>
+                    <span aria-hidden="true">—</span>
+                    {t("profile.interests")}
+                  </h2>
+                  <ul className="flex flex-wrap gap-2">
+                    {profile.interests.map((l) => (
+                      <li key={l} className="chip pointer-events-none">
+                        {l}
+                      </li>
+                    ))}
+                  </ul>
+                </Reveal>
+              )}
+
+              {city && (
+                <Reveal className="mt-14">
+                  <Link
+                    to="/cities/$slug"
+                    params={{ slug: city.slug }}
+                    onClick={() => haptic.tap()}
+                    className="group flex items-center justify-between gap-4 py-5 border-y border-line"
+                  >
+                    <span className="min-w-0">
+                      <span className="block meta text-ink-muted">{t("profile.moreInCity")}</span>
+                      <span className="mt-1.5 block serif text-[1.625rem] leading-tight text-ink truncate">
+                        {cityName}
+                      </span>
+                    </span>
+                    <ArrowUpRight
+                      className="w-5 h-5 shrink-0 text-ink-muted group-hover:text-ink transition-colors rtl:-scale-x-100"
+                      strokeWidth={1.25}
+                      aria-hidden="true"
+                    />
+                  </Link>
+                </Reveal>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
       {similar.length > 0 && (
-        <section className="py-10 bg-card/30">
-          <div className="container-luxe">
-            <h2 className="serif text-2xl text-ivory mb-6">{t("profile.similar")}</h2>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <section
+          className={`pt-16 md:pt-24 border-t border-line ${showStickyCta ? "max-lg:pb-28" : ""}`}
+          aria-labelledby="similar-title"
+        >
+          <div className="container-page">
+            <div className="flex items-end justify-between gap-4 mb-8 md:mb-12">
+              <h2 id="similar-title" className="display-md text-ink">
+                {t("profile.similar")}
+              </h2>
+              <Link
+                to="/profiles"
+                className="shrink-0 inline-flex items-center min-h-11 text-[0.9375rem] text-ink"
+              >
+                <span className="link-line">{t("cta.allCatalog")}</span>
+              </Link>
+            </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10">
               {similar.map((p, i) => (
                 <ProfileCard key={p.id} profile={p} index={i} />
               ))}
@@ -212,6 +299,50 @@ function ProfileDetail() {
           </div>
         </section>
       )}
+
+      {/* Sticky mobile CTA (web only — Telegram shows its native MainButton) */}
+      {showStickyCta && (
+        <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 surface-blur border-t border-line cta-safe animate-fade-in">
+          <div className="container-page pt-3 flex items-center gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="serif text-[1.25rem] text-ink leading-tight truncate">
+                {profile.name}
+                <span className="ms-2 font-sans text-[0.8125rem] text-ink-muted tabular-nums">
+                  {profile.age}
+                </span>
+              </div>
+              <div className="mt-0.5 text-[12px] text-ink-muted truncate">
+                <AvailabilityMark value={profile.availability} />
+              </div>
+            </div>
+            <button type="button" onClick={goBook} className="shrink-0 btn-primary">
+              {t("cta.invite")}
+            </button>
+          </div>
+        </div>
+      )}
     </>
+  );
+}
+
+/** Layout-matched loading state (prevents a "not found" flash while the catalogue loads). */
+function ProfileSkeleton() {
+  return (
+    <section className="pt-2 md:pt-6 pb-16" aria-busy="true">
+      <div className="container-page">
+        <div className="h-11 md:mb-6 flex items-center">
+          <span className="h-2 w-40 skeleton-luxe" />
+        </div>
+        <div className="lg:grid lg:grid-cols-12 lg:gap-x-12 xl:gap-x-20">
+          <div className="-mx-5 md:mx-0 lg:col-span-7 aspect-[4/5] skeleton-luxe" />
+          <div className="mt-8 lg:mt-0 lg:col-span-5 space-y-4">
+            <div className="h-2.5 w-28 skeleton-luxe" />
+            <div className="h-12 w-2/3 skeleton-luxe" />
+            <div className="h-3 w-1/2 skeleton-luxe" />
+            <div className="h-12 w-full rounded-full skeleton-luxe mt-10" />
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }

@@ -1,8 +1,9 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { motion } from "framer-motion";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { getProfile } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
+import { cityName } from "@/lib/cities";
 import { InquiryForm } from "@/components/site/InquiryForm";
+import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton } from "@/lib/telegram";
 import { seo } from "@/lib/site";
@@ -21,31 +22,55 @@ export const Route = createFileRoute("/book/$profileId")({
 function BookPage() {
   const { profileId } = Route.useParams();
   const nav = useNavigate();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { profiles } = useCatalog();
   const profile = getProfile(profiles, profileId);
 
   useBackButton(() => nav({ to: "/profiles/$id", params: { id: profileId } }));
 
   return (
-    <section className="pt-6 pb-10">
-      <div className="container-luxe">
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-        >
-          <div className="text-[10px] uppercase tracking-[0.35em] text-gold mb-3">
-            — {t("inquiry.step")}
-          </div>
-          <h1 className="serif text-3xl md:text-4xl text-ivory">
-            {t("inquiry.title")}
-            {profile ? `: ${profile.name}` : ""}
-          </h1>
-          <p className="mt-3 text-sm text-ivory/65">{t("inquiry.lede")}</p>
-        </motion.div>
+    <section className="container-page pt-8 md:pt-16 pb-20">
+      <div className="grid lg:grid-cols-12 gap-x-16 gap-y-10">
+        <header className="lg:col-span-5">
+          <div className="lg:sticky lg:top-[calc(var(--topbar-h)+2rem)]">
+            <p className="meta text-ink-muted animate-fade-up">{t("inquiry.step")}</p>
+            <h1 className="mt-5 display-lg text-ink animate-fade-up delay-1">{t("inquiry.title")}</h1>
+            <p className="mt-5 lede animate-fade-up delay-2">{t("inquiry.lede")}</p>
 
-        <div className="mt-8">
+            {profile && (
+              <Link
+                to="/profiles/$id"
+                params={{ id: profile.id }}
+                className="mt-8 flex items-center gap-4 py-4 border-y border-line animate-fade-up delay-3"
+              >
+                <span className="frame w-14 aspect-[3/4] shrink-0">
+                  {profile.heroImageUrl ? (
+                    <img
+                      src={profile.heroImageUrl}
+                      alt=""
+                      width={112}
+                      height={150}
+                      decoding="async"
+                      className="absolute inset-0 w-full h-full object-cover"
+                    />
+                  ) : (
+                    <PortraitPlaceholder name={profile.name} size="sm" />
+                  )}
+                </span>
+                <span className="min-w-0">
+                  <span className="block serif text-[1.375rem] leading-tight text-ink truncate">
+                    {profile.name}
+                  </span>
+                  <span className="mt-1 block text-[13px] text-ink-muted">
+                    {cityName(profile.citySlug, locale)}
+                  </span>
+                </span>
+              </Link>
+            )}
+          </div>
+        </header>
+
+        <div className="lg:col-span-7">
           <InquiryForm profileId={profileId} profileName={profile?.name} />
         </div>
       </div>

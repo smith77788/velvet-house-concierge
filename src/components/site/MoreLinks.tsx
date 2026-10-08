@@ -2,41 +2,127 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { BRAND } from "@/lib/site";
+import { CITIES } from "@/lib/cities";
 import { haptic, isTelegram } from "@/lib/telegram";
 
-// Lightweight in-content footer with secondary navigation (About / FAQ / Legal).
-// Replaces a heavy web footer — better suited to a Mini App.
+/**
+ * Site footer (rendered at the end of each top-level page). Editorial:
+ * a statement line, three quiet link columns, legal small print.
+ */
 export function MoreLinks() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // Show the admin entry only inside Telegram (client-only to avoid hydration mismatch).
   const [tgClient, setTgClient] = useState(false);
   useEffect(() => setTgClient(isTelegram()), []);
-  const links = [
+
+  const explore = [
+    { to: "/profiles", label: t("nav.catalog") },
+    { to: "/cities", label: t("nav.cities") },
+    { to: "/services", label: t("nav.services") },
+    { to: "/contact", label: t("nav.contact") },
+  ];
+  const house = [
     { to: "/about", label: t("nav.about") },
     { to: "/faq", label: t("nav.faq") },
     { to: "/legal", label: t("nav.legal") },
     ...(tgClient ? [{ to: "/admin", label: "Админ" }] : []),
   ];
+
+  const linkCls =
+    "inline-flex items-center min-h-11 md:min-h-9 text-[0.9375rem] text-ink-2 hover:text-ink transition-colors";
+
   return (
-    <div className="border-t border-gold/10 mt-8">
-      <div className="container-luxe py-8">
-        <nav className="flex flex-wrap gap-x-6 gap-y-3">
-          {links.map((l) => (
+    <footer className="mt-20 md:mt-32 border-t border-line">
+      <div className="container-page pt-12 md:pt-16 pb-10">
+        <div className="grid gap-12 md:grid-cols-12">
+          <div className="md:col-span-5">
             <Link
-              key={l.to}
-              to={l.to}
+              to="/"
               onClick={() => haptic.tap()}
-              className="text-xs uppercase tracking-[0.2em] text-ivory/60 hover:text-gold transition-colors"
+              className="serif text-[2rem] md:text-[2.5rem] leading-none tracking-[-0.02em] text-ink"
             >
-              {l.label}
+              Velvet<span className="italic font-light"> House</span>
             </Link>
-          ))}
-        </nav>
-        <p className="mt-6 text-[11px] leading-relaxed text-ivory/40">{t("footer.disclaimer")}</p>
-        <p className="mt-3 text-[11px] text-ivory/30">
-          © {new Date().getFullYear()} {BRAND.name}. {t("footer.rights")}
-        </p>
+            <p className="mt-5 max-w-sm text-[0.9375rem] leading-relaxed text-ink-muted">
+              {locale === "ru" ? BRAND.taglineRu : BRAND.taglineEn}
+            </p>
+            <Link
+              to="/contact"
+              onClick={() => haptic.tap()}
+              className="mt-7 link-line text-[0.9375rem] text-ink"
+            >
+              {t("cta.inquiry")} <span aria-hidden="true">→</span>
+            </Link>
+          </div>
+
+          <nav aria-label={t("footer.nav")} className="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-10">
+            <FooterCol title={t("footer.explore")}>
+              {explore.map((l) => (
+                <li key={l.to}>
+                  <Link to={l.to} onClick={() => haptic.tap()} className={linkCls}>
+                    {l.label}
+                  </Link>
+                </li>
+              ))}
+            </FooterCol>
+            <FooterCol title={t("footer.house")}>
+              {house.map((l) => (
+                <li key={l.to}>
+                  <Link to={l.to} onClick={() => haptic.tap()} className={linkCls}>
+                    {l.label}
+                  </Link>
+                </li>
+              ))}
+            </FooterCol>
+            <FooterCol
+              title={t("nav.cities")}
+              className="col-span-2 sm:col-span-1"
+              listClassName="grid grid-cols-2 gap-x-6 sm:grid-cols-1"
+            >
+              {CITIES.map((c) => (
+                <li key={c.slug}>
+                  <Link
+                    to="/cities/$slug"
+                    params={{ slug: c.slug }}
+                    onClick={() => haptic.tap()}
+                    className={linkCls}
+                  >
+                    {locale === "ru" ? c.ru : c.en}
+                  </Link>
+                </li>
+              ))}
+            </FooterCol>
+          </nav>
+        </div>
+
+        <div className="mt-14 pt-6 border-t border-line flex flex-col md:flex-row md:items-start md:justify-between gap-3">
+          <p className="max-w-xl text-[12px] leading-relaxed text-ink-muted">
+            {t("footer.disclaimer")}
+          </p>
+          <p className="text-[12px] text-ink-muted shrink-0">
+            © {new Date().getFullYear()} {BRAND.name}. {t("footer.rights")}
+          </p>
+        </div>
       </div>
+    </footer>
+  );
+}
+
+function FooterCol({
+  title,
+  className = "",
+  listClassName = "",
+  children,
+}: {
+  title: string;
+  className?: string;
+  listClassName?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={className}>
+      <h2 className="meta text-ink-muted mb-3 font-sans">{title}</h2>
+      <ul className={listClassName}>{children}</ul>
     </div>
   );
 }

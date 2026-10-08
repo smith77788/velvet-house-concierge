@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireAdmin, verifyInitData, isAdminUser } from "@/server/telegram-auth";
+import { requireAdmin, verifyInitDataDetailed, isAdminUser, adminIds } from "@/server/telegram-auth";
 import {
   listProfiles,
   listPhotosFor,
@@ -17,12 +17,69 @@ export type AdminProfile = DBProfile & { photoCount: number; cover: string | nul
 
 const authInput = z.object({ initData: z.string() });
 
-/** Whether the caller is an admin (used to gate the UI). */
+export type AdminDenyReason =
+  | "no_init_data"
+  | "bad_signature"
+  | "expired"
+  | "not_admin"
+  | "no_bot_token";
+
+export type AdminAccess =
+  | { admin: true; dbReady: boolean }
+  | {
+      admin: false;
+      dbReady: boolean;
+      reason: AdminDenyReason;
+      /** Present only for "not_admin": who is calling, so the owner can fix ADMIN_IDS. */
+      user?: { id: number; first_name: string | null; username: string | null };
+      /** False when ADMIN_IDS is empty/unparseable on the server. */
+      adminsConfigured: boolean;
+      /** Age of the signed data in hours (only for "expired"). */
+      ageHours?: number;
+    };
+
+/**
+ * Whether the caller is an admin (used to gate the UI). On denial returns a
+ * precise, non-secret reason. Never exposes BOT_TOKEN, hashes or raw initData.
+ */
 export const checkAdmin = createServerFn({ method: "POST" })
   .validator((d: unknown) => authInput.parse(d))
-  .handler(async ({ data }): Promise<{ admin: boolean; dbReady: boolean }> => {
-    const user = verifyInitData(data.initData);
-    return { admin: isAdminUser(user), dbReady: dbAvailable() };
+  .handler(async ({ data }): Promise<AdminAccess> => {
+    const dbReady = dbAvailable();
+    const adminsConfigured = adminIds().length > 0;
+    const r = verifyInitDataDetailed(data.initData);
+
+    if (!r.ok) {
+      const ageHours =
+        r.reason === "expired" && r.authDate
+          ? Math.round((Date.now() / 1000 - r.authDate) / 360) / 10
+          : undefined;
+      console.warn(
+        `[admin] access denied: reason=${r.reason} initDataLen=${data.initData.length}` +
+          `${ageHours !== undefined ? ` ageHours=${ageHours}` : ""} adminIds=${adminIds().length}`,
+      );
+      return { admin: false, dbReady, reason: r.reason, adminsConfigured, ageHours };
+    }
+
+    if (!isAdminUser(r.user)) {
+      console.warn(
+        `[admin] access denied: reason=not_admin userId=${r.user.id} adminIds=${adminIds().length}`,
+      );
+      return {
+        admin: false,
+        dbReady,
+        reason: "not_admin",
+        adminsConfigured,
+        user: {
+          id: r.user.id,
+          first_name: r.user.first_name ?? null,
+          username: r.user.username ?? null,
+        },
+      };
+    }
+
+    console.log(`[admin] access granted: userId=${r.user.id}`);
+    return { admin: true, dbReady };
   });
 
 export const adminListProfiles = createServerFn({ method: "POST" })

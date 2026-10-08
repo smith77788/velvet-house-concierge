@@ -1,8 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { motion } from "framer-motion";
-import { Wine, Briefcase, Plane, Users, Sparkles, Gem, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
+import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { haptic } from "@/lib/telegram";
@@ -19,65 +19,68 @@ export const Route = createFileRoute("/services")({
   component: ServicesPage,
 });
 
+const pad = (n: number) => String(n).padStart(2, "0");
+
 function ServicesPage() {
   const { t } = useI18n();
-  const items: { icon: typeof Wine; title: DictKey; desc: DictKey }[] = [
-    { icon: Wine, title: "services.1.title", desc: "services.1.desc" },
-    { icon: Briefcase, title: "services.2.title", desc: "services.2.desc" },
-    { icon: Plane, title: "services.3.title", desc: "services.3.desc" },
-    { icon: Users, title: "services.4.title", desc: "services.4.desc" },
-    { icon: Sparkles, title: "services.5.title", desc: "services.5.desc" },
-    { icon: Gem, title: "services.6.title", desc: "services.6.desc" },
+  const items: { title: DictKey; desc: DictKey }[] = [
+    { title: "services.1.title", desc: "services.1.desc" },
+    { title: "services.2.title", desc: "services.2.desc" },
+    { title: "services.3.title", desc: "services.3.desc" },
+    { title: "services.4.title", desc: "services.4.desc" },
+    { title: "services.5.title", desc: "services.5.desc" },
+    { title: "services.6.title", desc: "services.6.desc" },
   ];
   const steps: DictKey[] = ["services.how.1", "services.how.2", "services.how.3"];
 
   return (
     <>
-      <section className="pt-8 pb-4">
-        <div className="container-luxe">
-          <SectionTitle eyebrow={t("services.eyebrow")} title={t("services.title")}>
-            {t("services.lede")}
-          </SectionTitle>
-        </div>
+      <section className="container-page pt-8 md:pt-16 pb-14 md:pb-20">
+        <SectionTitle as="h1" size="xl" eyebrow={t("services.eyebrow")} title={t("services.title")} rule={false}>
+          {t("services.lede")}
+        </SectionTitle>
       </section>
 
-      <section className="pb-6">
-        <div className="container-luxe grid sm:grid-cols-2 gap-3">
+      {/* Formats — editorial index */}
+      <section className="container-page">
+        <ol className="grid md:grid-cols-2 gap-x-12 lg:gap-x-20 border-t border-line">
           {items.map((s, i) => (
-            <motion.div
+            <Reveal
+              as="li"
               key={s.title}
-              initial={{ opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ delay: i * 0.05 }}
-              className="bg-card gold-border p-5"
+              delay={(i % 2) * 0.06}
+              className="border-b border-line py-8 md:py-12 grid grid-cols-[2.75rem_minmax(0,1fr)] md:grid-cols-[4rem_minmax(0,1fr)] gap-x-4"
             >
-              <s.icon className="w-5 h-5 text-gold mb-3" strokeWidth={1.3} />
-              <h3 className="serif text-lg text-ivory mb-1.5">{t(s.title)}</h3>
-              <p className="text-sm text-ivory/60 leading-relaxed">{t(s.desc)}</p>
-            </motion.div>
+              <span className="numeral text-[1.75rem] md:text-[2.25rem] leading-none text-ink-muted">
+                {pad(i + 1)}
+              </span>
+              <div>
+                <h2 className="display-sm text-ink">{t(s.title)}</h2>
+                <p className="mt-3 text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">{t(s.desc)}</p>
+              </div>
+            </Reveal>
           ))}
-        </div>
+        </ol>
       </section>
 
-      <section className="py-10 bg-card/30">
-        <div className="container-luxe">
-          <h2 className="serif text-2xl text-ivory mb-6">{t("services.how.title")}</h2>
-          <ol className="space-y-4">
+      {/* How it works */}
+      <section className="mt-20 md:mt-32 py-20 md:py-28 bg-paper-2">
+        <div className="container-page">
+          <SectionTitle eyebrow={t("home.how.eyebrow")} title={t("services.how.title")} />
+          <ol className="mt-12 md:mt-16 grid md:grid-cols-3 gap-x-10 gap-y-10">
             {steps.map((s, i) => (
-              <li key={s} className="flex gap-4">
-                <span className="serif text-2xl text-gold w-8 shrink-0">{i + 1}</span>
-                <p className="text-ivory/75 leading-relaxed pt-1">{t(s)}</p>
-              </li>
+              <Reveal as="li" key={s} delay={i * 0.08} className="border-t border-ink/80 pt-6">
+                <span className="numeral text-[3.5rem] md:text-[4.5rem] leading-none text-ink">{i + 1}</span>
+                <p className="mt-5 text-[1.0625rem] leading-relaxed text-ink-2 max-w-xs">{t(s)}</p>
+              </Reveal>
             ))}
           </ol>
-          <Link
-            to="/contact"
-            onClick={() => haptic.tap()}
-            className="mt-8 inline-flex items-center gap-2 px-7 py-3.5 bg-gold text-onyx text-xs uppercase tracking-[0.25em] hover:bg-gold-soft transition-colors shadow-gold-glow"
-          >
-            {t("cta.inquiry")} <ArrowRight className="w-4 h-4" />
-          </Link>
+          <div className="mt-14">
+            <Link to="/contact" onClick={() => haptic.tap()} className="btn-primary">
+              {t("cta.inquiry")}
+              <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       </section>
 

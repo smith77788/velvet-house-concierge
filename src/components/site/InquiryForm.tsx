@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { motion } from "framer-motion";
-import { ShieldCheck, Check } from "lucide-react";
-import { CITIES, LANGUAGES } from "@/lib/cities";
+import { Check, ChevronDown, ShieldCheck } from "lucide-react";
+import { CITIES, LANGUAGES, languageLabel } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
+import type { DictKey } from "@/lib/locales/ru";
 import { sendInquiry, isTelegram, haptic, type InquiryPayload } from "@/lib/telegram";
+import { EASE } from "./Reveal";
 
 type Props = { profileId?: string; profileName?: string };
 
@@ -18,11 +20,18 @@ const DURATION_LABEL: Record<string, { ru: string; en: string }> = {
   travel: { ru: "Поездка", en: "Travel" },
 };
 
+const METHODS: { value: string; label?: string; key?: DictKey }[] = [
+  { value: "telegram", label: "Telegram" },
+  { value: "whatsapp", label: "WhatsApp" },
+  { value: "phone", key: "form.method.phone" },
+  { value: "email", label: "Email" },
+];
+
 export function InquiryForm({ profileId, profileName }: Props) {
   const { t, locale } = useI18n();
   const [form, setForm] = useState({
     name: "",
-    city: profileId ? "" : "",
+    city: "",
     date: "",
     duration: "",
     language: "",
@@ -76,128 +85,191 @@ export function InquiryForm({ profileId, profileName }: Props) {
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        className="glass p-8 text-center"
+        transition={{ duration: 0.8, ease: EASE }}
+        className="py-14 md:py-20 border-y border-line text-center"
+        role="status"
       >
-        <div className="w-14 h-14 mx-auto grid place-items-center rounded-full bg-gold/15 text-gold mb-4">
-          <Check className="w-6 h-6" />
+        <div className="w-14 h-14 mx-auto grid place-items-center rounded-full border border-ink/25 text-ink mb-7">
+          <Check className="w-5 h-5" strokeWidth={1.25} aria-hidden="true" />
         </div>
-        <h2 className="serif text-2xl text-ivory">{t("confirm.title")}</h2>
-        <p className="mt-3 text-sm text-ivory/65">{t("confirm.lede")}</p>
+        <h2 className="display-sm text-ink">{t("confirm.title")}</h2>
+        <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
+          {t("confirm.lede")}
+        </p>
       </motion.div>
     );
   }
 
   return (
-    <form onSubmit={submit} className="grid sm:grid-cols-2 gap-4 glass p-5 md:p-7">
+    <form onSubmit={submit} noValidate className="grid sm:grid-cols-2 gap-x-8 gap-y-7">
       <Field label={t("form.name")} error={errors.name}>
-        <input
-          value={form.name}
-          onChange={(e) => set("name", e.target.value)}
-          className={inp(errors.name)}
-        />
+        {(id, describedBy) => (
+          <input
+            id={id}
+            value={form.name}
+            onChange={(e) => set("name", e.target.value)}
+            autoComplete="given-name"
+            aria-invalid={!!errors.name}
+            aria-describedby={describedBy}
+            className={inp(errors.name)}
+          />
+        )}
       </Field>
       <Field label={t("form.city")} error={errors.city}>
-        <select
-          value={form.city}
-          onChange={(e) => set("city", e.target.value)}
-          className={inp(errors.city)}
-        >
-          <option value="">—</option>
-          {CITIES.map((c) => (
-            <option key={c.slug} value={locale === "ru" ? c.ru : c.en}>
-              {locale === "ru" ? c.ru : c.en}
-            </option>
-          ))}
-        </select>
+        {(id, describedBy) => (
+          <SelectWrap>
+            <select
+              id={id}
+              value={form.city}
+              onChange={(e) => set("city", e.target.value)}
+              aria-invalid={!!errors.city}
+              aria-describedby={describedBy}
+              className={sel(errors.city)}
+            >
+              <option value="">—</option>
+              {CITIES.map((c) => (
+                <option key={c.slug} value={locale === "ru" ? c.ru : c.en}>
+                  {locale === "ru" ? c.ru : c.en}
+                </option>
+              ))}
+            </select>
+          </SelectWrap>
+        )}
       </Field>
       <Field label={t("form.date")}>
-        <input
-          type="date"
-          value={form.date}
-          onChange={(e) => set("date", e.target.value)}
-          className={inp()}
-        />
+        {(id) => (
+          <input
+            id={id}
+            type="date"
+            value={form.date}
+            onChange={(e) => set("date", e.target.value)}
+            className={inp()}
+          />
+        )}
       </Field>
       <Field label={t("form.duration")}>
-        <select
-          value={form.duration}
-          onChange={(e) => set("duration", e.target.value)}
-          className={inp()}
-        >
-          <option value="">—</option>
-          {DURATIONS.map((d) => (
-            <option key={d} value={d}>
-              {locale === "ru" ? DURATION_LABEL[d].ru : DURATION_LABEL[d].en}
-            </option>
-          ))}
-        </select>
+        {(id) => (
+          <SelectWrap>
+            <select
+              id={id}
+              value={form.duration}
+              onChange={(e) => set("duration", e.target.value)}
+              className={sel()}
+            >
+              <option value="">—</option>
+              {DURATIONS.map((d) => (
+                <option key={d} value={d}>
+                  {locale === "ru" ? DURATION_LABEL[d].ru : DURATION_LABEL[d].en}
+                </option>
+              ))}
+            </select>
+          </SelectWrap>
+        )}
       </Field>
       <Field label={t("form.lang")}>
-        <select
-          value={form.language}
-          onChange={(e) => set("language", e.target.value)}
-          className={inp()}
-        >
-          <option value="">—</option>
-          {LANGUAGES.map((l) => (
-            <option key={l} value={l}>
-              {l}
-            </option>
-          ))}
-        </select>
+        {(id) => (
+          <SelectWrap>
+            <select
+              id={id}
+              value={form.language}
+              onChange={(e) => set("language", e.target.value)}
+              className={sel()}
+            >
+              <option value="">—</option>
+              {LANGUAGES.map((l) => (
+                <option key={l} value={l}>
+                  {languageLabel(l, locale)}
+                </option>
+              ))}
+            </select>
+          </SelectWrap>
+        )}
       </Field>
-      <Field label={t("form.method")}>
-        <select
-          value={form.method}
-          onChange={(e) => set("method", e.target.value)}
-          className={inp()}
-        >
-          <option value="telegram">Telegram</option>
-          <option value="whatsapp">WhatsApp</option>
-          <option value="phone">{locale === "ru" ? "Звонок" : "Phone"}</option>
-          <option value="email">Email</option>
-        </select>
-      </Field>
+
+      <fieldset className="sm:col-span-2">
+        <legend className="block text-[13px] text-ink-muted mb-3">{t("form.method")}</legend>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("form.method")}>
+          {METHODS.map((m) => {
+            const active = form.method === m.value;
+            return (
+              <button
+                key={m.value}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => {
+                  haptic.select();
+                  set("method", m.value);
+                }}
+                className="chip [--chip-h:2.75rem]"
+              >
+                {m.key ? t(m.key) : m.label}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
       <div className="sm:col-span-2">
         <Field label={t("form.contact")} error={errors.contact}>
-          <input
-            value={form.contact}
-            onChange={(e) => set("contact", e.target.value)}
-            placeholder={t("form.contactPh")}
-            className={inp(errors.contact)}
-          />
+          {(id, describedBy) => (
+            <input
+              id={id}
+              value={form.contact}
+              onChange={(e) => set("contact", e.target.value)}
+              placeholder={t("form.contactPh")}
+              autoComplete="off"
+              aria-invalid={!!errors.contact}
+              aria-describedby={describedBy}
+              className={inp(errors.contact)}
+            />
+          )}
         </Field>
       </div>
       <div className="sm:col-span-2">
-        <Field label={`${t("form.notes")} (${t("common.optional")})`}>
-          <textarea
-            value={form.notes}
-            onChange={(e) => set("notes", e.target.value)}
-            rows={3}
-            placeholder={t("form.notesPh")}
-            className={inp()}
-          />
+        <Field label={`${t("form.notes")} · ${t("common.optional")}`}>
+          {(id) => (
+            <textarea
+              id={id}
+              value={form.notes}
+              onChange={(e) => set("notes", e.target.value)}
+              rows={3}
+              placeholder={t("form.notesPh")}
+              className={`${inp()} resize-none leading-relaxed`}
+            />
+          )}
         </Field>
       </div>
 
-      <button
-        type="submit"
-        disabled={busy}
-        className="sm:col-span-2 py-4 bg-gold text-onyx text-xs uppercase tracking-[0.25em] hover:bg-gold-soft disabled:opacity-60 transition-colors shadow-gold-glow"
-      >
-        {busy ? t("form.sending") : t("cta.send")}
-      </button>
-      <p className="sm:col-span-2 text-[11px] text-ivory/40 inline-flex items-start gap-2">
-        <ShieldCheck className="w-3.5 h-3.5 text-gold shrink-0 mt-0.5" /> {t("form.privacy")}
-      </p>
+      <div className="sm:col-span-2 pt-2">
+        <button type="submit" disabled={busy} className="btn-primary w-full">
+          {busy ? t("form.sending") : t("cta.send")}
+        </button>
+        <p className="mt-4 text-[12px] leading-relaxed text-ink-muted flex items-start gap-2">
+          <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-[2px]" strokeWidth={1.4} aria-hidden="true" />
+          {t("form.privacy")}
+        </p>
+      </div>
     </form>
   );
 }
 
-const inp = (error?: string) =>
-  `w-full px-3.5 py-3 bg-card gold-border text-ivory text-sm focus:outline-none focus:border-gold ${
-    error ? "border-destructive" : ""
-  }`;
+const inp = (error?: string) => `field ${error ? "[--field-line:var(--destructive)]" : ""}`;
+const sel = (error?: string) =>
+  `field appearance-none cursor-pointer [--field-pe:1.75rem] ${error ? "[--field-line:var(--destructive)]" : ""}`;
+
+function SelectWrap({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="relative">
+      {children}
+      <ChevronDown
+        className="pointer-events-none absolute end-0 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted"
+        strokeWidth={1.4}
+        aria-hidden="true"
+      />
+    </div>
+  );
+}
 
 function Field({
   label,
@@ -206,15 +278,21 @@ function Field({
 }: {
   label: string;
   error?: string;
-  children: React.ReactNode;
+  children: (id: string, describedBy: string | undefined) => React.ReactNode;
 }) {
+  const id = useId();
+  const errId = `${id}-err`;
   return (
     <div>
-      <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-2">
+      <label htmlFor={id} className="block text-[13px] text-ink-muted">
         {label}
       </label>
-      {children}
-      {error && <p className="text-[11px] text-destructive mt-1">{error}</p>}
+      {children(id, error ? errId : undefined)}
+      {error && (
+        <p id={errId} className="text-[12px] text-destructive mt-1.5">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

@@ -11,9 +11,10 @@ import {
   adminGetSettings,
   adminSetSettings,
   type AdminProfile,
+  type AdminAccess,
 } from "@/lib/admin.server";
 import { CITIES } from "@/lib/cities";
-import { tg, useBackButton, haptic } from "@/lib/telegram";
+import { useBackButton, haptic, getInitData, waitForInitData, launchContext } from "@/lib/telegram";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -25,32 +26,76 @@ export const Route = createFileRoute("/admin")({
   component: AdminPage,
 });
 
-const initData = () => tg()?.initData ?? "";
+const initData = () => getInitData();
+
+type LaunchCtx = ReturnType<typeof launchContext>;
+type AccessView = AdminAccess & { launch?: LaunchCtx };
+
+/**
+ * Wait for the Telegram SDK + initData before asking the server, so a slow
+ * telegram-web-app.js never produces a false "access denied".
+ */
+async function resolveAccess(): Promise<AccessView> {
+  const data = await waitForInitData(3000);
+  if (!data) {
+    // Never sent to the server: nothing to verify. Explain locally.
+    return {
+      admin: false,
+      dbReady: false,
+      reason: "no_init_data",
+      adminsConfigured: true,
+      launch: launchContext(),
+    };
+  }
+  const res = await checkAdmin({ data: { initData: data } });
+  return { ...res, launch: launchContext() };
+}
 
 function AdminPage() {
   const nav = useNavigate();
   const [tab, setTab] = useState<"profiles" | "settings">("profiles");
   useBackButton(() => nav({ to: "/" }));
 
-  const { data: access, isLoading } = useQuery({
+  const {
+    data: access,
+    isLoading,
+    isFetching,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["admin-access"],
-    queryFn: () => checkAdmin({ data: { initData: initData() } }),
+    queryFn: resolveAccess,
+    // Only a positive answer is worth keeping; a denial is re-checked on every
+    // mount and never served from cache.
+    staleTime: (q) => (q.state.data?.admin ? 5 * 60_000 : 0),
+    gcTime: 5 * 60_000,
+    retry: false,
+    refetchOnWindowFocus: (q) => !q.state.data?.admin,
   });
+
+  const retry = () => {
+    haptic.tap();
+    void refetch();
+  };
 
   if (isLoading) {
     return <div className="pt-16 container-luxe text-center text-ivory/60">Проверка доступа…</div>;
   }
 
-  if (!access?.admin) {
+  if (isError) {
     return (
-      <div className="pt-16 container-luxe text-center">
-        <div className="serif text-3xl text-ivory mb-3">Доступ ограничен</div>
-        <p className="text-sm text-ivory/60 max-w-sm mx-auto">
-          Откройте приложение из Telegram под аккаунтом администратора. Убедитесь, что ваш
-          Telegram ID добавлен в переменную <code className="text-gold">ADMIN_IDS</code>.
-        </p>
-      </div>
+      <AccessDenied
+        title="Не удалось проверить доступ"
+        lines={["Сервер не ответил. Проверьте соединение и попробуйте ещё раз."]}
+        onRetry={retry}
+        busy={isFetching}
+      />
     );
+  }
+
+  if (!access?.admin) {
+    const info = describeDenial(access);
+    return <AccessDenied title="Доступ ограничен" lines={info.lines} code={info.code} onRetry={retry} busy={isFetching} />;
   }
 
   return (
@@ -71,6 +116,120 @@ function AdminPage() {
         {tab === "profiles" ? <ProfilesAdmin /> : <SettingsAdmin />}
       </div>
     </section>
+  );
+}
+
+function describeDenial(a: AccessView | undefined): { lines: React.ReactNode[]; code?: string } {
+  if (!a || a.admin) return { lines: ["Неизвестная ошибка. Попробуйте ещё раз."] };
+  const openViaBot = (
+    <>
+      Отправьте боту команду <code className="text-gold">/admin</code> и нажмите кнопку
+      «Открыть админку» — она передаёт подписанные данные Telegram.
+    </>
+  );
+  switch (a.reason) {
+    case "no_init_data": {
+      const where =
+        a.launch === "no_sdk"
+          ? "Telegram SDK не загрузился — страница открыта не как Mini App."
+          : a.launch === "browser"
+            ? "Страница открыта в обычном браузере, а не внутри Telegram."
+            : "Telegram не передал данные авторизации. Так бывает, если приложение открыто по ссылке или кнопкой клавиатуры под полем ввода.";
+      return {
+        code: "no_init_data",
+        lines: [where, <>Откройте админку через кнопку бота, а не по ссылке. {openViaBot}</>],
+      };
+    }
+    case "bad_signature":
+      return {
+        code: "bad_signature",
+        lines: [
+          "Подпись не совпала — Mini App открыт из другого бота, чем тот, чей BOT_TOKEN задан на сервере.",
+          <>
+            Проверьте, что <code className="text-gold">BOT_TOKEN</code> на Railway принадлежит тому же
+            боту, в котором настроен Mini App, и откройте админку командой{" "}
+            <code className="text-gold">/admin</code> в этом боте.
+          </>,
+        ],
+      };
+    case "expired":
+      return {
+        code: "expired",
+        lines: [
+          `Данные авторизации устарели${a.ageHours !== undefined ? ` (${a.ageHours} ч)` : ""} — они действительны 24 часа.`,
+          "Закройте Mini App полностью и откройте его заново из бота.",
+          openViaBot,
+        ],
+      };
+    case "not_admin": {
+      const who = a.user
+        ? `${a.user.first_name ?? "Пользователь"}${a.user.username ? ` (@${a.user.username})` : ""}`
+        : "Пользователь";
+      return {
+        code: "not_admin",
+        lines: [
+          <>
+            {who}, ваш Telegram ID: <code className="text-gold select-all">{a.user?.id ?? "—"}</code>
+          </>,
+          a.adminsConfigured ? (
+            <>
+              Этого ID нет в <code className="text-gold">ADMIN_IDS</code>. Если это ваш аккаунт
+              владельца — добавьте его в переменную <code className="text-gold">ADMIN_IDS</code> на
+              Railway (через запятую) и перезапустите сервис. Если нет — откройте приложение под
+              аккаунтом администратора.
+            </>
+          ) : (
+            <>
+              Переменная <code className="text-gold">ADMIN_IDS</code> на сервере пуста или задана
+              неверно. Укажите в ней этот ID на Railway и перезапустите сервис.
+            </>
+          ),
+        ],
+      };
+    }
+    case "no_bot_token":
+      return {
+        code: "no_bot_token",
+        lines: [
+          <>
+            На сервере не задан <code className="text-gold">BOT_TOKEN</code> — проверить подпись
+            Telegram невозможно. Добавьте его в переменные Railway и перезапустите сервис.
+          </>,
+        ],
+      };
+  }
+}
+
+function AccessDenied({
+  title, lines, code, onRetry, busy,
+}: {
+  title: string;
+  lines: React.ReactNode[];
+  code?: string;
+  onRetry: () => void;
+  busy: boolean;
+}) {
+  return (
+    <div className="pt-16 pb-10 container-luxe text-center">
+      <div className="serif text-3xl text-ivory mb-4">{title}</div>
+      <div className="max-w-sm mx-auto space-y-3 text-sm text-ivory/60 leading-relaxed">
+        {lines.map((l, i) => (
+          <p key={i}>{l}</p>
+        ))}
+      </div>
+      <button
+        onClick={onRetry}
+        disabled={busy}
+        className="mt-6 px-6 py-2.5 gold-border text-gold text-xs uppercase tracking-[0.2em] disabled:opacity-60"
+      >
+        {busy ? "Проверка…" : "Повторить"}
+      </button>
+      {code && (
+        <div className="mt-4 text-[10px] uppercase tracking-[0.25em] text-ivory/30">
+          Код: {code}
+        </div>
+      )}
+    </div>
   );
 }
 

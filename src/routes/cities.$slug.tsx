@@ -1,11 +1,13 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { motion } from "framer-motion";
 import { useMemo } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { getCity, CITIES, COUNTRIES } from "@/lib/cities";
-import { filterProfiles } from "@/lib/profiles";
+import { filterProfiles, travelReadyFrom } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
-import { ProfileCard } from "@/components/site/ProfileCard";
+import { ProfileCard, ProfileCardSkeleton } from "@/components/site/ProfileCard";
+import { SectionTitle } from "@/components/site/SectionTitle";
+import { MoreLinks } from "@/components/site/MoreLinks";
+import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton, useMainButton, haptic } from "@/lib/telegram";
 import { seo } from "@/lib/site";
@@ -23,6 +25,8 @@ export const Route = createFileRoute("/cities/$slug")({
   component: CityPage,
 });
 
+const pad = (n: number) => String(n).padStart(2, "0");
+
 function CityPage() {
   const { slug } = Route.useParams();
   const nav = useNavigate();
@@ -35,16 +39,19 @@ function CityPage() {
     nav({ to: "/contact" });
   });
 
-  const { profiles: all } = useCatalog();
+  const { profiles: all, isLoading } = useCatalog();
+  const loading = isLoading && all.length === 0;
   const profiles = useMemo(() => filterProfiles(all, { city: slug }), [all, slug]);
-  const others = CITIES.filter((c) => c.slug !== slug).slice(0, 6);
+  const travellers = useMemo(() => travelReadyFrom(all, slug).slice(0, 4), [all, slug]);
+  const others = CITIES.filter((c) => c.slug !== slug);
 
   if (!city) {
     return (
-      <div className="pt-16 container-luxe text-center">
-        <div className="serif text-3xl text-ivory mb-4">404</div>
-        <Link to="/cities" className="text-gold gold-underline">
-          ← {t("nav.cities")}
+      <div className="container-narrow pt-20 pb-16 text-center">
+        <p className="meta text-ink-muted">404</p>
+        <h1 className="mt-4 display-md text-ink">{t("nav.cities")}</h1>
+        <Link to="/cities" className="mt-8 btn-secondary">
+          {t("cities.all")}
         </Link>
       </div>
     );
@@ -53,71 +60,157 @@ function CityPage() {
   const name = locale === "ru" ? city.ru : city.en;
   const country = locale === "ru" ? COUNTRIES[city.country].ru : COUNTRIES[city.country].en;
   const intro = locale === "ru" ? city.introRu : city.introEn;
+  const heading = locale === "ru" ? `${t("cities.h1")} ${city.ruIn}` : `${t("cities.h1")} ${city.en}`;
+
+  const facts: { label: string; value: string }[] = [
+    { label: t("cities.country"), value: country },
+    { label: t("cities.timezone"), value: city.timezone },
+    { label: t("cities.profilesCount"), value: loading ? "—" : String(profiles.length) },
+  ];
 
   return (
     <>
-      <section className="pt-6 pb-8 noise relative overflow-hidden">
-        <div className="absolute inset-0 gradient-onyx opacity-60" />
-        <div className="relative container-luxe">
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-          >
-            <div className="text-[10px] uppercase tracking-[0.3em] text-gold mb-3">
+      {/* Hero */}
+      <section className="container-page pt-6 md:pt-14 pb-14 md:pb-20">
+        <nav aria-label={t("profile.breadcrumbs")} className="mb-6 md:mb-10">
+          <ol className="flex items-center gap-2 meta text-ink-muted">
+            <li>
+              <Link to="/cities" className="inline-flex items-center min-h-11 hover:text-ink transition-colors">
+                {t("nav.cities")}
+              </Link>
+            </li>
+            <li className="inline-flex items-center gap-2">
+              <span aria-hidden="true">/</span>
+              <span aria-current="page" className="text-ink">
+                {name}
+              </span>
+            </li>
+          </ol>
+        </nav>
+
+        <div className="grid md:grid-cols-12 gap-x-10 gap-y-10 items-end">
+          <div className="md:col-span-8">
+            <p className="meta text-ink-muted animate-fade-up">
               {country} · {city.timezone}
+            </p>
+            <h1 className="mt-5 display-lg text-ink animate-fade-up delay-1">{heading}</h1>
+            <p className="mt-7 lede max-w-xl animate-fade-up delay-2">{intro}</p>
+          </div>
+          <dl className="md:col-span-4 border-t border-line animate-fade-up delay-3">
+            {facts.map((f) => (
+              <div key={f.label} className="flex items-baseline justify-between gap-6 py-3.5 border-b border-line">
+                <dt className="text-[13px] text-ink-muted">{f.label}</dt>
+                <dd className="text-[0.9375rem] text-ink tabular-nums">{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
+      {/* Profiles in the city */}
+      <section className="container-page" aria-labelledby="in-city">
+        <div className="flex items-end justify-between gap-6 mb-8 md:mb-12">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-3 meta text-ink-muted mb-5">
+              <span className="text-ink">01</span>
+              <span aria-hidden="true">—</span>
+              <span>{t("cities.inCity")}</span>
+              <span className="h-px flex-1 bg-line" aria-hidden="true" />
             </div>
-            <h1 className="serif text-4xl md:text-5xl text-ivory">{name}</h1>
-            <p className="mt-4 text-ivory/70 leading-relaxed max-w-lg">{intro}</p>
+            <h2 id="in-city" className="display-md text-ink">{name}</h2>
+          </div>
+          {profiles.length > 0 && (
             <Link
               to="/profiles"
+              search={{ city: city.slug }}
               onClick={() => haptic.tap()}
-              className="mt-6 inline-flex items-center gap-2 px-6 py-3 gold-border text-gold text-xs uppercase tracking-[0.2em] hover:bg-gold hover:text-onyx transition-colors"
+              className="hidden sm:inline-flex shrink-0 min-h-11 items-center text-[0.9375rem] text-ink"
             >
-              {t("cities.viewProfiles")} <ArrowRight className="w-4 h-4" />
+              <span className="link-line">{t("cities.openCatalog")}</span>
             </Link>
-          </motion.div>
-        </div>
-      </section>
-
-      <section className="pb-8">
-        <div className="container-luxe">
-          <h2 className="serif text-2xl text-ivory mb-5">
-            {t("cities.inCity")} — {name}
-          </h2>
-          {profiles.length ? (
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
-              {profiles.map((p, i) => (
-                <ProfileCard key={p.id} profile={p} index={i} />
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-ivory/55">{t("catalog.empty.lede")}</p>
           )}
         </div>
+
+        {loading ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10" aria-busy="true">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <ProfileCardSkeleton key={i} />
+            ))}
+          </div>
+        ) : profiles.length ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14">
+            {profiles.map((p, i) => (
+              <ProfileCard key={p.id} profile={p} index={i} />
+            ))}
+          </div>
+        ) : (
+          <Reveal className="py-12 md:py-16 border-y border-line grid md:grid-cols-12 gap-6 items-end">
+            <p className="md:col-span-8 serif text-[1.375rem] md:text-[1.75rem] leading-[1.3] text-ink text-balance">
+              {t("cities.empty")}
+            </p>
+            <div className="md:col-span-4 md:justify-self-end">
+              <Link to="/contact" onClick={() => haptic.tap()} className="btn-primary w-full md:w-auto">
+                {t("cta.inquiry")}
+                <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
+              </Link>
+            </div>
+          </Reveal>
+        )}
       </section>
 
-      {/* Internal linking to other cities */}
-      <section className="pb-10">
-        <div className="container-luxe">
-          <div className="text-[10px] uppercase tracking-[0.25em] text-gold mb-4">
-            {t("cities.other")}
+      {/* Travel-ready from other cities */}
+      {!loading && travellers.length > 0 && (
+        <section className="container-page mt-20 md:mt-28" aria-labelledby="travel-from">
+          <div className="mb-8 md:mb-12">
+            <div className="flex items-center gap-3 meta text-ink-muted mb-5">
+              <span className="text-ink">02</span>
+              <span aria-hidden="true">—</span>
+              <span>{t("profile.travel")}</span>
+              <span className="h-px flex-1 bg-line" aria-hidden="true" />
+            </div>
+            <h2 id="travel-from" className="display-sm md:text-[2.25rem] md:leading-[1.08] text-ink max-w-2xl">
+              {t("cities.travelFrom")}
+            </h2>
+            <p className="mt-3 text-[0.9375rem] text-ink-muted">{t("cities.travelNote")}</p>
           </div>
-          <div className="flex flex-wrap gap-2.5">
-            {others.map((c) => (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10">
+            {travellers.map((p, i) => (
+              <ProfileCard key={p.id} profile={p} index={i} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Internal linking to other cities */}
+      <section className="container-page mt-20 md:mt-28">
+        <SectionTitle index={travellers.length > 0 && !loading ? "03" : "02"} eyebrow={t("cities.other")} title={t("cities.title")} />
+        <ul className="mt-10 grid sm:grid-cols-2 lg:grid-cols-3 gap-x-10 border-t border-line">
+          {others.map((c) => (
+            <li key={c.slug} className="border-b border-line">
               <Link
-                key={c.slug}
                 to="/cities/$slug"
                 params={{ slug: c.slug }}
                 onClick={() => haptic.tap()}
-                className="px-4 py-2 gold-border text-sm text-ivory/85 hover:text-gold hover:border-gold transition-colors"
+                className="group flex items-center justify-between gap-4 py-5"
               >
-                {locale === "ru" ? c.ru : c.en}
+                <span className="flex items-baseline gap-3 min-w-0">
+                  <span className="meta text-ink-muted">{pad(CITIES.indexOf(c) + 1)}</span>
+                  <span className="serif text-[1.5rem] leading-tight text-ink truncate">
+                    {locale === "ru" ? c.ru : c.en}
+                  </span>
+                </span>
+                <ArrowUpRight
+                  className="w-5 h-5 shrink-0 text-ink-muted group-hover:text-ink transition-colors rtl:-scale-x-100"
+                  strokeWidth={1.25}
+                  aria-hidden="true"
+                />
               </Link>
-            ))}
-          </div>
-        </div>
+            </li>
+          ))}
+        </ul>
       </section>
+
+      <MoreLinks />
     </>
   );
 }

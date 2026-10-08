@@ -1,31 +1,41 @@
 import { LOCALES } from "@/lib/site";
+
+// LOCALES contains only enabled locales; scaffolded ones (e.g. "ar", disabled in
+// LOCALE_REGISTRY until translated) are intentionally not offered here.
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
 
 export function LanguageSwitcher() {
   const { locale, setLocale } = useI18n();
   return (
-    <div
-      role="group"
-      aria-label="Language"
-      className="inline-flex items-center gap-1 rounded-full border border-gold/25 p-0.5"
-    >
-      {LOCALES.map((l) => {
+    <div role="group" aria-label="Language" className="inline-flex items-center">
+      {LOCALES.map((l, i) => {
         const active = l.code === locale;
         return (
-          <button
-            key={l.code}
-            onClick={() => {
-              haptic.select();
-              setLocale(l.code);
-            }}
-            aria-pressed={active}
-            className={`px-2.5 py-1 rounded-full text-[10px] uppercase tracking-[0.2em] transition-colors ${
-              active ? "bg-gold text-onyx" : "text-ivory/60 hover:text-ivory"
-            }`}
-          >
-            {l.label}
-          </button>
+          <span key={l.code} className="inline-flex items-center">
+            {i > 0 && (
+              <span className="h-3 w-px bg-line-strong" aria-hidden="true" />
+            )}
+            <button
+              type="button"
+              lang={l.htmlLang}
+              title={l.nativeName}
+              onClick={() => {
+                haptic.select();
+                setLocale(l.code);
+              }}
+              aria-pressed={active}
+              className={`min-w-11 h-11 px-2 grid place-items-center meta transition-colors duration-300 ${
+                active ? "text-ink" : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              <span
+                className={`pb-0.5 border-b ${active ? "border-ink" : "border-transparent"}`}
+              >
+                {l.label}
+              </span>
+            </button>
+          </span>
         );
       })}
     </div>

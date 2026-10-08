@@ -108,3 +108,25 @@ export const countByCity = (list: ProfileRow[], slug: string): number =>
   list.filter((p) => p.citySlug === slug).length;
 
 export const cityOf = (p: ProfileRow) => CITIES.find((c) => c.slug === p.citySlug);
+
+/** Profiles marked as open to travel, based outside the given city. */
+export const travelReadyFrom = (list: ProfileRow[], excludeCitySlug: string): ProfileRow[] =>
+  list.filter((p) => p.travelAvailable && p.citySlug !== excludeCitySlug);
+
+/**
+ * "Similar" profiles for a detail page: same city first, then shared languages,
+ * then featured. Deterministic (stable sort) so SSR and client agree.
+ */
+export function similarProfiles(list: ProfileRow[], profile: ProfileRow, limit = 4): ProfileRow[] {
+  const score = (p: ProfileRow) =>
+    (p.citySlug === profile.citySlug ? 10 : 0) +
+    (p.travelAvailable ? 1 : 0) +
+    (p.featured ? 1 : 0) +
+    p.languages.filter((l) => profile.languages.includes(l)).length;
+  return list
+    .filter((p) => p.id !== profile.id)
+    .map((p, i) => ({ p, s: score(p), i }))
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .slice(0, limit)
+    .map((x) => x.p);
+}

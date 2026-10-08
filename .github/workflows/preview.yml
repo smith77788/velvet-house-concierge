@@ -1,0 +1,38 @@
+name: Preview build
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: bun install --frozen-lockfile || bun install
+      - run: bun run build
+      - name: Start server
+        run: |
+          PORT=4173 node dist/server/index.mjs > server.log 2>&1 &
+          for i in $(seq 1 40); do curl -sf http://localhost:4173/ >/dev/null && break; sleep 1; done
+          curl -sf http://localhost:4173/sitemap.xml | head -20
+          curl -sf http://localhost:4173/robots.txt
+          curl -sf http://localhost:4173/healthz
+      - name: Screenshots
+        run: |
+          mkdir -p /tmp/shot && cd /tmp/shot && npm init -y >/dev/null && npm i --no-save playwright@1.48.2 >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+          node "$GITHUB_WORKSPACE/scripts/screenshots.mjs" http://localhost:4173 "$GITHUB_WORKSPACE/shots"
+      - if: always()
+        run: cat server.log || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots/

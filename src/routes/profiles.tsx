@@ -1,18 +1,25 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
 import { filterProfiles } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
-import { ProfileCard } from "@/components/site/ProfileCard";
+import { ProfileCard, ProfileCardSkeleton } from "@/components/site/ProfileCard";
 import { SectionTitle } from "@/components/site/SectionTitle";
-import { CITIES, LANGUAGES } from "@/lib/cities";
+import { CITIES, LANGUAGES, getCity, cityName, languageLabel } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
-import type { DictKey } from "@/lib/locales/ru";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { haptic } from "@/lib/telegram";
 import { seo } from "@/lib/site";
+import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
+
+/** Shareable catalogue state. Only the city lives in the URL (?city=moscow). */
+type CatalogSearch = { city?: string };
 
 export const Route = createFileRoute("/profiles")({
+  validateSearch: (search: Record<string, unknown>): CatalogSearch => {
+    const city = typeof search.city === "string" ? search.city : undefined;
+    return city && getCity(city) ? { city } : {};
+  },
   head: () =>
     seo({
       title: "Каталог анкет",
@@ -23,14 +30,46 @@ export const Route = createFileRoute("/profiles")({
   component: ProfilesPage,
 });
 
+type Option = { value: string; label: string };
+
+const RESULT_KEYS = {
+  one: "catalog.results.one",
+  few: "catalog.results.few",
+  many: "catalog.results.many",
+  other: "catalog.results.other",
+} as const;
+
+/** Grammatically correct plural ("1 анкета / 3 анкеты / 6 анкет"). */
+function resultsKey(n: number, locale: string) {
+  let cat = "other";
+  try {
+    cat = new Intl.PluralRules(locale).select(n);
+  } catch {
+    /* very old engines */
+  }
+  return RESULT_KEYS[cat as keyof typeof RESULT_KEYS] ?? RESULT_KEYS.other;
+}
+
 function ProfilesPage() {
   const { t, locale } = useI18n();
+  const nav = useNavigate();
+  const searchParams = Route.useSearch();
+  const city = searchParams.city ?? "all";
+
   const [search, setSearch] = useState("");
-  const [city, setCity] = useState("all");
   const [language, setLanguage] = useState("all");
   const [availability, setAvailability] = useState("all");
   const [travel, setTravel] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const setCity = (v: string) => {
+    nav({
+      to: "/profiles",
+      search: v === "all" ? {} : { city: v },
+      replace: true,
+      resetScroll: false,
+    });
+  };
 
   const { profiles: all, isLoading } = useCatalog();
   const profiles = useMemo(
@@ -39,146 +78,339 @@ function ProfilesPage() {
   );
 
   const reset = () => {
+    haptic.select();
     setSearch("");
     setCity("all");
     setLanguage("all");
     setAvailability("all");
     setTravel(false);
   };
-  const activeFilters =
-    [city, language, availability].filter((x) => x !== "all").length + (travel ? 1 : 0);
+
+  const cityOptions: Option[] = [
+    { value: "all", label: t("catalog.filter.city") },
+    ...CITIES.map((c) => ({ value: c.slug, label: locale === "ru" ? c.ru : c.en })),
+  ];
+  const languageOptions: Option[] = [
+    { value: "all", label: t("catalog.filter.lang") },
+    ...LANGUAGES.map((l) => ({ value: l, label: languageLabel(l, locale) })),
+  ];
+  const availabilityOptions: Option[] = [
+    { value: "all", label: t("catalog.filter.avail") },
+    { value: "available", label: t("avail.available") },
+    { value: "limited", label: t("avail.limited") },
+    { value: "unavailable", label: t("avail.unavailable") },
+  ];
+
+  // Active filter chips (search is visible in its own field, so not repeated).
+  const chips: { key: string; label: string; clear: () => void }[] = [];
+  if (city !== "all")
+    chips.push({ key: "city", label: cityName(city, locale), clear: () => setCity("all") });
+  if (language !== "all")
+    chips.push({
+      key: "lang",
+      label: languageLabel(language, locale),
+      clear: () => setLanguage("all"),
+    });
+  if (availability !== "all")
+    chips.push({
+      key: "avail",
+      label: t(`avail.${availability as "available" | "limited" | "unavailable"}` as const),
+      clear: () => setAvailability("all"),
+    });
+  if (travel) chips.push({ key: "travel", label: t("common.travels"), clear: () => setTravel(false) });
+
+  const activeFilters = chips.length;
+  const hasAnyCriteria = activeFilters > 0 || search.trim() !== "";
+  const loading = isLoading && all.length === 0;
+  const countLabel = loading
+    ? t("common.loading")
+    : `${String(profiles.length).padStart(2, "0")} ${t(resultsKey(profiles.length, locale))}`;
 
   return (
     <>
-      <section className="pt-8 pb-4">
-        <div className="container-luxe">
-          <SectionTitle eyebrow={t("catalog.eyebrow")} title={t("catalog.title")}>
-            {t("catalog.lede")}
-          </SectionTitle>
-        </div>
+      <section className="container-page pt-8 md:pt-16 pb-8 md:pb-12">
+        <SectionTitle
+          as="h1"
+          size="xl"
+          eyebrow={t("catalog.eyebrow")}
+          title={t("catalog.title")}
+          rule={false}
+        >
+          {t("catalog.lede")}
+        </SectionTitle>
       </section>
 
-      <section className="pb-6">
-        <div className="container-luxe">
-          <div className="flex gap-2.5 mb-4">
-            <div className="flex-1 relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ivory/40" />
+      {/* Toolbar — sticky under the top bar */}
+      <div className="sticky top-[calc(var(--topbar-h)+env(safe-area-inset-top))] z-30 surface-blur border-y border-line">
+        <div className="container-page">
+          <div className="flex items-center gap-3 md:gap-6 h-14 md:h-16">
+            <div className="relative flex-1 md:max-w-xs">
+              <Search
+                className="absolute start-0 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted"
+                strokeWidth={1.4}
+                aria-hidden="true"
+              />
               <input
                 type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t("catalog.search")}
                 aria-label={t("catalog.search")}
-                className="w-full pl-10 pr-4 py-3 bg-card gold-border text-ivory text-sm focus:outline-none focus:border-gold transition-colors"
+                className="field [--field-ps:1.75rem] [--field-line:transparent] min-h-11"
               />
             </div>
+
+            {/* Desktop inline filters */}
+            <div className="hidden md:flex items-center gap-5 lg:gap-7">
+              <InlineSelect value={city} onChange={setCity} label={t("common.city")} options={cityOptions} />
+              <InlineSelect
+                value={language}
+                onChange={setLanguage}
+                label={t("common.language")}
+                options={languageOptions}
+              />
+              <InlineSelect
+                value={availability}
+                onChange={setAvailability}
+                label={t("catalog.status")}
+                options={availabilityOptions}
+              />
+              <button
+                type="button"
+                aria-pressed={travel}
+                onClick={() => {
+                  haptic.select();
+                  setTravel((v) => !v);
+                }}
+                className="chip"
+              >
+                {t("common.travels")}
+              </button>
+            </div>
+
+            <span
+              className="hidden lg:block ms-auto meta text-ink-muted whitespace-nowrap"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              {countLabel}
+            </span>
+
+            {/* Mobile filter trigger */}
             <button
+              type="button"
               onClick={() => {
-                setFiltersOpen((o) => !o);
+                setFiltersOpen(true);
                 haptic.tap();
               }}
-              className="px-4 gold-border text-ivory inline-flex items-center gap-2 text-xs uppercase tracking-[0.15em]"
+              className="md:hidden relative inline-flex items-center gap-2 h-11 ps-4 pe-4 rounded-full border border-line-strong text-[0.875rem] text-ink active:bg-paper-2"
+              aria-haspopup="dialog"
               aria-expanded={filtersOpen}
-              aria-label={t("catalog.filters")}
+              aria-label={
+                activeFilters > 0 ? `${t("catalog.filters")}: ${activeFilters}` : t("catalog.filters")
+              }
             >
-              <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+              <SlidersHorizontal className="w-4 h-4" strokeWidth={1.4} aria-hidden="true" />
+              <span aria-hidden="true">{t("catalog.filters")}</span>
               {activeFilters > 0 && (
-                <span className="bg-gold text-onyx text-[10px] px-1.5 rounded-full">
+                <span
+                  className="min-w-5 h-5 px-1 grid place-items-center rounded-full bg-ink text-paper text-[11px] tabular-nums"
+                  aria-hidden="true"
+                >
                   {activeFilters}
                 </span>
               )}
             </button>
           </div>
+        </div>
+      </div>
 
-          <div className={`${filtersOpen ? "grid" : "hidden"} grid-cols-2 gap-2.5 mb-6`}>
-            <Select
-              value={city}
-              onChange={setCity}
-              label={t("common.city")}
-              options={[
-                { value: "all", label: t("catalog.filter.city") },
-                ...CITIES.map((c) => ({ value: c.slug, label: locale === "ru" ? c.ru : c.en })),
-              ]}
-            />
-            <Select
+      <section className="container-page pt-5 md:pt-6">
+        {/* Result count + active chips */}
+        <div className="flex flex-wrap items-center gap-2 min-h-11 mb-6 md:mb-10">
+          <span
+            className="lg:hidden meta text-ink-muted me-2"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            {countLabel}
+          </span>
+          {chips.length > 0 && (
+            <ul className="contents" aria-label={t("catalog.activeFilters")}>
+              {chips.map((c) => (
+                <li key={c.key}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic.select();
+                      c.clear();
+                    }}
+                    className="chip [--chip-h:2.25rem]"
+                    aria-label={`${t("catalog.removeFilter")}: ${c.label}`}
+                  >
+                    {c.label}
+                    <X className="w-3.5 h-3.5" strokeWidth={1.4} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {hasAnyCriteria && (
+            <button
+              type="button"
+              onClick={reset}
+              className="ms-auto inline-flex items-center min-h-11 text-[0.875rem] text-ink-muted hover:text-ink transition-colors"
+            >
+              <span className="link-line">{t("catalog.resetAll")}</span>
+            </button>
+          )}
+        </div>
+
+        {loading ? (
+          <div
+            className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14"
+            aria-busy="true"
+          >
+            {Array.from({ length: 8 }).map((_, i) => (
+              <ProfileCardSkeleton key={i} />
+            ))}
+          </div>
+        ) : profiles.length === 0 ? (
+          <div className="py-16 md:py-24 border-y border-line text-center">
+            <h2 className="display-sm text-ink">{t("catalog.empty.title")}</h2>
+            <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
+              {t("catalog.empty.lede")}
+            </p>
+            <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
+              {hasAnyCriteria && (
+                <button type="button" onClick={reset} className="btn-secondary">
+                  {t("cta.reset")}
+                </button>
+              )}
+              <Link to="/contact" onClick={() => haptic.tap()} className="btn-primary">
+                {t("cta.inquiry")}
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14">
+            {profiles.map((p, i) => (
+              <ProfileCard key={p.id} profile={p} index={i} />
+            ))}
+          </div>
+        )}
+
+        <p className="mt-14 max-w-xl text-[12px] leading-relaxed text-ink-muted">
+          {t("catalog.placeholder.note")}
+        </p>
+      </section>
+
+      {/* Mobile filter sheet */}
+      <Drawer open={filtersOpen} onOpenChange={setFiltersOpen} shouldScaleBackground={false}>
+        <DrawerContent className="bg-paper border-line rounded-t-[14px] max-h-[88vh]">
+          <div className="px-5 pt-4 pb-2 flex items-center justify-between">
+            <DrawerTitle className="display-sm text-ink">{t("catalog.filters")}</DrawerTitle>
+            {activeFilters > 0 && (
+              <button
+                type="button"
+                onClick={reset}
+                className="min-h-11 px-1 text-[0.875rem] text-ink-muted hover:text-ink"
+              >
+                {t("catalog.resetAll")}
+              </button>
+            )}
+          </div>
+          <DrawerDescription className="sr-only">{t("catalog.lede")}</DrawerDescription>
+
+          <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3 space-y-8">
+            <ChipGroup label={t("common.city")} value={city} onChange={setCity} options={cityOptions} />
+            <ChipGroup
+              label={t("common.language")}
               value={language}
               onChange={setLanguage}
-              label={t("common.language")}
-              options={[
-                { value: "all", label: t("catalog.filter.lang") },
-                ...LANGUAGES.map((l) => ({ value: l, label: l })),
-              ]}
+              options={languageOptions}
             />
-            <Select
+            <ChipGroup
+              label={t("catalog.status")}
               value={availability}
               onChange={setAvailability}
-              label={t("catalog.filter.avail")}
-              options={[
-                { value: "all", label: t("catalog.filter.avail") },
-                { value: "available", label: t("avail.available") },
-                { value: "limited", label: t("avail.limited") },
-                { value: "unavailable", label: t("avail.unavailable") },
-              ]}
+              options={availabilityOptions}
             />
-            <label className="flex items-center justify-between gap-2 px-3.5 py-3 bg-card gold-border cursor-pointer">
-              <span className="text-xs text-ivory/80">{t("common.travels")}</span>
+            <label className="flex items-center justify-between gap-3 min-h-12 py-2 border-t border-line cursor-pointer">
+              <span className="text-[0.9375rem] text-ink">{t("common.travels")}</span>
               <input
                 type="checkbox"
                 checked={travel}
-                onChange={(e) => setTravel(e.target.checked)}
-                className="w-4 h-4 accent-gold"
+                onChange={(e) => {
+                  haptic.select();
+                  setTravel(e.target.checked);
+                }}
+                className="w-5 h-5 accent-[var(--ink)]"
               />
             </label>
-            <button
-              onClick={reset}
-              className="col-span-2 px-4 py-2.5 text-xs uppercase tracking-[0.2em] text-ivory/60 hover:text-gold inline-flex items-center justify-center gap-2 gold-border"
-            >
-              <X className="w-3 h-3" /> {t("cta.reset")}
-            </button>
           </div>
 
-          {isLoading && profiles.length === 0 ? (
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="aspect-[3/4] bg-card animate-pulse gold-border" />
-              ))}
-            </div>
-          ) : profiles.length === 0 ? (
-            <div className="py-16 text-center">
-              <div className="serif text-2xl text-ivory mb-3">{t("catalog.empty.title")}</div>
-              <p className="text-sm text-ivory/60 mb-6">{t("catalog.empty.lede")}</p>
-              <button
-                onClick={reset}
-                className="px-6 py-3 gold-border text-gold text-xs uppercase tracking-[0.25em]"
-              >
-                {t("cta.reset")}
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="text-[11px] text-ivory/50 mb-4 uppercase tracking-[0.18em]">
-                {t("common.found")}: {profiles.length}
-              </div>
-              <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
-                {profiles.map((p, i) => (
-                  <ProfileCard key={p.id} profile={p} index={i} />
-                ))}
-              </div>
-            </>
-          )}
-
-          <p className="mt-8 text-[11px] leading-relaxed text-ivory/40">
-            {t("catalog.placeholder.note")}
-          </p>
-        </div>
-      </section>
+          <div className="px-5 pt-3 sheet-safe border-t border-line">
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                setFiltersOpen(false);
+              }}
+              className="btn-primary w-full"
+            >
+              {t("catalog.show")} · {profiles.length}
+            </button>
+          </div>
+        </DrawerContent>
+      </Drawer>
 
       <MoreLinks />
     </>
   );
 }
 
-function Select({
+/** Tap-friendly single-choice chips (radio semantics) for the mobile sheet. */
+function ChipGroup({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: Option[];
+}) {
+  return (
+    <fieldset>
+      <legend className="meta text-ink-muted mb-3">{label}</legend>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={label}>
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={o.value === value}
+            onClick={() => {
+              haptic.select();
+              onChange(o.value);
+            }}
+            className="chip [--chip-h:2.75rem]"
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Quiet text-style select for the desktop toolbar. */
+function InlineSelect({
   value,
   onChange,
   label,
@@ -187,15 +419,18 @@ function Select({
   value: string;
   onChange: (v: string) => void;
   label: string;
-  options: { value: string; label: string }[];
+  options: Option[];
 }) {
+  const active = value !== "all";
   return (
     <div className="relative">
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full appearance-none px-3.5 py-3 pr-8 bg-card gold-border text-ivory text-sm focus:outline-none focus:border-gold cursor-pointer"
         aria-label={label}
+        className={`appearance-none bg-transparent min-h-11 pe-6 text-[0.875rem] cursor-pointer transition-colors ${
+          active ? "text-ink" : "text-ink-muted hover:text-ink"
+        }`}
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -203,9 +438,11 @@ function Select({
           </option>
         ))}
       </select>
-      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-gold text-xs">
-        ▾
-      </span>
+      <ChevronDown
+        className="pointer-events-none absolute end-0 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink-muted"
+        strokeWidth={1.4}
+        aria-hidden="true"
+      />
     </div>
   );
 }

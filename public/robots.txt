@@ -1,7 +1,0 @@
-# Velvet House
-User-agent: *
-Allow: /
-Disallow: /admin
-Disallow: /book/
-
-Sitemap: https://www.velvet-house.example/sitemap.xml

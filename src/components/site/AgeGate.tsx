@@ -1,30 +1,60 @@
 import { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
 import { haptic, tg } from "@/lib/telegram";
+import { EASE } from "./Reveal";
 
+const AGE_KEY = "vh_age_ok";
+const COOKIE_KEY = "vh_cookie_consent";
+
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function write(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * 18+ gate (full-screen, first visit) followed by a discreet cookie notice.
+ * Both are client-only and persisted in localStorage.
+ */
 export function AgeGate() {
   const { t } = useI18n();
+  const reduce = useReducedMotion();
   const [show, setShow] = useState(false);
+  const [cookie, setCookie] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    try {
-      if (!localStorage.getItem("vh_age_ok")) setShow(true);
-    } catch {
-      setShow(true);
-    }
+    const ageOk = !!read(AGE_KEY);
+    setShow(!ageOk);
+    if (ageOk && !read(COOKIE_KEY)) setCookie(true);
   }, []);
 
+  // Lock page scroll behind the gate.
+  useEffect(() => {
+    if (!show) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [show]);
+
   const accept = () => {
-    try {
-      localStorage.setItem("vh_age_ok", "1");
-    } catch {
-      /* ignore */
-    }
+    write(AGE_KEY, "1");
     haptic.success();
     setShow(false);
+    if (!read(COOKIE_KEY)) window.setTimeout(() => setCookie(true), 900);
   };
 
   const leave = () => {
@@ -33,46 +63,121 @@ export function AgeGate() {
     else window.location.href = "https://www.google.com";
   };
 
+  const consent = (value: "all" | "essential") => {
+    write(COOKIE_KEY, value);
+    haptic.select();
+    setCookie(false);
+  };
+
   return (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[60] grid place-items-center bg-onyx/97 backdrop-blur-md px-6"
-        >
+    <>
+      <AnimatePresence>
+        {show && (
           <motion.div
-            initial={{ y: 16, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.05 }}
-            className="glass-strong gold-border max-w-md w-full p-8 text-center noise relative"
+            key="age"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.6, ease: EASE }}
+            className="fixed inset-0 z-[60] bg-paper overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="age-title"
+            aria-describedby="age-desc"
           >
-            <div className="serif text-3xl text-gold mb-2 tracking-[0.3em]">{t("age.badge")}</div>
-            <h2 className="serif text-2xl text-ivory mb-4">{t("age.title")}</h2>
-            <p className="text-sm text-ivory/70 leading-relaxed mb-7">{t("age.lede")}</p>
-            <div className="flex flex-col gap-3">
-              <button
-                onClick={accept}
-                className="px-8 py-3.5 bg-gold text-onyx text-xs uppercase tracking-[0.25em] hover:bg-gold-soft transition-colors"
+            <div className="min-h-full flex flex-col safe-top">
+              <div className="container-page h-[var(--topbar-h)] flex items-center">
+                <span className="serif text-[1.3125rem] leading-none text-ink">
+                  Velvet<span className="italic font-light"> House</span>
+                </span>
+              </div>
+
+              <motion.div
+                initial={{ opacity: 0, y: reduce ? 0 : 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.9, delay: 0.1, ease: EASE }}
+                className="flex-1 container-narrow flex flex-col justify-center py-10"
               >
-                {t("age.enter")}
-              </button>
-              <button
-                onClick={leave}
-                className="px-8 py-3 gold-border text-ivory/70 text-xs uppercase tracking-[0.25em] hover:text-ivory transition-colors"
-              >
-                {t("age.leave")}
-              </button>
+                <div className="max-w-md">
+                  <div className="numeral text-[5.5rem] md:text-[7rem] leading-none text-ink">
+                    {t("age.badge")}
+                  </div>
+                  <div className="mt-8 h-px w-12 bg-ink" aria-hidden="true" />
+                  <h2 id="age-title" className="mt-8 display-sm text-ink">
+                    {t("age.title")}
+                  </h2>
+                  <p id="age-desc" className="mt-4 text-[0.9375rem] leading-relaxed text-ink-2">
+                    {t("age.lede")}
+                  </p>
+                  <div className="mt-9 flex flex-col gap-2">
+                    <button type="button" onClick={accept} className="btn-primary w-full" autoFocus>
+                      {t("age.enter")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={leave}
+                      className="min-h-12 text-[0.9375rem] text-ink-muted hover:text-ink transition-colors"
+                    >
+                      {t("age.leave")}
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+
+              <div className="container-narrow pb-[calc(2rem+env(safe-area-inset-bottom))]">
+                <Link
+                  to="/legal"
+                  onClick={() => setShow(false)}
+                  className="meta text-ink-muted hover:text-ink transition-colors"
+                >
+                  {t("nav.legal")}
+                </Link>
+              </div>
             </div>
-            <p className="mt-5 text-[10px] text-ivory/40">
-              <Link to="/legal" className="hover:text-gold">
-                {t("nav.legal")}
-              </Link>
-            </p>
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {cookie && !show && (
+          <motion.div
+            key="cookie"
+            initial={{ opacity: 0, y: reduce ? 0 : 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: reduce ? 0 : 16 }}
+            transition={{ duration: 0.7, ease: EASE }}
+            role="region"
+            aria-label={t("cookie.title")}
+            className="fixed z-50 inset-x-3 md:inset-x-auto md:right-6 md:w-[24rem] bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom)+0.75rem)] md:bottom-6"
+          >
+            <div className="bg-card border border-line shadow-[0_24px_60px_-28px_rgb(26_25_21/0.35)] p-5">
+              <p className="meta text-ink">{t("cookie.title")}</p>
+              <p className="mt-2 text-[13px] leading-relaxed text-ink-2">
+                {t("cookie.lede")}{" "}
+                <Link to="/legal" className="underline underline-offset-2 decoration-line-strong hover:decoration-ink">
+                  {t("legal.privacy")}
+                </Link>
+              </p>
+              <div className="mt-4 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => consent("all")}
+                  className="btn-primary btn-compact"
+                >
+                  {t("cookie.accept")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => consent("essential")}
+                  className="btn-secondary btn-compact"
+                >
+                  {t("cookie.essential")}
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }

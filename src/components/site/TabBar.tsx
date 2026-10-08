@@ -1,14 +1,14 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Home, GalleryVerticalEnd, MapPin, Sparkles, MessageCircle } from "lucide-react";
+import { House, LayoutGrid, Globe, ConciergeBell, MessageCircle } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { haptic } from "@/lib/telegram";
 
-const TABS: { to: string; icon: typeof Home; key: DictKey }[] = [
-  { to: "/", icon: Home, key: "nav.home" },
-  { to: "/profiles", icon: GalleryVerticalEnd, key: "nav.catalog" },
-  { to: "/cities", icon: MapPin, key: "nav.cities" },
-  { to: "/services", icon: Sparkles, key: "nav.services" },
+const TABS: { to: string; icon: typeof House; key: DictKey }[] = [
+  { to: "/", icon: House, key: "nav.home" },
+  { to: "/profiles", icon: LayoutGrid, key: "nav.catalog" },
+  { to: "/cities", icon: Globe, key: "nav.cities" },
+  { to: "/services", icon: ConciergeBell, key: "nav.services" },
   { to: "/contact", icon: MessageCircle, key: "nav.contact" },
 ];
 
@@ -16,36 +16,62 @@ const TABS: { to: string; icon: typeof Home; key: DictKey }[] = [
 // and MainButton instead, which would otherwise collide with the tab bar.
 const TOP_LEVEL = new Set(TABS.map((t) => t.to));
 
+/**
+ * Mobile tab bar (hidden ≥ md, where the top bar carries navigation).
+ * Renders an in-flow spacer first so page content can never slide under it.
+ */
 export function TabBar() {
   const { t } = useI18n();
   const path = useRouterState({ select: (s) => s.location.pathname });
   if (!TOP_LEVEL.has(path)) return null;
 
   return (
-    <nav
-      aria-label="Primary"
-      className="fixed bottom-0 inset-x-0 z-30 glass-strong border-t border-gold/15 tab-safe"
-    >
-      <div className="container-luxe grid grid-cols-5">
-        {TABS.map((tab) => {
-          const active = path === tab.to;
-          const Icon = tab.icon;
-          return (
-            <Link
-              key={tab.to}
-              to={tab.to}
-              onClick={() => haptic.tap()}
-              aria-current={active ? "page" : undefined}
-              className={`flex flex-col items-center gap-1 py-2.5 transition-colors ${
-                active ? "text-gold" : "text-ivory/50"
-              }`}
-            >
-              <Icon className="w-5 h-5" strokeWidth={1.4} />
-              <span className="text-[9px] uppercase tracking-[0.12em]">{t(tab.key)}</span>
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
+    <>
+      <div className="tabbar-spacer md:hidden" aria-hidden="true" />
+      <nav
+        aria-label={t("nav.primary")}
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 surface-blur border-t border-line tab-safe"
+      >
+        <ul className="grid grid-cols-5 h-[var(--tabbar-h)] max-w-xl mx-auto">
+          {TABS.map((tab) => {
+            const active = path === tab.to;
+            const Icon = tab.icon;
+            return (
+              <li key={tab.to} className="relative">
+                <Link
+                  to={tab.to}
+                  onClick={() => {
+                    if (!active) haptic.select();
+                  }}
+                  aria-current={active ? "page" : undefined}
+                  className={`h-full flex flex-col items-center justify-center gap-[5px] transition-colors duration-300 ${
+                    active ? "text-ink" : "text-ink-muted"
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0 left-1/2 -translate-x-1/2 h-[1.5px] bg-ink transition-all duration-500 ${
+                      active ? "w-5 opacity-100" : "w-0 opacity-0"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <Icon
+                    className="w-[21px] h-[21px]"
+                    strokeWidth={active ? 1.6 : 1.25}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={`text-[10.5px] leading-none tracking-[0.01em] ${
+                      active ? "font-medium" : ""
+                    }`}
+                  >
+                    {t(tab.key)}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </>
   );
 }

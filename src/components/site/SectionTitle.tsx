@@ -1,48 +1,76 @@
-import { motion } from "framer-motion";
+import { Reveal } from "./Reveal";
 
+/**
+ * Editorial section header:
+ *   01 — EYEBROW ———————————————
+ *   Large serif title
+ *   Optional lede
+ *
+ * Use `as="h1"` + `size="xl"` for page headers (one h1 per page).
+ */
 export function SectionTitle({
   eyebrow,
   title,
   align = "left",
+  index,
+  as = "h2",
+  size = "md",
+  rule = true,
   children,
 }: {
   eyebrow?: string;
   title: string;
   align?: "left" | "center";
+  /** Section number, e.g. "01". */
+  index?: string;
+  as?: "h1" | "h2";
+  size?: "xl" | "lg" | "md";
+  /** Draw the hairline after the eyebrow. */
+  rule?: boolean;
   children?: React.ReactNode;
 }) {
-  return (
-    <div className={align === "center" ? "text-center max-w-2xl mx-auto" : "max-w-2xl"}>
-      {eyebrow && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          className="text-[10px] uppercase tracking-[0.35em] text-gold mb-4"
-        >
-          — {eyebrow}
-        </motion.div>
-      )}
-      <motion.h2
-        initial={{ opacity: 0, y: 14 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true }}
-        transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-        className="serif text-3xl md:text-4xl text-ivory leading-[1.08] text-balance"
-      >
-        {title}
-      </motion.h2>
+  const Heading = as;
+  const centered = align === "center";
+  const titleClass = size === "xl" ? "display-lg" : size === "lg" ? "display-md" : "display-sm md:text-[2.25rem] md:leading-[1.08]";
+  const isPageHeader = as === "h1";
+
+  const meta = (eyebrow || index) && (
+    <div
+      className={`flex items-center gap-3 meta text-ink-muted mb-5 md:mb-7 ${centered ? "justify-center" : ""}`}
+    >
+      {index && <span className="text-ink">{index}</span>}
+      {index && eyebrow && <span aria-hidden="true">—</span>}
+      {eyebrow && <span>{eyebrow}</span>}
+      {rule && !centered && <span className="h-px flex-1 bg-line" aria-hidden="true" />}
+    </div>
+  );
+
+  const body = (
+    <>
+      <Heading className={`${titleClass} text-ink`}>{title}</Heading>
       {children && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          whileInView={{ opacity: 1 }}
-          viewport={{ once: true }}
-          transition={{ delay: 0.2 }}
-          className="mt-5 text-base text-ivory/65 leading-relaxed"
-        >
+        <div className={`mt-5 md:mt-6 lede max-w-[38rem] ${centered ? "mx-auto" : ""}`}>
           {children}
-        </motion.div>
+        </div>
       )}
+    </>
+  );
+
+  // Page headers animate with CSS (paint before hydration, good for LCP);
+  // in-page sections reveal on scroll.
+  if (isPageHeader) {
+    return (
+      <header className={centered ? "text-center max-w-3xl mx-auto" : "max-w-4xl"}>
+        <div className="animate-fade-up">{meta}</div>
+        <div className="animate-fade-up delay-1">{body}</div>
+      </header>
+    );
+  }
+
+  return (
+    <div className={centered ? "text-center max-w-3xl mx-auto" : "max-w-4xl"}>
+      {meta && <Reveal>{meta}</Reveal>}
+      <Reveal delay={0.06}>{body}</Reveal>
     </div>
   );
 }

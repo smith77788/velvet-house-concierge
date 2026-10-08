@@ -1,14 +1,25 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { ru, type DictKey } from "./locales/ru";
 import { en } from "./locales/en";
-import { DEFAULT_LOCALE, LOCALES, type LocaleCode } from "./site";
+import { ar } from "./locales/ar";
+import {
+  DEFAULT_LOCALE,
+  LOCALE_REGISTRY,
+  LOCALES,
+  isEnabledLocale,
+  localeDir,
+  type LocaleCode,
+  type TextDir,
+} from "./site";
 import { getTelegramUser } from "./telegram";
 
-const DICTS: Record<LocaleCode, Partial<Record<DictKey, string>>> = { ru, en };
+// Every LocaleCode must have a dictionary (Record enforces it at compile time).
+// Partial dictionaries fall back via LOCALE_REGISTRY[code].fallback, then to RU.
+const DICTS: Record<LocaleCode, Partial<Record<DictKey, string>>> = { ru, en, ar };
 
 type I18nCtx = {
   locale: LocaleCode;
-  dir: "ltr" | "rtl";
+  dir: TextDir;
   setLocale: (l: LocaleCode) => void;
   t: (key: DictKey) => string;
 };
@@ -20,8 +31,8 @@ const STORAGE_KEY = "vh_locale";
 function detectLocale(): LocaleCode {
   if (typeof window === "undefined") return DEFAULT_LOCALE;
   try {
-    const saved = localStorage.getItem(STORAGE_KEY) as LocaleCode | null;
-    if (saved && LOCALES.some((l) => l.code === saved)) return saved;
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (isEnabledLocale(saved)) return saved;
   } catch {
     /* ignore */
   }
@@ -41,15 +52,18 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     setLocaleState(detectLocale());
   }, []);
 
-  const dir = useMemo(() => LOCALES.find((l) => l.code === locale)?.dir ?? "ltr", [locale]);
+  const dir = localeDir(locale);
 
+  // SSR renders <html lang/dir> for DEFAULT_LOCALE (see __root.tsx); keep the
+  // document in sync with the client-resolved locale.
   useEffect(() => {
     if (typeof document === "undefined") return;
-    document.documentElement.lang = locale;
+    document.documentElement.lang = LOCALE_REGISTRY[locale].htmlLang;
     document.documentElement.dir = dir;
   }, [locale, dir]);
 
   const setLocale = (l: LocaleCode) => {
+    if (!isEnabledLocale(l)) return; // scaffolded locales (e.g. ar) are not selectable yet
     setLocaleState(l);
     try {
       localStorage.setItem(STORAGE_KEY, l);
@@ -60,7 +74,9 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
   const t = useMemo(() => {
     const dict = DICTS[locale] ?? {};
-    return (key: DictKey): string => dict[key] ?? ru[key] ?? key;
+    const fb = LOCALE_REGISTRY[locale]?.fallback;
+    const fallbackDict = fb ? DICTS[fb] : undefined;
+    return (key: DictKey): string => dict[key] ?? fallbackDict?.[key] ?? ru[key] ?? key;
   }, [locale]);
 
   const value = useMemo<I18nCtx>(() => ({ locale, dir, setLocale, t }), [locale, dir, t]);

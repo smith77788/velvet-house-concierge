@@ -7,9 +7,64 @@
  * Set VITE_SITE_URL in the environment for production. The `.example` fallback
  * is an intentionally non-routable placeholder — replace it with the real domain.
  */
-export const SITE_URL: string =
-  (import.meta.env.VITE_SITE_URL as string | undefined)?.replace(/\/$/, "") ||
-  "https://www.velvet-house.example";
+const CONFIGURED_SITE_URL: string | undefined =
+  (import.meta.env.VITE_SITE_URL as string | undefined)?.trim().replace(/\/$/, "") || undefined;
+
+export const SITE_URL: string = CONFIGURED_SITE_URL || "https://www.velvet-house.example";
+
+/** True when VITE_SITE_URL was provided at build time (i.e. SITE_URL is not the placeholder). */
+export const SITE_URL_CONFIGURED = Boolean(CONFIGURED_SITE_URL);
+
+/**
+ * Resolve the public origin for a server request (sitemap.xml / robots.txt).
+ * Priority: VITE_SITE_URL → proxy headers (Railway / CDN) → request URL.
+ * Never returns a trailing slash.
+ */
+export function resolveOrigin(request: Request): string {
+  if (CONFIGURED_SITE_URL) return CONFIGURED_SITE_URL;
+  // Runtime fallback for hosts where the variable is only present at runtime
+  // (e.g. Railway service variables not passed as Docker build args).
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+    ?.env;
+  const runtimeEnv = (env?.SITE_URL || env?.VITE_SITE_URL)?.trim().replace(/\/$/, "");
+  if (runtimeEnv && /^https?:\/\//.test(runtimeEnv)) return runtimeEnv;
+  const url = new URL(request.url);
+  const first = (v: string | null) => v?.split(",")[0]?.trim() || undefined;
+  const host =
+    first(request.headers.get("x-forwarded-host")) ?? request.headers.get("host") ?? url.host;
+  const proto =
+    first(request.headers.get("x-forwarded-proto")) ??
+    (/^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(host) ? url.protocol.replace(":", "") : "https");
+  return `${proto}://${host}`.replace(/\/$/, "");
+}
+
+/**
+ * Indexable static routes for the sitemap. Keep in sync with src/routes/* when a
+ * public page is added. Funnel/admin routes are intentionally excluded.
+ */
+export type SitemapEntry = {
+  path: string;
+  changefreq: "daily" | "weekly" | "monthly";
+  priority: number;
+};
+
+export const SITEMAP_STATIC_ROUTES: SitemapEntry[] = [
+  { path: "/", changefreq: "daily", priority: 1.0 },
+  { path: "/profiles", changefreq: "daily", priority: 0.9 },
+  { path: "/cities", changefreq: "weekly", priority: 0.9 },
+  { path: "/services", changefreq: "monthly", priority: 0.7 },
+  { path: "/about", changefreq: "monthly", priority: 0.6 },
+  { path: "/faq", changefreq: "monthly", priority: 0.6 },
+  { path: "/contact", changefreq: "monthly", priority: 0.6 },
+  { path: "/legal", changefreq: "monthly", priority: 0.3 },
+];
+
+/**
+ * Paths disallowed in robots.txt (non-public or no-index funnels).
+ * `/_serverFn/` is intentionally NOT blocked: the catalogue is fetched client-side
+ * through server functions, and Googlebot must reach them to render listings.
+ */
+export const ROBOTS_DISALLOW = ["/admin", "/book/"];
 
 export const BRAND = {
   name: "Velvet House",
@@ -32,13 +87,59 @@ export const CONTACTS = {
   hours: "10:00 – 22:00", // working hours displayed to clients
 } as const;
 
-export type LocaleCode = "ru" | "en"; // "ar" ready — add to LOCALES + dictionary
+/**
+ * Locale registry. `enabled` controls the language switcher; a disabled locale
+ * is scaffolded (types, dir, dictionary file) but not offered to users yet.
+ * To launch Arabic: translate src/lib/locales/ar.ts, then set `enabled: true`.
+ */
+export type LocaleCode = "ru" | "en" | "ar";
+export type TextDir = "ltr" | "rtl";
 
-export const LOCALES: { code: LocaleCode; label: string; dir: "ltr" | "rtl" }[] = [
-  { code: "ru", label: "RU", dir: "ltr" },
-  { code: "en", label: "EN", dir: "ltr" },
-  // { code: "ar", label: "AR", dir: "rtl" }, // architecture is RTL-ready
-];
+export type LocaleMeta = {
+  code: LocaleCode;
+  /** Short switcher label. */
+  label: string;
+  /** Native language name (for accessible labels). */
+  nativeName: string;
+  dir: TextDir;
+  /** BCP-47 tag for <html lang> / hreflang. */
+  htmlLang: string;
+  /** Open Graph locale. */
+  ogLocale: string;
+  /** Offered in the language switcher / auto-detection. */
+  enabled: boolean;
+  /**
+   * Dictionary used for keys this locale has not translated yet (before the
+   * final Russian source-of-truth fallback). Untranslated copy is never invented.
+   */
+  fallback?: LocaleCode;
+};
+
+export const LOCALE_REGISTRY: Record<LocaleCode, LocaleMeta> = {
+  ru: { code: "ru", label: "RU", nativeName: "Русский", dir: "ltr", htmlLang: "ru", ogLocale: "ru_RU", enabled: true },
+  en: { code: "en", label: "EN", nativeName: "English", dir: "ltr", htmlLang: "en", ogLocale: "en_US", enabled: true },
+  // Scaffold only — no Arabic copy yet. Enable after src/lib/locales/ar.ts is translated.
+  ar: {
+    code: "ar",
+    label: "AR",
+    nativeName: "العربية",
+    dir: "rtl",
+    htmlLang: "ar",
+    ogLocale: "ar_AE",
+    enabled: false,
+    fallback: "en",
+  },
+};
+
+/** Locales offered to users (language switcher + detection). */
+export const LOCALES: LocaleMeta[] = Object.values(LOCALE_REGISTRY).filter((l) => l.enabled);
+
+export const isEnabledLocale = (code: string | null | undefined): code is LocaleCode =>
+  !!code &&
+  Object.prototype.hasOwnProperty.call(LOCALE_REGISTRY, code) &&
+  LOCALE_REGISTRY[code as LocaleCode].enabled;
+
+export const localeDir = (code: LocaleCode): TextDir => LOCALE_REGISTRY[code]?.dir ?? "ltr";
 
 export const DEFAULT_LOCALE: LocaleCode = "ru";
 
@@ -79,7 +180,7 @@ export function seo({ title, description, path = "/", image, noindex }: SeoInput
     // Open Graph
     { property: "og:type", content: "website" },
     { property: "og:site_name", content: BRAND.name },
-    { property: "og:locale", content: "ru_RU" },
+    { property: "og:locale", content: LOCALE_REGISTRY[DEFAULT_LOCALE].ogLocale },
     { property: "og:title", content: fullTitle },
     { property: "og:description", content: description },
     { property: "og:url", content: url },
