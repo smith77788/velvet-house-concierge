@@ -10,7 +10,7 @@ import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
 import { seo } from "@/lib/site";
 
-export const Route = createFileRoute("/cities")({
+export const Route = createFileRoute("/cities/")({
   head: () =>
     seo({
       title: "Города присутствия",

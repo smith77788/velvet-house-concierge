@@ -18,6 +18,12 @@ for (const [name, vp] of Object.entries(viewports)) {
   page.on("pageerror", (e) => errors.push(e.message));
   for (const p of pages) {
     await page.goto(base + p, { waitUntil: "networkidle" });
+    // Scroll through the page so scroll-triggered reveals fire, then back to top.
+    await page.evaluate(async () => {
+      const step = Math.max(200, Math.floor(window.innerHeight * 0.6));
+      for (let y = 0; y < document.body.scrollHeight; y += step) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); }
+      window.scrollTo(0, 0);
+    });
     await page.waitForTimeout(1200);
     const file = `${out}/${name}${p === "/" ? "-home" : p.replaceAll("/", "-")}.png`;
     await page.screenshot({ path: file, fullPage: true });

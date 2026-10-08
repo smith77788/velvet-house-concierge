@@ -15,7 +15,7 @@ import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from "@/compone
 /** Shareable catalogue state. Only the city lives in the URL (?city=moscow). */
 type CatalogSearch = { city?: string };
 
-export const Route = createFileRoute("/profiles")({
+export const Route = createFileRoute("/profiles/")({
   validateSearch: (search: Record<string, unknown>): CatalogSearch => {
     const city = typeof search.city === "string" ? search.city : undefined;
     return city && getCity(city) ? { city } : {};
