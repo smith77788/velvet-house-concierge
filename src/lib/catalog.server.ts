@@ -9,7 +9,10 @@ import {
   type DBPhoto,
 } from "@/server/db";
 
-export const uploadUrl = (fileName: string) => `/uploads/${fileName}`;
+// A stored photo is either a local file on the Railway volume (served at
+// /uploads/<name>) or an absolute URL added manually from the admin panel.
+export const uploadUrl = (fileName: string) =>
+  /^https?:\/\//i.test(fileName) ? fileName : `/uploads/${fileName}`;
 
 function mapProfile(p: DBProfile, photos: DBPhoto[]): ProfileRow {
   const gallery = photos
@@ -35,18 +38,20 @@ function mapProfile(p: DBProfile, photos: DBPhoto[]): ProfileRow {
 }
 
 /** Public catalogue (published profiles). Falls back to placeholders. */
-export const fetchCatalog = createServerFn({ method: "GET" }).handler(async (): Promise<ProfileRow[]> => {
-  if (!dbAvailable()) return PLACEHOLDER_PROFILES;
-  try {
-    const profiles = await listProfiles({ onlyPublished: true });
-    if (profiles.length === 0) return PLACEHOLDER_PROFILES;
-    const photos = await listPhotosFor(profiles.map((p) => p.id));
-    return profiles.map((p) => mapProfile(p, photos));
-  } catch (e) {
-    console.error("fetchCatalog failed:", e);
-    return PLACEHOLDER_PROFILES;
-  }
-});
+export const fetchCatalog = createServerFn({ method: "GET" }).handler(
+  async (): Promise<ProfileRow[]> => {
+    if (!dbAvailable()) return PLACEHOLDER_PROFILES;
+    try {
+      const profiles = await listProfiles({ onlyPublished: true });
+      if (profiles.length === 0) return PLACEHOLDER_PROFILES;
+      const photos = await listPhotosFor(profiles.map((p) => p.id));
+      return profiles.map((p) => mapProfile(p, photos));
+    } catch (e) {
+      console.error("fetchCatalog failed:", e);
+      return PLACEHOLDER_PROFILES;
+    }
+  },
+);
 
 export type PublicSettings = {
   telegram: string;
@@ -57,20 +62,22 @@ export type PublicSettings = {
 };
 
 /** Public contact settings (owner-editable via admin). Empty when unset. */
-export const fetchSettings = createServerFn({ method: "GET" }).handler(async (): Promise<PublicSettings> => {
-  const empty: PublicSettings = { telegram: "", whatsapp: "", email: "", phone: "", hours: "" };
-  if (!dbAvailable()) return empty;
-  try {
-    const s = await getSettings();
-    return {
-      telegram: s.telegram ?? "",
-      whatsapp: s.whatsapp ?? "",
-      email: s.email ?? "",
-      phone: s.phone ?? "",
-      hours: s.hours ?? "",
-    };
-  } catch (e) {
-    console.error("fetchSettings failed:", e);
-    return empty;
-  }
-});
+export const fetchSettings = createServerFn({ method: "GET" }).handler(
+  async (): Promise<PublicSettings> => {
+    const empty: PublicSettings = { telegram: "", whatsapp: "", email: "", phone: "", hours: "" };
+    if (!dbAvailable()) return empty;
+    try {
+      const s = await getSettings();
+      return {
+        telegram: s.telegram ?? "",
+        whatsapp: s.whatsapp ?? "",
+        email: s.email ?? "",
+        phone: s.phone ?? "",
+        hours: s.hours ?? "",
+      };
+    } catch (e) {
+      console.error("fetchSettings failed:", e);
+      return empty;
+    }
+  },
+);

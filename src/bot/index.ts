@@ -12,6 +12,7 @@ import {
   updateProfile,
   setSetting,
   getSettings,
+  insertLead,
 } from "@/server/db";
 import { savePhoto } from "@/server/uploads";
 import { CITIES } from "@/lib/cities";
@@ -139,7 +140,11 @@ async function handleProfilePost(ctx: any, messages: Message[]) {
   if (src) {
     const origin = (messages[0] as any).forward_origin;
     const chat = origin?.chat;
-    const candidates = [chat?.username?.toLowerCase(), String(chat?.id ?? ""), chat?.title?.toLowerCase()].filter(Boolean);
+    const candidates = [
+      chat?.username?.toLowerCase(),
+      String(chat?.id ?? ""),
+      chat?.title?.toLowerCase(),
+    ].filter(Boolean);
     if (!candidates.includes(src)) {
       await ctx.reply(
         `Принимаю анкеты только пересылкой из канала @${esc(src)}. Перешлите пост оттуда.`,
@@ -252,7 +257,10 @@ export function startBot(): void {
       .filter(Boolean)
       .join("\n");
     // Falls back to a plain reply if the Web App button is rejected.
-    await replyWithWebAppFallback(ctx, text, { parse_mode: "HTML", reply_markup: launchKeyboard() });
+    await replyWithWebAppFallback(ctx, text, {
+      parse_mode: "HTML",
+      reply_markup: launchKeyboard(),
+    });
   });
 
   // Admin panel: an INLINE Web App button. Mini Apps opened from a reply-keyboard
@@ -364,10 +372,7 @@ export function startBot(): void {
     await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
   });
 
-  const adminAction = (
-    name: string,
-    fn: (id: string, ctx: any) => Promise<string>,
-  ) =>
+  const adminAction = (name: string, fn: (id: string, ctx: any) => Promise<string>) =>
     bot!.command(name, async (ctx) => {
       if (!isAdmin(ctx.from?.id)) return;
       if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
@@ -426,8 +431,17 @@ export function startBot(): void {
     if (sp < 0) return ctx.reply("Формат: /set <ключ> <значение>");
     const key = arg.slice(0, sp).trim().toLowerCase();
     const value = arg.slice(sp + 1).trim();
-    const allowed = ["telegram", "whatsapp", "email", "phone", "hours", "auto_publish", "source_channel"];
-    if (!allowed.includes(key)) return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
+    const allowed = [
+      "telegram",
+      "whatsapp",
+      "email",
+      "phone",
+      "hours",
+      "auto_publish",
+      "source_channel",
+    ];
+    if (!allowed.includes(key))
+      return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
     await setSetting(key, value);
     await ctx.reply(`✅ ${key} = ${esc(value)}`);
   });
@@ -466,6 +480,13 @@ export function startBot(): void {
     if (/[:：]/.test(ctx.message.text || "")) {
       await handleProfilePost(ctx, [ctx.message]);
     }
+  });
+
+  // Inquiries sent from the Mini App via WebApp.sendData arrive here as a
+  // web_app_data service message. Without this handler every booking request
+  // was silently dropped: this is the core "the site does nothing" bug.
+  bot.on("message:web_app_data", async (ctx) => {
+    await handleWebAppData(ctx);
   });
 
   bot.catch((err) => {
@@ -543,4 +564,132 @@ function flushGroup(gid: string) {
   if (!bucket) return;
   groups.delete(gid);
   handleProfilePost(bucket.ctx, bucket.messages).catch((e) => console.error("flushGroup:", e));
+}
+
+// ---- inquiries (Mini App → bot) ----
+
+type InquiryData = {
+  type?: string;
+  profileId?: string | null;
+  profileName?: string | null;
+  name?: string;
+  city?: string;
+  date?: string;
+  duration?: string;
+  language?: string;
+  method?: string;
+  contact?: string;
+  notes?: string;
+  locale?: string;
+};
+
+const METHOD_LABEL: Record<string, string> = {
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+  phone: "Телефон",
+  email: "Email",
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function formatInquiry(
+  d: InquiryData,
+  from?: { id?: number; username?: string; first_name?: string },
+): string {
+  return [
+    "📩 <b>Новая заявка</b>",
+    "",
+    d.profileName ? `Анкета: <b>${esc(d.profileName)}</b>` : null,
+    `Имя: <b>${esc(d.name || "—")}</b>`,
+    `Город: ${esc(d.city || "—")}`,
+    d.date ? `Дата: ${esc(d.date)}` : null,
+    d.duration ? `Формат: ${esc(d.duration)}` : null,
+    d.language ? `Язык: ${esc(d.language)}` : null,
+    `Связь: ${esc(METHOD_LABEL[d.method || ""] || d.method || "—")} — <b>${esc(d.contact || "—")}</b>`,
+    d.notes ? `\nКомментарий:\n${esc(d.notes)}` : null,
+    from
+      ? `\nОт: ${from.username ? "@" + esc(from.username) : esc(from.first_name || "гость")} (<code>${from.id ?? "—"}</code>)`
+      : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function notifyAdmins(ctx: any, text: string): Promise<number> {
+  const ids = adminIds();
+  let sent = 0;
+  for (const id of ids) {
+    try {
+      await ctx.api.sendMessage(id, text, { parse_mode: "HTML" });
+      sent++;
+    } catch (e) {
+      console.error(`[bot] failed to notify admin ${id}:`, e);
+      recordBotError(e);
+    }
+  }
+  return sent;
+}
+
+async function handleWebAppData(ctx: any): Promise<void> {
+  const raw = ctx.message?.web_app_data?.data;
+  if (!raw) return;
+
+  let data: InquiryData;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    console.error("[bot] web_app_data: invalid JSON payload");
+    await ctx.reply("Не удалось обработать заявку. Попробуйте ещё раз из приложения.");
+    return;
+  }
+
+  if (data.type !== "inquiry") {
+    console.log(`[bot] web_app_data: ignored type=${data.type ?? "—"}`);
+    return;
+  }
+
+  const from = ctx.from;
+  // Placeholder profiles (DB empty) carry non-UUID ids like "p1" which would
+  // violate the FK — keep the readable name but drop the id in that case.
+  const profileId = data.profileId && UUID_RE.test(data.profileId) ? data.profileId : null;
+
+  if (dbAvailable()) {
+    try {
+      await insertLead({
+        profile_id: profileId,
+        profile_name: data.profileName ?? null,
+        name: data.name || "",
+        city: data.city || "",
+        date: data.date ?? null,
+        duration: data.duration ?? null,
+        language: data.language ?? null,
+        method: data.method || "",
+        contact: data.contact || "",
+        notes: data.notes ?? null,
+        locale: data.locale || "ru",
+        tg_user_id: from?.id ?? null,
+        tg_username: from?.username ?? null,
+      });
+    } catch (e) {
+      console.error("[bot] insertLead failed:", e);
+      recordBotError(e);
+    }
+  }
+
+  const sent = await notifyAdmins(ctx, formatInquiry(data, from));
+  if (sent === 0) {
+    console.warn(
+      "[bot] inquiry received but no admin was notified " +
+        "(ADMIN_IDS empty or every send failed). It is " +
+        (dbAvailable()
+          ? "stored in the DB and visible in the admin panel."
+          : "NOT stored — set DATABASE_URL."),
+    );
+  }
+
+  try {
+    await ctx.reply("✅ Заявка отправлена. Консьерж свяжется с вами в ближайшее время.");
+  } catch {
+    /* the Mini App may already be closing — safe to ignore */
+  }
 }

@@ -33,6 +33,27 @@ export type DBPhoto = {
   sort_order: number;
 };
 
+export type LeadStatus = "new" | "in_progress" | "closed";
+
+export type DBLead = {
+  id: string;
+  profile_id: string | null;
+  profile_name: string | null;
+  name: string;
+  city: string;
+  date: string | null;
+  duration: string | null;
+  language: string | null;
+  method: string;
+  contact: string;
+  notes: string | null;
+  locale: string;
+  tg_user_id: number | null;
+  tg_username: string | null;
+  status: LeadStatus;
+  created_at: string;
+};
+
 const DATABASE_URL = process.env.DATABASE_URL;
 
 let _sql: ReturnType<typeof postgres> | null = null;
@@ -100,8 +121,30 @@ export function ensureSchema(): Promise<void> {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
+      await s`
+        CREATE TABLE IF NOT EXISTS leads (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          profile_id UUID REFERENCES profiles(id) ON DELETE SET NULL,
+          profile_name TEXT,
+          name TEXT NOT NULL DEFAULT '',
+          city TEXT NOT NULL DEFAULT '',
+          date TEXT,
+          duration TEXT,
+          language TEXT,
+          method TEXT NOT NULL DEFAULT '',
+          contact TEXT NOT NULL DEFAULT '',
+          notes TEXT,
+          locale TEXT NOT NULL DEFAULT 'ru',
+          tg_user_id BIGINT,
+          tg_username TEXT,
+          status TEXT NOT NULL DEFAULT 'new',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
       await s`CREATE INDEX IF NOT EXISTS idx_photos_profile ON photos(profile_id)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_status ON profiles(status)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at DESC)`;
     })().catch((e) => {
       _schemaReady = null;
       throw e;
@@ -171,8 +214,18 @@ export async function insertProfile(p: NewProfile): Promise<string> {
 }
 
 const EDITABLE = [
-  "name", "age", "city_slug", "languages", "interests", "short_intro",
-  "bio", "height_cm", "availability", "travel_available", "featured", "status",
+  "name",
+  "age",
+  "city_slug",
+  "languages",
+  "interests",
+  "short_intro",
+  "bio",
+  "height_cm",
+  "availability",
+  "travel_available",
+  "featured",
+  "status",
 ] as const;
 
 export async function updateProfile(id: string, patch: Partial<NewProfile>): Promise<void> {
@@ -191,7 +244,11 @@ export async function deleteProfile(id: string): Promise<void> {
 
 // ---------- Photos ----------
 
-export async function addPhoto(profileId: string, fileName: string, sortOrder: number): Promise<void> {
+export async function addPhoto(
+  profileId: string,
+  fileName: string,
+  sortOrder: number,
+): Promise<void> {
   const s = sql();
   await ensureSchema();
   await s`INSERT INTO photos ${s({ profile_id: profileId, file_name: fileName, sort_order: sortOrder })}`;
@@ -212,6 +269,43 @@ export async function listPhotosFor(profileIds: string[]): Promise<DBPhoto[]> {
     SELECT * FROM photos WHERE profile_id IN ${s(profileIds)} ORDER BY sort_order ASC`;
 }
 
+export async function getPhotoById(id: string): Promise<DBPhoto | null> {
+  const s = sql();
+  await ensureSchema();
+  const [row] = await s<DBPhoto[]>`SELECT * FROM photos WHERE id = ${id} LIMIT 1`;
+  return row ?? null;
+}
+
+export async function deletePhoto(id: string): Promise<void> {
+  const s = sql();
+  await ensureSchema();
+  await s`DELETE FROM photos WHERE id = ${id}`;
+}
+
+/** Re-number a profile's photos to match the given id order (index = sort_order). */
+export async function reorderPhotos(profileId: string, orderedIds: string[]): Promise<void> {
+  if (orderedIds.length === 0) return;
+  const s = sql();
+  await ensureSchema();
+  await s.begin(async (tx) => {
+    for (let i = 0; i < orderedIds.length; i++) {
+      await tx`UPDATE photos SET sort_order = ${i} WHERE id = ${orderedIds[i]} AND profile_id = ${profileId}`;
+    }
+  });
+}
+
+/** Append a photo at the end of a profile's gallery; returns the new photo id. */
+export async function appendPhoto(profileId: string, fileName: string): Promise<string> {
+  const s = sql();
+  await ensureSchema();
+  const [{ next }] = await s<{ next: number }[]>`
+    SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM photos WHERE profile_id = ${profileId}`;
+  const [row] = await s<{ id: string }[]>`
+    INSERT INTO photos ${s({ profile_id: profileId, file_name: fileName, sort_order: next })}
+    RETURNING id`;
+  return row.id;
+}
+
 // ---------- Settings ----------
 
 export async function getSettings(): Promise<Record<string, string>> {
@@ -227,4 +321,92 @@ export async function setSetting(key: string, value: string): Promise<void> {
   await s`
     INSERT INTO settings ${s({ key, value })}
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+}
+
+// ---------- Leads (inquiries) ----------
+
+export type NewLead = {
+  profile_id?: string | null;
+  profile_name?: string | null;
+  name: string;
+  city: string;
+  date?: string | null;
+  duration?: string | null;
+  language?: string | null;
+  method: string;
+  contact: string;
+  notes?: string | null;
+  locale: string;
+  tg_user_id?: number | null;
+  tg_username?: string | null;
+};
+
+export async function insertLead(l: NewLead): Promise<string> {
+  const s = sql();
+  await ensureSchema();
+  const [row] = await s<{ id: string }[]>`
+    INSERT INTO leads ${s({
+      profile_id: l.profile_id ?? null,
+      profile_name: l.profile_name ?? null,
+      name: l.name,
+      city: l.city,
+      date: l.date ?? null,
+      duration: l.duration ?? null,
+      language: l.language ?? null,
+      method: l.method,
+      contact: l.contact,
+      notes: l.notes ?? null,
+      locale: l.locale,
+      tg_user_id: l.tg_user_id ?? null,
+      tg_username: l.tg_username ?? null,
+      status: "new",
+    })}
+    RETURNING id
+  `;
+  return row.id;
+}
+
+export async function listLeads(limit = 200): Promise<DBLead[]> {
+  const s = sql();
+  await ensureSchema();
+  return await s<DBLead[]>`SELECT * FROM leads ORDER BY created_at DESC LIMIT ${limit}`;
+}
+
+export async function updateLeadStatus(id: string, status: LeadStatus): Promise<void> {
+  const s = sql();
+  await ensureSchema();
+  await s`UPDATE leads SET status = ${status} WHERE id = ${id}`;
+}
+
+export async function deleteLead(id: string): Promise<void> {
+  const s = sql();
+  await ensureSchema();
+  await s`DELETE FROM leads WHERE id = ${id}`;
+}
+
+/** Aggregate counts for the admin dashboard. */
+export async function getStats(): Promise<{
+  profilesTotal: number;
+  profilesPublished: number;
+  profilesDrafts: number;
+  leadsTotal: number;
+  leadsNew: number;
+}> {
+  const s = sql();
+  await ensureSchema();
+  const [p] = await s<{ total: number; published: number; drafts: number }[]>`
+    SELECT
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE status = 'published')::int AS published,
+      COUNT(*) FILTER (WHERE status = 'draft')::int AS drafts
+    FROM profiles`;
+  const [l] = await s<{ total: number; fresh: number }[]>`
+    SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'new')::int AS fresh FROM leads`;
+  return {
+    profilesTotal: p?.total ?? 0,
+    profilesPublished: p?.published ?? 0,
+    profilesDrafts: p?.drafts ?? 0,
+    leadsTotal: l?.total ?? 0,
+    leadsNew: l?.fresh ?? 0,
+  };
 }

@@ -12,14 +12,16 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
-import { Route as CitiesRouteImport } from './routes/cities'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as LegalRouteImport } from './routes/legal'
-import { Route as ProfilesRouteImport } from './routes/profiles'
+import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as ServicesRouteImport } from './routes/services'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as BookProfileIdRouteImport } from './routes/book.$profileId'
+import { Route as CitiesIndexRouteImport } from './routes/cities.index'
 import { Route as CitiesSlugRouteImport } from './routes/cities.$slug'
+import { Route as ProfilesIndexRouteImport } from './routes/profiles.index'
 import { Route as ProfilesIdRouteImport } from './routes/profiles.$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -37,11 +39,6 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CitiesRoute = CitiesRouteImport.update({
-  id: '/cities',
-  path: '/cities',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ContactRoute = ContactRouteImport.update({
   id: '/contact',
   path: '/contact',
@@ -57,9 +54,9 @@ const LegalRoute = LegalRouteImport.update({
   path: '/legal',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ProfilesRoute = ProfilesRouteImport.update({
-  id: '/profiles',
-  path: '/profiles',
+const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
+  id: '/robots.txt',
+  path: '/robots.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ServicesRoute = ServicesRouteImport.update({
@@ -67,64 +64,85 @@ const ServicesRoute = ServicesRouteImport.update({
   path: '/services',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BookProfileIdRoute = BookProfileIdRouteImport.update({
   id: '/book/$profileId',
   path: '/book/$profileId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CitiesIndexRoute = CitiesIndexRouteImport.update({
+  id: '/cities/',
+  path: '/cities/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CitiesSlugRoute = CitiesSlugRouteImport.update({
-  id: '/$slug',
-  path: '/$slug',
-  getParentRoute: () => CitiesRoute,
+  id: '/cities/$slug',
+  path: '/cities/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfilesIndexRoute = ProfilesIndexRouteImport.update({
+  id: '/profiles/',
+  path: '/profiles/',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ProfilesIdRoute = ProfilesIdRouteImport.update({
-  id: '/$id',
-  path: '/$id',
-  getParentRoute: () => ProfilesRoute,
+  id: '/profiles/$id',
+  path: '/profiles/$id',
+  getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
-  '/cities': typeof CitiesRouteWithChildren
   '/contact': typeof ContactRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
-  '/profiles': typeof ProfilesRouteWithChildren
+  '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/book/$profileId': typeof BookProfileIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/cities/': typeof CitiesIndexRoute
+  '/profiles/': typeof ProfilesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
-  '/cities': typeof CitiesRouteWithChildren
   '/contact': typeof ContactRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
-  '/profiles': typeof ProfilesRouteWithChildren
+  '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/book/$profileId': typeof BookProfileIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/cities': typeof CitiesIndexRoute
+  '/profiles': typeof ProfilesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
-  '/cities': typeof CitiesRouteWithChildren
   '/contact': typeof ContactRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
-  '/profiles': typeof ProfilesRouteWithChildren
+  '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/book/$profileId': typeof BookProfileIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/cities/': typeof CitiesIndexRoute
+  '/profiles/': typeof ProfilesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -132,56 +150,66 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
-    | '/cities'
     | '/contact'
     | '/faq'
     | '/legal'
-    | '/profiles'
+    | '/robots.txt'
     | '/services'
+    | '/sitemap.xml'
     | '/book/$profileId'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/cities/'
+    | '/profiles/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/about'
     | '/admin'
-    | '/cities'
     | '/contact'
     | '/faq'
     | '/legal'
-    | '/profiles'
+    | '/robots.txt'
     | '/services'
+    | '/sitemap.xml'
     | '/book/$profileId'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/cities'
+    | '/profiles'
   id:
     | '__root__'
     | '/'
     | '/about'
     | '/admin'
-    | '/cities'
     | '/contact'
     | '/faq'
     | '/legal'
-    | '/profiles'
+    | '/robots.txt'
     | '/services'
+    | '/sitemap.xml'
     | '/book/$profileId'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/cities/'
+    | '/profiles/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
   AdminRoute: typeof AdminRoute
-  CitiesRoute: typeof CitiesRouteWithChildren
   ContactRoute: typeof ContactRoute
   FaqRoute: typeof FaqRoute
   LegalRoute: typeof LegalRoute
-  ProfilesRoute: typeof ProfilesRouteWithChildren
+  RobotsDottxtRoute: typeof RobotsDottxtRoute
   ServicesRoute: typeof ServicesRoute
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   BookProfileIdRoute: typeof BookProfileIdRoute
+  CitiesSlugRoute: typeof CitiesSlugRoute
+  ProfilesIdRoute: typeof ProfilesIdRoute
+  CitiesIndexRoute: typeof CitiesIndexRoute
+  ProfilesIndexRoute: typeof ProfilesIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -207,13 +235,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/cities': {
-      id: '/cities'
-      path: '/cities'
-      fullPath: '/cities'
-      preLoaderRoute: typeof CitiesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/contact': {
       id: '/contact'
       path: '/contact'
@@ -235,11 +256,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LegalRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/profiles': {
-      id: '/profiles'
-      path: '/profiles'
-      fullPath: '/profiles'
-      preLoaderRoute: typeof ProfilesRouteImport
+    '/robots.txt': {
+      id: '/robots.txt'
+      path: '/robots.txt'
+      fullPath: '/robots.txt'
+      preLoaderRoute: typeof RobotsDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/services': {
@@ -249,6 +270,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ServicesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/book/$profileId': {
       id: '/book/$profileId'
       path: '/book/$profileId'
@@ -256,57 +284,52 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BookProfileIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/cities/': {
+      id: '/cities/'
+      path: '/cities'
+      fullPath: '/cities/'
+      preLoaderRoute: typeof CitiesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/cities/$slug': {
       id: '/cities/$slug'
-      path: '/$slug'
+      path: '/cities/$slug'
       fullPath: '/cities/$slug'
       preLoaderRoute: typeof CitiesSlugRouteImport
-      parentRoute: typeof CitiesRoute
+      parentRoute: typeof rootRouteImport
+    }
+    '/profiles/': {
+      id: '/profiles/'
+      path: '/profiles'
+      fullPath: '/profiles/'
+      preLoaderRoute: typeof ProfilesIndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/profiles/$id': {
       id: '/profiles/$id'
-      path: '/$id'
+      path: '/profiles/$id'
       fullPath: '/profiles/$id'
       preLoaderRoute: typeof ProfilesIdRouteImport
-      parentRoute: typeof ProfilesRoute
+      parentRoute: typeof rootRouteImport
     }
   }
 }
-
-interface CitiesRouteChildren {
-  CitiesSlugRoute: typeof CitiesSlugRoute
-}
-
-const CitiesRouteChildren: CitiesRouteChildren = {
-  CitiesSlugRoute: CitiesSlugRoute,
-}
-
-const CitiesRouteWithChildren =
-  CitiesRoute._addFileChildren(CitiesRouteChildren)
-
-interface ProfilesRouteChildren {
-  ProfilesIdRoute: typeof ProfilesIdRoute
-}
-
-const ProfilesRouteChildren: ProfilesRouteChildren = {
-  ProfilesIdRoute: ProfilesIdRoute,
-}
-
-const ProfilesRouteWithChildren = ProfilesRoute._addFileChildren(
-  ProfilesRouteChildren,
-)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
   AdminRoute: AdminRoute,
-  CitiesRoute: CitiesRouteWithChildren,
   ContactRoute: ContactRoute,
   FaqRoute: FaqRoute,
   LegalRoute: LegalRoute,
-  ProfilesRoute: ProfilesRouteWithChildren,
+  RobotsDottxtRoute: RobotsDottxtRoute,
   ServicesRoute: ServicesRoute,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
   BookProfileIdRoute: BookProfileIdRoute,
+  CitiesSlugRoute: CitiesSlugRoute,
+  ProfilesIdRoute: ProfilesIdRoute,
+  CitiesIndexRoute: CitiesIndexRoute,
+  ProfilesIndexRoute: ProfilesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -2,26 +2,53 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Star, Eye, EyeOff, Trash2, Pencil, Save, X, Settings2, Users } from "lucide-react";
+import {
+  Star,
+  Eye,
+  EyeOff,
+  Trash2,
+  Pencil,
+  Save,
+  X,
+  Settings2,
+  Users,
+  Inbox,
+  Plus,
+  ArrowUp,
+  ArrowDown,
+  ImagePlus,
+  Phone,
+  Clock3,
+} from "lucide-react";
 import {
   checkAdmin,
   adminListProfiles,
+  adminCreateProfile,
   adminUpdateProfile,
   adminDeleteProfile,
   adminGetSettings,
   adminSetSettings,
+  adminStats,
+  adminListPhotos,
+  adminAddPhotoUrl,
+  adminDeletePhoto,
+  adminReorderPhotos,
+  adminListLeads,
+  adminSetLeadStatus,
+  adminDeleteLead,
   type AdminProfile,
   type AdminAccess,
+  type AdminLead,
+  type LeadStatus,
 } from "@/lib/admin.server";
 import { CITIES } from "@/lib/cities";
 import { useBackButton, haptic, getInitData, waitForInitData, launchContext } from "@/lib/telegram";
 
+type Tab = "profiles" | "leads" | "settings";
+
 export const Route = createFileRoute("/admin")({
   head: () => ({
-    meta: [
-      { title: "Admin — Velvet House" },
-      { name: "robots", content: "noindex, nofollow" },
-    ],
+    meta: [{ title: "Admin — Velvet House" }, { name: "robots", content: "noindex, nofollow" }],
   }),
   component: AdminPage,
 });
@@ -53,7 +80,7 @@ async function resolveAccess(): Promise<AccessView> {
 
 function AdminPage() {
   const nav = useNavigate();
-  const [tab, setTab] = useState<"profiles" | "settings">("profiles");
+  const [tab, setTab] = useState<Tab>("profiles");
   useBackButton(() => nav({ to: "/" }));
 
   const {
@@ -95,7 +122,15 @@ function AdminPage() {
 
   if (!access?.admin) {
     const info = describeDenial(access);
-    return <AccessDenied title="Доступ ограничен" lines={info.lines} code={info.code} onRetry={retry} busy={isFetching} />;
+    return (
+      <AccessDenied
+        title="Доступ ограничен"
+        lines={info.lines}
+        code={info.code}
+        onRetry={retry}
+        busy={isFetching}
+      />
+    );
   }
 
   return (
@@ -104,18 +139,69 @@ function AdminPage() {
         <h1 className="serif text-3xl text-ivory mb-1">Администрирование</h1>
         {!access.dbReady && (
           <p className="text-[12px] text-amber-400/90 mb-4">
-            БД не подключена: задайте <code>DATABASE_URL</code> в Railway, иначе изменения не сохранятся.
+            БД не подключена: задайте <code>DATABASE_URL</code> в Railway, иначе изменения не
+            сохранятся.
           </p>
         )}
 
+        {access.dbReady && <StatsRow />}
+
         <div className="flex gap-2 my-5">
-          <TabBtn active={tab === "profiles"} onClick={() => setTab("profiles")} icon={Users} label="Анкеты" />
-          <TabBtn active={tab === "settings"} onClick={() => setTab("settings")} icon={Settings2} label="Настройки" />
+          <TabBtn
+            active={tab === "profiles"}
+            onClick={() => setTab("profiles")}
+            icon={Users}
+            label="Анкеты"
+          />
+          <TabBtn
+            active={tab === "leads"}
+            onClick={() => setTab("leads")}
+            icon={Inbox}
+            label="Заявки"
+          />
+          <TabBtn
+            active={tab === "settings"}
+            onClick={() => setTab("settings")}
+            icon={Settings2}
+            label="Настройки"
+          />
         </div>
 
-        {tab === "profiles" ? <ProfilesAdmin /> : <SettingsAdmin />}
+        {tab === "profiles" ? (
+          <ProfilesAdmin />
+        ) : tab === "leads" ? (
+          <LeadsAdmin />
+        ) : (
+          <SettingsAdmin />
+        )}
       </div>
     </section>
+  );
+}
+
+function StatsRow() {
+  const { data } = useQuery({
+    queryKey: ["admin-stats"],
+    queryFn: () => adminStats({ data: { initData: initData() } }),
+    staleTime: 30_000,
+  });
+  const cells = [
+    { label: "Анкет", value: data?.profilesTotal ?? "—" },
+    { label: "Опубликовано", value: data?.profilesPublished ?? "—" },
+    { label: "Скрыто", value: data?.profilesDrafts ?? "—" },
+    { label: "Новых заявок", value: data?.leadsNew ?? "—", accent: (data?.leadsNew ?? 0) > 0 },
+  ];
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-2">
+      {cells.map((c) => (
+        <div key={c.label} className="bg-card gold-border p-3 text-center">
+          <div className={`serif text-2xl ${c.accent ? "text-gold" : "text-ivory"}`}>{c.value}</div>
+          <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50 mt-0.5">
+            {c.label}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -123,8 +209,8 @@ function describeDenial(a: AccessView | undefined): { lines: React.ReactNode[]; 
   if (!a || a.admin) return { lines: ["Неизвестная ошибка. Попробуйте ещё раз."] };
   const openViaBot = (
     <>
-      Отправьте боту команду <code className="text-gold">/admin</code> и нажмите кнопку
-      «Открыть админку» — она передаёт подписанные данные Telegram.
+      Отправьте боту команду <code className="text-gold">/admin</code> и нажмите кнопку «Открыть
+      админку» — она передаёт подписанные данные Telegram.
     </>
   );
   switch (a.reason) {
@@ -146,8 +232,8 @@ function describeDenial(a: AccessView | undefined): { lines: React.ReactNode[]; 
         lines: [
           "Подпись не совпала — Mini App открыт из другого бота, чем тот, чей BOT_TOKEN задан на сервере.",
           <>
-            Проверьте, что <code className="text-gold">BOT_TOKEN</code> на Railway принадлежит тому же
-            боту, в котором настроен Mini App, и откройте админку командой{" "}
+            Проверьте, что <code className="text-gold">BOT_TOKEN</code> на Railway принадлежит тому
+            же боту, в котором настроен Mini App, и откройте админку командой{" "}
             <code className="text-gold">/admin</code> в этом боте.
           </>,
         ],
@@ -169,7 +255,8 @@ function describeDenial(a: AccessView | undefined): { lines: React.ReactNode[]; 
         code: "not_admin",
         lines: [
           <>
-            {who}, ваш Telegram ID: <code className="text-gold select-all">{a.user?.id ?? "—"}</code>
+            {who}, ваш Telegram ID:{" "}
+            <code className="text-gold select-all">{a.user?.id ?? "—"}</code>
           </>,
           a.adminsConfigured ? (
             <>
@@ -201,7 +288,11 @@ function describeDenial(a: AccessView | undefined): { lines: React.ReactNode[]; 
 }
 
 function AccessDenied({
-  title, lines, code, onRetry, busy,
+  title,
+  lines,
+  code,
+  onRetry,
+  busy,
 }: {
   title: string;
   lines: React.ReactNode[];
@@ -234,7 +325,10 @@ function AccessDenied({
 }
 
 function TabBtn({
-  active, onClick, icon: Icon, label,
+  active,
+  onClick,
+  icon: Icon,
+  label,
 }: {
   active: boolean;
   onClick: () => void;
@@ -243,7 +337,10 @@ function TabBtn({
 }) {
   return (
     <button
-      onClick={() => { haptic.tap(); onClick(); }}
+      onClick={() => {
+        haptic.tap();
+        onClick();
+      }}
       className={`flex-1 inline-flex items-center justify-center gap-2 py-2.5 text-xs uppercase tracking-[0.2em] border ${
         active ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"
       }`}
@@ -260,42 +357,85 @@ function ProfilesAdmin() {
     queryFn: () => adminListProfiles({ data: { initData: initData() } }),
   });
   const [editing, setEditing] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["admin-profiles"] });
+    qc.invalidateQueries({ queryKey: ["admin-stats"] });
     qc.invalidateQueries({ queryKey: ["catalog"] });
   };
 
   const patch = useMutation({
     mutationFn: (v: { id: string; patch: Record<string, unknown> }) =>
       adminUpdateProfile({ data: { initData: initData(), id: v.id, patch: v.patch as never } }),
-    onSuccess: () => { invalidate(); },
+    onSuccess: () => {
+      invalidate();
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+  });
+
+  const create = useMutation({
+    mutationFn: (v: Record<string, unknown>) =>
+      adminCreateProfile({ data: { initData: initData(), profile: v as never } }),
+    onSuccess: () => {
+      toast.success("Анкета создана (черновик)");
+      setCreating(false);
+      invalidate();
+    },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
   });
 
   const del = useMutation({
     mutationFn: (id: string) => adminDeleteProfile({ data: { initData: initData(), id } }),
-    onSuccess: () => { toast.success("Удалено"); invalidate(); },
+    onSuccess: () => {
+      toast.success("Удалено");
+      invalidate();
+    },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
   });
 
   if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
-  if (!profiles?.length)
-    return (
-      <div className="py-12 text-center text-sm text-ivory/60">
-        Анкет пока нет. Перешлите пост-анкету из канала боту, чтобы добавить.
-      </div>
-    );
 
   return (
     <div className="space-y-3">
-      {profiles.map((p) =>
+      {creating ? (
+        <ProfileForm
+          submitLabel="Создать анкету"
+          busy={create.isPending}
+          onCancel={() => setCreating(false)}
+          onSave={(v) => create.mutate(v)}
+        />
+      ) : (
+        <button
+          onClick={() => {
+            haptic.tap();
+            setCreating(true);
+            setEditing(null);
+          }}
+          className="w-full py-3 gold-border text-gold inline-flex items-center justify-center gap-2 text-xs uppercase tracking-[0.2em] hover:bg-gold/5"
+        >
+          <Plus className="w-4 h-4" /> Новая анкета
+        </button>
+      )}
+
+      {!profiles?.length && !creating && (
+        <div className="py-10 text-center text-sm text-ivory/60">
+          Анкет пока нет. Создайте вручную кнопкой выше или перешлите пост-анкету из канала боту.
+        </div>
+      )}
+
+      {profiles?.map((p) =>
         editing === p.id ? (
-          <EditCard
+          <ProfileForm
             key={p.id}
             profile={p}
+            submitLabel="Сохранить"
+            busy={patch.isPending}
             onCancel={() => setEditing(null)}
-            onSave={(pt) => { patch.mutate({ id: p.id, patch: pt }); setEditing(null); }}
+            onSave={(pt) => {
+              patch.mutate({ id: p.id, patch: pt });
+              setEditing(null);
+            }}
           />
         ) : (
           <div key={p.id} className="flex gap-3 p-3 bg-card gold-border">
@@ -321,14 +461,26 @@ function ProfilesAdmin() {
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5 mt-2">
-                <IconBtn title="Избранное" onClick={() => patch.mutate({ id: p.id, patch: { featured: !p.featured } })}>
+                <IconBtn
+                  title="Избранное"
+                  onClick={() => patch.mutate({ id: p.id, patch: { featured: !p.featured } })}
+                >
                   <Star className="w-3.5 h-3.5" />
                 </IconBtn>
                 <IconBtn
                   title={p.status === "published" ? "Скрыть" : "Показать"}
-                  onClick={() => patch.mutate({ id: p.id, patch: { status: p.status === "published" ? "draft" : "published" } })}
+                  onClick={() =>
+                    patch.mutate({
+                      id: p.id,
+                      patch: { status: p.status === "published" ? "draft" : "published" },
+                    })
+                  }
                 >
-                  {p.status === "published" ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {p.status === "published" ? (
+                    <EyeOff className="w-3.5 h-3.5" />
+                  ) : (
+                    <Eye className="w-3.5 h-3.5" />
+                  )}
                 </IconBtn>
                 <IconBtn title="Изменить" onClick={() => setEditing(p.id)}>
                   <Pencil className="w-3.5 h-3.5" />
@@ -336,7 +488,9 @@ function ProfilesAdmin() {
                 <IconBtn
                   title="Удалить"
                   danger
-                  onClick={() => { if (confirm(`Удалить анкету «${p.name}»?`)) del.mutate(p.id); }}
+                  onClick={() => {
+                    if (confirm(`Удалить анкету «${p.name}»?`)) del.mutate(p.id);
+                  }}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </IconBtn>
@@ -350,7 +504,10 @@ function ProfilesAdmin() {
 }
 
 function IconBtn({
-  children, onClick, title, danger,
+  children,
+  onClick,
+  title,
+  danger,
 }: {
   children: React.ReactNode;
   onClick: () => void;
@@ -360,7 +517,10 @@ function IconBtn({
   return (
     <button
       title={title}
-      onClick={() => { haptic.tap(); onClick(); }}
+      onClick={() => {
+        haptic.tap();
+        onClick();
+      }}
       className={`w-8 h-8 grid place-items-center gold-border ${
         danger ? "text-rose-400/80 hover:text-rose-400" : "text-ivory/70 hover:text-gold"
       }`}
@@ -370,72 +530,458 @@ function IconBtn({
   );
 }
 
-function EditCard({
-  profile, onSave, onCancel,
+const FIELD =
+  "w-full px-3 py-2 bg-onyx gold-border text-ivory text-sm focus:outline-none focus:border-gold";
+
+function ProfileForm({
+  profile,
+  submitLabel,
+  busy,
+  onSave,
+  onCancel,
 }: {
-  profile: AdminProfile;
-  onSave: (patch: Record<string, unknown>) => void;
+  profile?: AdminProfile;
+  submitLabel: string;
+  busy?: boolean;
+  onSave: (data: Record<string, unknown>) => void;
   onCancel: () => void;
 }) {
   const [f, setF] = useState({
-    name: profile.name,
-    age: profile.age,
-    city_slug: profile.city_slug,
-    availability: profile.availability,
-    short_intro: profile.short_intro,
-    bio: profile.bio,
-    languages: profile.languages.join(", "),
-    interests: profile.interests.join(", "),
-    height_cm: profile.height_cm ?? ("" as number | ""),
+    name: profile?.name ?? "",
+    age: profile?.age ?? ("" as number | ""),
+    city_slug: profile?.city_slug ?? CITIES[0]?.slug ?? "",
+    availability: profile?.availability ?? ("available" as AdminProfile["availability"]),
+    short_intro: profile?.short_intro ?? "",
+    bio: profile?.bio ?? "",
+    languages: (profile?.languages ?? []).join(", "),
+    interests: (profile?.interests ?? []).join(", "),
+    height_cm: profile?.height_cm ?? ("" as number | ""),
+    travel_available: profile?.travel_available ?? true,
+    featured: profile?.featured ?? false,
+    status: profile?.status ?? ("draft" as AdminProfile["status"]),
   });
-  const inp = "w-full px-3 py-2 bg-onyx gold-border text-ivory text-sm focus:outline-none focus:border-gold";
+  const [err, setErr] = useState<string | null>(null);
+
+  const submit = () => {
+    if (f.name.trim().length < 1) return setErr("Укажите имя");
+    const ageNum = Number(f.age);
+    if (!Number.isFinite(ageNum) || ageNum < 18 || ageNum > 99)
+      return setErr("Возраст: число 18–99");
+    setErr(null);
+    onSave({
+      name: f.name.trim(),
+      age: ageNum,
+      city_slug: f.city_slug,
+      availability: f.availability,
+      short_intro: f.short_intro.trim(),
+      bio: f.bio.trim(),
+      languages: f.languages
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean),
+      interests: f.interests
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean),
+      height_cm: f.height_cm === "" ? null : Number(f.height_cm),
+      travel_available: f.travel_available,
+      featured: f.featured,
+      status: f.status,
+    });
+  };
 
   return (
     <div className="p-3 bg-card gold-border space-y-2.5">
-      <input className={inp} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Имя" />
+      <input
+        className={FIELD}
+        value={f.name}
+        onChange={(e) => setF({ ...f, name: e.target.value })}
+        placeholder="Имя"
+      />
       <div className="grid grid-cols-2 gap-2">
-        <input className={inp} type="number" value={f.age} onChange={(e) => setF({ ...f, age: Number(e.target.value) })} placeholder="Возраст" />
-        <input className={inp} type="number" value={f.height_cm} onChange={(e) => setF({ ...f, height_cm: e.target.value === "" ? "" : Number(e.target.value) })} placeholder="Рост" />
+        <input
+          className={FIELD}
+          type="number"
+          value={f.age}
+          onChange={(e) => setF({ ...f, age: e.target.value === "" ? "" : Number(e.target.value) })}
+          placeholder="Возраст"
+        />
+        <input
+          className={FIELD}
+          type="number"
+          value={f.height_cm}
+          onChange={(e) =>
+            setF({ ...f, height_cm: e.target.value === "" ? "" : Number(e.target.value) })
+          }
+          placeholder="Рост, см"
+        />
       </div>
-      <select className={inp} value={f.city_slug} onChange={(e) => setF({ ...f, city_slug: e.target.value })}>
+      <select
+        className={FIELD}
+        value={f.city_slug}
+        onChange={(e) => setF({ ...f, city_slug: e.target.value })}
+      >
         {CITIES.map((c) => (
-          <option key={c.slug} value={c.slug}>{c.ru}</option>
+          <option key={c.slug} value={c.slug}>
+            {c.ru}
+          </option>
         ))}
       </select>
-      <select className={inp} value={f.availability} onChange={(e) => setF({ ...f, availability: e.target.value as AdminProfile["availability"] })}>
-        <option value="available">Свободна</option>
-        <option value="limited">Ограниченно</option>
-        <option value="unavailable">Занята</option>
-      </select>
-      <input className={inp} value={f.languages} onChange={(e) => setF({ ...f, languages: e.target.value })} placeholder="Языки через запятую" />
-      <input className={inp} value={f.interests} onChange={(e) => setF({ ...f, interests: e.target.value })} placeholder="Интересы через запятую" />
-      <input className={inp} value={f.short_intro} onChange={(e) => setF({ ...f, short_intro: e.target.value })} placeholder="Слоган" />
-      <textarea className={inp} rows={3} value={f.bio} onChange={(e) => setF({ ...f, bio: e.target.value })} placeholder="Описание" />
+      <div className="grid grid-cols-2 gap-2">
+        <select
+          className={FIELD}
+          value={f.availability}
+          onChange={(e) =>
+            setF({ ...f, availability: e.target.value as AdminProfile["availability"] })
+          }
+        >
+          <option value="available">Свободна</option>
+          <option value="limited">Ограниченно</option>
+          <option value="unavailable">Занята</option>
+        </select>
+        <select
+          className={FIELD}
+          value={f.status}
+          onChange={(e) => setF({ ...f, status: e.target.value as AdminProfile["status"] })}
+        >
+          <option value="draft">Черновик (скрыта)</option>
+          <option value="published">Опубликована</option>
+        </select>
+      </div>
+      <input
+        className={FIELD}
+        value={f.languages}
+        onChange={(e) => setF({ ...f, languages: e.target.value })}
+        placeholder="Языки через запятую"
+      />
+      <input
+        className={FIELD}
+        value={f.interests}
+        onChange={(e) => setF({ ...f, interests: e.target.value })}
+        placeholder="Интересы через запятую"
+      />
+      <input
+        className={FIELD}
+        value={f.short_intro}
+        onChange={(e) => setF({ ...f, short_intro: e.target.value })}
+        placeholder="Слоган"
+      />
+      <textarea
+        className={FIELD}
+        rows={3}
+        value={f.bio}
+        onChange={(e) => setF({ ...f, bio: e.target.value })}
+        placeholder="Описание"
+      />
+
+      <div className="flex gap-4 text-xs text-ivory/80 py-1">
+        <label className="inline-flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            className="w-4 h-4 accent-gold"
+            checked={f.featured}
+            onChange={(e) => setF({ ...f, featured: e.target.checked })}
+          />
+          В избранном
+        </label>
+        <label className="inline-flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            className="w-4 h-4 accent-gold"
+            checked={f.travel_available}
+            onChange={(e) => setF({ ...f, travel_available: e.target.checked })}
+          />
+          Поездки
+        </label>
+      </div>
+
+      {err && <p className="text-[12px] text-rose-400">{err}</p>}
+
       <div className="flex gap-2">
         <button
-          onClick={() =>
-            onSave({
-              name: f.name,
-              age: Number(f.age),
-              city_slug: f.city_slug,
-              availability: f.availability,
-              short_intro: f.short_intro,
-              bio: f.bio,
-              languages: f.languages.split(",").map((x) => x.trim()).filter(Boolean),
-              interests: f.interests.split(",").map((x) => x.trim()).filter(Boolean),
-              height_cm: f.height_cm === "" ? null : Number(f.height_cm),
-            })
-          }
-          className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 bg-gold text-onyx text-xs uppercase tracking-[0.2em]"
+          onClick={() => {
+            haptic.tap();
+            submit();
+          }}
+          disabled={busy}
+          className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 bg-gold text-onyx text-xs uppercase tracking-[0.2em] disabled:opacity-60"
         >
-          <Save className="w-4 h-4" /> Сохранить
+          <Save className="w-4 h-4" /> {busy ? "…" : submitLabel}
         </button>
-        <button onClick={onCancel} className="px-4 gold-border text-ivory/70 inline-flex items-center gap-2 text-xs uppercase tracking-[0.2em]">
+        <button
+          onClick={onCancel}
+          className="px-4 gold-border text-ivory/70 inline-flex items-center gap-2 text-xs uppercase tracking-[0.2em]"
+        >
           <X className="w-4 h-4" /> Отмена
         </button>
       </div>
+
+      {profile && <PhotoManager profileId={profile.id} />}
     </div>
   );
+}
+
+function PhotoManager({ profileId }: { profileId: string }) {
+  const qc = useQueryClient();
+  const [url, setUrl] = useState("");
+  const { data: photos, isLoading } = useQuery({
+    queryKey: ["admin-photos", profileId],
+    queryFn: () => adminListPhotos({ data: { initData: initData(), profileId } }),
+  });
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["admin-photos", profileId] });
+    qc.invalidateQueries({ queryKey: ["admin-profiles"] });
+    qc.invalidateQueries({ queryKey: ["catalog"] });
+  };
+  const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+
+  const add = useMutation({
+    mutationFn: (u: string) =>
+      adminAddPhotoUrl({ data: { initData: initData(), profileId, url: u } }),
+    onSuccess: () => {
+      setUrl("");
+      invalidate();
+    },
+    onError: onErr,
+  });
+  const del = useMutation({
+    mutationFn: (photoId: string) => adminDeletePhoto({ data: { initData: initData(), photoId } }),
+    onSuccess: invalidate,
+    onError: onErr,
+  });
+  const reorder = useMutation({
+    mutationFn: (orderedIds: string[]) =>
+      adminReorderPhotos({ data: { initData: initData(), profileId, orderedIds } }),
+    onSuccess: invalidate,
+    onError: onErr,
+  });
+
+  const move = (index: number, dir: -1 | 1) => {
+    if (!photos) return;
+    const next = [...photos];
+    const j = index + dir;
+    if (j < 0 || j >= next.length) return;
+    [next[index], next[j]] = [next[j], next[index]];
+    reorder.mutate(next.map((p) => p.id));
+  };
+
+  return (
+    <div className="pt-3 mt-1 border-t border-gold/10 space-y-2.5">
+      <div className="text-[10px] uppercase tracking-[0.25em] text-gold">Фотографии</div>
+      {isLoading ? (
+        <div className="text-ivory/50 text-xs">Загрузка фото…</div>
+      ) : !photos?.length ? (
+        <div className="text-ivory/50 text-xs">Фото нет. Первое станет обложкой.</div>
+      ) : (
+        <div className="space-y-2">
+          {photos.map((ph, i) => (
+            <div key={ph.id} className="flex items-center gap-2">
+              <div className="w-12 h-16 shrink-0 bg-onyx overflow-hidden gold-border relative">
+                <img src={ph.url} alt="" className="w-full h-full object-cover" />
+                {i === 0 && (
+                  <span className="absolute bottom-0 inset-x-0 bg-gold/90 text-onyx text-[8px] text-center uppercase tracking-wider">
+                    обложка
+                  </span>
+                )}
+              </div>
+              <div className="flex-1 min-w-0 text-[11px] text-ivory/40 truncate">{ph.url}</div>
+              <IconBtn title="Выше" onClick={() => move(i, -1)}>
+                <ArrowUp className="w-3.5 h-3.5" />
+              </IconBtn>
+              <IconBtn title="Ниже" onClick={() => move(i, 1)}>
+                <ArrowDown className="w-3.5 h-3.5" />
+              </IconBtn>
+              <IconBtn title="Удалить" danger onClick={() => del.mutate(ph.id)}>
+                <Trash2 className="w-3.5 h-3.5" />
+              </IconBtn>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="flex gap-2">
+        <input
+          className={FIELD}
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="https://… ссылка на фото"
+        />
+        <button
+          onClick={() => {
+            const u = url.trim();
+            if (u) add.mutate(u);
+          }}
+          disabled={add.isPending || !url.trim()}
+          className="px-3 gold-border text-gold inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.15em] disabled:opacity-50"
+        >
+          <ImagePlus className="w-4 h-4" />
+        </button>
+      </div>
+      <p className="text-[10px] text-ivory/40">
+        Фото по ссылке (http/https). Загрузка файлов с телефона — пересылкой поста боту.
+      </p>
+    </div>
+  );
+}
+
+const LEAD_STATUS: { value: LeadStatus; label: string; cls: string }[] = [
+  { value: "new", label: "Новая", cls: "text-gold" },
+  { value: "in_progress", label: "В работе", cls: "text-sky-400" },
+  { value: "closed", label: "Закрыта", cls: "text-ivory/40" },
+];
+
+function LeadsAdmin() {
+  const qc = useQueryClient();
+  const { data: leads, isLoading } = useQuery({
+    queryKey: ["admin-leads"],
+    queryFn: () => adminListLeads({ data: { initData: initData() } }),
+  });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["admin-leads"] });
+    qc.invalidateQueries({ queryKey: ["admin-stats"] });
+  };
+  const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+
+  const setStatus = useMutation({
+    mutationFn: (v: { id: string; status: LeadStatus }) =>
+      adminSetLeadStatus({ data: { initData: initData(), id: v.id, status: v.status } }),
+    onSuccess: invalidate,
+    onError: onErr,
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => adminDeleteLead({ data: { initData: initData(), id } }),
+    onSuccess: () => {
+      toast.success("Удалено");
+      invalidate();
+    },
+    onError: onErr,
+  });
+
+  if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
+  if (!leads?.length)
+    return (
+      <div className="py-12 text-center text-sm text-ivory/60">
+        Заявок пока нет. Они появятся здесь, как только клиент отправит форму из приложения.
+      </div>
+    );
+
+  return (
+    <div className="space-y-3">
+      {leads.map((l) => (
+        <LeadCard
+          key={l.id}
+          lead={l}
+          onStatus={(status) => setStatus.mutate({ id: l.id, status })}
+          onDelete={() => {
+            if (confirm("Удалить заявку?")) del.mutate(l.id);
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function LeadCard({
+  lead,
+  onStatus,
+  onDelete,
+}: {
+  lead: AdminLead;
+  onStatus: (status: LeadStatus) => void;
+  onDelete: () => void;
+}) {
+  const when = new Date(lead.created_at).toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const cur = LEAD_STATUS.find((s) => s.value === lead.status) ?? LEAD_STATUS[0];
+  return (
+    <div
+      className={`p-3 bg-card gold-border space-y-2 ${lead.status === "closed" ? "opacity-60" : ""}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="serif text-lg text-ivory truncate">{lead.name || "—"}</span>
+            <span className={`text-[10px] uppercase tracking-[0.2em] ${cur.cls}`}>{cur.label}</span>
+          </div>
+          <div className="text-[11px] text-ivory/50 mt-0.5 inline-flex items-center gap-1.5">
+            <Clock3 className="w-3 h-3" /> {when}
+            {lead.city ? ` · ${lead.city}` : ""}
+          </div>
+        </div>
+        <IconBtn title="Удалить" danger onClick={onDelete}>
+          <Trash2 className="w-3.5 h-3.5" />
+        </IconBtn>
+      </div>
+
+      {lead.profile_name && (
+        <div className="text-xs text-ivory/70">
+          Анкета: <span className="text-gold">{lead.profile_name}</span>
+        </div>
+      )}
+      <div className="text-sm text-ivory inline-flex items-center gap-2">
+        <Phone className="w-3.5 h-3.5 text-gold" />
+        <span className="text-ivory/60">{methodLabel(lead.method)}:</span>
+        <span className="select-all font-medium">{lead.contact || "—"}</span>
+      </div>
+      {(lead.date || lead.duration || lead.language) && (
+        <div className="text-[12px] text-ivory/55">
+          {[
+            lead.date && `Дата: ${lead.date}`,
+            lead.duration && `Формат: ${lead.duration}`,
+            lead.language && `Язык: ${lead.language}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </div>
+      )}
+      {lead.notes && (
+        <div className="text-[12px] text-ivory/70 whitespace-pre-wrap">{lead.notes}</div>
+      )}
+      {lead.tg_username && (
+        <a
+          href={`https://t.me/${lead.tg_username}`}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-block text-[11px] text-sky-400 gold-underline"
+        >
+          @{lead.tg_username}
+        </a>
+      )}
+
+      <div className="flex gap-1.5 pt-1">
+        {LEAD_STATUS.map((s) => (
+          <button
+            key={s.value}
+            onClick={() => {
+              haptic.tap();
+              onStatus(s.value);
+            }}
+            className={`flex-1 py-1.5 text-[10px] uppercase tracking-[0.15em] border ${
+              lead.status === s.value
+                ? "border-gold text-gold bg-gold/5"
+                : "border-gold/20 text-ivory/50"
+            }`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function methodLabel(m: string): string {
+  const map: Record<string, string> = {
+    telegram: "Telegram",
+    whatsapp: "WhatsApp",
+    phone: "Телефон",
+    email: "Email",
+  };
+  return map[m] || m || "Связь";
 }
 
 function SettingsAdmin() {
@@ -466,7 +1012,8 @@ function SettingsAdmin() {
   });
 
   if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
-  const inp = "w-full px-3 py-2.5 bg-card gold-border text-ivory text-sm focus:outline-none focus:border-gold";
+  const inp =
+    "w-full px-3 py-2.5 bg-card gold-border text-ivory text-sm focus:outline-none focus:border-gold";
   const fields: { key: string; label: string; ph: string }[] = [
     { key: "telegram", label: "Telegram", ph: "https://t.me/username" },
     { key: "whatsapp", label: "WhatsApp", ph: "https://wa.me/000…" },
@@ -479,7 +1026,9 @@ function SettingsAdmin() {
     <div className="space-y-3">
       {fields.map((fl) => (
         <div key={fl.key}>
-          <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">{fl.label}</label>
+          <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">
+            {fl.label}
+          </label>
           <input
             className={inp}
             value={values[fl.key] ?? ""}
@@ -515,7 +1064,10 @@ function SettingsAdmin() {
       </div>
 
       <button
-        onClick={() => { haptic.tap(); save.mutate(); }}
+        onClick={() => {
+          haptic.tap();
+          save.mutate();
+        }}
         disabled={save.isPending}
         className="w-full py-3 bg-gold text-onyx text-xs uppercase tracking-[0.2em] disabled:opacity-60"
       >

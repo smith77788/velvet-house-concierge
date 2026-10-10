@@ -1,28 +1,43 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireAdmin, verifyInitDataDetailed, isAdminUser, adminIds } from "@/server/telegram-auth";
+import {
+  requireAdmin,
+  verifyInitDataDetailed,
+  isAdminUser,
+  adminIds,
+} from "@/server/telegram-auth";
 import {
   listProfiles,
+  listPhotos,
   listPhotosFor,
+  insertProfile,
   updateProfile,
   deleteProfile,
+  getPhotoById,
+  deletePhoto,
+  reorderPhotos,
+  appendPhoto,
   getSettings,
   setSetting,
   dbAvailable,
+  listLeads,
+  updateLeadStatus,
+  deleteLead,
+  getStats,
   type DBProfile,
+  type DBLead,
+  type LeadStatus,
 } from "@/server/db";
+import { deletePhotoFile } from "@/server/uploads";
 import { uploadUrl } from "./catalog.server";
 
 export type AdminProfile = DBProfile & { photoCount: number; cover: string | null };
+export type { LeadStatus } from "@/server/db";
 
 const authInput = z.object({ initData: z.string() });
 
 export type AdminDenyReason =
-  | "no_init_data"
-  | "bad_signature"
-  | "expired"
-  | "not_admin"
-  | "no_bot_token";
+  "no_init_data" | "bad_signature" | "expired" | "not_admin" | "no_bot_token";
 
 export type AdminAccess =
   | { admin: true; dbReady: boolean }
@@ -89,7 +104,9 @@ export const adminListProfiles = createServerFn({ method: "POST" })
     const profiles = await listProfiles();
     const photos = await listPhotosFor(profiles.map((p) => p.id));
     return profiles.map((p) => {
-      const own = photos.filter((ph) => ph.profile_id === p.id).sort((a, b) => a.sort_order - b.sort_order);
+      const own = photos
+        .filter((ph) => ph.profile_id === p.id)
+        .sort((a, b) => a.sort_order - b.sort_order);
       return { ...p, photoCount: own.length, cover: own[0] ? uploadUrl(own[0].file_name) : null };
     });
   });
@@ -145,6 +162,141 @@ export const adminSetSettings = createServerFn({ method: "POST" })
     for (const [k, v] of Object.entries(data.values)) {
       if ((SETTING_KEYS as readonly string[]).includes(k)) await setSetting(k, v);
     }
+    return { ok: true as const };
+  });
+
+// ---------- Dashboard ----------
+
+export type AdminStats = {
+  profilesTotal: number;
+  profilesPublished: number;
+  profilesDrafts: number;
+  leadsTotal: number;
+  leadsNew: number;
+};
+
+export const adminStats = createServerFn({ method: "POST" })
+  .validator((d: unknown) => authInput.parse(d))
+  .handler(async ({ data }): Promise<AdminStats> => {
+    requireAdmin(data.initData);
+    if (!dbAvailable()) {
+      return {
+        profilesTotal: 0,
+        profilesPublished: 0,
+        profilesDrafts: 0,
+        leadsTotal: 0,
+        leadsNew: 0,
+      };
+    }
+    return await getStats();
+  });
+
+// ---------- Create profile (manually, without the bot) ----------
+
+const createSchema = z.object({
+  initData: z.string(),
+  profile: z.object({
+    name: z.string().min(1),
+    age: z.number().int().min(18).max(99),
+    city_slug: z.string().min(1),
+    languages: z.array(z.string()).default([]),
+    interests: z.array(z.string()).default([]),
+    short_intro: z.string().default(""),
+    bio: z.string().default(""),
+    height_cm: z.number().int().nullable().default(null),
+    availability: z.enum(["available", "limited", "unavailable"]).default("available"),
+    travel_available: z.boolean().default(true),
+    featured: z.boolean().default(false),
+    status: z.enum(["draft", "published"]).default("draft"),
+  }),
+});
+
+export const adminCreateProfile = createServerFn({ method: "POST" })
+  .validator((d: unknown) => createSchema.parse(d))
+  .handler(async ({ data }): Promise<{ id: string }> => {
+    requireAdmin(data.initData);
+    const id = await insertProfile(data.profile);
+    return { id };
+  });
+
+// ---------- Photo management ----------
+
+export type AdminPhoto = { id: string; url: string; sort_order: number };
+
+export const adminListPhotos = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ initData: z.string(), profileId: z.string() }).parse(d))
+  .handler(async ({ data }): Promise<AdminPhoto[]> => {
+    requireAdmin(data.initData);
+    const photos = await listPhotos(data.profileId);
+    return photos.map((p) => ({ id: p.id, url: uploadUrl(p.file_name), sort_order: p.sort_order }));
+  });
+
+export const adminAddPhotoUrl = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z.object({ initData: z.string(), profileId: z.string(), url: z.string().url() }).parse(d),
+  )
+  .handler(async ({ data }): Promise<{ id: string }> => {
+    requireAdmin(data.initData);
+    const id = await appendPhoto(data.profileId, data.url.trim());
+    return { id };
+  });
+
+export const adminDeletePhoto = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ initData: z.string(), photoId: z.string() }).parse(d))
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    const photo = await getPhotoById(data.photoId);
+    await deletePhoto(data.photoId);
+    // Remove the file from disk only for locally-stored uploads (not URLs).
+    if (photo && !/^https?:\/\//i.test(photo.file_name)) await deletePhotoFile(photo.file_name);
+    return { ok: true as const };
+  });
+
+export const adminReorderPhotos = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z
+      .object({ initData: z.string(), profileId: z.string(), orderedIds: z.array(z.string()) })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    await reorderPhotos(data.profileId, data.orderedIds);
+    return { ok: true as const };
+  });
+
+// ---------- Leads (inquiries) ----------
+
+export type AdminLead = DBLead;
+
+export const adminListLeads = createServerFn({ method: "POST" })
+  .validator((d: unknown) => authInput.parse(d))
+  .handler(async ({ data }): Promise<AdminLead[]> => {
+    requireAdmin(data.initData);
+    if (!dbAvailable()) return [];
+    return await listLeads();
+  });
+
+export const adminSetLeadStatus = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z
+      .object({
+        initData: z.string(),
+        id: z.string(),
+        status: z.enum(["new", "in_progress", "closed"]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    await updateLeadStatus(data.id, data.status as LeadStatus);
+    return { ok: true as const };
+  });
+
+export const adminDeleteLead = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ initData: z.string(), id: z.string() }).parse(d))
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    await deleteLead(data.id);
     return { ok: true as const };
   });
 
