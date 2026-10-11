@@ -10,11 +10,18 @@ export const ANALYTICS_INIT_DATA_MAX_LENGTH = 16_384;
 
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_PER_WINDOW = 120;
+export const MAX_TRACKED_EVENT_KEYS = 10_000;
 const hits = new Map<string, { count: number; resetAt: number }>();
 
-function allowEvent(key: string, now = Date.now()): boolean {
-  if (hits.size > 10_000) {
+export function allowEvent(key: string, now = Date.now()): boolean {
+  if (!hits.has(key) && hits.size >= MAX_TRACKED_EVENT_KEYS) {
     for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+    // Rotating spoofed addresses can keep every entry active. Evict the
+    // oldest key so anonymous event tracking cannot grow the process forever.
+    if (hits.size >= MAX_TRACKED_EVENT_KEYS) {
+      const oldest = hits.keys().next().value;
+      if (oldest !== undefined) hits.delete(oldest);
+    }
   }
   const h = hits.get(key);
   if (!h || h.resetAt <= now) {
