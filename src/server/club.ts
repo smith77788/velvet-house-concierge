@@ -256,6 +256,10 @@ function ensureClubSchema(): Promise<void> {
       `;
       await s`CREATE INDEX IF NOT EXISTS idx_club_manual_orders_user ON club_manual_orders(tg_user_id, created_at DESC)`;
       await s`CREATE INDEX IF NOT EXISTS idx_club_manual_orders_status ON club_manual_orders(status, created_at DESC)`;
+      // A receipt the guest sent to the bot for this order (photo or PDF).
+      await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_file_id TEXT`;
+      await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_kind TEXT`;
+      await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_before_expires_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_after_expires_at TIMESTAMPTZ`;
@@ -448,6 +452,53 @@ export async function listManualOrders(
     WHERE status = ${status} AND (status <> 'pending' OR expires_at > now())
     ORDER BY created_at ASC LIMIT ${safeLimit}`;
   return rows.map(mapManualOrder).filter((order): order is ClubManualOrder => !!order);
+}
+
+/** The guest's newest unpaid, unexpired order: a photo or PDF they send is its receipt. */
+export async function pendingOrderFor(userId: number): Promise<ClubManualOrder | null> {
+  await ensureClubSchema();
+  const [row] = await sql()<ManualOrderRow[]>`
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
+    FROM club_manual_orders
+    WHERE tg_user_id = ${userId} AND status = 'pending' AND expires_at > now()
+    ORDER BY created_at DESC LIMIT 1`;
+  return row ? mapManualOrder(row) : null;
+}
+
+/** Keep the latest receipt on the order; returns false when it is no longer pending. */
+export async function attachReceipt(orderId: string, fileId: string, kind: string): Promise<boolean> {
+  await ensureClubSchema();
+  const rows = await sql()`
+    UPDATE club_manual_orders
+    SET receipt_file_id = ${fileId}, receipt_kind = ${kind}, receipt_at = now(),
+        expires_at = GREATEST(expires_at, now() + interval '24 hours'), updated_at = now()
+    WHERE id = ${orderId} AND status = 'pending'
+    RETURNING id`;
+  return rows.length > 0;
+}
+
+/** Short code for the transfer comment, e.g. RP-3F9A1C. */
+export function orderCode(orderId: string): string {
+  return "RP-" + orderId.replace(/-/g, "").slice(0, 6).toUpperCase();
+}
+
+/** What the guest is sent after an order is created: amount, details, code, receipt hint. */
+export function manualOrderClientText(order: ClubManualOrder, esc: (s: string) => string): string {
+  return [
+    "<b>💳 Оплата доступа в закрытый каталог</b>",
+    "",
+    `Доступ: <b>${esc(scopeLabel(order.scope))} · ${esc(order.plan.label)}</b>`,
+    `Сумма: <b>${esc(order.amount)}</b>`,
+    "",
+    `<b>${order.method === "rub" ? "Реквизиты" : "Кошелёк"}</b>`,
+    esc(order.details),
+    "",
+    `В комментарии к переводу укажите код <code>${orderCode(order.id)}</code>.`,
+    "После оплаты пришлите сюда <b>фото или PDF квитанции</b> одним сообщением. " +
+      "Менеджер проверит поступление и откроет доступ.",
+    "",
+    "Оплата открывает только просмотр анкет закрытого каталога (18+), не встречи и не услуги.",
+  ].join("\n");
 }
 
 /** Scopes the user can view right now (unexpired), longest first. */
@@ -855,6 +906,7 @@ export function accessRequestKeyboard(userId: number, scope: AccessScope = ALL_C
   }
   rows.push(b("✅ Все города · 30 дней", `club:grant:${userId}:30:all`));
   rows.push(b("✅ Все города · 12 месяцев", `club:grant:${userId}:365:all`));
+  rows.push(b("💳 Запросить оплату (реквизиты)", `club:bill:${userId}:${scope}`));
   rows.push(b("✖ Отказать", `club:deny:${userId}`));
   return { inline_keyboard: rows };
 }
