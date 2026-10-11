@@ -93,6 +93,13 @@ export type ProfileRowStat = {
   leads: number;
 };
 export type CityRowStat = { city: string; leads: number };
+export type CatalogueRevenue = {
+  available: boolean;
+  stars: number;
+  payments: number;
+  activeAccess: number;
+  pendingManualOrders: number;
+};
 
 export type Analytics = {
   days: number;
@@ -108,6 +115,7 @@ export type Analytics = {
   cities: CityRowStat[];
   response: { taken: number; medianMinutes: number | null; within1h: number };
   sources: { web: number; tg: number };
+  catalogue: CatalogueRevenue;
 };
 
 export const EMPTY_ANALYTICS = (days: number): Analytics => ({
@@ -118,6 +126,13 @@ export const EMPTY_ANALYTICS = (days: number): Analytics => ({
   cities: [],
   response: { taken: 0, medianMinutes: null, within1h: 0 },
   sources: { web: 0, tg: 0 },
+  catalogue: {
+    available: false,
+    stars: 0,
+    payments: 0,
+    activeAccess: 0,
+    pendingManualOrders: 0,
+  },
 });
 
 /** Everything the dashboard shows, for the last `days` days (Moscow calendar days). */
@@ -213,6 +228,46 @@ export async function getAnalytics(days: number): Promise<Analytics> {
       COUNT(*) FILTER (WHERE minutes <= 60)::int AS within1h
     FROM t`;
 
+  // Paid-catalogue tables are optional during first deploys and in local
+  // previews. Detect each table before querying it so analytics never makes
+  // the whole admin dashboard fail during a partial migration.
+  const [catalogueTables] = await s<{ payments: boolean; access: boolean; manual: boolean }[]>`
+    SELECT
+      to_regclass('public.club_payments') IS NOT NULL AS payments,
+      to_regclass('public.club_access') IS NOT NULL AS access,
+      to_regclass('public.club_manual_orders') IS NOT NULL AS manual`;
+  const catalogue: CatalogueRevenue = {
+    available: false,
+    stars: 0,
+    payments: 0,
+    activeAccess: 0,
+    pendingManualOrders: 0,
+  };
+  if (catalogueTables?.payments) {
+    const [paid] = await s<{ stars: number; payments: number }[]>`
+      SELECT COALESCE(SUM(stars), 0)::float8 AS stars,
+        COUNT(*)::int AS payments
+      FROM club_payments
+      WHERE status = 'paid' AND created_at >= ${since}`;
+    catalogue.stars = paid?.stars ?? 0;
+    catalogue.payments = paid?.payments ?? 0;
+    catalogue.available = true;
+  }
+  if (catalogueTables?.access) {
+    const [active] = await s<{ active: number }[]>`
+      SELECT COUNT(DISTINCT tg_user_id)::int AS active
+      FROM club_access WHERE expires_at > now()`;
+    catalogue.activeAccess = active?.active ?? 0;
+    catalogue.available = true;
+  }
+  if (catalogueTables?.manual) {
+    const [pendingOrders] = await s<{ pending: number }[]>`
+      SELECT COUNT(*)::int AS pending
+      FROM club_manual_orders WHERE status = 'pending' AND expires_at > now()`;
+    catalogue.pendingManualOrders = pendingOrders?.pending ?? 0;
+    catalogue.available = true;
+  }
+
   return {
     days,
     totals: {
@@ -242,6 +297,7 @@ export async function getAnalytics(days: number): Promise<Analytics> {
       within1h: resp?.within1h ?? 0,
     },
     sources: { web: totals?.web ?? 0, tg: totals?.tg ?? 0 },
+    catalogue,
   };
 }
 
