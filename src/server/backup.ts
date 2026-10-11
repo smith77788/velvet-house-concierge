@@ -2,12 +2,16 @@ import { gzipSync } from "node:zlib";
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { adminIds } from "./telegram-auth";
 import { reportError } from "./alerts";
+import { backupPassword, encryptBackup } from "./backup-crypto";
 
 // Daily database backup, sent to the admins in Telegram as a file. Railway's
 // Postgres has no backups on the basic plan, so without this a broken volume
 // or a wrong DELETE would lose every profile and request for good.
 //
-// The file is gzipped JSON: every table of the public schema, parents before
+// The file is gzipped JSON, encrypted with BACKUP_PASSWORD (see
+// backup-crypto.ts): it holds guests' contacts, so it is never sent in the
+// clear. Without a password no backup is sent; admins are told once a day to
+// set one. Inside: every table of the public schema, parents before
 // children, so scripts/restore-backup.mjs can load it back in order. Photos
 // live on the upload volume and are not included.
 // Disable with BACKUP_TO_TELEGRAM=0.
@@ -97,7 +101,9 @@ async function sendToAdmins(file: Buffer, fileName: string, caption: string): Pr
 /** Make a backup now and send it to the admins. */
 export async function runBackup(): Promise<void> {
   const backup = await createBackup();
-  const file = gzipSync(JSON.stringify(backup));
+  const password = backupPassword();
+  if (!password) throw new Error("BACKUP_PASSWORD is not set");
+  const file = encryptBackup(gzipSync(JSON.stringify(backup)), password);
   const day = backup.createdAt.slice(0, 10);
   const counts = backup.tables.map((t) => `${t.name}: ${t.rows.length}`).join(", ");
   if (file.length > MAX_BYTES) {
@@ -105,8 +111,8 @@ export async function runBackup(): Promise<void> {
   }
   await sendToAdmins(
     file,
-    `velvet-house-backup-${day}.json.gz`,
-    `Резервная копия базы за ${day}. Сохраните файл. Записей — ${counts}.`,
+    `velvet-house-backup-${day}.vhb`,
+    `Резервная копия базы за ${day} (зашифрована паролем BACKUP_PASSWORD). Сохраните файл. Записей — ${counts}.`,
   );
   await sql()`
     INSERT INTO backup_log (created_at, bytes) VALUES (now(), ${file.length})`;
@@ -132,6 +138,14 @@ async function tick(): Promise<void> {
   if (running) return;
   running = true;
   try {
+    if (!backupPassword()) {
+      // Env changes restart the app, so one reminder per start is enough.
+      clearInterval(timer);
+      throw new Error(
+        "Резервные копии базы отключены: задайте в Railway переменную BACKUP_PASSWORD " +
+          "(не короче 12 символов). Копия шифруется этим паролем; без него восстановить её нельзя.",
+      );
+    }
     // The time of the last backup is kept in the database, so redeploys do
     // not cause extra backups: at most one a day.
     if (Date.now() - (await lastBackupAt()) >= DAY_MS) await runBackup();

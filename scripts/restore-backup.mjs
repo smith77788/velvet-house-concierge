@@ -1,23 +1,57 @@
 // Load a backup made by src/server/backup.ts back into Postgres.
 //
-//   DATABASE_URL=postgres://… node scripts/restore-backup.mjs velvet-house-backup-YYYY-MM-DD.json.gz
+//   DATABASE_URL=postgres://… BACKUP_PASSWORD=… node scripts/restore-backup.mjs velvet-house-backup-YYYY-MM-DD.vhb
 //
+// BACKUP_PASSWORD is the same password the server encrypted the copy with.
 // Start the app once against the empty database first, so it creates the
 // tables, then run this. Rows that already exist (same primary key) are
 // skipped, so running it twice is harmless. Nothing is deleted.
 import { readFileSync } from "node:fs";
+import crypto from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import postgres from "postgres";
 
 const file = process.argv[2];
 const url = process.env.DATABASE_URL;
 if (!file || !url) {
-  console.error("Usage: DATABASE_URL=… node scripts/restore-backup.mjs <backup.json.gz>");
+  console.error(
+    "Usage: DATABASE_URL=… BACKUP_PASSWORD=… node scripts/restore-backup.mjs <backup.vhb>",
+  );
   process.exit(1);
 }
 
-const raw = readFileSync(file);
-const backup = JSON.parse((file.endsWith(".gz") ? gunzipSync(raw) : raw).toString("utf8"));
+// Same format as src/server/backup-crypto.ts: "VHB1" | salt | iv | tag | data.
+function decrypt(buf, password) {
+  const salt = buf.subarray(4, 20);
+  const key = crypto.scryptSync(password, salt, 32, {
+    N: 2 ** 15,
+    r: 8,
+    p: 1,
+    maxmem: 64 * 1024 * 1024,
+  });
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, buf.subarray(20, 32));
+  decipher.setAuthTag(buf.subarray(32, 48));
+  return Buffer.concat([decipher.update(buf.subarray(48)), decipher.final()]);
+}
+
+let raw = readFileSync(file);
+if (raw.subarray(0, 4).toString() === "VHB1") {
+  const password = process.env.BACKUP_PASSWORD?.trim();
+  if (!password) {
+    console.error(
+      "The backup is encrypted: set BACKUP_PASSWORD to the password used on the server.",
+    );
+    process.exit(1);
+  }
+  try {
+    raw = decrypt(raw, password);
+  } catch {
+    console.error("Wrong BACKUP_PASSWORD (or the file is damaged).");
+    process.exit(1);
+  }
+}
+const isGzip = raw[0] === 0x1f && raw[1] === 0x8b;
+const backup = JSON.parse((isGzip ? gunzipSync(raw) : raw).toString("utf8"));
 if (backup.format !== "velvet-house-backup") {
   console.error("This file is not a Velvet House backup.");
   process.exit(1);
