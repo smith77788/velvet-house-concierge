@@ -80,8 +80,7 @@ async function replyWithWebAppFallback(
   }
 }
 
-const NON_ADMIN_HINT =
-  `Здравствуйте! Чтобы открыть ${BRAND.name}, отправьте /start и нажмите кнопку приложения.`;
+const NON_ADMIN_HINT = `Здравствуйте! Чтобы открыть ${BRAND.name}, отправьте /start и нажмите кнопку приложения.`;
 
 async function resolveByShortId(short: string) {
   const all = await listProfiles();
@@ -161,9 +160,12 @@ export function startBot(): void {
     const admin = isAdmin(ctx.from?.id);
     const text = [
       `<b>${BRAND.name}</b>`,
-      "Частное международное агентство сопровождения.",
+      "<i>Частное международное агентство сопровождения.</i>",
       "",
-      WEBAPP_URL ? "Откройте приложение кнопкой ниже." : "Приложение подключается…",
+      "Приватность, вкус и безупречная организация.",
+      WEBAPP_URL
+        ? "Каталог и частный запрос — в приложении, кнопка ниже."
+        : "Приложение подключается…",
       admin ? `\n<b>Админ:</b> всё управление — кнопкой «${MENU_BUTTON}» внизу.` : "",
     ]
       .filter(Boolean)
@@ -503,7 +505,7 @@ async function handleWebAppData(ctx: any): Promise<void> {
   try {
     await ctx.reply(
       result.ok
-        ? "✅ Заявка отправлена. Консьерж свяжется с вами в ближайшее время."
+        ? "✦ Заявка принята.\nКонсьерж свяжется с вами лично по выбранному каналу. Всё строго конфиденциально."
         : "Не удалось передать заявку. Пожалуйста, попробуйте позже.",
     );
   } catch {
