@@ -3,6 +3,7 @@ import { z } from "zod";
 import { adminIds } from "./telegram-auth";
 import { dbAvailable, getLeadById, insertLead, updateLeadStatus, type LeadStatus } from "./db";
 import { memberBadge } from "./club";
+import { recordLeadStatus } from "./analytics";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -199,6 +200,7 @@ export async function notifyClient(chatId: number, text: string): Promise<boolea
 export async function changeLeadStatus(id: string, status: LeadStatus): Promise<void> {
   const before = await getLeadById(id);
   await updateLeadStatus(id, status);
+  if (before && before.status !== status) await recordLeadStatus(id, status);
   if (before?.tg_user_id && before.status === "new" && status === "in_progress") {
     await notifyClient(Number(before.tg_user_id), clientText("in_progress", before.locale));
   }

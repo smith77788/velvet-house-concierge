@@ -1,0 +1,302 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { adminAnalytics } from "@/lib/analytics.server";
+import type { Analytics, DayRow } from "@/server/analytics";
+import { haptic } from "@/lib/telegram";
+
+// Owner dashboard: how guests move from a profile to a request, which profiles
+// and cities bring requests, and how fast managers pick them up. All numbers
+// come from anonymous events and the leads table (src/server/analytics.ts).
+
+type Days = 7 | 30 | 90;
+
+const nf = new Intl.NumberFormat("ru-RU");
+const pct = (part: number, whole: number) =>
+  whole > 0 ? `${Math.round((part / whole) * 100)}%` : "—";
+
+function minutesLabel(m: number | null): string {
+  if (m == null) return "—";
+  if (m < 60) return `${m} мин`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h} ч ${m % 60} мин` : `${Math.round(h / 24)} дн`;
+}
+
+export function AnalyticsPanel({ initData }: { initData: () => string }) {
+  const [days, setDays] = useState<Days>(30);
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["admin-analytics", days],
+    queryFn: () => adminAnalytics({ data: { initData: initData(), days } }),
+    staleTime: 60_000,
+  });
+
+  return (
+    <div className="space-y-6">
+      <div className="flex gap-1.5" role="group" aria-label="Период">
+        {([7, 30, 90] as const).map((d) => (
+          <button
+            key={d}
+            type="button"
+            aria-pressed={days === d}
+            onClick={() => {
+              haptic.select();
+              setDays(d);
+            }}
+            className={`flex-1 py-2 text-[11px] uppercase tracking-[0.12em] border transition-colors ${
+              days === d ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"
+            }`}
+          >
+            {d} дней
+          </button>
+        ))}
+      </div>
+
+      {error ? (
+        <p className="text-[13px] text-red-400">Не удалось загрузить аналитику.</p>
+      ) : isLoading || !data ? (
+        <p className="text-[13px] text-ivory/50">Загрузка…</p>
+      ) : (
+        <Report a={data} />
+      )}
+    </div>
+  );
+}
+
+function Report({ a }: { a: Analytics }) {
+  const t = a.totals;
+  const tiles = [
+    { label: "Посетителей", value: nf.format(t.visits) },
+    { label: "Заявок", value: nf.format(t.leads), accent: t.leads > 0 },
+    { label: "Конверсия в заявку", value: pct(t.leads, t.visits) },
+    { label: "Медиана ответа", value: minutesLabel(a.response.medianMinutes) },
+  ];
+  const funnel = [
+    { label: "Открыли сайт или приложение", value: t.visits },
+    { label: "Смотрели анкеты", value: t.profileVisits },
+    { label: "Узнавали стоимость или открыли форму", value: t.priceVisits },
+    { label: "Оставили заявку", value: t.leads },
+  ];
+  const funnelMax = Math.max(1, ...funnel.map((f) => f.value));
+  const empty = t.visits === 0 && t.leads === 0;
+
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2.5">
+        {tiles.map((c) => (
+          <div key={c.label} className="bg-card gold-border p-3">
+            <div className={`serif text-2xl tabular-nums ${c.accent ? "text-gold" : "text-ivory"}`}>
+              {c.value}
+            </div>
+            <div className="text-[10px] uppercase tracking-[0.16em] text-ivory/50 mt-1">
+              {c.label}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {empty && (
+        <p className="text-[13px] text-ivory/60 leading-relaxed">
+          Данных за этот период пока нет. Статистика начинает собираться с момента обновления:
+          просмотры анкет, клики «Узнать стоимость» и заявки появятся здесь по мере визитов.
+        </p>
+      )}
+
+      <Section title="Воронка">
+        <ol className="space-y-3">
+          {funnel.map((f, i) => (
+            <li key={f.label}>
+              <div className="flex items-baseline justify-between gap-3 text-[12.5px]">
+                <span className="text-ivory/80">{f.label}</span>
+                <span className="tabular-nums text-ivory">
+                  {nf.format(f.value)}
+                  {i > 0 && (
+                    <span className="ms-2 text-ivory/45">{pct(f.value, funnel[i - 1].value)}</span>
+                  )}
+                </span>
+              </div>
+              <div className="mt-1.5 h-2 bg-ivory/5" aria-hidden="true">
+                <div
+                  className="h-full bg-gold rounded-e-[3px]"
+                  style={{ width: `${(f.value / funnelMax) * 100}%` }}
+                />
+              </div>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-3 text-[11px] text-ivory/45">
+          Процент справа: какая доля дошла с предыдущего шага.
+        </p>
+      </Section>
+
+      <Section title="Заявки по дням">
+        <DayBars rows={a.daily} pick={(d) => d.leads} unit="заявок" />
+      </Section>
+
+      <Section title="Просмотры анкет по дням">
+        <DayBars rows={a.daily} pick={(d) => d.views} unit="просмотров" />
+      </Section>
+
+      <Section title="Анкеты, которые приносят заявки">
+        {a.profiles.length === 0 ? (
+          <Empty />
+        ) : (
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="text-[10px] uppercase tracking-[0.14em] text-ivory/45">
+                <th className="text-start font-normal pb-2">Анкета</th>
+                <th className="text-end font-normal pb-2">Просм.</th>
+                <th className="text-end font-normal pb-2">Цена</th>
+                <th className="text-end font-normal pb-2">Заявки</th>
+              </tr>
+            </thead>
+            <tbody>
+              {a.profiles.map((p) => (
+                <tr key={p.profileId} className="border-t border-gold/10">
+                  <td className="py-2 pe-2 text-ivory truncate max-w-[9rem]">{p.name}</td>
+                  <td className="py-2 text-end tabular-nums text-ivory/70">{p.views}</td>
+                  <td className="py-2 text-end tabular-nums text-ivory/70">{p.priceClicks}</td>
+                  <td className="py-2 text-end tabular-nums text-gold">{p.leads}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
+
+      <Section title="Города в заявках">
+        {a.cities.length === 0 ? (
+          <Empty />
+        ) : (
+          <ul className="space-y-2.5">
+            {a.cities.map((c) => (
+              <li key={c.city}>
+                <div className="flex justify-between text-[12.5px]">
+                  <span className="text-ivory/80">{c.city}</span>
+                  <span className="tabular-nums text-ivory">{c.leads}</span>
+                </div>
+                <div className="mt-1 h-1.5 bg-ivory/5" aria-hidden="true">
+                  <div
+                    className="h-full bg-gold rounded-e-[3px]"
+                    style={{ width: `${(c.leads / a.cities[0].leads) * 100}%` }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <Section title="Скорость менеджеров">
+        <dl className="grid grid-cols-2 gap-y-2 text-[12.5px]">
+          <dt className="text-ivory/60">Взяли в работу</dt>
+          <dd className="text-end tabular-nums text-ivory">
+            {a.response.taken} из {t.leads}
+          </dd>
+          <dt className="text-ivory/60">В течение часа</dt>
+          <dd className="text-end tabular-nums text-ivory">
+            {pct(a.response.within1h, a.response.taken)}
+          </dd>
+          <dt className="text-ivory/60">Медиана ответа</dt>
+          <dd className="text-end tabular-nums text-ivory">
+            {minutesLabel(a.response.medianMinutes)}
+          </dd>
+        </dl>
+        <p className="mt-3 text-[11px] text-ivory/45">
+          Время от заявки до первой смены статуса. Считается для заявок с момента обновления.
+        </p>
+      </Section>
+
+      <Section title="Откуда посетители">
+        <dl className="grid grid-cols-2 gap-y-2 text-[12.5px]">
+          <dt className="text-ivory/60">Через Telegram</dt>
+          <dd className="text-end tabular-nums text-ivory">
+            {a.sources.tg} ({pct(a.sources.tg, a.sources.tg + a.sources.web)})
+          </dd>
+          <dt className="text-ivory/60">Через сайт</dt>
+          <dd className="text-end tabular-nums text-ivory">
+            {a.sources.web} ({pct(a.sources.web, a.sources.tg + a.sources.web)})
+          </dd>
+        </dl>
+      </Section>
+
+      <p className="text-[11px] text-ivory/40 leading-relaxed">
+        Статистика анонимна: не хранятся IP-адреса, имена и Telegram ID посетителей. Посещение
+        определяется случайным номером, который живёт в браузере до закрытия вкладки.
+      </p>
+    </>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="bg-card gold-border p-4">
+      <h3 className="text-[10.5px] uppercase tracking-[0.18em] text-ivory/55 mb-4">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Empty() {
+  return <p className="text-[12.5px] text-ivory/45">Пока нет данных.</p>;
+}
+
+const shortDay = (iso: string) => {
+  const [, m, d] = iso.split("-");
+  return `${Number(d)}.${m}`;
+};
+
+/** Single-series column chart: one bar per day, baseline-anchored, hover shows the value. */
+function DayBars({
+  rows,
+  pick,
+  unit,
+}: {
+  rows: DayRow[];
+  pick: (d: DayRow) => number;
+  unit: string;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const max = Math.max(1, ...rows.map(pick));
+  const total = rows.reduce((s, d) => s + pick(d), 0);
+  const shown = hover != null ? rows[hover] : null;
+  return (
+    <div>
+      <div className="flex items-baseline justify-between text-[12px] mb-2 min-h-5">
+        <span className="text-ivory/60">{shown ? shortDay(shown.day) : `Всего за период`}</span>
+        <span className="tabular-nums text-ivory">
+          {nf.format(shown ? pick(shown) : total)} {unit}
+        </span>
+      </div>
+      <div
+        className="flex items-end gap-[2px] h-24 border-b border-ivory/15"
+        onMouseLeave={() => setHover(null)}
+        role="img"
+        aria-label={`${unit}: ${rows.map((d) => `${shortDay(d.day)} — ${pick(d)}`).join(", ")}`}
+      >
+        {rows.map((d, i) => {
+          const v = pick(d);
+          return (
+            <div
+              key={d.day}
+              className="flex-1 h-full flex items-end cursor-default"
+              onMouseEnter={() => setHover(i)}
+              onTouchStart={() => setHover(i)}
+            >
+              <div
+                className={`w-full rounded-t-[3px] transition-colors ${
+                  hover === i ? "bg-ivory" : "bg-gold"
+                }`}
+                style={{ height: v ? `${Math.max(4, (v / max) * 100)}%` : 0 }}
+              />
+            </div>
+          );
+        })}
+      </div>
+      {rows.length > 0 && (
+        <div className="flex justify-between mt-1.5 text-[10px] text-ivory/40 tabular-nums">
+          <span>{shortDay(rows[0].day)}</span>
+          <span>{shortDay(rows[rows.length - 1].day)}</span>
+        </div>
+      )}
+    </div>
+  );
+}

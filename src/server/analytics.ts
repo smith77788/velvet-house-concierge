@@ -1,0 +1,241 @@
+import { dbAvailable, ensureSchema, sql } from "./db";
+
+// Owner analytics: a small first-party event log plus the leads table.
+// Privacy by design: no IP, no Telegram id, no cookies. A visit is identified
+// only by a random id the browser keeps for the tab session, so the owner sees
+// how guests move from a profile to a request without tracking anyone.
+
+export const EVENT_KINDS = [
+  "profile_view",
+  "price_click",
+  "book_open",
+  "share",
+  "favorite",
+] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+export type TrackedEvent = {
+  kind: EventKind;
+  visit: string;
+  profileId?: string | null;
+  citySlug?: string | null;
+  source: "web" | "tg";
+};
+
+let _ready: Promise<void> | null = null;
+
+function ensureAnalyticsSchema(): Promise<void> {
+  _ready ??= (async () => {
+    await ensureSchema();
+    const s = sql();
+    await s`
+      CREATE TABLE IF NOT EXISTS events (
+        id BIGSERIAL PRIMARY KEY,
+        kind TEXT NOT NULL,
+        visit TEXT NOT NULL,
+        profile_id TEXT,
+        city_slug TEXT,
+        source TEXT NOT NULL DEFAULT 'web',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `;
+    await s`CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at DESC)`;
+    await s`CREATE INDEX IF NOT EXISTS idx_events_kind ON events(kind, created_at DESC)`;
+    // When each lead changed status: gives the managers' response time.
+    await s`
+      CREATE TABLE IF NOT EXISTS lead_status_log (
+        id BIGSERIAL PRIMARY KEY,
+        lead_id UUID NOT NULL,
+        status TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `;
+    await s`CREATE INDEX IF NOT EXISTS idx_lead_status_log_lead ON lead_status_log(lead_id)`;
+  })().catch((e) => {
+    _ready = null;
+    throw e;
+  });
+  return _ready;
+}
+
+export async function recordEvent(e: TrackedEvent): Promise<void> {
+  if (!dbAvailable()) return;
+  await ensureAnalyticsSchema();
+  await sql()`
+    INSERT INTO events (kind, visit, profile_id, city_slug, source)
+    VALUES (${e.kind}, ${e.visit}, ${e.profileId ?? null}, ${e.citySlug ?? null}, ${e.source})
+  `;
+}
+
+export async function recordLeadStatus(leadId: string, status: string): Promise<void> {
+  if (!dbAvailable()) return;
+  try {
+    await ensureAnalyticsSchema();
+    await sql()`INSERT INTO lead_status_log (lead_id, status) VALUES (${leadId}, ${status})`;
+  } catch (e) {
+    console.error("[analytics] status log failed:", e);
+  }
+}
+
+/** Events older than this are deleted; aggregates for the dashboard need 90 days. */
+export async function purgeOldEvents(days = 400): Promise<void> {
+  if (!dbAvailable()) return;
+  await ensureAnalyticsSchema();
+  await sql()`DELETE FROM events WHERE created_at < now() - make_interval(days => ${days}::int)`;
+}
+
+export type DayRow = { day: string; views: number; priceClicks: number; leads: number };
+export type ProfileRowStat = {
+  profileId: string;
+  name: string;
+  views: number;
+  priceClicks: number;
+  leads: number;
+};
+export type CityRowStat = { city: string; leads: number };
+
+export type Analytics = {
+  days: number;
+  totals: {
+    visits: number;
+    profileVisits: number;
+    priceVisits: number;
+    leads: number;
+    leadsFromTelegram: number;
+  };
+  daily: DayRow[];
+  profiles: ProfileRowStat[];
+  cities: CityRowStat[];
+  response: { taken: number; medianMinutes: number | null; within1h: number };
+  sources: { web: number; tg: number };
+};
+
+export const EMPTY_ANALYTICS = (days: number): Analytics => ({
+  days,
+  totals: { visits: 0, profileVisits: 0, priceVisits: 0, leads: 0, leadsFromTelegram: 0 },
+  daily: [],
+  profiles: [],
+  cities: [],
+  response: { taken: 0, medianMinutes: null, within1h: 0 },
+  sources: { web: 0, tg: 0 },
+});
+
+/** Everything the dashboard shows, for the last `days` days (Moscow calendar days). */
+export async function getAnalytics(days: number): Promise<Analytics> {
+  if (!dbAvailable()) return EMPTY_ANALYTICS(days);
+  await ensureAnalyticsSchema();
+  const s = sql();
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const tz = "Europe/Moscow";
+
+  const [totals] = await s<
+    { visits: number; profile_visits: number; price_visits: number; web: number; tg: number }[]
+  >`
+    SELECT
+      COUNT(DISTINCT visit)::int AS visits,
+      COUNT(DISTINCT visit) FILTER (WHERE kind = 'profile_view')::int AS profile_visits,
+      COUNT(DISTINCT visit) FILTER (WHERE kind IN ('price_click', 'book_open'))::int AS price_visits,
+      COUNT(DISTINCT visit) FILTER (WHERE source = 'web')::int AS web,
+      COUNT(DISTINCT visit) FILTER (WHERE source = 'tg')::int AS tg
+    FROM events WHERE created_at >= ${since}`;
+
+  const [leadTotals] = await s<{ leads: number; tg: number }[]>`
+    SELECT COUNT(*)::int AS leads, COUNT(*) FILTER (WHERE tg_user_id IS NOT NULL)::int AS tg
+    FROM leads WHERE created_at >= ${since}`;
+
+  const daily = await s<{ day: string; views: number; price_clicks: number; leads: number }[]>`
+    WITH d AS (
+      SELECT generate_series(
+        (now() AT TIME ZONE ${tz})::date - (${days}::int - 1),
+        (now() AT TIME ZONE ${tz})::date,
+        interval '1 day'
+      )::date AS day
+    ),
+    e AS (
+      SELECT (created_at AT TIME ZONE ${tz})::date AS day,
+        COUNT(*) FILTER (WHERE kind = 'profile_view')::int AS views,
+        COUNT(*) FILTER (WHERE kind = 'price_click')::int AS price_clicks
+      FROM events WHERE created_at >= ${since} GROUP BY 1
+    ),
+    l AS (
+      SELECT (created_at AT TIME ZONE ${tz})::date AS day, COUNT(*)::int AS leads
+      FROM leads WHERE created_at >= ${since} GROUP BY 1
+    )
+    SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
+      COALESCE(e.views, 0) AS views,
+      COALESCE(e.price_clicks, 0) AS price_clicks,
+      COALESCE(l.leads, 0) AS leads
+    FROM d LEFT JOIN e USING (day) LEFT JOIN l USING (day)
+    ORDER BY d.day`;
+
+  const profiles = await s<
+    { profile_id: string; name: string; views: number; price_clicks: number; leads: number }[]
+  >`
+    WITH v AS (
+      SELECT profile_id,
+        COUNT(DISTINCT visit) FILTER (WHERE kind = 'profile_view')::int AS views,
+        COUNT(DISTINCT visit) FILTER (WHERE kind = 'price_click')::int AS price_clicks
+      FROM events WHERE created_at >= ${since} AND profile_id IS NOT NULL GROUP BY 1
+    ),
+    l AS (
+      SELECT profile_id::text AS profile_id, MAX(profile_name) AS name, COUNT(*)::int AS leads
+      FROM leads WHERE created_at >= ${since} AND profile_id IS NOT NULL GROUP BY 1
+    )
+    SELECT COALESCE(v.profile_id, l.profile_id) AS profile_id,
+      COALESCE(p.name, l.name, '—') AS name,
+      COALESCE(v.views, 0) AS views,
+      COALESCE(v.price_clicks, 0) AS price_clicks,
+      COALESCE(l.leads, 0) AS leads
+    FROM v FULL OUTER JOIN l ON l.profile_id = v.profile_id
+    LEFT JOIN profiles p ON p.id::text = COALESCE(v.profile_id, l.profile_id)
+    ORDER BY leads DESC, price_clicks DESC, views DESC
+    LIMIT 10`;
+
+  const cities = await s<{ city: string; leads: number }[]>`
+    SELECT city, COUNT(*)::int AS leads FROM leads
+    WHERE created_at >= ${since} AND city <> ''
+    GROUP BY city ORDER BY leads DESC LIMIT 8`;
+
+  const [resp] = await s<{ taken: number; median: number | null; within1h: number }[]>`
+    WITH t AS (
+      SELECT l.id, EXTRACT(EPOCH FROM (MIN(g.created_at) - l.created_at)) / 60 AS minutes
+      FROM leads l JOIN lead_status_log g ON g.lead_id = l.id AND g.status <> 'new'
+      WHERE l.created_at >= ${since}
+      GROUP BY l.id, l.created_at
+    )
+    SELECT COUNT(*)::int AS taken,
+      percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes)::float AS median,
+      COUNT(*) FILTER (WHERE minutes <= 60)::int AS within1h
+    FROM t`;
+
+  return {
+    days,
+    totals: {
+      visits: totals?.visits ?? 0,
+      profileVisits: totals?.profile_visits ?? 0,
+      priceVisits: totals?.price_visits ?? 0,
+      leads: leadTotals?.leads ?? 0,
+      leadsFromTelegram: leadTotals?.tg ?? 0,
+    },
+    daily: daily.map((d) => ({
+      day: d.day,
+      views: d.views,
+      priceClicks: d.price_clicks,
+      leads: d.leads,
+    })),
+    profiles: profiles.map((p) => ({
+      profileId: p.profile_id,
+      name: p.name,
+      views: p.views,
+      priceClicks: p.price_clicks,
+      leads: p.leads,
+    })),
+    cities,
+    response: {
+      taken: resp?.taken ?? 0,
+      medianMinutes: resp?.median == null ? null : Math.round(resp.median),
+      within1h: resp?.within1h ?? 0,
+    },
+    sources: { web: totals?.web ?? 0, tg: totals?.tg ?? 0 },
+  };
+}
