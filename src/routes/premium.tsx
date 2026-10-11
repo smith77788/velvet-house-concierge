@@ -203,7 +203,21 @@ function PremiumPage() {
                   {locked.map(([slug, n], i) => (
                     <span key={slug}>
                       {i > 0 && " · "}
-                      {cityName(slug, locale)} <span className="tabular-nums">{n}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          haptic.select();
+                          setMode("city");
+                          setCity(slug);
+                          setAskState("idle");
+                          document
+                            .getElementById("premium-plans")
+                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }}
+                        className="underline decoration-line underline-offset-4 hover:text-ink"
+                      >
+                        {cityName(slug, locale)} <span className="tabular-nums">{n}</span>
+                      </button>
                     </span>
                   ))}
                 </p>
