@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "framer-motion";
 import { Check, ChevronDown, ShieldCheck } from "lucide-react";
@@ -10,8 +10,10 @@ import {
   getInitData,
   haptic,
   useClosingConfirmation,
+  getTelegramUser,
   type InquiryPayload,
 } from "@/lib/telegram";
+import { contactPrefill, loadSavedContact, saveContact } from "@/lib/inquiry-prefill";
 import { submitInquiry } from "@/lib/inquiry.server";
 import { EASE } from "./Reveal";
 import { profileBusyDays } from "@/lib/calendar.server";
@@ -70,6 +72,19 @@ export function InquiryForm({ profileId, profileName, initialDate }: Props) {
   const today = useMemo(() => todayKey(), []);
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  // Start from what we already know (last request on this device, Telegram
+  // profile) — after mount, so the server-rendered form stays identical.
+  useEffect(() => {
+    const known = contactPrefill(loadSavedContact(), getTelegramUser());
+    setForm((f) => ({
+      ...f,
+      name: f.name || known.name || "",
+      city: f.city || known.city || "",
+      contact: f.contact || known.contact || "",
+      method: f.contact ? f.method : (known.method ?? f.method),
+    }));
+  }, []);
   useClosingConfirmation(!sent && [form.name, form.contact, form.notes].some((v) => v.trim()));
 
   const submit = async (e: React.FormEvent) => {
@@ -107,6 +122,12 @@ export function InquiryForm({ profileId, profileName, initialDate }: Props) {
       const res = await submitInquiry({ data: { ...fields, initData: getInitData(), website } });
       if (res.ok) {
         haptic.success();
+        saveContact({
+          name: payload.name,
+          city: payload.city,
+          method: payload.method,
+          contact: payload.contact,
+        });
         setSent(true);
       } else {
         haptic.error();
