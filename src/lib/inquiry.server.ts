@@ -43,3 +43,46 @@ export const submitInquiry = createServerFn({ method: "POST" })
     if (result.ok && user) await notifyClient(user.id, clientText("received", inquiry.locale));
     return result.ok ? { ok: true } : { ok: false, reason: "undeliverable" };
   });
+
+export type RequestPriceResult =
+  | { ok: true; reachable: boolean }
+  | { ok: false; reason: "not_telegram" | "rate_limited" | "undeliverable" };
+
+const priceInput = z.object({
+  initData: z.string().max(8192),
+  profileId: z.string().trim().max(64),
+  profileName: z.string().trim().max(120),
+  city: z.string().trim().max(120).default(""),
+  locale: z.string().max(8).default("ru"),
+});
+
+/**
+ * "Узнать стоимость" from the Mini App: the request reaches the managers at
+ * once, with no message for the guest to confirm. Needs a signed Telegram user
+ * (on the website the guest is unknown, so the client opens a chat instead).
+ * `reachable` is false when the guest has no @username, i.e. a manager cannot
+ * write first; the client then also opens the chat with a draft.
+ */
+export const requestPrice = createServerFn({ method: "POST" })
+  .validator((d: unknown) => priceInput.parse(d))
+  .handler(async ({ data }): Promise<RequestPriceResult> => {
+    const user = verifyInitData(data.initData);
+    if (!user) return { ok: false, reason: "not_telegram" };
+    if (!allowSubmission(`tg:${user.id}`)) return { ok: false, reason: "rate_limited" };
+
+    const guest = [user.first_name, user.last_name].filter(Boolean).join(" ").trim().slice(0, 120);
+    const inquiry = inquirySchema.parse({
+      profileId: data.profileId,
+      profileName: data.profileName,
+      name: guest.length >= 2 ? guest : "Гость",
+      city: data.city.length >= 2 ? data.city : "не указан",
+      method: "telegram",
+      contact: user.username ? `@${user.username}` : `Telegram ID ${user.id}`,
+      notes: "Запрос стоимости по анкете (кнопка «Узнать стоимость»).",
+      locale: data.locale,
+    });
+    const result = await deliverInquiry(inquiry, user, "Mini App · Узнать стоимость");
+    if (!result.ok) return { ok: false, reason: "undeliverable" };
+    await notifyClient(user.id, clientText("price_requested", data.locale));
+    return { ok: true, reachable: Boolean(user.username) };
+  });

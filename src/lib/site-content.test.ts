@@ -61,3 +61,37 @@ describe("normalizeSiteUrl", () => {
     expect(normalizeSiteUrl("  ")).toBeUndefined();
   });
 });
+
+describe("managerChatLink", () => {
+  it("drafts the message in Telegram, then WhatsApp", async () => {
+    const { managerChatLink } = await import("./site-content");
+    const tgLink = managerChatLink(
+      { telegram: "@Rasputin_MNGR", whatsapp: "+7 900" },
+      "Привет & да",
+    );
+    expect(tgLink).toEqual({
+      url: "https://t.me/Rasputin_MNGR?text=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82%20%26%20%D0%B4%D0%B0",
+      telegram: true,
+    });
+    expect(managerChatLink({ telegram: "https://t.me/+AbCdEf" }, "x")?.url).toBe(
+      "https://t.me/+AbCdEf",
+    );
+    expect(managerChatLink({ whatsapp: "+7 (900) 111-22-33" }, "hi")?.url).toBe(
+      "https://wa.me/79001112233?text=hi",
+    );
+    expect(managerChatLink({ telegram: " ", whatsapp: "" }, "x")).toBeNull();
+  });
+
+  it("names the profile and links to it", async () => {
+    const { priceRequestText } = await import("./site-content");
+    const text = priceRequestText({
+      locale: "ru",
+      name: "Виктория",
+      age: 27,
+      city: "Москва",
+      url: "https://a.example/profiles/p2",
+    });
+    expect(text).toContain("Анкета: Виктория, 27 · Москва");
+    expect(text).toContain("https://a.example/profiles/p2");
+  });
+});

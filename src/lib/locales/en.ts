@@ -18,6 +18,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "cta.concierge": "Concierge",
   "cta.allCatalog": "Full catalogue",
   "cta.back": "Back",
+  "cta.askPrice": "Ask for rates",
+  "price.sent": "Request sent to the manager. They will message you shortly.",
   "cta.send": "Send request",
   "cta.reset": "Reset",
   "common.loading": "Loading…",
