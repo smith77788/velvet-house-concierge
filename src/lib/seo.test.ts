@@ -25,11 +25,20 @@ describe("language in the URL", () => {
 describe("seo()", () => {
   it("localizes the title and links every language version", () => {
     const head = seo({ ...SEO_COPY.faq, path: "/faq", locale: "ar" });
-    expect(head.meta[0]).toEqual({ title: "الأسئلة الشائعة — RASPUTIN" });
+    expect(head.meta[0]).toEqual({ title: "الأسئلة الشائعة — TRUMP CURVES" });
     const canonical = head.links.find((l) => l.rel === "canonical");
     expect(canonical?.href).toMatch(/\/faq\?lang=ar$/);
     const langs = head.links.filter((l) => l.rel === "alternate").map((l) => l.hrefLang);
     expect(langs).toEqual(["ru", "en", "ar", "x-default"]);
+  });
+
+  it("does not duplicate a brand already present with different casing", () => {
+    const head = seo({
+      title: "Trump Curves — private catalogue",
+      description: "x",
+      locale: "en",
+    });
+    expect(head.meta[0]).toEqual({ title: "Trump Curves — private catalogue" });
   });
 
   it("does not offer alternates for pages hidden from search", () => {
@@ -68,7 +77,11 @@ describe("city FAQ", () => {
   it("names the city in every language", async () => {
     const { cityFaq } = await import("./locales/city-faq");
     for (const c of CITIES)
-      for (const [locale, name] of [["ru", c.ruIn], ["en", c.en], ["ar", c.ar]] as const) {
+      for (const [locale, name] of [
+        ["ru", c.ruIn],
+        ["en", c.en],
+        ["ar", c.ar],
+      ] as const) {
         const qa = cityFaq(c, locale);
         expect(qa).toHaveLength(4);
         expect(qa[0].q).toContain(name);

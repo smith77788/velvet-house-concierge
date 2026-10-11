@@ -24,6 +24,7 @@ import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import { recordBotError } from "./status";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { announceProfile } from "@/server/channel";
+import { downloadTelegramFile } from "@/server/telegram-file";
 
 // Profile intake: an admin forwards a post from the channel (text, a photo, or
 // a whole album) → the bot parses it into the canonical profile format, shows
@@ -405,9 +406,9 @@ async function downloadFile(ctx: Context, fileId: string): Promise<Buffer | null
   try {
     const file = await ctx.api.getFile(fileId);
     if (!file.file_path) return null;
-    const res = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
-    if (!res.ok) return null;
-    return Buffer.from(await res.arrayBuffer());
+    return await downloadTelegramFile(
+      `https://api.telegram.org/file/bot${token}/${file.file_path}`,
+    );
   } catch (e) {
     console.error("[intake] download failed:", e);
     return null;
@@ -436,7 +437,8 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
   const files: string[] = [];
   for (const m of d.media) {
     const buf = await downloadFile(ctx, m.fileId);
-    if (buf) files.push(await savePhoto(buf, m.ext));
+    const name = buf && (await savePhoto(buf));
+    if (name) files.push(name);
   }
 
   let id: string;

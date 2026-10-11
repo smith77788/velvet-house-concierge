@@ -9,6 +9,7 @@ import {
   monthStart,
   todayKey,
 } from "@/lib/calendar";
+import { haptic } from "@/lib/telegram";
 
 // One month of the availability calendar. "pick": a guest chooses a free day
 // (busy days are disabled). "edit": a manager taps days to mark them busy or
@@ -94,7 +95,10 @@ export function AvailabilityCalendar({
       <div className="flex items-center justify-between mb-3">
         <button
           type="button"
-          onClick={() => setMonth(monthStart(month, -1))}
+          onClick={() => {
+            haptic.select();
+            setMonth(monthStart(month, -1));
+          }}
           disabled={month <= first}
           aria-label={labels.prev}
           className={`w-11 h-11 grid place-items-center transition-colors ${look.nav}`}
@@ -106,7 +110,10 @@ export function AvailabilityCalendar({
         </span>
         <button
           type="button"
-          onClick={() => setMonth(monthStart(month, 1))}
+          onClick={() => {
+            haptic.select();
+            setMonth(monthStart(month, 1));
+          }}
           disabled={month >= lastMonth}
           aria-label={labels.next}
           className={`w-11 h-11 grid place-items-center transition-colors ${look.nav}`}
@@ -151,7 +158,10 @@ export function AvailabilityCalendar({
                     <button
                       type="button"
                       disabled={disabled}
-                      onClick={() => onDay(d)}
+                      onClick={() => {
+                        haptic.select();
+                        onDay(d);
+                      }}
                       aria-label={`${formatDay(d, locale, true)}${status ? `, ${status}` : ""}`}
                       aria-pressed={mode === "pick" ? isSelected : isBusy}
                       className={`relative w-full h-10 text-[13px] tabular-nums rounded-[3px] transition-colors disabled:cursor-default ${state} ${

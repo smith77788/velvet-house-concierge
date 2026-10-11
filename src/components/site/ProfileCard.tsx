@@ -8,6 +8,7 @@ import { haptic } from "@/lib/telegram";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 import { Reveal } from "./Reveal";
 import { FavoriteButton } from "./ProfileActions";
+import { publicTrustLabel } from "@/lib/trust-policy";
 
 /* -------------------------------------------------------------------------- */
 /* Placeholder imagery                                                         */
@@ -154,7 +155,9 @@ export function ProfileCard({
         onClick={() => haptic.tap()}
         className="group block focus-visible:outline-offset-4"
       >
-        <div className={`frame aspect-[3/4] ${profile.heroImageUrl ? "frame-inset frame-hover" : ""}`}>
+        <div
+          className={`frame aspect-[3/4] ${profile.heroImageUrl ? "frame-inset frame-hover" : ""}`}
+        >
           {profile.heroImageUrl ? (
             <img
               src={photoSrc(profile.heroImageUrl, 480)}
@@ -183,6 +186,11 @@ export function ProfileCard({
                 <span className="max-sm:sr-only">{t("home.featured.eyebrow")}</span>
               </span>
             )
+          )}
+          {profile.trustStatus !== "unverified" && (
+            <span className="absolute bottom-5 start-5 z-[3] badge-gold bg-paper/90 text-ink border-transparent">
+              {publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
+            </span>
           )}
         </div>
 

@@ -133,7 +133,13 @@ const SECURITY_HEADERS: Record<string, string> = {
   "strict-transport-security": "max-age=31536000; includeSubDomains",
   "content-security-policy":
     "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org; " +
-    "base-uri 'self'; object-src 'none'; form-action 'self'",
+    "default-src 'self'; " +
+    "base-uri 'self'; object-src 'none'; form-action 'self'; " +
+    "script-src 'self' 'unsafe-inline' https://telegram.org; " +
+    "connect-src 'self' https://api.telegram.org; " +
+    "img-src 'self' data: blob: https:; " +
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+    "font-src 'self' https://fonts.gstatic.com data:",
 };
 
 function withSecurityHeaders(response: Response): Response {

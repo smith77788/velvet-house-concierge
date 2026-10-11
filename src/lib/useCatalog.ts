@@ -16,15 +16,23 @@ export const catalogQuery = {
   staleTime: 60_000,
 };
 
-export function useCatalog(): { profiles: ProfileRow[]; isLoading: boolean } {
+export function useCatalog(): {
+  profiles: ProfileRow[];
+  isLoading: boolean;
+  isError: boolean;
+  refetch: () => Promise<unknown>;
+} {
   // The root route loader fetches the catalogue during SSR, so pages render
   // real profiles in the HTML (search engines, link previews, first paint)
   // and the client hydrates with the same data instead of a skeleton.
   const preloaded = useRouterState({
     select: (s) => s.matches[0]?.loaderData as ProfileRow[] | undefined,
   });
-  const { data, isLoading } = useQuery({ ...catalogQuery, initialData: preloaded });
-  return { profiles: data ?? [], isLoading: isLoading && !data };
+  const { data, isLoading, isError, refetch } = useQuery({
+    ...catalogQuery,
+    initialData: preloaded,
+  });
+  return { profiles: data ?? [], isLoading: isLoading && !data, isError, refetch };
 }
 
 export function useSettings(): PublicSettings | undefined {

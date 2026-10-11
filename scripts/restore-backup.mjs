@@ -1,6 +1,6 @@
 // Load a backup made by src/server/backup.ts back into Postgres.
 //
-//   DATABASE_URL=postgres://… BACKUP_PASSWORD=… node scripts/restore-backup.mjs rasputin-backup-YYYY-MM-DD.vhb
+//   DATABASE_URL=postgres://… BACKUP_PASSWORD=… node scripts/restore-backup.mjs trump-curves-backup-YYYY-MM-DD.vhb
 //
 // BACKUP_PASSWORD is the same password the server encrypted the copy with.
 // Start the app once against the empty database first, so it creates the
@@ -52,9 +52,13 @@ if (raw.subarray(0, 4).toString() === "VHB1") {
 }
 const isGzip = raw[0] === 0x1f && raw[1] === 0x8b;
 const backup = JSON.parse((isGzip ? gunzipSync(raw) : raw).toString("utf8"));
-// "velvet-house-backup" is the format name of copies made before the rename.
-if (backup.format !== "rasputin-backup" && backup.format !== "velvet-house-backup") {
-  console.error("This file is not a RASPUTIN backup.");
+// Keep the older names for backwards-compatible restore of existing files.
+if (
+  backup.format !== "trump-curves-backup" &&
+  backup.format !== "rasputin-backup" &&
+  backup.format !== "velvet-house-backup"
+) {
+  console.error("This file is not a Trump Curves backup.");
   process.exit(1);
 }
 

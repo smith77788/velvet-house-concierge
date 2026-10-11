@@ -23,7 +23,6 @@ type Props = {
   profileId?: string;
   profileName?: string;
   initialDate?: string;
-  /** City of the chosen profile: requests are almost always for that city. */
   citySlug?: string;
 };
 
