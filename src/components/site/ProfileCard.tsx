@@ -4,6 +4,7 @@ import type { ProfileRow } from "@/lib/profiles";
 import type { Availability } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
+import { photoSrc, photoSrcSet } from "@/lib/image";
 import { Reveal } from "./Reveal";
 
 /* -------------------------------------------------------------------------- */
@@ -153,7 +154,8 @@ export function ProfileCard({
         <div className="frame aspect-[3/4]">
           {profile.heroImageUrl ? (
             <img
-              src={profile.heroImageUrl}
+              src={photoSrc(profile.heroImageUrl, 480)}
+              srcSet={photoSrcSet(profile.heroImageUrl)}
               alt=""
               loading={eager ? "eager" : "lazy"}
               fetchPriority={priority ? "high" : "auto"}

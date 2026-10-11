@@ -147,7 +147,7 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
   try {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/uploads/")) {
-      return await serveUpload(url.pathname);
+      return await serveUpload(url.pathname, url.search);
     }
     if (url.pathname === "/healthz" && (request.method === "GET" || request.method === "HEAD")) {
       return healthzResponse();

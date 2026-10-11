@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
+import { photoSrc, photoSrcSet } from "@/lib/image";
 import { PortraitPlaceholder } from "./ProfileCard";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -112,7 +113,9 @@ export function ProfileGallery({
               aria-label={count > 1 ? slideLabel(i) : undefined}
             >
               <img
-                src={src}
+                src={photoSrc(src, 960)}
+                srcSet={photoSrcSet(src)}
+                sizes="(min-width: 1024px) 50vw, 100vw"
                 alt={i === 0 ? name : `${name} — ${slideLabel(i)}`}
                 loading={i === 0 ? "eager" : "lazy"}
                 fetchPriority={i === 0 ? "high" : "auto"}
@@ -202,7 +205,7 @@ export function ProfileGallery({
               }`}
             >
               <img
-                src={src}
+                src={photoSrc(src, 480)}
                 alt=""
                 loading="lazy"
                 decoding="async"
