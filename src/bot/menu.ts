@@ -132,7 +132,9 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
     .text("📢 Канал анкет", "m:st:o")
     .row()
     .text("📊 Состояние бота", "m:status")
-    .text("❓ Как добавить анкету", "m:howto");
+    .text("❓ Как добавить анкету", "m:howto")
+    .row()
+    .text("💎 Клуб и оплаты", "club:stats");
   if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
   return { text: lines.join("\n"), kb };
 }
