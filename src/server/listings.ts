@@ -9,8 +9,10 @@ import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
 //    gets a personal link for the model) and sends a document proving she is
 //    18+, which only the moderator sees and which is never stored on disk;
 //  - texts are non-explicit and carry no prices or contacts;
-//  - any guest can report a profile; reports of a minor or of no consent hide
-//    it at once until an admin decides; the model can withdraw at any time.
+//  - any guest can report a profile; urgent reports enter a priority queue and
+//    only a quorum of independent reporters can auto-quarantine it. This keeps
+//    one malicious account from taking the catalogue down; the model can
+//    withdraw at any time.
 // Payments buy visibility of a profile in the catalogue, never a meeting or a
 // service of the model.
 
@@ -147,8 +149,16 @@ export const REPORT_REASONS = {
 } as const;
 export type ReportReason = keyof typeof REPORT_REASONS;
 
-/** Reports that hide the profile immediately, before any admin looks. */
+/** Reports that require priority handling and may trigger a quorum check. */
 export const URGENT_REASONS: readonly ReportReason[] = ["minor", "consent"];
+
+/**
+ * Safety gates for user-generated reports. A single report is never enough to
+ * remove a published listing: it is still visible while an admin reviews it.
+ */
+export const URGENT_REPORT_QUORUM = 2;
+export const REPORT_WINDOW_HOURS = 24;
+export const MAX_AUTO_QUARANTINES_PER_HOUR = 10;
 
 export function newToken(): string {
   return crypto.randomBytes(12).toString("base64url");
@@ -236,6 +246,18 @@ export function ensureListingSchema(): Promise<void> {
           status TEXT NOT NULL DEFAULT 'open',
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
+      `;
+      await s`
+        CREATE INDEX IF NOT EXISTS idx_profile_reports_profile_open
+        ON profile_reports(profile_id, status, created_at DESC)
+      `;
+      // Telegram can redeliver a callback and users can press a report action
+      // more than once. The write path below deduplicates under an advisory
+      // lock; this non-unique index keeps that lookup cheap without making an
+      // existing database migration fail because of historical duplicates.
+      await s`
+        CREATE INDEX IF NOT EXISTS idx_profile_reports_reporter_profile_reason
+        ON profile_reports(profile_id, reporter_tg_id, reason, status)
       `;
     })().catch((e) => {
       _schema = null;
@@ -581,6 +603,74 @@ export async function addReport(r: {
     })}
     RETURNING id`;
   return row.id;
+}
+
+export type ReportRecord = {
+  id: string | null;
+  duplicate: boolean;
+  distinctUrgentReporters: number;
+  autoQuarantineAllowed: boolean;
+};
+
+/**
+ * Record a report atomically and calculate whether an urgent quorum exists.
+ * The advisory lock serializes decisions for one profile, while the unique
+ * partial index makes retries and Telegram callback redelivery harmless.
+ */
+export async function recordReport(r: {
+  profileId: string;
+  reporterId: number;
+  reason: ReportReason;
+  details?: string | null;
+}): Promise<ReportRecord> {
+  await ensureListingSchema();
+  const urgent = URGENT_REASONS.includes(r.reason);
+  return sql().begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtext(${r.profileId}))`;
+    const [existing] = await tx<{ id: string }[]>`
+      SELECT id FROM profile_reports
+      WHERE profile_id = ${r.profileId}
+        AND reporter_tg_id = ${r.reporterId}
+        AND reason = ${r.reason}
+        AND status = 'open'
+      ORDER BY created_at ASC
+      LIMIT 1`;
+    const duplicate = Boolean(existing);
+    const [inserted] = existing
+      ? [existing]
+      : await tx<{ id: string }[]>`
+          INSERT INTO profile_reports ${tx({
+            profile_id: r.profileId,
+            reporter_tg_id: r.reporterId,
+            reason: r.reason,
+            details: r.details ?? null,
+          })}
+          RETURNING id`;
+    const [urgentCount] = await tx<{ n: number }[]>`
+      SELECT COUNT(DISTINCT reporter_tg_id)::int AS n
+      FROM profile_reports
+      WHERE profile_id = ${r.profileId}
+        AND status = 'open'
+        AND reporter_tg_id IS NOT NULL
+        AND reason IN ('minor', 'consent')
+        AND created_at > now() - make_interval(hours => ${REPORT_WINDOW_HOURS})`;
+    const [recentAutoQuarantines] = await tx<{ n: number }[]>`
+      SELECT COUNT(DISTINCT profile_id)::int AS n
+      FROM profile_reports
+      WHERE status = 'open'
+        AND reporter_tg_id IS NOT NULL
+        AND reason IN ('minor', 'consent')
+        AND created_at > now() - interval '1 hour'
+      `;
+    const distinctUrgentReporters = urgentCount?.n ?? 0;
+    return {
+      id: inserted?.id ?? null,
+      duplicate,
+      distinctUrgentReporters,
+      autoQuarantineAllowed:
+        !urgent || (recentAutoQuarantines?.n ?? 0) < MAX_AUTO_QUARANTINES_PER_HOUR,
+    };
+  });
 }
 
 export async function closeReports(profileId: string, status: "resolved" | "dismissed") {

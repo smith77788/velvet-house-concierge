@@ -17,6 +17,7 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
   const AGENCY = 2000;
   const MODEL = 3000;
   const GUEST = 4000;
+  const SECOND_GUEST = 4001;
   const calls: Call[] = [];
   let bot: import("grammy").Bot;
   let upd = 1;
@@ -285,12 +286,21 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     expect(r.payload.ok).toBe(false);
   });
 
-  it("a report of no consent hides the profile at once, and payment cannot bring it back", async () => {
+  it("one urgent report cannot take down a profile, but an independent quorum can", async () => {
     await text(GUEST, `/start r_${profileId}`);
     await press(GUEST, `ls:rep:consent:${profileId}`);
     const { getListing } = await import("@/server/listings");
-    expect((await getListing(profileId))?.status).toBe("draft");
+    expect((await getListing(profileId))?.status).toBe("published");
     expect(lastText(ADMIN)).toMatch(/Жалоба/);
+
+    // Replaying the same callback is idempotent and cannot increase the
+    // independent-reporter count.
+    await press(GUEST, `ls:rep:consent:${profileId}`);
+    expect((await getListing(profileId))?.status).toBe("published");
+
+    await text(SECOND_GUEST, `/start r_${profileId}`);
+    await press(SECOND_GUEST, `ls:rep:consent:${profileId}`);
+    expect((await getListing(profileId))?.status).toBe("draft");
 
     await press(AGENCY, `ls:buy:place30:${profileId}`);
     const r = await pay(AGENCY, lastInvoicePayload(), 1000, "ch4");
