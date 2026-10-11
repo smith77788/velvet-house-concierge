@@ -241,6 +241,7 @@ const HEIGHT_RE =
   /(?:рост\s*[:=–—-]?\s*(\d{2,3}(?:[.,]\d{1,2})?)\s*(см|cm|м|m)?|(?<!\d)((?:1[4-9]\d|200))\s*(см|cm)|(?<!\d)(1[.,]\d{2})\s*(м|m))/iu;
 const BARE_AGE_RE = /^(?:1[89]|[2-9]\d)$/u;
 const BARE_HEIGHT_RE = /^(?:(?:1[4-9]\d|200)\s*(?:см|cm)?|1[.,]\d{2}\s*(?:м|m)?)$/iu;
+const BARE_HEIGHT_PREFIX_RE = /^(?:1[4-9]\d|200|1[.,]\d{2})\s*(?:см|cm|м|m)?(?=\s*(?:[·|,;•]|$))/iu;
 
 function normalizeLabel(raw: string): string {
   return stripEmoji(raw)
@@ -427,6 +428,13 @@ export function parseProfileCaption(caption: string): ParsedProfile {
     if (h) {
       fields.height ||= heightFromMatch(h);
       rest = rest.replace(h[0], " ");
+    }
+    if (!fields.height) {
+      const bareHeight = rest.match(BARE_HEIGHT_PREFIX_RE);
+      if (bareHeight) {
+        fields.height = heightFromValue(bareHeight[0]);
+        rest = rest.slice(bareHeight[0].length);
+      }
     }
     const citySlug = resolveCity(rest);
     const isShort = rest.replace(/[^\p{L}]/gu, "").length < 40;

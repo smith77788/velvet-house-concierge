@@ -146,6 +146,12 @@ describe("parseProfileCaption", () => {
     expect(profile.heightCm).toBe(height);
   });
 
+  test("recognizes a bare height before a language list", () => {
+    const { profile } = parse("Алина, 24\nМосква\n175 · English + French");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Английский", "Французский"]);
+  });
+
   test.each([
     ["175 см / 90-60-90", 175],
     ["1,75 м · 90×60×90", 175],
