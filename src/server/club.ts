@@ -172,6 +172,8 @@ function ensureClubSchema(): Promise<void> {
         )
       `;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
+      await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_before_expires_at TIMESTAMPTZ`;
+      await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_after_expires_at TIMESTAMPTZ`;
       await s`CREATE INDEX IF NOT EXISTS idx_club_payments_user ON club_payments(tg_user_id)`;
       // 0 = nothing sent, 1 = "ends soon" sent, 2 = "ended" sent. Reset on extension.
       await s`ALTER TABLE club_access ADD COLUMN IF NOT EXISTS reminder_stage INT NOT NULL DEFAULT 0`;
@@ -319,6 +321,9 @@ export async function recordPayment(p: {
 }): Promise<RecordedPayment> {
   await ensureClubSchema();
   return await sql().begin(async (tx) => {
+    const [cur] = await tx<{ expires_at: Date }[]>`
+      SELECT expires_at FROM club_access
+      WHERE tg_user_id = ${p.userId} AND scope = ${p.scope} FOR UPDATE`;
     const inserted = await tx`
       INSERT INTO club_payments ${tx({
         tg_user_id: p.userId,
@@ -328,11 +333,15 @@ export async function recordPayment(p: {
         days: p.plan.days,
         stars: p.stars,
         charge_id: p.chargeId,
+        access_before_expires_at: cur?.expires_at ?? null,
       })}
       ON CONFLICT (charge_id) DO NOTHING
       RETURNING id`;
     if (inserted.length === 0) return { duplicate: true, expiresAt: null };
     const expires = await extendAccess(tx, p.userId, p.scope, p.plan.days, p.username);
+    await tx`
+      UPDATE club_payments SET access_after_expires_at = ${expires}
+      WHERE charge_id = ${p.chargeId}`;
     return { duplicate: false, expiresAt: expires };
   });
 }
@@ -371,15 +380,35 @@ export async function findPayment(chargeId: string): Promise<ClubPaymentRow | nu
 export async function markRefunded(chargeId: string): Promise<void> {
   await ensureClubSchema();
   await sql().begin(async (tx) => {
-    const [pay] = await tx<{ tg_user_id: number; days: number; scope: string }[]>`
+    const [pay] = await tx<{
+      tg_user_id: number;
+      days: number;
+      scope: string;
+      access_before_expires_at: Date | null;
+      access_after_expires_at: Date | null;
+    }[]>`
       UPDATE club_payments SET status = 'refunded'
       WHERE charge_id = ${chargeId} AND status = 'paid'
-      RETURNING tg_user_id, days, scope`;
+      RETURNING tg_user_id, days, scope, access_before_expires_at, access_after_expires_at`;
     if (!pay) return;
-    await tx`
-      UPDATE club_access
-      SET expires_at = expires_at - make_interval(days => ${pay.days}), updated_at = now()
-      WHERE tg_user_id = ${pay.tg_user_id} AND scope = ${pay.scope}`;
+    if (pay.access_after_expires_at) {
+      // Only rewind when the current grant still ends at or before this
+      // payment's end. A later purchase/manual grant has a later end and must
+      // survive the refund. For a new grant, `now()` removes it entirely.
+      const previous = pay.access_before_expires_at ?? new Date();
+      await tx`
+        UPDATE club_access
+        SET expires_at = ${previous}, updated_at = now()
+        WHERE tg_user_id = ${pay.tg_user_id} AND scope = ${pay.scope}
+          AND expires_at <= ${pay.access_after_expires_at} AND expires_at > now()`;
+    } else {
+      // Payments recorded before the boundary columns were introduced do not
+      // have an exact previous expiry; retain the old best-effort behaviour.
+      await tx`
+        UPDATE club_access
+        SET expires_at = expires_at - make_interval(days => ${pay.days}), updated_at = now()
+        WHERE tg_user_id = ${pay.tg_user_id} AND scope = ${pay.scope}`;
+    }
   });
 }
 

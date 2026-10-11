@@ -95,21 +95,30 @@ async function readVariant(name: string, width: number): Promise<Buffer | null> 
   }
   const sharp = await loadSharp();
   if (!sharp) return null;
+  let tmp: string | undefined;
   try {
-    const out = await sharp(path.join(UPLOAD_DIR, name), { limitInputPixels: MAX_INPUT_PIXELS })
+    // Read first instead of passing a path to sharp. This prevents libvips from
+    // keeping the source file descriptor open after the transform resolves
+    // (notably on Windows), which would make profile/photo deletion fail with
+    // EBUSY even though the resize response was already delivered.
+    const source = await fs.readFile(path.join(UPLOAD_DIR, name));
+    const out = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS })
       .rotate()
       .resize(width, undefined, { withoutEnlargement: true })
       .webp({ quality: 78 })
       .toBuffer();
     await fs.mkdir(VARIANT_DIR, { recursive: true });
     // Write to a temp name first so a concurrent reader never sees half a file.
-    const tmp = `${file}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+    tmp = `${file}.${crypto.randomBytes(4).toString("hex")}.tmp`;
     await fs.writeFile(tmp, out);
     await fs.rename(tmp, file);
+    tmp = undefined;
     return out;
   } catch (e) {
     console.error(`[uploads] could not create ${width}px copy of ${name}:`, e);
     return null;
+  } finally {
+    if (tmp) await fs.unlink(tmp).catch(() => {});
   }
 }
 
@@ -162,6 +171,15 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
   const params = new URLSearchParams(search);
   // Closed-catalogue photos need a valid signature (see signedUploadUrl).
   const isPrivate = await privatePhoto(name);
+  // If the privacy lookup failed while a DB is configured, fail closed. Serving
+  // an unknown photo as public during a DB outage would turn a transient
+  // availability problem into a private-catalogue data leak.
+  if (isPrivate === null) {
+    return new Response("Temporarily unavailable", {
+      status: 503,
+      headers: { "cache-control": "no-store", "retry-after": "30" },
+    });
+  }
   if (isPrivate && !verifyUploadToken(name, params.get("t"))) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }

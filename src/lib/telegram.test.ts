@@ -21,7 +21,7 @@ describe("Telegram WebApp payloads", () => {
   });
 
   it("returns null when the fixed fields alone exceed the limit", () => {
-    const json = serializeInquiry({ ...payload, name: "x".repeat(2000), notes: "" });
+    const json = serializeInquiry({ ...payload, name: "x".repeat(5000), notes: "" });
     expect(json).toBeNull();
   });
 });

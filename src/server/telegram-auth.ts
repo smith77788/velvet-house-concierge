@@ -33,6 +33,10 @@ export function verifyInitDataDetailed(initData: string, maxAgeSeconds = 86400):
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) return { ok: false, reason: "no_bot_token" };
   if (!initData || !initData.trim()) return { ok: false, reason: "no_init_data" };
+  // Telegram initData is normally only a few KB. Reject oversized input before
+  // URL parsing/HMAC work so public server functions cannot be used as a cheap
+  // CPU/memory amplifier. The route validators use the same practical limit.
+  if (initData.length > 16_384) return { ok: false, reason: "no_init_data" };
 
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");

@@ -50,6 +50,7 @@ import {
 import { announceProfile } from "@/server/channel";
 import { renderProfileCard } from "./intake";
 import { recordBotError } from "./status";
+import { downloadTelegramFile } from "@/server/telegram-file";
 
 // Bot side of paid self-placement (see src/server/listings.ts for the rules).
 // A model or an agency fills a short form in the bot → the model confirms
@@ -316,8 +317,7 @@ async function downloadFile(ctx: Context, fileId: string): Promise<Buffer | null
   try {
     const file = await ctx.api.getFile(fileId);
     if (!file.file_path) return null;
-    const res = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
-    return res.ok ? Buffer.from(await res.arrayBuffer()) : null;
+    return await downloadTelegramFile(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
   } catch (e) {
     console.error("[listings] download failed:", e);
     return null;
@@ -1124,7 +1124,12 @@ export function registerListings(bot: Bot, opts: Options): void {
     if (!isListingPayload(sp.invoice_payload)) return next();
     const payload = parseListingPayload(sp.invoice_payload);
     const from = ctx.from;
-    if (!payload || sp.currency !== "XTR") {
+    if (
+      !payload ||
+      sp.currency !== "XTR" ||
+      sp.total_amount !== payload.stars ||
+      payload.userId !== from.id
+    ) {
       await notifyAdminsText(
         ctx,
         `⚠️ Оплата размещения с неизвестным счётом от <code>${from.id}</code>: ${sp.total_amount} ` +

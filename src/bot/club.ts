@@ -459,7 +459,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const sp = ctx.message.successful_payment;
     const payload = parsePayload(sp.invoice_payload);
     const from = ctx.from;
-    if (!payload || sp.currency !== "XTR") {
+    if (!payload || sp.currency !== "XTR" || sp.total_amount !== payload.stars || payload.userId !== from.id) {
       console.error("[club] successful_payment with unknown payload:", sp.invoice_payload);
       await notifyAdmins(
         `⚠️ Оплата с неизвестным счётом от <code>${from.id}</code>: ${sp.total_amount} ` +

@@ -70,6 +70,13 @@ describe("verifyInitDataDetailed", () => {
     expect(verifyInitDataDetailed(sign({ user }))).toMatchObject({ ok: false, reason: "expired" });
   });
 
+  it("rejects oversized signed input before parsing it", () => {
+    expect(verifyInitDataDetailed("x=" + "a".repeat(16_384))).toMatchObject({
+      ok: false,
+      reason: "no_init_data",
+    });
+  });
+
   it("explains a missing token or payload", () => {
     expect(verifyInitDataDetailed("")).toMatchObject({ reason: "no_init_data" });
     delete process.env.BOT_TOKEN;

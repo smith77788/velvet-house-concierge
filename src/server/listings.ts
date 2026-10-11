@@ -221,6 +221,8 @@ export function ensureListingSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
+      await s`ALTER TABLE listing_payments ADD COLUMN IF NOT EXISTS access_before_expires_at TIMESTAMPTZ`;
+      await s`ALTER TABLE listing_payments ADD COLUMN IF NOT EXISTS access_after_expires_at TIMESTAMPTZ`;
       await s`
         CREATE TABLE IF NOT EXISTS profile_reports (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -386,6 +388,8 @@ export async function recordListingPayment(p: {
   await ensureListingSchema();
   const { product, profileId, userId } = p.payload;
   return await sql().begin(async (tx) => {
+    const [cur] = await tx<{ listed_until: Date | null; top_until: Date | null }[]>`
+      SELECT listed_until, top_until FROM profiles WHERE id = ${profileId} FOR UPDATE`;
     const inserted = await tx`
       INSERT INTO listing_payments ${tx({
         profile_id: profileId,
@@ -395,13 +399,13 @@ export async function recordListingPayment(p: {
         days: product.days,
         stars: p.stars,
         charge_id: p.chargeId,
+        access_before_expires_at:
+          product.kind === "place" ? (cur?.listed_until ?? null) : (cur?.top_until ?? null),
       })}
       ON CONFLICT (charge_id) DO NOTHING
       RETURNING id`;
     if (inserted.length === 0) return { duplicate: true, listedUntil: null, topUntil: null };
 
-    const [cur] = await tx<{ listed_until: Date | null; top_until: Date | null }[]>`
-      SELECT listed_until, top_until FROM profiles WHERE id = ${profileId} FOR UPDATE`;
     if (!cur) return { duplicate: false, listedUntil: null, topUntil: null };
     if (product.kind === "place") {
       const until = extendUntil(cur.listed_until ? new Date(cur.listed_until) : null, product.days);
@@ -409,6 +413,9 @@ export async function recordListingPayment(p: {
         UPDATE profiles SET listed_until = ${until}, status = 'published', updated_at = now()
         WHERE id = ${profileId} AND moderation = 'approved'
           AND moderation_note IS DISTINCT FROM 'reported'`;
+      await tx`
+        UPDATE listing_payments SET access_after_expires_at = ${until}
+        WHERE charge_id = ${p.chargeId}`;
       return { duplicate: false, listedUntil: until, topUntil: cur.top_until };
     }
     const until = extendUntil(cur.top_until ? new Date(cur.top_until) : null, product.days);
@@ -417,6 +424,9 @@ export async function recordListingPayment(p: {
     await tx`
       UPDATE profiles SET top_until = ${until}, top_at = now(), updated_at = now()
       WHERE id = ${profileId}`;
+    await tx`
+      UPDATE listing_payments SET access_after_expires_at = ${until}
+      WHERE charge_id = ${p.chargeId}`;
     return { duplicate: false, listedUntil: cur.listed_until, topUntil: until };
   });
 }
@@ -429,6 +439,8 @@ export type ListingPaymentRow = {
   days: number;
   stars: number;
   charge_id: string;
+  access_before_expires_at?: Date | null;
+  access_after_expires_at?: Date | null;
   status: "paid" | "refunded";
   created_at: Date;
 };
@@ -444,11 +456,32 @@ export async function findListingPayment(chargeId: string): Promise<ListingPayme
 export async function markListingRefunded(chargeId: string): Promise<void> {
   await ensureListingSchema();
   await sql().begin(async (tx) => {
-    const [pay] = await tx<{ profile_id: string | null; product: string; days: number }[]>`
+    const [pay] = await tx<{
+      profile_id: string | null;
+      product: string;
+      days: number;
+      access_before_expires_at: Date | null;
+      access_after_expires_at: Date | null;
+    }[]>`
       UPDATE listing_payments SET status = 'refunded'
       WHERE charge_id = ${chargeId} AND status = 'paid'
-      RETURNING profile_id, product, days`;
+      RETURNING profile_id, product, days, access_before_expires_at, access_after_expires_at`;
     if (!pay?.profile_id) return;
+    const before = pay.access_before_expires_at ?? new Date();
+    if (pay.access_after_expires_at) {
+      if (getProduct(pay.product)?.kind === "place") {
+        await tx`
+          UPDATE profiles SET listed_until = ${before}
+          WHERE id = ${pay.profile_id} AND listed_until <= ${pay.access_after_expires_at}
+            AND listed_until > now()`;
+      } else {
+        await tx`
+          UPDATE profiles SET top_until = ${before}
+          WHERE id = ${pay.profile_id} AND top_until <= ${pay.access_after_expires_at}
+            AND top_until > now()`;
+      }
+      return;
+    }
     if (getProduct(pay.product)?.kind === "place") {
       await tx`
         UPDATE profiles SET listed_until = listed_until - make_interval(days => ${pay.days})

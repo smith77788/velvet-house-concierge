@@ -234,7 +234,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
         {/* The site address the server used for canonical links; the client reuses it. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `window.__SITE_URL__=${JSON.stringify(siteUrl()).replace(/</g, "\\u003c")};window.__SITE_VERIFY__=${JSON.stringify(verify)}`,
+            __html: `window.__SITE_URL__=${JSON.stringify(siteUrl()).replace(/</g, "\\u003c")};window.__SITE_VERIFY__=${JSON.stringify(verify).replace(/</g, "\\u003c")}`,
           }}
         />
         {verify.google && <meta name="google-site-verification" content={verify.google} />}

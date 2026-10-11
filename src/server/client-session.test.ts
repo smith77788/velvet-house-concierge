@@ -20,6 +20,8 @@ describe("client session", () => {
     expect(verifyLoginWidget(data as never, TOKEN, 86400, now)?.id).toBe(42);
     expect(verifyLoginWidget({ ...data, id: 43 } as never, TOKEN, 86400, now)).toBeNull();
     expect(verifyLoginWidget(data as never, TOKEN, 86400, now + 2 * 86400)).toBeNull();
+    const future = signed({ id: 42, first_name: "Анна", auth_date: now + 301 });
+    expect(verifyLoginWidget(future as never, TOKEN, 86400, now)).toBeNull();
   });
 
   it("signs a cookie that cannot be altered and expires", () => {
