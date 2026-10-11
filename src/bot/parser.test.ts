@@ -99,6 +99,7 @@ describe("parseProfileCaption", () => {
     ["Age | 25 years old\nLocation: Saint Petersburg", 25, "saint-petersburg"],
     ["Алина 26 yo\n📍 DXB", 26, "dubai"],
     ["Имя = Sofia\nВозраст: 23 г.\nГде: Санкт-Петербург", 23, "saint-petersburg"],
+    ["الاسم: Alina\nالعمر: ٢٤ سنة\nالمدينة: دبي", 24, "dubai"],
   ])("normalizes alternate age/city notation: %s", (caption, age, city) => {
     const { profile, errors } = parse(caption);
     expect(errors.filter((error) => error.includes("возраст"))).toEqual([]);
@@ -177,6 +178,18 @@ describe("parseProfileCaption", () => {
     expect(profile.age).toBe(24);
     expect(profile.citySlug).toBe("dubai");
     expect(profile.heightCm).toBe(175);
+  });
+
+  test("parses Arabic field labels", () => {
+    const { profile, errors } = parse(
+      ["الاسم: Alina", "العمر: ٢٤", "المدينة: دبي", "الطول: ١٧٥ سم", "اللغات: English"].join("\n"),
+    );
+    expect(errors).toEqual([]);
+    expect(profile.name).toBe("Alina");
+    expect(profile.age).toBe(24);
+    expect(profile.citySlug).toBe("dubai");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Английский"]);
   });
 
   test.each([

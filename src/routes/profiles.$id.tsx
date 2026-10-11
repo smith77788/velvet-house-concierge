@@ -554,7 +554,11 @@ function ProfileDetail() {
                   </h2>
                   <ul className="flex flex-wrap gap-2">
                     {profile.interests.map((l) => (
-                      <li key={l} {...ownerTextAttrs(l, locale)} className="chip pointer-events-none">
+                      <li
+                        key={l}
+                        {...ownerTextAttrs(l, locale)}
+                        className="chip pointer-events-none"
+                      >
                         {l}
                       </li>
                     ))}

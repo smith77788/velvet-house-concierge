@@ -1273,6 +1273,38 @@
     background: var(--paper-2);
   }
 }
+
+/* Profile CTAs are deliberately a vertical stack. Long translated labels,
+   Telegram safe-area changes and narrow WebViews must never let one action
+   cover another. The explicit width/min-width rules also protect against
+   flex intrinsic sizing when a font or locale changes at runtime. */
+.profile-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+}
+.profile-action-secondary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+}
+.profile-actions .profile-action,
+.profile-action-secondary .profile-action {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  white-space: normal;
+  text-align: center;
+}
+.profile-sticky-action {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 48%;
+  white-space: normal;
+  text-align: center;
+}
 /* Compact button size (top bar, sticky bars). Combine with btn-primary/secondary. */
 @utility btn-compact {
   --btn-h: 2.5rem;

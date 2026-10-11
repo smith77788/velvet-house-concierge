@@ -5,7 +5,7 @@ vi.mock("@tanstack/react-start/server", () => ({
   getRequestIP: () => undefined,
 }));
 
-const { clientIpFrom } = await import("./client-ip");
+const { clientIpFrom, MAX_CLIENT_IP_LENGTH } = await import("./client-ip");
 
 describe("clientIpFrom", () => {
   it("ignores the spoofable first X-Forwarded-For entry", () => {
@@ -20,5 +20,11 @@ describe("clientIpFrom", () => {
   it("falls back to the socket address", () => {
     expect(clientIpFrom(undefined, undefined, "10.0.0.2")).toBe("10.0.0.2");
     expect(clientIpFrom("", " , ")).toBe("unknown");
+  });
+
+  it("does not keep oversized proxy values as rate-limit keys", () => {
+    const oversized = "x".repeat(MAX_CLIENT_IP_LENGTH + 1);
+    expect(clientIpFrom(oversized, "203.0.113.7", "10.0.0.2")).toBe("203.0.113.7");
+    expect(clientIpFrom(oversized, oversized, "10.0.0.2")).toBe("10.0.0.2");
   });
 });

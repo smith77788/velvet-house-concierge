@@ -27,7 +27,10 @@ describe("interface dictionaries", () => {
   it("keeps the same placeholders in every language", () => {
     const bad: string[] = [];
     for (const [k, v] of Object.entries(ru)) {
-      for (const [name, dict] of [["en", en], ["ar", ar]] as const) {
+      for (const [name, dict] of [
+        ["en", en],
+        ["ar", ar],
+      ] as const) {
         const t = (dict as Record<string, string | undefined>)[k];
         if (t !== undefined && placeholders(t) !== placeholders(v)) bad.push(`${name}:${k}`);
       }

@@ -63,7 +63,13 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     } as never);
     return calls.filter((c) => c.method === "answerPreCheckoutQuery").at(-1)!.payload;
   }
-  async function serviceMessage(from: number, key: string, payload: string, amount: number, charge: string) {
+  async function serviceMessage(
+    from: number,
+    key: string,
+    payload: string,
+    amount: number,
+    charge: string,
+  ) {
     await bot.handleUpdate({
       update_id: upd++,
       message: {
@@ -256,9 +262,7 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     await press(ADMIN2, `club:grant:${guest}:30:dubai`);
     await press(ADMIN, `club:grant:${guest}:30:dubai`);
     expect(await daysLeft(guest, "dubai")).toBeCloseTo(30, 1);
-    const notified = calls.filter(
-      (c) => c.method === "sendMessage" && c.payload.chat_id === guest,
-    );
+    const notified = calls.filter((c) => c.method === "sendMessage" && c.payload.chat_id === guest);
     expect(notified).toHaveLength(1);
     const second = calls.filter((c) => c.method === "answerCallbackQuery").at(-1)!.payload;
     expect(String(second.text)).toMatch(/уже выдан.*@u1/);

@@ -54,7 +54,11 @@ describe.skipIf(!url)("catalogue, requests and reminders on Postgres", () => {
     const open = await profile({ name: "Открытая" });
     const closed = await profile({ name: "Закрытая", private: true });
     const draft = await profile({ name: "Черновик", status: "draft" });
-    const closedDraft = await profile({ name: "Закрытый черновик", private: true, status: "draft" });
+    const closedDraft = await profile({
+      name: "Закрытый черновик",
+      private: true,
+      status: "draft",
+    });
 
     const pub = (await db.listProfiles({ onlyPublished: true })).map((p) => p.id);
     expect(pub).toContain(open);
@@ -165,7 +169,13 @@ describe.skipIf(!url)("catalogue, requests and reminders on Postgres", () => {
     await lead({ name: "Давняя" }, 600); // old backlog is not re-announced
     await lead({ name: "Взята", status: "in_progress" }, 20); // already handled
     await lead(
-      { name: "Завтра", status: "in_progress", date: addDays(todayKey(now), 1), tg_user_id: 4242, locale: "en" },
+      {
+        name: "Завтра",
+        status: "in_progress",
+        date: addDays(todayKey(now), 1),
+        tg_user_id: 4242,
+        locale: "en",
+      },
       600,
     );
 
@@ -173,9 +183,9 @@ describe.skipIf(!url)("catalogue, requests and reminders on Postgres", () => {
     expect(await runReminders(now)).toBe(2);
     const admin = sent.filter((m) => m.chat_id === 777).map((m) => m.text);
     expect(admin.some((t) => t.includes("ждёт ответа 15 мин") && t.includes("Ждёт"))).toBe(true);
-    expect(admin.some((t) => t.includes("Свежая") || t.includes("Давняя") || t.includes("Взята"))).toBe(
-      false,
-    );
+    expect(
+      admin.some((t) => t.includes("Свежая") || t.includes("Давняя") || t.includes("Взята")),
+    ).toBe(false);
     expect(admin.some((t) => t.includes("Завтра,") && t.includes("Завтра"))).toBe(true);
     const guest = sent.filter((m) => m.chat_id === 4242);
     expect(guest).toHaveLength(1);

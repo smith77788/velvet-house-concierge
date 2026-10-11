@@ -698,8 +698,7 @@ export async function grantAccess(
 export const REQUEST_GRANT_WINDOW_MIN = 30;
 
 export type RequestGrant =
-  | { granted: true; expiresAt: Date }
-  | { granted: false; by: string; expiresAt: Date | null };
+  { granted: true; expiresAt: Date } | { granted: false; by: string; expiresAt: Date | null };
 
 /**
  * Approve a guest's access request from the buttons every admin receives. Each
