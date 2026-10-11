@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { m } from "framer-motion";
 import { Check, ChevronDown, ShieldCheck } from "lucide-react";
 import { CITIES, LANGUAGES, cityName, languageLabel } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
@@ -129,7 +129,7 @@ export function InquiryForm({ profileId, profileName, initialDate }: Props) {
 
   if (sent) {
     return (
-      <motion.div
+      <m.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.8, ease: EASE }}
@@ -143,7 +143,7 @@ export function InquiryForm({ profileId, profileName, initialDate }: Props) {
         <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
           {t("confirm.lede")}
         </p>
-      </motion.div>
+      </m.div>
     );
   }
 
