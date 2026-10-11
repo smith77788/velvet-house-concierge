@@ -9,6 +9,7 @@ import {
   getPlan,
   invoiceTitle,
   manualClubAmount,
+  coinAmount,
   manualClubDetails,
   parsePayload,
   planPrice,
@@ -101,6 +102,22 @@ describe("manual payment settings", () => {
     expect(manualClubAmount("rub", month, "moscow", settings)).toBeNull();
     expect(manualClubDetails("rub", settings)).toBe("СБП: +7 900 000-00-00");
     expect(manualClubDetails("crypto", settings)).toBeNull();
+  });
+
+  it("bills USDT/USDC in dollars and BTC/ETH by the rate, rounding up", () => {
+    const settings = { club_price_usd_city_month: "120 $" };
+    expect(manualClubAmount("usdt", month, "moscow", settings)).toBe("120 USDT");
+    expect(manualClubAmount("usdc", month, "moscow", settings)).toBe("120 USDC");
+    expect(manualClubAmount("btc", month, "moscow", settings, { btc: 64_000 })).toBe(
+      "0.001875 BTC (≈ 120 $)",
+    );
+    expect(manualClubAmount("eth", month, "moscow", settings, { eth: 3_333 })).toBe(
+      "0.03601 ETH (≈ 120 $)",
+    );
+    // no rate, no price: the method is not offered
+    expect(manualClubAmount("btc", month, "moscow", settings)).toBeNull();
+    expect(manualClubAmount("usdt", month, "all", settings)).toBeNull();
+    expect(coinAmount(100, 3, 5)).toBe("33.33334");
   });
 
   it("rejects malformed amounts and oversized requisites", () => {

@@ -29,6 +29,7 @@ import {
   type ManualPaymentMethod,
 } from "@/server/club";
 import { mapProfile } from "./catalog.server";
+import { MANUAL_METHOD_LABEL, MANUAL_PAYMENT_METHODS } from "./payment-methods";
 import { listPublicTrust } from "@/server/trust";
 import type { ProfileRow } from "./profiles";
 
@@ -114,7 +115,7 @@ export type ManualClubOrderResult =
 export const requestManualClubPayment = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     authInput
-      .extend({ plan: z.string().max(16), scope: scopeField, method: z.enum(["rub", "crypto"]) })
+      .extend({ plan: z.string().max(16), scope: scopeField, method: z.enum(MANUAL_PAYMENT_METHODS) })
       .parse(d),
   )
   .handler(async ({ data }): Promise<ManualClubOrderResult> => {
@@ -136,7 +137,7 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
       await new Api(process.env.BOT_TOKEN!.trim())
         .sendMessage(user.id, manualOrderClientText(order, escapeHtml), { parse_mode: "HTML" })
         .catch((e) => console.warn("[club] order details not sent to guest:", (e as Error).message));
-      const methodLabel = data.method === "rub" ? "Рубли" : "Криптовалюта";
+      const methodLabel = MANUAL_METHOD_LABEL[data.method];
       const sent = await notifyAdmins(
         [
           "💳 <b>Новая заявка на ручную оплату</b>",

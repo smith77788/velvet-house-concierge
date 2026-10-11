@@ -382,5 +382,14 @@ export const SETTING_KEYS = [
   "club_price_crypto_all_year",
   "club_price_crypto_city_month",
   "club_price_crypto_city_year",
+  // USDT/USDC are billed in dollars 1:1; BTC/ETH by the live rate from the same price.
+  "club_price_usd_all_month",
+  "club_price_usd_all_year",
+  "club_price_usd_city_month",
+  "club_price_usd_city_year",
+  "club_payment_usdt_details",
+  "club_payment_usdc_details",
+  "club_payment_btc_details",
+  "club_payment_eth_details",
   ...BRAND_KEYS, // brand name and taglines shown across the site
 ] as const;

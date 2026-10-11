@@ -24,7 +24,7 @@ import {
   requestClubAccess,
   requestManualClubPayment,
 } from "@/lib/club.server";
-import type { ManualPaymentMethod } from "@/server/club";
+import { MANUAL_METHOD_LABEL, MANUAL_PAYMENT_METHODS, type ManualPaymentMethod } from "@/lib/payment-methods";
 import { useClosedCatalog } from "@/lib/useClosedCatalog";
 import { fetchBotUsername } from "@/lib/catalog.server";
 
@@ -434,7 +434,7 @@ function PremiumPage() {
                   <div className="mt-1 border-t border-line pt-4">
                     <p className="text-[12px] text-ink-muted mb-2">{t("premium.manual.title")}</p>
                     <div className="flex flex-wrap gap-2">
-                      {(["rub", "crypto"] as const).map((method) => {
+                      {MANUAL_PAYMENT_METHODS.map((method) => {
                         const amount =
                           data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id];
                         if (!amount) return null;
@@ -449,7 +449,7 @@ function PremiumPage() {
                           >
                             {manualBusy === key
                               ? t("common.loading")
-                              : `${t(method === "rub" ? "premium.manual.rub" : "premium.manual.crypto")} · ${amount}`}
+                              : `${method === "rub" ? t("premium.manual.rub") : method === "crypto" ? t("premium.manual.crypto") : MANUAL_METHOD_LABEL[method]} · ${amount}`}
                           </button>
                         );
                       })}
