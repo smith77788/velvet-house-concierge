@@ -40,10 +40,26 @@ const TXT = {
     accessActive: "Доступ открыт до",
     accessExpired: "Доступ закончился",
     accessNone: "Доступа пока нет.",
+    accessScopes: "Открытые разделы",
+    allCities: "Все города",
     payments: "Оплаты",
     noPayments: "Оплат не было.",
     stars: "звёзд",
     days: "дн.",
+    activity: "Последние события",
+    messages: "Переписка с менеджером",
+    noMessages: "Переписки пока нет.",
+    pendingReplies: "ожидают ответа",
+    requestEvent: "Заявка",
+    managerMessage: "Сообщение менеджера",
+    yourMessage: "Ваше сообщение",
+    starsEvent: "Оплата Stars",
+    manualEvent: "Заявка на ручную оплату",
+    pending: "на проверке",
+    paid: "подтверждена",
+    rejected: "отклонена",
+    expired: "истекла",
+    replyHint: "Менеджер увидит ваше сообщение и ответит в Telegram.",
     data: "Мои данные",
     name: "Как к вам обращаться",
     phone: "Телефон",
@@ -82,10 +98,26 @@ const TXT = {
     accessActive: "Access open until",
     accessExpired: "Access has ended",
     accessNone: "No access yet.",
+    accessScopes: "Open sections",
+    allCities: "All cities",
     payments: "Payments",
     noPayments: "No payments.",
     stars: "stars",
     days: "days",
+    activity: "Latest activity",
+    messages: "Conversation with concierge",
+    noMessages: "No conversation yet.",
+    pendingReplies: "awaiting a reply",
+    requestEvent: "Request",
+    managerMessage: "Manager message",
+    yourMessage: "Your message",
+    starsEvent: "Stars payment",
+    manualEvent: "Manual payment request",
+    pending: "under review",
+    paid: "confirmed",
+    rejected: "rejected",
+    expired: "expired",
+    replyHint: "The manager will see your message and reply in Telegram.",
     data: "My details",
     name: "How to address you",
     phone: "Phone",
@@ -222,6 +254,14 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
 const fmt = (v: string | null | undefined, locale: string) =>
   v ? new Date(v).toLocaleDateString(locale === "ru" ? "ru-RU" : "en-GB") : "—";
 
+const fmtDateTime = (v: string, locale: string) =>
+  new Date(v).toLocaleString(locale === "ru" ? "ru-RU" : "en-GB", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
 function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const qc = useQueryClient();
   const { locale, setLocale } = useI18n();
@@ -270,6 +310,28 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const memberActive = data.memberUntil && new Date(data.memberUntil) > new Date();
   const name = c.display_name || [c.first_name, c.last_name].filter(Boolean).join(" ");
 
+  const activityTitle = (kind: (typeof data.activity)[number]["kind"], status: string | null) =>
+    kind === "request"
+      ? T.requestEvent
+      : kind === "message"
+        ? status === "out"
+          ? T.managerMessage
+          : T.yourMessage
+        : kind === "stars_payment"
+          ? T.starsEvent
+          : T.manualEvent;
+
+  const statusLabel = (status: string | null) =>
+    status === "pending"
+      ? T.pending
+      : status === "paid"
+        ? T.paid
+        : status === "rejected"
+          ? T.rejected
+          : status === "expired"
+            ? T.expired
+            : status;
+
   return (
     <div>
       <div className="mt-4 text-ink-2">
@@ -279,6 +341,66 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
           {T.since} {fmt(c.first_seen_at, locale)}
         </div>
       </div>
+
+      <Block title={T.activity}>
+        {data.activity.length === 0 ? (
+          <p className="text-ink-muted">{T.noRequests}</p>
+        ) : (
+          <ol className="relative ml-2 border-l border-line">
+            {data.activity.slice(0, 8).map((item) => (
+              <li key={item.id} className="relative pl-5 pb-5 last:pb-0">
+                <span className="absolute -left-[5px] top-1.5 h-2 w-2 rounded-full bg-ink" />
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <span className="text-[13px] uppercase tracking-[0.1em] text-ink-muted">
+                    {activityTitle(item.kind, item.status)}
+                  </span>
+                  <time className="text-[12px] text-ink-muted" dateTime={item.created_at}>
+                    {fmtDateTime(item.created_at, locale)}
+                  </time>
+                </div>
+                <div className="mt-1 text-ink">{item.label}</div>
+                {(item.detail || item.status) && (
+                  <div className="mt-1 text-[13px] text-ink-muted">
+                    {[item.detail, statusLabel(item.status)].filter(Boolean).join(" · ")}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </Block>
+
+      <Block title={T.messages}>
+        {data.messages.length === 0 ? (
+          <p className="text-ink-muted">{T.noMessages}</p>
+        ) : (
+          <>
+            <ul className="divide-y divide-line">
+              {data.messages
+                .slice(-6)
+                .reverse()
+                .map((message) => (
+                  <li key={message.id} className="py-3 first:pt-0">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-[13px] text-ink-muted">
+                        {message.direction === "out" ? T.managerMessage : T.yourMessage}
+                      </span>
+                      <time className="text-[12px] text-ink-muted" dateTime={message.created_at}>
+                        {fmtDateTime(message.created_at, locale)}
+                      </time>
+                    </div>
+                    <p className="mt-1 text-[14px] text-ink-2 whitespace-pre-wrap break-words">
+                      {message.text || (message.media ? "Media" : "—")}
+                    </p>
+                  </li>
+                ))}
+            </ul>
+            <p className="mt-3 text-[13px] text-ink-muted">
+              {data.pendingReplies > 0 ? `${data.pendingReplies} ${T.pendingReplies}` : T.replyHint}
+            </p>
+          </>
+        )}
+      </Block>
 
       <Block title={T.requests}>
         {data.leads.length === 0 ? (
@@ -331,6 +453,19 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
               : T.accessExpired
             : T.accessNone}
         </p>
+        {data.access.length > 0 && (
+          <div className="mt-4">
+            <div className="text-[13px] text-ink-muted mb-2">{T.accessScopes}</div>
+            <ul className="flex flex-wrap gap-2">
+              {data.access.map((grant) => (
+                <li key={grant.scope} className="chip [--chip-h:2.25rem]">
+                  {grant.scope === "all" ? T.allCities : grant.scope} ·{" "}
+                  {fmt(grant.expires_at, locale)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {!memberActive && (
           <Link to="/premium" className="btn-secondary btn-compact mt-4">
             {T.access}
@@ -349,6 +484,24 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
                     {p.stars} {T.stars}
                     {p.status === "refunded" ? " ↩︎" : ""}
                   </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {data.manualOrders.length > 0 && (
+          <div className="mt-4">
+            <div className="text-[13px] text-ink-muted mb-2">{T.manualEvent}</div>
+            <ul className="divide-y divide-line">
+              {data.manualOrders.slice(0, 5).map((order) => (
+                <li
+                  key={order.id}
+                  className="py-2 flex justify-between gap-3 text-[14px] text-ink-2"
+                >
+                  <span>
+                    {order.method.toUpperCase()} · {order.amount}
+                  </span>
+                  <span className="text-ink-muted">{statusLabel(order.status)}</span>
                 </li>
               ))}
             </ul>

@@ -348,6 +348,15 @@ async function hasClubTables(): Promise<boolean> {
   return _clubTables;
 }
 
+/** Optional pieces of the paid catalogue are deployed together, but older
+ * databases may only have the access/payment tables. Keep profile reads
+ * compatible with both shapes while migrations finish in the background. */
+async function hasManualOrdersTable(): Promise<boolean> {
+  const [row] = await sql()<{ ok: boolean }[]>`
+    SELECT to_regclass('public.club_manual_orders') IS NOT NULL AS ok`;
+  return !!row?.ok;
+}
+
 // ---------- events, notes, audit ----------
 
 export async function addEvent(
@@ -1379,7 +1388,81 @@ export type MyProfile = {
   >[];
   payments: ClientPayment[];
   memberUntil: string | null;
+  access: { scope: string; expires_at: string }[];
+  manualOrders: MyManualOrder[];
+  messages: ClientMessage[];
+  pendingReplies: number;
+  activity: MyActivity[];
 };
+
+export type MyManualOrder = {
+  id: string;
+  plan: string;
+  scope: string;
+  method: string;
+  amount: string;
+  status: "pending" | "paid" | "rejected" | "expired";
+  expires_at: string;
+  created_at: string;
+};
+
+export type MyActivity = {
+  id: string;
+  kind: "request" | "message" | "stars_payment" | "manual_payment";
+  created_at: string;
+  label: string;
+  detail: string;
+  status: string | null;
+  unread: boolean;
+};
+
+/** Build the client-safe activity stream used by the member centre. */
+export function buildMemberActivity(input: {
+  leads: MyProfile["leads"];
+  messages: ClientMessage[];
+  payments: ClientPayment[];
+  manualOrders: MyManualOrder[];
+}): MyActivity[] {
+  const items: MyActivity[] = [
+    ...input.leads.map((lead) => ({
+      id: `lead:${lead.id}`,
+      kind: "request" as const,
+      created_at: lead.created_at,
+      label: lead.profile_name || lead.city || "Запрос",
+      detail: [lead.date, lead.duration].filter(Boolean).join(" · "),
+      status: lead.status,
+      unread: false,
+    })),
+    ...input.messages.map((message) => ({
+      id: `message:${message.id}`,
+      kind: "message" as const,
+      created_at: message.created_at,
+      label: message.direction === "out" ? "Сообщение менеджера" : "Ваше сообщение",
+      detail: message.text || (message.media ? "Медиафайл" : ""),
+      status: message.direction,
+      unread: message.direction === "out" && !message.delivered,
+    })),
+    ...input.payments.map((payment, index) => ({
+      id: `stars:${payment.created_at}:${index}`,
+      kind: "stars_payment" as const,
+      created_at: payment.created_at,
+      label: "Оплата доступа Stars",
+      detail: `${payment.days} дн. · ${payment.stars} Stars`,
+      status: payment.status,
+      unread: false,
+    })),
+    ...input.manualOrders.map((order) => ({
+      id: `manual:${order.id}`,
+      kind: "manual_payment" as const,
+      created_at: order.created_at,
+      label: "Заявка на ручную оплату",
+      detail: `${order.method.toUpperCase()} · ${order.amount}`,
+      status: order.status,
+      unread: false,
+    })),
+  ];
+  return items.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 40);
+}
 
 export async function getMyProfile(u: TgProfile): Promise<MyProfile> {
   const id = await upsertTelegramClient(u, "приложение");
@@ -1391,12 +1474,42 @@ export async function getMyProfile(u: TgProfile): Promise<MyProfile> {
     ORDER BY created_at DESC LIMIT 100`;
   const payments = await paymentsOf(u.id);
   let memberUntil: string | null = null;
+  let access: MyProfile["access"] = [];
+  let manualOrders: MyManualOrder[] = [];
   if (await hasClubTables()) {
     const [m] = await s<{ expires_at: string }[]>`
       SELECT MAX(expires_at) AS expires_at FROM club_access WHERE tg_user_id = ${u.id}`;
     memberUntil = m?.expires_at ?? null;
+    access = await s<MyProfile["access"]>`
+      SELECT scope, expires_at FROM club_access
+      WHERE tg_user_id = ${u.id} AND expires_at > now()
+      ORDER BY (scope = 'all') DESC, expires_at DESC`;
   }
-  return { client, leads, payments, memberUntil };
+  if (await hasManualOrdersTable()) {
+    manualOrders = await s<MyManualOrder[]>`
+      SELECT id::text, plan, scope, method, amount, status, expires_at, created_at
+      FROM club_manual_orders WHERE tg_user_id = ${u.id}
+      ORDER BY created_at DESC LIMIT 20`;
+  }
+  const messages = await s<ClientMessage[]>`
+    SELECT id::text, direction, text, media, author, delivered, created_at
+    FROM client_messages WHERE client_id = ${id}
+    ORDER BY created_at DESC LIMIT 50`;
+  const [pending] = await s<{ count: number }[]>`
+    SELECT COUNT(*)::int AS count FROM client_messages
+    WHERE client_id = ${id} AND direction = 'in' AND read_at IS NULL`;
+  const orderedMessages = messages.reverse();
+  return {
+    client,
+    leads,
+    payments,
+    memberUntil,
+    access,
+    manualOrders,
+    messages: orderedMessages,
+    pendingReplies: pending?.count ?? 0,
+    activity: buildMemberActivity({ leads, messages: orderedMessages, payments, manualOrders }),
+  };
 }
 
 export async function setFavorites(u: TgProfile, ids: string[]): Promise<void> {
