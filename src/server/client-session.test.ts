@@ -1,0 +1,36 @@
+import crypto from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { readSession, signSession, verifyLoginWidget } from "./client-session";
+
+const TOKEN = "123:abc";
+
+function signed(data: Record<string, string | number>) {
+  const check = Object.entries(data)
+    .map(([k, v]) => `${k}=${v}`)
+    .sort()
+    .join("\n");
+  const secret = crypto.createHash("sha256").update(TOKEN).digest();
+  return { ...data, hash: crypto.createHmac("sha256", secret).update(check).digest("hex") };
+}
+
+describe("client session", () => {
+  const now = 1_800_000_000;
+  it("accepts a genuine Login Widget payload and rejects a forged or stale one", () => {
+    const data = signed({ id: 42, first_name: "Анна", username: "anna", auth_date: now - 10 });
+    expect(verifyLoginWidget(data as never, TOKEN, 86400, now)?.id).toBe(42);
+    expect(verifyLoginWidget({ ...data, id: 43 } as never, TOKEN, 86400, now)).toBeNull();
+    expect(verifyLoginWidget(data as never, TOKEN, 86400, now + 2 * 86400)).toBeNull();
+  });
+
+  it("signs a cookie that cannot be altered and expires", () => {
+    const t = signSession({ id: 42, username: "anna" }, TOKEN, now * 1000)!;
+    expect(readSession(t, TOKEN, now * 1000)?.id).toBe(42);
+    const [body, mac] = t.split(".");
+    const forged = Buffer.from(
+      JSON.stringify({ ...JSON.parse(Buffer.from(body, "base64url").toString()), id: 1 }),
+    ).toString("base64url");
+    expect(readSession(`${forged}.${mac}`, TOKEN, now * 1000)).toBeNull();
+    expect(readSession(t, TOKEN, (now + 31 * 86400) * 1000)).toBeNull();
+    expect(readSession(t, "other:token", now * 1000)).toBeNull();
+  });
+});

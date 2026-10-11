@@ -1,0 +1,196 @@
+import { dbAvailable, sql } from "./db";
+import { addEvent, ensureCrmSchema, upsertTelegramClient, type TgProfile } from "./crm";
+
+// Dialog archive: every message between a client and the managers goes
+// through the bot and is stored here, so the conversation stays available in
+// the client card even if someone clears the Telegram chat. Clients are told
+// about it in the privacy terms.
+
+export type StoredMessage = {
+  clientId: string;
+  direction: "in" | "out";
+  text: string;
+  media?: string | null;
+  fileId?: string | null;
+  tgMessageId?: number | null;
+  author?: string | null;
+  delivered?: boolean;
+};
+
+export async function storeMessage(m: StoredMessage): Promise<void> {
+  await ensureCrmSchema();
+  const s = sql();
+  await s`INSERT INTO client_messages ${s({
+    client_id: m.clientId,
+    direction: m.direction,
+    text: m.text.slice(0, 8000),
+    media: m.media ?? null,
+    file_id: m.fileId ?? null,
+    tg_message_id: m.tgMessageId ?? null,
+    author: m.author ?? null,
+    delivered: m.delivered ?? true,
+    // A manager's reply means the conversation has been read.
+    read_at: m.direction === "out" ? new Date() : null,
+  })}`;
+  if (m.direction === "out")
+    await s`UPDATE client_messages SET read_at = now()
+      WHERE client_id = ${m.clientId} AND direction = 'in' AND read_at IS NULL`;
+  else await s`UPDATE clients SET last_seen_at = now() WHERE id = ${m.clientId}`;
+}
+
+/** Store a message the guest sent to the bot; returns their client id. */
+export async function storeIncoming(
+  from: TgProfile,
+  msg: { text: string; media: string | null; fileId: string | null; messageId: number },
+): Promise<string> {
+  const clientId = await upsertTelegramClient(from, "бот");
+  await storeMessage({
+    clientId,
+    direction: "in",
+    text: msg.text,
+    media: msg.media,
+    fileId: msg.fileId,
+    tgMessageId: msg.messageId,
+  });
+  return clientId;
+}
+
+/** Log what the bot itself told a client (confirmations, status updates). Best effort. */
+export async function logBotMessage(
+  tgUserId: number,
+  text: string,
+  delivered = true,
+): Promise<void> {
+  if (!dbAvailable()) return;
+  try {
+    await ensureCrmSchema();
+    const [c] = await sql()<
+      { id: string }[]
+    >`SELECT id FROM clients WHERE tg_user_id = ${tgUserId}`;
+    if (c)
+      await sql()`INSERT INTO client_messages ${sql()({
+        client_id: c.id,
+        direction: "out",
+        text: text.slice(0, 8000),
+        author: "бот",
+        delivered,
+        read_at: new Date(),
+      })}`;
+  } catch (e) {
+    console.error("[dialogs] bot message log failed:", e);
+  }
+}
+
+export async function rememberRelay(adminChatId: number, adminMessageId: number, clientId: string) {
+  await ensureCrmSchema();
+  await sql()`INSERT INTO message_relay ${sql()({
+    admin_chat_id: adminChatId,
+    admin_message_id: adminMessageId,
+    client_id: clientId,
+  })} ON CONFLICT DO NOTHING`;
+}
+
+/** Which client an admin-side relayed message belongs to (for replies). */
+export async function clientForRelay(
+  adminChatId: number,
+  adminMessageId: number,
+): Promise<{ id: string; tg_user_id: number | null; display_name: string } | null> {
+  await ensureCrmSchema();
+  const [r] = await sql()<{ id: string; tg_user_id: number | null; display_name: string }[]>`
+    SELECT c.id, c.tg_user_id, c.display_name FROM message_relay r
+    JOIN clients c ON c.id = r.client_id
+    WHERE r.admin_chat_id = ${adminChatId} AND r.admin_message_id = ${adminMessageId}`;
+  return r ?? null;
+}
+
+export async function clientBrief(clientId: string): Promise<{
+  id: string;
+  tg_user_id: number | null;
+  tg_username: string | null;
+  display_name: string;
+  leads: number;
+  status: string;
+  direct_allowed_at: string | null;
+} | null> {
+  await ensureCrmSchema();
+  const [r] = await sql()<
+    {
+      id: string;
+      tg_user_id: number | null;
+      tg_username: string | null;
+      display_name: string;
+      leads: number;
+      status: string;
+      direct_allowed_at: string | null;
+    }[]
+  >`
+    SELECT c.id, c.tg_user_id, c.tg_username, c.display_name, c.status, c.direct_allowed_at,
+      (SELECT COUNT(*)::int FROM leads WHERE client_id = c.id) AS leads
+    FROM clients c WHERE c.id = ${clientId}`;
+  return r ?? null;
+}
+
+export async function markRead(clientId: string): Promise<void> {
+  await ensureCrmSchema();
+  await sql()`UPDATE client_messages SET read_at = now()
+    WHERE client_id = ${clientId} AND direction = 'in' AND read_at IS NULL`;
+}
+
+/** Whether the guest was told "your message reached the concierge" recently. */
+export async function ackedRecently(clientId: string, hours = 6): Promise<boolean> {
+  const [r] = await sql()<{ n: number }[]>`
+    SELECT COUNT(*)::int AS n FROM client_messages
+    WHERE client_id = ${clientId} AND direction = 'out'
+      AND created_at > now() - make_interval(hours => ${hours}::int)`;
+  return r.n > 0;
+}
+
+export async function allowDirect(clientId: string, by: string): Promise<void> {
+  await ensureCrmSchema();
+  await sql()`UPDATE clients SET direct_allowed_at = now(), direct_allowed_by = ${by} WHERE id = ${clientId}`;
+  await addEvent(clientId, "direct_allowed", "Менеджер разрешил личный диалог", by);
+}
+
+/** Send a text to a client through the Bot API and archive it. */
+export async function sendToClient(
+  clientId: string,
+  text: string,
+  author: string,
+): Promise<{ ok: boolean; reason?: string }> {
+  const c = await clientBrief(clientId);
+  if (!c?.tg_user_id)
+    return { ok: false, reason: "У клиента нет Telegram — написать через бота нельзя" };
+  const token = process.env.BOT_TOKEN?.trim();
+  if (!token) return { ok: false, reason: "BOT_TOKEN не задан" };
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: Number(c.tg_user_id), text }),
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  const ok = !!res?.ok;
+  let messageId: number | null = null;
+  if (ok) {
+    const body = (await res!.json().catch(() => null)) as {
+      result?: { message_id?: number };
+    } | null;
+    messageId = body?.result?.message_id ?? null;
+  }
+  await storeMessage({
+    clientId,
+    direction: "out",
+    text,
+    author,
+    delivered: ok,
+    tgMessageId: messageId,
+  });
+  if (!ok)
+    return {
+      ok: false,
+      reason:
+        res?.status === 403
+          ? "Клиент остановил бота — сообщение сохранено, но не доставлено"
+          : "Telegram не принял сообщение — сохранено, но не доставлено",
+    };
+  return { ok: true };
+}

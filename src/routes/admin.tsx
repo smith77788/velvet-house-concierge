@@ -65,11 +65,13 @@ import {
 } from "@/lib/site-content";
 import { useBackButton, haptic, getInitData, waitForInitData, launchContext } from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
+import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
+import { Contact } from "lucide-react";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
 
-type Tab = "profiles" | "leads" | "stats" | "reviews" | "settings" | "texts";
+type Tab = "clients" | "profiles" | "leads" | "stats" | "reviews" | "settings" | "texts";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -105,7 +107,13 @@ async function resolveAccess(): Promise<AccessView> {
 
 function AdminPage() {
   const nav = useNavigate();
-  const [tab, setTab] = useState<Tab>("profiles");
+  // Opened from the bot's "client card" button: /admin?client=<id>.
+  const [openClient] = useState(() =>
+    typeof window === "undefined"
+      ? null
+      : new URLSearchParams(window.location.search).get("client"),
+  );
+  const [tab, setTab] = useState<Tab>("clients");
   useBackButton(() => nav({ to: "/" }));
 
   const {
@@ -171,8 +179,14 @@ function AdminPage() {
 
         {access.dbReady && <StatsRow />}
 
-        {/* Six tabs: two rows of three on phones, one row from tablet width. */}
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 my-6" role="tablist">
+        {/* Seven tabs: two rows on phones, one row from tablet width. */}
+        <div className="grid grid-cols-4 sm:grid-cols-7 gap-1 my-6" role="tablist">
+          <TabBtn
+            active={tab === "clients"}
+            onClick={() => setTab("clients")}
+            icon={Contact}
+            label="Клиенты"
+          />
           <TabBtn
             active={tab === "profiles"}
             onClick={() => setTab("profiles")}
@@ -211,7 +225,9 @@ function AdminPage() {
           />
         </div>
 
-        {tab === "profiles" ? (
+        {tab === "clients" ? (
+          <ClientsAdmin openId={openClient} />
+        ) : tab === "profiles" ? (
           <ProfilesAdmin />
         ) : tab === "leads" ? (
           <LeadsAdmin />

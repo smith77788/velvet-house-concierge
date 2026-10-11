@@ -73,9 +73,14 @@ export function nextFreeDay(
   return null;
 }
 
+/** Intl locale for dates; Arabic keeps Latin digits to match the day grid. */
+export function dateLocale(locale: string): string {
+  return locale === "ru" ? "ru-RU" : locale === "ar" ? "ar-u-nu-latn" : "en-GB";
+}
+
 /** "14 октября" / "14 October" (with the weekday when asked). */
 export function formatDay(day: string, locale: string, weekday = false): string {
-  return new Date(`${day}T12:00:00Z`).toLocaleDateString(locale === "ru" ? "ru-RU" : "en-GB", {
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString(dateLocale(locale), {
     day: "numeric",
     month: "long",
     ...(weekday ? { weekday: "short" } : {}),
