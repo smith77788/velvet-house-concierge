@@ -149,7 +149,7 @@ export function isTelegram(): boolean {
 }
 
 // Brand ground tone: matches the page so the Telegram header never flashes light.
-const PAPER = "#0e0b09";
+const PAPER = "#13070b";
 
 /** Initialise the WebApp: expand, brand colors. */
 export function initTelegram() {

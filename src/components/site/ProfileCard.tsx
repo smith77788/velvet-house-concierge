@@ -14,10 +14,10 @@ import { Reveal } from "./Reveal";
 // without photos still has rhythm (and SSR/CSR agree). Real portraits replace
 // these 1:1 — the frame ratio never changes, so there is no layout shift.
 const TONES = [
-  ["#2a201a", "#140f0c"], // umber
-  ["#2b1a1c", "#130c0d"], // wine
-  ["#22201c", "#100f0d"], // smoke
-  ["#2a2418", "#13100b"], // brass
+  ["#3a1220", "#16070c"], // crimson
+  ["#2e1030", "#120610"], // plum
+  ["#341018", "#14060a"], // garnet
+  ["#2a0f22", "#10060d"], // aubergine
 ] as const;
 
 const toneFor = (seed: string) => {
@@ -52,7 +52,7 @@ export function PortraitPlaceholder({
     <div
       className="absolute inset-0 grain flex items-center justify-center"
       style={{
-        backgroundImage: `radial-gradient(120% 70% at 50% 18%, rgb(238 229 211 / 0.08), transparent 60%), linear-gradient(172deg, ${a} 0%, ${b} 100%)`,
+        backgroundImage: `radial-gradient(120% 70% at 50% 18%, rgb(243 230 220 / 0.07), transparent 60%), linear-gradient(172deg, ${a} 0%, ${b} 100%)`,
       }}
       aria-hidden={caption ? undefined : true}
     >

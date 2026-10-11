@@ -7,7 +7,7 @@ import { LanguageSwitcher } from "./LanguageSwitcher";
 import { haptic, tg } from "@/lib/telegram";
 
 /** Brand ground tone — mirrored into the Telegram header and browser chrome. */
-const PAPER_HEX = "#0e0b09";
+const PAPER_HEX = "#13070b";
 
 const NAV: { to: string; key: DictKey }[] = [
   { to: "/profiles", key: "nav.catalog" },
@@ -53,8 +53,9 @@ export function TopBar() {
   return (
     <header
       style={{ viewTransitionName: "vh-topbar" }}
-      className={`sticky top-0 z-40 safe-top surface-blur border-b transition-colors duration-500 ${
-        scrolled ? "border-line" : "border-transparent"
+      className={`sticky top-0 z-40 safe-top border-b transition-colors duration-500 ${
+        // Transparent over the page's ambient glow at the top; frosted once scrolled.
+        scrolled ? "surface-blur border-line" : "border-transparent"
       }`}
     >
       <div className="container-page flex items-center justify-between gap-6 h-[var(--topbar-h)]">

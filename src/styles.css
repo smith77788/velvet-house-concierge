@@ -5,10 +5,9 @@
 /*
  * RASPUTIN — design system
  * ---------------------------------------------------------------------------
- * Dark, discreet, private. The palette comes from the house itself: warm
- * near-black rooms, ivory light, aged brass fittings and deep wine velvet.
- * Brass is the single accent for type and interaction; wine is used only as a
- * surface (closing CTA). Nothing neon, nothing glossy.
+ * Dark, intimate, private — a members' lounge after midnight. Burgundy-black
+ * ground lit by low crimson and plum glows, ivory type, gold for accents and
+ * interaction, crimson velvet for feature surfaces.
  *
  * Type: Noto Serif Display (high-contrast display serif, full Cyrillic) +
  * Inter Tight (compact modern grotesk, full Cyrillic). Loaded in __root.tsx.
@@ -45,6 +44,7 @@
   --color-brand-2: var(--brand-2);
   --color-brand-tint: var(--brand-tint);
   --color-wine: var(--wine);
+  --color-plum: var(--plum);
   --color-signal-limited: var(--signal-limited);
   --color-signal-off: var(--signal-off);
 
@@ -92,21 +92,24 @@
   --radius: 2px;
 
   /* Ground & type */
-  --paper: #0e0b09; /* warm near-black */
-  --paper-2: #16110e; /* raised / image ground */
-  --paper-3: #211914; /* deeper tone for placeholders */
-  --ink: #eee5d3; /* ivory */
-  --ink-2: #cdc1ac; /* body copy */
-  --ink-muted: #a39783; /* metadata — 6.8:1 on ground, 6.5:1 on paper-2 (AA) */
-  --line: rgb(238 229 211 / 0.12);
-  --line-strong: rgb(238 229 211 / 0.24);
+  --paper: #13070b; /* burgundy-black */
+  --paper-2: #1d0a10; /* raised / image ground */
+  --paper-3: #2b0f19; /* deeper tone for placeholders */
+  --ink: #f3e6dc; /* warm ivory */
+  --ink-2: #d6c2b8; /* body copy */
+  --ink-muted: #bfa59c; /* metadata — 8.5:1 on ground, 5.2:1 on crimson (AA) */
+  --line: rgb(243 230 220 / 0.12);
+  --line-strong: rgb(243 230 220 / 0.24);
 
-  /* The one accent: aged brass */
-  --brand: #c6a46c;
-  --brand-2: #dbbf8e;
-  --brand-tint: rgb(198 164 108 / 0.12);
-  /* Wine velvet — surfaces only */
-  --wine: #4e161b;
+  /* Accent: gold */
+  --brand: #d1a65e;
+  --brand-2: #e3c084;
+  --brand-tint: rgb(209 166 94 / 0.12);
+  /* Velvet — feature surfaces and ambient glow */
+  --wine: #6b1426; /* crimson */
+  --plum: #4a1238;
+  --glow-crimson: rgb(170 22 55 / 0.45);
+  --glow-plum: rgb(120 28 130 / 0.36);
 
   /* Availability signals — quiet, never neon */
   --signal-limited: #c99a4e;
@@ -121,9 +124,9 @@
   /* shadcn mapping */
   --background: var(--paper);
   --foreground: var(--ink);
-  --card: #130f0c;
+  --card: #1a090e;
   --card-foreground: var(--ink);
-  --popover: #1a1411;
+  --popover: #220c13;
   --popover-foreground: var(--ink);
   --primary: var(--ink);
   --primary-foreground: var(--paper);
@@ -175,6 +178,13 @@
   }
   body {
     background-color: var(--paper);
+    /* Low lounge light: a crimson glow from the top, plum from below. */
+    background-image:
+      radial-gradient(70% 50% at 15% -5%, var(--glow-crimson), transparent 70%),
+      radial-gradient(60% 45% at 100% 105%, var(--glow-plum), transparent 70%);
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+    min-height: 100vh;
     color: var(--ink);
     font-family: var(--font-sans);
     font-size: 16px;
@@ -459,7 +469,7 @@
 
 /* Frosted paper surface for fixed bars */
 @utility surface-blur {
-  background: color-mix(in oklab, var(--paper) 92%, transparent);
+  background: color-mix(in oklab, var(--paper) 78%, transparent);
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
@@ -563,7 +573,7 @@
     background-image: linear-gradient(
       90deg,
       transparent 0%,
-      rgb(238 229 211 / 0.06) 50%,
+      rgb(243 230 220 / 0.06) 50%,
       transparent 100%
     );
     background-size: 200% 100%;

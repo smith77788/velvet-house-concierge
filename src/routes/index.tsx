@@ -239,7 +239,7 @@ function HomePage() {
       {/* Closing CTA                                                         */}
       {/* ------------------------------------------------------------------ */}
       <section className="container-page">
-        <Reveal className="bg-wine text-ink px-6 py-14 md:px-16 md:py-24 grid md:grid-cols-12 gap-8 items-end">
+        <Reveal className="bg-wine bg-[linear-gradient(135deg,var(--wine)_0%,var(--plum)_100%)] text-ink px-6 py-14 md:px-16 md:py-24 grid md:grid-cols-12 gap-8 items-end">
           <div className="md:col-span-8">
             <p className="meta text-brand">{t("home.cta.eyebrow")}</p>
             <h2 className="mt-5 display-md text-ink">{t("home.cta.title")}</h2>
