@@ -170,7 +170,7 @@ export function ProfileCard({
             <PortraitPlaceholder name={profile.name} caption={t("profile.photoSoon")} />
           )}
           {profile.featured && (
-            <span className="absolute top-3 left-3 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
+            <span className="absolute top-3 start-3 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
               {t("home.featured.eyebrow")}
             </span>
           )}
@@ -180,7 +180,7 @@ export function ProfileCard({
           <div className="flex items-baseline justify-between gap-3">
             <Heading className="serif text-[1.375rem] md:text-2xl leading-tight text-ink truncate">
               {profile.name}
-              <span className="ml-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em]">
+              <span className="ms-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em]">
                 {profile.age}
               </span>
             </Heading>

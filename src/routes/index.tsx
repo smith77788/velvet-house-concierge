@@ -3,7 +3,7 @@ import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useMemo } from "react";
 import { filterProfiles, type ProfileRow } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
-import { CITIES, COUNTRIES, cityName } from "@/lib/cities";
+import { CITIES, cityName, countryName } from "@/lib/cities";
 import {
   PortraitPlaceholder,
   ProfileCard,
@@ -15,17 +15,13 @@ import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { haptic } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { localeFromSearch, seo } from "@/lib/site";
+import { SEO_COPY } from "@/lib/locales/seo";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 
 export const Route = createFileRoute("/")({
-  head: () =>
-    seo({
-      title: "RASPUTIN — частное международное агентство сопровождения",
-      description:
-        "Премиальное светское сопровождение и lifestyle-консьерж для приёмов, деловых и культурных событий, поездок. Москва, Санкт-Петербург, города России, Дубай и Абу-Даби.",
-      path: "/",
-    }),
+  head: ({ match }) =>
+    seo({ ...SEO_COPY.home, path: "/", locale: localeFromSearch(match.search) }),
   component: HomePage,
 });
 
@@ -218,10 +214,10 @@ function HomePage() {
                   <span className="meta text-ink-muted">{pad(i + 1)}</span>
                   <span className="min-w-0">
                     <span className="block serif text-[1.75rem] md:text-[2.125rem] leading-[1.1] tracking-[-0.02em] text-ink transition-transform duration-700 ease-[var(--ease-editorial)] group-hover:translate-x-1.5 rtl:group-hover:-translate-x-1.5">
-                      {locale === "ru" ? c.ru : c.en}
+                      {cityName(c.slug, locale)}
                     </span>
                     <span className="mt-1 block meta text-ink-muted">
-                      {locale === "ru" ? COUNTRIES[c.country].ru : COUNTRIES[c.country].en} · {c.timezone}
+                      {countryName(c.country, locale)} · {c.timezone}
                     </span>
                   </span>
                   <ArrowUpRight

@@ -8,18 +8,14 @@ import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { haptic, isTelegram, tg, useBackButton, waitForInitData } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
+import { SEO_COPY } from "@/lib/locales/seo";
 import { createClubInvoice, getClubState, requestClubAccess } from "@/lib/club.server";
 import { useClosedCatalog } from "@/lib/useClosedCatalog";
 
 export const Route = createFileRoute("/premium")({
-  head: () =>
-    seo({
-      title: "Закрытый каталог",
-      description:
-        "Платный раздел RASPUTIN: анкеты ТОП-моделей, медийных личностей и блогеров, которых нет в открытом каталоге. Доступ после оплаты в приложении или через менеджера. 18+.",
-      path: "/premium",
-    }),
+  head: ({ match }) =>
+    seo({ ...SEO_COPY.premium, path: "/premium", locale: localeFromSearch(match.search) }),
   component: PremiumPage,
 });
 
@@ -52,7 +48,7 @@ function PremiumPage() {
   const membership = data?.membership;
   const until =
     membership?.active && membership.expiresAt
-      ? new Date(membership.expiresAt).toLocaleDateString(locale === "ru" ? "ru-RU" : "en-GB")
+      ? new Date(membership.expiresAt).toLocaleDateString(LOCALE_REGISTRY[locale].dateLocale)
       : null;
   const hasAccess = !!closed.data?.access;
   const canBuy = data?.available !== false;
@@ -196,7 +192,7 @@ function PremiumPage() {
                   )}
                 </div>
                 <p className="numeral text-[2.25rem] leading-none text-ink tabular-nums">
-                  {p.stars.toLocaleString(locale === "ru" ? "ru-RU" : "en-GB")}{" "}
+                  {p.stars.toLocaleString(LOCALE_REGISTRY[locale].dateLocale)}{" "}
                   <span aria-hidden="true">⭐</span>
                   <span className="sr-only">Telegram Stars</span>
                 </p>

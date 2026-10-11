@@ -1,25 +1,73 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { getProfile, similarProfiles } from "@/lib/profiles";
+import {
+  PLACEHOLDER_PROFILES,
+  getProfile,
+  similarProfiles,
+  type ProfileRow,
+} from "@/lib/profiles";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
-import { getCity, COUNTRIES, languageLabel } from "@/lib/cities";
+import { getCity, cityName as localCityName, countryName as localCountryName, languageLabel } from "@/lib/cities";
 import { AvailabilityMark, ProfileCard } from "@/components/site/ProfileCard";
 import { ProfileGallery } from "@/components/site/ProfileGallery";
 import { Reveal } from "@/components/site/Reveal";
 import { FavoriteButton, ShareButton } from "@/components/site/ProfileActions";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton, useMainButton, haptic, isTelegram } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { absoluteUrl, breadcrumbs, localeFromSearch, pick, seo } from "@/lib/site";
+import { CRUMB, SEO_COPY } from "@/lib/locales/seo";
+import { fetchCatalog } from "@/lib/catalog.server";
+import { photoSrc } from "@/lib/image";
+
+type ProfileSeo = { name: string; citySlug: string; image: string | null; placeholder: boolean };
+const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 
 export const Route = createFileRoute("/profiles/$id")({
-  head: ({ params }) =>
-    seo({
-      title: "Анкета сопровождения",
-      description:
-        "Анкета сопровождения RASPUTIN. Условия и стоимость — по запросу у консьержа. Сервис доступен только совершеннолетним (18+).",
-      path: `/profiles/${params.id}`,
-    }),
+  // Name, city and photo for the page title and share preview. Read from the
+  // catalogue cache on client navigation; fetched on the server for the first load.
+  loader: async ({ params, context }): Promise<ProfileSeo | null> => {
+    const cached = context.queryClient.getQueryData<ProfileRow[]>(["catalog"]);
+    const list = cached ?? (await fetchCatalog().catch(() => [] as ProfileRow[]));
+    const p = getProfile(list, params.id);
+    if (!p) return null;
+    return {
+      name: p.name,
+      citySlug: p.citySlug,
+      image: p.heroImageUrl ?? p.gallery[0] ?? null,
+      placeholder: PLACEHOLDER_IDS.has(p.id),
+    };
+  },
+  head: ({ params, match, loaderData }) => {
+    const locale = localeFromSearch(match.search);
+    const path = `/profiles/${params.id}`;
+    if (!loaderData) return seo({ ...SEO_COPY.profile, path, locale });
+    const city = localCityName(loaderData.citySlug, locale);
+    const image = loaderData.image
+      ? /^https?:/i.test(loaderData.image)
+        ? loaderData.image
+        : absoluteUrl(photoSrc(loaderData.image, 960))
+      : undefined;
+    return seo({
+      title: `${loaderData.name} · ${city}`,
+      description: SEO_COPY.profile.description,
+      path,
+      locale,
+      image,
+      // Demo profiles shown before the owner adds real ones are not for search.
+      noindex: loaderData.placeholder,
+      jsonLd: [
+        breadcrumbs(
+          [
+            [pick(CRUMB.home, locale), "/"],
+            [pick(CRUMB.profiles, locale), "/profiles"],
+            [loaderData.name, path],
+          ],
+          locale,
+        ),
+      ],
+    });
+  },
   component: ProfileDetail,
 });
 
@@ -65,12 +113,8 @@ function ProfileDetail() {
   }
 
   const city = getCity(profile.citySlug);
-  const cityName = city ? (locale === "ru" ? city.ru : city.en) : profile.citySlug;
-  const countryName = city
-    ? locale === "ru"
-      ? COUNTRIES[city.country].ru
-      : COUNTRIES[city.country].en
-    : "";
+  const cityName = localCityName(profile.citySlug, locale);
+  const countryName = city ? localCountryName(city.country, locale) : "";
   const images =
     profile.gallery.length > 0
       ? profile.gallery
@@ -147,7 +191,7 @@ function ProfileDetail() {
                 name={profile.name}
                 overlay={
                   profile.featured ? (
-                    <span className="pointer-events-none absolute top-4 left-4 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
+                    <span className="pointer-events-none absolute top-4 start-4 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
                       {t("home.featured.eyebrow")}
                     </span>
                   ) : undefined

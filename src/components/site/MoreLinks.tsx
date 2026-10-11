@@ -1,8 +1,9 @@
+import { BRAND } from "@/lib/site";
 import { Link } from "@tanstack/react-router";
 import { Wordmark } from "./Wordmark";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
-import { CITIES } from "@/lib/cities";
+import { CITIES, cityName } from "@/lib/cities";
 import { haptic, isTelegram } from "@/lib/telegram";
 
 /**
@@ -45,7 +46,7 @@ export function MoreLinks() {
               <Wordmark />
             </Link>
             <p className="mt-5 max-w-sm text-[0.9375rem] leading-relaxed text-ink-muted">
-              {locale === "ru" ? brand.taglineRu : brand.taglineEn}
+              {locale === "ru" ? brand.taglineRu : locale === "ar" ? BRAND.taglineAr : brand.taglineEn}
             </p>
             <Link
               to="/contact"
@@ -91,7 +92,7 @@ export function MoreLinks() {
                     onClick={() => haptic.tap()}
                     className={linkCls}
                   >
-                    {locale === "ru" ? c.ru : c.en}
+                    {cityName(c.slug, locale)}
                   </Link>
                 </li>
               ))}
