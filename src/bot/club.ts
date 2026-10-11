@@ -105,6 +105,13 @@ async function cityKeyboard(slug: string): Promise<InlineKeyboard> {
   return kb.text("« Другой город", "club:cities");
 }
 
+function cityText(slug: string): string {
+  return (
+    `<b>🔒 Закрытый каталог · ${esc(scopeLabel(slug))}</b>\n` +
+    "Доступ к закрытым анкетам только этого города. Открывается сразу после оплаты."
+  );
+}
+
 async function statsText(): Promise<string> {
   if (!dbAvailable()) return "БД не подключена: оплаты закрытого каталога не сохраняются.";
   const s = await getClubStats();
@@ -139,8 +146,22 @@ function parseScopeArg(raw: string | undefined): string | undefined {
   return city?.slug;
 }
 
-/** The closed-catalogue offer, also used by the /start premium deep link. */
-export async function sendClubOffer(ctx: Context, webAppUrl: string): Promise<void> {
+/**
+ * The closed-catalogue offer, also used by the deep links t.me/<bot>?start=premium
+ * (all cities) and ?start=premium_<city slug> (straight to that city's prices).
+ */
+export async function sendClubOffer(
+  ctx: Context,
+  webAppUrl: string,
+  scope?: string,
+): Promise<void> {
+  if (scope && scope !== ALL_CITIES && isValidScope(scope)) {
+    await ctx.reply(cityText(scope), {
+      parse_mode: "HTML",
+      reply_markup: await cityKeyboard(scope),
+    });
+    return;
+  }
   await ctx.reply(await clubText(ctx.from?.id), {
     parse_mode: "HTML",
     reply_markup: await clubKeyboard(webAppUrl),
@@ -302,11 +323,10 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     if (!isValidScope(slug)) return ctx.answerCallbackQuery({ text: "Город не найден." });
     await ctx.answerCallbackQuery();
     await ctx
-      .editMessageText(
-        `<b>🔒 Закрытый каталог · ${esc(scopeLabel(slug))}</b>\n` +
-          "Доступ к закрытым анкетам только этого города.",
-        { parse_mode: "HTML", reply_markup: await cityKeyboard(slug) },
-      )
+      .editMessageText(cityText(slug), {
+        parse_mode: "HTML",
+        reply_markup: await cityKeyboard(slug),
+      })
       .catch(() => {});
   });
 

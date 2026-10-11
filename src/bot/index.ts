@@ -293,8 +293,10 @@ export function startBot(): void {
         ),
       });
     }
-    // Closed catalogue offer: t.me/<bot>?start=premium.
-    if (String(ctx.match ?? "") === "premium") await sendClubOffer(ctx, WEBAPP_URL);
+    // Closed catalogue offer: t.me/<bot>?start=premium;
+    // ?start=premium_<city slug> opens that city's prices.
+    const premium = /^premium(?:_([a-z][a-z-]{0,40}))?$/.exec(String(ctx.match ?? ""));
+    if (premium) await sendClubOffer(ctx, WEBAPP_URL, premium[1]);
   });
 
   // Admin panel: an INLINE Web App button. Mini Apps opened from a reply-keyboard

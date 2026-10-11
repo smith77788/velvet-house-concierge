@@ -504,20 +504,17 @@ export function accessRequestText(
 
 /** Approve buttons for the requested scope, plus "all cities" when one city was asked. */
 export function accessRequestKeyboard(userId: number, scope: AccessScope = ALL_CITIES) {
-  const b = (text: string, data: string) => ({ text, callback_data: data });
+  const b = (text: string, data: string) => [{ text, callback_data: data }];
+  // One button per row: two per row get cut off on phones.
   const rows = [];
   if (scope !== ALL_CITIES) {
     const city = scopeLabel(scope);
-    rows.push([
-      b(`✅ ${city} · 30 дн.`, `club:grant:${userId}:30:${scope}`),
-      b(`✅ ${city} · год`, `club:grant:${userId}:365:${scope}`),
-    ]);
+    rows.push(b(`✅ ${city} · 30 дней`, `club:grant:${userId}:30:${scope}`));
+    rows.push(b(`✅ ${city} · 12 месяцев`, `club:grant:${userId}:365:${scope}`));
   }
-  rows.push([
-    b("✅ Все города · 30 дн.", `club:grant:${userId}:30:all`),
-    b("✅ Все города · год", `club:grant:${userId}:365:all`),
-  ]);
-  rows.push([b("✖ Отказать", `club:deny:${userId}`)]);
+  rows.push(b("✅ Все города · 30 дней", `club:grant:${userId}:30:all`));
+  rows.push(b("✅ Все города · 12 месяцев", `club:grant:${userId}:365:all`));
+  rows.push(b("✖ Отказать", `club:deny:${userId}`));
   return { inline_keyboard: rows };
 }
 

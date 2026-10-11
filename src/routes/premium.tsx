@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock, Star } from "lucide-react";
+import { Check, Lock, Star } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { ProfileCard } from "@/components/site/ProfileCard";
@@ -13,6 +13,7 @@ import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { createClubInvoice, getClubState, requestClubAccess } from "@/lib/club.server";
 import { useClosedCatalog } from "@/lib/useClosedCatalog";
+import { fetchBotUsername } from "@/lib/catalog.server";
 
 export const Route = createFileRoute("/premium")({
   head: ({ match }) =>
@@ -75,10 +76,35 @@ function PremiumPage() {
   const priceOf = (plan: "month" | "year") =>
     data ? data.prices[scope === ALL ? "all" : "city"][plan] : null;
 
+  // Outside Telegram the buttons open the bot on the same offer instead of a dead end.
+  const { data: botName } = useQuery({
+    queryKey: ["bot-username"],
+    queryFn: () => fetchBotUsername(),
+    staleTime: Infinity,
+  });
+  const openBot = (): boolean => {
+    if (!botName) return false;
+    const start = scope === ALL ? "premium" : `premium_${scope}`;
+    window.open(`https://t.me/${botName}?start=${start}`, "_blank", "noopener");
+    return true;
+  };
+
+  // "≈ 1 000 ⭐ a month · save 33%" under the yearly plan, from the live prices.
+  const yearSaving = (() => {
+    const m = priceOf("month");
+    const y = priceOf("year");
+    if (!m || !y) return null;
+    const pct = Math.round((1 - y / (12 * m)) * 100);
+    if (pct < 5) return null;
+    return t("premium.plan.save")
+      .replace("{perMonth}", Math.round(y / 12).toLocaleString(LOCALE_REGISTRY[locale].dateLocale))
+      .replace("{pct}", String(pct));
+  })();
+
   const askManager = async () => {
     haptic.tap();
     if (!isTelegram()) {
-      setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+      if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
       return;
     }
     setAskState("busy");
@@ -100,7 +126,7 @@ function PremiumPage() {
     setNotice(null);
     const w = tg();
     if (!w?.openInvoice) {
-      setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+      if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
       return;
     }
     setBusy(plan);
@@ -300,7 +326,7 @@ function PremiumPage() {
                     </p>
                     {p.id === "year" && (
                       <p className="mt-1 text-[13px] text-ink-muted">
-                        {t("premium.plan.yearNote")}
+                        {yearSaving ? yearSaving : t("premium.plan.yearNote")}
                       </p>
                     )}
                   </div>
@@ -328,7 +354,27 @@ function PremiumPage() {
             })}
           </ul>
 
-          <div className="mt-6 max-w-3xl">
+          <ul className="mt-8 max-w-3xl grid sm:grid-cols-2 gap-x-8 gap-y-3 text-[0.9375rem] text-ink-2">
+            {(
+              [
+                "premium.trust.instant",
+                "premium.trust.private",
+                "premium.trust.stars",
+                "premium.trust.refund",
+              ] as const
+            ).map((k) => (
+              <li key={k} className="flex gap-2.5">
+                <Check
+                  className="w-4 h-4 mt-1 shrink-0 text-brand"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span>{t(k)}</span>
+              </li>
+            ))}
+          </ul>
+
+          <div className="mt-8 max-w-3xl">
             <button
               type="button"
               className="btn-secondary"
