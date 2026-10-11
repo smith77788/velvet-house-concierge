@@ -1,0 +1,260 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { InlineKeyboard, type Bot } from "grammy";
+import { adminIds } from "@/server/telegram-auth";
+import { dbAvailable } from "@/server/db";
+import { escapeHtml as esc } from "@/server/inquiry";
+import {
+  ackedRecently,
+  allowDirect,
+  clientBrief,
+  clientForRelay,
+  logBotMessage,
+  rememberRelay,
+  storeIncoming,
+  storeMessage,
+} from "@/server/dialogs";
+import { takeDueTasks } from "@/server/crm";
+
+// Client ⇄ manager conversation through the bot. A guest writes to the bot,
+// every admin gets the message with a header saying who it is from, and an
+// admin answers simply by replying to it: the bot copies the answer to the
+// guest. Nobody is handed a personal contact until a manager taps "Allow a
+// private chat". Everything is stored in the dialog archive (see dialogs.ts).
+
+type RelayOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
+
+/** Text, media kind and file id of a message (for the archive). */
+export function describeMessage(m: any): {
+  text: string;
+  media: string | null;
+  fileId: string | null;
+} {
+  const text = m.text ?? m.caption ?? "";
+  if (m.photo?.length) return { text, media: "фото", fileId: m.photo[m.photo.length - 1].file_id };
+  if (m.video) return { text, media: "видео", fileId: m.video.file_id };
+  if (m.voice) return { text, media: "голосовое", fileId: m.voice.file_id };
+  if (m.video_note) return { text, media: "видеосообщение", fileId: m.video_note.file_id };
+  if (m.audio) return { text, media: "аудио", fileId: m.audio.file_id };
+  if (m.document)
+    return { text, media: `файл ${m.document.file_name ?? ""}`.trim(), fileId: m.document.file_id };
+  if (m.sticker) return { text: m.sticker.emoji ?? "", media: "стикер", fileId: m.sticker.file_id };
+  if (m.animation) return { text, media: "GIF", fileId: m.animation.file_id };
+  if (m.location)
+    return {
+      text: `${m.location.latitude}, ${m.location.longitude}`,
+      media: "геопозиция",
+      fileId: null,
+    };
+  if (m.contact)
+    return {
+      text: [m.contact.first_name, m.contact.last_name, m.contact.phone_number]
+        .filter(Boolean)
+        .join(" "),
+      media: "контакт",
+      fileId: null,
+    };
+  return { text, media: text ? null : "сообщение", fileId: null };
+}
+
+const ACK = {
+  ru: "✦ Сообщение передано консьержу. Ответ придёт сюда, в этот чат.",
+  en: "✦ Your message has been passed to the concierge. The reply will arrive here, in this chat.",
+};
+
+function adminKeyboard(clientId: string, webAppUrl: string, directAllowed: boolean) {
+  const kb = new InlineKeyboard();
+  if (webAppUrl) kb.webApp("Карточка клиента", `${webAppUrl}/admin?client=${clientId}`);
+  if (!directAllowed) kb.text("Разрешить личный диалог", `dlg:allow:${clientId}`);
+  return kb.inline_keyboard.length ? kb : undefined;
+}
+
+export function registerRelay(bot: Bot, opts: RelayOptions): void {
+  // Admin answers a relayed message by replying to it.
+  bot.on("message", async (ctx: any, next) => {
+    const from = ctx.from;
+    const replyTo = ctx.message?.reply_to_message;
+    if (!opts.isAdmin(from?.id) || ctx.chat?.type !== "private" || !replyTo || !dbAvailable())
+      return next();
+    const client = await clientForRelay(ctx.chat.id, replyTo.message_id);
+    if (!client) return next();
+    if (!client.tg_user_id) {
+      await ctx.reply("У этого клиента нет Telegram — ответить через бота нельзя.");
+      return;
+    }
+    const who = from.username ? `@${from.username}` : from.first_name || "менеджер";
+    const info = describeMessage(ctx.message);
+    let ok = true;
+    let sentId: number | null = null;
+    try {
+      const sent = await ctx.api.copyMessage(
+        Number(client.tg_user_id),
+        ctx.chat.id,
+        ctx.message.message_id,
+      );
+      sentId = sent.message_id;
+    } catch (e) {
+      ok = false;
+      console.warn("[relay] reply to client failed:", (e as Error).message);
+    }
+    await storeMessage({
+      clientId: client.id,
+      direction: "out",
+      text: info.text,
+      media: info.media,
+      fileId: info.fileId,
+      tgMessageId: sentId,
+      author: who,
+      delivered: ok,
+    });
+    if (ok) {
+      await ctx.api
+        .setMessageReaction(ctx.chat.id, ctx.message.message_id, [{ type: "emoji", emoji: "👍" }])
+        .catch(() => ctx.reply("✅ Отправлено клиенту."));
+      // Other admins see that someone answered.
+      for (const id of adminIds()) {
+        if (id === from.id) continue;
+        await ctx.api
+          .sendMessage(
+            id,
+            `↪️ ${esc(who)} ответил(а) клиенту <b>${esc(client.display_name || "без имени")}</b>:\n${esc(info.text || `[${info.media}]`)}`,
+            { parse_mode: "HTML" },
+          )
+          .catch(() => {});
+      }
+    } else {
+      await ctx.reply("⚠️ Не доставлено: клиент остановил бота. Ответ сохранён в карточке.");
+    }
+  });
+
+  // Guest → managers.
+  bot.on("message", async (ctx: any, next) => {
+    const m = ctx.message;
+    const from = ctx.from;
+    if (
+      !from ||
+      from.is_bot ||
+      ctx.chat?.type !== "private" ||
+      opts.isAdmin(from.id) ||
+      (m.text ?? "").startsWith("/") ||
+      m.web_app_data ||
+      m.successful_payment ||
+      m.forward_origin?.type === "channel"
+    )
+      return next();
+    if (!dbAvailable()) return next();
+
+    const info = describeMessage(m);
+    let clientId: string;
+    try {
+      clientId = await storeIncoming(from, { ...info, messageId: m.message_id });
+    } catch (e) {
+      console.error("[relay] storing guest message failed:", e);
+      return next();
+    }
+    const brief = await clientBrief(clientId);
+    const name = brief?.display_name || from.first_name || "гость";
+    const header =
+      `💬 <b>${esc(name)}</b>` +
+      (from.username ? ` @${esc(from.username)}` : "") +
+      ` · <code>${from.id}</code>` +
+      (brief?.leads ? ` · заявок: ${brief.leads}` : "") +
+      "\n<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>";
+    const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief?.direct_allowed_at);
+
+    for (const adminId of adminIds()) {
+      try {
+        if (m.text) {
+          const sent = await ctx.api.sendMessage(adminId, `${header}\n\n${esc(m.text)}`, {
+            parse_mode: "HTML",
+            reply_markup: kb,
+          });
+          await rememberRelay(adminId, sent.message_id, clientId);
+        } else {
+          const head = await ctx.api.sendMessage(adminId, header, {
+            parse_mode: "HTML",
+            reply_markup: kb,
+          });
+          await rememberRelay(adminId, head.message_id, clientId);
+          const copy = await ctx.api.copyMessage(adminId, ctx.chat.id, m.message_id);
+          await rememberRelay(adminId, copy.message_id, clientId);
+        }
+      } catch (e) {
+        console.warn(`[relay] delivering to admin ${adminId} failed:`, (e as Error).message);
+      }
+    }
+
+    if (!(await ackedRecently(clientId))) {
+      const text = (from.language_code ?? "ru").startsWith("ru") ? ACK.ru : ACK.en;
+      try {
+        await ctx.reply(text);
+        await logBotMessage(from.id, text);
+      } catch {
+        /* guest may have blocked the bot meanwhile */
+      }
+    }
+  });
+
+  // A manager lets the guest move to a private chat.
+  bot.callbackQuery(/^dlg:allow:([0-9a-f-]{36})$/, async (ctx: any) => {
+    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const clientId = ctx.match[1];
+    const c = await clientBrief(clientId);
+    if (!c?.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
+    const who = ctx.from.username ? `@${ctx.from.username}` : ctx.from.first_name || "менеджер";
+    const link = ctx.from.username
+      ? `https://t.me/${ctx.from.username}`
+      : `tg://user?id=${ctx.from.id}`;
+    const text =
+      `✦ Консьерж ${ctx.from.first_name ?? ""} готов продолжить с вами в личном чате: ${link}`.replace(
+        /\s+:/,
+        ":",
+      );
+    try {
+      await ctx.api.sendMessage(Number(c.tg_user_id), text);
+      await allowDirect(clientId, who);
+      await storeMessage({ clientId, direction: "out", text, author: who });
+      await ctx.answerCallbackQuery({ text: "Клиенту отправлена ссылка на личный чат." });
+      await ctx
+        .editMessageReplyMarkup({
+          reply_markup: adminKeyboard(clientId, opts.webAppUrl, true),
+        })
+        .catch(() => {});
+    } catch (e) {
+      console.warn("[relay] allow direct failed:", (e as Error).message);
+      await ctx.answerCallbackQuery({ text: "Не удалось написать клиенту (остановил бота?)." });
+    }
+  });
+}
+
+let reminderTimer: ReturnType<typeof setInterval> | undefined;
+
+/** Every minute: remind managers about client tasks whose time has come. */
+export function startTaskReminders(bot: Bot, webAppUrl: string): void {
+  if (reminderTimer || !dbAvailable()) return;
+  const tick = async () => {
+    try {
+      for (const t of await takeDueTasks()) {
+        const to = t.assignee_id ? [Number(t.assignee_id)] : adminIds();
+        const name = t.display_name || (t.tg_username ? `@${t.tg_username}` : "клиент");
+        const kb = webAppUrl
+          ? new InlineKeyboard().webApp(
+              "Карточка клиента",
+              `${webAppUrl}/admin?client=${t.client_id}`,
+            )
+          : undefined;
+        for (const id of to) {
+          await bot.api
+            .sendMessage(id, `⏰ <b>Напоминание</b> · ${esc(name)}\n${esc(t.text)}`, {
+              parse_mode: "HTML",
+              reply_markup: kb,
+            })
+            .catch((e) => console.warn("[tasks] reminder failed:", (e as Error).message));
+        }
+      }
+    } catch (e) {
+      console.error("[tasks] reminder sweep failed:", e);
+    }
+  };
+  reminderTimer = setInterval(() => void tick(), 60_000);
+  reminderTimer.unref?.();
+}

@@ -32,6 +32,9 @@ import {
 import { deletePhotoFiles } from "@/server/uploads";
 import { announceProfile } from "@/server/channel";
 import { getBotStatus, markStatus, recordBotError } from "./status";
+import { eraseClient, findClientIdByTg, trackTelegram, audit } from "@/server/crm";
+import { notifyAdmins } from "@/server/inquiry";
+import { registerRelay, startTaskReminders } from "./relay";
 import { isConflict, pollingRetryDelay } from "./polling";
 import { reportError } from "@/server/alerts";
 
@@ -168,6 +171,90 @@ export function startBot(): void {
         `${isAdmin(ctx.from?.id) ? " (admin)" : ""}: ${kind}`,
     );
     await next();
+  });
+
+  // Client base: remember who writes to the bot (their public Telegram
+  // profile and when). Admins are not clients. Never blocks the reply.
+  bot.use(async (ctx, next) => {
+    const from = ctx.from;
+    if (from && !from.is_bot && ctx.chat?.type === "private" && !isAdmin(from.id) && ctx.message) {
+      const text = ctx.message.text ?? "";
+      if (text.startsWith("/start")) {
+        const param = String(text.split(/\s+/)[1] ?? "").slice(0, 64) || null;
+        void trackTelegram(from, "bot_start", { startParam: param });
+      }
+    }
+    await next();
+  });
+
+  // A guest stopped (blocked) the bot or allowed it again.
+  bot.on("my_chat_member", async (ctx) => {
+    const upd = ctx.myChatMember;
+    if (upd.chat.type !== "private" || isAdmin(upd.from.id)) return;
+    const st = upd.new_chat_member.status;
+    if (st === "kicked") await trackTelegram(upd.from, "bot_blocked");
+    else if (st === "member") await trackTelegram(upd.from, "bot_unblocked");
+  });
+
+  // Personal data: any guest can see where to manage it and erase it.
+  bot.command(["profile", "me"], async (ctx) => {
+    const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
+    if (!WEBAPP_URL) {
+      await ctx.reply(ru ? "Приложение пока недоступно." : "The app is not available yet.");
+      return;
+    }
+    await replyWithWebAppFallback(
+      ctx,
+      ru
+        ? "Ваш профиль: заявки, сохранённые анкеты, доступ, оплаты и настройки."
+        : "Your profile: requests, saved profiles, access, payments and settings.",
+      {
+        reply_markup: new InlineKeyboard().webApp(
+          ru ? "✦ Мой профиль" : "✦ My profile",
+          `${WEBAPP_URL}/me`,
+        ),
+      },
+    );
+  });
+
+  bot.command("forget", async (ctx) => {
+    const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
+    await ctx.reply(
+      ru
+        ? "Удалить все ваши данные у нас: профиль, заявки и историю? Это нельзя отменить."
+        : "Delete all your data with us: profile, requests and history? This cannot be undone.",
+      {
+        reply_markup: new InlineKeyboard()
+          .text(ru ? "Да, удалить" : "Yes, delete", "forget:yes")
+          .text(ru ? "Отмена" : "Cancel", "forget:no"),
+      },
+    );
+  });
+
+  bot.callbackQuery(/^forget:(yes|no)$/, async (ctx) => {
+    const ru = (ctx.from.language_code ?? "ru").startsWith("ru");
+    if (ctx.match[1] === "no") {
+      await ctx.answerCallbackQuery();
+      await ctx.editMessageText(ru ? "Ничего не удалено." : "Nothing was deleted.").catch(() => {});
+      return;
+    }
+    let leads = 0;
+    if (dbAvailable()) {
+      const id = await findClientIdByTg(ctx.from.id);
+      if (id) leads = await eraseClient(id);
+      await audit(ctx.from, "client_self_erase", `tg ${ctx.from.id}, заявок удалено: ${leads}`);
+    }
+    await ctx.answerCallbackQuery();
+    await ctx
+      .editMessageText(
+        ru
+          ? "Готово: ваш профиль, заявки и история удалены."
+          : "Done: your profile, requests and history have been deleted.",
+      )
+      .catch(() => {});
+    await notifyAdmins(
+      `🗑 Клиент удалил свои данные по запросу (Telegram ID <code>${ctx.from.id}</code>, заявок: ${leads}).`,
+    );
   });
 
   // Paid self-placement by models and agencies. First, so its deep links
@@ -344,6 +431,11 @@ export function startBot(): void {
     await ctx.reply(`✅ ${key} = ${esc(value)}`);
   });
 
+  // Client ⇄ manager conversation through the bot (admin replies and guest
+  // messages); before the menu so a reply to a relayed message is never taken
+  // as menu input.
+  registerRelay(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+  startTaskReminders(bot, WEBAPP_URL);
   // Button menu first: its pending-input handler must see admin text before intake.
   registerAdminMenu(bot, menuOptions);
   // Forwarded channel posts / photos / albums → profile preview → publish.
@@ -352,7 +444,8 @@ export function startBot(): void {
   // Paid private catalogue (Telegram Stars): /premium, invoices, payments, refunds.
   registerClub(bot, { isAdmin, webAppUrl: WEBAPP_URL });
 
-  // Plain text from non-admins gets a polite pointer to the Mini App.
+  // Without a database there is no dialog archive: plain text from non-admins
+  // gets a polite pointer to the Mini App instead of being relayed.
   bot.on("message:text", async (ctx, next) => {
     if (ctx.message.text?.startsWith("/")) return next();
     if (!isAdmin(ctx.from?.id)) await ctx.reply(NON_ADMIN_HINT);
@@ -374,8 +467,8 @@ export function startBot(): void {
       await ctx.answerCallbackQuery({ text: "Заявка не найдена (удалена?)." });
       return;
     }
-    await changeLeadStatus(id, status as LeadStatus);
     const who = ctx.from.username ? "@" + ctx.from.username : ctx.from.first_name;
+    await changeLeadStatus(id, status as LeadStatus, who);
     await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[status]}` });
     const msg = ctx.callbackQuery.message;
     const base = (msg && "text" in msg ? msg.text : "") || "";
@@ -460,6 +553,8 @@ async function setCommandMenu(b: Bot): Promise<void> {
       { command: "join", description: "Разместить анкету (модели и агентства)" },
       { command: "my", description: "Мои анкеты" },
       { command: "paysupport", description: "Поддержка по оплате" },
+      { command: "profile", description: "Мой профиль" },
+      { command: "forget", description: "Удалить мои данные" },
     ]);
   } catch (e) {
     console.warn("[bot] setMyCommands failed:", (e as Error).message);
