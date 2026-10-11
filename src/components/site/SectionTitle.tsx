@@ -31,7 +31,12 @@ export function SectionTitle({
 }) {
   const Heading = as;
   const centered = align === "center";
-  const titleClass = size === "xl" ? "display-lg" : size === "lg" ? "display-md" : "display-sm md:text-[2.25rem] md:leading-[1.08]";
+  const titleClass =
+    size === "xl"
+      ? "display-lg"
+      : size === "lg"
+        ? "display-md"
+        : "display-sm md:text-[2.25rem] md:leading-[1.08]";
   const isPageHeader = as === "h1";
 
   const meta = (eyebrow || index) && (

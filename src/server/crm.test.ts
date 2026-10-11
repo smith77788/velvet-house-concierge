@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildMemberActivity,
   contactParts,
   mapHeader,
   normPhone,
@@ -9,6 +10,47 @@ import {
 } from "./crm";
 
 describe("crm helpers", () => {
+  it("builds a bounded member activity stream across CRM and payments", () => {
+    const activity = buildMemberActivity({
+      leads: [
+        {
+          id: "lead-1",
+          profile_name: "Анна",
+          city: "Москва",
+          date: "",
+          duration: "",
+          status: "new",
+          created_at: "2026-01-01T10:00:00.000Z",
+        },
+      ],
+      messages: [
+        {
+          id: "message-1",
+          direction: "out",
+          text: "Добрый день",
+          media: null,
+          author: "@manager",
+          delivered: true,
+          created_at: "2026-01-02T10:00:00.000Z",
+        },
+      ],
+      payments: [
+        {
+          plan: "month",
+          scope: "all",
+          days: 30,
+          stars: 1500,
+          status: "paid",
+          created_at: "2026-01-03T10:00:00.000Z",
+        },
+      ],
+      manualOrders: [],
+    });
+
+    expect(activity.map((item) => item.kind)).toEqual(["stars_payment", "message", "request"]);
+    expect(activity).toHaveLength(3);
+  });
+
   it("normalises contacts", () => {
     expect(normPhone("8 (999) 123-45-67")).toBe("+79991234567");
     expect(normPhone("9991234567")).toBe("+79991234567");

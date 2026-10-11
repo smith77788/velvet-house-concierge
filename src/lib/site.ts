@@ -21,7 +21,7 @@ const CONFIGURED_SITE_URL: string | undefined = normalizeSiteUrl(
   import.meta.env.VITE_SITE_URL as string | undefined,
 );
 
-const PLACEHOLDER_SITE_URL = "https://www.rasputin.example";
+const PLACEHOLDER_SITE_URL = "https://www.trumpcurves.example";
 
 const runtimeEnv = (): Record<string, string | undefined> | undefined =>
   (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
@@ -78,7 +78,10 @@ export const siteVerification = createIsomorphicFn()
   .server((): SiteVerification => {
     const env = runtimeEnv();
     const clean = (v: string | undefined) => v?.trim().replace(/[^A-Za-z0-9_-]/g, "") || undefined;
-    return { google: clean(env?.GOOGLE_SITE_VERIFICATION), yandex: clean(env?.YANDEX_VERIFICATION) };
+    return {
+      google: clean(env?.GOOGLE_SITE_VERIFICATION),
+      yandex: clean(env?.YANDEX_VERIFICATION),
+    };
   })
   .client((): SiteVerification => window.__SITE_VERIFY__ ?? {});
 
@@ -116,6 +119,7 @@ export const SITEMAP_STATIC_ROUTES: SitemapEntry[] = [
   { path: "/cities", changefreq: "weekly", priority: 0.9 },
   { path: "/services", changefreq: "monthly", priority: 0.7 },
   { path: "/premium", changefreq: "monthly", priority: 0.6 },
+  { path: "/partners", changefreq: "monthly", priority: 0.5 },
   { path: "/about", changefreq: "monthly", priority: 0.6 },
   { path: "/faq", changefreq: "monthly", priority: 0.6 },
   { path: "/contact", changefreq: "monthly", priority: 0.6 },
@@ -130,8 +134,8 @@ export const SITEMAP_STATIC_ROUTES: SitemapEntry[] = [
 export const ROBOTS_DISALLOW = ["/admin", "/book/"];
 
 export const BRAND = {
-  name: "RASPUTIN",
-  wordmark: ["RASPUTIN"] as const,
+  name: "TRUMP CURVES",
+  wordmark: ["TRUMP", "CURVES"] as const,
   // Short, factual descriptor. No unverifiable claims (years, awards, counts).
   taglineRu: "Частное международное агентство сопровождения и lifestyle-консьержа.",
   taglineEn: "A private international companionship & lifestyle concierge agency.",
@@ -146,7 +150,7 @@ export const BRAND = {
 export const CONTACTS = {
   telegram: "", // e.g. "https://t.me/username"
   whatsapp: "", // e.g. "https://wa.me/00000000000"
-  email: "", // e.g. "concierge@rasputin.example"
+  email: "", // e.g. "concierge@trumpcurves.example"
   phone: "", // e.g. "+000 00 000 00 00"
   hours: "10:00 – 22:00", // working hours displayed to clients
 } as const;
@@ -181,8 +185,26 @@ export type LocaleMeta = {
 };
 
 export const LOCALE_REGISTRY: Record<LocaleCode, LocaleMeta> = {
-  ru: { code: "ru", label: "RU", nativeName: "Русский", dir: "ltr", htmlLang: "ru", ogLocale: "ru_RU", dateLocale: "ru-RU", enabled: true },
-  en: { code: "en", label: "EN", nativeName: "English", dir: "ltr", htmlLang: "en", ogLocale: "en_US", dateLocale: "en-GB", enabled: true },
+  ru: {
+    code: "ru",
+    label: "RU",
+    nativeName: "Русский",
+    dir: "ltr",
+    htmlLang: "ru",
+    ogLocale: "ru_RU",
+    dateLocale: "ru-RU",
+    enabled: true,
+  },
+  en: {
+    code: "en",
+    label: "EN",
+    nativeName: "English",
+    dir: "ltr",
+    htmlLang: "en",
+    ogLocale: "en_US",
+    dateLocale: "en-GB",
+    enabled: true,
+  },
   ar: {
     code: "ar",
     label: "AR",
@@ -280,9 +302,11 @@ export function seo({
 }: SeoInput) {
   const t = pick(title, locale);
   const desc = pick(description, locale);
-  const fullTitle = t.includes(BRAND.name) ? t : `${t} — ${BRAND.name}`;
+  const fullTitle = t.toLocaleUpperCase().includes(BRAND.name.toLocaleUpperCase())
+    ? t
+    : `${t} — ${BRAND.name}`;
   const url = localeUrl(path, locale);
-  const ogImage = image ?? absoluteUrl("/og.jpg");
+  const ogImage = image ?? absoluteUrl("/brand/trump-curves-lockup.png");
 
   const meta: Array<Record<string, string>> = [
     { title: fullTitle },

@@ -4,7 +4,7 @@ import { registerProfileIntake } from "./intake";
 import { registerClub, sendClubOffer } from "./club";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
-import { LISTING_PRICE_KEYS } from "@/server/listings";
+import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { adminIds } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
@@ -24,6 +24,7 @@ import {
   clientText,
   deliverInquiry,
   escapeHtml as esc,
+  formatNewBotUser,
   inquirySchema,
   leadKeyboard,
   clientChatUrl,
@@ -181,7 +182,9 @@ export function startBot(): void {
       const text = ctx.message.text ?? "";
       if (text.startsWith("/start")) {
         const param = String(text.split(/\s+/)[1] ?? "").slice(0, 64) || null;
-        void trackTelegram(from, "bot_start", { startParam: param });
+        void trackTelegram(from, "bot_start", { startParam: param }).then((newBotUser) => {
+          if (newBotUser) void notifyAdmins(formatNewBotUser(from, param));
+        });
       }
     }
     await next();
@@ -264,6 +267,29 @@ export function startBot(): void {
 
   bot.command("start", async (ctx) => {
     const admin = isAdmin(ctx.from?.id);
+    const manualOrder = /^manual_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
+    if (manualOrder) {
+      const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
+      await ctx.reply(
+        ru
+          ? [
+              "💳 <b>Заявка на ручную оплату</b>",
+              `Код заявки: <code>${esc(manualOrder[1])}</code>`,
+              "",
+              "Отправьте сюда чек, скриншот перевода или хэш транзакции одним сообщением и добавьте код заявки. Менеджер проверит перевод и включит доступ.",
+              "Если вы ещё не создали заявку, откройте закрытый каталог в приложении.",
+            ].join("\n")
+          : [
+              "💳 <b>Manual payment request</b>",
+              `Request code: <code>${esc(manualOrder[1])}</code>`,
+              "",
+              "Send the receipt, transfer screenshot, or transaction hash here in one message together with the request code. A manager will verify it and enable access.",
+              "If you have not created a request yet, open the private catalogue in the app.",
+            ].join("\n"),
+        { parse_mode: "HTML" },
+      );
+      return;
+    }
     const text = [
       `<b>${BRAND.name}</b>`,
       "<i>Частное международное агентство сопровождения.</i>",
@@ -273,6 +299,7 @@ export function startBot(): void {
         ? "Каталог и частный запрос — в приложении, кнопка ниже."
         : "Приложение подключается…",
       admin ? `\n<b>Админ:</b> всё управление — кнопкой «${MENU_BUTTON}» внизу.` : "",
+      admin ? "" : "\nВы модель или агентство? Разместить анкету: /join",
     ]
       .filter(Boolean)
       .join("\n");
@@ -380,6 +407,8 @@ export function startBot(): void {
     return "Скрыто из каталога.";
   });
   adminAction("show", async (id) => {
+    const blocked = await publishBlocker(id);
+    if (blocked) return esc(blocked);
     await updateProfile(id, { status: "published" });
     void announceProfile(id);
     return "Опубликовано.";

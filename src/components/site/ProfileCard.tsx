@@ -8,6 +8,7 @@ import { haptic } from "@/lib/telegram";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 import { Reveal } from "./Reveal";
 import { FavoriteButton } from "./ProfileActions";
+import { publicTrustLabel } from "@/lib/trust-policy";
 
 /* -------------------------------------------------------------------------- */
 /* Placeholder imagery                                                         */
@@ -122,12 +123,16 @@ export function ProfileCardSkeleton() {
   );
 }
 
+/** How the catalogue lays cards out (see the view switch on /profiles). */
+export type CardLayout = "grid" | "large" | "list";
+
 export function ProfileCard({
   profile,
   index = 0,
   priority = false,
   sizes = "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50vw",
   headingLevel = "h3",
+  layout = "grid",
 }: {
   profile: ProfileRow;
   index?: number;
@@ -136,76 +141,96 @@ export function ProfileCard({
   sizes?: string;
   /** Card title level: h2 where the grid sits directly under the page h1. */
   headingLevel?: "h2" | "h3";
+  /** grid: compact portrait card · large: big portrait with intro · list: row with thumbnail. */
+  layout?: CardLayout;
 }) {
   const Heading = headingLevel;
   const { t, locale } = useI18n();
   const city = cityLabel(profile.citySlug, locale);
   const eager = priority || index < 2;
+  const list = layout === "list";
+  const large = layout === "large";
   const langs = profile.languages
-    .slice(0, 3)
+    .slice(0, list || large ? 4 : 3)
     .map((l) => languageLabel(l, locale))
     .join(", ");
+  const imgSizes = list ? "(min-width: 640px) 160px, 112px" : sizes;
 
   return (
-    <Reveal delay={Math.min((index % 4) * 0.06, 0.24)} y={14} className="relative">
+    <Reveal
+      delay={Math.min((index % 4) * 0.06, 0.24)}
+      y={14}
+      className={`relative ${list ? "border-b border-line" : ""}`}
+    >
       <Link
         to="/profiles/$id"
         params={{ id: profile.id }}
         onClick={() => haptic.tap()}
-        className="group block focus-visible:outline-offset-4"
+        className={`group focus-visible:outline-offset-4 ${list ? "flex gap-4 sm:gap-6 py-4 sm:py-5 pe-12" : "block"}`}
       >
-        <div className={`frame aspect-[3/4] ${profile.heroImageUrl ? "frame-inset frame-hover" : ""}`}>
+        <div
+          className={`frame ${large ? "aspect-[4/5]" : "aspect-[3/4]"} ${list ? "w-28 sm:w-40 shrink-0" : ""} ${profile.heroImageUrl ? `frame-inset frame-hover ${list ? "[--frame-inset:0.375rem]" : ""}` : ""}`}
+        >
           {profile.heroImageUrl ? (
             <img
-              src={photoSrc(profile.heroImageUrl, 480)}
+              src={photoSrc(profile.heroImageUrl, large ? 960 : 480)}
               srcSet={photoSrcSet(profile.heroImageUrl)}
               alt=""
               loading={eager ? "eager" : "lazy"}
               fetchPriority={priority ? "high" : "auto"}
               decoding="async"
-              sizes={sizes}
+              sizes={imgSizes}
               width={600}
               height={800}
               className="absolute inset-0 w-full h-full object-cover img-zoom group-hover:scale-[1.03]"
             />
           ) : (
-            <PortraitPlaceholder name={profile.name} caption={t("profile.photoSoon")} />
+            <PortraitPlaceholder
+              name={profile.name}
+              size={list ? "sm" : large ? "lg" : "md"}
+              caption={list ? undefined : t("profile.photoSoon")}
+            />
           )}
-          {profile.top ? (
-            <span className="absolute top-5 start-5 z-[3] badge-gold border-transparent bg-[image:var(--gold-metal)] text-paper">
-              {t("profile.top")}
+          {profile.trustStatus !== "unverified" && (
+            <span
+              className={`absolute z-[3] badge-gold bg-paper/90 text-ink border-transparent ${list ? "bottom-2 start-2 max-sm:hidden" : "bottom-5 start-5"}`}
+            >
+              {publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
             </span>
-          ) : (
-            profile.featured && (
-              <span className="absolute top-5 start-5 z-[3] badge-gold max-sm:px-2 max-sm:py-2">
-                <span className="w-1.5 h-1.5 rotate-45 bg-brand sm:hidden" aria-hidden="true" />
-                {/* Narrow two-column phone cards: a gold mark only, the word stays for screen readers. */}
-                <span className="max-sm:sr-only">{t("home.featured.eyebrow")}</span>
-              </span>
-            )
           )}
         </div>
 
-        <div className="pt-3.5">
-          <div className="flex items-baseline justify-between gap-3">
-            <Heading className="serif text-[1.375rem] md:text-2xl leading-tight text-ink truncate transition-colors duration-700 group-hover:text-brand-2">
-              {profile.closed && (
-                <Lock
-                  className="inline w-3.5 h-3.5 me-1.5 text-brand align-[0.05em]"
-                  strokeWidth={1.5}
-                  aria-label={t("premium.badge")}
-                />
-              )}
-              {profile.name}
-              <span className="ms-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em]">
-                {profile.age}
-              </span>
-            </Heading>
-          </div>
-          <p className="mt-1 text-[13px] text-ink-muted truncate">
+        <div
+          className={
+            list ? "min-w-0 flex-1 flex flex-col justify-center" : large ? "pt-4" : "pt-3.5"
+          }
+        >
+          <Heading
+            className={`serif leading-tight text-ink truncate transition-colors duration-700 group-hover:text-brand-2 ${large ? "text-[1.75rem] md:text-[2rem]" : list ? "text-[1.5rem] md:text-[1.75rem]" : "text-[1.375rem] md:text-2xl"}`}
+          >
+            {profile.closed && (
+              <Lock
+                className="inline w-3.5 h-3.5 me-1.5 text-brand align-[0.05em]"
+                strokeWidth={1.5}
+                aria-label={t("premium.badge")}
+              />
+            )}
+            {profile.name}
+            <span className="ms-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em]">
+              {profile.age}
+            </span>
+          </Heading>
+          <p className={`mt-1 text-[13px] text-ink-muted ${list ? "line-clamp-2" : "truncate"}`}>
             {city}
-            {langs && <span className="hidden sm:inline"> · {langs}</span>}
+            {langs && <span className={list || large ? "" : "hidden sm:inline"}> · {langs}</span>}
           </p>
+          {(large || list) && profile.shortIntro && (
+            <p
+              className={`serif italic font-light text-ink-2 ${large ? "mt-2.5 text-[1.0625rem] leading-snug line-clamp-2" : "mt-2 text-[0.9375rem] leading-snug line-clamp-2 max-sm:hidden"}`}
+            >
+              {profile.shortIntro}
+            </p>
+          )}
           <p className="mt-1.5 text-[12px] text-ink-2 flex flex-wrap items-center gap-x-3 gap-y-1">
             <AvailabilityMark value={profile.availability} />
             {profile.travelAvailable && (
@@ -215,7 +240,11 @@ export function ProfileCard({
         </div>
       </Link>
       {/* Outside the link: a button may not be nested inside an <a>. */}
-      <FavoriteButton id={profile.id} variant="overlay" className="absolute top-4 end-4 z-[3]" />
+      <FavoriteButton
+        id={profile.id}
+        variant="overlay"
+        className={`absolute z-[3] ${list ? "top-1/2 -translate-y-1/2 end-0" : "top-4 end-4"}`}
+      />
     </Reveal>
   );
 }

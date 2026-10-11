@@ -35,6 +35,8 @@ import {
 import { recordBotError } from "./status";
 import { announceProfile, channelChatId } from "@/server/channel";
 import { isTopNow } from "@/lib/profile-top";
+import { LISTING_PRODUCTS, publishBlocker } from "@/server/listings";
+import { PRODUCT_LABEL } from "@/server/listing-actions";
 import { AVAILABILITY_RU } from "@/lib/profile-format";
 
 // Button-driven admin menu: everything an admin does in the bot (profiles,
@@ -63,11 +65,21 @@ const SETTING_GROUPS = {
       "Откуда бот принимает пересланные анкеты и куда публикует новые. " +
       "Для публикации добавьте бота администратором информационного канала.",
   },
+  p: {
+    title: "Цены размещения анкет",
+    note:
+      "Сколько звёзд платят модели и агентства за показ анкеты и место в топе. " +
+      "Целое число; пустое значение — цена по умолчанию.",
+  },
 } as const;
 type SettingGroup = keyof typeof SETTING_GROUPS;
 
 const SETTING_KEYS: Record<string, { label: string; hint: string; group: SettingGroup }> = {
-  telegram: { label: "Telegram", hint: "логин менеджера, например @rasputin_manager", group: "c" },
+  telegram: {
+    label: "Telegram",
+    hint: "логин менеджера, например @trumpcurves_manager",
+    group: "c",
+  },
   whatsapp: {
     label: "WhatsApp",
     hint: "номер в международном формате, например +971501234567",
@@ -89,6 +101,16 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
     hint: "@username канала, куда публиковать новые анкеты; «-» — не публиковать",
     group: "o",
   },
+  ...Object.fromEntries(
+    LISTING_PRODUCTS.map((p) => [
+      `listing_price_${p.id}`,
+      {
+        label: PRODUCT_LABEL[p.id],
+        hint: `число звёзд, по умолчанию ${p.defaultStars}`,
+        group: "p" as const,
+      },
+    ]),
+  ),
 };
 
 /** What a typed value is for: a setting row, then which screen to return to. */
@@ -147,7 +169,10 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
     .text("📊 Состояние бота", "m:status")
     .text("❓ Как добавить анкету", "m:howto")
     .row()
-    .text("🔒 Закрытый каталог: оплаты", "club:stats");
+    .text("🔒 Закрытый каталог: оплаты", "club:stats")
+    .row()
+    .text("💫 Размещение анкет", "ls:menu")
+    .text("💲 Цены размещения", "m:st:p");
   if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
   return { text: lines.join("\n"), kb };
 }
@@ -539,6 +564,8 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         if (!p) return ctx.answerCallbackQuery({ text: "Анкета не найдена.", show_alert: true });
         if (m[1] === "v") {
           const status = p.status === "published" ? "draft" : "published";
+          const blocked = status === "published" ? await publishBlocker(p.id) : null;
+          if (blocked) return ctx.answerCallbackQuery({ text: blocked, show_alert: true });
           await updateProfile(p.id, { status });
           if (status === "published") void announceProfile(p.id);
           await ctx.answerCallbackQuery({
@@ -647,7 +674,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[m[1]]}` });
         return show(ctx, await leadScreen(m[2]), true);
       }
-      if ((m = action.match(/^st(?::([cbo]))?$/))) {
+      if ((m = action.match(/^st(?::([cbop]))?$/))) {
         await ctx.answerCallbackQuery();
         return show(ctx, await settingsScreen((m[1] as SettingGroup) ?? "c"), true);
       }

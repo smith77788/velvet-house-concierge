@@ -50,7 +50,7 @@ export const ru = {
   "home.scroll": "Прокрутить",
   "home.featured.eyebrow": "Избранное",
   "home.featured.title": "Избранные анкеты",
-  "home.why.eyebrow": "Почему RASPUTIN",
+  "home.why.eyebrow": "Почему Trump Curves",
   "home.why.title": "Внимание к деталям на уровне частного клуба.",
   "home.why.lede":
     "Каждое обращение ведётся лично: подбор, согласование деталей и логистика — внимательно, по чёткому регламенту и с уважением к вашему времени.",
@@ -69,6 +69,36 @@ export const ru = {
   "home.cta.title": "Готовы обсудить детали?",
   "home.cta.lede": "Оставьте частный запрос — консьерж свяжется с вами по выбранному каналу.",
 
+  // Telegram Mini App shell
+  "app.greeting": "Добрый вечер",
+  "app.member": "Частный участник",
+  "app.brand.kicker": "Частный доступ",
+  "app.online": "На связи",
+  "app.hero.title": "Личный",
+  "app.hero.titleEmphasis": "консьерж.",
+  "app.hero.desc": "Подберём сопровождение под твой вечер и возьмём организацию на себя.",
+  "app.hero.cta": "Оставить частный запрос",
+  "app.quick.title": "Быстрый доступ",
+  "app.quick.all": "Все услуги",
+  "app.quick.catalog": "Каталог",
+  "app.quick.catalogNote": "Избранные анкеты",
+  "app.quick.cities": "Города",
+  "app.quick.citiesNote": "Россия · ОАЭ",
+  "app.quick.formats": "Форматы",
+  "app.quick.formatsNote": "Под любой повод",
+  "app.quick.private": "Private Club",
+  "app.quick.privateNote": "Закрытый доступ",
+  "app.recommended": "Рекомендуем тебе",
+  "app.allProfiles": "Весь каталог",
+  "app.event.eyebrow": "Персональный консьерж",
+  "app.event.title": "Организуем твой идеальный вечер.",
+  "app.event.response": "Ответим в Telegram за 5 минут",
+  "app.locations": "Выбери направление",
+  "app.allCities": "Все города",
+  "app.trust.private": "Конфиденциальность по умолчанию",
+  "app.trust.telegram": "Личная связь в Telegram",
+  "app.catalogEmpty": "Рекомендации появятся, когда каталог загрузится.",
+
   // catalog
   "catalog.eyebrow": "Каталог",
   "catalog.title": "Каталог анкет",
@@ -79,6 +109,11 @@ export const ru = {
   "catalog.filter.lang": "Любой язык",
   "catalog.filter.avail": "Любой статус",
   "catalog.filters": "Фильтры",
+  "catalog.sort.label": "Порядок",
+  "catalog.sort.recommended": "Для вас",
+  "catalog.sort.catalog": "В каталоге",
+  "catalog.sort.note":
+    "Порядок рассчитан по вашему городу, языку, сохранённым анкетам, прошлым запросам и актуальной доступности. Только ваши данные — без внешних сервисов.",
   "catalog.empty.title": "Ничего не найдено",
   "catalog.empty.lede": "Измените фильтры или свяжитесь с консьержем — подберём индивидуально.",
   "catalog.placeholder.note":
@@ -126,9 +161,9 @@ export const ru = {
 
   // about
   "about.eyebrow": "О компании",
-  "about.title": "О RASPUTIN",
+  "about.title": "О Trump Curves",
   "about.lede":
-    "RASPUTIN — частное агентство премиального сопровождения и lifestyle-консьержа. Мы делаем ставку на вкус, тактичность и надёжную организацию.",
+    "Trump Curves — частное агентство премиального сопровождения и lifestyle-консьержа. Мы делаем ставку на вкус, тактичность и надёжную организацию.",
   "about.principles": "Принципы",
   "about.p1.title": "Приватность",
   "about.p1.desc": "Минимум данных, защищённые каналы, уважение к личным границам.",
@@ -233,6 +268,11 @@ export const ru = {
   "catalog.resetAll": "Сбросить всё",
   "catalog.removeFilter": "Убрать фильтр",
   "catalog.activeFilters": "Активные фильтры",
+  "catalog.view": "Вид каталога",
+  "catalog.view.grid": "Сетка",
+  "catalog.view.large": "Крупно",
+  "catalog.view.list": "Список",
+  "catalog.view.rail": "Лента",
   "profile.noPhoto": "Фотографии появятся позже",
   "profile.photo": "Фото",
   "profile.of": "из",
@@ -303,7 +343,8 @@ export const ru = {
   "premium.plan.year": "12 месяцев",
   "premium.plan.yearNote": "Выгоднее помесячной оплаты",
   "premium.plan.save": "≈ {perMonth} ⭐ в месяц · выгода {pct}%",
-  "premium.trust.private": "Анонимно: модели и другие гости не видят, кто смотрит закрытый каталог.",
+  "premium.trust.private":
+    "Анонимно: модели и другие гости не видят, кто смотрит закрытый каталог.",
   "premium.trust.stars": "Оплата в Telegram Stars: данные карты сайту не передаются.",
   "premium.trust.refund": "Звёзды можно вернуть, если доступом ещё не пользовались: /paysupport.",
   "premium.trust.instant": "Доступ открывается сразу после оплаты, без ожидания менеджера.",
@@ -332,7 +373,19 @@ export const ru = {
   "premium.profilesShort": "анк.",
   "premium.badge": "Закрытый каталог",
   "premium.terms":
-    "Только 18+. Оплата открывает просмотр анкет закрытого каталога на выбранный срок и не является оплатой встреч или каких-либо услуг моделей. Условия встречи согласовываются с консьержем отдельно. Срок продлевается с даты окончания текущего. Поддержка по оплате и возвраты: команда /paysupport в боте.",
+    "Только 18+. Оплата в Stars или переводом в рублях/криптовалюте открывает просмотр анкет закрытого каталога на выбранный срок и не является оплатой встреч или каких-либо услуг моделей. Для перевода менеджер проверяет оплату вручную. Условия встречи согласовываются с консьержем отдельно. Срок продлевается с даты окончания текущего. Поддержка по оплате и возвраты: команда /paysupport в боте.",
+  "premium.manual.title": "Оплата через менеджера",
+  "premium.manual.rub": "Рубли",
+  "premium.manual.crypto": "Криптовалюта",
+  "premium.manual.pending":
+    "Заявка создана. Переведите сумму по реквизитам и отправьте чек или хэш менеджеру в боте.",
+  "premium.manual.details": "Реквизиты для оплаты",
+  "premium.manual.order": "Заявка",
+  "premium.manual.sendProof":
+    "После перевода отправьте чек/хэш транзакции менеджеру. Доступ откроется после проверки.",
+  "premium.manual.openBot": "Открыть чат менеджера",
+  "premium.manual.error": "Не удалось создать заявку на оплату. Попробуйте позже.",
+  "premium.manual.notConfigured": "Этот способ оплаты пока не настроен.",
   // favourites & sharing
   "fav.add": "Сохранить анкету",
   "fav.remove": "Убрать из сохранённых",
@@ -352,6 +405,9 @@ export const ru = {
   "cal.clear": "Сбросить дату",
   "cal.nextFree": "Ближайшая свободная дата",
   "cal.busyWarn": "На эту дату анкета уже занята. Менеджер предложит ближайший свободный день.",
+  "trust.reply": "Менеджер отвечает в среднем за",
+  "trust.free": "Запрос бесплатный и ни к чему не обязывает",
+  "trust.private": "Ваши данные видят только менеджеры агентства",
 } as const;
 
 export type DictKey = keyof typeof ru;

@@ -59,6 +59,7 @@ export function AgeGate() {
   };
 
   const leave = () => {
+    haptic.tap();
     const w = tg();
     if (w) w.close();
     else window.location.href = "https://www.google.com";
@@ -128,7 +129,10 @@ export function AgeGate() {
               <div className="container-narrow pb-[calc(2rem+env(safe-area-inset-bottom))]">
                 <Link
                   to="/legal"
-                  onClick={() => setShow(false)}
+                  onClick={() => {
+                    haptic.tap();
+                    setShow(false);
+                  }}
                   className="meta text-ink-muted hover:text-ink transition-colors"
                 >
                   {t("nav.legal")}
@@ -157,6 +161,7 @@ export function AgeGate() {
                 {t("cookie.lede")}{" "}
                 <Link
                   to="/legal"
+                  onClick={() => haptic.tap()}
                   className="underline underline-offset-2 decoration-line-strong hover:decoration-ink"
                 >
                   {t("legal.privacy")}

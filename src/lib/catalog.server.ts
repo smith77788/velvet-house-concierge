@@ -12,6 +12,7 @@ import {
   type DBProfile,
   type DBPhoto,
 } from "@/server/db";
+import { listPublicTrust, type PublicTrust } from "@/server/trust";
 
 // A stored photo is either a local file on the Railway volume (served at
 // /uploads/<name>) or an absolute URL added manually from the admin panel.
@@ -22,6 +23,7 @@ export function mapProfile(
   p: DBProfile,
   photos: DBPhoto[],
   url: (fileName: string) => string = uploadUrl,
+  trust: PublicTrust = { status: "unverified", role: null },
 ): ProfileRow {
   const gallery = photos
     .filter((ph) => ph.profile_id === p.id)
@@ -44,6 +46,8 @@ export function mapProfile(
     heroImageUrl: gallery[0] ?? null,
     gallery,
     ...(p.private ? { closed: true } : {}),
+    trustStatus: trust.status,
+    trustRole: trust.role,
   };
 }
 
@@ -55,7 +59,8 @@ export const fetchCatalog = createServerFn({ method: "GET" }).handler(
       const profiles = await listProfiles({ onlyPublished: true });
       if (profiles.length === 0) return PLACEHOLDER_PROFILES;
       const photos = await listPhotosFor(profiles.map((p) => p.id));
-      return profiles.map((p) => mapProfile(p, photos));
+      const trust = await listPublicTrust(profiles.map((p) => p.id));
+      return profiles.map((p) => mapProfile(p, photos, uploadUrl, trust.get(p.id)));
     } catch (e) {
       console.error("fetchCatalog failed:", e);
       return PLACEHOLDER_PROFILES;

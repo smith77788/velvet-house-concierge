@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   allowSubmission,
   deliverInquiry,
+  formatNewBotUser,
   formatInquiry,
   inquirySchema,
   leadKeyboard,
   clientChatUrl,
+  MAX_TRACKED_SUBMISSION_KEYS,
 } from "./inquiry";
 
 const cb = (b: object) => ("callback_data" in b ? String(b.callback_data) : "");
@@ -40,6 +42,26 @@ describe("formatInquiry", () => {
   });
 });
 
+describe("formatNewBotUser", () => {
+  it("escapes the profile and includes the start source", () => {
+    const text = formatNewBotUser(
+      {
+        id: 42,
+        first_name: "<Анна>",
+        username: "anna_test",
+        language_code: "ru",
+        is_premium: true,
+      },
+      "p_<id>",
+    );
+    expect(text).toContain("Новый пользователь бота");
+    expect(text).toContain("&lt;Анна&gt;");
+    expect(text).toContain("@anna_test");
+    expect(text).toContain("p_&lt;id&gt;");
+    expect(text).not.toContain("<Анна>");
+  });
+});
+
 describe("allowSubmission", () => {
   it("limits bursts per key", () => {
     const t = 1_000_000;
@@ -47,6 +69,17 @@ describe("allowSubmission", () => {
     expect(results).toEqual([true, true, true, true, true, false]);
     expect(allowSubmission("k2", t)).toBe(true);
     expect(allowSubmission("k1", t + 11 * 60 * 1000)).toBe(true);
+  });
+
+  it("evicts old active keys instead of growing without a bound", () => {
+    const t = 2_000_000;
+    const key = "bounded-original";
+    for (let i = 0; i < 5; i++) expect(allowSubmission(key, t)).toBe(true);
+    for (let i = 0; i < MAX_TRACKED_SUBMISSION_KEYS; i++) {
+      expect(allowSubmission(`rotating-${i}`, t)).toBe(true);
+    }
+    // The original key was evicted under pressure, so it starts a fresh window.
+    expect(allowSubmission(key, t)).toBe(true);
   });
 });
 

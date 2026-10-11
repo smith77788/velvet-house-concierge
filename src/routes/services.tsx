@@ -32,7 +32,13 @@ function ServicesPage() {
   return (
     <>
       <section className="container-page pt-8 md:pt-16 pb-14 md:pb-20">
-        <SectionTitle as="h1" size="xl" eyebrow={t("services.eyebrow")} title={t("services.title")} rule={false}>
+        <SectionTitle
+          as="h1"
+          size="xl"
+          eyebrow={t("services.eyebrow")}
+          title={t("services.title")}
+          rule={false}
+        >
           {t("services.lede")}
         </SectionTitle>
       </section>
@@ -52,7 +58,9 @@ function ServicesPage() {
               </span>
               <div>
                 <h2 className="display-sm text-ink">{t(s.title)}</h2>
-                <p className="mt-3 text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">{t(s.desc)}</p>
+                <p className="mt-3 text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">
+                  {t(s.desc)}
+                </p>
               </div>
             </Reveal>
           ))}
@@ -66,7 +74,9 @@ function ServicesPage() {
           <ol className="mt-12 md:mt-16 grid md:grid-cols-3 gap-x-10 gap-y-10">
             {steps.map((s, i) => (
               <Reveal as="li" key={s} delay={i * 0.08} className="border-t border-gold-line pt-6">
-                <span className="numeral text-gold-metal text-[3.5rem] md:text-[4.5rem] leading-none">{i + 1}</span>
+                <span className="numeral text-gold-metal text-[3.5rem] md:text-[4.5rem] leading-none">
+                  {i + 1}
+                </span>
                 <p className="mt-5 text-[1.0625rem] leading-relaxed text-ink-2 max-w-xs">{t(s)}</p>
               </Reveal>
             ))}

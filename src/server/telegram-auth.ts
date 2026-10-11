@@ -33,6 +33,10 @@ export function verifyInitDataDetailed(initData: string, maxAgeSeconds = 86400):
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) return { ok: false, reason: "no_bot_token" };
   if (!initData || !initData.trim()) return { ok: false, reason: "no_init_data" };
+  // Telegram initData is normally only a few KB. Reject oversized input before
+  // URL parsing/HMAC work so public server functions cannot be used as a cheap
+  // CPU/memory amplifier. The route validators use the same practical limit.
+  if (initData.length > 16_384) return { ok: false, reason: "no_init_data" };
 
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");
@@ -58,7 +62,17 @@ export function verifyInitDataDetailed(initData: string, maxAgeSeconds = 86400):
   // Telegram always signs auth_date; data without it cannot be dated, so it is
   // treated as expired rather than valid forever.
   const authDate = Number(params.get("auth_date") || 0);
-  if (!authDate || Date.now() / 1000 - authDate > maxAgeSeconds) {
+  const ageSeconds = Date.now() / 1000 - authDate;
+  // Telegram clients can have a slightly wrong clock, but accepting a payload
+  // from far in the future would make it valid for the entire max-age window
+  // after it actually arrives. Keep the same public failure reason so callers
+  // do not need a new auth error branch.
+  if (
+    !Number.isInteger(authDate) ||
+    authDate <= 0 ||
+    ageSeconds > maxAgeSeconds ||
+    ageSeconds < -300
+  ) {
     return { ok: false, reason: "expired", authDate };
   }
 
@@ -67,7 +81,7 @@ export function verifyInitDataDetailed(initData: string, maxAgeSeconds = 86400):
     // Signed but without a user (e.g. some launch modes) — nothing to authorize.
     if (!userJson) return { ok: false, reason: "no_init_data", authDate };
     const user = JSON.parse(userJson) as TgUser;
-    if (!user || typeof user.id !== "number")
+    if (!user || !Number.isInteger(user.id) || user.id <= 0)
       return { ok: false, reason: "no_init_data", authDate };
     return { ok: true, user, authDate };
   } catch {

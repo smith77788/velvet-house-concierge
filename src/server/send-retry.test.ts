@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { retryDelay, retryInBackground, SendError } from "./send-retry";
+import {
+  MAX_PENDING_RETRIES,
+  resetRetryStateForTest,
+  retryDelay,
+  retryInBackground,
+  SendError,
+} from "./send-retry";
 
 describe("retryDelay", () => {
   it("retries network errors, 5xx and 429, not 400/403", () => {
@@ -13,7 +19,11 @@ describe("retryDelay", () => {
 });
 
 describe("retryInBackground", () => {
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.clearAllTimers();
+    resetRetryStateForTest();
+    vi.useRealTimers();
+  });
 
   it("retries until the send succeeds", async () => {
     vi.useFakeTimers();
@@ -34,5 +44,19 @@ describe("retryInBackground", () => {
     const giveUp = vi.fn();
     retryInBackground(vi.fn(), new SendError("blocked", 403), giveUp);
     expect(giveUp).toHaveBeenCalledOnce();
+  });
+
+  it("bounds queued retries during an outage", () => {
+    vi.useFakeTimers();
+    const giveUp = vi.fn();
+    const send = vi.fn(async () => undefined);
+
+    for (let i = 0; i <= MAX_PENDING_RETRIES; i++) {
+      retryInBackground(send, new SendError("busy", 503), giveUp);
+    }
+
+    expect(send).not.toHaveBeenCalled();
+    expect(giveUp).toHaveBeenCalledOnce();
+    expect(giveUp.mock.calls[0]?.[0]).toEqual(new Error("background retry queue is full"));
   });
 });
