@@ -20,16 +20,29 @@ describe("Telegram WebApp payloads", () => {
     else Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
   });
 
-  it("reads launch data from the query string before the SDK is ready", () => {
+  it("reads launch data from the Telegram hash fallback before initData is ready", () => {
     const raw = "auth_date=1700000000&user=%7B%22id%22%3A42%7D&hash=abc";
     Object.defineProperty(globalThis, "window", {
       configurable: true,
       value: {
-        location: { hash: "", search: `?tgWebAppData=${encodeURIComponent(raw)}` },
+        location: { hash: `#tgWebAppData=${encodeURIComponent(raw)}`, search: "" },
         sessionStorage: { getItem: () => null },
+        Telegram: { WebApp: { platform: "android", initData: "" } },
       },
     });
     expect(getInitData()).toBe(raw);
+  });
+
+  it("does not trust launch fallbacks in an ordinary browser", () => {
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        location: { hash: "#tgWebAppData=stale", search: "?tgWebAppData=stale" },
+        sessionStorage: { getItem: () => "tgWebAppData=stale" },
+        Telegram: undefined,
+      },
+    });
+    expect(getInitData()).toBe("");
   });
 
   it("keeps sendData within Telegram's byte limit for non-ASCII notes", () => {

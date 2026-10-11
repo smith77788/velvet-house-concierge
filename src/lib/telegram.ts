@@ -96,17 +96,21 @@ export function tg(): TelegramWebApp | null {
  * WebApp.initData; as a fallback we read the launch params Telegram puts in
  * the URL hash (#tgWebAppData=…) or that telegram-web-app.js persists in
  * sessionStorage — this covers the SDK executing late or client-side routing
- * having dropped the hash before the SDK parsed it.
+ * having dropped the hash before the SDK parsed it. Query-string data is not
+ * accepted because it can leak through referrers and browser history.
  */
 export function getInitData(): string {
   if (typeof window === "undefined") return "";
-  const fromSdk = tg()?.initData;
+  const webApp = tg();
+  const fromSdk = webApp?.initData;
   if (fromSdk) return fromSdk;
+  // URL/sessionStorage fallbacks are launch plumbing, not a browser login
+  // mechanism. Only trust them when the SDK identifies a real Telegram client;
+  // otherwise a normal page could replay data injected into its URL/storage.
+  if (!webApp || !webApp.platform || webApp.platform === "unknown") return "";
   try {
-    // Telegram normally uses the hash, while some direct-link and embedded
-    // clients expose the same launch payload in the query string. Preserve
-    // the raw signed value from either location until the SDK is ready.
-    for (const source of [window.location.hash, window.location.search]) {
+    // Preserve the raw signed hash value until the SDK is ready.
+    for (const source of [window.location.hash]) {
       const params = source.replace(/^[#?]/, "");
       const v = params ? new URLSearchParams(params).get("tgWebAppData") : null;
       if (v) return v;

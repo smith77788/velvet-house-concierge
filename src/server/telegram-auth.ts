@@ -24,23 +24,60 @@ export type InitDataResult =
   | { ok: true; user: TgUser; authDate: number }
   | { ok: false; reason: InitDataFailure; authDate?: number };
 
+export type InitDataReplayGuard = {
+  /** Return true once for a signed initData value, and false on replay. */
+  consume: (initData: string, expiresAt: number) => boolean;
+};
+
+/**
+ * Small bounded in-process replay guard for one-shot operations. Verification
+ * itself stays reusable because a Mini App legitimately sends the same signed
+ * initData with multiple requests; callers should pass this guard only to an
+ * operation that must be single-use.
+ */
+export function createInitDataReplayGuard(maxEntries = 2048): InitDataReplayGuard {
+  const seen = new Map<string, number>();
+  return {
+    consume(initData, expiresAt) {
+      const now = Date.now() / 1000;
+      for (const [key, until] of seen) if (until <= now) seen.delete(key);
+      if (seen.has(initData)) return false;
+      seen.set(initData, Math.min(expiresAt, now + 86400));
+      while (seen.size > Math.max(1, Math.floor(maxEntries)))
+        seen.delete(seen.keys().next().value!);
+      return true;
+    },
+  };
+}
+
 /**
  * Verify initData signature against BOT_TOKEN and explain the outcome.
  * Never returns or logs the token, the hash or the raw initData.
  * Rejects data older than maxAgeSeconds (default 24h).
  */
-export function verifyInitDataDetailed(initData: string, maxAgeSeconds = 86400): InitDataResult {
+export function verifyInitDataDetailed(
+  initData: string,
+  maxAgeSeconds = 86400,
+  replayGuard?: InitDataReplayGuard,
+): InitDataResult {
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) return { ok: false, reason: "no_bot_token" };
-  if (!initData || !initData.trim()) return { ok: false, reason: "no_init_data" };
+  if (typeof initData !== "string" || !initData.trim())
+    return { ok: false, reason: "no_init_data" };
+  if (!Number.isFinite(maxAgeSeconds) || maxAgeSeconds < 0) return { ok: false, reason: "expired" };
   // Telegram initData is normally only a few KB. Reject oversized input before
   // URL parsing/HMAC work so public server functions cannot be used as a cheap
   // CPU/memory amplifier. The route validators use the same practical limit.
   if (initData.length > 16_384) return { ok: false, reason: "no_init_data" };
 
-  const params = new URLSearchParams(initData);
+  let params: URLSearchParams;
+  try {
+    params = new URLSearchParams(initData);
+  } catch {
+    return { ok: false, reason: "no_init_data" };
+  }
   const hash = params.get("hash");
-  if (!hash) return { ok: false, reason: "no_init_data" };
+  if (!hash || !/^[0-9a-f]{64}$/i.test(hash)) return { ok: false, reason: "no_init_data" };
   params.delete("hash");
 
   // Every field except `hash` (including the newer `signature`) takes part.
@@ -81,8 +118,21 @@ export function verifyInitDataDetailed(initData: string, maxAgeSeconds = 86400):
     // Signed but without a user (e.g. some launch modes) — nothing to authorize.
     if (!userJson) return { ok: false, reason: "no_init_data", authDate };
     const user = JSON.parse(userJson) as TgUser;
-    if (!user || !Number.isInteger(user.id) || user.id <= 0)
+    if (
+      !user ||
+      Array.isArray(user) ||
+      typeof user !== "object" ||
+      !Number.isSafeInteger(user.id) ||
+      user.id <= 0 ||
+      (user.first_name !== undefined && typeof user.first_name !== "string") ||
+      (user.last_name !== undefined && typeof user.last_name !== "string") ||
+      (user.username !== undefined && typeof user.username !== "string") ||
+      (user.language_code !== undefined && typeof user.language_code !== "string")
+    )
       return { ok: false, reason: "no_init_data", authDate };
+    if (replayGuard && !replayGuard.consume(initData, authDate + maxAgeSeconds)) {
+      return { ok: false, reason: "bad_signature", authDate };
+    }
     return { ok: true, user, authDate };
   } catch {
     return { ok: false, reason: "no_init_data", authDate };
