@@ -82,13 +82,50 @@ export async function tellParties(l: ListingRow, text: string, kb?: InlineKb): P
 export async function buyKeyboard(id: string, kind: "place" | "top"): Promise<InlineKb> {
   const prices = await listingPrices();
   return {
-    inline_keyboard: LISTING_PRODUCTS.filter((p) => p.kind === kind).map((p) => [
-      {
-        text: `${PRODUCT_LABEL[p.id]} · ${prices[p.id]} ⭐`,
-        callback_data: `ls:buy:${p.id}:${id}`,
-      },
-    ]),
+    inline_keyboard: [
+      ...LISTING_PRODUCTS.filter((p) => p.kind === kind).map((p) => [
+        {
+          text: `${PRODUCT_LABEL[p.id]} · ${prices[p.id]} ⭐`,
+          callback_data: `ls:buy:${p.id}:${id}`,
+        },
+      ]),
+      // Many partners have no Stars yet: a manager can take payment another way.
+      [{ text: "💬 Оплатить через менеджера", callback_data: `ls:mgr:${kind}:${id}` }],
+    ],
   };
+}
+
+/**
+ * Turn on placement or top by hand after a manager took payment outside
+ * Telegram Stars. Same rules as a Stars payment: only an approved profile
+ * without an urgent report goes live; days add up.
+ */
+export async function grantListing(
+  id: string,
+  kind: "place" | "top",
+  days: number,
+): Promise<Decision> {
+  const l = await getListing(id);
+  if (!l || l.moderation !== "approved")
+    return { ok: false, message: "Анкета не одобрена или удалена." };
+  if (l.moderation_note === "reported") return { ok: false, message: "По анкете открыта жалоба." };
+  const from = (d: Date | null) => (d && new Date(d) > new Date() ? new Date(d) : new Date());
+  if (kind === "place") {
+    const until = new Date(from(l.listed_until).getTime() + days * 86_400_000);
+    await patchListing(id, { listed_until: until, status: "published" });
+    void announceProfile(id);
+    await tellParties(
+      l,
+      `✅ Анкета <b>${esc(l.name)}</b> опубликована до ${fmtDate(until)}.`,
+      openKb(id),
+    );
+    return { ok: true, message: `✅ Опубликовано до ${fmtDate(until)}` };
+  }
+  if (l.status !== "published") return { ok: false, message: "Сначала нужно размещение анкеты." };
+  const until = new Date(from(l.top_until).getTime() + days * 86_400_000);
+  await patchListing(id, { top_until: until, top_at: new Date() });
+  await tellParties(l, `⭐ Анкета <b>${esc(l.name)}</b> в топе до ${fmtDate(until)}.`, openKb(id));
+  return { ok: true, message: `⭐ В топе до ${fmtDate(until)}` };
 }
 
 function openKb(id: string): InlineKb | undefined {
@@ -148,7 +185,8 @@ export async function approveListing(
   if (l.owner_tg_id) {
     await botSend(
       Number(l.owner_tg_id),
-      "Чтобы анкета появилась в каталоге, оплатите размещение:",
+      "Чтобы анкета появилась в каталоге, оплатите размещение. Звёзды можно купить прямо " +
+        "в окне оплаты Telegram (картой, Apple Pay или Google Pay), это занимает минуту:",
       await buyKeyboard(id, "place"),
     );
   }

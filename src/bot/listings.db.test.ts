@@ -350,6 +350,17 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     expect((await getListing(profileId))?.status).toBe("published");
   });
 
+  it("without Stars, a manager takes payment and turns the top on by hand", async () => {
+    const { getListing } = await import("@/server/listings");
+    await press(AGENCY, `ls:mgr:top:${profileId}`);
+    expect(buttons(ADMIN)).toContain(`ls:grant:top:7:${profileId}`);
+    await press(GUEST, `ls:grant:top:7:${profileId}`);
+    const before = (await getListing(profileId))?.top_until;
+    await press(ADMIN, `ls:grant:top:7:${profileId}`);
+    const after = (await getListing(profileId))?.top_until;
+    expect(new Date(after!).getTime() - new Date(before!).getTime()).toBeGreaterThan(6 * 86_400_000);
+  });
+
   it("owners are reminded once before placement and top end", async () => {
     const { sql } = await import("@/server/db");
     const { listingsToRemind } = await import("@/server/listings");

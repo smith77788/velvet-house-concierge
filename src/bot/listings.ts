@@ -18,6 +18,8 @@ import { escapeHtml as esc } from "@/server/inquiry";
 import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import {
   listingsToRemind,
+  profileReach,
+  reachLine,
   LISTING_DESCRIPTION,
   LISTING_PRODUCTS,
   REPORT_REASONS,
@@ -55,6 +57,7 @@ import {
   PRODUCT_LABEL,
   approveListing,
   botSend,
+  grantListing,
   buyKeyboard,
   fmtDate,
   rejectListing,
@@ -258,8 +261,20 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
   const cur = w.editId && NEXT[step] ? currentValue(w, step) : null;
   if (cur) await ctx.reply(`Сейчас: ${cur}`);
   switch (step) {
-    case "kind":
-      await ctx.reply(["<b>Разместить анкету в каталоге RASPUTIN</b>", "", "Кто вы?"].join("\n"), {
+    case "kind": {
+      // Prices up front: a surprise at the payment step loses the partner.
+      const prices = await listingPrices();
+      const text = [
+        "<b>Разместить анкету в каталоге RASPUTIN</b>",
+        "Сайт, приложение в Telegram и канал агентства. Клиенты пишут консьержу, вы получаете заявки.",
+        "",
+        "<b>Стоимость</b>",
+        ...LISTING_PRODUCTS.map((p) => `• ${PRODUCT_LABEL[p.id]}: ${prices[p.id]} ⭐`),
+        "Платить нужно только после одобрения модератором.",
+        "",
+        "Кто вы?",
+      ].join("\n");
+      await ctx.reply(text, {
         parse_mode: "HTML",
         reply_markup: new InlineKeyboard()
           .text("Я модель", "ls:kind:model")
@@ -268,6 +283,7 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
           .text("✖ Отменить", "ls:cancel"),
       });
       return;
+    }
     case "terms":
       await ctx.reply(RULES_TEXT, {
         parse_mode: "HTML",
@@ -586,7 +602,16 @@ async function submit(ctx: Context, w: Wizard): Promise<void> {
       "",
       "После этого анкету проверит модератор. Статус: /my",
     ].join("\n"),
-    { parse_mode: "HTML", link_preview_options: { is_disabled: true } },
+    {
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+      reply_markup: new InlineKeyboard().url(
+        "📤 Отправить ссылку модели",
+        `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(
+          "Подтверди, пожалуйста, согласие на публикацию анкеты в RASPUTIN",
+        )}`,
+      ),
+    },
   );
 }
 
@@ -809,12 +834,7 @@ async function sendModerationCard(ctx: Context, id: string, edited = false): Pro
 }
 
 async function buyKb(id: string, kind: "place" | "top"): Promise<InlineKeyboard> {
-  const prices = await listingPrices();
-  const kb = new InlineKeyboard();
-  for (const p of LISTING_PRODUCTS.filter((x) => x.kind === kind)) {
-    kb.text(`${PRODUCT_LABEL[p.id]} · ${prices[p.id]} ⭐`, `ls:buy:${p.id}:${id}`).row();
-  }
-  return kb;
+  return new InlineKeyboard((await buyKeyboard(id, kind)).inline_keyboard as never);
 }
 
 // ---------- owner's list ----------
@@ -859,7 +879,15 @@ async function sendMyListings(ctx: Context): Promise<void> {
   }
   for (const l of rows) {
     const kb = await listingKb(l, uid);
-    await ctx.reply(listingLine(l), {
+    const lines = [listingLine(l)];
+    if (l.listed_until) {
+      const reach = reachLine(await profileReach(l.id));
+      if (reach) lines.push(reach);
+    }
+    if (l.status === "published" && !(l.top_until && new Date(l.top_until) > new Date())) {
+      lines.push("Хотите больше заявок? В топе анкету видят первой.");
+    }
+    await ctx.reply(lines.join("\n"), {
       parse_mode: "HTML",
       reply_markup: kb.inline_keyboard.length ? kb : undefined,
     });
@@ -1081,6 +1109,49 @@ export function registerListings(bot: Bot, opts: Options): void {
       }
     },
   );
+
+  // No Stars at hand: the partner asks a manager to arrange payment.
+  bot.callbackQuery(/^ls:mgr:(place|top):([0-9a-f-]{36})$/, async (ctx) => {
+    const [, kind, id] = ctx.match as RegExpMatchArray;
+    const l = await getListing(id);
+    if (!l || l.owner_tg_id !== ctx.from.id || l.moderation !== "approved") {
+      return ctx.answerCallbackQuery({ text: "Анкета сейчас недоступна для оплаты." });
+    }
+    const who = ctx.from.username ? "@" + esc(ctx.from.username) : esc(ctx.from.first_name);
+    const days = kind === "place" ? 30 : 7;
+    const kb = new InlineKeyboard()
+      .text(
+        `✅ Оплата получена: ${kind === "place" ? "размещение" : "топ"} ${days} дн.`,
+        `ls:grant:${kind}:${days}:${id}`,
+      )
+      .row()
+      .text(`✅ ${kind === "place" ? "Размещение" : "Топ"} 30 дн.`, `ls:grant:${kind}:30:${id}`);
+    if (ctx.from.username) kb.row().url("✉️ Написать автору", `https://t.me/${ctx.from.username}`);
+    await notifyAdminsText(
+      ctx,
+      [
+        "💬 <b>Оплата размещения через менеджера</b>",
+        `Анкета: ${esc(l.name)}, ${l.age} · ${esc(cityRu(l.city_slug))}`,
+        `Что: ${kind === "place" ? "размещение в каталоге" : "место в топе"}`,
+        `Автор: ${who} (<code>${ctx.from.id}</code>)`,
+        "",
+        "Свяжитесь с автором, примите оплату и нажмите кнопку: анкета включится сразу.",
+      ].join("\n"),
+      kb,
+    );
+    await ctx.answerCallbackQuery({
+      text: "Менеджер получил запрос и напишет вам здесь в Telegram.",
+      show_alert: true,
+    });
+  });
+
+  bot.callbackQuery(/^ls:grant:(place|top):(\d{1,3}):([0-9a-f-]{36})$/, async (ctx) => {
+    if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const [, kind, rawDays, id] = ctx.match as RegExpMatchArray;
+    const res = await grantListing(id, kind as "place" | "top", Number(rawDays));
+    await ctx.answerCallbackQuery({ text: res.message });
+    if (res.ok) await markCard(ctx, res.message);
+  });
 
   bot.callbackQuery("ls:resume", async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -1488,9 +1559,11 @@ function startExpirySweep(bot: Bot): void {
         );
       }
       for (const l of place) {
+        const reach = reachLine(await profileReach(l.id));
         await botSend(
           Number(l.owner_tg_id),
           `⏳ Размещение анкеты <b>${esc(l.name)}</b> заканчивается ${fmt(l.listed_until)}. ` +
+            (reach ? `\n${reach}\n` : "") +
             "Продлите заранее, чтобы анкета не пропала из каталога:",
           await buyKeyboard(l.id, "place"),
         );

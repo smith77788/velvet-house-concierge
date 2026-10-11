@@ -356,6 +356,7 @@ export type ListingPatch = Partial<{
   age_verified_by: number | null;
   listed_until: Date | null;
   top_until: Date | null;
+  top_at: Date | null;
   status: "draft" | "published";
   owner_tg_id: number | null;
   owner_kind: PartnerKind | null;
@@ -634,4 +635,37 @@ export async function listOpenReports(): Promise<OpenReport[]> {
     GROUP BY r.profile_id, p.name, p.age, p.status
     ORDER BY MAX(r.created_at) DESC LIMIT 50`;
   return rows;
+}
+
+export type Reach = { views: number; interested: number; requests: number };
+
+/**
+ * What a placement brought in the last `days`: unique profile views, guests
+ * who asked for terms or opened booking, and requests to the concierge. Counts
+ * only, never who the guests are. Zeroes when analytics is not set up yet.
+ */
+export async function profileReach(profileId: string, days = 30): Promise<Reach> {
+  const s = sql();
+  try {
+    const [e] = await s<{ views: number; interested: number }[]>`
+      SELECT
+        COUNT(DISTINCT visit) FILTER (WHERE kind = 'profile_view')::int AS views,
+        COUNT(DISTINCT visit) FILTER (WHERE kind IN ('price_click', 'book_open'))::int AS interested
+      FROM events
+      WHERE profile_id = ${profileId}
+        AND created_at > now() - make_interval(days => ${days})`;
+    const [l] = await s<{ n: number }[]>`
+      SELECT COUNT(*)::int AS n FROM leads
+      WHERE profile_id = ${profileId}
+        AND created_at > now() - make_interval(days => ${days})`;
+    return { views: e?.views ?? 0, interested: e?.interested ?? 0, requests: l?.n ?? 0 };
+  } catch {
+    return { views: 0, interested: 0, requests: 0 };
+  }
+}
+
+/** "За 30 дней: 120 просмотров · 9 интересовались · 3 запроса" or null when empty. */
+export function reachLine(r: Reach, days = 30): string | null {
+  if (!r.views && !r.interested && !r.requests) return null;
+  return `За ${days} дней: 👁 ${r.views} просмотров · 💬 ${r.interested} интересовались · 📩 ${r.requests} запросов`;
 }
