@@ -373,6 +373,7 @@ export const ru = {
   "premium.manual.order": "Заявка",
   "premium.manual.sendProof":
     "После перевода отправьте чек/хэш транзакции менеджеру. Доступ откроется после проверки.",
+  "premium.manual.openBot": "Открыть чат менеджера",
   "premium.manual.error": "Не удалось создать заявку на оплату. Попробуйте позже.",
   "premium.manual.notConfigured": "Этот способ оплаты пока не настроен.",
   // favourites & sharing

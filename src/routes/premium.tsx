@@ -105,6 +105,15 @@ function PremiumPage() {
     return true;
   };
 
+  const openManager = (): boolean => {
+    if (!botName) return false;
+    const url = `https://t.me/${botName}`;
+    const webApp = tg();
+    if (webApp?.openTelegramLink) webApp.openTelegramLink(url);
+    else window.open(url, "_blank", "noopener");
+    return true;
+  };
+
   // "≈ 1 000 ⭐ a month · save 33%" under the yearly plan, from the live prices.
   const yearSaving = (() => {
     const m = priceOf("month");
@@ -443,6 +452,16 @@ function PremiumPage() {
               </p>
               <p className="mt-3 whitespace-pre-wrap leading-relaxed">{manualOrder.details}</p>
               <p className="mt-3 text-ink-muted">{t("premium.manual.sendProof")}</p>
+              <button
+                type="button"
+                className="btn-secondary mt-4"
+                onClick={() => {
+                  haptic.tap();
+                  if (!openManager()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+                }}
+              >
+                {t("premium.manual.openBot")}
+              </button>
             </div>
           )}
 

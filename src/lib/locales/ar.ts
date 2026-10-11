@@ -330,6 +330,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.manual.order": "الطلب",
   "premium.manual.sendProof":
     "بعد التحويل، أرسل الإيصال أو معرّف المعاملة إلى المدير. يُفتح الوصول بعد التحقق.",
+  "premium.manual.openBot": "فتح محادثة المدير",
   "premium.manual.error": "تعذّر إنشاء طلب الدفع. يرجى المحاولة لاحقًا.",
   "premium.manual.notConfigured": "طريقة الدفع هذه غير مفعّلة بعد.",
   // favourites & sharing
