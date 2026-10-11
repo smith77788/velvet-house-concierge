@@ -277,6 +277,28 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     ]);
   });
 
+  it("approves a manual order once and keeps a multi-city profile open", async () => {
+    const { setSetting } = await import("@/server/db");
+    await setSetting("club_price_rub_city_month", "12 000 ₽");
+    await setSetting("club_payment_rub_details", "СБП: test");
+    const guest = 8050;
+    const order = await club.createManualOrder({
+      userId: guest,
+      username: "manual",
+      plan: club.getPlan("month")!,
+      scope: "abu-dhabi",
+      method: "rub",
+    });
+    expect(order).not.toBeNull();
+
+    const first = await club.approveManualOrder(order!.id, ADMIN);
+    const second = await club.approveManualOrder(order!.id, ADMIN2);
+    expect(first.kind).toBe("approved");
+    expect(second.kind).toBe("already_done");
+    expect(await daysLeft(guest, "abu-dhabi")).toBeCloseTo(30, 1);
+    expect(club.canView(await club.getAccess(guest), ["dubai", "abu-dhabi"])).toBe(true);
+  });
+
   it("revokes with an audit entry and sends no reminders to revoked users", async () => {
     const guest = 9000;
     await club.grantAccess(guest, "all", 2, null, user(ADMIN));

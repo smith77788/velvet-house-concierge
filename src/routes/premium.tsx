@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Check, Lock, Star } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
@@ -41,7 +41,6 @@ const ALL = "all";
 function PremiumPage() {
   const { t, locale } = useI18n();
   const nav = useNavigate();
-  const qc = useQueryClient();
   useBackButton(() => nav({ to: "/" }));
 
   const [inTelegram, setInTelegram] = useState(false);
@@ -70,7 +69,10 @@ function PremiumPage() {
 
   const refresh = () => {
     void refetch();
-    void qc.invalidateQueries({ queryKey: ["closed-catalog"] });
+    // Telegram confirms the invoice before the bot receives successful_payment.
+    // Refresh both the entitlement summary and the catalogue once the bot has
+    // had a chance to persist the grant.
+    void closed.refetch();
   };
 
   const dateFmt = (iso: string) =>

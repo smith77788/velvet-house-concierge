@@ -366,26 +366,37 @@ export async function createManualOrder(input: {
   const amount = manualClubAmount(input.method, input.plan, input.scope, settings);
   const details = manualClubDetails(input.method, settings);
   if (!amount || !details) return null;
-  const s = sql();
-  const [existing] = await s<ManualOrderRow[]>`
-    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
-    FROM club_manual_orders
-    WHERE tg_user_id = ${input.userId} AND plan = ${input.plan.id} AND scope = ${input.scope}
-      AND method = ${input.method} AND status = 'pending' AND expires_at > now()
-    ORDER BY created_at DESC LIMIT 1`;
-  if (existing) return mapManualOrder(existing);
-  const [row] = await s<ManualOrderRow[]>`
-    INSERT INTO club_manual_orders ${s({
-      tg_user_id: input.userId,
-      tg_username: input.username ?? null,
-      plan: input.plan.id,
-      scope: input.scope,
-      method: input.method,
-      amount,
-      details,
-    })}
-    RETURNING id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at`;
-  return row ? mapManualOrder(row) : null;
+  // The Mini App may retry a request while the first one is still in flight.
+  // There is deliberately no schema change here, so serialise the lookup and
+  // insert with the same advisory-lock pattern used for access extensions.
+  return await sql().begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${[
+      "club:manual",
+      input.userId,
+      input.plan.id,
+      input.scope,
+      input.method,
+    ].join(":")}, 0))`;
+    const [existing] = await tx<ManualOrderRow[]>`
+      SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
+      FROM club_manual_orders
+      WHERE tg_user_id = ${input.userId} AND plan = ${input.plan.id} AND scope = ${input.scope}
+        AND method = ${input.method} AND status = 'pending' AND expires_at > now()
+      ORDER BY created_at DESC LIMIT 1`;
+    if (existing) return mapManualOrder(existing);
+    const [row] = await tx<ManualOrderRow[]>`
+      INSERT INTO club_manual_orders ${tx({
+        tg_user_id: input.userId,
+        tg_username: input.username ?? null,
+        plan: input.plan.id,
+        scope: input.scope,
+        method: input.method,
+        amount,
+        details,
+      })}
+      RETURNING id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at`;
+    return row ? mapManualOrder(row) : null;
+  });
 }
 
 export type ManualOrderDecision =
@@ -480,7 +491,14 @@ export async function getAccess(userId: number): Promise<AccessGrant[]> {
 /** Whether these grants open a profile in one or more assigned cities. */
 export function canView(grants: AccessGrant[], citySlug: string | string[]): boolean {
   const cities = Array.isArray(citySlug) ? citySlug : [citySlug];
-  return grants.some((g) => g.scope === ALL_CITIES || cities.includes(g.scope));
+  return grants.some((g) => {
+    // The empty expiry is reserved for the trusted admin override used by the
+    // server-side closed catalogue. User grants always carry an ISO expiry.
+    const active =
+      !g.expiresAt ||
+      (Number.isFinite(Date.parse(g.expiresAt)) && Date.parse(g.expiresAt) > Date.now());
+    return active && (g.scope === ALL_CITIES || cities.includes(g.scope));
+  });
 }
 
 /**

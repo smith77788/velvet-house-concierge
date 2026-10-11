@@ -126,8 +126,7 @@ async function canWatchProfile(
   if (!profile || profile.status !== "published") throw new Error("PROFILE_UNAVAILABLE");
   if (profile.private) {
     const grants: AccessGrant[] = await getAccess(userId);
-    if (!profile.city_slugs.some((city) => canView(grants, city)))
-      throw new Error("ACCESS_REQUIRED");
+    if (!canView(grants, profile.city_slugs)) throw new Error("ACCESS_REQUIRED");
   }
   return profile;
 }
@@ -213,9 +212,7 @@ export async function listAvailabilityWatches(
     GROUP BY w.id, p.id
     ORDER BY w.created_at DESC LIMIT ${safeLimit}`;
   const grants: AccessGrant[] = await getAccess(userId);
-  return rows
-    .filter((row) => !row.private || row.city_slugs.some((city) => canView(grants, city)))
-    .map(mapWatch);
+  return rows.filter((row) => !row.private || canView(grants, row.city_slugs)).map(mapWatch);
 }
 
 export async function cancelAvailabilityWatch(userId: number, id: string): Promise<boolean> {

@@ -188,7 +188,7 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
         : isAdminUser(user)
           ? [{ scope: ALL_CITIES, expiresAt: "" }]
           : await getAccess(user.id);
-      const open = all.filter((p) => dbProfileCitySlugs(p).some((city) => canView(grants, city)));
+      const open = all.filter((p) => canView(grants, dbProfileCitySlugs(p)));
       const locked: Record<string, number> = {};
       for (const p of all) {
         for (const city of dbProfileCitySlugs(p)) {

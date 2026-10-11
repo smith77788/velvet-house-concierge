@@ -5,15 +5,19 @@ import { waitForInitData } from "./telegram";
 import type { ProfileRow } from "./profiles";
 
 /** The closed catalogue for the signed-in Telegram user (empty without access). */
-export function useClosedCatalog(): { data: ClosedCatalog | undefined; isLoading: boolean } {
-  const { data, isLoading } = useQuery({
+export function useClosedCatalog(): {
+  data: ClosedCatalog | undefined;
+  isLoading: boolean;
+  refetch: () => Promise<unknown>;
+} {
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ["closed-catalog"],
     queryFn: async () => fetchClosedCatalog({ data: { initData: await waitForInitData(5000) } }),
     staleTime: 5 * 60_000,
     // Never rendered on the server: closed profiles must not end up in SSR HTML.
     enabled: typeof window !== "undefined",
   });
-  return { data, isLoading };
+  return { data, isLoading, refetch };
 }
 
 /**

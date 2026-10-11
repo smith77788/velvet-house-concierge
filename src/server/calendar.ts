@@ -29,10 +29,7 @@ export function canViewCalendarForProfile(
   if (profile.status !== "published") return false;
   if (!profile.private) return true;
   if (!viewer) return false;
-  return (
-    !!viewer.admin ||
-    (profile.city_slugs ?? [profile.city_slug]).some((city) => canView(grants, city))
-  );
+  return !!viewer.admin || canView(grants, profile.city_slugs ?? [profile.city_slug]);
 }
 
 /**
