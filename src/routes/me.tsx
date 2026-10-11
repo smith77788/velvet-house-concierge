@@ -16,16 +16,16 @@ import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
 import { getInitData, haptic, isTelegram, useBackButton, waitForInitData } from "@/lib/telegram";
-import { BRAND } from "@/lib/site";
+import { BRAND, LOCALE_REGISTRY, localeFromSearch, type LocaleCode } from "@/lib/site";
 
 // "My profile": the client's own view of what we keep about them. In the Mini
 // App identity comes from Telegram automatically; on the website the client
 // signs in with the Telegram Login Widget.
 
 export const Route = createFileRoute("/me")({
-  head: () => ({
+  head: ({ match }) => ({
     meta: [
-      { title: `Мой профиль — ${BRAND.name}` },
+      { title: `${TXT[localeFromSearch(match.search)].title} — ${BRAND.name}` },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),
@@ -157,6 +157,68 @@ const TXT = {
     >,
     since: "With us since",
   },
+  ar: {
+    title: "ملفي",
+    signIn: "سجّل الدخول عبر تيليجرام لترى طلباتك والملفات المحفوظة والإعدادات.",
+    widgetHint:
+      "إذا لم يظهر زر تسجيل الدخول، افتح ملفك في تطبيق تيليجرام: الأمر ‎/profile‎ في البوت.",
+    noDb: "ملفك غير متاح مؤقتًا. يرجى المحاولة لاحقًا.",
+    requests: "طلباتي",
+    noRequests: "لا توجد طلبات بعد.",
+    newRequest: "طلب جديد",
+    saved: "الملفات المحفوظة",
+    noSaved: "لم تحفظ أي شيء بعد.",
+    access: "الكتالوج الخاص",
+    accessActive: "الوصول متاح حتى",
+    accessExpired: "انتهى الوصول",
+    accessNone: "لا يوجد وصول بعد.",
+    payments: "المدفوعات",
+    noPayments: "لا توجد مدفوعات.",
+    stars: "نجمة",
+    days: "يومًا",
+    data: "بياناتي",
+    name: "كيف نناديك",
+    phone: "الهاتف",
+    email: "البريد الإلكتروني",
+    city: "المدينة",
+    contact: "طريقة التواصل المفضلة",
+    about: "رغباتك للكونسيرج",
+    save: "حفظ",
+    saved_ok: "تم الحفظ",
+    settings: "الإعدادات",
+    language: "اللغة",
+    notifyStatus: "أخبرني في البوت بسير طلباتي",
+    notifyNews: "أرسل لي الأخبار والدعوات",
+    logout: "تسجيل الخروج",
+    erase: "حذف حسابي وكل بياناتي",
+    eraseConfirm: "هل تريد حذف ملفك وطلباتك والمحادثة والسجل؟ لا يمكن التراجع عن ذلك.",
+    erased: "تم حذف بياناتك.",
+    status: { new: "تم الاستلام", in_progress: "قيد التنفيذ", closed: "مكتمل" } as Record<
+      string,
+      string
+    >,
+    accessScopes: "الأقسام المفتوحة",
+    allCities: "كل المدن",
+    activity: "آخر النشاطات",
+    messages: "المحادثة مع الكونسيرج",
+    noMessages: "لا توجد محادثة بعد.",
+    pendingReplies: "بانتظار الرد",
+    messagePlaceholder: "اكتب إلى الكونسيرج…",
+    sendMessage: "إرسال الرسالة",
+    messageSent: "تم إرسال الرسالة",
+    messageRateLimit: "رسائل كثيرة. يرجى المحاولة بعد دقيقة.",
+    requestEvent: "طلب",
+    managerMessage: "رسالة من المدير",
+    yourMessage: "رسالتك",
+    starsEvent: "دفع بالنجوم",
+    manualEvent: "طلب دفع يدوي",
+    pending: "قيد المراجعة",
+    paid: "مؤكد",
+    rejected: "مرفوض",
+    expired: "منتهي",
+    replyHint: "سيرى المدير رسالتك ويرد عليك في تيليجرام.",
+    since: "معنا منذ",
+  },
 };
 
 type Signed = Extract<MeState, { signedIn: true }>;
@@ -170,7 +232,7 @@ declare global {
 function MePage() {
   const nav = useNavigate();
   const { locale, t } = useI18n();
-  const T = locale === "ru" ? TXT.ru : TXT.en;
+  const T = TXT[locale];
   useBackButton(() => nav({ to: "/" }));
 
   const me = useQuery({
@@ -267,11 +329,11 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-const fmt = (v: string | null | undefined, locale: string) =>
-  v ? new Date(v).toLocaleDateString(locale === "ru" ? "ru-RU" : "en-GB") : "—";
+const fmt = (v: string | null | undefined, locale: LocaleCode) =>
+  v ? new Date(v).toLocaleDateString(LOCALE_REGISTRY[locale].dateLocale) : "—";
 
-const fmtDateTime = (v: string, locale: string) =>
-  new Date(v).toLocaleString(locale === "ru" ? "ru-RU" : "en-GB", {
+const fmtDateTime = (v: string, locale: LocaleCode) =>
+  new Date(v).toLocaleString(LOCALE_REGISTRY[locale].dateLocale, {
     day: "2-digit",
     month: "short",
     hour: "2-digit",
@@ -633,7 +695,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         <div className="space-y-4">
           <div className="flex items-center gap-3">
             <span className="text-[14px] text-ink-2 w-24">{T.language}</span>
-            {(["ru", "en"] as const).map((l) => (
+            {(["ru", "en", "ar"] as const).map((l) => (
               <button
                 key={l}
                 role="radio"
