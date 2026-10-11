@@ -26,6 +26,12 @@ export type DBProfile = {
   source_message_id: number | null;
   /** Telegram channel the profile was forwarded from (re-forward = update). */
   source_chat_id: number | null;
+  /** When the profile was last raised to the top (newest raise is listed first). */
+  top_at: string | null;
+  /** The profile stays in the top until this moment. */
+  top_until: string | null;
+  /** Post in the info channel announcing this profile (posted once). */
+  channel_message_id: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -155,6 +161,9 @@ export function ensureSchema(): Promise<void> {
       `;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_chat_id BIGINT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS private BOOLEAN NOT NULL DEFAULT false`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_at TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_until TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS channel_message_id BIGINT`;
       await s`CREATE INDEX IF NOT EXISTS idx_photos_profile ON photos(profile_id)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_status ON profiles(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status)`;
@@ -179,7 +188,9 @@ export async function listProfiles(opts: { onlyPublished?: boolean } = {}): Prom
   const rows = opts.onlyPublished
     ? await s<DBProfile[]>`
         SELECT * FROM profiles WHERE status = 'published' AND NOT private
-        ORDER BY featured DESC, created_at DESC`
+        ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
+                 CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
+                 featured DESC, created_at DESC`
     : await s<DBProfile[]>`SELECT * FROM profiles ORDER BY created_at DESC`;
   return rows;
 }
@@ -190,7 +201,9 @@ export async function listPrivateProfiles(): Promise<DBProfile[]> {
   await ensureSchema();
   return await s<DBProfile[]>`
     SELECT * FROM profiles WHERE status = 'published' AND private
-    ORDER BY featured DESC, created_at DESC`;
+    ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
+             CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
+             featured DESC, created_at DESC`;
 }
 
 /** Whether a stored photo file belongs to a closed-catalogue profile. */
@@ -276,6 +289,30 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
   const cols = Object.keys(patch).filter((k) => (EDITABLE as readonly string[]).includes(k));
   if (cols.length === 0) return;
   await s`UPDATE profiles SET ${s(patch as Record<string, unknown>, ...cols)}, updated_at = now() WHERE id = ${id}`;
+}
+
+/**
+ * Raise a profile to the top for `days` (it becomes the first one listed), or
+ * take it out of the top with `days = 0`.
+ */
+export async function setProfileTop(id: string, days: number): Promise<void> {
+  const s = sql();
+  await ensureSchema();
+  if (days > 0) {
+    await s`
+      UPDATE profiles
+      SET top_at = now(), top_until = now() + ${days}::float8 * interval '1 day', updated_at = now()
+      WHERE id = ${id}`;
+  } else {
+    await s`UPDATE profiles SET top_at = NULL, top_until = NULL, updated_at = now() WHERE id = ${id}`;
+  }
+}
+
+/** Remember the channel post announcing a profile, so it is never posted twice. */
+export async function setChannelMessage(id: string, messageId: number): Promise<void> {
+  const s = sql();
+  await ensureSchema();
+  await s`UPDATE profiles SET channel_message_id = ${messageId} WHERE id = ${id}`;
 }
 
 /** A profile previously imported from this channel post, if any. */
