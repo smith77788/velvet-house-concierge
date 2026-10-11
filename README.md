@@ -80,7 +80,7 @@ URL сборки указывается боту как `WEBAPP_URL`.
 ## Резервные копии и ошибки
 
 Раз в сутки сервер отправляет администраторам (`ADMIN_IDS`) в Telegram файл
-`velvet-house-backup-ДАТА.vhb` — копию всей базы, **зашифрованную** паролем из
+`rasputin-backup-ДАТА.vhb` — копию всей базы, **зашифрованную** паролем из
 переменной `BACKUP_PASSWORD` (не короче 12 символов). Без пароля копии не
 отправляются, а админам приходит напоминание. Пароль храните отдельно от
 Telegram: без него копию не открыть, но и посторонний с файлом ничего не прочтёт.
@@ -89,7 +89,7 @@ Telegram: без него копию не открыть, но и посторо
 создались таблицы):
 
 ```bash
-DATABASE_URL=postgres://… BACKUP_PASSWORD=… node scripts/restore-backup.mjs velvet-house-backup-ДАТА.vhb
+DATABASE_URL=postgres://… BACKUP_PASSWORD=… node scripts/restore-backup.mjs rasputin-backup-ДАТА.vhb
 ```
 
 Повторный запуск безопасен: существующие записи пропускаются. Фото лежат на

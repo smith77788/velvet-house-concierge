@@ -21,7 +21,7 @@ const CONFIGURED_SITE_URL: string | undefined = normalizeSiteUrl(
   import.meta.env.VITE_SITE_URL as string | undefined,
 );
 
-const PLACEHOLDER_SITE_URL = "https://www.velvet-house.example";
+const PLACEHOLDER_SITE_URL = "https://www.rasputin.example";
 
 const runtimeEnv = (): Record<string, string | undefined> | undefined =>
   (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
@@ -128,7 +128,7 @@ export const BRAND = {
 export const CONTACTS = {
   telegram: "", // e.g. "https://t.me/username"
   whatsapp: "", // e.g. "https://wa.me/00000000000"
-  email: "", // e.g. "concierge@velvet-house.example"
+  email: "", // e.g. "concierge@rasputin.example"
   phone: "", // e.g. "+000 00 000 00 00"
   hours: "10:00 – 22:00", // working hours displayed to clients
 } as const;

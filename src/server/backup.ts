@@ -22,7 +22,7 @@ const CHECK_EVERY_MS = 60 * 60 * 1000;
 const MAX_BYTES = 49 * 1024 * 1024;
 
 export type Backup = {
-  format: "velvet-house-backup";
+  format: "rasputin-backup";
   version: 1;
   createdAt: string;
   tables: { name: string; rows: Record<string, unknown>[] }[];
@@ -66,7 +66,7 @@ export async function createBackup(): Promise<Backup> {
     refs.map((r) => [r.child, r.parent]),
   );
   const out: Backup = {
-    format: "velvet-house-backup",
+    format: "rasputin-backup",
     version: 1,
     createdAt: new Date().toISOString(),
     tables: [],
@@ -111,7 +111,7 @@ export async function runBackup(): Promise<void> {
   }
   await sendToAdmins(
     file,
-    `velvet-house-backup-${day}.vhb`,
+    `rasputin-backup-${day}.vhb`,
     `Резервная копия базы за ${day} (зашифрована паролем BACKUP_PASSWORD). Сохраните файл. Записей — ${counts}.`,
   );
   await sql()`
