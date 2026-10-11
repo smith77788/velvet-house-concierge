@@ -105,9 +105,10 @@ function PremiumPage() {
     return true;
   };
 
-  const openManager = (): boolean => {
+  const openManager = (orderId?: string): boolean => {
     if (!botName) return false;
-    const url = `https://t.me/${botName}`;
+    const start = orderId ? `?start=manual_${orderId}` : "";
+    const url = `https://t.me/${botName}${start}`;
     const webApp = tg();
     if (webApp?.openTelegramLink) webApp.openTelegramLink(url);
     else window.open(url, "_blank", "noopener");
@@ -457,7 +458,8 @@ function PremiumPage() {
                 className="btn-secondary mt-4"
                 onClick={() => {
                   haptic.tap();
-                  if (!openManager()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+                  if (!openManager(manualOrder.orderId))
+                    setNotice({ tone: "warn", key: "premium.onlyTelegram" });
                 }}
               >
                 {t("premium.manual.openBot")}

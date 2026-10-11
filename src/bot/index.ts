@@ -264,6 +264,29 @@ export function startBot(): void {
 
   bot.command("start", async (ctx) => {
     const admin = isAdmin(ctx.from?.id);
+    const manualOrder = /^manual_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
+    if (manualOrder) {
+      const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
+      await ctx.reply(
+        ru
+          ? [
+              "💳 <b>Заявка на ручную оплату</b>",
+              `Код заявки: <code>${esc(manualOrder[1])}</code>`,
+              "",
+              "Отправьте сюда чек, скриншот перевода или хэш транзакции одним сообщением. Менеджер проверит перевод и включит доступ.",
+              "Если вы ещё не создали заявку, откройте закрытый каталог в приложении.",
+            ].join("\n")
+          : [
+              "💳 <b>Manual payment request</b>",
+              `Request code: <code>${esc(manualOrder[1])}</code>`,
+              "",
+              "Send the receipt, transfer screenshot, or transaction hash here in one message. A manager will verify it and enable access.",
+              "If you have not created a request yet, open the private catalogue in the app.",
+            ].join("\n"),
+        { parse_mode: "HTML" },
+      );
+      return;
+    }
     const text = [
       `<b>${BRAND.name}</b>`,
       "<i>Частное международное агентство сопровождения.</i>",
