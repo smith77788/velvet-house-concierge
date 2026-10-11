@@ -1359,9 +1359,25 @@ export function registerListings(bot: Bot, opts: Options): void {
       if (res.duplicate) return;
       const l = await getListing(payload.profileId);
       const isPlace = payload.product.kind === "place";
+      const until = isPlace ? res.listedUntil : res.topUntil;
+      if (!until) {
+        // The profile was hidden, withdrawn or deleted after checkout: nothing
+        // went live, so a manager decides (usually a refund).
+        await notifyAdminsText(
+          ctx,
+          `❗️ Оплата размещения получена, но НЕ применена: анкета ${esc(l?.name ?? payload.profileId)} ` +
+            `недоступна (скрыта, снята или удалена). Пользователь <code>${from.id}</code>, ` +
+            `${sp.total_amount} ⭐, код <code>${esc(sp.telegram_payment_charge_id)}</code>. ` +
+            "Верните оплату командой /refund или включите анкету вручную.",
+        );
+        await ctx.reply(
+          "Оплата получена, но анкета сейчас недоступна для показа. Менеджер свяжется с вами: " +
+            "вернёт звёзды или включит анкету.",
+        );
+        return;
+      }
       // Posted to the info channel once, the first time it goes live.
       if (isPlace) void announceProfile(payload.profileId);
-      const until = isPlace ? res.listedUntil : res.topUntil;
       await ctx.reply(
         isPlace
           ? `✦ <b>Оплачено.</b> Анкета ${esc(l?.name ?? "")} в каталоге до <b>${fmt(until)}</b>.`

@@ -413,10 +413,18 @@ export async function recordListingPayment(p: {
     if (!cur) return { duplicate: false, listedUntil: null, topUntil: null };
     if (product.kind === "place") {
       const until = extendUntil(cur.listed_until ? new Date(cur.listed_until) : null, product.days);
-      await tx`
+      const applied = await tx`
         UPDATE profiles SET listed_until = ${until}, status = 'published', updated_at = now()
         WHERE id = ${profileId} AND moderation = 'approved'
-          AND moderation_note IS DISTINCT FROM 'reported'`;
+          AND moderation_note IS DISTINCT FROM 'reported'
+        RETURNING id`;
+      if (!applied.length) {
+        // Reported or withdrawn between checkout and payment: nothing went live,
+        // so the payment granted no days (a refund then takes none back) and the
+        // caller hands it to a manager.
+        await tx`UPDATE listing_payments SET days = 0 WHERE charge_id = ${p.chargeId}`;
+        return { duplicate: false, listedUntil: null, topUntil: cur.top_until };
+      }
       await tx`
         UPDATE listing_payments SET access_after_expires_at = ${until}
         WHERE charge_id = ${p.chargeId}`;
@@ -456,10 +464,13 @@ export async function findListingPayment(chargeId: string): Promise<ListingPayme
   return row ?? null;
 }
 
-/** Mark a payment refunded and take its days back. */
-export async function markListingRefunded(chargeId: string): Promise<void> {
+/**
+ * Mark a payment refunded and take its days back. Idempotent: false when the
+ * payment is unknown or already refunded.
+ */
+export async function markListingRefunded(chargeId: string): Promise<boolean> {
   await ensureListingSchema();
-  await sql().begin(async (tx) => {
+  return await sql().begin(async (tx) => {
     const [pay] = await tx<
       {
         profile_id: string | null;
@@ -472,7 +483,8 @@ export async function markListingRefunded(chargeId: string): Promise<void> {
       UPDATE listing_payments SET status = 'refunded'
       WHERE charge_id = ${chargeId} AND status = 'paid'
       RETURNING profile_id, product, days, access_before_expires_at, access_after_expires_at`;
-    if (!pay?.profile_id) return;
+    if (!pay) return false;
+    if (!pay.profile_id) return true;
     const before = pay.access_before_expires_at ?? new Date();
     if (pay.access_after_expires_at) {
       if (getProduct(pay.product)?.kind === "place") {
@@ -492,7 +504,7 @@ export async function markListingRefunded(chargeId: string): Promise<void> {
           END
           WHERE id = ${pay.profile_id} AND top_until > now()`;
       }
-      return;
+      return true;
     }
     if (getProduct(pay.product)?.kind === "place") {
       await tx`
@@ -503,6 +515,7 @@ export async function markListingRefunded(chargeId: string): Promise<void> {
         UPDATE profiles SET top_until = top_until - make_interval(days => ${pay.days})
         WHERE id = ${pay.profile_id} AND top_until IS NOT NULL`;
     }
+    return true;
   });
 }
 
