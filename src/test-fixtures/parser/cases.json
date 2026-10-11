@@ -1,0 +1,42 @@
+[
+  {
+    "name": "field template",
+    "input": "Имя: алиса\nВозраст: 24\nГород: Москва\nРост: 175\nЯзыки: английский, Русский\nОписание: Люблю театр.",
+    "expect": {
+      "name": "Алиса",
+      "age": 24,
+      "citySlug": "moscow",
+      "heightCm": 175,
+      "languages": ["Русский", "Английский"]
+    }
+  },
+  {
+    "name": "free-form post strips contacts",
+    "input": "🔥 Алина, 23 года\n📍 Мск, центр\nРост 168, вес 50\nГоворю на английском и французском\nОбожаю живую музыку 🍷. Легко поддержу беседу.\nСвязь: @manager",
+    "expect": {
+      "name": "Алина",
+      "age": 23,
+      "citySlug": "moscow",
+      "heightCm": 168,
+      "languages": ["Английский", "Французский"],
+      "bio": "Обожаю живую музыку. Легко поддержу беседу."
+    }
+  },
+  {
+    "name": "inflected Saint Petersburg",
+    "input": "Анна, 25\nВ Санкт-Петербурге\nБез выездов",
+    "expect": {
+      "citySlug": "saint-petersburg",
+      "travelAvailable": false
+    }
+  },
+  {
+    "name": "Arabic numerals and city",
+    "input": "الاسم: Alina\nالعمر: ٢٤ سنة\nالمدينة: دبي",
+    "expect": {
+      "name": "Alina",
+      "age": 24,
+      "citySlug": "dubai"
+    }
+  }
+]

@@ -30,7 +30,7 @@ jobs:
         run: |
           mkdir -p /tmp/shot && cd /tmp/shot && npm init -y >/dev/null && npm i --no-save playwright@1.48.2 >/dev/null
           npx playwright install --with-deps chromium >/dev/null
-          node "$GITHUB_WORKSPACE/scripts/screenshots.mjs" http://localhost:4173 "$GITHUB_WORKSPACE/shots" | tee -a "$GITHUB_WORKSPACE/shots/report.txt"
+          node "$GITHUB_WORKSPACE/scripts/screenshots.mjs" http://localhost:4173 "$GITHUB_WORKSPACE/shots" --assert --rtl | tee -a "$GITHUB_WORKSPACE/shots/report.txt"
       - name: Publish preview to ci-preview branch
         if: always()
         run: |
