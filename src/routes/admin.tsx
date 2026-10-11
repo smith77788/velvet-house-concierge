@@ -69,6 +69,7 @@ import {
 } from "@/lib/site-content";
 import { useBackButton, haptic, getInitData, waitForInitData, launchContext } from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
+import { errorText } from "@/lib/error-text";
 import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
 import { Contact } from "lucide-react";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
@@ -473,7 +474,7 @@ function ProfilesAdmin() {
     onSuccess: () => {
       invalidate();
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   const top = useMutation({
@@ -483,7 +484,7 @@ function ProfilesAdmin() {
       toast.success(v.days ? `В топе на ${v.days} дней` : "Убрана из топа");
       invalidate();
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   const announce = useMutation({
@@ -496,7 +497,7 @@ function ProfilesAdmin() {
         );
       invalidate();
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   const create = useMutation({
@@ -509,7 +510,7 @@ function ProfilesAdmin() {
       setCreating(false);
       invalidate();
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   const del = useMutation({
@@ -518,7 +519,7 @@ function ProfilesAdmin() {
       toast.success("Удалено");
       invalidate();
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
@@ -1026,7 +1027,7 @@ function CalendarManager({ profileId }: { profileId: string }) {
     },
     onError: (e: unknown, _v, ctx) => {
       if (ctx) qc.setQueryData(key, ctx.prev);
-      toast.error(e instanceof Error ? e.message : "Ошибка");
+      toast.error(errorText(e));
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: key });
@@ -1081,7 +1082,7 @@ function PhotoManager({ profileId }: { profileId: string }) {
     qc.invalidateQueries({ queryKey: ["admin-profiles"] });
     qc.invalidateQueries({ queryKey: ["catalog"] });
   };
-  const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+  const onErr = (e: unknown) => toast.error(errorText(e));
 
   const add = useMutation({
     mutationFn: (u: string) =>
@@ -1307,7 +1308,7 @@ function LeadsAdmin() {
     qc.invalidateQueries({ queryKey: ["admin-leads"] });
     qc.invalidateQueries({ queryKey: ["admin-stats"] });
   };
-  const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+  const onErr = (e: unknown) => toast.error(errorText(e));
 
   const setStatus = useMutation({
     mutationFn: (v: { id: string; status: LeadStatus }) =>
@@ -1501,7 +1502,7 @@ function SettingsAdmin() {
       qc.invalidateQueries({ queryKey: ["settings"] });
       qc.invalidateQueries({ queryKey: ["site-content"] });
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   const previewMutation = useMutation({
@@ -1745,7 +1746,7 @@ function TextsAdmin() {
       qc.invalidateQueries({ queryKey: ["admin-settings"] });
       qc.invalidateQueries({ queryKey: ["site-content"] });
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;

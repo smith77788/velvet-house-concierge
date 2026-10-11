@@ -60,6 +60,7 @@ import { adminSetLeadStatus } from "@/lib/admin.server";
 import { getInitData, haptic } from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
 import { getCity } from "@/lib/cities";
+import { errorText } from "@/lib/error-text";
 
 // Client base in the admin: one searchable list with quick filters, and a card
 // per client with tabs (overview, conversation, requests, history, notes).
@@ -67,7 +68,7 @@ import { getCity } from "@/lib/cities";
 // import from the same files.
 
 const initData = () => getInitData();
-const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+const onErr = (e: unknown) => toast.error(errorText(e));
 
 const STATUSES = [
   { value: "new", label: "Новый", cls: "text-gold border-gold/40" },
