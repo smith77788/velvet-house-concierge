@@ -55,6 +55,25 @@ export function escapeHtml(s = ""): string {
   return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+/** Admin notification for the first private chat opened by a Telegram user. */
+export function formatNewBotUser(
+  from: InquirySender & { id: number },
+  startParam?: string | null,
+): string {
+  const name = [from.first_name, from.last_name].filter(Boolean).join(" ") || "гость";
+  return [
+    "👤 <b>Новый пользователь бота</b>",
+    `Имя: <b>${escapeHtml(name)}</b>`,
+    from.username ? `Username: @${escapeHtml(from.username)}` : null,
+    `Telegram ID: <code>${from.id}</code>`,
+    from.language_code ? `Язык: ${escapeHtml(from.language_code)}` : null,
+    from.is_premium ? "Telegram Premium: да" : null,
+    startParam ? `Источник: <code>${escapeHtml(startParam)}</code>` : null,
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n");
+}
+
 /** Admin notification text (Telegram HTML parse mode). All user input is escaped. */
 export function formatInquiry(d: Inquiry, from?: InquirySender, source?: string): string {
   const esc = escapeHtml;
@@ -324,12 +343,20 @@ export async function deliverInquiry(
 
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_PER_WINDOW = 5;
+export const MAX_TRACKED_SUBMISSION_KEYS = 5_000;
 const hits = new Map<string, { count: number; resetAt: number }>();
 
 /** Returns false when `key` exceeded MAX_PER_WINDOW submissions in the window. */
 export function allowSubmission(key: string, now = Date.now()): boolean {
-  if (hits.size > 5000) {
+  if (!hits.has(key) && hits.size >= MAX_TRACKED_SUBMISSION_KEYS) {
     for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+    // A bot can keep every entry alive by rotating source addresses. Keep the
+    // limiter bounded so that this public endpoint cannot grow the process
+    // indefinitely; the oldest active key is the least useful one to retain.
+    if (hits.size >= MAX_TRACKED_SUBMISSION_KEYS) {
+      const oldest = hits.keys().next().value;
+      if (oldest !== undefined) hits.delete(oldest);
+    }
   }
   const h = hits.get(key);
   if (!h || h.resetAt <= now) {

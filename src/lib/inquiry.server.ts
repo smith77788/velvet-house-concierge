@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestIP } from "@tanstack/react-start/server";
+import { requestClientIp } from "@/server/client-ip";
 import { z } from "zod";
 import { verifyInitData } from "@/server/telegram-auth";
 import { isDayKey } from "./calendar";
@@ -34,7 +34,7 @@ export const submitInquiry = createServerFn({ method: "POST" })
     if (website.trim()) return { ok: true };
 
     const user = initData ? verifyInitData(initData) : null;
-    const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+    const ip = requestClientIp();
     if (!allowSubmission(user ? `tg:${user.id}` : `ip:${ip}`)) {
       return { ok: false, reason: "rate_limited" };
     }

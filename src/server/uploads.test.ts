@@ -1,5 +1,6 @@
 import { mkdtempSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { crc32 } from "node:zlib";
 import path from "node:path";
 import sharp from "sharp";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -20,7 +21,7 @@ const photo = (width: number, height: number) =>
 
 describe("photo uploads", () => {
   it("stores a downscaled WebP without metadata", async () => {
-    const name = await uploads.savePhoto(await photo(2400, 3200), ".jpg");
+    const name = (await uploads.savePhoto(await photo(2400, 3200)))!;
     expect(name).toMatch(/\.webp$/);
     const meta = await sharp(path.join(dir, name)).metadata();
     expect(meta.format).toBe("webp");
@@ -29,7 +30,7 @@ describe("photo uploads", () => {
   });
 
   it("serves a resized copy for ?w= and removes it with the photo", async () => {
-    const name = await uploads.savePhoto(await photo(1200, 1600), ".jpg");
+    const name = (await uploads.savePhoto(await photo(1200, 1600)))!;
     const res = await uploads.serveUpload(`/uploads/${name}`, "?w=480");
     expect(res.headers.get("content-type")).toBe("image/webp");
     const meta = await sharp(Buffer.from(await res.arrayBuffer())).metadata();
@@ -43,10 +44,55 @@ describe("photo uploads", () => {
   });
 
   it("ignores unsupported widths and refuses paths outside the folder", async () => {
-    const name = await uploads.savePhoto(await photo(800, 1000), ".jpg");
+    const name = (await uploads.savePhoto(await photo(800, 1000)))!;
     const res = await uploads.serveUpload(`/uploads/${name}`, "?w=123");
     expect((await sharp(Buffer.from(await res.arrayBuffer())).metadata()).width).toBe(800);
     expect((await uploads.serveUpload("/uploads/..%2Fsecret")).status).toBe(404);
     expect((await uploads.serveUpload("/uploads/.variants")).status).toBe(404);
+  });
+});
+
+describe("upload hardening", () => {
+  it("refuses bytes that are not a decodable image instead of storing them raw", async () => {
+    expect(await uploads.savePhoto(Buffer.from("<html><script>alert(1)</script>"))).toBeNull();
+  });
+
+  it("refuses decompression bombs (huge declared canvas)", async () => {
+    // A tiny PNG whose header declares a 15000×15000 canvas (225 MP, under sharp's default cap).
+    const png = await sharp({
+      create: { width: 1, height: 1, channels: 3, background: "#000" },
+    })
+      .png()
+      .toBuffer();
+    const bomb = Buffer.from(png);
+    bomb.writeUInt32BE(15000, 16); // IHDR width
+    bomb.writeUInt32BE(15000, 20); // IHDR height
+    bomb.writeUInt32BE(crc32(bomb.subarray(12, 29)), 29); // keep the chunk valid
+    await expect(sharp(bomb, { limitInputPixels: false }).metadata()).resolves.toMatchObject({
+      width: 15000,
+    });
+    expect(await uploads.savePhoto(bomb)).toBeNull();
+  });
+
+  it("strips GPS and other metadata from stored photos", async () => {
+    const withGps = await sharp({
+      create: { width: 400, height: 300, channels: 3, background: "#123456" },
+    })
+      .jpeg()
+      .withExif({ IFD0: { Make: "TestCam" }, IFD3: { GPSLatitudeRef: "N" } })
+      .toBuffer();
+    expect((await sharp(withGps).metadata()).exif).toBeDefined();
+    const name = (await uploads.savePhoto(withGps))!;
+    const meta = await sharp(path.join(dir, name)).metadata();
+    expect(meta.exif).toBeUndefined();
+    expect(meta.xmp).toBeUndefined();
+  });
+
+  it("does not let shared caches keep open photos for a year", async () => {
+    const name = (await uploads.savePhoto(await photo(300, 400)))!;
+    const cc = (await uploads.serveUpload(`/uploads/${name}`)).headers.get("cache-control") ?? "";
+    expect(cc).toContain("public");
+    expect(cc).not.toContain("immutable");
+    expect(cc).not.toContain("31536000");
   });
 });

@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  CLUB_DESCRIPTION,
   CLUB_PLANS,
   canView,
+  clubInvoicePayload,
   encodePayload,
   extendExpiry,
   getPlan,
+  invoiceTitle,
+  manualClubAmount,
+  manualClubDetails,
   parsePayload,
   planPrice,
 } from "./club";
@@ -38,6 +43,31 @@ describe("club payload", () => {
   });
 });
 
+describe("club invoice links", () => {
+  it("uses the Trump Curves brand in the paid-section invoice description", () => {
+    expect(CLUB_DESCRIPTION).toContain("Trump Curves");
+    expect(CLUB_DESCRIPTION).not.toContain("RASPUTIN");
+  });
+
+  it("keeps Stars invoice titles within Telegram's 32-character limit", () => {
+    for (const plan of CLUB_PLANS) {
+      for (const scope of ["all", "moscow", "saint-petersburg", "dubai"] as const) {
+        expect(invoiceTitle(plan, scope).length).toBeLessThanOrEqual(32);
+      }
+    }
+  });
+
+  it("omits provider_token for Telegram Stars invoices", () => {
+    const payload = clubInvoicePayload(month, "all", 123, 1500);
+    expect(payload).toMatchObject({
+      title: expect.any(String),
+      currency: "XTR",
+      prices: [{ label: expect.any(String), amount: 1500 }],
+    });
+    expect(payload).not.toHaveProperty("provider_token");
+  });
+});
+
 describe("planPrice", () => {
   it("prices all cities and one city separately, with overrides", () => {
     const all = planPrice(month);
@@ -56,6 +86,26 @@ describe("planPrice", () => {
       expect(planPrice(p)).toBeGreaterThan(0);
       expect(planPrice(p, {}, "dubai")).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("manual payment settings", () => {
+  it("reads separate RUB and crypto prices for all cities and one city", () => {
+    const settings = {
+      club_price_rub_all_month: "12 000 ₽",
+      club_price_crypto_city_month: "120 USDT",
+      club_payment_rub_details: "СБП: +7 900 000-00-00",
+    };
+    expect(manualClubAmount("rub", month, "all", settings)).toBe("12 000 ₽");
+    expect(manualClubAmount("crypto", month, "moscow", settings)).toBe("120 USDT");
+    expect(manualClubAmount("rub", month, "moscow", settings)).toBeNull();
+    expect(manualClubDetails("rub", settings)).toBe("СБП: +7 900 000-00-00");
+    expect(manualClubDetails("crypto", settings)).toBeNull();
+  });
+
+  it("rejects malformed amounts and oversized requisites", () => {
+    expect(manualClubAmount("rub", month, "all", { club_price_rub_all_month: "free" })).toBeNull();
+    expect(manualClubDetails("rub", { club_payment_rub_details: "x".repeat(4001) })).toBeNull();
   });
 });
 

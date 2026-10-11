@@ -1,5 +1,13 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, ArrowUpRight, Lock, X } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  ConciergeBell,
+  Lock,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { PLACEHOLDER_PROFILES, getProfile, similarProfiles } from "@/lib/profiles";
@@ -18,7 +26,15 @@ import { Reveal } from "@/components/site/Reveal";
 import { FavoriteButton, ShareButton } from "@/components/site/ProfileActions";
 import { ReportButton } from "@/components/site/PartnerLinks";
 import { useI18n } from "@/lib/i18n";
-import { getInitData, useBackButton, useMainButton, haptic, isTelegram, tg } from "@/lib/telegram";
+import {
+  getInitData,
+  useBackButton,
+  useMainButton,
+  haptic,
+  isTelegram,
+  tg,
+  waitForInitData,
+} from "@/lib/telegram";
 import { requestPrice } from "@/lib/inquiry.server";
 import { toast } from "sonner";
 import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from "@/lib/site";
@@ -35,6 +51,8 @@ import { trackActivity } from "@/lib/activity";
 import { profileBusyDays } from "@/lib/calendar.server";
 import { formatDay, nextFreeDay, todayKey } from "@/lib/calendar";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
+import { publicTrustLabel } from "@/lib/trust-policy";
+import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
 
 const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
@@ -99,7 +117,8 @@ function ProfileDetail() {
   const [date, setDate] = useState<string | null>(null);
   const { data: busyList } = useQuery({
     queryKey: ["busy-days", id],
-    queryFn: () => profileBusyDays({ data: { profileId: id } }),
+    queryFn: async () =>
+      profileBusyDays({ data: { profileId: id, initData: await waitForInitData(1500) } }),
     enabled: tgClient !== null,
     staleTime: 60_000,
   });
@@ -348,6 +367,11 @@ function ProfileDetail() {
                     <span className="text-ink-muted">{t("common.travels")}</span>
                   )}
                 </p>
+                {profile.trustStatus !== "unverified" && (
+                  <p className="mt-3 text-[12px] text-ink-muted">
+                    {publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
+                  </p>
+                )}
                 <div className="mt-5 flex items-center gap-3">
                   <FavoriteButton id={profile.id} />
                   <ShareButton id={profile.id} name={profile.name} />
@@ -404,6 +428,20 @@ function ProfileDetail() {
                   )}
                 </div>
                 <p className="mt-3 text-[12px] text-ink-muted">{t("profile.priceNote")}</p>
+                <ul className="mt-6 grid grid-cols-3 gap-3 border-t border-line pt-5 text-[11px] leading-snug text-ink-2">
+                  {(
+                    [
+                      [ShieldCheck, "home.why.1.title"],
+                      [Sparkles, "home.why.2.title"],
+                      [ConciergeBell, "home.why.4.title"],
+                    ] as const
+                  ).map(([Icon, key]) => (
+                    <li key={key} className="flex flex-col items-start gap-2">
+                      <Icon className="h-4 w-4 text-brand" strokeWidth={1.25} aria-hidden="true" />
+                      {t(key)}
+                    </li>
+                  ))}
+                </ul>
               </div>
 
               <Reveal className="mt-14">
@@ -451,6 +489,7 @@ function ProfileDetail() {
                     </span>
                   ) : null}
                 </div>
+                <AvailabilityWatch profileId={profile.id} selectedDay={date} />
               </Reveal>
 
               {profile.bio && (

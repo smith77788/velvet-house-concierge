@@ -1,18 +1,27 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestIP } from "@tanstack/react-start/server";
+import { requestClientIp } from "@/server/client-ip";
 import { z } from "zod";
 import { EVENT_KINDS, getAnalytics, recordEvent, type Analytics } from "@/server/analytics";
 import { requireAdmin } from "@/server/telegram-auth";
+
+export const ANALYTICS_INIT_DATA_MAX_LENGTH = 16_384;
 
 // ---- public: anonymous product events (see src/server/analytics.ts) ----
 
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_PER_WINDOW = 120;
+export const MAX_TRACKED_EVENT_KEYS = 10_000;
 const hits = new Map<string, { count: number; resetAt: number }>();
 
-function allowEvent(key: string, now = Date.now()): boolean {
-  if (hits.size > 10_000) {
+export function allowEvent(key: string, now = Date.now()): boolean {
+  if (!hits.has(key) && hits.size >= MAX_TRACKED_EVENT_KEYS) {
     for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+    // Rotating spoofed addresses can keep every entry active. Evict the
+    // oldest key so anonymous event tracking cannot grow the process forever.
+    if (hits.size >= MAX_TRACKED_EVENT_KEYS) {
+      const oldest = hits.keys().next().value;
+      if (oldest !== undefined) hits.delete(oldest);
+    }
   }
   const h = hits.get(key);
   if (!h || h.resetAt <= now) {
@@ -34,7 +43,7 @@ export const trackEvent = createServerFn({ method: "POST" })
   .validator((d: unknown) => eventInput.parse(d))
   .handler(async ({ data }): Promise<{ ok: boolean }> => {
     // The IP is used only for this in-memory limit and never stored.
-    const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+    const ip = requestClientIp();
     if (!allowEvent(ip)) return { ok: false };
     try {
       await recordEvent(data);
@@ -47,12 +56,13 @@ export const trackEvent = createServerFn({ method: "POST" })
 
 // ---- admin: the dashboard ----
 
+export const adminAnalyticsInput = z.object({
+  initData: z.string().max(ANALYTICS_INIT_DATA_MAX_LENGTH),
+  days: z.union([z.literal(7), z.literal(30), z.literal(90)]),
+});
+
 export const adminAnalytics = createServerFn({ method: "POST" })
-  .validator((d: unknown) =>
-    z
-      .object({ initData: z.string(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]) })
-      .parse(d),
-  )
+  .validator((d: unknown) => adminAnalyticsInput.parse(d))
   .handler(async ({ data }): Promise<Analytics> => {
     requireAdmin(data.initData);
     return getAnalytics(data.days);

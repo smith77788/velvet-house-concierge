@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { channelCaption, channelChatId, channelUrl, profileStartLink } from "./channel";
+import {
+  channelCaption,
+  channelChatId,
+  channelUrl,
+  MAX_CHANNEL_CAPTION_LENGTH,
+  profileStartLink,
+} from "./channel";
 
 describe("channelChatId", () => {
   it("accepts the usual ways to write a channel", () => {
@@ -39,5 +45,16 @@ describe("channel post", () => {
 
   it("opens the profile through the bot", () => {
     expect(profileStartLink("rasputin_bot", "abc")).toBe("https://t.me/rasputin_bot?start=p_abc");
+  });
+
+  it("keeps escaped captions within Telegram's 1024-character limit", () => {
+    const caption = channelCaption({
+      name: "<".repeat(200),
+      age: 24,
+      city_slug: "moscow",
+      short_intro: "&".repeat(600),
+    });
+    expect(caption.length).toBeLessThanOrEqual(MAX_CHANNEL_CAPTION_LENGTH);
+    expect(caption).not.toMatch(/&(amp|lt|gt)$/);
   });
 });

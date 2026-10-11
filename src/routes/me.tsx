@@ -3,7 +3,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Check, LogOut, Trash2 } from "lucide-react";
-import { meDelete, meGet, meLogin, meLogout, meUpdate, type MeState } from "@/lib/me.server";
+import {
+  meDelete,
+  meGet,
+  meLogin,
+  meLogout,
+  meSendMessage,
+  meUpdate,
+  type MeState,
+} from "@/lib/me.server";
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
@@ -40,10 +48,30 @@ const TXT = {
     accessActive: "Доступ открыт до",
     accessExpired: "Доступ закончился",
     accessNone: "Доступа пока нет.",
+    accessScopes: "Открытые разделы",
+    allCities: "Все города",
     payments: "Оплаты",
     noPayments: "Оплат не было.",
     stars: "звёзд",
     days: "дн.",
+    activity: "Последние события",
+    messages: "Переписка с менеджером",
+    noMessages: "Переписки пока нет.",
+    pendingReplies: "ожидают ответа",
+    messagePlaceholder: "Напишите менеджеру…",
+    sendMessage: "Отправить сообщение",
+    messageSent: "Сообщение отправлено",
+    messageRateLimit: "Слишком много сообщений. Попробуйте через минуту.",
+    requestEvent: "Заявка",
+    managerMessage: "Сообщение менеджера",
+    yourMessage: "Ваше сообщение",
+    starsEvent: "Оплата Stars",
+    manualEvent: "Заявка на ручную оплату",
+    pending: "на проверке",
+    paid: "подтверждена",
+    rejected: "отклонена",
+    expired: "истекла",
+    replyHint: "Менеджер увидит ваше сообщение и ответит в Telegram.",
     data: "Мои данные",
     name: "Как к вам обращаться",
     phone: "Телефон",
@@ -82,10 +110,30 @@ const TXT = {
     accessActive: "Access open until",
     accessExpired: "Access has ended",
     accessNone: "No access yet.",
+    accessScopes: "Open sections",
+    allCities: "All cities",
     payments: "Payments",
     noPayments: "No payments.",
     stars: "stars",
     days: "days",
+    activity: "Latest activity",
+    messages: "Conversation with concierge",
+    noMessages: "No conversation yet.",
+    pendingReplies: "awaiting a reply",
+    messagePlaceholder: "Write to the concierge…",
+    sendMessage: "Send message",
+    messageSent: "Message sent",
+    messageRateLimit: "Too many messages. Please try again in a minute.",
+    requestEvent: "Request",
+    managerMessage: "Manager message",
+    yourMessage: "Your message",
+    starsEvent: "Stars payment",
+    manualEvent: "Manual payment request",
+    pending: "under review",
+    paid: "confirmed",
+    rejected: "rejected",
+    expired: "expired",
+    replyHint: "The manager will see your message and reply in Telegram.",
     data: "My details",
     name: "How to address you",
     phone: "Phone",
@@ -149,6 +197,26 @@ const TXT = {
       string,
       string
     >,
+    accessScopes: "الأقسام المفتوحة",
+    allCities: "كل المدن",
+    activity: "آخر النشاطات",
+    messages: "المحادثة مع الكونسيرج",
+    noMessages: "لا توجد محادثة بعد.",
+    pendingReplies: "بانتظار الرد",
+    messagePlaceholder: "اكتب إلى الكونسيرج…",
+    sendMessage: "إرسال الرسالة",
+    messageSent: "تم إرسال الرسالة",
+    messageRateLimit: "رسائل كثيرة. يرجى المحاولة بعد دقيقة.",
+    requestEvent: "طلب",
+    managerMessage: "رسالة من المدير",
+    yourMessage: "رسالتك",
+    starsEvent: "دفع بالنجوم",
+    manualEvent: "طلب دفع يدوي",
+    pending: "قيد المراجعة",
+    paid: "مؤكد",
+    rejected: "مرفوض",
+    expired: "منتهي",
+    replyHint: "سيرى المدير رسالتك ويرد عليك في تيليجرام.",
     since: "معنا منذ",
   },
 };
@@ -163,20 +231,47 @@ declare global {
 
 function MePage() {
   const nav = useNavigate();
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const T = TXT[locale];
   useBackButton(() => nav({ to: "/" }));
 
   const me = useQuery({
     queryKey: ["me"],
-    queryFn: async () => meGet({ data: { initData: await waitForInitData(2000) } }),
+    queryFn: async () => meGet({ data: { initData: await waitForInitData(8000) } }),
     staleTime: 30_000,
+    retry: 1,
   });
 
   return (
     <section className="container-narrow pt-8 md:pt-14 pb-16">
       <h1 className="display-md text-ink">{T.title}</h1>
-      {me.isLoading && <p className="mt-6 text-ink-muted">…</p>}
+      {me.isLoading && (
+        <div className="mt-8 space-y-3" role="status" aria-busy="true">
+          <span className="sr-only">{t("common.loading")}</span>
+          <div className="h-5 w-40 skeleton-luxe" aria-hidden="true" />
+          <div className="h-3 w-64 max-w-full skeleton-luxe" aria-hidden="true" />
+          <div className="h-3 w-52 max-w-full skeleton-luxe" aria-hidden="true" />
+        </div>
+      )}
+      {me.isError && !me.data && (
+        <div className="mt-8 py-10 border-y border-line" role="alert">
+          <p className="meta text-ink-muted">{t("error.eyebrow")}</p>
+          <h2 className="display-sm text-ink mt-3">{t("error.title")}</h2>
+          <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm leading-relaxed">
+            {t("error.desc")}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              haptic.tap();
+              void me.refetch();
+            }}
+            className="btn-primary mt-8"
+          >
+            {t("error.retry")}
+          </button>
+        </div>
+      )}
       {me.data && !me.data.signedIn && (
         <SignIn state={me.data} T={T} onDone={() => void me.refetch()} />
       )}
@@ -237,12 +332,21 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
 const fmt = (v: string | null | undefined, locale: LocaleCode) =>
   v ? new Date(v).toLocaleDateString(LOCALE_REGISTRY[locale].dateLocale) : "—";
 
+const fmtDateTime = (v: string, locale: LocaleCode) =>
+  new Date(v).toLocaleString(LOCALE_REGISTRY[locale].dateLocale, {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
 function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const qc = useQueryClient();
   const { locale, setLocale } = useI18n();
   const { profiles } = useCatalog();
   const { ids: localFav } = useFavorites();
   const c = data.client;
+  const [message, setMessage] = useState("");
   const favIds = [...new Set([...localFav, ...c.favorites])];
   const favProfiles = favIds.map((id) => profiles.find((p) => p.id === id)).filter(Boolean);
   const [form, setForm] = useState({
@@ -257,7 +361,9 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
   const update = useMutation({
     mutationFn: async (patch: Record<string, unknown>) =>
-      meUpdate({ data: { initData: getInitData(), patch: patch as never } }),
+      meUpdate({
+        data: { initData: getInitData() || (await waitForInitData(5000)), patch: patch as never },
+      }),
     onSuccess: () => {
       haptic.success();
       toast.success(T.saved_ok);
@@ -267,7 +373,8 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   });
   const [erased, setErased] = useState(false);
   const erase = useMutation({
-    mutationFn: async () => meDelete({ data: { initData: getInitData() } }),
+    mutationFn: async () =>
+      meDelete({ data: { initData: getInitData() || (await waitForInitData(5000)) } }),
     // No refetch: reading the profile again would start a fresh card.
     onSuccess: () => setErased(true),
     onError: () => toast.error("Ошибка / Error"),
@@ -276,11 +383,49 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
     mutationFn: () => meLogout(),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
   });
+  const sendMessage = useMutation({
+    mutationFn: async (text: string) =>
+      meSendMessage({
+        data: { initData: getInitData() || (await waitForInitData(5000)), text },
+      }),
+    onSuccess: (result) => {
+      if (!result.ok) {
+        toast.error(T.messageRateLimit);
+        return;
+      }
+      setMessage("");
+      toast.success(T.messageSent);
+      qc.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: () => toast.error("Ошибка / Error"),
+  });
 
   if (erased) return <p className="mt-6 text-ink-2">{T.erased}</p>;
 
   const memberActive = data.memberUntil && new Date(data.memberUntil) > new Date();
   const name = c.display_name || [c.first_name, c.last_name].filter(Boolean).join(" ");
+
+  const activityTitle = (kind: (typeof data.activity)[number]["kind"], status: string | null) =>
+    kind === "request"
+      ? T.requestEvent
+      : kind === "message"
+        ? status === "out"
+          ? T.managerMessage
+          : T.yourMessage
+        : kind === "stars_payment"
+          ? T.starsEvent
+          : T.manualEvent;
+
+  const statusLabel = (status: string | null) =>
+    status === "pending"
+      ? T.pending
+      : status === "paid"
+        ? T.paid
+        : status === "rejected"
+          ? T.rejected
+          : status === "expired"
+            ? T.expired
+            : status;
 
   return (
     <div>
@@ -291,6 +436,91 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
           {T.since} {fmt(c.first_seen_at, locale)}
         </div>
       </div>
+
+      <Block title={T.activity}>
+        {data.activity.length === 0 ? (
+          <p className="text-ink-muted">{T.noRequests}</p>
+        ) : (
+          <ol className="relative ml-2 border-l border-line">
+            {data.activity.slice(0, 8).map((item) => (
+              <li key={item.id} className="relative pl-5 pb-5 last:pb-0">
+                <span className="absolute -left-[5px] top-1.5 h-2 w-2 rounded-full bg-ink" />
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <span className="text-[13px] uppercase tracking-[0.1em] text-ink-muted">
+                    {activityTitle(item.kind, item.status)}
+                  </span>
+                  <time className="text-[12px] text-ink-muted" dateTime={item.created_at}>
+                    {fmtDateTime(item.created_at, locale)}
+                  </time>
+                </div>
+                <div className="mt-1 text-ink">{item.label}</div>
+                {(item.detail || item.status) && (
+                  <div className="mt-1 text-[13px] text-ink-muted">
+                    {[item.detail, statusLabel(item.status)].filter(Boolean).join(" · ")}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </Block>
+
+      <Block title={T.messages}>
+        {data.messages.length === 0 ? (
+          <p className="text-ink-muted">{T.noMessages}</p>
+        ) : (
+          <>
+            <ul className="divide-y divide-line">
+              {data.messages
+                .slice(-6)
+                .reverse()
+                .map((message) => (
+                  <li key={message.id} className="py-3 first:pt-0">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-[13px] text-ink-muted">
+                        {message.direction === "out" ? T.managerMessage : T.yourMessage}
+                      </span>
+                      <time className="text-[12px] text-ink-muted" dateTime={message.created_at}>
+                        {fmtDateTime(message.created_at, locale)}
+                      </time>
+                    </div>
+                    <p className="mt-1 text-[14px] text-ink-2 whitespace-pre-wrap break-words">
+                      {message.text || (message.media ? "Media" : "—")}
+                    </p>
+                  </li>
+                ))}
+            </ul>
+            <p className="mt-3 text-[13px] text-ink-muted">
+              {data.pendingReplies > 0 ? `${data.pendingReplies} ${T.pendingReplies}` : T.replyHint}
+            </p>
+            <form
+              className="mt-5 border-t border-line pt-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const text = message.trim();
+                if (text && !sendMessage.isPending) sendMessage.mutate(text);
+              }}
+            >
+              <textarea
+                value={message}
+                onChange={(event) => setMessage(event.target.value)}
+                placeholder={T.messagePlaceholder}
+                maxLength={2000}
+                rows={3}
+                className="field resize-none leading-relaxed"
+                aria-label={T.messagePlaceholder}
+              />
+              <button
+                type="submit"
+                className="btn-secondary btn-compact mt-3"
+                disabled={!message.trim() || sendMessage.isPending}
+              >
+                {T.sendMessage}
+              </button>
+            </form>
+          </>
+        )}
+      </Block>
 
       <Block title={T.requests}>
         {data.leads.length === 0 ? (
@@ -343,6 +573,19 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
               : T.accessExpired
             : T.accessNone}
         </p>
+        {data.access.length > 0 && (
+          <div className="mt-4">
+            <div className="text-[13px] text-ink-muted mb-2">{T.accessScopes}</div>
+            <ul className="flex flex-wrap gap-2">
+              {data.access.map((grant) => (
+                <li key={grant.scope} className="chip [--chip-h:2.25rem]">
+                  {grant.scope === "all" ? T.allCities : grant.scope} ·{" "}
+                  {fmt(grant.expires_at, locale)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {!memberActive && (
           <Link to="/premium" className="btn-secondary btn-compact mt-4">
             {T.access}
@@ -361,6 +604,24 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
                     {p.stars} {T.stars}
                     {p.status === "refunded" ? " ↩︎" : ""}
                   </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {data.manualOrders.length > 0 && (
+          <div className="mt-4">
+            <div className="text-[13px] text-ink-muted mb-2">{T.manualEvent}</div>
+            <ul className="divide-y divide-line">
+              {data.manualOrders.slice(0, 5).map((order) => (
+                <li
+                  key={order.id}
+                  className="py-2 flex justify-between gap-3 text-[14px] text-ink-2"
+                >
+                  <span>
+                    {order.method.toUpperCase()} · {order.amount}
+                  </span>
+                  <span className="text-ink-muted">{statusLabel(order.status)}</span>
                 </li>
               ))}
             </ul>

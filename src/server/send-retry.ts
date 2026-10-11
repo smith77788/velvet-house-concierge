@@ -17,6 +17,10 @@ export class SendError extends Error {
 
 /** Background retry delays, ms: ~10 s, 1 min, 5 min, 20 min. */
 export const RETRY_DELAYS_MS = [10_000, 60_000, 5 * 60_000, 20 * 60_000];
+/** Bound outstanding timers during a prolonged Telegram outage. */
+export const MAX_PENDING_RETRIES = 1_000;
+
+let pendingRetries = 0;
 
 export function isTransient(error: unknown): boolean {
   if (!(error instanceof SendError) || error.status === undefined) return true; // network
@@ -46,8 +50,19 @@ export function retryInBackground(
     onGiveUp(firstError);
     return;
   }
+  if (pendingRetries >= MAX_PENDING_RETRIES) {
+    onGiveUp(new Error("background retry queue is full"));
+    return;
+  }
+  pendingRetries++;
   const t = setTimeout(() => {
+    pendingRetries--;
     send().catch((e) => retryInBackground(send, e, onGiveUp, attempt + 1));
   }, delay);
   t.unref?.();
+}
+
+/** Test-only cleanup for fake timers; production code never resets this state. */
+export function resetRetryStateForTest(): void {
+  pendingRetries = 0;
 }

@@ -7,11 +7,15 @@ import { purgePastBusyDays } from "./calendar";
 // open ones are never touched. Set LEAD_RETENTION_DAYS=0 to keep everything.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_RETENTION_DAYS = 180;
 
 export function retentionDays(raw = process.env.LEAD_RETENTION_DAYS): number {
-  if (raw === undefined || raw.trim() === "") return 180;
-  const n = Math.floor(Number(raw));
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_RETENTION_DAYS;
+  const n = Number(raw);
+  // Only an explicit zero disables cleanup. Invalid or fractional values must
+  // not silently turn a privacy safeguard off.
+  if (n === 0) return 0;
+  return Number.isInteger(n) && n > 0 ? n : DEFAULT_RETENTION_DAYS;
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;

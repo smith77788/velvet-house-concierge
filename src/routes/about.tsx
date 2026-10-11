@@ -42,7 +42,11 @@ function AboutPage() {
       </section>
 
       <section className="container-page">
-        <SectionTitle index="01" eyebrow={t("about.principles")} title={t("about.principles.title")} />
+        <SectionTitle
+          index="01"
+          eyebrow={t("about.principles")}
+          title={t("about.principles.title")}
+        />
         <ol className="mt-10 md:mt-14 grid md:grid-cols-3 gap-x-10 gap-y-12">
           {principles.map((p, i) => (
             <Reveal as="li" key={p.title} delay={i * 0.08} className="border-t border-ink/80 pt-6">
@@ -60,7 +64,11 @@ function AboutPage() {
             {t("about.disclaimer")}
           </p>
           <div className="md:col-span-4 md:justify-self-end">
-            <Link to="/contact" onClick={() => haptic.tap()} className="btn-secondary w-full md:w-auto">
+            <Link
+              to="/contact"
+              onClick={() => haptic.tap()}
+              className="btn-secondary w-full md:w-auto"
+            >
               {t("cta.inquiry")}
             </Link>
           </div>
