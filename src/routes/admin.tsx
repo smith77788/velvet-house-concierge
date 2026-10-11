@@ -52,6 +52,7 @@ import {
   type EditableLocale,
 } from "@/lib/site-content";
 import { useBackButton, haptic, getInitData, waitForInitData, launchContext } from "@/lib/telegram";
+import { photoSrc } from "@/lib/image";
 
 type Tab = "profiles" | "leads" | "settings" | "texts";
 
@@ -462,7 +463,7 @@ function ProfilesAdmin() {
           <div key={p.id} className="flex gap-3 p-3 bg-card gold-border">
             <div className="w-16 h-20 shrink-0 bg-onyx overflow-hidden">
               {p.cover ? (
-                <img src={p.cover} alt="" className="w-full h-full object-cover" />
+                <img src={photoSrc(p.cover, 480)} alt="" className="w-full h-full object-cover" />
               ) : (
                 <div className="w-full h-full grid place-items-center serif text-2xl text-gold/30">
                   {p.name[0]}
@@ -799,7 +800,7 @@ function PhotoManager({ profileId }: { profileId: string }) {
           {photos.map((ph, i) => (
             <div key={ph.id} className="flex items-center gap-2">
               <div className="w-12 h-16 shrink-0 bg-onyx overflow-hidden gold-border relative">
-                <img src={ph.url} alt="" className="w-full h-full object-cover" />
+                <img src={photoSrc(ph.url, 480)} alt="" className="w-full h-full object-cover" />
                 {i === 0 && (
                   <span className="absolute bottom-0 inset-x-0 bg-gold/90 text-onyx text-[8px] text-center uppercase tracking-wider">
                     обложка
