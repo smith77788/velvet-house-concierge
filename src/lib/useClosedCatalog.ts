@@ -17,13 +17,13 @@ export function useClosedCatalog(): { data: ClosedCatalog | undefined; isLoading
 }
 
 /**
- * Public catalogue plus, for club members, the closed one. Used where a single
+ * Public catalogue plus the closed profiles this user has access to. Used where a single
  * profile is looked up by id (profile page, booking), never for public lists.
  */
 export function useCatalogWithClosed(): { profiles: ProfileRow[]; isLoading: boolean } {
   const pub = useCatalog();
   const closed = useClosedCatalog();
-  const extra = closed.data?.access ? closed.data.profiles : [];
+  const extra = closed.data?.profiles ?? [];
   return {
     profiles: extra.length ? [...pub.profiles, ...extra] : pub.profiles,
     isLoading: pub.isLoading || closed.isLoading,
