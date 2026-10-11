@@ -436,7 +436,8 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
   const files: string[] = [];
   for (const m of d.media) {
     const buf = await downloadFile(ctx, m.fileId);
-    if (buf) files.push(await savePhoto(buf, m.ext));
+    const name = buf && (await savePhoto(buf));
+    if (name) files.push(name);
   }
 
   let id: string;

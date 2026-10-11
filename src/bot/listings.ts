@@ -451,7 +451,8 @@ async function submit(ctx: Context, w: Wizard): Promise<void> {
   const files: string[] = [];
   for (const ph of w.photos) {
     const buf = await downloadFile(ctx, ph.fileId);
-    if (buf) files.push(await savePhoto(buf, ph.ext));
+    const name = buf && (await savePhoto(buf));
+    if (name) files.push(name);
   }
   if (!files.length) {
     await ctx.reply("Не удалось загрузить фото. Попробуйте ещё раз чуть позже: /join");

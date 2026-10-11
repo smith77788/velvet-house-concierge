@@ -19,6 +19,13 @@ const VARIANT_DIR = path.join(UPLOAD_DIR, ".variants");
 /** Longest side of a stored photo; larger uploads are scaled down. */
 const MAX_SIDE = 1600;
 
+/**
+ * Decoded-size cap (width x height) against decompression bombs: a tiny file
+ * that declares a huge canvas would otherwise take gigabytes of memory.
+ * 100 MP is above any phone camera; sharp's own default is 268 MP.
+ */
+const MAX_INPUT_PIXELS = 100_000_000;
+
 const CONTENT_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -49,28 +56,29 @@ export async function optimizePhoto(buffer: Buffer): Promise<Buffer | null> {
   const sharp = await loadSharp();
   if (!sharp) return null;
   try {
-    return await sharp(buffer)
+    return await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
       .rotate()
       .resize(MAX_SIDE, MAX_SIDE, { fit: "inside", withoutEnlargement: true })
       .webp({ quality: 82 })
       .toBuffer();
   } catch (e) {
-    console.error("[uploads] could not optimise photo, storing original:", e);
+    console.error("[uploads] could not decode photo:", (e as Error).message);
     return null;
   }
 }
 
-/** Persist a photo buffer; returns the stored file name (not the full path). */
-export async function savePhoto(buffer: Buffer, ext = ".jpg"): Promise<string> {
-  await fs.mkdir(UPLOAD_DIR, { recursive: true });
+/**
+ * Persist a photo buffer; returns the stored file name (not the full path), or
+ * null when the photo was refused. Only re-encoded photos are stored: original
+ * bytes may carry EXIF/GPS (the model's location) or not be an image at all,
+ * so a file that cannot be decoded and cleaned is never kept as-is.
+ */
+export async function savePhoto(buffer: Buffer): Promise<string | null> {
   const optimized = await optimizePhoto(buffer);
-  const safeExt = optimized
-    ? ".webp"
-    : ext.startsWith(".")
-      ? ext.toLowerCase()
-      : `.${ext.toLowerCase()}`;
-  const name = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}${safeExt}`;
-  await fs.writeFile(path.join(UPLOAD_DIR, name), optimized ?? buffer);
+  if (!optimized) return null;
+  await fs.mkdir(UPLOAD_DIR, { recursive: true });
+  const name = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.webp`;
+  await fs.writeFile(path.join(UPLOAD_DIR, name), optimized);
   return name;
 }
 
@@ -88,7 +96,7 @@ async function readVariant(name: string, width: number): Promise<Buffer | null> 
   const sharp = await loadSharp();
   if (!sharp) return null;
   try {
-    const out = await sharp(path.join(UPLOAD_DIR, name))
+    const out = await sharp(path.join(UPLOAD_DIR, name), { limitInputPixels: MAX_INPUT_PIXELS })
       .rotate()
       .resize(width, undefined, { withoutEnlargement: true })
       .webp({ quality: 78 })
@@ -105,12 +113,21 @@ async function readVariant(name: string, width: number): Promise<Buffer | null> 
   }
 }
 
-const IMMUTABLE = "public, max-age=31536000, immutable";
+// Open-catalogue photos never change under a name, but a profile can later be
+// moved into the closed catalogue, after which its photos must be served only
+// with a signature. So no year-long "immutable": browsers keep a photo for a
+// day, shared caches (CDN/proxy) for an hour.
+const PUBLIC_CACHE = "public, max-age=86400, s-maxage=3600";
+// Signed closed-catalogue photos: the viewer's browser only, never a shared cache.
+const PRIVATE_CACHE = "private, max-age=3600";
+// Privacy could not be checked (DB blip): serve, but let nobody keep a copy.
+const UNKNOWN_CACHE = "no-store";
 
 // Short cache so a profile moved into the closed catalogue is locked quickly.
 const privacyCache = new Map<string, { value: boolean; at: number }>();
 
-async function privatePhoto(name: string): Promise<boolean> {
+/** true/false, or null when the lookup failed. */
+async function privatePhoto(name: string): Promise<boolean | null> {
   if (!dbAvailable()) return false;
   const hit = privacyCache.get(name);
   if (hit && Date.now() - hit.at < 30_000) return hit.value;
@@ -123,7 +140,7 @@ async function privatePhoto(name: string): Promise<boolean> {
     // Public photos must keep working when the DB blips. File names are random,
     // so an unsigned private photo is still not discoverable.
     console.error("[uploads] privacy lookup failed:", e);
-    return false;
+    return null;
   }
 }
 
@@ -146,16 +163,22 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
   // Closed-catalogue photos need a valid signature (see signedUploadUrl).
   const isPrivate = await privatePhoto(name);
   if (isPrivate && !verifyUploadToken(name, params.get("t"))) {
-    return new Response("Not found", { status: 404 });
+    return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
-  const cache = isPrivate ? "private, max-age=3600" : IMMUTABLE;
+  const cache = isPrivate ? PRIVATE_CACHE : isPrivate === null ? UNKNOWN_CACHE : PUBLIC_CACHE;
+  const headers = (contentType: string): Record<string, string> => ({
+    "content-type": contentType,
+    "cache-control": cache,
+    // Closed-catalogue photos stay out of image search even if a link leaks.
+    ...(isPrivate ? { "x-robots-tag": "noindex, noimageindex" } : {}),
+  });
   const width = Number(params.get("w"));
   if ((IMAGE_WIDTHS as readonly number[]).includes(width)) {
     const variant = await readVariant(name, width);
     if (variant) {
       return new Response(new Uint8Array(variant), {
         status: 200,
-        headers: { "content-type": "image/webp", "cache-control": cache },
+        headers: headers("image/webp"),
       });
     }
     // Fall through to the original when resizing is unavailable.
@@ -165,7 +188,7 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
     const ct = CONTENT_TYPES[path.extname(name).toLowerCase()] || "application/octet-stream";
     return new Response(new Uint8Array(data), {
       status: 200,
-      headers: { "content-type": ct, "cache-control": cache },
+      headers: headers(ct),
     });
   } catch {
     return new Response("Not found", { status: 404 });
