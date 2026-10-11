@@ -6,6 +6,8 @@ import {
   normPhone,
   normUsername,
   parseImportRows,
+  isOverdue,
+  slaDeadline,
   statusFromText,
 } from "./crm";
 
@@ -64,6 +66,14 @@ describe("crm helpers", () => {
     });
     expect(contactParts("telegram", "+7 999 123 45 67").phone).toBe("+79991234567");
     expect(contactParts("phone", "A@B.ru").email).toBe("a@b.ru");
+  });
+
+  it("calculates stable SLA deadlines and overdue state", () => {
+    const created = new Date("2026-01-01T10:00:00.000Z");
+    expect(slaDeadline(created, "urgent").toISOString()).toBe("2026-01-01T11:00:00.000Z");
+    expect(slaDeadline(created, "high").toISOString()).toBe("2026-01-01T14:00:00.000Z");
+    expect(isOverdue("2026-01-01T09:59:59.000Z", created)).toBe(true);
+    expect(isOverdue("2026-01-01T10:00:00.000Z", created)).toBe(false);
   });
 
   it("maps headers and reports bad rows", () => {

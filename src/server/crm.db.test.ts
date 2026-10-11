@@ -73,12 +73,59 @@ describe.skipIf(!url)("client base on Postgres", () => {
     const ivan = (await crm.listClients({ q: "ivan" })).rows[0];
     await crm.updateClient(ivan.id, { status: "vip", tags: ["Дубай", " Дубай "] }, "@admin");
     await crm.addNote(ivan.id, "Любит тишину", "@admin");
-    await crm.addTask(ivan.id, {
-      text: "Позвонить",
-      dueAt: new Date(Date.now() - 1000),
-      author: "@admin",
-      assigneeId: 1,
-    });
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    expect(
+      await crm.addTask(ivan.id, {
+        id: taskId,
+        text: "Позвонить",
+        dueAt: new Date(Date.now() - 1000),
+        author: "@admin",
+        assigneeId: 1,
+      }),
+    ).toBe(taskId);
+    expect(
+      await crm.addTask(ivan.id, {
+        id: taskId,
+        text: "Позвонить",
+        dueAt: new Date(Date.now() - 1000),
+        author: "@admin",
+        assigneeId: 1,
+      }),
+    ).toBeNull();
+    await crm.setTaskDone(taskId, true, "@admin");
+    await crm.setTaskDone(taskId, true, "@admin");
+    expect(
+      (
+        await db.sql()<{ n: number }[]>`
+          SELECT COUNT(*)::int AS n FROM client_events
+          WHERE client_id = ${ivan.id} AND kind = 'task_done'`
+      )[0].n,
+    ).toBe(1);
+    await crm.setTaskDone(taskId, false, "@admin");
+    await crm.setTaskDone(taskId, false, "@admin");
+    expect(
+      (
+        await db.sql()<{ n: number }[]>`
+          SELECT COUNT(*)::int AS n FROM client_events
+          WHERE client_id = ${ivan.id} AND kind = 'task_reopened'`
+      )[0].n,
+    ).toBe(1);
+    await crm.setTaskDone(taskId, true, "@admin");
+    /* A failed follow-up creation must roll back its partial work. */
+    await expect(
+      crm.addTask("00000000-0000-4000-8000-000000000000", {
+        text: "Не создавать",
+        dueAt: new Date(),
+        author: "@admin",
+        assigneeId: 1,
+      }),
+    ).rejects.toThrow("Клиент не найден");
+    expect(
+      (
+        await db.sql()<{ n: number }[]>`
+          SELECT COUNT(*)::int AS n FROM client_tasks WHERE text = 'Не создавать'`
+      )[0].n,
+    ).toBe(0);
     const card = (await crm.getClientCard(ivan.id))!;
     expect(card.client.status).toBe("vip");
     expect(card.client.tags).toEqual(["Дубай"]);

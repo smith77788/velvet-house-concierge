@@ -112,8 +112,30 @@ export type ClientTask = {
   text: string;
   due_at: string;
   author: string;
+  assignee_id: number | null;
   done_at: string | null;
+  overdue: boolean;
 };
+
+/** The SLA clock is deliberately derived from existing CRM data. This keeps
+ * the workflow deployable to databases created by older versions. */
+export type CrmPriority = "urgent" | "high" | "normal" | "low";
+
+export const CRM_SLA_HOURS: Record<CrmPriority, number> = {
+  urgent: 1,
+  high: 4,
+  normal: 24,
+  low: 72,
+};
+
+export function slaDeadline(createdAt: Date | string, priority: CrmPriority = "normal"): Date {
+  const date = new Date(createdAt);
+  return new Date(date.getTime() + CRM_SLA_HOURS[priority] * 60 * 60 * 1000);
+}
+
+export function isOverdue(dueAt: Date | string, now = new Date()): boolean {
+  return new Date(dueAt).getTime() < now.getTime();
+}
 
 export type DuplicateHint = {
   id: string;
@@ -894,7 +916,9 @@ export async function getClientCard(id: string): Promise<ClientCard | null> {
     paymentsOf(client.tg_user_id ? Number(client.tg_user_id) : null),
   ]);
   const tasks = await s<ClientTask[]>`
-    SELECT id, text, due_at, author, done_at FROM client_tasks WHERE client_id = ${id}
+    SELECT id, text, due_at, author, assignee_id, done_at,
+      (done_at IS NULL AND due_at < now()) AS overdue
+      FROM client_tasks WHERE client_id = ${id}
     ORDER BY done_at IS NOT NULL, due_at ASC LIMIT 200`;
   const duplicates = await findDuplicates(client);
   return {
@@ -969,20 +993,36 @@ export async function updateClient(
   const clean = cleanPatch(patch);
   const cols = Object.keys(clean).filter((k) => k in PATCH_LABEL) as (keyof ClientPatch)[];
   if (!cols.length) return;
-  const s = sql();
-  await s`UPDATE clients SET ${s(clean as Record<string, unknown>, ...cols)}, updated_at = now() WHERE id = ${id}`;
-  const what =
-    clean.status && cols.length === 1
-      ? `Статус: ${CLIENT_STATUSES.find((x) => x.value === clean.status)?.label ?? clean.status}`
-      : `Изменено: ${cols.map((c) => PATCH_LABEL[c]).join(", ")}`;
-  await addEvent(id, kind, what, actor);
+  await sql().begin(async (tx) => {
+    const [current] = await tx<DBClient[]>`SELECT * FROM clients WHERE id = ${id} FOR UPDATE`;
+    if (!current) throw new Error("Клиент не найден");
+    const changed = cols.filter((col) => {
+      const next = clean[col];
+      const previous = current[col];
+      return Array.isArray(next) && Array.isArray(previous)
+        ? JSON.stringify(next) !== JSON.stringify(previous)
+        : next !== previous;
+    });
+    if (!changed.length) return;
+    await tx`UPDATE clients SET ${tx(clean as Record<string, unknown>, ...changed)}, updated_at = now() WHERE id = ${id}`;
+    const what =
+      clean.status && changed.length === 1
+        ? `Статус: ${CLIENT_STATUSES.find((x) => x.value === clean.status)?.label ?? clean.status}`
+        : `Изменено: ${changed.map((c) => PATCH_LABEL[c]).join(", ")}`;
+    await tx`INSERT INTO client_events ${tx({ client_id: id, kind, summary: what, actor })}`;
+  });
 }
 
 export async function addNote(clientId: string, text: string, author: string): Promise<void> {
   await ensureCrmSchema();
-  const s = sql();
-  await s`INSERT INTO client_notes ${s({ client_id: clientId, text: text.slice(0, 5000), author })}`;
-  await s`UPDATE clients SET updated_at = now() WHERE id = ${clientId}`;
+  await sql().begin(async (tx) => {
+    const [client] = await tx<{ id: string }[]>`SELECT id FROM clients WHERE id = ${clientId} FOR UPDATE`;
+    if (!client) throw new Error("Клиент не найден");
+    const note = text.slice(0, 5000);
+    await tx`INSERT INTO client_notes ${tx({ client_id: clientId, text: note, author })}`;
+    await tx`UPDATE clients SET updated_at = now() WHERE id = ${clientId}`;
+    await tx`INSERT INTO client_events ${tx({ client_id: clientId, kind: "note", summary: `Внутренняя заметка: ${note.slice(0, 200)}`, actor: author })}`;
+  });
 }
 
 export async function deleteNote(noteId: string): Promise<void> {
@@ -1608,28 +1648,41 @@ export function startClientRetention(): void {
 
 export async function addTask(
   clientId: string,
-  t: { text: string; dueAt: Date; author: string; assigneeId: number | null },
-): Promise<void> {
+  t: { id?: string; text: string; dueAt: Date; author: string; assigneeId: number | null },
+): Promise<string | null> {
   await ensureCrmSchema();
-  const s = sql();
-  await s`INSERT INTO client_tasks ${s({
-    client_id: clientId,
-    text: t.text.slice(0, 1000),
-    due_at: t.dueAt,
-    author: t.author,
-    assignee_id: t.assigneeId,
-  })}`;
-  await addEvent(clientId, "task", `Задача: ${t.text.slice(0, 200)}`, t.author);
+  return await sql().begin(async (tx) => {
+    const [client] = await tx<{ id: string }[]>`SELECT id FROM clients WHERE id = ${clientId} FOR UPDATE`;
+    if (!client) throw new Error("Клиент не найден");
+    const [task] = await tx<{ id: string }[]>`
+      INSERT INTO client_tasks ${tx({
+        ...(t.id ? { id: t.id } : {}),
+        client_id: clientId,
+        text: t.text.slice(0, 1000),
+        due_at: t.dueAt,
+        author: t.author,
+        assignee_id: t.assigneeId,
+      })}
+      ON CONFLICT (id) DO NOTHING
+      RETURNING id`;
+    if (!task) return null;
+    await tx`UPDATE clients SET updated_at = now() WHERE id = ${clientId}`;
+    await tx`INSERT INTO client_events ${tx({ client_id: clientId, kind: "task", summary: `Задача: ${t.text.slice(0, 200)}`, actor: t.author })}`;
+    return task.id;
+  });
 }
 
 export async function setTaskDone(taskId: string, done: boolean, actor: string): Promise<void> {
   await ensureCrmSchema();
-  const s = sql();
-  const [t] = await s<{ client_id: string; text: string }[]>`
-    UPDATE client_tasks SET done_at = ${done ? new Date() : null} WHERE id = ${taskId}
-    RETURNING client_id, text`;
-  if (t && done)
-    await addEvent(t.client_id, "task_done", `Выполнено: ${t.text.slice(0, 200)}`, actor);
+  await sql().begin(async (tx) => {
+    const [t] = await tx<{ client_id: string; text: string; changed: boolean }[]>`
+      UPDATE client_tasks SET done_at = ${done ? new Date() : null}
+      WHERE id = ${taskId} AND ${done ? tx`done_at IS NULL` : tx`done_at IS NOT NULL`}
+      RETURNING client_id, text, TRUE AS changed`;
+    if (!t) return;
+    await tx`UPDATE clients SET updated_at = now() WHERE id = ${t.client_id}`;
+    await tx`INSERT INTO client_events ${tx({ client_id: t.client_id, kind: done ? "task_done" : "task_reopened", summary: `${done ? "Выполнено" : "Возобновлено"}: ${t.text.slice(0, 200)}`, actor })}`;
+  });
 }
 
 export async function deleteTask(taskId: string): Promise<void> {

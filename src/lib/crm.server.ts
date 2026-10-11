@@ -345,6 +345,9 @@ export const crmAddTask = createServerFn({ method: "POST" })
     crmAuthInput
       .extend({
         id: z.string().uuid(),
+        // Stable task ids make retries safe: the same request can be sent
+        // again after a network timeout without creating a second follow-up.
+        taskId: z.string().uuid().optional(),
         text: z.string().trim().min(1).max(1000),
         dueAt: z.string().datetime(),
       })
@@ -353,13 +356,14 @@ export const crmAddTask = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const admin = requireAdmin(data.initData);
     needDb();
-    await addTask(data.id, {
+    const taskId = await addTask(data.id, {
+      id: data.taskId,
       text: data.text,
       dueAt: new Date(data.dueAt),
       author: actorName(admin),
       assigneeId: admin.id,
     });
-    return { ok: true as const };
+    return { ok: true as const, taskId, duplicate: taskId === null };
   });
 
 export const crmTaskDone = createServerFn({ method: "POST" })
