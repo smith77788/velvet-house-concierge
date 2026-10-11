@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
-import { registerClub } from "./club";
+import { registerClub, sendClubOffer } from "./club";
 import { registerReviews } from "./reviews";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
@@ -294,6 +294,8 @@ export function startBot(): void {
         ),
       });
     }
+    // Closed catalogue offer: t.me/<bot>?start=premium.
+    if (String(ctx.match ?? "") === "premium") await sendClubOffer(ctx, WEBAPP_URL);
   });
 
   // Admin panel: an INLINE Web App button. Mini Apps opened from a reply-keyboard
@@ -572,6 +574,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
           { command: "menu", description: "Админ-меню" },
           { command: "start", description: `Открыть ${BRAND.name}` },
           { command: "premium", description: "Закрытый каталог: оплаты" },
+          { command: "members", description: "Закрытый каталог: у кого доступ" },
           { command: "listings", description: "Размещение анкет: модерация и оплаты" },
         ],
         { scope: { type: "chat", chat_id: id } },

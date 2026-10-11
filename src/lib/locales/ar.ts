@@ -38,7 +38,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "error.retry": "حاول مجددًا",
 
   "avail.available": "متاحة",
-  "avail.limited": "توفر محدود",
+  "avail.limited": "بموعد مسبق",
   "avail.unavailable": "مشغولة",
 
   "home.eyebrow": "خاص · دولي · بسرية تامة",

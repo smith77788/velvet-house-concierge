@@ -23,6 +23,7 @@ import {
   LOCALES,
   LOCALE_REGISTRY,
   siteUrl,
+  siteVerification,
   absoluteUrl,
   isEnabledLocale,
   jsonLdScript,
@@ -217,6 +218,7 @@ const TELEGRAM_SDK_LOADER = `(function(){var s="${TELEGRAM_SDK}",t=/tgWebApp/.te
 
 function RootShell({ children }: { children: React.ReactNode }) {
   const meta = LOCALE_REGISTRY[useUrlLocale()];
+  const verify = siteVerification();
   return (
     <html lang={meta.htmlLang} dir={meta.dir} className="dark" suppressHydrationWarning>
       <head>
@@ -231,9 +233,11 @@ function RootShell({ children }: { children: React.ReactNode }) {
         {/* The site address the server used for canonical links; the client reuses it. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `window.__SITE_URL__=${JSON.stringify(siteUrl()).replace(/</g, "\\u003c")}`,
+            __html: `window.__SITE_URL__=${JSON.stringify(siteUrl()).replace(/</g, "\\u003c")};window.__SITE_VERIFY__=${JSON.stringify(verify)}`,
           }}
         />
+        {verify.google && <meta name="google-site-verification" content={verify.google} />}
+        {verify.yandex && <meta name="yandex-verification" content={verify.yandex} />}
         <HeadContent />
         {/* Scroll reveals are server-rendered hidden (opacity 0) and faded in by
             JS. Without JS they would stay invisible, so show them as-is. */}

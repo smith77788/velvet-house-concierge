@@ -63,3 +63,15 @@ describe("Arabic", () => {
     for (const c of CITIES) expect(c.ar && c.introAr).toBeTruthy();
   });
 });
+
+describe("city FAQ", () => {
+  it("names the city in every language", async () => {
+    const { cityFaq } = await import("./locales/city-faq");
+    for (const c of CITIES)
+      for (const [locale, name] of [["ru", c.ruIn], ["en", c.en], ["ar", c.ar]] as const) {
+        const qa = cityFaq(c, locale);
+        expect(qa).toHaveLength(4);
+        expect(qa[0].q).toContain(name);
+      }
+  });
+});

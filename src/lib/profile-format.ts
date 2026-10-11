@@ -176,6 +176,6 @@ export function normalizeProfile(input: ProfileFields): Normalized {
 
 export const AVAILABILITY_RU: Record<Availability, string> = {
   available: "свободна",
-  limited: "ограниченно",
+  limited: "по записи",
   unavailable: "занята",
 };

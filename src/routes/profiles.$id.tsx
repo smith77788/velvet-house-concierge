@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, ArrowUpRight, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Lock, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { PLACEHOLDER_PROFILES, getProfile, similarProfiles } from "@/lib/profiles";
@@ -310,7 +310,7 @@ function ProfileDetail() {
                 name={profile.name}
                 overlay={
                   profile.featured ? (
-                    <span className="pointer-events-none absolute top-4 start-4 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
+                    <span className="pointer-events-none absolute top-5 start-5 z-[3] badge-gold">
                       {t("home.featured.eyebrow")}
                     </span>
                   ) : undefined
@@ -324,6 +324,12 @@ function ProfileDetail() {
                 <p className="meta text-ink-muted">
                   {countryName ? `${cityName} · ${countryName}` : cityName}
                 </p>
+                {profile.closed && (
+                  <p className="mt-3 inline-flex items-center gap-1.5 meta-xs text-brand">
+                    <Lock className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                    {t("premium.badge")}
+                  </p>
+                )}
                 <h1 className="mt-4 display-lg text-ink">
                   {profile.name}
                   <span className="ms-3 font-sans text-[1.125rem] md:text-xl font-normal tracking-normal text-ink-muted tabular-nums align-[0.35em]">

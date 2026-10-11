@@ -38,7 +38,7 @@ export const ru = {
 
   // availability
   "avail.available": "Свободна",
-  "avail.limited": "Ограниченно",
+  "avail.limited": "По записи",
   "avail.unavailable": "Занята",
 
   // home
