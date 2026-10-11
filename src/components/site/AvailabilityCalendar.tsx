@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   addDays,
   CALENDAR_HORIZON_DAYS,
+  dateLocale,
   formatDay,
   monthGrid,
   monthStart,
@@ -74,7 +75,7 @@ export function AvailabilityCalendar({
   const lastMonth = monthStart(last);
   const [month, setMonth] = useState(() => (selected ? monthStart(selected) : first));
   const weeks = useMemo(() => monthGrid(month), [month]);
-  const intlLocale = locale === "ru" ? "ru-RU" : "en-GB";
+  const intlLocale = dateLocale(locale);
   // "Октябрь 2026" (the locale's own "month year" adds "г." in Russian).
   const title = `${new Date(`${month}T12:00:00Z`).toLocaleDateString(intlLocale, {
     month: "long",

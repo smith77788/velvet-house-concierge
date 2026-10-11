@@ -5,6 +5,7 @@ import { renderErrorPage } from "./lib/error-page";
 import { serveUpload } from "./server/uploads";
 import { startBot } from "./bot";
 import { getBotStatus } from "./bot/status";
+import { startClientRetention } from "./server/crm";
 import { startLeadRetention } from "./server/retention";
 import { maybeCompress } from "./server/compress";
 import { reportError } from "./server/alerts";
@@ -26,6 +27,12 @@ try {
 }
 // Delete old closed requests (guests' contact details) on a daily schedule.
 startLeadRetention();
+// Client base: optional erasure of long-inactive clients (admin setting).
+try {
+  startClientRetention();
+} catch (e) {
+  console.error("[crm] retention start failed:", e);
+}
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
