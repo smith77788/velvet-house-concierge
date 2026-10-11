@@ -108,22 +108,55 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   return brandedErrorResponse();
 }
 
+// Baseline security headers for every response. No X-Frame-Options: Telegram
+// Web (web.telegram.org) embeds the Mini App in an iframe, so framing is
+// restricted with CSP frame-ancestors to the site itself and Telegram instead.
+const SECURITY_HEADERS: Record<string, string> = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "content-security-policy":
+    "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org; " +
+    "base-uri 'self'; object-src 'none'; form-action 'self'",
+};
+
+function withSecurityHeaders(response: Response): Response {
+  let res = response;
+  try {
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+      if (!res.headers.has(k)) res.headers.set(k, v);
+    }
+  } catch {
+    // Immutable headers (e.g. a fetched Response): copy into a new Response.
+    res = new Response(response.body, response);
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+      if (!res.headers.has(k)) res.headers.set(k, v);
+    }
+  }
+  return res;
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    try {
-      const url = new URL(request.url);
-      if (url.pathname.startsWith("/uploads/")) {
-        return await serveUpload(url.pathname);
-      }
-      if (url.pathname === "/healthz" && (request.method === "GET" || request.method === "HEAD")) {
-        return healthzResponse();
-      }
-      const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
-    } catch (error) {
-      console.error(error);
-      return brandedErrorResponse();
-    }
+    return withSecurityHeaders(await handle(request, env, ctx));
   },
 };
+
+async function handle(request: Request, env: unknown, ctx: unknown): Promise<Response> {
+  try {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/uploads/")) {
+      return await serveUpload(url.pathname);
+    }
+    if (url.pathname === "/healthz" && (request.method === "GET" || request.method === "HEAD")) {
+      return healthzResponse();
+    }
+    const handler = await getServerEntry();
+    const response = await handler.fetch(request, env, ctx);
+    return await normalizeCatastrophicSsrResponse(response);
+  } catch (error) {
+    console.error(error);
+    return brandedErrorResponse();
+  }
+}
