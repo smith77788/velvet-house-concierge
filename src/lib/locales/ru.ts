@@ -367,10 +367,12 @@ export const ru = {
   "premium.manual.title": "Оплата через менеджера",
   "premium.manual.rub": "Рубли",
   "premium.manual.crypto": "Криптовалюта",
-  "premium.manual.pending": "Заявка создана. Переведите сумму по реквизитам и отправьте чек или хэш менеджеру в боте.",
+  "premium.manual.pending":
+    "Заявка создана. Переведите сумму по реквизитам и отправьте чек или хэш менеджеру в боте.",
   "premium.manual.details": "Реквизиты для оплаты",
   "premium.manual.order": "Заявка",
-  "premium.manual.sendProof": "После перевода отправьте чек/хэш транзакции менеджеру. Доступ откроется после проверки.",
+  "premium.manual.sendProof":
+    "После перевода отправьте чек/хэш транзакции менеджеру. Доступ откроется после проверки.",
   "premium.manual.error": "Не удалось создать заявку на оплату. Попробуйте позже.",
   "premium.manual.notConfigured": "Этот способ оплаты пока не настроен.",
   // favourites & sharing

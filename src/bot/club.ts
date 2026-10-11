@@ -466,7 +466,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
               : undefined,
           },
         )
-        .catch((e) => console.warn("[club] manual payment user notification failed:", (e as Error).message));
+        .catch((e) =>
+          console.warn("[club] manual payment user notification failed:", (e as Error).message),
+        );
       const outcome = `✅ Оплата подтверждена · ${esc(scopeLabel(order.scope))} · до ${until}`;
       await ctx.answerCallbackQuery({ text: "Оплата подтверждена." });
       await ctx
@@ -479,7 +481,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         order.userId,
         "Спасибо за обращение. Менеджер не подтвердил этот перевод. Если это ошибка, напишите в поддержку.",
       )
-      .catch((e) => console.warn("[club] manual payment rejection notification failed:", (e as Error).message));
+      .catch((e) =>
+        console.warn("[club] manual payment rejection notification failed:", (e as Error).message),
+      );
     const outcome = "✖ Ручная оплата отклонена менеджером";
     await ctx.answerCallbackQuery({ text: "Заявка отклонена." });
     await ctx

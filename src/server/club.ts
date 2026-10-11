@@ -153,17 +153,14 @@ export async function manualClubOptions(): Promise<ManualClubOptions> {
   return Object.fromEntries(
     MANUAL_PAYMENT_METHODS.map((method) => [
       method,
-        Object.fromEntries(
-          ([ALL_CITIES, "city"] as const).map((scope) => [
-            scope,
-            Object.fromEntries(
-              CLUB_PLANS.map((plan) => [
-                plan.id,
-                manualClubAmount(method, plan, scope, settings),
-              ]),
-            ),
-          ]),
-        ),
+      Object.fromEntries(
+        ([ALL_CITIES, "city"] as const).map((scope) => [
+          scope,
+          Object.fromEntries(
+            CLUB_PLANS.map((plan) => [plan.id, manualClubAmount(method, plan, scope, settings)]),
+          ),
+        ]),
+      ),
     ]),
   ) as ManualClubOptions;
 }
@@ -432,7 +429,9 @@ export async function rejectManualOrder(
       UPDATE club_manual_orders SET status = 'rejected', approved_by = ${adminId}, updated_at = now()
       WHERE id = ${orderId}`;
     const order = mapManualOrder(row);
-    return order ? { kind: "rejected", order: { ...order, status: "rejected" } } : { kind: "already_done" };
+    return order
+      ? { kind: "rejected", order: { ...order, status: "rejected" } }
+      : { kind: "already_done" };
   });
 }
 

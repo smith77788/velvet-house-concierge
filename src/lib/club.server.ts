@@ -102,7 +102,10 @@ export const createClubInvoice = createServerFn({ method: "POST" })
 
 export type ManualClubOrderResult =
   | { ok: true; orderId: string; amount: string; method: ManualPaymentMethod; details: string }
-  | { ok: false; reason: "unauthorized" | "unavailable" | "bad_plan" | "not_configured" | "failed" };
+  | {
+      ok: false;
+      reason: "unauthorized" | "unavailable" | "bad_plan" | "not_configured" | "failed";
+    };
 
 /** Create a manager-confirmed RUB/crypto order using prices and requisites from admin settings. */
 export const requestManualClubPayment = createServerFn({ method: "POST" })
@@ -140,7 +143,13 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
         manualOrderKeyboard(order.id),
       );
       return sent > 0
-        ? { ok: true, orderId: order.id, amount: order.amount, method: order.method, details: order.details }
+        ? {
+            ok: true,
+            orderId: order.id,
+            amount: order.amount,
+            method: order.method,
+            details: order.details,
+          }
         : { ok: false, reason: "failed" };
     } catch (e) {
       console.error("[club] manual payment order failed:", e);

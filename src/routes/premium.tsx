@@ -202,12 +202,20 @@ function PremiumPage() {
         haptic.error();
         setNotice({
           tone: "warn",
-          key: res.reason === "not_configured" ? "premium.manual.notConfigured" : "premium.manual.error",
+          key:
+            res.reason === "not_configured"
+              ? "premium.manual.notConfigured"
+              : "premium.manual.error",
         });
         return;
       }
       haptic.success();
-      setManualOrder({ orderId: res.orderId, amount: res.amount, method: res.method, details: res.details });
+      setManualOrder({
+        orderId: res.orderId,
+        amount: res.amount,
+        method: res.method,
+        details: res.details,
+      });
       setNotice({ tone: "ok", key: "premium.manual.pending" });
     } catch {
       haptic.error();
@@ -401,7 +409,8 @@ function PremiumPage() {
                     <p className="text-[12px] text-ink-muted mb-2">{t("premium.manual.title")}</p>
                     <div className="flex flex-wrap gap-2">
                       {(["rub", "crypto"] as const).map((method) => {
-                        const amount = data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id];
+                        const amount =
+                          data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id];
                         if (!amount) return null;
                         const key = `${method}:${p.id}`;
                         return (
@@ -429,7 +438,8 @@ function PremiumPage() {
             <div className="mt-6 max-w-3xl border border-line p-5 text-[13px] text-ink-2">
               <p className="meta text-ink-muted">{t("premium.manual.details")}</p>
               <p className="mt-2 text-ink">
-                {t("premium.manual.order")}: <code>{manualOrder.orderId.slice(0, 8)}</code> · {manualOrder.amount}
+                {t("premium.manual.order")}: <code>{manualOrder.orderId.slice(0, 8)}</code> ·{" "}
+                {manualOrder.amount}
               </p>
               <p className="mt-3 whitespace-pre-wrap leading-relaxed">{manualOrder.details}</p>
               <p className="mt-3 text-ink-muted">{t("premium.manual.sendProof")}</p>

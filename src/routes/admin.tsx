@@ -1281,21 +1281,23 @@ function SettingsAdmin() {
         <div>
           <p className="text-[10px] uppercase tracking-[0.25em] text-gold">Ручная оплата</p>
           <p className="mt-1 text-[11px] leading-relaxed text-ivory/50">
-            Заполните цену и реквизиты. Пользователь увидит их только после создания заявки в Mini App,
-            а доступ откроется после подтверждения менеджером в боте.
+            Заполните цену и реквизиты. Пользователь увидит их только после создания заявки в Mini
+            App, а доступ откроется после подтверждения менеджером в боте.
           </p>
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
-          {([
-            ["club_price_rub_all_month", "RUB · все города · 30 дней"],
-            ["club_price_rub_all_year", "RUB · все города · 12 месяцев"],
-            ["club_price_rub_city_month", "RUB · один город · 30 дней"],
-            ["club_price_rub_city_year", "RUB · один город · 12 месяцев"],
-            ["club_price_crypto_all_month", "Crypto · все города · 30 дней"],
-            ["club_price_crypto_all_year", "Crypto · все города · 12 месяцев"],
-            ["club_price_crypto_city_month", "Crypto · один город · 30 дней"],
-            ["club_price_crypto_city_year", "Crypto · один город · 12 месяцев"],
-          ] as const).map(([key, label]) => (
+          {(
+            [
+              ["club_price_rub_all_month", "RUB · все города · 30 дней"],
+              ["club_price_rub_all_year", "RUB · все города · 12 месяцев"],
+              ["club_price_rub_city_month", "RUB · один город · 30 дней"],
+              ["club_price_rub_city_year", "RUB · один город · 12 месяцев"],
+              ["club_price_crypto_all_month", "Crypto · все города · 30 дней"],
+              ["club_price_crypto_all_year", "Crypto · все города · 12 месяцев"],
+              ["club_price_crypto_city_month", "Crypto · один город · 30 дней"],
+              ["club_price_crypto_city_year", "Crypto · один город · 12 месяцев"],
+            ] as const
+          ).map(([key, label]) => (
             <div key={key}>
               <label className="block text-[10px] uppercase tracking-[0.18em] text-gold mb-1.5">
                 {label}
@@ -1309,10 +1311,20 @@ function SettingsAdmin() {
             </div>
           ))}
         </div>
-        {([
-          ["club_payment_rub_details", "Реквизиты для RUB", "Карта/СБП, получатель, комментарий к переводу…"],
-          ["club_payment_crypto_details", "Реквизиты для Crypto", "Сеть, адрес кошелька, memo/tag и что прислать менеджеру…"],
-        ] as const).map(([key, label, placeholder]) => (
+        {(
+          [
+            [
+              "club_payment_rub_details",
+              "Реквизиты для RUB",
+              "Карта/СБП, получатель, комментарий к переводу…",
+            ],
+            [
+              "club_payment_crypto_details",
+              "Реквизиты для Crypto",
+              "Сеть, адрес кошелька, memo/tag и что прислать менеджеру…",
+            ],
+          ] as const
+        ).map(([key, label, placeholder]) => (
           <div key={key}>
             <label className="block text-[10px] uppercase tracking-[0.18em] text-gold mb-1.5">
               {label}

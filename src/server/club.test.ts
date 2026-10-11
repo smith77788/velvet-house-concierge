@@ -99,9 +99,7 @@ describe("manual payment settings", () => {
 
   it("rejects malformed amounts and oversized requisites", () => {
     expect(manualClubAmount("rub", month, "all", { club_price_rub_all_month: "free" })).toBeNull();
-    expect(
-      manualClubDetails("rub", { club_payment_rub_details: "x".repeat(4001) }),
-    ).toBeNull();
+    expect(manualClubDetails("rub", { club_payment_rub_details: "x".repeat(4001) })).toBeNull();
   });
 });
 

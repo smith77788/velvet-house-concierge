@@ -347,10 +347,12 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.manual.title": "Pay through a manager",
   "premium.manual.rub": "Roubles",
   "premium.manual.crypto": "Crypto",
-  "premium.manual.pending": "Your request was created. Transfer the amount using the details and send the receipt or transaction hash to the manager in the bot.",
+  "premium.manual.pending":
+    "Your request was created. Transfer the amount using the details and send the receipt or transaction hash to the manager in the bot.",
   "premium.manual.details": "Payment details",
   "premium.manual.order": "Order",
-  "premium.manual.sendProof": "After the transfer, send the receipt or transaction hash to the manager. Access opens after verification.",
+  "premium.manual.sendProof":
+    "After the transfer, send the receipt or transaction hash to the manager. Access opens after verification.",
   "premium.manual.error": "Could not create the payment request. Please try again later.",
   "premium.manual.notConfigured": "This payment method is not configured yet.",
   // favourites & sharing
