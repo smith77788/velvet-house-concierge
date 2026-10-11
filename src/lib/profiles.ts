@@ -1,4 +1,5 @@
 import { CITIES, type Availability } from "./cities";
+import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calendar";
 import { profileCitySlugs, profileMatchesCity, type ProfileLocation } from "./profile-locations";
 import type { TrustRole, TrustStatus } from "./trust-policy";
 
@@ -134,6 +135,9 @@ export type ProfileFilter = {
   search?: string;
   featuredOnly?: boolean;
   limit?: number;
+  /** Optional date-aware filter. Unknown calendars are kept visible. */
+  requestedDay?: string | null;
+  busyDaysByProfile?: BusyDaysByProfile;
 };
 
 /** Pure, client-side filtering over a supplied list. */
@@ -143,6 +147,10 @@ export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): Pr
   if (opts.availability && opts.availability !== "all")
     out = out.filter((p) => p.availability === opts.availability);
   if (opts.travel) out = out.filter((p) => p.travelAvailable);
+  if (opts.requestedDay && isDayKey(opts.requestedDay) && opts.busyDaysByProfile)
+    out = out.filter((p) =>
+      profileAvailableOnDay(p.id, opts.requestedDay!, opts.busyDaysByProfile!),
+    );
   if (opts.featuredOnly) out = out.filter((p) => p.top || p.featured);
   if (opts.language && opts.language !== "all")
     out = out.filter((p) => p.languages.includes(opts.language!));

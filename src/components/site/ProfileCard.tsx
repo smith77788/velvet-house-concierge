@@ -134,6 +134,7 @@ export function ProfileCard({
   sizes = "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50vw",
   headingLevel = "h3",
   layout = "grid",
+  recommendationReason,
 }: {
   profile: ProfileRow;
   index?: number;
@@ -144,6 +145,8 @@ export function ProfileCard({
   headingLevel?: "h2" | "h3";
   /** grid: compact portrait card · large: big portrait with intro · list: row with thumbnail. */
   layout?: CardLayout;
+  /** A short, cautious explanation shown only for personalised ordering. */
+  recommendationReason?: string;
 }) {
   const Heading = headingLevel;
   const { t, locale } = useI18n();
@@ -240,6 +243,9 @@ export function ProfileCard({
               <span className="text-ink-muted">{t("common.travels")}</span>
             )}
           </p>
+          {recommendationReason && (
+            <p className="mt-1 text-[11px] leading-relaxed text-brand/80">{recommendationReason}</p>
+          )}
         </div>
       </Link>
       {/* Outside the link: a button may not be nested inside an <a>. */}

@@ -60,4 +60,49 @@ describe("rankProfiles", () => {
     expect(hasRecommendationSignals({})).toBe(false);
     expect(hasRecommendationSignals({ history: [{ city: "Дубай" }] })).toBe(true);
   });
+
+  it("matches a secondary city and explains the Dubai/Abu Dhabi choice", () => {
+    const multiCity = profile("multi-city", {
+      citySlug: "dubai",
+      locations: [
+        { citySlug: "dubai", primary: true, order: 0 },
+        { citySlug: "abu-dhabi", primary: false, order: 1 },
+      ],
+    });
+    const [result] = rankProfiles([multiCity], { city: "Абу-Даби", locale: "ru" });
+    expect(result.reasons).toContain("city");
+    expect(result.explanation).toBe("Подходит по выбранному городу");
+
+    const nearby = rankProfiles([profile("dubai", { citySlug: "dubai" })], {
+      city: "abu-dhabi",
+      locale: "en",
+    })[0];
+    expect(nearby.reasons).toContain("nearby");
+    expect(nearby.explanation).toBe("Near your selected city");
+  });
+
+  it("uses travel as a cautious fallback outside the requested city", () => {
+    const result = rankProfiles(
+      [profile("traveller", { citySlug: "moscow", travelAvailable: true })],
+      { city: "Dubai", locale: "en" },
+    )[0];
+    expect(result.reasons).toContain("travel");
+    expect(result.explanation).toContain("concierge confirms");
+  });
+
+  it("marks a calendar-confirmed busy date without claiming unknown dates are free", () => {
+    const candidate = profile("candidate", { citySlug: "dubai" });
+    const busy = new Map<string, ReadonlySet<string>>([[candidate.id, new Set(["2026-10-14"])]]);
+    const [result] = rankProfiles([candidate], {
+      city: "Dubai",
+      locale: "en",
+      requestedDay: "2026-10-14",
+      busyDaysByProfile: busy,
+    });
+    expect(result.explanation).toBe("The calendar marks the selected date as busy");
+    expect(
+      rankProfiles([candidate], { city: "Dubai", locale: "en", requestedDay: "2026-10-14" })[0]
+        .explanation,
+    ).toContain("current status");
+  });
 });

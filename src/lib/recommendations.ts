@@ -1,10 +1,19 @@
 import { CITIES, type Availability } from "./cities";
+import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calendar";
 import { profileCitySlugs } from "./profile-locations";
 import type { ProfileRow } from "./profiles";
 
 /** The small, explainable set of signals used by the personal catalogue. */
 export type RecommendationReason =
-  "city" | "history" | "language" | "saved" | "preference" | "availability" | "travel";
+  | "city"
+  | "nearby"
+  | "history"
+  | "language"
+  | "saved"
+  | "preference"
+  | "availability"
+  | "travel"
+  | "catalogue";
 
 export type RecommendationRequest = {
   profileName?: string | null;
@@ -14,16 +23,21 @@ export type RecommendationRequest = {
 
 export type RecommendationContext = {
   city?: string | null;
+  cities?: string[];
   locale?: string | null;
   about?: string | null;
   favoriteProfiles?: ProfileRow[];
   history?: RecommendationRequest[];
+  requestedDay?: string | null;
+  busyDaysByProfile?: BusyDaysByProfile;
 };
 
 export type RankedProfile = {
   profile: ProfileRow;
   score: number;
   reasons: RecommendationReason[];
+  /** One short, cautious explanation suitable for the card UI. */
+  explanation: string;
 };
 
 const LOCALE_LANGUAGE: Record<string, string> = {
@@ -58,6 +72,59 @@ function addReason(reasons: RecommendationReason[], reason: RecommendationReason
   if (!reasons.includes(reason)) reasons.push(reason);
 }
 
+const NEARBY_CITY_GROUPS: Record<string, readonly string[]> = {
+  dubai: ["abu-dhabi"],
+  "abu-dhabi": ["dubai"],
+};
+
+const REASON_COPY: Record<RecommendationReason, Record<string, string>> = {
+  city: {
+    ru: "Подходит по выбранному городу",
+    en: "Matches your selected city",
+    ar: "تناسب مدينتك المختارة",
+  },
+  nearby: {
+    ru: "Рядом с выбранным городом",
+    en: "Near your selected city",
+    ar: "بالقرب من مدينتك المختارة",
+  },
+  history: {
+    ru: "Связано с вашим прошлым запросом",
+    en: "Related to a past request",
+    ar: "مرتبطة بطلب سابق",
+  },
+  language: {
+    ru: "Совпадает предпочитаемый язык",
+    en: "Matches a preferred language",
+    ar: "تطابق لغة مفضلة",
+  },
+  saved: {
+    ru: "Похоже на сохранённые анкеты",
+    en: "Similar to saved profiles",
+    ar: "تشبه الملفات المحفوظة",
+  },
+  preference: {
+    ru: "Совпадают указанные интересы",
+    en: "Matches your stated interests",
+    ar: "تطابق اهتماماتك",
+  },
+  availability: {
+    ru: "По текущему статусу анкеты",
+    en: "Based on the profile's current status",
+    ar: "حسب الحالة الحالية للملف",
+  },
+  travel: {
+    ru: "Готова к поездке — детали уточнит консьерж",
+    en: "Open to travel — the concierge confirms details",
+    ar: "متاحة للسفر — يؤكد الكونسيرج التفاصيل",
+  },
+  catalogue: { ru: "В порядке каталога", en: "Catalogue order", ar: "حسب ترتيب الكتالوج" },
+};
+
+export function recommendationReasonText(reason: RecommendationReason, locale = "ru"): string {
+  return REASON_COPY[reason][locale] ?? REASON_COPY[reason].en;
+}
+
 /**
  * Rank an already visible list of profiles. The function is deliberately
  * deterministic: no model, network call, hidden/private data or random tie
@@ -67,7 +134,17 @@ export function rankProfiles(
   profiles: ProfileRow[],
   context: RecommendationContext = {},
 ): RankedProfile[] {
-  const preferredCity = citySlug(context.city);
+  const preferredCities = [
+    ...(context.cities ?? []),
+    ...(context.city ? [context.city] : []),
+  ].flatMap((city) => {
+    const slug = citySlug(city);
+    return slug ? [slug] : [];
+  });
+  const uniquePreferredCities = [...new Set(preferredCities)];
+  const nearbyCities = new Set(
+    uniquePreferredCities.flatMap((city) => NEARBY_CITY_GROUPS[city] ?? []),
+  );
   const history = context.history ?? [];
   const cityCounts = new Map<string, number>();
   const languageCounts = new Map<string, number>();
@@ -100,9 +177,12 @@ export function rankProfiles(
       const reasons: RecommendationReason[] = [];
 
       const profileCities = profileCitySlugs(profile);
-      if (preferredCity && profileCities.includes(preferredCity)) {
+      if (uniquePreferredCities.some((city) => profileCities.includes(city))) {
         score += 28;
         addReason(reasons, "city");
+      } else if (profileCities.some((city) => nearbyCities.has(city))) {
+        score += 12;
+        addReason(reasons, "nearby");
       }
 
       const previousCityRequests = profileCities.reduce(
@@ -153,21 +233,52 @@ export function rankProfiles(
 
       if (profile.availability !== "unavailable") addReason(reasons, "availability");
 
-      if (preferredCity && !profileCities.includes(preferredCity) && profile.travelAvailable) {
+      const requestedDay = context.requestedDay;
+      const calendarBusy =
+        !!requestedDay &&
+        isDayKey(requestedDay) &&
+        !!context.busyDaysByProfile &&
+        !profileAvailableOnDay(profile.id, requestedDay, context.busyDaysByProfile);
+      if (calendarBusy) {
+        score -= 100;
+        addReason(reasons, "availability");
+      }
+
+      if (
+        uniquePreferredCities.length > 0 &&
+        !uniquePreferredCities.some((city) => profileCities.includes(city)) &&
+        profile.travelAvailable
+      ) {
         score += 3;
         addReason(reasons, "travel");
       }
 
-      return { profile, score, reasons, index };
+      if (!reasons.length) addReason(reasons, "catalogue");
+      const primaryReason = calendarBusy ? "availability" : (reasons[0] ?? "catalogue");
+      const explanation = calendarBusy
+        ? context.locale === "ru"
+          ? "Календарь отмечает занятость на выбранную дату"
+          : context.locale === "ar"
+            ? "التقويم يشير إلى عدم التوفر في التاريخ المختار"
+            : "The calendar marks the selected date as busy"
+        : recommendationReasonText(primaryReason, context.locale ?? "ru");
+
+      return { profile, score, reasons, explanation, index };
     })
     .sort((a, b) => b.score - a.score || a.index - b.index)
-    .map(({ profile, score, reasons }) => ({ profile, score, reasons }));
+    .map(({ profile, score, reasons, explanation }) => ({
+      profile,
+      score,
+      reasons,
+      explanation,
+    }));
 }
 
 /** Whether the UI has enough first-party signals to call a result personal. */
 export function hasRecommendationSignals(context: RecommendationContext): boolean {
   return Boolean(
     context.city?.trim() ||
+    context.cities?.some((city) => city.trim()) ||
     context.about?.trim() ||
     context.favoriteProfiles?.length ||
     context.history?.some((request) => request.city || request.language || request.profileName),

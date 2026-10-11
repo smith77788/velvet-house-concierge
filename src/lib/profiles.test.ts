@@ -26,4 +26,16 @@ describe("filterProfiles ordering", () => {
     expect(filterProfiles([profile], { city: "abu-dhabi" })).toHaveLength(1);
     expect(filterProfiles([profile], { city: "moscow" })).toHaveLength(0);
   });
+
+  it("excludes a profile only when its requested date is calendar-confirmed busy", () => {
+    const profile = { ...PLACEHOLDER_PROFILES[3], id: "dubai-profile" };
+    const busyDaysByProfile = new Map([[profile.id, new Set(["2026-10-14"])]]);
+    expect(
+      filterProfiles([profile], { requestedDay: "2026-10-14", busyDaysByProfile }),
+    ).toHaveLength(0);
+    expect(
+      filterProfiles([profile], { requestedDay: "2026-10-15", busyDaysByProfile }),
+    ).toHaveLength(1);
+    expect(filterProfiles([profile], { requestedDay: "2026-10-14" })).toHaveLength(1);
+  });
 });
