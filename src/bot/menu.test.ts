@@ -191,7 +191,7 @@ describe("admin menu", () => {
   test("channel button asks for the channel first", async () => {
     await press(`m:p:${P1}`);
     expect(buttons(last("editMessageText").payload)).toContain("📣 Опубликовать в канале");
-    await press(`m:pc:${P1}`);
+    await press(`m:pa:${P1}`);
     expect(last("answerCallbackQuery").payload.text).toContain("укажите инфо-канал");
   });
 

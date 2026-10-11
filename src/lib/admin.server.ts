@@ -129,6 +129,7 @@ const patchSchema = z.object({
     availability: z.enum(["available", "limited", "unavailable"]).optional(),
     travel_available: z.boolean().optional(),
     featured: z.boolean().optional(),
+    private: z.boolean().optional(),
     status: z.enum(["draft", "published"]).optional(),
   }),
 });
@@ -138,7 +139,8 @@ export const adminUpdateProfile = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     await updateProfile(data.id, data.patch);
-    if (data.patch.status === "published") void announceProfile(data.id);
+    if (data.patch.status === "published" || data.patch.private === false)
+      void announceProfile(data.id);
     return { ok: true as const };
   });
 

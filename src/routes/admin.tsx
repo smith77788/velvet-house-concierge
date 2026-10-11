@@ -22,6 +22,8 @@ import {
   Type,
   Crown,
   Megaphone,
+  Lock,
+  LockOpen,
 } from "lucide-react";
 import {
   checkAdmin,
@@ -503,6 +505,7 @@ function ProfilesAdmin() {
                 <span className="serif text-lg text-ivory truncate">{p.name}</span>
                 <span className="text-ivory/50 text-sm">{p.age}</span>
                 {p.featured && <Star className="w-3.5 h-3.5 text-gold" fill="currentColor" />}
+                {p.private && <Lock className="w-3.5 h-3.5 text-gold" aria-label="Закрытый каталог" />}
                 {inTop(p) && (
                   <span className="text-[10px] uppercase tracking-[0.15em] text-gold">
                     топ до {topDay(p.top_until!)}
@@ -528,11 +531,17 @@ function ProfilesAdmin() {
                 >
                   <Crown className={`w-3.5 h-3.5 ${inTop(p) ? "text-gold" : ""}`} />
                 </IconBtn>
-                {p.status === "published" && !p.channel_message_id && (
+                {p.status === "published" && !p.private && !p.channel_message_id && (
                   <IconBtn title="Опубликовать в канале" onClick={() => announce.mutate(p.id)}>
                     <Megaphone className="w-3.5 h-3.5" />
                   </IconBtn>
                 )}
+                <IconBtn
+                  title={p.private ? "В открытый каталог" : "В закрытый (платный) каталог"}
+                  onClick={() => patch.mutate({ id: p.id, patch: { private: !p.private } })}
+                >
+                  {p.private ? <LockOpen className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                </IconBtn>
                 <IconBtn
                   title={p.status === "published" ? "Скрыть" : "Показать"}
                   onClick={() =>

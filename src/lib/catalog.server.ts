@@ -18,11 +18,15 @@ import {
 export const uploadUrl = (fileName: string) =>
   /^https?:\/\//i.test(fileName) ? fileName : `/uploads/${fileName}`;
 
-function mapProfile(p: DBProfile, photos: DBPhoto[]): ProfileRow {
+export function mapProfile(
+  p: DBProfile,
+  photos: DBPhoto[],
+  url: (fileName: string) => string = uploadUrl,
+): ProfileRow {
   const gallery = photos
     .filter((ph) => ph.profile_id === p.id)
     .sort((a, b) => a.sort_order - b.sort_order)
-    .map((ph) => uploadUrl(ph.file_name));
+    .map((ph) => url(ph.file_name));
   return {
     id: p.id,
     name: p.name,
@@ -39,6 +43,7 @@ function mapProfile(p: DBProfile, photos: DBPhoto[]): ProfileRow {
     top: isTopNow(p),
     heroImageUrl: gallery[0] ?? null,
     gallery,
+    ...(p.private ? { closed: true } : {}),
   };
 }
 

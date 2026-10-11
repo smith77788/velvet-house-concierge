@@ -82,3 +82,11 @@ describe("announceProfile", () => {
     expect(store.posted).toEqual([]);
   });
 });
+
+describe("closed catalogue", () => {
+  it("never posts a paid-catalogue profile to the public channel", async () => {
+    store.profile.private = true;
+    expect(await announceProfile("p1")).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

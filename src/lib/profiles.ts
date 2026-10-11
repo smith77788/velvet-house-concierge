@@ -21,6 +21,8 @@ export type ProfileRow = {
   top: boolean;
   heroImageUrl: string | null;
   gallery: string[];
+  /** Closed catalogue (club members only). */
+  closed?: boolean;
 };
 
 const mk = (

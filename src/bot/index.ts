@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
+import { registerClub } from "./club";
+import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { adminIds } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
@@ -292,6 +294,7 @@ export function startBot(): void {
         `auto_publish: ${s.auto_publish === "0" ? "0 (черновик)" : "1 (сразу публиковать)"}`,
         `source_channel: ${esc(s.source_channel || "— (любой источник)")}`,
         `info_channel: ${esc(s.info_channel || "— (не публиковать)")}`,
+        ...CLUB_PRICE_KEYS.map((k) => `${k}: ${esc(s[k] || "— (по умолчанию)")}`),
         "",
         "Изменить: /set &lt;ключ&gt; &lt;значение&gt;",
         "Напр.: /set auto_publish 0 · /set source_channel @mychannel",
@@ -317,6 +320,7 @@ export function startBot(): void {
       "auto_publish",
       "source_channel",
       "info_channel",
+      ...CLUB_PRICE_KEYS,
     ];
     if (!allowed.includes(key))
       return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
@@ -328,6 +332,9 @@ export function startBot(): void {
   registerAdminMenu(bot, menuOptions);
   // Forwarded channel posts / photos / albums → profile preview → publish.
   registerProfileIntake(bot, { isAdmin, webAppUrl: WEBAPP_URL, onPrompt: cancelMenuPrompt });
+
+  // Paid private catalogue (Telegram Stars): /premium, invoices, payments, refunds.
+  registerClub(bot, { isAdmin, webAppUrl: WEBAPP_URL });
 
   // Plain text from non-admins gets a polite pointer to the Mini App.
   bot.on("message:text", async (ctx, next) => {
@@ -431,7 +438,11 @@ export function startBot(): void {
 // Every admin action itself is a button, so nothing else is listed.
 async function setCommandMenu(b: Bot): Promise<void> {
   try {
-    await b.api.setMyCommands([{ command: "start", description: `Открыть ${BRAND.name}` }]);
+    await b.api.setMyCommands([
+      { command: "start", description: `Открыть ${BRAND.name}` },
+      { command: "premium", description: "Закрытый каталог" },
+      { command: "paysupport", description: "Поддержка по оплате" },
+    ]);
   } catch (e) {
     console.warn("[bot] setMyCommands failed:", (e as Error).message);
   }
@@ -441,6 +452,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
         [
           { command: "menu", description: "Админ-меню" },
           { command: "start", description: `Открыть ${BRAND.name}` },
+          { command: "premium", description: "Закрытый каталог: оплаты" },
         ],
         { scope: { type: "chat", chat_id: id } },
       )

@@ -90,7 +90,8 @@ export async function announceProfile(id: string): Promise<boolean> {
     const chatId = channelChatId((await getSettings()).info_channel);
     if (!chatId) return false;
     const p = await getProfileById(id);
-    if (!p || p.status !== "published" || p.channel_message_id) return false;
+    // Closed-catalogue (paid) profiles are never shown in the public channel.
+    if (!p || p.status !== "published" || p.private || p.channel_message_id) return false;
 
     const bot = getBotStatus().username;
     const markup = bot

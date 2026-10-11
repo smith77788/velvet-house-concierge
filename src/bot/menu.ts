@@ -144,7 +144,9 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
     .text("📢 Канал анкет", "m:st:o")
     .row()
     .text("📊 Состояние бота", "m:status")
-    .text("❓ Как добавить анкету", "m:howto");
+    .text("❓ Как добавить анкету", "m:howto")
+    .row()
+    .text("🔒 Закрытый каталог: оплаты", "club:stats");
   if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
   return { text: lines.join("\n"), kb };
 }
@@ -199,7 +201,7 @@ async function profileScreen(id: string, opts: MenuOptions): Promise<Screen> {
   const text = [
     renderProfileCard(toFields(p), 600),
     "",
-    `<i>${visible ? "👁 На сайте и в приложении" : "🙈 Скрыта"} · фото: ${photos.length}</i>`,
+    `<i>${visible ? (p.private ? "🔒 В закрытом (платном) каталоге" : "👁 На сайте и в приложении") : "🙈 Скрыта"} · фото: ${photos.length}</i>`,
     top ? `<i>🔝 В топе до ${formatDay(p.top_until!)}</i>` : null,
     p.channel_message_id ? "<i>📣 Опубликована в канале</i>" : null,
   ]
@@ -209,11 +211,13 @@ async function profileScreen(id: string, opts: MenuOptions): Promise<Screen> {
     .text(visible ? "🙈 Скрыть" : "👁 Показать на сайте", `m:pv:${id}`)
     .text(p.featured ? "☆ Убрать из избранного" : "⭐ В избранное", `m:pf:${id}`)
     .row()
+    .text(p.private ? "🔓 В открытый каталог" : "🔒 В закрытый каталог", `m:pc:${id}`)
     .row();
   if (top) kb.text("⬆️ Поднять первой", `m:pt:r:${id}`).text("✖️ Убрать из топа", `m:pt:0:${id}`);
   else kb.text("🔝 В топ на 7 дней", `m:pt:7:${id}`).text("🔝 На 30 дней", `m:pt:30:${id}`);
   kb.row();
-  if (visible && !p.channel_message_id) kb.text("📣 Опубликовать в канале", `m:pc:${id}`).row();
+  if (visible && !p.private && !p.channel_message_id)
+    kb.text("📣 Опубликовать в канале", `m:pa:${id}`).row();
   kb.text("✏️ Изменить текст", `m:pe:${id}`).text("🗑 Удалить", `m:pd:${id}`).row();
   if (opts.webAppUrl)
     kb.webApp("🔗 Открыть в приложении", `${opts.webAppUrl}/profiles/${id}`).row();
@@ -519,7 +523,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         await ctx.answerCallbackQuery();
         return show(ctx, await profileScreen(m[1], opts), true);
       }
-      if ((m = action.match(new RegExp(`^p([vf]):(${UUID})$`)))) {
+      if ((m = action.match(new RegExp(`^p([vfc]):(${UUID})$`)))) {
         const p = dbAvailable() ? await getProfileById(m[2]) : null;
         if (!p) return ctx.answerCallbackQuery({ text: "Анкета не найдена.", show_alert: true });
         if (m[1] === "v") {
@@ -528,6 +532,15 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
           if (status === "published") void announceProfile(p.id);
           await ctx.answerCallbackQuery({
             text: status === "published" ? "Показана на сайте" : "Скрыта",
+          });
+        } else if (m[1] === "c") {
+          await updateProfile(p.id, { private: !p.private });
+          // Back in the open catalogue: announce it like a new publication.
+          if (p.private && p.status === "published") void announceProfile(p.id);
+          await ctx.answerCallbackQuery({
+            text: p.private
+              ? "🔓 Анкета снова в открытом каталоге"
+              : "🔒 Анкета в закрытом каталоге: видна только после оплаты доступа",
           });
         } else {
           await updateProfile(p.id, { featured: !p.featured });
@@ -553,7 +566,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         }
         return show(ctx, await profileScreen(p.id, opts), true);
       }
-      if ((m = action.match(new RegExp(`^pc:(${UUID})$`)))) {
+      if ((m = action.match(new RegExp(`^pa:(${UUID})$`)))) {
         const settings = await getSettings();
         if (!channelChatId(settings.info_channel)) {
           return ctx.answerCallbackQuery({
