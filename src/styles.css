@@ -659,6 +659,38 @@
   }
 }
 
+/* ---------------------------------------------------------------------------
+   Page transitions (router defaultViewTransition)
+   Quiet cross-fade with a short rise; fixed bars stay put.
+   --------------------------------------------------------------------------- */
+::view-transition-old(root) {
+  animation: vh-vt-out 0.18s ease-in both;
+}
+::view-transition-new(root) {
+  animation: vh-vt-in 0.42s var(--ease-editorial) both;
+}
+::view-transition-group(vh-topbar),
+::view-transition-group(vh-tabbar) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}
+@keyframes vh-vt-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vh-vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 @keyframes vh-fade-up {
   from {
     opacity: 0;
