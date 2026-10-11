@@ -10,6 +10,13 @@ vi.mock("./db", () => ({
   },
 }));
 
+const statusLog: [string, string][] = [];
+vi.mock("./analytics", () => ({
+  recordLeadStatus: async (id: string, status: string) => {
+    statusLog.push([id, status]);
+  },
+}));
+
 const { changeLeadStatus, clientText } = await import("./inquiry");
 
 describe("changeLeadStatus", () => {
@@ -29,6 +36,7 @@ describe("changeLeadStatus", () => {
     leads.set("a", { status: "new", tg_user_id: 42, locale: "en" });
     await changeLeadStatus("a", "in_progress");
     expect(leads.get("a")!.status).toBe("in_progress");
+    expect(statusLog).toContainEqual(["a", "in_progress"]);
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body).toMatchObject({ chat_id: 42, text: clientText("in_progress", "en") });
   });

@@ -7,6 +7,8 @@ import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton } from "@/lib/telegram";
 import { seo } from "@/lib/site";
+import { track } from "@/lib/track";
+import { useEffect } from "react";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 
 export const Route = createFileRoute("/book/$profileId")({
@@ -28,6 +30,9 @@ function BookPage() {
   const profile = getProfile(profiles, profileId);
 
   useBackButton(() => nav({ to: "/profiles/$id", params: { id: profileId } }));
+  useEffect(() => {
+    track("book_open", { profileId, onceKey: `b:${profileId}` });
+  }, [profileId]);
 
   return (
     <section className="container-page pt-8 md:pt-16 pb-20">
@@ -35,7 +40,9 @@ function BookPage() {
         <header className="lg:col-span-5">
           <div className="lg:sticky lg:top-[calc(var(--topbar-h)+2rem)]">
             <p className="meta text-ink-muted animate-fade-up">{t("inquiry.step")}</p>
-            <h1 className="mt-5 display-lg text-ink animate-fade-up delay-1">{t("inquiry.title")}</h1>
+            <h1 className="mt-5 display-lg text-ink animate-fade-up delay-1">
+              {t("inquiry.title")}
+            </h1>
             <p className="mt-5 lede animate-fade-up delay-2">{t("inquiry.lede")}</p>
 
             {profile && (

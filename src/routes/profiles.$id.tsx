@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { absoluteUrl, CONTACTS, seo } from "@/lib/site";
 import { Reviews } from "@/components/site/Reviews";
 import { photoSrc } from "@/lib/image";
+import { track } from "@/lib/track";
 
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
@@ -90,6 +91,7 @@ function ProfileDetail() {
   const askPrice = async () => {
     if (!profile || asking) return;
     haptic.tap();
+    track("price_click", { profileId: profile.id, citySlug: profile.citySlug });
     const initData = isTelegram() ? getInitData() : "";
     if (initData) {
       setAsking(true);
@@ -121,6 +123,17 @@ function ProfileDetail() {
     else nav({ to: "/book/$profileId", params: { profileId: profile.id } });
   };
   const canAskPrice = hasChat || tgClient === true;
+
+  const viewedId = profile?.id;
+  const viewedCity = profile?.citySlug;
+  useEffect(() => {
+    if (viewedId)
+      track("profile_view", {
+        profileId: viewedId,
+        citySlug: viewedCity,
+        onceKey: `v:${viewedId}`,
+      });
+  }, [viewedId, viewedCity]);
 
   useBackButton(() => nav({ to: profile?.closed ? "/premium" : "/profiles" }));
   useMainButton(
