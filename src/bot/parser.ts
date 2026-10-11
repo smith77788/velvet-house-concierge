@@ -211,6 +211,14 @@ export function toLanguages(raw: string): string[] {
   return detected.length ? detected : splitList(raw);
 }
 
+function normalizeDigits(text: string): string {
+  return text.replace(/[٠-٩۰-۹]/g, (digit) => {
+    const code = digit.charCodeAt(0);
+    const offset = code >= 0x06f0 ? code - 0x06f0 : code - 0x0660;
+    return String(offset);
+  });
+}
+
 function languageValue(raw: string): string {
   return raw
     .replace(
@@ -228,7 +236,7 @@ function languageValue(raw: string): string {
 /** Remove contacts, links, hashtags and the leading bullets/emoji of a line. */
 function cleanLine(line: string): string {
   return (
-    stripEmoji(line)
+    normalizeDigits(stripEmoji(line))
       // Channel managers often copy captions from Markdown templates. The
       // markup is presentation only and must not become part of a field label.
       .replace(/\u200B|\u200C|\u200D|\uFEFF/g, "")
@@ -257,7 +265,7 @@ const NAME_AGE_RE = new RegExp(
 );
 const AGE_RE = new RegExp(String.raw`(?<!\d)(\d{2})\s*[-–—]?\s*${AGE_MARKER}(?![\p{L}\d])`, "iu");
 const HEIGHT_RE =
-  /(?:рост\s*[:=–—-]?\s*(\d{2,3}(?:[.,]\d{1,2})?)\s*(см|cm|м|m)?|(?<!\d)((?:1[4-9]\d|200))\s*(см|cm)|(?<!\d)(1[.,]\d{2})\s*(м|m))/iu;
+  /(?:рост\s*[:=–—-]?\s*(\d{2,3}(?:[.,]\d{1,2})?)\s*(см|سم|cm|м|م|m)?|(?<!\d)((?:1[4-9]\d|200))\s*(см|سم|cm)|(?<!\d)(1[.,]\d{2})\s*(м|م|m))/iu;
 const BARE_AGE_RE = /^(?:1[89]|[2-9]\d)$/u;
 const BARE_HEIGHT_RE = /^(?:(?:1[4-9]\d|200)\s*(?:см|cm)?|1[.,]\d{2}\s*(?:м|m)?)$/iu;
 const BARE_HEIGHT_PREFIX_RE = /^(?:1[4-9]\d|200|1[.,]\d{2})\s*(?:см|cm|м|m)?(?=\s*(?:[·|,;•]|$))/iu;
@@ -325,7 +333,7 @@ function heightFromMatch(match: RegExpMatchArray): string {
   if (!raw) return "";
   const value = Number(raw.replace(",", "."));
   if (!Number.isFinite(value)) return "";
-  return unit === "м" || unit === "m" || value < 10
+  return unit === "м" || unit === "م" || unit === "m" || value < 10
     ? String(Math.round(value * 100))
     : String(Math.round(value));
 }
@@ -341,7 +349,7 @@ function heightFromValue(raw: string): string {
 
 function heightTail(raw: string): string {
   return raw
-    .replace(/^\s*\d{1,3}(?:[.,]\d{1,2})?\s*(?:см|cm|м|m)?(?=$|[\s,;·|•])/iu, "")
+    .replace(/^\s*\d{1,3}(?:[.,]\d{1,2})?\s*(?:см|سم|cm|м|م|m)?(?=$|[\s,;·|•])/iu, "")
     .replace(/^[\s,;·|•]+/, "")
     .trim();
 }

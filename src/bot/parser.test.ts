@@ -171,6 +171,14 @@ describe("parseProfileCaption", () => {
     expect(parse("Алина, 24\nМосква\nSpoken English").profile.languages).toEqual(["Английский"]);
   });
 
+  test.each(["٢٤", "۲۴"])("normalizes Arabic-script digits: %s", (age) => {
+    const { profile, errors } = parse(`Alina, ${age}\nدبي\n١٧٥ سم\nEnglish`);
+    expect(errors).toEqual([]);
+    expect(profile.age).toBe(24);
+    expect(profile.citySlug).toBe("dubai");
+    expect(profile.heightCm).toBe(175);
+  });
+
   test.each([
     ["175 см / 90-60-90", 175],
     ["1,75 м · 90×60×90", 175],
