@@ -171,7 +171,7 @@ function PremiumPage() {
 
   const chip = (active: boolean) =>
     `min-h-11 px-4 border text-[0.9375rem] transition-colors ${
-      active ? "border-ink text-ink bg-ink/5" : "border-line text-ink-2 hover:text-ink"
+      active ? "border-brand text-brand-2 bg-brand-tint" : "border-line text-ink-2 hover:text-ink"
     }`;
 
   return (
@@ -254,7 +254,7 @@ function PremiumPage() {
       )}
 
       {/* Pay for access: all cities at once, or one city */}
-      <section className="mt-14 md:mt-20 py-12 md:py-20 bg-paper-2" aria-labelledby="premium-plans">
+      <section className="mt-14 md:mt-20 py-12 md:py-20 band-velvet" aria-labelledby="premium-plans">
         <div className="container-page">
           <h2 id="premium-plans" className="flex items-center gap-3 meta text-ink-muted">
             {t("premium.chooseScope")}
@@ -274,7 +274,7 @@ function PremiumPage() {
                   setAskState("idle");
                 }}
                 className={`text-start p-4 border transition-colors ${
-                  mode === m ? "border-ink bg-ink/5" : "border-line hover:border-ink/40"
+                  mode === m ? "border-brand bg-brand-tint" : "border-line hover:border-gold-line"
                 }`}
               >
                 <span className="block serif text-[1.375rem] leading-tight text-ink">
@@ -330,7 +330,7 @@ function PremiumPage() {
                       </p>
                     )}
                   </div>
-                  <p className="numeral text-[2.25rem] leading-none text-ink tabular-nums inline-flex items-center gap-2.5">
+                  <p className="numeral text-[2.25rem] leading-none tabular-nums inline-flex items-center gap-2.5">
                     {stars?.toLocaleString(LOCALE_REGISTRY[locale].dateLocale)}
                     <Star
                       className="w-[0.6em] h-[0.6em] text-brand fill-current"

@@ -163,7 +163,7 @@ function HomePage() {
           <ol className="md:col-span-7 md:col-start-6 lg:col-span-6 lg:col-start-7 border-t border-line">
             {why.map((item, i) => (
               <Reveal as="li" key={item.title} delay={i * 0.05} className="border-b border-line py-7 md:py-9 grid grid-cols-[2.5rem_minmax(0,1fr)] md:grid-cols-[4rem_minmax(0,1fr)] gap-x-4">
-                <span className="numeral text-2xl md:text-3xl text-ink-muted leading-none pt-1">
+                <span className="numeral text-2xl md:text-3xl leading-none pt-1">
                   {pad(i + 1)}
                 </span>
                 <div>
@@ -181,13 +181,13 @@ function HomePage() {
       {/* ------------------------------------------------------------------ */}
       {/* 03 Process                                                          */}
       {/* ------------------------------------------------------------------ */}
-      <section className="py-20 md:py-28 bg-paper-2">
+      <section className="py-20 md:py-28 band-velvet">
         <div className="container-page">
           <SectionTitle index="03" eyebrow={t("home.how.eyebrow")} title={t("services.how.title")} />
           <ol className="mt-12 md:mt-16 grid md:grid-cols-3 gap-x-10 gap-y-10">
             {steps.map((s, i) => (
-              <Reveal as="li" key={s} delay={i * 0.08} className="border-t border-ink/80 pt-6">
-                <span className="numeral text-[3.5rem] md:text-[4.5rem] leading-none text-ink">
+              <Reveal as="li" key={s} delay={i * 0.08} className="border-t border-gold-line pt-6">
+                <span className="numeral text-gold-metal text-[3.5rem] md:text-[4.5rem] leading-none">
                   {i + 1}
                 </span>
                 <p className="mt-5 text-[1.0625rem] leading-relaxed text-ink-2 max-w-xs">{t(s)}</p>

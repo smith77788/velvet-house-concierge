@@ -40,7 +40,7 @@ export function LanguageSwitcher() {
                 active ? "text-ink" : "text-ink-muted hover:text-ink"
               }`}
             >
-              <span className={`pb-0.5 border-b ${active ? "border-ink" : "border-transparent"}`}>
+              <span className={`pb-0.5 border-b ${active ? "border-brand" : "border-transparent"}`}>
                 {l.label}
               </span>
             </Link>

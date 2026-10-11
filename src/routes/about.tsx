@@ -45,7 +45,7 @@ function AboutPage() {
         <SectionTitle index="01" eyebrow={t("about.principles")} title={t("about.principles.title")} />
         <ol className="mt-10 md:mt-14 grid md:grid-cols-3 gap-x-10 gap-y-12">
           {principles.map((p, i) => (
-            <Reveal as="li" key={p.title} delay={i * 0.08} className="border-t border-ink/80 pt-6">
+            <Reveal as="li" key={p.title} delay={i * 0.08} className="border-t border-gold-line pt-6">
               <span className="meta text-ink-muted">{pad(i + 1)}</span>
               <h2 className="mt-5 display-sm text-ink">{t(p.title)}</h2>
               <p className="mt-3 text-[0.9375rem] leading-relaxed text-ink-2">{t(p.desc)}</p>

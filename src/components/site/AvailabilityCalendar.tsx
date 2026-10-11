@@ -35,9 +35,9 @@ const LOOK: Record<
     week: "text-ink-muted",
     free: "text-ink hover:bg-paper-3",
     busy: "text-ink-muted/60 line-through decoration-ink-muted/50",
-    selected: "bg-ink text-paper",
+    selected: "bg-brand text-paper",
     off: "text-ink-muted/30",
-    today: "after:bg-ink",
+    today: "after:bg-brand",
   },
   admin: {
     head: "text-[12px] uppercase tracking-[0.18em] text-ivory capitalize",

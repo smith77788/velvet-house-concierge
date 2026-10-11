@@ -421,7 +421,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
               aria-checked={c[k]}
             >
               <span
-                className={`w-5 h-5 shrink-0 border grid place-items-center ${c[k] ? "border-ink bg-ink text-paper" : "border-line-strong"}`}
+                className={`w-5 h-5 shrink-0 border grid place-items-center ${c[k] ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
               >
                 {c[k] && <Check className="w-3.5 h-3.5" />}
               </span>

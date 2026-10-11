@@ -48,6 +48,7 @@
   --color-brand-2: var(--brand-2);
   --color-brand-tint: var(--brand-tint);
   --color-wine: var(--wine);
+  --color-gold-line: var(--gold-line);
   --color-plum: var(--plum);
   --color-signal-limited: var(--signal-limited);
   --color-signal-off: var(--signal-off);
@@ -332,6 +333,7 @@
   }
 }
 @utility numeral {
+  color: var(--brand);
   font-family: var(--font-serif);
   font-style: italic;
   font-weight: 300;
@@ -415,17 +417,19 @@
   gap: 0.625rem;
   min-height: var(--btn-h, 3rem);
   padding-inline: var(--btn-px, 1.5rem);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--gold-line);
   color: var(--ink);
   font-size: var(--btn-fs, 0.9375rem);
   font-weight: 500;
   border-radius: 999px;
   transition:
     border-color 0.4s var(--ease-editorial),
-    background-color 0.4s var(--ease-editorial);
+    background-color 0.4s var(--ease-editorial),
+    color 0.4s var(--ease-editorial);
   &:hover {
     border-color: var(--brand);
     color: var(--brand-2);
+    background: var(--brand-tint);
   }
   &:active {
     background: var(--paper-2);
@@ -443,12 +447,17 @@
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  background-image: linear-gradient(currentColor, currentColor);
+  background-image: linear-gradient(var(--brand), var(--brand));
   background-size: 100% 1px;
   background-position: 0 100%;
   background-repeat: no-repeat;
   padding-bottom: 2px;
-  transition: background-size 0.5s var(--ease-editorial);
+  transition:
+    background-size 0.5s var(--ease-editorial),
+    color 0.3s var(--ease-editorial);
+  &:hover {
+    color: var(--brand-2);
+  }
   &:hover {
     background-size: 0% 1px;
     background-position: 100% 100%;
@@ -472,14 +481,14 @@
     background-color 0.3s var(--ease-editorial),
     color 0.3s var(--ease-editorial);
   &:hover {
-    border-color: var(--ink);
+    border-color: var(--gold-line);
     color: var(--ink);
   }
   &[aria-checked="true"],
   &[aria-pressed="true"],
   &[data-active="true"] {
-    background: var(--ink);
-    border-color: var(--ink);
+    background: var(--brand);
+    border-color: var(--brand);
     color: var(--paper);
   }
 }
@@ -504,7 +513,7 @@
   }
   &:focus {
     outline: none;
-    border-bottom-color: var(--ink);
+    border-bottom-color: var(--brand);
   }
 }
 
@@ -559,6 +568,17 @@
   /* Italic overhangs get clipped without a little room. */
   padding-inline-end: 0.08em;
   margin-inline-end: -0.08em;
+}
+/* Soft velvet band: a raised section that fades in and out of the ground
+   instead of starting with a hard edge (keeps the ambient glow continuous). */
+@utility band-velvet {
+  background-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    color-mix(in oklab, var(--paper-2) 92%, transparent) 14%,
+    color-mix(in oklab, var(--paper-2) 92%, transparent) 86%,
+    transparent 100%
+  );
 }
 /* Jeweller's hairline: a thin gold frame set inside an image or panel. */
 @utility frame-inset {

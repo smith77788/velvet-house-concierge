@@ -47,7 +47,7 @@ function ServicesPage() {
               delay={(i % 2) * 0.06}
               className="border-b border-line py-8 md:py-12 grid grid-cols-[2.75rem_minmax(0,1fr)] md:grid-cols-[4rem_minmax(0,1fr)] gap-x-4"
             >
-              <span className="numeral text-[1.75rem] md:text-[2.25rem] leading-none text-ink-muted">
+              <span className="numeral text-[1.75rem] md:text-[2.25rem] leading-none">
                 {pad(i + 1)}
               </span>
               <div>
@@ -60,13 +60,13 @@ function ServicesPage() {
       </section>
 
       {/* How it works */}
-      <section className="mt-20 md:mt-32 py-20 md:py-28 bg-paper-2">
+      <section className="mt-20 md:mt-32 py-20 md:py-28 band-velvet">
         <div className="container-page">
           <SectionTitle eyebrow={t("home.how.eyebrow")} title={t("services.how.title")} />
           <ol className="mt-12 md:mt-16 grid md:grid-cols-3 gap-x-10 gap-y-10">
             {steps.map((s, i) => (
-              <Reveal as="li" key={s} delay={i * 0.08} className="border-t border-ink/80 pt-6">
-                <span className="numeral text-[3.5rem] md:text-[4.5rem] leading-none text-ink">{i + 1}</span>
+              <Reveal as="li" key={s} delay={i * 0.08} className="border-t border-gold-line pt-6">
+                <span className="numeral text-gold-metal text-[3.5rem] md:text-[4.5rem] leading-none">{i + 1}</span>
                 <p className="mt-5 text-[1.0625rem] leading-relaxed text-ink-2 max-w-xs">{t(s)}</p>
               </Reveal>
             ))}

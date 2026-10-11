@@ -46,11 +46,11 @@ export function TabBar() {
                   }}
                   aria-current={active ? "page" : undefined}
                   className={`h-full flex flex-col items-center justify-center gap-[5px] transition-colors duration-300 ${
-                    active ? "text-ink" : "text-ink-muted"
+                    active ? "text-brand-2" : "text-ink-muted"
                   }`}
                 >
                   <span
-                    className={`absolute top-0 left-1/2 -translate-x-1/2 h-[1.5px] bg-ink transition-all duration-500 ${
+                    className={`absolute top-0 left-1/2 -translate-x-1/2 h-[1.5px] bg-brand transition-all duration-500 ${
                       active ? "w-5 opacity-100" : "w-0 opacity-0"
                     }`}
                     aria-hidden="true"
