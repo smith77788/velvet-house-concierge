@@ -75,3 +75,15 @@ describe("city FAQ", () => {
       }
   });
 });
+
+describe("profile intro for foreign visitors", () => {
+  it("builds the line in the visitor's language when the owner wrote Russian", async () => {
+    const { profileIntro, isForeignText } = await import("./profile-i18n");
+    const p = { shortIntro: "Утончённая спутница", citySlug: "dubai", languages: ["Русский", "Английский"] };
+    expect(profileIntro(p, "ru")).toBe("Утончённая спутница");
+    expect(profileIntro(p, "en")).toBe("Companion in Dubai · speaks Russian and English");
+    expect(profileIntro(p, "ar")).toBe("مرافقة في دبي · تتحدث الروسية والإنجليزية");
+    expect(profileIntro({ ...p, shortIntro: "" }, "ru")).toBe("");
+    expect(isForeignText("Hello", "en")).toBe(false);
+  });
+});

@@ -24,6 +24,12 @@ import { toast } from "sonner";
 import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from "@/lib/site";
 import { CRUMB, SEO_COPY } from "@/lib/locales/seo";
 import { photoSrc } from "@/lib/image";
+import {
+  WRITTEN_IN_RUSSIAN,
+  isForeignText,
+  ownerTextAttrs,
+  profileIntro,
+} from "@/lib/profile-i18n";
 import { track } from "@/lib/track";
 import { trackActivity } from "@/lib/activity";
 import { profileBusyDays } from "@/lib/calendar.server";
@@ -41,7 +47,8 @@ export const Route = createFileRoute("/profiles/$id")({
     const path = `/profiles/${params.id}`;
     if (!p) return seo({ ...SEO_COPY.profile, path, locale, noindex: true });
     const where = getCity(p.citySlug) ? ` · ${localCityName(p.citySlug, locale)}` : "";
-    const intro = locale === "ru" && p.shortIntro ? `${p.shortIntro} ` : "";
+    const line = profileIntro(p, locale);
+    const intro = line ? `${line.replace(/[.!?…]$/, "")}. ` : "";
     return seo({
       title: `${p.name}, ${p.age}${where}`,
       description: `${intro}${pick(SEO_COPY.profile.description, locale)}`,
@@ -348,9 +355,9 @@ function ProfileDetail() {
                 </div>
               </div>
 
-              {profile.shortIntro && (
+              {(profile.shortIntro || locale !== "ru") && (
                 <p className="mt-8 serif italic font-light text-[1.5rem] md:text-[1.75rem] leading-[1.3] text-ink text-balance animate-fade-up delay-1">
-                  {profile.shortIntro}
+                  {profileIntro(profile, locale)}
                 </p>
               )}
 
@@ -453,7 +460,13 @@ function ProfileDetail() {
                     <span aria-hidden="true">—</span>
                     {t("profile.about")}
                   </h2>
-                  <p className="text-[1rem] leading-[1.7] text-ink-2 whitespace-pre-line">
+                  {isForeignText(profile.bio, locale) && (
+                    <p className="mb-2 text-[12px] text-ink-muted">{WRITTEN_IN_RUSSIAN[locale]}</p>
+                  )}
+                  <p
+                    {...ownerTextAttrs(profile.bio, locale)}
+                    className="text-[1rem] leading-[1.7] text-ink-2 whitespace-pre-line"
+                  >
                     {profile.bio}
                   </p>
                 </Reveal>
@@ -487,7 +500,7 @@ function ProfileDetail() {
                   </h2>
                   <ul className="flex flex-wrap gap-2">
                     {profile.interests.map((l) => (
-                      <li key={l} className="chip pointer-events-none">
+                      <li key={l} {...ownerTextAttrs(l, locale)} className="chip pointer-events-none">
                         {l}
                       </li>
                     ))}

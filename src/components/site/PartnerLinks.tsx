@@ -11,6 +11,7 @@ import { haptic, isTelegram, tg } from "@/lib/telegram";
 const TEXT = {
   ru: { report: "Пожаловаться на анкету", join: "Разместить анкету" },
   en: { report: "Report this profile", join: "Place a profile" },
+  ar: { report: "الإبلاغ عن الملف", join: "نشر ملف" },
 } as const;
 
 function useBotLink() {
@@ -31,7 +32,7 @@ function useBotLink() {
 
 function useText() {
   const { locale } = useI18n();
-  return TEXT[locale === "ru" ? "ru" : "en"];
+  return TEXT[locale];
 }
 
 export function ReportButton({ id }: { id: string }) {

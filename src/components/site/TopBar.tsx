@@ -93,7 +93,7 @@ export function TopBar() {
           <Link
             to="/me"
             onClick={() => haptic.tap()}
-            aria-label={locale === "ru" ? "Мой профиль" : "My profile"}
+            aria-label={locale === "ru" ? "Мой профиль" : locale === "ar" ? "ملفي" : "My profile"}
             className={`w-9 h-9 grid place-items-center transition-colors ${
               path === "/me" ? "text-ink" : "text-ink-muted hover:text-ink"
             }`}

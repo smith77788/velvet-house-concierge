@@ -195,19 +195,23 @@ export const CLIENT_TEXT = {
   received: {
     ru: "✦ Заявка принята.\nКонсьерж свяжется с вами лично по выбранному каналу. Всё строго конфиденциально.",
     en: "✦ Your request has been received.\nThe concierge will contact you personally via the channel you chose. Everything stays strictly confidential.",
+    ar: "✦ تم استلام طلبك.\nسيتواصل معك الكونسيرج شخصيًا عبر القناة التي اخترتها. كل شيء يبقى في سرية تامة.",
   },
   price_requested: {
     ru: "✦ Менеджер уже получил ваш запрос о стоимости и скоро напишет вам лично.",
     en: "✦ The manager has your request about rates and will message you personally shortly.",
+    ar: "✦ استلم المدير استفسارك عن الأسعار وسيراسلك شخصيًا قريبًا.",
   },
   in_progress: {
     ru: "✦ Консьерж уже занимается вашим запросом и скоро свяжется с вами.",
     en: "✦ The concierge is now handling your request and will be in touch shortly.",
+    ar: "✦ يعمل الكونسيرج الآن على طلبك وسيتواصل معك قريبًا.",
   },
 } as const;
 
 export function clientText(kind: keyof typeof CLIENT_TEXT, locale?: string | null): string {
-  return locale === "ru" || !locale ? CLIENT_TEXT[kind].ru : CLIENT_TEXT[kind].en;
+  if (locale === "ru" || !locale) return CLIENT_TEXT[kind].ru;
+  return locale === "ar" ? CLIENT_TEXT[kind].ar : CLIENT_TEXT[kind].en;
 }
 
 /**
