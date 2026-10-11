@@ -375,7 +375,7 @@ export function parseProfileCaption(caption: string): ParsedProfile {
     if (PRICE_RE.test(line) || PARAMS_RE.test(line) || CONTACT_RE.test(line)) {
       // Height often shares a line with body parameters: keep just the height.
       const h = line.match(HEIGHT_RE);
-      if (h && !fields.height) fields.height = h[1] ?? h[2];
+      if (h && !fields.height) fields.height = heightFromMatch(h);
       continue;
     }
     free.push(line);

@@ -132,6 +132,13 @@ describe("parseProfileCaption", () => {
     expect(profile.travelAvailable).toBe(true);
   });
 
+  test.each([
+    ["175 см / 90-60-90", 175],
+    ["1,75 м · 90×60×90", 175],
+  ])("keeps bare height next to body parameters: %s", (line, height) => {
+    expect(parse(`Алина, 24\nМосква\n${line}`).profile.heightCm).toBe(height);
+  });
+
   test("parses several labelled fields from one markdown-formatted line", () => {
     const { profile, errors } = parse(
       "**Name:** Alina | **Age:** 24 y.o. | **City:** Dubai | **Height:** 1.72 m",
