@@ -299,4 +299,6 @@ export const ar: Partial<Record<DictKey, string>> = {
   "fav.empty.lede": "اضغط على القلب في الملف للعودة إليه بسرعة.",
   "share.button": "مشاركة",
   "share.copied": "تم نسخ الرابط",
+  "cta.askPrice": "الاستفسار عن الأسعار",
+  "price.sent": "تم إرسال الطلب إلى المدير. سيتواصل معك قريبًا.",
 };

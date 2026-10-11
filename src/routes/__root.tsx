@@ -30,6 +30,7 @@ import {
   pick,
   type LocaleCode,
 } from "@/lib/site";
+import { catalogQuery } from "@/lib/useCatalog";
 import { CITIES, COUNTRIES } from "@/lib/cities";
 import { SEO_COPY } from "@/lib/locales/seo";
 
@@ -196,6 +197,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     scripts: siteJsonLd(locale).map(jsonLdScript),
     };
   },
+  // Catalogue for every page's SSR; cached on the client by React Query.
+  loader: ({ context }) => context.queryClient.ensureQueryData(catalogQuery),
   shellComponent: RootShell,
   component: RootComponent,
   notFoundComponent: NotFoundComponent,

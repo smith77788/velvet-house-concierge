@@ -1,67 +1,54 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import {
-  PLACEHOLDER_PROFILES,
-  getProfile,
-  similarProfiles,
-  type ProfileRow,
-} from "@/lib/profiles";
+import { PLACEHOLDER_PROFILES, getProfile, similarProfiles } from "@/lib/profiles";
+import { catalogQuery, useSettings } from "@/lib/useCatalog";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
-import { getCity, cityName as localCityName, countryName as localCountryName, languageLabel } from "@/lib/cities";
+import { managerChatLink, priceRequestText } from "@/lib/site-content";
+import {
+  getCity,
+  cityName as localCityName,
+  countryName as localCountryName,
+  languageLabel,
+} from "@/lib/cities";
 import { AvailabilityMark, ProfileCard } from "@/components/site/ProfileCard";
 import { ProfileGallery } from "@/components/site/ProfileGallery";
 import { Reveal } from "@/components/site/Reveal";
 import { FavoriteButton, ShareButton } from "@/components/site/ProfileActions";
 import { useI18n } from "@/lib/i18n";
-import { useBackButton, useMainButton, haptic, isTelegram } from "@/lib/telegram";
-import { absoluteUrl, breadcrumbs, localeFromSearch, pick, seo } from "@/lib/site";
+import { getInitData, useBackButton, useMainButton, haptic, isTelegram, tg } from "@/lib/telegram";
+import { requestPrice } from "@/lib/inquiry.server";
+import { toast } from "sonner";
+import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from "@/lib/site";
 import { CRUMB, SEO_COPY } from "@/lib/locales/seo";
-import { fetchCatalog } from "@/lib/catalog.server";
 import { photoSrc } from "@/lib/image";
 
-type ProfileSeo = { name: string; citySlug: string; image: string | null; placeholder: boolean };
 const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
+const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
 export const Route = createFileRoute("/profiles/$id")({
-  // Name, city and photo for the page title and share preview. Read from the
-  // catalogue cache on client navigation; fetched on the server for the first load.
-  loader: async ({ params, context }): Promise<ProfileSeo | null> => {
-    const cached = context.queryClient.getQueryData<ProfileRow[]>(["catalog"]);
-    const list = cached ?? (await fetchCatalog().catch(() => [] as ProfileRow[]));
-    const p = getProfile(list, params.id);
-    if (!p) return null;
-    return {
-      name: p.name,
-      citySlug: p.citySlug,
-      image: p.heroImageUrl ?? p.gallery[0] ?? null,
-      placeholder: PLACEHOLDER_IDS.has(p.id),
-    };
-  },
-  head: ({ params, match, loaderData }) => {
+  loader: async ({ context, params }) =>
+    getProfile(await context.queryClient.ensureQueryData(catalogQuery), params.id) ?? null,
+  head: ({ params, match, loaderData: p }) => {
     const locale = localeFromSearch(match.search);
     const path = `/profiles/${params.id}`;
-    if (!loaderData) return seo({ ...SEO_COPY.profile, path, locale });
-    const city = localCityName(loaderData.citySlug, locale);
-    const image = loaderData.image
-      ? /^https?:/i.test(loaderData.image)
-        ? loaderData.image
-        : absoluteUrl(photoSrc(loaderData.image, 960))
-      : undefined;
+    if (!p) return seo({ ...SEO_COPY.profile, path, locale, noindex: true });
+    const where = getCity(p.citySlug) ? ` · ${localCityName(p.citySlug, locale)}` : "";
+    const intro = locale === "ru" && p.shortIntro ? `${p.shortIntro} ` : "";
     return seo({
-      title: `${loaderData.name} · ${city}`,
-      description: SEO_COPY.profile.description,
+      title: `${p.name}, ${p.age}${where}`,
+      description: `${intro}${pick(SEO_COPY.profile.description, locale)}`,
       path,
       locale,
-      image,
+      image: p.heroImageUrl ? absoluteImage(photoSrc(p.heroImageUrl, 960)) : undefined,
       // Demo profiles shown before the owner adds real ones are not for search.
-      noindex: loaderData.placeholder,
+      noindex: PLACEHOLDER_IDS.has(p.id),
       jsonLd: [
         breadcrumbs(
           [
             [pick(CRUMB.home, locale), "/"],
             [pick(CRUMB.profiles, locale), "/profiles"],
-            [loaderData.name, path],
+            [p.name, path],
           ],
           locale,
         ),
@@ -83,14 +70,85 @@ function ProfileDetail() {
   const [tgClient, setTgClient] = useState<boolean | null>(null);
   useEffect(() => setTgClient(isTelegram()), []);
 
+  // "Ask for rates" opens a chat with the manager with the profile already
+  // named in the draft. Without a configured channel the request form is used.
+  const settings = useSettings();
+  const managerContacts = {
+    telegram: settings?.telegram || CONTACTS.telegram,
+    whatsapp: settings?.whatsapp || CONTACTS.whatsapp,
+  };
+  const hasChat = managerChatLink(managerContacts, "") !== null;
+  const [asking, setAsking] = useState(false);
+
+  const openDraft = () => {
+    if (!profile) return;
+    const link = managerChatLink(
+      managerContacts,
+      priceRequestText({
+        locale,
+        name: profile.name,
+        age: profile.age,
+        city: getCity(profile.citySlug)?.[locale === "ru" ? "ru" : "en"],
+        url: `${window.location.origin}/profiles/${profile.id}`,
+      }),
+    );
+    if (!link) return;
+    const w = tg();
+    if (w && isTelegram()) {
+      if (link.telegram) w.openTelegramLink(link.url);
+      else w.openLink(link.url);
+    } else {
+      window.open(link.url, "_blank", "noopener");
+    }
+  };
+
+  // In the Mini App the request goes to the managers at once (no message for
+  // the guest to confirm); on the website, or if that fails, a chat opens with
+  // the profile already named in the draft.
+  const askPrice = async () => {
+    if (!profile || asking) return;
+    haptic.tap();
+    const initData = isTelegram() ? getInitData() : "";
+    if (initData) {
+      setAsking(true);
+      try {
+        const city = getCity(profile.citySlug);
+        const r = await requestPrice({
+          data: {
+            initData,
+            profileId: profile.id,
+            profileName: profile.name,
+            city: city ? city.ru : "",
+            locale,
+          },
+        });
+        if (r.ok) {
+          haptic.success();
+          toast(t("price.sent"));
+          // A guest without @username cannot be written to first.
+          if (!r.reachable) openDraft();
+          return;
+        }
+      } catch (e) {
+        console.error("[price] request failed:", e);
+      } finally {
+        setAsking(false);
+      }
+    }
+    if (hasChat) openDraft();
+    else nav({ to: "/book/$profileId", params: { profileId: profile.id } });
+  };
+  const canAskPrice = hasChat || tgClient === true;
+
   useBackButton(() => nav({ to: profile?.closed ? "/premium" : "/profiles" }));
   useMainButton(
-    t("cta.invite"),
+    canAskPrice ? t("cta.askPrice") : t("cta.invite"),
     () => {
+      if (canAskPrice) return void askPrice();
       haptic.tap();
       if (profile) nav({ to: "/book/$profileId", params: { profileId: profile.id } });
     },
-    { visible: !!profile },
+    { visible: !!profile, progress: asking },
   );
 
   const similar = useMemo(
@@ -98,7 +156,9 @@ function ProfileDetail() {
     [profiles, profile],
   );
 
-  if (!profile && isLoading) return <ProfileSkeleton />;
+  // Closed (club) profiles load only on the client, so until mount an unknown
+  // id renders the skeleton on both sides instead of a 404 that then flips.
+  if (!profile && (isLoading || tgClient === null)) return <ProfileSkeleton />;
 
   if (!profile) {
     return (
@@ -158,7 +218,10 @@ function ProfileDetail() {
           <nav aria-label={t("profile.breadcrumbs")} className="mb-2 md:mb-6">
             <ol className="flex items-center gap-2 meta text-ink-muted min-w-0">
               <li>
-                <Link to="/profiles" className="inline-flex items-center min-h-11 hover:text-ink transition-colors">
+                <Link
+                  to="/profiles"
+                  className="inline-flex items-center min-h-11 hover:text-ink transition-colors"
+                >
                   {t("nav.catalog")}
                 </Link>
               </li>
@@ -229,20 +292,47 @@ function ProfileDetail() {
                 </p>
               )}
 
-              {/* CTA hierarchy: request (primary) → concierge (secondary) */}
+              {/* CTA hierarchy: rates in chat (primary, when a manager channel is
+                  set) → request form → concierge */}
               <div className="mt-9 animate-fade-up delay-2">
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <button type="button" onClick={goBook} className="btn-primary sm:flex-1">
-                    {t("cta.invite")}
-                    <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
-                  </button>
-                  <Link
-                    to="/contact"
-                    onClick={() => haptic.tap()}
-                    className="btn-secondary sm:flex-1"
+                {canAskPrice && (
+                  <button
+                    type="button"
+                    onClick={() => void askPrice()}
+                    disabled={asking}
+                    className="btn-primary w-full mb-3"
                   >
-                    {t("profile.askConcierge")}
-                  </Link>
+                    {t("cta.askPrice")}
+                    <ArrowUpRight
+                      className="w-4 h-4 rtl:-scale-x-100"
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <button
+                    type="button"
+                    onClick={goBook}
+                    className={`${canAskPrice ? "btn-secondary" : "btn-primary"} sm:flex-1`}
+                  >
+                    {t("cta.invite")}
+                    <ArrowRight
+                      className="w-4 h-4 rtl:rotate-180"
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {/* The chat already reaches the concierge; avoid a third button. */}
+                  {!canAskPrice && (
+                    <Link
+                      to="/contact"
+                      onClick={() => haptic.tap()}
+                      className="btn-secondary sm:flex-1"
+                    >
+                      {t("profile.askConcierge")}
+                    </Link>
+                  )}
                 </div>
                 <p className="mt-3 text-[12px] text-ink-muted">{t("profile.priceNote")}</p>
               </div>
@@ -364,8 +454,12 @@ function ProfileDetail() {
                 <AvailabilityMark value={profile.availability} />
               </div>
             </div>
-            <button type="button" onClick={goBook} className="shrink-0 btn-primary">
-              {t("cta.invite")}
+            <button
+              type="button"
+              onClick={canAskPrice ? () => void askPrice() : goBook}
+              className="shrink-0 btn-primary"
+            >
+              {canAskPrice ? t("cta.askPrice") : t("cta.invite")}
             </button>
           </div>
         </div>
