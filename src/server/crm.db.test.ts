@@ -104,9 +104,14 @@ describe.skipIf(!url)("client base on Postgres", () => {
       text: "Добрый день",
       author: "@admin",
     });
+    expect(await dialogs.storeClientMessage(id, "Подскажите, пожалуйста")).toEqual({ ok: true });
     expect((await crm.listClients({ unread: true })).rows).toHaveLength(0);
     const card = (await crm.getClientCard(id))!;
-    expect(card.messages.map((m) => m.text)).toEqual(["Здравствуйте", "Добрый день"]);
+    expect(card.messages.map((m) => m.text)).toEqual([
+      "Здравствуйте",
+      "Добрый день",
+      "Подскажите, пожалуйста",
+    ]);
   });
 
   it("exports and imports back without duplicates", async () => {

@@ -3,7 +3,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Check, LogOut, Trash2 } from "lucide-react";
-import { meDelete, meGet, meLogin, meLogout, meUpdate, type MeState } from "@/lib/me.server";
+import {
+  meDelete,
+  meGet,
+  meLogin,
+  meLogout,
+  meSendMessage,
+  meUpdate,
+  type MeState,
+} from "@/lib/me.server";
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
@@ -50,6 +58,10 @@ const TXT = {
     messages: "Переписка с менеджером",
     noMessages: "Переписки пока нет.",
     pendingReplies: "ожидают ответа",
+    messagePlaceholder: "Напишите менеджеру…",
+    sendMessage: "Отправить сообщение",
+    messageSent: "Сообщение отправлено",
+    messageRateLimit: "Слишком много сообщений. Попробуйте через минуту.",
     requestEvent: "Заявка",
     managerMessage: "Сообщение менеджера",
     yourMessage: "Ваше сообщение",
@@ -108,6 +120,10 @@ const TXT = {
     messages: "Conversation with concierge",
     noMessages: "No conversation yet.",
     pendingReplies: "awaiting a reply",
+    messagePlaceholder: "Write to the concierge…",
+    sendMessage: "Send message",
+    messageSent: "Message sent",
+    messageRateLimit: "Too many messages. Please try again in a minute.",
     requestEvent: "Request",
     managerMessage: "Manager message",
     yourMessage: "Your message",
@@ -268,6 +284,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const { profiles } = useCatalog();
   const { ids: localFav } = useFavorites();
   const c = data.client;
+  const [message, setMessage] = useState("");
   const favIds = [...new Set([...localFav, ...c.favorites])];
   const favProfiles = favIds.map((id) => profiles.find((p) => p.id === id)).filter(Boolean);
   const [form, setForm] = useState({
@@ -303,6 +320,22 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const logout = useMutation({
     mutationFn: () => meLogout(),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
+  });
+  const sendMessage = useMutation({
+    mutationFn: async (text: string) =>
+      meSendMessage({
+        data: { initData: getInitData() || (await waitForInitData(5000)), text },
+      }),
+    onSuccess: (result) => {
+      if (!result.ok) {
+        toast.error(T.messageRateLimit);
+        return;
+      }
+      setMessage("");
+      toast.success(T.messageSent);
+      qc.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: () => toast.error("Ошибка / Error"),
   });
 
   if (erased) return <p className="mt-6 text-ink-2">{T.erased}</p>;
@@ -398,6 +431,31 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             <p className="mt-3 text-[13px] text-ink-muted">
               {data.pendingReplies > 0 ? `${data.pendingReplies} ${T.pendingReplies}` : T.replyHint}
             </p>
+            <form
+              className="mt-5 border-t border-line pt-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const text = message.trim();
+                if (text && !sendMessage.isPending) sendMessage.mutate(text);
+              }}
+            >
+              <textarea
+                value={message}
+                onChange={(event) => setMessage(event.target.value)}
+                placeholder={T.messagePlaceholder}
+                maxLength={2000}
+                rows={3}
+                className="field resize-none leading-relaxed"
+                aria-label={T.messagePlaceholder}
+              />
+              <button
+                type="submit"
+                className="btn-secondary btn-compact mt-3"
+                disabled={!message.trim() || sendMessage.isPending}
+              >
+                {T.sendMessage}
+              </button>
+            </form>
           </>
         )}
       </Block>
