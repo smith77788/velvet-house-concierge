@@ -77,6 +77,10 @@ describe("parseProfileCaption", () => {
     expect(parse("Алина, 24\nВ Санкт-Петербурге").profile.citySlug).toBe("saint-petersburg");
   });
 
+  test.each(["Москву", "из Москвы"])("recognizes inflected Moscow names: %s", (city) => {
+    expect(parse(`Алина, 24\n${city}`).profile.citySlug).toBe("moscow");
+  });
+
   test("under 18 and unknown city are blocking errors", () => {
     const { errors } = parse("Имя: Катя\nВозраст: 17\nГород: Тверь");
     expect(errors.some((e) => e.includes("младше 18"))).toBe(true);
