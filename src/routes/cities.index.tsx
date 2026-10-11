@@ -22,7 +22,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 function CitiesPage() {
   const { t, locale } = useI18n();
   const nav = useNavigate();
-  const { profiles, isLoading } = useCatalog();
+  const { profiles, isLoading, isError, refetch } = useCatalog();
   useBackButton(() => nav({ to: "/" }));
   const loading = isLoading && profiles.length === 0;
   const groups = (Object.keys(COUNTRIES) as Country[])
@@ -61,6 +61,24 @@ function CitiesPage() {
             </a>
           ))}
         </nav>
+        {isError && profiles.length === 0 && (
+          <div
+            className="mt-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-y border-line py-4"
+            role="alert"
+          >
+            <p className="text-[0.9375rem] text-ink-2">{t("error.desc")}</p>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                void refetch();
+              }}
+              className="btn-secondary btn-compact shrink-0"
+            >
+              {t("error.retry")}
+            </button>
+          </div>
+        )}
       </section>
 
       <section className="container-page space-y-16 md:space-y-24">
