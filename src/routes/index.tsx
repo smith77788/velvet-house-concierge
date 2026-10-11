@@ -16,6 +16,7 @@ import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { haptic } from "@/lib/telegram";
 import { seo } from "@/lib/site";
+import { photoSrc, photoSrcSet } from "@/lib/image";
 
 export const Route = createFileRoute("/")({
   head: () =>
@@ -279,7 +280,8 @@ function CoverPortrait({ profile }: { profile: ProfileRow }) {
         <div className="frame aspect-[3/4]">
           {profile.heroImageUrl ? (
             <img
-              src={profile.heroImageUrl}
+              src={photoSrc(profile.heroImageUrl, 960)}
+              srcSet={photoSrcSet(profile.heroImageUrl)}
               alt={profile.name}
               loading="eager"
               fetchPriority="high"

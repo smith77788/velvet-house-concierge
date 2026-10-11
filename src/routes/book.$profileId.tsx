@@ -7,6 +7,7 @@ import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton } from "@/lib/telegram";
 import { seo } from "@/lib/site";
+import { photoSrc, photoSrcSet } from "@/lib/image";
 
 export const Route = createFileRoute("/book/$profileId")({
   head: ({ params }) =>
@@ -46,7 +47,7 @@ function BookPage() {
                 <span className="frame w-14 aspect-[3/4] shrink-0">
                   {profile.heroImageUrl ? (
                     <img
-                      src={profile.heroImageUrl}
+                      src={photoSrc(profile.heroImageUrl, 480)}
                       alt=""
                       width={112}
                       height={150}

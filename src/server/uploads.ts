@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { IMAGE_WIDTHS } from "@/lib/image";
 
 // Photo storage on the Railway volume. In production mount a volume and set
 // UPLOAD_DIR to its path (e.g. /data/uploads). Local dev falls back to ./.data.
@@ -8,6 +9,13 @@ import crypto from "node:crypto";
 export const UPLOAD_DIR =
   process.env.UPLOAD_DIR ||
   (process.env.NODE_ENV === "production" ? "/data/uploads" : path.resolve(".data/uploads"));
+
+// Resized copies (/uploads/<name>?w=480) are generated on first request and
+// kept here, so cards in the catalog never download the full-size photo.
+const VARIANT_DIR = path.join(UPLOAD_DIR, ".variants");
+
+/** Longest side of a stored photo; larger uploads are scaled down. */
+const MAX_SIDE = 1600;
 
 const CONTENT_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -17,34 +25,113 @@ const CONTENT_TYPES: Record<string, string> = {
   ".gif": "image/gif",
 };
 
-async function ensureDir() {
-  await fs.mkdir(UPLOAD_DIR, { recursive: true });
+type Sharp = typeof import("sharp");
+let sharpPromise: Promise<Sharp | null> | undefined;
+
+/** sharp is a native module: if it fails to load, photos are kept as-is. */
+function loadSharp(): Promise<Sharp | null> {
+  sharpPromise ??= import("sharp")
+    .then((m) => (m as unknown as { default?: Sharp }).default ?? (m as unknown as Sharp))
+    .catch((e) => {
+      console.error("[uploads] sharp unavailable, photos are stored unprocessed:", e);
+      return null;
+    });
+  return sharpPromise;
+}
+
+/**
+ * Normalise a photo for the web: apply EXIF orientation, drop all metadata
+ * (camera, GPS), cap the size and encode as WebP. Null when it cannot be decoded.
+ */
+export async function optimizePhoto(buffer: Buffer): Promise<Buffer | null> {
+  const sharp = await loadSharp();
+  if (!sharp) return null;
+  try {
+    return await sharp(buffer)
+      .rotate()
+      .resize(MAX_SIDE, MAX_SIDE, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer();
+  } catch (e) {
+    console.error("[uploads] could not optimise photo, storing original:", e);
+    return null;
+  }
 }
 
 /** Persist a photo buffer; returns the stored file name (not the full path). */
 export async function savePhoto(buffer: Buffer, ext = ".jpg"): Promise<string> {
-  await ensureDir();
-  const safeExt = ext.startsWith(".") ? ext.toLowerCase() : `.${ext.toLowerCase()}`;
+  await fs.mkdir(UPLOAD_DIR, { recursive: true });
+  const optimized = await optimizePhoto(buffer);
+  const safeExt = optimized
+    ? ".webp"
+    : ext.startsWith(".")
+      ? ext.toLowerCase()
+      : `.${ext.toLowerCase()}`;
   const name = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}${safeExt}`;
-  await fs.writeFile(path.join(UPLOAD_DIR, name), buffer);
+  await fs.writeFile(path.join(UPLOAD_DIR, name), optimized ?? buffer);
   return name;
 }
 
-/** Serve a stored file for a /uploads/<name> request. Guards against traversal. */
-export async function serveUpload(pathname: string): Promise<Response> {
+const variantName = (name: string, width: number) =>
+  `${path.basename(name, path.extname(name))}.w${width}.webp`;
+
+/** Resized WebP copy of an upload, created once and then read from disk. */
+async function readVariant(name: string, width: number): Promise<Buffer | null> {
+  const file = path.join(VARIANT_DIR, variantName(name, width));
+  try {
+    return await fs.readFile(file);
+  } catch {
+    /* not generated yet */
+  }
+  const sharp = await loadSharp();
+  if (!sharp) return null;
+  try {
+    const out = await sharp(path.join(UPLOAD_DIR, name))
+      .rotate()
+      .resize(width, undefined, { withoutEnlargement: true })
+      .webp({ quality: 78 })
+      .toBuffer();
+    await fs.mkdir(VARIANT_DIR, { recursive: true });
+    // Write to a temp name first so a concurrent reader never sees half a file.
+    const tmp = `${file}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+    await fs.writeFile(tmp, out);
+    await fs.rename(tmp, file);
+    return out;
+  } catch (e) {
+    console.error(`[uploads] could not create ${width}px copy of ${name}:`, e);
+    return null;
+  }
+}
+
+const IMMUTABLE = "public, max-age=31536000, immutable";
+
+/**
+ * Serve a stored file for a /uploads/<name> request. Guards against traversal.
+ * `?w=<width>` (one of IMAGE_WIDTHS) returns a resized WebP copy instead.
+ */
+export async function serveUpload(pathname: string, search = ""): Promise<Response> {
   const rel = decodeURIComponent(pathname.replace(/^\/uploads\//, ""));
   const name = path.basename(rel); // strip any directory component
-  if (!name || name !== rel) return new Response("Not found", { status: 404 });
-  const full = path.join(UPLOAD_DIR, name);
+  if (!name || name !== rel || name.startsWith(".")) {
+    return new Response("Not found", { status: 404 });
+  }
+  const width = Number(new URLSearchParams(search).get("w"));
+  if ((IMAGE_WIDTHS as readonly number[]).includes(width)) {
+    const variant = await readVariant(name, width);
+    if (variant) {
+      return new Response(new Uint8Array(variant), {
+        status: 200,
+        headers: { "content-type": "image/webp", "cache-control": IMMUTABLE },
+      });
+    }
+    // Fall through to the original when resizing is unavailable.
+  }
   try {
-    const data = await fs.readFile(full);
-    const ct = CONTENT_TYPES[path.extname(name)] || "application/octet-stream";
+    const data = await fs.readFile(path.join(UPLOAD_DIR, name));
+    const ct = CONTENT_TYPES[path.extname(name).toLowerCase()] || "application/octet-stream";
     return new Response(new Uint8Array(data), {
       status: 200,
-      headers: {
-        "content-type": ct,
-        "cache-control": "public, max-age=31536000, immutable",
-      },
+      headers: { "content-type": ct, "cache-control": IMMUTABLE },
     });
   } catch {
     return new Response("Not found", { status: 404 });
@@ -52,11 +139,17 @@ export async function serveUpload(pathname: string): Promise<Response> {
 }
 
 export async function deletePhotoFile(name: string): Promise<void> {
-  try {
-    await fs.unlink(path.join(UPLOAD_DIR, path.basename(name)));
-  } catch {
-    /* already gone */
-  }
+  const base = path.basename(name);
+  await Promise.all(
+    [
+      path.join(UPLOAD_DIR, base),
+      ...IMAGE_WIDTHS.map((w) => path.join(VARIANT_DIR, variantName(base, w))),
+    ].map((f) =>
+      fs.unlink(f).catch(() => {
+        /* already gone */
+      }),
+    ),
+  );
 }
 
 /** Remove locally stored uploads (absolute URLs added from the admin are skipped). */
