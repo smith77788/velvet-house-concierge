@@ -1,0 +1,454 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireAdmin } from "@/server/telegram-auth";
+import { dbAvailable, getSettings, setSetting } from "@/server/db";
+import {
+  actorName,
+  addNote,
+  audit,
+  clientStats,
+  deleteNote,
+  eraseClient,
+  exportClients,
+  getClientCard,
+  importClients,
+  listAudit,
+  listClients,
+  updateClient,
+  CLIENT_RETENTION_KEY,
+  DEFAULT_TEMPLATES,
+  TEMPLATES_KEY,
+  addTask,
+  bulkUpdate,
+  deleteTask,
+  mergeClients,
+  parseTemplates,
+  setTaskDone,
+  type AuditRow,
+  type ClientCard,
+  type ClientRow,
+} from "@/server/crm";
+import { parseTable, toCsv, toXlsx } from "@/server/sheets";
+import { allowDirect, markRead, sendToClient } from "@/server/dialogs";
+
+// Admin side of the client base. Every call checks the signed Telegram
+// initData against ADMIN_IDS; exports, imports and erasures are written to
+// the CRM audit log with who did them.
+
+const auth = z.object({ initData: z.string() });
+
+const statusEnum = z.enum(["new", "active", "regular", "vip", "paused", "blocked"]);
+
+const filterSchema = z.object({
+  q: z.string().max(200).optional(),
+  status: z.union([statusEnum, z.literal("")]).optional(),
+  tag: z.string().max(60).optional(),
+  leads: z.enum(["open", "any", "none", ""]).optional(),
+  unread: z.boolean().optional(),
+  tasksDue: z.boolean().optional(),
+  temperature: z.enum(["hot", "warm", "cold", ""]).optional(),
+  paid: z.enum(["paid", "member", ""]).optional(),
+  source: z.string().max(60).optional(),
+  activeDays: z.number().int().min(0).max(3650).optional(),
+  silentDays: z.number().int().min(0).max(3650).optional(),
+  sort: z.enum(["activity", "tasks", "messages", "created", "leads", "paid", "name"]).optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+  offset: z.number().int().min(0).optional(),
+});
+
+export type CrmFilter = z.infer<typeof filterSchema>;
+export type { ClientRow, ClientCard, AuditRow };
+
+function needDb() {
+  if (!dbAvailable()) throw new Error("База данных не подключена (DATABASE_URL)");
+}
+
+export const crmList = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ filter: filterSchema }).parse(d))
+  .handler(async ({ data }): Promise<{ rows: ClientRow[]; total: number }> => {
+    requireAdmin(data.initData);
+    if (!dbAvailable()) return { rows: [], total: 0 };
+    return await listClients(data.filter);
+  });
+
+export type CrmOverview = Awaited<ReturnType<typeof clientStats>> & { retentionDays: number };
+
+export const crmOverview = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.parse(d))
+  .handler(async ({ data }): Promise<CrmOverview> => {
+    requireAdmin(data.initData);
+    if (!dbAvailable())
+      return {
+        total: 0,
+        newWeek: 0,
+        activeMonth: 0,
+        withOpenLeads: 0,
+        unreadClients: 0,
+        tags: [],
+        sources: [],
+        retentionDays: 0,
+      };
+    const [stats, settings] = await Promise.all([clientStats(), getSettings()]);
+    return { ...stats, retentionDays: Math.floor(Number(settings[CLIENT_RETENTION_KEY] || 0)) };
+  });
+
+export const crmCard = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data }): Promise<ClientCard | null> => {
+    requireAdmin(data.initData);
+    needDb();
+    return await getClientCard(data.id);
+  });
+
+export const crmUpdate = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth
+      .extend({
+        id: z.string().uuid(),
+        patch: z.object({
+          display_name: z.string().trim().max(120).optional(),
+          tg_username: z.string().trim().max(64).nullable().optional(),
+          phones: z.array(z.string().max(40)).max(20).optional(),
+          emails: z.array(z.string().max(200)).max(20).optional(),
+          city: z.string().trim().max(120).optional(),
+          status: statusEnum.optional(),
+          tags: z.array(z.string().max(60)).max(50).optional(),
+          manager: z.string().trim().max(120).optional(),
+          source: z.string().trim().max(120).optional(),
+          preferred_contact: z.string().trim().max(40).optional(),
+          about: z.string().trim().max(2000).optional(),
+        }),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    await updateClient(data.id, data.patch, actorName(admin));
+    return { ok: true as const };
+  });
+
+export const crmAddNote = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth.extend({ id: z.string().uuid(), text: z.string().trim().min(1).max(5000) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    await addNote(data.id, data.text, actorName(admin));
+    return { ok: true as const };
+  });
+
+export const crmDeleteNote = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ noteId: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    needDb();
+    await deleteNote(data.noteId);
+    return { ok: true as const };
+  });
+
+export const crmErase = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    const leads = await eraseClient(data.id);
+    await audit(admin, "erase", `клиент ${data.id}, заявок удалено: ${leads}`);
+    return { ok: true as const, leads };
+  });
+
+// ---------- export ----------
+
+const exportSchema = auth.extend({
+  filter: filterSchema,
+  format: z.enum(["xlsx", "csv"]),
+  /** "download" returns the file; "telegram" sends it to the admin's bot chat. */
+  delivery: z.enum(["download", "telegram"]),
+});
+
+function describeFilter(f: CrmFilter): string {
+  const parts = Object.entries(f)
+    .filter(([k, v]) => v !== undefined && v !== "" && k !== "limit" && k !== "offset")
+    .map(([k, v]) => `${k}=${v}`);
+  return parts.length ? parts.join(", ") : "все";
+}
+
+async function sendDocument(
+  chatId: number,
+  name: string,
+  bytes: Uint8Array,
+  mime: string,
+  caption: string,
+) {
+  const token = process.env.BOT_TOKEN?.trim();
+  if (!token) throw new Error("BOT_TOKEN не задан — отправить файл в Telegram нельзя");
+  const form = new FormData();
+  form.set("chat_id", String(chatId));
+  form.set("caption", caption);
+  form.set("protect_content", "true");
+  form.set("document", new Blob([new Uint8Array(bytes)], { type: mime }), name);
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
+    method: "POST",
+    body: form,
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`Telegram не принял файл (HTTP ${res.status})`);
+}
+
+export const crmExport = createServerFn({ method: "POST" })
+  .validator((d: unknown) => exportSchema.parse(d))
+  .handler(
+    async ({
+      data,
+    }): Promise<{ fileName: string; mime: string; base64: string | null; count: number }> => {
+      const admin = requireAdmin(data.initData);
+      needDb();
+      const table = await exportClients(data.filter);
+      const stamp = new Date().toISOString().slice(0, 10);
+      const fileName = `clients-${stamp}.${data.format}`;
+      const mime =
+        data.format === "xlsx"
+          ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          : "text/csv;charset=utf-8";
+      const bytes = data.format === "xlsx" ? toXlsx(table) : new TextEncoder().encode(toCsv(table));
+      await audit(
+        admin,
+        data.delivery === "telegram" ? "export_telegram" : "export",
+        `${data.format.toUpperCase()}, клиентов: ${table.rows.length}, фильтр: ${describeFilter(data.filter)}`,
+      );
+      if (data.delivery === "telegram") {
+        await sendDocument(
+          admin.id,
+          fileName,
+          bytes,
+          mime,
+          `База клиентов: ${table.rows.length}. Файл с личными данными, не пересылайте его.`,
+        );
+        return { fileName, mime, base64: null, count: table.rows.length };
+      }
+      return {
+        fileName,
+        mime,
+        base64: Buffer.from(bytes).toString("base64"),
+        count: table.rows.length,
+      };
+    },
+  );
+
+// ---------- import ----------
+
+export const crmImport = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth
+      .extend({
+        fileName: z.string().max(200),
+        // ~5 MB file as base64.
+        base64: z.string().max(7_000_000),
+        dryRun: z.boolean(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    let table;
+    try {
+      table = parseTable(data.fileName, new Uint8Array(Buffer.from(data.base64, "base64")));
+    } catch (e) {
+      throw new Error(`Не удалось прочитать файл: ${(e as Error).message}`);
+    }
+    const res = await importClients(table.header, table.rows, {
+      dryRun: data.dryRun,
+      actor: actorName(admin),
+    });
+    if (!data.dryRun)
+      await audit(
+        admin,
+        "import",
+        `${data.fileName}: добавлено ${res.created}, обновлено ${res.updated}, ошибок ${res.errors.length}`,
+      );
+    return res;
+  });
+
+// ---------- audit & retention ----------
+
+export const crmAudit = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.parse(d))
+  .handler(async ({ data }): Promise<AuditRow[]> => {
+    requireAdmin(data.initData);
+    if (!dbAvailable()) return [];
+    return await listAudit(100);
+  });
+
+export const crmSetRetention = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ days: z.number().int().min(0).max(3650) }).parse(d))
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    await setSetting(CLIENT_RETENTION_KEY, String(data.days));
+    await audit(
+      admin,
+      "retention",
+      data.days ? `удалять неактивных через ${data.days} дн.` : "хранить без срока",
+    );
+    return { ok: true as const };
+  });
+
+// ---------- conversation ----------
+
+export const crmSendMessage = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth.extend({ id: z.string().uuid(), text: z.string().trim().min(1).max(4000) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    return await sendToClient(data.id, data.text, actorName(admin));
+  });
+
+export const crmMarkRead = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    needDb();
+    await markRead(data.id);
+    return { ok: true as const };
+  });
+
+export const crmAllowDirect = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    const link = admin.username ? `https://t.me/${admin.username}` : `tg://user?id=${admin.id}`;
+    const text = `✦ Консьерж готов продолжить с вами в личном чате: ${link}`;
+    const res = await sendToClient(data.id, text, actorName(admin));
+    if (res.ok) await allowDirect(data.id, actorName(admin));
+    return res;
+  });
+
+// ---------- tasks ----------
+
+export const crmAddTask = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth
+      .extend({
+        id: z.string().uuid(),
+        text: z.string().trim().min(1).max(1000),
+        dueAt: z.string().datetime(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    await addTask(data.id, {
+      text: data.text,
+      dueAt: new Date(data.dueAt),
+      author: actorName(admin),
+      assigneeId: admin.id,
+    });
+    return { ok: true as const };
+  });
+
+export const crmTaskDone = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ taskId: z.string().uuid(), done: z.boolean() }).parse(d))
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    await setTaskDone(data.taskId, data.done, actorName(admin));
+    return { ok: true as const };
+  });
+
+export const crmDeleteTask = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ taskId: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    needDb();
+    await deleteTask(data.taskId);
+    return { ok: true as const };
+  });
+
+// ---------- merge & bulk ----------
+
+export const crmMerge = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth.extend({ targetId: z.string().uuid(), sourceId: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    await mergeClients(data.targetId, data.sourceId, actorName(admin));
+    await audit(admin, "merge", `${data.sourceId} → ${data.targetId}`);
+    return { ok: true as const };
+  });
+
+export const crmBulk = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth
+      .extend({
+        ids: z.array(z.string().uuid()).min(1).max(500),
+        op: z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("status"), status: statusEnum }),
+          z.object({ kind: z.literal("addTag"), tag: z.string().trim().min(1).max(60) }),
+          z.object({ kind: z.literal("removeTag"), tag: z.string().trim().min(1).max(60) }),
+          z.object({ kind: z.literal("manager"), manager: z.string().trim().max(120) }),
+          z.object({ kind: z.literal("message"), text: z.string().trim().min(1).max(4000) }),
+        ]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<{ done: number; failed: number }> => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    const who = actorName(admin);
+    const op = data.op;
+    if (op.kind === "message") {
+      let done = 0;
+      let failed = 0;
+      for (const id of data.ids) {
+        const r = await sendToClient(id, op.text, who);
+        if (r.ok) done++;
+        else failed++;
+        // Stay well under Telegram's ~30 messages/second limit.
+        await new Promise((res) => setTimeout(res, 60));
+      }
+      await audit(admin, "broadcast", `получателей: ${data.ids.length}, доставлено: ${done}`);
+      return { done, failed };
+    }
+    const n = await bulkUpdate(
+      data.ids,
+      op.kind === "status"
+        ? { status: op.status }
+        : op.kind === "addTag"
+          ? { addTag: op.tag }
+          : op.kind === "removeTag"
+            ? { removeTag: op.tag }
+            : { manager: op.manager },
+      who,
+    );
+    return { done: n, failed: 0 };
+  });
+
+// ---------- quick replies ----------
+
+export const crmTemplates = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.parse(d))
+  .handler(async ({ data }): Promise<string[]> => {
+    requireAdmin(data.initData);
+    if (!dbAvailable()) return DEFAULT_TEMPLATES;
+    const raw = (await getSettings())[TEMPLATES_KEY];
+    return raw === undefined ? DEFAULT_TEMPLATES : parseTemplates(raw);
+  });
+
+export const crmSetTemplates = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth.extend({ templates: z.array(z.string().trim().min(1).max(1000)).max(50) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    needDb();
+    await setSetting(TEMPLATES_KEY, JSON.stringify(data.templates));
+    return { ok: true as const };
+  });
