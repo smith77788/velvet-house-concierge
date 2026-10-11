@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Plus } from "lucide-react";
 import { getCity, CITIES, cityIntro, cityName, countryName } from "@/lib/cities";
 import { filterProfiles, travelReadyFrom } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
@@ -10,8 +10,9 @@ import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton, useMainButton, haptic } from "@/lib/telegram";
-import { siteUrl, breadcrumbs, localeFromSearch, localeUrl, pick, seo } from "@/lib/site";
+import { LOCALE_REGISTRY, siteUrl, breadcrumbs, localeFromSearch, localeUrl, pick, seo } from "@/lib/site";
 import { CITY_TITLE, CRUMB, SEO_COPY } from "@/lib/locales/seo";
+import { CITY_FAQ_TITLE, cityFaq } from "@/lib/locales/city-faq";
 
 export const Route = createFileRoute("/cities/$slug")({
   head: ({ params, match }) => {
@@ -39,6 +40,16 @@ export const Route = createFileRoute("/cities/$slug")({
           ],
           locale,
         ),
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          inLanguage: LOCALE_REGISTRY[locale].htmlLang,
+          mainEntity: cityFaq(city, locale).map(({ q, a }) => ({
+            "@type": "Question",
+            name: q,
+            acceptedAnswer: { "@type": "Answer", text: a },
+          })),
+        },
         {
           "@context": "https://schema.org",
           "@type": "Service",
@@ -215,9 +226,33 @@ function CityPage() {
         </section>
       )}
 
+      {/* City FAQ: answers the usual doubts before a request (also FAQPage data) */}
+      <section className="container-page mt-20 md:mt-28" aria-labelledby="city-faq">
+        <SectionTitle
+          index={travellers.length > 0 && !loading ? "03" : "02"}
+          eyebrow={t("nav.faq")}
+          title={CITY_FAQ_TITLE[locale]}
+        />
+        <div className="mt-10 border-t border-line max-w-3xl" id="city-faq">
+          {cityFaq(city, locale).map(({ q, a }) => (
+            <details key={q} className="group border-b border-line">
+              <summary className="flex cursor-pointer list-none items-baseline justify-between gap-6 py-5 [&::-webkit-details-marker]:hidden">
+                <h3 className="serif text-[1.25rem] md:text-[1.5rem] leading-[1.25] text-ink">{q}</h3>
+                <Plus
+                  className="w-5 h-5 shrink-0 text-ink-muted transition-transform duration-300 group-open:rotate-45"
+                  strokeWidth={1.25}
+                  aria-hidden="true"
+                />
+              </summary>
+              <p className="pb-6 -mt-1 max-w-2xl text-[0.9375rem] leading-relaxed text-ink-2">{a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
       {/* Internal linking to other cities */}
       <section className="container-page mt-20 md:mt-28">
-        <SectionTitle index={travellers.length > 0 && !loading ? "03" : "02"} eyebrow={t("cities.other")} title={t("cities.title")} />
+        <SectionTitle index={travellers.length > 0 && !loading ? "04" : "03"} eyebrow={t("cities.other")} title={t("cities.title")} />
         <ul className="mt-10 grid sm:grid-cols-2 lg:grid-cols-3 gap-x-10 border-t border-line">
           {others.map((c) => (
             <li key={c.slug} className="border-b border-line">

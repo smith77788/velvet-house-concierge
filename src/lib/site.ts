@@ -43,6 +43,8 @@ declare global {
   interface Window {
     /** Site address the server rendered with (see RootShell), so the client agrees. */
     __SITE_URL__?: string;
+    /** Search console verification codes the server rendered with. */
+    __SITE_VERIFY__?: SiteVerification;
   }
 }
 
@@ -63,6 +65,22 @@ export const siteUrl = createIsomorphicFn()
     }
   })
   .client((): string => CONFIGURED_SITE_URL || window.__SITE_URL__ || window.location.origin);
+
+/** Ownership codes for Google Search Console and Yandex Webmaster. */
+export type SiteVerification = { google?: string; yandex?: string };
+
+/**
+ * Codes from the GOOGLE_SITE_VERIFICATION / YANDEX_VERIFICATION variables
+ * (the `content` value of the meta tag each console gives). Rendered as
+ * `<meta>` tags so the owner can confirm the site and submit the sitemap.
+ */
+export const siteVerification = createIsomorphicFn()
+  .server((): SiteVerification => {
+    const env = runtimeEnv();
+    const clean = (v: string | undefined) => v?.trim().replace(/[^A-Za-z0-9_-]/g, "") || undefined;
+    return { google: clean(env?.GOOGLE_SITE_VERIFICATION), yandex: clean(env?.YANDEX_VERIFICATION) };
+  })
+  .client((): SiteVerification => window.__SITE_VERIFY__ ?? {});
 
 /**
  * Resolve the public origin for a server request (sitemap.xml / robots.txt).
