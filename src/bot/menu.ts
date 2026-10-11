@@ -1,0 +1,473 @@
+import { InlineKeyboard, type Bot, type Context } from "grammy";
+import { cancelIntakePrompt, renderProfileCard, startProfileEdit } from "./intake";
+import {
+  dbAvailable,
+  deleteProfile,
+  getLeadById,
+  getProfileById,
+  getSettings,
+  listLeads,
+  listPhotos,
+  listProfiles,
+  setSetting,
+  updateLeadStatus,
+  updateProfile,
+  type DBLead,
+  type DBProfile,
+  type LeadStatus,
+} from "@/server/db";
+import { escapeHtml as esc, LEAD_STATUS_LABEL } from "@/server/inquiry";
+import { deletePhotoFiles } from "@/server/uploads";
+import { CITIES } from "@/lib/cities";
+import { recordBotError } from "./status";
+
+// Button-driven admin menu: everything an admin does in the bot (profiles,
+// leads, contacts, status) is reachable by tapping, without typing commands.
+// One menu message is edited in place as the admin navigates.
+//
+// Callback data: "m:<screen>[:<arg>…]", always under Telegram's 64-byte limit.
+
+export const MENU_BUTTON = "⚙️ Админ-меню";
+
+export type MenuOptions = {
+  isAdmin: (id?: number) => boolean;
+  webAppUrl: string;
+  statusText: () => Promise<string>;
+};
+
+const PAGE = 8;
+const UUID = "[0-9a-f-]{36}";
+
+const SETTING_KEYS = {
+  telegram: { label: "Telegram", hint: "логин менеджера, например @velvet_manager" },
+  whatsapp: { label: "WhatsApp", hint: "номер в международном формате, например +971501234567" },
+  phone: { label: "Телефон", hint: "номер для звонков" },
+  email: { label: "Email", hint: "адрес почты" },
+  hours: { label: "Часы работы", hint: "например «ежедневно 10:00–02:00»" },
+  source_channel: {
+    label: "Канал анкет",
+    hint: "@username канала, из которого принимать анкеты; «-» — принимать из любого",
+  },
+} as const;
+type SettingKey = keyof typeof SETTING_KEYS;
+
+/** Admin id → setting they are about to type a value for. */
+const awaiting = new Map<number, { key: SettingKey; promptId?: number }>();
+
+export function cancelMenuPrompt(adminId: number): boolean {
+  return awaiting.delete(adminId);
+}
+
+const NO_DB = "База данных не подключена (DATABASE_URL) — этот раздел недоступен.";
+const back = (to = "m:home", label = "« Меню") => new InlineKeyboard().text(label, to);
+
+// ---------- screens ----------
+
+type Screen = { text: string; kb: InlineKeyboard };
+
+async function homeScreen(opts: MenuOptions): Promise<Screen> {
+  const lines = ["<b>Админ-меню</b>"];
+  let profilesLabel = "📋 Анкеты";
+  let leadsLabel = "📩 Заявки";
+  if (dbAvailable()) {
+    try {
+      const [profiles, leads] = await Promise.all([listProfiles(), listLeads(200)]);
+      const published = profiles.filter((p) => p.status === "published").length;
+      const fresh = leads.filter((l) => l.status === "new").length;
+      profilesLabel += ` (${profiles.length})`;
+      if (fresh) leadsLabel += ` · новых ${fresh}`;
+      lines.push(`Анкет: ${profiles.length}, на сайте: ${published}`, `Новых заявок: ${fresh}`);
+    } catch (e) {
+      console.error("[menu] home stats failed:", e);
+      lines.push("Не удалось прочитать базу (см. /status).");
+    }
+  } else {
+    lines.push("База данных не подключена — анкеты и заявки не сохраняются.");
+  }
+  lines.push("", "Чтобы добавить анкету, просто перешлите сюда пост из канала.");
+
+  const kb = new InlineKeyboard()
+    .text(profilesLabel, "m:pl:0")
+    .text(leadsLabel, "m:ll")
+    .row()
+    .text("☎️ Контакты и настройки", "m:st")
+    .row()
+    .text("📊 Состояние бота", "m:status")
+    .text("❓ Как добавить анкету", "m:howto");
+  if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
+  return { text: lines.join("\n"), kb };
+}
+
+const cityRu = (slug: string) => CITIES.find((c) => c.slug === slug)?.ru ?? slug;
+
+async function profileListScreen(page: number): Promise<Screen> {
+  if (!dbAvailable()) return { text: NO_DB, kb: back() };
+  const all = await listProfiles();
+  if (!all.length) {
+    return {
+      text: "Анкет пока нет.\n\nПерешлите сюда пост с анкетой из канала — бот покажет карточку для проверки.",
+      kb: back(),
+    };
+  }
+  const pages = Math.ceil(all.length / PAGE);
+  const p = Math.min(Math.max(page, 0), pages - 1);
+  const kb = new InlineKeyboard();
+  for (const pr of all.slice(p * PAGE, p * PAGE + PAGE)) {
+    const mark = pr.status === "published" ? (pr.featured ? "⭐" : "👁") : "🙈";
+    kb.text(`${mark} ${pr.name}, ${pr.age} · ${cityRu(pr.city_slug)}`, `m:p:${pr.id}`).row();
+  }
+  if (pages > 1) {
+    if (p > 0) kb.text("‹ Назад", `m:pl:${p - 1}`);
+    kb.text(`${p + 1} / ${pages}`, `m:pl:${p}`);
+    if (p < pages - 1) kb.text("Вперёд ›", `m:pl:${p + 1}`);
+    kb.row();
+  }
+  kb.text("« Меню", "m:home");
+  return {
+    text: `<b>Анкеты (${all.length})</b>\n👁 на сайте · ⭐ в избранном · 🙈 скрыта\n\nНажмите на анкету, чтобы управлять ею.`,
+    kb,
+  };
+}
+
+async function profileScreen(id: string, opts: MenuOptions): Promise<Screen> {
+  if (!dbAvailable()) return { text: NO_DB, kb: back() };
+  const p = await getProfileById(id);
+  if (!p) return { text: "Анкета не найдена (удалена?).", kb: back("m:pl:0", "« К списку") };
+  const photos = await listPhotos(id);
+  const visible = p.status === "published";
+  const text = [
+    renderProfileCard(toFields(p), 600),
+    "",
+    `<i>${visible ? "👁 На сайте и в приложении" : "🙈 Скрыта"} · фото: ${photos.length}</i>`,
+  ].join("\n");
+  const kb = new InlineKeyboard()
+    .text(visible ? "🙈 Скрыть" : "👁 Показать на сайте", `m:pv:${id}`)
+    .text(p.featured ? "☆ Убрать из избранного" : "⭐ В избранное", `m:pf:${id}`)
+    .row()
+    .text("✏️ Изменить текст", `m:pe:${id}`)
+    .text("🗑 Удалить", `m:pd:${id}`)
+    .row();
+  if (opts.webAppUrl)
+    kb.webApp("🔗 Открыть в приложении", `${opts.webAppUrl}/profiles/${id}`).row();
+  kb.text("« К списку", "m:pl:0");
+  return { text, kb };
+}
+
+function toFields(p: DBProfile) {
+  return {
+    name: p.name,
+    age: p.age,
+    citySlug: p.city_slug,
+    languages: p.languages ?? [],
+    interests: p.interests ?? [],
+    heightCm: p.height_cm,
+    availability: p.availability,
+    travelAvailable: p.travel_available,
+    featured: p.featured,
+    shortIntro: p.short_intro ?? "",
+    bio: p.bio ?? "",
+  };
+}
+
+const LEAD_ICON: Record<string, string> = { new: "🆕", in_progress: "🟡", closed: "✅" };
+
+async function leadListScreen(showClosed: boolean): Promise<Screen> {
+  if (!dbAvailable()) return { text: NO_DB, kb: back() };
+  const all = await listLeads(100);
+  const list = all.filter((l) => showClosed || l.status !== "closed").slice(0, 15);
+  const kb = new InlineKeyboard();
+  for (const l of list) {
+    const who = l.profile_name ? ` → ${l.profile_name}` : "";
+    kb.text(
+      `${LEAD_ICON[l.status] ?? "•"} ${l.name || "Без имени"}, ${l.city}${who}`,
+      `m:l:${l.id}`,
+    ).row();
+  }
+  kb.text(showClosed ? "Только открытые" : "Показать и закрытые", showClosed ? "m:ll" : "m:lla")
+    .row()
+    .text("« Меню", "m:home");
+  const title = showClosed ? "Последние заявки" : "Открытые заявки";
+  const empty = showClosed ? "Заявок пока нет." : "Открытых заявок нет. 🎉";
+  return {
+    text: list.length
+      ? `<b>${title} (${list.length})</b>\n🆕 новая · 🟡 в работе · ✅ закрыта`
+      : empty,
+    kb,
+  };
+}
+
+function leadCard(l: DBLead): string {
+  return [
+    `${LEAD_ICON[l.status] ?? ""} <b>Заявка</b> · ${esc(LEAD_STATUS_LABEL[l.status] ?? l.status)}`,
+    "",
+    l.profile_name ? `Анкета: <b>${esc(l.profile_name)}</b>` : null,
+    `Имя: <b>${esc(l.name || "—")}</b>`,
+    `Город: ${esc(l.city || "—")}`,
+    l.date ? `Дата: ${esc(l.date)}` : null,
+    l.duration ? `Формат: ${esc(l.duration)}` : null,
+    l.language ? `Язык: ${esc(l.language)}` : null,
+    `Связь: ${esc(l.method || "—")} — <b>${esc(l.contact || "—")}</b>`,
+    l.notes ? `\nКомментарий:\n${esc(l.notes)}` : null,
+    l.tg_username ? `\nTelegram: @${esc(l.tg_username)}` : null,
+    `\n<i>${new Date(l.created_at).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })} МСК</i>`,
+  ]
+    .filter((x) => x !== null)
+    .join("\n");
+}
+
+async function leadScreen(id: string): Promise<Screen> {
+  if (!dbAvailable()) return { text: NO_DB, kb: back() };
+  const l = await getLeadById(id);
+  if (!l) return { text: "Заявка не найдена (удалена?).", kb: back("m:ll", "« К заявкам") };
+  const kb = new InlineKeyboard();
+  if (l.status === "new") kb.text("🟡 В работу", `m:ls:in_progress:${id}`);
+  if (l.status !== "closed") kb.text("✅ Закрыть", `m:ls:closed:${id}`);
+  else kb.text("↩︎ Вернуть в новые", `m:ls:new:${id}`);
+  if (l.tg_username) kb.row().url("✉️ Написать в Telegram", `https://t.me/${l.tg_username}`);
+  kb.row().text("« К заявкам", "m:ll");
+  return { text: leadCard(l), kb };
+}
+
+async function settingsScreen(): Promise<Screen> {
+  if (!dbAvailable()) return { text: NO_DB, kb: back() };
+  const s = await getSettings();
+  const lines = [
+    "<b>Контакты и настройки</b>",
+    "Контакты видны клиентам на сайте и в приложении.",
+    "",
+  ];
+  const kb = new InlineKeyboard();
+  (Object.keys(SETTING_KEYS) as SettingKey[]).forEach((k, i) => {
+    const v = s[k]?.trim();
+    lines.push(`${SETTING_KEYS[k].label}: ${v ? `<b>${esc(v)}</b>` : "—"}`);
+    kb.text(`✏️ ${SETTING_KEYS[k].label}`, `m:se:${k}`);
+    if (i % 2 === 1) kb.row();
+  });
+  lines.push("", "Нажмите на поле, чтобы изменить его.");
+  kb.row().text("« Меню", "m:home");
+  return { text: lines.join("\n"), kb };
+}
+
+function howtoScreen(): Screen {
+  return {
+    text: [
+      "<b>Как добавить анкету</b>",
+      "",
+      "1. Откройте пост с анкетой в канале.",
+      "2. Перешлите его сюда целиком: текст, фото или альбом.",
+      "3. Бот покажет карточку в едином формате. Проверьте её.",
+      "4. Нажмите <b>✅ Опубликовать</b>, или <b>✏️ Изменить</b>, чтобы поправить любое поле кнопками.",
+      "",
+      "Эмодзи, контакты, цены и параметры бот уберёт сам. Повторная пересылка того же поста обновит анкету, а не создаст дубль. Младше 18 лет публикация запрещена.",
+    ].join("\n"),
+    kb: back(),
+  };
+}
+
+// ---------- rendering helpers ----------
+
+async function show(ctx: Context, screen: Screen, edit: boolean): Promise<void> {
+  const opts = { parse_mode: "HTML" as const, reply_markup: screen.kb };
+  if (edit) {
+    try {
+      await ctx.editMessageText(screen.text, opts);
+      return;
+    } catch (e) {
+      if (String(e).includes("message is not modified")) return;
+      // e.g. the message is a photo card: fall through and send a new one
+    }
+  }
+  try {
+    await ctx.reply(screen.text, opts);
+  } catch (e) {
+    // A rejected Web App button (bad WEBAPP_URL) must not leave the admin with nothing.
+    console.error("[menu] reply failed, retrying without Web App buttons:", e);
+    recordBotError(e);
+    const kb = new InlineKeyboard(
+      screen.kb.inline_keyboard
+        .map((row) => row.filter((b) => !("web_app" in b)))
+        .filter((row) => row.length),
+    );
+    await ctx.reply(screen.text, { parse_mode: "HTML", reply_markup: kb });
+  }
+}
+
+export async function sendAdminMenu(ctx: Context, opts: MenuOptions): Promise<void> {
+  await show(ctx, await homeScreen(opts), false);
+}
+
+// ---------- wiring ----------
+
+export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
+  const guard = (ctx: Context) => opts.isAdmin(ctx.from?.id);
+
+  bot.command("menu", async (ctx, next) => {
+    if (!guard(ctx)) return next();
+    await sendAdminMenu(ctx, opts);
+  });
+  bot.hears(MENU_BUTTON, async (ctx, next) => {
+    if (!guard(ctx)) return next();
+    await sendAdminMenu(ctx, opts);
+  });
+
+  // /cancel also clears a pending settings prompt (intake handles its own).
+  bot.command("cancel", async (ctx, next) => {
+    if (guard(ctx) && ctx.from && awaiting.delete(ctx.from.id)) {
+      await ctx.reply("Ок, ввод отменён.");
+      return;
+    }
+    return next();
+  });
+
+  // A typed value for a setting the admin chose to edit.
+  bot.on("message:text", async (ctx, next) => {
+    const from = ctx.from?.id;
+    if (!from || !guard(ctx) || ctx.message.text.startsWith("/")) return next();
+    const pending = awaiting.get(from);
+    if (!pending || ctx.message.forward_origin) return next();
+    awaiting.delete(from);
+    const raw = ctx.message.text.trim();
+    const value = raw === "-" || raw === "—" ? "" : raw;
+    try {
+      await setSetting(pending.key, value);
+    } catch (e) {
+      console.error("[menu] setSetting failed:", e);
+      recordBotError(e);
+      await ctx.reply("❌ Не удалось сохранить. Проверьте базу данных (📊 Состояние бота).");
+      return;
+    }
+    if (pending.promptId)
+      await ctx.api.deleteMessage(ctx.chat.id, pending.promptId).catch(() => {});
+    await ctx.reply(
+      value
+        ? `✅ ${SETTING_KEYS[pending.key].label}: ${esc(value)}`
+        : `✅ ${SETTING_KEYS[pending.key].label} очищено`,
+      { parse_mode: "HTML" },
+    );
+    await show(ctx, await settingsScreen(), false);
+  });
+
+  bot.callbackQuery(/^m:(.+)$/, async (ctx) => {
+    if (!guard(ctx)) {
+      await ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+      return;
+    }
+    const action = (ctx.match as RegExpMatchArray)[1];
+    let m: RegExpMatchArray | null;
+    try {
+      if (action === "home") {
+        await ctx.answerCallbackQuery();
+        return show(ctx, await homeScreen(opts), true);
+      }
+      if ((m = action.match(/^pl:(\d+)$/))) {
+        await ctx.answerCallbackQuery();
+        return show(ctx, await profileListScreen(Number(m[1])), true);
+      }
+      if ((m = action.match(new RegExp(`^p:(${UUID})$`)))) {
+        await ctx.answerCallbackQuery();
+        return show(ctx, await profileScreen(m[1], opts), true);
+      }
+      if ((m = action.match(new RegExp(`^p([vf]):(${UUID})$`)))) {
+        const p = dbAvailable() ? await getProfileById(m[2]) : null;
+        if (!p) return ctx.answerCallbackQuery({ text: "Анкета не найдена.", show_alert: true });
+        if (m[1] === "v") {
+          const status = p.status === "published" ? "draft" : "published";
+          await updateProfile(p.id, { status });
+          await ctx.answerCallbackQuery({
+            text: status === "published" ? "Показана на сайте" : "Скрыта",
+          });
+        } else {
+          await updateProfile(p.id, { featured: !p.featured });
+          await ctx.answerCallbackQuery({
+            text: p.featured ? "Убрана из избранного" : "⭐ В избранном",
+          });
+        }
+        return show(ctx, await profileScreen(p.id, opts), true);
+      }
+      if ((m = action.match(new RegExp(`^pe:(${UUID})$`)))) {
+        const p = dbAvailable() ? await getProfileById(m[1]) : null;
+        if (!p) return ctx.answerCallbackQuery({ text: "Анкета не найдена.", show_alert: true });
+        await ctx.answerCallbackQuery();
+        return startProfileEdit(ctx, p);
+      }
+      if ((m = action.match(new RegExp(`^pd:(${UUID})$`)))) {
+        const p = dbAvailable() ? await getProfileById(m[1]) : null;
+        if (!p) return ctx.answerCallbackQuery({ text: "Анкета не найдена.", show_alert: true });
+        await ctx.answerCallbackQuery();
+        return show(
+          ctx,
+          {
+            text: `Удалить анкету <b>${esc(p.name)}</b>, ${p.age} вместе с фото?\nЭто нельзя отменить. Чтобы просто убрать её с сайта, нажмите «Скрыть».`,
+            kb: new InlineKeyboard()
+              .text("🗑 Да, удалить", `m:pdy:${p.id}`)
+              .text("Нет", `m:p:${p.id}`),
+          },
+          true,
+        );
+      }
+      if ((m = action.match(new RegExp(`^pdy:(${UUID})$`)))) {
+        if (!dbAvailable()) return ctx.answerCallbackQuery({ text: NO_DB, show_alert: true });
+        await deletePhotoFiles(await deleteProfile(m[1]));
+        await ctx.answerCallbackQuery({ text: "🗑 Удалено" });
+        return show(ctx, await profileListScreen(0), true);
+      }
+      if (action === "ll" || action === "lla") {
+        await ctx.answerCallbackQuery();
+        return show(ctx, await leadListScreen(action === "lla"), true);
+      }
+      if ((m = action.match(new RegExp(`^l:(${UUID})$`)))) {
+        await ctx.answerCallbackQuery();
+        return show(ctx, await leadScreen(m[1]), true);
+      }
+      if ((m = action.match(new RegExp(`^ls:(new|in_progress|closed):(${UUID})$`)))) {
+        if (!dbAvailable()) return ctx.answerCallbackQuery({ text: NO_DB, show_alert: true });
+        await updateLeadStatus(m[2], m[1] as LeadStatus);
+        await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[m[1]]}` });
+        return show(ctx, await leadScreen(m[2]), true);
+      }
+      if (action === "st") {
+        await ctx.answerCallbackQuery();
+        return show(ctx, await settingsScreen(), true);
+      }
+      if ((m = action.match(/^se:(\w+)$/)) && m[1] in SETTING_KEYS) {
+        const key = m[1] as SettingKey;
+        await ctx.answerCallbackQuery();
+        cancelIntakePrompt(ctx.from.id);
+        const prompt = await ctx.reply(
+          `Отправьте новое значение для «${SETTING_KEYS[key].label}»: ${SETTING_KEYS[key].hint}.\nОтправьте «-», чтобы очистить.`,
+          { reply_markup: new InlineKeyboard().text("✖ Отмена", "m:x") },
+        );
+        awaiting.set(ctx.from.id, { key, promptId: prompt.message_id });
+        return;
+      }
+      if (action === "x") {
+        awaiting.delete(ctx.from.id);
+        await ctx.answerCallbackQuery({ text: "Ввод отменён" });
+        await ctx.deleteMessage().catch(() => {});
+        return;
+      }
+      if (action === "status") {
+        await ctx.answerCallbackQuery();
+        return show(
+          ctx,
+          {
+            text: await opts.statusText(),
+            kb: new InlineKeyboard().text("↻ Обновить", "m:status").text("« Меню", "m:home"),
+          },
+          true,
+        );
+      }
+      if (action === "howto") {
+        await ctx.answerCallbackQuery();
+        return show(ctx, howtoScreen(), true);
+      }
+      await ctx.answerCallbackQuery();
+    } catch (e) {
+      console.error("[menu] action failed:", action, e);
+      recordBotError(e);
+      await ctx
+        .answerCallbackQuery({ text: "Ошибка — подробности в «Состояние бота».", show_alert: true })
+        .catch(() => {});
+    }
+  });
+}

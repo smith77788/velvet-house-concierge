@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
+import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { adminIds } from "@/server/telegram-auth";
 import {
   dbAvailable,
@@ -46,9 +47,13 @@ function isAdmin(id?: number): boolean {
   return !!id && adminIds().includes(id);
 }
 
-function launchKeyboard() {
-  if (!WEBAPP_URL) return undefined;
-  return new Keyboard().webApp("✦ Открыть Velvet House", WEBAPP_URL).resized();
+function launchKeyboard(admin = false) {
+  if (!WEBAPP_URL && !admin) return undefined;
+  const kb = new Keyboard();
+  if (WEBAPP_URL) kb.webApp("✦ Открыть Velvet House", WEBAPP_URL);
+  // Admins get a permanent button for the admin menu: no commands to type.
+  if (admin) kb.row().text(MENU_BUTTON);
+  return kb.resized().persistent(admin);
 }
 
 // Reply with a Web App button, falling back to a plain reply if Telegram
@@ -81,6 +86,36 @@ async function resolveByShortId(short: string) {
   const all = await listProfiles();
   return all.find((p) => p.id === short || p.id.startsWith(short));
 }
+
+async function buildStatusText(): Promise<string> {
+  const st = getBotStatus();
+  let profilesLine = "Анкет: — (БД не подключена)";
+  if (st.dbAvailable) {
+    try {
+      const all = await listProfiles();
+      const published = all.filter((p) => p.status === "published").length;
+      profilesLine = `Анкет: ${all.length} (опубликовано: ${published})`;
+    } catch (e) {
+      console.error("[bot] status listProfiles failed:", e);
+      profilesLine = "Анкет: ошибка запроса к БД (см. логи)";
+    }
+  }
+  const yn = (v: boolean) => (v ? "да" : "нет");
+  return [
+    "<b>Состояние бота</b>",
+    `Бот: ${st.username ? "@" + esc(st.username) : "—"}`,
+    `Запущен: ${yn(st.started)}${st.startedAt ? ` (${st.startedAt})` : ""}`,
+    `Long polling: ${yn(st.polling)}${st.pollingSince ? ` (с ${st.pollingSince})` : ""}`,
+    `WEBAPP_URL: ${WEBAPP_URL ? esc(WEBAPP_URL) : "не задан"}`,
+    `БД: ${st.dbAvailable ? "подключена" : "не подключена"}`,
+    profilesLine,
+    st.lastError
+      ? `Последняя ошибка (${st.lastError.at}):\n<code>${esc(st.lastError.message)}</code>`
+      : "Ошибок не зафиксировано.",
+  ].join("\n");
+}
+
+const menuOptions = { isAdmin, webAppUrl: WEBAPP_URL, statusText: buildStatusText };
 
 export function startBot(): void {
   // Also check the shared (globalThis) status: if this module were ever
@@ -122,22 +157,22 @@ export function startBot(): void {
   });
 
   bot.command("start", async (ctx) => {
+    const admin = isAdmin(ctx.from?.id);
     const text = [
       "<b>Velvet House</b>",
       "Частное международное агентство сопровождения.",
       "",
       WEBAPP_URL ? "Откройте приложение кнопкой ниже." : "Приложение подключается…",
-      isAdmin(ctx.from?.id)
-        ? "\n<b>Админ:</b> перешлите пост-анкету из канала (текст, фото или альбом) — бот покажет карточку для проверки перед публикацией. /admin — админ-панель, /help — команды."
-        : "",
+      admin ? `\n<b>Админ:</b> всё управление — кнопкой «${MENU_BUTTON}» внизу.` : "",
     ]
       .filter(Boolean)
       .join("\n");
     // Falls back to a plain reply if the Web App button is rejected.
     await replyWithWebAppFallback(ctx, text, {
       parse_mode: "HTML",
-      reply_markup: launchKeyboard(),
+      reply_markup: launchKeyboard(admin),
     });
+    if (admin) await sendAdminMenu(ctx, menuOptions);
   });
 
   // Admin panel: an INLINE Web App button. Mini Apps opened from a reply-keyboard
@@ -172,71 +207,12 @@ export function startBot(): void {
       await ctx.reply(NON_ADMIN_HINT);
       return;
     }
-    await ctx.reply(
-      [
-        "<b>Команды администратора</b>",
-        "<b>Добавить анкету</b>: перешлите пост из канала целиком (текст, фото или альбом).",
-        "Бот сам разберёт имя, возраст, город, рост, языки и описание, уберёт эмодзи,",
-        "контакты и цены и покажет карточку. Дальше: ✅ Опубликовать, 📝 В черновики,",
-        "✏️ Изменить (любое поле) или ❌ Отмена. Повторная пересылка того же поста",
-        "обновляет анкету, а не создаёт дубль. Младше 18 лет — публикация запрещена.",
-        "",
-        "Шаблон необязателен, но разбирается точнее:",
-        "<code>Имя: Алиса",
-        "Возраст: 24",
-        "Город: Москва",
-        "Рост: 175",
-        "Языки: Русский, Английский",
-        "Интересы: Искусство, Гастрономия",
-        "Статус: свободна",
-        "Поездки: да",
-        "Описание: текст…</code>",
-        "",
-        "/admin — открыть админ-панель (кнопка Mini App)",
-        "/leads — открытые заявки",
-        "/list — список анкет",
-        "/feature &lt;id&gt; — вкл/выкл «избранное»",
-        "/hide &lt;id&gt; — скрыть, /show &lt;id&gt; — опубликовать",
-        "/delete &lt;id&gt; — удалить",
-        "/settings — контакты, /set &lt;ключ&gt; &lt;значение&gt;",
-        "(ключи: telegram, whatsapp, email, phone, hours)",
-        "/status — состояние бота и БД",
-        "/cancel — отменить ввод значения при правке анкеты",
-      ].join("\n"),
-      { parse_mode: "HTML" },
-    );
+    await sendAdminMenu(ctx, menuOptions);
   });
 
   bot.command("status", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return;
-    const st = getBotStatus();
-    let profilesLine = "Анкет: — (БД не подключена)";
-    if (st.dbAvailable) {
-      try {
-        const all = await listProfiles();
-        const published = all.filter((p) => p.status === "published").length;
-        profilesLine = `Анкет: ${all.length} (опубликовано: ${published})`;
-      } catch (e) {
-        console.error("[bot] /status listProfiles failed:", e);
-        profilesLine = "Анкет: ошибка запроса к БД (см. логи)";
-      }
-    }
-    const yn = (v: boolean) => (v ? "да" : "нет");
-    await ctx.reply(
-      [
-        "<b>Статус бота</b>",
-        `Бот: ${st.username ? "@" + esc(st.username) : "—"}`,
-        `Запущен: ${yn(st.started)}${st.startedAt ? ` (${st.startedAt})` : ""}`,
-        `Long polling: ${yn(st.polling)}${st.pollingSince ? ` (с ${st.pollingSince})` : ""}`,
-        `WEBAPP_URL: ${WEBAPP_URL ? esc(WEBAPP_URL) : "не задан"}`,
-        `БД: ${st.dbAvailable ? "подключена" : "не подключена"}`,
-        profilesLine,
-        st.lastError
-          ? `Последняя ошибка (${st.lastError.at}):\n<code>${esc(st.lastError.message)}</code>`
-          : "Ошибок не зафиксировано.",
-      ].join("\n"),
-      { parse_mode: "HTML" },
-    );
+    await ctx.reply(await buildStatusText(), { parse_mode: "HTML" });
   });
 
   bot.command("list", async (ctx) => {
@@ -328,8 +304,10 @@ export function startBot(): void {
     await ctx.reply(`✅ ${key} = ${esc(value)}`);
   });
 
+  // Button menu first: its pending-input handler must see admin text before intake.
+  registerAdminMenu(bot, menuOptions);
   // Forwarded channel posts / photos / albums → profile preview → publish.
-  registerProfileIntake(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+  registerProfileIntake(bot, { isAdmin, webAppUrl: WEBAPP_URL, onPrompt: cancelMenuPrompt });
 
   // Plain text from non-admins gets a polite pointer to the Mini App.
   bot.on("message:text", async (ctx, next) => {
@@ -425,7 +403,30 @@ export function startBot(): void {
   // bot.start() resolves only once polling STOPS, so it must not be awaited
   // here. Run the pre-flight + launch in the background and surface any
   // startup rejection loudly — otherwise a failed start is silently swallowed.
+  void setCommandMenu(bot);
   void launchPolling(bot);
+}
+
+// The "/" menu in Telegram: guests see only /start; admins also get /menu.
+// Every admin action itself is a button, so nothing else is listed.
+async function setCommandMenu(b: Bot): Promise<void> {
+  try {
+    await b.api.setMyCommands([{ command: "start", description: "Открыть Velvet House" }]);
+  } catch (e) {
+    console.warn("[bot] setMyCommands failed:", (e as Error).message);
+  }
+  for (const id of adminIds()) {
+    await b.api
+      .setMyCommands(
+        [
+          { command: "menu", description: "Админ-меню" },
+          { command: "start", description: "Открыть Velvet House" },
+        ],
+        { scope: { type: "chat", chat_id: id } },
+      )
+      // Non-fatal: e.g. an admin who has never opened the bot has no chat yet.
+      .catch((e) => console.warn(`[bot] setMyCommands for ${id} failed:`, (e as Error).message));
+  }
 }
 
 // Clear any webhook (a set webhook makes getUpdates fail with 409) and start

@@ -1,0 +1,210 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { Bot } from "grammy";
+
+// In-memory stand-in for the Postgres layer, so the menu runs end to end.
+const store = vi.hoisted(() => ({
+  profiles: [] as any[],
+  leads: [] as any[],
+  settings: {} as Record<string, string>,
+  photosDeleted: [] as string[],
+}));
+
+vi.mock("@/server/db", () => ({
+  dbAvailable: () => true,
+  listProfiles: async () => store.profiles,
+  getProfileById: async (id: string) => store.profiles.find((p) => p.id === id) ?? null,
+  updateProfile: async (id: string, patch: any) =>
+    Object.assign(
+      store.profiles.find((p) => p.id === id),
+      patch,
+    ),
+  deleteProfile: async (id: string) => {
+    store.profiles = store.profiles.filter((p) => p.id !== id);
+    return ["a.jpg"];
+  },
+  listPhotos: async () => [],
+  listLeads: async () => store.leads,
+  getLeadById: async (id: string) => store.leads.find((l) => l.id === id) ?? null,
+  updateLeadStatus: async (id: string, status: string) => {
+    store.leads.find((l) => l.id === id).status = status;
+  },
+  getSettings: async () => store.settings,
+  setSetting: async (k: string, v: string) => {
+    store.settings[k] = v;
+  },
+  insertProfile: async () => "x",
+  addPhoto: async () => {},
+  deletePhotosOf: async () => [],
+  findProfileBySource: async () => null,
+}));
+vi.mock("@/server/uploads", () => ({
+  savePhoto: async () => "f.jpg",
+  deletePhotoFiles: async (names: string[]) => {
+    store.photosDeleted.push(...names);
+  },
+}));
+
+const { registerAdminMenu, MENU_BUTTON } = await import("./menu");
+const { registerProfileIntake } = await import("./intake");
+
+const P1 = "11111111-1111-1111-1111-111111111111";
+const L1 = "22222222-2222-2222-2222-222222222222";
+
+const bot = new Bot("1:test", {
+  botInfo: { id: 1, is_bot: true, first_name: "b", username: "b" } as any,
+});
+const calls: { method: string; payload: any }[] = [];
+let mid = 100;
+bot.api.config.use(async (_prev, method, payload) => {
+  calls.push({ method, payload });
+  return { ok: true, result: method.startsWith("send") ? { message_id: ++mid } : true } as any;
+});
+registerAdminMenu(bot, {
+  isAdmin: (id) => id === 5,
+  webAppUrl: "",
+  statusText: async () => "<b>Состояние бота</b>",
+});
+registerProfileIntake(bot, { isAdmin: (id) => id === 5, webAppUrl: "" });
+
+const chat = { id: 5, type: "private", first_name: "A" };
+const admin = { id: 5, is_bot: false, first_name: "A" };
+let uid = 1;
+const say = (text: string, from = admin) =>
+  bot.handleUpdate({
+    update_id: uid++,
+    message: {
+      message_id: uid,
+      date: 0,
+      chat,
+      from,
+      text,
+      ...(text.startsWith("/")
+        ? { entities: [{ type: "bot_command", offset: 0, length: text.split(" ")[0].length }] }
+        : {}),
+    },
+  } as any);
+const press = (data: string) =>
+  bot.handleUpdate({
+    update_id: uid++,
+    callback_query: {
+      id: "q",
+      from: admin,
+      chat_instance: "c",
+      data,
+      message: { message_id: 101, date: 0, chat, text: "menu" },
+    },
+  } as any);
+const last = (method: string) => calls.filter((c) => c.method === method).at(-1)!;
+const buttons = (payload: any): string[] =>
+  payload.reply_markup.inline_keyboard.flat().map((b: any) => b.text);
+
+beforeEach(() => {
+  calls.length = 0;
+  store.profiles = [
+    {
+      id: P1,
+      name: "Алина",
+      age: 23,
+      city_slug: "moscow",
+      languages: ["Русский"],
+      interests: [],
+      short_intro: "",
+      bio: "Текст.",
+      height_cm: 168,
+      availability: "available",
+      travel_available: true,
+      featured: false,
+      status: "published",
+    },
+  ];
+  store.leads = [
+    {
+      id: L1,
+      name: "Иван",
+      city: "Москва",
+      method: "telegram",
+      contact: "@ivan",
+      status: "new",
+      profile_name: "Алина",
+      tg_username: "ivan",
+      created_at: "2026-10-11T10:00:00Z",
+    },
+  ];
+  store.settings = {};
+});
+
+describe("admin menu", () => {
+  test("menu button opens the dashboard with counts", async () => {
+    await say(MENU_BUTTON);
+    const m = last("sendMessage").payload;
+    expect(m.text).toContain("Анкет: 1, на сайте: 1");
+    expect(m.text).toContain("Новых заявок: 1");
+    expect(buttons(m)).toContain("📋 Анкеты (1)");
+  });
+
+  test("non-admins get no menu", async () => {
+    await say(MENU_BUTTON, { id: 9, is_bot: false, first_name: "X" });
+    expect(calls.length).toBe(0);
+  });
+
+  test("profile list → card → hide → delete with confirmation", async () => {
+    await press("m:pl:0");
+    expect(buttons(last("editMessageText").payload)[0]).toBe("👁 Алина, 23 · Москва");
+
+    await press(`m:p:${P1}`);
+    expect(last("editMessageText").payload.text).toContain("<b>Алина</b>, 23 · Москва");
+
+    await press(`m:pv:${P1}`);
+    expect(store.profiles[0].status).toBe("draft");
+    expect(buttons(last("editMessageText").payload)).toContain("👁 Показать на сайте");
+
+    await press(`m:pf:${P1}`);
+    expect(store.profiles[0].featured).toBe(true);
+
+    await press(`m:pd:${P1}`);
+    expect(last("editMessageText").payload.text).toContain("Удалить анкету");
+    expect(store.profiles.length).toBe(1);
+    await press(`m:pdy:${P1}`);
+    expect(store.profiles.length).toBe(0);
+    expect(store.photosDeleted).toContain("a.jpg");
+  });
+
+  test("edit text opens the shared edit card", async () => {
+    await press(`m:pe:${P1}`);
+    const card = last("sendMessage").payload;
+    expect(card.text).toContain("Редактирование анкеты");
+    expect(buttons(card)).toContain("✅ Сохранить");
+  });
+
+  test("leads: open → take in work → close", async () => {
+    await press("m:ll");
+    expect(buttons(last("editMessageText").payload)[0]).toContain("🆕 Иван, Москва → Алина");
+    await press(`m:l:${L1}`);
+    expect(last("editMessageText").payload.text).toContain("@ivan");
+    await press(`m:ls:in_progress:${L1}`);
+    expect(store.leads[0].status).toBe("in_progress");
+    await press(`m:ls:closed:${L1}`);
+    expect(store.leads[0].status).toBe("closed");
+  });
+
+  test("settings: tap a field, type the value, see it saved", async () => {
+    await press("m:st");
+    expect(buttons(last("editMessageText").payload)).toContain("✏️ Telegram");
+    await press("m:se:telegram");
+    expect(last("sendMessage").payload.text).toContain("Telegram");
+    await say("@velvet_manager");
+    expect(store.settings.telegram).toBe("@velvet_manager");
+    expect(last("sendMessage").payload.text).toContain("<b>@velvet_manager</b>");
+
+    await press("m:se:email");
+    await press("m:x");
+    await say("ignored text");
+    expect(store.settings.email).toBeUndefined();
+  });
+
+  test("status screen", async () => {
+    await press("m:status");
+    expect(last("editMessageText").payload.text).toContain("Состояние бота");
+  });
+});

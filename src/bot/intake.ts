@@ -18,6 +18,7 @@ import {
   addPhoto,
   deletePhotosOf,
   findProfileBySource,
+  type DBProfile,
 } from "@/server/db";
 import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import { recordBotError } from "./status";
@@ -48,12 +49,16 @@ type Draft = {
   existing: { id: string; name: string } | null;
   preview: { messageId: number; withPhoto: boolean } | null;
   busy: boolean;
+  /** Opened from the admin menu to edit a catalogue profile (not a forward). */
+  fromCatalog: boolean;
   createdAt: number;
 };
 
 export type IntakeOptions = {
   isAdmin: (id?: number) => boolean;
   webAppUrl: string;
+  /** Called when the bot starts waiting for a typed value from this admin. */
+  onPrompt?: (adminId: number) => void;
 };
 
 const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -113,14 +118,17 @@ export function renderProfileCard(p: ProfileFields, bioLimit = Infinity): string
 function previewText(d: Draft, limit: number): string {
   const { errors, warnings } = d.check;
   const head = [
-    d.existing
-      ? `♻️ <b>Обновление анкеты</b> «${esc(d.existing.name)}» (этот пост уже импортирован)`
-      : "📝 <b>Предпросмотр анкеты</b>",
+    d.fromCatalog
+      ? `✏️ <b>Редактирование анкеты</b> «${esc(d.existing?.name ?? "")}»`
+      : d.existing
+        ? `♻️ <b>Обновление анкеты</b> «${esc(d.existing.name)}» (этот пост уже импортирован)`
+        : "📝 <b>Предпросмотр анкеты</b>",
     "",
   ];
-  const media = [`Фото: ${d.media.length}`];
+  const media = [
+    d.existing && d.media.length === 0 ? "Фото: без изменений" : `Фото: ${d.media.length}`,
+  ];
   if (d.skippedMedia) media.push(`видео и файлы пропущены: ${d.skippedMedia}`);
-  if (d.existing && d.media.length === 0) media.push("старые фото останутся");
   const foot = ["", `<i>${media.join(" · ")}</i>`];
   if (d.check.profile.citySlug === "" && d.cityRaw) foot.push(`Город в посте: «${esc(d.cityRaw)}»`);
   if (errors.length) foot.push(`⛔ Исправьте: ${esc(errors.join("; "))}`);
@@ -138,7 +146,10 @@ function previewText(d: Draft, limit: number): string {
 
 function mainKeyboard(d: Draft): InlineKeyboard {
   const kb = new InlineKeyboard()
-    .text(d.existing ? "✅ Обновить" : "✅ Опубликовать", `pf:${d.id}:pub`)
+    .text(
+      d.fromCatalog ? "✅ Сохранить" : d.existing ? "✅ Обновить" : "✅ Опубликовать",
+      `pf:${d.id}:pub`,
+    )
     .text("📝 В черновики", `pf:${d.id}:draft`)
     .row()
     .text("✏️ Изменить", `pf:${d.id}:edit`)
@@ -365,6 +376,7 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
     existing,
     preview: null,
     busy: false,
+    fromCatalog: false,
     createdAt: Date.now(),
   };
   recheck(d);
@@ -504,6 +516,54 @@ function applyValue(d: Draft, field: EditableField, raw: string): string | null 
   return null;
 }
 
+function promptCancel(draftId: string): InlineKeyboard {
+  return new InlineKeyboard().text("✖ Отмена", `pf:${draftId}:x`);
+}
+
+/** Drop a pending "type a new value" prompt; true if there was one. */
+export function cancelIntakePrompt(adminId: number): boolean {
+  return awaiting.delete(adminId);
+}
+
+/** Open a catalogue profile in the same preview/edit card used for imports. */
+export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void> {
+  const chatId = ctx.chat?.id;
+  if (!chatId) return;
+  sweepDrafts();
+  const fields: ProfileFields = {
+    name: p.name,
+    age: p.age,
+    citySlug: p.city_slug,
+    languages: p.languages ?? [],
+    interests: p.interests ?? [],
+    heightCm: p.height_cm,
+    availability: p.availability,
+    travelAvailable: p.travel_available,
+    featured: p.featured,
+    shortIntro: p.short_intro ?? "",
+    bio: p.bio ?? "",
+  };
+  const d: Draft = {
+    id: crypto.randomBytes(4).toString("hex"),
+    chatId,
+    fields,
+    introManual: !!fields.shortIntro.trim(),
+    cityRaw: p.city_slug,
+    check: normalizeProfile(fields),
+    media: [],
+    skippedMedia: 0,
+    source: null,
+    existing: { id: p.id, name: p.name },
+    preview: null,
+    busy: false,
+    fromCatalog: true,
+    createdAt: Date.now(),
+  };
+  recheck(d);
+  drafts.set(d.id, d);
+  await sendPreview(ctx, d);
+}
+
 export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
   bot.command("cancel", async (ctx, next) => {
     if (!opts.isAdmin(ctx.from?.id) || !ctx.from) return next();
@@ -529,7 +589,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       const err = applyValue(d, pending.field, msg.text);
       if (err) {
         awaiting.set(from, pending);
-        await ctx.reply(`${err} Или /cancel.`);
+        await ctx.reply(err, { reply_markup: promptCancel(pending.draftId) });
         return;
       }
       recheck(d);
@@ -587,6 +647,13 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
     }
     if (d.busy) return ctx.answerCallbackQuery({ text: "Сохраняю…" });
 
+    if (action === "x") {
+      awaiting.delete(ctx.from.id);
+      await ctx.answerCallbackQuery({ text: "Ввод отменён" });
+      await ctx.deleteMessage().catch(() => {});
+      return;
+    }
+
     if (action === "pub" || action === "draft") {
       if (d.check.errors.length) {
         await ctx.answerCallbackQuery({
@@ -622,7 +689,11 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
     if (action === "cancel") {
       drafts.delete(d.id);
       await ctx.answerCallbackQuery({ text: "Отменено" });
-      await closePreview(ctx, d, "❌ Импорт анкеты отменён.");
+      await closePreview(
+        ctx,
+        d,
+        d.fromCatalog ? "Изменения не сохранены." : "❌ Импорт анкеты отменён.",
+      );
       return;
     }
 
@@ -636,11 +707,12 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       if (field === "city") kb = cityKeyboard(d);
       else {
         awaiting.set(ctx.from.id, { draftId: d.id, field });
+        opts.onPrompt?.(ctx.from.id);
         await ctx.answerCallbackQuery();
         const hint = FIELD_HINT[field] ? ` (${FIELD_HINT[field]})` : "";
-        await ctx.reply(
-          `Отправьте новое значение для «${FIELD_LABEL[field]}»${hint}. /cancel — отмена.`,
-        );
+        await ctx.reply(`Отправьте новое значение для «${FIELD_LABEL[field]}»${hint}.`, {
+          reply_markup: promptCancel(d.id),
+        });
         return;
       }
     } else if (action.startsWith("c:")) {
