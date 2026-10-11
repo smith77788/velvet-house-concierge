@@ -378,7 +378,7 @@ function ProfileDetail() {
                 )}
                 <h1 className="mt-4 display-lg text-ink">
                   {profile.name}
-                  <span className="ms-3 font-sans text-[1.125rem] md:text-xl font-normal tracking-normal text-ink-muted tabular-nums align-[0.35em]">
+                  <span className="ms-3 font-sans text-[1.125rem] md:text-xl font-normal tracking-normal text-ink-muted tabular-nums align-[0.35em] [unicode-bidi:isolate]">
                     {profile.age}
                   </span>
                 </h1>
@@ -633,7 +633,7 @@ function ProfileDetail() {
             <div className="min-w-0 flex-1">
               <div className="serif text-[1.25rem] text-ink leading-tight truncate">
                 {profile.name}
-                <span className="ms-2 font-sans text-[0.8125rem] text-ink-muted tabular-nums">
+                <span className="ms-2 font-sans text-[0.8125rem] text-ink-muted tabular-nums [unicode-bidi:isolate]">
                   {profile.age}
                 </span>
               </div>

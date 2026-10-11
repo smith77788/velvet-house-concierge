@@ -746,7 +746,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             <button
               key={k}
               onClick={() => update.mutate({ [k]: !c[k] })}
-              className="flex items-center gap-3 text-left text-[14px] text-ink-2"
+              className="flex items-center gap-3 text-start text-[14px] text-ink-2"
               role="switch"
               aria-checked={c[k]}
             >
