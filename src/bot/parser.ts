@@ -172,6 +172,8 @@ const LANGUAGE_STEMS: [RegExp, (typeof LANGUAGES)[number]][] = [
   [/(?<!\p{L})(испанск|spanish|spa|исп(?!\p{L})|es(?!\p{L}))/iu, "Испанский"],
   [/(?<!\p{L})(немецк|german|ger|deutsch|нем(?!\p{L})|de(?!\p{L}))/iu, "Немецкий"],
 ];
+const LANGUAGE_ONLY_RE =
+  /^(?:русск(?:ий|ая|ом)?|russian|rus|рус|ru|английск(?:ий|ая|ом)?|english|eng|англ|en|арабск(?:ий|ая|ом)?|arabic|arab|араб|ara|ar|французск(?:ий|ая|ом)?|french|fra|fre|франц|fr|итальянск(?:ий|ая|ом)?|italian|ita|итал|it|испанск(?:ий|ая|ом)?|spanish|spa|исп|es|немецк(?:ий|ая|ом)?|german|ger|deutsch|нем|de)\s*[.!]?$/iu;
 
 const FALSE_RE = /^(нет|no|false|0|не(?!\p{L})|без(?!\p{L})|невозможн)/iu;
 const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возможен|available|open|vip|top)$/i;
@@ -438,10 +440,11 @@ export function parseProfileCaption(caption: string): ParsedProfile {
     }
     const citySlug = resolveCity(rest);
     const isShort = rest.replace(/[^\p{L}]/gu, "").length < 40;
+    const detectedLanguages = detectLanguages(rest);
     if (citySlug && !fields.city) fields.city = rest;
     if (
       /язык|languages|speak|говорю|владею/i.test(rest) ||
-      (isShort && detectLanguages(rest).length >= 2)
+      (isShort && (detectedLanguages.length >= 2 || LANGUAGE_ONLY_RE.test(rest)))
     ) {
       fields.languages ||= rest.replace(
         /^.*?(язык[а-я]*|languages|speak|говорю на|владею)\s*[:-]?\s*/i,
