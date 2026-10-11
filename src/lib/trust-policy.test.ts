@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { canShowVerifiedTrust, publicTrustLabel } from "./trust-policy";
+import {
+  canPublishTrustedProfile,
+  canShowVerifiedTrust,
+  effectiveTrustState,
+  publicStatusForState,
+  publicTrustLabel,
+} from "./trust-policy";
 import * as trustApi from "./trust.server";
 
 describe("trust policy", () => {
@@ -18,11 +24,62 @@ describe("trust policy", () => {
     expect(publicTrustLabel("rejected", "owner", "en")).toBe("Not verified");
   });
 
+  it("rejects impersonation and publication without active consent", () => {
+    const base = {
+      state: "individual_model" as const,
+      role: "owner" as const,
+      claimedTgUserId: 42,
+      consentActive: true,
+      validUntil: "2099-01-01T00:00:00.000Z",
+      now: Date.parse("2026-01-01T00:00:00.000Z"),
+    };
+    expect(canPublishTrustedProfile({ ...base, actorTgUserId: 99 })).toBe(false);
+    expect(canPublishTrustedProfile({ ...base, actorTgUserId: 42, consentActive: false })).toBe(
+      false,
+    );
+    expect(
+      canPublishTrustedProfile({
+        ...base,
+        actorTgUserId: 42,
+        state: "verified_agency",
+        role: "owner",
+      }),
+    ).toBe(false);
+    expect(
+      canPublishTrustedProfile({
+        ...base,
+        actorTgUserId: 42,
+        validUntil: "2025-01-01T00:00:00.000Z",
+      }),
+    ).toBe(false);
+  });
+
+  it("downgrades withdrawn or expired trust to pending review", () => {
+    expect(publicStatusForState("individual_model")).toBe("verified");
+    expect(publicStatusForState("agency_manager")).toBe("verified");
+    expect(publicStatusForState("suspended")).toBe("rejected");
+    expect(publicStatusForState("blocked")).toBe("rejected");
+    expect(
+      effectiveTrustState({ state: "individual_model", consentActive: false, validUntil: null }),
+    ).toBe("pending_review");
+    expect(
+      effectiveTrustState({
+        state: "verified_agency",
+        consentActive: true,
+        validUntil: "2025-01-01T00:00:00.000Z",
+        now: Date.parse("2026-01-01T00:00:00.000Z"),
+      }),
+    ).toBe("pending_review");
+  });
+
   it("keeps the client-facing trust module limited to server RPCs", () => {
     expect(Object.keys(trustApi).sort()).toEqual([
+      "adminResolveTrustReport",
       "adminReviewTrust",
       "adminTrustQueue",
+      "adminTrustReports",
       "trustMyClaims",
+      "trustReport",
       "trustRequest",
       "trustRevokeConsent",
     ]);

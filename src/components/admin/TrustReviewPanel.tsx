@@ -1,8 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RotateCcw, ShieldCheck, XCircle } from "lucide-react";
+import { Ban, CircleAlert, RotateCcw, ShieldCheck, XCircle } from "lucide-react";
 import { toast } from "sonner";
-import { adminReviewTrust, adminTrustQueue } from "@/lib/trust.server";
+import {
+  adminResolveTrustReport,
+  adminReviewTrust,
+  adminTrustQueue,
+  adminTrustReports,
+} from "@/lib/trust.server";
 
 type DecisionCode =
   | "manual_review"
@@ -27,6 +32,11 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
     queryFn: () => adminTrustQueue({ data: { initData: initData() } }),
     staleTime: 15_000,
   });
+  const reports = useQuery({
+    queryKey: ["admin-trust-reports"],
+    queryFn: () => adminTrustReports({ data: { initData: initData() } }),
+    staleTime: 15_000,
+  });
   const review = useMutation({
     mutationFn: (input: {
       profileId: string;
@@ -47,6 +57,34 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
     },
     onError: () => toast.error("Не удалось сохранить решение"),
   });
+  const moderateReport = useMutation({
+    mutationFn: (input: { reportId: string; moderation: "dismiss" | "suspend" | "block" }) =>
+      adminResolveTrustReport({
+        data: {
+          initData: initData(),
+          ...input,
+          decisionCode: "report_action",
+        },
+      }),
+    onSuccess: (result) => {
+      if (!result.ok) {
+        toast.error("Жалоба уже обработана или не найдена");
+        return;
+      }
+      toast.success("Жалоба обработана");
+      void qc.invalidateQueries({ queryKey: ["admin-trust-reports"] });
+      void qc.invalidateQueries({ queryKey: ["admin-trust-queue"] });
+    },
+    onError: () => toast.error("Не удалось обработать жалобу"),
+  });
+
+  const reportReasonLabel: Record<string, string> = {
+    impersonation: "Возможная выдача себя за другого",
+    no_consent: "Нет согласия на публикацию",
+    misrepresentation: "Недостоверное представление",
+    safety_concern: "Риск для безопасности",
+    other: "Другая причина",
+  };
 
   return (
     <div className="space-y-3">
@@ -134,6 +172,77 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
             </div>
           </article>
         ))
+      )}
+      <div className="flex items-center justify-between gap-3 pt-3 text-[12px] text-ivory/60">
+        <span>
+          {reports.isLoading
+            ? "Загрузка жалоб…"
+            : `Открытых жалоб: ${reports.data?.reports.length ?? 0}`}
+        </span>
+        <button
+          type="button"
+          className="text-gold disabled:opacity-50"
+          disabled={reports.isFetching}
+          onClick={() => void reports.refetch()}
+        >
+          Обновить
+        </button>
+      </div>
+      {reports.isError ? (
+        <div className="bg-card gold-border p-4 text-sm text-rose-300">
+          Не удалось загрузить жалобы.
+        </div>
+      ) : reports.data?.reports.length ? (
+        reports.data.reports.map((report) => (
+          <article key={report.id} className="bg-card gold-border p-3 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="serif text-lg text-ivory truncate">{report.profileName}</div>
+                <div className="mt-1 text-[11px] text-ivory/55">
+                  {reportReasonLabel[report.reason] ?? "Другая причина"}
+                </div>
+              </div>
+              <CircleAlert className="h-4 w-4 shrink-0 text-amber-200" />
+            </div>
+            <div className="text-[11px] text-ivory/45">
+              Получена: {new Date(report.createdAt).toLocaleString("ru-RU")}
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                className="inline-flex items-center justify-center gap-1 border border-ivory/20 px-2 py-2 text-[11px] text-ivory/70 disabled:opacity-50"
+                disabled={moderateReport.isPending}
+                onClick={() =>
+                  moderateReport.mutate({ reportId: report.id, moderation: "dismiss" })
+                }
+              >
+                <XCircle className="h-3.5 w-3.5" /> Отклонить
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center justify-center gap-1 border border-amber-300/40 px-2 py-2 text-[11px] text-amber-200 disabled:opacity-50"
+                disabled={moderateReport.isPending}
+                onClick={() =>
+                  moderateReport.mutate({ reportId: report.id, moderation: "suspend" })
+                }
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Приостановить
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center justify-center gap-1 border border-rose-400/40 px-2 py-2 text-[11px] text-rose-300 disabled:opacity-50"
+                disabled={moderateReport.isPending}
+                onClick={() => moderateReport.mutate({ reportId: report.id, moderation: "block" })}
+              >
+                <Ban className="h-3.5 w-3.5" /> Заблокировать
+              </button>
+            </div>
+          </article>
+        ))
+      ) : (
+        <div className="bg-card gold-border p-6 text-center text-sm text-ivory/50">
+          Открытых жалоб нет.
+        </div>
       )}
     </div>
   );

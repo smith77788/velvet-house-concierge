@@ -1,6 +1,15 @@
 import { dbAvailable, ensureSchema, getProfileById, sql } from "./db";
 import type { TgUser } from "./telegram-auth";
-import { TRUST_STATUSES, type TrustRole, type TrustStatus } from "@/lib/trust-policy";
+import {
+  canTransitionTrustState,
+  effectiveTrustState,
+  publicStatusForState,
+  stateForReview,
+  TRUST_STATUSES,
+  type TrustRole,
+  type TrustState,
+  type TrustStatus,
+} from "@/lib/trust-policy";
 
 export type TrustRepresentativeStatus = "pending" | "active" | "revoked";
 export type TrustDecisionCode =
@@ -8,11 +17,21 @@ export type TrustDecisionCode =
   | "insufficient_consent"
   | "profile_not_owned"
   | "policy_concern"
-  | "reverification_requested";
+  | "reverification_requested"
+  | "identity_mismatch"
+  | "consent_withdrawn"
+  | "report_action"
+  | "appeal_review"
+  | "expired_review";
+
+export type TrustReportReason =
+  "impersonation" | "no_consent" | "misrepresentation" | "safety_concern" | "other";
+export type TrustReportStatus = "open" | "dismissed" | "actioned";
 
 export type PublicTrust = {
   status: TrustStatus;
   role: TrustRole | null;
+  state?: TrustState | null;
 };
 
 export type TrustQueueItem = PublicTrust & {
@@ -28,6 +47,16 @@ export type MyTrustClaim = TrustQueueItem & {
   validUntil: string | null;
 };
 
+export type TrustReport = {
+  id: string;
+  profileId: string;
+  profileName: string;
+  reason: TrustReportReason;
+  status: TrustReportStatus;
+  createdAt: string;
+  expiresAt: string;
+};
+
 let schemaReady: Promise<void> | null = null;
 
 export function ensureTrustSchema(): Promise<void> {
@@ -40,10 +69,12 @@ export function ensureTrustSchema(): Promise<void> {
         CREATE TABLE IF NOT EXISTS profile_trust (
           profile_id UUID PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
           status TEXT NOT NULL DEFAULT 'unverified' CHECK (status IN ('unverified','pending','verified','rejected','reverification')),
-          subject_role TEXT CHECK (subject_role IN ('owner','agency')),
+          state TEXT CHECK (state IN ('individual_model','verified_agency','agency_manager','pending_review','suspended','blocked')),
+          subject_role TEXT CHECK (subject_role IN ('owner','agency','manager')),
           reviewed_by_tg_id BIGINT,
           reviewed_at TIMESTAMPTZ,
           valid_until TIMESTAMPTZ,
+          state_updated_at TIMESTAMPTZ,
           created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
@@ -52,9 +83,13 @@ export function ensureTrustSchema(): Promise<void> {
         CREATE TABLE IF NOT EXISTS profile_representatives (
           profile_id UUID PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
           tg_user_id BIGINT NOT NULL,
-          role TEXT NOT NULL CHECK (role IN ('owner','agency')),
+          role TEXT NOT NULL CHECK (role IN ('owner','agency','manager')),
           status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','revoked')),
           consent_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          consent_scope TEXT NOT NULL DEFAULT 'profile_representation',
+          consent_version TEXT NOT NULL DEFAULT 'trust-v1',
+          consent_expires_at TIMESTAMPTZ,
+          consent_withdrawn_at TIMESTAMPTZ,
           requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
           revoked_at TIMESTAMPTZ,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -65,16 +100,62 @@ export function ensureTrustSchema(): Promise<void> {
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           profile_id UUID REFERENCES profiles(id) ON DELETE SET NULL,
           actor_tg_id BIGINT NOT NULL,
-          action TEXT NOT NULL CHECK (action IN ('request','review','revoke_consent')),
+          action TEXT NOT NULL CHECK (action IN ('request','review','revoke_consent','report','moderate')),
           from_status TEXT,
           to_status TEXT,
           role TEXT,
           decision_code TEXT,
+          from_state TEXT,
+          to_state TEXT,
+          correlation_id UUID,
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
+      await s`
+        CREATE TABLE IF NOT EXISTS trust_reports (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          profile_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          reporter_tg_id BIGINT NOT NULL,
+          reason TEXT NOT NULL CHECK (reason IN ('impersonation','no_consent','misrepresentation','safety_concern','other')),
+          status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','dismissed','actioned')),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          expires_at TIMESTAMPTZ NOT NULL DEFAULT now() + interval '180 days',
+          resolved_at TIMESTAMPTZ,
+          resolved_by_tg_id BIGINT
+        )
+      `;
+      await s`ALTER TABLE profile_trust ADD COLUMN IF NOT EXISTS state TEXT`;
+      await s`ALTER TABLE profile_trust ADD COLUMN IF NOT EXISTS state_updated_at TIMESTAMPTZ`;
+      await s`ALTER TABLE profile_representatives ADD COLUMN IF NOT EXISTS consent_scope TEXT NOT NULL DEFAULT 'profile_representation'`;
+      await s`ALTER TABLE profile_representatives ADD COLUMN IF NOT EXISTS consent_version TEXT NOT NULL DEFAULT 'trust-v1'`;
+      await s`ALTER TABLE profile_representatives ADD COLUMN IF NOT EXISTS consent_expires_at TIMESTAMPTZ`;
+      await s`ALTER TABLE profile_representatives ADD COLUMN IF NOT EXISTS consent_withdrawn_at TIMESTAMPTZ`;
+      await s`ALTER TABLE trust_audit ADD COLUMN IF NOT EXISTS from_state TEXT`;
+      await s`ALTER TABLE trust_audit ADD COLUMN IF NOT EXISTS to_state TEXT`;
+      await s`ALTER TABLE trust_audit ADD COLUMN IF NOT EXISTS correlation_id UUID`;
+      await s`ALTER TABLE profile_trust DROP CONSTRAINT IF EXISTS profile_trust_subject_role_check`;
+      await s`ALTER TABLE profile_trust ADD CONSTRAINT profile_trust_subject_role_check CHECK (subject_role IN ('owner','agency','manager'))`;
+      await s`ALTER TABLE profile_trust DROP CONSTRAINT IF EXISTS profile_trust_state_check`;
+      await s`ALTER TABLE profile_trust ADD CONSTRAINT profile_trust_state_check CHECK (state IN ('individual_model','verified_agency','agency_manager','pending_review','suspended','blocked') OR state IS NULL)`;
+      await s`ALTER TABLE profile_representatives DROP CONSTRAINT IF EXISTS profile_representatives_role_check`;
+      await s`ALTER TABLE profile_representatives ADD CONSTRAINT profile_representatives_role_check CHECK (role IN ('owner','agency','manager'))`;
+      await s`ALTER TABLE trust_audit DROP CONSTRAINT IF EXISTS trust_audit_action_check`;
+      await s`ALTER TABLE trust_audit ADD CONSTRAINT trust_audit_action_check CHECK (action IN ('request','review','revoke_consent','report','moderate'))`;
+      await s`
+        UPDATE profile_trust
+        SET state = CASE
+          WHEN status = 'verified' AND subject_role = 'owner' THEN 'individual_model'
+          WHEN status = 'verified' AND subject_role = 'agency' THEN 'verified_agency'
+          WHEN status = 'pending' OR status = 'reverification' THEN 'pending_review'
+          WHEN status = 'rejected' THEN 'blocked'
+          ELSE state
+        END,
+        state_updated_at = COALESCE(state_updated_at, updated_at)
+        WHERE state IS NULL`;
       await s`CREATE INDEX IF NOT EXISTS idx_trust_audit_actor_created ON trust_audit(actor_tg_id, created_at DESC)`;
       await s`CREATE INDEX IF NOT EXISTS idx_trust_queue ON profile_trust(status, updated_at DESC)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_trust_reports_open ON trust_reports(status, created_at DESC)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_trust_reports_expiry ON trust_reports(expires_at)`;
     })().catch((e) => {
       schemaReady = null;
       throw e;
@@ -83,7 +164,30 @@ export function ensureTrustSchema(): Promise<void> {
   return schemaReady;
 }
 
-const emptyTrust: PublicTrust = { status: "unverified", role: null };
+const emptyTrust: PublicTrust = { status: "unverified", role: null, state: null };
+
+function stateFromStored(
+  status: TrustStatus,
+  role: TrustRole | null,
+  state: TrustState | null,
+): TrustState | null {
+  return (
+    state ??
+    (status === "verified"
+      ? role === "owner"
+        ? "individual_model"
+        : role === "agency"
+          ? "verified_agency"
+          : role === "manager"
+            ? "agency_manager"
+            : null
+      : status === "pending" || status === "reverification"
+        ? "pending_review"
+        : status === "rejected"
+          ? "blocked"
+          : null)
+  );
+}
 
 export async function listPublicTrust(profileIds: string[]): Promise<Map<string, PublicTrust>> {
   const result = new Map<string, PublicTrust>();
@@ -97,17 +201,29 @@ export async function listPublicTrust(profileIds: string[]): Promise<Map<string,
       status: TrustStatus;
       subject_role: TrustRole | null;
       valid_until: string | null;
+      state: TrustState | null;
+      consent_withdrawn_at: string | null;
+      revoked_at: string | null;
+      consent_expires_at: string | null;
     }[]
   >`
-    SELECT profile_id, status, subject_role, valid_until FROM profile_trust WHERE profile_id IN ${s(profileIds)}`;
+    SELECT pt.profile_id, pt.status, pt.subject_role, pt.valid_until, pt.state,
+      pr.consent_withdrawn_at, pr.revoked_at, pr.consent_expires_at
+    FROM profile_trust pt LEFT JOIN profile_representatives pr ON pr.profile_id = pt.profile_id
+    WHERE pt.profile_id IN ${s(profileIds)}`;
   for (const row of rows) {
-    const expired =
-      row.status === "verified" &&
-      row.valid_until !== null &&
-      new Date(row.valid_until).getTime() <= Date.now();
+    const state = effectiveTrustState({
+      state: stateFromStored(row.status, row.subject_role, row.state),
+      consentActive:
+        !row.consent_withdrawn_at &&
+        !row.revoked_at &&
+        (!row.consent_expires_at || new Date(row.consent_expires_at).getTime() > Date.now()),
+      validUntil: row.valid_until,
+    });
     result.set(row.profile_id, {
-      status: expired ? "reverification" : row.status,
+      status: publicStatusForState(state),
       role: row.subject_role,
+      state,
     });
   }
   return result;
@@ -117,42 +233,26 @@ export async function listTrustQueue(): Promise<TrustQueueItem[]> {
   const s = sql();
   await ensureTrustSchema();
   return await s<TrustQueueItem[]>`
-    SELECT
-      pt.profile_id AS "profileId",
-      p.name AS "profileName",
-      pt.status,
-      pt.subject_role AS role,
-      pr.status AS "representativeStatus",
-      pr.requested_at AS "requestedAt",
-      pr.tg_user_id AS "representativeTgUserId"
-    FROM profile_trust pt
-    JOIN profiles p ON p.id = pt.profile_id
-    JOIN profile_representatives pr ON pr.profile_id = pt.profile_id
-    WHERE pt.status = 'pending' AND pr.status = 'pending'
-    ORDER BY pr.requested_at ASC
-    LIMIT 100`;
+    SELECT pt.profile_id AS "profileId", p.name AS "profileName", pt.status, pt.state,
+      pt.subject_role AS role, pr.status AS "representativeStatus",
+      pr.requested_at AS "requestedAt", pr.tg_user_id AS "representativeTgUserId"
+    FROM profile_trust pt JOIN profiles p ON p.id = pt.profile_id
+      JOIN profile_representatives pr ON pr.profile_id = pt.profile_id
+    WHERE (pt.status = 'pending' OR pt.state = 'pending_review') AND pr.status = 'pending'
+    ORDER BY pr.requested_at ASC LIMIT 100`;
 }
 
 export async function listMyTrustClaims(tgUserId: number): Promise<MyTrustClaim[]> {
   const s = sql();
   await ensureTrustSchema();
   return await s<MyTrustClaim[]>`
-    SELECT
-      pt.profile_id AS "profileId",
-      p.name AS "profileName",
-      pt.status,
-      pt.subject_role AS role,
-      pr.status AS "representativeStatus",
-      pr.requested_at AS "requestedAt",
-      pr.tg_user_id AS "representativeTgUserId",
-      pt.reviewed_at AS "reviewedAt",
-      pt.valid_until AS "validUntil"
-    FROM profile_representatives pr
-    JOIN profile_trust pt ON pt.profile_id = pr.profile_id
-    JOIN profiles p ON p.id = pr.profile_id
-    WHERE pr.tg_user_id = ${tgUserId}
-    ORDER BY pr.requested_at DESC
-    LIMIT 100`;
+    SELECT pt.profile_id AS "profileId", p.name AS "profileName", pt.status, pt.state,
+      pt.subject_role AS role, pr.status AS "representativeStatus",
+      pr.requested_at AS "requestedAt", pr.tg_user_id AS "representativeTgUserId",
+      pt.reviewed_at AS "reviewedAt", pt.valid_until AS "validUntil"
+    FROM profile_representatives pr JOIN profile_trust pt ON pt.profile_id = pr.profile_id
+      JOIN profiles p ON p.id = pr.profile_id
+    WHERE pr.tg_user_id = ${tgUserId} ORDER BY pr.requested_at DESC LIMIT 100`;
 }
 
 export type TrustRequestResult =
@@ -162,7 +262,6 @@ export type TrustRequestResult =
       reason: "unavailable" | "not_found" | "rate_limited" | "cooldown" | "already_claimed";
     };
 
-/** Create or repeat a claim without ever trusting the caller automatically. */
 export async function requestTrustClaim(
   user: TgUser,
   profileId: string,
@@ -172,59 +271,58 @@ export async function requestTrustClaim(
   if (!(await getProfileById(profileId))) return { ok: false, reason: "not_found" };
   const s = sql();
   await ensureTrustSchema();
-
   const [existing] = await s<
     { tg_user_id: number; status: TrustRepresentativeStatus; requested_at: string }[]
-  >`SELECT tg_user_id, status, requested_at FROM profile_representatives WHERE profile_id = ${profileId}`;
+  >`
+    SELECT tg_user_id, status, requested_at FROM profile_representatives WHERE profile_id = ${profileId}`;
   if (existing && existing.tg_user_id !== user.id) return { ok: false, reason: "already_claimed" };
   if (existing?.status === "active") return { ok: true, status: "active" };
   if (existing?.status === "pending") return { ok: true, status: "pending" };
   if (existing && new Date(existing.requested_at).getTime() > Date.now() - 7 * 86400000)
     return { ok: false, reason: "cooldown" };
-
   const [recent] = await s<{ n: number }[]>`
-    SELECT COUNT(*)::int AS n FROM trust_audit
-    WHERE actor_tg_id = ${user.id} AND action = 'request'
-      AND created_at > now() - interval '1 hour'`;
+    SELECT COUNT(*)::int AS n FROM trust_audit WHERE actor_tg_id = ${user.id}
+      AND action = 'request' AND created_at > now() - interval '1 hour'`;
   if ((recent?.n ?? 0) >= 5) return { ok: false, reason: "rate_limited" };
-
   const outcome = await s.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${profileId}, 17))`;
     const [current] = await tx<
       { tg_user_id: number; status: TrustRepresentativeStatus; requested_at: string }[]
-    >`SELECT tg_user_id, status, requested_at FROM profile_representatives WHERE profile_id = ${profileId} FOR UPDATE`;
+    >`
+      SELECT tg_user_id, status, requested_at FROM profile_representatives WHERE profile_id = ${profileId} FOR UPDATE`;
     if (current && current.tg_user_id !== user.id) return "already_claimed" as const;
     if (current?.status === "active") return "active" as const;
     if (current?.status === "pending") return "pending" as const;
     if (current && new Date(current.requested_at).getTime() > Date.now() - 7 * 86400000)
       return "cooldown" as const;
-    const [trust] = await tx<{ status: TrustStatus }[]>`
-      SELECT status FROM profile_trust WHERE profile_id = ${profileId}`;
+    const [trust] = await tx<{ status: TrustStatus; state: TrustState | null }[]>`
+      SELECT status, state FROM profile_trust WHERE profile_id = ${profileId}`;
+    const fromState = trust?.state ?? null;
+    if (!canTransitionTrustState(fromState, "pending_review")) return "blocked" as const;
     await tx`
       INSERT INTO profile_representatives
-        (profile_id, tg_user_id, role, status, consent_at, requested_at, revoked_at, updated_at)
-      VALUES (${profileId}, ${user.id}, ${role}, 'pending', now(), now(), NULL, now())
-      ON CONFLICT (profile_id) DO UPDATE SET
-        tg_user_id = EXCLUDED.tg_user_id,
-        role = EXCLUDED.role,
-        status = 'pending',
-        consent_at = now(),
-        requested_at = now(),
-        revoked_at = NULL,
-        updated_at = now()`;
+        (profile_id, tg_user_id, role, status, consent_at, consent_scope, consent_version,
+         consent_expires_at, consent_withdrawn_at, requested_at, revoked_at, updated_at)
+      VALUES (${profileId}, ${user.id}, ${role}, 'pending', now(), 'profile_representation',
+        'trust-v1', now() + interval '180 days', NULL, now(), NULL, now())
+      ON CONFLICT (profile_id) DO UPDATE SET tg_user_id = EXCLUDED.tg_user_id, role = EXCLUDED.role,
+        status = 'pending', consent_at = now(), consent_scope = 'profile_representation',
+        consent_version = 'trust-v1', consent_expires_at = now() + interval '180 days',
+        consent_withdrawn_at = NULL, requested_at = now(), revoked_at = NULL, updated_at = now()`;
     await tx`
-      INSERT INTO profile_trust (profile_id, status, subject_role, reviewed_by_tg_id, reviewed_at, valid_until, updated_at)
-      VALUES (${profileId}, 'pending', ${role}, NULL, NULL, NULL, now())
-      ON CONFLICT (profile_id) DO UPDATE SET
-        status = 'pending', subject_role = EXCLUDED.subject_role,
-        reviewed_by_tg_id = NULL, reviewed_at = NULL, valid_until = NULL, updated_at = now()`;
+      INSERT INTO profile_trust (profile_id, status, state, subject_role, reviewed_by_tg_id, reviewed_at, valid_until, state_updated_at, updated_at)
+      VALUES (${profileId}, 'pending', 'pending_review', ${role}, NULL, NULL, NULL, now(), now())
+      ON CONFLICT (profile_id) DO UPDATE SET status = 'pending', state = 'pending_review',
+        subject_role = EXCLUDED.subject_role, state_updated_at = now(), reviewed_by_tg_id = NULL,
+        reviewed_at = NULL, valid_until = NULL, updated_at = now()`;
     await tx`
-      INSERT INTO trust_audit (profile_id, actor_tg_id, action, from_status, to_status, role)
-      VALUES (${profileId}, ${user.id}, 'request', ${trust?.status ?? "unverified"}, 'pending', ${role})`;
+      INSERT INTO trust_audit (profile_id, actor_tg_id, action, from_status, to_status, role, from_state, to_state)
+      VALUES (${profileId}, ${user.id}, 'request', ${trust?.status ?? "unverified"}, 'pending', ${role}, ${fromState}, 'pending_review')`;
     return "accepted" as const;
   });
-  if (outcome === "already_claimed") return { ok: false, reason: outcome };
-  if (outcome === "cooldown") return { ok: false, reason: outcome };
+  if (outcome === "already_claimed") return { ok: false, reason: "already_claimed" };
+  if (outcome === "cooldown") return { ok: false, reason: "cooldown" };
+  if (outcome === "blocked") return { ok: false, reason: "already_claimed" };
   if (outcome === "active" || outcome === "pending") return { ok: true, status: outcome };
   return { ok: true, status: "pending" };
 }
@@ -242,24 +340,36 @@ export async function reviewTrustClaim(
   await ensureTrustSchema();
   return await s.begin(async (tx) => {
     const [current] = await tx<
-      { status: TrustStatus; role: TrustRole | null; tg_user_id: number }[]
+      {
+        status: TrustStatus;
+        state: TrustState | null;
+        role: TrustRole | null;
+        representative_status: TrustRepresentativeStatus;
+      }[]
     >`
-      SELECT pt.status, pt.subject_role AS role, pr.tg_user_id
+      SELECT pt.status, pt.state, pt.subject_role AS role, pr.status AS representative_status
       FROM profile_trust pt JOIN profile_representatives pr ON pr.profile_id = pt.profile_id
       WHERE pt.profile_id = ${profileId} LIMIT 1`;
     if (!current) return { ok: false as const, reason: "not_found" as const };
-    if (current.status !== "pending") return { ok: false as const, reason: "not_pending" as const };
+    if (
+      (current.status !== "pending" && current.state !== "pending_review") ||
+      current.representative_status !== "pending"
+    )
+      return { ok: false as const, reason: "not_pending" as const };
+    const targetState = stateForReview(current.role ?? "owner", decision);
+    if (!canTransitionTrustState(current.state, targetState))
+      return { ok: false as const, reason: "not_pending" as const };
     await tx`
-      UPDATE profile_trust SET status = ${decision}, reviewed_by_tg_id = ${adminTgUserId},
-        reviewed_at = now(), valid_until = CASE WHEN ${decision} = 'verified' THEN now() + interval '180 days' ELSE NULL END,
+      UPDATE profile_trust SET status = ${decision}, state = ${targetState}, state_updated_at = now(),
+        reviewed_by_tg_id = ${adminTgUserId}, reviewed_at = now(),
+        valid_until = CASE WHEN ${decision} = 'verified' THEN now() + interval '180 days' ELSE NULL END,
         updated_at = now() WHERE profile_id = ${profileId}`;
+    await tx`UPDATE profile_representatives SET status = ${decision === "verified" ? "active" : "revoked"},
+      revoked_at = CASE WHEN ${decision} = 'verified' THEN NULL ELSE now() END, updated_at = now()
+      WHERE profile_id = ${profileId}`;
     await tx`
-      UPDATE profile_representatives SET status = ${decision === "verified" ? "active" : "revoked"},
-        revoked_at = CASE WHEN ${decision} = 'verified' THEN NULL ELSE now() END, updated_at = now()
-        WHERE profile_id = ${profileId}`;
-    await tx`
-      INSERT INTO trust_audit (profile_id, actor_tg_id, action, from_status, to_status, role, decision_code)
-      VALUES (${profileId}, ${adminTgUserId}, 'review', 'pending', ${decision}, ${current.role}, ${decisionCode})`;
+      INSERT INTO trust_audit (profile_id, actor_tg_id, action, from_status, to_status, role, decision_code, from_state, to_state)
+      VALUES (${profileId}, ${adminTgUserId}, 'review', ${current.status}, ${decision}, ${current.role}, ${decisionCode}, ${current.state}, ${targetState})`;
     return { ok: true as const, status: decision };
   });
 }
@@ -268,17 +378,137 @@ export async function revokeTrustConsent(tgUserId: number, profileId: string): P
   const s = sql();
   await ensureTrustSchema();
   return await s.begin(async (tx) => {
-    const [current] = await tx<{ status: TrustStatus }[]>`
-      SELECT pt.status FROM profile_representatives pr JOIN profile_trust pt ON pt.profile_id = pr.profile_id
+    const [current] = await tx<
+      { status: TrustStatus; state: TrustState | null; role: TrustRole | null }[]
+    >`
+      SELECT pt.status, pt.state, pt.subject_role AS role FROM profile_representatives pr
+      JOIN profile_trust pt ON pt.profile_id = pr.profile_id
       WHERE pr.profile_id = ${profileId} AND pr.tg_user_id = ${tgUserId} LIMIT 1`;
     if (!current) return false;
-    await tx`UPDATE profile_representatives SET status = 'revoked', revoked_at = now(), updated_at = now() WHERE profile_id = ${profileId} AND tg_user_id = ${tgUserId}`;
-    await tx`UPDATE profile_trust SET status = 'reverification', reviewed_at = NULL, valid_until = NULL, updated_at = now() WHERE profile_id = ${profileId}`;
+    await tx`UPDATE profile_representatives SET status = 'revoked', revoked_at = now(), consent_withdrawn_at = now(), updated_at = now()
+      WHERE profile_id = ${profileId} AND tg_user_id = ${tgUserId}`;
+    await tx`UPDATE profile_trust SET status = 'reverification', state = 'pending_review', state_updated_at = now(), reviewed_at = NULL, valid_until = NULL, updated_at = now()
+      WHERE profile_id = ${profileId}`;
     await tx`
-      INSERT INTO trust_audit (profile_id, actor_tg_id, action, from_status, to_status)
-      VALUES (${profileId}, ${tgUserId}, 'revoke_consent', ${current.status}, 'reverification')`;
+      INSERT INTO trust_audit (profile_id, actor_tg_id, action, from_status, to_status, from_state, to_state, decision_code)
+      VALUES (${profileId}, ${tgUserId}, 'revoke_consent', ${current.status}, 'reverification',
+        ${stateFromStored(current.status, current.role, current.state)}, 'pending_review', 'consent_withdrawn')`;
     return true;
   });
+}
+
+export type TrustReportResult =
+  | { ok: true; reportId: string }
+  | { ok: false; reason: "unavailable" | "not_found" | "rate_limited" | "duplicate" };
+
+/** Reports retain only a reason code; free-form accusations and documents are not accepted. */
+export async function reportTrust(
+  reporterTgUserId: number,
+  profileId: string,
+  reason: TrustReportReason,
+): Promise<TrustReportResult> {
+  if (!dbAvailable()) return { ok: false, reason: "unavailable" };
+  if (!(await getProfileById(profileId))) return { ok: false, reason: "not_found" };
+  const s = sql();
+  await ensureTrustSchema();
+  const [duplicate] = await s<{ id: string }[]>`
+    SELECT id FROM trust_reports WHERE profile_id = ${profileId} AND reporter_tg_id = ${reporterTgUserId}
+      AND reason = ${reason} AND status = 'open' AND expires_at > now() LIMIT 1`;
+  if (duplicate) return { ok: false, reason: "duplicate" };
+  const [recent] = await s<{ n: number }[]>`
+    SELECT COUNT(*)::int AS n FROM trust_reports WHERE reporter_tg_id = ${reporterTgUserId}
+      AND created_at > now() - interval '1 day'`;
+  if ((recent?.n ?? 0) >= 10) return { ok: false, reason: "rate_limited" };
+  return await s.begin(async (tx) => {
+    const [row] = await tx<{ id: string }[]>`
+      INSERT INTO trust_reports (profile_id, reporter_tg_id, reason) VALUES (${profileId}, ${reporterTgUserId}, ${reason}) RETURNING id`;
+    const [trust] = await tx<
+      { status: TrustStatus; state: TrustState | null; role: TrustRole | null }[]
+    >`
+      SELECT status, state, subject_role AS role FROM profile_trust WHERE profile_id = ${profileId}`;
+    const state = stateFromStored(
+      trust?.status ?? "unverified",
+      trust?.role ?? null,
+      trust?.state ?? null,
+    );
+    await tx`
+      INSERT INTO trust_audit (profile_id, actor_tg_id, action, from_status, to_status, role, decision_code, from_state, to_state, correlation_id)
+      VALUES (${profileId}, ${reporterTgUserId}, 'report', ${trust?.status ?? "unverified"}, ${trust?.status ?? "unverified"},
+        ${trust?.role}, 'report_action', ${state}, ${state}, ${row.id})`;
+    return { ok: true as const, reportId: row.id };
+  });
+}
+
+export async function listTrustReports(): Promise<TrustReport[]> {
+  const s = sql();
+  await ensureTrustSchema();
+  return await s<TrustReport[]>`
+    SELECT tr.id, tr.profile_id AS "profileId", p.name AS "profileName", tr.reason, tr.status,
+      tr.created_at AS "createdAt", tr.expires_at AS "expiresAt"
+    FROM trust_reports tr JOIN profiles p ON p.id = tr.profile_id
+    WHERE tr.status = 'open' AND tr.expires_at > now() ORDER BY tr.created_at ASC LIMIT 100`;
+}
+
+export type TrustModeration = "dismiss" | "suspend" | "block";
+
+export async function resolveTrustReport(
+  adminTgUserId: number,
+  reportId: string,
+  moderation: TrustModeration,
+  decisionCode: TrustDecisionCode,
+): Promise<TrustReviewResult> {
+  const s = sql();
+  await ensureTrustSchema();
+  return await s.begin(async (tx) => {
+    const [report] = await tx<
+      {
+        profile_id: string;
+        status: TrustReportStatus;
+        trust_status: TrustStatus | null;
+        state: TrustState | null;
+        role: TrustRole | null;
+      }[]
+    >`
+      SELECT tr.profile_id, tr.status, pt.status AS trust_status, pt.state, pt.subject_role AS role
+      FROM trust_reports tr LEFT JOIN profile_trust pt ON pt.profile_id = tr.profile_id
+      WHERE tr.id = ${reportId} FOR UPDATE`;
+    if (!report || report.status !== "open")
+      return { ok: false as const, reason: "not_pending" as const };
+    if (moderation === "dismiss") {
+      await tx`UPDATE trust_reports SET status = 'dismissed', resolved_at = now(), resolved_by_tg_id = ${adminTgUserId} WHERE id = ${reportId}`;
+      return { ok: true as const, status: report.trust_status ?? "unverified" };
+    }
+    const fromState = stateFromStored(
+      report.trust_status ?? "unverified",
+      report.role,
+      report.state,
+    );
+    const targetState: TrustState = moderation === "suspend" ? "suspended" : "blocked";
+    if (!canTransitionTrustState(fromState, targetState))
+      return { ok: false as const, reason: "not_pending" as const };
+    const targetStatus: TrustStatus = moderation === "suspend" ? "reverification" : "rejected";
+    await tx`
+      INSERT INTO profile_trust (profile_id, status, state, subject_role, state_updated_at)
+      VALUES (${report.profile_id}, ${targetStatus}, ${targetState}, ${report.role}, now())
+      ON CONFLICT (profile_id) DO UPDATE SET status = EXCLUDED.status, state = EXCLUDED.state,
+        state_updated_at = now(), updated_at = now()`;
+    await tx`UPDATE profile_representatives SET status = 'revoked', revoked_at = now(), consent_withdrawn_at = now(), updated_at = now()
+      WHERE profile_id = ${report.profile_id}`;
+    await tx`UPDATE trust_reports SET status = 'actioned', resolved_at = now(), resolved_by_tg_id = ${adminTgUserId} WHERE id = ${reportId}`;
+    await tx`
+      INSERT INTO trust_audit (profile_id, actor_tg_id, action, from_status, to_status, role, decision_code, from_state, to_state, correlation_id)
+      VALUES (${report.profile_id}, ${adminTgUserId}, 'moderate', ${report.trust_status ?? "unverified"}, ${targetStatus},
+        ${report.role}, ${decisionCode}, ${fromState}, ${targetState}, ${reportId})`;
+    return { ok: true as const, status: targetStatus };
+  });
+}
+
+export async function purgeExpiredTrustReports(): Promise<number> {
+  if (!dbAvailable()) return 0;
+  const s = sql();
+  await ensureTrustSchema();
+  const rows = await s`DELETE FROM trust_reports WHERE expires_at <= now() RETURNING id`;
+  return rows.length;
 }
 
 export function isTrustStatus(value: string): value is TrustStatus {

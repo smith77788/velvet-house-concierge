@@ -4,8 +4,11 @@ import { dbAvailable } from "@/server/db";
 import { requireAdmin, verifyInitData } from "@/server/telegram-auth";
 import {
   listMyTrustClaims,
+  listTrustReports,
   listTrustQueue,
+  reportTrust,
   requestTrustClaim,
+  resolveTrustReport,
   revokeTrustConsent,
   reviewTrustClaim,
   type TrustDecisionCode,
@@ -13,7 +16,7 @@ import {
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
 const profileId = z.string().uuid();
-const role = z.enum(["owner", "agency"]);
+const role = z.enum(["owner", "agency", "manager"]);
 
 export const trustRequest = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.extend({ profileId, role }).parse(d))
@@ -53,6 +56,11 @@ const decisionCode = z.enum([
   "profile_not_owned",
   "policy_concern",
   "reverification_requested",
+  "identity_mismatch",
+  "consent_withdrawn",
+  "report_action",
+  "appeal_review",
+  "expired_review",
 ]);
 
 export const adminReviewTrust = createServerFn({ method: "POST" })
@@ -65,6 +73,45 @@ export const adminReviewTrust = createServerFn({ method: "POST" })
       admin.id,
       data.profileId,
       data.decision,
+      data.decisionCode as TrustDecisionCode,
+    );
+  });
+
+const reportReason = z.enum([
+  "impersonation",
+  "no_consent",
+  "misrepresentation",
+  "safety_concern",
+  "other",
+]);
+
+export const trustReport = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ profileId, reason: reportReason }).parse(d))
+  .handler(async ({ data }) => {
+    const user = verifyInitData(data.initData);
+    if (!user) return { ok: false as const, reason: "unauthorized" as const };
+    return await reportTrust(user.id, data.profileId, data.reason);
+  });
+
+export const adminTrustReports = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.parse(d))
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    return { reports: await listTrustReports() };
+  });
+
+const moderation = z.enum(["dismiss", "suspend", "block"]);
+
+export const adminResolveTrustReport = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth.extend({ reportId: z.string().uuid(), moderation, decisionCode }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    return await resolveTrustReport(
+      admin.id,
+      data.reportId,
+      data.moderation,
       data.decisionCode as TrustDecisionCode,
     );
   });
