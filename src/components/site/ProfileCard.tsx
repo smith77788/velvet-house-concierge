@@ -154,7 +154,9 @@ export function ProfileCard({
         onClick={() => haptic.tap()}
         className="group block focus-visible:outline-offset-4"
       >
-        <div className={`frame aspect-[3/4] ${profile.heroImageUrl ? "frame-inset frame-hover" : ""}`}>
+        <div
+          className={`frame aspect-[3/4] ${profile.heroImageUrl ? "frame-inset frame-hover" : ""}`}
+        >
           {profile.heroImageUrl ? (
             <img
               src={photoSrc(profile.heroImageUrl, 480)}

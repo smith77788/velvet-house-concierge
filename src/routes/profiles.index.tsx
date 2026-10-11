@@ -120,8 +120,7 @@ function ProfilesPage() {
   if (travel)
     chips.push({ key: "travel", label: t("common.travels"), clear: () => setTravel(false) });
 
-  if (favOnly)
-    chips.push({ key: "fav", label: t("fav.filter"), clear: () => setFavOnly(false) });
+  if (favOnly) chips.push({ key: "fav", label: t("fav.filter"), clear: () => setFavOnly(false) });
 
   const activeFilters = chips.length;
   const hasAnyCriteria = activeFilters > 0 || search.trim() !== "";
@@ -258,7 +257,11 @@ function ProfilesPage() {
               }}
               className="chip [--chip-h:2.25rem] gap-1.5"
             >
-              <Heart className="w-3.5 h-3.5 fill-brand text-brand" strokeWidth={1.4} aria-hidden="true" />
+              <Heart
+                className="w-3.5 h-3.5 fill-brand text-brand"
+                strokeWidth={1.4}
+                aria-hidden="true"
+              />
               {t("fav.filter")}
               <span className="tabular-nums text-ink-muted">{favorites.ids.length}</span>
             </button>
@@ -347,7 +350,9 @@ function ProfilesPage() {
             </span>
             <span className="mt-1 block text-[13px] text-ink-muted">{t("premium.cta")}</span>
           </span>
-          <span aria-hidden="true" className="text-ink-muted rtl:rotate-180">→</span>
+          <span aria-hidden="true" className="text-ink-muted rtl:rotate-180">
+            →
+          </span>
         </Link>
 
         <p className="mt-14 max-w-xl text-[12px] leading-relaxed text-ink-muted">

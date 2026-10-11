@@ -456,13 +456,15 @@ export async function findListingPayment(chargeId: string): Promise<ListingPayme
 export async function markListingRefunded(chargeId: string): Promise<void> {
   await ensureListingSchema();
   await sql().begin(async (tx) => {
-    const [pay] = await tx<{
-      profile_id: string | null;
-      product: string;
-      days: number;
-      access_before_expires_at: Date | null;
-      access_after_expires_at: Date | null;
-    }[]>`
+    const [pay] = await tx<
+      {
+        profile_id: string | null;
+        product: string;
+        days: number;
+        access_before_expires_at: Date | null;
+        access_after_expires_at: Date | null;
+      }[]
+    >`
       UPDATE listing_payments SET status = 'refunded'
       WHERE charge_id = ${chargeId} AND status = 'paid'
       RETURNING profile_id, product, days, access_before_expires_at, access_after_expires_at`;

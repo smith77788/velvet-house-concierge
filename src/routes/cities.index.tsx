@@ -34,13 +34,26 @@ function CitiesPage() {
   return (
     <>
       <section className="container-page pt-8 md:pt-16 pb-10 md:pb-14">
-        <SectionTitle as="h1" size="xl" eyebrow={t("cities.eyebrow")} title={t("cities.title")} rule={false}>
+        <SectionTitle
+          as="h1"
+          size="xl"
+          eyebrow={t("cities.eyebrow")}
+          title={t("cities.title")}
+          rule={false}
+        >
           {t("cities.lede")}
         </SectionTitle>
         {/* Quick jump between countries */}
-        <nav aria-label={t("cities.jump")} className="mt-8 flex flex-wrap gap-2 animate-fade-up delay-2">
+        <nav
+          aria-label={t("cities.jump")}
+          className="mt-8 flex flex-wrap gap-2 animate-fade-up delay-2"
+        >
           {groups.map((g) => (
-            <a key={g.code} href={`#country-${g.code.toLowerCase()}`} className="chip [--chip-h:2.75rem]">
+            <a
+              key={g.code}
+              href={`#country-${g.code.toLowerCase()}`}
+              className="chip [--chip-h:2.75rem]"
+            >
               {g.name}
               <span className="text-ink-muted tabular-nums">{g.cities.length}</span>
             </a>
@@ -63,7 +76,12 @@ function CitiesPage() {
                 const count = countByCity(profiles, c.slug);
                 const name = cityName(c.slug, locale);
                 return (
-                  <Reveal as="li" key={c.slug} delay={Math.min(i * 0.04, 0.16)} className="border-b border-line">
+                  <Reveal
+                    as="li"
+                    key={c.slug}
+                    delay={Math.min(i * 0.04, 0.16)}
+                    className="border-b border-line"
+                  >
                     <Link
                       to="/cities/$slug"
                       params={{ slug: c.slug }}
@@ -108,7 +126,11 @@ function CitiesPage() {
             {t("faq.a3")}
           </p>
           <div className="md:col-span-4 md:justify-self-end">
-            <Link to="/contact" onClick={() => haptic.tap()} className="btn-primary w-full md:w-auto">
+            <Link
+              to="/contact"
+              onClick={() => haptic.tap()}
+              className="btn-primary w-full md:w-auto"
+            >
               {t("cta.inquiry")}
             </Link>
           </div>

@@ -78,7 +78,10 @@ export const siteVerification = createIsomorphicFn()
   .server((): SiteVerification => {
     const env = runtimeEnv();
     const clean = (v: string | undefined) => v?.trim().replace(/[^A-Za-z0-9_-]/g, "") || undefined;
-    return { google: clean(env?.GOOGLE_SITE_VERIFICATION), yandex: clean(env?.YANDEX_VERIFICATION) };
+    return {
+      google: clean(env?.GOOGLE_SITE_VERIFICATION),
+      yandex: clean(env?.YANDEX_VERIFICATION),
+    };
   })
   .client((): SiteVerification => window.__SITE_VERIFY__ ?? {});
 
@@ -181,8 +184,26 @@ export type LocaleMeta = {
 };
 
 export const LOCALE_REGISTRY: Record<LocaleCode, LocaleMeta> = {
-  ru: { code: "ru", label: "RU", nativeName: "Русский", dir: "ltr", htmlLang: "ru", ogLocale: "ru_RU", dateLocale: "ru-RU", enabled: true },
-  en: { code: "en", label: "EN", nativeName: "English", dir: "ltr", htmlLang: "en", ogLocale: "en_US", dateLocale: "en-GB", enabled: true },
+  ru: {
+    code: "ru",
+    label: "RU",
+    nativeName: "Русский",
+    dir: "ltr",
+    htmlLang: "ru",
+    ogLocale: "ru_RU",
+    dateLocale: "ru-RU",
+    enabled: true,
+  },
+  en: {
+    code: "en",
+    label: "EN",
+    nativeName: "English",
+    dir: "ltr",
+    htmlLang: "en",
+    ogLocale: "en_US",
+    dateLocale: "en-GB",
+    enabled: true,
+  },
   ar: {
     code: "ar",
     label: "AR",

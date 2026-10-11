@@ -47,7 +47,11 @@ export function MoreLinks() {
               <Wordmark />
             </Link>
             <p className="mt-5 max-w-sm text-[0.9375rem] leading-relaxed text-ink-muted">
-              {locale === "ru" ? brand.taglineRu : locale === "ar" ? BRAND.taglineAr : brand.taglineEn}
+              {locale === "ru"
+                ? brand.taglineRu
+                : locale === "ar"
+                  ? BRAND.taglineAr
+                  : brand.taglineEn}
             </p>
             <Link
               to="/contact"

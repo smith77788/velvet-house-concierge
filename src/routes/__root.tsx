@@ -154,50 +154,50 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     const title = pick(SEO_COPY.home.title, locale);
     const desc = pick(TAGLINE, locale);
     return {
-    meta: [
-      { charSet: "utf-8" },
-      {
-        name: "viewport",
-        content: "width=device-width, initial-scale=1, viewport-fit=cover",
-      },
-      { title },
-      { name: "description", content: desc },
-      { name: "theme-color", content: "#13070b" },
-      { name: "format-detection", content: "telephone=no" },
-      // Open Graph / social defaults — overridden per route by seo().
-      { property: "og:type", content: "website" },
-      { property: "og:site_name", content: BRAND.name },
-      { property: "og:locale", content: LOCALE_REGISTRY[locale].ogLocale },
-      { property: "og:title", content: title },
-      { property: "og:description", content: desc },
-      { property: "og:url", content: localeUrl("/", locale) },
-      { property: "og:image", content: absoluteUrl("/og.jpg") },
-      { property: "og:image:width", content: "1200" },
-      { property: "og:image:height", content: "630" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-    links: [
-      { rel: "stylesheet", href: appCss },
-      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
-      { rel: "icon", href: "/favicon-32.png", type: "image/png", sizes: "32x32" },
-      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Noto+Serif+Display:ital,wght@0,300;0,400;0,500;1,300;1,400&display=swap",
-      },
-      // Arabic glyphs (the Latin/Cyrillic faces above have none). Loaded only for Arabic pages.
-      ...(locale === "ar"
-        ? [
-            {
-              rel: "stylesheet",
-              href: "https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@300;400;500;600&family=Noto+Naskh+Arabic:wght@400;500&display=swap",
-            },
-          ]
-        : []),
-    ],
-    scripts: siteJsonLd(locale).map(jsonLdScript),
+      meta: [
+        { charSet: "utf-8" },
+        {
+          name: "viewport",
+          content: "width=device-width, initial-scale=1, viewport-fit=cover",
+        },
+        { title },
+        { name: "description", content: desc },
+        { name: "theme-color", content: "#13070b" },
+        { name: "format-detection", content: "telephone=no" },
+        // Open Graph / social defaults — overridden per route by seo().
+        { property: "og:type", content: "website" },
+        { property: "og:site_name", content: BRAND.name },
+        { property: "og:locale", content: LOCALE_REGISTRY[locale].ogLocale },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:url", content: localeUrl("/", locale) },
+        { property: "og:image", content: absoluteUrl("/og.jpg") },
+        { property: "og:image:width", content: "1200" },
+        { property: "og:image:height", content: "630" },
+        { name: "twitter:card", content: "summary_large_image" },
+      ],
+      links: [
+        { rel: "stylesheet", href: appCss },
+        { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+        { rel: "icon", href: "/favicon-32.png", type: "image/png", sizes: "32x32" },
+        { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+        { rel: "preconnect", href: "https://fonts.googleapis.com" },
+        { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+        {
+          rel: "stylesheet",
+          href: "https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Noto+Serif+Display:ital,wght@0,300;0,400;0,500;1,300;1,400&display=swap",
+        },
+        // Arabic glyphs (the Latin/Cyrillic faces above have none). Loaded only for Arabic pages.
+        ...(locale === "ar"
+          ? [
+              {
+                rel: "stylesheet",
+                href: "https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@300;400;500;600&family=Noto+Naskh+Arabic:wght@400;500&display=swap",
+              },
+            ]
+          : []),
+      ],
+      scripts: siteJsonLd(locale).map(jsonLdScript),
     };
   },
   // Catalogue for every page's SSR; cached on the client by React Query.

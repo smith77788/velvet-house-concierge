@@ -67,7 +67,12 @@ export function verifyInitDataDetailed(initData: string, maxAgeSeconds = 86400):
   // from far in the future would make it valid for the entire max-age window
   // after it actually arrives. Keep the same public failure reason so callers
   // do not need a new auth error branch.
-  if (!Number.isInteger(authDate) || authDate <= 0 || ageSeconds > maxAgeSeconds || ageSeconds < -300) {
+  if (
+    !Number.isInteger(authDate) ||
+    authDate <= 0 ||
+    ageSeconds > maxAgeSeconds ||
+    ageSeconds < -300
+  ) {
     return { ok: false, reason: "expired", authDate };
   }
 

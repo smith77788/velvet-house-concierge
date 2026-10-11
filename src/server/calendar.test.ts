@@ -17,12 +17,12 @@ describe("profile calendar access", () => {
   it("matches a member grant to the closed profile city", () => {
     const viewer = { userId: 42 };
     expect(canViewCalendarForProfile(closed, viewer, [])).toBe(false);
-    expect(
-      canViewCalendarForProfile(closed, viewer, [{ scope: "dubai", expiresAt: "" }]),
-    ).toBe(false);
-    expect(
-      canViewCalendarForProfile(closed, viewer, [{ scope: "moscow", expiresAt: "" }]),
-    ).toBe(true);
+    expect(canViewCalendarForProfile(closed, viewer, [{ scope: "dubai", expiresAt: "" }])).toBe(
+      false,
+    );
+    expect(canViewCalendarForProfile(closed, viewer, [{ scope: "moscow", expiresAt: "" }])).toBe(
+      true,
+    );
     expect(canViewCalendarForProfile(closed, { userId: 1, admin: true })).toBe(true);
   });
 });

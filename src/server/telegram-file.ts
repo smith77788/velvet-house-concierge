@@ -32,5 +32,8 @@ export async function downloadTelegramFile(url: string): Promise<Buffer | null> 
     reader.releaseLock();
   }
 
-  return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)), total);
+  return Buffer.concat(
+    chunks.map((chunk) => Buffer.from(chunk)),
+    total,
+  );
 }

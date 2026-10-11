@@ -406,7 +406,9 @@ async function downloadFile(ctx: Context, fileId: string): Promise<Buffer | null
   try {
     const file = await ctx.api.getFile(fileId);
     if (!file.file_path) return null;
-    return await downloadTelegramFile(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
+    return await downloadTelegramFile(
+      `https://api.telegram.org/file/bot${token}/${file.file_path}`,
+    );
   } catch (e) {
     console.error("[intake] download failed:", e);
     return null;
