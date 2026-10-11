@@ -6,17 +6,18 @@ import { InquiryForm } from "@/components/site/InquiryForm";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { localeFromSearch, seo } from "@/lib/site";
+import { SEO_COPY } from "@/lib/locales/seo";
 import { track } from "@/lib/track";
 import { useEffect } from "react";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 
 export const Route = createFileRoute("/book/$profileId")({
-  head: ({ params }) =>
+  head: ({ params, match }) =>
     seo({
-      title: "Частное приглашение",
-      description: "Оформление частного запроса. Консьерж свяжется с вами по выбранному каналу.",
+      ...SEO_COPY.book,
       path: `/book/${params.profileId}`,
+      locale: localeFromSearch(match.search),
       noindex: true,
     }),
   component: BookPage,

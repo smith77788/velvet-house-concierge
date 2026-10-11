@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { localeFromSearch, localeUrl, pick, seo, siteUrl } from "./site";
+import { en } from "./locales/en";
+import { ar } from "./locales/ar";
+import { SEO_COPY } from "./locales/seo";
+import { CITIES } from "./cities";
+
+describe("language in the URL", () => {
+  it("reads ?lang and ignores unknown values", () => {
+    expect(localeFromSearch({ lang: "en" })).toBe("en");
+    expect(localeFromSearch({ lang: "ar" })).toBe("ar");
+    expect(localeFromSearch({ lang: "xx" })).toBe("ru");
+    expect(localeFromSearch({})).toBe("ru");
+    expect(localeFromSearch(undefined)).toBe("ru");
+  });
+
+  it("keeps Russian on the bare URL and adds ?lang for the others", () => {
+    const base = siteUrl();
+    expect(localeUrl("/", "ru")).toBe(base);
+    expect(localeUrl("/", "ar")).toBe(`${base}/?lang=ar`);
+    expect(localeUrl("/cities/dubai", "en")).toBe(`${base}/cities/dubai?lang=en`);
+  });
+});
+
+describe("seo()", () => {
+  it("localizes the title and links every language version", () => {
+    const head = seo({ ...SEO_COPY.faq, path: "/faq", locale: "ar" });
+    expect(head.meta[0]).toEqual({ title: "الأسئلة الشائعة — RASPUTIN" });
+    const canonical = head.links.find((l) => l.rel === "canonical");
+    expect(canonical?.href).toMatch(/\/faq\?lang=ar$/);
+    const langs = head.links.filter((l) => l.rel === "alternate").map((l) => l.hrefLang);
+    expect(langs).toEqual(["ru", "en", "ar", "x-default"]);
+  });
+
+  it("does not offer alternates for pages hidden from search", () => {
+    const head = seo({ title: "x", description: "y", path: "/book/1", noindex: true });
+    expect(head.links.filter((l) => l.rel === "alternate")).toHaveLength(0);
+    expect(head.meta).toContainEqual({ name: "robots", content: "noindex, nofollow" });
+  });
+
+  it("escapes JSON-LD so it cannot close the script tag", () => {
+    const head = seo({ title: "x", description: "y", jsonLd: [{ name: "</script>" }] });
+    expect(head.scripts[0].children).not.toContain("</script>");
+  });
+
+  it("falls back to English, then Russian, for missing copy", () => {
+    expect(pick({ ru: "р", en: "e" }, "ar")).toBe("e");
+    expect(pick({ ru: "р" }, "en")).toBe("р");
+  });
+});
+
+describe("Arabic", () => {
+  it("translates every English interface string", () => {
+    const missing = Object.keys(en).filter((k) => !(k in ar));
+    expect(missing).toEqual([]);
+  });
+
+  it("has a title and description for every page and city", () => {
+    for (const page of Object.values(SEO_COPY)) {
+      expect(typeof page.title === "object" && page.title.ar).toBeTruthy();
+      expect(typeof page.description === "object" && page.description.ar).toBeTruthy();
+    }
+    for (const c of CITIES) expect(c.ar && c.introAr).toBeTruthy();
+  });
+});

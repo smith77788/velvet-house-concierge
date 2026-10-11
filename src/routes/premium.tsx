@@ -9,18 +9,14 @@ import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { CITIES, cityName } from "@/lib/cities";
 import { haptic, isTelegram, tg, useBackButton, waitForInitData } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
+import { SEO_COPY } from "@/lib/locales/seo";
 import { createClubInvoice, getClubState, requestClubAccess } from "@/lib/club.server";
 import { useClosedCatalog } from "@/lib/useClosedCatalog";
 
 export const Route = createFileRoute("/premium")({
-  head: () =>
-    seo({
-      title: "Закрытый каталог",
-      description:
-        "Платный раздел RASPUTIN: анкеты ТОП-моделей, медийных личностей и блогеров, которых нет в открытом каталоге. Доступ к одному городу или ко всем сразу, после оплаты в приложении или через менеджера. 18+.",
-      path: "/premium",
-    }),
+  head: ({ match }) =>
+    seo({ ...SEO_COPY.premium, path: "/premium", locale: localeFromSearch(match.search) }),
   component: PremiumPage,
 });
 
@@ -57,7 +53,7 @@ function PremiumPage() {
   };
 
   const dateFmt = (iso: string) =>
-    new Date(iso).toLocaleDateString(locale === "ru" ? "ru-RU" : "en-GB");
+    new Date(iso).toLocaleDateString(LOCALE_REGISTRY[locale].dateLocale);
   const scopeName = (s: string) => (s === ALL ? t("premium.allCities") : cityName(s, locale));
 
   const grants = data?.access ?? [];
@@ -295,7 +291,7 @@ function PremiumPage() {
                     )}
                   </div>
                   <p className="numeral text-[2.25rem] leading-none text-ink tabular-nums inline-flex items-center gap-2.5">
-                    {stars?.toLocaleString(locale === "ru" ? "ru-RU" : "en-GB")}
+                    {stars?.toLocaleString(LOCALE_REGISTRY[locale].dateLocale)}
                     <Star
                       className="w-[0.6em] h-[0.6em] text-brand fill-current"
                       strokeWidth={0}

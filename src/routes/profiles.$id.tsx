@@ -1,11 +1,16 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { getProfile, similarProfiles } from "@/lib/profiles";
+import { PLACEHOLDER_PROFILES, getProfile, similarProfiles } from "@/lib/profiles";
 import { catalogQuery, useSettings } from "@/lib/useCatalog";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { managerChatLink, priceRequestText } from "@/lib/site-content";
-import { getCity, COUNTRIES, languageLabel } from "@/lib/cities";
+import {
+  getCity,
+  cityName as localCityName,
+  countryName as localCountryName,
+  languageLabel,
+} from "@/lib/cities";
 import { AvailabilityMark, ProfileCard } from "@/components/site/ProfileCard";
 import { ProfileGallery } from "@/components/site/ProfileGallery";
 import { Reveal } from "@/components/site/Reveal";
@@ -15,27 +20,41 @@ import { useI18n } from "@/lib/i18n";
 import { getInitData, useBackButton, useMainButton, haptic, isTelegram, tg } from "@/lib/telegram";
 import { requestPrice } from "@/lib/inquiry.server";
 import { toast } from "sonner";
-import { absoluteUrl, CONTACTS, seo } from "@/lib/site";
+import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from "@/lib/site";
+import { CRUMB, SEO_COPY } from "@/lib/locales/seo";
 import { photoSrc } from "@/lib/image";
 import { track } from "@/lib/track";
 
+const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
 export const Route = createFileRoute("/profiles/$id")({
   loader: async ({ context, params }) =>
     getProfile(await context.queryClient.ensureQueryData(catalogQuery), params.id) ?? null,
-  head: ({ params, loaderData: p }) => {
+  head: ({ params, match, loaderData: p }) => {
+    const locale = localeFromSearch(match.search);
     const path = `/profiles/${params.id}`;
-    if (!p) return seo({ title: "Анкета не найдена", description: "", path, noindex: true });
-    const city = getCity(p.citySlug);
-    const where = city ? ` · ${city.ru}` : "";
+    if (!p) return seo({ ...SEO_COPY.profile, path, locale, noindex: true });
+    const where = getCity(p.citySlug) ? ` · ${localCityName(p.citySlug, locale)}` : "";
+    const intro = locale === "ru" && p.shortIntro ? `${p.shortIntro} ` : "";
     return seo({
       title: `${p.name}, ${p.age}${where}`,
-      description:
-        `${p.shortIntro ? `${p.shortIntro} ` : ""}Анкета ${p.name}${where}. ` +
-        "Условия — по запросу у консьержа. Только для совершеннолетних (18+).",
+      description: `${intro}${pick(SEO_COPY.profile.description, locale)}`,
       path,
+      locale,
       image: p.heroImageUrl ? absoluteImage(photoSrc(p.heroImageUrl, 960)) : undefined,
+      // Demo profiles shown before the owner adds real ones are not for search.
+      noindex: PLACEHOLDER_IDS.has(p.id),
+      jsonLd: [
+        breadcrumbs(
+          [
+            [pick(CRUMB.home, locale), "/"],
+            [pick(CRUMB.profiles, locale), "/profiles"],
+            [p.name, path],
+          ],
+          locale,
+        ),
+      ],
     });
   },
   component: ProfileDetail,
@@ -168,12 +187,8 @@ function ProfileDetail() {
   }
 
   const city = getCity(profile.citySlug);
-  const cityName = city ? (locale === "ru" ? city.ru : city.en) : profile.citySlug;
-  const countryName = city
-    ? locale === "ru"
-      ? COUNTRIES[city.country].ru
-      : COUNTRIES[city.country].en
-    : "";
+  const cityName = localCityName(profile.citySlug, locale);
+  const countryName = city ? localCountryName(city.country, locale) : "";
   const images =
     profile.gallery.length > 0
       ? profile.gallery
@@ -255,7 +270,7 @@ function ProfileDetail() {
                 name={profile.name}
                 overlay={
                   profile.featured ? (
-                    <span className="pointer-events-none absolute top-4 left-4 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
+                    <span className="pointer-events-none absolute top-4 start-4 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
                       {t("home.featured.eyebrow")}
                     </span>
                   ) : undefined

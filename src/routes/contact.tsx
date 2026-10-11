@@ -8,16 +8,12 @@ import { useI18n } from "@/lib/i18n";
 import { useSettings } from "@/lib/useCatalog";
 import { telegramUrl, whatsappUrl } from "@/lib/site-content";
 import { tg, haptic } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { localeFromSearch, seo } from "@/lib/site";
+import { SEO_COPY } from "@/lib/locales/seo";
 
 export const Route = createFileRoute("/contact")({
-  head: () =>
-    seo({
-      title: "Контакты и частный запрос",
-      description:
-        "Оставьте частный запрос — консьерж RASPUTIN свяжется с вами по выбранному каналу. Регистрация не требуется, данные передаются по защищённому каналу.",
-      path: "/contact",
-    }),
+  head: ({ match }) =>
+    seo({ ...SEO_COPY.contact, path: "/contact", locale: localeFromSearch(match.search) }),
   component: ContactPage,
 });
 

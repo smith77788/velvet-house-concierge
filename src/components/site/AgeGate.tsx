@@ -149,7 +149,7 @@ export function AgeGate() {
             transition={{ duration: 0.7, ease: EASE }}
             role="region"
             aria-label={t("cookie.title")}
-            className="fixed z-50 inset-x-3 md:inset-x-auto md:right-6 md:w-[24rem] bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom)+0.75rem)] md:bottom-6"
+            className="fixed z-50 inset-x-3 md:inset-x-auto md:end-6 md:w-[24rem] bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom)+0.75rem)] md:bottom-6"
           >
             <div className="bg-card border border-line shadow-[0_24px_60px_-28px_rgb(26_25_21/0.35)] p-5">
               <p className="meta text-ink">{t("cookie.title")}</p>
