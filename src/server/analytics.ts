@@ -239,3 +239,25 @@ export async function getAnalytics(days: number): Promise<Analytics> {
     sources: { web: totals?.web ?? 0, tg: totals?.tg ?? 0 },
   };
 }
+
+/**
+ * Typical manager reply time for guests (last 30 days): the median minutes
+ * from a request to its first status change. Null until there is enough data
+ * to be honest about it.
+ */
+export async function getPublicResponseTime(minSample = 5): Promise<number | null> {
+  if (!dbAvailable()) return null;
+  await ensureAnalyticsSchema();
+  const [r] = await sql()<{ n: number; median: number | null }[]>`
+    WITH t AS (
+      SELECT EXTRACT(EPOCH FROM (MIN(g.created_at) - l.created_at)) / 60 AS minutes
+      FROM leads l JOIN lead_status_log g ON g.lead_id = l.id AND g.status <> 'new'
+      WHERE l.created_at >= now() - interval '30 days'
+      GROUP BY l.id, l.created_at
+    )
+    SELECT COUNT(*)::int AS n,
+      percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes)::float AS median
+    FROM t`;
+  if (!r || r.n < minSample || r.median == null) return null;
+  return Math.max(1, Math.round(r.median));
+}
