@@ -163,6 +163,10 @@ export const CLIENT_TEXT = {
     ru: "✦ Заявка принята.\nКонсьерж свяжется с вами лично по выбранному каналу. Всё строго конфиденциально.",
     en: "✦ Your request has been received.\nThe concierge will contact you personally via the channel you chose. Everything stays strictly confidential.",
   },
+  price_requested: {
+    ru: "✦ Менеджер уже получил ваш запрос о стоимости и скоро напишет вам лично.",
+    en: "✦ The manager has your request about rates and will message you personally shortly.",
+  },
   in_progress: {
     ru: "✦ Консьерж уже занимается вашим запросом и скоро свяжется с вами.",
     en: "✦ The concierge is now handling your request and will be in touch shortly.",
