@@ -214,19 +214,23 @@ export const CLIENT_TEXT = {
   received: {
     ru: "✦ Заявка принята.\nКонсьерж свяжется с вами лично по выбранному каналу. Всё строго конфиденциально.",
     en: "✦ Your request has been received.\nThe concierge will contact you personally via the channel you chose. Everything stays strictly confidential.",
+    ar: "✦ تم استلام طلبك.\nسيتواصل معك الكونسيرج شخصيًا عبر القناة التي اخترتها. كل شيء يبقى في سرية تامة.",
   },
   price_requested: {
     ru: "✦ Менеджер уже получил ваш запрос о стоимости и скоро напишет вам лично.",
     en: "✦ The manager has your request about rates and will message you personally shortly.",
+    ar: "✦ استلم المدير استفسارك عن الأسعار وسيراسلك شخصيًا قريبًا.",
   },
   in_progress: {
     ru: "✦ Консьерж уже занимается вашим запросом и скоро свяжется с вами.",
     en: "✦ The concierge is now handling your request and will be in touch shortly.",
+    ar: "✦ يعمل الكونسيرج الآن على طلبك وسيتواصل معك قريبًا.",
   },
 } as const;
 
 export function clientText(kind: keyof typeof CLIENT_TEXT, locale?: string | null): string {
-  return locale === "ru" || !locale ? CLIENT_TEXT[kind].ru : CLIENT_TEXT[kind].en;
+  if (locale === "ru" || !locale) return CLIENT_TEXT[kind].ru;
+  return locale === "ar" ? CLIENT_TEXT[kind].ar : CLIENT_TEXT[kind].en;
 }
 
 /**
@@ -289,9 +293,9 @@ export async function deliverInquiry(
   let stored = false;
   let leadId: string | null = null;
   if (dbAvailable()) {
-    try {
-      leadId = await insertLead({
-        profile_id: profileId,
+    const insert = (profile_id: string | null) =>
+      insertLead({
+        profile_id,
         profile_name: d.profileName ?? null,
         name: d.name,
         city: d.city,
@@ -305,6 +309,15 @@ export async function deliverInquiry(
         tg_user_id: from?.id ?? null,
         tg_username: from?.username ?? null,
       });
+    try {
+      try {
+        leadId = await insert(profileId);
+      } catch (e) {
+        // The profile was deleted while the guest filled in the form (FK
+        // violation): keep the request, it still carries the profile's name.
+        if (!profileId || (e as { code?: string }).code !== "23503") throw e;
+        leadId = await insert(null);
+      }
       stored = true;
     } catch (e) {
       console.error("[inquiry] insertLead failed:", e);

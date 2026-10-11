@@ -64,7 +64,7 @@ export async function canReadProfileCalendar(
   return canViewCalendarForProfile(profile, viewer, grants);
 }
 
-function ensureCalendarSchema(): Promise<void> {
+export function ensureCalendarSchema(): Promise<void> {
   _ready ??= (async () => {
     await ensureSchema();
     await sql()`

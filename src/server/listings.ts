@@ -194,6 +194,9 @@ export function ensureListingSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS age_verified_at TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS age_verified_by BIGINT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS listed_until TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS place_reminded_for TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_reminded_for TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS pay_reminded_at TIMESTAMPTZ`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_owner ON profiles(owner_tg_id)`;
       await s`CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_consent_token ON profiles(consent_token)`;
       await s`
@@ -355,6 +358,7 @@ export type ListingPatch = Partial<{
   age_verified_by: number | null;
   listed_until: Date | null;
   top_until: Date | null;
+  top_at: Date | null;
   status: "draft" | "published";
   owner_tg_id: number | null;
   owner_kind: PartnerKind | null;
@@ -409,10 +413,18 @@ export async function recordListingPayment(p: {
     if (!cur) return { duplicate: false, listedUntil: null, topUntil: null };
     if (product.kind === "place") {
       const until = extendUntil(cur.listed_until ? new Date(cur.listed_until) : null, product.days);
-      await tx`
+      const applied = await tx`
         UPDATE profiles SET listed_until = ${until}, status = 'published', updated_at = now()
         WHERE id = ${profileId} AND moderation = 'approved'
-          AND moderation_note IS DISTINCT FROM 'reported'`;
+          AND moderation_note IS DISTINCT FROM 'reported'
+        RETURNING id`;
+      if (!applied.length) {
+        // Reported or withdrawn between checkout and payment: nothing went live,
+        // so the payment granted no days (a refund then takes none back) and the
+        // caller hands it to a manager.
+        await tx`UPDATE listing_payments SET days = 0 WHERE charge_id = ${p.chargeId}`;
+        return { duplicate: false, listedUntil: null, topUntil: cur.top_until };
+      }
       await tx`
         UPDATE listing_payments SET access_after_expires_at = ${until}
         WHERE charge_id = ${p.chargeId}`;
@@ -452,10 +464,13 @@ export async function findListingPayment(chargeId: string): Promise<ListingPayme
   return row ?? null;
 }
 
-/** Mark a payment refunded and take its days back. */
-export async function markListingRefunded(chargeId: string): Promise<void> {
+/**
+ * Mark a payment refunded and take its days back. Idempotent: false when the
+ * payment is unknown or already refunded.
+ */
+export async function markListingRefunded(chargeId: string): Promise<boolean> {
   await ensureListingSchema();
-  await sql().begin(async (tx) => {
+  return await sql().begin(async (tx) => {
     const [pay] = await tx<
       {
         profile_id: string | null;
@@ -468,7 +483,8 @@ export async function markListingRefunded(chargeId: string): Promise<void> {
       UPDATE listing_payments SET status = 'refunded'
       WHERE charge_id = ${chargeId} AND status = 'paid'
       RETURNING profile_id, product, days, access_before_expires_at, access_after_expires_at`;
-    if (!pay?.profile_id) return;
+    if (!pay) return false;
+    if (!pay.profile_id) return true;
     const before = pay.access_before_expires_at ?? new Date();
     if (pay.access_after_expires_at) {
       if (getProduct(pay.product)?.kind === "place") {
@@ -488,7 +504,7 @@ export async function markListingRefunded(chargeId: string): Promise<void> {
           END
           WHERE id = ${pay.profile_id} AND top_until > now()`;
       }
-      return;
+      return true;
     }
     if (getProduct(pay.product)?.kind === "place") {
       await tx`
@@ -499,6 +515,7 @@ export async function markListingRefunded(chargeId: string): Promise<void> {
         UPDATE profiles SET top_until = top_until - make_interval(days => ${pay.days})
         WHERE id = ${pay.profile_id} AND top_until IS NOT NULL`;
     }
+    return true;
   });
 }
 
@@ -595,4 +612,114 @@ export async function expireListings(): Promise<ListingRow[]> {
       AND listed_until IS NOT NULL AND listed_until < now()
     RETURNING ${s(LISTING_COLS)}`;
   return rows.map(norm);
+}
+
+/**
+ * Self-placed profiles whose placement ends within 3 days, or whose top ends
+ * within a day, that were not reminded about this end date yet; and approved
+ * profiles left unpaid for a day. Marks them as
+ * reminded in the same statement, so a reminder goes out once per end date.
+ */
+export async function listingsToRemind(): Promise<{
+  place: ListingRow[];
+  top: ListingRow[];
+  unpaid: ListingRow[];
+}> {
+  await ensureListingSchema();
+  const s = sql();
+  const place = await s<ListingRow[]>`
+    UPDATE profiles SET place_reminded_for = listed_until
+    WHERE owner_tg_id IS NOT NULL AND status = 'published'
+      AND listed_until > now() AND listed_until < now() + interval '3 days'
+      AND place_reminded_for IS DISTINCT FROM listed_until
+    RETURNING ${s(LISTING_COLS)}`;
+  const top = await s<ListingRow[]>`
+    UPDATE profiles SET top_reminded_for = top_until
+    WHERE owner_tg_id IS NOT NULL AND status = 'published'
+      AND top_until > now() AND top_until < now() + interval '1 day'
+      AND top_reminded_for IS DISTINCT FROM top_until
+    RETURNING ${s(LISTING_COLS)}`;
+  // Approved a day ago and never paid for: one nudge to finish.
+  const unpaid = await s<ListingRow[]>`
+    UPDATE profiles SET pay_reminded_at = now()
+    WHERE owner_tg_id IS NOT NULL AND moderation = 'approved' AND status = 'draft'
+      AND listed_until IS NULL AND age_verified_at < now() - interval '1 day'
+      AND pay_reminded_at IS NULL
+    RETURNING ${s(LISTING_COLS)}`;
+  return { place: place.map(norm), top: top.map(norm), unpaid: unpaid.map(norm) };
+}
+
+/**
+ * Why an admin must not publish this profile by hand, or null. Self-placed
+ * profiles go live only after moderation (consent + 18+ checked), and not
+ * while an urgent report is open. Profiles the agency added itself are free.
+ */
+export async function publishBlocker(id: string): Promise<string | null> {
+  if (!dbAvailable()) return null;
+  const l = await getListing(id);
+  if (!l?.owner_tg_id) return null;
+  if (l.moderation_note === "reported") {
+    return "По анкете открыта жалоба (нет согласия или младше 18). Сначала решите её.";
+  }
+  if (l.moderation !== "approved") {
+    return "Анкета партнёра ещё не прошла модерацию: нет проверки согласия и возраста 18+.";
+  }
+  return null;
+}
+
+export type OpenReport = {
+  profile_id: string;
+  name: string;
+  age: number;
+  status: "draft" | "published";
+  reasons: string[];
+  count: number;
+  last_at: Date;
+};
+
+/** Open reports grouped by profile, newest first. */
+export async function listOpenReports(): Promise<OpenReport[]> {
+  await ensureListingSchema();
+  const rows = await sql()<OpenReport[]>`
+    SELECT r.profile_id, p.name, p.age, p.status,
+      array_agg(DISTINCT r.reason) AS reasons,
+      COUNT(*)::int AS count, MAX(r.created_at) AS last_at
+    FROM profile_reports r JOIN profiles p ON p.id = r.profile_id
+    WHERE r.status = 'open'
+    GROUP BY r.profile_id, p.name, p.age, p.status
+    ORDER BY MAX(r.created_at) DESC LIMIT 50`;
+  return rows;
+}
+
+export type Reach = { views: number; interested: number; requests: number };
+
+/**
+ * What a placement brought in the last `days`: unique profile views, guests
+ * who asked for terms or opened booking, and requests to the concierge. Counts
+ * only, never who the guests are. Zeroes when analytics is not set up yet.
+ */
+export async function profileReach(profileId: string, days = 30): Promise<Reach> {
+  const s = sql();
+  try {
+    const [e] = await s<{ views: number; interested: number }[]>`
+      SELECT
+        COUNT(DISTINCT visit) FILTER (WHERE kind = 'profile_view')::int AS views,
+        COUNT(DISTINCT visit) FILTER (WHERE kind IN ('price_click', 'book_open'))::int AS interested
+      FROM events
+      WHERE profile_id = ${profileId}
+        AND created_at > now() - make_interval(days => ${days})`;
+    const [l] = await s<{ n: number }[]>`
+      SELECT COUNT(*)::int AS n FROM leads
+      WHERE profile_id = ${profileId}
+        AND created_at > now() - make_interval(days => ${days})`;
+    return { views: e?.views ?? 0, interested: e?.interested ?? 0, requests: l?.n ?? 0 };
+  } catch {
+    return { views: 0, interested: 0, requests: 0 };
+  }
+}
+
+/** "За 30 дней: 120 просмотров · 9 интересовались · 3 запроса" or null when empty. */
+export function reachLine(r: Reach, days = 30): string | null {
+  if (!r.views && !r.interested && !r.requests) return null;
+  return `За ${days} дней: 👁 ${r.views} просмотров · 💬 ${r.interested} интересовались · 📩 ${r.requests} запросов`;
 }

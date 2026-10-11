@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { freshDatabase } from "@/test-utils/fresh-db";
 
 // Runs against a real Postgres only when TEST_DATABASE_URL is set (a throwaway
-// database: tables are dropped first). Skipped otherwise, e.g. in CI.
+// database: this file gets its own copy, see freshDatabase). Skipped otherwise.
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("client base on Postgres", () => {
@@ -10,7 +11,7 @@ describe.skipIf(!url)("client base on Postgres", () => {
   let dialogs: typeof import("./dialogs");
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = url;
+    process.env.DATABASE_URL = await freshDatabase(url!, "crm");
     db = await import("./db");
     const s = db.sql();
     await s.unsafe(

@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { ArrowRight, ArrowUpRight, Plus } from "lucide-react";
 import { getCity, CITIES, cityIntro, cityName, countryName } from "@/lib/cities";
@@ -23,6 +23,10 @@ import { CITY_TITLE, CRUMB, SEO_COPY } from "@/lib/locales/seo";
 import { CITY_FAQ_TITLE, cityFaq } from "@/lib/locales/city-faq";
 
 export const Route = createFileRoute("/cities/$slug")({
+  // Unknown city: a real 404 (not a 200 "soft 404") for search engines.
+  loader: ({ params }) => {
+    if (!getCity(params.slug)) throw notFound();
+  },
   head: ({ params, match }) => {
     const locale = localeFromSearch(match.search);
     const city = getCity(params.slug);

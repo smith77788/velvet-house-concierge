@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requestClientIp } from "@/server/client-ip";
 import { z } from "zod";
-import { EVENT_KINDS, getAnalytics, recordEvent, type Analytics } from "@/server/analytics";
+import {
+  EVENT_KINDS,
+  getAnalytics,
+  getPublicResponseTime,
+  recordEvent,
+  type Analytics,
+} from "@/server/analytics";
 import { requireAdmin } from "@/server/telegram-auth";
 
 export const ANALYTICS_INIT_DATA_MAX_LENGTH = 16_384;
@@ -67,3 +73,22 @@ export const adminAnalytics = createServerFn({ method: "POST" })
     requireAdmin(data.initData);
     return getAnalytics(data.days);
   });
+
+// ---- public: typical reply time shown next to the request buttons ----
+
+let replyCache: { at: number; minutes: number | null } | null = null;
+
+/** Median manager reply time in minutes, or null when there is too little data. */
+export const publicReplyTime = createServerFn({ method: "GET" }).handler(
+  async (): Promise<number | null> => {
+    if (replyCache && Date.now() - replyCache.at < 10 * 60 * 1000) return replyCache.minutes;
+    try {
+      const minutes = await getPublicResponseTime();
+      replyCache = { at: Date.now(), minutes };
+      return minutes;
+    } catch (e) {
+      console.error("[analytics] reply time failed:", e);
+      return null;
+    }
+  },
+);

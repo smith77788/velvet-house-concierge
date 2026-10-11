@@ -261,3 +261,55 @@ describe("documented template (all fields)", () => {
     expect(data.languages).toEqual(["Русский", "Английский"]);
   });
 });
+
+describe("parser edge cases", () => {
+  test("empty or blank captions give an empty profile", () => {
+    for (const c of ["", "  \n\n "]) {
+      expect(parseProfileCaption(c)).toMatchObject({ name: "", age: 0, citySlug: "", bio: "" });
+    }
+  });
+
+  test("Windows line endings and a trailing contact line", () => {
+    const p = parseProfileCaption(
+      "Имя: Алиса\r\nВозраст: 24\r\nГород: Москва\r\nОписание: Люблю театр.\r\nВторая строка.\r\nСвязь: @manager_x",
+    );
+    expect(p).toMatchObject({ name: "Алиса", age: 24, citySlug: "moscow" });
+    expect(p.bio).toBe("Люблю театр.\nВторая строка.");
+  });
+
+  test("a contact word inside a field value does not swallow the field", () => {
+    const p = parseProfileCaption("Имя: Алиса\nОписание: Чудесная девушка, пишите @manager_x");
+    expect(p.bio).toBe("Чудесная девушка");
+    const q = parseProfileCaption("Город: Москва. Связь: @manager_x");
+    expect(q.citySlug).toBe("moscow");
+  });
+
+  test("never leaks phones, links, handles or prices into the profile", () => {
+    const p = parseProfileCaption(
+      "🔥 Алиса, 24 года\n📍 Москва\nРост 170, вес 50, грудь 3\n+7 (999) 123-45-67\nhttps://t.me/agency\nЧас 500$ ночь 2000$\nНежная и элегантная.\nwhatsapp +971501234567",
+    );
+    expect(p).toMatchObject({ name: "Алиса", age: 24, citySlug: "moscow", heightCm: 170 });
+    const all = JSON.stringify(p);
+    for (const leak of ["999", "t.me", "agency", "500", "971", "вес", "грудь"])
+      expect(all).not.toContain(leak);
+    expect(p.bio).toBe("Нежная и элегантная.");
+  });
+
+  test("recognises the city in the locative case", () => {
+    expect(parseProfileCaption("Анна\nЖиву в Санкт-Петербурге").citySlug).toBe("saint-petersburg");
+    expect(parseProfileCaption("Анна\nСейчас в Питере").citySlug).toBe("saint-petersburg");
+  });
+
+  test("template fields: no travel, busy", () => {
+    expect(parseProfileCaption("Имя: Алиса\nВыезд: нет\nСтатус: занята")).toMatchObject({
+      travelAvailable: false,
+      availability: "unavailable",
+    });
+  });
+
+  test("implausible numbers are rejected by normalizeProfile", () => {
+    const r = parse("Имя: Алиса\nВозраст: 17\nРост: 1700\nГород: Москва");
+    expect(r.errors.join(" ")).toContain("младше");
+    expect(r.profile.heightCm).toBeNull();
+  });
+});

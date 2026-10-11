@@ -24,7 +24,7 @@ export type TrackedEvent = {
 
 let _ready: Promise<void> | null = null;
 
-function ensureAnalyticsSchema(): Promise<void> {
+export function ensureAnalyticsSchema(): Promise<void> {
   _ready ??= (async () => {
     await ensureSchema();
     const s = sql();
@@ -125,8 +125,13 @@ export async function getAnalytics(days: number): Promise<Analytics> {
   if (!dbAvailable()) return EMPTY_ANALYTICS(days);
   await ensureAnalyticsSchema();
   const s = sql();
-  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
   const tz = "Europe/Moscow";
+  // The period is `days` whole calendar days ending today (Moscow), the same
+  // days the daily chart shows. A rolling "now minus N×24h" window would cut
+  // the first day short and make the totals disagree with the chart.
+  const [{ since }] = await s<{ since: Date }[]>`
+    SELECT (((now() AT TIME ZONE ${tz})::date - (${days}::int - 1))::timestamp
+      AT TIME ZONE ${tz}) AS since`;
 
   const [totals] = await s<
     { visits: number; profile_visits: number; price_visits: number; web: number; tg: number }[]
@@ -238,4 +243,26 @@ export async function getAnalytics(days: number): Promise<Analytics> {
     },
     sources: { web: totals?.web ?? 0, tg: totals?.tg ?? 0 },
   };
+}
+
+/**
+ * Typical manager reply time for guests (last 30 days): the median minutes
+ * from a request to its first status change. Null until there is enough data
+ * to be honest about it.
+ */
+export async function getPublicResponseTime(minSample = 5): Promise<number | null> {
+  if (!dbAvailable()) return null;
+  await ensureAnalyticsSchema();
+  const [r] = await sql()<{ n: number; median: number | null }[]>`
+    WITH t AS (
+      SELECT EXTRACT(EPOCH FROM (MIN(g.created_at) - l.created_at)) / 60 AS minutes
+      FROM leads l JOIN lead_status_log g ON g.lead_id = l.id AND g.status <> 'new'
+      WHERE l.created_at >= now() - interval '30 days'
+      GROUP BY l.id, l.created_at
+    )
+    SELECT COUNT(*)::int AS n,
+      percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes)::float AS median
+    FROM t`;
+  if (!r || r.n < minSample || r.median == null) return null;
+  return Math.max(1, Math.round(r.median));
 }

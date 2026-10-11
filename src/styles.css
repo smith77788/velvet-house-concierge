@@ -568,7 +568,8 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.app-section-heading > a {
+.app-section-heading > a,
+.app-section-actions > a {
   min-height: 2.75rem;
   display: inline-flex;
   align-items: center;
@@ -577,10 +578,67 @@
   color: var(--ink-muted);
   font-size: 0.6rem;
 }
-.app-section-heading > a svg {
+.app-section-heading > a svg,
+.app-section-actions > a svg {
   width: 0.7rem;
   height: 0.7rem;
   color: var(--brand);
+}
+/* The heading's right side when it carries the grid/rail switch. */
+.app-section-heading > .app-section-actions {
+  gap: 0.6rem;
+  flex-shrink: 0;
+}
+.mini-view-switch {
+  display: inline-flex;
+  padding: 0.125rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+.mini-view-switch button {
+  width: 2.25rem;
+  height: 2.25rem;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--ink-muted);
+  transition: color 0.3s ease;
+}
+.mini-view-switch button svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.mini-view-switch button[aria-pressed="true"] {
+  background: var(--gold-metal);
+  color: var(--paper);
+}
+/* Recommended profiles as a two-column grid (phones), more columns wider. */
+.mini-profile-rail.is-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem 0.75rem;
+  overflow: visible;
+  margin-inline: 0;
+  padding: 0;
+}
+.mini-profile-rail.is-grid .mini-profile-card {
+  width: auto;
+  flex: none;
+}
+.mini-profile-rail.is-grid .mini-profile-skeleton {
+  width: auto;
+  height: auto;
+  aspect-ratio: 3 / 4.6;
+  flex: none;
+}
+.mini-profile-rail.is-grid .mini-profile-image {
+  height: auto;
+  aspect-ratio: 3 / 4;
+}
+@media (min-width: 768px) {
+  .mini-profile-rail.is-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .app-quick-grid {
@@ -1645,4 +1703,12 @@ html:lang(ar) :is(.display-xl, .display-lg, .display-md, .display-sm) {
 }
 html:lang(ar) body {
   line-height: 1.75;
+}
+
+/* While the on-screen keyboard is up (a text field has focus), the fixed tab
+   bar would ride on top of it and cover the field being typed in. Unlayered,
+   so it wins over the tab bar's own display rules. */
+body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="date"], [type="button"], [type="submit"])):focus)
+  [data-tabbar] {
+  display: none;
 }

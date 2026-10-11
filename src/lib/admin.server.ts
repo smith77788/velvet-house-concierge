@@ -23,6 +23,7 @@ import {
   listLeads,
   deleteLead,
   getStats,
+  getProfileById,
   setProfileTop,
   type DBProfile,
   type DBLead,
@@ -30,12 +31,21 @@ import {
 } from "@/server/db";
 import { deletePhotoFile, deletePhotoFiles } from "@/server/uploads";
 import { changeLeadStatus } from "@/server/inquiry";
+import { publishBlocker } from "@/server/listings";
 import { announceProfile } from "@/server/channel";
+import { signedUploadUrl } from "@/server/club";
+import { actorName } from "@/server/crm";
 import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 import { CITIES } from "@/lib/cities";
 
 export type AdminProfile = DBProfile & { photoCount: number; cover: string | null };
+
+/**
+ * Photos of closed-catalogue profiles are served only with a signature, so the
+ * admin panel needs signed links too, or their thumbnails come back as 404.
+ */
+const photoUrlFor = (isPrivate: boolean) => (isPrivate ? signedUploadUrl : uploadUrl);
 export type { LeadStatus } from "@/server/db";
 
 export const ADMIN_INIT_DATA_MAX_LENGTH = 16_384;
@@ -144,7 +154,8 @@ export const adminListProfiles = createServerFn({ method: "POST" })
       const own = photos
         .filter((ph) => ph.profile_id === p.id)
         .sort((a, b) => a.sort_order - b.sort_order);
-      return { ...p, photoCount: own.length, cover: own[0] ? uploadUrl(own[0].file_name) : null };
+      const cover = own[0] ? photoUrlFor(p.private)(own[0].file_name) : null;
+      return { ...p, photoCount: own.length, cover };
     });
   });
 
@@ -172,6 +183,10 @@ export const adminUpdateProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminProfilePatchSchema.parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
+    if (data.patch.status === "published") {
+      const blocked = await publishBlocker(data.id);
+      if (blocked) throw new Error(blocked);
+    }
     const { locations, ...patch } = data.patch;
     await updateProfile(data.id, {
       ...patch,
@@ -315,8 +330,12 @@ export const adminListPhotos = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.extend({ profileId: ENTITY_ID }).parse(d))
   .handler(async ({ data }): Promise<AdminPhoto[]> => {
     requireAdmin(data.initData);
-    const photos = await listPhotos(data.profileId);
-    return photos.map((p) => ({ id: p.id, url: uploadUrl(p.file_name), sort_order: p.sort_order }));
+    const [photos, profile] = await Promise.all([
+      listPhotos(data.profileId),
+      getProfileById(data.profileId),
+    ]);
+    const url = photoUrlFor(profile?.private ?? false);
+    return photos.map((p) => ({ id: p.id, url: url(p.file_name), sort_order: p.sort_order }));
   });
 
 export const adminAddPhotoUrl = createServerFn({ method: "POST" })
@@ -394,8 +413,8 @@ export const adminSetLeadStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
-    await changeLeadStatus(data.id, data.status as LeadStatus);
+    const admin = requireAdmin(data.initData);
+    await changeLeadStatus(data.id, data.status as LeadStatus, actorName(admin));
     return { ok: true as const };
   });
 

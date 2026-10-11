@@ -268,6 +268,11 @@ export const ru = {
   "catalog.resetAll": "Сбросить всё",
   "catalog.removeFilter": "Убрать фильтр",
   "catalog.activeFilters": "Активные фильтры",
+  "catalog.view": "Вид каталога",
+  "catalog.view.grid": "Сетка",
+  "catalog.view.large": "Крупно",
+  "catalog.view.list": "Список",
+  "catalog.view.rail": "Лента",
   "profile.noPhoto": "Фотографии появятся позже",
   "profile.photo": "Фото",
   "profile.of": "из",
@@ -400,6 +405,9 @@ export const ru = {
   "cal.clear": "Сбросить дату",
   "cal.nextFree": "Ближайшая свободная дата",
   "cal.busyWarn": "На эту дату анкета уже занята. Менеджер предложит ближайший свободный день.",
+  "trust.reply": "Менеджер отвечает в среднем за",
+  "trust.free": "Запрос бесплатный и ни к чему не обязывает",
+  "trust.private": "Ваши данные видят только менеджеры агентства",
 } as const;
 
 export type DictKey = keyof typeof ru;

@@ -132,6 +132,7 @@ const CITY_ALIASES: [RegExp, string][] = [
   [wordRe("питер"), "saint-petersburg"],
   [wordRe("петербург"), "saint-petersburg"],
   [wordRe("петербурге"), "saint-petersburg"],
+  [wordRe("питере"), "saint-petersburg"],
   [wordRe("санкт петербург"), "saint-petersburg"],
   [wordRe("санкт петербурге"), "saint-petersburg"],
   [wordRe("st petersburg"), "saint-petersburg"],

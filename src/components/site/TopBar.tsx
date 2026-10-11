@@ -3,20 +3,14 @@ import { Bell, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { Wordmark } from "./Wordmark";
-import { haptic, tg } from "@/lib/telegram";
+import { applyBrandChrome, haptic, tg } from "@/lib/telegram";
 
 const PAPER_HEX = "#13070b";
 
 function useChromeColor() {
   useEffect(() => {
     const id = window.setTimeout(() => {
-      const w = tg();
-      try {
-        w?.setHeaderColor(PAPER_HEX);
-        w?.setBackgroundColor(PAPER_HEX);
-      } catch {
-        /* older clients */
-      }
+      applyBrandChrome();
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content", PAPER_HEX);
     }, 0);
     return () => window.clearTimeout(id);

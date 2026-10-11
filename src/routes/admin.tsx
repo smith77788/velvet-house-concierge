@@ -12,6 +12,7 @@ import {
   X,
   Settings2,
   Users,
+  BadgeCheck,
   Inbox,
   Plus,
   ArrowUp,
@@ -65,11 +66,13 @@ import { photoSrc } from "@/lib/image";
 import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
 import { Contact } from "lucide-react";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
+import { PlacementPanel } from "@/components/admin/PlacementPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
 
-type Tab = "clients" | "profiles" | "leads" | "trust" | "stats" | "settings" | "texts";
+type Tab =
+  "clients" | "profiles" | "leads" | "placement" | "trust" | "stats" | "settings" | "texts";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -177,7 +180,7 @@ function AdminPage() {
 
         {access.dbReady && <StatsRow />}
 
-        <div className="grid grid-cols-3 sm:grid-cols-7 gap-1 my-6" role="tablist">
+        <div className="grid grid-cols-4 sm:grid-cols-8 gap-1 my-6" role="tablist">
           <TabBtn
             active={tab === "clients"}
             onClick={() => setTab("clients")}
@@ -195,6 +198,12 @@ function AdminPage() {
             onClick={() => setTab("leads")}
             icon={Inbox}
             label="Заявки"
+          />
+          <TabBtn
+            active={tab === "placement"}
+            onClick={() => setTab("placement")}
+            icon={BadgeCheck}
+            label="Размещ."
           />
           <TabBtn
             active={tab === "trust"}
@@ -228,6 +237,8 @@ function AdminPage() {
           <ProfilesAdmin />
         ) : tab === "leads" ? (
           <LeadsAdmin />
+        ) : tab === "placement" ? (
+          <PlacementPanel initData={initData} />
         ) : tab === "trust" ? (
           <TrustReviewPanel initData={initData} />
         ) : tab === "stats" ? (
@@ -467,8 +478,10 @@ function ProfilesAdmin() {
   const create = useMutation({
     mutationFn: (v: Record<string, unknown>) =>
       adminCreateProfile({ data: { initData: initData(), profile: v as never } }),
-    onSuccess: () => {
-      toast.success("Анкета создана (черновик)");
+    onSuccess: (_r, v) => {
+      toast.success(
+        v.status === "published" ? "Анкета создана и опубликована" : "Анкета создана (черновик)",
+      );
       setCreating(false);
       invalidate();
     },
@@ -522,10 +535,18 @@ function ProfilesAdmin() {
             submitLabel="Сохранить"
             busy={patch.isPending}
             onCancel={() => setEditing(null)}
-            onSave={(pt) => {
-              patch.mutate({ id: p.id, patch: pt });
-              setEditing(null);
-            }}
+            onSave={(pt) =>
+              // Close the form only once saved: on an error the edits stay.
+              patch.mutate(
+                { id: p.id, patch: pt },
+                {
+                  onSuccess: () => {
+                    toast.success("Сохранено");
+                    setEditing(null);
+                  },
+                },
+              )
+            }
           />
         ) : (
           <div key={p.id} className="flex gap-3 p-3 bg-card gold-border">
@@ -609,7 +630,18 @@ function ProfilesAdmin() {
                 )}
                 <IconBtn
                   title={p.private ? "В открытый каталог" : "В закрытый (платный) каталог"}
-                  onClick={() => patch.mutate({ id: p.id, patch: { private: !p.private } })}
+                  onClick={() => {
+                    // Opening a paid profile to everyone (and announcing it in
+                    // the channel) is not undoable for those who saw it.
+                    if (
+                      p.private &&
+                      !confirm(
+                        `Перенести «${p.name}» в открытый каталог? Анкету увидят все гости сайта, а опубликованная — уйдёт и в инфо-канал.`,
+                      )
+                    )
+                      return;
+                    patch.mutate({ id: p.id, patch: { private: !p.private } });
+                  }}
                 >
                   {p.private ? (
                     <LockOpen className="w-3.5 h-3.5" />
@@ -670,20 +702,25 @@ function IconBtn({
   onClick,
   title,
   danger,
+  disabled,
 }: {
   children: React.ReactNode;
   onClick: () => void;
   title: string;
   danger?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <button
+      type="button"
       title={title}
+      aria-label={title}
+      disabled={disabled}
       onClick={() => {
         haptic.tap();
         onClick();
       }}
-      className={`w-8 h-8 grid place-items-center gold-border ${
+      className={`w-8 h-8 grid place-items-center gold-border disabled:opacity-40 ${
         danger ? "text-rose-400/80 hover:text-rose-400" : "text-ivory/70 hover:text-gold"
       }`}
     >
@@ -732,6 +769,7 @@ function ProfileForm({
 
   const submit = () => {
     if (f.name.trim().length < 1) return setErr("Укажите имя");
+    if (!f.city_slug) return setErr("Выберите город");
     const ageNum = Number(f.age);
     if (!Number.isFinite(ageNum) || ageNum < 18 || ageNum > 99)
       return setErr("Возраст: число 18–99");
@@ -802,6 +840,11 @@ function ProfileForm({
           });
         }}
       >
+        {/* Imported profiles may have no city (or one not in the list yet):
+            show that honestly instead of pretending the first city is set. */}
+        {!CITIES.some((c) => c.slug === f.city_slug) && (
+          <option value={f.city_slug}>{f.city_slug || "— город не выбран —"}</option>
+        )}
         {CITIES.map((c) => (
           <option key={c.slug} value={c.slug}>
             {c.ru}
@@ -1066,13 +1109,29 @@ function PhotoManager({ profileId }: { profileId: string }) {
                 )}
               </div>
               <div className="flex-1 min-w-0 text-[11px] text-ivory/40 truncate">{ph.url}</div>
-              <IconBtn title="Выше" onClick={() => move(i, -1)}>
+              <IconBtn
+                title="Выше"
+                disabled={i === 0 || reorder.isPending}
+                onClick={() => move(i, -1)}
+              >
                 <ArrowUp className="w-3.5 h-3.5" />
               </IconBtn>
-              <IconBtn title="Ниже" onClick={() => move(i, 1)}>
+              <IconBtn
+                title="Ниже"
+                disabled={i === photos.length - 1 || reorder.isPending}
+                onClick={() => move(i, 1)}
+              >
                 <ArrowDown className="w-3.5 h-3.5" />
               </IconBtn>
-              <IconBtn title="Удалить" danger onClick={() => del.mutate(ph.id)}>
+              <IconBtn
+                title="Удалить"
+                danger
+                disabled={del.isPending}
+                onClick={() => {
+                  if (confirm(i === 0 ? "Удалить обложку анкеты?" : "Удалить это фото?"))
+                    del.mutate(ph.id);
+                }}
+              >
                 <Trash2 className="w-3.5 h-3.5" />
               </IconBtn>
             </div>
@@ -1089,7 +1148,10 @@ function PhotoManager({ profileId }: { profileId: string }) {
         <button
           onClick={() => {
             const u = url.trim();
-            if (u) add.mutate(u);
+            if (!u) return;
+            if (!/^https:\/\/\S+$/i.test(u))
+              return void toast.error("Нужна ссылка, начинающаяся с https://");
+            add.mutate(u);
           }}
           disabled={add.isPending || !url.trim()}
           className="px-3 gold-border text-gold inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.15em] disabled:opacity-50"
@@ -1098,7 +1160,7 @@ function PhotoManager({ profileId }: { profileId: string }) {
         </button>
       </div>
       <p className="text-[10px] text-ivory/40">
-        Фото по ссылке (http/https). Загрузка файлов с телефона — пересылкой поста боту.
+        Фото по ссылке (только https://). Загрузка файлов с телефона — пересылкой поста боту.
       </p>
     </div>
   );

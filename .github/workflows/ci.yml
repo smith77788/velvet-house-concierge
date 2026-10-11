@@ -8,7 +8,22 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      # Scratch Postgres for the *.db.test.ts suites (each file creates its own
+      # database next to vhc_test, see src/test-utils/fresh-db.ts).
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: pg
+          POSTGRES_DB: vhc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -23,7 +38,9 @@ jobs:
         # enforces correctness rules only until the codebase is reformatted.
         run: |
           bunx eslint . --rule 'prettier/prettier: off'
-      - name: Unit tests
+      - name: Unit and database tests
+        env:
+          TEST_DATABASE_URL: postgres://postgres:pg@localhost:5432/vhc_test
         run: bun run test
       - name: Build
         run: bun run build
@@ -31,8 +48,29 @@ jobs:
         run: |
           PORT=4173 node dist/server/index.mjs > server.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:4173/healthz >/dev/null && break; sleep 1; done
-          curl -sf http://localhost:4173/healthz
-          curl -sf -o /dev/null http://localhost:4173/
-          curl -sf -o /dev/null http://localhost:4173/contact
+          base=http://localhost:4173
+          expect() { # expect <status> <path> [<content-type substring>]
+            got=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$base$2")
+            echo "$2 -> $got"
+            case "$got" in "$1 "*"$3"*) ;; *) echo "::error::$2: expected $1 $3, got $got"; return 1 ;; esac
+          }
+          expect 200 /healthz application/json
+          expect 200 / text/html
+          expect 200 /contact text/html
+          expect 200 /profiles text/html
+          expect 200 /sitemap.xml application/xml
+          expect 200 /robots.txt text/plain
+          expect 404 /definitely-not-a-page
+          # Bodies go to variables first: with pipefail, `curl | grep -q` can fail
+          # on SIGPIPE when grep exits early.
+          sitemap=$(curl -sf "$base/sitemap.xml")
+          grep -q '<urlset' <<<"$sitemap"
+          grep -q '/profiles?lang=en' <<<"$sitemap"
+          if grep -qE '/(admin|book/|me)\b' <<<"$sitemap"; then
+            echo "::error::sitemap lists a private page"; exit 1
+          fi
+          robots=$(curl -sf "$base/robots.txt")
+          grep -q '^Sitemap: ' <<<"$robots"
+          grep -q '^Disallow: /admin' <<<"$robots"
       - if: failure()
         run: cat server.log || true
