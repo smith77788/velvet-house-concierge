@@ -60,7 +60,12 @@ export type DBLead = {
 
 const DATABASE_URL = process.env.DATABASE_URL;
 
-let _sql: ReturnType<typeof postgres> | null = null;
+// One pool per process, kept on globalThis: the bot and the pages load
+// separate copies of this module, and two pools would double the connections
+// and leave one open on shutdown.
+const pool = globalThis as typeof globalThis & {
+  __velvetHouseSql?: ReturnType<typeof postgres> | null;
+};
 let _schemaReady: Promise<void> | null = null;
 
 export function dbAvailable(): boolean {
@@ -69,8 +74,8 @@ export function dbAvailable(): boolean {
 
 export function sql() {
   if (!DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  if (!_sql) {
-    _sql = postgres(DATABASE_URL, {
+  if (!pool.__velvetHouseSql) {
+    pool.__velvetHouseSql = postgres(DATABASE_URL, {
       max: 5,
       idle_timeout: 20,
       // Railway internal Postgres requires no SSL; external needs it. Auto: on
@@ -80,13 +85,13 @@ export function sql() {
         : undefined,
     });
   }
-  return _sql;
+  return pool.__velvetHouseSql;
 }
 
 /** Close the connection pool (on shutdown), letting running queries finish. */
 export async function closeDb(): Promise<void> {
-  const s = _sql;
-  _sql = null;
+  const s = pool.__velvetHouseSql;
+  pool.__velvetHouseSql = null;
   _schemaReady = null;
   if (s) await s.end({ timeout: 5 });
 }

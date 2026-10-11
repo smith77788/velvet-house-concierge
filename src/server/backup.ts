@@ -1,0 +1,153 @@
+import { gzipSync } from "node:zlib";
+import { dbAvailable, ensureSchema, sql } from "./db";
+import { adminIds } from "./telegram-auth";
+import { reportError } from "./alerts";
+
+// Daily database backup, sent to the admins in Telegram as a file. Railway's
+// Postgres has no backups on the basic plan, so without this a broken volume
+// or a wrong DELETE would lose every profile and request for good.
+//
+// The file is gzipped JSON: every table of the public schema, parents before
+// children, so scripts/restore-backup.mjs can load it back in order. Photos
+// live on the upload volume and are not included.
+// Disable with BACKUP_TO_TELEGRAM=0.
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CHECK_EVERY_MS = 60 * 60 * 1000;
+/** Telegram bots may send files up to 50 MB. */
+const MAX_BYTES = 49 * 1024 * 1024;
+
+export type Backup = {
+  format: "velvet-house-backup";
+  version: 1;
+  createdAt: string;
+  tables: { name: string; rows: Record<string, unknown>[] }[];
+};
+
+/**
+ * Order tables so that every table comes after the tables it references
+ * (cycles and self-references are ignored; the rest keep their order).
+ */
+export function orderByDependencies(tables: string[], refs: [string, string][]): string[] {
+  const deps = new Map(tables.map((t) => [t, new Set<string>()]));
+  for (const [child, parent] of refs) {
+    if (child !== parent && deps.has(child) && deps.has(parent)) deps.get(child)!.add(parent);
+  }
+  const out: string[] = [];
+  const visiting = new Set<string>();
+  const visit = (t: string) => {
+    if (out.includes(t) || visiting.has(t)) return;
+    visiting.add(t);
+    for (const p of deps.get(t) ?? []) visit(p);
+    visiting.delete(t);
+    out.push(t);
+  };
+  [...tables].sort().forEach(visit);
+  return out;
+}
+
+export async function createBackup(): Promise<Backup> {
+  await ensureSchema();
+  const s = sql();
+  const tables = await s<{ name: string }[]>`
+    SELECT table_name AS name FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`;
+  const refs = await s<{ child: string; parent: string }[]>`
+    SELECT c.conrelid::regclass::text AS child, c.confrelid::regclass::text AS parent
+    FROM pg_constraint c
+    JOIN pg_namespace n ON n.oid = c.connamespace
+    WHERE c.contype = 'f' AND n.nspname = 'public'`;
+  const order = orderByDependencies(
+    tables.map((t) => t.name),
+    refs.map((r) => [r.child, r.parent]),
+  );
+  const out: Backup = {
+    format: "velvet-house-backup",
+    version: 1,
+    createdAt: new Date().toISOString(),
+    tables: [],
+  };
+  // One snapshot for all tables, so rows that reference each other match.
+  await s.begin("isolation level repeatable read read only", async (tx) => {
+    for (const name of order) {
+      const rows = await tx<Record<string, unknown>[]>`SELECT * FROM ${tx(name)}`;
+      out.tables.push({ name, rows: [...rows] });
+    }
+  });
+  return out;
+}
+
+async function sendToAdmins(file: Buffer, fileName: string, caption: string): Promise<void> {
+  const token = process.env.BOT_TOKEN?.trim();
+  if (!token) return;
+  for (const chatId of adminIds()) {
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    form.append("caption", caption);
+    form.append("document", new Blob([new Uint8Array(file)]), fileName);
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(120_000),
+    });
+    if (!res.ok) throw new Error(`sendDocument to ${chatId} failed: HTTP ${res.status}`);
+  }
+}
+
+/** Make a backup now and send it to the admins. */
+export async function runBackup(): Promise<void> {
+  const backup = await createBackup();
+  const file = gzipSync(JSON.stringify(backup));
+  const day = backup.createdAt.slice(0, 10);
+  const counts = backup.tables.map((t) => `${t.name}: ${t.rows.length}`).join(", ");
+  if (file.length > MAX_BYTES) {
+    throw new Error(`backup is ${Math.round(file.length / 1048576)} MB, over Telegram's limit`);
+  }
+  await sendToAdmins(
+    file,
+    `velvet-house-backup-${day}.json.gz`,
+    `Резервная копия базы за ${day}. Сохраните файл. Записей — ${counts}.`,
+  );
+  await sql()`
+    INSERT INTO backup_log (created_at, bytes) VALUES (now(), ${file.length})`;
+  console.log(`[backup] sent ${file.length} bytes to ${adminIds().length} admin(s)`);
+}
+
+async function lastBackupAt(): Promise<number> {
+  const s = sql();
+  await s`
+    CREATE TABLE IF NOT EXISTS backup_log (
+      id BIGSERIAL PRIMARY KEY,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      bytes BIGINT NOT NULL DEFAULT 0
+    )`;
+  const [row] = await s<{ at: Date | null }[]>`SELECT max(created_at) AS at FROM backup_log`;
+  return row?.at ? new Date(row.at).getTime() : 0;
+}
+
+let timer: ReturnType<typeof setInterval> | undefined;
+let running = false;
+
+async function tick(): Promise<void> {
+  if (running) return;
+  running = true;
+  try {
+    // The time of the last backup is kept in the database, so redeploys do
+    // not cause extra backups: at most one a day.
+    if (Date.now() - (await lastBackupAt()) >= DAY_MS) await runBackup();
+  } catch (e) {
+    reportError("backup", e);
+  } finally {
+    running = false;
+  }
+}
+
+/** Check hourly and send a backup when the last one is a day old. Idempotent. */
+export function startBackups(): void {
+  if (timer || process.env.BACKUP_TO_TELEGRAM === "0") return;
+  if (!dbAvailable() || !process.env.BOT_TOKEN?.trim() || adminIds().length === 0) return;
+  // First check a few minutes after boot, once the app has settled.
+  setTimeout(() => void tick(), 5 * 60 * 1000).unref();
+  timer = setInterval(() => void tick(), CHECK_EVERY_MS);
+  timer.unref();
+}
