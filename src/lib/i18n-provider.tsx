@@ -7,6 +7,9 @@ import {
   LOCALE_STORAGE_KEY,
   detectLocale,
   makeTranslator,
+  formatDate,
+  formatNumber,
+  formatTime,
   useUrlLocale,
   type I18nCtx,
 } from "./i18n";
@@ -61,11 +64,22 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
   const content = useSiteContent();
   const t = useMemo(() => makeTranslator(locale, content), [locale, content]);
+  const formatters = useMemo(
+    () => ({
+      formatNumber: (value: number, options?: Intl.NumberFormatOptions) =>
+        formatNumber(value, locale, options),
+      formatDate: (value: Parameters<typeof formatDate>[0], options?: Intl.DateTimeFormatOptions) =>
+        formatDate(value, locale, options),
+      formatTime: (value: Parameters<typeof formatTime>[0], options?: Intl.DateTimeFormatOptions) =>
+        formatTime(value, locale, options),
+    }),
+    [locale],
+  );
 
   const brand = content.brand;
   const value = useMemo<I18nCtx>(
-    () => ({ locale, dir, setLocale, t, brand }),
-    [locale, dir, setLocale, t, brand],
+    () => ({ locale, dir, setLocale, t, brand, ...formatters }),
+    [locale, dir, setLocale, t, brand, formatters],
   );
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

@@ -20,13 +20,60 @@ import { applyBrand, type SiteContent } from "./site-content";
 
 // Every LocaleCode must have a dictionary (Record enforces it at compile time).
 // Partial dictionaries fall back via LOCALE_REGISTRY[code].fallback, then to RU.
-const DICTS: Record<LocaleCode, Partial<Record<DictKey, string>>> = { ru, en, ar };
+const DICTS: Record<LocaleCode, Record<DictKey, string>> = { ru, en, ar };
+
+/** Values accepted by the locale formatters. Date-only strings stay on UTC
+ * noon so a user's time zone cannot move them to the previous day. */
+export type LocalizedDateValue = Date | number | string;
+
+function asDate(value: LocalizedDateValue): Date {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return new Date(`${value}T12:00:00Z`);
+  }
+  return value instanceof Date ? value : new Date(value);
+}
+
+/** Format a number with the separators and numbering system of the locale. */
+export function formatNumber(
+  value: number,
+  locale: LocaleCode,
+  options?: Intl.NumberFormatOptions,
+): string {
+  return new Intl.NumberFormat(LOCALE_REGISTRY[locale].dateLocale, options).format(value);
+}
+
+/** Format a date without leaking the browser's default locale or time zone. */
+export function formatDate(
+  value: LocalizedDateValue,
+  locale: LocaleCode,
+  options: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" },
+): string {
+  return new Intl.DateTimeFormat(LOCALE_REGISTRY[locale].dateLocale, options).format(asDate(value));
+}
+
+/** Format a time consistently; callers can override the time zone when needed. */
+export function formatTime(
+  value: LocalizedDateValue,
+  locale: LocaleCode,
+  options: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" },
+): string {
+  return new Intl.DateTimeFormat(LOCALE_REGISTRY[locale].dateLocale, options).format(asDate(value));
+}
+
+// Explicit aliases make call sites self-documenting when these helpers are
+// used outside React (route metadata, notifications and server-rendered copy).
+export const formatLocaleNumber = formatNumber;
+export const formatLocaleDate = formatDate;
+export const formatLocaleTime = formatTime;
 
 export type I18nCtx = {
   locale: LocaleCode;
   dir: TextDir;
   setLocale: (l: LocaleCode) => void;
   t: (key: DictKey) => string;
+  formatNumber: (value: number, options?: Intl.NumberFormatOptions) => string;
+  formatDate: (value: LocalizedDateValue, options?: Intl.DateTimeFormatOptions) => string;
+  formatTime: (value: LocalizedDateValue, options?: Intl.DateTimeFormatOptions) => string;
   /** Brand as edited by the owner in the admin (falls back to BRAND). */
   brand: SiteContent["brand"];
 };
