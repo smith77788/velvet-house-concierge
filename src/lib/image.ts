@@ -2,8 +2,14 @@
 // requested at a smaller width (`?w=480`); the server resizes once and caches.
 // Absolute URLs added from the admin panel are left untouched.
 
-/** Widths the server will produce. Keep small: each one is a file on the volume. */
-export const IMAGE_WIDTHS = [480, 960] as const;
+/**
+ * Widths the server will produce. Each one is a file on the volume, but the
+ * steps matter: a catalogue card on a 3x iPhone needs ~600 px, and without a
+ * 720 step it downloaded the 960 copy (about twice the bytes on mobile data).
+ * No larger step: a full-screen photo on a phone would jump to it and load
+ * far slower on mobile data for little visible gain.
+ */
+export const IMAGE_WIDTHS = [480, 720, 960] as const;
 export type ImageWidth = (typeof IMAGE_WIDTHS)[number];
 
 const isLocal = (url: string) => url.startsWith("/uploads/");
