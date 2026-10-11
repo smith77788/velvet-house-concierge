@@ -24,7 +24,7 @@ export type TrackedEvent = {
 
 let _ready: Promise<void> | null = null;
 
-function ensureAnalyticsSchema(): Promise<void> {
+export function ensureAnalyticsSchema(): Promise<void> {
   _ready ??= (async () => {
     await ensureSchema();
     const s = sql();

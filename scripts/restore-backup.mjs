@@ -5,7 +5,8 @@
 // BACKUP_PASSWORD is the same password the server encrypted the copy with.
 // Start the app once against the empty database first, so it creates the
 // tables, then run this. Rows that already exist (same primary key) are
-// skipped, so running it twice is harmless. Nothing is deleted.
+// skipped, so running it twice is harmless. Nothing is deleted. Id sequences
+// are moved past the restored rows, so the app can keep adding new ones.
 import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
 import { gunzipSync } from "node:zlib";
@@ -76,11 +77,30 @@ try {
         console.warn(`skip ${name}: no such table (start the app once to create it)`);
         continue;
       }
+      // Only columns the table has now: a column dropped since the backup was
+      // made must not abort the whole restore.
+      const cols = await tx`
+        SELECT column_name AS name,
+               pg_get_serial_sequence(${"public." + name}, column_name) AS seq
+        FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = ${name}`;
+      const have = new Set(cols.map((c) => c.name));
+      const keep = Object.keys(rows[0]).filter((c) => have.has(c));
+      const dropped = Object.keys(rows[0]).filter((c) => !have.has(c));
+      if (dropped.length) console.warn(`${name}: no column ${dropped.join(", ")} — skipped`);
       let added = 0;
       for (let i = 0; i < rows.length; i += 500) {
         const chunk = rows.slice(i, i + 500);
-        const res = await tx`INSERT INTO ${tx(name)} ${tx(chunk)} ON CONFLICT DO NOTHING`;
+        const res = await tx`INSERT INTO ${tx(name)} ${tx(chunk, keep)} ON CONFLICT DO NOTHING`;
         added += res.count;
+      }
+      // Restored rows carry their ids: move id sequences (BIGSERIAL) past them,
+      // or the next insert would collide with a restored row.
+      for (const { name: col, seq } of cols) {
+        if (!seq) continue;
+        await tx`
+          SELECT setval(${seq}::regclass, GREATEST(max_id, 1), max_id IS NOT NULL)
+          FROM (SELECT max(${tx(col)}) AS max_id FROM ${tx(name)}) m`;
       }
       console.log(`${name}: ${added} of ${rows.length} rows restored`);
     }

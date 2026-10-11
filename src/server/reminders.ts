@@ -18,7 +18,7 @@ const TICK_MS = 5 * 60 * 1000;
 
 let _ready: Promise<void> | null = null;
 
-function ensureReminderSchema(): Promise<void> {
+export function ensureReminderSchema(): Promise<void> {
   _ready ??= (async () => {
     await ensureSchema();
     await sql()`

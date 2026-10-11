@@ -207,7 +207,7 @@ export function extendExpiry(current: Date | null, days: number, now = new Date(
 
 let _clubSchema: Promise<void> | null = null;
 
-function ensureClubSchema(): Promise<void> {
+export function ensureClubSchema(): Promise<void> {
   if (!_clubSchema) {
     const s = sql();
     _clubSchema = (async () => {
