@@ -20,9 +20,11 @@ import {
   scopeLabel,
   accessRequestKeyboard,
   accessRequestText,
+  approveManualOrder,
   markRefunded,
   parsePayload,
   recordPayment,
+  rejectManualOrder,
   revokeAccess,
   listActiveGrants,
   takeDueReminders,
@@ -48,8 +50,8 @@ const TERMS_TEXT = [
   "2. Оплата открывает просмотр анкет закрытого каталога на выбранный срок. Это не " +
     "оплата встреч или каких-либо услуг моделей и не гарантия согласия модели на встречу. " +
     "Условия встречи согласовываются с консьержем отдельно.",
-  "3. Оплата в Telegram Stars. Срок доступа продлевается с даты окончания текущего.",
-  "4. Доступ также может выдать менеджер.",
+  "3. Оплата возможна в Telegram Stars или переводом в рублях/криптовалюте через менеджера. Срок доступа продлевается с даты окончания текущего.",
+  "4. При переводе менеджер проверяет оплату и вручную подтверждает доступ.",
   "5. Вопросы по оплате и возвратам: /paysupport.",
 ].join("\n");
 
@@ -70,7 +72,7 @@ async function clubText(userId: number | undefined): Promise<string> {
   for (const p of CLUB_PLANS) lines.push(`${p.label} — ${prices.all[p.id]} ⭐`);
   lines.push("", "<b>Один город на выбор</b>");
   for (const p of CLUB_PLANS) lines.push(`${p.label} — ${prices.city[p.id]} ⭐`);
-  lines.push("", "Оплата в Telegram Stars. Условия: /terms");
+  lines.push("", "Оплата в Telegram Stars или переводом через менеджера. Условия: /terms");
   return lines.join("\n");
 }
 
@@ -424,6 +426,66 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         .catch(() => {});
     },
   );
+
+  bot.callbackQuery(/^club:order:(approve|deny):([0-9a-f-]{36})$/, async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) {
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    }
+    const [, action, orderId] = ctx.match as RegExpMatchArray;
+    const decision =
+      action === "approve"
+        ? await approveManualOrder(orderId, ctx.from.id)
+        : await rejectManualOrder(orderId, ctx.from.id);
+    if (decision.kind === "not_found") {
+      return ctx.answerCallbackQuery({ text: "Заявка не найдена.", show_alert: true });
+    }
+    if (decision.kind !== "approved" && decision.kind !== "rejected") {
+      return ctx.answerCallbackQuery({
+        text: decision.kind === "expired" ? "Срок заявки истёк." : "Заявка уже обработана.",
+        show_alert: true,
+      });
+    }
+    const order = decision.order;
+    const base =
+      (ctx.callbackQuery.message && "text" in ctx.callbackQuery.message
+        ? ctx.callbackQuery.message.text
+        : "") || "";
+    if (decision.kind === "approved") {
+      const until = formatDate(decision.expiresAt);
+      await ctx.api
+        .sendMessage(
+          order.userId,
+          [
+            `✦ <b>Оплата подтверждена. Закрытый каталог открыт</b> (${esc(scopeLabel(order.scope))}).`,
+            `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
+          ].join("\n"),
+          {
+            parse_mode: "HTML",
+            reply_markup: opts.webAppUrl
+              ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
+              : undefined,
+          },
+        )
+        .catch((e) => console.warn("[club] manual payment user notification failed:", (e as Error).message));
+      const outcome = `✅ Оплата подтверждена · ${esc(scopeLabel(order.scope))} · до ${until}`;
+      await ctx.answerCallbackQuery({ text: "Оплата подтверждена." });
+      await ctx
+        .editMessageText(`${base}\n\n${outcome}`, { parse_mode: "HTML", reply_markup: undefined })
+        .catch(() => {});
+      return;
+    }
+    await ctx.api
+      .sendMessage(
+        order.userId,
+        "Спасибо за обращение. Менеджер не подтвердил этот перевод. Если это ошибка, напишите в поддержку.",
+      )
+      .catch((e) => console.warn("[club] manual payment rejection notification failed:", (e as Error).message));
+    const outcome = "✖ Ручная оплата отклонена менеджером";
+    await ctx.answerCallbackQuery({ text: "Заявка отклонена." });
+    await ctx
+      .editMessageText(`${base}\n\n${outcome}`, { parse_mode: "HTML", reply_markup: undefined })
+      .catch(() => {});
+  });
 
   bot.callbackQuery("club:stats", async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) {

@@ -11,7 +11,13 @@ import { CITIES, cityName } from "@/lib/cities";
 import { haptic, isTelegram, tg, useBackButton, waitForInitData } from "@/lib/telegram";
 import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
-import { createClubInvoice, getClubState, requestClubAccess } from "@/lib/club.server";
+import {
+  createClubInvoice,
+  getClubState,
+  requestClubAccess,
+  requestManualClubPayment,
+} from "@/lib/club.server";
+import type { ManualPaymentMethod } from "@/server/club";
 import { useClosedCatalog } from "@/lib/useClosedCatalog";
 import { fetchBotUsername } from "@/lib/catalog.server";
 
@@ -34,6 +40,13 @@ function PremiumPage() {
   const [inTelegram, setInTelegram] = useState(false);
   useEffect(() => setInTelegram(isTelegram()), []);
   const [busy, setBusy] = useState<string | null>(null);
+  const [manualBusy, setManualBusy] = useState<string | null>(null);
+  const [manualOrder, setManualOrder] = useState<{
+    orderId: string;
+    amount: string;
+    method: ManualPaymentMethod;
+    details: string;
+  } | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [askState, setAskState] = useState<"idle" | "busy" | "sent" | "error">("idle");
   // What the buyer unlocks: "all" cities, or one city slug.
@@ -170,6 +183,37 @@ function PremiumPage() {
       setNotice({ tone: "warn", key: "premium.error" });
     } finally {
       setBusy(null);
+    }
+  };
+
+  const requestManual = async (plan: string, method: ManualPaymentMethod) => {
+    haptic.tap();
+    setNotice(null);
+    const initData = await waitForInitData(5000);
+    if (!initData) {
+      if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+      return;
+    }
+    const key = `${method}:${plan}`;
+    setManualBusy(key);
+    try {
+      const res = await requestManualClubPayment({ data: { initData, plan, scope, method } });
+      if (!res.ok) {
+        haptic.error();
+        setNotice({
+          tone: "warn",
+          key: res.reason === "not_configured" ? "premium.manual.notConfigured" : "premium.manual.error",
+        });
+        return;
+      }
+      haptic.success();
+      setManualOrder({ orderId: res.orderId, amount: res.amount, method: res.method, details: res.details });
+      setNotice({ tone: "ok", key: "premium.manual.pending" });
+    } catch {
+      haptic.error();
+      setNotice({ tone: "warn", key: "premium.manual.error" });
+    } finally {
+      setManualBusy(null);
     }
   };
 
@@ -353,10 +397,44 @@ function PremiumPage() {
                       ? t("common.loading")
                       : t(currentGrant ? "premium.extend" : "premium.buy")}
                   </button>
+                  <div className="mt-1 border-t border-line pt-4">
+                    <p className="text-[12px] text-ink-muted mb-2">{t("premium.manual.title")}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {(["rub", "crypto"] as const).map((method) => {
+                        const amount = data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id];
+                        if (!amount) return null;
+                        const key = `${method}:${p.id}`;
+                        return (
+                          <button
+                            key={method}
+                            type="button"
+                            className="btn-secondary text-[12px] px-3 py-2"
+                            disabled={manualBusy !== null}
+                            onClick={() => void requestManual(p.id, method)}
+                          >
+                            {manualBusy === key
+                              ? t("common.loading")
+                              : `${t(method === "rub" ? "premium.manual.rub" : "premium.manual.crypto")} · ${amount}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </li>
               );
             })}
           </ul>
+
+          {manualOrder && (
+            <div className="mt-6 max-w-3xl border border-line p-5 text-[13px] text-ink-2">
+              <p className="meta text-ink-muted">{t("premium.manual.details")}</p>
+              <p className="mt-2 text-ink">
+                {t("premium.manual.order")}: <code>{manualOrder.orderId.slice(0, 8)}</code> · {manualOrder.amount}
+              </p>
+              <p className="mt-3 whitespace-pre-wrap leading-relaxed">{manualOrder.details}</p>
+              <p className="mt-3 text-ink-muted">{t("premium.manual.sendProof")}</p>
+            </div>
+          )}
 
           <ul className="mt-8 max-w-3xl grid sm:grid-cols-2 gap-x-8 gap-y-3 text-[0.9375rem] text-ink-2">
             {(

@@ -349,5 +349,16 @@ export const SETTING_KEYS = [
   "auto_publish", // "1" publish forwarded profiles immediately, "0" save as draft
   "source_channel", // if set, bot accepts profile forwards only from this channel
   "info_channel", // public channel where newly published profiles are announced
+  // Manager-confirmed payment methods for the paid private catalogue.
+  "club_payment_rub_details",
+  "club_payment_crypto_details",
+  "club_price_rub_all_month",
+  "club_price_rub_all_year",
+  "club_price_rub_city_month",
+  "club_price_rub_city_year",
+  "club_price_crypto_all_month",
+  "club_price_crypto_all_year",
+  "club_price_crypto_city_month",
+  "club_price_crypto_city_year",
   ...BRAND_KEYS, // brand name and taglines shown across the site
 ] as const;

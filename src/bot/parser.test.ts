@@ -132,6 +132,28 @@ describe("parseProfileCaption", () => {
     expect(profile.travelAvailable).toBe(true);
   });
 
+  test("parses several labelled fields from one markdown-formatted line", () => {
+    const { profile, errors } = parse(
+      "**Name:** Alina | **Age:** 24 y.o. | **City:** Dubai | **Height:** 1.72 m",
+    );
+    expect(errors).toEqual([]);
+    expect(profile.name).toBe("Alina");
+    expect(profile.age).toBe(24);
+    expect(profile.citySlug).toBe("dubai");
+    expect(profile.heightCm).toBe(172);
+  });
+
+  test("splits comma-separated labelled fields without breaking list values", () => {
+    const { profile, errors } = parse(
+      "Имя: Alina, Возраст 25 года, Город: Москва, Рост: 175 см, Языки: English | Arabic",
+    );
+    expect(errors).toEqual([]);
+    expect(profile.age).toBe(25);
+    expect(profile.citySlug).toBe("moscow");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Английский", "Арабский"]);
+  });
+
   test.each([
     ["SPB", "saint-petersburg"],
     ["LED", "saint-petersburg"],

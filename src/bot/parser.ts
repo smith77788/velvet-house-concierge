@@ -206,14 +206,20 @@ export function toLanguages(raw: string): string[] {
 
 /** Remove contacts, links, hashtags and the leading bullets/emoji of a line. */
 function cleanLine(line: string): string {
-  return stripEmoji(line)
-    .replace(/https?:\/\/\S+|t\.me\/\S+|www\.\S+/gi, " ")
-    .replace(/(^|\s)@[\w\d_]{3,}/g, " ")
-    .replace(/(^|\s)#[\p{L}\d_]+/gu, " ")
-    .replace(/\+?\d[\d\s()-]{8,}\d/g, " ")
-    .replace(/^[\s\-–—•·*>|_~]+/, "")
-    .replace(/[ \t]+/g, " ")
-    .trim();
+  return (
+    stripEmoji(line)
+      // Channel managers often copy captions from Markdown templates. The
+      // markup is presentation only and must not become part of a field label.
+      .replace(/\u200B|\u200C|\u200D|\uFEFF/g, "")
+      .replace(/[*_`~]/g, "")
+      .replace(/https?:\/\/\S+|t\.me\/\S+|www\.\S+/gi, " ")
+      .replace(/(^|\s)@[\w\d_]{3,}/g, " ")
+      .replace(/(^|\s)#[\p{L}\d_]+/gu, " ")
+      .replace(/\+?\d[\d\s()-]{8,}\d/g, " ")
+      .replace(/^[\s\-–—•·*>|_~]+/, "")
+      .replace(/[ \t]+/g, " ")
+      .trim()
+  );
 }
 
 const PRICE_RE =
@@ -247,7 +253,7 @@ function keyForLabel(raw: string): string | undefined {
   return KEY_ALIASES[label];
 }
 
-function parseFieldLine(line: string): { key: string; value: string } | null {
+function parseSingleFieldLine(line: string): { key: string; value: string } | null {
   // Accept the common forms `Age: 24`, `Age — 24`, `Age = 24`, `Age | 24`
   // and the compact `Age 24`. The key is still checked against the allow-list,
   // so ordinary prose is never swallowed as a field by accident.
@@ -256,6 +262,33 @@ function parseFieldLine(line: string): { key: string; value: string } | null {
   if (!compact) return null;
   const key = keyForLabel(compact[1]);
   return key ? { key, value: compact[2].trim() } : null;
+}
+
+const FIELD_LABEL_PATTERN = Object.keys(KEY_ALIASES)
+  .sort((a, b) => b.length - a.length)
+  .map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"))
+  .join("|");
+
+const INLINE_FIELD_SPLIT_RE = new RegExp(
+  String.raw`\s*(?:[|;](?=\s*(?:${FIELD_LABEL_PATTERN})\s*(?::|：|=|[-–—]|\s))|,(?=\s*(?:${FIELD_LABEL_PATTERN})\s*(?::|：|=|[-–—]|\s)))\s*`,
+  "iu",
+);
+
+/**
+ * Parse both a normal field line and compact templates such as
+ * `Name: Alina | Age: 24 | City: Dubai` or `Возраст 24 года, Город Москва`.
+ * A separator is considered a field boundary only when the next segment is
+ * also a known label, so values like `Languages: English | French` remain a
+ * single list value.
+ */
+function parseFieldLine(line: string): { key: string; value: string }[] {
+  const chunks = line.split(INLINE_FIELD_SPLIT_RE).filter(Boolean);
+  if (chunks.length > 1) {
+    const parsed = chunks.map(parseSingleFieldLine);
+    if (parsed.every((part): part is { key: string; value: string } => !!part)) return parsed;
+  }
+  const single = parseSingleFieldLine(line);
+  return single ? [single] : [];
 }
 
 function ageFromValue(raw: string): string {
@@ -317,20 +350,21 @@ export function parseProfileCaption(caption: string): ParsedProfile {
     }
 
     const labelled = parseFieldLine(line);
-    if (labelled) {
-      const { key } = labelled;
-      const value = labelled.value.trim();
-      if (key === "_skip") continue;
-      if (key === "bio") {
-        bioLines = value ? [value] : [];
-        continue;
+    if (labelled.length) {
+      for (const { key, value: rawValue } of labelled) {
+        const value = rawValue.trim();
+        if (key === "_skip") continue;
+        if (key === "bio") {
+          bioLines = value ? [value] : [];
+          continue;
+        }
+        if (key === "age") fields[key] = ageFromValue(value) || value;
+        else if (key === "height") {
+          fields[key] = heightFromValue(value);
+          const tail = heightTail(value);
+          if (!fields.languages && detectLanguages(tail).length) fields.languages = tail;
+        } else fields[key] = value;
       }
-      if (key === "age") fields[key] = ageFromValue(value) || value;
-      else if (key === "height") {
-        fields[key] = heightFromValue(value);
-        const tail = heightTail(value);
-        if (!fields.languages && detectLanguages(tail).length) fields.languages = tail;
-      } else fields[key] = value;
       continue;
     }
     // A 📍 pin marks the location line, even for a city we do not serve.

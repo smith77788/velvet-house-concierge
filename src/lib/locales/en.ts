@@ -343,7 +343,16 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.profilesShort": "prof.",
   "premium.badge": "Private catalogue",
   "premium.terms":
-    "18+ only. Payment unlocks viewing of private catalogue profiles for the chosen period and is not payment for meetings or any services of the models. Meeting terms are agreed with the concierge separately. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
+    "18+ only. Payment in Stars or by RUB/crypto transfer unlocks viewing of private catalogue profiles for the chosen period and is not payment for meetings or any model services. A manager manually verifies transfers. Meeting terms are agreed with the concierge separately. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
+  "premium.manual.title": "Pay through a manager",
+  "premium.manual.rub": "Roubles",
+  "premium.manual.crypto": "Crypto",
+  "premium.manual.pending": "Your request was created. Transfer the amount using the details and send the receipt or transaction hash to the manager in the bot.",
+  "premium.manual.details": "Payment details",
+  "premium.manual.order": "Order",
+  "premium.manual.sendProof": "After the transfer, send the receipt or transaction hash to the manager. Access opens after verification.",
+  "premium.manual.error": "Could not create the payment request. Please try again later.",
+  "premium.manual.notConfigured": "This payment method is not configured yet.",
   // favourites & sharing
   "fav.add": "Save profile",
   "fav.remove": "Remove from saved",

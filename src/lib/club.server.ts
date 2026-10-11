@@ -2,23 +2,29 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
 import { dbAvailable, listPhotosFor, listPrivateProfiles } from "@/server/db";
-import { allowSubmission, notifyAdmins } from "@/server/inquiry";
+import { allowSubmission, escapeHtml, notifyAdmins } from "@/server/inquiry";
 import {
   ALL_CITIES,
   CLUB_PLANS,
   canView,
   clubPrices,
+  createManualOrder,
   createClubInvoiceLink,
   getAccess,
   getPlan,
   isValidScope,
   priceFor,
+  manualClubOptions,
+  manualOrderKeyboard,
   signedUploadUrl,
+  scopeLabel,
   accessRequestKeyboard,
   accessRequestText,
   type AccessGrant,
   type ClubPlanId,
   type ClubPrices,
+  type ManualClubOptions,
+  type ManualPaymentMethod,
 } from "@/server/club";
 import { mapProfile } from "./catalog.server";
 import type { ProfileRow } from "./profiles";
@@ -27,6 +33,8 @@ export type ClubState = {
   plans: { id: ClubPlanId; days: number }[];
   /** Stars per plan: for all cities, and for any single city. */
   prices: ClubPrices;
+  /** Manager-confirmed payment prices for RUB and crypto. */
+  manual: ManualClubOptions;
   /** False when payments can't be taken (no DB or no bot token on the server). */
   available: boolean;
   /** The verified Telegram user's active access ("all" or city slugs). */
@@ -48,6 +56,7 @@ export const getClubState = createServerFn({ method: "POST" })
   .validator((d: unknown) => authInput.parse(d))
   .handler(async ({ data }): Promise<ClubState> => {
     const prices = await clubPrices();
+    const manual = await manualClubOptions();
     const user = data.initData ? verifyInitData(data.initData) : null;
     let access: AccessGrant[] = [];
     if (user && dbAvailable()) {
@@ -60,6 +69,7 @@ export const getClubState = createServerFn({ method: "POST" })
     return {
       plans: CLUB_PLANS.map((p) => ({ id: p.id, days: p.days })),
       prices,
+      manual,
       available: paymentsConfigured(),
       access,
     };
@@ -86,6 +96,54 @@ export const createClubInvoice = createServerFn({ method: "POST" })
       return { ok: true, link: await createClubInvoiceLink(plan, data.scope, user.id, stars) };
     } catch (e) {
       console.error("[club] createInvoiceLink failed:", e);
+      return { ok: false, reason: "failed" };
+    }
+  });
+
+export type ManualClubOrderResult =
+  | { ok: true; orderId: string; amount: string; method: ManualPaymentMethod; details: string }
+  | { ok: false; reason: "unauthorized" | "unavailable" | "bad_plan" | "not_configured" | "failed" };
+
+/** Create a manager-confirmed RUB/crypto order using prices and requisites from admin settings. */
+export const requestManualClubPayment = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    authInput
+      .extend({ plan: z.string().max(16), scope: scopeField, method: z.enum(["rub", "crypto"]) })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<ManualClubOrderResult> => {
+    const user = verifyInitData(data.initData);
+    if (!user) return { ok: false, reason: "unauthorized" };
+    if (!paymentsConfigured()) return { ok: false, reason: "unavailable" };
+    const plan = getPlan(data.plan);
+    if (!plan) return { ok: false, reason: "bad_plan" };
+    try {
+      const order = await createManualOrder({
+        userId: user.id,
+        username: user.username ?? null,
+        plan,
+        scope: data.scope,
+        method: data.method,
+      });
+      if (!order) return { ok: false, reason: "not_configured" };
+      const methodLabel = data.method === "rub" ? "Рубли" : "Криптовалюта";
+      const sent = await notifyAdmins(
+        [
+          "💳 <b>Новая заявка на ручную оплату</b>",
+          `От: ${user.username ? "@" + escapeHtml(user.username) : escapeHtml(user.first_name || "гость")} (<code>${user.id}</code>)`,
+          `Способ: <b>${methodLabel}</b> · ${escapeHtml(order.amount)}`,
+          `Доступ: ${escapeHtml(scopeLabel(order.scope))} · ${escapeHtml(order.plan.label)}`,
+          `Заявка: <code>${escapeHtml(order.id)}</code>`,
+          "",
+          "После проверки перевода нажмите «Подтвердить оплату». Кнопка выдаёт доступ один раз.",
+        ].join("\n"),
+        manualOrderKeyboard(order.id),
+      );
+      return sent > 0
+        ? { ok: true, orderId: order.id, amount: order.amount, method: order.method, details: order.details }
+        : { ok: false, reason: "failed" };
+    } catch (e) {
+      console.error("[club] manual payment order failed:", e);
       return { ok: false, reason: "failed" };
     }
   });

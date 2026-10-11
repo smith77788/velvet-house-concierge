@@ -50,6 +50,44 @@ export const CLUB_PRICE_KEYS = [
   "club_price_city_year",
 ];
 
+export const MANUAL_PAYMENT_METHODS = ["rub", "crypto"] as const;
+export type ManualPaymentMethod = (typeof MANUAL_PAYMENT_METHODS)[number];
+
+export type ManualClubOptions = {
+  [method in ManualPaymentMethod]: Record<"all" | "city", Record<ClubPlanId, string | null>>;
+};
+
+const manualPriceKey = (method: ManualPaymentMethod, plan: ClubPlan, scope: AccessScope) =>
+  `club_price_${method}_${scope === ALL_CITIES ? "all" : "city"}_${plan.id}`;
+
+const manualDetailsKey = (method: ManualPaymentMethod) => `club_payment_${method}_details`;
+
+function validManualAmount(raw: string | undefined): string | null {
+  const value = raw?.trim() ?? "";
+  return value.length <= 80 &&
+    /\d/.test(value) &&
+    /^[\d\s.,]+(?:\s*[A-Za-zА-Яа-яЁё₽$€]{1,12})?$/.test(value)
+    ? value
+    : null;
+}
+
+export function manualClubAmount(
+  method: ManualPaymentMethod,
+  plan: ClubPlan,
+  scope: AccessScope,
+  settings: Record<string, string> = {},
+): string | null {
+  return validManualAmount(settings[manualPriceKey(method, plan, scope)]);
+}
+
+export function manualClubDetails(
+  method: ManualPaymentMethod,
+  settings: Record<string, string> = {},
+): string | null {
+  const value = settings[manualDetailsKey(method)]?.trim() ?? "";
+  return value.length > 0 && value.length <= 4000 ? value : null;
+}
+
 const priceKey = (plan: ClubPlan, scope: AccessScope) =>
   scope === ALL_CITIES ? `club_price_${plan.id}` : `club_price_city_${plan.id}`;
 
@@ -100,6 +138,34 @@ export async function clubPrices(): Promise<ClubPrices> {
       number
     >;
   return { all: row(ALL_CITIES), city: row(CITIES[0].slug) };
+}
+
+/** Amounts configured for manager-confirmed RUB/crypto payments. */
+export async function manualClubOptions(): Promise<ManualClubOptions> {
+  let settings: Record<string, string> = {};
+  if (dbAvailable()) {
+    try {
+      settings = await getSettings();
+    } catch (e) {
+      console.error("[club] getSettings failed, manual payment options unavailable:", e);
+    }
+  }
+  return Object.fromEntries(
+    MANUAL_PAYMENT_METHODS.map((method) => [
+      method,
+        Object.fromEntries(
+          ([ALL_CITIES, "city"] as const).map((scope) => [
+            scope,
+            Object.fromEntries(
+              CLUB_PLANS.map((plan) => [
+                plan.id,
+                manualClubAmount(method, plan, scope, settings),
+              ]),
+            ),
+          ]),
+        ),
+    ]),
+  ) as ManualClubOptions;
 }
 
 export const priceFor = (prices: ClubPrices, plan: ClubPlan, scope: AccessScope) =>
@@ -174,6 +240,25 @@ function ensureClubSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
+      await s`
+        CREATE TABLE IF NOT EXISTS club_manual_orders (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          tg_user_id BIGINT NOT NULL,
+          tg_username TEXT,
+          plan TEXT NOT NULL,
+          scope TEXT NOT NULL,
+          method TEXT NOT NULL,
+          amount TEXT NOT NULL,
+          details TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          approved_by BIGINT,
+          expires_at TIMESTAMPTZ NOT NULL DEFAULT (now() + interval '24 hours'),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_manual_orders_user ON club_manual_orders(tg_user_id, created_at DESC)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_manual_orders_status ON club_manual_orders(status, created_at DESC)`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_before_expires_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_after_expires_at TIMESTAMPTZ`;
@@ -198,6 +283,158 @@ function ensureClubSchema(): Promise<void> {
 }
 
 export type AccessGrant = { scope: AccessScope; expiresAt: string };
+
+export type ManualOrderStatus = "pending" | "paid" | "rejected" | "expired";
+
+export type ClubManualOrder = {
+  id: string;
+  userId: number;
+  username: string | null;
+  plan: ClubPlan;
+  scope: AccessScope;
+  method: ManualPaymentMethod;
+  amount: string;
+  details: string;
+  status: ManualOrderStatus;
+  expiresAt: string;
+};
+
+type ManualOrderRow = {
+  id: string;
+  tg_user_id: number;
+  tg_username: string | null;
+  plan: string;
+  scope: string;
+  method: string;
+  amount: string;
+  details: string;
+  status: ManualOrderStatus;
+  expires_at: Date;
+};
+
+function mapManualOrder(row: ManualOrderRow): ClubManualOrder | null {
+  const plan = getPlan(row.plan);
+  if (!plan || !MANUAL_PAYMENT_METHODS.includes(row.method as ManualPaymentMethod)) return null;
+  return {
+    id: row.id,
+    userId: Number(row.tg_user_id),
+    username: row.tg_username,
+    plan,
+    scope: row.scope,
+    method: row.method as ManualPaymentMethod,
+    amount: row.amount,
+    details: row.details,
+    status: row.status,
+    expiresAt: new Date(row.expires_at).toISOString(),
+  };
+}
+
+export function manualOrderKeyboard(orderId: string) {
+  return {
+    inline_keyboard: [
+      [
+        { text: "✅ Подтвердить оплату", callback_data: `club:order:approve:${orderId}` },
+        { text: "✖ Отклонить", callback_data: `club:order:deny:${orderId}` },
+      ],
+    ],
+  };
+}
+
+export async function createManualOrder(input: {
+  userId: number;
+  username?: string | null;
+  plan: ClubPlan;
+  scope: AccessScope;
+  method: ManualPaymentMethod;
+}): Promise<ClubManualOrder | null> {
+  await ensureClubSchema();
+  const settings = dbAvailable() ? await getSettings() : {};
+  const amount = manualClubAmount(input.method, input.plan, input.scope, settings);
+  const details = manualClubDetails(input.method, settings);
+  if (!amount || !details) return null;
+  const s = sql();
+  const [existing] = await s<ManualOrderRow[]>`
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at
+    FROM club_manual_orders
+    WHERE tg_user_id = ${input.userId} AND plan = ${input.plan.id} AND scope = ${input.scope}
+      AND method = ${input.method} AND status = 'pending' AND expires_at > now()
+    ORDER BY created_at DESC LIMIT 1`;
+  if (existing) return mapManualOrder(existing);
+  const [row] = await s<ManualOrderRow[]>`
+    INSERT INTO club_manual_orders ${s({
+      tg_user_id: input.userId,
+      tg_username: input.username ?? null,
+      plan: input.plan.id,
+      scope: input.scope,
+      method: input.method,
+      amount,
+      details,
+    })}
+    RETURNING id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at`;
+  return row ? mapManualOrder(row) : null;
+}
+
+export type ManualOrderDecision =
+  | { kind: "not_found" | "already_done" | "expired" }
+  | { kind: "rejected"; order: ClubManualOrder }
+  | { kind: "approved"; order: ClubManualOrder; expiresAt: Date };
+
+export async function approveManualOrder(
+  orderId: string,
+  adminId: number,
+): Promise<ManualOrderDecision> {
+  await ensureClubSchema();
+  return await sql().begin(async (tx) => {
+    const [row] = await tx<ManualOrderRow[]>`
+      SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at
+      FROM club_manual_orders WHERE id = ${orderId} FOR UPDATE`;
+    if (!row) return { kind: "not_found" };
+    if (row.status !== "pending") return { kind: "already_done" };
+    if (new Date(row.expires_at).getTime() <= Date.now()) {
+      await tx`UPDATE club_manual_orders SET status = 'expired', updated_at = now() WHERE id = ${orderId}`;
+      return { kind: "expired" };
+    }
+    const plan = getPlan(row.plan);
+    if (!plan) return { kind: "already_done" };
+    const expiresAt = await extendAccess(
+      tx,
+      Number(row.tg_user_id),
+      row.scope,
+      plan.days,
+      row.tg_username,
+    );
+    await tx`
+      UPDATE club_manual_orders SET status = 'paid', approved_by = ${adminId}, updated_at = now()
+      WHERE id = ${orderId}`;
+    const order = mapManualOrder(row);
+    return order
+      ? { kind: "approved", order: { ...order, status: "paid" }, expiresAt }
+      : { kind: "already_done" };
+  });
+}
+
+export async function rejectManualOrder(
+  orderId: string,
+  adminId: number,
+): Promise<ManualOrderDecision> {
+  await ensureClubSchema();
+  return await sql().begin(async (tx) => {
+    const [row] = await tx<ManualOrderRow[]>`
+      SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at
+      FROM club_manual_orders WHERE id = ${orderId} FOR UPDATE`;
+    if (!row) return { kind: "not_found" };
+    if (row.status !== "pending") return { kind: "already_done" };
+    if (new Date(row.expires_at).getTime() <= Date.now()) {
+      await tx`UPDATE club_manual_orders SET status = 'expired', updated_at = now() WHERE id = ${orderId}`;
+      return { kind: "expired" };
+    }
+    await tx`
+      UPDATE club_manual_orders SET status = 'rejected', approved_by = ${adminId}, updated_at = now()
+      WHERE id = ${orderId}`;
+    const order = mapManualOrder(row);
+    return order ? { kind: "rejected", order: { ...order, status: "rejected" } } : { kind: "already_done" };
+  });
+}
 
 /** Scopes the user can view right now (unexpired), longest first. */
 export async function getAccess(userId: number): Promise<AccessGrant[]> {

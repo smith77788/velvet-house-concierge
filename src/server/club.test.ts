@@ -7,6 +7,8 @@ import {
   extendExpiry,
   getPlan,
   invoiceTitle,
+  manualClubAmount,
+  manualClubDetails,
   parsePayload,
   planPrice,
 } from "./club";
@@ -78,6 +80,28 @@ describe("planPrice", () => {
       expect(planPrice(p)).toBeGreaterThan(0);
       expect(planPrice(p, {}, "dubai")).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("manual payment settings", () => {
+  it("reads separate RUB and crypto prices for all cities and one city", () => {
+    const settings = {
+      club_price_rub_all_month: "12 000 ₽",
+      club_price_crypto_city_month: "120 USDT",
+      club_payment_rub_details: "СБП: +7 900 000-00-00",
+    };
+    expect(manualClubAmount("rub", month, "all", settings)).toBe("12 000 ₽");
+    expect(manualClubAmount("crypto", month, "moscow", settings)).toBe("120 USDT");
+    expect(manualClubAmount("rub", month, "moscow", settings)).toBeNull();
+    expect(manualClubDetails("rub", settings)).toBe("СБП: +7 900 000-00-00");
+    expect(manualClubDetails("crypto", settings)).toBeNull();
+  });
+
+  it("rejects malformed amounts and oversized requisites", () => {
+    expect(manualClubAmount("rub", month, "all", { club_price_rub_all_month: "free" })).toBeNull();
+    expect(
+      manualClubDetails("rub", { club_payment_rub_details: "x".repeat(4001) }),
+    ).toBeNull();
   });
 });
 
