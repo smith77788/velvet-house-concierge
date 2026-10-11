@@ -472,8 +472,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       );
       return;
     }
+    let res: Awaited<ReturnType<typeof recordPayment>>;
     try {
-      const res = await recordPayment({
+      res = await recordPayment({
         userId: from.id,
         username: from.username ?? null,
         plan: payload.plan,
@@ -481,8 +482,22 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         stars: sp.total_amount,
         chargeId: sp.telegram_payment_charge_id,
       });
-      if (res.duplicate) return;
-      const until = res.expiresAt ? formatDate(res.expiresAt) : "—";
+    } catch (e) {
+      // The money is taken: never stay silent. Admins get the charge id to fix it by hand.
+      console.error("[club] recordPayment failed:", e);
+      recordBotError(e);
+      await notifyAdmins(
+        `❗️ Оплата закрытого каталога получена, но НЕ сохранена. Пользователь <code>${from.id}</code>, ` +
+          `${sp.total_amount} ⭐, код <code>${esc(sp.telegram_payment_charge_id)}</code>. ` +
+          "Проверьте БД; при необходимости верните оплату командой /refund.",
+      );
+      await ctx.reply("Оплата получена. Менеджер откроет доступ лично в ближайшее время.");
+      return;
+    }
+
+    if (res.duplicate) return;
+    const until = res.expiresAt ? formatDate(res.expiresAt) : "—";
+    try {
       await ctx.reply(
         [
           `✦ <b>Закрытый каталог RASPUTIN открыт</b> (${esc(scopeLabel(payload.scope))}).`,
@@ -495,6 +510,16 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
             : undefined,
         },
       );
+    } catch (e) {
+      console.error("[club] payment confirmation message failed:", e);
+      recordBotError(e);
+      await notifyAdmins(
+        `⚠️ Оплата сохранена, но подтверждение не доставлено пользователю <code>${from.id}</code>. ` +
+          `Код оплаты: <code>${esc(sp.telegram_payment_charge_id)}</code>.`,
+      );
+    }
+
+    try {
       await notifyAdmins(
         [
           "🔒 <b>Новая оплата закрытого каталога</b>",
@@ -505,15 +530,8 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         ].join("\n"),
       );
     } catch (e) {
-      // The money is taken: never stay silent. Admins get the charge id to fix it by hand.
-      console.error("[club] recordPayment failed:", e);
+      console.error("[club] payment admin notification failed:", e);
       recordBotError(e);
-      await notifyAdmins(
-        `❗️ Оплата закрытого каталога получена, но НЕ сохранена. Пользователь <code>${from.id}</code>, ` +
-          `${sp.total_amount} ⭐, код <code>${esc(sp.telegram_payment_charge_id)}</code>. ` +
-          "Проверьте БД; при необходимости верните оплату командой /refund.",
-      );
-      await ctx.reply("Оплата получена. Менеджер откроет доступ лично в ближайшее время.");
     }
   });
 
