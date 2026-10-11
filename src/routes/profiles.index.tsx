@@ -10,6 +10,12 @@ import { useI18n } from "@/lib/i18n";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { haptic } from "@/lib/telegram";
 import { useFavorites } from "@/lib/favorites";
+import {
+  hasRecommendationSignals,
+  rankProfiles,
+  type RecommendationContext,
+} from "@/lib/recommendations";
+import { useMemberProfile } from "@/lib/useMemberProfile";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
@@ -58,6 +64,7 @@ function ProfilesPage() {
   const [availability, setAvailability] = useState("all");
   const [travel, setTravel] = useState(false);
   const [favOnly, setFavOnly] = useState(false);
+  const [sortMode, setSortMode] = useState<"catalog" | "recommended">("catalog");
   const favorites = useFavorites();
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -71,10 +78,47 @@ function ProfilesPage() {
   };
 
   const { profiles: all, isLoading, isError, refetch } = useCatalog();
+  const member = useMemberProfile();
+  const signedMember = member.data?.signedIn ? member.data : undefined;
+  const favoriteProfiles = useMemo(
+    () =>
+      all.filter((profile) =>
+        [...favorites.ids, ...(signedMember?.client.favorites ?? [])].includes(profile.id),
+      ),
+    [all, favorites.ids, signedMember?.client.favorites],
+  );
+  const recommendationContext = useMemo<RecommendationContext>(
+    () => ({
+      city: signedMember?.client.city,
+      locale: signedMember?.client.locale ?? locale,
+      about: signedMember?.client.about,
+      favoriteProfiles,
+      history: signedMember?.leads.map((lead) => ({
+        profileName: lead.profile_name,
+        city: lead.city,
+      })),
+    }),
+    [favoriteProfiles, locale, signedMember?.client, signedMember?.leads],
+  );
+  const canRecommend = hasRecommendationSignals(recommendationContext);
   const profiles = useMemo(() => {
     const list = filterProfiles(all, { search, city, language, availability, travel });
-    return favOnly ? list.filter((p) => favorites.ids.includes(p.id)) : list;
-  }, [all, search, city, language, availability, travel, favOnly, favorites.ids]);
+    const visible = favOnly ? list.filter((p) => favorites.ids.includes(p.id)) : list;
+    if (!canRecommend || sortMode !== "recommended") return visible;
+    return rankProfiles(visible, recommendationContext).map((item) => item.profile);
+  }, [
+    all,
+    search,
+    city,
+    language,
+    availability,
+    travel,
+    favOnly,
+    favorites.ids,
+    canRecommend,
+    sortMode,
+    recommendationContext,
+  ]);
 
   const reset = () => {
     haptic.select();
@@ -296,6 +340,43 @@ function ProfilesPage() {
             </button>
           )}
         </div>
+
+        {canRecommend && (
+          <div
+            className="mb-6 flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label={t("catalog.sort.label")}
+          >
+            <span className="meta text-ink-muted me-1">{t("catalog.sort.label")}</span>
+            <button
+              type="button"
+              aria-pressed={sortMode === "recommended"}
+              onClick={() => {
+                haptic.select();
+                setSortMode("recommended");
+              }}
+              className="chip [--chip-h:2.5rem]"
+            >
+              {t("catalog.sort.recommended")}
+            </button>
+            <button
+              type="button"
+              aria-pressed={sortMode === "catalog"}
+              onClick={() => {
+                haptic.select();
+                setSortMode("catalog");
+              }}
+              className="chip [--chip-h:2.5rem]"
+            >
+              {t("catalog.sort.catalog")}
+            </button>
+          </div>
+        )}
+        {canRecommend && sortMode === "recommended" && (
+          <p className="mb-8 max-w-2xl text-[13px] leading-relaxed text-ink-muted">
+            {t("catalog.sort.note")}
+          </p>
+        )}
 
         {loading ? (
           <div

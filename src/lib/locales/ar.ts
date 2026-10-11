@@ -104,6 +104,11 @@ export const ar: Partial<Record<DictKey, string>> = {
   "catalog.filter.lang": "أي لغة",
   "catalog.filter.avail": "أي حالة",
   "catalog.filters": "الفلاتر",
+  "catalog.sort.label": "الترتيب",
+  "catalog.sort.recommended": "مقترح لك",
+  "catalog.sort.catalog": "ترتيب الكتالوج",
+  "catalog.sort.note":
+    "يُرتب حسب مدينتك ولغتك والملفات المحفوظة والطلبات السابقة والتوفر الحالي. بياناتك فقط — بلا خدمات خارجية.",
   "catalog.empty.title": "لا توجد نتائج",
   "catalog.empty.lede": "عدّل الفلاتر أو تواصل مع الكونسيرج وسنساعدك بشكل فردي.",
   "catalog.placeholder.note": "يضيف المالك الملفات والصور. البطاقات المعروضة هنا للتوضيح فقط.",

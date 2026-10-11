@@ -21,6 +21,13 @@ import { SEO_COPY } from "@/lib/locales/seo";
 import { FavoriteButton } from "@/components/site/ProfileActions";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { photoSrc, photoSrcSet } from "@/lib/image";
+import { useFavorites } from "@/lib/favorites";
+import {
+  hasRecommendationSignals,
+  rankProfiles,
+  type RecommendationContext,
+} from "@/lib/recommendations";
+import { useMemberProfile } from "@/lib/useMemberProfile";
 
 export const Route = createFileRoute("/")({
   head: ({ match }) => seo({ ...SEO_COPY.home, path: "/", locale: localeFromSearch(match.search) }),
@@ -79,11 +86,40 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
 function HomePage() {
   const { t, locale, brand } = useI18n();
   const { profiles, isLoading, isError, refetch } = useCatalog();
+  const favorites = useFavorites();
+  const member = useMemberProfile();
   const user = tg()?.initDataUnsafe.user;
+  const signedMember = member.data?.signedIn ? member.data : undefined;
+  const favoriteProfiles = useMemo(
+    () =>
+      profiles.filter((profile) =>
+        [...favorites.ids, ...(signedMember?.client.favorites ?? [])].includes(profile.id),
+      ),
+    [favorites.ids, profiles, signedMember?.client.favorites],
+  );
+  const recommendationContext = useMemo<RecommendationContext>(
+    () => ({
+      city: signedMember?.client.city,
+      locale: signedMember?.client.locale ?? locale,
+      about: signedMember?.client.about,
+      favoriteProfiles,
+      history: signedMember?.leads.map((lead) => ({
+        profileName: lead.profile_name,
+        city: lead.city,
+      })),
+    }),
+    [favoriteProfiles, locale, signedMember?.client, signedMember?.leads],
+  );
+  const personalized = hasRecommendationSignals(recommendationContext);
   const featured = useMemo(() => {
+    if (personalized) {
+      return rankProfiles(profiles, recommendationContext)
+        .slice(0, 6)
+        .map((item) => item.profile);
+    }
     const result = filterProfiles(profiles, { featuredOnly: true, limit: 6 });
     return result.length ? result : filterProfiles(profiles, { limit: 6 });
-  }, [profiles]);
+  }, [profiles, personalized, recommendationContext]);
   const cities = CITIES.filter((city) =>
     profiles.some((profile) => profile.citySlug === city.slug),
   ).slice(0, 4);

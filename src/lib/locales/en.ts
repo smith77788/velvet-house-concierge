@@ -105,6 +105,11 @@ export const en: Partial<Record<DictKey, string>> = {
   "catalog.filter.lang": "Any language",
   "catalog.filter.avail": "Any status",
   "catalog.filters": "Filters",
+  "catalog.sort.label": "Sort",
+  "catalog.sort.recommended": "For you",
+  "catalog.sort.catalog": "Catalogue order",
+  "catalog.sort.note":
+    "Ordered using your city, language, saved profiles, past requests and current availability. Your data only — no external services.",
   "catalog.empty.title": "Nothing found",
   "catalog.empty.lede":
     "Adjust the filters or contact the concierge — we'll help you individually.",

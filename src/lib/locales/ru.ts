@@ -109,6 +109,11 @@ export const ru = {
   "catalog.filter.lang": "Любой язык",
   "catalog.filter.avail": "Любой статус",
   "catalog.filters": "Фильтры",
+  "catalog.sort.label": "Порядок",
+  "catalog.sort.recommended": "Для вас",
+  "catalog.sort.catalog": "В каталоге",
+  "catalog.sort.note":
+    "Порядок рассчитан по вашему городу, языку, сохранённым анкетам, прошлым запросам и актуальной доступности. Только ваши данные — без внешних сервисов.",
   "catalog.empty.title": "Ничего не найдено",
   "catalog.empty.lede": "Измените фильтры или свяжитесь с консьержем — подберём индивидуально.",
   "catalog.placeholder.note":
