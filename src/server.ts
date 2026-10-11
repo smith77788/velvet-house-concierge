@@ -7,6 +7,7 @@ import { startBot } from "./bot";
 import { getBotStatus } from "./bot/status";
 import { startClientRetention } from "./server/crm";
 import { startLeadRetention } from "./server/retention";
+import { startReminders } from "./server/reminders";
 import { maybeCompress } from "./server/compress";
 import { reportError } from "./server/alerts";
 
@@ -33,6 +34,8 @@ try {
 } catch (e) {
   console.error("[crm] retention start failed:", e);
 }
+// Nudge managers about unanswered requests; remind about tomorrow's dates.
+startReminders();
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
