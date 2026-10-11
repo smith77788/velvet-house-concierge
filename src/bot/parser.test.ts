@@ -73,6 +73,14 @@ describe("parseProfileCaption", () => {
     expect(profile.bio).toBe("Студентка, люблю балет");
   });
 
+  test("recognizes the inflected full Saint Petersburg name", () => {
+    expect(parse("Алина, 24\nВ Санкт-Петербурге").profile.citySlug).toBe("saint-petersburg");
+  });
+
+  test.each(["Москву", "из Москвы"])("recognizes inflected Moscow names: %s", (city) => {
+    expect(parse(`Алина, 24\n${city}`).profile.citySlug).toBe("moscow");
+  });
+
   test("under 18 and unknown city are blocking errors", () => {
     const { errors } = parse("Имя: Катя\nВозраст: 17\nГород: Тверь");
     expect(errors.some((e) => e.includes("младше 18"))).toBe(true);
@@ -85,15 +93,141 @@ describe("parseProfileCaption", () => {
     expect(warnings.length).toBeGreaterThan(0);
     expect(profile.shortIntro).toBe("Сопровождение в Казани.");
   });
+
+  test.each([
+    ["Возраст — 24 y\nГород - Dubai", 24, "dubai"],
+    ["Age | 25 years old\nLocation: Saint Petersburg", 25, "saint-petersburg"],
+    ["Алина 26 yo\n📍 DXB", 26, "dubai"],
+    ["Имя = Sofia\nВозраст: 23 г.\nГде: Санкт-Петербург", 23, "saint-petersburg"],
+  ])("normalizes alternate age/city notation: %s", (caption, age, city) => {
+    const { profile, errors } = parse(caption);
+    expect(errors.filter((error) => error.includes("возраст"))).toEqual([]);
+    expect(profile.age).toBe(age);
+    expect(profile.citySlug).toBe(city);
+  });
+
+  test("normalizes compact languages and measurements", () => {
+    const { profile, errors } = parse(
+      [
+        "Name: Alina",
+        "Age: 24 yo",
+        "City: Abu Dhabi",
+        "Height — 1.75 m",
+        "Languages | RU + EN + FR",
+      ].join("\n"),
+    );
+    expect(errors).toEqual([]);
+    expect(profile.citySlug).toBe("abu-dhabi");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Русский", "Английский", "Французский"]);
+  });
+
+  test("keeps languages when they share a line with height", () => {
+    const { profile } = parse("Алина, 24 yo\nРост 175 · English + French\nМосква");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Английский", "Французский"]);
+    expect(profile.citySlug).toBe("moscow");
+  });
+
+  test("recognizes common city and language codes from channel posts", () => {
+    const { profile, errors } = parse(
+      "Alina, 24 yo · MOW\n175 cm · RUS + ENG + ARA\nAvailable for travel",
+    );
+    expect(errors).toEqual([]);
+    expect(profile.citySlug).toBe("moscow");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Русский", "Английский", "Арабский"]);
+    expect(profile.travelAvailable).toBe(true);
+  });
+
+  test.each([
+    ["Алина\n24\nМосква\n175", 24, 175],
+    ["Alina\n25\nDubai\n1.75 m", 25, 175],
+    ["София\n26\nКазань\n1,75", 26, 175],
+  ])("recognizes standalone age and height rows: %s", (caption, age, height) => {
+    const { profile } = parse(caption);
+    expect(profile.age).toBe(age);
+    expect(profile.heightCm).toBe(height);
+  });
+
+  test("recognizes a bare height before a language list", () => {
+    const { profile } = parse("Алина, 24\nМосква\n175 · English + French");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Английский", "Французский"]);
+  });
+
+  test("recognizes a single language row", () => {
+    expect(parse("Алина, 24\nМосква\nEnglish").profile.languages).toEqual(["Английский"]);
+  });
+
+  test.each(["Английский язык", "English language"])(
+    "recognizes a language followed by its marker: %s",
+    (line) => {
+      expect(parse(`Алина, 24\nМосква\n${line}`).profile.languages).toEqual(["Английский"]);
+    },
+  );
+
+  test("recognizes a spoken-language row", () => {
+    expect(parse("Алина, 24\nМосква\nSpoken English").profile.languages).toEqual(["Английский"]);
+  });
+
+  test.each(["٢٤", "۲۴"])("normalizes Arabic-script digits: %s", (age) => {
+    const { profile, errors } = parse(`Alina, ${age}\nدبي\n١٧٥ سم\nEnglish`);
+    expect(errors).toEqual([]);
+    expect(profile.age).toBe(24);
+    expect(profile.citySlug).toBe("dubai");
+    expect(profile.heightCm).toBe(175);
+  });
+
+  test.each([
+    ["175 см / 90-60-90", 175],
+    ["1,75 м · 90×60×90", 175],
+  ])("keeps bare height next to body parameters: %s", (line, height) => {
+    expect(parse(`Алина, 24\nМосква\n${line}`).profile.heightCm).toBe(height);
+  });
+
+  test("parses several labelled fields from one markdown-formatted line", () => {
+    const { profile, errors } = parse(
+      "**Name:** Alina | **Age:** 24 y.o. | **City:** Dubai | **Height:** 1.72 m",
+    );
+    expect(errors).toEqual([]);
+    expect(profile.name).toBe("Alina");
+    expect(profile.age).toBe(24);
+    expect(profile.citySlug).toBe("dubai");
+    expect(profile.heightCm).toBe(172);
+  });
+
+  test("splits comma-separated labelled fields without breaking list values", () => {
+    const { profile, errors } = parse(
+      "Имя: Alina, Возраст 25 года, Город: Москва, Рост: 175 см, Языки: English | Arabic",
+    );
+    expect(errors).toEqual([]);
+    expect(profile.age).toBe(25);
+    expect(profile.citySlug).toBe("moscow");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Английский", "Арабский"]);
+  });
+
+  test.each([
+    ["SPB", "saint-petersburg"],
+    ["LED", "saint-petersburg"],
+    ["DXB", "dubai"],
+    ["AUH", "abu-dhabi"],
+  ])("recognizes the city code %s", (code, city) => {
+    expect(parse(`Возраст: 25\nГород: ${code}`).profile.citySlug).toBe(city);
+  });
 });
 
 describe("free-form edge cases", () => {
-  test("pin marks an unknown city; contact tail is cut, text kept", () => {
-    const parsed = parseProfileCaption("🔥 Алина, 23\n📍 Тверь\nОбожаю музыку. Связь @m");
-    expect(parsed.cityRaw).toBe("Тверь");
-    expect(parsed.citySlug).toBe("");
-    expect(parsed.bio).toBe("Обожаю музыку.");
-  });
+  test.each(["📍 Тверь", "Г. Тверь", "Г Тверь"])(
+    "keeps an unknown city from a location marker: %s",
+    (location) => {
+      const parsed = parseProfileCaption(`🔥 Алина, 23\n${location}\nОбожаю музыку. Связь @m`);
+      expect(parsed.cityRaw).toBe("Тверь");
+      expect(parsed.citySlug).toBe("");
+      expect(parsed.bio).toBe("Обожаю музыку.");
+    },
+  );
 });
 
 describe("documented template (all fields)", () => {

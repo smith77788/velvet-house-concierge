@@ -14,7 +14,9 @@ import {
   storeMessage,
 } from "@/server/dialogs";
 import { markRead } from "@/server/dialogs";
-import { takeDueTasks } from "@/server/crm";
+import { takeDueTasks, type DueTask } from "@/server/crm";
+import { reportError } from "@/server/alerts";
+import { retryInBackground, SendError } from "@/server/send-retry";
 import {
   createDateTasks,
   createRevisitTasks,
@@ -308,6 +310,32 @@ export function ago(at: string | Date, now = Date.now()): string {
   return new Date(at).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
 }
 
+/** Keep a malformed admin list from producing duplicate Telegram messages. */
+export function taskReminderRecipients(assigneeId: number | null, admins: number[]): number[] {
+  return [...new Set(assigneeId ? [assigneeId] : admins)];
+}
+
+export function taskReminderText(
+  t: Pick<DueTask, "display_name" | "tg_username" | "text">,
+): string {
+  const name = t.display_name || (t.tg_username ? `@${t.tg_username}` : "клиент");
+  return `⏰ <b>Напоминание</b> · ${esc(name)}\n${esc(t.text)}`;
+}
+
+function telegramSendError(error: unknown): SendError {
+  if (error instanceof SendError) return error;
+  const e = error as {
+    message?: unknown;
+    error_code?: unknown;
+    parameters?: { retry_after?: unknown };
+  };
+  return new SendError(
+    typeof e?.message === "string" ? e.message : "Telegram task reminder failed",
+    typeof e?.error_code === "number" ? e.error_code : undefined,
+    typeof e?.parameters?.retry_after === "number" ? e.parameters.retry_after : undefined,
+  );
+}
+
 let reminderTimer: ReturnType<typeof setInterval> | undefined;
 let lastSweep = 0;
 
@@ -351,8 +379,7 @@ export function startTaskReminders(bot: Bot, webAppUrl: string): void {
     }
     try {
       for (const t of await takeDueTasks()) {
-        const to = t.assignee_id ? [Number(t.assignee_id)] : adminIds();
-        const name = t.display_name || (t.tg_username ? `@${t.tg_username}` : "клиент");
+        const to = taskReminderRecipients(t.assignee_id ? Number(t.assignee_id) : null, adminIds());
         const kb = webAppUrl
           ? new InlineKeyboard().webApp(
               "Карточка клиента",
@@ -360,12 +387,22 @@ export function startTaskReminders(bot: Bot, webAppUrl: string): void {
             )
           : undefined;
         for (const id of to) {
-          await bot.api
-            .sendMessage(id, `⏰ <b>Напоминание</b> · ${esc(name)}\n${esc(t.text)}`, {
+          const send = async () => {
+            await bot.api.sendMessage(id, taskReminderText(t), {
               parse_mode: "HTML",
               reply_markup: kb,
-            })
-            .catch((e) => console.warn("[tasks] reminder failed:", (e as Error).message));
+            });
+          };
+          try {
+            await send();
+          } catch (e) {
+            // takeDueTasks claims before delivery to prevent duplicate sends
+            // across instances. Retry transient Telegram failures in-process;
+            // permanent failures are surfaced to the existing alert channel.
+            retryInBackground(send, telegramSendError(e), (last) => {
+              reportError("task-reminder", last);
+            });
+          }
         }
       }
     } catch (e) {

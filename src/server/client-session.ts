@@ -7,6 +7,8 @@ import type { TgProfile } from "./crm";
 
 export const SESSION_COOKIE = "vh_client";
 export const SESSION_DAYS = 30;
+/** Reject oversized cookie values before base64 decoding or HMAC work. */
+export const MAX_SESSION_COOKIE_LENGTH = 4_096;
 
 export type LoginWidgetData = {
   id: number;
@@ -35,7 +37,14 @@ export function verifyLoginWidget(
   const expected = crypto.createHmac("sha256", secret).update(check).digest();
   const given = Buffer.from(/^[0-9a-f]{64}$/i.test(data.hash) ? data.hash : "", "hex");
   if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
-  if (!data.auth_date || now - data.auth_date > maxAgeSeconds) return null;
+  if (
+    !Number.isSafeInteger(data.id) ||
+    data.id <= 0 ||
+    !Number.isSafeInteger(data.auth_date) ||
+    now - data.auth_date > maxAgeSeconds ||
+    now - data.auth_date < -300
+  )
+    return null;
   return {
     id: data.id,
     first_name: data.first_name,
@@ -73,7 +82,7 @@ export function readSession(
   token = process.env.BOT_TOKEN?.trim(),
   now = Date.now(),
 ): TgProfile | null {
-  if (!raw || !token) return null;
+  if (!raw || raw.length > MAX_SESSION_COOKIE_LENGTH || !token) return null;
   const [body, mac] = raw.split(".");
   if (!body || !mac) return null;
   const expected = crypto.createHmac("sha256", sessionKey(token)).update(body).digest();
@@ -81,7 +90,8 @@ export function readSession(
   if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
   try {
     const p = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
-    if (typeof p.id !== "number" || !p.exp || p.exp < now / 1000) return null;
+    if (!Number.isSafeInteger(p.id) || p.id <= 0 || !Number.isFinite(p.exp) || p.exp < now / 1000)
+      return null;
     return { id: p.id, username: p.username, first_name: p.first_name, last_name: p.last_name };
   } catch {
     return null;

@@ -35,6 +35,7 @@ import {
 import { recordBotError } from "./status";
 import { announceProfile, channelChatId } from "@/server/channel";
 import { isTopNow } from "@/lib/profile-top";
+import { AVAILABILITY_RU } from "@/lib/profile-format";
 
 // Button-driven admin menu: everything an admin does in the bot (profiles,
 // leads, contacts, status) is reachable by tapping, without typing commands.
@@ -66,7 +67,11 @@ const SETTING_GROUPS = {
 type SettingGroup = keyof typeof SETTING_GROUPS;
 
 const SETTING_KEYS: Record<string, { label: string; hint: string; group: SettingGroup }> = {
-  telegram: { label: "Telegram", hint: "логин менеджера, например @velvet_manager", group: "c" },
+  telegram: {
+    label: "Telegram",
+    hint: "логин менеджера, например @trumpcurves_manager",
+    group: "c",
+  },
   whatsapp: {
     label: "WhatsApp",
     hint: "номер в международном формате, например +971501234567",
@@ -213,6 +218,10 @@ async function profileScreen(id: string, opts: MenuOptions): Promise<Screen> {
     .row()
     .text(p.private ? "🔓 В открытый каталог" : "🔒 В закрытый каталог", `m:pc:${id}`)
     .row();
+  // Status guests see on the profile and filter by in the catalogue.
+  for (const [a, label] of AVAILABILITY_BUTTONS)
+    kb.text(p.availability === a ? `✓ ${label}` : label, `m:ps:${a}:${id}`);
+  kb.row();
   if (top) kb.text("⬆️ Поднять первой", `m:pt:r:${id}`).text("✖️ Убрать из топа", `m:pt:0:${id}`);
   else kb.text("🔝 В топ на 7 дней", `m:pt:7:${id}`).text("🔝 На 30 дней", `m:pt:30:${id}`);
   kb.row();
@@ -240,6 +249,12 @@ function toFields(p: DBProfile) {
     bio: p.bio ?? "",
   };
 }
+
+const AVAILABILITY_BUTTONS: [DBProfile["availability"], string][] = [
+  ["available", "🟢 Свободна"],
+  ["limited", "🟡 По записи"],
+  ["unavailable", "🔴 Занята"],
+];
 
 const LEAD_ICON: Record<string, string> = { new: "🆕", in_progress: "🟡", closed: "✅" };
 
@@ -548,6 +563,14 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
             text: p.featured ? "Убрана из избранного" : "⭐ В избранном",
           });
         }
+        return show(ctx, await profileScreen(p.id, opts), true);
+      }
+      if ((m = action.match(new RegExp(`^ps:(available|limited|unavailable):(${UUID})$`)))) {
+        const p = dbAvailable() ? await getProfileById(m[2]) : null;
+        if (!p) return ctx.answerCallbackQuery({ text: "Анкета не найдена.", show_alert: true });
+        const a = m[1] as DBProfile["availability"];
+        if (p.availability !== a) await updateProfile(p.id, { availability: a });
+        await ctx.answerCallbackQuery({ text: `Статус: ${AVAILABILITY_RU[a]}` });
         return show(ctx, await profileScreen(p.id, opts), true);
       }
       if ((m = action.match(new RegExp(`^pt:(0|7|30|r):(${UUID})$`)))) {

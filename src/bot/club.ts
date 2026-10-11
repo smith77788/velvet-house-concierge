@@ -1,4 +1,4 @@
-import { InlineKeyboard, type Bot } from "grammy";
+import { InlineKeyboard, type Api, type Bot, type Context } from "grammy";
 import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc, notifyAdmins } from "@/server/inquiry";
 import {
@@ -20,9 +20,17 @@ import {
   scopeLabel,
   accessRequestKeyboard,
   accessRequestText,
+  approveManualOrder,
   markRefunded,
   parsePayload,
   recordPayment,
+  rejectManualOrder,
+  revokeAccess,
+  listActiveGrants,
+  listManualOrders,
+  manualOrderKeyboard,
+  takeDueReminders,
+  type Reminder,
 } from "@/server/club";
 import { CITIES } from "@/lib/cities";
 import { recordBotError } from "./status";
@@ -44,15 +52,15 @@ const TERMS_TEXT = [
   "2. Оплата открывает просмотр анкет закрытого каталога на выбранный срок. Это не " +
     "оплата встреч или каких-либо услуг моделей и не гарантия согласия модели на встречу. " +
     "Условия встречи согласовываются с консьержем отдельно.",
-  "3. Оплата в Telegram Stars. Срок доступа продлевается с даты окончания текущего.",
-  "4. Доступ также может выдать менеджер.",
+  "3. Оплата возможна в Telegram Stars или переводом в рублях/криптовалюте через менеджера. Срок доступа продлевается с даты окончания текущего.",
+  "4. При переводе менеджер проверяет оплату и вручную подтверждает доступ.",
   "5. Вопросы по оплате и возвратам: /paysupport.",
 ].join("\n");
 
 async function clubText(userId: number | undefined): Promise<string> {
   const prices = await clubPrices();
   const lines = [
-    "<b>🔒 Закрытый каталог RASPUTIN</b>",
+    "<b>🔒 Закрытый каталог Trump Curves</b>",
     "",
     "ТОП-модели, медийные личности, блогеры и другие известные люди, которых нет в " +
       "открытом каталоге. Анкеты видны только после оплаты доступа или по решению менеджера.",
@@ -66,7 +74,7 @@ async function clubText(userId: number | undefined): Promise<string> {
   for (const p of CLUB_PLANS) lines.push(`${p.label} — ${prices.all[p.id]} ⭐`);
   lines.push("", "<b>Один город на выбор</b>");
   for (const p of CLUB_PLANS) lines.push(`${p.label} — ${prices.city[p.id]} ⭐`);
-  lines.push("", "Оплата в Telegram Stars. Условия: /terms");
+  lines.push("", "Оплата в Telegram Stars или переводом через менеджера. Условия: /terms");
   return lines.join("\n");
 }
 
@@ -101,6 +109,13 @@ async function cityKeyboard(slug: string): Promise<InlineKeyboard> {
   return kb.text("« Другой город", "club:cities");
 }
 
+function cityText(slug: string): string {
+  return (
+    `<b>🔒 Закрытый каталог · ${esc(scopeLabel(slug))}</b>\n` +
+    "Доступ к закрытым анкетам только этого города. Открывается сразу после оплаты."
+  );
+}
+
 async function statsText(): Promise<string> {
   if (!dbAvailable()) return "БД не подключена: оплаты закрытого каталога не сохраняются.";
   const s = await getClubStats();
@@ -111,17 +126,120 @@ async function statsText(): Promise<string> {
       `${esc(scopeLabel(r.scope))} · ${PLAN_LABEL[r.plan] ?? esc(r.plan)} · ${r.stars} ⭐\n` +
       `<code>${esc(r.charge_id)}</code>`,
   );
+  const manualRecent = s.manualRecent.map(
+    (r) =>
+      `${r.status === "paid" ? "✅" : r.status === "pending" ? "⏳" : "✖"} ${formatDate(r.createdAt)} · ` +
+      `${r.username ? "@" + esc(r.username) : r.userId} · ${esc(scopeLabel(r.scope))} · ` +
+      `${PLAN_LABEL[r.plan.id] ?? esc(r.plan.label)} · ${r.amount} (${r.method})`,
+  );
   return [
     "<b>🔒 Закрытый каталог: оплаты</b>",
     `С открытым доступом: ${s.activeMembers}`,
     `Оплат: ${s.payments}, получено: ${s.paidStars} ⭐`,
+    `Ручных оплат подтверждено: ${s.manualPayments} · ожидают: ${s.manualPending}`,
     "",
     recent.length ? "<b>Последние оплаты</b>\n" + recent.join("\n") : "Оплат пока нет.",
+    manualRecent.length ? "\n<b>Последние ручные оплаты</b>\n" + manualRecent.join("\n") : "",
     "",
     "Цены, все города: /set club_price_month 1500 · /set club_price_year 12000",
     "Цены, один город: /set club_price_city_month 900 · /set club_price_city_year 7000",
     "Возврат: /refund &lt;код оплаты&gt;",
+    "Выдать доступ: /grant &lt;id&gt; &lt;дней&gt; [город|all] · закрыть: /revoke &lt;id&gt; [город|all]",
+    "Кто с доступом: /members",
   ].join("\n");
+}
+
+function manualOrderText(order: Awaited<ReturnType<typeof listManualOrders>>[number]): string {
+  return [
+    "💳 <b>Ожидающая ручная оплата</b>",
+    `От: ${order.username ? "@" + esc(order.username) : "гость"} (<code>${order.userId}</code>)`,
+    `Способ: <b>${order.method === "rub" ? "Рубли" : "Криптовалюта"}</b> · ${esc(order.amount)}`,
+    `Доступ: ${esc(scopeLabel(order.scope))} · ${esc(order.plan.label)}`,
+    `Заявка: <code>${esc(order.id)}</code> · истекает ${formatDate(order.expiresAt)}`,
+    "",
+    "Проверьте перевод/чек в сообщениях пользователя, затем подтвердите или отклоните заявку.",
+  ].join("\n");
+}
+
+/** Parse "moscow", "Москва", "all", "все" into a scope; undefined when unknown. */
+function parseScopeArg(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const v = raw.trim().toLowerCase();
+  if (v === "all" || v === "все" || v === "всё") return ALL_CITIES;
+  const city = CITIES.find((c) => c.slug === v || c.ru.toLowerCase() === v);
+  return city?.slug;
+}
+
+/**
+ * The closed-catalogue offer, also used by the deep links t.me/<bot>?start=premium
+ * (all cities) and ?start=premium_<city slug> (straight to that city's prices).
+ */
+export async function sendClubOffer(
+  ctx: Context,
+  webAppUrl: string,
+  scope?: string,
+): Promise<void> {
+  if (scope && scope !== ALL_CITIES && isValidScope(scope)) {
+    await ctx.reply(cityText(scope), {
+      parse_mode: "HTML",
+      reply_markup: await cityKeyboard(scope),
+    });
+    return;
+  }
+  await ctx.reply(await clubText(ctx.from?.id), {
+    parse_mode: "HTML",
+    reply_markup: await clubKeyboard(webAppUrl),
+  });
+}
+
+function renewKeyboard(scope: string, webAppUrl: string, stillOpen: boolean): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  for (const p of CLUB_PLANS) kb.text(`Продлить · ${p.label}`, `club:buy:${p.id}:${scope}`).row();
+  if (scope !== ALL_CITIES) kb.text("Все города сразу", "club:home").row();
+  if (webAppUrl && stillOpen) kb.webApp("Открыть закрытый каталог", `${webAppUrl}/premium`);
+  return kb;
+}
+
+async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<void> {
+  // A user who also holds a longer grant that covers this scope needs no nudge.
+  const covered = (await getAccess(r.userId)).some(
+    (g) =>
+      (g.scope === ALL_CITIES || g.scope === r.scope) &&
+      new Date(g.expiresAt).getTime() > r.expiresAt.getTime() + 60_000,
+  );
+  if (covered) return;
+  const where = esc(scopeLabel(r.scope));
+  const text =
+    r.kind === "soon"
+      ? `⏳ Доступ к закрытому каталогу (${where}) заканчивается <b>${formatDate(r.expiresAt)}</b>.\n` +
+        "Продлите сейчас: новый срок добавится к текущему."
+      : `🔒 Доступ к закрытому каталогу (${where}) закончился.\n` +
+        "Продлите, чтобы снова видеть закрытые анкеты.";
+  await api.sendMessage(r.userId, text, {
+    parse_mode: "HTML",
+    reply_markup: renewKeyboard(r.scope, webAppUrl, r.kind === "soon"),
+  });
+}
+
+let reminderTimer: ReturnType<typeof setInterval> | null = null;
+
+/** Hourly sweep: "ends soon" three days ahead and "ended" once, with renew buttons. */
+export function startClubReminders(api: Api, webAppUrl: string): void {
+  if (reminderTimer || !dbAvailable()) return;
+  const sweep = async () => {
+    try {
+      for (const r of await takeDueReminders()) {
+        await sendReminder(api, r, webAppUrl).catch((e) =>
+          console.warn("[club] reminder not delivered:", (e as Error).message),
+        );
+      }
+    } catch (e) {
+      console.error("[club] reminder sweep failed:", e);
+    }
+  };
+  setTimeout(sweep, 60_000).unref?.();
+  reminderTimer = setInterval(sweep, 60 * 60_000);
+  reminderTimer.unref?.();
 }
 
 export function registerClub(bot: Bot, opts: ClubOptions): void {
@@ -129,10 +247,89 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     if (opts.isAdmin(ctx.from?.id)) {
       await ctx.reply(await statsText(), { parse_mode: "HTML" });
     }
-    await ctx.reply(await clubText(ctx.from?.id), {
+    await sendClubOffer(ctx, opts.webAppUrl);
+  });
+
+  startClubReminders(bot.api, opts.webAppUrl);
+
+  bot.command("grant", async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const [rawId, rawDays, rawScope] = (ctx.match?.toString() ?? "").trim().split(/\s+/);
+    const userId = Number(rawId);
+    const days = Number(rawDays);
+    const scope = rawScope ? parseScopeArg(rawScope) : ALL_CITIES;
+    if (
+      !Number.isSafeInteger(userId) ||
+      userId <= 0 ||
+      !Number.isInteger(days) ||
+      days < 1 ||
+      days > 3660 ||
+      !scope
+    ) {
+      return ctx.reply(
+        "Формат: /grant <id пользователя> <дней> [город|all], например /grant 123456 30 moscow",
+      );
+    }
+    const until = formatDate(await grantAccess(userId, scope, days));
+    const where = scopeLabel(scope);
+    await ctx.api
+      .sendMessage(
+        userId,
+        `✦ <b>Закрытый каталог Trump Curves открыт</b> (${esc(where)}) до <b>${until}</b>.`,
+        {
+          parse_mode: "HTML",
+          reply_markup: opts.webAppUrl
+            ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
+            : undefined,
+        },
+      )
+      .catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
+    await ctx.reply(`✅ Доступ (${where}) для ${userId} до ${until}.`);
+  });
+
+  bot.command("revoke", async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const [rawId, rawScope] = (ctx.match?.toString() ?? "").trim().split(/\s+/);
+    const userId = Number(rawId);
+    const scope = rawScope ? parseScopeArg(rawScope) : undefined;
+    if (!Number.isSafeInteger(userId) || userId <= 0 || (rawScope && !scope)) {
+      return ctx.reply(
+        "Формат: /revoke <id пользователя> [город|all]. Без города закрывает весь доступ.",
+      );
+    }
+    const n = await revokeAccess(userId, scope);
+    await ctx.reply(n ? `Доступ закрыт (${n}).` : "Активного доступа не найдено.");
+  });
+
+  bot.command("members", async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const rows = await listActiveGrants(40);
+    if (!rows.length) return ctx.reply("Сейчас ни у кого нет доступа к закрытому каталогу.");
+    const lines = rows.map(
+      (r) =>
+        `${r.tg_username ? "@" + esc(r.tg_username) : ""} <code>${r.tg_user_id}</code> · ` +
+        `${esc(scopeLabel(r.scope))} · до ${formatDate(r.expires_at)}`,
+    );
+    await ctx.reply(["<b>С доступом (скоро заканчиваются сверху)</b>", ...lines].join("\n"), {
       parse_mode: "HTML",
-      reply_markup: await clubKeyboard(opts.webAppUrl),
     });
+  });
+
+  bot.command("manual", async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const orders = await listManualOrders("pending", 30);
+    if (!orders.length) return ctx.reply("Ожидающих ручных оплат нет.");
+    await ctx.reply(`Ожидающих ручных оплат: ${orders.length}.`, { parse_mode: "HTML" });
+    for (const order of orders) {
+      await ctx.reply(manualOrderText(order), {
+        parse_mode: "HTML",
+        reply_markup: manualOrderKeyboard(order.id),
+      });
+    }
   });
 
   // Telegram requires bots that take payments to answer /paysupport and /terms.
@@ -164,11 +361,10 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     if (!isValidScope(slug)) return ctx.answerCallbackQuery({ text: "Город не найден." });
     await ctx.answerCallbackQuery();
     await ctx
-      .editMessageText(
-        `<b>🔒 Закрытый каталог · ${esc(scopeLabel(slug))}</b>\n` +
-          "Доступ к закрытым анкетам только этого города.",
-        { parse_mode: "HTML", reply_markup: await cityKeyboard(slug) },
-      )
+      .editMessageText(cityText(slug), {
+        parse_mode: "HTML",
+        reply_markup: await cityKeyboard(slug),
+      })
       .catch(() => {});
   });
 
@@ -237,7 +433,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         await ctx.api
           .sendMessage(
             userId,
-            `✦ <b>Закрытый каталог RASPUTIN открыт</b> (${esc(where)}) до <b>${until}</b>.`,
+            `✦ <b>Закрытый каталог Trump Curves открыт</b> (${esc(where)}) до <b>${until}</b>.`,
             {
               parse_mode: "HTML",
               reply_markup: opts.webAppUrl
@@ -266,6 +462,70 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         .catch(() => {});
     },
   );
+
+  bot.callbackQuery(/^club:order:(approve|deny):([0-9a-f-]{36})$/, async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) {
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    }
+    const [, action, orderId] = ctx.match as RegExpMatchArray;
+    const decision =
+      action === "approve"
+        ? await approveManualOrder(orderId, ctx.from.id)
+        : await rejectManualOrder(orderId, ctx.from.id);
+    if (decision.kind === "not_found") {
+      return ctx.answerCallbackQuery({ text: "Заявка не найдена.", show_alert: true });
+    }
+    if (decision.kind !== "approved" && decision.kind !== "rejected") {
+      return ctx.answerCallbackQuery({
+        text: decision.kind === "expired" ? "Срок заявки истёк." : "Заявка уже обработана.",
+        show_alert: true,
+      });
+    }
+    const order = decision.order;
+    const base =
+      (ctx.callbackQuery.message && "text" in ctx.callbackQuery.message
+        ? ctx.callbackQuery.message.text
+        : "") || "";
+    if (decision.kind === "approved") {
+      const until = formatDate(decision.expiresAt);
+      await ctx.api
+        .sendMessage(
+          order.userId,
+          [
+            `✦ <b>Оплата подтверждена. Закрытый каталог Trump Curves открыт</b> (${esc(scopeLabel(order.scope))}).`,
+            `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
+          ].join("\n"),
+          {
+            parse_mode: "HTML",
+            reply_markup: opts.webAppUrl
+              ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
+              : undefined,
+          },
+        )
+        .catch((e) =>
+          console.warn("[club] manual payment user notification failed:", (e as Error).message),
+        );
+      const outcome = `✅ Оплата подтверждена · ${esc(scopeLabel(order.scope))} · до ${until}`;
+      await ctx.answerCallbackQuery({ text: "Оплата подтверждена." });
+      await ctx
+        .editMessageText(`${base}\n\n${outcome}`, { parse_mode: "HTML", reply_markup: undefined })
+        .catch(() => {});
+      return;
+    }
+    await ctx.api
+      .sendMessage(
+        order.userId,
+        "Спасибо за обращение. Менеджер не подтвердил этот перевод. Если это ошибка, напишите в поддержку.",
+      )
+      .catch((e) =>
+        console.warn("[club] manual payment rejection notification failed:", (e as Error).message),
+      );
+    const outcome = "✖ Ручная оплата отклонена менеджером";
+    await ctx.answerCallbackQuery({ text: "Заявка отклонена." });
+    await ctx
+      .editMessageText(`${base}\n\n${outcome}`, { parse_mode: "HTML", reply_markup: undefined })
+      .catch(() => {});
+  });
 
   bot.callbackQuery("club:stats", async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) {
@@ -301,7 +561,12 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const sp = ctx.message.successful_payment;
     const payload = parsePayload(sp.invoice_payload);
     const from = ctx.from;
-    if (!payload || sp.currency !== "XTR") {
+    if (
+      !payload ||
+      sp.currency !== "XTR" ||
+      sp.total_amount !== payload.stars ||
+      payload.userId !== from.id
+    ) {
       console.error("[club] successful_payment with unknown payload:", sp.invoice_payload);
       await notifyAdmins(
         `⚠️ Оплата с неизвестным счётом от <code>${from.id}</code>: ${sp.total_amount} ` +
@@ -309,8 +574,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       );
       return;
     }
+    let res: Awaited<ReturnType<typeof recordPayment>>;
     try {
-      const res = await recordPayment({
+      res = await recordPayment({
         userId: from.id,
         username: from.username ?? null,
         plan: payload.plan,
@@ -318,29 +584,6 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         stars: sp.total_amount,
         chargeId: sp.telegram_payment_charge_id,
       });
-      if (res.duplicate) return;
-      const until = res.expiresAt ? formatDate(res.expiresAt) : "—";
-      await ctx.reply(
-        [
-          `✦ <b>Закрытый каталог RASPUTIN открыт</b> (${esc(scopeLabel(payload.scope))}).`,
-          `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
-        ].join("\n"),
-        {
-          parse_mode: "HTML",
-          reply_markup: opts.webAppUrl
-            ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
-            : undefined,
-        },
-      );
-      await notifyAdmins(
-        [
-          "🔒 <b>Новая оплата закрытого каталога</b>",
-          `От: ${from.username ? "@" + esc(from.username) : esc(from.first_name)} (<code>${from.id}</code>)`,
-          `Доступ: ${esc(scopeLabel(payload.scope))} · ${PLAN_LABEL[payload.plan.id]} · ${sp.total_amount} ⭐`,
-          `Доступ до: ${until}`,
-          `Код оплаты: <code>${esc(sp.telegram_payment_charge_id)}</code>`,
-        ].join("\n"),
-      );
     } catch (e) {
       // The money is taken: never stay silent. Admins get the charge id to fix it by hand.
       console.error("[club] recordPayment failed:", e);
@@ -351,6 +594,46 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
           "Проверьте БД; при необходимости верните оплату командой /refund.",
       );
       await ctx.reply("Оплата получена. Менеджер откроет доступ лично в ближайшее время.");
+      return;
+    }
+
+    if (res.duplicate) return;
+    const until = res.expiresAt ? formatDate(res.expiresAt) : "—";
+    try {
+      await ctx.reply(
+        [
+          `✦ <b>Закрытый каталог Trump Curves открыт</b> (${esc(scopeLabel(payload.scope))}).`,
+          `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
+        ].join("\n"),
+        {
+          parse_mode: "HTML",
+          reply_markup: opts.webAppUrl
+            ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
+            : undefined,
+        },
+      );
+    } catch (e) {
+      console.error("[club] payment confirmation message failed:", e);
+      recordBotError(e);
+      await notifyAdmins(
+        `⚠️ Оплата сохранена, но подтверждение не доставлено пользователю <code>${from.id}</code>. ` +
+          `Код оплаты: <code>${esc(sp.telegram_payment_charge_id)}</code>.`,
+      );
+    }
+
+    try {
+      await notifyAdmins(
+        [
+          "🔒 <b>Новая оплата закрытого каталога</b>",
+          `От: ${from.username ? "@" + esc(from.username) : esc(from.first_name)} (<code>${from.id}</code>)`,
+          `Доступ: ${esc(scopeLabel(payload.scope))} · ${PLAN_LABEL[payload.plan.id]} · ${sp.total_amount} ⭐`,
+          `Доступ до: ${until}`,
+          `Код оплаты: <code>${esc(sp.telegram_payment_charge_id)}</code>`,
+        ].join("\n"),
+      );
+    } catch (e) {
+      console.error("[club] payment admin notification failed:", e);
+      recordBotError(e);
     }
   });
 

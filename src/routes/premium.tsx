@@ -1,18 +1,32 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock, Star } from "lucide-react";
+import { Check, Lock, Star } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { CITIES, cityName } from "@/lib/cities";
-import { haptic, isTelegram, tg, useBackButton, waitForInitData } from "@/lib/telegram";
+import {
+  getInitData,
+  haptic,
+  isTelegram,
+  tg,
+  useBackButton,
+  waitForInitData,
+} from "@/lib/telegram";
 import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
-import { createClubInvoice, getClubState, requestClubAccess } from "@/lib/club.server";
+import {
+  createClubInvoice,
+  getClubState,
+  requestClubAccess,
+  requestManualClubPayment,
+} from "@/lib/club.server";
+import type { ManualPaymentMethod } from "@/server/club";
 import { useClosedCatalog } from "@/lib/useClosedCatalog";
+import { fetchBotUsername } from "@/lib/catalog.server";
 
 export const Route = createFileRoute("/premium")({
   head: ({ match }) =>
@@ -33,6 +47,13 @@ function PremiumPage() {
   const [inTelegram, setInTelegram] = useState(false);
   useEffect(() => setInTelegram(isTelegram()), []);
   const [busy, setBusy] = useState<string | null>(null);
+  const [manualBusy, setManualBusy] = useState<string | null>(null);
+  const [manualOrder, setManualOrder] = useState<{
+    orderId: string;
+    amount: string;
+    method: ManualPaymentMethod;
+    details: string;
+  } | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [askState, setAskState] = useState<"idle" | "busy" | "sent" | "error">("idle");
   // What the buyer unlocks: "all" cities, or one city slug.
@@ -43,7 +64,7 @@ function PremiumPage() {
   const closed = useClosedCatalog();
   const { data, refetch } = useQuery({
     queryKey: ["club-state"],
-    queryFn: async () => getClubState({ data: { initData: await waitForInitData(1500) } }),
+    queryFn: async () => getClubState({ data: { initData: await waitForInitData(5000) } }),
     staleTime: 30_000,
   });
 
@@ -75,16 +96,55 @@ function PremiumPage() {
   const priceOf = (plan: "month" | "year") =>
     data ? data.prices[scope === ALL ? "all" : "city"][plan] : null;
 
+  // Outside Telegram the buttons open the bot on the same offer instead of a dead end.
+  const { data: botName } = useQuery({
+    queryKey: ["bot-username"],
+    queryFn: () => fetchBotUsername(),
+    staleTime: Infinity,
+  });
+  const openBot = (): boolean => {
+    if (!botName) return false;
+    const start = scope === ALL ? "premium" : `premium_${scope}`;
+    const url = `https://t.me/${botName}?start=${start}`;
+    const webApp = tg();
+    if (webApp?.openTelegramLink) webApp.openTelegramLink(url);
+    else window.open(url, "_blank", "noopener");
+    return true;
+  };
+
+  const openManager = (orderId?: string): boolean => {
+    if (!botName) return false;
+    const start = orderId ? `?start=manual_${orderId}` : "";
+    const url = `https://t.me/${botName}${start}`;
+    const webApp = tg();
+    if (webApp?.openTelegramLink) webApp.openTelegramLink(url);
+    else window.open(url, "_blank", "noopener");
+    return true;
+  };
+
+  // "≈ 1 000 ⭐ a month · save 33%" under the yearly plan, from the live prices.
+  const yearSaving = (() => {
+    const m = priceOf("month");
+    const y = priceOf("year");
+    if (!m || !y) return null;
+    const pct = Math.round((1 - y / (12 * m)) * 100);
+    if (pct < 5) return null;
+    return t("premium.plan.save")
+      .replace("{perMonth}", Math.round(y / 12).toLocaleString(LOCALE_REGISTRY[locale].dateLocale))
+      .replace("{pct}", String(pct));
+  })();
+
   const askManager = async () => {
     haptic.tap();
-    if (!isTelegram()) {
-      setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+    const initData = await waitForInitData(5000);
+    if (!initData) {
+      if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
       return;
     }
     setAskState("busy");
     try {
       const res = await requestClubAccess({
-        data: { initData: await waitForInitData(1500), scope },
+        data: { initData, scope },
       });
       setAskState(res.ok ? "sent" : "error");
       if (res.ok) haptic.success();
@@ -98,15 +158,24 @@ function PremiumPage() {
   const buy = async (plan: string) => {
     haptic.tap();
     setNotice(null);
-    const w = tg();
-    if (!w?.openInvoice) {
-      setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+    // Telegram may inject WebApp.initData a moment after the SDK object. Do
+    // not reject a valid Mini App launch before that handoff has completed.
+    const initialInitData = getInitData();
+    const initialWebApp = tg();
+    if (!initialWebApp?.openInvoice && !initialInitData) {
+      if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
       return;
     }
     setBusy(plan);
     try {
+      const initData = initialInitData || (await waitForInitData(5000));
+      const w = tg();
+      if (!initData || !w?.openInvoice) {
+        if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+        return;
+      }
       const res = await createClubInvoice({
-        data: { initData: await waitForInitData(1500), plan, scope },
+        data: { initData, plan, scope },
       });
       if (!res.ok) {
         haptic.error();
@@ -140,6 +209,45 @@ function PremiumPage() {
       setNotice({ tone: "warn", key: "premium.error" });
     } finally {
       setBusy(null);
+    }
+  };
+
+  const requestManual = async (plan: string, method: ManualPaymentMethod) => {
+    haptic.tap();
+    setNotice(null);
+    const initData = await waitForInitData(5000);
+    if (!initData) {
+      if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+      return;
+    }
+    const key = `${method}:${plan}`;
+    setManualBusy(key);
+    try {
+      const res = await requestManualClubPayment({ data: { initData, plan, scope, method } });
+      if (!res.ok) {
+        haptic.error();
+        setNotice({
+          tone: "warn",
+          key:
+            res.reason === "not_configured"
+              ? "premium.manual.notConfigured"
+              : "premium.manual.error",
+        });
+        return;
+      }
+      haptic.success();
+      setManualOrder({
+        orderId: res.orderId,
+        amount: res.amount,
+        method: res.method,
+        details: res.details,
+      });
+      setNotice({ tone: "ok", key: "premium.manual.pending" });
+    } catch {
+      haptic.error();
+      setNotice({ tone: "warn", key: "premium.manual.error" });
+    } finally {
+      setManualBusy(null);
     }
   };
 
@@ -203,7 +311,21 @@ function PremiumPage() {
                   {locked.map(([slug, n], i) => (
                     <span key={slug}>
                       {i > 0 && " · "}
-                      {cityName(slug, locale)} <span className="tabular-nums">{n}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          haptic.select();
+                          setMode("city");
+                          setCity(slug);
+                          setAskState("idle");
+                          document
+                            .getElementById("premium-plans")
+                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }}
+                        className="underline decoration-line underline-offset-4 hover:text-ink"
+                      >
+                        {cityName(slug, locale)} <span className="tabular-nums">{n}</span>
+                      </button>
                     </span>
                   ))}
                 </p>
@@ -286,7 +408,7 @@ function PremiumPage() {
                     </p>
                     {p.id === "year" && (
                       <p className="mt-1 text-[13px] text-ink-muted">
-                        {t("premium.plan.yearNote")}
+                        {yearSaving ? yearSaving : t("premium.plan.yearNote")}
                       </p>
                     )}
                   </div>
@@ -309,12 +431,79 @@ function PremiumPage() {
                       ? t("common.loading")
                       : t(currentGrant ? "premium.extend" : "premium.buy")}
                   </button>
+                  <div className="mt-1 border-t border-line pt-4">
+                    <p className="text-[12px] text-ink-muted mb-2">{t("premium.manual.title")}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {(["rub", "crypto"] as const).map((method) => {
+                        const amount =
+                          data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id];
+                        if (!amount) return null;
+                        const key = `${method}:${p.id}`;
+                        return (
+                          <button
+                            key={method}
+                            type="button"
+                            className="btn-secondary text-[12px] px-3 py-2"
+                            disabled={manualBusy !== null}
+                            onClick={() => void requestManual(p.id, method)}
+                          >
+                            {manualBusy === key
+                              ? t("common.loading")
+                              : `${t(method === "rub" ? "premium.manual.rub" : "premium.manual.crypto")} · ${amount}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </li>
               );
             })}
           </ul>
 
-          <div className="mt-6 max-w-3xl">
+          {manualOrder && (
+            <div className="mt-6 max-w-3xl border border-line p-5 text-[13px] text-ink-2">
+              <p className="meta text-ink-muted">{t("premium.manual.details")}</p>
+              <p className="mt-2 text-ink">
+                {t("premium.manual.order")}: <code>{manualOrder.orderId.slice(0, 8)}</code> ·{" "}
+                {manualOrder.amount}
+              </p>
+              <p className="mt-3 whitespace-pre-wrap leading-relaxed">{manualOrder.details}</p>
+              <p className="mt-3 text-ink-muted">{t("premium.manual.sendProof")}</p>
+              <button
+                type="button"
+                className="btn-secondary mt-4"
+                onClick={() => {
+                  haptic.tap();
+                  if (!openManager(manualOrder.orderId))
+                    setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+                }}
+              >
+                {t("premium.manual.openBot")}
+              </button>
+            </div>
+          )}
+
+          <ul className="mt-8 max-w-3xl grid sm:grid-cols-2 gap-x-8 gap-y-3 text-[0.9375rem] text-ink-2">
+            {(
+              [
+                "premium.trust.instant",
+                "premium.trust.private",
+                "premium.trust.stars",
+                "premium.trust.refund",
+              ] as const
+            ).map((k) => (
+              <li key={k} className="flex gap-2.5">
+                <Check
+                  className="w-4 h-4 mt-1 shrink-0 text-brand"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span>{t(k)}</span>
+              </li>
+            ))}
+          </ul>
+
+          <div className="mt-8 max-w-3xl">
             <button
               type="button"
               className="btn-secondary"

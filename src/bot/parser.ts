@@ -36,15 +36,26 @@ const KEY_ALIASES: Record<string, string> = {
   возраст: "age",
   age: "age",
   лет: "age",
+  "сколько лет": "age",
   город: "city",
   city: "city",
   локация: "city",
   location: "city",
+  место: "city",
+  где: "city",
+  база: "city",
+  based: "city",
+  "based in": "city",
   рост: "height",
   height: "height",
+  "рост см": "height",
+  "height cm": "height",
   языки: "languages",
   язык: "languages",
   languages: "languages",
+  language: "languages",
+  spoken: "languages",
+  "spoken languages": "languages",
   "знание языков": "languages",
   интересы: "interests",
   хобби: "interests",
@@ -55,9 +66,13 @@ const KEY_ALIASES: Record<string, string> = {
   availability: "availability",
   поездки: "travel",
   travel: "travel",
+  traveling: "travel",
   путешествия: "travel",
   выезд: "travel",
+  выезды: "travel",
   топ: "featured",
+  top: "featured",
+  vip: "featured",
   featured: "featured",
   избранное: "featured",
   тег: "intro",
@@ -86,6 +101,12 @@ const KEY_ALIASES: Record<string, string> = {
   telegram: "_skip",
   price: "_skip",
   contact: "_skip",
+  contacts: "_skip",
+  "параметры тела": "_skip",
+  body: "_skip",
+  bust: "_skip",
+  weight: "_skip",
+  bwh: "_skip",
 };
 
 // Lowercase aliases → city slug. Checked as whole words.
@@ -93,22 +114,45 @@ const CITY_ALIASES: [RegExp, string][] = [
   ...CITIES.flatMap((c): [RegExp, string][] => [
     [wordRe(c.ru), c.slug],
     [wordRe(c.en), c.slug],
+    [wordRe(c.ar), c.slug],
   ]),
   [wordRe("мск"), "moscow"],
+  [wordRe("mow"), "moscow"],
+  [wordRe("svo"), "moscow"],
+  [wordRe("dme"), "moscow"],
+  [wordRe("vko"), "moscow"],
   [wordRe("москве"), "moscow"],
+  [wordRe("москву"), "moscow"],
+  [wordRe("москвы"), "moscow"],
+  [wordRe("moscow city"), "moscow"],
   [wordRe("спб"), "saint-petersburg"],
+  [wordRe("spb"), "saint-petersburg"],
+  [wordRe("led"), "saint-petersburg"],
+  [wordRe("с-пб"), "saint-petersburg"],
   [wordRe("питер"), "saint-petersburg"],
   [wordRe("петербург"), "saint-petersburg"],
+  [wordRe("петербурге"), "saint-petersburg"],
   [wordRe("санкт петербург"), "saint-petersburg"],
+  [wordRe("санкт петербурге"), "saint-petersburg"],
   [wordRe("st petersburg"), "saint-petersburg"],
   [wordRe("екб"), "ekaterinburg"],
+  [wordRe("svx"), "ekaterinburg"],
   [wordRe("екатеринбурге"), "ekaterinburg"],
   [wordRe("yekaterinburg"), "ekaterinburg"],
+  [wordRe("екатеринбург"), "ekaterinburg"],
+  [wordRe("кзн"), "kazan"],
+  [wordRe("kzn"), "kazan"],
   [wordRe("казани"), "kazan"],
+  [wordRe("новосиб"), "novosibirsk"],
   [wordRe("нск"), "novosibirsk"],
+  [wordRe("ovb"), "novosibirsk"],
   [wordRe("новосибирске"), "novosibirsk"],
+  [wordRe("сочи"), "sochi"],
+  [wordRe("dxb"), "dubai"],
+  [wordRe("auh"), "abu-dhabi"],
   [wordRe("дубаи"), "dubai"],
   [wordRe("дубае"), "dubai"],
+  [wordRe("abudhabi"), "abu-dhabi"],
   [wordRe("абу даби"), "abu-dhabi"],
 ];
 
@@ -122,17 +166,20 @@ function wordRe(word: string): RegExp {
 
 // Language stems → canonical name.
 const LANGUAGE_STEMS: [RegExp, (typeof LANGUAGES)[number]][] = [
-  [/(?<!\p{L})(русск|russian|рус(?!\p{L}))/iu, "Русский"],
-  [/(?<!\p{L})(английск|english|англ(?!\p{L})|eng(?!\p{L}))/iu, "Английский"],
-  [/(?<!\p{L})(арабск|arabic)/iu, "Арабский"],
-  [/(?<!\p{L})(французск|french|франц(?!\p{L}))/iu, "Французский"],
-  [/(?<!\p{L})(итальянск|italian)/iu, "Итальянский"],
-  [/(?<!\p{L})(испанск|spanish)/iu, "Испанский"],
-  [/(?<!\p{L})(немецк|german|deutsch)/iu, "Немецкий"],
+  [/(?<!\p{L})(русск|russian|rus|рус(?!\p{L})|ru(?!\p{L}))/iu, "Русский"],
+  [/(?<!\p{L})(английск|english|eng|англ(?!\p{L})|en(?!\p{L}))/iu, "Английский"],
+  [/(?<!\p{L})(арабск|arabic|arab|ara|араб(?!\p{L})|ar(?!\p{L}))/iu, "Арабский"],
+  [/(?<!\p{L})(французск|french|fra|fre|франц(?!\p{L})|fr(?!\p{L}))/iu, "Французский"],
+  [/(?<!\p{L})(итальянск|italian|ita|итал(?!\p{L})|it(?!\p{L}))/iu, "Итальянский"],
+  [/(?<!\p{L})(испанск|spanish|spa|исп(?!\p{L})|es(?!\p{L}))/iu, "Испанский"],
+  [/(?<!\p{L})(немецк|german|ger|deutsch|нем(?!\p{L})|de(?!\p{L}))/iu, "Немецкий"],
 ];
+const LANGUAGE_ONLY_RE =
+  /^(?:русск(?:ий|ая|ом)?|russian|rus|рус|ru|английск(?:ий|ая|ом)?|english|eng|англ|en|арабск(?:ий|ая|ом)?|arabic|arab|араб|ara|ar|французск(?:ий|ая|ом)?|french|fra|fre|франц|fr|итальянск(?:ий|ая|ом)?|italian|ita|итал|it|испанск(?:ий|ая|ом)?|spanish|spa|исп|es|немецк(?:ий|ая|ом)?|german|ger|deutsch|нем|de)\s*[.!]?$/iu;
+const LANGUAGE_HINT_RE = /язык|languages?|spoken|speak|говорю|владею/i;
 
 const FALSE_RE = /^(нет|no|false|0|не(?!\p{L})|без(?!\p{L})|невозможн)/iu;
-const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возможен)$/i;
+const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возможен|available|open|vip|top)$/i;
 
 export function resolveCity(raw: string): string {
   const v = raw.trim();
@@ -143,14 +190,14 @@ export function resolveCity(raw: string): string {
 
 function resolveAvailability(raw: string): Availability {
   const v = raw.trim().toLowerCase();
-  if (/огранич|limited|part/.test(v)) return "limited";
+  if (/огранич|запис|предзаказ|limited|appointment|part/.test(v)) return "limited";
   if (/занят|busy|unavail|нет/.test(v)) return "unavailable";
   return "available";
 }
 
 export function splitList(raw: string): string[] {
   return raw
-    .split(/[,;/·|•]+|\s+и\s+/)
+    .split(/[,;/·|•+&]+|\s+(?:и|and)\s+/i)
     .map((x) => x.trim())
     .filter(Boolean);
 }
@@ -164,16 +211,44 @@ export function toLanguages(raw: string): string[] {
   return detected.length ? detected : splitList(raw);
 }
 
+function normalizeDigits(text: string): string {
+  return text.replace(/[٠-٩۰-۹]/g, (digit) => {
+    const code = digit.charCodeAt(0);
+    const offset = code >= 0x06f0 ? code - 0x06f0 : code - 0x0660;
+    return String(offset);
+  });
+}
+
+function languageValue(raw: string): string {
+  return raw
+    .replace(
+      /^(?:язык[а-я]*|languages?|spoken(?:\s+languages?)?|speak(?:ing)?|говорю(?:\s+на)?|владею)\s*[:-]?\s*/iu,
+      "",
+    )
+    .replace(
+      /^.*?\b(?:spoken(?:\s+languages?)?|speak(?:ing)?|говорю(?:\s+на)?|владею)\s*[:-]?\s*/iu,
+      "",
+    )
+    .replace(/\s+(?:язык[а-я]*|languages?)\s*[.!]?$/iu, "")
+    .trim();
+}
+
 /** Remove contacts, links, hashtags and the leading bullets/emoji of a line. */
 function cleanLine(line: string): string {
-  return stripEmoji(line)
-    .replace(/https?:\/\/\S+|t\.me\/\S+|www\.\S+/gi, " ")
-    .replace(/(^|\s)@[\w\d_]{3,}/g, " ")
-    .replace(/(^|\s)#[\p{L}\d_]+/gu, " ")
-    .replace(/\+?\d[\d\s()-]{8,}\d/g, " ")
-    .replace(/^[\s\-–—•·*>|_~]+/, "")
-    .replace(/[ \t]+/g, " ")
-    .trim();
+  return (
+    normalizeDigits(stripEmoji(line))
+      // Channel managers often copy captions from Markdown templates. The
+      // markup is presentation only and must not become part of a field label.
+      .replace(/\u200B|\u200C|\u200D|\uFEFF/g, "")
+      .replace(/[*_`~]/g, "")
+      .replace(/https?:\/\/\S+|t\.me\/\S+|www\.\S+/gi, " ")
+      .replace(/(^|\s)@[\w\d_]{3,}/g, " ")
+      .replace(/(^|\s)#[\p{L}\d_]+/gu, " ")
+      .replace(/\+?\d[\d\s()-]{8,}\d/g, " ")
+      .replace(/^[\s\-–—•·*>|_~]+/, "")
+      .replace(/[ \t]+/g, " ")
+      .trim()
+  );
 }
 
 const PRICE_RE =
@@ -183,10 +258,101 @@ const PARAMS_RE =
 const CONTACT_RE =
   /(^|\s)(связь|контакт|запись|пиши(те)?|звони(те)?|бронь|бронирование|whatsapp|telegram|viber|тел\.?)(\s|$|:)/i;
 
-const NAME_AGE_RE =
-  /^([A-ZА-ЯЁ][a-zа-яё]+(?:[- ][A-ZА-ЯЁ][a-zа-яё]+)?)\s*[,|–—-]?\s*(\d{2})(?:\s*(?:года|год|лет|y\.?o\.?|years?))?(?![\p{L}\d])/u;
-const AGE_RE = /(?<!\d)(\d{2})\s*(?:года|год|лет|y\.?o\.?|years?\s*old)/iu;
-const HEIGHT_RE = /рост[:\s-]*(\d{3})|(?<!\d)(1[4-9]\d)\s*см/iu;
+const AGE_MARKER = String.raw`(?:лет(?:него|няя|ний)?|год(?:а|ы)?|л\.?|г\.?|y(?:\s*[./]?\s*o\.?)?|years?(?:\s*[- ]?\s*old)?|yrs?)`;
+const NAME_AGE_RE = new RegExp(
+  String.raw`^([\p{L}][\p{L}'’]*(?:[\s-]+[\p{L}][\p{L}'’]*){0,2})\s*[,|–—-]?\s*(\d{2})(?:\s*[-–—]?\s*${AGE_MARKER})?(?![\p{L}\d])`,
+  "iu",
+);
+const AGE_RE = new RegExp(String.raw`(?<!\d)(\d{2})\s*[-–—]?\s*${AGE_MARKER}(?![\p{L}\d])`, "iu");
+const HEIGHT_RE =
+  /(?:рост\s*[:=–—-]?\s*(\d{2,3}(?:[.,]\d{1,2})?)\s*(см|سم|cm|м|م|m)?|(?<!\d)((?:1[4-9]\d|200))\s*(см|سم|cm)|(?<!\d)(1[.,]\d{2})\s*(м|م|m))/iu;
+const BARE_AGE_RE = /^(?:1[89]|[2-9]\d)$/u;
+const BARE_HEIGHT_RE = /^(?:(?:1[4-9]\d|200)\s*(?:см|cm)?|1[.,]\d{2}\s*(?:м|m)?)$/iu;
+const BARE_HEIGHT_PREFIX_RE = /^(?:1[4-9]\d|200|1[.,]\d{2})\s*(?:см|cm|м|m)?(?=\s*(?:[·|,;•]|$))/iu;
+
+function normalizeLabel(raw: string): string {
+  return stripEmoji(raw)
+    .toLocaleLowerCase("ru")
+    .replace(/ё/g, "е")
+    .replace(/[()[\]{}]/g, " ")
+    .replace(/[_.]/g, " ")
+    .replace(/[\s_-]+/g, " ")
+    .trim();
+}
+
+function keyForLabel(raw: string): string | undefined {
+  const label = normalizeLabel(raw);
+  return KEY_ALIASES[label];
+}
+
+function parseSingleFieldLine(line: string): { key: string; value: string } | null {
+  // Accept the common forms `Age: 24`, `Age — 24`, `Age = 24`, `Age | 24`
+  // and the compact `Age 24`. The key is still checked against the allow-list,
+  // so ordinary prose is never swallowed as a field by accident.
+  const match = line.match(/^([\p{L}\d][\p{L}\d _./()&+-]{1,48}?)\s*(?::|：|=|\||[-–—])\s*(.+)$/u);
+  const compact = match ?? line.match(/^([\p{L}][\p{L} ]{1,32}?)\s+(.+)$/u);
+  if (!compact) return null;
+  const key = keyForLabel(compact[1]);
+  return key ? { key, value: compact[2].trim() } : null;
+}
+
+const FIELD_LABEL_PATTERN = Object.keys(KEY_ALIASES)
+  .sort((a, b) => b.length - a.length)
+  .map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"))
+  .join("|");
+
+const INLINE_FIELD_SPLIT_RE = new RegExp(
+  String.raw`\s*(?:[|;](?=\s*(?:${FIELD_LABEL_PATTERN})\s*(?::|：|=|[-–—]|\s))|,(?=\s*(?:${FIELD_LABEL_PATTERN})\s*(?::|：|=|[-–—]|\s)))\s*`,
+  "iu",
+);
+
+/**
+ * Parse both a normal field line and compact templates such as
+ * `Name: Alina | Age: 24 | City: Dubai` or `Возраст 24 года, Город Москва`.
+ * A separator is considered a field boundary only when the next segment is
+ * also a known label, so values like `Languages: English | French` remain a
+ * single list value.
+ */
+function parseFieldLine(line: string): { key: string; value: string }[] {
+  const chunks = line.split(INLINE_FIELD_SPLIT_RE).filter(Boolean);
+  if (chunks.length > 1) {
+    const parsed = chunks.map(parseSingleFieldLine);
+    if (parsed.every((part): part is { key: string; value: string } => !!part)) return parsed;
+  }
+  const single = parseSingleFieldLine(line);
+  return single ? [single] : [];
+}
+
+function ageFromValue(raw: string): string {
+  return raw.match(/(?<!\d)(\d{2})(?!\d)/)?.[1] ?? "";
+}
+
+function heightFromMatch(match: RegExpMatchArray): string {
+  const raw = match[1] ?? match[3] ?? match[5] ?? "";
+  const unit = (match[2] ?? match[4] ?? match[6] ?? "").toLowerCase();
+  if (!raw) return "";
+  const value = Number(raw.replace(",", "."));
+  if (!Number.isFinite(value)) return "";
+  return unit === "м" || unit === "م" || unit === "m" || value < 10
+    ? String(Math.round(value * 100))
+    : String(Math.round(value));
+}
+
+function heightFromValue(raw: string): string {
+  const match = raw.match(HEIGHT_RE);
+  if (match) return heightFromMatch(match);
+  const decimal = raw.match(/^\s*(1[.,]\d{2})\s*(?:м|m)?\s*$/iu);
+  if (decimal) return String(Math.round(Number(decimal[1].replace(",", ".")) * 100));
+  const bare = raw.match(/(?<!\d)(\d{2,3})(?!\d)/)?.[1] ?? "";
+  return bare;
+}
+
+function heightTail(raw: string): string {
+  return raw
+    .replace(/^\s*\d{1,3}(?:[.,]\d{1,2})?\s*(?:см|سم|cm|м|م|m)?(?=$|[\s,;·|•])/iu, "")
+    .replace(/^[\s,;·|•]+/, "")
+    .trim();
+}
 
 export function parseProfileCaption(caption: string): ParsedProfile {
   const fields: Record<string, string> = {};
@@ -217,27 +383,33 @@ export function parseProfileCaption(caption: string): ParsedProfile {
       continue;
     }
 
-    const m = line.match(/^([\p{L} _]{2,24}?)\s*[:：]\s*(.*)$/u);
-    const key = m ? KEY_ALIASES[m[1].trim().toLowerCase()] : undefined;
-    if (m && key) {
-      const value = m[2].trim();
-      if (key === "_skip") continue;
-      if (key === "bio") {
-        bioLines = value ? [value] : [];
-        continue;
+    const labelled = parseFieldLine(line);
+    if (labelled.length) {
+      for (const { key, value: rawValue } of labelled) {
+        const value = rawValue.trim();
+        if (key === "_skip") continue;
+        if (key === "bio") {
+          bioLines = value ? [value] : [];
+          continue;
+        }
+        if (key === "age") fields[key] = ageFromValue(value) || value;
+        else if (key === "height") {
+          fields[key] = heightFromValue(value);
+          const tail = heightTail(value);
+          if (!fields.languages && detectLanguages(tail).length) fields.languages = tail;
+        } else fields[key] = value;
       }
-      fields[key] = value;
       continue;
     }
     // A 📍 pin marks the location line, even for a city we do not serve.
-    if (/^\s*(📍|🏙|🌆|г\.\s)/u.test(raw) && !fields.city) {
-      fields.city = line.replace(/^г\.\s*/, "");
+    if (/^\s*(📍|🏙|🌆|(?:г\.\s*|г\s+))/iu.test(raw) && !fields.city) {
+      fields.city = line.replace(/^г(?:\.\s*|\s+)/iu, "");
       continue;
     }
     if (PRICE_RE.test(line) || PARAMS_RE.test(line) || CONTACT_RE.test(line)) {
       // Height often shares a line with body parameters: keep just the height.
       const h = line.match(HEIGHT_RE);
-      if (h && !fields.height) fields.height = h[1] ?? h[2];
+      if (h && !fields.height) fields.height = heightFromMatch(h);
       continue;
     }
     free.push(line);
@@ -251,6 +423,18 @@ export function parseProfileCaption(caption: string): ParsedProfile {
       continue;
     }
     let rest = line;
+
+    // Some channel templates put age and height on their own numeric rows:
+    // `Alina\n24\nMoscow\n175`. Only accept unambiguous standalone values so
+    // prices, phone numbers and prose are not mistaken for profile fields.
+    if (!fields.age && BARE_AGE_RE.test(rest)) {
+      fields.age = rest;
+      continue;
+    }
+    if (!fields.height && BARE_HEIGHT_RE.test(rest)) {
+      fields.height = heightFromValue(rest);
+      continue;
+    }
 
     if (!fields.name) {
       const na = rest.match(NAME_AGE_RE);
@@ -269,20 +453,25 @@ export function parseProfileCaption(caption: string): ParsedProfile {
     }
     const h = rest.match(HEIGHT_RE);
     if (h) {
-      fields.height ||= h[1] ?? h[2];
+      fields.height ||= heightFromMatch(h);
       rest = rest.replace(h[0], " ");
+    }
+    if (!fields.height) {
+      const bareHeight = rest.match(BARE_HEIGHT_PREFIX_RE);
+      if (bareHeight) {
+        fields.height = heightFromValue(bareHeight[0]);
+        rest = rest.slice(bareHeight[0].length);
+      }
     }
     const citySlug = resolveCity(rest);
     const isShort = rest.replace(/[^\p{L}]/gu, "").length < 40;
+    const detectedLanguages = detectLanguages(rest);
     if (citySlug && !fields.city) fields.city = rest;
     if (
-      /язык|languages|speak|говорю|владею/i.test(rest) ||
-      (isShort && detectLanguages(rest).length >= 2)
+      LANGUAGE_HINT_RE.test(rest) ||
+      (isShort && (detectedLanguages.length >= 2 || LANGUAGE_ONLY_RE.test(rest)))
     ) {
-      fields.languages ||= rest.replace(
-        /^.*?(язык[а-я]*|languages|speak|говорю на|владею)\s*[:-]?\s*/i,
-        "",
-      );
+      fields.languages ||= languageValue(rest);
       continue;
     }
     if (/выезд|поездк|путешеств|travel/i.test(rest) && isShort) {

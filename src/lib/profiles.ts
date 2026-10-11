@@ -1,4 +1,5 @@
 import { CITIES, type Availability } from "./cities";
+import type { TrustRole, TrustStatus } from "./trust-policy";
 
 // Client-facing profile shape. Data comes from the DB at runtime (mapped in
 // catalog.server.ts); when no DB is configured the placeholders below are used
@@ -23,6 +24,9 @@ export type ProfileRow = {
   gallery: string[];
   /** Closed catalogue (club members only). */
   closed?: boolean;
+  /** Conservative public trust state; never inferred from Telegram login alone. */
+  trustStatus: TrustStatus;
+  trustRole: TrustRole | null;
 };
 
 const mk = (
@@ -39,42 +43,84 @@ const mk = (
   top: false,
   heroImageUrl: null,
   gallery: [],
+  trustStatus: "unverified",
+  trustRole: null,
   ...p,
 });
 
 // Placeholder catalogue — shown only when the DB is empty/unavailable.
 export const PLACEHOLDER_PROFILES: ProfileRow[] = [
-  mk({ id: "p1", name: "Алиса", age: 24, citySlug: "moscow", featured: true,
+  mk({
+    id: "p1",
+    name: "Алиса",
+    age: 24,
+    citySlug: "moscow",
+    featured: true,
     languages: ["Русский", "Английский", "Французский"],
     interests: ["Искусство", "Гастрономия", "Путешествия"],
     shortIntro: "Утончённая спутница для светских вечеров и деловых встреч.",
-    bio: "Демонстрационная анкета-заглушка. Реальные анкеты загружает владелец через бота.", heightCm: 175 }),
-  mk({ id: "p2", name: "Виктория", age: 27, citySlug: "moscow", featured: true,
+    bio: "Демонстрационная анкета-заглушка. Реальные анкеты загружает владелец через бота.",
+    heightCm: 175,
+  }),
+  mk({
+    id: "p2",
+    name: "Виктория",
+    age: 27,
+    citySlug: "moscow",
+    featured: true,
     languages: ["Русский", "Английский", "Итальянский"],
     interests: ["Мода", "Театр", "Вина"],
     shortIntro: "Элегантность и безупречные манеры для любого формата.",
-    bio: "Демонстрационная анкета-заглушка. Реальные анкеты загружает владелец через бота.", heightCm: 170 }),
-  mk({ id: "p3", name: "София", age: 23, citySlug: "saint-petersburg", featured: true,
+    bio: "Демонстрационная анкета-заглушка. Реальные анкеты загружает владелец через бота.",
+    heightCm: 170,
+  }),
+  mk({
+    id: "p3",
+    name: "София",
+    age: 23,
+    citySlug: "saint-petersburg",
+    featured: true,
     languages: ["Русский", "Английский"],
     interests: ["Классическая музыка", "Литература", "Балет"],
     shortIntro: "Спутница с петербургской эстетикой и лёгкостью в общении.",
-    bio: "Демонстрационная анкета-заглушка. Реальные анкеты загружает владелец через бота.", heightCm: 168 }),
-  mk({ id: "p4", name: "Даниэла", age: 26, citySlug: "dubai", featured: true,
+    bio: "Демонстрационная анкета-заглушка. Реальные анкеты загружает владелец через бота.",
+    heightCm: 168,
+  }),
+  mk({
+    id: "p4",
+    name: "Даниэла",
+    age: 26,
+    citySlug: "dubai",
+    featured: true,
     languages: ["Русский", "Английский", "Арабский"],
     interests: ["Курорты", "Fine dining", "Автомобили"],
     shortIntro: "Международный опыт и безупречный сервис в Дубае.",
-    bio: "Демонстрационная анкета-заглушка. Реальные анкеты загружает владелец через бота.", heightCm: 176 }),
-  mk({ id: "p5", name: "Лея", age: 28, citySlug: "abu-dhabi",
+    bio: "Демонстрационная анкета-заглушка. Реальные анкеты загружает владелец через бота.",
+    heightCm: 176,
+  }),
+  mk({
+    id: "p5",
+    name: "Лея",
+    age: 28,
+    citySlug: "abu-dhabi",
     languages: ["Английский", "Русский", "Французский"],
     interests: ["Культура", "Гастрономия", "Искусство"],
     shortIntro: "Спокойная роскошь и такт для взыскательных сценариев.",
     bio: "Демонстрационная анкета-заглушка. Реальные анкеты загружает владелец через бота.",
-    availability: "limited", heightCm: 171 }),
-  mk({ id: "p6", name: "Кристина", age: 25, citySlug: "sochi",
+    availability: "limited",
+    heightCm: 171,
+  }),
+  mk({
+    id: "p6",
+    name: "Кристина",
+    age: 25,
+    citySlug: "sochi",
     languages: ["Русский", "Английский"],
     interests: ["Море", "Теннис", "SPA"],
     shortIntro: "Курортное настроение и безупречные манеры.",
-    bio: "Демонстрационная анкета-заглушка. Реальные анкеты загружает владелец через бота.", heightCm: 169 }),
+    bio: "Демонстрационная анкета-заглушка. Реальные анкеты загружает владелец через бота.",
+    heightCm: 169,
+  }),
 ];
 
 export type ProfileFilter = {

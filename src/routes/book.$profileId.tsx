@@ -85,7 +85,12 @@ function BookPage() {
         </header>
 
         <div className="lg:col-span-7">
-          <InquiryForm profileId={profileId} profileName={profile?.name} initialDate={date} />
+          <InquiryForm
+            profileId={profileId}
+            profileName={profile?.name}
+            initialDate={date}
+            citySlug={profile?.citySlug}
+          />
         </div>
       </div>
     </section>

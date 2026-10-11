@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Wordmark } from "./Wordmark";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { m, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
 import { haptic, tg } from "@/lib/telegram";
@@ -59,6 +59,7 @@ export function AgeGate() {
   };
 
   const leave = () => {
+    haptic.tap();
     const w = tg();
     if (w) w.close();
     else window.location.href = "https://www.google.com";
@@ -74,7 +75,7 @@ export function AgeGate() {
     <>
       <AnimatePresence>
         {show && (
-          <motion.div
+          <m.div
             key="age"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -93,7 +94,7 @@ export function AgeGate() {
                 </span>
               </div>
 
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, y: reduce ? 0 : 14 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.9, delay: 0.1, ease: EASE }}
@@ -123,25 +124,28 @@ export function AgeGate() {
                     </button>
                   </div>
                 </div>
-              </motion.div>
+              </m.div>
 
               <div className="container-narrow pb-[calc(2rem+env(safe-area-inset-bottom))]">
                 <Link
                   to="/legal"
-                  onClick={() => setShow(false)}
+                  onClick={() => {
+                    haptic.tap();
+                    setShow(false);
+                  }}
                   className="meta text-ink-muted hover:text-ink transition-colors"
                 >
                   {t("nav.legal")}
                 </Link>
               </div>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
       <AnimatePresence>
         {cookie && !show && (
-          <motion.div
+          <m.div
             key="cookie"
             initial={{ opacity: 0, y: reduce ? 0 : 16 }}
             animate={{ opacity: 1, y: 0 }}
@@ -157,6 +161,7 @@ export function AgeGate() {
                 {t("cookie.lede")}{" "}
                 <Link
                   to="/legal"
+                  onClick={() => haptic.tap()}
                   className="underline underline-offset-2 decoration-line-strong hover:decoration-ink"
                 >
                   {t("legal.privacy")}
@@ -179,7 +184,7 @@ export function AgeGate() {
                 </button>
               </div>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </>

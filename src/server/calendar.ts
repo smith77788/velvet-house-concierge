@@ -1,5 +1,6 @@
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { addDays, CALENDAR_HORIZON_DAYS, inHorizon, todayKey } from "@/lib/calendar";
+import { canView, getAccess, type AccessGrant } from "./club";
 
 // Availability calendar: the days a model is booked. Only the fact "busy" is
 // stored, never who booked or why, so the calendar reveals nothing about
@@ -9,6 +10,42 @@ import { addDays, CALENDAR_HORIZON_DAYS, inHorizon, todayKey } from "@/lib/calen
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 let _ready: Promise<void> | null = null;
+
+export type CalendarViewer = { userId: number; admin?: boolean };
+
+export type CalendarProfile = { status: string; private: boolean; city_slug: string };
+
+/** Pure policy used by the database boundary and easy to regression-test. */
+export function canViewCalendarForProfile(
+  profile: CalendarProfile,
+  viewer: CalendarViewer | undefined,
+  grants: AccessGrant[] = [],
+): boolean {
+  if (profile.status !== "published") return false;
+  if (!profile.private) return true;
+  if (!viewer) return false;
+  return !!viewer.admin || canView(grants, profile.city_slug);
+}
+
+/**
+ * Closed profiles may have a calendar too, but it is private catalogue data.
+ * Keep the authorization check next to the query so every caller gets the
+ * same fail-closed behaviour instead of relying on the UI to hide the days.
+ */
+export async function canReadProfileCalendar(
+  profileId: string,
+  viewer?: CalendarViewer,
+): Promise<boolean> {
+  if (!dbAvailable() || !UUID_RE.test(profileId)) return false;
+  await ensureSchema();
+  const [profile] = await sql()<CalendarProfile[]>`
+    SELECT status, private, city_slug FROM profiles WHERE id = ${profileId} LIMIT 1`;
+  if (!profile) return false;
+  if (!profile.private || viewer?.admin) return canViewCalendarForProfile(profile, viewer);
+  if (!viewer) return false;
+  const grants: AccessGrant[] = await getAccess(viewer.userId);
+  return canViewCalendarForProfile(profile, viewer, grants);
+}
 
 function ensureCalendarSchema(): Promise<void> {
   _ready ??= (async () => {
@@ -31,9 +68,14 @@ function ensureCalendarSchema(): Promise<void> {
  * Busy days of a profile from today to the end of the horizon, sorted.
  * `publishedOnly` hides drafts from the public calendar.
  */
-export async function getBusyDays(profileId: string, publishedOnly = true): Promise<string[]> {
+export async function getBusyDays(
+  profileId: string,
+  publishedOnly = true,
+  viewer?: CalendarViewer,
+): Promise<string[]> {
   if (!dbAvailable() || !UUID_RE.test(profileId)) return [];
   await ensureCalendarSchema();
+  if (publishedOnly && !(await canReadProfileCalendar(profileId, viewer))) return [];
   const today = todayKey();
   const rows = await sql()<{ day: string }[]>`
     SELECT to_char(b.day, 'YYYY-MM-DD') AS day

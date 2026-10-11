@@ -55,6 +55,23 @@ export async function storeIncoming(
   return clientId;
 }
 
+/** Store a message composed in the signed-in Mini App. A small server-side
+ * limit keeps the concierge inbox useful even if a client retries rapidly. */
+export async function storeClientMessage(
+  clientId: string,
+  text: string,
+): Promise<{ ok: true } | { ok: false; reason: "RATE_LIMIT" }> {
+  await ensureCrmSchema();
+  const s = sql();
+  const [recent] = await s<{ count: number }[]>`
+    SELECT COUNT(*)::int AS count FROM client_messages
+    WHERE client_id = ${clientId} AND direction = 'in'
+      AND created_at > now() - interval '1 minute'`;
+  if ((recent?.count ?? 0) >= 5) return { ok: false, reason: "RATE_LIMIT" };
+  await storeMessage({ clientId, direction: "in", text });
+  return { ok: true };
+}
+
 /** Log what the bot itself told a client (confirmations, status updates). Best effort. */
 export async function logBotMessage(
   tgUserId: number,

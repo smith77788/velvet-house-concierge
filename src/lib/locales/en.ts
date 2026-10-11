@@ -37,7 +37,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "error.retry": "Try again",
 
   "avail.available": "Available",
-  "avail.limited": "Limited",
+  "avail.limited": "By appointment",
   "avail.unavailable": "Busy",
 
   "home.eyebrow": "Private · International · Discreet",
@@ -48,7 +48,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "home.scroll": "Scroll",
   "home.featured.eyebrow": "Featured",
   "home.featured.title": "Featured profiles",
-  "home.why.eyebrow": "Why RASPUTIN",
+  "home.why.eyebrow": "Why Trump Curves",
   "home.why.title": "Private-club attention to detail.",
   "home.why.lede":
     "Every request is handled personally: selection, arrangements and logistics — attentive, run to a clear standard and respectful of your time.",
@@ -67,6 +67,35 @@ export const en: Partial<Record<DictKey, string>> = {
   "home.cta.title": "Ready to discuss the details?",
   "home.cta.lede": "Send a private inquiry — the concierge will reach you on your chosen channel.",
 
+  "app.greeting": "Good evening",
+  "app.member": "Private member",
+  "app.brand.kicker": "Private access",
+  "app.online": "Online",
+  "app.hero.title": "Personal",
+  "app.hero.titleEmphasis": "concierge.",
+  "app.hero.desc": "We will match the evening to you and take care of the details.",
+  "app.hero.cta": "Send a private request",
+  "app.quick.title": "Quick access",
+  "app.quick.all": "All services",
+  "app.quick.catalog": "Catalogue",
+  "app.quick.catalogNote": "Selected profiles",
+  "app.quick.cities": "Cities",
+  "app.quick.citiesNote": "Russia · UAE",
+  "app.quick.formats": "Formats",
+  "app.quick.formatsNote": "For any occasion",
+  "app.quick.private": "Private Club",
+  "app.quick.privateNote": "Closed access",
+  "app.recommended": "Recommended for you",
+  "app.allProfiles": "Full catalogue",
+  "app.event.eyebrow": "Personal concierge",
+  "app.event.title": "We will organise your perfect evening.",
+  "app.event.response": "Reply in Telegram within 5 minutes",
+  "app.locations": "Choose a destination",
+  "app.allCities": "All cities",
+  "app.trust.private": "Privacy by default",
+  "app.trust.telegram": "Personal contact in Telegram",
+  "app.catalogEmpty": "Recommendations will appear when the catalogue is available.",
+
   "catalog.eyebrow": "Catalogue",
   "catalog.title": "Profiles catalogue",
   "catalog.lede":
@@ -76,6 +105,11 @@ export const en: Partial<Record<DictKey, string>> = {
   "catalog.filter.lang": "Any language",
   "catalog.filter.avail": "Any status",
   "catalog.filters": "Filters",
+  "catalog.sort.label": "Sort",
+  "catalog.sort.recommended": "For you",
+  "catalog.sort.catalog": "Catalogue order",
+  "catalog.sort.note":
+    "Ordered using your city, language, saved profiles, past requests and current availability. Your data only — no external services.",
   "catalog.empty.title": "Nothing found",
   "catalog.empty.lede":
     "Adjust the filters or contact the concierge — we'll help you individually.",
@@ -119,9 +153,9 @@ export const en: Partial<Record<DictKey, string>> = {
   "services.how.3": "Receive confirmation and arrangement of the meeting.",
 
   "about.eyebrow": "About",
-  "about.title": "About RASPUTIN",
+  "about.title": "About Trump Curves",
   "about.lede":
-    "RASPUTIN is a private premium companionship and lifestyle concierge agency, built on taste, tact and reliable organisation.",
+    "Trump Curves is a private premium companionship and lifestyle concierge agency, built on taste, tact and reliable organisation.",
   "about.principles": "Principles",
   "about.p1.title": "Privacy",
   "about.p1.desc": "Minimal data, secure channels, respect for personal boundaries.",
@@ -283,6 +317,12 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.plan.month": "30 days",
   "premium.plan.year": "12 months",
   "premium.plan.yearNote": "Better value than paying monthly",
+  "premium.plan.save": "≈ {perMonth} ⭐ a month · save {pct}%",
+  "premium.trust.private":
+    "Anonymous: models and other guests never see who views the private catalogue.",
+  "premium.trust.stars": "Paid in Telegram Stars: your card details never reach the site.",
+  "premium.trust.refund": "Stars can be refunded if the access has not been used yet: /paysupport.",
+  "premium.trust.instant": "Access opens right after payment, no waiting for a manager.",
   "premium.buy": "Pay for access",
   "premium.extend": "Extend access",
   "premium.ask": "Get access via a manager",
@@ -294,7 +334,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.error": "Couldn't create the invoice. Please try later.",
   "premium.unavailable": "Payment is temporarily unavailable. You can get access via a manager.",
   "premium.onlyTelegram":
-    "Access is paid in the app inside Telegram: open the bot and tap the app button.",
+    "Payment happens in Telegram: the button opens our bot, where you pay in one step.",
   "premium.cta": "Top models, media personalities and bloggers. Access after payment.",
   "premium.access": "Your access",
   "premium.until": "until",
@@ -308,7 +348,19 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.profilesShort": "prof.",
   "premium.badge": "Private catalogue",
   "premium.terms":
-    "18+ only. Payment unlocks viewing of private catalogue profiles for the chosen period and is not payment for meetings or any services of the models. Meeting terms are agreed with the concierge separately. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
+    "18+ only. Payment in Stars or by RUB/crypto transfer unlocks viewing of private catalogue profiles for the chosen period and is not payment for meetings or any model services. A manager manually verifies transfers. Meeting terms are agreed with the concierge separately. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
+  "premium.manual.title": "Pay through a manager",
+  "premium.manual.rub": "Roubles",
+  "premium.manual.crypto": "Crypto",
+  "premium.manual.pending":
+    "Your request was created. Transfer the amount using the details and send the receipt or transaction hash to the manager in the bot.",
+  "premium.manual.details": "Payment details",
+  "premium.manual.order": "Order",
+  "premium.manual.sendProof":
+    "After the transfer, send the receipt or transaction hash to the manager. Access opens after verification.",
+  "premium.manual.openBot": "Open manager chat",
+  "premium.manual.error": "Could not create the payment request. Please try again later.",
+  "premium.manual.notConfigured": "This payment method is not configured yet.",
   // favourites & sharing
   "fav.add": "Save profile",
   "fav.remove": "Remove from saved",

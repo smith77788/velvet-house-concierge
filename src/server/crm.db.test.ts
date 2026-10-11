@@ -15,7 +15,7 @@ describe.skipIf(!url)("client base on Postgres", () => {
     db = await import("./db");
     const s = db.sql();
     await s.unsafe(
-      "DROP TABLE IF EXISTS client_interest, client_selections, client_dates, crm_admins, message_relay, client_messages, client_tasks, client_notes, client_events, crm_audit, leads, clients, photos, profiles, settings, club_payments, club_access CASCADE",
+      "DROP TABLE IF EXISTS client_interest, client_selections, client_dates, crm_admins, message_relay, client_messages, client_tasks, client_notes, client_events, crm_audit, leads, clients, photos, profiles, settings, club_payments, club_access, club_manual_orders CASCADE",
     );
     crm = await import("./crm");
     dialogs = await import("./dialogs");
@@ -107,8 +107,15 @@ describe.skipIf(!url)("client base on Postgres", () => {
       author: "@admin",
     });
     expect((await crm.listClients({ unread: true })).rows).toHaveLength(0);
+    // A message written in the app is a new unread one for the managers.
+    expect(await dialogs.storeClientMessage(id, "Подскажите, пожалуйста")).toEqual({ ok: true });
+    expect((await crm.listClients({ unread: true })).rows).toHaveLength(1);
     const card = (await crm.getClientCard(id))!;
-    expect(card.messages.map((m) => m.text)).toEqual(["Здравствуйте", "Добрый день"]);
+    expect(card.messages.map((m) => m.text)).toEqual([
+      "Здравствуйте",
+      "Добрый день",
+      "Подскажите, пожалуйста",
+    ]);
   });
 
   it("exports and imports back without duplicates", async () => {
@@ -136,8 +143,10 @@ describe.skipIf(!url)("client base on Postgres", () => {
     const s = db.sql();
     await s`CREATE TABLE club_access (tg_user_id BIGINT, scope TEXT, tg_username TEXT, expires_at TIMESTAMPTZ NOT NULL, PRIMARY KEY (tg_user_id, scope))`;
     await s`CREATE TABLE club_payments (id SERIAL, tg_user_id BIGINT, plan TEXT, days INT, stars INT, status TEXT, charge_id TEXT, scope TEXT NOT NULL DEFAULT 'all', created_at TIMESTAMPTZ DEFAULT now())`;
+    await s`CREATE TABLE IF NOT EXISTS club_manual_orders (id UUID PRIMARY KEY, tg_user_id BIGINT, plan TEXT, scope TEXT, method TEXT, amount TEXT, status TEXT, expires_at TIMESTAMPTZ, created_at TIMESTAMPTZ)`;
     await s`INSERT INTO club_payments (tg_user_id, plan, days, stars, status, charge_id) VALUES (101, 'month', 30, 1500, 'paid', 'x')`;
     await s`INSERT INTO club_access VALUES (101, 'all', 'ivan_test', now() + interval '10 days'), (101, 'moscow', 'ivan_test', now() + interval '20 days')`;
+    await s`INSERT INTO club_manual_orders (id, tg_user_id, plan, scope, method, amount, status, expires_at) VALUES (gen_random_uuid(), 101, 'year', 'all', 'rub', '12 000 ₽', 'pending', now() + interval '1 day')`;
     const { rows } = await crm.listClients({ paid: "member" });
     expect(rows).toHaveLength(1);
     expect(rows[0].stars_total).toBe(1500);
@@ -145,6 +154,8 @@ describe.skipIf(!url)("client base on Postgres", () => {
     expect(me.payments).toHaveLength(1);
     expect(me.memberUntil).toBeTruthy();
     expect(me.leads).toHaveLength(1);
+    expect(me.manualOrders).toHaveLength(1);
+    expect(me.activity.map((item) => item.kind)).toContain("manual_payment");
   });
 
   it("finds duplicates, merges and erases", async () => {

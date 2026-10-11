@@ -53,7 +53,10 @@ import {
 // initData against ADMIN_IDS; exports, imports and erasures are written to
 // the CRM audit log with who did them.
 
-const auth = z.object({ initData: z.string() });
+export const CRM_INIT_DATA_MAX_LENGTH = 16_384;
+export const crmAuthInput = z.object({
+  initData: z.string().max(CRM_INIT_DATA_MAX_LENGTH),
+});
 
 const statusEnum = z.enum(["new", "active", "regular", "vip", "paused", "blocked"]);
 
@@ -84,7 +87,7 @@ function needDb() {
 }
 
 export const crmList = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ filter: filterSchema }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ filter: filterSchema }).parse(d))
   .handler(async ({ data }): Promise<{ rows: ClientRow[]; total: number }> => {
     const admin = requireAdmin(data.initData);
     if (!dbAvailable()) return { rows: [], total: 0 };
@@ -95,7 +98,7 @@ export const crmList = createServerFn({ method: "POST" })
 export type CrmOverview = Awaited<ReturnType<typeof clientStats>> & { retentionDays: number };
 
 export const crmOverview = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.parse(d))
+  .validator((d: unknown) => crmAuthInput.parse(d))
   .handler(async ({ data }): Promise<CrmOverview> => {
     const admin = requireAdmin(data.initData);
     if (!dbAvailable())
@@ -115,7 +118,7 @@ export const crmOverview = createServerFn({ method: "POST" })
   });
 
 export const crmCard = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data }): Promise<ClientCard | null> => {
     requireAdmin(data.initData);
     needDb();
@@ -124,7 +127,7 @@ export const crmCard = createServerFn({ method: "POST" })
 
 export const crmUpdate = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth
+    crmAuthInput
       .extend({
         id: z.string().uuid(),
         patch: z.object({
@@ -153,7 +156,9 @@ export const crmUpdate = createServerFn({ method: "POST" })
 
 export const crmAddNote = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth.extend({ id: z.string().uuid(), text: z.string().trim().min(1).max(5000) }).parse(d),
+    crmAuthInput
+      .extend({ id: z.string().uuid(), text: z.string().trim().min(1).max(5000) })
+      .parse(d),
   )
   .handler(async ({ data }) => {
     const admin = requireAdmin(data.initData);
@@ -163,7 +168,7 @@ export const crmAddNote = createServerFn({ method: "POST" })
   });
 
 export const crmDeleteNote = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ noteId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ noteId: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     needDb();
@@ -172,7 +177,7 @@ export const crmDeleteNote = createServerFn({ method: "POST" })
   });
 
 export const crmErase = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     const admin = requireAdmin(data.initData);
     needDb();
@@ -183,7 +188,7 @@ export const crmErase = createServerFn({ method: "POST" })
 
 // ---------- export ----------
 
-const exportSchema = auth.extend({
+const exportSchema = crmAuthInput.extend({
   filter: filterSchema,
   format: z.enum(["xlsx", "csv"]),
   /** "download" returns the file; "telegram" sends it to the admin's bot chat. */
@@ -263,7 +268,7 @@ export const crmExport = createServerFn({ method: "POST" })
 
 export const crmImport = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth
+    crmAuthInput
       .extend({
         fileName: z.string().max(200),
         // ~5 MB file as base64.
@@ -297,7 +302,7 @@ export const crmImport = createServerFn({ method: "POST" })
 // ---------- audit & retention ----------
 
 export const crmAudit = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.parse(d))
+  .validator((d: unknown) => crmAuthInput.parse(d))
   .handler(async ({ data }): Promise<AuditRow[]> => {
     requireAdmin(data.initData);
     if (!dbAvailable()) return [];
@@ -305,7 +310,9 @@ export const crmAudit = createServerFn({ method: "POST" })
   });
 
 export const crmSetRetention = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ days: z.number().int().min(0).max(3650) }).parse(d))
+  .validator((d: unknown) =>
+    crmAuthInput.extend({ days: z.number().int().min(0).max(3650) }).parse(d),
+  )
   .handler(async ({ data }) => {
     const admin = requireAdmin(data.initData);
     needDb();
@@ -322,7 +329,9 @@ export const crmSetRetention = createServerFn({ method: "POST" })
 
 export const crmSendMessage = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth.extend({ id: z.string().uuid(), text: z.string().trim().min(1).max(4000) }).parse(d),
+    crmAuthInput
+      .extend({ id: z.string().uuid(), text: z.string().trim().min(1).max(4000) })
+      .parse(d),
   )
   .handler(async ({ data }) => {
     const admin = requireAdmin(data.initData);
@@ -331,7 +340,7 @@ export const crmSendMessage = createServerFn({ method: "POST" })
   });
 
 export const crmMarkRead = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     needDb();
@@ -340,7 +349,7 @@ export const crmMarkRead = createServerFn({ method: "POST" })
   });
 
 export const crmAllowDirect = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     const admin = requireAdmin(data.initData);
     needDb();
@@ -355,7 +364,7 @@ export const crmAllowDirect = createServerFn({ method: "POST" })
 
 export const crmAddTask = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth
+    crmAuthInput
       .extend({
         id: z.string().uuid(),
         text: z.string().trim().min(1).max(1000),
@@ -376,7 +385,9 @@ export const crmAddTask = createServerFn({ method: "POST" })
   });
 
 export const crmTaskDone = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ taskId: z.string().uuid(), done: z.boolean() }).parse(d))
+  .validator((d: unknown) =>
+    crmAuthInput.extend({ taskId: z.string().uuid(), done: z.boolean() }).parse(d),
+  )
   .handler(async ({ data }) => {
     const admin = requireAdmin(data.initData);
     needDb();
@@ -385,7 +396,7 @@ export const crmTaskDone = createServerFn({ method: "POST" })
   });
 
 export const crmDeleteTask = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ taskId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ taskId: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     needDb();
@@ -397,7 +408,7 @@ export const crmDeleteTask = createServerFn({ method: "POST" })
 
 export const crmMerge = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth.extend({ targetId: z.string().uuid(), sourceId: z.string().uuid() }).parse(d),
+    crmAuthInput.extend({ targetId: z.string().uuid(), sourceId: z.string().uuid() }).parse(d),
   )
   .handler(async ({ data }) => {
     const admin = requireAdmin(data.initData);
@@ -409,7 +420,7 @@ export const crmMerge = createServerFn({ method: "POST" })
 
 export const crmBulk = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth
+    crmAuthInput
       .extend({
         ids: z.array(z.string().uuid()).min(1).max(500),
         op: z.discriminatedUnion("kind", [
@@ -457,7 +468,7 @@ export const crmBulk = createServerFn({ method: "POST" })
 // ---------- quick replies ----------
 
 export const crmTemplates = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.parse(d))
+  .validator((d: unknown) => crmAuthInput.parse(d))
   .handler(async ({ data }): Promise<string[]> => {
     requireAdmin(data.initData);
     if (!dbAvailable()) return DEFAULT_TEMPLATES;
@@ -467,7 +478,9 @@ export const crmTemplates = createServerFn({ method: "POST" })
 
 export const crmSetTemplates = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth.extend({ templates: z.array(z.string().trim().min(1).max(1000)).max(50) }).parse(d),
+    crmAuthInput
+      .extend({ templates: z.array(z.string().trim().min(1).max(1000)).max(50) })
+      .parse(d),
   )
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
@@ -481,7 +494,7 @@ export const crmSetTemplates = createServerFn({ method: "POST" })
 export type { ClientDate, CrmSettings, Recommendation, SelectionRow, Taste };
 
 export const crmRecommend = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
   .handler(
     async ({
       data,
@@ -498,7 +511,7 @@ export const crmRecommend = createServerFn({ method: "POST" })
 
 export const crmSendSelection = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth
+    crmAuthInput
       .extend({
         id: z.string().uuid(),
         profileIds: z.array(z.string().uuid()).min(1).max(10),
@@ -513,7 +526,7 @@ export const crmSendSelection = createServerFn({ method: "POST" })
   });
 
 export const crmCardExtras = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
   .handler(
     async ({
       data,
@@ -526,7 +539,7 @@ export const crmCardExtras = createServerFn({ method: "POST" })
   );
 
 export const crmAdmins = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.parse(d))
+  .validator((d: unknown) => crmAuthInput.parse(d))
   .handler(async ({ data }): Promise<{ admins: { id: number; name: string }[]; me: number }> => {
     const admin = requireAdmin(data.initData);
     if (!dbAvailable()) return { admins: [], me: admin.id };
@@ -535,7 +548,7 @@ export const crmAdmins = createServerFn({ method: "POST" })
 
 export const crmAssign = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth
+    crmAuthInput
       .extend({
         ids: z.array(z.string().uuid()).min(1).max(500),
         managerId: z.number().int().nullable(),
@@ -551,7 +564,7 @@ export const crmAssign = createServerFn({ method: "POST" })
 
 export const crmAddDate = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth
+    crmAuthInput
       .extend({
         id: z.string().uuid(),
         label: z.string().trim().min(1).max(120),
@@ -568,7 +581,7 @@ export const crmAddDate = createServerFn({ method: "POST" })
   });
 
 export const crmDeleteDate = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ dateId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ dateId: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     needDb();
@@ -577,7 +590,7 @@ export const crmDeleteDate = createServerFn({ method: "POST" })
   });
 
 export const crmGetSettings = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.parse(d))
+  .validator((d: unknown) => crmAuthInput.parse(d))
   .handler(async ({ data }): Promise<CrmSettings> => {
     requireAdmin(data.initData);
     return crmSettings(dbAvailable() ? await getSettings() : {});
@@ -585,7 +598,7 @@ export const crmGetSettings = createServerFn({ method: "POST" })
 
 export const crmSaveSettings = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth
+    crmAuthInput
       .extend({
         slaMinutes: z.number().int().min(0).max(1440),
         hours: z

@@ -10,6 +10,7 @@ import {
   retainSearchParams,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { LazyMotion, domAnimation } from "framer-motion";
 import { Toaster } from "@/components/ui/sonner";
 import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
@@ -23,6 +24,7 @@ import {
   LOCALES,
   LOCALE_REGISTRY,
   siteUrl,
+  siteVerification,
   absoluteUrl,
   isEnabledLocale,
   jsonLdScript,
@@ -46,8 +48,8 @@ const siteJsonLd = (locale: LocaleCode) => [
     "@id": `${siteUrl()}/#organization`,
     name: BRAND.name,
     url: siteUrl(),
-    logo: absoluteUrl("/apple-touch-icon.png"),
-    image: absoluteUrl("/og.jpg"),
+    logo: absoluteUrl("/brand/trump-curves-mark.png"),
+    image: absoluteUrl("/brand/trump-curves-lockup.png"),
     description: pick(TAGLINE, locale),
     areaServed: [
       ...[...new Set(CITIES.map((c) => c.country))].map((code) => ({
@@ -152,50 +154,49 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     const title = pick(SEO_COPY.home.title, locale);
     const desc = pick(TAGLINE, locale);
     return {
-    meta: [
-      { charSet: "utf-8" },
-      {
-        name: "viewport",
-        content: "width=device-width, initial-scale=1, viewport-fit=cover",
-      },
-      { title },
-      { name: "description", content: desc },
-      { name: "theme-color", content: "#13070b" },
-      { name: "format-detection", content: "telephone=no" },
-      // Open Graph / social defaults — overridden per route by seo().
-      { property: "og:type", content: "website" },
-      { property: "og:site_name", content: BRAND.name },
-      { property: "og:locale", content: LOCALE_REGISTRY[locale].ogLocale },
-      { property: "og:title", content: title },
-      { property: "og:description", content: desc },
-      { property: "og:url", content: localeUrl("/", locale) },
-      { property: "og:image", content: absoluteUrl("/og.jpg") },
-      { property: "og:image:width", content: "1200" },
-      { property: "og:image:height", content: "630" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-    links: [
-      { rel: "stylesheet", href: appCss },
-      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
-      { rel: "icon", href: "/favicon-32.png", type: "image/png", sizes: "32x32" },
-      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Noto+Serif+Display:ital,wght@0,300;0,400;0,500;1,300;1,400&display=swap",
-      },
-      // Arabic glyphs (the Latin/Cyrillic faces above have none). Loaded only for Arabic pages.
-      ...(locale === "ar"
-        ? [
-            {
-              rel: "stylesheet",
-              href: "https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@300;400;500;600&family=Noto+Naskh+Arabic:wght@400;500&display=swap",
-            },
-          ]
-        : []),
-    ],
-    scripts: siteJsonLd(locale).map(jsonLdScript),
+      meta: [
+        { charSet: "utf-8" },
+        {
+          name: "viewport",
+          content: "width=device-width, initial-scale=1, viewport-fit=cover",
+        },
+        { title },
+        { name: "description", content: desc },
+        { name: "theme-color", content: "#13070b" },
+        { name: "format-detection", content: "telephone=no" },
+        // Open Graph / social defaults — overridden per route by seo().
+        { property: "og:type", content: "website" },
+        { property: "og:site_name", content: BRAND.name },
+        { property: "og:locale", content: LOCALE_REGISTRY[locale].ogLocale },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:url", content: localeUrl("/", locale) },
+        { property: "og:image", content: absoluteUrl("/brand/trump-curves-lockup.png") },
+        { property: "og:image:width", content: "1200" },
+        { property: "og:image:height", content: "630" },
+        { name: "twitter:card", content: "summary_large_image" },
+      ],
+      links: [
+        { rel: "stylesheet", href: appCss },
+        { rel: "icon", href: "/brand/trump-curves-mark.png", type: "image/png" },
+        { rel: "apple-touch-icon", href: "/brand/trump-curves-mark.png" },
+        { rel: "preconnect", href: "https://fonts.googleapis.com" },
+        { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+        {
+          rel: "stylesheet",
+          href: "https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Noto+Serif+Display:ital,wght@0,300;0,400;0,500;1,300;1,400&display=swap",
+        },
+        // Arabic glyphs (the Latin/Cyrillic faces above have none). Loaded only for Arabic pages.
+        ...(locale === "ar"
+          ? [
+              {
+                rel: "stylesheet",
+                href: "https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@300;400;500;600&family=Noto+Naskh+Arabic:wght@400;500&display=swap",
+              },
+            ]
+          : []),
+      ],
+      scripts: siteJsonLd(locale).map(jsonLdScript),
     };
   },
   // Catalogue for every page's SSR; cached on the client by React Query.
@@ -217,6 +218,7 @@ const TELEGRAM_SDK_LOADER = `(function(){var s="${TELEGRAM_SDK}",t=/tgWebApp/.te
 
 function RootShell({ children }: { children: React.ReactNode }) {
   const meta = LOCALE_REGISTRY[useUrlLocale()];
+  const verify = siteVerification();
   return (
     <html lang={meta.htmlLang} dir={meta.dir} className="dark" suppressHydrationWarning>
       <head>
@@ -231,9 +233,11 @@ function RootShell({ children }: { children: React.ReactNode }) {
         {/* The site address the server used for canonical links; the client reuses it. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `window.__SITE_URL__=${JSON.stringify(siteUrl()).replace(/</g, "\\u003c")}`,
+            __html: `window.__SITE_URL__=${JSON.stringify(siteUrl()).replace(/</g, "\\u003c")};window.__SITE_VERIFY__=${JSON.stringify(verify).replace(/</g, "\\u003c")}`,
           }}
         />
+        {verify.google && <meta name="google-site-verification" content={verify.google} />}
+        {verify.yandex && <meta name="yandex-verification" content={verify.yandex} />}
         <HeadContent />
         {/* Scroll reveals are server-rendered hidden (opacity 0) and faded in by
             JS. Without JS they would stay invisible, so show them as-is. */}
@@ -262,15 +266,18 @@ function RootComponent() {
   }, [navigate]);
   return (
     <QueryClientProvider client={queryClient}>
-      <I18nProvider>
-        <TopBar />
-        <main className="min-h-[calc(100vh-3.5rem)] pb-24">
-          <Outlet />
-        </main>
-        <TabBar />
-        <AgeGate />
-        <Toaster position="top-center" />
-      </I18nProvider>
+      {/* Light `m` components + DOM animation features only, not all of motion. */}
+      <LazyMotion features={domAnimation}>
+        <I18nProvider>
+          <TopBar />
+          <main className="min-h-[calc(100vh-3.5rem)] pb-24">
+            <Outlet />
+          </main>
+          <TabBar />
+          <AgeGate />
+          <Toaster position="top-center" />
+        </I18nProvider>
+      </LazyMotion>
     </QueryClientProvider>
   );
 }

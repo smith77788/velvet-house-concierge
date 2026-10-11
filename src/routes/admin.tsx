@@ -25,6 +25,7 @@ import {
   Lock,
   LockOpen,
   BarChart3,
+  ShieldCheck,
 } from "lucide-react";
 import {
   checkAdmin,
@@ -66,8 +67,9 @@ import { Contact } from "lucide-react";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
+import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
 
-type Tab = "clients" | "profiles" | "leads" | "stats" | "settings" | "texts";
+type Tab = "clients" | "profiles" | "leads" | "trust" | "stats" | "settings" | "texts";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -175,7 +177,7 @@ function AdminPage() {
 
         {access.dbReady && <StatsRow />}
 
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 my-6" role="tablist">
+        <div className="grid grid-cols-3 sm:grid-cols-7 gap-1 my-6" role="tablist">
           <TabBtn
             active={tab === "clients"}
             onClick={() => setTab("clients")}
@@ -193,6 +195,12 @@ function AdminPage() {
             onClick={() => setTab("leads")}
             icon={Inbox}
             label="Заявки"
+          />
+          <TabBtn
+            active={tab === "trust"}
+            onClick={() => setTab("trust")}
+            icon={ShieldCheck}
+            label="Доверие"
           />
           <TabBtn
             active={tab === "stats"}
@@ -220,6 +228,8 @@ function AdminPage() {
           <ProfilesAdmin />
         ) : tab === "leads" ? (
           <LeadsAdmin />
+        ) : tab === "trust" ? (
+          <TrustReviewPanel initData={initData} />
         ) : tab === "stats" ? (
           <AnalyticsPanel initData={initData} />
         ) : tab === "texts" ? (
@@ -548,6 +558,34 @@ function ProfilesAdmin() {
                   {p.status === "published" ? "виден" : "скрыт"}
                 </span>
               </div>
+              <div
+                className="grid grid-cols-3 mt-2 border border-gold/20"
+                role="radiogroup"
+                aria-label="Статус для гостей"
+              >
+                {AVAILABILITY_OPTIONS.map((o) => {
+                  const on = p.availability === o.value;
+                  return (
+                    <button
+                      key={o.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => {
+                        if (on) return;
+                        haptic.select();
+                        patch.mutate({ id: p.id, patch: { availability: o.value } });
+                      }}
+                      className={`py-1.5 text-[10px] uppercase tracking-[0.08em] inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        on ? "bg-gold/10 text-ivory" : "text-ivory/45"
+                      }`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${o.dot}`} aria-hidden="true" />
+                      {o.label}
+                    </button>
+                  );
+                })}
+              </div>
               <div className="flex flex-wrap gap-1.5 mt-2">
                 <IconBtn
                   title="Избранное"
@@ -613,6 +651,13 @@ function ProfilesAdmin() {
 }
 
 const inTop = (p: AdminProfile) => isTopNow(p);
+
+const AVAILABILITY_OPTIONS: { value: AdminProfile["availability"]; label: string; dot: string }[] =
+  [
+    { value: "available", label: "Свободна", dot: "bg-emerald-400" },
+    { value: "limited", label: "По записи", dot: "bg-amber-400" },
+    { value: "unavailable", label: "Занята", dot: "bg-red-400" },
+  ];
 
 const topDay = (iso: string) =>
   new Date(iso).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
@@ -750,7 +795,7 @@ function ProfileForm({
           }
         >
           <option value="available">Свободна</option>
-          <option value="limited">Ограниченно</option>
+          <option value="limited">По записи</option>
           <option value="unavailable">Занята</option>
         </select>
         <select
@@ -1189,6 +1234,16 @@ function SettingsAdmin() {
     brand_tagline_en: data?.brand_tagline_en ?? "",
     source_channel: data?.source_channel ?? "",
     info_channel: data?.info_channel ?? "",
+    club_price_rub_all_month: data?.club_price_rub_all_month ?? "",
+    club_price_rub_all_year: data?.club_price_rub_all_year ?? "",
+    club_price_rub_city_month: data?.club_price_rub_city_month ?? "",
+    club_price_rub_city_year: data?.club_price_rub_city_year ?? "",
+    club_price_crypto_all_month: data?.club_price_crypto_all_month ?? "",
+    club_price_crypto_all_year: data?.club_price_crypto_all_year ?? "",
+    club_price_crypto_city_month: data?.club_price_crypto_city_month ?? "",
+    club_price_crypto_city_year: data?.club_price_crypto_city_year ?? "",
+    club_payment_rub_details: data?.club_payment_rub_details ?? "",
+    club_payment_crypto_details: data?.club_payment_crypto_details ?? "",
   };
 
   const save = useMutation({
@@ -1205,7 +1260,7 @@ function SettingsAdmin() {
   if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
   const inp =
     "w-full px-3 py-2.5 bg-card gold-border text-ivory text-sm focus:outline-none focus:border-gold";
-  const fields: { key: string; label: string; ph: string }[] = [
+  const fields: { key: string; label: string; ph: string; multiline?: boolean }[] = [
     { key: "telegram", label: "Telegram", ph: "https://t.me/username" },
     { key: "whatsapp", label: "WhatsApp", ph: "https://wa.me/000…" },
     { key: "email", label: "Email", ph: "concierge@…" },
@@ -1231,6 +1286,68 @@ function SettingsAdmin() {
           />
         </div>
       ))}
+
+      <div className="pt-4 border-t border-gold/10 space-y-3">
+        <div>
+          <p className="text-[10px] uppercase tracking-[0.25em] text-gold">Ручная оплата</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-ivory/50">
+            Заполните цену и реквизиты. Пользователь увидит их только после создания заявки в Mini
+            App, а доступ откроется после подтверждения менеджером в боте.
+          </p>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-3">
+          {(
+            [
+              ["club_price_rub_all_month", "RUB · все города · 30 дней"],
+              ["club_price_rub_all_year", "RUB · все города · 12 месяцев"],
+              ["club_price_rub_city_month", "RUB · один город · 30 дней"],
+              ["club_price_rub_city_year", "RUB · один город · 12 месяцев"],
+              ["club_price_crypto_all_month", "Crypto · все города · 30 дней"],
+              ["club_price_crypto_all_year", "Crypto · все города · 12 месяцев"],
+              ["club_price_crypto_city_month", "Crypto · один город · 30 дней"],
+              ["club_price_crypto_city_year", "Crypto · один город · 12 месяцев"],
+            ] as const
+          ).map(([key, label]) => (
+            <div key={key}>
+              <label className="block text-[10px] uppercase tracking-[0.18em] text-gold mb-1.5">
+                {label}
+              </label>
+              <input
+                className={inp}
+                value={values[key] ?? ""}
+                placeholder={key.includes("crypto") ? "например 120 USDT" : "например 12 000 ₽"}
+                onChange={(e) => setForm({ ...values, [key]: e.target.value })}
+              />
+            </div>
+          ))}
+        </div>
+        {(
+          [
+            [
+              "club_payment_rub_details",
+              "Реквизиты для RUB",
+              "Карта/СБП, получатель, комментарий к переводу…",
+            ],
+            [
+              "club_payment_crypto_details",
+              "Реквизиты для Crypto",
+              "Сеть, адрес кошелька, memo/tag и что прислать менеджеру…",
+            ],
+          ] as const
+        ).map(([key, label, placeholder]) => (
+          <div key={key}>
+            <label className="block text-[10px] uppercase tracking-[0.18em] text-gold mb-1.5">
+              {label}
+            </label>
+            <textarea
+              className={`${inp} min-h-24 resize-y`}
+              value={values[key] ?? ""}
+              placeholder={placeholder}
+              onChange={(e) => setForm({ ...values, [key]: e.target.value })}
+            />
+          </div>
+        ))}
+      </div>
 
       <div className="pt-2 border-t border-gold/10">
         <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">

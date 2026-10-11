@@ -7,6 +7,7 @@ import { startBot } from "./bot";
 import { getBotStatus } from "./bot/status";
 import { startClientRetention } from "./server/crm";
 import { startLeadRetention } from "./server/retention";
+import { startReminders } from "./server/reminders";
 import { maybeCompress } from "./server/compress";
 import { reportError } from "./server/alerts";
 
@@ -33,6 +34,8 @@ try {
 } catch (e) {
   console.error("[crm] retention start failed:", e);
 }
+// Nudge managers about unanswered requests; remind about tomorrow's dates.
+startReminders();
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -130,7 +133,13 @@ const SECURITY_HEADERS: Record<string, string> = {
   "strict-transport-security": "max-age=31536000; includeSubDomains",
   "content-security-policy":
     "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org; " +
-    "base-uri 'self'; object-src 'none'; form-action 'self'",
+    "default-src 'self'; " +
+    "base-uri 'self'; object-src 'none'; form-action 'self'; " +
+    "script-src 'self' 'unsafe-inline' https://telegram.org; " +
+    "connect-src 'self' https://api.telegram.org; " +
+    "img-src 'self' data: blob: https:; " +
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+    "font-src 'self' https://fonts.gstatic.com data:",
 };
 
 function withSecurityHeaders(response: Response): Response {

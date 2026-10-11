@@ -50,11 +50,49 @@ export const CLUB_PRICE_KEYS = [
   "club_price_city_year",
 ];
 
+export const MANUAL_PAYMENT_METHODS = ["rub", "crypto"] as const;
+export type ManualPaymentMethod = (typeof MANUAL_PAYMENT_METHODS)[number];
+
+export type ManualClubOptions = {
+  [method in ManualPaymentMethod]: Record<"all" | "city", Record<ClubPlanId, string | null>>;
+};
+
+const manualPriceKey = (method: ManualPaymentMethod, plan: ClubPlan, scope: AccessScope) =>
+  `club_price_${method}_${scope === ALL_CITIES ? "all" : "city"}_${plan.id}`;
+
+const manualDetailsKey = (method: ManualPaymentMethod) => `club_payment_${method}_details`;
+
+function validManualAmount(raw: string | undefined): string | null {
+  const value = raw?.trim() ?? "";
+  return value.length <= 80 &&
+    /\d/.test(value) &&
+    /^[\d\s.,]+(?:\s*[A-Za-zА-Яа-яЁё₽$€]{1,12})?$/.test(value)
+    ? value
+    : null;
+}
+
+export function manualClubAmount(
+  method: ManualPaymentMethod,
+  plan: ClubPlan,
+  scope: AccessScope,
+  settings: Record<string, string> = {},
+): string | null {
+  return validManualAmount(settings[manualPriceKey(method, plan, scope)]);
+}
+
+export function manualClubDetails(
+  method: ManualPaymentMethod,
+  settings: Record<string, string> = {},
+): string | null {
+  const value = settings[manualDetailsKey(method)]?.trim() ?? "";
+  return value.length > 0 && value.length <= 4000 ? value : null;
+}
+
 const priceKey = (plan: ClubPlan, scope: AccessScope) =>
   scope === ALL_CITIES ? `club_price_${plan.id}` : `club_price_city_${plan.id}`;
 
 export const CLUB_DESCRIPTION =
-  "Доступ к закрытому каталогу RASPUTIN: ТОП-модели, медийные личности и блогеры, " +
+  "Доступ к закрытому каталогу Trump Curves: ТОП-модели, медийные личности и блогеры, " +
   "которых нет в открытом каталоге. Оплачивается только просмотр анкет, не встречи " +
   "и не услуги моделей. 18+.";
 
@@ -64,7 +102,10 @@ export function getPlan(id: string): ClubPlan | undefined {
 
 export function invoiceTitle(plan: ClubPlan, scope: AccessScope): string {
   const where = scope === ALL_CITIES ? "все города" : scopeLabel(scope);
-  return `Закрытый каталог · ${where} · ${plan.label}`;
+  // Telegram limits invoice titles to 32 characters. Keep the plan visible
+  // while using a compact label so the longest supported city still fits.
+  const duration = plan.id === "month" ? "мес" : "год";
+  return `Каталог · ${where} · ${duration}`;
 }
 
 /** Current price in Stars, honouring a positive integer override. */
@@ -97,6 +138,31 @@ export async function clubPrices(): Promise<ClubPrices> {
       number
     >;
   return { all: row(ALL_CITIES), city: row(CITIES[0].slug) };
+}
+
+/** Amounts configured for manager-confirmed RUB/crypto payments. */
+export async function manualClubOptions(): Promise<ManualClubOptions> {
+  let settings: Record<string, string> = {};
+  if (dbAvailable()) {
+    try {
+      settings = await getSettings();
+    } catch (e) {
+      console.error("[club] getSettings failed, manual payment options unavailable:", e);
+    }
+  }
+  return Object.fromEntries(
+    MANUAL_PAYMENT_METHODS.map((method) => [
+      method,
+      Object.fromEntries(
+        ([ALL_CITIES, "city"] as const).map((scope) => [
+          scope,
+          Object.fromEntries(
+            CLUB_PLANS.map((plan) => [plan.id, manualClubAmount(method, plan, scope, settings)]),
+          ),
+        ]),
+      ),
+    ]),
+  ) as ManualClubOptions;
 }
 
 export const priceFor = (prices: ClubPrices, plan: ClubPlan, scope: AccessScope) =>
@@ -171,8 +237,32 @@ function ensureClubSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
+      await s`
+        CREATE TABLE IF NOT EXISTS club_manual_orders (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          tg_user_id BIGINT NOT NULL,
+          tg_username TEXT,
+          plan TEXT NOT NULL,
+          scope TEXT NOT NULL,
+          method TEXT NOT NULL,
+          amount TEXT NOT NULL,
+          details TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          approved_by BIGINT,
+          expires_at TIMESTAMPTZ NOT NULL DEFAULT (now() + interval '24 hours'),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_manual_orders_user ON club_manual_orders(tg_user_id, created_at DESC)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_manual_orders_status ON club_manual_orders(status, created_at DESC)`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
+      await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_before_expires_at TIMESTAMPTZ`;
+      await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_after_expires_at TIMESTAMPTZ`;
       await s`CREATE INDEX IF NOT EXISTS idx_club_payments_user ON club_payments(tg_user_id)`;
+      // 0 = nothing sent, 1 = "ends soon" sent, 2 = "ended" sent. Reset on extension.
+      await s`ALTER TABLE club_access ADD COLUMN IF NOT EXISTS reminder_stage INT NOT NULL DEFAULT 0`;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_access_expires ON club_access(expires_at)`;
       // Access granted before per-city access existed covered every city.
       const [old] = await s<{ t: string | null }[]>`SELECT to_regclass('club_members')::text AS t`;
       if (old?.t) {
@@ -190,6 +280,175 @@ function ensureClubSchema(): Promise<void> {
 }
 
 export type AccessGrant = { scope: AccessScope; expiresAt: string };
+
+export type ManualOrderStatus = "pending" | "paid" | "rejected" | "expired";
+
+export type ClubManualOrder = {
+  id: string;
+  userId: number;
+  username: string | null;
+  plan: ClubPlan;
+  scope: AccessScope;
+  method: ManualPaymentMethod;
+  amount: string;
+  details: string;
+  status: ManualOrderStatus;
+  expiresAt: string;
+};
+
+type ManualOrderRow = {
+  id: string;
+  tg_user_id: number;
+  tg_username: string | null;
+  plan: string;
+  scope: string;
+  method: string;
+  amount: string;
+  details: string;
+  status: ManualOrderStatus;
+  expires_at: Date;
+  created_at: Date;
+};
+
+function mapManualOrder(row: ManualOrderRow): ClubManualOrder | null {
+  const plan = getPlan(row.plan);
+  if (!plan || !MANUAL_PAYMENT_METHODS.includes(row.method as ManualPaymentMethod)) return null;
+  return {
+    id: row.id,
+    userId: Number(row.tg_user_id),
+    username: row.tg_username,
+    plan,
+    scope: row.scope,
+    method: row.method as ManualPaymentMethod,
+    amount: row.amount,
+    details: row.details,
+    status: row.status,
+    expiresAt: new Date(row.expires_at).toISOString(),
+  };
+}
+
+export function manualOrderKeyboard(orderId: string) {
+  return {
+    inline_keyboard: [
+      [
+        { text: "✅ Подтвердить оплату", callback_data: `club:order:approve:${orderId}` },
+        { text: "✖ Отклонить", callback_data: `club:order:deny:${orderId}` },
+      ],
+    ],
+  };
+}
+
+export async function createManualOrder(input: {
+  userId: number;
+  username?: string | null;
+  plan: ClubPlan;
+  scope: AccessScope;
+  method: ManualPaymentMethod;
+}): Promise<ClubManualOrder | null> {
+  await ensureClubSchema();
+  const settings = dbAvailable() ? await getSettings() : {};
+  const amount = manualClubAmount(input.method, input.plan, input.scope, settings);
+  const details = manualClubDetails(input.method, settings);
+  if (!amount || !details) return null;
+  const s = sql();
+  const [existing] = await s<ManualOrderRow[]>`
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
+    FROM club_manual_orders
+    WHERE tg_user_id = ${input.userId} AND plan = ${input.plan.id} AND scope = ${input.scope}
+      AND method = ${input.method} AND status = 'pending' AND expires_at > now()
+    ORDER BY created_at DESC LIMIT 1`;
+  if (existing) return mapManualOrder(existing);
+  const [row] = await s<ManualOrderRow[]>`
+    INSERT INTO club_manual_orders ${s({
+      tg_user_id: input.userId,
+      tg_username: input.username ?? null,
+      plan: input.plan.id,
+      scope: input.scope,
+      method: input.method,
+      amount,
+      details,
+    })}
+    RETURNING id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at`;
+  return row ? mapManualOrder(row) : null;
+}
+
+export type ManualOrderDecision =
+  | { kind: "not_found" | "already_done" | "expired" }
+  | { kind: "rejected"; order: ClubManualOrder }
+  | { kind: "approved"; order: ClubManualOrder; expiresAt: Date };
+
+export async function approveManualOrder(
+  orderId: string,
+  adminId: number,
+): Promise<ManualOrderDecision> {
+  await ensureClubSchema();
+  return await sql().begin(async (tx) => {
+    const [row] = await tx<ManualOrderRow[]>`
+      SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
+      FROM club_manual_orders WHERE id = ${orderId} FOR UPDATE`;
+    if (!row) return { kind: "not_found" };
+    if (row.status !== "pending") return { kind: "already_done" };
+    if (new Date(row.expires_at).getTime() <= Date.now()) {
+      await tx`UPDATE club_manual_orders SET status = 'expired', updated_at = now() WHERE id = ${orderId}`;
+      return { kind: "expired" };
+    }
+    const plan = getPlan(row.plan);
+    if (!plan) return { kind: "already_done" };
+    const expiresAt = await extendAccess(
+      tx,
+      Number(row.tg_user_id),
+      row.scope,
+      plan.days,
+      row.tg_username,
+    );
+    await tx`
+      UPDATE club_manual_orders SET status = 'paid', approved_by = ${adminId}, updated_at = now()
+      WHERE id = ${orderId}`;
+    const order = mapManualOrder(row);
+    return order
+      ? { kind: "approved", order: { ...order, status: "paid" }, expiresAt }
+      : { kind: "already_done" };
+  });
+}
+
+export async function rejectManualOrder(
+  orderId: string,
+  adminId: number,
+): Promise<ManualOrderDecision> {
+  await ensureClubSchema();
+  return await sql().begin(async (tx) => {
+    const [row] = await tx<ManualOrderRow[]>`
+      SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
+      FROM club_manual_orders WHERE id = ${orderId} FOR UPDATE`;
+    if (!row) return { kind: "not_found" };
+    if (row.status !== "pending") return { kind: "already_done" };
+    if (new Date(row.expires_at).getTime() <= Date.now()) {
+      await tx`UPDATE club_manual_orders SET status = 'expired', updated_at = now() WHERE id = ${orderId}`;
+      return { kind: "expired" };
+    }
+    await tx`
+      UPDATE club_manual_orders SET status = 'rejected', approved_by = ${adminId}, updated_at = now()
+      WHERE id = ${orderId}`;
+    const order = mapManualOrder(row);
+    return order
+      ? { kind: "rejected", order: { ...order, status: "rejected" } }
+      : { kind: "already_done" };
+  });
+}
+
+export async function listManualOrders(
+  status: ManualOrderStatus = "pending",
+  limit = 30,
+): Promise<ClubManualOrder[]> {
+  await ensureClubSchema();
+  const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
+  const rows = await sql()<ManualOrderRow[]>`
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
+    FROM club_manual_orders
+    WHERE status = ${status} AND (status <> 'pending' OR expires_at > now())
+    ORDER BY created_at ASC LIMIT ${safeLimit}`;
+  return rows.map(mapManualOrder).filter((order): order is ClubManualOrder => !!order);
+}
 
 /** Scopes the user can view right now (unexpired), longest first. */
 export async function getAccess(userId: number): Promise<AccessGrant[]> {
@@ -228,8 +487,76 @@ async function extendAccess(
     ON CONFLICT (tg_user_id, scope) DO UPDATE SET
       expires_at = EXCLUDED.expires_at,
       tg_username = COALESCE(EXCLUDED.tg_username, club_access.tg_username),
+      reminder_stage = 0,
       updated_at = now()`;
   return expires;
+}
+
+/** End access early (a manager's decision). Returns how many scopes were closed. */
+export async function revokeAccess(userId: number, scope?: AccessScope): Promise<number> {
+  await ensureClubSchema();
+  const rows = scope
+    ? await sql()`
+        UPDATE club_access SET expires_at = now(), reminder_stage = 2, updated_at = now()
+        WHERE tg_user_id = ${userId} AND scope = ${scope} AND expires_at > now()
+        RETURNING scope`
+    : await sql()`
+        UPDATE club_access SET expires_at = now(), reminder_stage = 2, updated_at = now()
+        WHERE tg_user_id = ${userId} AND expires_at > now()
+        RETURNING scope`;
+  return rows.length;
+}
+
+export type ActiveGrantRow = {
+  tg_user_id: number;
+  tg_username: string | null;
+  scope: string;
+  expires_at: Date;
+};
+
+/** Everyone with open access right now, soonest expiry first. */
+export async function listActiveGrants(limit = 30): Promise<ActiveGrantRow[]> {
+  await ensureClubSchema();
+  return await sql()<ActiveGrantRow[]>`
+    SELECT tg_user_id, tg_username, scope, expires_at FROM club_access
+    WHERE expires_at > now() ORDER BY expires_at ASC LIMIT ${limit}`;
+}
+
+export type Reminder = {
+  kind: "soon" | "ended";
+  userId: number;
+  scope: AccessScope;
+  expiresAt: Date;
+};
+
+/** How long before the end the "ends soon" reminder goes out. */
+export const REMIND_BEFORE_DAYS = 3;
+
+/**
+ * Claim the reminders that are due and mark them sent in the same statement,
+ * so a reminder goes out at most once even if two sweeps overlap. "Ended" is
+ * only sent for access that ended within the last two days (no old spam).
+ */
+export async function takeDueReminders(): Promise<Reminder[]> {
+  await ensureClubSchema();
+  const s = sql();
+  const soon = await s<{ tg_user_id: number; scope: string; expires_at: Date }[]>`
+    UPDATE club_access SET reminder_stage = 1
+    WHERE reminder_stage = 0 AND expires_at > now()
+      AND expires_at <= now() + make_interval(days => ${REMIND_BEFORE_DAYS})
+    RETURNING tg_user_id, scope, expires_at`;
+  const ended = await s<{ tg_user_id: number; scope: string; expires_at: Date }[]>`
+    UPDATE club_access SET reminder_stage = 2
+    WHERE reminder_stage < 2 AND expires_at <= now() AND expires_at > now() - interval '2 days'
+    RETURNING tg_user_id, scope, expires_at`;
+  const map =
+    (kind: Reminder["kind"]) => (r: { tg_user_id: number; scope: string; expires_at: Date }) => ({
+      kind,
+      userId: Number(r.tg_user_id),
+      scope: r.scope,
+      expiresAt: new Date(r.expires_at),
+    });
+  return [...soon.map(map("soon")), ...ended.map(map("ended"))];
 }
 
 export type RecordedPayment = { duplicate: boolean; expiresAt: Date | null };
@@ -248,6 +575,9 @@ export async function recordPayment(p: {
 }): Promise<RecordedPayment> {
   await ensureClubSchema();
   return await sql().begin(async (tx) => {
+    const [cur] = await tx<{ expires_at: Date }[]>`
+      SELECT expires_at FROM club_access
+      WHERE tg_user_id = ${p.userId} AND scope = ${p.scope} FOR UPDATE`;
     const inserted = await tx`
       INSERT INTO club_payments ${tx({
         tg_user_id: p.userId,
@@ -257,11 +587,15 @@ export async function recordPayment(p: {
         days: p.plan.days,
         stars: p.stars,
         charge_id: p.chargeId,
+        access_before_expires_at: cur?.expires_at ?? null,
       })}
       ON CONFLICT (charge_id) DO NOTHING
       RETURNING id`;
     if (inserted.length === 0) return { duplicate: true, expiresAt: null };
     const expires = await extendAccess(tx, p.userId, p.scope, p.plan.days, p.username);
+    await tx`
+      UPDATE club_payments SET access_after_expires_at = ${expires}
+      WHERE charge_id = ${p.chargeId}`;
     return { duplicate: false, expiresAt: expires };
   });
 }
@@ -300,15 +634,42 @@ export async function findPayment(chargeId: string): Promise<ClubPaymentRow | nu
 export async function markRefunded(chargeId: string): Promise<void> {
   await ensureClubSchema();
   await sql().begin(async (tx) => {
-    const [pay] = await tx<{ tg_user_id: number; days: number; scope: string }[]>`
+    const [pay] = await tx<
+      {
+        tg_user_id: number;
+        days: number;
+        scope: string;
+        access_before_expires_at: Date | null;
+        access_after_expires_at: Date | null;
+      }[]
+    >`
       UPDATE club_payments SET status = 'refunded'
       WHERE charge_id = ${chargeId} AND status = 'paid'
-      RETURNING tg_user_id, days, scope`;
+      RETURNING tg_user_id, days, scope, access_before_expires_at, access_after_expires_at`;
     if (!pay) return;
-    await tx`
-      UPDATE club_access
-      SET expires_at = expires_at - make_interval(days => ${pay.days}), updated_at = now()
-      WHERE tg_user_id = ${pay.tg_user_id} AND scope = ${pay.scope}`;
+    if (pay.access_after_expires_at) {
+      // Remove this payment's interval while preserving any later extension.
+      // When there is no later extension, restore the exact previous expiry;
+      // for a brand-new grant, `now()` removes it entirely.
+      const previous = pay.access_before_expires_at ?? new Date();
+      await tx`
+        UPDATE club_access
+        SET expires_at = CASE
+          WHEN expires_at > ${pay.access_after_expires_at}
+            THEN expires_at - make_interval(days => ${pay.days})
+          ELSE ${previous}
+        END,
+        updated_at = now()
+        WHERE tg_user_id = ${pay.tg_user_id} AND scope = ${pay.scope}
+          AND expires_at > now()`;
+    } else {
+      // Payments recorded before the boundary columns were introduced do not
+      // have an exact previous expiry; retain the old best-effort behaviour.
+      await tx`
+        UPDATE club_access
+        SET expires_at = expires_at - make_interval(days => ${pay.days}), updated_at = now()
+        WHERE tg_user_id = ${pay.tg_user_id} AND scope = ${pay.scope}`;
+    }
   });
 }
 
@@ -316,6 +677,19 @@ export type ClubStats = {
   activeMembers: number;
   paidStars: number;
   payments: number;
+  manualPayments: number;
+  manualPending: number;
+  manualRecent: Array<{
+    id: string;
+    userId: number;
+    username: string | null;
+    plan: ClubPlan;
+    scope: AccessScope;
+    method: ManualPaymentMethod;
+    amount: string;
+    status: ManualOrderStatus;
+    createdAt: Date;
+  }>;
   recent: ClubPaymentRow[];
 };
 
@@ -327,12 +701,39 @@ export async function getClubStats(): Promise<ClubStats> {
   const [p] = await s<{ n: number; stars: number }[]>`
     SELECT COUNT(*)::int AS n, COALESCE(SUM(stars), 0)::int AS stars
     FROM club_payments WHERE status = 'paid'`;
+  const [manual] = await s<{ paid: number; pending: number }[]>`
+    SELECT COUNT(*) FILTER (WHERE status = 'paid')::int AS paid,
+      COUNT(*) FILTER (WHERE status = 'pending' AND expires_at > now())::int AS pending
+    FROM club_manual_orders`;
+  const manualRows = await s<ManualOrderRow[]>`
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, status, created_at, details, expires_at
+    FROM club_manual_orders ORDER BY created_at DESC LIMIT 10`;
   const recent = await s<ClubPaymentRow[]>`
     SELECT * FROM club_payments ORDER BY created_at DESC LIMIT 10`;
   return {
     activeMembers: m?.n ?? 0,
     paidStars: p?.stars ?? 0,
     payments: p?.n ?? 0,
+    manualPayments: manual?.paid ?? 0,
+    manualPending: manual?.pending ?? 0,
+    manualRecent: manualRows
+      .map((row) => {
+        const order = mapManualOrder(row);
+        return order
+          ? {
+              id: order.id,
+              userId: order.userId,
+              username: order.username,
+              plan: order.plan,
+              scope: order.scope,
+              method: order.method,
+              amount: order.amount,
+              status: order.status,
+              createdAt: new Date(row.created_at),
+            }
+          : null;
+      })
+      .filter((row): row is NonNullable<typeof row> => !!row),
     recent,
   };
 }
@@ -340,6 +741,22 @@ export async function getClubStats(): Promise<ClubStats> {
 // ---- invoices ----
 
 /** A t.me/$… invoice link the Mini App opens with WebApp.openInvoice. */
+export function clubInvoicePayload(
+  plan: ClubPlan,
+  scope: AccessScope,
+  userId: number,
+  stars: number,
+) {
+  const title = invoiceTitle(plan, scope);
+  return {
+    title,
+    description: CLUB_DESCRIPTION,
+    payload: encodePayload(plan, scope, userId, stars),
+    currency: "XTR",
+    prices: [{ label: title, amount: stars }],
+  };
+}
+
 export async function createClubInvoiceLink(
   plan: ClubPlan,
   scope: AccessScope,
@@ -348,16 +765,11 @@ export async function createClubInvoiceLink(
 ): Promise<string> {
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) throw new Error("BOT_TOKEN is not set");
-  const title = invoiceTitle(plan, scope);
-  // Stars invoices take an empty provider token and the XTR currency.
-  return await new Api(token).createInvoiceLink(
-    title,
-    CLUB_DESCRIPTION,
-    encodePayload(plan, scope, userId, stars),
-    "",
-    "XTR",
-    [{ label: title, amount: stars }],
-  );
+  // For Telegram Stars Bot API 7.4+ requires provider_token to be omitted,
+  // rather than sent as an empty string. grammY's convenience overload always
+  // serializes the positional provider_token, so use the raw method here.
+  // This is the invoice path used by WebApp.openInvoice in the Mini App.
+  return await new Api(token).raw.createInvoiceLink(clubInvoicePayload(plan, scope, userId, stars));
 }
 
 export function describeGrants(grants: AccessGrant[]): string {
@@ -433,20 +845,17 @@ export function accessRequestText(
 
 /** Approve buttons for the requested scope, plus "all cities" when one city was asked. */
 export function accessRequestKeyboard(userId: number, scope: AccessScope = ALL_CITIES) {
-  const b = (text: string, data: string) => ({ text, callback_data: data });
+  const b = (text: string, data: string) => [{ text, callback_data: data }];
+  // One button per row: two per row get cut off on phones.
   const rows = [];
   if (scope !== ALL_CITIES) {
     const city = scopeLabel(scope);
-    rows.push([
-      b(`✅ ${city} · 30 дн.`, `club:grant:${userId}:30:${scope}`),
-      b(`✅ ${city} · год`, `club:grant:${userId}:365:${scope}`),
-    ]);
+    rows.push(b(`✅ ${city} · 30 дней`, `club:grant:${userId}:30:${scope}`));
+    rows.push(b(`✅ ${city} · 12 месяцев`, `club:grant:${userId}:365:${scope}`));
   }
-  rows.push([
-    b("✅ Все города · 30 дн.", `club:grant:${userId}:30:all`),
-    b("✅ Все города · год", `club:grant:${userId}:365:all`),
-  ]);
-  rows.push([b("✖ Отказать", `club:deny:${userId}`)]);
+  rows.push(b("✅ Все города · 30 дней", `club:grant:${userId}:30:all`));
+  rows.push(b("✅ Все города · 12 месяцев", `club:grant:${userId}:365:all`));
+  rows.push(b("✖ Отказать", `club:deny:${userId}`));
   return { inline_keyboard: rows };
 }
 

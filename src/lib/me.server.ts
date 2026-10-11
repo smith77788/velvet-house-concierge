@@ -24,7 +24,8 @@ import {
   SESSION_DAYS,
 } from "@/server/client-session";
 import { recordInterest } from "@/server/crm-plus";
-import { notifyAdmins } from "@/server/inquiry";
+import { escapeHtml, notifyAdmins } from "@/server/inquiry";
+import { storeClientMessage } from "@/server/dialogs";
 import { getBotStatus } from "@/bot/status";
 
 // The client's own side of the client base: "My profile" in the Mini App and
@@ -139,6 +140,22 @@ export const meUpdate = createServerFn({ method: "POST" })
       "self_edit",
     );
     return { ok: true as const };
+  });
+
+/** Send a short follow-up directly from the signed-in member centre. */
+export const meSendMessage = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ text: z.string().trim().min(1).max(2000) }).parse(d))
+  .handler(async ({ data }) => {
+    const u = requireUser(data.initData);
+    const id = await upsertTelegramClient(u, "приложение");
+    const saved = await storeClientMessage(id, data.text);
+    if (!saved.ok) return saved;
+    void notifyAdmins(
+      `💬 <b>Новое сообщение из приложения</b>\n` +
+        `От: ${escapeHtml(u.first_name || u.username || "клиент")} (<code>${u.id}</code>)\n\n` +
+        escapeHtml(data.text),
+    );
+    return saved;
   });
 
 export const meDelete = createServerFn({ method: "POST" })

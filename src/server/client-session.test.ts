@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { readSession, signSession, verifyLoginWidget } from "./client-session";
+import {
+  MAX_SESSION_COOKIE_LENGTH,
+  readSession,
+  signSession,
+  verifyLoginWidget,
+} from "./client-session";
 
 const TOKEN = "123:abc";
 
@@ -20,6 +25,8 @@ describe("client session", () => {
     expect(verifyLoginWidget(data as never, TOKEN, 86400, now)?.id).toBe(42);
     expect(verifyLoginWidget({ ...data, id: 43 } as never, TOKEN, 86400, now)).toBeNull();
     expect(verifyLoginWidget(data as never, TOKEN, 86400, now + 2 * 86400)).toBeNull();
+    const future = signed({ id: 42, first_name: "Анна", auth_date: now + 301 });
+    expect(verifyLoginWidget(future as never, TOKEN, 86400, now)).toBeNull();
   });
 
   it("signs a cookie that cannot be altered and expires", () => {
@@ -32,5 +39,9 @@ describe("client session", () => {
     expect(readSession(`${forged}.${mac}`, TOKEN, now * 1000)).toBeNull();
     expect(readSession(t, TOKEN, (now + 31 * 86400) * 1000)).toBeNull();
     expect(readSession(t, "other:token", now * 1000)).toBeNull();
+  });
+
+  it("rejects oversized cookie values before decoding them", () => {
+    expect(readSession("x".repeat(MAX_SESSION_COOKIE_LENGTH + 1), TOKEN, now * 1000)).toBeNull();
   });
 });
