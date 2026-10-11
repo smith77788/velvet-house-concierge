@@ -241,6 +241,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "home.how.eyebrow": "Process",
 
   "profile.photoSoon": "Photo coming soon",
+  "profile.top": "Top",
+  "contact.channel": "Our channel",
   "profile.breadcrumbs": "Breadcrumb",
   "footer.explore": "Explore",
   "footer.house": "The house",
