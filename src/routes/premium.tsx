@@ -194,11 +194,12 @@ function PremiumPage() {
         if (status === "paid") {
           haptic.success();
           setNotice({ tone: "ok", key: "premium.paid" });
-          // The bot records the payment a moment after Telegram confirms it.
-          window.setTimeout(refresh, 1500);
+          // The bot records the payment a moment after Telegram confirms it
+          // (successful_payment reaches it asynchronously): look again a few times.
+          for (const ms of [1500, 4000, 9000, 20000]) window.setTimeout(refresh, ms);
         } else if (status === "pending") {
           setNotice({ tone: "ok", key: "premium.pending" });
-          window.setTimeout(refresh, 5000);
+          for (const ms of [5000, 15000, 30000]) window.setTimeout(refresh, ms);
         } else if (status === "failed") {
           haptic.error();
           setNotice({ tone: "warn", key: "premium.failed" });

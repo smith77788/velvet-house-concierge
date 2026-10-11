@@ -67,6 +67,8 @@ export type TelegramWebApp = {
   openInvoice?: (url: string, cb?: (status: string) => void) => void;
   setHeaderColor: (c: string) => void;
   setBackgroundColor: (c: string) => void;
+  /** Bot API 7.10+: colour of the bottom bar that holds Main/SecondaryButton. */
+  setBottomBarColor?: (c: string) => void;
   enableClosingConfirmation?: () => void;
   disableClosingConfirmation?: () => void;
   CloudStorage?: {
@@ -169,6 +171,35 @@ export function isTelegram(): boolean {
 // Brand ground tone: matches the page so the Telegram header never flashes light.
 const PAPER = "#13070b";
 
+// Native MainButton in the site's primary-button colours (gold on burgundy-black),
+// not the guest's Telegram theme (often blue on white).
+const BUTTON_COLOR = "#d1a65e";
+const BUTTON_TEXT = "#13070b";
+
+/**
+ * Paint Telegram's native chrome (header, background, bottom bar) in the brand
+ * tone. Each call is guarded on its own: older clients reject some of them
+ * (hex colours need 6.1+, the bottom bar 7.10+), and one rejection must not
+ * skip the rest.
+ */
+export function applyBrandChrome() {
+  const w = tg();
+  if (!w) return;
+  const calls: [string, () => void][] = [
+    ["6.1", () => w.setHeaderColor(PAPER)],
+    ["6.1", () => w.setBackgroundColor(PAPER)],
+    ["7.10", () => w.setBottomBarColor?.(PAPER)],
+  ];
+  for (const [v, call] of calls) {
+    if (!w.isVersionAtLeast?.(v)) continue;
+    try {
+      call();
+    } catch {
+      /* older clients */
+    }
+  }
+}
+
 /** Initialise the WebApp: expand, brand colors. */
 export function initTelegram() {
   const w = tg();
@@ -176,11 +207,39 @@ export function initTelegram() {
   try {
     w.ready();
     w.expand();
-    w.setHeaderColor(PAPER);
-    w.setBackgroundColor(PAPER);
   } catch {
     /* ignore */
   }
+  applyBrandChrome();
+}
+
+/**
+ * Open a link the way the current client expects. Inside Telegram, t.me links
+ * go through openTelegramLink (stays in the app) and http(s) links through
+ * openLink; both throw on any other scheme, so mailto:/tel: are opened by
+ * navigation. In a plain browser (where telegram-web-app.js is loaded too but
+ * cannot open anything natively) web links open in a new tab.
+ */
+export function openExternal(url: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(url, window.location.href);
+  } catch {
+    return;
+  }
+  const web = parsed.protocol === "https:" || parsed.protocol === "http:";
+  const w = tg();
+  if (w && web && isTelegram()) {
+    try {
+      if (parsed.hostname === "t.me") w.openTelegramLink(parsed.href);
+      else w.openLink(parsed.href);
+      return;
+    } catch {
+      /* fall back to the browser below */
+    }
+  }
+  if (web) window.open(parsed.href, "_blank", "noopener");
+  else window.location.href = parsed.href;
 }
 
 export const haptic = {
@@ -216,6 +275,11 @@ export function useMainButton(
     if (!w) return;
     const mb = w.MainButton;
     const handler = () => cbRef.current();
+    try {
+      mb.setParams({ color: BUTTON_COLOR, text_color: BUTTON_TEXT });
+    } catch {
+      /* older clients keep the theme colour */
+    }
     mb.setText(text);
     mb.onClick(handler);
     if (visible) mb.show();
