@@ -97,7 +97,7 @@
   --paper-3: #e0d8c8; /* deeper tone for placeholders */
   --ink: #1a1915; /* warm near-black */
   --ink-2: #45423b; /* body copy */
-  --ink-muted: #706a5f; /* metadata — 4.7:1 on paper */
+  --ink-muted: #686257; /* metadata — 5.3:1 on paper, 4.9:1 on paper-2 (AA) */
   --line: rgb(26 25 21 / 0.12);
   --line-strong: rgb(26 25 21 / 0.24);
 

@@ -73,11 +73,7 @@ export function PortraitPlaceholder({
 }
 
 /** Back-compat alias (earlier code imported ProfileMonogram). */
-export function ProfileMonogram(props: {
-  name: string;
-  size?: "md" | "lg";
-  caption?: string;
-}) {
+export function ProfileMonogram(props: { name: string; size?: "md" | "lg"; caption?: string }) {
   return <PortraitPlaceholder {...props} />;
 }
 
@@ -127,13 +123,17 @@ export function ProfileCard({
   index = 0,
   priority = false,
   sizes = "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50vw",
+  headingLevel = "h3",
 }: {
   profile: ProfileRow;
   index?: number;
   /** Eager-load the image (first row above the fold). */
   priority?: boolean;
   sizes?: string;
+  /** Card title level: h2 where the grid sits directly under the page h1. */
+  headingLevel?: "h2" | "h3";
 }) {
+  const Heading = headingLevel;
   const { t, locale } = useI18n();
   const city = cityLabel(profile.citySlug, locale);
   const eager = priority || index < 2;
@@ -175,12 +175,12 @@ export function ProfileCard({
 
         <div className="pt-3.5">
           <div className="flex items-baseline justify-between gap-3">
-            <h3 className="serif text-[1.375rem] md:text-2xl leading-tight text-ink truncate">
+            <Heading className="serif text-[1.375rem] md:text-2xl leading-tight text-ink truncate">
               {profile.name}
               <span className="ml-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em]">
                 {profile.age}
               </span>
-            </h3>
+            </Heading>
           </div>
           <p className="mt-1 text-[13px] text-ink-muted truncate">
             {city}
