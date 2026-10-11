@@ -77,7 +77,7 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
 }
 
 function HomePage() {
-  const { t, locale } = useI18n();
+  const { t, locale, brand } = useI18n();
   const { profiles, isLoading, isError, refetch } = useCatalog();
   const user = tg()?.initDataUnsafe.user;
   const featured = useMemo(() => {
@@ -109,7 +109,7 @@ function HomePage() {
 
       <section className="app-hero-card">
         <div className="app-hero-top">
-          <span>RASPUTIN CONCIERGE</span>
+          <span>{brand.name} CONCIERGE</span>
           <span className="app-live-mark">
             <i /> {t("app.online")}
           </span>

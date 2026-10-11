@@ -49,7 +49,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "home.scroll": "مرّر",
   "home.featured.eyebrow": "مختارات",
   "home.featured.title": "ملفات مختارة",
-  "home.why.eyebrow": "لماذا RASPUTIN",
+  "home.why.eyebrow": "لماذا Trump Curves",
   "home.why.title": "اهتمام بالتفاصيل كما في نادٍ خاص.",
   "home.why.lede":
     "نتعامل مع كل طلب بشكل شخصي: الاختيار والترتيبات والتنقلات، باهتمام ووفق معايير واضحة واحترام لوقتك.",
@@ -145,9 +145,9 @@ export const ar: Partial<Record<DictKey, string>> = {
   "services.how.3": "استلم التأكيد وترتيبات اللقاء.",
 
   "about.eyebrow": "من نحن",
-  "about.title": "عن RASPUTIN",
+  "about.title": "عن Trump Curves",
   "about.lede":
-    "RASPUTIN وكالة خاصة للمرافقة الراقية وخدمة كونسيرج لأسلوب الحياة، تقوم على الذوق واللباقة والتنظيم الموثوق.",
+    "Trump Curves وكالة خاصة للمرافقة الراقية وخدمة كونسيرج لأسلوب الحياة، تقوم على الذوق واللباقة والتنظيم الموثوق.",
   "about.principles": "المبادئ",
   "about.p1.title": "الخصوصية",
   "about.p1.desc": "أقل قدر من البيانات وقنوات آمنة واحترام للحدود الشخصية.",

@@ -1,4 +1,4 @@
-# RASPUTIN Mini App — Railway deploy (standard Node SSR server).
+# Trump Curves Mini App — Railway deploy (standard Node SSR server).
 # Build with bun (fast, uses bun.lock), run the Nitro node-server output with Node.
 FROM node:20-slim AS base
 WORKDIR /app

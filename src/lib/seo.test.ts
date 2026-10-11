@@ -25,7 +25,7 @@ describe("language in the URL", () => {
 describe("seo()", () => {
   it("localizes the title and links every language version", () => {
     const head = seo({ ...SEO_COPY.faq, path: "/faq", locale: "ar" });
-    expect(head.meta[0]).toEqual({ title: "الأسئلة الشائعة — RASPUTIN" });
+    expect(head.meta[0]).toEqual({ title: "الأسئلة الشائعة — TRUMP CURVES" });
     const canonical = head.links.find((l) => l.rel === "canonical");
     expect(canonical?.href).toMatch(/\/faq\?lang=ar$/);
     const langs = head.links.filter((l) => l.rel === "alternate").map((l) => l.hrefLang);

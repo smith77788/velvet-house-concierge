@@ -48,7 +48,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "home.scroll": "Scroll",
   "home.featured.eyebrow": "Featured",
   "home.featured.title": "Featured profiles",
-  "home.why.eyebrow": "Why RASPUTIN",
+  "home.why.eyebrow": "Why Trump Curves",
   "home.why.title": "Private-club attention to detail.",
   "home.why.lede":
     "Every request is handled personally: selection, arrangements and logistics — attentive, run to a clear standard and respectful of your time.",
@@ -148,9 +148,9 @@ export const en: Partial<Record<DictKey, string>> = {
   "services.how.3": "Receive confirmation and arrangement of the meeting.",
 
   "about.eyebrow": "About",
-  "about.title": "About RASPUTIN",
+  "about.title": "About Trump Curves",
   "about.lede":
-    "RASPUTIN is a private premium companionship and lifestyle concierge agency, built on taste, tact and reliable organisation.",
+    "Trump Curves is a private premium companionship and lifestyle concierge agency, built on taste, tact and reliable organisation.",
   "about.principles": "Principles",
   "about.p1.title": "Privacy",
   "about.p1.desc": "Minimal data, secure channels, respect for personal boundaries.",

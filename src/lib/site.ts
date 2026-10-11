@@ -21,7 +21,7 @@ const CONFIGURED_SITE_URL: string | undefined = normalizeSiteUrl(
   import.meta.env.VITE_SITE_URL as string | undefined,
 );
 
-const PLACEHOLDER_SITE_URL = "https://www.rasputin.example";
+const PLACEHOLDER_SITE_URL = "https://www.trumpcurves.example";
 
 const runtimeEnv = (): Record<string, string | undefined> | undefined =>
   (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
@@ -133,8 +133,8 @@ export const SITEMAP_STATIC_ROUTES: SitemapEntry[] = [
 export const ROBOTS_DISALLOW = ["/admin", "/book/"];
 
 export const BRAND = {
-  name: "RASPUTIN",
-  wordmark: ["RASPUTIN"] as const,
+  name: "TRUMP CURVES",
+  wordmark: ["TRUMP", "CURVES"] as const,
   // Short, factual descriptor. No unverifiable claims (years, awards, counts).
   taglineRu: "Частное международное агентство сопровождения и lifestyle-консьержа.",
   taglineEn: "A private international companionship & lifestyle concierge agency.",
@@ -149,7 +149,7 @@ export const BRAND = {
 export const CONTACTS = {
   telegram: "", // e.g. "https://t.me/username"
   whatsapp: "", // e.g. "https://wa.me/00000000000"
-  email: "", // e.g. "concierge@rasputin.example"
+  email: "", // e.g. "concierge@trumpcurves.example"
   phone: "", // e.g. "+000 00 000 00 00"
   hours: "10:00 – 22:00", // working hours displayed to clients
 } as const;
