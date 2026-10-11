@@ -6,6 +6,7 @@ import { MoreLinks } from "@/components/site/MoreLinks";
 import { CONTACTS } from "@/lib/site";
 import { useI18n } from "@/lib/i18n";
 import { useSettings } from "@/lib/useCatalog";
+import { telegramUrl, whatsappUrl } from "@/lib/site-content";
 import { tg, haptic } from "@/lib/telegram";
 import { seo } from "@/lib/site";
 
@@ -45,8 +46,8 @@ function ContactPage() {
   };
 
   const channels = [
-    { label: "Telegram", value: c.telegram, onClick: () => open(c.telegram, true) },
-    { label: "WhatsApp", value: c.whatsapp, onClick: () => open(c.whatsapp) },
+    { label: "Telegram", value: c.telegram, onClick: () => open(telegramUrl(c.telegram), true) },
+    { label: "WhatsApp", value: c.whatsapp, onClick: () => open(whatsappUrl(c.whatsapp)) },
     { label: "Email", value: c.email, onClick: () => open(`mailto:${c.email}`) },
     { label: t("contact.phone"), value: c.phone, onClick: () => open(`tel:${c.phone}`) },
   ];
@@ -54,7 +55,13 @@ function ContactPage() {
   return (
     <>
       <section className="container-page pt-8 md:pt-16 pb-12 md:pb-16">
-        <SectionTitle as="h1" size="xl" eyebrow={t("contact.eyebrow")} title={t("contact.title")} rule={false}>
+        <SectionTitle
+          as="h1"
+          size="xl"
+          eyebrow={t("contact.eyebrow")}
+          title={t("contact.title")}
+          rule={false}
+        >
           {t("contact.lede")}
         </SectionTitle>
       </section>
@@ -79,7 +86,9 @@ function ContactPage() {
                   className="group w-full flex items-center justify-between gap-4 min-h-16 py-4 text-start disabled:cursor-default"
                 >
                   <span className="min-w-0">
-                    <span className="block serif text-[1.375rem] leading-tight text-ink">{ch.label}</span>
+                    <span className="block serif text-[1.375rem] leading-tight text-ink">
+                      {ch.label}
+                    </span>
                     <span className="mt-1 block text-[13px] text-ink-muted truncate">
                       {ch.value || t("contact.onRequest")}
                     </span>

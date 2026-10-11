@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
+import { Wordmark } from "./Wordmark";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
-import { BRAND } from "@/lib/site";
 import { CITIES } from "@/lib/cities";
 import { haptic, isTelegram } from "@/lib/telegram";
 
@@ -10,7 +10,7 @@ import { haptic, isTelegram } from "@/lib/telegram";
  * a statement line, three quiet link columns, legal small print.
  */
 export function MoreLinks() {
-  const { t, locale } = useI18n();
+  const { t, locale, brand } = useI18n();
   // Show the admin entry only inside Telegram (client-only to avoid hydration mismatch).
   const [tgClient, setTgClient] = useState(false);
   useEffect(() => setTgClient(isTelegram()), []);
@@ -41,10 +41,10 @@ export function MoreLinks() {
               onClick={() => haptic.tap()}
               className="serif text-[2rem] md:text-[2.5rem] leading-none tracking-[-0.02em] text-ink"
             >
-              Velvet<span className="italic font-light"> House</span>
+              <Wordmark />
             </Link>
             <p className="mt-5 max-w-sm text-[0.9375rem] leading-relaxed text-ink-muted">
-              {locale === "ru" ? BRAND.taglineRu : BRAND.taglineEn}
+              {locale === "ru" ? brand.taglineRu : brand.taglineEn}
             </p>
             <Link
               to="/contact"
@@ -55,7 +55,10 @@ export function MoreLinks() {
             </Link>
           </div>
 
-          <nav aria-label={t("footer.nav")} className="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-10">
+          <nav
+            aria-label={t("footer.nav")}
+            className="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-10"
+          >
             <FooterCol title={t("footer.explore")}>
               {explore.map((l) => (
                 <li key={l.to}>
@@ -100,7 +103,7 @@ export function MoreLinks() {
             {t("footer.disclaimer")}
           </p>
           <p className="text-[12px] text-ink-muted shrink-0">
-            © {new Date().getFullYear()} {BRAND.name}. {t("footer.rights")}
+            © {new Date().getFullYear()} {brand.name}. {t("footer.rights")}
           </p>
         </div>
       </div>

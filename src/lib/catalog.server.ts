@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { PLACEHOLDER_PROFILES, type ProfileRow } from "./profiles";
+import { contentFromSettings, DEFAULT_CONTENT, type SiteContent } from "./site-content";
 import {
   dbAvailable,
   listProfiles,
@@ -78,6 +79,19 @@ export const fetchSettings = createServerFn({ method: "GET" }).handler(
     } catch (e) {
       console.error("fetchSettings failed:", e);
       return empty;
+    }
+  },
+);
+
+/** Owner-edited brand and interface texts (overrides of the code defaults). */
+export const fetchSiteContent = createServerFn({ method: "GET" }).handler(
+  async (): Promise<SiteContent> => {
+    if (!dbAvailable()) return DEFAULT_CONTENT;
+    try {
+      return contentFromSettings(await getSettings());
+    } catch (e) {
+      console.error("fetchSiteContent failed:", e);
+      return DEFAULT_CONTENT;
     }
   },
 );

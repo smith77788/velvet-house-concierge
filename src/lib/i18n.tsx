@@ -12,6 +12,8 @@ import {
   type TextDir,
 } from "./site";
 import { getTelegramUser } from "./telegram";
+import { useSiteContent } from "./useCatalog";
+import { applyBrand, type SiteContent } from "./site-content";
 
 // Every LocaleCode must have a dictionary (Record enforces it at compile time).
 // Partial dictionaries fall back via LOCALE_REGISTRY[code].fallback, then to RU.
@@ -22,6 +24,8 @@ type I18nCtx = {
   dir: TextDir;
   setLocale: (l: LocaleCode) => void;
   t: (key: DictKey) => string;
+  /** Brand as edited by the owner in the admin (falls back to BRAND). */
+  brand: SiteContent["brand"];
 };
 
 const Ctx = createContext<I18nCtx | null>(null);
@@ -72,14 +76,32 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // Owner overrides from the admin win over the code dictionaries.
+  const content = useSiteContent();
   const t = useMemo(() => {
     const dict = DICTS[locale] ?? {};
     const fb = LOCALE_REGISTRY[locale]?.fallback;
     const fallbackDict = fb ? DICTS[fb] : undefined;
-    return (key: DictKey): string => dict[key] ?? fallbackDict?.[key] ?? ru[key] ?? key;
-  }, [locale]);
+    const own = locale === "ru" || locale === "en" ? content.texts[locale] : undefined;
+    const ownFallback = fb === "en" || fb === "ru" ? content.texts[fb] : undefined;
+    return (key: DictKey): string =>
+      applyBrand(
+        own?.[key] ??
+          dict[key] ??
+          ownFallback?.[key] ??
+          fallbackDict?.[key] ??
+          content.texts.ru[key] ??
+          ru[key] ??
+          key,
+        content.brand.name,
+      );
+  }, [locale, content]);
 
-  const value = useMemo<I18nCtx>(() => ({ locale, dir, setLocale, t }), [locale, dir, t]);
+  const brand = content.brand;
+  const value = useMemo<I18nCtx>(
+    () => ({ locale, dir, setLocale, t, brand }),
+    [locale, dir, t, brand],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

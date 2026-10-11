@@ -1,6 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
+import { Wordmark } from "./Wordmark";
 import { useEffect, useState } from "react";
-import { BRAND } from "@/lib/site";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { LanguageSwitcher } from "./LanguageSwitcher";
@@ -38,7 +38,7 @@ function useChromeColor() {
 }
 
 export function TopBar() {
-  const { t } = useI18n();
+  const { t, brand } = useI18n();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [scrolled, setScrolled] = useState(false);
   useChromeColor();
@@ -62,9 +62,9 @@ export function TopBar() {
           to="/"
           onClick={() => haptic.tap()}
           className="serif text-[1.3125rem] leading-none tracking-[-0.01em] text-ink whitespace-nowrap"
-          aria-label={BRAND.name}
+          aria-label={brand.name}
         >
-          Velvet<span className="italic font-light"> House</span>
+          <Wordmark />
         </Link>
 
         <nav aria-label={t("nav.primary")} className="hidden md:flex items-center gap-7">

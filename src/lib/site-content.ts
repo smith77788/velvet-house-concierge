@@ -1,0 +1,114 @@
+import { ru, type DictKey } from "./locales/ru";
+import { en } from "./locales/en";
+import { BRAND } from "./site";
+
+// Owner-editable site content, stored in the `settings` table next to the
+// contacts. The code keeps the defaults (locales/*.ts, BRAND); the admin (bot
+// menu or Mini App) stores overrides:
+//   brand_name, brand_tagline_ru, brand_tagline_en  — the brand
+//   t:ru:<key>, t:en:<key>                           — any interface text
+// An empty value means "use the default", so clearing a field restores it.
+
+export type EditableLocale = "ru" | "en";
+export const EDITABLE_LOCALES: EditableLocale[] = ["ru", "en"];
+
+export const BRAND_KEYS = ["brand_name", "brand_tagline_ru", "brand_tagline_en"] as const;
+export type BrandKey = (typeof BRAND_KEYS)[number];
+
+export type SiteContent = {
+  brand: { name: string; taglineRu: string; taglineEn: string };
+  texts: Record<EditableLocale, Partial<Record<DictKey, string>>>;
+};
+
+export const DEFAULT_CONTENT: SiteContent = {
+  brand: { name: BRAND.name, taglineRu: BRAND.taglineRu, taglineEn: BRAND.taglineEn },
+  texts: { ru: {}, en: {} },
+};
+
+export const textSettingKey = (locale: EditableLocale, key: DictKey) => `t:${locale}:${key}`;
+
+export const isDictKey = (k: string): k is DictKey => Object.prototype.hasOwnProperty.call(ru, k);
+
+/** A settings key the admin may write: brand, a known text, nothing else. */
+export function isContentSettingKey(k: string): boolean {
+  if ((BRAND_KEYS as readonly string[]).includes(k)) return true;
+  const m = k.match(/^t:(ru|en):(.+)$/);
+  return !!m && isDictKey(m[2]);
+}
+
+/** Build the public content from the raw settings rows. */
+export function contentFromSettings(s: Record<string, string>): SiteContent {
+  const texts: SiteContent["texts"] = { ru: {}, en: {} };
+  for (const [k, v] of Object.entries(s)) {
+    const m = k.match(/^t:(ru|en):(.+)$/);
+    if (m && v.trim() && isDictKey(m[2])) texts[m[1] as EditableLocale][m[2] as DictKey] = v;
+  }
+  return {
+    brand: {
+      name: s.brand_name?.trim() || BRAND.name,
+      taglineRu: s.brand_tagline_ru?.trim() || BRAND.taglineRu,
+      taglineEn: s.brand_tagline_en?.trim() || BRAND.taglineEn,
+    },
+    texts,
+  };
+}
+
+/** Default (code) text for a key, before any override. */
+export function defaultText(locale: EditableLocale, key: DictKey): string {
+  return (locale === "en" ? (en as Partial<Record<DictKey, string>>)[key] : undefined) ?? ru[key];
+}
+
+/** The brand name replaces "Velvet House" inside texts too (e.g. "Почему Velvet House"). */
+export function applyBrand(text: string, brandName: string): string {
+  return brandName && brandName !== BRAND.name ? text.split(BRAND.name).join(brandName) : text;
+}
+
+// Sections for browsing texts in the admin (by key prefix).
+export const TEXT_SECTIONS: { id: string; label: string }[] = [
+  { id: "home", label: "Главная" },
+  { id: "catalog", label: "Каталог" },
+  { id: "profile", label: "Анкета" },
+  { id: "cities", label: "Города" },
+  { id: "services", label: "Услуги" },
+  { id: "about", label: "О компании" },
+  { id: "faq", label: "Вопросы (FAQ)" },
+  { id: "contact", label: "Контакты" },
+  { id: "inquiry", label: "Запрос и форма" },
+  { id: "legal", label: "Правовая информация" },
+  { id: "nav", label: "Меню и кнопки" },
+  { id: "footer", label: "Подвал сайта" },
+  { id: "other", label: "Прочее" },
+];
+
+const SECTION_OF: Record<string, string> = {
+  form: "inquiry",
+  confirm: "inquiry",
+  book: "inquiry",
+  cta: "nav",
+};
+
+export function sectionOf(key: string): string {
+  const head = key.split(".")[0];
+  if (SECTION_OF[head]) return SECTION_OF[head];
+  return TEXT_SECTIONS.some((s) => s.id === head) ? head : "other";
+}
+
+export function keysInSection(section: string): DictKey[] {
+  return (Object.keys(ru) as DictKey[]).filter((k) => sectionOf(k) === section);
+}
+
+/** "@user", "t.me/user" or a full link → an openable Telegram link. */
+export function telegramUrl(v: string): string {
+  const s = v.trim();
+  if (/^https?:\/\//i.test(s)) return s;
+  const user = s.replace(/^(?:t\.me\/|telegram\.me\/)/i, "").replace(/^@/, "");
+  return `https://t.me/${user}`;
+}
+
+/** "+971 50 123 45 67", "wa.me/…" or a full link → an openable WhatsApp link. */
+export function whatsappUrl(v: string): string {
+  const s = v.trim();
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^wa\.me\//i.test(s)) return `https://${s}`;
+  return `https://wa.me/${s.replace(/\D/g, "")}`;
+}

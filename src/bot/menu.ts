@@ -19,6 +19,19 @@ import {
 import { escapeHtml as esc, LEAD_STATUS_LABEL } from "@/server/inquiry";
 import { deletePhotoFiles } from "@/server/uploads";
 import { CITIES } from "@/lib/cities";
+import { BRAND } from "@/lib/site";
+import type { DictKey } from "@/lib/locales/ru";
+import {
+  EDITABLE_LOCALES,
+  TEXT_SECTIONS,
+  contentFromSettings,
+  defaultText,
+  isDictKey,
+  keysInSection,
+  sectionOf,
+  textSettingKey,
+  type EditableLocale,
+} from "@/lib/site-content";
 import { recordBotError } from "./status";
 
 // Button-driven admin menu: everything an admin does in the bot (profiles,
@@ -38,21 +51,43 @@ export type MenuOptions = {
 const PAGE = 8;
 const UUID = "[0-9a-f-]{36}";
 
-const SETTING_KEYS = {
-  telegram: { label: "Telegram", hint: "логин менеджера, например @velvet_manager" },
-  whatsapp: { label: "WhatsApp", hint: "номер в международном формате, например +971501234567" },
-  phone: { label: "Телефон", hint: "номер для звонков" },
-  email: { label: "Email", hint: "адрес почты" },
-  hours: { label: "Часы работы", hint: "например «ежедневно 10:00–02:00»" },
+const SETTING_GROUPS = {
+  c: { title: "Контакты", note: "Видны клиентам на странице «Контакты» сайта и приложения." },
+  b: { title: "Бренд", note: "Название и слоган в шапке, подвале и текстах сайта." },
+  o: { title: "Канал анкет", note: "Откуда бот принимает пересланные анкеты." },
+} as const;
+type SettingGroup = keyof typeof SETTING_GROUPS;
+
+const SETTING_KEYS: Record<string, { label: string; hint: string; group: SettingGroup }> = {
+  telegram: { label: "Telegram", hint: "логин менеджера, например @velvet_manager", group: "c" },
+  whatsapp: {
+    label: "WhatsApp",
+    hint: "номер в международном формате, например +971501234567",
+    group: "c",
+  },
+  phone: { label: "Телефон", hint: "номер для звонков", group: "c" },
+  email: { label: "Email", hint: "адрес почты", group: "c" },
+  hours: { label: "Часы работы", hint: "например «ежедневно 10:00–02:00»", group: "c" },
+  brand_name: { label: "Название", hint: `например «${BRAND.name}»`, group: "b" },
+  brand_tagline_ru: { label: "Слоган RU", hint: "одна фраза на русском", group: "b" },
+  brand_tagline_en: { label: "Слоган EN", hint: "одна фраза на английском", group: "b" },
   source_channel: {
     label: "Канал анкет",
     hint: "@username канала, из которого принимать анкеты; «-» — принимать из любого",
+    group: "o",
   },
-} as const;
-type SettingKey = keyof typeof SETTING_KEYS;
+};
 
-/** Admin id → setting they are about to type a value for. */
-const awaiting = new Map<number, { key: SettingKey; promptId?: number }>();
+/** What a typed value is for: a setting row, then which screen to return to. */
+type Pending = {
+  settingKey: string;
+  label: string;
+  back: { kind: "settings"; group: SettingGroup } | { kind: "text"; key: DictKey };
+  promptId?: number;
+};
+
+/** Admin id → value they are about to type. */
+const awaiting = new Map<number, Pending>();
 
 export function cancelMenuPrompt(adminId: number): boolean {
   return awaiting.delete(adminId);
@@ -90,7 +125,11 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
     .text(profilesLabel, "m:pl:0")
     .text(leadsLabel, "m:ll")
     .row()
-    .text("☎️ Контакты и настройки", "m:st")
+    .text("☎️ Контакты", "m:st:c")
+    .text("🏷 Бренд", "m:st:b")
+    .row()
+    .text("📝 Тексты сайта", "m:tx")
+    .text("📢 Канал анкет", "m:st:o")
     .row()
     .text("📊 Состояние бота", "m:status")
     .text("❓ Как добавить анкету", "m:howto");
@@ -228,16 +267,14 @@ async function leadScreen(id: string): Promise<Screen> {
   return { text: leadCard(l), kb };
 }
 
-async function settingsScreen(): Promise<Screen> {
+async function settingsScreen(group: SettingGroup): Promise<Screen> {
   if (!dbAvailable()) return { text: NO_DB, kb: back() };
   const s = await getSettings();
-  const lines = [
-    "<b>Контакты и настройки</b>",
-    "Контакты видны клиентам на сайте и в приложении.",
-    "",
-  ];
+  const g = SETTING_GROUPS[group];
+  const lines = [`<b>${g.title}</b>`, g.note, ""];
   const kb = new InlineKeyboard();
-  (Object.keys(SETTING_KEYS) as SettingKey[]).forEach((k, i) => {
+  const keys = Object.keys(SETTING_KEYS).filter((k) => SETTING_KEYS[k].group === group);
+  keys.forEach((k, i) => {
     const v = s[k]?.trim();
     lines.push(`${SETTING_KEYS[k].label}: ${v ? `<b>${esc(v)}</b>` : "—"}`);
     kb.text(`✏️ ${SETTING_KEYS[k].label}`, `m:se:${k}`);
@@ -245,6 +282,67 @@ async function settingsScreen(): Promise<Screen> {
   });
   lines.push("", "Нажмите на поле, чтобы изменить его.");
   kb.row().text("« Меню", "m:home");
+  return { text: lines.join("\n"), kb };
+}
+
+const short = (s: string, n = 34) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+
+function textSectionsScreen(): Screen {
+  const kb = new InlineKeyboard();
+  TEXT_SECTIONS.forEach((sec, i) => {
+    kb.text(sec.label, `m:ts:${sec.id}:0`);
+    if (i % 2 === 1) kb.row();
+  });
+  kb.row().text("« Меню", "m:home");
+  return {
+    text: "<b>Тексты сайта</b>\nВыберите раздел. Любой текст сайта и приложения можно заменить на свой, на русском и английском. ✏️ — уже изменён.",
+    kb,
+  };
+}
+
+async function textListScreen(section: string, page: number): Promise<Screen> {
+  if (!dbAvailable()) return { text: NO_DB, kb: back("m:tx", "« К разделам") };
+  const content = contentFromSettings(await getSettings());
+  const keys = keysInSection(section);
+  const pages = Math.max(1, Math.ceil(keys.length / PAGE));
+  const p = Math.min(Math.max(page, 0), pages - 1);
+  const kb = new InlineKeyboard();
+  for (const k of keys.slice(p * PAGE, p * PAGE + PAGE)) {
+    const own = content.texts.ru[k] ?? content.texts.en[k];
+    kb.text(
+      `${own ? "✏️ " : ""}${short(content.texts.ru[k] ?? defaultText("ru", k))}`,
+      `m:tk:${k}`,
+    ).row();
+  }
+  if (pages > 1) {
+    if (p > 0) kb.text("‹ Назад", `m:ts:${section}:${p - 1}`);
+    kb.text(`${p + 1} / ${pages}`, `m:ts:${section}:${p}`);
+    if (p < pages - 1) kb.text("Вперёд ›", `m:ts:${section}:${p + 1}`);
+    kb.row();
+  }
+  kb.text("« К разделам", "m:tx");
+  const label = TEXT_SECTIONS.find((x) => x.id === section)?.label ?? section;
+  return { text: `<b>Тексты: ${esc(label)}</b>\nНажмите на текст, чтобы изменить его.`, kb };
+}
+
+async function textKeyScreen(key: DictKey): Promise<Screen> {
+  if (!dbAvailable()) return { text: NO_DB, kb: back("m:tx", "« К разделам") };
+  const content = contentFromSettings(await getSettings());
+  const lines = ["<b>Текст на сайте</b>", ""];
+  for (const l of EDITABLE_LOCALES) {
+    const own = content.texts[l][key];
+    lines.push(
+      `<b>${l === "ru" ? "Русский" : "English"}</b>${own ? " · изменён" : ""}`,
+      esc(own ?? defaultText(l, key)),
+      "",
+    );
+  }
+  const kb = new InlineKeyboard()
+    .text("✏️ Русский", `m:te:ru:${key}`)
+    .text("✏️ English", `m:te:en:${key}`);
+  if (content.texts.ru[key] || content.texts.en[key])
+    kb.row().text("↩︎ Вернуть исходный", `m:tr:${key}`);
+  kb.row().text("« К разделу", `m:ts:${sectionOf(key)}:0`);
   return { text: lines.join("\n"), kb };
 }
 
@@ -262,6 +360,29 @@ function howtoScreen(): Screen {
     ].join("\n"),
     kb: back(),
   };
+}
+
+function defaultTextNow(s: Record<string, string>, l: EditableLocale, key: DictKey): string {
+  return s[textSettingKey(l, key)]?.trim() || defaultText(l, key);
+}
+
+/** Ask the admin to type a value; the next text message from them answers it. */
+async function prompt(ctx: Context, p: Omit<Pending, "promptId"> & { text: string }) {
+  if (!ctx.from) return;
+  if (!dbAvailable()) {
+    await ctx.reply(NO_DB);
+    return;
+  }
+  cancelIntakePrompt(ctx.from.id);
+  const msg = await ctx.reply(p.text, {
+    reply_markup: new InlineKeyboard().text("✖ Отмена", "m:x"),
+  });
+  awaiting.set(ctx.from.id, {
+    settingKey: p.settingKey,
+    label: p.label,
+    back: p.back,
+    promptId: msg.message_id,
+  });
 }
 
 // ---------- rendering helpers ----------
@@ -329,7 +450,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     const raw = ctx.message.text.trim();
     const value = raw === "-" || raw === "—" ? "" : raw;
     try {
-      await setSetting(pending.key, value);
+      await setSetting(pending.settingKey, value);
     } catch (e) {
       console.error("[menu] setSetting failed:", e);
       recordBotError(e);
@@ -339,12 +460,14 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     if (pending.promptId)
       await ctx.api.deleteMessage(ctx.chat.id, pending.promptId).catch(() => {});
     await ctx.reply(
-      value
-        ? `✅ ${SETTING_KEYS[pending.key].label}: ${esc(value)}`
-        : `✅ ${SETTING_KEYS[pending.key].label} очищено`,
+      value ? `✅ ${pending.label}: ${esc(value)}` : `✅ ${pending.label}: вернул исходное`,
       { parse_mode: "HTML" },
     );
-    await show(ctx, await settingsScreen(), false);
+    const screen =
+      pending.back.kind === "settings"
+        ? await settingsScreen(pending.back.group)
+        : await textKeyScreen(pending.back.key);
+    await show(ctx, screen, false);
   });
 
   bot.callbackQuery(/^m:(.+)$/, async (ctx) => {
@@ -425,20 +548,49 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[m[1]]}` });
         return show(ctx, await leadScreen(m[2]), true);
       }
-      if (action === "st") {
+      if ((m = action.match(/^st(?::([cbo]))?$/))) {
         await ctx.answerCallbackQuery();
-        return show(ctx, await settingsScreen(), true);
+        return show(ctx, await settingsScreen((m[1] as SettingGroup) ?? "c"), true);
       }
-      if ((m = action.match(/^se:(\w+)$/)) && m[1] in SETTING_KEYS) {
-        const key = m[1] as SettingKey;
+      if ((m = action.match(/^se:(\w+)$/)) && SETTING_KEYS[m[1]]) {
+        const key = m[1];
+        const def = SETTING_KEYS[key];
         await ctx.answerCallbackQuery();
-        cancelIntakePrompt(ctx.from.id);
-        const prompt = await ctx.reply(
-          `Отправьте новое значение для «${SETTING_KEYS[key].label}»: ${SETTING_KEYS[key].hint}.\nОтправьте «-», чтобы очистить.`,
-          { reply_markup: new InlineKeyboard().text("✖ Отмена", "m:x") },
-        );
-        awaiting.set(ctx.from.id, { key, promptId: prompt.message_id });
-        return;
+        return prompt(ctx, {
+          settingKey: key,
+          label: def.label,
+          back: { kind: "settings", group: def.group },
+          text: `Отправьте новое значение для «${def.label}»: ${def.hint}.\nОтправьте «-», чтобы очистить.`,
+        });
+      }
+      if (action === "tx") {
+        await ctx.answerCallbackQuery();
+        return show(ctx, textSectionsScreen(), true);
+      }
+      if ((m = action.match(/^ts:(\w+):(\d+)$/))) {
+        await ctx.answerCallbackQuery();
+        return show(ctx, await textListScreen(m[1], Number(m[2])), true);
+      }
+      if ((m = action.match(/^tk:([\w.]+)$/)) && isDictKey(m[1])) {
+        await ctx.answerCallbackQuery();
+        return show(ctx, await textKeyScreen(m[1]), true);
+      }
+      if ((m = action.match(/^te:(ru|en):([\w.]+)$/)) && isDictKey(m[2])) {
+        const [l, key] = [m[1] as EditableLocale, m[2] as DictKey];
+        await ctx.answerCallbackQuery();
+        return prompt(ctx, {
+          settingKey: textSettingKey(l, key),
+          label: l === "ru" ? "Текст (RU)" : "Текст (EN)",
+          back: { kind: "text", key },
+          text: `Сейчас:\n${defaultTextNow(await getSettings(), l, key)}\n\nОтправьте новый текст${l === "en" ? " на английском" : ""}. «-» — вернуть исходный.`,
+        });
+      }
+      if ((m = action.match(/^tr:([\w.]+)$/)) && isDictKey(m[1])) {
+        if (!dbAvailable()) return ctx.answerCallbackQuery({ text: NO_DB, show_alert: true });
+        const key = m[1];
+        for (const l of EDITABLE_LOCALES) await setSetting(textSettingKey(l, key), "");
+        await ctx.answerCallbackQuery({ text: "Вернул исходный текст" });
+        return show(ctx, await textKeyScreen(key), true);
       }
       if (action === "x") {
         awaiting.delete(ctx.from.id);

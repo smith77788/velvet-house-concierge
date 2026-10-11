@@ -19,6 +19,7 @@ import {
   ImagePlus,
   Phone,
   Clock3,
+  Type,
 } from "lucide-react";
 import {
   checkAdmin,
@@ -42,9 +43,17 @@ import {
   type LeadStatus,
 } from "@/lib/admin.server";
 import { CITIES } from "@/lib/cities";
+import { BRAND } from "@/lib/site";
+import {
+  TEXT_SECTIONS,
+  defaultText,
+  keysInSection,
+  textSettingKey,
+  type EditableLocale,
+} from "@/lib/site-content";
 import { useBackButton, haptic, getInitData, waitForInitData, launchContext } from "@/lib/telegram";
 
-type Tab = "profiles" | "leads" | "settings";
+type Tab = "profiles" | "leads" | "settings" | "texts";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -165,12 +174,20 @@ function AdminPage() {
             icon={Settings2}
             label="Настройки"
           />
+          <TabBtn
+            active={tab === "texts"}
+            onClick={() => setTab("texts")}
+            icon={Type}
+            label="Тексты"
+          />
         </div>
 
         {tab === "profiles" ? (
           <ProfilesAdmin />
         ) : tab === "leads" ? (
           <LeadsAdmin />
+        ) : tab === "texts" ? (
+          <TextsAdmin />
         ) : (
           <SettingsAdmin />
         )}
@@ -998,6 +1015,9 @@ function SettingsAdmin() {
     phone: data?.phone ?? "",
     hours: data?.hours ?? "",
     auto_publish: data?.auto_publish ?? "1",
+    brand_name: data?.brand_name ?? "",
+    brand_tagline_ru: data?.brand_tagline_ru ?? "",
+    brand_tagline_en: data?.brand_tagline_en ?? "",
     source_channel: data?.source_channel ?? "",
   };
 
@@ -1007,6 +1027,7 @@ function SettingsAdmin() {
       toast.success("Сохранено");
       qc.invalidateQueries({ queryKey: ["admin-settings"] });
       qc.invalidateQueries({ queryKey: ["settings"] });
+      qc.invalidateQueries({ queryKey: ["site-content"] });
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
   });
@@ -1020,6 +1041,9 @@ function SettingsAdmin() {
     { key: "email", label: "Email", ph: "concierge@…" },
     { key: "phone", label: "Телефон", ph: "+000 00 000 00 00" },
     { key: "hours", label: "Часы работы", ph: "10:00 – 22:00" },
+    { key: "brand_name", label: "Название бренда", ph: BRAND.name },
+    { key: "brand_tagline_ru", label: "Слоган (RU)", ph: BRAND.taglineRu },
+    { key: "brand_tagline_en", label: "Слоган (EN)", ph: BRAND.taglineEn },
   ];
 
   return (
@@ -1073,6 +1097,124 @@ function SettingsAdmin() {
       >
         {save.isPending ? "Сохранение…" : "Сохранить настройки"}
       </button>
+    </div>
+  );
+}
+
+/**
+ * Every interface text of the site, editable per language. An empty field
+ * means "use the default", shown as the placeholder.
+ */
+function TextsAdmin() {
+  const qc = useQueryClient();
+  const { data, isLoading } = useQuery({
+    queryKey: ["admin-settings"],
+    queryFn: () => adminGetSettings({ data: { initData: initData() } }),
+  });
+  const [section, setSection] = useState(TEXT_SECTIONS[0].id);
+  const [query, setQuery] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+
+  const save = useMutation({
+    mutationFn: (values: Record<string, string>) =>
+      adminSetSettings({ data: { initData: initData(), values } }),
+    onSuccess: (_r, values) => {
+      toast.success("Сохранено — на сайте обновится в течение минуты");
+      setDrafts((d) => {
+        const next = { ...d };
+        for (const k of Object.keys(values)) delete next[k];
+        return next;
+      });
+      qc.invalidateQueries({ queryKey: ["admin-settings"] });
+      qc.invalidateQueries({ queryKey: ["site-content"] });
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+  });
+
+  if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
+  const q = query.trim().toLowerCase();
+  const keys = q
+    ? TEXT_SECTIONS.flatMap((s) => keysInSection(s.id)).filter((k) =>
+        (["ru", "en"] as EditableLocale[]).some((l) =>
+          `${data?.[textSettingKey(l, k)] ?? ""} ${defaultText(l, k)}`.toLowerCase().includes(q),
+        ),
+      )
+    : keysInSection(section);
+  const inp =
+    "w-full px-3 py-2 bg-card gold-border text-ivory text-sm focus:outline-none focus:border-gold";
+
+  return (
+    <div className="space-y-4">
+      <input
+        className={inp}
+        value={query}
+        placeholder="Поиск по тексту…"
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {!q && (
+        <div className="flex flex-wrap gap-1.5">
+          {TEXT_SECTIONS.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => setSection(s.id)}
+              className={`px-2.5 py-1.5 text-[11px] border ${
+                section === s.id ? "border-gold text-gold" : "border-gold/20 text-ivory/60"
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {keys.length === 0 && <p className="text-ivory/50 text-sm">Ничего не найдено.</p>}
+      {keys.map((k) => {
+        const fields = (["ru", "en"] as EditableLocale[]).map((l) => {
+          const sk = textSettingKey(l, k);
+          return { l, sk, value: drafts[sk] ?? data?.[sk] ?? "", dirty: sk in drafts };
+        });
+        const changed = fields.filter((f) => f.dirty);
+        const overridden = fields.some((f) => (data?.[f.sk] ?? "").trim());
+        return (
+          <div key={k} className="pt-3 border-t border-gold/10 space-y-2">
+            {fields.map((f) => (
+              <div key={f.sk}>
+                <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1">
+                  {f.l.toUpperCase()}
+                </label>
+                <textarea
+                  className={inp}
+                  rows={defaultText(f.l, k).length > 80 ? 3 : 1}
+                  value={f.value}
+                  placeholder={defaultText(f.l, k)}
+                  onChange={(e) => setDrafts({ ...drafts, [f.sk]: e.target.value })}
+                />
+              </div>
+            ))}
+            <div className="flex gap-2">
+              {changed.length > 0 && (
+                <button
+                  onClick={() =>
+                    save.mutate(Object.fromEntries(changed.map((f) => [f.sk, f.value])))
+                  }
+                  disabled={save.isPending}
+                  className="px-3 py-1.5 bg-gold text-onyx text-[11px] uppercase tracking-[0.15em]"
+                >
+                  Сохранить
+                </button>
+              )}
+              {overridden && !changed.length && (
+                <button
+                  onClick={() => save.mutate(Object.fromEntries(fields.map((f) => [f.sk, ""])))}
+                  disabled={save.isPending}
+                  className="px-3 py-1.5 border border-gold/30 text-ivory/70 text-[11px]"
+                >
+                  Вернуть исходный текст
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Wordmark } from "./Wordmark";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
@@ -88,7 +89,7 @@ export function AgeGate() {
             <div className="min-h-full flex flex-col safe-top">
               <div className="container-page h-[var(--topbar-h)] flex items-center">
                 <span className="serif text-[1.3125rem] leading-none text-ink">
-                  Velvet<span className="italic font-light"> House</span>
+                  <Wordmark />
                 </span>
               </div>
 
@@ -154,7 +155,10 @@ export function AgeGate() {
               <p className="meta text-ink">{t("cookie.title")}</p>
               <p className="mt-2 text-[13px] leading-relaxed text-ink-2">
                 {t("cookie.lede")}{" "}
-                <Link to="/legal" className="underline underline-offset-2 decoration-line-strong hover:decoration-ink">
+                <Link
+                  to="/legal"
+                  className="underline underline-offset-2 decoration-line-strong hover:decoration-ink"
+                >
                   {t("legal.privacy")}
                 </Link>
               </p>

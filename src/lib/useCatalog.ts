@@ -1,5 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { fetchCatalog, fetchSettings, type PublicSettings } from "./catalog.server";
+import {
+  fetchCatalog,
+  fetchSettings,
+  fetchSiteContent,
+  type PublicSettings,
+} from "./catalog.server";
+import { DEFAULT_CONTENT, type SiteContent } from "./site-content";
 import type { ProfileRow } from "./profiles";
 
 export function useCatalog(): { profiles: ProfileRow[]; isLoading: boolean } {
@@ -18,4 +24,13 @@ export function useSettings(): PublicSettings | undefined {
     staleTime: 60_000,
   });
   return data;
+}
+
+export function useSiteContent(): SiteContent {
+  const { data } = useQuery({
+    queryKey: ["site-content"],
+    queryFn: () => fetchSiteContent(),
+    staleTime: 60_000,
+  });
+  return data ?? DEFAULT_CONTENT;
 }

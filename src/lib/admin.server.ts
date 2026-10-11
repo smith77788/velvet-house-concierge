@@ -30,6 +30,7 @@ import {
 } from "@/server/db";
 import { deletePhotoFile, deletePhotoFiles } from "@/server/uploads";
 import { uploadUrl } from "./catalog.server";
+import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 
 export type AdminProfile = DBProfile & { photoCount: number; cover: string | null };
 export type { LeadStatus } from "@/server/db";
@@ -160,7 +161,8 @@ export const adminSetSettings = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     for (const [k, v] of Object.entries(data.values)) {
-      if ((SETTING_KEYS as readonly string[]).includes(k)) await setSetting(k, v);
+      if ((SETTING_KEYS as readonly string[]).includes(k) || isContentSettingKey(k))
+        await setSetting(k, v);
     }
     return { ok: true as const };
   });
@@ -309,4 +311,5 @@ export const SETTING_KEYS = [
   "hours",
   "auto_publish", // "1" publish forwarded profiles immediately, "0" save as draft
   "source_channel", // if set, bot accepts profile forwards only from this channel
+  ...BRAND_KEYS, // brand name and taglines shown across the site
 ] as const;

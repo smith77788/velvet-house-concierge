@@ -203,6 +203,40 @@ describe("admin menu", () => {
     expect(store.settings.email).toBeUndefined();
   });
 
+  test("brand: edit name from its own screen", async () => {
+    await press("m:st:b");
+    expect(buttons(last("editMessageText").payload)).toContain("✏️ Название");
+    await press("m:se:brand_name");
+    await say("Golden Dolls International");
+    expect(store.settings.brand_name).toBe("Golden Dolls International");
+  });
+
+  test("site texts: section → text → edit EN → reset", async () => {
+    await press("m:tx");
+    expect(buttons(last("editMessageText").payload)).toContain("Главная");
+    await press("m:ts:home:0");
+    const list = last("editMessageText").payload;
+    const first = list.reply_markup.inline_keyboard[0][0].callback_data as string;
+    expect(first.startsWith("m:tk:home.")).toBe(true);
+    const key = first.slice(5);
+
+    await press(`m:te:en:${key}`);
+    expect(last("sendMessage").payload.text).toContain("на английском");
+    await say("Our own headline");
+    expect(store.settings[`t:en:${key}`]).toBe("Our own headline");
+    expect(last("sendMessage").payload.text).toContain("Our own headline");
+    expect(buttons(last("sendMessage").payload)).toContain("↩︎ Вернуть исходный");
+
+    await press(`m:tr:${key}`);
+    expect(store.settings[`t:en:${key}`]).toBe("");
+    expect(store.settings[`t:ru:${key}`]).toBe("");
+  });
+
+  test("unknown text keys are refused", async () => {
+    await press("m:te:ru:no.such.key");
+    expect(calls.some((c) => c.method === "sendMessage")).toBe(false);
+  });
+
   test("status screen", async () => {
     await press("m:status");
     expect(last("editMessageText").payload.text).toContain("Состояние бота");
