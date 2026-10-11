@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { CITIES, COUNTRIES, cityIntro, cityName, countryName, type Country } from "@/lib/cities";
 import { countByCity } from "@/lib/profiles";
@@ -7,7 +7,7 @@ import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
-import { haptic } from "@/lib/telegram";
+import { haptic, useBackButton } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 
@@ -21,7 +21,9 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 function CitiesPage() {
   const { t, locale } = useI18n();
+  const nav = useNavigate();
   const { profiles, isLoading } = useCatalog();
+  useBackButton(() => nav({ to: "/" }));
   const loading = isLoading && profiles.length === 0;
   const groups = (Object.keys(COUNTRIES) as Country[])
     .map((code) => ({
