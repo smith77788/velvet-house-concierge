@@ -4,7 +4,13 @@ import { Check, ChevronDown, ShieldCheck } from "lucide-react";
 import { CITIES, LANGUAGES, languageLabel } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
-import { sendInquiry, getInitData, haptic, type InquiryPayload } from "@/lib/telegram";
+import {
+  sendInquiry,
+  getInitData,
+  haptic,
+  useClosingConfirmation,
+  type InquiryPayload,
+} from "@/lib/telegram";
 import { submitInquiry } from "@/lib/inquiry.server";
 import { EASE } from "./Reveal";
 
@@ -48,6 +54,7 @@ export function InquiryForm({ profileId, profileName }: Props) {
   const [website, setWebsite] = useState("");
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
+  useClosingConfirmation(!sent && [form.name, form.contact, form.notes].some((v) => v.trim()));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
