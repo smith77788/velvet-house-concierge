@@ -164,7 +164,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "form.notesPh": "Occasion, format, dress code, wishes…",
   "form.contactPh": "@username, phone or e-mail",
   "form.sending": "Sending…",
-  "form.privacy": "Your data is sent over a secure channel and used only to process the request.",
+  "form.privacy":
+    "By sending a request you agree to the processing of your data under our privacy policy. Data is sent over a secure channel.",
   "form.errName": "Enter a name",
   "form.err.contact": "Enter a contact",
   "form.err.city": "Enter a city",
@@ -257,9 +258,12 @@ export const en: Partial<Record<DictKey, string>> = {
   "about.principles.title": "Three principles behind the service.",
   "faq.more": "Didn't find your answer?",
   "contact.phone": "Phone",
-  "legal.privacy.1": "We only request the data needed to process an inquiry.",
-  "legal.privacy.2": "Data is transmitted over secure channels and is never published.",
-  "legal.privacy.3": "You may request deletion of your data at any time.",
+  "legal.privacy.1":
+    'We store the data you give us (requests, contacts, "My profile" details), your Telegram profile data and the history of your requests, to process them and remember your preferences.',
+  "legal.privacy.2":
+    "Conversations with the concierge through the bot are kept for service quality. Data is never published or shared with third parties.",
+  "legal.privacy.3":
+    'You can delete all your data at any time: in "My profile" or with the /forget command in the bot.',
   "legal.privacy.4": "Cookies are used only to make the app work.",
   "legal.terms.1": "The service is intended for adults only (18+).",
   "legal.terms.2": "The app provides information and accepts companionship inquiries.",

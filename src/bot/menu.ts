@@ -620,7 +620,11 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
       }
       if ((m = action.match(new RegExp(`^ls:(new|in_progress|closed):(${UUID})$`)))) {
         if (!dbAvailable()) return ctx.answerCallbackQuery({ text: NO_DB, show_alert: true });
-        await changeLeadStatus(m[2], m[1] as LeadStatus);
+        await changeLeadStatus(
+          m[2],
+          m[1] as LeadStatus,
+          ctx.from?.username ? `@${ctx.from.username}` : ctx.from?.first_name,
+        );
         await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[m[1]]}` });
         return show(ctx, await leadScreen(m[2]), true);
       }

@@ -10,6 +10,12 @@ vi.mock("./db", () => ({
   },
 }));
 
+vi.mock("./dialogs", () => ({ logBotMessage: async () => {} }));
+vi.mock("./crm", () => ({
+  linkNewLead: async () => {},
+  recordLeadStatusEvent: async () => {},
+  wantsStatusUpdates: async () => true,
+}));
 const statusLog: [string, string][] = [];
 vi.mock("./analytics", () => ({
   recordLeadStatus: async (id: string, status: string) => {

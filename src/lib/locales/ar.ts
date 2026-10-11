@@ -69,8 +69,7 @@ export const ar: Partial<Record<DictKey, string>> = {
 
   "catalog.eyebrow": "الكتالوج",
   "catalog.title": "كتالوج الملفات",
-  "catalog.lede":
-    "ملفات المرافقة الحالية. استخدم البحث والفلاتر لتجد ما يناسب مدينتك ومناسبتك.",
+  "catalog.lede": "ملفات المرافقة الحالية. استخدم البحث والفلاتر لتجد ما يناسب مدينتك ومناسبتك.",
   "catalog.search": "ابحث بالاسم…",
   "catalog.filter.city": "كل المدن",
   "catalog.filter.lang": "أي لغة",
@@ -78,8 +77,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "catalog.filters": "الفلاتر",
   "catalog.empty.title": "لا توجد نتائج",
   "catalog.empty.lede": "عدّل الفلاتر أو تواصل مع الكونسيرج وسنساعدك بشكل فردي.",
-  "catalog.placeholder.note":
-    "يضيف المالك الملفات والصور. البطاقات المعروضة هنا للتوضيح فقط.",
+  "catalog.placeholder.note": "يضيف المالك الملفات والصور. البطاقات المعروضة هنا للتوضيح فقط.",
 
   "profile.notFound": "الملف غير موجود",
   "profile.toCatalog": "إلى الكتالوج",
@@ -147,8 +145,7 @@ export const ar: Partial<Record<DictKey, string>> = {
 
   "contact.eyebrow": "التواصل",
   "contact.title": "طلب خاص",
-  "contact.lede":
-    "أرسل طلبًا وسيتواصل معك الكونسيرج عبر القناة التي تختارها. لا حاجة إلى التسجيل.",
+  "contact.lede": "أرسل طلبًا وسيتواصل معك الكونسيرج عبر القناة التي تختارها. لا حاجة إلى التسجيل.",
   "contact.channels": "قنوات التواصل",
   "contact.hours": "ساعات العمل",
   "form.name": "الاسم",
@@ -166,8 +163,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "form.errName": "أدخل الاسم",
   "form.err.contact": "أدخل بيانات التواصل",
   "form.err.city": "أدخل المدينة",
-  "form.err.send":
-    "تعذّر إرسال طلبك. تحقق من الاتصال وحاول مرة أخرى، أو تواصل معنا مباشرة.",
+  "form.err.send": "تعذّر إرسال طلبك. تحقق من الاتصال وحاول مرة أخرى، أو تواصل معنا مباشرة.",
   "form.err.rate": "طلبات كثيرة متتالية. يرجى المحاولة بعد قليل.",
 
   "inquiry.title": "دعوة خاصة",
@@ -285,8 +281,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.failed": "لم تتم عملية الدفع. يرجى المحاولة مرة أخرى.",
   "premium.error": "تعذّر إنشاء الفاتورة. يرجى المحاولة لاحقًا.",
   "premium.unavailable": "الدفع غير متاح مؤقتًا. يمكنك الحصول على الوصول عبر المدير.",
-  "premium.onlyTelegram":
-    "يتم الدفع داخل التطبيق في تيليجرام: افتح البوت واضغط على زر التطبيق.",
+  "premium.onlyTelegram": "يتم الدفع داخل التطبيق في تيليجرام: افتح البوت واضغط على زر التطبيق.",
   "premium.cta": "عارضات بارزات وشخصيات إعلامية ومدوّنات. الوصول بعد الدفع.",
   "premium.badge": "الكتالوج الخاص",
   "premium.terms":
@@ -313,4 +308,15 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.oneCity.note": "الملفات الخاصة في المدينة المختارة فقط",
   "premium.lockedIn": "مغلق",
   "premium.profilesShort": "ملف",
+  "cal.title": "التواريخ المتاحة",
+  "cal.lede":
+    "التقويم للأشهر الثلاثة القادمة. اختر يومًا وسيُضاف إلى طلبك؛ ويؤكد المدير التاريخ شخصيًا.",
+  "cal.free": "متاح",
+  "cal.busy": "محجوز",
+  "cal.prev": "الشهر السابق",
+  "cal.next": "الشهر التالي",
+  "cal.chosen": "التاريخ المختار",
+  "cal.clear": "مسح التاريخ",
+  "cal.nextFree": "أقرب تاريخ متاح",
+  "cal.busyWarn": "هذا التاريخ محجوز بالفعل. سيقترح المدير أقرب يوم متاح.",
 };

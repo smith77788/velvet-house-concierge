@@ -1,0 +1,184 @@
+import { createServerFn } from "@tanstack/react-start";
+import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
+import { z } from "zod";
+import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
+import { dbAvailable } from "@/server/db";
+import {
+  audit,
+  eraseClient,
+  findClientIdByTg,
+  getMyProfile,
+  setFavorites,
+  trackTelegram,
+  updateClient,
+  upsertTelegramClient,
+  type DBClient,
+  type MyProfile,
+  type TgProfile,
+} from "@/server/crm";
+import {
+  readSession,
+  signSession,
+  verifyLoginWidget,
+  SESSION_COOKIE,
+  SESSION_DAYS,
+} from "@/server/client-session";
+import { notifyAdmins } from "@/server/inquiry";
+import { getBotStatus } from "@/bot/status";
+
+// The client's own side of the client base: "My profile" in the Mini App and
+// on the website. Identity comes from signed Telegram data only: initData in
+// the Mini App, or the Login Widget session cookie on the website.
+
+const auth = z.object({ initData: z.string().max(8192).default("") });
+
+function currentUser(initData: string): TgProfile | null {
+  if (initData) {
+    const u = verifyInitData(initData);
+    if (u) return u;
+  }
+  return readSession(getCookie(SESSION_COOKIE));
+}
+
+function requireUser(initData: string): TgProfile {
+  const u = currentUser(initData);
+  if (!u) throw new Error("UNAUTHORIZED");
+  if (!dbAvailable()) throw new Error("NO_DB");
+  return u;
+}
+
+export type MeState =
+  | { signedIn: false; botUsername: string | null; dbReady: boolean }
+  | ({ signedIn: true; dbReady: true } & MyProfile);
+
+export const meGet = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.parse(d))
+  .handler(async ({ data }): Promise<MeState> => {
+    const u = currentUser(data.initData);
+    if (!u || !dbAvailable())
+      return { signedIn: false, botUsername: getBotStatus().username, dbReady: dbAvailable() };
+    return { signedIn: true, dbReady: true, ...(await getMyProfile(u)) };
+  });
+
+/** Website: sign in with the Telegram Login Widget. */
+export const meLogin = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z
+      .object({
+        id: z.number().int().positive(),
+        first_name: z.string().max(256).optional(),
+        last_name: z.string().max(256).optional(),
+        username: z.string().max(64).optional(),
+        photo_url: z.string().max(1024).optional(),
+        auth_date: z.number().int(),
+        hash: z.string().max(128),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const u = verifyLoginWidget(data);
+    if (!u) return { ok: false as const };
+    const token = signSession(u);
+    if (!token) return { ok: false as const };
+    setCookie(SESSION_COOKIE, token, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: SESSION_DAYS * 86400,
+    });
+    if (dbAvailable()) await upsertTelegramClient(u, "сайт");
+    return { ok: true as const };
+  });
+
+export const meLogout = createServerFn({ method: "POST" }).handler(async () => {
+  deleteCookie(SESSION_COOKIE, { path: "/" });
+  return { ok: true as const };
+});
+
+const LOCALES = ["ru", "en", "ar"] as const;
+
+export const meUpdate = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth
+      .extend({
+        patch: z.object({
+          display_name: z.string().trim().max(120).optional(),
+          phone: z.string().trim().max(40).optional(),
+          email: z.string().trim().max(200).optional(),
+          city: z.string().trim().max(120).optional(),
+          preferred_contact: z.enum(["telegram", "whatsapp", "phone", "email", ""]).optional(),
+          about: z.string().trim().max(2000).optional(),
+          locale: z.enum(LOCALES).optional(),
+          notify_status: z.boolean().optional(),
+          notify_news: z.boolean().optional(),
+        }),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const u = requireUser(data.initData);
+    const id = await upsertTelegramClient(u, "приложение");
+    const { phone, email, ...rest } = data.patch;
+    await updateClient(
+      id,
+      {
+        ...rest,
+        // The client edits their main phone / e-mail; earlier ones stay in the
+        // card for the manager.
+        ...(phone !== undefined ? { phones: phone ? [phone] : [] } : {}),
+        ...(email !== undefined ? { emails: email ? [email] : [] } : {}),
+      },
+      "клиент",
+      "self_edit",
+    );
+    return { ok: true as const };
+  });
+
+export const meDelete = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.parse(d))
+  .handler(async ({ data }) => {
+    const u = requireUser(data.initData);
+    const id = await findClientIdByTg(u.id);
+    const leads = id ? await eraseClient(id) : 0;
+    await audit(u, "client_self_erase", `tg ${u.id}, заявок удалено: ${leads}`);
+    deleteCookie(SESSION_COOKIE, { path: "/" });
+    await notifyAdmins(
+      `🗑 Клиент удалил свой аккаунт в приложении (Telegram ID <code>${u.id}</code>, заявок: ${leads}).`,
+    );
+    return { ok: true as const };
+  });
+
+export const meSyncFavorites = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ ids: z.array(z.string().max(64)).max(100) }).parse(d))
+  .handler(async ({ data }) => {
+    const u = currentUser(data.initData);
+    if (!u || !dbAvailable()) return { ok: false as const };
+    await setFavorites(u, data.ids);
+    return { ok: true as const };
+  });
+
+/** Activity inside the Mini App: app open and viewed profiles. */
+export const meTrack = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth
+      .extend({
+        kind: z.enum(["app_open", "profile_view"]),
+        profileName: z.string().trim().max(120).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const u = data.initData ? verifyInitData(data.initData) : null;
+    // Admins are not clients: their own clicks stay out of the client base.
+    if (!u || isAdminUser(u) || !dbAvailable()) return { ok: false as const };
+    await trackTelegram(u, data.kind, {
+      summary:
+        data.kind === "profile_view" && data.profileName
+          ? `Смотрел анкету: ${data.profileName}`
+          : undefined,
+    });
+    return { ok: true as const };
+  });
+
+export type { DBClient };

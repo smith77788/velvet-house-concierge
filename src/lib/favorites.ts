@@ -1,9 +1,11 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { tg } from "./telegram";
+import { syncFavorites } from "./activity";
 
 // Saved profiles ("Сохранённые"). Kept in localStorage so it works on the
 // website, and mirrored to Telegram CloudStorage inside the Mini App so the
-// list follows the guest across their devices. Nothing is sent to our server.
+// list follows the guest across their devices. Inside the Mini App the list is
+// also saved to the guest's client card, so the concierge sees their taste.
 
 const KEY = "vh:favorites";
 const MAX = 100;
@@ -82,6 +84,7 @@ export function toggleFavorite(id: string) {
   ids = ids.includes(id) ? ids.filter((x) => x !== id) : [id, ...ids].slice(0, MAX);
   persist();
   emit();
+  syncFavorites(ids);
 }
 
 /** The saved profile ids (newest first) and helpers. Empty during SSR. */

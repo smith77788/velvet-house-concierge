@@ -17,6 +17,7 @@ import { AgeGate } from "@/components/site/AgeGate";
 import { ArrowRight } from "lucide-react";
 import { I18nProvider, useTranslate, useUrlLocale } from "@/lib/i18n";
 import { initTelegram, tg } from "@/lib/telegram";
+import { trackActivity } from "@/lib/activity";
 import {
   BRAND,
   LOCALES,
@@ -253,6 +254,7 @@ function RootComponent() {
   const navigate = useNavigate();
   useEffect(() => {
     initTelegram();
+    trackActivity("app_open");
     // Opened from a shared link (t.me/<bot>/<app>?startapp=p_<id>): go to that profile.
     const start = tg()?.initDataUnsafe.start_param;
     const m = typeof start === "string" ? /^p_([0-9a-f-]{36})$/i.exec(start) : null;

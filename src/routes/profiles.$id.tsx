@@ -25,6 +25,7 @@ import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from 
 import { CRUMB, SEO_COPY } from "@/lib/locales/seo";
 import { photoSrc } from "@/lib/image";
 import { track } from "@/lib/track";
+import { trackActivity } from "@/lib/activity";
 import { profileBusyDays } from "@/lib/calendar.server";
 import { formatDay, nextFreeDay, todayKey } from "@/lib/calendar";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
@@ -192,6 +193,11 @@ function ProfileDetail() {
     },
     { visible: !!profile, progress: asking },
   );
+
+  const viewedName = profile?.name;
+  useEffect(() => {
+    if (viewedName) trackActivity("profile_view", viewedName);
+  }, [id, viewedName]);
 
   const similar = useMemo(
     () => (profile ? similarProfiles(profiles, profile, 4) : []),
