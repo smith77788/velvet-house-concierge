@@ -66,6 +66,7 @@ export type TelegramWebApp = {
   setHeaderColor: (c: string) => void;
   setBackgroundColor: (c: string) => void;
   enableClosingConfirmation?: () => void;
+  disableClosingConfirmation?: () => void;
   onEvent: (e: string, cb: () => void) => void;
   offEvent: (e: string, cb: () => void) => void;
 };
@@ -150,7 +151,7 @@ export function isTelegram(): boolean {
 // Brand paper tone: matches the page so the Telegram header never flashes dark.
 const PAPER = "#f4f0e8";
 
-/** Initialise the WebApp: expand, brand colors, closing confirmation. */
+/** Initialise the WebApp: expand, brand colors. */
 export function initTelegram() {
   const w = tg();
   if (!w) return;
@@ -159,7 +160,6 @@ export function initTelegram() {
     w.expand();
     w.setHeaderColor(PAPER);
     w.setBackgroundColor(PAPER);
-    w.enableClosingConfirmation?.();
   } catch {
     /* ignore */
   }
@@ -216,6 +216,29 @@ export function useMainButton(
     if (progress) w.MainButton.showProgress?.();
     else w.MainButton.hideProgress?.();
   }, [progress]);
+}
+
+/**
+ * Ask before closing the Mini App only while `active` (e.g. a half-filled
+ * form), so plain browsing closes without a prompt.
+ */
+export function useClosingConfirmation(active: boolean) {
+  useEffect(() => {
+    const w = tg();
+    if (!w || !active) return;
+    try {
+      w.enableClosingConfirmation?.();
+    } catch {
+      /* older clients */
+    }
+    return () => {
+      try {
+        w.disableClosingConfirmation?.();
+      } catch {
+        /* older clients */
+      }
+    };
+  }, [active]);
 }
 
 /** Drive the native Telegram BackButton; hidden automatically on unmount. */
