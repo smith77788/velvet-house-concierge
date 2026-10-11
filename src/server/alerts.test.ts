@@ -24,4 +24,9 @@ describe("describeError", () => {
     const text = describeError(new TypeError("bad"));
     expect(text).toMatch(/^TypeError: bad\n\s*at /);
   });
+
+  it("always returns text for JSON values without a JSON representation", () => {
+    expect(describeError(undefined)).toBe("undefined");
+    expect(describeError(null)).toBe("null");
+  });
 });
