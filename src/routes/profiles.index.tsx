@@ -117,7 +117,8 @@ function ProfilesPage() {
       label: t(`avail.${availability as "available" | "limited" | "unavailable"}` as const),
       clear: () => setAvailability("all"),
     });
-  if (travel) chips.push({ key: "travel", label: t("common.travels"), clear: () => setTravel(false) });
+  if (travel)
+    chips.push({ key: "travel", label: t("common.travels"), clear: () => setTravel(false) });
 
   const activeFilters = chips.length;
   const hasAnyCriteria = activeFilters > 0 || search.trim() !== "";
@@ -165,7 +166,12 @@ function ProfilesPage() {
 
             {/* Desktop inline filters */}
             <div className="hidden md:flex items-center gap-5 lg:gap-7">
-              <InlineSelect value={city} onChange={setCity} label={t("common.city")} options={cityOptions} />
+              <InlineSelect
+                value={city}
+                onChange={setCity}
+                label={t("common.city")}
+                options={cityOptions}
+              />
               <InlineSelect
                 value={language}
                 onChange={setLanguage}
@@ -210,7 +216,9 @@ function ProfilesPage() {
               aria-haspopup="dialog"
               aria-expanded={filtersOpen}
               aria-label={
-                activeFilters > 0 ? `${t("catalog.filters")}: ${activeFilters}` : t("catalog.filters")
+                activeFilters > 0
+                  ? `${t("catalog.filters")}: ${activeFilters}`
+                  : t("catalog.filters")
               }
             >
               <SlidersHorizontal className="w-4 h-4" strokeWidth={1.4} aria-hidden="true" />
@@ -298,7 +306,7 @@ function ProfilesPage() {
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14">
             {profiles.map((p, i) => (
-              <ProfileCard key={p.id} profile={p} index={i} />
+              <ProfileCard key={p.id} profile={p} index={i} headingLevel="h2" />
             ))}
           </div>
         )}
@@ -326,7 +334,12 @@ function ProfilesPage() {
           <DrawerDescription className="sr-only">{t("catalog.lede")}</DrawerDescription>
 
           <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3 space-y-8">
-            <ChipGroup label={t("common.city")} value={city} onChange={setCity} options={cityOptions} />
+            <ChipGroup
+              label={t("common.city")}
+              value={city}
+              onChange={setCity}
+              options={cityOptions}
+            />
             <ChipGroup
               label={t("common.language")}
               value={language}
