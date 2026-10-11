@@ -271,6 +271,11 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.plan.month": "30 يومًا",
   "premium.plan.year": "12 شهرًا",
   "premium.plan.yearNote": "أوفر من الدفع الشهري",
+  "premium.plan.save": "≈ {perMonth} ⭐ شهريًا · توفير {pct}%",
+  "premium.trust.private": "بسرية تامة: لا ترى العارضات ولا الضيوف الآخرون من يتصفح الكتالوج الخاص.",
+  "premium.trust.stars": "الدفع عبر Telegram Stars: بيانات بطاقتك لا تصل إلى الموقع.",
+  "premium.trust.instant": "يُفتح الوصول فور الدفع دون انتظار المدير.",
+  "premium.trust.refund": "يمكن استرداد النجوم إذا لم يُستخدم الوصول بعد: /paysupport.",
   "premium.buy": "ادفع مقابل الوصول",
   "premium.extend": "تمديد الوصول",
   "premium.ask": "احصل على الوصول عبر المدير",
@@ -281,7 +286,8 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.failed": "لم تتم عملية الدفع. يرجى المحاولة مرة أخرى.",
   "premium.error": "تعذّر إنشاء الفاتورة. يرجى المحاولة لاحقًا.",
   "premium.unavailable": "الدفع غير متاح مؤقتًا. يمكنك الحصول على الوصول عبر المدير.",
-  "premium.onlyTelegram": "يتم الدفع داخل التطبيق في تيليجرام: افتح البوت واضغط على زر التطبيق.",
+  "premium.onlyTelegram":
+    "يتم الدفع داخل تيليجرام: يفتح الزر البوت الخاص بنا لتدفع بخطوة واحدة.",
   "premium.cta": "عارضات بارزات وشخصيات إعلامية ومدوّنات. الوصول بعد الدفع.",
   "premium.badge": "الكتالوج الخاص",
   "premium.terms":
