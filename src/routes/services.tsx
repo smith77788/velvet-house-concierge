@@ -6,16 +6,12 @@ import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { haptic } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { localeFromSearch, seo } from "@/lib/site";
+import { SEO_COPY } from "@/lib/locales/seo";
 
 export const Route = createFileRoute("/services")({
-  head: () =>
-    seo({
-      title: "Услуги и форматы сопровождения",
-      description:
-        "Светское и деловое сопровождение, поездки, частные приёмы и lifestyle-консьерж. Форматы описывают возможные сценарии; условия согласовываются индивидуально.",
-      path: "/services",
-    }),
+  head: ({ match }) =>
+    seo({ ...SEO_COPY.services, path: "/services", locale: localeFromSearch(match.search) }),
   component: ServicesPage,
 });
 

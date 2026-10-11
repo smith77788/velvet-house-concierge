@@ -5,16 +5,12 @@ import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { useBackButton, haptic } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { localeFromSearch, seo } from "@/lib/site";
+import { SEO_COPY } from "@/lib/locales/seo";
 
 export const Route = createFileRoute("/about")({
-  head: () =>
-    seo({
-      title: "О компании",
-      description:
-        "RASPUTIN — частное агентство премиального сопровождения и lifestyle-консьержа. Приватность, вкус и надёжная организация на каждом этапе.",
-      path: "/about",
-    }),
+  head: ({ match }) =>
+    seo({ ...SEO_COPY.about, path: "/about", locale: localeFromSearch(match.search) }),
   component: AboutPage,
 });
 

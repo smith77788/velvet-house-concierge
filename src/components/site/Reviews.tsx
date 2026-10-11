@@ -34,7 +34,7 @@ export function Reviews({
 
   const avg = list.reduce((s, r) => s + r.rating, 0) / list.length;
   const date = (iso: string) =>
-    new Date(iso).toLocaleDateString(locale === "ru" ? "ru-RU" : "en-GB", {
+    new Date(iso).toLocaleDateString(locale === "ru" ? "ru-RU" : locale === "ar" ? "ar" : "en-GB", {
       month: "long",
       year: "numeric",
     });

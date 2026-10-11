@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { getCity, CITIES, COUNTRIES } from "@/lib/cities";
+import { getCity, CITIES, cityIntro, cityName, countryName } from "@/lib/cities";
 import { filterProfiles, travelReadyFrom } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
 import { ProfileCard, ProfileCardSkeleton } from "@/components/site/ProfileCard";
@@ -10,16 +10,50 @@ import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton, useMainButton, haptic } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { siteUrl, breadcrumbs, localeFromSearch, localeUrl, pick, seo } from "@/lib/site";
+import { CITY_TITLE, CRUMB, SEO_COPY } from "@/lib/locales/seo";
 
 export const Route = createFileRoute("/cities/$slug")({
-  head: ({ params }) => {
+  head: ({ params, match }) => {
+    const locale = localeFromSearch(match.search);
     const city = getCity(params.slug);
-    if (!city) return seo({ title: "Город", description: "", path: `/cities/${params.slug}` });
+    if (!city)
+      return seo({ ...SEO_COPY.cities, path: `/cities/${params.slug}`, locale, noindex: true });
+    const path = `/cities/${city.slug}`;
+    const title = {
+      ru: CITY_TITLE.ru(city.ruIn),
+      en: CITY_TITLE.en(city.en),
+      ar: CITY_TITLE.ar(city.ar),
+    };
     return seo({
-      title: `Сопровождение ${city.ruIn}`,
-      description: city.introRu,
-      path: `/cities/${city.slug}`,
+      title,
+      description: { ru: city.introRu, en: city.introEn, ar: city.introAr },
+      path,
+      locale,
+      jsonLd: [
+        breadcrumbs(
+          [
+            [pick(CRUMB.home, locale), "/"],
+            [pick(CRUMB.cities, locale), "/cities"],
+            [cityName(city.slug, locale), path],
+          ],
+          locale,
+        ),
+        {
+          "@context": "https://schema.org",
+          "@type": "Service",
+          name: pick(title, locale),
+          description: cityIntro(city, locale),
+          serviceType: pick({ ru: "Сопровождение и lifestyle-консьерж", en: "Companionship and lifestyle concierge", ar: "المرافقة وخدمة كونسيرج لأسلوب الحياة" }, locale),
+          provider: { "@id": `${siteUrl()}/#organization` },
+          areaServed: {
+            "@type": "City",
+            name: cityName(city.slug, locale),
+            containedInPlace: { "@type": "Country", name: countryName(city.country, locale) },
+          },
+          url: localeUrl(path, locale),
+        },
+      ],
     });
   },
   component: CityPage,
@@ -57,10 +91,10 @@ function CityPage() {
     );
   }
 
-  const name = locale === "ru" ? city.ru : city.en;
-  const country = locale === "ru" ? COUNTRIES[city.country].ru : COUNTRIES[city.country].en;
-  const intro = locale === "ru" ? city.introRu : city.introEn;
-  const heading = locale === "ru" ? `${t("cities.h1")} ${city.ruIn}` : `${t("cities.h1")} ${city.en}`;
+  const name = cityName(city.slug, locale);
+  const country = countryName(city.country, locale);
+  const intro = cityIntro(city, locale);
+  const heading = locale === "ru" ? `${t("cities.h1")} ${city.ruIn}` : `${t("cities.h1")} ${name}`;
 
   const facts: { label: string; value: string }[] = [
     { label: t("cities.country"), value: country },
@@ -196,7 +230,7 @@ function CityPage() {
                 <span className="flex items-baseline gap-3 min-w-0">
                   <span className="meta text-ink-muted">{pad(CITIES.indexOf(c) + 1)}</span>
                   <span className="serif text-[1.5rem] leading-tight text-ink truncate">
-                    {locale === "ru" ? c.ru : c.en}
+                    {cityName(c.slug, locale)}
                   </span>
                 </span>
                 <ArrowUpRight

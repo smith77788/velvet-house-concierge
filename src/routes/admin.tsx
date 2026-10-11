@@ -66,6 +66,8 @@ import {
 import { useBackButton, haptic, getInitData, waitForInitData, launchContext } from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
+import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
+import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
 
 type Tab = "profiles" | "leads" | "stats" | "reviews" | "settings" | "texts";
 
@@ -528,7 +530,9 @@ function ProfilesAdmin() {
                 <span className="serif text-lg text-ivory truncate">{p.name}</span>
                 <span className="text-ivory/50 text-sm">{p.age}</span>
                 {p.featured && <Star className="w-3.5 h-3.5 text-gold" fill="currentColor" />}
-                {p.private && <Lock className="w-3.5 h-3.5 text-gold" aria-label="Закрытый каталог" />}
+                {p.private && (
+                  <Lock className="w-3.5 h-3.5 text-gold" aria-label="Закрытый каталог" />
+                )}
                 {inTop(p) && (
                   <span className="text-[10px] uppercase tracking-[0.15em] text-gold">
                     топ до {topDay(p.top_until!)}
@@ -563,7 +567,11 @@ function ProfilesAdmin() {
                   title={p.private ? "В открытый каталог" : "В закрытый (платный) каталог"}
                   onClick={() => patch.mutate({ id: p.id, patch: { private: !p.private } })}
                 >
-                  {p.private ? <LockOpen className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                  {p.private ? (
+                    <LockOpen className="w-3.5 h-3.5" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5" />
+                  )}
                 </IconBtn>
                 <IconBtn
                   title={p.status === "published" ? "Скрыть" : "Показать"}
@@ -819,7 +827,79 @@ function ProfileForm({
         </button>
       </div>
 
+      {profile && <CalendarManager profileId={profile.id} />}
       {profile && <PhotoManager profileId={profile.id} />}
+    </div>
+  );
+}
+
+/** Busy days of a profile: a tap marks a day busy, a second tap frees it. */
+function CalendarManager({ profileId }: { profileId: string }) {
+  const qc = useQueryClient();
+  const key = ["admin-busy-days", profileId];
+  const { data: days, isLoading } = useQuery({
+    queryKey: key,
+    queryFn: () => adminBusyDays({ data: { initData: initData(), profileId } }),
+  });
+  const toggle = useMutation({
+    mutationFn: (v: { day: string; busy: boolean }) =>
+      adminSetBusyDays({
+        data: {
+          initData: initData(),
+          profileId,
+          busy: v.busy ? [v.day] : [],
+          free: v.busy ? [] : [v.day],
+        },
+      }),
+    onMutate: (v) => {
+      // Optimistic: the day flips at once; rolled back if the save fails.
+      const prev = qc.getQueryData<string[]>(key) ?? [];
+      qc.setQueryData<string[]>(
+        key,
+        v.busy ? [...prev, v.day].sort() : prev.filter((d) => d !== v.day),
+      );
+      return { prev };
+    },
+    onError: (e: unknown, _v, ctx) => {
+      if (ctx) qc.setQueryData(key, ctx.prev);
+      toast.error(e instanceof Error ? e.message : "Ошибка");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: key });
+      qc.invalidateQueries({ queryKey: ["busy-days", profileId] });
+    },
+  });
+  const busy = new Set(days ?? []);
+
+  return (
+    <div className="pt-3 mt-1 border-t border-gold/10 space-y-2.5">
+      <div className="flex items-baseline justify-between">
+        <div className="text-[10px] uppercase tracking-[0.25em] text-gold">Календарь занятости</div>
+        <div className="text-[10px] text-ivory/50 tabular-nums">
+          {isLoading ? "…" : `занято дней: ${busy.size}`}
+        </div>
+      </div>
+      <AvailabilityCalendar
+        busy={busy}
+        mode="edit"
+        locale="ru"
+        variant="admin"
+        onDay={(day) => {
+          haptic.select();
+          toggle.mutate({ day, busy: !busy.has(day) });
+        }}
+        labels={{
+          prev: "Предыдущий месяц",
+          next: "Следующий месяц",
+          free: "свободна",
+          busy: "занята",
+        }}
+      />
+      <p className="text-[10px] text-ivory/40 leading-relaxed">
+        Нажмите на день, чтобы отметить его занятым (золотой), повторное нажатие освобождает. Гости
+        видят только «свободна» или «занята», без подробностей. Прошедшие дни удаляются
+        автоматически.
+      </p>
     </div>
   );
 }

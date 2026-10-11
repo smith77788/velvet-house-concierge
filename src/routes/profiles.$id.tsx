@@ -1,11 +1,17 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { getProfile, similarProfiles } from "@/lib/profiles";
+import { PLACEHOLDER_PROFILES, getProfile, similarProfiles } from "@/lib/profiles";
 import { catalogQuery, useSettings } from "@/lib/useCatalog";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { managerChatLink, priceRequestText } from "@/lib/site-content";
-import { getCity, COUNTRIES, languageLabel } from "@/lib/cities";
+import {
+  getCity,
+  cityName as localCityName,
+  countryName as localCountryName,
+  languageLabel,
+} from "@/lib/cities";
 import { AvailabilityMark, ProfileCard } from "@/components/site/ProfileCard";
 import { ProfileGallery } from "@/components/site/ProfileGallery";
 import { Reveal } from "@/components/site/Reveal";
@@ -15,28 +21,45 @@ import { useI18n } from "@/lib/i18n";
 import { getInitData, useBackButton, useMainButton, haptic, isTelegram, tg } from "@/lib/telegram";
 import { requestPrice } from "@/lib/inquiry.server";
 import { toast } from "sonner";
-import { absoluteUrl, CONTACTS, seo } from "@/lib/site";
+import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from "@/lib/site";
+import { CRUMB, SEO_COPY } from "@/lib/locales/seo";
 import { Reviews } from "@/components/site/Reviews";
 import { photoSrc } from "@/lib/image";
 import { track } from "@/lib/track";
+import { profileBusyDays } from "@/lib/calendar.server";
+import { formatDay, nextFreeDay, todayKey } from "@/lib/calendar";
+import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 
+const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
 export const Route = createFileRoute("/profiles/$id")({
   loader: async ({ context, params }) =>
     getProfile(await context.queryClient.ensureQueryData(catalogQuery), params.id) ?? null,
-  head: ({ params, loaderData: p }) => {
+  head: ({ params, match, loaderData: p }) => {
+    const locale = localeFromSearch(match.search);
     const path = `/profiles/${params.id}`;
-    if (!p) return seo({ title: "Анкета не найдена", description: "", path, noindex: true });
-    const city = getCity(p.citySlug);
-    const where = city ? ` · ${city.ru}` : "";
+    if (!p) return seo({ ...SEO_COPY.profile, path, locale, noindex: true });
+    const where = getCity(p.citySlug) ? ` · ${localCityName(p.citySlug, locale)}` : "";
+    const intro = locale === "ru" && p.shortIntro ? `${p.shortIntro} ` : "";
     return seo({
       title: `${p.name}, ${p.age}${where}`,
-      description:
-        `${p.shortIntro ? `${p.shortIntro} ` : ""}Анкета ${p.name}${where}. ` +
-        "Условия — по запросу у консьержа. Только для совершеннолетних (18+).",
+      description: `${intro}${pick(SEO_COPY.profile.description, locale)}`,
       path,
+      locale,
       image: p.heroImageUrl ? absoluteImage(photoSrc(p.heroImageUrl, 960)) : undefined,
+      // Demo profiles shown before the owner adds real ones are not for search.
+      noindex: PLACEHOLDER_IDS.has(p.id),
+      jsonLd: [
+        breadcrumbs(
+          [
+            [pick(CRUMB.home, locale), "/"],
+            [pick(CRUMB.profiles, locale), "/profiles"],
+            [p.name, path],
+          ],
+          locale,
+        ),
+      ],
     });
   },
   component: ProfileDetail,
@@ -64,6 +87,18 @@ function ProfileDetail() {
   const hasChat = managerChatLink(managerContacts, "") !== null;
   const [asking, setAsking] = useState(false);
 
+  // Availability calendar: busy days come from the managers; the guest may
+  // pick a free day, which then travels with every request below.
+  const [date, setDate] = useState<string | null>(null);
+  const { data: busyList } = useQuery({
+    queryKey: ["busy-days", id],
+    queryFn: () => profileBusyDays({ data: { profileId: id } }),
+    enabled: tgClient !== null,
+    staleTime: 60_000,
+  });
+  const busy = useMemo(() => new Set(busyList ?? []), [busyList]);
+  const dateLabel = date ? formatDay(date, locale, true) : undefined;
+
   const openDraft = () => {
     if (!profile) return;
     const link = managerChatLink(
@@ -73,6 +108,7 @@ function ProfileDetail() {
         name: profile.name,
         age: profile.age,
         city: getCity(profile.citySlug)?.[locale === "ru" ? "ru" : "en"],
+        date: dateLabel,
         url: `${window.location.origin}/profiles/${profile.id}`,
       }),
     );
@@ -104,6 +140,7 @@ function ProfileDetail() {
             profileId: profile.id,
             profileName: profile.name,
             city: city ? city.ru : "",
+            date,
             locale,
           },
         });
@@ -121,7 +158,12 @@ function ProfileDetail() {
       }
     }
     if (hasChat) openDraft();
-    else nav({ to: "/book/$profileId", params: { profileId: profile.id } });
+    else
+      nav({
+        to: "/book/$profileId",
+        params: { profileId: profile.id },
+        search: { date: date ?? undefined },
+      });
   };
   const canAskPrice = hasChat || tgClient === true;
 
@@ -142,7 +184,12 @@ function ProfileDetail() {
     () => {
       if (canAskPrice) return void askPrice();
       haptic.tap();
-      if (profile) nav({ to: "/book/$profileId", params: { profileId: profile.id } });
+      if (profile)
+        nav({
+          to: "/book/$profileId",
+          params: { profileId: profile.id },
+          search: { date: date ?? undefined },
+        });
     },
     { visible: !!profile, progress: asking },
   );
@@ -169,12 +216,8 @@ function ProfileDetail() {
   }
 
   const city = getCity(profile.citySlug);
-  const cityName = city ? (locale === "ru" ? city.ru : city.en) : profile.citySlug;
-  const countryName = city
-    ? locale === "ru"
-      ? COUNTRIES[city.country].ru
-      : COUNTRIES[city.country].en
-    : "";
+  const cityName = localCityName(profile.citySlug, locale);
+  const countryName = city ? localCountryName(city.country, locale) : "";
   const images =
     profile.gallery.length > 0
       ? profile.gallery
@@ -184,8 +227,13 @@ function ProfileDetail() {
 
   const goBook = () => {
     haptic.tap();
-    nav({ to: "/book/$profileId", params: { profileId: profile.id } });
+    nav({
+      to: "/book/$profileId",
+      params: { profileId: profile.id },
+      search: { date: date ?? undefined },
+    });
   };
+  const firstFree = busyList ? nextFreeDay(busy, todayKey()) : null;
 
   const details: { label: string; value: React.ReactNode }[] = [
     { label: t("common.city"), value: countryName ? `${cityName}, ${countryName}` : cityName },
@@ -256,7 +304,7 @@ function ProfileDetail() {
                 name={profile.name}
                 overlay={
                   profile.featured ? (
-                    <span className="pointer-events-none absolute top-4 left-4 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
+                    <span className="pointer-events-none absolute top-4 start-4 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
                       {t("home.featured.eyebrow")}
                     </span>
                   ) : undefined
@@ -339,6 +387,53 @@ function ProfileDetail() {
                 </div>
                 <p className="mt-3 text-[12px] text-ink-muted">{t("profile.priceNote")}</p>
               </div>
+
+              <Reveal className="mt-14">
+                <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
+                  <span className="text-ink">{num()}</span>
+                  <span aria-hidden="true">—</span>
+                  {t("cal.title")}
+                </h2>
+                <p className="text-[13px] leading-relaxed text-ink-muted mb-5">{t("cal.lede")}</p>
+                <AvailabilityCalendar
+                  busy={busy}
+                  mode="pick"
+                  selected={date}
+                  locale={locale}
+                  onDay={(d) => {
+                    haptic.select();
+                    setDate((cur) => (cur === d ? null : d));
+                  }}
+                  labels={{
+                    prev: t("cal.prev"),
+                    next: t("cal.next"),
+                    free: t("cal.free"),
+                    busy: t("cal.busy"),
+                  }}
+                />
+                <div className="mt-4 min-h-11 flex items-center justify-between gap-4 border-t border-line pt-3 text-[13px]">
+                  {date ? (
+                    <>
+                      <span className="text-ink-muted">
+                        {t("cal.chosen")}: <span className="text-ink">{dateLabel}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setDate(null)}
+                        aria-label={t("cal.clear")}
+                        className="w-11 h-11 -me-3 grid place-items-center text-ink-muted hover:text-ink"
+                      >
+                        <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                      </button>
+                    </>
+                  ) : firstFree ? (
+                    <span className="text-ink-muted">
+                      {t("cal.nextFree")}:{" "}
+                      <span className="text-ink">{formatDay(firstFree, locale, true)}</span>
+                    </span>
+                  ) : null}
+                </div>
+              </Reveal>
 
               {profile.bio && (
                 <Reveal className="mt-14">

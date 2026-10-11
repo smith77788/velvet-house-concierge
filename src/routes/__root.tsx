@@ -7,6 +7,7 @@ import {
   useNavigate,
   HeadContent,
   Scripts,
+  retainSearchParams,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { Toaster } from "@/components/ui/sonner";
@@ -14,25 +15,59 @@ import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
 import { ArrowRight } from "lucide-react";
-import { I18nProvider, useTranslate } from "@/lib/i18n";
+import { I18nProvider, useTranslate, useUrlLocale } from "@/lib/i18n";
 import { initTelegram, tg } from "@/lib/telegram";
+import {
+  BRAND,
+  LOCALES,
+  LOCALE_REGISTRY,
+  siteUrl,
+  absoluteUrl,
+  isEnabledLocale,
+  jsonLdScript,
+  localeFromSearch,
+  localeUrl,
+  pick,
+  type LocaleCode,
+} from "@/lib/site";
 import { catalogQuery } from "@/lib/useCatalog";
-import { BRAND, DEFAULT_LOCALE, LOCALE_REGISTRY, SITE_URL, absoluteUrl } from "@/lib/site";
 import { CITIES, COUNTRIES } from "@/lib/cities";
+import { SEO_COPY } from "@/lib/locales/seo";
 
-// Organization structured data. Built only from real, non-fabricated values
-// (name, URL, description, the cities actually served). No invented facts.
-const ORG_JSONLD = JSON.stringify({
-  "@context": "https://schema.org",
-  "@type": "Organization",
-  name: BRAND.name,
-  url: SITE_URL,
-  description: BRAND.taglineRu,
-  areaServed: [...new Set(CITIES.map((c) => COUNTRIES[c.country].en))].map((country) => ({
-    "@type": "Country",
-    name: country,
-  })),
-});
+const TAGLINE = { ru: BRAND.taglineRu, en: BRAND.taglineEn, ar: BRAND.taglineAr };
+
+// Organization + WebSite structured data. Built only from real, non-fabricated
+// values (name, URL, description, the cities actually served). No invented facts.
+const siteJsonLd = (locale: LocaleCode) => [
+  {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    "@id": `${siteUrl()}/#organization`,
+    name: BRAND.name,
+    url: siteUrl(),
+    logo: absoluteUrl("/apple-touch-icon.png"),
+    image: absoluteUrl("/og.jpg"),
+    description: pick(TAGLINE, locale),
+    areaServed: [
+      ...[...new Set(CITIES.map((c) => c.country))].map((code) => ({
+        "@type": "Country",
+        name: COUNTRIES[code].en,
+      })),
+      ...CITIES.map((c) => ({ "@type": "City", name: c.en })),
+    ],
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "@id": `${siteUrl()}/#website`,
+    name: BRAND.name,
+    url: localeUrl("/", locale),
+    inLanguage: LOCALES.map((l) => l.htmlLang),
+    publisher: { "@id": `${siteUrl()}/#organization` },
+  },
+];
+
+type RootSearch = { lang?: LocaleCode };
 
 import appCss from "../styles.css?url";
 
@@ -105,27 +140,34 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  head: () => ({
+  // `?lang=en|ar` selects the language (Russian has no param) and is kept on every link.
+  validateSearch: (search: Record<string, unknown>): RootSearch =>
+    typeof search.lang === "string" && isEnabledLocale(search.lang) && search.lang !== "ru"
+      ? { lang: search.lang }
+      : {},
+  search: { middlewares: [retainSearchParams<RootSearch>(["lang"])] },
+  head: ({ match }) => {
+    const locale = localeFromSearch(match.search);
+    const title = pick(SEO_COPY.home.title, locale);
+    const desc = pick(TAGLINE, locale);
+    return {
     meta: [
       { charSet: "utf-8" },
       {
         name: "viewport",
         content: "width=device-width, initial-scale=1, viewport-fit=cover",
       },
-      { title: `${BRAND.name} — частное агентство сопровождения` },
-      {
-        name: "description",
-        content: BRAND.taglineRu,
-      },
+      { title },
+      { name: "description", content: desc },
       { name: "theme-color", content: "#13070b" },
       { name: "format-detection", content: "telephone=no" },
       // Open Graph / social defaults — overridden per route by seo().
       { property: "og:type", content: "website" },
       { property: "og:site_name", content: BRAND.name },
-      { property: "og:locale", content: LOCALE_REGISTRY[DEFAULT_LOCALE].ogLocale },
-      { property: "og:title", content: `${BRAND.name} — частное агентство сопровождения` },
-      { property: "og:description", content: BRAND.taglineRu },
-      { property: "og:url", content: SITE_URL },
+      { property: "og:locale", content: LOCALE_REGISTRY[locale].ogLocale },
+      { property: "og:title", content: title },
+      { property: "og:description", content: desc },
+      { property: "og:url", content: localeUrl("/", locale) },
       { property: "og:image", content: absoluteUrl("/og.jpg") },
       { property: "og:image:width", content: "1200" },
       { property: "og:image:height", content: "630" },
@@ -142,11 +184,19 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: "https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Noto+Serif+Display:ital,wght@0,300;0,400;0,500;1,300;1,400&display=swap",
       },
+      // Arabic glyphs (the Latin/Cyrillic faces above have none). Loaded only for Arabic pages.
+      ...(locale === "ar"
+        ? [
+            {
+              rel: "stylesheet",
+              href: "https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@300;400;500;600&family=Noto+Naskh+Arabic:wght@400;500&display=swap",
+            },
+          ]
+        : []),
     ],
-    scripts: [
-      { type: "application/ld+json", children: ORG_JSONLD },
-    ],
-  }),
+    scripts: siteJsonLd(locale).map(jsonLdScript),
+    };
+  },
   // Catalogue for every page's SSR; cached on the client by React Query.
   loader: ({ context }) => context.queryClient.ensureQueryData(catalogQuery),
   shellComponent: RootShell,
@@ -155,10 +205,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
-// SSR always renders the default locale (the client locale is resolved after
-// mount from storage / Telegram / browser). I18nProvider then syncs lang + dir
-// on <html>, so React never sees a hydration mismatch on these attributes.
-const SSR_LOCALE = LOCALE_REGISTRY[DEFAULT_LOCALE];
+// <html lang/dir> follow the URL language, so the server already sends the
+// right direction (RTL for Arabic) and search engines see the right language.
 
 const TELEGRAM_SDK = "https://telegram.org/js/telegram-web-app.js";
 // Telegram opens the app with tgWebApp* launch params in the URL; on a reload
@@ -167,8 +215,9 @@ const TELEGRAM_SDK = "https://telegram.org/js/telegram-web-app.js";
 const TELEGRAM_SDK_LOADER = `(function(){var s="${TELEGRAM_SDK}",t=/tgWebApp/.test(location.hash+location.search)||!!window.TelegramWebviewProxy||window.parent!==window;if(!t)try{t=!!sessionStorage.getItem("__telegram__initParams")}catch(e){}if(t){document.write('<script src="'+s+'"><\\/script>')}else{var e=document.createElement("script");e.src=s;e.async=true;document.head.appendChild(e)}})()`;
 
 function RootShell({ children }: { children: React.ReactNode }) {
+  const meta = LOCALE_REGISTRY[useUrlLocale()];
   return (
-    <html lang={SSR_LOCALE.htmlLang} dir={SSR_LOCALE.dir} className="dark" suppressHydrationWarning>
+    <html lang={meta.htmlLang} dir={meta.dir} className="dark" suppressHydrationWarning>
       <head>
         {/* Telegram SDK: rendered once in the shell, not via route `scripts`. The
             router re-injects route scripts on every client-side navigation, which
@@ -178,6 +227,12 @@ function RootShell({ children }: { children: React.ReactNode }) {
             window.Telegram at once. In a plain browser it loads async: a slow or
             blocked telegram.org must never hold the page on a blank screen. */}
         <script dangerouslySetInnerHTML={{ __html: TELEGRAM_SDK_LOADER }} />
+        {/* The site address the server used for canonical links; the client reuses it. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `window.__SITE_URL__=${JSON.stringify(siteUrl()).replace(/</g, "\\u003c")}`,
+          }}
+        />
         <HeadContent />
         {/* Scroll reveals are server-rendered hidden (opacity 0) and faded in by
             JS. Without JS they would stay invisible, so show them as-is. */}

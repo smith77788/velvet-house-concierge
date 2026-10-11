@@ -10,7 +10,8 @@ import { useI18n } from "@/lib/i18n";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { haptic } from "@/lib/telegram";
 import { useFavorites } from "@/lib/favorites";
-import { seo } from "@/lib/site";
+import { localeFromSearch, seo } from "@/lib/site";
+import { SEO_COPY } from "@/lib/locales/seo";
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 
 /** Shareable catalogue state. Only the city lives in the URL (?city=moscow). */
@@ -21,13 +22,8 @@ export const Route = createFileRoute("/profiles/")({
     const city = typeof search.city === "string" ? search.city : undefined;
     return city && getCity(city) ? { city } : {};
   },
-  head: () =>
-    seo({
-      title: "Каталог анкет",
-      description:
-        "Актуальные анкеты сопровождения RASPUTIN. Поиск и фильтры по городу, языку и статусу — подберите вариант под ваш повод и формат встречи.",
-      path: "/profiles",
-    }),
+  head: ({ match }) =>
+    seo({ ...SEO_COPY.profiles, path: "/profiles", locale: localeFromSearch(match.search) }),
   component: ProfilesPage,
 });
 
@@ -92,7 +88,7 @@ function ProfilesPage() {
 
   const cityOptions: Option[] = [
     { value: "all", label: t("catalog.filter.city") },
-    ...CITIES.map((c) => ({ value: c.slug, label: locale === "ru" ? c.ru : c.en })),
+    ...CITIES.map((c) => ({ value: c.slug, label: cityName(c.slug, locale) })),
   ];
   const languageOptions: Option[] = [
     { value: "all", label: t("catalog.filter.lang") },
