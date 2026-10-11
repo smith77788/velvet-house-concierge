@@ -1,0 +1,71 @@
+import { useCallback, useEffect, useMemo } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { DEFAULT_LOCALE, isEnabledLocale, localeDir, type LocaleCode } from "./site";
+import { useSiteContent } from "./useCatalog";
+import {
+  I18nContext,
+  LOCALE_STORAGE_KEY,
+  detectLocale,
+  makeTranslator,
+  useUrlLocale,
+  type I18nCtx,
+} from "./i18n";
+
+/**
+ * The URL is the source of truth for the language (`?lang=en`, `?lang=ar`;
+ * Russian has no param), so the server renders the same language search
+ * engines and shared links see. A visitor arriving on a bare URL is moved to
+ * their saved / Telegram / browser language once, on the client.
+ */
+export function I18nProvider({ children }: { children: React.ReactNode }) {
+  const locale = useUrlLocale();
+  const navigate = useNavigate();
+
+  const switchTo = useCallback(
+    (l: LocaleCode) =>
+      navigate({
+        to: ".",
+        search: (prev: Record<string, unknown>) => ({
+          ...prev,
+          lang: l === DEFAULT_LOCALE ? undefined : l,
+        }),
+        replace: true,
+        resetScroll: false,
+      } as never),
+    [navigate],
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (new URLSearchParams(window.location.search).has("lang")) return;
+    const detected = detectLocale();
+    if (detected !== DEFAULT_LOCALE) switchTo(detected);
+    // Only on first load: later navigation keeps ?lang via the root search middleware.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const dir = localeDir(locale);
+
+  const setLocale = useCallback(
+    (l: LocaleCode) => {
+      if (!isEnabledLocale(l)) return;
+      try {
+        localStorage.setItem(LOCALE_STORAGE_KEY, l);
+      } catch {
+        /* ignore */
+      }
+      switchTo(l);
+    },
+    [switchTo],
+  );
+
+  const content = useSiteContent();
+  const t = useMemo(() => makeTranslator(locale, content), [locale, content]);
+
+  const brand = content.brand;
+  const value = useMemo<I18nCtx>(
+    () => ({ locale, dir, setLocale, t, brand }),
+    [locale, dir, setLocale, t, brand],
+  );
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}

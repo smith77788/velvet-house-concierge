@@ -16,7 +16,8 @@ import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
 import { ArrowRight } from "lucide-react";
-import { I18nProvider, useTranslate, useUrlLocale } from "@/lib/i18n";
+import { useTranslate, useUrlLocale } from "@/lib/i18n";
+import { I18nProvider } from "@/lib/i18n-provider";
 import { initTelegram, tg } from "@/lib/telegram";
 import { trackActivity } from "@/lib/activity";
 import {
