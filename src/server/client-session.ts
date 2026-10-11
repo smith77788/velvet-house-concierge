@@ -7,6 +7,8 @@ import type { TgProfile } from "./crm";
 
 export const SESSION_COOKIE = "vh_client";
 export const SESSION_DAYS = 30;
+/** Reject oversized cookie values before base64 decoding or HMAC work. */
+export const MAX_SESSION_COOKIE_LENGTH = 4_096;
 
 export type LoginWidgetData = {
   id: number;
@@ -80,7 +82,7 @@ export function readSession(
   token = process.env.BOT_TOKEN?.trim(),
   now = Date.now(),
 ): TgProfile | null {
-  if (!raw || !token) return null;
+  if (!raw || raw.length > MAX_SESSION_COOKIE_LENGTH || !token) return null;
   const [body, mac] = raw.split(".");
   if (!body || !mac) return null;
   const expected = crypto.createHmac("sha256", sessionKey(token)).update(body).digest();
