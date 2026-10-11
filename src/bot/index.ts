@@ -273,14 +273,14 @@ export function startBot(): void {
               "💳 <b>Заявка на ручную оплату</b>",
               `Код заявки: <code>${esc(manualOrder[1])}</code>`,
               "",
-              "Отправьте сюда чек, скриншот перевода или хэш транзакции одним сообщением. Менеджер проверит перевод и включит доступ.",
+              "Отправьте сюда чек, скриншот перевода или хэш транзакции одним сообщением и добавьте код заявки. Менеджер проверит перевод и включит доступ.",
               "Если вы ещё не создали заявку, откройте закрытый каталог в приложении.",
             ].join("\n")
           : [
               "💳 <b>Manual payment request</b>",
               `Request code: <code>${esc(manualOrder[1])}</code>`,
               "",
-              "Send the receipt, transfer screenshot, or transaction hash here in one message. A manager will verify it and enable access.",
+              "Send the receipt, transfer screenshot, or transaction hash here in one message together with the request code. A manager will verify it and enable access.",
               "If you have not created a request yet, open the private catalogue in the app.",
             ].join("\n"),
         { parse_mode: "HTML" },
