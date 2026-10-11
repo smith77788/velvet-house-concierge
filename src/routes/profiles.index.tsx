@@ -1,15 +1,26 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { ChevronDown, Heart, Lock, Search, SlidersHorizontal, X } from "lucide-react";
+import {
+  ChevronDown,
+  Heart,
+  LayoutGrid,
+  List,
+  Lock,
+  RectangleVertical,
+  Search,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { filterProfiles } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
-import { ProfileCard, ProfileCardSkeleton } from "@/components/site/ProfileCard";
+import { ProfileCard, ProfileCardSkeleton, type CardLayout } from "@/components/site/ProfileCard";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { CITIES, LANGUAGES, getCity, cityName, languageLabel } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { haptic } from "@/lib/telegram";
 import { useFavorites } from "@/lib/favorites";
+import { useViewPref } from "@/lib/useViewPref";
 import {
   hasRecommendationSignals,
   rankProfiles,
@@ -67,6 +78,7 @@ function ProfilesPage() {
   const [sortMode, setSortMode] = useState<"catalog" | "recommended">("catalog");
   const favorites = useFavorites();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [view, setView] = useViewPref<CardLayout>(VIEW_KEY, "grid", VIEW_IDS);
 
   const setCity = (v: string) => {
     nav({
@@ -330,11 +342,12 @@ function ProfilesPage() {
               ))}
             </ul>
           )}
+          <ViewSwitch value={view} onChange={setView} />
           {hasAnyCriteria && (
             <button
               type="button"
               onClick={reset}
-              className="ms-auto inline-flex items-center min-h-11 text-[0.875rem] text-ink-muted hover:text-ink transition-colors"
+              className="inline-flex items-center min-h-11 text-[0.875rem] text-ink-muted hover:text-ink transition-colors"
             >
               <span className="link-line">{t("catalog.resetAll")}</span>
             </button>
@@ -429,9 +442,16 @@ function ProfilesPage() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14">
+          <div className={VIEW_GRID[view]}>
             {profiles.map((p, i) => (
-              <ProfileCard key={p.id} profile={p} index={i} headingLevel="h2" />
+              <ProfileCard
+                key={p.id}
+                profile={p}
+                index={i}
+                headingLevel="h2"
+                layout={view}
+                sizes={VIEW_SIZES[view]}
+              />
             ))}
           </div>
         )}
@@ -599,6 +619,63 @@ function InlineSelect({
         strokeWidth={1.4}
         aria-hidden="true"
       />
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Catalogue view: grid · large · list                                         */
+/* -------------------------------------------------------------------------- */
+
+const VIEW_KEY = "vh_catalog_view";
+const VIEW_IDS = ["grid", "large", "list"] as const;
+const VIEWS: {
+  id: CardLayout;
+  icon: typeof LayoutGrid;
+  label: "catalog.view.grid" | "catalog.view.large" | "catalog.view.list";
+}[] = [
+  { id: "grid", icon: LayoutGrid, label: "catalog.view.grid" },
+  { id: "large", icon: RectangleVertical, label: "catalog.view.large" },
+  { id: "list", icon: List, label: "catalog.view.list" },
+];
+const VIEW_GRID: Record<CardLayout, string> = {
+  grid: "grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14",
+  large: "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-12 md:gap-y-16",
+  list: "grid lg:grid-cols-2 lg:gap-x-12 border-t border-line",
+};
+const VIEW_SIZES: Record<CardLayout, string> = {
+  grid: "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50vw",
+  large: "(min-width: 1280px) 33vw, (min-width: 640px) 50vw, 100vw",
+  list: "160px",
+};
+
+function ViewSwitch({ value, onChange }: { value: CardLayout; onChange: (v: CardLayout) => void }) {
+  const { t } = useI18n();
+  return (
+    <div
+      role="group"
+      aria-label={t("catalog.view")}
+      className="ms-auto inline-flex items-center rounded-full border border-line p-0.5"
+    >
+      {VIEWS.map(({ id, icon: Icon, label }) => {
+        const on = value === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={on}
+            aria-label={t(label)}
+            title={t(label)}
+            onClick={() => {
+              haptic.select();
+              onChange(id);
+            }}
+            className={`w-10 h-10 grid place-items-center rounded-full transition-colors duration-300 ${on ? "bg-[image:var(--gold-metal)] text-paper" : "text-ink-muted hover:text-ink"}`}
+          >
+            <Icon className="w-4 h-4" strokeWidth={1.4} aria-hidden="true" />
+          </button>
+        );
+      })}
     </div>
   );
 }

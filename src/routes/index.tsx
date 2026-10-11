@@ -5,6 +5,8 @@ import {
   CalendarDays,
   ChevronRight,
   Clock3,
+  GalleryHorizontal,
+  LayoutGrid,
   MapPin,
   MessageCircle,
   ShieldCheck,
@@ -28,6 +30,9 @@ import {
   type RecommendationContext,
 } from "@/lib/recommendations";
 import { useMemberProfile } from "@/lib/useMemberProfile";
+import { useViewPref } from "@/lib/useViewPref";
+
+const HOME_VIEWS = ["grid", "rail"] as const;
 
 export const Route = createFileRoute("/")({
   head: ({ match }) => seo({ ...SEO_COPY.home, path: "/", locale: localeFromSearch(match.search) }),
@@ -124,6 +129,15 @@ function HomePage() {
     profiles.some((profile) => profile.citySlug === city.slug),
   ).slice(0, 4);
   const loading = isLoading && profiles.length === 0;
+  // Recommended profiles: a two-column grid by default, or the swipe rail.
+  const [homeView, setHomeView] = useViewPref("vh_home_view", "grid", HOME_VIEWS);
+  const shown =
+    homeView === "grid"
+      ? featured.slice(
+          0,
+          featured.length > 2 ? featured.length - (featured.length % 2) : featured.length,
+        )
+      : featured.slice(0, 5);
 
   return (
     <div className="app-page app-home-page">
@@ -214,12 +228,36 @@ function HomePage() {
             <span>02</span>
             <h2>{t("app.recommended")}</h2>
           </div>
-          <Link to="/profiles" onClick={() => haptic.tap()}>
-            {t("app.allProfiles")} <ArrowRight aria-hidden="true" />
-          </Link>
+          <div className="app-section-actions">
+            <div role="group" aria-label={t("catalog.view")} className="mini-view-switch">
+              {(
+                [
+                  ["grid", LayoutGrid, "catalog.view.grid"],
+                  ["rail", GalleryHorizontal, "catalog.view.rail"],
+                ] as const
+              ).map(([id, Icon, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={homeView === id}
+                  aria-label={t(label)}
+                  title={t(label)}
+                  onClick={() => {
+                    haptic.select();
+                    setHomeView(id);
+                  }}
+                >
+                  <Icon aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+            <Link to="/profiles" onClick={() => haptic.tap()}>
+              {t("app.allProfiles")} <ArrowRight aria-hidden="true" />
+            </Link>
+          </div>
         </div>
         <div
-          className="mini-profile-rail"
+          className={`mini-profile-rail ${homeView === "grid" ? "is-grid" : ""}`}
           role="region"
           aria-label={t("app.recommended")}
           aria-busy={loading || undefined}
@@ -251,11 +289,9 @@ function HomePage() {
               </Link>
             </div>
           ) : (
-            featured
-              .slice(0, 5)
-              .map((profile, index) => (
-                <MiniProfileCard key={profile.id} profile={profile} index={index} />
-              ))
+            shown.map((profile, index) => (
+              <MiniProfileCard key={profile.id} profile={profile} index={index} />
+            ))
           )}
         </div>
       </section>
