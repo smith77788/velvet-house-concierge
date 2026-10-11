@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestIP } from "@tanstack/react-start/server";
+import { requestClientIp } from "@/server/client-ip";
 import { z } from "zod";
 import { EVENT_KINDS, getAnalytics, recordEvent, type Analytics } from "@/server/analytics";
 import { requireAdmin } from "@/server/telegram-auth";
@@ -34,7 +34,7 @@ export const trackEvent = createServerFn({ method: "POST" })
   .validator((d: unknown) => eventInput.parse(d))
   .handler(async ({ data }): Promise<{ ok: boolean }> => {
     // The IP is used only for this in-memory limit and never stored.
-    const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+    const ip = requestClientIp();
     if (!allowEvent(ip)) return { ok: false };
     try {
       await recordEvent(data);
