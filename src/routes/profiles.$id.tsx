@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { getProfile, similarProfiles } from "@/lib/profiles";
 import { catalogQuery, useSettings } from "@/lib/useCatalog";
@@ -17,6 +18,9 @@ import { toast } from "sonner";
 import { absoluteUrl, CONTACTS, seo } from "@/lib/site";
 import { photoSrc } from "@/lib/image";
 import { track } from "@/lib/track";
+import { profileBusyDays } from "@/lib/calendar.server";
+import { formatDay, nextFreeDay, todayKey } from "@/lib/calendar";
+import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
@@ -62,6 +66,18 @@ function ProfileDetail() {
   const hasChat = managerChatLink(managerContacts, "") !== null;
   const [asking, setAsking] = useState(false);
 
+  // Availability calendar: busy days come from the managers; the guest may
+  // pick a free day, which then travels with every request below.
+  const [date, setDate] = useState<string | null>(null);
+  const { data: busyList } = useQuery({
+    queryKey: ["busy-days", id],
+    queryFn: () => profileBusyDays({ data: { profileId: id } }),
+    enabled: tgClient !== null,
+    staleTime: 60_000,
+  });
+  const busy = useMemo(() => new Set(busyList ?? []), [busyList]);
+  const dateLabel = date ? formatDay(date, locale, true) : undefined;
+
   const openDraft = () => {
     if (!profile) return;
     const link = managerChatLink(
@@ -71,6 +87,7 @@ function ProfileDetail() {
         name: profile.name,
         age: profile.age,
         city: getCity(profile.citySlug)?.[locale === "ru" ? "ru" : "en"],
+        date: dateLabel,
         url: `${window.location.origin}/profiles/${profile.id}`,
       }),
     );
@@ -102,6 +119,7 @@ function ProfileDetail() {
             profileId: profile.id,
             profileName: profile.name,
             city: city ? city.ru : "",
+            date,
             locale,
           },
         });
@@ -119,7 +137,12 @@ function ProfileDetail() {
       }
     }
     if (hasChat) openDraft();
-    else nav({ to: "/book/$profileId", params: { profileId: profile.id } });
+    else
+      nav({
+        to: "/book/$profileId",
+        params: { profileId: profile.id },
+        search: { date: date ?? undefined },
+      });
   };
   const canAskPrice = hasChat || tgClient === true;
 
@@ -140,7 +163,12 @@ function ProfileDetail() {
     () => {
       if (canAskPrice) return void askPrice();
       haptic.tap();
-      if (profile) nav({ to: "/book/$profileId", params: { profileId: profile.id } });
+      if (profile)
+        nav({
+          to: "/book/$profileId",
+          params: { profileId: profile.id },
+          search: { date: date ?? undefined },
+        });
     },
     { visible: !!profile, progress: asking },
   );
@@ -182,8 +210,13 @@ function ProfileDetail() {
 
   const goBook = () => {
     haptic.tap();
-    nav({ to: "/book/$profileId", params: { profileId: profile.id } });
+    nav({
+      to: "/book/$profileId",
+      params: { profileId: profile.id },
+      search: { date: date ?? undefined },
+    });
   };
+  const firstFree = busyList ? nextFreeDay(busy, todayKey()) : null;
 
   const details: { label: string; value: React.ReactNode }[] = [
     { label: t("common.city"), value: countryName ? `${cityName}, ${countryName}` : cityName },
@@ -334,6 +367,53 @@ function ProfileDetail() {
                 </div>
                 <p className="mt-3 text-[12px] text-ink-muted">{t("profile.priceNote")}</p>
               </div>
+
+              <Reveal className="mt-14">
+                <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
+                  <span className="text-ink">{num()}</span>
+                  <span aria-hidden="true">—</span>
+                  {t("cal.title")}
+                </h2>
+                <p className="text-[13px] leading-relaxed text-ink-muted mb-5">{t("cal.lede")}</p>
+                <AvailabilityCalendar
+                  busy={busy}
+                  mode="pick"
+                  selected={date}
+                  locale={locale}
+                  onDay={(d) => {
+                    haptic.select();
+                    setDate((cur) => (cur === d ? null : d));
+                  }}
+                  labels={{
+                    prev: t("cal.prev"),
+                    next: t("cal.next"),
+                    free: t("cal.free"),
+                    busy: t("cal.busy"),
+                  }}
+                />
+                <div className="mt-4 min-h-11 flex items-center justify-between gap-4 border-t border-line pt-3 text-[13px]">
+                  {date ? (
+                    <>
+                      <span className="text-ink-muted">
+                        {t("cal.chosen")}: <span className="text-ink">{dateLabel}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setDate(null)}
+                        aria-label={t("cal.clear")}
+                        className="w-11 h-11 -me-3 grid place-items-center text-ink-muted hover:text-ink"
+                      >
+                        <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                      </button>
+                    </>
+                  ) : firstFree ? (
+                    <span className="text-ink-muted">
+                      {t("cal.nextFree")}:{" "}
+                      <span className="text-ink">{formatDay(firstFree, locale, true)}</span>
+                    </span>
+                  ) : null}
+                </div>
+              </Reveal>
 
               {profile.bio && (
                 <Reveal className="mt-14">

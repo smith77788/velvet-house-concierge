@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequestIP } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { verifyInitData } from "@/server/telegram-auth";
+import { isDayKey } from "./calendar";
 import {
   allowSubmission,
   clientText,
@@ -53,6 +54,8 @@ const priceInput = z.object({
   profileId: z.string().trim().max(64),
   profileName: z.string().trim().max(120),
   city: z.string().trim().max(120).default(""),
+  /** Day picked in the availability calendar (YYYY-MM-DD). */
+  date: z.string().refine(isDayKey).nullish(),
   locale: z.string().max(8).default("ru"),
 });
 
@@ -76,6 +79,7 @@ export const requestPrice = createServerFn({ method: "POST" })
       profileName: data.profileName,
       name: guest.length >= 2 ? guest : "Гость",
       city: data.city.length >= 2 ? data.city : "не указан",
+      date: data.date ?? null,
       method: "telegram",
       contact: user.username ? `@${user.username}` : `Telegram ID ${user.id}`,
       notes: "Запрос стоимости по анкете (кнопка «Узнать стоимость»).",

@@ -1,0 +1,84 @@
+// Availability calendar helpers shared by the server, the profile page and the
+// admin panel. Days are plain "YYYY-MM-DD" strings on the agency's calendar
+// (Moscow time), so a date never shifts with the viewer's time zone.
+
+export const CALENDAR_TZ = "Europe/Moscow";
+/** How far ahead guests see the calendar and managers can mark busy days. */
+export const CALENDAR_HORIZON_DAYS = 90;
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isDayKey(s: string): boolean {
+  if (!DAY_RE.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+/** Today on the agency's calendar. */
+export function todayKey(now = new Date()): string {
+  // en-CA formats as YYYY-MM-DD.
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: CALENDAR_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+export function addDays(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Whether `day` is within [today, today + horizon). */
+export function inHorizon(day: string, today: string, horizon = CALENDAR_HORIZON_DAYS): boolean {
+  return isDayKey(day) && day >= today && day < addDays(today, horizon);
+}
+
+/** First day of the month containing `day`, shifted by `offset` months. */
+export function monthStart(day: string, offset = 0): string {
+  const [y, m] = day.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + offset, 1));
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * A month as weeks starting on Monday. Cells outside the month are null so
+ * the grid keeps its shape.
+ */
+export function monthGrid(first: string): (string | null)[][] {
+  const start = new Date(`${first}T00:00:00Z`);
+  const month = start.getUTCMonth();
+  const lead = (start.getUTCDay() + 6) % 7; // Monday = 0
+  const cells: (string | null)[] = Array.from({ length: lead }, () => null);
+  for (const d = new Date(start); d.getUTCMonth() === month; d.setUTCDate(d.getUTCDate() + 1))
+    cells.push(d.toISOString().slice(0, 10));
+  while (cells.length % 7) cells.push(null);
+  const weeks: (string | null)[][] = [];
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+  return weeks;
+}
+
+/** The first free day from today on, or null when the whole horizon is busy. */
+export function nextFreeDay(
+  busy: ReadonlySet<string>,
+  today: string,
+  horizon = CALENDAR_HORIZON_DAYS,
+): string | null {
+  for (let i = 0; i < horizon; i++) {
+    const d = addDays(today, i);
+    if (!busy.has(d)) return d;
+  }
+  return null;
+}
+
+/** "14 октября" / "14 October" (with the weekday when asked). */
+export function formatDay(day: string, locale: string, weekday = false): string {
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString(locale === "ru" ? "ru-RU" : "en-GB", {
+    day: "numeric",
+    month: "long",
+    ...(weekday ? { weekday: "short" } : {}),
+    timeZone: "UTC",
+  });
+}

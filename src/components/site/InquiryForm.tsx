@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { Check, ChevronDown, ShieldCheck } from "lucide-react";
 import { CITIES, LANGUAGES, languageLabel } from "@/lib/cities";
@@ -13,8 +14,10 @@ import {
 } from "@/lib/telegram";
 import { submitInquiry } from "@/lib/inquiry.server";
 import { EASE } from "./Reveal";
+import { profileBusyDays } from "@/lib/calendar.server";
+import { todayKey } from "@/lib/calendar";
 
-type Props = { profileId?: string; profileName?: string };
+type Props = { profileId?: string; profileName?: string; initialDate?: string };
 
 const DURATIONS = ["2h", "3h", "evening", "dinner", "24h", "weekend", "travel"] as const;
 const DURATION_LABEL: Record<string, { ru: string; en: string }> = {
@@ -34,12 +37,12 @@ const METHODS: { value: string; label?: string; key?: DictKey }[] = [
   { value: "email", label: "Email" },
 ];
 
-export function InquiryForm({ profileId, profileName }: Props) {
+export function InquiryForm({ profileId, profileName, initialDate }: Props) {
   const { t, locale } = useI18n();
   const [form, setForm] = useState({
     name: "",
     city: "",
-    date: "",
+    date: initialDate ?? "",
     duration: "",
     language: "",
     method: "telegram",
@@ -52,6 +55,19 @@ export function InquiryForm({ profileId, profileName }: Props) {
   const [sendError, setSendError] = useState<DictKey | null>(null);
   // Honeypot: real visitors never see or fill this field.
   const [website, setWebsite] = useState("");
+
+  // Warn (without blocking) when the chosen day is already booked.
+  const { data: busyList } = useQuery({
+    queryKey: ["busy-days", profileId],
+    queryFn: () => profileBusyDays({ data: { profileId: profileId! } }),
+    enabled: !!profileId,
+    staleTime: 60_000,
+  });
+  const dateBusy = useMemo(
+    () => !!form.date && !!busyList?.includes(form.date),
+    [busyList, form.date],
+  );
+  const today = useMemo(() => todayKey(), []);
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
   useClosingConfirmation(!sent && [form.name, form.contact, form.notes].some((v) => v.trim()));
@@ -180,13 +196,22 @@ export function InquiryForm({ profileId, profileName }: Props) {
       </Field>
       <Field label={t("form.date")}>
         {(id) => (
-          <input
-            id={id}
-            type="date"
-            value={form.date}
-            onChange={(e) => set("date", e.target.value)}
-            className={inp()}
-          />
+          <>
+            <input
+              id={id}
+              type="date"
+              value={form.date}
+              min={today}
+              onChange={(e) => set("date", e.target.value)}
+              aria-describedby={dateBusy ? `${id}-busy` : undefined}
+              className={inp()}
+            />
+            {dateBusy && (
+              <p id={`${id}-busy`} className="text-[12px] text-ink-2 mt-1.5">
+                {t("cal.busyWarn")}
+              </p>
+            )}
+          </>
         )}
       </Field>
       <Field label={t("form.duration")}>

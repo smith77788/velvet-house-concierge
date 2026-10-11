@@ -150,10 +150,12 @@ export function priceRequestText(o: {
   name: string;
   age: number;
   city?: string;
+  /** Preferred date, already formatted for the reader. */
+  date?: string;
   url: string;
 }): string {
   const who = `${o.name}, ${o.age}${o.city ? ` · ${o.city}` : ""}`;
   return o.locale === "ru"
-    ? `Здравствуйте! Хочу узнать стоимость и условия.\nАнкета: ${who}\n${o.url}`
-    : `Hello! I would like to know the rates and terms.\nProfile: ${who}\n${o.url}`;
+    ? `Здравствуйте! Хочу узнать стоимость и условия.\nАнкета: ${who}${o.date ? `\nДата: ${o.date}` : ""}\n${o.url}`
+    : `Hello! I would like to know the rates and terms.\nProfile: ${who}${o.date ? `\nDate: ${o.date}` : ""}\n${o.url}`;
 }

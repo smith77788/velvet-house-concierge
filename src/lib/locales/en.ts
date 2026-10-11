@@ -313,4 +313,15 @@ export const en: Partial<Record<DictKey, string>> = {
   "fav.empty.lede": "Tap the heart on a profile to come back to it quickly.",
   "share.button": "Share",
   "share.copied": "Link copied",
+  "cal.title": "Available dates",
+  "cal.lede":
+    "The calendar for the next three months. Pick a day and it goes into your request; the manager confirms it personally.",
+  "cal.free": "available",
+  "cal.busy": "booked",
+  "cal.prev": "Previous month",
+  "cal.next": "Next month",
+  "cal.chosen": "Chosen date",
+  "cal.clear": "Clear date",
+  "cal.nextFree": "Next available date",
+  "cal.busyWarn": "This date is already booked. The manager will offer the nearest available day.",
 };
