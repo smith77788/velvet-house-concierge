@@ -24,7 +24,7 @@ import {
   leadKeyboard,
   LEAD_STATUS_LABEL,
 } from "@/server/inquiry";
-import { savePhoto } from "@/server/uploads";
+import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import { CITIES } from "@/lib/cities";
 import { getBotStatus, markStatus, recordBotError } from "./status";
 
@@ -404,7 +404,7 @@ export function startBot(): void {
     });
 
   adminAction("delete", async (id) => {
-    await deleteProfile(id);
+    await deletePhotoFiles(await deleteProfile(id));
     return "🗑 Удалено.";
   });
   adminAction("feature", async (id, ctx) => {

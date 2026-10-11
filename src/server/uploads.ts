@@ -58,3 +58,8 @@ export async function deletePhotoFile(name: string): Promise<void> {
     /* already gone */
   }
 }
+
+/** Remove locally stored uploads (absolute URLs added from the admin are skipped). */
+export async function deletePhotoFiles(names: string[]): Promise<void> {
+  await Promise.all(names.filter((n) => !/^https?:\/\//i.test(n)).map((n) => deletePhotoFile(n)));
+}
