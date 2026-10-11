@@ -36,6 +36,10 @@ Treat deletion as irreversible from the operator perspective: profile rows and p
 
 For leads, move new requests to in-progress, add the operational follow-up in the client workflow, and close only after the request is complete. Closed leads with contact data are removed by the retention job after `LEAD_RETENTION_DAYS` (default 180; `0` disables deletion). Open leads are not removed by that job.
 
+### Reports and auto-quarantine
+
+Treat reports alleging a minor or missing consent as urgent. They enter the urgent moderation queue; a published self-placement listing may be auto-quarantined immediately. The abuse guard permits at most 10 automatic quarantines per hour. The final urgent escalation uses a two-reporter quorum from independent reporters. Keep the listing hidden while the case is unresolved, inspect the evidence, and record the owner decision. If the hourly cap is reached, the report is retained for manual review and must not be treated as clearance.
+
 ## Settings and channels
 
 Use the bot admin menu for contacts, brand text, source channel, info channel, and paid-placement prices. A value of `-` disables a configured channel. The bot must have the required permissions in the source/info channel for channel workflows to work.

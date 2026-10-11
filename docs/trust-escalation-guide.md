@@ -32,10 +32,12 @@ Escalate to the owner and keep the profile unverified or hidden when:
 - a report alleges a minor, stolen photos, coercion, impersonation, or publication without consent;
 - the profile changed materially after verification (contact identity, representative, or photos).
 
-For a consent or minor report on a self-placement listing, the implemented bot workflow hides a published listing immediately and routes it to an admin decision. Keep it hidden until resolved. Do not restore visibility merely because the submitter paid.
+For a consent or minor report on a self-placement listing, the implemented bot workflow places the case in the urgent moderation queue. A single urgent report can auto-quarantine a published listing, subject to a cap of 10 auto-quarantines per hour. Keep a quarantined listing hidden until resolved. Do not restore visibility merely because the submitter paid.
+
+The urgent queue uses a two-reporter quorum for the final moderation escalation: two independent reporters must support the urgent case before it is treated as corroborated. The hourly auto-quarantine cap is an abuse-control guard; when the cap is reached, preserve the report for admin review rather than assuming the listing is safe.
 
 ## Reverification and audit
 
 When consent is revoked, the representative becomes revoked and the profile status becomes `reverification`; it must not retain the verified public signal. The server records trust requests, reviews, and consent revocations in `trust_audit`.
 
-Current limitations: there is no full evidence/document vault, case SLA, escalation queue, automated identity provider, or general audit-log viewer in the UI. The 18+ document used by paid self-placement is sent to moderators and is not stored on disk; it is a moderation artifact, not a reusable identity record.
+Current limitations: there is no full evidence/document vault, case SLA, automated identity provider, or general audit-log viewer in the UI. The 18+ document used by paid self-placement is sent to moderators and is not stored on disk; it is a moderation artifact, not a reusable identity record. The urgent queue and quorum are implemented for reports, but they are not a substitute for owner review of high-risk cases.
