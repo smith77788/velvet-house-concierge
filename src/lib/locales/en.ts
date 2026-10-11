@@ -98,7 +98,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "services.3.title": "Travel",
   "services.3.desc": "Trips across Russia and to the UAE by arrangement, logistics handled.",
   "services.4.title": "Private receptions & events",
-  "services.4.desc": "Companionship at closed receptions, private dinners and intimate-scale events — handled with business tact and discretion.",
+  "services.4.desc":
+    "Companionship at closed receptions, private dinners and intimate-scale events — handled with business tact and discretion.",
   "services.5.title": "Lifestyle concierge",
   "services.5.desc": "Help with restaurant, transfer and event details.",
   "services.6.title": "Bespoke request",
@@ -159,6 +160,9 @@ export const en: Partial<Record<DictKey, string>> = {
   "form.errName": "Enter a name",
   "form.err.contact": "Enter a contact",
   "form.err.city": "Enter a city",
+  "form.err.send":
+    "We couldn't send your request. Check your connection and try again, or contact us directly.",
+  "form.err.rate": "Too many requests in a row. Please try again a little later.",
 
   "inquiry.title": "Private invitation",
   "inquiry.lede": "Fill in a few details. The concierge will reach you on your chosen channel.",

@@ -1,0 +1,160 @@
+import { z } from "zod";
+import { adminIds } from "./telegram-auth";
+import { dbAvailable, insertLead } from "./db";
+
+// Inquiry (lead) intake shared by every entry point: the website / Mini App
+// server function (src/lib/inquiry.server.ts) and the bot's web_app_data
+// handler. One place validates, stores and notifies, so a lead is never lost
+// because of how the Mini App happened to be opened.
+
+const str = (max: number) => z.string().trim().max(max);
+
+export const inquirySchema = z.object({
+  profileId: z.string().trim().max(64).nullish(),
+  profileName: str(120).nullish(),
+  name: str(120).min(2),
+  city: str(120).min(2),
+  date: str(40).nullish(),
+  duration: str(60).nullish(),
+  language: str(40).nullish(),
+  method: z.enum(["telegram", "whatsapp", "phone", "email"]).catch("telegram"),
+  contact: str(200).min(3),
+  notes: str(2000).nullish(),
+  locale: str(8).catch("ru"),
+});
+
+export type Inquiry = z.infer<typeof inquirySchema>;
+
+export type InquirySender = { id?: number; username?: string; first_name?: string };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const METHOD_LABEL: Record<string, string> = {
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+  phone: "Телефон",
+  email: "Email",
+};
+
+export function escapeHtml(s = ""): string {
+  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+/** Admin notification text (Telegram HTML parse mode). All user input is escaped. */
+export function formatInquiry(d: Inquiry, from?: InquirySender, source?: string): string {
+  const esc = escapeHtml;
+  return [
+    "📩 <b>Новая заявка</b>",
+    "",
+    d.profileName ? `Анкета: <b>${esc(d.profileName)}</b>` : null,
+    `Имя: <b>${esc(d.name || "—")}</b>`,
+    `Город: ${esc(d.city || "—")}`,
+    d.date ? `Дата: ${esc(d.date)}` : null,
+    d.duration ? `Формат: ${esc(d.duration)}` : null,
+    d.language ? `Язык: ${esc(d.language)}` : null,
+    `Связь: ${esc(METHOD_LABEL[d.method] || d.method || "—")} — <b>${esc(d.contact || "—")}</b>`,
+    d.notes ? `\nКомментарий:\n${esc(d.notes)}` : null,
+    from?.id
+      ? `\nОт: ${from.username ? "@" + esc(from.username) : esc(from.first_name || "гость")} (<code>${from.id}</code>)`
+      : null,
+    source ? `Источник: ${esc(source)}` : null,
+  ]
+    .filter((x) => x !== null)
+    .join("\n");
+}
+
+/** Send an HTML message to every admin via the Bot API. Returns how many got it. */
+export async function notifyAdmins(text: string): Promise<number> {
+  const token = process.env.BOT_TOKEN?.trim();
+  const ids = adminIds();
+  if (!token || ids.length === 0) return 0;
+  const results = await Promise.allSettled(
+    ids.map(async (chatId) => {
+      const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text,
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) throw new Error(`sendMessage to ${chatId} failed: HTTP ${res.status}`);
+    }),
+  );
+  for (const r of results) {
+    if (r.status === "rejected") console.error("[inquiry]", (r.reason as Error).message);
+  }
+  return results.filter((r) => r.status === "fulfilled").length;
+}
+
+export type DeliveryResult = { ok: boolean; stored: boolean; notified: number };
+
+/**
+ * Store the lead (when a DB is configured) and notify admins. `ok` is true only
+ * if the lead reached at least one place a human will see it.
+ */
+export async function deliverInquiry(
+  d: Inquiry,
+  from?: InquirySender,
+  source?: string,
+): Promise<DeliveryResult> {
+  // Placeholder profiles (DB empty) carry non-UUID ids like "p1" which would
+  // violate the FK — keep the readable name but drop the id in that case.
+  const profileId = d.profileId && UUID_RE.test(d.profileId) ? d.profileId : null;
+
+  let stored = false;
+  if (dbAvailable()) {
+    try {
+      await insertLead({
+        profile_id: profileId,
+        profile_name: d.profileName ?? null,
+        name: d.name,
+        city: d.city,
+        date: d.date ?? null,
+        duration: d.duration ?? null,
+        language: d.language ?? null,
+        method: d.method,
+        contact: d.contact,
+        notes: d.notes ?? null,
+        locale: d.locale,
+        tg_user_id: from?.id ?? null,
+        tg_username: from?.username ?? null,
+      });
+      stored = true;
+    } catch (e) {
+      console.error("[inquiry] insertLead failed:", e);
+    }
+  }
+
+  const notified = await notifyAdmins(formatInquiry(d, from, source));
+  if (!stored && notified === 0) {
+    console.error(
+      "[inquiry] lead was NOT delivered: no DATABASE_URL/insert failed and no admin " +
+        "notified (check BOT_TOKEN and ADMIN_IDS).",
+    );
+  }
+  return { ok: stored || notified > 0, stored, notified };
+}
+
+// ---- rate limiting (per process, fixed window) ----
+
+const WINDOW_MS = 10 * 60 * 1000;
+const MAX_PER_WINDOW = 5;
+const hits = new Map<string, { count: number; resetAt: number }>();
+
+/** Returns false when `key` exceeded MAX_PER_WINDOW submissions in the window. */
+export function allowSubmission(key: string, now = Date.now()): boolean {
+  if (hits.size > 5000) {
+    for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+  }
+  const h = hits.get(key);
+  if (!h || h.resetAt <= now) {
+    hits.set(key, { count: 1, resetAt: now + WINDOW_MS });
+    return true;
+  }
+  h.count++;
+  return h.count <= MAX_PER_WINDOW;
+}
