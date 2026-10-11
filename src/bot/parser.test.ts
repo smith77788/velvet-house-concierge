@@ -186,12 +186,15 @@ describe("parseProfileCaption", () => {
 });
 
 describe("free-form edge cases", () => {
-  test("pin marks an unknown city; contact tail is cut, text kept", () => {
-    const parsed = parseProfileCaption("🔥 Алина, 23\n📍 Тверь\nОбожаю музыку. Связь @m");
-    expect(parsed.cityRaw).toBe("Тверь");
-    expect(parsed.citySlug).toBe("");
-    expect(parsed.bio).toBe("Обожаю музыку.");
-  });
+  test.each(["📍 Тверь", "Г. Тверь", "Г Тверь"])(
+    "keeps an unknown city from a location marker: %s",
+    (location) => {
+      const parsed = parseProfileCaption(`🔥 Алина, 23\n${location}\nОбожаю музыку. Связь @m`);
+      expect(parsed.cityRaw).toBe("Тверь");
+      expect(parsed.citySlug).toBe("");
+      expect(parsed.bio).toBe("Обожаю музыку.");
+    },
+  );
 });
 
 describe("documented template (all fields)", () => {

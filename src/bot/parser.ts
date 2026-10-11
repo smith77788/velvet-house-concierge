@@ -374,8 +374,8 @@ export function parseProfileCaption(caption: string): ParsedProfile {
       continue;
     }
     // A 📍 pin marks the location line, even for a city we do not serve.
-    if (/^\s*(📍|🏙|🌆|г\.\s)/u.test(raw) && !fields.city) {
-      fields.city = line.replace(/^г\.\s*/, "");
+    if (/^\s*(📍|🏙|🌆|(?:г\.\s*|г\s+))/iu.test(raw) && !fields.city) {
+      fields.city = line.replace(/^г(?:\.\s*|\s+)/iu, "");
       continue;
     }
     if (PRICE_RE.test(line) || PARAMS_RE.test(line) || CONTACT_RE.test(line)) {
