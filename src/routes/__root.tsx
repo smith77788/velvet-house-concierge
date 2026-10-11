@@ -260,9 +260,22 @@ function RootComponent() {
     initTelegram();
     trackActivity("app_open");
     // Opened from a shared link (t.me/<bot>/<app>?startapp=p_<id>): go to that profile.
+    // Once per launch: the SDK restores the same start_param after an in-app
+    // reload, which must not throw the guest back onto that profile.
     const start = tg()?.initDataUnsafe.start_param;
     const m = typeof start === "string" ? /^p_([0-9a-f-]{36})$/i.exec(start) : null;
-    if (m) navigate({ to: "/profiles/$id", params: { id: m[1].toLowerCase() }, replace: true });
+    if (m) {
+      const key = `vh:start:${start}`;
+      let seen = false;
+      try {
+        seen = sessionStorage.getItem(key) === "1";
+        sessionStorage.setItem(key, "1");
+      } catch {
+        /* storage blocked: redirect anyway */
+      }
+      if (!seen)
+        navigate({ to: "/profiles/$id", params: { id: m[1].toLowerCase() }, replace: true });
+    }
   }, [navigate]);
   return (
     <QueryClientProvider client={queryClient}>

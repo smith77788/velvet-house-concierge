@@ -80,8 +80,10 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
 
   // Start from what we already know (last request on this device, Telegram
   // profile) — after mount, so the server-rendered form stays identical.
+  const [prefilled, setPrefilled] = useState({ name: "", contact: "" });
   useEffect(() => {
     const known = contactPrefill(loadSavedContact(), getTelegramUser());
+    setPrefilled({ name: known.name || "", contact: known.contact || "" });
     const profileCity = CITIES.find((c) => c.slug === citySlug);
     setForm((f) => ({
       ...f,
@@ -95,7 +97,14 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
       method: f.contact ? f.method : (known.method ?? f.method),
     }));
   }, [citySlug, locale]);
-  useClosingConfirmation(!sent && [form.name, form.contact, form.notes].some((v) => v.trim()));
+  // Ask before closing only once the guest has typed something themselves —
+  // not merely because their Telegram name and @username were pre-filled.
+  useClosingConfirmation(
+    !sent &&
+      (form.name.trim() !== prefilled.name.trim() ||
+        form.contact.trim() !== prefilled.contact.trim() ||
+        !!form.notes.trim()),
+  );
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

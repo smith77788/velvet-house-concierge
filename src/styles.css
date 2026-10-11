@@ -1704,3 +1704,11 @@ html:lang(ar) :is(.display-xl, .display-lg, .display-md, .display-sm) {
 html:lang(ar) body {
   line-height: 1.75;
 }
+
+/* While the on-screen keyboard is up (a text field has focus), the fixed tab
+   bar would ride on top of it and cover the field being typed in. Unlayered,
+   so it wins over the tab bar's own display rules. */
+body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="date"], [type="button"], [type="submit"])):focus)
+  [data-tabbar] {
+  display: none;
+}
