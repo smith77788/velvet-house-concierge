@@ -4,6 +4,8 @@ import { z } from "zod";
 import { EVENT_KINDS, getAnalytics, recordEvent, type Analytics } from "@/server/analytics";
 import { requireAdmin } from "@/server/telegram-auth";
 
+export const ANALYTICS_INIT_DATA_MAX_LENGTH = 16_384;
+
 // ---- public: anonymous product events (see src/server/analytics.ts) ----
 
 const WINDOW_MS = 10 * 60 * 1000;
@@ -47,12 +49,13 @@ export const trackEvent = createServerFn({ method: "POST" })
 
 // ---- admin: the dashboard ----
 
+export const adminAnalyticsInput = z.object({
+  initData: z.string().max(ANALYTICS_INIT_DATA_MAX_LENGTH),
+  days: z.union([z.literal(7), z.literal(30), z.literal(90)]),
+});
+
 export const adminAnalytics = createServerFn({ method: "POST" })
-  .validator((d: unknown) =>
-    z
-      .object({ initData: z.string(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]) })
-      .parse(d),
-  )
+  .validator((d: unknown) => adminAnalyticsInput.parse(d))
   .handler(async ({ data }): Promise<Analytics> => {
     requireAdmin(data.initData);
     return getAnalytics(data.days);

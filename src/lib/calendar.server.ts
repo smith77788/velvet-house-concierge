@@ -4,6 +4,8 @@ import { getBusyDays, setBusyDays } from "@/server/calendar";
 import { isAdminUser, requireAdmin, verifyInitData } from "@/server/telegram-auth";
 import { isDayKey } from "./calendar";
 
+export const CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH = 16_384;
+
 const day = z.string().refine(isDayKey, "Неверная дата");
 
 /** Public: busy days of a published profile (no reasons, no guests). */
@@ -28,26 +30,27 @@ export const profileBusyDays = createServerFn({ method: "GET" })
     }
   });
 
+export const adminBusyDaysInput = z.object({
+  initData: z.string().max(CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH),
+  profileId: z.string().trim().max(64),
+});
+
 export const adminBusyDays = createServerFn({ method: "POST" })
-  .validator((d: unknown) =>
-    z.object({ initData: z.string(), profileId: z.string().trim().max(64) }).parse(d),
-  )
+  .validator((d: unknown) => adminBusyDaysInput.parse(d))
   .handler(async ({ data }): Promise<string[]> => {
     requireAdmin(data.initData);
     return await getBusyDays(data.profileId, false);
   });
 
+export const adminSetBusyDaysInput = z.object({
+  initData: z.string().max(CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH),
+  profileId: z.string().trim().max(64),
+  busy: z.array(day).max(400).default([]),
+  free: z.array(day).max(400).default([]),
+});
+
 export const adminSetBusyDays = createServerFn({ method: "POST" })
-  .validator((d: unknown) =>
-    z
-      .object({
-        initData: z.string(),
-        profileId: z.string().trim().max(64),
-        busy: z.array(day).max(400).default([]),
-        free: z.array(day).max(400).default([]),
-      })
-      .parse(d),
-  )
+  .validator((d: unknown) => adminSetBusyDaysInput.parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     await setBusyDays(data.profileId, data.busy, data.free);
