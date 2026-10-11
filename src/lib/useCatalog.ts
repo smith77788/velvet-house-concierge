@@ -28,7 +28,10 @@ export function useCatalog(): {
   const preloaded = useRouterState({
     select: (s) => s.matches[0]?.loaderData as ProfileRow[] | undefined,
   });
-  const { data, isLoading, isError, refetch } = useQuery({ ...catalogQuery, initialData: preloaded });
+  const { data, isLoading, isError, refetch } = useQuery({
+    ...catalogQuery,
+    initialData: preloaded,
+  });
   return { profiles: data ?? [], isLoading: isLoading && !data, isError, refetch };
 }
 

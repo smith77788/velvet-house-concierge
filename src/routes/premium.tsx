@@ -44,7 +44,7 @@ function PremiumPage() {
   const closed = useClosedCatalog();
   const { data, refetch } = useQuery({
     queryKey: ["club-state"],
-    queryFn: async () => getClubState({ data: { initData: await waitForInitData(1500) } }),
+    queryFn: async () => getClubState({ data: { initData: await waitForInitData(5000) } }),
     staleTime: 30_000,
   });
 
@@ -110,7 +110,7 @@ function PremiumPage() {
     setAskState("busy");
     try {
       const res = await requestClubAccess({
-        data: { initData: await waitForInitData(1500), scope },
+        data: { initData: await waitForInitData(5000), scope },
       });
       setAskState(res.ok ? "sent" : "error");
       if (res.ok) haptic.success();
@@ -132,7 +132,7 @@ function PremiumPage() {
     setBusy(plan);
     try {
       const res = await createClubInvoice({
-        data: { initData: await waitForInitData(1500), plan, scope },
+        data: { initData: await waitForInitData(5000), plan, scope },
       });
       if (!res.ok) {
         haptic.error();

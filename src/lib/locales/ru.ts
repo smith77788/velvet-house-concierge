@@ -333,7 +333,8 @@ export const ru = {
   "premium.plan.year": "12 месяцев",
   "premium.plan.yearNote": "Выгоднее помесячной оплаты",
   "premium.plan.save": "≈ {perMonth} ⭐ в месяц · выгода {pct}%",
-  "premium.trust.private": "Анонимно: модели и другие гости не видят, кто смотрит закрытый каталог.",
+  "premium.trust.private":
+    "Анонимно: модели и другие гости не видят, кто смотрит закрытый каталог.",
   "premium.trust.stars": "Оплата в Telegram Stars: данные карты сайту не передаются.",
   "premium.trust.refund": "Звёзды можно вернуть, если доступом ещё не пользовались: /paysupport.",
   "premium.trust.instant": "Доступ открывается сразу после оплаты, без ожидания менеджера.",

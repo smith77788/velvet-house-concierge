@@ -152,7 +152,9 @@ export function launchContext(): "no_sdk" | "browser" | "telegram" {
 /** True when running inside the real Telegram client (not a plain browser). */
 export function isTelegram(): boolean {
   const w = tg();
-  return !!w && typeof w.initData === "string" && w.platform !== "unknown";
+  // A browser can have the SDK loaded without Telegram launch data. Such a
+  // page cannot authenticate server actions or create a user-bound invoice.
+  return !!w && typeof w.initData === "string" && w.initData.length > 0 && w.platform !== "unknown";
 }
 
 // Brand ground tone: matches the page so the Telegram header never flashes light.

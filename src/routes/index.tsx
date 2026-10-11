@@ -32,7 +32,12 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
   const city = cityName(profile.citySlug, locale);
   return (
     <article className="mini-profile-card">
-      <Link to="/profiles/$id" params={{ id: profile.id }} onClick={() => haptic.tap()} className="mini-profile-link">
+      <Link
+        to="/profiles/$id"
+        params={{ id: profile.id }}
+        onClick={() => haptic.tap()}
+        className="mini-profile-link"
+      >
         <div className="mini-profile-image">
           {profile.heroImageUrl ? (
             <img
@@ -52,9 +57,18 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
           {profile.top && <span className="mini-profile-top">TOP</span>}
         </div>
         <div className="mini-profile-copy">
-          <div className="mini-profile-name-row"><strong>{profile.name}</strong><span>{profile.age}</span></div>
-          <span className="mini-profile-meta"><MapPin aria-hidden="true" />{city}</span>
-          <span className="mini-profile-status"><i className={`status-${profile.availability}`} />{t(`avail.${profile.availability}` as const)}</span>
+          <div className="mini-profile-name-row">
+            <strong>{profile.name}</strong>
+            <span>{profile.age}</span>
+          </div>
+          <span className="mini-profile-meta">
+            <MapPin aria-hidden="true" />
+            {city}
+          </span>
+          <span className="mini-profile-status">
+            <i className={`status-${profile.availability}`} />
+            {t(`avail.${profile.availability}` as const)}
+          </span>
         </div>
       </Link>
       <FavoriteButton id={profile.id} variant="overlay" className="mini-profile-favorite" />
@@ -70,7 +84,9 @@ function HomePage() {
     const result = filterProfiles(profiles, { featuredOnly: true, limit: 6 });
     return result.length ? result : filterProfiles(profiles, { limit: 6 });
   }, [profiles]);
-  const cities = CITIES.filter((city) => profiles.some((profile) => profile.citySlug === city.slug)).slice(0, 4);
+  const cities = CITIES.filter((city) =>
+    profiles.some((profile) => profile.citySlug === city.slug),
+  ).slice(0, 4);
   const loading = isLoading && profiles.length === 0;
 
   return (
@@ -78,56 +94,188 @@ function HomePage() {
       <section className="app-welcome-row">
         <div>
           <span className="app-eyebrow">{t("home.eyebrow")}</span>
-          <h1>{user?.first_name ? `${t("app.greeting")}, ${user.first_name}.` : `${t("app.greeting")}.`}</h1>
+          <h1>
+            {user?.first_name
+              ? `${t("app.greeting")}, ${user.first_name}.`
+              : `${t("app.greeting")}.`}
+          </h1>
           <p>{t("home.lede")}</p>
         </div>
-        <div className="app-membership-pill"><Sparkles aria-hidden="true" /><span>{t("app.member")}</span></div>
+        <div className="app-membership-pill">
+          <Sparkles aria-hidden="true" />
+          <span>{t("app.member")}</span>
+        </div>
       </section>
 
       <section className="app-hero-card">
-        <div className="app-hero-top"><span>RASPUTIN CONCIERGE</span><span className="app-live-mark"><i /> {t("app.online")}</span></div>
-        <div className="app-hero-copy"><p>{t("app.hero.title")}<br /><em>{t("app.hero.titleEmphasis")}</em></p><span>{t("app.hero.desc")}</span></div>
-        <Link to="/contact" onClick={() => haptic.tap()} className="app-hero-cta">{t("app.hero.cta")} <ArrowUpRight aria-hidden="true" /></Link>
+        <div className="app-hero-top">
+          <span>RASPUTIN CONCIERGE</span>
+          <span className="app-live-mark">
+            <i /> {t("app.online")}
+          </span>
+        </div>
+        <div className="app-hero-copy">
+          <p>
+            {t("app.hero.title")}
+            <br />
+            <em>{t("app.hero.titleEmphasis")}</em>
+          </p>
+          <span>{t("app.hero.desc")}</span>
+        </div>
+        <Link to="/contact" onClick={() => haptic.tap()} className="app-hero-cta">
+          {t("app.hero.cta")} <ArrowUpRight aria-hidden="true" />
+        </Link>
         <span className="app-hero-glow" aria-hidden="true" />
         <span className="app-hero-ring app-hero-ring-a" aria-hidden="true" />
         <span className="app-hero-ring app-hero-ring-b" aria-hidden="true" />
       </section>
 
       <section className="app-section-block">
-        <div className="app-section-heading"><div><span>01</span><h2>{t("app.quick.title")}</h2></div><Link to="/services" onClick={() => haptic.tap()}>{t("app.quick.all")} <ArrowRight aria-hidden="true" /></Link></div>
+        <div className="app-section-heading">
+          <div>
+            <span>01</span>
+            <h2>{t("app.quick.title")}</h2>
+          </div>
+          <Link to="/services" onClick={() => haptic.tap()}>
+            {t("app.quick.all")} <ArrowRight aria-hidden="true" />
+          </Link>
+        </div>
         <div className="app-quick-grid">
-          <Link to="/profiles" onClick={() => haptic.tap()} className="app-quick-card app-quick-gold"><span className="app-quick-icon">✦</span><strong>{t("app.quick.catalog")}</strong><small>{t("app.quick.catalogNote")}</small></Link>
-          <Link to="/cities" onClick={() => haptic.tap()} className="app-quick-card app-quick-rose"><span className="app-quick-icon">⌖</span><strong>{t("app.quick.cities")}</strong><small>{t("app.quick.citiesNote")}</small></Link>
-          <Link to="/services" onClick={() => haptic.tap()} className="app-quick-card app-quick-plum"><span className="app-quick-icon">◌</span><strong>{t("app.quick.formats")}</strong><small>{t("app.quick.formatsNote")}</small></Link>
-          <Link to="/premium" onClick={() => haptic.tap()} className="app-quick-card app-quick-ink"><span className="app-quick-icon">♢</span><strong>{t("app.quick.private")}</strong><small>{t("app.quick.privateNote")}</small></Link>
+          <Link
+            to="/profiles"
+            onClick={() => haptic.tap()}
+            className="app-quick-card app-quick-gold"
+          >
+            <span className="app-quick-icon">✦</span>
+            <strong>{t("app.quick.catalog")}</strong>
+            <small>{t("app.quick.catalogNote")}</small>
+          </Link>
+          <Link to="/cities" onClick={() => haptic.tap()} className="app-quick-card app-quick-rose">
+            <span className="app-quick-icon">⌖</span>
+            <strong>{t("app.quick.cities")}</strong>
+            <small>{t("app.quick.citiesNote")}</small>
+          </Link>
+          <Link
+            to="/services"
+            onClick={() => haptic.tap()}
+            className="app-quick-card app-quick-plum"
+          >
+            <span className="app-quick-icon">◌</span>
+            <strong>{t("app.quick.formats")}</strong>
+            <small>{t("app.quick.formatsNote")}</small>
+          </Link>
+          <Link to="/premium" onClick={() => haptic.tap()} className="app-quick-card app-quick-ink">
+            <span className="app-quick-icon">♢</span>
+            <strong>{t("app.quick.private")}</strong>
+            <small>{t("app.quick.privateNote")}</small>
+          </Link>
         </div>
       </section>
 
       <section className="app-section-block app-featured-block">
-        <div className="app-section-heading"><div><span>02</span><h2>{t("app.recommended")}</h2></div><Link to="/profiles" onClick={() => haptic.tap()}>{t("app.allProfiles")} <ArrowRight aria-hidden="true" /></Link></div>
-        <div className="mini-profile-rail" role="region" aria-label={t("app.recommended")} aria-busy={loading || undefined}>
-          {loading ? <>{[0, 1, 2].map((i) => <div key={i} className="mini-profile-skeleton" aria-hidden="true" />)}</> : isError ? (
-            <div className="app-rail-state" role="alert"><p>{t("error.desc")}</p><button type="button" onClick={() => void refetch()}>{t("error.retry")}</button></div>
+        <div className="app-section-heading">
+          <div>
+            <span>02</span>
+            <h2>{t("app.recommended")}</h2>
+          </div>
+          <Link to="/profiles" onClick={() => haptic.tap()}>
+            {t("app.allProfiles")} <ArrowRight aria-hidden="true" />
+          </Link>
+        </div>
+        <div
+          className="mini-profile-rail"
+          role="region"
+          aria-label={t("app.recommended")}
+          aria-busy={loading || undefined}
+        >
+          {loading ? (
+            <>
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="mini-profile-skeleton" aria-hidden="true" />
+              ))}
+            </>
+          ) : isError && profiles.length === 0 ? (
+            <div className="app-rail-state" role="alert">
+              <p>{t("error.desc")}</p>
+              <button type="button" onClick={() => void refetch()}>
+                {t("error.retry")}
+              </button>
+            </div>
           ) : featured.length === 0 ? (
-            <div className="app-rail-state" role="status"><p>{t("app.catalogEmpty")}</p><Link to="/contact" onClick={() => haptic.tap()}>{t("cta.inquiry")} <ArrowRight aria-hidden="true" /></Link></div>
-          ) : featured.slice(0, 5).map((profile, index) => <MiniProfileCard key={profile.id} profile={profile} index={index} />)}
+            <div className="app-rail-state" role="status">
+              <p>{t("app.catalogEmpty")}</p>
+              <Link to="/contact" onClick={() => haptic.tap()}>
+                {t("cta.inquiry")} <ArrowRight aria-hidden="true" />
+              </Link>
+            </div>
+          ) : (
+            featured
+              .slice(0, 5)
+              .map((profile, index) => (
+                <MiniProfileCard key={profile.id} profile={profile} index={index} />
+              ))
+          )}
         </div>
       </section>
 
       <section className="app-event-card">
-        <div className="app-event-icon"><CalendarDays aria-hidden="true" /></div>
-        <div className="app-event-copy"><span className="app-eyebrow">{t("app.event.eyebrow")}</span><strong>{t("app.event.title")}</strong><div><Clock3 aria-hidden="true" />{t("app.event.response")}</div></div>
-        <Link to="/contact" onClick={() => haptic.tap()} aria-label={t("cta.inquiry")}><ChevronRight aria-hidden="true" /></Link>
+        <div className="app-event-icon">
+          <CalendarDays aria-hidden="true" />
+        </div>
+        <div className="app-event-copy">
+          <span className="app-eyebrow">{t("app.event.eyebrow")}</span>
+          <strong>{t("app.event.title")}</strong>
+          <div>
+            <Clock3 aria-hidden="true" />
+            {t("app.event.response")}
+          </div>
+        </div>
+        <Link to="/contact" onClick={() => haptic.tap()} aria-label={t("cta.inquiry")}>
+          <ChevronRight aria-hidden="true" />
+        </Link>
       </section>
 
       <section className="app-section-block app-locations-block">
-        <div className="app-section-heading"><div><span>03</span><h2>{t("app.locations")}</h2></div><Link to="/cities" onClick={() => haptic.tap()}>{t("app.allCities")} <ArrowRight aria-hidden="true" /></Link></div>
+        <div className="app-section-heading">
+          <div>
+            <span>03</span>
+            <h2>{t("app.locations")}</h2>
+          </div>
+          <Link to="/cities" onClick={() => haptic.tap()}>
+            {t("app.allCities")} <ArrowRight aria-hidden="true" />
+          </Link>
+        </div>
         <div className="app-location-list">
-          {cities.map((city, index) => <Link key={city.slug} to="/cities/$slug" params={{ slug: city.slug }} onClick={() => haptic.tap()}><span className="app-location-index">0{index + 1}</span><span><strong>{cityName(city.slug, locale)}</strong><small>{countryName(city.country, locale)} · {city.timezone}</small></span><ArrowUpRight aria-hidden="true" /></Link>)}
+          {cities.map((city, index) => (
+            <Link
+              key={city.slug}
+              to="/cities/$slug"
+              params={{ slug: city.slug }}
+              onClick={() => haptic.tap()}
+            >
+              <span className="app-location-index">0{index + 1}</span>
+              <span>
+                <strong>{cityName(city.slug, locale)}</strong>
+                <small>
+                  {countryName(city.country, locale)} · {city.timezone}
+                </small>
+              </span>
+              <ArrowUpRight aria-hidden="true" />
+            </Link>
+          ))}
         </div>
       </section>
 
-      <section className="app-trust-row"><div><ShieldCheck aria-hidden="true" /><span>{t("app.trust.private")}</span></div><div><MessageCircle aria-hidden="true" /><span>{t("app.trust.telegram")}</span></div></section>
+      <section className="app-trust-row">
+        <div>
+          <ShieldCheck aria-hidden="true" />
+          <span>{t("app.trust.private")}</span>
+        </div>
+        <div>
+          <MessageCircle aria-hidden="true" />
+          <span>{t("app.trust.telegram")}</span>
+        </div>
+      </section>
     </div>
   );
 }

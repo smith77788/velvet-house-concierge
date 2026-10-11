@@ -41,9 +41,9 @@ const KEY_ALIASES: Record<string, string> = {
   city: "city",
   локация: "city",
   location: "city",
-  "место": "city",
+  место: "city",
   где: "city",
-  "база": "city",
+  база: "city",
   based: "city",
   "based in": "city",
   рост: "height",
@@ -241,9 +241,7 @@ function parseFieldLine(line: string): { key: string; value: string } | null {
   // Accept the common forms `Age: 24`, `Age — 24`, `Age = 24`, `Age | 24`
   // and the compact `Age 24`. The key is still checked against the allow-list,
   // so ordinary prose is never swallowed as a field by accident.
-  const match = line.match(
-    /^([\p{L}\d][\p{L}\d _./()&+-]{1,48}?)\s*(?::|：|=|\||[-–—])\s*(.+)$/u,
-  );
+  const match = line.match(/^([\p{L}\d][\p{L}\d _./()&+-]{1,48}?)\s*(?::|：|=|\||[-–—])\s*(.+)$/u);
   const compact = match ?? line.match(/^([\p{L}][\p{L} ]{1,32}?)\s+(.+)$/u);
   if (!compact) return null;
   const key = keyForLabel(compact[1]);
@@ -260,7 +258,9 @@ function heightFromMatch(match: RegExpMatchArray): string {
   if (!raw) return "";
   const value = Number(raw.replace(",", "."));
   if (!Number.isFinite(value)) return "";
-  return unit === "м" || unit === "m" || value < 10 ? String(Math.round(value * 100)) : String(Math.round(value));
+  return unit === "м" || unit === "m" || value < 10
+    ? String(Math.round(value * 100))
+    : String(Math.round(value));
 }
 
 function heightFromValue(raw: string): string {

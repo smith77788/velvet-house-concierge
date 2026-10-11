@@ -56,7 +56,9 @@ export function TopBar() {
 
         <Link to="/" onClick={() => haptic.tap()} className="app-brand" aria-label={brand.name}>
           <span className="app-brand-kicker">{t("app.brand.kicker")}</span>
-          <span className="app-brand-wordmark"><Wordmark /></span>
+          <span className="app-brand-wordmark">
+            <Wordmark />
+          </span>
         </Link>
 
         <div className="app-topbar-actions">

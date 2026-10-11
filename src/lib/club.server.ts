@@ -135,9 +135,18 @@ export const requestClubAccess = createServerFn({ method: "POST" })
     const user = verifyInitData(data.initData);
     if (!user) return { ok: false };
     if (!allowSubmission(`club:${user.id}`)) return { ok: false };
-    const sent = await notifyAdmins(
-      accessRequestText(user, "Mini App", data.scope),
-      accessRequestKeyboard(user.id, data.scope),
-    );
-    return { ok: sent > 0 };
+    try {
+      const sent = await notifyAdmins(
+        accessRequestText(user, "Mini App", data.scope),
+        accessRequestKeyboard(user.id, data.scope),
+      );
+      return { ok: sent > 0 };
+    } catch (e) {
+      // A broken Telegram admin notification must not turn the server action
+      // into a 500 in the Mini App. notifyAdmins normally absorbs delivery
+      // failures, but keep this boundary defensive for configuration/runtime
+      // errors as well.
+      console.error("[club] access request notification failed:", e);
+      return { ok: false };
+    }
   });

@@ -313,7 +313,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.plan.year": "12 months",
   "premium.plan.yearNote": "Better value than paying monthly",
   "premium.plan.save": "≈ {perMonth} ⭐ a month · save {pct}%",
-  "premium.trust.private": "Anonymous: models and other guests never see who views the private catalogue.",
+  "premium.trust.private":
+    "Anonymous: models and other guests never see who views the private catalogue.",
   "premium.trust.stars": "Paid in Telegram Stars: your card details never reach the site.",
   "premium.trust.refund": "Stars can be refunded if the access has not been used yet: /paysupport.",
   "premium.trust.instant": "Access opens right after payment, no waiting for a manager.",

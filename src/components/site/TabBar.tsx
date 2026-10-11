@@ -4,7 +4,12 @@ import type { LucideIcon } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
 
-const TABS: { to: "/" | "/profiles" | "/contact" | "/services" | "/me"; icon: LucideIcon; key: "home" | "catalog" | "request" | "services" | "profile"; center?: boolean }[] = [
+const TABS: {
+  to: "/" | "/profiles" | "/contact" | "/services" | "/me";
+  icon: LucideIcon;
+  key: "home" | "catalog" | "request" | "services" | "profile";
+  center?: boolean;
+}[] = [
   { to: "/", icon: House, key: "home" },
   { to: "/profiles", icon: LayoutGrid, key: "catalog" },
   { to: "/contact", icon: ConciergeBell, key: "request", center: true },
@@ -16,12 +21,30 @@ const TOP_LEVEL: ReadonlySet<string> = new Set(TABS.map((tab) => tab.to));
 
 function label(key: (typeof TABS)[number]["key"], locale: string) {
   if (locale === "en") {
-    return { home: "Home", catalog: "Catalog", request: "Request", services: "Services", profile: "Profile" }[key];
+    return {
+      home: "Home",
+      catalog: "Catalog",
+      request: "Request",
+      services: "Services",
+      profile: "Profile",
+    }[key];
   }
   if (locale === "ar") {
-    return { home: "الرئيسية", catalog: "الكتالوج", request: "طلب", services: "الخدمات", profile: "الملف" }[key];
+    return {
+      home: "الرئيسية",
+      catalog: "الكتالوج",
+      request: "طلب",
+      services: "الخدمات",
+      profile: "الملف",
+    }[key];
   }
-  return { home: "Главная", catalog: "Каталог", request: "Запрос", services: "Услуги", profile: "Профиль" }[key];
+  return {
+    home: "Главная",
+    catalog: "Каталог",
+    request: "Запрос",
+    services: "Услуги",
+    profile: "Профиль",
+  }[key];
 }
 
 export function TabBar() {
@@ -49,7 +72,9 @@ export function TabBar() {
                 >
                   <span className="app-tab-icon">
                     <Icon aria-hidden="true" />
-                    {tab.key === "profile" && <span className="app-tab-status" aria-hidden="true" />}
+                    {tab.key === "profile" && (
+                      <span className="app-tab-status" aria-hidden="true" />
+                    )}
                   </span>
                   <span>{label(tab.key, locale)}</span>
                 </Link>
