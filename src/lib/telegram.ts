@@ -147,7 +147,8 @@ export function isTelegram(): boolean {
   return !!w && typeof w.initData === "string" && w.platform !== "unknown";
 }
 
-const ONYX = "#0a0a0b";
+// Brand paper tone: matches the page so the Telegram header never flashes dark.
+const PAPER = "#f4f0e8";
 
 /** Initialise the WebApp: expand, brand colors, closing confirmation. */
 export function initTelegram() {
@@ -156,8 +157,8 @@ export function initTelegram() {
   try {
     w.ready();
     w.expand();
-    w.setHeaderColor(ONYX);
-    w.setBackgroundColor(ONYX);
+    w.setHeaderColor(PAPER);
+    w.setBackgroundColor(PAPER);
     w.enableClosingConfirmation?.();
   } catch {
     /* ignore */

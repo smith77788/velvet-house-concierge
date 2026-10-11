@@ -12,7 +12,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
-import { I18nProvider } from "@/lib/i18n";
+import { ArrowRight } from "lucide-react";
+import { I18nProvider, useTranslate } from "@/lib/i18n";
 import { initTelegram } from "@/lib/telegram";
 import { BRAND, DEFAULT_LOCALE, LOCALE_REGISTRY, SITE_URL, absoluteUrl } from "@/lib/site";
 import { CITIES, COUNTRIES } from "@/lib/cities";
@@ -25,50 +26,79 @@ const ORG_JSONLD = JSON.stringify({
   name: BRAND.name,
   url: SITE_URL,
   description: BRAND.taglineRu,
-  areaServed: [
-    ...new Set(CITIES.map((c) => COUNTRIES[c.country].en)),
-  ].map((country) => ({ "@type": "Country", name: country })),
+  areaServed: [...new Set(CITIES.map((c) => COUNTRIES[c.country].en))].map((country) => ({
+    "@type": "Country",
+    name: country,
+  })),
 });
 
 import appCss from "../styles.css?url";
 
-function NotFoundComponent() {
+function StatusPage({
+  eyebrow,
+  title,
+  desc,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  desc: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="min-h-[70vh] flex items-center justify-center px-4">
-      <div className="text-center max-w-sm">
-        <div className="serif text-6xl text-gold mb-2">404</div>
-        <h2 className="serif text-2xl text-ivory mb-3">Страница не найдена</h2>
-        <Link
-          to="/"
-          className="inline-flex items-center px-6 py-3 bg-gold text-onyx text-xs uppercase tracking-[0.25em]"
-        >
-          На главную
-        </Link>
+    <section className="container-page min-h-[70vh] flex items-center py-16">
+      <div className="max-w-xl animate-fade-up">
+        <p className="meta text-ink-muted flex items-center gap-3">
+          <span className="h-px w-8 bg-line-strong" aria-hidden="true" />
+          {eyebrow}
+        </p>
+        <h1 className="mt-6 display-lg text-ink">{title}</h1>
+        <p className="mt-5 lede">{desc}</p>
+        <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-4">{children}</div>
       </div>
-    </div>
+    </section>
+  );
+}
+
+function NotFoundComponent() {
+  const t = useTranslate();
+  return (
+    <StatusPage
+      eyebrow={t("notFound.eyebrow")}
+      title={t("notFound.title")}
+      desc={t("notFound.desc")}
+    >
+      <Link to="/profiles" className="btn-primary">
+        {t("cta.catalog")}
+        <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
+      </Link>
+      <Link to="/" className="link-line text-[0.9375rem] text-ink">
+        {t("nav.home")}
+      </Link>
+    </StatusPage>
   );
 }
 
 function ErrorComponent({ error, reset }: { error: unknown; reset: () => void }) {
   console.error(error);
   const router = useRouter();
-  const message = error instanceof Error ? error.message : String(error);
+  const t = useTranslate();
   return (
-    <div className="min-h-[70vh] flex items-center justify-center px-4">
-      <div className="text-center max-w-sm">
-        <h1 className="serif text-3xl text-ivory mb-3">Что-то пошло не так</h1>
-        <p className="text-sm text-ivory/60 mb-6">{message}</p>
-        <button
-          onClick={() => {
-            router.invalidate();
-            reset();
-          }}
-          className="px-6 py-3 bg-gold text-onyx text-xs uppercase tracking-[0.25em]"
-        >
-          Повторить
-        </button>
-      </div>
-    </div>
+    <StatusPage eyebrow={t("error.eyebrow")} title={t("error.title")} desc={t("error.desc")}>
+      <button
+        type="button"
+        onClick={() => {
+          router.invalidate();
+          reset();
+        }}
+        className="btn-primary"
+      >
+        {t("error.retry")}
+      </button>
+      <Link to="/" className="link-line text-[0.9375rem] text-ink">
+        {t("nav.home")}
+      </Link>
+    </StatusPage>
   );
 }
 
@@ -78,14 +108,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       {
         name: "viewport",
-        content: "width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover",
+        content: "width=device-width, initial-scale=1, viewport-fit=cover",
       },
       { title: `${BRAND.name} — частное агентство сопровождения` },
       {
         name: "description",
         content: BRAND.taglineRu,
       },
-      { name: "theme-color", content: "#0a0a0b" },
+      { name: "theme-color", content: "#f4f0e8" },
       { name: "format-detection", content: "telephone=no" },
       // Open Graph / social defaults — overridden per route by seo().
       { property: "og:type", content: "website" },
@@ -128,7 +158,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
       <head>
         <HeadContent />
       </head>
-      <body className="bg-onyx text-ivory">
+      <body className="bg-paper text-ink">
         {children}
         <Scripts />
       </body>
