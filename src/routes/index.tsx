@@ -20,6 +20,7 @@ import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { FavoriteButton } from "@/components/site/ProfileActions";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
+import { Reviews } from "@/components/site/Reviews";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 import { useFavorites } from "@/lib/favorites";
 import {
@@ -307,6 +308,8 @@ function HomePage() {
           ))}
         </div>
       </section>
+
+      <Reviews withProfile />
 
       <section className="app-trust-row">
         <div>

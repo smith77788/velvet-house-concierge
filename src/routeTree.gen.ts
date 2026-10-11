@@ -17,6 +17,7 @@ import { Route as FaqRouteImport } from './routes/faq'
 import { Route as LegalRouteImport } from './routes/legal'
 import { Route as MeRouteImport } from './routes/me'
 import { Route as PremiumRouteImport } from './routes/premium'
+import { Route as PrivilegesRouteImport } from './routes/privileges'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
@@ -65,6 +66,11 @@ const MeRoute = MeRouteImport.update({
 const PremiumRoute = PremiumRouteImport.update({
   id: '/premium',
   path: '/premium',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivilegesRoute = PrivilegesRouteImport.update({
+  id: '/privileges',
+  path: '/privileges',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
@@ -122,6 +128,7 @@ export interface FileRoutesByFullPath {
   '/legal': typeof LegalRoute
   '/me': typeof MeRoute
   '/premium': typeof PremiumRoute
+  '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -141,6 +148,7 @@ export interface FileRoutesByTo {
   '/legal': typeof LegalRoute
   '/me': typeof MeRoute
   '/premium': typeof PremiumRoute
+  '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -161,6 +169,7 @@ export interface FileRoutesById {
   '/legal': typeof LegalRoute
   '/me': typeof MeRoute
   '/premium': typeof PremiumRoute
+  '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -182,6 +191,7 @@ export interface FileRouteTypes {
     | '/legal'
     | '/me'
     | '/premium'
+    | '/privileges'
     | '/robots.txt'
     | '/services'
     | '/sitemap.xml'
@@ -201,6 +211,7 @@ export interface FileRouteTypes {
     | '/legal'
     | '/me'
     | '/premium'
+    | '/privileges'
     | '/robots.txt'
     | '/services'
     | '/sitemap.xml'
@@ -220,6 +231,7 @@ export interface FileRouteTypes {
     | '/legal'
     | '/me'
     | '/premium'
+    | '/privileges'
     | '/robots.txt'
     | '/services'
     | '/sitemap.xml'
@@ -240,6 +252,7 @@ export interface RootRouteChildren {
   LegalRoute: typeof LegalRoute
   MeRoute: typeof MeRoute
   PremiumRoute: typeof PremiumRoute
+  PrivilegesRoute: typeof PrivilegesRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   ServicesRoute: typeof ServicesRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
@@ -307,6 +320,13 @@ declare module '@tanstack/react-router' {
       path: '/premium'
       fullPath: '/premium'
       preLoaderRoute: typeof PremiumRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privileges': {
+      id: '/privileges'
+      path: '/privileges'
+      fullPath: '/privileges'
+      preLoaderRoute: typeof PrivilegesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/robots.txt': {
@@ -384,6 +404,7 @@ const rootRouteChildren: RootRouteChildren = {
   LegalRoute: LegalRoute,
   MeRoute: MeRoute,
   PremiumRoute: PremiumRoute,
+  PrivilegesRoute: PrivilegesRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   ServicesRoute: ServicesRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,

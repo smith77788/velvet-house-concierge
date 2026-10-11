@@ -1,8 +1,10 @@
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { z } from "zod";
 import { adminIds } from "./telegram-auth";
+import { requestReview } from "./reviews";
 import { retryInBackground, SendError } from "./send-retry";
 import { reportError } from "./alerts";
+import { countFulfilled, loyaltyBadge, referralText } from "./loyalty";
 import { dbAvailable, getLeadById, insertLead, updateLeadStatus, type LeadStatus } from "./db";
 import { logBotMessage } from "./dialogs";
 import { linkNewLead, recordLeadStatusEvent, wantsStatusUpdates, type TgProfile } from "./crm";
@@ -269,6 +271,17 @@ export async function changeLeadStatus(
   ) {
     await notifyClient(Number(before.tg_user_id), clientText("in_progress", before.locale));
   }
+  // A closed request: invite the guest to leave a (moderated) review, once.
+  if (before && before.status !== "closed" && status === "closed") {
+    await requestReview(before);
+    // Loyalty: one more fulfilled request; thank the friend who recommended us.
+    try {
+      const { referrer } = await countFulfilled(before);
+      if (referrer) await notifyClient(referrer, referralText("thanks", before.locale));
+    } catch (e) {
+      console.error("[loyalty] could not count the request:", e);
+    }
+  }
 }
 
 export type DeliveryResult = { ok: boolean; stored: boolean; notified: number };
@@ -314,7 +327,9 @@ export async function deliverInquiry(
   }
 
   // Club members are handled first: flag them at the top of the admin card.
-  const badge = await memberBadge(from?.id);
+  const badge =
+    [await memberBadge(from?.id), await loyaltyBadge(from?.id)].filter(Boolean).join("\n") ||
+    null;
   const card = formatInquiry(d, from, source);
   const notified = await notifyAdmins(
     badge ? `${badge}\n${card}` : card,

@@ -2,6 +2,9 @@
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
 import { registerClub, sendClubOffer } from "./club";
+import { registerReviews } from "./reviews";
+import { registerLoyalty, sendBonus } from "./loyalty";
+import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
 import { LISTING_PRICE_KEYS } from "@/server/listings";
@@ -309,6 +312,20 @@ export function startBot(): void {
     });
     if (admin) await sendAdminMenu(ctx, menuOptions);
 
+    // Personal invitation link of another guest: t.me/<bot>?start=ref_<code>.
+    const ref = REF_RE.exec(String(ctx.match ?? ""));
+    if (ref && ctx.from && dbAvailable()) {
+      const outcome = await acceptReferral(ctx.from.id, ref[1]).catch((e) => {
+        console.error("[loyalty] referral failed:", e);
+        return null;
+      });
+      if (outcome === "linked") {
+        const locale = ctx.from.language_code?.startsWith("ru") ? "ru" : "en";
+        await ctx.reply(referralText("linked", locale));
+      }
+    }
+    if (ctx.match === "bonus") await sendBonus(ctx, WEBAPP_URL);
+
     // Shared profile link: t.me/<bot>?start=p_<profile id>.
     const shared = /^p_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
     if (shared && WEBAPP_URL) {
@@ -461,6 +478,14 @@ export function startBot(): void {
     await ctx.reply(`✅ ${key} = ${esc(value)}`);
   });
 
+  // Loyalty status and personal invitation link: /bonus.
+  registerLoyalty(bot, { webAppUrl: WEBAPP_URL });
+
+  // Guest reviews after a closed request, and their moderation. First, so a
+  // reply to the review prompt is never mistaken for admin input (owners test
+  // the flow from their own account).
+  registerReviews(bot, { isAdmin });
+
   // Client ⇄ manager conversation through the bot (admin replies and guest
   // messages); before the menu so a reply to a relayed message is never taken
   // as menu input.
@@ -580,6 +605,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
     await b.api.setMyCommands([
       { command: "start", description: `Открыть ${BRAND.name}` },
       { command: "premium", description: "Закрытый каталог" },
+      { command: "bonus", description: "Мой статус и приглашение для друга" },
       { command: "join", description: "Разместить анкету (модели и агентства)" },
       { command: "my", description: "Мои анкеты" },
       { command: "paysupport", description: "Поддержка по оплате" },

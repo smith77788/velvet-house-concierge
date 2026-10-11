@@ -39,6 +39,7 @@ import { requestPrice } from "@/lib/inquiry.server";
 import { toast } from "sonner";
 import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from "@/lib/site";
 import { CRUMB, SEO_COPY } from "@/lib/locales/seo";
+import { Reviews } from "@/components/site/Reviews";
 import { photoSrc } from "@/lib/image";
 import { track } from "@/lib/track";
 import { trackActivity } from "@/lib/activity";
@@ -560,6 +561,8 @@ function ProfileDetail() {
           </div>
         </div>
       </section>
+
+      <Reviews profileId={profile.id} />
 
       {similar.length > 0 && (
         <section

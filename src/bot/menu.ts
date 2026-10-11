@@ -36,6 +36,7 @@ import { recordBotError } from "./status";
 import { announceProfile, channelChatId } from "@/server/channel";
 import { isTopNow } from "@/lib/profile-top";
 import { AVAILABILITY_RU } from "@/lib/profile-format";
+import { LEVELS, perksKey } from "@/lib/loyalty-levels";
 
 // Button-driven admin menu: everything an admin does in the bot (profiles,
 // leads, contacts, status) is reachable by tapping, without typing commands.
@@ -62,6 +63,13 @@ const SETTING_GROUPS = {
     note:
       "Откуда бот принимает пересланные анкеты и куда публикует новые. " +
       "Для публикации добавьте бота администратором информационного канала.",
+  },
+  l: {
+    title: "Привилегии гостей",
+    note:
+      "Что получает гость каждого статуса. Статус растёт с выполненными запросами и " +
+      "рекомендациями друзей (/bonus в боте, страница «Привилегии» на сайте). " +
+      "Пусто — стандартный текст.",
   },
 } as const;
 type SettingGroup = keyof typeof SETTING_GROUPS;
@@ -93,6 +101,16 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
     hint: "@username канала, куда публиковать новые анкеты; «-» — не публиковать",
     group: "o",
   },
+  ...Object.fromEntries(
+    LEVELS.map((l) => [
+      perksKey(l.id),
+      {
+        label: l.name,
+        hint: `привилегии статуса ${l.name} одной-двумя фразами (с ${l.min} выполненных запросов или рекомендаций); «-» — стандартный текст`,
+        group: "l" as const,
+      },
+    ]),
+  ),
 };
 
 /** What a typed value is for: a setting row, then which screen to return to. */
@@ -151,7 +169,9 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
     .text("📊 Состояние бота", "m:status")
     .text("❓ Как добавить анкету", "m:howto")
     .row()
-    .text("🔒 Закрытый каталог: оплаты", "club:stats");
+    .text("🔒 Закрытый каталог: оплаты", "club:stats")
+    .row()
+    .text("🎖 Привилегии гостей", "m:st:l");
   if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
   return { text: lines.join("\n"), kb };
 }
@@ -651,7 +671,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[m[1]]}` });
         return show(ctx, await leadScreen(m[2]), true);
       }
-      if ((m = action.match(/^st(?::([cbo]))?$/))) {
+      if ((m = action.match(/^st(?::([cbol]))?$/))) {
         await ctx.answerCallbackQuery();
         return show(ctx, await settingsScreen((m[1] as SettingGroup) ?? "c"), true);
       }
