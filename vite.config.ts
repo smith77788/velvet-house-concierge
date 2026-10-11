@@ -19,6 +19,9 @@ const nitro = {
   // Nitro v3 server plugin: launches the Telegram bot at container boot,
   // regardless of whether/when the SSR entry is evaluated. See the file.
   plugins: ["./src/nitro/start-bot.ts"],
+  // Pre-compress JS/CSS at build time (.br and .gz next to each file); the
+  // server picks the one the browser accepts. ~600 KB of JS becomes ~150 KB.
+  compressPublicAssets: { gzip: true, brotli: true },
 };
 
 export default defineConfig({
