@@ -11,6 +11,7 @@ import { SEO_COPY } from "@/lib/locales/seo";
 import { track } from "@/lib/track";
 import { useEffect } from "react";
 import { photoSrc, photoSrcSet } from "@/lib/image";
+import { isDayKey } from "@/lib/calendar";
 
 export const Route = createFileRoute("/book/$profileId")({
   head: ({ params, match }) =>
@@ -20,11 +21,15 @@ export const Route = createFileRoute("/book/$profileId")({
       locale: localeFromSearch(match.search),
       noindex: true,
     }),
+  // A day picked in the profile's availability calendar prefills the form.
+  validateSearch: (s: Record<string, unknown>): { date?: string } =>
+    typeof s.date === "string" && isDayKey(s.date) ? { date: s.date } : {},
   component: BookPage,
 });
 
 function BookPage() {
   const { profileId } = Route.useParams();
+  const { date } = Route.useSearch();
   const nav = useNavigate();
   const { t, locale } = useI18n();
   const { profiles } = useCatalogWithClosed();
@@ -80,7 +85,7 @@ function BookPage() {
         </header>
 
         <div className="lg:col-span-7">
-          <InquiryForm profileId={profileId} profileName={profile?.name} />
+          <InquiryForm profileId={profileId} profileName={profile?.name} initialDate={date} />
         </div>
       </div>
     </section>

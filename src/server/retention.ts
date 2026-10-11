@@ -1,5 +1,6 @@
 import { dbAvailable, purgeClosedLeads } from "./db";
 import { purgeOldEvents } from "./analytics";
+import { purgePastBusyDays } from "./calendar";
 
 // Guests' contact details should not be kept longer than needed (152-FZ,
 // GDPR). Closed requests are deleted after LEAD_RETENTION_DAYS (default 180);
@@ -27,6 +28,11 @@ async function sweep(days: number): Promise<void> {
     await purgeOldEvents(); // anonymous analytics events older than ~13 months
   } catch (e) {
     console.error("[retention] event cleanup failed:", e);
+  }
+  try {
+    await purgePastBusyDays(); // past days of the availability calendar
+  } catch (e) {
+    console.error("[retention] calendar cleanup failed:", e);
   }
 }
 

@@ -4,6 +4,7 @@ import { adminIds } from "./telegram-auth";
 import { dbAvailable, getLeadById, insertLead, updateLeadStatus, type LeadStatus } from "./db";
 import { memberBadge } from "./club";
 import { recordLeadStatus } from "./analytics";
+import { formatDay, isDayKey } from "@/lib/calendar";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -52,7 +53,7 @@ export function formatInquiry(d: Inquiry, from?: InquirySender, source?: string)
     d.profileName ? `Анкета: <b>${esc(d.profileName)}</b>` : null,
     `Имя: <b>${esc(d.name || "—")}</b>`,
     `Город: ${esc(d.city || "—")}`,
-    d.date ? `Дата: ${esc(d.date)}` : null,
+    d.date ? `Дата: ${esc(isDayKey(d.date) ? formatDay(d.date, "ru", true) : d.date)}` : null,
     d.duration ? `Формат: ${esc(d.duration)}` : null,
     d.language ? `Язык: ${esc(d.language)}` : null,
     `Связь: ${esc(METHOD_LABEL[d.method] || d.method || "—")} — <b>${esc(d.contact || "—")}</b>`,
