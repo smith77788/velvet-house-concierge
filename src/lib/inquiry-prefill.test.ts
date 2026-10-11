@@ -3,8 +3,14 @@ import { contactPrefill } from "./inquiry-prefill";
 
 describe("contactPrefill", () => {
   it("uses the last request first", () => {
-    const saved = { name: "Анна", city: "Dubai", method: "whatsapp", contact: "+971 50" };
+    const saved = { name: "Анна", city: "dubai", method: "whatsapp", contact: "+971 50" };
     expect(contactPrefill(saved, { first_name: "Ann", username: "ann" })).toEqual(saved);
+  });
+
+  it("maps a saved city name in any language to its slug", () => {
+    expect(contactPrefill({ city: "Dubai" }).city).toBe("dubai");
+    expect(contactPrefill({ city: "Москва" }).city).toBe("moscow");
+    expect(contactPrefill({ city: "Атлантида" }).city).toBeUndefined();
   });
 
   it("falls back to the Telegram profile", () => {

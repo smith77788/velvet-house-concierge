@@ -90,8 +90,8 @@ function BookPage() {
           <InquiryForm
             profileId={profileId}
             profileName={profile?.name}
-            initialDate={date}
             citySlug={profile?.citySlug}
+            initialDate={date}
           />
         </div>
       </div>
