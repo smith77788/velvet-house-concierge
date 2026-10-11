@@ -409,11 +409,12 @@ export type TgProfile = {
  */
 export async function upsertTelegramClient(u: TgProfile, source: string): Promise<string> {
   await ensureCrmSchema();
-  return await upsertTg(u, source);
+  const { id } = await upsertTg(u, source);
+  return id;
 }
 
 // Inner versions skip ensureCrmSchema(): the one-time backfill runs inside it.
-async function upsertTg(u: TgProfile, source: string): Promise<string> {
+async function upsertTg(u: TgProfile, source: string): Promise<{ id: string; inserted: boolean }> {
   const s = sql();
   const [row] = await s<{ id: string; inserted: boolean }[]>`
     INSERT INTO clients ${s({
@@ -436,7 +437,7 @@ async function upsertTg(u: TgProfile, source: string): Promise<string> {
       last_seen_at = now()
     RETURNING id, (xmax = 0) AS inserted`;
   if (row.inserted) await addEvent(row.id, "created", `Новый клиент · ${source}`);
-  return row.id;
+  return row;
 }
 
 export type TrackKind =
@@ -457,10 +458,11 @@ export async function trackTelegram(
   u: TgProfile,
   kind: TrackKind,
   opts: { summary?: string; startParam?: string | null; source?: string } = {},
-): Promise<void> {
-  if (!dbAvailable()) return;
+): Promise<boolean> {
+  if (!dbAvailable()) return false;
   try {
-    const id = await upsertTelegramClient(
+    await ensureCrmSchema();
+    const { id, inserted } = await upsertTg(
       u,
       opts.source ?? (kind.startsWith("bot") ? "бот" : "приложение"),
     );
@@ -485,11 +487,13 @@ export async function trackTelegram(
         SELECT COUNT(*)::int AS n FROM client_events
         WHERE client_id = ${id} AND kind = ${kind} AND summary = ${summary}
           AND created_at > now() - make_interval(hours => ${gap}::int)`;
-      if (recent.n > 0) return;
+      if (recent.n > 0) return inserted;
     }
     await addEvent(id, kind, summary);
+    return inserted;
   } catch (e) {
     console.error(`[crm] track ${kind} failed:`, e);
+    return false;
   }
 }
 
@@ -540,10 +544,9 @@ async function attachLeadInner(lead: DBLead, opts: { from?: TgProfile } = {}): P
 
   let clientId: string | null = null;
   if (tgId) {
-    clientId = await upsertTg(
-      opts.from ?? { id: tgId, username: lead.tg_username ?? undefined },
-      "заявка",
-    );
+    clientId = (
+      await upsertTg(opts.from ?? { id: tgId, username: lead.tg_username ?? undefined }, "заявка")
+    ).id;
   } else {
     clientId = await findClientByContacts(parts);
     if (!clientId) {
@@ -559,6 +562,7 @@ async function attachLeadInner(lead: DBLead, opts: { from?: TgProfile } = {}): P
       await addEvent(clientId, "created", "Новый клиент · заявка с сайта");
     }
   }
+  if (!clientId) throw new Error("Не удалось создать карточку клиента");
 
   await s`UPDATE clients SET
       display_name = CASE WHEN display_name = '' THEN ${lead.name} ELSE display_name END,

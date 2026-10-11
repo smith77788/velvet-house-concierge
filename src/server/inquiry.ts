@@ -55,6 +55,25 @@ export function escapeHtml(s = ""): string {
   return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+/** Admin notification for the first private chat opened by a Telegram user. */
+export function formatNewBotUser(
+  from: InquirySender & { id: number },
+  startParam?: string | null,
+): string {
+  const name = [from.first_name, from.last_name].filter(Boolean).join(" ") || "гость";
+  return [
+    "👤 <b>Новый пользователь бота</b>",
+    `Имя: <b>${escapeHtml(name)}</b>`,
+    from.username ? `Username: @${escapeHtml(from.username)}` : null,
+    `Telegram ID: <code>${from.id}</code>`,
+    from.language_code ? `Язык: ${escapeHtml(from.language_code)}` : null,
+    from.is_premium ? "Telegram Premium: да" : null,
+    startParam ? `Источник: <code>${escapeHtml(startParam)}</code>` : null,
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n");
+}
+
 /** Admin notification text (Telegram HTML parse mode). All user input is escaped. */
 export function formatInquiry(d: Inquiry, from?: InquirySender, source?: string): string {
   const esc = escapeHtml;

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   allowSubmission,
   deliverInquiry,
+  formatNewBotUser,
   formatInquiry,
   inquirySchema,
   leadKeyboard,
@@ -38,6 +39,26 @@ describe("formatInquiry", () => {
     expect(formatInquiry(inquirySchema.parse({ ...base, date: "на выходных" }))).toContain(
       "Дата: на выходных",
     );
+  });
+});
+
+describe("formatNewBotUser", () => {
+  it("escapes the profile and includes the start source", () => {
+    const text = formatNewBotUser(
+      {
+        id: 42,
+        first_name: "<Анна>",
+        username: "anna_test",
+        language_code: "ru",
+        is_premium: true,
+      },
+      "p_<id>",
+    );
+    expect(text).toContain("Новый пользователь бота");
+    expect(text).toContain("&lt;Анна&gt;");
+    expect(text).toContain("@anna_test");
+    expect(text).toContain("p_&lt;id&gt;");
+    expect(text).not.toContain("<Анна>");
   });
 });
 
