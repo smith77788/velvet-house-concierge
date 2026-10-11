@@ -24,7 +24,7 @@ import {
 import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import { recordBotError } from "./status";
 import { escapeHtml as esc } from "@/server/inquiry";
-import { announceProfile } from "@/server/channel";
+import { announceProfile, retractAnnouncement } from "@/server/channel";
 import { downloadTelegramFile } from "@/server/telegram-file";
 
 // Profile intake: an admin forwards a post from the channel (text, a photo, or
@@ -635,6 +635,8 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
   for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);
   // Announce a newly published profile in the info channel (once, best effort).
   if (status === "published") void announceProfile(id);
+  // An existing profile moved into the closed catalogue leaves the public channel.
+  if (d.existing && d.private) void retractAnnouncement(id);
 
   const verb = wasExisting
     ? "обновлена"

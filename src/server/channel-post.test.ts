@@ -26,7 +26,7 @@ vi.mock("./db", () => ({
 }));
 vi.mock("@/bot/status", () => ({ getBotStatus: () => ({ username: "rasputin_bot" }) }));
 
-const { announceProfile } = await import("./channel");
+const { announceProfile, retractAnnouncement } = await import("./channel");
 
 const fetchMock = vi.fn(async () => Response.json({ ok: true, result: { message_id: 42 } }));
 
@@ -87,6 +87,44 @@ describe("closed catalogue", () => {
   it("never posts a paid-catalogue profile to the public channel", async () => {
     store.profile.private = true;
     expect(await announceProfile("p1")).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("removes the channel post when a profile moves into the closed catalogue", async () => {
+    store.profile.private = true;
+    store.profile.channel_message_id = 7;
+    expect(await retractAnnouncement("p1")).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toMatch(/\/deleteMessage$/);
+    expect(JSON.parse(String(init.body))).toEqual({ chat_id: "@rasputin_club", message_id: 7 });
+    expect(store.posted).toEqual([["p1", null]]);
+  });
+
+  it("treats a post already deleted by hand as removed", async () => {
+    store.profile.channel_message_id = 7;
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { ok: false, description: "Bad Request: message to delete not found" },
+        { status: 400 },
+      ),
+    );
+    expect(await retractAnnouncement("p1")).toBe(true);
+    expect(store.posted).toEqual([["p1", null]]);
+  });
+
+  it("reports a post it could not delete, and does nothing without a post", async () => {
+    store.profile.channel_message_id = 7;
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { ok: false, description: "Bad Request: message can't be deleted" },
+        { status: 400 },
+      ),
+    );
+    expect(await retractAnnouncement("p1")).toBe(false);
+    expect(store.posted).toEqual([]);
+    fetchMock.mockClear();
+    store.profile.channel_message_id = null;
+    expect(await retractAnnouncement("p1")).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

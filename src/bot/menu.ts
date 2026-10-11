@@ -33,7 +33,7 @@ import {
   type EditableLocale,
 } from "@/lib/site-content";
 import { recordBotError } from "./status";
-import { announceProfile, channelChatId } from "@/server/channel";
+import { announceProfile, channelChatId, retractAnnouncement } from "@/server/channel";
 import { isTopNow } from "@/lib/profile-top";
 import { LISTING_PRODUCTS, publishBlocker } from "@/server/listings";
 import { PRODUCT_LABEL } from "@/server/listing-actions";
@@ -595,10 +595,14 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
           await updateProfile(p.id, { private: !p.private });
           // Back in the open catalogue: announce it like a new publication.
           if (p.private && p.status === "published") void announceProfile(p.id);
+          // Into the closed catalogue: its post must leave the public channel.
+          const retracted = p.private || (await retractAnnouncement(p.id));
           await ctx.answerCallbackQuery({
             text: p.private
               ? "🔓 Анкета снова в открытом каталоге"
-              : "🔒 Анкета в закрытом каталоге: видна только после оплаты доступа",
+              : "🔒 Анкета в закрытом каталоге: видна только после оплаты доступа" +
+                (retracted ? "" : ". ⚠️ Пост в канале удалить не удалось — удалите его вручную."),
+            show_alert: !retracted,
           });
         } else {
           await updateProfile(p.id, { featured: !p.featured });

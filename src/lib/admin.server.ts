@@ -32,7 +32,7 @@ import {
 import { deletePhotoFile, deletePhotoFiles } from "@/server/uploads";
 import { changeLeadStatus } from "@/server/inquiry";
 import { publishBlocker } from "@/server/listings";
-import { announceProfile } from "@/server/channel";
+import { announceProfile, retractAnnouncement } from "@/server/channel";
 import {
   deleteReview,
   listReviews,
@@ -209,6 +209,8 @@ export const adminUpdateProfile = createServerFn({ method: "POST" })
     });
     if (data.patch.status === "published" || data.patch.private === false)
       void announceProfile(data.id);
+    // A profile moved into the closed catalogue leaves the public channel.
+    if (data.patch.private === true) void retractAnnouncement(data.id);
     return { ok: true as const };
   });
 
