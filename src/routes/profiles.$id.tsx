@@ -245,8 +245,10 @@ function ProfileDetail() {
           </nav>
 
           <div className="lg:grid lg:grid-cols-12 lg:gap-x-12 xl:gap-x-20 lg:items-start">
-            {/* Gallery — full-bleed on phones */}
-            <div className="-mx-5 md:mx-0 lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] animate-fade-in">
+            {/* Gallery — full-bleed on phones. On desktop it stays in view while
+                the details scroll, so it is capped to fit the screen height
+                (4:5 photo + thumbnail row ≈ 6rem). */}
+            <div className="-mx-5 md:mx-0 lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] lg:max-w-[calc((100svh-var(--topbar-h)-9rem)*0.8)] animate-fade-in">
               <ProfileGallery
                 images={images}
                 name={profile.name}

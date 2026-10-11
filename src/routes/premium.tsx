@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock } from "lucide-react";
+import { Lock, Star } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { ProfileCard } from "@/components/site/ProfileCard";
@@ -294,9 +294,13 @@ function PremiumPage() {
                       </p>
                     )}
                   </div>
-                  <p className="numeral text-[2.25rem] leading-none text-ink tabular-nums">
-                    {stars?.toLocaleString(locale === "ru" ? "ru-RU" : "en-GB")}{" "}
-                    <span aria-hidden="true">⭐</span>
+                  <p className="numeral text-[2.25rem] leading-none text-ink tabular-nums inline-flex items-center gap-2.5">
+                    {stars?.toLocaleString(locale === "ru" ? "ru-RU" : "en-GB")}
+                    <Star
+                      className="w-[0.6em] h-[0.6em] text-brand fill-current"
+                      strokeWidth={0}
+                      aria-hidden="true"
+                    />
                     <span className="sr-only">Telegram Stars</span>
                   </p>
                   <button

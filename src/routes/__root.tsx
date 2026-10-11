@@ -179,6 +179,11 @@ function RootShell({ children }: { children: React.ReactNode }) {
             blocked telegram.org must never hold the page on a blank screen. */}
         <script dangerouslySetInnerHTML={{ __html: TELEGRAM_SDK_LOADER }} />
         <HeadContent />
+        {/* Scroll reveals are server-rendered hidden (opacity 0) and faded in by
+            JS. Without JS they would stay invisible, so show them as-is. */}
+        <noscript>
+          <style>{`[style*="opacity:0"]{opacity:1!important;transform:none!important}`}</style>
+        </noscript>
       </head>
       <body className="bg-paper text-ink">
         {children}
