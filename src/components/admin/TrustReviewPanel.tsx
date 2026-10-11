@@ -120,8 +120,12 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
               <div className="min-w-0">
                 <div className="serif text-lg text-ivory truncate">{item.profileName}</div>
                 <div className="mt-1 text-[11px] text-ivory/55">
-                  {item.role === "agency" ? "Представитель агентства" : "Владелец профиля"} · TG ID{" "}
-                  {item.representativeTgUserId}
+                  {item.role === "agency"
+                    ? "Представитель агентства"
+                    : item.role === "manager"
+                      ? "Менеджер агентства"
+                      : "Владелец профиля"}{" "}
+                  · TG ID {item.representativeTgUserId}
                 </div>
               </div>
               <span className="shrink-0 text-[10px] uppercase tracking-[0.16em] text-gold">

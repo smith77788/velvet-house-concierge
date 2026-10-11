@@ -71,7 +71,7 @@ export function stateForReview(
 }
 
 export function canTransitionTrustState(from: TrustState | null, to: TrustState): boolean {
-  if (from === null) return to === "pending_review";
+  if (from === null) return to === "pending_review" || to === "suspended" || to === "blocked";
   if (from === "blocked") return to === "pending_review";
   if (from === "suspended") return to === "pending_review" || to === "blocked";
   if (from === "pending_review") return true;

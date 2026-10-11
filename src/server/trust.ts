@@ -202,19 +202,21 @@ export async function listPublicTrust(profileIds: string[]): Promise<Map<string,
       subject_role: TrustRole | null;
       valid_until: string | null;
       state: TrustState | null;
+      representative_status: TrustRepresentativeStatus | null;
       consent_withdrawn_at: string | null;
       revoked_at: string | null;
       consent_expires_at: string | null;
     }[]
   >`
     SELECT pt.profile_id, pt.status, pt.subject_role, pt.valid_until, pt.state,
-      pr.consent_withdrawn_at, pr.revoked_at, pr.consent_expires_at
+      pr.status AS representative_status, pr.consent_withdrawn_at, pr.revoked_at, pr.consent_expires_at
     FROM profile_trust pt LEFT JOIN profile_representatives pr ON pr.profile_id = pt.profile_id
     WHERE pt.profile_id IN ${s(profileIds)}`;
   for (const row of rows) {
     const state = effectiveTrustState({
       state: stateFromStored(row.status, row.subject_role, row.state),
       consentActive:
+        row.representative_status === "active" &&
         !row.consent_withdrawn_at &&
         !row.revoked_at &&
         (!row.consent_expires_at || new Date(row.consent_expires_at).getTime() > Date.now()),
@@ -297,7 +299,7 @@ export async function requestTrustClaim(
       return "cooldown" as const;
     const [trust] = await tx<{ status: TrustStatus; state: TrustState | null }[]>`
       SELECT status, state FROM profile_trust WHERE profile_id = ${profileId}`;
-    const fromState = trust?.state ?? null;
+    const fromState = stateFromStored(trust?.status ?? "unverified", null, trust?.state ?? null);
     if (!canTransitionTrustState(fromState, "pending_review")) return "blocked" as const;
     await tx`
       INSERT INTO profile_representatives
@@ -471,11 +473,16 @@ export async function resolveTrustReport(
     >`
       SELECT tr.profile_id, tr.status, pt.status AS trust_status, pt.state, pt.subject_role AS role
       FROM trust_reports tr LEFT JOIN profile_trust pt ON pt.profile_id = tr.profile_id
-      WHERE tr.id = ${reportId} FOR UPDATE`;
+      WHERE tr.id = ${reportId} FOR UPDATE OF tr`;
     if (!report || report.status !== "open")
       return { ok: false as const, reason: "not_pending" as const };
     if (moderation === "dismiss") {
       await tx`UPDATE trust_reports SET status = 'dismissed', resolved_at = now(), resolved_by_tg_id = ${adminTgUserId} WHERE id = ${reportId}`;
+      await tx`
+        INSERT INTO trust_audit (profile_id, actor_tg_id, action, from_status, to_status, role, decision_code, from_state, to_state, correlation_id)
+        VALUES (${report.profile_id}, ${adminTgUserId}, 'moderate', ${report.trust_status ?? "unverified"}, ${report.trust_status ?? "unverified"},
+          ${report.role}, ${decisionCode}, ${stateFromStored(report.trust_status ?? "unverified", report.role, report.state)},
+          ${stateFromStored(report.trust_status ?? "unverified", report.role, report.state)}, ${reportId})`;
       return { ok: true as const, status: report.trust_status ?? "unverified" };
     }
     const fromState = stateFromStored(
