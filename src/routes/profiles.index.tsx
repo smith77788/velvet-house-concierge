@@ -70,7 +70,7 @@ function ProfilesPage() {
     });
   };
 
-  const { profiles: all, isLoading } = useCatalog();
+  const { profiles: all, isLoading, isError, refetch } = useCatalog();
   const profiles = useMemo(() => {
     const list = filterProfiles(all, { search, city, language, availability, travel });
     return favOnly ? list.filter((p) => favorites.ids.includes(p.id)) : list;
@@ -305,6 +305,24 @@ function ProfilesPage() {
             {Array.from({ length: 8 }).map((_, i) => (
               <ProfileCardSkeleton key={i} />
             ))}
+          </div>
+        ) : isError && all.length === 0 ? (
+          <div className="py-16 md:py-24 border-y border-line text-center" role="alert">
+            <p className="meta text-ink-muted">{t("error.eyebrow")}</p>
+            <h2 className="display-sm text-ink mt-3">{t("error.title")}</h2>
+            <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
+              {t("error.desc")}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                void refetch();
+              }}
+              className="btn-primary mt-8"
+            >
+              {t("error.retry")}
+            </button>
           </div>
         ) : profiles.length === 0 ? (
           <div className="py-16 md:py-24 border-y border-line text-center">
