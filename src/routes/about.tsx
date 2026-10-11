@@ -12,7 +12,7 @@ export const Route = createFileRoute("/about")({
     seo({
       title: "О компании",
       description:
-        "Velvet House — частное агентство премиального сопровождения и lifestyle-консьержа. Приватность, вкус и надёжная организация на каждом этапе.",
+        "RASPUTIN — частное агентство премиального сопровождения и lifestyle-консьержа. Приватность, вкус и надёжная организация на каждом этапе.",
       path: "/about",
     }),
   component: AboutPage,

@@ -20,7 +20,7 @@ import { seo } from "@/lib/site";
 export const Route = createFileRoute("/")({
   head: () =>
     seo({
-      title: "Velvet House — частное международное агентство сопровождения",
+      title: "RASPUTIN — частное международное агентство сопровождения",
       description:
         "Премиальное светское сопровождение и lifestyle-консьерж для приёмов, деловых и культурных событий, поездок. Москва, Санкт-Петербург, города России, Дубай и Абу-Даби.",
       path: "/",
@@ -239,11 +239,11 @@ function HomePage() {
       {/* Closing CTA                                                         */}
       {/* ------------------------------------------------------------------ */}
       <section className="container-page">
-        <Reveal className="bg-brand text-paper px-6 py-14 md:px-16 md:py-24 grid md:grid-cols-12 gap-8 items-end">
+        <Reveal className="bg-wine text-ink px-6 py-14 md:px-16 md:py-24 grid md:grid-cols-12 gap-8 items-end">
           <div className="md:col-span-8">
-            <p className="meta text-paper/60">{t("home.cta.eyebrow")}</p>
-            <h2 className="mt-5 display-md text-paper">{t("home.cta.title")}</h2>
-            <p className="mt-5 text-[1.0625rem] leading-relaxed text-paper/75 max-w-lg">
+            <p className="meta text-brand">{t("home.cta.eyebrow")}</p>
+            <h2 className="mt-5 display-md text-ink">{t("home.cta.title")}</h2>
+            <p className="mt-5 text-[1.0625rem] leading-relaxed text-ink-2 max-w-lg">
               {t("home.cta.lede")}
             </p>
           </div>
@@ -251,7 +251,7 @@ function HomePage() {
             <Link
               to="/contact"
               onClick={() => haptic.tap()}
-              className="inline-flex items-center justify-center gap-2.5 min-h-12 px-7 rounded-full bg-paper text-ink text-[0.9375rem] font-medium hover:bg-white transition-colors duration-500 w-full md:w-auto"
+              className="btn-primary w-full md:w-auto"
             >
               {t("cta.inquiry")}
               <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />

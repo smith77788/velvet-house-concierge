@@ -148,8 +148,8 @@ export function isTelegram(): boolean {
   return !!w && typeof w.initData === "string" && w.platform !== "unknown";
 }
 
-// Brand paper tone: matches the page so the Telegram header never flashes dark.
-const PAPER = "#f4f0e8";
+// Brand ground tone: matches the page so the Telegram header never flashes light.
+const PAPER = "#0e0b09";
 
 /** Initialise the WebApp: expand, brand colors. */
 export function initTelegram() {

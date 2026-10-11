@@ -1,4 +1,4 @@
-# Velvet House — Telegram Mini App
+# RASPUTIN — Telegram Mini App
 
 Премиальное приложение агентства сопровождения внутри Telegram (Mini App) + бот
 для запуска приложения и приёма заявок.

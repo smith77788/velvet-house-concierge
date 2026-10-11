@@ -16,7 +16,7 @@ export const Route = createFileRoute("/profiles/$id")({
     seo({
       title: "Анкета сопровождения",
       description:
-        "Анкета сопровождения Velvet House. Условия и стоимость — по запросу у консьержа. Сервис доступен только совершеннолетним (18+).",
+        "Анкета сопровождения RASPUTIN. Условия и стоимость — по запросу у консьержа. Сервис доступен только совершеннолетним (18+).",
       path: `/profiles/${params.id}`,
     }),
   component: ProfileDetail,

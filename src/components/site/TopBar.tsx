@@ -6,8 +6,8 @@ import type { DictKey } from "@/lib/locales/ru";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { haptic, tg } from "@/lib/telegram";
 
-/** Brand paper tone — mirrored into the Telegram header and browser chrome. */
-const PAPER_HEX = "#f4f0e8";
+/** Brand ground tone — mirrored into the Telegram header and browser chrome. */
+const PAPER_HEX = "#0e0b09";
 
 const NAV: { to: string; key: DictKey }[] = [
   { to: "/profiles", key: "nav.catalog" },

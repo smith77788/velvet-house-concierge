@@ -3,19 +3,18 @@
 @import "tw-animate-css";
 
 /*
- * Velvet House — design system
+ * RASPUTIN — design system
  * ---------------------------------------------------------------------------
- * Editorial, light-first. Warm bone paper, deep ink, one restrained accent:
- * bottle green ("club green") — the colour of private-club libraries and
- * hotel velvet, calm and discreet, with none of the red-light connotations an
- * oxblood/red would carry for this category. No gold.
+ * Dark, discreet, private. The palette comes from the house itself: warm
+ * near-black rooms, ivory light, aged brass fittings and deep wine velvet.
+ * Brass is the single accent for type and interaction; wine is used only as a
+ * surface (closing CTA). Nothing neon, nothing glossy.
  *
  * Type: Noto Serif Display (high-contrast display serif, full Cyrillic) +
  * Inter Tight (compact modern grotesk, full Cyrillic). Loaded in __root.tsx.
  *
- * Dark variant: intentionally not shipped (the brief asks for light-first, and
- * a half-finished dark mode is worse than none). The `.dark` class that the
- * root shell puts on <html> is neutralised below.
+ * Token names (paper / ink) are kept from the light version: "paper" is the
+ * ground, "ink" the text, so components need no per-theme classes.
  */
 
 /* `dark:` utilities only apply inside an explicit [data-theme="dark"] scope. */
@@ -45,6 +44,7 @@
   --color-brand: var(--brand);
   --color-brand-2: var(--brand-2);
   --color-brand-tint: var(--brand-tint);
+  --color-wine: var(--wine);
   --color-signal-limited: var(--signal-limited);
   --color-signal-off: var(--signal-off);
 
@@ -91,24 +91,26 @@
 :root {
   --radius: 2px;
 
-  /* Paper & ink */
-  --paper: #f4f0e8; /* bone */
-  --paper-2: #ece6da; /* sunken / image ground */
-  --paper-3: #e0d8c8; /* deeper tone for placeholders */
-  --ink: #1a1915; /* warm near-black */
-  --ink-2: #45423b; /* body copy */
-  --ink-muted: #686257; /* metadata — 5.3:1 on paper, 4.9:1 on paper-2 (AA) */
-  --line: rgb(26 25 21 / 0.12);
-  --line-strong: rgb(26 25 21 / 0.24);
+  /* Ground & type */
+  --paper: #0e0b09; /* warm near-black */
+  --paper-2: #16110e; /* raised / image ground */
+  --paper-3: #211914; /* deeper tone for placeholders */
+  --ink: #eee5d3; /* ivory */
+  --ink-2: #cdc1ac; /* body copy */
+  --ink-muted: #a39783; /* metadata — 6.8:1 on ground, 6.5:1 on paper-2 (AA) */
+  --line: rgb(238 229 211 / 0.12);
+  --line-strong: rgb(238 229 211 / 0.24);
 
-  /* The one accent: bottle / club green */
-  --brand: #1f3b31;
-  --brand-2: #2b4c40;
-  --brand-tint: #dfe4dc;
+  /* The one accent: aged brass */
+  --brand: #c6a46c;
+  --brand-2: #dbbf8e;
+  --brand-tint: rgb(198 164 108 / 0.12);
+  /* Wine velvet — surfaces only */
+  --wine: #4e161b;
 
   /* Availability signals — quiet, never neon */
-  --signal-limited: #9a6a2b;
-  --signal-off: #9c968b;
+  --signal-limited: #c99a4e;
+  --signal-off: #6f675b;
 
   --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -119,9 +121,9 @@
   /* shadcn mapping */
   --background: var(--paper);
   --foreground: var(--ink);
-  --card: #faf7f1;
+  --card: #130f0c;
   --card-foreground: var(--ink);
-  --popover: #faf7f1;
+  --popover: #1a1411;
   --popover-foreground: var(--ink);
   --primary: var(--ink);
   --primary-foreground: var(--paper);
@@ -131,7 +133,7 @@
   --muted-foreground: var(--ink-muted);
   --accent: var(--paper-2);
   --accent-foreground: var(--ink);
-  --destructive: #9b2c22;
+  --destructive: #d0675b;
   --destructive-foreground: var(--paper);
   --border: var(--line);
   --input: var(--line-strong);
@@ -152,12 +154,12 @@
   --sidebar-border: var(--line);
   --sidebar-ring: var(--brand);
 
-  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.1  0 0 0 0 0.09  0 0 0 0 0.08  0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.93  0 0 0 0 0.9  0 0 0 0 0.83  0 0 0 0.5 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
 
-/* The root shell always renders class="dark"; the brand is light-first. */
+/* The root shell renders class="dark"; the brand is dark-only. */
 .dark {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 @layer base {
@@ -165,7 +167,7 @@
     border-color: var(--color-border);
   }
   html {
-    color-scheme: light;
+    color-scheme: dark;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     scroll-padding-top: calc(var(--topbar-h) + 1rem);
@@ -335,7 +337,7 @@
   gap: 0.625rem;
   min-height: var(--btn-h, 3rem);
   padding-inline: var(--btn-px, 1.5rem);
-  background: var(--ink);
+  background: var(--brand);
   color: var(--paper);
   font-size: var(--btn-fs, 0.9375rem);
   font-weight: 500;
@@ -345,7 +347,7 @@
     background-color 0.4s var(--ease-editorial),
     transform 0.4s var(--ease-editorial);
   &:hover {
-    background: var(--brand);
+    background: var(--brand-2);
   }
   &:active {
     transform: scale(0.985);
@@ -371,7 +373,8 @@
     border-color 0.4s var(--ease-editorial),
     background-color 0.4s var(--ease-editorial);
   &:hover {
-    border-color: var(--ink);
+    border-color: var(--brand);
+    color: var(--brand-2);
   }
   &:active {
     background: var(--paper-2);
@@ -456,7 +459,7 @@
 
 /* Frosted paper surface for fixed bars */
 @utility surface-blur {
-  background: color-mix(in oklab, var(--paper) 86%, transparent);
+  background: color-mix(in oklab, var(--paper) 92%, transparent);
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
@@ -464,7 +467,7 @@
    (large display type would otherwise read through a translucent bar). */
 @utility surface-solid {
   background: var(--paper);
-  box-shadow: 0 -12px 32px -24px rgb(26 25 21 / 0.35);
+  box-shadow: 0 -12px 32px -24px rgb(0 0 0 / 0.8);
 }
 
 /* ---------------------------------------------------------------------------
@@ -485,8 +488,8 @@
     inset: 0;
     background-image: var(--grain);
     background-size: 160px 160px;
-    mix-blend-mode: multiply;
-    opacity: 0.22;
+    mix-blend-mode: soft-light;
+    opacity: 0.35;
     pointer-events: none;
   }
 }
@@ -560,7 +563,7 @@
     background-image: linear-gradient(
       90deg,
       transparent 0%,
-      rgb(255 255 255 / 0.45) 50%,
+      rgb(238 229 211 / 0.06) 50%,
       transparent 100%
     );
     background-size: 200% 100%;
@@ -621,7 +624,7 @@
     box-shadow: none;
   }
   .shadow-elegant {
-    box-shadow: 0 30px 60px -30px rgb(26 25 21 / 0.25);
+    box-shadow: 0 30px 60px -30px rgb(0 0 0 / 0.6);
   }
   .hover-zoom {
     transition: transform 1.2s var(--ease-editorial);
