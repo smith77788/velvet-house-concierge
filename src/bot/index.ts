@@ -600,13 +600,18 @@ export function startBot(): void {
     await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[status]}` });
     const msg = ctx.callbackQuery.message;
     const base = (msg && "text" in msg ? msg.text : "") || "";
-    // Keep the original card (as plain text: Telegram returns it without
-    // formatting), replacing the trailing status line, if any.
-    const body = base.replace(/\n\nСтатус: .*$/s, "");
+    // Keep the original card, replacing only the trailing status line we added
+    // (the last line: a guest's comment may itself contain "Статус: …").
+    const body = base.replace(/\n\nСтатус: [^\n]*$/, "");
+    // Telegram returns the text without markup, so carry its formatting over
+    // as entities (offsets are unchanged: only the tail was cut).
+    const entities = (msg && "entities" in msg ? msg.entities : undefined)?.filter(
+      (e) => e.offset + e.length <= body.length,
+    );
     try {
       await ctx.editMessageText(
         `${body}\n\nСтатус: ${LEAD_STATUS_LABEL[status]} · ${who || "админ"}`,
-        { reply_markup: leadKeyboard(id, status, clientChatUrl(lead)) },
+        { entities, reply_markup: leadKeyboard(id, status, clientChatUrl(lead)) },
       );
     } catch (e) {
       // "message is not modified" and similar are harmless.
