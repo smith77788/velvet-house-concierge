@@ -197,7 +197,13 @@ function HomePage() {
           ) : isError && profiles.length === 0 ? (
             <div className="app-rail-state" role="alert">
               <p>{t("error.desc")}</p>
-              <button type="button" onClick={() => void refetch()}>
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.tap();
+                  void refetch();
+                }}
+              >
                 {t("error.retry")}
               </button>
             </div>
