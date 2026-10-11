@@ -28,7 +28,7 @@ import {
   type DBLead,
   type LeadStatus,
 } from "@/server/db";
-import { deletePhotoFile } from "@/server/uploads";
+import { deletePhotoFile, deletePhotoFiles } from "@/server/uploads";
 import { uploadUrl } from "./catalog.server";
 
 export type AdminProfile = DBProfile & { photoCount: number; cover: string | null };
@@ -142,7 +142,7 @@ export const adminDeleteProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ initData: z.string(), id: z.string() }).parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
-    await deleteProfile(data.id);
+    await deletePhotoFiles(await deleteProfile(data.id));
     return { ok: true as const };
   });
 

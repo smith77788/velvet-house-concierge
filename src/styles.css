@@ -460,6 +460,12 @@
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
+/* Opaque variant for bars that carry their own text over busy content
+   (large display type would otherwise read through a translucent bar). */
+@utility surface-solid {
+  background: var(--paper);
+  box-shadow: 0 -12px 32px -24px rgb(26 25 21 / 0.35);
+}
 
 /* ---------------------------------------------------------------------------
    Imagery

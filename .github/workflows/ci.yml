@@ -21,7 +21,8 @@ jobs:
       - name: Lint
         # Formatting (prettier) is reported locally via `bun run lint`; CI
         # enforces correctness rules only until the codebase is reformatted.
-        run: bunx eslint . --rule 'prettier/prettier: off'
+        run: |
+          bunx eslint . --rule 'prettier/prettier: off'
       - name: Unit tests
         run: bun run test
       - name: Build

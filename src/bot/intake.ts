@@ -19,7 +19,7 @@ import {
   deletePhotosOf,
   findProfileBySource,
 } from "@/server/db";
-import { savePhoto, deletePhotoFile } from "@/server/uploads";
+import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import { recordBotError } from "./status";
 import { escapeHtml as esc } from "@/server/inquiry";
 
@@ -417,7 +417,7 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     await updateProfile(id, row);
     if (files.length) {
       const old = await deletePhotosOf(id);
-      for (const f of old) await deletePhotoFile(f);
+      await deletePhotoFiles(old);
     }
   } else {
     id = await insertProfile({

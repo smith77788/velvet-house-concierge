@@ -302,7 +302,7 @@ function ProfileDetail() {
 
       {/* Sticky mobile CTA (web only — Telegram shows its native MainButton) */}
       {showStickyCta && (
-        <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 surface-blur border-t border-line cta-safe animate-fade-in">
+        <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 surface-solid border-t border-line cta-safe animate-fade-in">
           <div className="container-page pt-3 flex items-center gap-4">
             <div className="min-w-0 flex-1">
               <div className="serif text-[1.25rem] text-ink leading-tight truncate">

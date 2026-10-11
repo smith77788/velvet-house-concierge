@@ -26,6 +26,13 @@ export const ru = {
   "common.language": "Языки",
   "common.city": "Город",
   "common.optional": "опционально",
+  "notFound.eyebrow": "Ошибка 404",
+  "notFound.title": "Такой страницы нет",
+  "notFound.desc": "Возможно, ссылка устарела или анкета снята с публикации.",
+  "error.eyebrow": "Сбой",
+  "error.title": "Что-то пошло не так",
+  "error.desc": "Мы уже знаем о проблеме. Попробуйте ещё раз или вернитесь на главную.",
+  "error.retry": "Повторить",
 
   // availability
   "avail.available": "Свободна",

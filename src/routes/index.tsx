@@ -40,6 +40,9 @@ function HomePage() {
     return f.length ? f : filterProfiles(profiles, { limit: 6 });
   }, [profiles]);
   const cover = featured[0];
+  // The desktop grid is three columns: show only complete rows so a lone card
+  // never dangles at the end (the mobile rail still scrolls through all).
+  const desktopFull = featured.length > 3 ? featured.length - (featured.length % 3) : featured.length;
 
   const why: { title: DictKey; desc: DictKey }[] = [
     { title: "home.why.1.title", desc: "home.why.1.desc" },
@@ -121,7 +124,12 @@ function HomePage() {
                   </div>
                 ))
               : featured.map((p, i) => (
-                  <div key={p.id} className="w-[72vw] max-w-[320px] md:w-auto md:max-w-none shrink-0 snap-start">
+                  <div
+                    key={p.id}
+                    className={`w-[72vw] max-w-[320px] md:w-auto md:max-w-none shrink-0 snap-start ${
+                      i >= desktopFull ? "md:hidden" : ""
+                    }`}
+                  >
                     <ProfileCard
                       profile={p}
                       index={i}

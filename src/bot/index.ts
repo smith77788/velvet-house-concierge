@@ -21,6 +21,7 @@ import {
   leadKeyboard,
   LEAD_STATUS_LABEL,
 } from "@/server/inquiry";
+import { deletePhotoFiles } from "@/server/uploads";
 import { getBotStatus, markStatus, recordBotError } from "./status";
 
 let started = false;
@@ -266,7 +267,7 @@ export function startBot(): void {
     });
 
   adminAction("delete", async (id) => {
-    await deleteProfile(id);
+    await deletePhotoFiles(await deleteProfile(id));
     return "🗑 Удалено.";
   });
   adminAction("feature", async (id, ctx) => {
