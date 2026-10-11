@@ -308,7 +308,13 @@ export const adminDeletePhoto = createServerFn({ method: "POST" })
 
 export const adminReorderPhotosSchema = adminAuthInput.extend({
   profileId: ENTITY_ID,
-  orderedIds: z.array(ENTITY_ID).max(1_000),
+  // Duplicate ids would assign the same sort_order more than once and leave
+  // the gallery order dependent on PostgreSQL's tie ordering. Reject malformed
+  // or replayed drag-and-drop payloads before they reach the write transaction.
+  orderedIds: z
+    .array(ENTITY_ID)
+    .max(1_000)
+    .refine((ids) => new Set(ids).size === ids.length, "Photo ids must be unique"),
 });
 
 export const adminReorderPhotos = createServerFn({ method: "POST" })

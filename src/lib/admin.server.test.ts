@@ -70,6 +70,13 @@ describe("admin input boundaries", () => {
         orderedIds: Array.from({ length: 1_001 }, () => id),
       }).success,
     ).toBe(false);
+    expect(
+      adminReorderPhotosSchema.safeParse({
+        initData: "",
+        profileId: id,
+        orderedIds: [id, id],
+      }).success,
+    ).toBe(false);
   });
 
   it("requires UUID entity identifiers", () => {
