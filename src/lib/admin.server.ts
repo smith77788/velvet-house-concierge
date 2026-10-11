@@ -236,7 +236,18 @@ export const adminListPhotos = createServerFn({ method: "POST" })
 
 export const adminAddPhotoUrl = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    z.object({ initData: z.string(), profileId: z.string(), url: z.string().url() }).parse(d),
+    z
+      .object({
+        initData: z.string(),
+        profileId: z.string(),
+        // Only https images: no javascript:/data: links and no mixed content.
+        url: z
+          .string()
+          .trim()
+          .url()
+          .regex(/^https:\/\//i),
+      })
+      .parse(d),
   )
   .handler(async ({ data }): Promise<{ id: string }> => {
     requireAdmin(data.initData);

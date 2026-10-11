@@ -27,13 +27,13 @@ const CONTENT_TYPES: Record<string, string> = {
   ".gif": "image/gif",
 };
 
-type Sharp = typeof import("sharp");
+type Sharp = typeof import("sharp").default;
 let sharpPromise: Promise<Sharp | null> | undefined;
 
 /** sharp is a native module: if it fails to load, photos are kept as-is. */
 function loadSharp(): Promise<Sharp | null> {
   sharpPromise ??= import("sharp")
-    .then((m) => (m as unknown as { default?: Sharp }).default ?? (m as unknown as Sharp))
+    .then((m) => m.default)
     .catch((e) => {
       console.error("[uploads] sharp unavailable, photos are stored unprocessed:", e);
       return null;
@@ -132,7 +132,12 @@ async function privatePhoto(name: string): Promise<boolean> {
  * `?w=<width>` (one of IMAGE_WIDTHS) returns a resized WebP copy instead.
  */
 export async function serveUpload(pathname: string, search = ""): Promise<Response> {
-  const rel = decodeURIComponent(pathname.replace(/^\/uploads\//, ""));
+  let rel: string;
+  try {
+    rel = decodeURIComponent(pathname.replace(/^\/uploads\//, ""));
+  } catch {
+    return new Response("Not found", { status: 404 }); // malformed %-escape
+  }
   const name = path.basename(rel); // strip any directory component
   if (!name || name !== rel || name.startsWith(".")) {
     return new Response("Not found", { status: 404 });
