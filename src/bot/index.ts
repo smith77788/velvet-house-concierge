@@ -9,8 +9,18 @@ import {
   updateProfile,
   setSetting,
   getSettings,
-  insertLead,
+  listLeads,
+  updateLeadStatus,
+  getLeadById,
+  type LeadStatus,
 } from "@/server/db";
+import {
+  deliverInquiry,
+  escapeHtml as esc,
+  inquirySchema,
+  leadKeyboard,
+  LEAD_STATUS_LABEL,
+} from "@/server/inquiry";
 import { getBotStatus, markStatus, recordBotError } from "./status";
 
 let started = false;
@@ -29,10 +39,10 @@ function normalizeWebAppUrl(raw?: string): string {
 
 const WEBAPP_URL = normalizeWebAppUrl(process.env.WEBAPP_URL);
 
+// Closed by default: with ADMIN_IDS unset nobody can manage profiles or
+// settings (previously every Telegram user was treated as an admin).
 function isAdmin(id?: number): boolean {
-  const ids = adminIds();
-  if (ids.length === 0) return true; // no ADMIN_IDS set → open (set ADMIN_IDS in prod)
-  return !!id && ids.includes(id);
+  return !!id && adminIds().includes(id);
 }
 
 function launchKeyboard() {
@@ -66,10 +76,6 @@ async function replyWithWebAppFallback(
 const NON_ADMIN_HINT =
   "Здравствуйте! Чтобы открыть Velvet House, отправьте /start и нажмите кнопку приложения.";
 
-function esc(s = ""): string {
-  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
 async function resolveByShortId(short: string) {
   const all = await listProfiles();
   return all.find((p) => p.id === short || p.id.startsWith(short));
@@ -84,6 +90,12 @@ export function startBot(): void {
     console.log("[bot] BOT_TOKEN not set — bot disabled.");
     return;
   }
+  if (adminIds().length === 0) {
+    console.warn(
+      "[bot] ADMIN_IDS is empty — admin commands are disabled and inquiries are only " +
+        "stored in the DB. Set ADMIN_IDS to your Telegram user id.",
+    );
+  }
   started = true;
   bot = new Bot(token);
   markStatus({ started: true, startedAt: new Date().toISOString() });
@@ -93,11 +105,17 @@ export function startBot(): void {
 
   // Diagnostics: log every incoming update so Railway logs show whether
   // messages reach the bot at all (no message bodies beyond a short preview).
+  // Only commands are logged verbatim — never free text from guests.
   bot.use(async (ctx, next) => {
-    const text = ctx.message?.text ?? ctx.message?.caption ?? "";
+    const text = ctx.message?.text ?? "";
+    const kind = text.startsWith("/")
+      ? text.split(/\s/, 1)[0]
+      : ctx.message
+        ? "[message]"
+        : "[update]";
     console.log(
       `[bot] update #${ctx.update.update_id} from ${ctx.from?.id ?? "?"}` +
-        `${isAdmin(ctx.from?.id) ? " (admin)" : ""}: ${text.slice(0, 40) || "[non-text]"}`,
+        `${isAdmin(ctx.from?.id) ? " (admin)" : ""}: ${kind}`,
     );
     await next();
   });
@@ -174,6 +192,7 @@ export function startBot(): void {
         "Описание: текст…</code>",
         "",
         "/admin — открыть админ-панель (кнопка Mini App)",
+        "/leads — открытые заявки",
         "/list — список анкет",
         "/feature &lt;id&gt; — вкл/выкл «избранное»",
         "/hide &lt;id&gt; — скрыть, /show &lt;id&gt; — опубликовать",
@@ -317,6 +336,63 @@ export function startBot(): void {
     if (!isAdmin(ctx.from?.id)) await ctx.reply(NON_ADMIN_HINT);
   });
 
+  // Lead status buttons attached to every new-inquiry notification.
+  bot.callbackQuery(/^lead:(new|in_progress|closed):([0-9a-f-]{36})$/, async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) {
+      await ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+      return;
+    }
+    if (!dbAvailable()) {
+      await ctx.answerCallbackQuery({ text: "БД не подключена." });
+      return;
+    }
+    const [, status, id] = ctx.match as RegExpMatchArray;
+    const lead = await getLeadById(id);
+    if (!lead) {
+      await ctx.answerCallbackQuery({ text: "Заявка не найдена (удалена?)." });
+      return;
+    }
+    await updateLeadStatus(id, status as LeadStatus);
+    const who = ctx.from.username ? "@" + ctx.from.username : ctx.from.first_name;
+    await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[status]}` });
+    const msg = ctx.callbackQuery.message;
+    const base = (msg && "text" in msg ? msg.text : "") || "";
+    // Keep the original card (as plain text: Telegram returns it without
+    // formatting), replacing the trailing status line, if any.
+    const body = base.replace(/\n\nСтатус: .*$/s, "");
+    try {
+      await ctx.editMessageText(
+        `${body}\n\nСтатус: ${LEAD_STATUS_LABEL[status]} · ${who || "админ"}`,
+        { reply_markup: leadKeyboard(id, status) },
+      );
+    } catch (e) {
+      // "message is not modified" and similar are harmless.
+      console.warn("[bot] lead card edit skipped:", (e as Error).message);
+    }
+  });
+
+  bot.command("leads", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const open = (await listLeads(100)).filter((l) => l.status !== "closed").slice(0, 20);
+    if (!open.length) return ctx.reply("Открытых заявок нет. 🎉");
+    const lines = open.map(
+      (l) =>
+        `${l.status === "new" ? "🆕" : "🟡"} <b>${esc(l.name)}</b>, ${esc(l.city)} — ` +
+        `${esc(l.contact)}${l.profile_name ? ` · ${esc(l.profile_name)}` : ""}`,
+    );
+    const kb = new InlineKeyboard();
+    if (WEBAPP_URL) kb.webApp("Все заявки в админке", `${WEBAPP_URL}/admin`);
+    await replyWithWebAppFallback(
+      ctx,
+      [`<b>Открытые заявки (${open.length})</b>`, ...lines].join("\n"),
+      {
+        parse_mode: "HTML",
+        reply_markup: kb.inline_keyboard.length ? kb : undefined,
+      },
+    );
+  });
+
   // Inquiries sent from the Mini App via WebApp.sendData arrive here as a
   // web_app_data service message. Without this handler every booking request
   // was silently dropped: this is the core "the site does nothing" bug.
@@ -394,129 +470,39 @@ async function launchPolling(b: Bot): Promise<void> {
   }
 }
 
-// ---- inquiries (Mini App → bot) ----
-
-type InquiryData = {
-  type?: string;
-  profileId?: string | null;
-  profileName?: string | null;
-  name?: string;
-  city?: string;
-  date?: string;
-  duration?: string;
-  language?: string;
-  method?: string;
-  contact?: string;
-  notes?: string;
-  locale?: string;
-};
-
-const METHOD_LABEL: Record<string, string> = {
-  telegram: "Telegram",
-  whatsapp: "WhatsApp",
-  phone: "Телефон",
-  email: "Email",
-};
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function formatInquiry(
-  d: InquiryData,
-  from?: { id?: number; username?: string; first_name?: string },
-): string {
-  return [
-    "📩 <b>Новая заявка</b>",
-    "",
-    d.profileName ? `Анкета: <b>${esc(d.profileName)}</b>` : null,
-    `Имя: <b>${esc(d.name || "—")}</b>`,
-    `Город: ${esc(d.city || "—")}`,
-    d.date ? `Дата: ${esc(d.date)}` : null,
-    d.duration ? `Формат: ${esc(d.duration)}` : null,
-    d.language ? `Язык: ${esc(d.language)}` : null,
-    `Связь: ${esc(METHOD_LABEL[d.method || ""] || d.method || "—")} — <b>${esc(d.contact || "—")}</b>`,
-    d.notes ? `\nКомментарий:\n${esc(d.notes)}` : null,
-    from
-      ? `\nОт: ${from.username ? "@" + esc(from.username) : esc(from.first_name || "гость")} (<code>${from.id ?? "—"}</code>)`
-      : null,
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
-
-async function notifyAdmins(ctx: any, text: string): Promise<number> {
-  const ids = adminIds();
-  let sent = 0;
-  for (const id of ids) {
-    try {
-      await ctx.api.sendMessage(id, text, { parse_mode: "HTML" });
-      sent++;
-    } catch (e) {
-      console.error(`[bot] failed to notify admin ${id}:`, e);
-      recordBotError(e);
-    }
-  }
-  return sent;
-}
+// ---- inquiries (Mini App → bot, legacy WebApp.sendData path) ----
 
 async function handleWebAppData(ctx: any): Promise<void> {
   const raw = ctx.message?.web_app_data?.data;
   if (!raw) return;
 
-  let data: InquiryData;
+  let json: unknown;
   try {
-    data = JSON.parse(raw);
+    json = JSON.parse(raw);
   } catch {
     console.error("[bot] web_app_data: invalid JSON payload");
     await ctx.reply("Не удалось обработать заявку. Попробуйте ещё раз из приложения.");
     return;
   }
 
-  if (data.type !== "inquiry") {
-    console.log(`[bot] web_app_data: ignored type=${data.type ?? "—"}`);
+  if ((json as { type?: string } | null)?.type !== "inquiry") {
+    console.log("[bot] web_app_data: ignored non-inquiry payload");
     return;
   }
 
-  const from = ctx.from;
-  // Placeholder profiles (DB empty) carry non-UUID ids like "p1" which would
-  // violate the FK — keep the readable name but drop the id in that case.
-  const profileId = data.profileId && UUID_RE.test(data.profileId) ? data.profileId : null;
-
-  if (dbAvailable()) {
-    try {
-      await insertLead({
-        profile_id: profileId,
-        profile_name: data.profileName ?? null,
-        name: data.name || "",
-        city: data.city || "",
-        date: data.date ?? null,
-        duration: data.duration ?? null,
-        language: data.language ?? null,
-        method: data.method || "",
-        contact: data.contact || "",
-        notes: data.notes ?? null,
-        locale: data.locale || "ru",
-        tg_user_id: from?.id ?? null,
-        tg_username: from?.username ?? null,
-      });
-    } catch (e) {
-      console.error("[bot] insertLead failed:", e);
-      recordBotError(e);
-    }
+  const parsed = inquirySchema.safeParse(json);
+  if (!parsed.success) {
+    await ctx.reply("Заявка заполнена не полностью. Откройте приложение и отправьте её снова.");
+    return;
   }
 
-  const sent = await notifyAdmins(ctx, formatInquiry(data, from));
-  if (sent === 0) {
-    console.warn(
-      "[bot] inquiry received but no admin was notified " +
-        "(ADMIN_IDS empty or every send failed). It is " +
-        (dbAvailable()
-          ? "stored in the DB and visible in the admin panel."
-          : "NOT stored — set DATABASE_URL."),
-    );
-  }
-
+  const result = await deliverInquiry(parsed.data, ctx.from, "Mini App (кнопка /start)");
   try {
-    await ctx.reply("✅ Заявка отправлена. Консьерж свяжется с вами в ближайшее время.");
+    await ctx.reply(
+      result.ok
+        ? "✅ Заявка отправлена. Консьерж свяжется с вами в ближайшее время."
+        : "Не удалось передать заявку. Пожалуйста, попробуйте позже.",
+    );
   } catch {
     /* the Mini App may already be closing — safe to ignore */
   }

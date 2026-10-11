@@ -65,7 +65,8 @@ export function verifyInitDataDetailed(initData: string, maxAgeSeconds = 86400):
     // Signed but without a user (e.g. some launch modes) — nothing to authorize.
     if (!userJson) return { ok: false, reason: "no_init_data", authDate };
     const user = JSON.parse(userJson) as TgUser;
-    if (!user || typeof user.id !== "number") return { ok: false, reason: "no_init_data", authDate };
+    if (!user || typeof user.id !== "number")
+      return { ok: false, reason: "no_init_data", authDate };
     return { ok: true, user, authDate };
   } catch {
     return { ok: false, reason: "no_init_data", authDate };

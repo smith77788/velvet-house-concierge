@@ -11,14 +11,19 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 // Self-hosted deploy (Railway) — build a standard Node server instead of the
 // Cloudflare Worker bundle. Nitro's "node-server" preset emits a Node entry
 // that listens on $PORT and serves the client assets.
+//
+// Declared separately: the Lovable config types only list a subset of Nitro's
+// options, but forwards the whole object to Nitro (so `plugins` does apply).
+const nitro = {
+  preset: "node-server",
+  // Nitro v3 server plugin: launches the Telegram bot at container boot,
+  // regardless of whether/when the SSR entry is evaluated. See the file.
+  plugins: ["./src/nitro/start-bot.ts"],
+};
+
 export default defineConfig({
   tanstackStart: {
     server: { entry: "server" },
   },
-  nitro: {
-    preset: "node-server",
-    // Nitro v3 server plugin: launches the Telegram bot at container boot,
-    // regardless of whether/when the SSR entry is evaluated. See the file.
-    plugins: ["./src/nitro/start-bot.ts"],
-  },
+  nitro,
 });

@@ -4,7 +4,8 @@ import { Check, ChevronDown, ShieldCheck } from "lucide-react";
 import { CITIES, LANGUAGES, languageLabel } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
-import { sendInquiry, isTelegram, haptic, type InquiryPayload } from "@/lib/telegram";
+import { sendInquiry, getInitData, haptic, type InquiryPayload } from "@/lib/telegram";
+import { submitInquiry } from "@/lib/inquiry.server";
 import { EASE } from "./Reveal";
 
 type Props = { profileId?: string; profileName?: string };
@@ -42,16 +43,21 @@ export function InquiryForm({ profileId, profileName }: Props) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sendError, setSendError] = useState<DictKey | null>(null);
+  // Honeypot: real visitors never see or fill this field.
+  const [website, setWebsite] = useState("");
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const errs: Record<string, string> = {};
     if (form.name.trim().length < 2) errs.name = t("form.errName");
     if (form.city.trim().length < 2) errs.city = t("form.err.city");
     if (form.contact.trim().length < 3) errs.contact = t("form.err.contact");
     setErrors(errs);
+    setSendError(null);
     if (Object.keys(errs).length) {
       haptic.error();
       return;
@@ -71,13 +77,31 @@ export function InquiryForm({ profileId, profileName }: Props) {
       notes: form.notes.trim() || undefined,
       locale,
     };
-    const ok = sendInquiry(payload);
-    haptic.success();
-    // In Telegram, sendData closes the Mini App. Outside it we show a fallback.
-    if (!ok || !isTelegram()) {
-      setSent(true);
+    try {
+      // Primary path: the server stores the lead and notifies the concierge.
+      // Works on the website and in every Mini App launch mode.
+      const { type: _type, ...fields } = payload;
+      const res = await submitInquiry({ data: { ...fields, initData: getInitData(), website } });
+      if (res.ok) {
+        haptic.success();
+        setSent(true);
+      } else {
+        haptic.error();
+        setSendError(res.reason === "rate_limited" ? "form.err.rate" : "form.err.send");
+      }
+    } catch {
+      // Server unreachable: inside Telegram fall back to WebApp.sendData (the
+      // bot stores the lead and closes the Mini App); otherwise ask to retry.
+      if (sendInquiry(payload)) {
+        haptic.success();
+        setSent(true);
+      } else {
+        haptic.error();
+        setSendError("form.err.send");
+      }
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   };
 
   if (sent) {
@@ -102,6 +126,17 @@ export function InquiryForm({ profileId, profileName }: Props) {
 
   return (
     <form onSubmit={submit} noValidate className="grid sm:grid-cols-2 gap-x-8 gap-y-7">
+      <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+        <label>
+          Website
+          <input
+            tabIndex={-1}
+            autoComplete="off"
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+          />
+        </label>
+      </div>
       <Field label={t("form.name")} error={errors.name}>
         {(id, describedBy) => (
           <input
@@ -245,8 +280,17 @@ export function InquiryForm({ profileId, profileName }: Props) {
         <button type="submit" disabled={busy} className="btn-primary w-full">
           {busy ? t("form.sending") : t("cta.send")}
         </button>
+        {sendError && (
+          <p role="alert" className="mt-3 text-[13px] text-destructive">
+            {t(sendError)}
+          </p>
+        )}
         <p className="mt-4 text-[12px] leading-relaxed text-ink-muted flex items-start gap-2">
-          <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-[2px]" strokeWidth={1.4} aria-hidden="true" />
+          <ShieldCheck
+            className="w-3.5 h-3.5 shrink-0 mt-[2px]"
+            strokeWidth={1.4}
+            aria-hidden="true"
+          />
           {t("form.privacy")}
         </p>
       </div>

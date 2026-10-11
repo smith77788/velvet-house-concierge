@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { Bot } from "grammy";
 import { registerProfileIntake } from "@/bot/intake";
 

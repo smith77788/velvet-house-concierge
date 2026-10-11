@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { parseProfileCaption } from "@/bot/parser";
 import { normalizeProfile } from "@/lib/profile-format";
 
@@ -93,5 +93,37 @@ describe("free-form edge cases", () => {
     expect(parsed.cityRaw).toBe("Тверь");
     expect(parsed.citySlug).toBe("");
     expect(parsed.bio).toBe("Обожаю музыку.");
+  });
+});
+
+describe("documented template (all fields)", () => {
+  test("parses every field", () => {
+    const data = parseProfileCaption(
+      [
+        "Имя: Алиса",
+        "Возраст: 24",
+        "Город: Москва",
+        "Рост: 175",
+        "Языки: русский, английский",
+        "Интересы: Искусство; Гастрономия",
+        "Статус: ограничено",
+        "Поездки: нет",
+        "Featured: да",
+        "Описание: первая строка",
+        "вторая строка",
+      ].join("\n"),
+    );
+    expect(data).toMatchObject({
+      name: "Алиса",
+      age: 24,
+      citySlug: "moscow",
+      heightCm: 175,
+      interests: ["Искусство", "Гастрономия"],
+      availability: "limited",
+      travelAvailable: false,
+      featured: true,
+      bio: "первая строка\nвторая строка",
+    });
+    expect(data.languages).toEqual(["Русский", "Английский"]);
   });
 });

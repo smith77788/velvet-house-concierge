@@ -406,6 +406,13 @@ export async function updateLeadStatus(id: string, status: LeadStatus): Promise<
   await s`UPDATE leads SET status = ${status} WHERE id = ${id}`;
 }
 
+export async function getLeadById(id: string): Promise<DBLead | null> {
+  const s = sql();
+  await ensureSchema();
+  const [row] = await s<DBLead[]>`SELECT * FROM leads WHERE id = ${id} LIMIT 1`;
+  return row ?? null;
+}
+
 export async function deleteLead(id: string): Promise<void> {
   const s = sql();
   await ensureSchema();

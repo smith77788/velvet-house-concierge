@@ -21,6 +21,7 @@ import {
 } from "@/server/db";
 import { savePhoto, deletePhotoFile } from "@/server/uploads";
 import { recordBotError } from "./status";
+import { escapeHtml as esc } from "@/server/inquiry";
 
 // Profile intake: an admin forwards a post from the channel (text, a photo, or
 // a whole album) → the bot parses it into the canonical profile format, shows
@@ -86,10 +87,6 @@ const FIELD_HINT: Partial<Record<EditableField, string>> = {
   intro: "одна фраза до 140 символов, «-» чтобы собрать из описания",
   city: CITIES.map((c) => c.ru).join(", "),
 };
-
-export function esc(s = ""): string {
-  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
 
 // ---------- rendering ----------
 
