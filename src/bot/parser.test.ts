@@ -167,6 +167,10 @@ describe("parseProfileCaption", () => {
     },
   );
 
+  test("recognizes a spoken-language row", () => {
+    expect(parse("Алина, 24\nМосква\nSpoken English").profile.languages).toEqual(["Английский"]);
+  });
+
   test.each([
     ["175 см / 90-60-90", 175],
     ["1,75 м · 90×60×90", 175],
