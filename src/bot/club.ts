@@ -31,12 +31,23 @@ import {
   listActiveGrants,
   listManualOrders,
   manualOrderKeyboard,
+  attachReceipt,
+  createManualOrder,
+  manualClubOptions,
+  manualOrderClientText,
+  orderCode,
+  pendingOrderFor,
+  MANUAL_PAYMENT_METHODS,
+  type ClubManualOrder,
+  type ManualPaymentMethod,
   takeDueReminders,
   type Reminder,
 } from "@/server/club";
 import { CITIES } from "@/lib/cities";
 import { isListingPayload, markListingRefunded } from "@/server/listings";
 import { guestHoursNow } from "@/server/reminders";
+import { adminIds } from "@/server/telegram-auth";
+import { logClubHistory } from "@/server/club-history";
 import { recordBotError } from "./status";
 
 type ClubOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
@@ -247,6 +258,111 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
   setTimeout(sweep, 60_000).unref?.();
   reminderTimer = setInterval(sweep, 60 * 60_000);
   reminderTimer.unref?.();
+}
+
+function who(from: { username?: string; first_name?: string; id: number }): string {
+  return from.username ? "@" + from.username : from.first_name || String(from.id);
+}
+
+const METHOD_LABEL: Record<ManualPaymentMethod, string> = { rub: "₽", crypto: "Крипто" };
+
+/** Every configured method × plan for this city and for all cities; null when nothing is set up. */
+async function billKeyboard(userId: number, scope: string): Promise<InlineKeyboard | null> {
+  const options = await manualClubOptions();
+  const kb = new InlineKeyboard();
+  let any = false;
+  const scopes = scope === ALL_CITIES ? [ALL_CITIES] : [scope, ALL_CITIES];
+  for (const method of MANUAL_PAYMENT_METHODS) {
+    for (const sc of scopes) {
+      for (const p of CLUB_PLANS) {
+        const amount = options[method][sc === ALL_CITIES ? "all" : "city"][p.id];
+        if (!amount) continue;
+        any = true;
+        kb.text(
+          `${METHOD_LABEL[method]} · ${scopeLabel(sc)} · ${p.label} · ${amount}`,
+          `club:billp:${userId}:${method === "rub" ? "r" : "c"}:${p.id}:${sc}`,
+        ).row();
+      }
+    }
+  }
+  if (!any) return null;
+  return kb.text("« Назад", `club:billx:${userId}:${scope}`);
+}
+
+/** Send the guest the amount, details and receipt hint; false if the bot can't reach them. */
+export async function sendOrderToGuest(api: Api, order: ClubManualOrder): Promise<boolean> {
+  try {
+    await api.sendMessage(order.userId, manualOrderClientText(order, esc), {
+      parse_mode: "HTML",
+      reply_markup: new InlineKeyboard().text(
+        "⭐ Или оплатить звёздами сразу",
+        `club:buy:${order.plan.id}:${order.scope}`,
+      ),
+    });
+    return true;
+  } catch (e) {
+    console.warn("[club] bill not delivered:", (e as Error).message);
+    return false;
+  }
+}
+
+/**
+ * Receipts for RUB/crypto orders. Registered before every other message handler
+ * so a photo or PDF from a guest with an unpaid order reaches the managers with
+ * Confirm / Reject buttons instead of being taken as an upload or a chat
+ * message. Everyone else passes straight through.
+ */
+export function registerClubReceipts(bot: Bot, opts: ClubOptions): void {
+  bot.on(["message:photo", "message:document"], async (ctx, next) => {
+    if (ctx.chat.type !== "private" || !ctx.from || opts.isAdmin(ctx.from.id) || !dbAvailable()) {
+      return next();
+    }
+    let order: ClubManualOrder | null = null;
+    try {
+      order = await pendingOrderFor(ctx.from.id);
+    } catch (e) {
+      console.error("[club] pending order lookup failed:", e);
+    }
+    if (!order) return next();
+    const photo = ctx.message.photo?.at(-1);
+    const fileId = photo?.file_id ?? ctx.message.document?.file_id;
+    if (!fileId) return next();
+    const kind = photo ? "photo" : "document";
+    if (!(await attachReceipt(order.id, fileId, kind).catch(() => false))) return next();
+
+    const from = ctx.from;
+    const what = `${scopeLabel(order.scope)} · ${order.plan.label}, ${order.amount}`;
+    const caption = [
+      "🧾 Квитанция об оплате закрытого каталога",
+      `От: ${who(from)} (${from.id})`,
+      `Способ: ${order.method === "rub" ? "рубли" : "криптовалюта"} · ${order.amount}`,
+      `Доступ: ${scopeLabel(order.scope)} · ${order.plan.label}`,
+      `Код: ${orderCode(order.id)}`,
+      "",
+      "Проверьте поступление. «Подтвердить» сразу откроет доступ.",
+    ].join("\n");
+    const kb = manualOrderKeyboard(order.id);
+    let sent = 0;
+    for (const id of adminIds()) {
+      try {
+        if (kind === "photo") await ctx.api.sendPhoto(id, fileId, { caption, reply_markup: kb });
+        else await ctx.api.sendDocument(id, fileId, { caption, reply_markup: kb });
+        sent++;
+      } catch (e) {
+        console.warn("[club] receipt not delivered to admin:", (e as Error).message);
+      }
+    }
+    await logClubHistory(
+      from,
+      "club_receipt",
+      `Квитанция об оплате закрытого каталога: ${what} (${orderCode(order.id)})`,
+    );
+    await ctx.reply(
+      sent
+        ? "✦ Квитанция получена. Менеджер проверит оплату и откроет доступ, вы получите сообщение здесь."
+        : "✦ Квитанция получена. Менеджер проверит её в ближайшее время.",
+    );
+  });
 }
 
 export function registerClub(bot: Bot, opts: ClubOptions): void {
@@ -493,6 +609,74 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     },
   );
 
+  // Manager bills a guest from the access request: pick method, plan and city.
+  bot.callbackQuery(/^club:bill:(\d{1,20}):([a-z][a-z-]{0,40})$/, async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const [, rawId, scope] = ctx.match as RegExpMatchArray;
+    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Город не найден." });
+    if (!dbAvailable())
+      return ctx.answerCallbackQuery({ text: "БД не подключена.", show_alert: true });
+    const kb = await billKeyboard(Number(rawId), scope);
+    if (!kb) {
+      return ctx.answerCallbackQuery({
+        text:
+          "Сначала задайте реквизиты и цены в рублях или крипте: Полная админка → Настройки → " +
+          "«Закрытый каталог: ручная оплата».",
+        show_alert: true,
+      });
+    }
+    await ctx.answerCallbackQuery({ text: "Выберите способ, доступ и сумму" });
+    await ctx.editMessageReplyMarkup({ reply_markup: kb }).catch(() => {});
+  });
+
+  bot.callbackQuery(/^club:billx:(\d{1,20}):([a-z][a-z-]{0,40})$/, async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const [, rawId, scope] = ctx.match as RegExpMatchArray;
+    await ctx.answerCallbackQuery();
+    await ctx
+      .editMessageReplyMarkup({ reply_markup: accessRequestKeyboard(Number(rawId), scope) })
+      .catch(() => {});
+  });
+
+  bot.callbackQuery(/^club:billp:(\d{1,20}):([rc]):([a-z]+):([a-z][a-z-]{0,40})$/, async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const [, rawId, m, planId, scope] = ctx.match as RegExpMatchArray;
+    const plan = getPlan(planId);
+    const method: ManualPaymentMethod = m === "r" ? "rub" : "crypto";
+    if (!plan || !isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Тариф не найден." });
+    if (!dbAvailable())
+      return ctx.answerCallbackQuery({ text: "БД не подключена.", show_alert: true });
+    const userId = Number(rawId);
+    const order = await createManualOrder({ userId, plan, scope, method });
+    if (!order) {
+      return ctx.answerCallbackQuery({
+        text: "Для этого способа не заданы реквизиты или цена. Полная админка → Настройки.",
+        show_alert: true,
+      });
+    }
+    const admin = who(ctx.from);
+    const delivered = await sendOrderToGuest(ctx.api, order);
+    const what = `${scopeLabel(order.scope)} · ${order.plan.label}, ${order.amount} (${orderCode(order.id)})`;
+    await logClubHistory(
+      { id: userId },
+      "club_bill",
+      `Счёт на закрытый каталог: ${what}` +
+        (delivered ? "" : " · не доставлен, клиент не открыл бота"),
+      admin,
+    );
+    const outcome = delivered
+      ? `💳 Счёт отправлен: ${what} · ${admin}`
+      : "❗️ Клиент не открыл бота, счёт не доставлен. Напишите ему лично.";
+    await ctx.answerCallbackQuery({ text: outcome.slice(0, 190), show_alert: !delivered });
+    const msg = ctx.callbackQuery.message;
+    const base = (msg && "text" in msg ? msg.text : "") || "";
+    await ctx
+      .editMessageText(`${base}\n\n${outcome}`, {
+        reply_markup: accessRequestKeyboard(userId, scope),
+      })
+      .catch(() => {});
+  });
+
   bot.callbackQuery(/^club:order:(approve|deny):([0-9a-f-]{36})$/, async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) {
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
@@ -512,10 +696,17 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       });
     }
     const order = decision.order;
-    const base =
-      (ctx.callbackQuery.message && "text" in ctx.callbackQuery.message
-        ? ctx.callbackQuery.message.text
-        : "") || "";
+    const msg = ctx.callbackQuery.message;
+    // The card is a text message, or a receipt photo/PDF with a caption.
+    const isCaption = !!msg && !("text" in msg && msg.text) && "caption" in msg;
+    const base = (msg && "text" in msg ? msg.text : isCaption ? msg.caption : "") || "";
+    const finish = (text: string) =>
+      (isCaption
+        ? ctx.editMessageCaption({ caption: text, reply_markup: undefined })
+        : ctx.editMessageText(text, { parse_mode: "HTML", reply_markup: undefined })
+      ).catch(() => {});
+    const admin = who(ctx.from);
+    const what = `${scopeLabel(order.scope)} · ${order.plan.label}, ${order.amount} (${orderCode(order.id)})`;
     if (decision.kind === "approved") {
       const until = formatDate(decision.expiresAt);
       await ctx.api
@@ -535,11 +726,15 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         .catch((e) =>
           console.warn("[club] manual payment user notification failed:", (e as Error).message),
         );
-      const outcome = `✅ Оплата подтверждена · ${esc(scopeLabel(order.scope))} · до ${until}`;
+      const outcome = `✅ Оплата подтверждена · ${esc(scopeLabel(order.scope))} · до ${until} · ${esc(admin)}`;
       await ctx.answerCallbackQuery({ text: "Оплата подтверждена." });
-      await ctx
-        .editMessageText(`${base}\n\n${outcome}`, { parse_mode: "HTML", reply_markup: undefined })
-        .catch(() => {});
+      await finish(`${base}\n\n${isCaption ? outcome.replace(/&amp;/g, "&") : outcome}`);
+      await logClubHistory(
+        { id: order.userId, username: order.username ?? undefined },
+        "club_paid",
+        `Оплата закрытого каталога подтверждена: ${what}, доступ до ${until}`,
+        admin,
+      );
       return;
     }
     await ctx.api
@@ -550,11 +745,15 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       .catch((e) =>
         console.warn("[club] manual payment rejection notification failed:", (e as Error).message),
       );
-    const outcome = "✖ Ручная оплата отклонена менеджером";
+    const outcome = `✖ Ручная оплата отклонена · ${isCaption ? admin : esc(admin)}`;
     await ctx.answerCallbackQuery({ text: "Заявка отклонена." });
-    await ctx
-      .editMessageText(`${base}\n\n${outcome}`, { parse_mode: "HTML", reply_markup: undefined })
-      .catch(() => {});
+    await finish(`${base}\n\n${outcome}`);
+    await logClubHistory(
+      { id: order.userId, username: order.username ?? undefined },
+      "club_rejected",
+      `Оплата закрытого каталога не подтверждена: ${what}`,
+      admin,
+    );
   });
 
   bot.callbackQuery("club:stats", async (ctx) => {

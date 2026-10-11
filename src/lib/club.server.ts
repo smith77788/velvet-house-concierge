@@ -1,3 +1,4 @@
+import { Api } from "grammy";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
@@ -16,6 +17,7 @@ import {
   priceFor,
   manualClubOptions,
   manualOrderKeyboard,
+  manualOrderClientText,
   signedUploadUrl,
   scopeLabel,
   accessRequestKeyboard,
@@ -135,6 +137,10 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
         method: data.method,
       });
       if (!order) return { ok: false, reason: "not_configured" };
+      // The same details in the bot chat, so the guest can answer with the receipt there.
+      await new Api(process.env.BOT_TOKEN!.trim())
+        .sendMessage(user.id, manualOrderClientText(order, escapeHtml), { parse_mode: "HTML" })
+        .catch((e) => console.warn("[club] order details not sent to guest:", (e as Error).message));
       const methodLabel = data.method === "rub" ? "Рубли" : "Криптовалюта";
       const sent = await notifyAdmins(
         [
@@ -144,7 +150,8 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
           `Доступ: ${escapeHtml(scopeLabel(order.scope))} · ${escapeHtml(order.plan.label)}`,
           `Заявка: <code>${escapeHtml(order.id)}</code>`,
           "",
-          "После проверки перевода нажмите «Подтвердить оплату». Кнопка выдаёт доступ один раз.",
+          "Клиент пришлёт квитанцию в бот, она придёт вам отдельно. После проверки перевода " +
+            "нажмите «Подтвердить оплату». Кнопка выдаёт доступ один раз.",
         ].join("\n"),
         manualOrderKeyboard(order.id),
       );

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
-import { registerClub, sendClubOffer } from "./club";
+import { registerClub, registerClubReceipts, sendClubOffer } from "./club";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
@@ -332,6 +332,9 @@ export function startBot(): void {
   // Paid self-placement by models and agencies. First, so its deep links
   // (?start=join / c_ / r_) and form answers win over the generic handlers;
   // everything else passes through.
+  // Receipts for closed-catalogue RUB/crypto orders: only guests with an unpaid
+  // order are intercepted, before any upload or chat handler sees the file.
+  registerClubReceipts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
 
   bot.command("start", async (ctx) => {
