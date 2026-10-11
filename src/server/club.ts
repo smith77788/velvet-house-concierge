@@ -64,7 +64,10 @@ export function getPlan(id: string): ClubPlan | undefined {
 
 export function invoiceTitle(plan: ClubPlan, scope: AccessScope): string {
   const where = scope === ALL_CITIES ? "все города" : scopeLabel(scope);
-  return `Закрытый каталог · ${where} · ${plan.label}`;
+  // Telegram limits invoice titles to 32 characters. Keep the plan visible
+  // while using a compact label so the longest supported city still fits.
+  const duration = plan.id === "month" ? "мес" : "год";
+  return `Каталог · ${where} · ${duration}`;
 }
 
 /** Current price in Stars, honouring a positive integer override. */
@@ -380,13 +383,15 @@ export async function findPayment(chargeId: string): Promise<ClubPaymentRow | nu
 export async function markRefunded(chargeId: string): Promise<void> {
   await ensureClubSchema();
   await sql().begin(async (tx) => {
-    const [pay] = await tx<{
-      tg_user_id: number;
-      days: number;
-      scope: string;
-      access_before_expires_at: Date | null;
-      access_after_expires_at: Date | null;
-    }[]>`
+    const [pay] = await tx<
+      {
+        tg_user_id: number;
+        days: number;
+        scope: string;
+        access_before_expires_at: Date | null;
+        access_after_expires_at: Date | null;
+      }[]
+    >`
       UPDATE club_payments SET status = 'refunded'
       WHERE charge_id = ${chargeId} AND status = 'paid'
       RETURNING tg_user_id, days, scope, access_before_expires_at, access_after_expires_at`;

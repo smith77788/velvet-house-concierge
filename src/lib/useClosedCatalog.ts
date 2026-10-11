@@ -8,7 +8,7 @@ import type { ProfileRow } from "./profiles";
 export function useClosedCatalog(): { data: ClosedCatalog | undefined; isLoading: boolean } {
   const { data, isLoading } = useQuery({
     queryKey: ["closed-catalog"],
-    queryFn: async () => fetchClosedCatalog({ data: { initData: await waitForInitData(1500) } }),
+    queryFn: async () => fetchClosedCatalog({ data: { initData: await waitForInitData(5000) } }),
     staleTime: 5 * 60_000,
     // Never rendered on the server: closed profiles must not end up in SSR HTML.
     enabled: typeof window !== "undefined",

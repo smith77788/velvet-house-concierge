@@ -106,14 +106,15 @@ function PremiumPage() {
 
   const askManager = async () => {
     haptic.tap();
-    if (!isTelegram()) {
+    const initData = await waitForInitData(5000);
+    if (!initData) {
       if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
       return;
     }
     setAskState("busy");
     try {
       const res = await requestClubAccess({
-        data: { initData: await waitForInitData(5000), scope },
+        data: { initData, scope },
       });
       setAskState(res.ok ? "sent" : "error");
       if (res.ok) haptic.success();

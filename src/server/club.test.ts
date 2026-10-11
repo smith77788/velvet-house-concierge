@@ -6,6 +6,7 @@ import {
   encodePayload,
   extendExpiry,
   getPlan,
+  invoiceTitle,
   parsePayload,
   planPrice,
 } from "./club";
@@ -40,6 +41,14 @@ describe("club payload", () => {
 });
 
 describe("club invoice links", () => {
+  it("keeps Stars invoice titles within Telegram's 32-character limit", () => {
+    for (const plan of CLUB_PLANS) {
+      for (const scope of ["all", "moscow", "saint-petersburg", "dubai"] as const) {
+        expect(invoiceTitle(plan, scope).length).toBeLessThanOrEqual(32);
+      }
+    }
+  });
+
   it("omits provider_token for Telegram Stars invoices", () => {
     const payload = clubInvoicePayload(month, "all", 123, 1500);
     expect(payload).toMatchObject({
