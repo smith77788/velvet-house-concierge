@@ -303,7 +303,7 @@ function ProfileDetail() {
                 name={profile.name}
                 overlay={
                   profile.featured ? (
-                    <span className="pointer-events-none absolute top-4 start-4 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
+                    <span className="pointer-events-none absolute top-5 start-5 z-[3] badge-gold">
                       {t("home.featured.eyebrow")}
                     </span>
                   ) : undefined

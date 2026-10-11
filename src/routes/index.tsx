@@ -61,7 +61,7 @@ function HomePage() {
             <p className="meta text-ink-muted animate-fade-up">{t("home.eyebrow")}</p>
             <h1 className="mt-6 md:mt-8 display-xl text-ink animate-fade-up delay-1">
               {t("home.h1a")}{" "}
-              <em className="font-light text-brand">{t("home.h1b")}</em>
+              <em className="font-light text-gold-metal">{t("home.h1b")}</em>
             </h1>
             <div className="mt-8 md:mt-10 grid md:grid-cols-[minmax(0,26rem)_auto] gap-8 md:gap-12 items-end animate-fade-up delay-2">
               <p className="lede">{t("home.lede")}</p>
@@ -91,6 +91,8 @@ function HomePage() {
           </div>
         </div>
       </section>
+
+      <CityTicker />
 
       {/* ------------------------------------------------------------------ */}
       {/* 01 Featured                                                         */}
@@ -237,7 +239,7 @@ function HomePage() {
       {/* Closing CTA                                                         */}
       {/* ------------------------------------------------------------------ */}
       <section className="container-page">
-        <Reveal className="bg-wine bg-[linear-gradient(135deg,var(--wine)_0%,var(--plum)_100%)] text-ink px-6 py-14 md:px-16 md:py-24 grid md:grid-cols-12 gap-8 items-end">
+        <Reveal className="relative grain frame-inset [--frame-inset:0.75rem] md:[--frame-inset:1rem] bg-wine bg-[radial-gradient(80%_120%_at_100%_0%,rgb(209_166_94/0.14),transparent_60%),linear-gradient(135deg,var(--wine)_0%,var(--plum)_100%)] text-ink px-6 py-14 md:px-16 md:py-24 grid md:grid-cols-12 gap-8 items-end">
           <div className="md:col-span-8">
             <p className="meta text-brand">{t("home.cta.eyebrow")}</p>
             <h2 className="mt-5 display-md text-ink">{t("home.cta.title")}</h2>
@@ -298,5 +300,35 @@ function CoverPortrait({ profile }: { profile: ProfileRow }) {
         </figcaption>
       </figure>
     </Link>
+  );
+}
+
+/**
+ * Slow band of city names between the hero and the catalogue — a quiet
+ * signal of reach. Decorative: the cities are listed as links further down.
+ */
+function CityTicker() {
+  const { locale } = useI18n();
+  const names = CITIES.map((c) => cityName(c.slug, locale));
+  const run = (copy: number) =>
+    names.map((n, i) => (
+      <span key={`${copy}-${i}`} className="flex items-center shrink-0">
+        <span className="serif italic font-light text-[2rem] md:text-[2.75rem] leading-none text-ink/80 px-6 md:px-10 whitespace-nowrap">
+          {n}
+        </span>
+        <span className="w-1.5 h-1.5 rotate-45 bg-brand/70 shrink-0" />
+      </span>
+    ));
+  return (
+    <div
+      aria-hidden="true"
+      dir="ltr"
+      className="relative overflow-hidden border-y border-line py-6 md:py-8 mb-20 md:mb-28 [mask-image:linear-gradient(90deg,transparent,#000_12%,#000_88%,transparent)]"
+    >
+      <div className="marquee-track">
+        {run(0)}
+        {run(1)}
+      </div>
+    </div>
   );
 }

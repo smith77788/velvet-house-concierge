@@ -29,9 +29,10 @@ const toneFor = (seed: string) => {
 };
 
 /**
- * Tasteful stand-in for a missing portrait: soft tonal gradient + film grain +
- * a faint italic initial, with an optional discreet caption. Fills its
- * fixed-ratio parent.
+ * Tasteful stand-in for a missing portrait — reads as a private, veiled
+ * portrait rather than an empty slot: tonal gradient, film grain, a gold
+ * hairline frame and a gold-leaf italic initial, with an optional discreet
+ * caption. Fills its fixed-ratio parent.
  */
 export function PortraitPlaceholder({
   name,
@@ -52,21 +53,21 @@ export function PortraitPlaceholder({
         : "text-[5.5rem] md:text-[7rem]";
   return (
     <div
-      className="absolute inset-0 grain flex items-center justify-center"
+      className={`absolute inset-0 grain flex items-center justify-center ${size === "sm" ? "" : "frame-inset"}`}
       style={{
-        backgroundImage: `radial-gradient(120% 70% at 50% 18%, rgb(243 230 220 / 0.07), transparent 60%), linear-gradient(172deg, ${a} 0%, ${b} 100%)`,
+        backgroundImage: `radial-gradient(90% 55% at 50% 42%, rgb(209 166 94 / 0.10), transparent 70%), radial-gradient(120% 70% at 50% 18%, rgb(243 230 220 / 0.06), transparent 60%), linear-gradient(172deg, ${a} 0%, ${b} 100%)`,
       }}
       aria-hidden={caption ? undefined : true}
     >
       <span
-        className={`serif italic font-light leading-none text-brand/[0.16] select-none ${glyph}`}
+        className={`serif italic font-light leading-none text-gold-metal opacity-40 select-none ${glyph}`}
         aria-hidden="true"
       >
         {initial}
       </span>
       {caption && (
-        <span className="absolute bottom-4 inset-x-4 flex items-center gap-3 meta text-ink/55">
-          <span className="h-px w-6 bg-ink/30" aria-hidden="true" />
+        <span className="absolute bottom-6 inset-x-6 flex items-center gap-3 meta text-brand-2/70">
+          <span className="h-px w-6 bg-brand/40" aria-hidden="true" />
           {caption}
         </span>
       )}
@@ -152,7 +153,7 @@ export function ProfileCard({
         onClick={() => haptic.tap()}
         className="group block focus-visible:outline-offset-4"
       >
-        <div className="frame aspect-[3/4]">
+        <div className={`frame aspect-[3/4] ${profile.heroImageUrl ? "frame-inset frame-hover" : ""}`}>
           {profile.heroImageUrl ? (
             <img
               src={photoSrc(profile.heroImageUrl, 480)}
@@ -170,13 +171,15 @@ export function ProfileCard({
             <PortraitPlaceholder name={profile.name} caption={t("profile.photoSoon")} />
           )}
           {profile.top ? (
-            <span className="absolute top-3 start-3 meta-xs text-ink px-2 py-1 bg-brand">
+            <span className="absolute top-5 start-5 z-[3] badge-gold border-transparent bg-[image:var(--gold-metal)] text-paper">
               {t("profile.top")}
             </span>
           ) : (
             profile.featured && (
-              <span className="absolute top-3 left-3 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
-                {t("home.featured.eyebrow")}
+              <span className="absolute top-5 start-5 z-[3] badge-gold max-sm:px-2 max-sm:py-2">
+                <span className="w-1.5 h-1.5 rotate-45 bg-brand sm:hidden" aria-hidden="true" />
+                {/* Narrow two-column phone cards: a gold mark only, the word stays for screen readers. */}
+                <span className="max-sm:sr-only">{t("home.featured.eyebrow")}</span>
               </span>
             )
           )}
@@ -184,7 +187,7 @@ export function ProfileCard({
 
         <div className="pt-3.5">
           <div className="flex items-baseline justify-between gap-3">
-            <Heading className="serif text-[1.375rem] md:text-2xl leading-tight text-ink truncate">
+            <Heading className="serif text-[1.375rem] md:text-2xl leading-tight text-ink truncate transition-colors duration-700 group-hover:text-brand-2">
               {profile.name}
               <span className="ms-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em]">
                 {profile.age}
@@ -204,7 +207,7 @@ export function ProfileCard({
         </div>
       </Link>
       {/* Outside the link: a button may not be nested inside an <a>. */}
-      <FavoriteButton id={profile.id} variant="overlay" className="absolute top-2.5 end-2.5" />
+      <FavoriteButton id={profile.id} variant="overlay" className="absolute top-4 end-4 z-[3]" />
     </Reveal>
   );
 }
