@@ -1,14 +1,11 @@
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { z } from "zod";
 import { adminIds } from "./telegram-auth";
+import { retryInBackground, SendError } from "./send-retry";
+import { reportError } from "./alerts";
 import { dbAvailable, getLeadById, insertLead, updateLeadStatus, type LeadStatus } from "./db";
 import { logBotMessage } from "./dialogs";
-import {
-  linkNewLead,
-  recordLeadStatusEvent,
-  wantsStatusUpdates,
-  type TgProfile,
-} from "./crm";
+import { linkNewLead, recordLeadStatusEvent, wantsStatusUpdates, type TgProfile } from "./crm";
 import { memberBadge } from "./club";
 import { recordLeadStatus } from "./analytics";
 import { formatDay, isDayKey } from "@/lib/calendar";
@@ -155,19 +152,39 @@ async function sendMessage(chatId: number, text: string, replyMarkup?: unknown):
     }),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!res.ok) throw new Error(`sendMessage to ${chatId} failed: HTTP ${res.status}`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as {
+      parameters?: { retry_after?: number };
+    } | null;
+    throw new SendError(
+      `sendMessage to ${chatId} failed: HTTP ${res.status}`,
+      res.status,
+      body?.parameters?.retry_after,
+    );
+  }
 }
 
-/** Send an HTML message to every admin via the Bot API. Returns how many got it. */
+/**
+ * Send an HTML message to every admin via the Bot API. Returns how many got it
+ * on the first try; a temporary failure (network, 429, 5xx) is retried in the
+ * background so a request is never lost to a Telegram hiccup.
+ */
 export async function notifyAdmins(text: string, replyMarkup?: unknown): Promise<number> {
   const ids = adminIds();
   if (!process.env.BOT_TOKEN?.trim() || ids.length === 0) return 0;
   const results = await Promise.allSettled(
     ids.map((chatId) => sendMessage(chatId, text, replyMarkup)),
   );
-  for (const r of results) {
-    if (r.status === "rejected") console.error("[inquiry]", (r.reason as Error).message);
-  }
+  results.forEach((r, i) => {
+    if (r.status === "fulfilled") return;
+    const chatId = ids[i];
+    console.error("[inquiry]", (r.reason as Error).message);
+    retryInBackground(
+      () => sendMessage(chatId, text, replyMarkup),
+      r.reason,
+      (e) => reportError("notify-admin", e),
+    );
+  });
   return results.filter((r) => r.status === "fulfilled").length;
 }
 
