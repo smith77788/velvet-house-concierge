@@ -1,0 +1,52 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const leads = new Map<string, { status: string; tg_user_id: number | null; locale: string }>();
+vi.mock("./db", () => ({
+  dbAvailable: () => true,
+  insertLead: async () => "id",
+  getLeadById: async (id: string) => (leads.has(id) ? { id, ...leads.get(id) } : null),
+  updateLeadStatus: async (id: string, status: string) => {
+    leads.get(id)!.status = status;
+  },
+}));
+
+const { changeLeadStatus, clientText } = await import("./inquiry");
+
+describe("changeLeadStatus", () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    process.env.BOT_TOKEN = "1:abc";
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset().mockResolvedValue(new Response("{}", { status: 200 }));
+    leads.clear();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.BOT_TOKEN;
+  });
+
+  it("tells the guest when a new lead is taken into work, in their language", async () => {
+    leads.set("a", { status: "new", tg_user_id: 42, locale: "en" });
+    await changeLeadStatus("a", "in_progress");
+    expect(leads.get("a")!.status).toBe("in_progress");
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ chat_id: 42, text: clientText("in_progress", "en") });
+  });
+
+  it("stays quiet for website leads and other transitions", async () => {
+    leads.set("web", { status: "new", tg_user_id: null, locale: "ru" });
+    leads.set("tg", { status: "in_progress", tg_user_id: 42, locale: "ru" });
+    await changeLeadStatus("web", "in_progress");
+    await changeLeadStatus("tg", "closed");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(leads.get("tg")!.status).toBe("closed");
+  });
+
+  it("still changes the status when the guest cannot be messaged", async () => {
+    leads.set("b", { status: "new", tg_user_id: 7, locale: "ru" });
+    fetchMock.mockResolvedValue(new Response("{}", { status: 403 }));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await changeLeadStatus("b", "in_progress");
+    expect(leads.get("b")!.status).toBe("in_progress");
+  });
+});

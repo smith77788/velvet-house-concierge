@@ -51,3 +51,13 @@ describe("site content", () => {
     expect(whatsappUrl("https://wa.me/1")).toBe("https://wa.me/1");
   });
 });
+
+describe("normalizeSiteUrl", () => {
+  it("accepts a bare domain and trims trailing slashes", async () => {
+    const { normalizeSiteUrl } = await import("./site");
+    expect(normalizeSiteUrl("rasputin.up.railway.app")).toBe("https://rasputin.up.railway.app");
+    expect(normalizeSiteUrl(" https://a.example/ ")).toBe("https://a.example");
+    expect(normalizeSiteUrl("http://localhost:3000")).toBe("http://localhost:3000");
+    expect(normalizeSiteUrl("  ")).toBeUndefined();
+  });
+});

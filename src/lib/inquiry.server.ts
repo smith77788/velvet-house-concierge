@@ -2,7 +2,13 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequestIP } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { verifyInitData } from "@/server/telegram-auth";
-import { allowSubmission, deliverInquiry, inquirySchema } from "@/server/inquiry";
+import {
+  allowSubmission,
+  clientText,
+  deliverInquiry,
+  inquirySchema,
+  notifyClient,
+} from "@/server/inquiry";
 
 export type SubmitInquiryResult =
   { ok: true } | { ok: false; reason: "rate_limited" | "undeliverable" };
@@ -33,5 +39,7 @@ export const submitInquiry = createServerFn({ method: "POST" })
     }
 
     const result = await deliverInquiry(inquiry, user ?? undefined, user ? "Mini App" : "сайт");
+    // A guest writing from the Mini App also gets a confirmation in the bot chat.
+    if (result.ok && user) await notifyClient(user.id, clientText("received", inquiry.locale));
     return result.ok ? { ok: true } : { ok: false, reason: "undeliverable" };
   });

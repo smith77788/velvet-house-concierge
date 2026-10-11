@@ -10,6 +10,10 @@ RUN bun install --frozen-lockfile || bun install
 
 # Build the app (client assets + Nitro node-server bundle in dist/)
 COPY . .
+# Public site address for canonical links, sitemap and link previews. Vite
+# bakes VITE_* values in at build time, so Railway must pass it to the build:
+# a service variable named in an ARG is handed to `docker build` automatically.
+ARG VITE_SITE_URL
 RUN bun run build
 
 ENV NODE_ENV=production

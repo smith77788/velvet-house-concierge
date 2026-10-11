@@ -12,11 +12,12 @@ import {
   setSetting,
   getSettings,
   listLeads,
-  updateLeadStatus,
   getLeadById,
   type LeadStatus,
 } from "@/server/db";
 import {
+  changeLeadStatus,
+  clientText,
   deliverInquiry,
   escapeHtml as esc,
   inquirySchema,
@@ -176,6 +177,17 @@ export function startBot(): void {
       reply_markup: launchKeyboard(admin),
     });
     if (admin) await sendAdminMenu(ctx, menuOptions);
+
+    // Shared profile link: t.me/<bot>?start=p_<profile id>.
+    const shared = /^p_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
+    if (shared && WEBAPP_URL) {
+      await replyWithWebAppFallback(ctx, "С вами поделились анкетой.", {
+        reply_markup: new InlineKeyboard().webApp(
+          "✦ Открыть анкету",
+          `${WEBAPP_URL}/profiles/${shared[1].toLowerCase()}`,
+        ),
+      });
+    }
   });
 
   // Admin panel: an INLINE Web App button. Mini Apps opened from a reply-keyboard
@@ -334,7 +346,7 @@ export function startBot(): void {
       await ctx.answerCallbackQuery({ text: "Заявка не найдена (удалена?)." });
       return;
     }
-    await updateLeadStatus(id, status as LeadStatus);
+    await changeLeadStatus(id, status as LeadStatus);
     const who = ctx.from.username ? "@" + ctx.from.username : ctx.from.first_name;
     await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[status]}` });
     const msg = ctx.callbackQuery.message;
@@ -505,7 +517,7 @@ async function handleWebAppData(ctx: any): Promise<void> {
   try {
     await ctx.reply(
       result.ok
-        ? "✦ Заявка принята.\nКонсьерж свяжется с вами лично по выбранному каналу. Всё строго конфиденциально."
+        ? clientText("received", parsed.data.locale)
         : "Не удалось передать заявку. Пожалуйста, попробуйте позже.",
     );
   } catch {
