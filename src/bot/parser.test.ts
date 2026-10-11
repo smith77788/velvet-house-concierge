@@ -192,6 +192,17 @@ describe("parseProfileCaption", () => {
     expect(profile.languages).toEqual(["Английский"]);
   });
 
+  test("parses Arabic free-form language markers and names", () => {
+    const { profile, errors } = parse("Alina, 24\nدبي\nأتحدث الإنجليزية والفرنسية");
+    expect(errors).toEqual([]);
+    expect(profile.citySlug).toBe("dubai");
+    expect(profile.languages).toEqual(["Английский", "Французский"]);
+  });
+
+  test("recognizes a standalone Arabic language row", () => {
+    expect(parse("Alina, 24\nدبي\nالإنجليزية").profile.languages).toEqual(["Английский"]);
+  });
+
   test.each([
     ["175 см / 90-60-90", 175],
     ["1,75 м · 90×60×90", 175],
