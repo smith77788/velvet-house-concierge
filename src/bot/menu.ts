@@ -35,6 +35,8 @@ import {
 import { recordBotError } from "./status";
 import { announceProfile, channelChatId } from "@/server/channel";
 import { isTopNow } from "@/lib/profile-top";
+import { LISTING_PRODUCTS, publishBlocker } from "@/server/listings";
+import { PRODUCT_LABEL } from "@/server/listing-actions";
 import { AVAILABILITY_RU } from "@/lib/profile-format";
 import { LEVELS, perksKey } from "@/lib/loyalty-levels";
 
@@ -70,6 +72,12 @@ const SETTING_GROUPS = {
       "Что получает гость каждого статуса. Статус растёт с выполненными запросами и " +
       "рекомендациями друзей (/bonus в боте, страница «Привилегии» на сайте). " +
       "Пусто — стандартный текст.",
+  },
+  p: {
+    title: "Цены размещения анкет",
+    note:
+      "Сколько звёзд платят модели и агентства за показ анкеты и место в топе. " +
+      "Целое число; пустое значение — цена по умолчанию.",
   },
 } as const;
 type SettingGroup = keyof typeof SETTING_GROUPS;
@@ -108,6 +116,16 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
         label: l.name,
         hint: `привилегии статуса ${l.name} одной-двумя фразами (с ${l.min} выполненных запросов или рекомендаций); «-» — стандартный текст`,
         group: "l" as const,
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
+    LISTING_PRODUCTS.map((p) => [
+      `listing_price_${p.id}`,
+      {
+        label: PRODUCT_LABEL[p.id],
+        hint: `число звёзд, по умолчанию ${p.defaultStars}`,
+        group: "p" as const,
       },
     ]),
   ),
@@ -171,7 +189,10 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
     .row()
     .text("🔒 Закрытый каталог: оплаты", "club:stats")
     .row()
-    .text("🎖 Привилегии гостей", "m:st:l");
+    .text("🎖 Привилегии гостей", "m:st:l")
+    .row()
+    .text("💫 Размещение анкет", "ls:menu")
+    .text("💲 Цены размещения", "m:st:p");
   if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
   return { text: lines.join("\n"), kb };
 }
@@ -563,6 +584,8 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         if (!p) return ctx.answerCallbackQuery({ text: "Анкета не найдена.", show_alert: true });
         if (m[1] === "v") {
           const status = p.status === "published" ? "draft" : "published";
+          const blocked = status === "published" ? await publishBlocker(p.id) : null;
+          if (blocked) return ctx.answerCallbackQuery({ text: blocked, show_alert: true });
           await updateProfile(p.id, { status });
           if (status === "published") void announceProfile(p.id);
           await ctx.answerCallbackQuery({
@@ -671,7 +694,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[m[1]]}` });
         return show(ctx, await leadScreen(m[2]), true);
       }
-      if ((m = action.match(/^st(?::([cbol]))?$/))) {
+      if ((m = action.match(/^st(?::([cbolp]))?$/))) {
         await ctx.answerCallbackQuery();
         return show(ctx, await settingsScreen((m[1] as SettingGroup) ?? "c"), true);
       }

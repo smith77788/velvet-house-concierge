@@ -120,6 +120,7 @@ export const SITEMAP_STATIC_ROUTES: SitemapEntry[] = [
   { path: "/services", changefreq: "monthly", priority: 0.7 },
   { path: "/premium", changefreq: "monthly", priority: 0.6 },
   { path: "/privileges", changefreq: "monthly", priority: 0.5 },
+  { path: "/partners", changefreq: "monthly", priority: 0.5 },
   { path: "/about", changefreq: "monthly", priority: 0.6 },
   { path: "/faq", changefreq: "monthly", priority: 0.6 },
   { path: "/contact", changefreq: "monthly", priority: 0.6 },

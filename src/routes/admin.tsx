@@ -12,6 +12,7 @@ import {
   X,
   Settings2,
   Users,
+  BadgeCheck,
   Inbox,
   Plus,
   ArrowUp,
@@ -69,20 +70,22 @@ import { photoSrc } from "@/lib/image";
 import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
 import { Contact } from "lucide-react";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
+import { PlacementPanel } from "@/components/admin/PlacementPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
+import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 
 type Tab =
   | "clients"
   | "profiles"
   | "leads"
+  | "placement"
   | "trust"
   | "stats"
   | "reviews"
   | "settings"
   | "texts";
-import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -190,8 +193,8 @@ function AdminPage() {
 
         {access.dbReady && <StatsRow />}
 
-        {/* Eight tabs: two rows of four on phones, one row from tablet width. */}
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-1 my-6" role="tablist">
+        {/* Nine tabs: three rows of three on phones, one row from tablet width. */}
+        <div className="grid grid-cols-3 sm:grid-cols-9 gap-1 my-6" role="tablist">
           <TabBtn
             active={tab === "clients"}
             onClick={() => setTab("clients")}
@@ -209,6 +212,12 @@ function AdminPage() {
             onClick={() => setTab("leads")}
             icon={Inbox}
             label="Заявки"
+          />
+          <TabBtn
+            active={tab === "placement"}
+            onClick={() => setTab("placement")}
+            icon={BadgeCheck}
+            label="Размещ."
           />
           <TabBtn
             active={tab === "trust"}
@@ -248,6 +257,8 @@ function AdminPage() {
           <ProfilesAdmin />
         ) : tab === "leads" ? (
           <LeadsAdmin />
+        ) : tab === "placement" ? (
+          <PlacementPanel initData={initData} />
         ) : tab === "trust" ? (
           <TrustReviewPanel initData={initData} />
         ) : tab === "stats" ? (
