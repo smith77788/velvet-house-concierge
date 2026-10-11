@@ -11,7 +11,9 @@ import { ProfileGallery } from "@/components/site/ProfileGallery";
 import { Reveal } from "@/components/site/Reveal";
 import { FavoriteButton, ShareButton } from "@/components/site/ProfileActions";
 import { useI18n } from "@/lib/i18n";
-import { useBackButton, useMainButton, haptic, isTelegram, tg } from "@/lib/telegram";
+import { getInitData, useBackButton, useMainButton, haptic, isTelegram, tg } from "@/lib/telegram";
+import { requestPrice } from "@/lib/inquiry.server";
+import { toast } from "sonner";
 import { absoluteUrl, CONTACTS, seo } from "@/lib/site";
 import { photoSrc } from "@/lib/image";
 
@@ -57,9 +59,10 @@ function ProfileDetail() {
     whatsapp: settings?.whatsapp || CONTACTS.whatsapp,
   };
   const hasChat = managerChatLink(managerContacts, "") !== null;
-  const askPrice = () => {
+  const [asking, setAsking] = useState(false);
+
+  const openDraft = () => {
     if (!profile) return;
-    haptic.tap();
     const link = managerChatLink(
       managerContacts,
       priceRequestText({
@@ -80,15 +83,53 @@ function ProfileDetail() {
     }
   };
 
+  // In the Mini App the request goes to the managers at once (no message for
+  // the guest to confirm); on the website, or if that fails, a chat opens with
+  // the profile already named in the draft.
+  const askPrice = async () => {
+    if (!profile || asking) return;
+    haptic.tap();
+    const initData = isTelegram() ? getInitData() : "";
+    if (initData) {
+      setAsking(true);
+      try {
+        const city = getCity(profile.citySlug);
+        const r = await requestPrice({
+          data: {
+            initData,
+            profileId: profile.id,
+            profileName: profile.name,
+            city: city ? city.ru : "",
+            locale,
+          },
+        });
+        if (r.ok) {
+          haptic.success();
+          toast(t("price.sent"));
+          // A guest without @username cannot be written to first.
+          if (!r.reachable) openDraft();
+          return;
+        }
+      } catch (e) {
+        console.error("[price] request failed:", e);
+      } finally {
+        setAsking(false);
+      }
+    }
+    if (hasChat) openDraft();
+    else nav({ to: "/book/$profileId", params: { profileId: profile.id } });
+  };
+  const canAskPrice = hasChat || tgClient === true;
+
   useBackButton(() => nav({ to: profile?.closed ? "/premium" : "/profiles" }));
   useMainButton(
-    hasChat ? t("cta.askPrice") : t("cta.invite"),
+    canAskPrice ? t("cta.askPrice") : t("cta.invite"),
     () => {
-      if (hasChat) return askPrice();
+      if (canAskPrice) return void askPrice();
       haptic.tap();
       if (profile) nav({ to: "/book/$profileId", params: { profileId: profile.id } });
     },
-    { visible: !!profile },
+    { visible: !!profile, progress: asking },
   );
 
   const similar = useMemo(
@@ -239,8 +280,13 @@ function ProfileDetail() {
               {/* CTA hierarchy: rates in chat (primary, when a manager channel is
                   set) → request form → concierge */}
               <div className="mt-9 animate-fade-up delay-2">
-                {hasChat && (
-                  <button type="button" onClick={askPrice} className="btn-primary w-full mb-3">
+                {canAskPrice && (
+                  <button
+                    type="button"
+                    onClick={() => void askPrice()}
+                    disabled={asking}
+                    className="btn-primary w-full mb-3"
+                  >
                     {t("cta.askPrice")}
                     <ArrowUpRight
                       className="w-4 h-4 rtl:-scale-x-100"
@@ -253,7 +299,7 @@ function ProfileDetail() {
                   <button
                     type="button"
                     onClick={goBook}
-                    className={`${hasChat ? "btn-secondary" : "btn-primary"} sm:flex-1`}
+                    className={`${canAskPrice ? "btn-secondary" : "btn-primary"} sm:flex-1`}
                   >
                     {t("cta.invite")}
                     <ArrowRight
@@ -263,7 +309,7 @@ function ProfileDetail() {
                     />
                   </button>
                   {/* The chat already reaches the concierge; avoid a third button. */}
-                  {!hasChat && (
+                  {!canAskPrice && (
                     <Link
                       to="/contact"
                       onClick={() => haptic.tap()}
@@ -395,10 +441,10 @@ function ProfileDetail() {
             </div>
             <button
               type="button"
-              onClick={hasChat ? askPrice : goBook}
+              onClick={canAskPrice ? () => void askPrice() : goBook}
               className="shrink-0 btn-primary"
             >
-              {hasChat ? t("cta.askPrice") : t("cta.invite")}
+              {canAskPrice ? t("cta.askPrice") : t("cta.invite")}
             </button>
           </div>
         </div>
