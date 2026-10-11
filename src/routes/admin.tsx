@@ -20,6 +20,8 @@ import {
   Phone,
   Clock3,
   Type,
+  Crown,
+  Megaphone,
 } from "lucide-react";
 import {
   checkAdmin,
@@ -27,6 +29,8 @@ import {
   adminCreateProfile,
   adminUpdateProfile,
   adminDeleteProfile,
+  adminSetTop,
+  adminAnnounceProfile,
   adminGetSettings,
   adminSetSettings,
   adminStats,
@@ -43,6 +47,7 @@ import {
   type LeadStatus,
 } from "@/lib/admin.server";
 import { CITIES } from "@/lib/cities";
+import { isTopNow } from "@/lib/profile-top";
 import { BRAND } from "@/lib/site";
 import {
   TEXT_SECTIONS,
@@ -396,6 +401,29 @@ function ProfilesAdmin() {
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
   });
 
+  const top = useMutation({
+    mutationFn: (v: { id: string; days: number }) =>
+      adminSetTop({ data: { initData: initData(), ...v } }),
+    onSuccess: (_r, v) => {
+      toast.success(v.days ? `В топе на ${v.days} дней` : "Убрана из топа");
+      invalidate();
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+  });
+
+  const announce = useMutation({
+    mutationFn: (id: string) => adminAnnounceProfile({ data: { initData: initData(), id } }),
+    onSuccess: (r) => {
+      if (r.ok) toast.success("Опубликована в канале");
+      else
+        toast.error(
+          "Не получилось: укажите инфо-канал в настройках и сделайте бота его администратором",
+        );
+      invalidate();
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+  });
+
   const create = useMutation({
     mutationFn: (v: Record<string, unknown>) =>
       adminCreateProfile({ data: { initData: initData(), profile: v as never } }),
@@ -475,6 +503,11 @@ function ProfilesAdmin() {
                 <span className="serif text-lg text-ivory truncate">{p.name}</span>
                 <span className="text-ivory/50 text-sm">{p.age}</span>
                 {p.featured && <Star className="w-3.5 h-3.5 text-gold" fill="currentColor" />}
+                {inTop(p) && (
+                  <span className="text-[10px] uppercase tracking-[0.15em] text-gold">
+                    топ до {topDay(p.top_until!)}
+                  </span>
+                )}
               </div>
               <div className="text-[11px] text-ivory/50 mt-0.5">
                 {p.city_slug} · фото: {p.photoCount} ·{" "}
@@ -489,6 +522,17 @@ function ProfilesAdmin() {
                 >
                   <Star className="w-3.5 h-3.5" />
                 </IconBtn>
+                <IconBtn
+                  title={inTop(p) ? "Убрать из топа" : "В топ на 7 дней"}
+                  onClick={() => top.mutate({ id: p.id, days: inTop(p) ? 0 : 7 })}
+                >
+                  <Crown className={`w-3.5 h-3.5 ${inTop(p) ? "text-gold" : ""}`} />
+                </IconBtn>
+                {p.status === "published" && !p.channel_message_id && (
+                  <IconBtn title="Опубликовать в канале" onClick={() => announce.mutate(p.id)}>
+                    <Megaphone className="w-3.5 h-3.5" />
+                  </IconBtn>
+                )}
                 <IconBtn
                   title={p.status === "published" ? "Скрыть" : "Показать"}
                   onClick={() =>
@@ -524,6 +568,11 @@ function ProfilesAdmin() {
     </div>
   );
 }
+
+const inTop = (p: AdminProfile) => isTopNow(p);
+
+const topDay = (iso: string) =>
+  new Date(iso).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
 
 function IconBtn({
   children,
@@ -1024,6 +1073,7 @@ function SettingsAdmin() {
     brand_tagline_ru: data?.brand_tagline_ru ?? "",
     brand_tagline_en: data?.brand_tagline_en ?? "",
     source_channel: data?.source_channel ?? "",
+    info_channel: data?.info_channel ?? "",
   };
 
   const save = useMutation({
@@ -1090,6 +1140,20 @@ function SettingsAdmin() {
           placeholder="@mychannel — принимать пересылки только отсюда"
           onChange={(e) => setForm({ ...values, source_channel: e.target.value })}
         />
+      </div>
+      <div>
+        <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">
+          Информационный канал (необязательно)
+        </label>
+        <input
+          className={inp}
+          value={values.info_channel ?? ""}
+          placeholder="@mychannel — сюда уходят новые анкеты"
+          onChange={(e) => setForm({ ...values, info_channel: e.target.value })}
+        />
+        <p className="mt-1.5 text-[11px] text-ivory/50">
+          Бот должен быть администратором канала с правом публикации.
+        </p>
       </div>
 
       <button

@@ -17,6 +17,8 @@ export type ProfileRow = {
   availability: Availability;
   travelAvailable: boolean;
   featured: boolean;
+  /** Raised to the top by the agency: listed first and marked "Top". */
+  top: boolean;
   heroImageUrl: string | null;
   gallery: string[];
 };
@@ -32,6 +34,7 @@ const mk = (
   availability: "available",
   travelAvailable: true,
   featured: false,
+  top: false,
   heroImageUrl: null,
   gallery: [],
   ...p,
@@ -89,14 +92,15 @@ export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): Pr
   if (opts.availability && opts.availability !== "all")
     out = out.filter((p) => p.availability === opts.availability);
   if (opts.travel) out = out.filter((p) => p.travelAvailable);
-  if (opts.featuredOnly) out = out.filter((p) => p.featured);
+  if (opts.featuredOnly) out = out.filter((p) => p.top || p.featured);
   if (opts.language && opts.language !== "all")
     out = out.filter((p) => p.languages.includes(opts.language!));
   if (opts.search) {
     const q = opts.search.trim().toLowerCase();
     out = out.filter((p) => p.name.toLowerCase().includes(q));
   }
-  out.sort((a, b) => Number(b.featured) - Number(a.featured));
+  // Stable sort: the server order (newest raise first) is kept within each group.
+  out.sort((a, b) => Number(b.top) - Number(a.top) || Number(b.featured) - Number(a.featured));
   if (opts.limit) out = out.slice(0, opts.limit);
   return out;
 }

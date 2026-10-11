@@ -1,0 +1,84 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const dir = mkdtempSync(path.join(os.tmpdir(), "uploads-"));
+process.env.UPLOAD_DIR = dir;
+writeFileSync(path.join(dir, "a.webp"), "img");
+
+const store = vi.hoisted(() => ({
+  profile: null as any,
+  photos: [] as any[],
+  settings: {} as Record<string, string>,
+  posted: [] as [string, number][],
+}));
+
+vi.mock("./db", () => ({
+  dbAvailable: () => true,
+  getSettings: async () => store.settings,
+  getProfileById: async () => store.profile,
+  listPhotos: async () => store.photos,
+  setChannelMessage: async (id: string, mid: number) => {
+    store.posted.push([id, mid]);
+  },
+}));
+vi.mock("@/bot/status", () => ({ getBotStatus: () => ({ username: "rasputin_bot" }) }));
+
+const { announceProfile } = await import("./channel");
+
+const fetchMock = vi.fn(async () => Response.json({ ok: true, result: { message_id: 42 } }));
+
+beforeEach(() => {
+  process.env.BOT_TOKEN = "1:x";
+  vi.stubGlobal("fetch", fetchMock);
+  fetchMock.mockClear();
+  store.settings = { info_channel: "@rasputin_club" };
+  store.profile = {
+    id: "p1",
+    name: "Алиса",
+    age: 24,
+    city_slug: "moscow",
+    short_intro: "",
+    status: "published",
+    channel_message_id: null,
+  };
+  store.photos = [{ file_name: "a.webp" }];
+  store.posted = [];
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("announceProfile", () => {
+  it("posts the cover photo with a button to the profile and remembers the post", async () => {
+    expect(await announceProfile("p1")).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toMatch(/\/sendPhoto$/);
+    const form = init.body as FormData;
+    expect(form.get("chat_id")).toBe("@rasputin_club");
+    expect(JSON.parse(String(form.get("reply_markup"))).inline_keyboard[0][0].url).toBe(
+      "https://t.me/rasputin_bot?start=p_p1",
+    );
+    expect(store.posted).toEqual([["p1", 42]]);
+  });
+
+  it("never posts twice, drafts or without a channel", async () => {
+    store.profile.channel_message_id = 7;
+    expect(await announceProfile("p1")).toBe(false);
+    store.profile.channel_message_id = null;
+    store.profile.status = "draft";
+    expect(await announceProfile("p1")).toBe(false);
+    store.profile.status = "published";
+    store.settings = {};
+    expect(await announceProfile("p1")).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports a refusal from Telegram instead of throwing", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ ok: false, description: "Forbidden: bot is not a member" }, { status: 403 }),
+    );
+    expect(await announceProfile("p1")).toBe(false);
+    expect(store.posted).toEqual([]);
+  });
+});

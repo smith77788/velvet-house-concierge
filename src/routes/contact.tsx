@@ -32,6 +32,7 @@ function ContactPage() {
     email: settings?.email || CONTACTS.email,
     phone: settings?.phone || CONTACTS.phone,
     hours: settings?.hours || CONTACTS.hours,
+    channel: settings?.channel ?? "",
   };
 
   const open = (url: string, telegram = false) => {
@@ -50,6 +51,15 @@ function ContactPage() {
     { label: "WhatsApp", value: c.whatsapp, onClick: () => open(whatsappUrl(c.whatsapp)) },
     { label: "Email", value: c.email, onClick: () => open(`mailto:${c.email}`) },
     { label: t("contact.phone"), value: c.phone, onClick: () => open(`tel:${c.phone}`) },
+    ...(c.channel
+      ? [
+          {
+            label: t("contact.channel"),
+            value: c.channel.replace(/^https:\/\/t\.me\//, "@"),
+            onClick: () => open(c.channel, true),
+          },
+        ]
+      : []),
   ];
 
   return (

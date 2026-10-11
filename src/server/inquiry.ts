@@ -1,3 +1,4 @@
+import type { InlineKeyboardMarkup } from "grammy/types";
 import { z } from "zod";
 import { adminIds } from "./telegram-auth";
 import { dbAvailable, getLeadById, insertLead, updateLeadStatus, type LeadStatus } from "./db";
@@ -69,8 +70,45 @@ export const LEAD_STATUS_LABEL: Record<string, string> = {
   closed: "✅ закрыта",
 };
 
-/** Inline buttons that let an admin move a stored lead through its statuses. */
-export function leadKeyboard(leadId: string, status = "new") {
+const TG_USERNAME = /^[a-z][a-z0-9_]{4,31}$/i;
+
+/**
+ * A link that opens a chat with the guest: their Telegram profile (from the
+ * signed Mini App data, or a @username they typed) or their WhatsApp number.
+ * Null when the guest left only a phone or an email.
+ */
+export function clientChatUrl(lead: {
+  tg_username?: string | null;
+  method?: string | null;
+  contact?: string | null;
+}): string | null {
+  if (lead.tg_username && TG_USERNAME.test(lead.tg_username)) {
+    return `https://t.me/${lead.tg_username}`;
+  }
+  const contact = (lead.contact ?? "").trim();
+  if (lead.method === "telegram") {
+    const name = contact
+      .replace(/^https?:\/\//i, "")
+      .replace(/^(?:t\.me|telegram\.me)\//i, "")
+      .replace(/^@/, "");
+    if (TG_USERNAME.test(name)) return `https://t.me/${name}`;
+  }
+  if (lead.method === "whatsapp") {
+    const digits = contact.replace(/\D/g, "");
+    if (digits.length >= 8 && digits.length <= 15) return `https://wa.me/${digits}`;
+  }
+  return null;
+}
+
+/**
+ * Inline buttons under a lead: move it through its statuses and, when the guest
+ * can be reached in a messenger, open the chat with them in one tap.
+ */
+export function leadKeyboard(
+  leadId: string,
+  status = "new",
+  chatUrl?: string | null,
+): InlineKeyboardMarkup {
   const btn = (text: string, to: string) => ({ text, callback_data: `lead:${to}:${leadId}` });
   const row =
     status === "closed"
@@ -78,7 +116,10 @@ export function leadKeyboard(leadId: string, status = "new") {
       : status === "in_progress"
         ? [btn("✅ Закрыть", "closed")]
         : [btn("🟡 В работу", "in_progress"), btn("✅ Закрыть", "closed")];
-  return { inline_keyboard: [row] };
+  const label = chatUrl?.startsWith("https://wa.me/")
+    ? "💬 Написать в WhatsApp"
+    : "💬 Написать клиенту";
+  return { inline_keyboard: chatUrl ? [[{ text: label, url: chatUrl }], row] : [row] };
 }
 
 /** Send one HTML message via the Bot API; throws when Telegram refuses it. */
@@ -200,7 +241,13 @@ export async function deliverInquiry(
 
   const notified = await notifyAdmins(
     formatInquiry(d, from, source),
-    leadId ? leadKeyboard(leadId) : undefined,
+    leadId
+      ? leadKeyboard(
+          leadId,
+          "new",
+          clientChatUrl({ tg_username: from?.username, method: d.method, contact: d.contact }),
+        )
+      : undefined,
   );
   if (!stored && notified === 0) {
     console.error(

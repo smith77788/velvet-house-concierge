@@ -9,6 +9,7 @@ import {
   listLeads,
   listPhotos,
   listProfiles,
+  setProfileTop,
   setSetting,
   updateProfile,
   type DBLead,
@@ -32,6 +33,8 @@ import {
   type EditableLocale,
 } from "@/lib/site-content";
 import { recordBotError } from "./status";
+import { announceProfile, channelChatId } from "@/server/channel";
+import { isTopNow } from "@/lib/profile-top";
 
 // Button-driven admin menu: everything an admin does in the bot (profiles,
 // leads, contacts, status) is reachable by tapping, without typing commands.
@@ -53,7 +56,12 @@ const UUID = "[0-9a-f-]{36}";
 const SETTING_GROUPS = {
   c: { title: "Контакты", note: "Видны клиентам на странице «Контакты» сайта и приложения." },
   b: { title: "Бренд", note: "Название и слоган в шапке, подвале и текстах сайта." },
-  o: { title: "Канал анкет", note: "Откуда бот принимает пересланные анкеты." },
+  o: {
+    title: "Каналы",
+    note:
+      "Откуда бот принимает пересланные анкеты и куда публикует новые. " +
+      "Для публикации добавьте бота администратором информационного канала.",
+  },
 } as const;
 type SettingGroup = keyof typeof SETTING_GROUPS;
 
@@ -73,6 +81,11 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
   source_channel: {
     label: "Канал анкет",
     hint: "@username канала, из которого принимать анкеты; «-» — принимать из любого",
+    group: "o",
+  },
+  info_channel: {
+    label: "Инфо-канал",
+    hint: "@username канала, куда публиковать новые анкеты; «-» — не публиковать",
     group: "o",
   },
 };
@@ -138,6 +151,14 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
 
 const cityRu = (slug: string) => CITIES.find((c) => c.slug === slug)?.ru ?? slug;
 
+/** "12.10" — the day a top placement ends, in Moscow time. */
+const formatDay = (iso: string) =>
+  new Date(iso).toLocaleDateString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "Europe/Moscow",
+  });
+
 async function profileListScreen(page: number): Promise<Screen> {
   if (!dbAvailable()) return { text: NO_DB, kb: back() };
   const all = await listProfiles();
@@ -151,7 +172,8 @@ async function profileListScreen(page: number): Promise<Screen> {
   const p = Math.min(Math.max(page, 0), pages - 1);
   const kb = new InlineKeyboard();
   for (const pr of all.slice(p * PAGE, p * PAGE + PAGE)) {
-    const mark = pr.status === "published" ? (pr.featured ? "⭐" : "👁") : "🙈";
+    const mark =
+      pr.status === "published" ? (isTopNow(pr) ? "🔝" : pr.featured ? "⭐" : "👁") : "🙈";
     kb.text(`${mark} ${pr.name}, ${pr.age} · ${cityRu(pr.city_slug)}`, `m:p:${pr.id}`).row();
   }
   if (pages > 1) {
@@ -162,7 +184,7 @@ async function profileListScreen(page: number): Promise<Screen> {
   }
   kb.text("« Меню", "m:home");
   return {
-    text: `<b>Анкеты (${all.length})</b>\n👁 на сайте · ⭐ в избранном · 🙈 скрыта\n\nНажмите на анкету, чтобы управлять ею.`,
+    text: `<b>Анкеты (${all.length})</b>\n👁 на сайте · 🔝 в топе · ⭐ в избранном · 🙈 скрыта\n\nНажмите на анкету, чтобы управлять ею.`,
     kb,
   };
 }
@@ -173,18 +195,26 @@ async function profileScreen(id: string, opts: MenuOptions): Promise<Screen> {
   if (!p) return { text: "Анкета не найдена (удалена?).", kb: back("m:pl:0", "« К списку") };
   const photos = await listPhotos(id);
   const visible = p.status === "published";
+  const top = isTopNow(p);
   const text = [
     renderProfileCard(toFields(p), 600),
     "",
     `<i>${visible ? "👁 На сайте и в приложении" : "🙈 Скрыта"} · фото: ${photos.length}</i>`,
-  ].join("\n");
+    top ? `<i>🔝 В топе до ${formatDay(p.top_until!)}</i>` : null,
+    p.channel_message_id ? "<i>📣 Опубликована в канале</i>" : null,
+  ]
+    .filter((x) => x !== null)
+    .join("\n");
   const kb = new InlineKeyboard()
     .text(visible ? "🙈 Скрыть" : "👁 Показать на сайте", `m:pv:${id}`)
     .text(p.featured ? "☆ Убрать из избранного" : "⭐ В избранное", `m:pf:${id}`)
     .row()
-    .text("✏️ Изменить текст", `m:pe:${id}`)
-    .text("🗑 Удалить", `m:pd:${id}`)
     .row();
+  if (top) kb.text("⬆️ Поднять первой", `m:pt:r:${id}`).text("✖️ Убрать из топа", `m:pt:0:${id}`);
+  else kb.text("🔝 В топ на 7 дней", `m:pt:7:${id}`).text("🔝 На 30 дней", `m:pt:30:${id}`);
+  kb.row();
+  if (visible && !p.channel_message_id) kb.text("📣 Опубликовать в канале", `m:pc:${id}`).row();
+  kb.text("✏️ Изменить текст", `m:pe:${id}`).text("🗑 Удалить", `m:pd:${id}`).row();
   if (opts.webAppUrl)
     kb.webApp("🔗 Открыть в приложении", `${opts.webAppUrl}/profiles/${id}`).row();
   kb.text("« К списку", "m:pl:0");
@@ -495,6 +525,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         if (m[1] === "v") {
           const status = p.status === "published" ? "draft" : "published";
           await updateProfile(p.id, { status });
+          if (status === "published") void announceProfile(p.id);
           await ctx.answerCallbackQuery({
             text: status === "published" ? "Показана на сайте" : "Скрыта",
           });
@@ -505,6 +536,39 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
           });
         }
         return show(ctx, await profileScreen(p.id, opts), true);
+      }
+      if ((m = action.match(new RegExp(`^pt:(0|7|30|r):(${UUID})$`)))) {
+        const p = dbAvailable() ? await getProfileById(m[2]) : null;
+        if (!p) return ctx.answerCallbackQuery({ text: "Анкета не найдена.", show_alert: true });
+        if (m[1] === "r") {
+          // Raise again: first in the list, keeping the remaining days.
+          const left = p.top_until ? (new Date(p.top_until).getTime() - Date.now()) / 864e5 : 0;
+          await setProfileTop(p.id, Math.max(left, 1));
+          await ctx.answerCallbackQuery({ text: "⬆️ Теперь первая в каталоге" });
+        } else {
+          await setProfileTop(p.id, Number(m[1]));
+          await ctx.answerCallbackQuery({
+            text: m[1] === "0" ? "Убрана из топа" : `🔝 В топе на ${m[1]} дней`,
+          });
+        }
+        return show(ctx, await profileScreen(p.id, opts), true);
+      }
+      if ((m = action.match(new RegExp(`^pc:(${UUID})$`)))) {
+        const settings = await getSettings();
+        if (!channelChatId(settings.info_channel)) {
+          return ctx.answerCallbackQuery({
+            text: "Сначала укажите инфо-канал: Настройки → Каналы.",
+            show_alert: true,
+          });
+        }
+        const ok = await announceProfile(m[1]);
+        await ctx.answerCallbackQuery({
+          text: ok
+            ? "📣 Опубликована в канале"
+            : "Не получилось. Проверьте, что бот — администратор канала с правом публикации.",
+          show_alert: !ok,
+        });
+        return show(ctx, await profileScreen(m[1], opts), true);
       }
       if ((m = action.match(new RegExp(`^pe:(${UUID})$`)))) {
         const p = dbAvailable() ? await getProfileById(m[1]) : null;

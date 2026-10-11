@@ -22,9 +22,11 @@ import {
   escapeHtml as esc,
   inquirySchema,
   leadKeyboard,
+  clientChatUrl,
   LEAD_STATUS_LABEL,
 } from "@/server/inquiry";
 import { deletePhotoFiles } from "@/server/uploads";
+import { announceProfile } from "@/server/channel";
 import { getBotStatus, markStatus, recordBotError } from "./status";
 
 let started = false;
@@ -272,6 +274,7 @@ export function startBot(): void {
   });
   adminAction("show", async (id) => {
     await updateProfile(id, { status: "published" });
+    void announceProfile(id);
     return "Опубликовано.";
   });
 
@@ -288,6 +291,7 @@ export function startBot(): void {
         "<b>Настройки</b>",
         `auto_publish: ${s.auto_publish === "0" ? "0 (черновик)" : "1 (сразу публиковать)"}`,
         `source_channel: ${esc(s.source_channel || "— (любой источник)")}`,
+        `info_channel: ${esc(s.info_channel || "— (не публиковать)")}`,
         "",
         "Изменить: /set &lt;ключ&gt; &lt;значение&gt;",
         "Напр.: /set auto_publish 0 · /set source_channel @mychannel",
@@ -312,6 +316,7 @@ export function startBot(): void {
       "hours",
       "auto_publish",
       "source_channel",
+      "info_channel",
     ];
     if (!allowed.includes(key))
       return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
@@ -357,7 +362,7 @@ export function startBot(): void {
     try {
       await ctx.editMessageText(
         `${body}\n\nСтатус: ${LEAD_STATUS_LABEL[status]} · ${who || "админ"}`,
-        { reply_markup: leadKeyboard(id, status) },
+        { reply_markup: leadKeyboard(id, status, clientChatUrl(lead)) },
       );
     } catch (e) {
       // "message is not modified" and similar are harmless.

@@ -37,6 +37,10 @@ vi.mock("@/server/db", () => ({
   addPhoto: async () => {},
   deletePhotosOf: async () => [],
   findProfileBySource: async () => null,
+  setProfileTop: async (id: string, days: number) => {
+    const p = store.profiles.find((x) => x.id === id);
+    p.top_until = days > 0 ? new Date(Date.now() + days * 864e5).toISOString() : null;
+  },
 }));
 vi.mock("@/server/uploads", () => ({
   savePhoto: async () => "f.jpg",
@@ -168,6 +172,27 @@ describe("admin menu", () => {
     await press(`m:pdy:${P1}`);
     expect(store.profiles.length).toBe(0);
     expect(store.photosDeleted).toContain("a.jpg");
+  });
+
+  test("raise to the top for 7 days, then take it out", async () => {
+    await press(`m:p:${P1}`);
+    expect(buttons(last("editMessageText").payload)).toContain("🔝 В топ на 7 дней");
+
+    await press(`m:pt:7:${P1}`);
+    expect(store.profiles[0].top_until).toBeTruthy();
+    const card = last("editMessageText").payload;
+    expect(card.text).toContain("🔝 В топе до");
+    expect(buttons(card)).toContain("✖️ Убрать из топа");
+
+    await press(`m:pt:0:${P1}`);
+    expect(store.profiles[0].top_until).toBeNull();
+  });
+
+  test("channel button asks for the channel first", async () => {
+    await press(`m:p:${P1}`);
+    expect(buttons(last("editMessageText").payload)).toContain("📣 Опубликовать в канале");
+    await press(`m:pc:${P1}`);
+    expect(last("answerCallbackQuery").payload.text).toContain("укажите инфо-канал");
   });
 
   test("edit text opens the shared edit card", async () => {

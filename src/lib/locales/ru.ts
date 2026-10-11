@@ -259,6 +259,8 @@ export const ru = {
 
   // editorial redesign
   "profile.photoSoon": "Фото скоро",
+  "profile.top": "Топ",
+  "contact.channel": "Наш канал",
   "profile.breadcrumbs": "Навигационная цепочка",
   "footer.explore": "Разделы",
   "footer.house": "Компания",

@@ -23,12 +23,14 @@ import {
   listLeads,
   deleteLead,
   getStats,
+  setProfileTop,
   type DBProfile,
   type DBLead,
   type LeadStatus,
 } from "@/server/db";
 import { deletePhotoFile, deletePhotoFiles } from "@/server/uploads";
 import { changeLeadStatus } from "@/server/inquiry";
+import { announceProfile } from "@/server/channel";
 import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 
@@ -136,6 +138,7 @@ export const adminUpdateProfile = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     await updateProfile(data.id, data.patch);
+    if (data.patch.status === "published") void announceProfile(data.id);
     return { ok: true as const };
   });
 
@@ -165,6 +168,27 @@ export const adminSetSettings = createServerFn({ method: "POST" })
         await setSetting(k, v);
     }
     return { ok: true as const };
+  });
+
+// ---------- Top placement and the info channel ----------
+
+export const adminSetTop = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z
+      .object({ initData: z.string(), id: z.string(), days: z.number().int().min(0).max(90) })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    await setProfileTop(data.id, data.days);
+    return { ok: true as const };
+  });
+
+export const adminAnnounceProfile = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ initData: z.string(), id: z.string() }).parse(d))
+  .handler(async ({ data }): Promise<{ ok: boolean }> => {
+    requireAdmin(data.initData);
+    return { ok: await announceProfile(data.id) };
   });
 
 // ---------- Dashboard ----------
@@ -322,5 +346,6 @@ export const SETTING_KEYS = [
   "hours",
   "auto_publish", // "1" publish forwarded profiles immediately, "0" save as draft
   "source_channel", // if set, bot accepts profile forwards only from this channel
+  "info_channel", // public channel where newly published profiles are announced
   ...BRAND_KEYS, // brand name and taglines shown across the site
 ] as const;
