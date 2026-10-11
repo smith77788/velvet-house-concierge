@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import {
+  ADMIN_INIT_DATA_MAX_LENGTH,
+  adminAuthInput,
+  adminCreateProfileSchema,
+  adminProfilePatchSchema,
+  adminReorderPhotosSchema,
+  adminSettingsInputSchema,
+} from "./admin.server";
+
+const id = "00000000-0000-4000-8000-000000000001";
+
+describe("admin input boundaries", () => {
+  it("caps Telegram initData before it reaches an admin handler", () => {
+    expect(
+      adminAuthInput.safeParse({ initData: "x".repeat(ADMIN_INIT_DATA_MAX_LENGTH) }).success,
+    ).toBe(true);
+    expect(
+      adminAuthInput.safeParse({ initData: "x".repeat(ADMIN_INIT_DATA_MAX_LENGTH + 1) }).success,
+    ).toBe(false);
+  });
+
+  it("rejects oversized profile text and unbounded lists", () => {
+    expect(
+      adminProfilePatchSchema.safeParse({
+        initData: "",
+        id,
+        patch: { bio: "x".repeat(10_001) },
+      }).success,
+    ).toBe(false);
+    expect(
+      adminProfilePatchSchema.safeParse({
+        initData: "",
+        id,
+        patch: { languages: Array.from({ length: 51 }, () => "en") },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("keeps create, settings and reorder payloads bounded", () => {
+    expect(
+      adminCreateProfileSchema.safeParse({
+        initData: "",
+        profile: {
+          name: "Ann",
+          age: 25,
+          city_slug: "dubai",
+          languages: [],
+          interests: [],
+          short_intro: "",
+          bio: "",
+          height_cm: null,
+          availability: "available",
+          travel_available: true,
+          featured: false,
+          status: "draft",
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      adminSettingsInputSchema.safeParse({
+        initData: "",
+        values: { telegram: "x".repeat(16_385) },
+      }).success,
+    ).toBe(false);
+    expect(
+      adminReorderPhotosSchema.safeParse({
+        initData: "",
+        profileId: id,
+        orderedIds: Array.from({ length: 1_001 }, () => id),
+      }).success,
+    ).toBe(false);
+  });
+
+  it("requires UUID entity identifiers", () => {
+    expect(adminProfilePatchSchema.safeParse({ initData: "", id: "1", patch: {} }).success).toBe(
+      false,
+    );
+  });
+});

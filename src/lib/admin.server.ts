@@ -37,7 +37,21 @@ import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 export type AdminProfile = DBProfile & { photoCount: number; cover: string | null };
 export type { LeadStatus } from "@/server/db";
 
-const authInput = z.object({ initData: z.string() });
+export const ADMIN_INIT_DATA_MAX_LENGTH = 16_384;
+const ENTITY_ID = z.string().uuid();
+const PROFILE_LANGUAGES = z.array(z.string().max(64)).max(50);
+const PROFILE_INTERESTS = z.array(z.string().max(120)).max(50);
+const PROFILE_NAME = z.string().min(1).max(200);
+const PROFILE_CITY = z.string().max(64);
+const PROFILE_SHORT_INTRO = z.string().max(1_000);
+const PROFILE_BIO = z.string().max(10_000);
+
+// Keep every admin entry point behind the same practical boundary as the
+// Telegram verifier. This prevents oversized signed data from reaching the
+// validator/handler stack and makes the limit auditable in one place.
+export const adminAuthInput = z.object({
+  initData: z.string().max(ADMIN_INIT_DATA_MAX_LENGTH),
+});
 
 export type AdminDenyReason =
   "no_init_data" | "bad_signature" | "expired" | "not_admin" | "no_bot_token";
@@ -61,7 +75,7 @@ export type AdminAccess =
  * precise, non-secret reason. Never exposes BOT_TOKEN, hashes or raw initData.
  */
 export const checkAdmin = createServerFn({ method: "POST" })
-  .validator((d: unknown) => authInput.parse(d))
+  .validator((d: unknown) => adminAuthInput.parse(d))
   .handler(async ({ data }): Promise<AdminAccess> => {
     const dbReady = dbAvailable();
     const adminsConfigured = adminIds().length > 0;
@@ -101,7 +115,7 @@ export const checkAdmin = createServerFn({ method: "POST" })
   });
 
 export const adminListProfiles = createServerFn({ method: "POST" })
-  .validator((d: unknown) => authInput.parse(d))
+  .validator((d: unknown) => adminAuthInput.parse(d))
   .handler(async ({ data }): Promise<AdminProfile[]> => {
     requireAdmin(data.initData);
     const profiles = await listProfiles();
@@ -114,17 +128,16 @@ export const adminListProfiles = createServerFn({ method: "POST" })
     });
   });
 
-const patchSchema = z.object({
-  initData: z.string(),
-  id: z.string(),
+export const adminProfilePatchSchema = adminAuthInput.extend({
+  id: ENTITY_ID,
   patch: z.object({
-    name: z.string().min(1).optional(),
+    name: PROFILE_NAME.optional(),
     age: z.number().int().min(18).max(99).optional(),
-    city_slug: z.string().optional(),
-    languages: z.array(z.string()).optional(),
-    interests: z.array(z.string()).optional(),
-    short_intro: z.string().optional(),
-    bio: z.string().optional(),
+    city_slug: PROFILE_CITY.optional(),
+    languages: PROFILE_LANGUAGES.optional(),
+    interests: PROFILE_INTERESTS.optional(),
+    short_intro: PROFILE_SHORT_INTRO.optional(),
+    bio: PROFILE_BIO.optional(),
     height_cm: z.number().int().nullable().optional(),
     availability: z.enum(["available", "limited", "unavailable"]).optional(),
     travel_available: z.boolean().optional(),
@@ -135,7 +148,7 @@ const patchSchema = z.object({
 });
 
 export const adminUpdateProfile = createServerFn({ method: "POST" })
-  .validator((d: unknown) => patchSchema.parse(d))
+  .validator((d: unknown) => adminProfilePatchSchema.parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     await updateProfile(data.id, data.patch);
@@ -145,7 +158,7 @@ export const adminUpdateProfile = createServerFn({ method: "POST" })
   });
 
 export const adminDeleteProfile = createServerFn({ method: "POST" })
-  .validator((d: unknown) => z.object({ initData: z.string(), id: z.string() }).parse(d))
+  .validator((d: unknown) => adminAuthInput.extend({ id: ENTITY_ID }).parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     await deletePhotoFiles(await deleteProfile(data.id));
@@ -153,16 +166,20 @@ export const adminDeleteProfile = createServerFn({ method: "POST" })
   });
 
 export const adminGetSettings = createServerFn({ method: "POST" })
-  .validator((d: unknown) => authInput.parse(d))
+  .validator((d: unknown) => adminAuthInput.parse(d))
   .handler(async ({ data }): Promise<Record<string, string>> => {
     requireAdmin(data.initData);
     return await getSettings();
   });
 
+const settingValues = z
+  .record(z.string().max(128), z.string().max(16_384))
+  .refine((values) => Object.keys(values).length <= 400, "Слишком много настроек");
+
+export const adminSettingsInputSchema = adminAuthInput.extend({ values: settingValues });
+
 export const adminSetSettings = createServerFn({ method: "POST" })
-  .validator((d: unknown) =>
-    z.object({ initData: z.string(), values: z.record(z.string(), z.string()) }).parse(d),
-  )
+  .validator((d: unknown) => adminSettingsInputSchema.parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     for (const [k, v] of Object.entries(data.values)) {
@@ -176,9 +193,7 @@ export const adminSetSettings = createServerFn({ method: "POST" })
 
 export const adminSetTop = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    z
-      .object({ initData: z.string(), id: z.string(), days: z.number().int().min(0).max(90) })
-      .parse(d),
+    adminAuthInput.extend({ id: ENTITY_ID, days: z.number().int().min(0).max(90) }).parse(d),
   )
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
@@ -187,7 +202,7 @@ export const adminSetTop = createServerFn({ method: "POST" })
   });
 
 export const adminAnnounceProfile = createServerFn({ method: "POST" })
-  .validator((d: unknown) => z.object({ initData: z.string(), id: z.string() }).parse(d))
+  .validator((d: unknown) => adminAuthInput.extend({ id: ENTITY_ID }).parse(d))
   .handler(async ({ data }): Promise<{ ok: boolean }> => {
     requireAdmin(data.initData);
     return { ok: await announceProfile(data.id) };
@@ -204,7 +219,7 @@ export type AdminStats = {
 };
 
 export const adminStats = createServerFn({ method: "POST" })
-  .validator((d: unknown) => authInput.parse(d))
+  .validator((d: unknown) => adminAuthInput.parse(d))
   .handler(async ({ data }): Promise<AdminStats> => {
     requireAdmin(data.initData);
     if (!dbAvailable()) {
@@ -221,16 +236,15 @@ export const adminStats = createServerFn({ method: "POST" })
 
 // ---------- Create profile (manually, without the bot) ----------
 
-const createSchema = z.object({
-  initData: z.string(),
+export const adminCreateProfileSchema = adminAuthInput.extend({
   profile: z.object({
-    name: z.string().min(1),
+    name: PROFILE_NAME,
     age: z.number().int().min(18).max(99),
-    city_slug: z.string().min(1),
-    languages: z.array(z.string()).default([]),
-    interests: z.array(z.string()).default([]),
-    short_intro: z.string().default(""),
-    bio: z.string().default(""),
+    city_slug: PROFILE_CITY.min(1),
+    languages: PROFILE_LANGUAGES.default([]),
+    interests: PROFILE_INTERESTS.default([]),
+    short_intro: PROFILE_SHORT_INTRO.default(""),
+    bio: PROFILE_BIO.default(""),
     height_cm: z.number().int().nullable().default(null),
     availability: z.enum(["available", "limited", "unavailable"]).default("available"),
     travel_available: z.boolean().default(true),
@@ -240,7 +254,7 @@ const createSchema = z.object({
 });
 
 export const adminCreateProfile = createServerFn({ method: "POST" })
-  .validator((d: unknown) => createSchema.parse(d))
+  .validator((d: unknown) => adminCreateProfileSchema.parse(d))
   .handler(async ({ data }): Promise<{ id: string }> => {
     requireAdmin(data.initData);
     const id = await insertProfile(data.profile);
@@ -252,7 +266,7 @@ export const adminCreateProfile = createServerFn({ method: "POST" })
 export type AdminPhoto = { id: string; url: string; sort_order: number };
 
 export const adminListPhotos = createServerFn({ method: "POST" })
-  .validator((d: unknown) => z.object({ initData: z.string(), profileId: z.string() }).parse(d))
+  .validator((d: unknown) => adminAuthInput.extend({ profileId: ENTITY_ID }).parse(d))
   .handler(async ({ data }): Promise<AdminPhoto[]> => {
     requireAdmin(data.initData);
     const photos = await listPhotos(data.profileId);
@@ -263,12 +277,13 @@ export const adminAddPhotoUrl = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     z
       .object({
-        initData: z.string(),
-        profileId: z.string(),
+        initData: z.string().max(ADMIN_INIT_DATA_MAX_LENGTH),
+        profileId: ENTITY_ID,
         // Only https images: no javascript:/data: links and no mixed content.
         url: z
           .string()
           .trim()
+          .max(2_048)
           .url()
           .regex(/^https:\/\//i),
       })
@@ -281,7 +296,7 @@ export const adminAddPhotoUrl = createServerFn({ method: "POST" })
   });
 
 export const adminDeletePhoto = createServerFn({ method: "POST" })
-  .validator((d: unknown) => z.object({ initData: z.string(), photoId: z.string() }).parse(d))
+  .validator((d: unknown) => adminAuthInput.extend({ photoId: ENTITY_ID }).parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     const photo = await getPhotoById(data.photoId);
@@ -291,12 +306,13 @@ export const adminDeletePhoto = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+export const adminReorderPhotosSchema = adminAuthInput.extend({
+  profileId: ENTITY_ID,
+  orderedIds: z.array(ENTITY_ID).max(1_000),
+});
+
 export const adminReorderPhotos = createServerFn({ method: "POST" })
-  .validator((d: unknown) =>
-    z
-      .object({ initData: z.string(), profileId: z.string(), orderedIds: z.array(z.string()) })
-      .parse(d),
-  )
+  .validator((d: unknown) => adminReorderPhotosSchema.parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     await reorderPhotos(data.profileId, data.orderedIds);
@@ -308,7 +324,7 @@ export const adminReorderPhotos = createServerFn({ method: "POST" })
 export type AdminLead = DBLead;
 
 export const adminListLeads = createServerFn({ method: "POST" })
-  .validator((d: unknown) => authInput.parse(d))
+  .validator((d: unknown) => adminAuthInput.parse(d))
   .handler(async ({ data }): Promise<AdminLead[]> => {
     requireAdmin(data.initData);
     if (!dbAvailable()) return [];
@@ -319,8 +335,8 @@ export const adminSetLeadStatus = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     z
       .object({
-        initData: z.string(),
-        id: z.string(),
+        initData: z.string().max(ADMIN_INIT_DATA_MAX_LENGTH),
+        id: ENTITY_ID,
         status: z.enum(["new", "in_progress", "closed"]),
       })
       .parse(d),
@@ -332,7 +348,7 @@ export const adminSetLeadStatus = createServerFn({ method: "POST" })
   });
 
 export const adminDeleteLead = createServerFn({ method: "POST" })
-  .validator((d: unknown) => z.object({ initData: z.string(), id: z.string() }).parse(d))
+  .validator((d: unknown) => adminAuthInput.extend({ id: ENTITY_ID }).parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
     await deleteLead(data.id);
