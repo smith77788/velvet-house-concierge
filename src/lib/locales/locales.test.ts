@@ -84,8 +84,11 @@ describe("short CTA copy", () => {
       "cta.backShort",
       "cta.askPriceShort",
     ] as const) {
-      expect(dict[key].length).toBeLessThanOrEqual(20);
-      expect(dict[key].trim()).toBe(dict[key]);
+      const value = dict[key];
+      expect(value).toBeDefined();
+      if (value === undefined) throw new Error(`Missing translation: ${key}`);
+      expect(value.length).toBeLessThanOrEqual(20);
+      expect(value.trim()).toBe(value);
     }
   });
 });

@@ -18,9 +18,10 @@ import { applyBrand, type SiteContent } from "./site-content";
 // Hooks and helpers only; the provider component lives in i18n-provider.tsx
 // so React Fast Refresh can hot-swap it.
 
-// Every LocaleCode must have a dictionary (Record enforces it at compile time).
-// Partial dictionaries fall back via LOCALE_REGISTRY[code].fallback, then to RU.
-const DICTS: Record<LocaleCode, Record<DictKey, string>> = { ru, en, ar };
+// Locale dictionaries may be intentionally partial: missing copy falls back via
+// LOCALE_REGISTRY[code].fallback, then to Russian.
+type Dictionary = Partial<Record<DictKey, string>>;
+const DICTS: Record<LocaleCode, Dictionary> = { ru, en, ar };
 
 /** Values accepted by the locale formatters. Date-only strings stay on UTC
  * noon so a user's time zone cannot move them to the previous day. */

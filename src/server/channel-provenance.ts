@@ -26,10 +26,16 @@ export type ChannelSourceMessage = {
   } | null;
 };
 
-function channelOrigin(m: ChannelSourceMessage) {
+type ChannelOrigin = {
+  type: "channel";
+  chat: { id: number; title?: string; username?: string };
+  message_id: number;
+};
+
+function channelOrigin(m: ChannelSourceMessage): ChannelOrigin | null {
   const origin = m.forward_origin;
   return origin?.type === "channel" && origin.chat && typeof origin.message_id === "number"
-    ? origin
+    ? { type: "channel", chat: origin.chat, message_id: origin.message_id }
     : null;
 }
 
@@ -37,15 +43,20 @@ function channelOrigin(m: ChannelSourceMessage) {
 export function channelSourceProvenance(
   messages: readonly ChannelSourceMessage[],
 ): ChannelSourceProvenance | null {
-  const origins = messages.map(channelOrigin).filter((origin) => origin !== null);
+  const origins = messages
+    .map(channelOrigin)
+    .filter((origin): origin is ChannelOrigin => origin !== null);
   if (!origins.length) return null;
 
   const first = origins[0];
+  if (!first) return null;
   const messageIds = [...new Set(origins.map((origin) => origin.message_id))].sort((a, b) => a - b);
+  const primaryMessageId = messageIds[0];
+  if (primaryMessageId === undefined) return null;
   return {
     chatId: first.chat.id,
     messageIds,
-    primaryMessageId: messageIds[0],
+    primaryMessageId,
     albumId: messages.find((m) => m.media_group_id)?.media_group_id ?? null,
     title: first.chat.title ?? null,
     username: first.chat.username ?? null,
@@ -74,10 +85,12 @@ export function updateChannelSource(
   const messageIds = [...new Set([...current.messageIds, ...incoming.messageIds])].sort(
     (a, b) => a - b,
   );
+  const primaryMessageId = messageIds[0];
+  if (primaryMessageId === undefined) return current;
   return {
     ...current,
     messageIds,
-    primaryMessageId: messageIds[0],
+    primaryMessageId,
     title: incoming.title ?? current.title,
     username: incoming.username ?? current.username,
   };
