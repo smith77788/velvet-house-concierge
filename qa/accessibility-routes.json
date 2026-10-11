@@ -1,0 +1,16 @@
+{
+  "routes": [
+    "/",
+    "/profiles",
+    "/cities",
+    "/services",
+    "/about",
+    "/faq",
+    "/contact"
+  ],
+  "mobileViewports": [
+    { "name": "mobile-360", "width": 360, "height": 800 },
+    { "name": "mobile-390", "width": 390, "height": 844 }
+  ],
+  "rtlLang": "ar"
+}
