@@ -1,12 +1,13 @@
 import { Flag } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { fetchBotUsername } from "@/lib/catalog.server";
 import { useI18n } from "@/lib/i18n";
 import { haptic, isTelegram, tg } from "@/lib/telegram";
 
-// Links into the bot for paid self-placement (src/bot/listings.ts): a report
-// button on every profile and a "place your profile" entry for models and
-// agencies. Both open the bot with a deep link; nothing is sent from the page.
+// Paid self-placement entry points (src/bot/listings.ts): a report button on
+// every profile, which opens the bot with a deep link, and a footer link to the
+// /partners page for models and agencies.
 
 const TEXT = {
   ru: { report: "Пожаловаться на анкету", join: "Разместить анкету" },
@@ -53,10 +54,9 @@ export function ReportButton({ id }: { id: string }) {
 
 export function JoinLink({ className = "" }: { className?: string }) {
   const text = useText();
-  const open = useBotLink();
   return (
-    <button type="button" onClick={() => open("join")} className={className}>
+    <Link to="/partners" onClick={() => haptic.tap()} className={className}>
       {text.join}
-    </button>
+    </Link>
   );
 }
