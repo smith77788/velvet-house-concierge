@@ -125,8 +125,13 @@ export async function getAnalytics(days: number): Promise<Analytics> {
   if (!dbAvailable()) return EMPTY_ANALYTICS(days);
   await ensureAnalyticsSchema();
   const s = sql();
-  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
   const tz = "Europe/Moscow";
+  // The period is `days` whole calendar days ending today (Moscow), the same
+  // days the daily chart shows. A rolling "now minus N×24h" window would cut
+  // the first day short and make the totals disagree with the chart.
+  const [{ since }] = await s<{ since: Date }[]>`
+    SELECT (((now() AT TIME ZONE ${tz})::date - (${days}::int - 1))::timestamp
+      AT TIME ZONE ${tz}) AS since`;
 
   const [totals] = await s<
     { visits: number; profile_visits: number; price_visits: number; web: number; tg: number }[]
