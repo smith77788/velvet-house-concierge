@@ -101,9 +101,12 @@ export function getInitData(): string {
   const fromSdk = tg()?.initData;
   if (fromSdk) return fromSdk;
   try {
-    const hash = window.location.hash.replace(/^#/, "");
-    if (hash) {
-      const v = new URLSearchParams(hash).get("tgWebAppData");
+    // Telegram normally uses the hash, while some direct-link and embedded
+    // clients expose the same launch payload in the query string. Preserve
+    // the raw signed value from either location until the SDK is ready.
+    for (const source of [window.location.hash, window.location.search]) {
+      const params = source.replace(/^[#?]/, "");
+      const v = params ? new URLSearchParams(params).get("tgWebAppData") : null;
       if (v) return v;
     }
   } catch {
@@ -111,9 +114,15 @@ export function getInitData(): string {
   }
   try {
     const raw = window.sessionStorage.getItem("__telegram__initParams");
-    if (raw) {
-      const v = (JSON.parse(raw) as Record<string, unknown>)?.tgWebAppData;
-      if (typeof v === "string" && v) return v;
+    if (raw && raw.length <= 32_768) {
+      try {
+        const parsed = JSON.parse(raw) as Record<string, unknown> | string;
+        const v = typeof parsed === "string" ? parsed : parsed?.tgWebAppData;
+        if (typeof v === "string" && v) return v;
+      } catch {
+        const v = new URLSearchParams(raw.replace(/^[#?]/, "")).get("tgWebAppData");
+        if (v) return v;
+      }
     }
   } catch {
     /* ignore */
@@ -152,7 +161,9 @@ export function launchContext(): "no_sdk" | "browser" | "telegram" {
 /** True when running inside the real Telegram client (not a plain browser). */
 export function isTelegram(): boolean {
   const w = tg();
-  return !!w && typeof w.initData === "string" && w.platform !== "unknown";
+  // A browser can have the SDK loaded without Telegram launch data. Such a
+  // page cannot authenticate server actions or create a user-bound invoice.
+  return !!w && typeof w.initData === "string" && w.initData.length > 0 && w.platform !== "unknown";
 }
 
 // Brand ground tone: matches the page so the Telegram header never flashes light.
@@ -255,7 +266,10 @@ export function useBackButton(onClick: () => void) {
   useEffect(() => {
     const w = tg();
     if (!w) return;
-    const handler = () => cbRef.current();
+    const handler = () => {
+      haptic.tap();
+      cbRef.current();
+    };
     w.BackButton.onClick(handler);
     w.BackButton.show();
     return () => {
@@ -280,6 +294,43 @@ export type InquiryPayload = {
   locale: string;
 };
 
+const TELEGRAM_SEND_DATA_LIMIT = 4096;
+
+function utf8Bytes(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+/** Serialize sendData without exceeding Telegram's byte (not character) cap. */
+export function serializeInquiry(payload: InquiryPayload): string | null {
+  const encode = (value: InquiryPayload) => JSON.stringify(value);
+  const fits = (value: InquiryPayload) => {
+    const json = encode(value);
+    return utf8Bytes(json) <= TELEGRAM_SEND_DATA_LIMIT ? json : null;
+  };
+
+  const full = fits(payload);
+  if (full) return full;
+
+  // Notes are the only large free-form field. Trim by Unicode code points so
+  // an emoji is never split in half, while retaining as much of the message
+  // as Telegram's 4096-byte limit allows.
+  const notes = Array.from(payload.notes ?? "");
+  let low = 0;
+  let high = notes.length;
+  let best: string | null = null;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate = fits({ ...payload, notes: notes.slice(0, mid).join("") });
+    if (candidate) {
+      best = candidate;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return best;
+}
+
 /**
  * Send an inquiry to the bot. Uses Telegram WebApp.sendData, which delivers a
  * service message to the bot and closes the Mini App. sendData only works when
@@ -290,10 +341,9 @@ export function sendInquiry(payload: InquiryPayload): boolean {
   const w = tg();
   if (!w || typeof w.sendData !== "function") return false;
   try {
-    const json = JSON.stringify(payload);
-    // sendData is capped at 4096 bytes; trim notes defensively.
-    const safe = json.length > 4096 ? JSON.stringify({ ...payload, notes: "" }) : json;
-    w.sendData(safe);
+    const json = serializeInquiry(payload);
+    if (!json) return false;
+    w.sendData(json);
     return true;
   } catch {
     return false;

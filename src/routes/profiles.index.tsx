@@ -10,6 +10,12 @@ import { useI18n } from "@/lib/i18n";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { haptic } from "@/lib/telegram";
 import { useFavorites } from "@/lib/favorites";
+import {
+  hasRecommendationSignals,
+  rankProfiles,
+  type RecommendationContext,
+} from "@/lib/recommendations";
+import { useMemberProfile } from "@/lib/useMemberProfile";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
@@ -58,6 +64,7 @@ function ProfilesPage() {
   const [availability, setAvailability] = useState("all");
   const [travel, setTravel] = useState(false);
   const [favOnly, setFavOnly] = useState(false);
+  const [sortMode, setSortMode] = useState<"catalog" | "recommended">("catalog");
   const favorites = useFavorites();
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -70,11 +77,48 @@ function ProfilesPage() {
     });
   };
 
-  const { profiles: all, isLoading } = useCatalog();
+  const { profiles: all, isLoading, isError, refetch } = useCatalog();
+  const member = useMemberProfile();
+  const signedMember = member.data?.signedIn ? member.data : undefined;
+  const favoriteProfiles = useMemo(
+    () =>
+      all.filter((profile) =>
+        [...favorites.ids, ...(signedMember?.client.favorites ?? [])].includes(profile.id),
+      ),
+    [all, favorites.ids, signedMember?.client.favorites],
+  );
+  const recommendationContext = useMemo<RecommendationContext>(
+    () => ({
+      city: signedMember?.client.city,
+      locale: signedMember?.client.locale ?? locale,
+      about: signedMember?.client.about,
+      favoriteProfiles,
+      history: signedMember?.leads.map((lead) => ({
+        profileName: lead.profile_name,
+        city: lead.city,
+      })),
+    }),
+    [favoriteProfiles, locale, signedMember?.client, signedMember?.leads],
+  );
+  const canRecommend = hasRecommendationSignals(recommendationContext);
   const profiles = useMemo(() => {
     const list = filterProfiles(all, { search, city, language, availability, travel });
-    return favOnly ? list.filter((p) => favorites.ids.includes(p.id)) : list;
-  }, [all, search, city, language, availability, travel, favOnly, favorites.ids]);
+    const visible = favOnly ? list.filter((p) => favorites.ids.includes(p.id)) : list;
+    if (!canRecommend || sortMode !== "recommended") return visible;
+    return rankProfiles(visible, recommendationContext).map((item) => item.profile);
+  }, [
+    all,
+    search,
+    city,
+    language,
+    availability,
+    travel,
+    favOnly,
+    favorites.ids,
+    canRecommend,
+    sortMode,
+    recommendationContext,
+  ]);
 
   const reset = () => {
     haptic.select();
@@ -120,8 +164,7 @@ function ProfilesPage() {
   if (travel)
     chips.push({ key: "travel", label: t("common.travels"), clear: () => setTravel(false) });
 
-  if (favOnly)
-    chips.push({ key: "fav", label: t("fav.filter"), clear: () => setFavOnly(false) });
+  if (favOnly) chips.push({ key: "fav", label: t("fav.filter"), clear: () => setFavOnly(false) });
 
   const activeFilters = chips.length;
   const hasAnyCriteria = activeFilters > 0 || search.trim() !== "";
@@ -258,7 +301,11 @@ function ProfilesPage() {
               }}
               className="chip [--chip-h:2.25rem] gap-1.5"
             >
-              <Heart className="w-3.5 h-3.5 fill-brand text-brand" strokeWidth={1.4} aria-hidden="true" />
+              <Heart
+                className="w-3.5 h-3.5 fill-brand text-brand"
+                strokeWidth={1.4}
+                aria-hidden="true"
+              />
               {t("fav.filter")}
               <span className="tabular-nums text-ink-muted">{favorites.ids.length}</span>
             </button>
@@ -294,6 +341,43 @@ function ProfilesPage() {
           )}
         </div>
 
+        {canRecommend && (
+          <div
+            className="mb-6 flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label={t("catalog.sort.label")}
+          >
+            <span className="meta text-ink-muted me-1">{t("catalog.sort.label")}</span>
+            <button
+              type="button"
+              aria-pressed={sortMode === "recommended"}
+              onClick={() => {
+                haptic.select();
+                setSortMode("recommended");
+              }}
+              className="chip [--chip-h:2.5rem]"
+            >
+              {t("catalog.sort.recommended")}
+            </button>
+            <button
+              type="button"
+              aria-pressed={sortMode === "catalog"}
+              onClick={() => {
+                haptic.select();
+                setSortMode("catalog");
+              }}
+              className="chip [--chip-h:2.5rem]"
+            >
+              {t("catalog.sort.catalog")}
+            </button>
+          </div>
+        )}
+        {canRecommend && sortMode === "recommended" && (
+          <p className="mb-8 max-w-2xl text-[13px] leading-relaxed text-ink-muted">
+            {t("catalog.sort.note")}
+          </p>
+        )}
+
         {loading ? (
           <div
             className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14"
@@ -302,6 +386,24 @@ function ProfilesPage() {
             {Array.from({ length: 8 }).map((_, i) => (
               <ProfileCardSkeleton key={i} />
             ))}
+          </div>
+        ) : isError && all.length === 0 ? (
+          <div className="py-16 md:py-24 border-y border-line text-center" role="alert">
+            <p className="meta text-ink-muted">{t("error.eyebrow")}</p>
+            <h2 className="display-sm text-ink mt-3">{t("error.title")}</h2>
+            <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
+              {t("error.desc")}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                void refetch();
+              }}
+              className="btn-primary mt-8"
+            >
+              {t("error.retry")}
+            </button>
           </div>
         ) : profiles.length === 0 ? (
           <div className="py-16 md:py-24 border-y border-line text-center">
@@ -347,7 +449,9 @@ function ProfilesPage() {
             </span>
             <span className="mt-1 block text-[13px] text-ink-muted">{t("premium.cta")}</span>
           </span>
-          <span aria-hidden="true" className="text-ink-muted rtl:rotate-180">→</span>
+          <span aria-hidden="true" className="text-ink-muted rtl:rotate-180">
+            →
+          </span>
         </Link>
 
         <p className="mt-14 max-w-xl text-[12px] leading-relaxed text-ink-muted">

@@ -7,6 +7,8 @@ describe("retentionDays", () => {
     expect(retentionDays("")).toBe(180);
     expect(retentionDays("30")).toBe(30);
     expect(retentionDays("0")).toBe(0);
-    expect(retentionDays("abc")).toBe(0);
+    expect(retentionDays("abc")).toBe(180);
+    expect(retentionDays("-1")).toBe(180);
+    expect(retentionDays("30.5")).toBe(180);
   });
 });

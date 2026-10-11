@@ -158,7 +158,11 @@ export function ProfileGallery({
               aria-label={t("profile.prev")}
               className="hidden md:grid absolute start-4 top-1/2 -translate-y-1/2 w-11 h-11 place-items-center rounded-full bg-paper/90 backdrop-blur-sm text-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-0! transition-opacity duration-500"
             >
-              <ChevronLeft className="w-5 h-5 rtl:rotate-180" strokeWidth={1.25} aria-hidden="true" />
+              <ChevronLeft
+                className="w-5 h-5 rtl:rotate-180"
+                strokeWidth={1.25}
+                aria-hidden="true"
+              />
             </button>
             <button
               type="button"
@@ -167,7 +171,11 @@ export function ProfileGallery({
               aria-label={t("profile.next")}
               className="hidden md:grid absolute end-4 top-1/2 -translate-y-1/2 w-11 h-11 place-items-center rounded-full bg-paper/90 backdrop-blur-sm text-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-0! transition-opacity duration-500"
             >
-              <ChevronRight className="w-5 h-5 rtl:rotate-180" strokeWidth={1.25} aria-hidden="true" />
+              <ChevronRight
+                className="w-5 h-5 rtl:rotate-180"
+                strokeWidth={1.25}
+                aria-hidden="true"
+              />
             </button>
           </>
         )}
@@ -201,7 +209,9 @@ export function ProfileGallery({
               aria-label={slideLabel(i)}
               aria-current={i === index ? "true" : undefined}
               className={`relative shrink-0 w-16 aspect-[4/5] overflow-hidden bg-paper-2 transition-opacity duration-500 ${
-                i === index ? "opacity-100 ring-1 ring-ink ring-offset-2 ring-offset-paper" : "opacity-55 hover:opacity-100"
+                i === index
+                  ? "opacity-100 ring-1 ring-ink ring-offset-2 ring-offset-paper"
+                  : "opacity-55 hover:opacity-100"
               }`}
             >
               <img

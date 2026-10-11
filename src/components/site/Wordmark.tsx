@@ -1,7 +1,7 @@
 import { useI18n } from "@/lib/i18n";
 
 /**
- * The brand wordmark. A single word (RASPUTIN) is set in light, widely spaced
+ * The brand wordmark. A single-word brand is set in light, widely spaced
  * capitals, like the house signage; a multi-word name keeps the editorial form
  * (first word upright, the rest in light italic). Owner-editable.
  */
