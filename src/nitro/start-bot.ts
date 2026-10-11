@@ -13,10 +13,12 @@ import { definePlugin } from "nitro";
 import { startBot } from "../bot";
 import { registerShutdown } from "../server/shutdown";
 import { registerProcessErrorHandlers } from "../server/alerts";
+import { startBackups } from "../server/backup";
 
 export default definePlugin(() => {
   registerShutdown();
   registerProcessErrorHandlers();
+  startBackups();
   console.log("[boot] nitro plugin — initializing Telegram bot…");
   try {
     startBot();

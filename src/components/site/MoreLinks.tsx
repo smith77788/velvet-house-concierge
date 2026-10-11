@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Wordmark } from "./Wordmark";
+import { JoinLink } from "./PartnerLinks";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { CITIES } from "@/lib/cities";
@@ -77,6 +78,9 @@ export function MoreLinks() {
                   </Link>
                 </li>
               ))}
+              <li>
+                <JoinLink className={linkCls} />
+              </li>
             </FooterCol>
             <FooterCol
               title={t("nav.cities")}

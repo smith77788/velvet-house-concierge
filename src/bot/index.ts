@@ -4,6 +4,8 @@ import { registerProfileIntake } from "./intake";
 import { registerClub } from "./club";
 import { registerReviews } from "./reviews";
 import { CLUB_PRICE_KEYS } from "@/server/club";
+import { registerListings } from "./listings";
+import { LISTING_PRICE_KEYS } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { adminIds } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
@@ -169,6 +171,11 @@ export function startBot(): void {
     await next();
   });
 
+  // Paid self-placement by models and agencies. First, so its deep links
+  // (?start=join / c_ / r_) and form answers win over the generic handlers;
+  // everything else passes through.
+  registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+
   bot.command("start", async (ctx) => {
     const admin = isAdmin(ctx.from?.id);
     const text = [
@@ -303,6 +310,7 @@ export function startBot(): void {
         `source_channel: ${esc(s.source_channel || "— (любой источник)")}`,
         `info_channel: ${esc(s.info_channel || "— (не публиковать)")}`,
         ...CLUB_PRICE_KEYS.map((k) => `${k}: ${esc(s[k] || "— (по умолчанию)")}`),
+        ...LISTING_PRICE_KEYS.map((k) => `${k}: ${esc(s[k] || "— (по умолчанию)")}`),
         "",
         "Изменить: /set &lt;ключ&gt; &lt;значение&gt;",
         "Напр.: /set auto_publish 0 · /set source_channel @mychannel",
@@ -329,6 +337,7 @@ export function startBot(): void {
       "source_channel",
       "info_channel",
       ...CLUB_PRICE_KEYS,
+      ...LISTING_PRICE_KEYS,
     ];
     if (!allowed.includes(key))
       return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
@@ -454,6 +463,8 @@ async function setCommandMenu(b: Bot): Promise<void> {
     await b.api.setMyCommands([
       { command: "start", description: `Открыть ${BRAND.name}` },
       { command: "premium", description: "Закрытый каталог" },
+      { command: "join", description: "Разместить анкету (модели и агентства)" },
+      { command: "my", description: "Мои анкеты" },
       { command: "paysupport", description: "Поддержка по оплате" },
     ]);
   } catch (e) {
@@ -466,6 +477,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
           { command: "menu", description: "Админ-меню" },
           { command: "start", description: `Открыть ${BRAND.name}` },
           { command: "premium", description: "Закрытый каталог: оплаты" },
+          { command: "listings", description: "Размещение анкет: модерация и оплаты" },
         ],
         { scope: { type: "chat", chat_id: id } },
       )
