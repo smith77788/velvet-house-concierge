@@ -26,6 +26,12 @@ export type DBProfile = {
   source_message_id: number | null;
   /** Telegram channel the profile was forwarded from (re-forward = update). */
   source_chat_id: number | null;
+  /** When the profile was last raised to the top (newest raise is listed first). */
+  top_at: string | null;
+  /** The profile stays in the top until this moment. */
+  top_until: string | null;
+  /** Post in the info channel announcing this profile (posted once). */
+  channel_message_id: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -81,6 +87,14 @@ export function sql() {
     });
   }
   return _sql;
+}
+
+/** Close the connection pool (on shutdown), letting running queries finish. */
+export async function closeDb(): Promise<void> {
+  const s = _sql;
+  _sql = null;
+  _schemaReady = null;
+  if (s) await s.end({ timeout: 5 });
 }
 
 /** Create tables if missing. Safe to call repeatedly; runs once per process. */
@@ -147,10 +161,15 @@ export function ensureSchema(): Promise<void> {
       `;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_chat_id BIGINT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS private BOOLEAN NOT NULL DEFAULT false`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_at TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_until TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS channel_message_id BIGINT`;
       await s`CREATE INDEX IF NOT EXISTS idx_photos_profile ON photos(profile_id)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_status ON profiles(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at DESC)`;
+      // Re-forwarding a channel post looks the profile up by its source post.
+      await s`CREATE INDEX IF NOT EXISTS idx_profiles_source ON profiles(source_chat_id, source_message_id)`;
     })().catch((e) => {
       _schemaReady = null;
       throw e;
@@ -169,7 +188,9 @@ export async function listProfiles(opts: { onlyPublished?: boolean } = {}): Prom
   const rows = opts.onlyPublished
     ? await s<DBProfile[]>`
         SELECT * FROM profiles WHERE status = 'published' AND NOT private
-        ORDER BY featured DESC, created_at DESC`
+        ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
+                 CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
+                 featured DESC, created_at DESC`
     : await s<DBProfile[]>`SELECT * FROM profiles ORDER BY created_at DESC`;
   return rows;
 }
@@ -180,7 +201,9 @@ export async function listPrivateProfiles(): Promise<DBProfile[]> {
   await ensureSchema();
   return await s<DBProfile[]>`
     SELECT * FROM profiles WHERE status = 'published' AND private
-    ORDER BY featured DESC, created_at DESC`;
+    ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
+             CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
+             featured DESC, created_at DESC`;
 }
 
 /** Whether a stored photo file belongs to a closed-catalogue profile. */
@@ -266,6 +289,30 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
   const cols = Object.keys(patch).filter((k) => (EDITABLE as readonly string[]).includes(k));
   if (cols.length === 0) return;
   await s`UPDATE profiles SET ${s(patch as Record<string, unknown>, ...cols)}, updated_at = now() WHERE id = ${id}`;
+}
+
+/**
+ * Raise a profile to the top for `days` (it becomes the first one listed), or
+ * take it out of the top with `days = 0`.
+ */
+export async function setProfileTop(id: string, days: number): Promise<void> {
+  const s = sql();
+  await ensureSchema();
+  if (days > 0) {
+    await s`
+      UPDATE profiles
+      SET top_at = now(), top_until = now() + ${days}::float8 * interval '1 day', updated_at = now()
+      WHERE id = ${id}`;
+  } else {
+    await s`UPDATE profiles SET top_at = NULL, top_until = NULL, updated_at = now() WHERE id = ${id}`;
+  }
+}
+
+/** Remember the channel post announcing a profile, so it is never posted twice. */
+export async function setChannelMessage(id: string, messageId: number): Promise<void> {
+  const s = sql();
+  await ensureSchema();
+  await s`UPDATE profiles SET channel_message_id = ${messageId} WHERE id = ${id}`;
 }
 
 /** A profile previously imported from this channel post, if any. */
@@ -370,11 +417,32 @@ export async function appendPhoto(profileId: string, fileName: string): Promise<
 
 // ---------- Settings ----------
 
+// Every page render reads the settings (contacts, texts) more than once. They
+// change only through setSetting() in this same process, so a short in-memory
+// copy is safe: it is dropped on every write and expires on its own anyway.
+// Held on globalThis because the bot and the pages load separate copies of
+// this module, and an edit in the bot must reach the site at once.
+const SETTINGS_TTL_MS = 30_000;
+type SettingsCache = { at: number; value: Promise<Record<string, string>> } | null;
+const cacheHolder = globalThis as typeof globalThis & { __velvetHouseSettings?: SettingsCache };
+
 export async function getSettings(): Promise<Record<string, string>> {
+  const cached = cacheHolder.__velvetHouseSettings;
+  if (cached && Date.now() - cached.at < SETTINGS_TTL_MS) {
+    return { ...(await cached.value) };
+  }
   const s = sql();
-  await ensureSchema();
-  const rows = await s<{ key: string; value: string }[]>`SELECT key, value FROM settings`;
-  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const value = (async () => {
+    await ensureSchema();
+    const rows = await s<{ key: string; value: string }[]>`SELECT key, value FROM settings`;
+    return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  })();
+  const entry = { at: Date.now(), value };
+  cacheHolder.__velvetHouseSettings = entry;
+  value.catch(() => {
+    if (cacheHolder.__velvetHouseSettings === entry) cacheHolder.__velvetHouseSettings = null;
+  });
+  return { ...(await value) };
 }
 
 export async function setSetting(key: string, value: string): Promise<void> {
@@ -383,6 +451,7 @@ export async function setSetting(key: string, value: string): Promise<void> {
   await s`
     INSERT INTO settings ${s({ key, value })}
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+  cacheHolder.__velvetHouseSettings = null;
 }
 
 // ---------- Leads (inquiries) ----------

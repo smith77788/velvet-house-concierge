@@ -241,6 +241,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "home.how.eyebrow": "Process",
 
   "profile.photoSoon": "Photo coming soon",
+  "profile.top": "Top",
+  "contact.channel": "Our channel",
   "profile.breadcrumbs": "Breadcrumb",
   "footer.explore": "Explore",
   "footer.house": "The house",
@@ -290,6 +292,16 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.onlyTelegram":
     "Access is paid in the app inside Telegram: open the bot and tap the app button.",
   "premium.cta": "Top models, media personalities and bloggers. Access after payment.",
+  "premium.access": "Your access",
+  "premium.until": "until",
+  "premium.allCities": "All cities",
+  "premium.oneCity": "One city",
+  "premium.chooseScope": "What to unlock",
+  "premium.chooseCity": "Choose a city",
+  "premium.allCities.note": "Every private profile in every city",
+  "premium.oneCity.note": "Private profiles of the chosen city only",
+  "premium.lockedIn": "Locked",
+  "premium.profilesShort": "prof.",
   "premium.badge": "Private catalogue",
   "premium.terms":
     "18+ only. Payment unlocks viewing of private catalogue profiles for the chosen period and is not payment for meetings or any services of the models. Meeting terms are agreed with the concierge separately. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",

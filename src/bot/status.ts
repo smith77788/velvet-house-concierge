@@ -39,7 +39,7 @@ const state: BotStatus = (g.__velvetHouseBotStatus ??= {
 const SECRET_KEYS = ["BOT_TOKEN", "DATABASE_URL"] as const;
 
 /** Strip any secret env values that might appear inside an error message. */
-function redact(message: string): string {
+export function redact(message: string): string {
   let out = message;
   for (const key of SECRET_KEYS) {
     const value = process.env[key];
