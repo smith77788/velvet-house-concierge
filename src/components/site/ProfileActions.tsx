@@ -5,6 +5,7 @@ import { useFavorites } from "@/lib/favorites";
 import { fetchBotUsername } from "@/lib/catalog.server";
 import { useI18n } from "@/lib/i18n";
 import { haptic, isTelegram, tg } from "@/lib/telegram";
+import { track } from "@/lib/track";
 
 /** Heart toggle that saves a profile to the guest's favourites. */
 export function FavoriteButton({
@@ -34,6 +35,7 @@ export function FavoriteButton({
         e.preventDefault();
         e.stopPropagation();
         haptic.select();
+        if (!on) track("favorite", { profileId: id });
         toggle(id);
       }}
       className={`grid place-items-center transition-colors ${shape} ${className}`}
@@ -61,6 +63,7 @@ export function ShareButton({ id, name }: { id: string; name: string }) {
 
   const share = async () => {
     haptic.tap();
+    track("share", { profileId: id });
     const webUrl = `${window.location.origin}/profiles/${id}`;
     const w = tg();
     if (isTelegram() && w) {

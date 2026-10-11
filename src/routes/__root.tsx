@@ -207,6 +207,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 // <html lang/dir> follow the URL language, so the server already sends the
 // right direction (RTL for Arabic) and search engines see the right language.
+
+const TELEGRAM_SDK = "https://telegram.org/js/telegram-web-app.js";
+// Telegram opens the app with tgWebApp* launch params in the URL; on a reload
+// the SDK has saved them to sessionStorage; mobile clients inject a proxy; Web
+// Telegram embeds the app in a frame.
+const TELEGRAM_SDK_LOADER = `(function(){var s="${TELEGRAM_SDK}",t=/tgWebApp/.test(location.hash+location.search)||!!window.TelegramWebviewProxy||window.parent!==window;if(!t)try{t=!!sessionStorage.getItem("__telegram__initParams")}catch(e){}if(t){document.write('<script src="'+s+'"><\\/script>')}else{var e=document.createElement("script");e.src=s;e.async=true;document.head.appendChild(e)}})()`;
+
 function RootShell({ children }: { children: React.ReactNode }) {
   const meta = LOCALE_REGISTRY[useUrlLocale()];
   return (
@@ -215,8 +222,11 @@ function RootShell({ children }: { children: React.ReactNode }) {
         {/* Telegram SDK: rendered once in the shell, not via route `scripts`. The
             router re-injects route scripts on every client-side navigation, which
             re-ran the SDK and replaced window.Telegram.WebApp — dropping the
-            BackButton/MainButton handlers registered by the page. */}
-        <script src="https://telegram.org/js/telegram-web-app.js" />
+            BackButton/MainButton handlers registered by the page.
+            Inside Telegram it loads blocking, as before, so pages can rely on
+            window.Telegram at once. In a plain browser it loads async: a slow or
+            blocked telegram.org must never hold the page on a blank screen. */}
+        <script dangerouslySetInnerHTML={{ __html: TELEGRAM_SDK_LOADER }} />
         {/* The site address the server used for canonical links; the client reuses it. */}
         <script
           dangerouslySetInnerHTML={{
@@ -224,6 +234,11 @@ function RootShell({ children }: { children: React.ReactNode }) {
           }}
         />
         <HeadContent />
+        {/* Scroll reveals are server-rendered hidden (opacity 0) and faded in by
+            JS. Without JS they would stay invisible, so show them as-is. */}
+        <noscript>
+          <style>{`[style*="opacity:0"]{opacity:1!important;transform:none!important}`}</style>
+        </noscript>
       </head>
       <body className="bg-paper text-ink">
         {children}

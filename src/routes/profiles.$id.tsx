@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from "@/lib/site";
 import { CRUMB, SEO_COPY } from "@/lib/locales/seo";
 import { photoSrc } from "@/lib/image";
+import { track } from "@/lib/track";
 
 const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
@@ -108,6 +109,7 @@ function ProfileDetail() {
   const askPrice = async () => {
     if (!profile || asking) return;
     haptic.tap();
+    track("price_click", { profileId: profile.id, citySlug: profile.citySlug });
     const initData = isTelegram() ? getInitData() : "";
     if (initData) {
       setAsking(true);
@@ -139,6 +141,17 @@ function ProfileDetail() {
     else nav({ to: "/book/$profileId", params: { profileId: profile.id } });
   };
   const canAskPrice = hasChat || tgClient === true;
+
+  const viewedId = profile?.id;
+  const viewedCity = profile?.citySlug;
+  useEffect(() => {
+    if (viewedId)
+      track("profile_view", {
+        profileId: viewedId,
+        citySlug: viewedCity,
+        onceKey: `v:${viewedId}`,
+      });
+  }, [viewedId, viewedCity]);
 
   useBackButton(() => nav({ to: profile?.closed ? "/premium" : "/profiles" }));
   useMainButton(
@@ -247,8 +260,10 @@ function ProfileDetail() {
           </nav>
 
           <div className="lg:grid lg:grid-cols-12 lg:gap-x-12 xl:gap-x-20 lg:items-start">
-            {/* Gallery — full-bleed on phones */}
-            <div className="-mx-5 md:mx-0 lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] animate-fade-in">
+            {/* Gallery — full-bleed on phones. On desktop it stays in view while
+                the details scroll, so it is capped to fit the screen height
+                (4:5 photo + thumbnail row ≈ 6rem). */}
+            <div className="-mx-5 md:mx-0 lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] lg:max-w-[calc((100svh-var(--topbar-h)-9rem)*0.8)] animate-fade-in">
               <ProfileGallery
                 images={images}
                 name={profile.name}

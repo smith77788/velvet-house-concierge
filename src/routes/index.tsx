@@ -55,8 +55,9 @@ function HomePage() {
       {/* Hero                                                                */}
       {/* ------------------------------------------------------------------ */}
       <section className="container-page pt-8 md:pt-16 lg:pt-20 pb-16 md:pb-24">
-        <div className="grid md:grid-cols-12 gap-x-10 gap-y-12 items-end">
-          <div className="md:col-span-7 lg:col-span-8">
+        <div className="grid lg:grid-cols-12 gap-x-10 gap-y-12 items-end">
+          {/* @container: the headline sizes itself to this column (see display-xl). */}
+          <div className="@container lg:col-span-8">
             <p className="meta text-ink-muted animate-fade-up">{t("home.eyebrow")}</p>
             <h1 className="mt-6 md:mt-8 display-xl text-ink animate-fade-up delay-1">
               {t("home.h1a")}{" "}
@@ -80,8 +81,8 @@ function HomePage() {
             </div>
           </div>
 
-          {/* Cover portrait (desktop / tablet) */}
-          <div className="hidden md:block md:col-span-5 lg:col-span-4 animate-fade-in delay-3">
+          {/* Cover portrait (desktop) */}
+          <div className="hidden lg:block lg:col-span-4 animate-fade-in delay-3">
             {cover ? (
               <CoverPortrait profile={cover} />
             ) : (

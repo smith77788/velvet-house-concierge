@@ -24,6 +24,7 @@ import {
   Megaphone,
   Lock,
   LockOpen,
+  BarChart3,
 } from "lucide-react";
 import {
   checkAdmin,
@@ -60,8 +61,9 @@ import {
 } from "@/lib/site-content";
 import { useBackButton, haptic, getInitData, waitForInitData, launchContext } from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
+import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
 
-type Tab = "profiles" | "leads" | "settings" | "texts";
+type Tab = "profiles" | "leads" | "stats" | "settings" | "texts";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -163,7 +165,7 @@ function AdminPage() {
 
         {access.dbReady && <StatsRow />}
 
-        <div className="grid grid-cols-4 gap-1.5 my-6" role="tablist">
+        <div className="grid grid-cols-5 gap-1 my-6" role="tablist">
           <TabBtn
             active={tab === "profiles"}
             onClick={() => setTab("profiles")}
@@ -175,6 +177,12 @@ function AdminPage() {
             onClick={() => setTab("leads")}
             icon={Inbox}
             label="Заявки"
+          />
+          <TabBtn
+            active={tab === "stats"}
+            onClick={() => setTab("stats")}
+            icon={BarChart3}
+            label="Отчёты"
           />
           <TabBtn
             active={tab === "settings"}
@@ -194,6 +202,8 @@ function AdminPage() {
           <ProfilesAdmin />
         ) : tab === "leads" ? (
           <LeadsAdmin />
+        ) : tab === "stats" ? (
+          <AnalyticsPanel initData={initData} />
         ) : tab === "texts" ? (
           <TextsAdmin />
         ) : (
@@ -369,7 +379,7 @@ function TabBtn({
         haptic.tap();
         onClick();
       }}
-      className={`min-w-0 flex flex-col items-center justify-center gap-1.5 py-3 px-1 text-[10.5px] uppercase tracking-[0.1em] border transition-colors duration-300 ${
+      className={`min-w-0 flex flex-col items-center justify-center gap-1.5 py-3 px-1 text-[9px] uppercase tracking-[0.02em] border transition-colors duration-300 ${
         active ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60 hover:text-ivory"
       }`}
     >

@@ -182,12 +182,9 @@
   }
   body {
     background-color: var(--paper);
-    /* Low lounge light: a crimson glow from the top, plum from below. */
-    background-image:
-      radial-gradient(70% 50% at 15% -5%, var(--glow-crimson), transparent 70%),
-      radial-gradient(60% 45% at 100% 105%, var(--glow-plum), transparent 70%);
-    background-attachment: fixed;
-    background-repeat: no-repeat;
+    /* Own stacking context so the glow layer (z-index -1) paints above the
+       body background. */
+    isolation: isolate;
     min-height: 100vh;
     color: var(--ink);
     font-family: var(--font-sans);
@@ -198,6 +195,19 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
+  }
+  /* Low lounge light: a crimson glow from the top, plum from below. A fixed
+     layer rather than background-attachment: fixed, which iOS Safari and the
+     Telegram webview ignore (the glow would stretch over the whole page). */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      radial-gradient(70% 50% at 15% -5%, var(--glow-crimson), transparent 70%),
+      radial-gradient(60% 45% at 100% 105%, var(--glow-plum), transparent 70%);
   }
   h1,
   h2,
@@ -246,7 +256,11 @@
 @utility display-xl {
   font-family: var(--font-serif);
   font-weight: 300;
-  font-size: clamp(2.75rem, 10.5vw, 7rem);
+  /* Sized against its container (cqi) as well as the viewport, so the longest
+     Russian word ("международное", ~8.2em) always fits its column instead of
+     breaking mid-word. Without a container ancestor cqi falls back to the
+     viewport. */
+  font-size: clamp(2rem, min(10.5vw, 11.6cqi), 7rem);
   line-height: 0.96;
   letter-spacing: -0.03em;
   text-wrap: balance;
