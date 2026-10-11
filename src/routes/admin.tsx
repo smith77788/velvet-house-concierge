@@ -25,6 +25,7 @@ import {
   Lock,
   LockOpen,
   BarChart3,
+  ShieldCheck,
 } from "lucide-react";
 import {
   checkAdmin,
@@ -66,8 +67,9 @@ import { Contact } from "lucide-react";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
+import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
 
-type Tab = "clients" | "profiles" | "leads" | "stats" | "settings" | "texts";
+type Tab = "clients" | "profiles" | "leads" | "trust" | "stats" | "settings" | "texts";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -175,7 +177,7 @@ function AdminPage() {
 
         {access.dbReady && <StatsRow />}
 
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 my-6" role="tablist">
+        <div className="grid grid-cols-3 sm:grid-cols-7 gap-1 my-6" role="tablist">
           <TabBtn
             active={tab === "clients"}
             onClick={() => setTab("clients")}
@@ -193,6 +195,12 @@ function AdminPage() {
             onClick={() => setTab("leads")}
             icon={Inbox}
             label="Заявки"
+          />
+          <TabBtn
+            active={tab === "trust"}
+            onClick={() => setTab("trust")}
+            icon={ShieldCheck}
+            label="Доверие"
           />
           <TabBtn
             active={tab === "stats"}
@@ -220,6 +228,8 @@ function AdminPage() {
           <ProfilesAdmin />
         ) : tab === "leads" ? (
           <LeadsAdmin />
+        ) : tab === "trust" ? (
+          <TrustReviewPanel initData={initData} />
         ) : tab === "stats" ? (
           <AnalyticsPanel initData={initData} />
         ) : tab === "texts" ? (
