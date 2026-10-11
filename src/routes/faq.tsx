@@ -4,19 +4,41 @@ import * as AccordionPrimitive from "@radix-ui/react-accordion";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
-import { useI18n } from "@/lib/i18n";
+import { translate, useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { useBackButton, haptic } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
+import { SEO_COPY } from "@/lib/locales/seo";
+
+const FAQ_KEYS: Array<[DictKey, DictKey]> = [
+  ["faq.q1", "faq.a1"],
+  ["faq.q2", "faq.a2"],
+  ["faq.q3", "faq.a3"],
+  ["faq.q4", "faq.a4"],
+  ["faq.q5", "faq.a5"],
+];
 
 export const Route = createFileRoute("/faq")({
-  head: () =>
-    seo({
-      title: "Частые вопросы",
-      description:
-        "Как оставить запрос, приватность, города присутствия, стоимость и условия использования сервиса RASPUTIN — ответы на частые вопросы.",
+  head: ({ match }) => {
+    const locale = localeFromSearch(match.search);
+    return seo({
+      ...SEO_COPY.faq,
       path: "/faq",
-    }),
+      locale,
+      jsonLd: [
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          inLanguage: LOCALE_REGISTRY[locale].htmlLang,
+          mainEntity: FAQ_KEYS.map(([q, a]) => ({
+            "@type": "Question",
+            name: translate(locale, q),
+            acceptedAnswer: { "@type": "Answer", text: translate(locale, a) },
+          })),
+        },
+      ],
+    });
+  },
   component: FaqPage,
 });
 
@@ -27,13 +49,7 @@ function FaqPage() {
   const nav = useNavigate();
   useBackButton(() => nav({ to: "/" }));
 
-  const qa: { q: DictKey; a: DictKey }[] = [
-    { q: "faq.q1", a: "faq.a1" },
-    { q: "faq.q2", a: "faq.a2" },
-    { q: "faq.q3", a: "faq.a3" },
-    { q: "faq.q4", a: "faq.a4" },
-    { q: "faq.q5", a: "faq.a5" },
-  ];
+  const qa = FAQ_KEYS.map(([q, a]) => ({ q, a }));
 
   return (
     <>

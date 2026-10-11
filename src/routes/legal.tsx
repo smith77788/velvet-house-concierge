@@ -4,16 +4,12 @@ import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { useBackButton } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { localeFromSearch, seo } from "@/lib/site";
+import { SEO_COPY } from "@/lib/locales/seo";
 
 export const Route = createFileRoute("/legal")({
-  head: () =>
-    seo({
-      title: "Правовая информация",
-      description:
-        "Политика конфиденциальности и условия использования сервиса RASPUTIN. Сервис доступен только совершеннолетним (18+).",
-      path: "/legal",
-    }),
+  head: ({ match }) =>
+    seo({ ...SEO_COPY.legal, path: "/legal", locale: localeFromSearch(match.search) }),
   component: LegalPage,
 });
 

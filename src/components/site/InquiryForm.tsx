@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { Check, ChevronDown, ShieldCheck } from "lucide-react";
-import { CITIES, LANGUAGES, languageLabel } from "@/lib/cities";
+import { CITIES, LANGUAGES, cityName, languageLabel } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import {
@@ -13,18 +14,20 @@ import {
 } from "@/lib/telegram";
 import { submitInquiry } from "@/lib/inquiry.server";
 import { EASE } from "./Reveal";
+import { profileBusyDays } from "@/lib/calendar.server";
+import { todayKey } from "@/lib/calendar";
 
-type Props = { profileId?: string; profileName?: string };
+type Props = { profileId?: string; profileName?: string; initialDate?: string };
 
 const DURATIONS = ["2h", "3h", "evening", "dinner", "24h", "weekend", "travel"] as const;
-const DURATION_LABEL: Record<string, { ru: string; en: string }> = {
-  "2h": { ru: "2 часа", en: "2 hours" },
-  "3h": { ru: "3 часа", en: "3 hours" },
-  evening: { ru: "Вечер", en: "Evening" },
-  dinner: { ru: "Ужин", en: "Dinner" },
-  "24h": { ru: "24 часа", en: "24 hours" },
-  weekend: { ru: "Уикенд", en: "Weekend" },
-  travel: { ru: "Поездка", en: "Travel" },
+const DURATION_LABEL: Record<string, { ru: string; en: string; ar: string }> = {
+  "2h": { ru: "2 часа", en: "2 hours", ar: "ساعتان" },
+  "3h": { ru: "3 часа", en: "3 hours", ar: "3 ساعات" },
+  evening: { ru: "Вечер", en: "Evening", ar: "أمسية" },
+  dinner: { ru: "Ужин", en: "Dinner", ar: "عشاء" },
+  "24h": { ru: "24 часа", en: "24 hours", ar: "24 ساعة" },
+  weekend: { ru: "Уикенд", en: "Weekend", ar: "عطلة نهاية الأسبوع" },
+  travel: { ru: "Поездка", en: "Travel", ar: "سفر" },
 };
 
 const METHODS: { value: string; label?: string; key?: DictKey }[] = [
@@ -34,12 +37,12 @@ const METHODS: { value: string; label?: string; key?: DictKey }[] = [
   { value: "email", label: "Email" },
 ];
 
-export function InquiryForm({ profileId, profileName }: Props) {
+export function InquiryForm({ profileId, profileName, initialDate }: Props) {
   const { t, locale } = useI18n();
   const [form, setForm] = useState({
     name: "",
     city: "",
-    date: "",
+    date: initialDate ?? "",
     duration: "",
     language: "",
     method: "telegram",
@@ -52,6 +55,19 @@ export function InquiryForm({ profileId, profileName }: Props) {
   const [sendError, setSendError] = useState<DictKey | null>(null);
   // Honeypot: real visitors never see or fill this field.
   const [website, setWebsite] = useState("");
+
+  // Warn (without blocking) when the chosen day is already booked.
+  const { data: busyList } = useQuery({
+    queryKey: ["busy-days", profileId],
+    queryFn: () => profileBusyDays({ data: { profileId: profileId! } }),
+    enabled: !!profileId,
+    staleTime: 60_000,
+  });
+  const dateBusy = useMemo(
+    () => !!form.date && !!busyList?.includes(form.date),
+    [busyList, form.date],
+  );
+  const today = useMemo(() => todayKey(), []);
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
   useClosingConfirmation(!sent && [form.name, form.contact, form.notes].some((v) => v.trim()));
@@ -171,7 +187,7 @@ export function InquiryForm({ profileId, profileName }: Props) {
               <option value="">—</option>
               {CITIES.map((c) => (
                 <option key={c.slug} value={locale === "ru" ? c.ru : c.en}>
-                  {locale === "ru" ? c.ru : c.en}
+                  {cityName(c.slug, locale)}
                 </option>
               ))}
             </select>
@@ -180,13 +196,22 @@ export function InquiryForm({ profileId, profileName }: Props) {
       </Field>
       <Field label={t("form.date")}>
         {(id) => (
-          <input
-            id={id}
-            type="date"
-            value={form.date}
-            onChange={(e) => set("date", e.target.value)}
-            className={inp()}
-          />
+          <>
+            <input
+              id={id}
+              type="date"
+              value={form.date}
+              min={today}
+              onChange={(e) => set("date", e.target.value)}
+              aria-describedby={dateBusy ? `${id}-busy` : undefined}
+              className={inp()}
+            />
+            {dateBusy && (
+              <p id={`${id}-busy`} className="text-[12px] text-ink-2 mt-1.5">
+                {t("cal.busyWarn")}
+              </p>
+            )}
+          </>
         )}
       </Field>
       <Field label={t("form.duration")}>
@@ -201,7 +226,7 @@ export function InquiryForm({ profileId, profileName }: Props) {
               <option value="">—</option>
               {DURATIONS.map((d) => (
                 <option key={d} value={d}>
-                  {locale === "ru" ? DURATION_LABEL[d].ru : DURATION_LABEL[d].en}
+                  {DURATION_LABEL[d][locale]}
                 </option>
               ))}
             </select>

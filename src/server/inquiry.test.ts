@@ -29,6 +29,15 @@ describe("formatInquiry", () => {
     expect(text).toContain("&lt;b&gt;x&lt;/b&gt; &amp; y");
     expect(text).not.toContain("<b>x</b>");
   });
+
+  it("shows a calendar day with its weekday and keeps free text as is", () => {
+    expect(formatInquiry(inquirySchema.parse({ ...base, date: "2026-10-17" }))).toContain(
+      "Дата: сб, 17 октября",
+    );
+    expect(formatInquiry(inquirySchema.parse({ ...base, date: "на выходных" }))).toContain(
+      "Дата: на выходных",
+    );
+  });
 });
 
 describe("allowSubmission", () => {

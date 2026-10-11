@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo } from "react";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { ru, type DictKey } from "./locales/ru";
 import { en } from "./locales/en";
 import { ar } from "./locales/ar";
@@ -8,6 +9,7 @@ import {
   LOCALES,
   isEnabledLocale,
   localeDir,
+  localeFromSearch,
   type LocaleCode,
   type TextDir,
 } from "./site";
@@ -32,6 +34,7 @@ const Ctx = createContext<I18nCtx | null>(null);
 
 const STORAGE_KEY = "vh_locale";
 
+/** Saved choice, then the Telegram client language, then the browser language. */
 function detectLocale(): LocaleCode {
   if (typeof window === "undefined") return DEFAULT_LOCALE;
   try {
@@ -40,7 +43,6 @@ function detectLocale(): LocaleCode {
   } catch {
     /* ignore */
   }
-  // Prefer the Telegram client language, then the browser language.
   const tgLang = getTelegramUser()?.language_code;
   const nav = tgLang || (typeof navigator !== "undefined" ? navigator.language : "");
   const code = (nav || "").slice(0, 2).toLowerCase();
@@ -48,33 +50,58 @@ function detectLocale(): LocaleCode {
   return match ? match.code : DEFAULT_LOCALE;
 }
 
-export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocaleState] = useState<LocaleCode>(DEFAULT_LOCALE);
+/** Language of the current URL (`?lang=xx`; absent = default). Server-safe. */
+export function useUrlLocale(): LocaleCode {
+  return useRouterState({ select: (s) => localeFromSearch(s.location.search) });
+}
 
-  // Resolve the real locale on the client after mount (SSR stays deterministic).
+/**
+ * The URL is the source of truth for the language (`?lang=en`, `?lang=ar`;
+ * Russian has no param), so the server renders the same language search
+ * engines and shared links see. A visitor arriving on a bare URL is moved to
+ * their saved / Telegram / browser language once, on the client.
+ */
+export function I18nProvider({ children }: { children: React.ReactNode }) {
+  const locale = useUrlLocale();
+  const navigate = useNavigate();
+
+  const switchTo = useCallback(
+    (l: LocaleCode) =>
+      navigate({
+        to: ".",
+        search: (prev: Record<string, unknown>) => ({
+          ...prev,
+          lang: l === DEFAULT_LOCALE ? undefined : l,
+        }),
+        replace: true,
+        resetScroll: false,
+      } as never),
+    [navigate],
+  );
+
   useEffect(() => {
-    setLocaleState(detectLocale());
+    if (typeof window === "undefined") return;
+    if (new URLSearchParams(window.location.search).has("lang")) return;
+    const detected = detectLocale();
+    if (detected !== DEFAULT_LOCALE) switchTo(detected);
+    // Only on first load: later navigation keeps ?lang via the root search middleware.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const dir = localeDir(locale);
 
-  // SSR renders <html lang/dir> for DEFAULT_LOCALE (see __root.tsx); keep the
-  // document in sync with the client-resolved locale.
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    document.documentElement.lang = LOCALE_REGISTRY[locale].htmlLang;
-    document.documentElement.dir = dir;
-  }, [locale, dir]);
-
-  const setLocale = (l: LocaleCode) => {
-    if (!isEnabledLocale(l)) return; // scaffolded locales (e.g. ar) are not selectable yet
-    setLocaleState(l);
-    try {
-      localStorage.setItem(STORAGE_KEY, l);
-    } catch {
-      /* ignore */
-    }
-  };
+  const setLocale = useCallback(
+    (l: LocaleCode) => {
+      if (!isEnabledLocale(l)) return;
+      try {
+        localStorage.setItem(STORAGE_KEY, l);
+      } catch {
+        /* ignore */
+      }
+      switchTo(l);
+    },
+    [switchTo],
+  );
 
   // Owner overrides from the admin win over the code dictionaries.
   const content = useSiteContent();
@@ -100,7 +127,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const brand = content.brand;
   const value = useMemo<I18nCtx>(
     () => ({ locale, dir, setLocale, t, brand }),
-    [locale, dir, t, brand],
+    [locale, dir, setLocale, t, brand],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -118,4 +145,13 @@ export function useI18n(): I18nCtx {
 export function useTranslate(): (key: DictKey) => string {
   const ctx = useContext(Ctx);
   return ctx?.t ?? ((key: DictKey) => ru[key] ?? key);
+}
+
+/**
+ * Code-dictionary lookup outside React (route `head()`, structured data).
+ * Owner edits from the admin are not applied here.
+ */
+export function translate(locale: LocaleCode, key: DictKey): string {
+  const fb = LOCALE_REGISTRY[locale]?.fallback;
+  return DICTS[locale]?.[key] ?? (fb ? DICTS[fb]?.[key] : undefined) ?? ru[key] ?? key;
 }

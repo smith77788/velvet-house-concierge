@@ -6,24 +6,30 @@ import { InquiryForm } from "@/components/site/InquiryForm";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { localeFromSearch, seo } from "@/lib/site";
+import { SEO_COPY } from "@/lib/locales/seo";
 import { track } from "@/lib/track";
 import { useEffect } from "react";
 import { photoSrc, photoSrcSet } from "@/lib/image";
+import { isDayKey } from "@/lib/calendar";
 
 export const Route = createFileRoute("/book/$profileId")({
-  head: ({ params }) =>
+  head: ({ params, match }) =>
     seo({
-      title: "Частное приглашение",
-      description: "Оформление частного запроса. Консьерж свяжется с вами по выбранному каналу.",
+      ...SEO_COPY.book,
       path: `/book/${params.profileId}`,
+      locale: localeFromSearch(match.search),
       noindex: true,
     }),
+  // A day picked in the profile's availability calendar prefills the form.
+  validateSearch: (s: Record<string, unknown>): { date?: string } =>
+    typeof s.date === "string" && isDayKey(s.date) ? { date: s.date } : {},
   component: BookPage,
 });
 
 function BookPage() {
   const { profileId } = Route.useParams();
+  const { date } = Route.useSearch();
   const nav = useNavigate();
   const { t, locale } = useI18n();
   const { profiles } = useCatalogWithClosed();
@@ -79,7 +85,7 @@ function BookPage() {
         </header>
 
         <div className="lg:col-span-7">
-          <InquiryForm profileId={profileId} profileName={profile?.name} />
+          <InquiryForm profileId={profileId} profileName={profile?.name} initialDate={date} />
         </div>
       </div>
     </section>

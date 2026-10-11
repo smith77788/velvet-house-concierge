@@ -140,7 +140,7 @@ export function ProfileGallery({
         {count > 1 && (
           <>
             <div
-              className="pointer-events-none absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-paper/85 backdrop-blur-sm meta-xs text-ink"
+              className="pointer-events-none absolute bottom-3 end-3 px-2.5 py-1 rounded-full bg-paper/85 backdrop-blur-sm meta-xs text-ink"
               aria-live="polite"
               aria-atomic="true"
             >
@@ -156,7 +156,7 @@ export function ProfileGallery({
               onClick={() => step(-1)}
               disabled={index === 0}
               aria-label={t("profile.prev")}
-              className="hidden md:grid absolute left-4 top-1/2 -translate-y-1/2 w-11 h-11 place-items-center rounded-full bg-paper/90 backdrop-blur-sm text-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-0! transition-opacity duration-500"
+              className="hidden md:grid absolute start-4 top-1/2 -translate-y-1/2 w-11 h-11 place-items-center rounded-full bg-paper/90 backdrop-blur-sm text-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-0! transition-opacity duration-500"
             >
               <ChevronLeft className="w-5 h-5 rtl:rotate-180" strokeWidth={1.25} aria-hidden="true" />
             </button>
@@ -165,7 +165,7 @@ export function ProfileGallery({
               onClick={() => step(1)}
               disabled={index === count - 1}
               aria-label={t("profile.next")}
-              className="hidden md:grid absolute right-4 top-1/2 -translate-y-1/2 w-11 h-11 place-items-center rounded-full bg-paper/90 backdrop-blur-sm text-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-0! transition-opacity duration-500"
+              className="hidden md:grid absolute end-4 top-1/2 -translate-y-1/2 w-11 h-11 place-items-center rounded-full bg-paper/90 backdrop-blur-sm text-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-0! transition-opacity duration-500"
             >
               <ChevronRight className="w-5 h-5 rtl:rotate-180" strokeWidth={1.25} aria-hidden="true" />
             </button>

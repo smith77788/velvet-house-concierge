@@ -1,3 +1,6 @@
+import { createIsomorphicFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
+
 // Central site configuration.
 // Owner-editable values (contacts, domain) are kept here so real data can be
 // dropped in one place. Nothing here is invented as a factual claim.
@@ -18,24 +21,57 @@ const CONFIGURED_SITE_URL: string | undefined = normalizeSiteUrl(
   import.meta.env.VITE_SITE_URL as string | undefined,
 );
 
-export const SITE_URL: string = CONFIGURED_SITE_URL || "https://www.velvet-house.example";
+const PLACEHOLDER_SITE_URL = "https://www.velvet-house.example";
 
-/** True when VITE_SITE_URL was provided at build time (i.e. SITE_URL is not the placeholder). */
-export const SITE_URL_CONFIGURED = Boolean(CONFIGURED_SITE_URL);
+const runtimeEnv = (): Record<string, string | undefined> | undefined =>
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+
+/** Address from the environment: VITE_SITE_URL (build) or SITE_URL / WEBAPP_URL (runtime). */
+function envOrigin(): string | undefined {
+  if (CONFIGURED_SITE_URL) return CONFIGURED_SITE_URL;
+  const env = runtimeEnv();
+  const raw = normalizeSiteUrl(env?.SITE_URL || env?.VITE_SITE_URL || env?.WEBAPP_URL);
+  if (!raw) return undefined;
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+declare global {
+  interface Window {
+    /** Site address the server rendered with (see RootShell), so the client agrees. */
+    __SITE_URL__?: string;
+  }
+}
+
+/**
+ * Public site address for canonical links, hreflang, structured data and share
+ * previews. Server: VITE_SITE_URL, then SITE_URL / WEBAPP_URL at runtime
+ * (Railway service variables often reach only the running container), then
+ * the request's own host. The browser reuses the value the server rendered.
+ */
+export const siteUrl = createIsomorphicFn()
+  .server((): string => {
+    const fromEnv = envOrigin();
+    if (fromEnv) return fromEnv;
+    try {
+      return resolveOrigin(getRequest());
+    } catch {
+      return PLACEHOLDER_SITE_URL; // outside a request (tests, scripts)
+    }
+  })
+  .client((): string => CONFIGURED_SITE_URL || window.__SITE_URL__ || window.location.origin);
 
 /**
  * Resolve the public origin for a server request (sitemap.xml / robots.txt).
- * Priority: VITE_SITE_URL → proxy headers (Railway / CDN) → request URL.
+ * Priority: VITE_SITE_URL → SITE_URL / WEBAPP_URL env → proxy headers → request URL.
  * Never returns a trailing slash.
  */
 export function resolveOrigin(request: Request): string {
-  if (CONFIGURED_SITE_URL) return CONFIGURED_SITE_URL;
-  // Runtime fallback for hosts where the variable is only present at runtime
-  // (e.g. Railway service variables not passed as Docker build args).
-  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
-    ?.env;
-  const runtimeEnv = normalizeSiteUrl(env?.SITE_URL || env?.VITE_SITE_URL);
-  if (runtimeEnv) return runtimeEnv;
+  const fromEnv = envOrigin();
+  if (fromEnv) return fromEnv;
   const url = new URL(request.url);
   const first = (v: string | null) => v?.split(",")[0]?.trim() || undefined;
   const host =
@@ -81,6 +117,7 @@ export const BRAND = {
   // Short, factual descriptor. No unverifiable claims (years, awards, counts).
   taglineRu: "Частное международное агентство сопровождения и lifestyle-консьержа.",
   taglineEn: "A private international companionship & lifestyle concierge agency.",
+  taglineAr: "وكالة دولية خاصة للمرافقة الراقية وخدمة كونسيرج لأسلوب الحياة.",
 };
 
 /**
@@ -97,9 +134,8 @@ export const CONTACTS = {
 } as const;
 
 /**
- * Locale registry. `enabled` controls the language switcher; a disabled locale
- * is scaffolded (types, dir, dictionary file) but not offered to users yet.
- * To launch Arabic: translate src/lib/locales/ar.ts, then set `enabled: true`.
+ * Locale registry. `enabled` controls the language switcher, `?lang=` URLs,
+ * hreflang and the sitemap; a disabled locale is not offered or indexed.
  */
 export type LocaleCode = "ru" | "en" | "ar";
 export type TextDir = "ltr" | "rtl";
@@ -115,6 +151,8 @@ export type LocaleMeta = {
   htmlLang: string;
   /** Open Graph locale. */
   ogLocale: string;
+  /** Locale for dates and numbers (Intl). */
+  dateLocale: string;
   /** Offered in the language switcher / auto-detection. */
   enabled: boolean;
   /**
@@ -125,9 +163,8 @@ export type LocaleMeta = {
 };
 
 export const LOCALE_REGISTRY: Record<LocaleCode, LocaleMeta> = {
-  ru: { code: "ru", label: "RU", nativeName: "Русский", dir: "ltr", htmlLang: "ru", ogLocale: "ru_RU", enabled: true },
-  en: { code: "en", label: "EN", nativeName: "English", dir: "ltr", htmlLang: "en", ogLocale: "en_US", enabled: true },
-  // Scaffold only — no Arabic copy yet. Enable after src/lib/locales/ar.ts is translated.
+  ru: { code: "ru", label: "RU", nativeName: "Русский", dir: "ltr", htmlLang: "ru", ogLocale: "ru_RU", dateLocale: "ru-RU", enabled: true },
+  en: { code: "en", label: "EN", nativeName: "English", dir: "ltr", htmlLang: "en", ogLocale: "en_US", dateLocale: "en-GB", enabled: true },
   ar: {
     code: "ar",
     label: "AR",
@@ -135,7 +172,9 @@ export const LOCALE_REGISTRY: Record<LocaleCode, LocaleMeta> = {
     dir: "rtl",
     htmlLang: "ar",
     ogLocale: "ar_AE",
-    enabled: false,
+    // Western digits, as is usual in the UAE.
+    dateLocale: "ar-AE-u-nu-latn",
+    enabled: true,
     fallback: "en",
   },
 };
@@ -158,53 +197,116 @@ export const DEFAULT_LOCALE: LocaleCode = "ru";
  */
 export const absoluteUrl = (path = "/"): string => {
   const clean = path === "/" ? "" : `/${path.replace(/^\/+|\/+$/g, "")}`;
-  return `${SITE_URL}${clean}`;
+  return `${siteUrl()}${clean}`;
+};
+
+/** Language of a request, read from the `?lang=` search param (absent = default). */
+export const localeFromSearch = (search: unknown): LocaleCode => {
+  const lang = (search as { lang?: unknown } | undefined)?.lang;
+  return typeof lang === "string" && isEnabledLocale(lang) ? lang : DEFAULT_LOCALE;
+};
+
+/**
+ * Public URL of a page in a given language. The default locale lives at the
+ * bare path; other languages add `?lang=xx` (the same URL the site links to).
+ */
+export const localeUrl = (path: string, locale: LocaleCode): string =>
+  locale === DEFAULT_LOCALE
+    ? absoluteUrl(path)
+    : `${absoluteUrl(path)}${path === "/" ? "/" : ""}?lang=${locale}`;
+
+/** Copy in every language, or one string used for all of them. */
+export type Localized = string | ({ ru: string } & Partial<Record<LocaleCode, string>>);
+
+export const pick = (v: Localized, locale: LocaleCode): string => {
+  if (typeof v === "string") return v;
+  const fb = LOCALE_REGISTRY[locale].fallback;
+  return v[locale] ?? (fb ? v[fb] : undefined) ?? v.ru;
 };
 
 type SeoInput = {
   /** Page title without the brand suffix (the suffix is added automatically). */
-  title: string;
-  description: string;
+  title: Localized;
+  description: Localized;
   /** Route path, e.g. "/profiles" or "/cities/moscow". Powers canonical + og:url. */
   path?: string;
+  /** Language the page is rendered in (from the `?lang=` param). */
+  locale?: LocaleCode;
   /** Absolute image URL for social cards; falls back to the brand OG image. */
   image?: string;
   /** Set true on pages that should not be indexed (e.g. booking funnel, admin). */
   noindex?: boolean;
+  /** schema.org objects emitted as JSON-LD for this page. */
+  jsonLd?: object[];
 };
 
+/** `<script type="application/ld+json">` payload safe to inline in HTML. */
+export const jsonLdScript = (data: object) => ({
+  type: "application/ld+json",
+  children: JSON.stringify(data).replace(/</g, "\\u003c"),
+});
+
 /**
- * Builds the `head()` payload (meta + canonical link) for a route.
- * Metadata is authored in the default locale (RU) to match SSR output and the
- * served `<html lang>`. Nothing here is an invented factual claim.
+ * Builds the `head()` payload for a route: localized title/description,
+ * canonical, hreflang alternates for every enabled language, Open Graph and
+ * optional JSON-LD. Nothing here is an invented factual claim.
  */
-export function seo({ title, description, path = "/", image, noindex }: SeoInput) {
-  const fullTitle = title.includes(BRAND.name) ? title : `${title} — ${BRAND.name}`;
-  const url = absoluteUrl(path);
+export function seo({
+  title,
+  description,
+  path = "/",
+  locale = DEFAULT_LOCALE,
+  image,
+  noindex,
+  jsonLd,
+}: SeoInput) {
+  const t = pick(title, locale);
+  const desc = pick(description, locale);
+  const fullTitle = t.includes(BRAND.name) ? t : `${t} — ${BRAND.name}`;
+  const url = localeUrl(path, locale);
   const ogImage = image ?? absoluteUrl("/og.jpg");
 
   const meta: Array<Record<string, string>> = [
     { title: fullTitle },
-    { name: "description", content: description },
+    { name: "description", content: desc },
     // Open Graph
     { property: "og:type", content: "website" },
     { property: "og:site_name", content: BRAND.name },
-    { property: "og:locale", content: LOCALE_REGISTRY[DEFAULT_LOCALE].ogLocale },
+    { property: "og:locale", content: LOCALE_REGISTRY[locale].ogLocale },
     { property: "og:title", content: fullTitle },
-    { property: "og:description", content: description },
+    { property: "og:description", content: desc },
     { property: "og:url", content: url },
     { property: "og:image", content: ogImage },
+    { property: "og:image:width", content: "1200" },
+    { property: "og:image:height", content: "630" },
+    { property: "og:image:alt", content: fullTitle },
     // Twitter / X
     { name: "twitter:card", content: "summary_large_image" },
     { name: "twitter:title", content: fullTitle },
-    { name: "twitter:description", content: description },
+    { name: "twitter:description", content: desc },
     { name: "twitter:image", content: ogImage },
   ];
 
   if (noindex) meta.push({ name: "robots", content: "noindex, nofollow" });
 
-  return {
-    meta,
-    links: [{ rel: "canonical", href: url }],
-  };
+  const links: Array<Record<string, string>> = [{ rel: "canonical", href: url }];
+  if (!noindex) {
+    for (const l of LOCALES)
+      links.push({ rel: "alternate", hrefLang: l.htmlLang, href: localeUrl(path, l.code) });
+    links.push({ rel: "alternate", hrefLang: "x-default", href: localeUrl(path, DEFAULT_LOCALE) });
+  }
+
+  return { meta, links, scripts: (jsonLd ?? []).map(jsonLdScript) };
 }
+
+/** schema.org BreadcrumbList for a trail of [name, path] pairs. */
+export const breadcrumbs = (trail: Array<[string, string]>, locale: LocaleCode) => ({
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: trail.map(([name, path], i) => ({
+    "@type": "ListItem",
+    position: i + 1,
+    name,
+    item: localeUrl(path, locale),
+  })),
+});

@@ -93,5 +93,9 @@ describe("managerChatLink", () => {
     });
     expect(text).toContain("Анкета: Виктория, 27 · Москва");
     expect(text).toContain("https://a.example/profiles/p2");
+    expect(text).not.toContain("Дата:");
+    expect(
+      priceRequestText({ locale: "ru", name: "В", age: 27, date: "сб, 17 октября", url: "u" }),
+    ).toContain("\nДата: сб, 17 октября\n");
   });
 });

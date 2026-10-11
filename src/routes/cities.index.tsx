@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
-import { CITIES, COUNTRIES, type Country } from "@/lib/cities";
+import { CITIES, COUNTRIES, cityIntro, cityName, countryName, type Country } from "@/lib/cities";
 import { countByCity } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
 import { SectionTitle } from "@/components/site/SectionTitle";
@@ -8,16 +8,12 @@ import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
-import { seo } from "@/lib/site";
+import { localeFromSearch, seo } from "@/lib/site";
+import { SEO_COPY } from "@/lib/locales/seo";
 
 export const Route = createFileRoute("/cities/")({
-  head: () =>
-    seo({
-      title: "Города присутствия",
-      description:
-        "География RASPUTIN: Москва, Санкт-Петербург, Сочи, Екатеринбург, Казань, Новосибирск, Дубай и Абу-Даби. Выберите город, чтобы узнать формат сопровождения.",
-      path: "/cities",
-    }),
+  head: ({ match }) =>
+    seo({ ...SEO_COPY.cities, path: "/cities", locale: localeFromSearch(match.search) }),
   component: CitiesPage,
 });
 
@@ -30,7 +26,7 @@ function CitiesPage() {
   const groups = (Object.keys(COUNTRIES) as Country[])
     .map((code) => ({
       code,
-      name: locale === "ru" ? COUNTRIES[code].ru : COUNTRIES[code].en,
+      name: countryName(code, locale),
       cities: CITIES.filter((c) => c.country === code),
     }))
     .filter((g) => g.cities.length > 0);
@@ -65,7 +61,7 @@ function CitiesPage() {
             <ul className="md:col-span-9 md:border-t border-line">
               {g.cities.map((c, i) => {
                 const count = countByCity(profiles, c.slug);
-                const name = locale === "ru" ? c.ru : c.en;
+                const name = cityName(c.slug, locale);
                 return (
                   <Reveal as="li" key={c.slug} delay={Math.min(i * 0.04, 0.16)} className="border-b border-line">
                     <Link
@@ -82,7 +78,7 @@ function CitiesPage() {
                           {name}
                         </span>
                         <span className="mt-3 block text-[0.9375rem] leading-relaxed text-ink-2 max-w-xl">
-                          {locale === "ru" ? c.introRu : c.introEn}
+                          {cityIntro(c, locale)}
                         </span>
                         <span className="mt-4 flex flex-wrap gap-x-5 gap-y-1 meta text-ink-muted">
                           <span>{c.timezone}</span>
