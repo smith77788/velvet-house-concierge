@@ -266,7 +266,10 @@ export function useBackButton(onClick: () => void) {
   useEffect(() => {
     const w = tg();
     if (!w) return;
-    const handler = () => cbRef.current();
+    const handler = () => {
+      haptic.tap();
+      cbRef.current();
+    };
     w.BackButton.onClick(handler);
     w.BackButton.show();
     return () => {
