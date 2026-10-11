@@ -239,6 +239,8 @@ const NAME_AGE_RE = new RegExp(
 const AGE_RE = new RegExp(String.raw`(?<!\d)(\d{2})\s*[-–—]?\s*${AGE_MARKER}(?![\p{L}\d])`, "iu");
 const HEIGHT_RE =
   /(?:рост\s*[:=–—-]?\s*(\d{2,3}(?:[.,]\d{1,2})?)\s*(см|cm|м|m)?|(?<!\d)((?:1[4-9]\d|200))\s*(см|cm)|(?<!\d)(1[.,]\d{2})\s*(м|m))/iu;
+const BARE_AGE_RE = /^(?:1[89]|[2-9]\d)$/u;
+const BARE_HEIGHT_RE = /^(?:(?:1[4-9]\d|200)\s*(?:см|cm)?|1[.,]\d{2}\s*(?:м|m)?)$/iu;
 
 function normalizeLabel(raw: string): string {
   return stripEmoji(raw)
@@ -311,6 +313,8 @@ function heightFromMatch(match: RegExpMatchArray): string {
 function heightFromValue(raw: string): string {
   const match = raw.match(HEIGHT_RE);
   if (match) return heightFromMatch(match);
+  const decimal = raw.match(/^\s*(1[.,]\d{2})\s*(?:м|m)?\s*$/iu);
+  if (decimal) return String(Math.round(Number(decimal[1].replace(",", ".")) * 100));
   const bare = raw.match(/(?<!\d)(\d{2,3})(?!\d)/)?.[1] ?? "";
   return bare;
 }
@@ -391,6 +395,18 @@ export function parseProfileCaption(caption: string): ParsedProfile {
       continue;
     }
     let rest = line;
+
+    // Some channel templates put age and height on their own numeric rows:
+    // `Alina\n24\nMoscow\n175`. Only accept unambiguous standalone values so
+    // prices, phone numbers and prose are not mistaken for profile fields.
+    if (!fields.age && BARE_AGE_RE.test(rest)) {
+      fields.age = rest;
+      continue;
+    }
+    if (!fields.height && BARE_HEIGHT_RE.test(rest)) {
+      fields.height = heightFromValue(rest);
+      continue;
+    }
 
     if (!fields.name) {
       const na = rest.match(NAME_AGE_RE);

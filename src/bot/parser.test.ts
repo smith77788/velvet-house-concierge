@@ -137,6 +137,16 @@ describe("parseProfileCaption", () => {
   });
 
   test.each([
+    ["Алина\n24\nМосква\n175", 24, 175],
+    ["Alina\n25\nDubai\n1.75 m", 25, 175],
+    ["София\n26\nКазань\n1,75", 26, 175],
+  ])("recognizes standalone age and height rows: %s", (caption, age, height) => {
+    const { profile } = parse(caption);
+    expect(profile.age).toBe(age);
+    expect(profile.heightCm).toBe(height);
+  });
+
+  test.each([
     ["175 см / 90-60-90", 175],
     ["1,75 м · 90×60×90", 175],
   ])("keeps bare height next to body parameters: %s", (line, height) => {
