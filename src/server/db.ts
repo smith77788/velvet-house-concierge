@@ -236,10 +236,17 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
   await s`UPDATE profiles SET ${s(patch as Record<string, unknown>, ...cols)}, updated_at = now() WHERE id = ${id}`;
 }
 
-export async function deleteProfile(id: string): Promise<void> {
+/**
+ * Delete a profile (photo rows cascade). Returns the stored file names of its
+ * photos so the caller can remove the files from the upload volume.
+ */
+export async function deleteProfile(id: string): Promise<string[]> {
   const s = sql();
   await ensureSchema();
+  const photos = await s<{ file_name: string }[]>`
+    SELECT file_name FROM photos WHERE profile_id = ${id}`;
   await s`DELETE FROM profiles WHERE id = ${id}`;
+  return photos.map((p) => p.file_name);
 }
 
 // ---------- Photos ----------
