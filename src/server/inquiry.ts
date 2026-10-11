@@ -3,7 +3,14 @@ import { z } from "zod";
 import { adminIds } from "./telegram-auth";
 import { retryInBackground, SendError } from "./send-retry";
 import { reportError } from "./alerts";
-import { dbAvailable, getLeadById, insertLead, updateLeadStatus, type LeadStatus } from "./db";
+import {
+  dbAvailable,
+  findRecentDuplicateLead,
+  getLeadById,
+  insertLead,
+  updateLeadStatus,
+  type LeadStatus,
+} from "./db";
 import { logBotMessage } from "./dialogs";
 import { linkNewLead, recordLeadStatusEvent, wantsStatusUpdates, type TgProfile } from "./crm";
 import { memberBadge } from "./club";
@@ -29,6 +36,10 @@ export const inquirySchema = z.object({
   contact: str(200).min(3),
   notes: str(2000).nullish(),
   locale: str(8).catch("ru"),
+  // Accepted by server callers that can generate a retry token. The value is
+  // never persisted or sent to managers; the request fields remain the source
+  // of truth for legacy callers that do not send one.
+  idempotencyKey: str(128).nullish(),
 });
 
 export type Inquiry = z.infer<typeof inquirySchema>;
@@ -275,7 +286,33 @@ export async function changeLeadStatus(
   }
 }
 
-export type DeliveryResult = { ok: boolean; stored: boolean; notified: number };
+export type DeliveryResult = { ok: boolean; stored: boolean; notified: number; duplicate?: boolean };
+
+const recentIdempotency = new Map<string, number>();
+const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+
+export type InquiryTimelineEntry = {
+  status: LeadStatus;
+  createdAt: string;
+};
+
+/** Read-only status history for a request; contains no contact information. */
+export async function getInquiryTimeline(id: string): Promise<InquiryTimelineEntry[]> {
+  if (!dbAvailable()) return [];
+  try {
+    const { ensureAnalyticsSchema } = await import("./analytics");
+    const { sql } = await import("./db");
+    await ensureAnalyticsSchema();
+    return await sql()<InquiryTimelineEntry[]>`
+      SELECT status, created_at AS "createdAt"
+      FROM lead_status_log
+      WHERE lead_id = ${id}
+      ORDER BY created_at ASC, id ASC`;
+  } catch (e) {
+    console.error("[inquiry] status timeline unavailable:", e instanceof Error ? e.message : "unknown error");
+    return [];
+  }
+}
 
 /**
  * Store the lead (when a DB is configured) and notify admins. `ok` is true only
@@ -286,6 +323,14 @@ export async function deliverInquiry(
   from?: InquirySender,
   source?: string,
 ): Promise<DeliveryResult> {
+  if (d.idempotencyKey) {
+    const now = Date.now();
+    for (const [key, expiresAt] of recentIdempotency) {
+      if (expiresAt <= now) recentIdempotency.delete(key);
+    }
+    if (recentIdempotency.has(d.idempotencyKey))
+      return { ok: true, stored: true, notified: 0, duplicate: true };
+  }
   // Placeholder profiles (DB empty) carry non-UUID ids like "p1" which would
   // violate the FK — keep the readable name but drop the id in that case.
   const profileId = d.profileId && UUID_RE.test(d.profileId) ? d.profileId : null;
@@ -310,6 +355,34 @@ export async function deliverInquiry(
         tg_username: from?.username ?? null,
       });
     try {
+      // A browser retry, Telegram redelivery, or a double tap must not create
+      // another lead or notify every manager twice. The DB lookup is scoped to
+      // a short window and all comparisons are normalised server-side.
+      let duplicate: string | null = null;
+      try {
+        if (typeof findRecentDuplicateLead === "function") {
+          duplicate = await findRecentDuplicateLead({
+            profile_id: profileId,
+            profile_name: d.profileName ?? null,
+            name: d.name,
+            city: d.city,
+            date: d.date ?? null,
+            duration: d.duration ?? null,
+            language: d.language ?? null,
+            method: d.method,
+            contact: d.contact,
+            notes: d.notes ?? null,
+            locale: d.locale,
+            tg_user_id: from?.id ?? null,
+            tg_username: from?.username ?? null,
+          });
+        }
+      } catch (e) {
+        // Deduplication must never turn a valid request into an error when a
+        // legacy database or a transient read problem is present.
+        console.warn("[inquiry] duplicate check skipped:", e instanceof Error ? e.message : "unknown error");
+      }
+      if (duplicate) return { ok: true, stored: true, notified: 0, duplicate: true };
       try {
         leadId = await insert(profileId);
       } catch (e) {
@@ -319,8 +392,12 @@ export async function deliverInquiry(
         leadId = await insert(null);
       }
       stored = true;
+      // The initial state is part of the same timeline as later admin
+      // transitions. This is best effort so storage/notification semantics do
+      // not change if the analytics table is temporarily unavailable.
+      await recordLeadStatus(leadId, "new");
     } catch (e) {
-      console.error("[inquiry] insertLead failed:", e);
+      console.error("[inquiry] insertLead failed:", e instanceof Error ? e.message : "unknown error");
     }
     // Client base: attach the request to the guest's card (best effort).
     if (leadId) await linkNewLead(leadId, from?.id ? (from as TgProfile) : undefined);
@@ -345,6 +422,8 @@ export async function deliverInquiry(
         "notified (check BOT_TOKEN and ADMIN_IDS).",
     );
   }
+  if (d.idempotencyKey && (stored || notified > 0))
+    recentIdempotency.set(d.idempotencyKey, Date.now() + IDEMPOTENCY_TTL_MS);
   return { ok: stored || notified > 0, stored, notified };
 }
 

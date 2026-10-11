@@ -41,7 +41,8 @@ export const submitInquiry = createServerFn({ method: "POST" })
 
     const result = await deliverInquiry(inquiry, user ?? undefined, user ? "Mini App" : "сайт");
     // A guest writing from the Mini App also gets a confirmation in the bot chat.
-    if (result.ok && user) await notifyClient(user.id, clientText("received", inquiry.locale));
+    if (result.ok && user && !result.duplicate)
+      await notifyClient(user.id, clientText("received", inquiry.locale));
     return result.ok ? { ok: true } : { ok: false, reason: "undeliverable" };
   });
 
@@ -87,6 +88,6 @@ export const requestPrice = createServerFn({ method: "POST" })
     });
     const result = await deliverInquiry(inquiry, user, "Mini App · Узнать стоимость");
     if (!result.ok) return { ok: false, reason: "undeliverable" };
-    await notifyClient(user.id, clientText("price_requested", data.locale));
+    if (!result.duplicate) await notifyClient(user.id, clientText("price_requested", data.locale));
     return { ok: true, reachable: Boolean(user.username) };
   });

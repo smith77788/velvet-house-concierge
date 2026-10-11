@@ -865,6 +865,28 @@ export async function insertLead(l: NewLead): Promise<string> {
   return row.id;
 }
 
+/** Find a request that is being retried, without exposing any contact data. */
+export async function findRecentDuplicateLead(l: NewLead): Promise<string | null> {
+  const s = sql();
+  await ensureSchema();
+  const [row] = await s<{ id: string }[]>`
+    SELECT id FROM leads
+    WHERE created_at > now() - interval '10 minutes'
+      AND profile_id IS NOT DISTINCT FROM ${l.profile_id ?? null}
+      AND lower(trim(name)) = lower(trim(${l.name}))
+      AND lower(trim(city)) = lower(trim(${l.city}))
+      AND COALESCE(date, '') = COALESCE(${l.date ?? null}, '')
+      AND COALESCE(duration, '') = COALESCE(${l.duration ?? null}, '')
+      AND COALESCE(language, '') = COALESCE(${l.language ?? null}, '')
+      AND method = ${l.method}
+      AND lower(trim(contact)) = lower(trim(${l.contact}))
+      AND COALESCE(notes, '') = COALESCE(${l.notes ?? null}, '')
+      AND COALESCE(tg_user_id, 0) = COALESCE(${l.tg_user_id ?? null}, 0)
+    ORDER BY created_at DESC
+    LIMIT 1`;
+  return row?.id ?? null;
+}
+
 export async function listLeads(limit = 200): Promise<DBLead[]> {
   const s = sql();
   await ensureSchema();

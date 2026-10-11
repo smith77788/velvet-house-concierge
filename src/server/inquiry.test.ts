@@ -113,6 +113,20 @@ describe("deliverInquiry", () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body).toMatchObject({ chat_id: 10, parse_mode: "HTML" });
   });
+
+  it("does not notify twice for the same idempotency key", async () => {
+    process.env.BOT_TOKEN = "1:abc";
+    process.env.ADMIN_IDS = "10";
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    const request = inquirySchema.parse({ ...base, idempotencyKey: "retry-key-1" });
+
+    const first = await deliverInquiry(request);
+    const second = await deliverInquiry(request);
+    expect(first).toMatchObject({ ok: true });
+    expect(first.duplicate).toBeUndefined();
+    expect(second).toMatchObject({ ok: true, duplicate: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("leadKeyboard", () => {

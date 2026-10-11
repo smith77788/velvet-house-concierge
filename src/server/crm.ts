@@ -279,6 +279,13 @@ export function ensureCrmSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
+      // Telegram retries updates occasionally. The message id is unique per
+      // chat, so archiving can be idempotent without a separate dedup table.
+      await s`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_client_messages_telegram_unique
+        ON client_messages(client_id, tg_message_id)
+        WHERE tg_message_id IS NOT NULL
+      `;
       await s`
         CREATE TABLE IF NOT EXISTS message_relay (
           admin_chat_id BIGINT NOT NULL,
