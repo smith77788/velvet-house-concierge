@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { adminIds } from "./telegram-auth";
 import { dbAvailable, getLeadById, insertLead, updateLeadStatus, type LeadStatus } from "./db";
+import { memberBadge } from "./club";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -198,8 +199,11 @@ export async function deliverInquiry(
     }
   }
 
+  // Club members are handled first: flag them at the top of the admin card.
+  const badge = await memberBadge(from?.id);
+  const card = formatInquiry(d, from, source);
   const notified = await notifyAdmins(
-    formatInquiry(d, from, source),
+    badge ? `${badge}\n${card}` : card,
     leadId ? leadKeyboard(leadId) : undefined,
   );
   if (!stored && notified === 0) {

@@ -20,6 +20,8 @@ export type DBProfile = {
   availability: Availability;
   travel_available: boolean;
   featured: boolean;
+  /** Closed catalogue: visible only to club members, never on the public site. */
+  private: boolean;
   status: ProfileStatus;
   source_message_id: number | null;
   /** Telegram channel the profile was forwarded from (re-forward = update). */
@@ -152,6 +154,7 @@ export function ensureSchema(): Promise<void> {
         )
       `;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_chat_id BIGINT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS private BOOLEAN NOT NULL DEFAULT false`;
       await s`CREATE INDEX IF NOT EXISTS idx_photos_profile ON photos(profile_id)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_status ON profiles(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status)`;
@@ -171,12 +174,33 @@ export function ensureSchema(): Promise<void> {
 export async function listProfiles(opts: { onlyPublished?: boolean } = {}): Promise<DBProfile[]> {
   const s = sql();
   await ensureSchema();
+  // "Published" means the public catalogue: closed (private) profiles never
+  // reach the website, its API or the sitemap.
   const rows = opts.onlyPublished
     ? await s<DBProfile[]>`
-        SELECT * FROM profiles WHERE status = 'published'
+        SELECT * FROM profiles WHERE status = 'published' AND NOT private
         ORDER BY featured DESC, created_at DESC`
     : await s<DBProfile[]>`SELECT * FROM profiles ORDER BY created_at DESC`;
   return rows;
+}
+
+/** Published profiles of the closed catalogue (club members only). */
+export async function listPrivateProfiles(): Promise<DBProfile[]> {
+  const s = sql();
+  await ensureSchema();
+  return await s<DBProfile[]>`
+    SELECT * FROM profiles WHERE status = 'published' AND private
+    ORDER BY featured DESC, created_at DESC`;
+}
+
+/** Whether a stored photo file belongs to a closed-catalogue profile. */
+export async function isPrivatePhotoFile(fileName: string): Promise<boolean> {
+  const s = sql();
+  await ensureSchema();
+  const [row] = await s<{ n: number }[]>`
+    SELECT COUNT(*)::int AS n FROM photos ph JOIN profiles p ON p.id = ph.profile_id
+    WHERE ph.file_name = ${fileName} AND p.private`;
+  return (row?.n ?? 0) > 0;
 }
 
 export async function getProfileById(id: string): Promise<DBProfile | null> {
@@ -198,6 +222,7 @@ export type NewProfile = {
   availability: Availability;
   travel_available: boolean;
   featured: boolean;
+  private?: boolean;
   status: ProfileStatus;
   source_message_id?: number | null;
   source_chat_id?: number | null;
@@ -219,6 +244,7 @@ export async function insertProfile(p: NewProfile): Promise<string> {
       availability: p.availability,
       travel_available: p.travel_available,
       featured: p.featured,
+      private: p.private ?? false,
       status: p.status,
       source_message_id: p.source_message_id ?? null,
       source_chat_id: p.source_chat_id ?? null,
@@ -240,6 +266,7 @@ const EDITABLE = [
   "availability",
   "travel_available",
   "featured",
+  "private",
   "status",
 ] as const;
 
