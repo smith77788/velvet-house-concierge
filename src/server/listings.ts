@@ -1,0 +1,557 @@
+import crypto from "node:crypto";
+import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
+
+// Paid self-placement: models and partner agencies submit their own profiles
+// through the bot, pay for placement and for a spot at the top in Telegram
+// Stars. Safeguards, all enforced here and in src/bot/listings.ts:
+//  - nothing is published without an admin's moderation;
+//  - every model confirms consent from HER OWN Telegram account (an agency
+//    gets a personal link for the model) and sends a document proving she is
+//    18+, which only the moderator sees and which is never stored on disk;
+//  - texts are non-explicit and carry no prices or contacts;
+//  - any guest can report a profile; reports of a minor or of no consent hide
+//    it at once until an admin decides; the model can withdraw at any time.
+// Payments buy visibility of a profile in the catalogue, never a meeting or a
+// service of the model.
+
+export type PartnerKind = "model" | "agency";
+
+/** Where a self-submitted profile is in its life cycle. */
+export type Moderation =
+  | "awaiting_consent" // agency submitted; the model has not confirmed yet
+  | "awaiting_age" // consent given; waiting for the 18+ document
+  | "pending" // ready for the moderator
+  | "approved" // moderator approved; waits for the placement payment
+  | "rejected"
+  | "withdrawn"; // the model or the owner took it down
+
+export type ListingProductId = "place30" | "top7" | "top30";
+
+export type ListingProduct = {
+  id: ListingProductId;
+  kind: "place" | "top";
+  days: number;
+  defaultStars: number;
+  title: string;
+};
+
+export const LISTING_PRODUCTS: readonly ListingProduct[] = [
+  {
+    id: "place30",
+    kind: "place",
+    days: 30,
+    defaultStars: 1000,
+    title: "Размещение анкеты · 30 дней",
+  },
+  { id: "top7", kind: "top", days: 7, defaultStars: 500, title: "Место в топе · 7 дней" },
+  { id: "top30", kind: "top", days: 30, defaultStars: 1500, title: "Место в топе · 30 дней" },
+];
+
+export const LISTING_PRICE_KEYS = LISTING_PRODUCTS.map((p) => `listing_price_${p.id}`);
+
+export const LISTING_DESCRIPTION =
+  "Показ анкеты в каталоге RASPUTIN. Оплачивается только размещение анкеты, " +
+  "не встречи и не услуги. 18+.";
+
+export function getProduct(id: string): ListingProduct | undefined {
+  return LISTING_PRODUCTS.find((p) => p.id === id);
+}
+
+/** Current price in Stars, honouring a positive integer override from /set. */
+export function productPrice(p: ListingProduct, settings: Record<string, string> = {}): number {
+  const raw = settings[`listing_price_${p.id}`]?.trim();
+  const n = raw ? Number(raw) : NaN;
+  return Number.isInteger(n) && n > 0 && n <= 100_000 ? n : p.defaultStars;
+}
+
+export async function listingPrices(): Promise<Record<ListingProductId, number>> {
+  let settings: Record<string, string> = {};
+  if (dbAvailable()) {
+    try {
+      settings = await getSettings();
+    } catch (e) {
+      console.error("[listings] getSettings failed, using default prices:", e);
+    }
+  }
+  return Object.fromEntries(
+    LISTING_PRODUCTS.map((p) => [p.id, productPrice(p, settings)]),
+  ) as Record<ListingProductId, number>;
+}
+
+// ---- invoice payload ----
+// lst:<product>:<profile uuid without dashes>:<payer id>:<stars>. Telegram
+// limits the payload to 128 bytes; this is at most ~70.
+
+export type ListingPayload = {
+  product: ListingProduct;
+  profileId: string;
+  userId: number;
+  stars: number;
+};
+
+export function encodeListingPayload(
+  product: ListingProduct,
+  profileId: string,
+  userId: number,
+  stars: number,
+): string {
+  return `lst:${product.id}:${profileId.replaceAll("-", "")}:${userId}:${stars}`;
+}
+
+export function isListingPayload(raw: string | undefined): boolean {
+  return (raw ?? "").startsWith("lst:");
+}
+
+export function parseListingPayload(raw: string | undefined): ListingPayload | null {
+  const m = /^lst:([a-z0-9]+):([0-9a-f]{32}):(\d{1,20}):(\d{1,7})$/.exec(raw ?? "");
+  if (!m) return null;
+  const product = getProduct(m[1]);
+  const userId = Number(m[3]);
+  const stars = Number(m[4]);
+  if (!product || !Number.isSafeInteger(userId) || userId <= 0 || stars <= 0) return null;
+  const h = m[2];
+  const profileId = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  return { product, profileId, userId, stars };
+}
+
+/** New end date: paid days are added on top of any time still left. */
+export function extendUntil(current: Date | null, days: number, now = new Date()): Date {
+  const from = current && current.getTime() > now.getTime() ? current : now;
+  return new Date(from.getTime() + days * 86_400_000);
+}
+
+// ---- content rules ----
+
+const PRICE_RE =
+  /\d[\d\s.,]*\s*(?:₽|руб|р\.|\$|usd|€|eur|aed|дирх|т\.?\s?р|тыс|k(?!\p{L})|к(?!\p{L}))|(?:₽|\$|€)\s*\d|(?:цена|стоимость|прайс|тариф)\s*[:–—-]?\s*\d/iu;
+const CONTACT_RE =
+  /@[a-z0-9_]{4,}|t\.me\/|https?:\/\/|www\.|wa\.me|whats\s?app|ватсап|вотсап|телеграм\s*@|\+?\d[\d\s()-]{8,}\d/iu;
+// Explicit vocabulary is refused outright; the moderator reviews everything else.
+const EXPLICIT_RE =
+  /секс|интим|минет|оральн|анал|эроти|порн|голая|обнаж|без\s*презерват|\bбдсм\b|\bbdsm\b|fetish|фетиш|массаж\s*(?:с|эро)|\bsex\b|\bnude\b|\bescort\s*service/iu;
+
+/** Why a free text cannot be published, or null when it is fine. */
+export function contentProblem(text: string): string | null {
+  if (EXPLICIT_RE.test(text)) return "откровенные слова (разрешены только нейтральные описания)";
+  if (PRICE_RE.test(text)) return "цены (цены в анкетах не публикуются)";
+  if (CONTACT_RE.test(text)) return "контакты или ссылки (связь только через агентство)";
+  return null;
+}
+
+export const REPORT_REASONS = {
+  minor: "Модели может быть меньше 18 лет",
+  consent: "Это я, и я не давала согласия",
+  photos: "Чужие или украденные фото",
+  explicit: "Откровенный контент или цены",
+  other: "Другое",
+} as const;
+export type ReportReason = keyof typeof REPORT_REASONS;
+
+/** Reports that hide the profile immediately, before any admin looks. */
+export const URGENT_REASONS: readonly ReportReason[] = ["minor", "consent"];
+
+export function newToken(): string {
+  return crypto.randomBytes(12).toString("base64url");
+}
+
+// ---- storage ----
+
+export type ListingRow = {
+  id: string;
+  name: string;
+  age: number;
+  city_slug: string;
+  status: "draft" | "published";
+  owner_tg_id: number | null;
+  owner_kind: PartnerKind | null;
+  model_tg_id: number | null;
+  moderation: Moderation | null;
+  consent_token: string | null;
+  consent_at: Date | null;
+  age_doc_file_id: string | null;
+  age_verified_at: Date | null;
+  listed_until: Date | null;
+  top_until: Date | null;
+  moderation_note: string | null;
+};
+
+let _schema: Promise<void> | null = null;
+
+export function ensureListingSchema(): Promise<void> {
+  if (!_schema) {
+    const s = sql();
+    _schema = (async () => {
+      await ensureSchema();
+      // Columns on profiles stay NULL for profiles the agency adds itself.
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS owner_tg_id BIGINT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS owner_kind TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS model_tg_id BIGINT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS moderation TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS moderation_note TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS consent_token TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS consent_at TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS age_doc_file_id TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS age_verified_at TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS age_verified_by BIGINT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS listed_until TIMESTAMPTZ`;
+      await s`CREATE INDEX IF NOT EXISTS idx_profiles_owner ON profiles(owner_tg_id)`;
+      await s`CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_consent_token ON profiles(consent_token)`;
+      await s`
+        CREATE TABLE IF NOT EXISTS partners (
+          tg_user_id BIGINT PRIMARY KEY,
+          tg_username TEXT,
+          kind TEXT NOT NULL,
+          title TEXT NOT NULL DEFAULT '',
+          terms_accepted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          blocked BOOLEAN NOT NULL DEFAULT false,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`
+        CREATE TABLE IF NOT EXISTS listing_payments (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          profile_id UUID REFERENCES profiles(id) ON DELETE SET NULL,
+          tg_user_id BIGINT NOT NULL,
+          tg_username TEXT,
+          product TEXT NOT NULL,
+          days INT NOT NULL,
+          stars INT NOT NULL,
+          charge_id TEXT NOT NULL UNIQUE,
+          status TEXT NOT NULL DEFAULT 'paid',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`
+        CREATE TABLE IF NOT EXISTS profile_reports (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          profile_id UUID REFERENCES profiles(id) ON DELETE CASCADE,
+          reporter_tg_id BIGINT,
+          reason TEXT NOT NULL,
+          details TEXT,
+          status TEXT NOT NULL DEFAULT 'open',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+    })().catch((e) => {
+      _schema = null;
+      throw e;
+    });
+  }
+  return _schema;
+}
+
+const LISTING_COLS = [
+  "id",
+  "name",
+  "age",
+  "city_slug",
+  "status",
+  "owner_tg_id",
+  "owner_kind",
+  "model_tg_id",
+  "moderation",
+  "consent_token",
+  "consent_at",
+  "age_doc_file_id",
+  "age_verified_at",
+  "listed_until",
+  "top_until",
+  "moderation_note",
+];
+
+// BIGINT comes back from postgres.js as a string: compare ids as numbers.
+function norm(r: ListingRow): ListingRow {
+  return {
+    ...r,
+    owner_tg_id: r.owner_tg_id == null ? null : Number(r.owner_tg_id),
+    model_tg_id: r.model_tg_id == null ? null : Number(r.model_tg_id),
+  };
+}
+
+export type Partner = {
+  tg_user_id: number;
+  kind: PartnerKind;
+  title: string;
+  blocked: boolean;
+};
+
+export async function getPartner(userId: number): Promise<Partner | null> {
+  await ensureListingSchema();
+  const [row] = await sql()<Partner[]>`
+    SELECT tg_user_id, kind, title, blocked FROM partners WHERE tg_user_id = ${userId}`;
+  return row ? { ...row, tg_user_id: Number(row.tg_user_id) } : null;
+}
+
+export async function upsertPartner(p: {
+  userId: number;
+  username?: string | null;
+  kind: PartnerKind;
+  title: string;
+}): Promise<void> {
+  await ensureListingSchema();
+  await sql()`
+    INSERT INTO partners ${sql()({
+      tg_user_id: p.userId,
+      tg_username: p.username ?? null,
+      kind: p.kind,
+      title: p.title,
+    })}
+    ON CONFLICT (tg_user_id) DO UPDATE SET
+      kind = EXCLUDED.kind,
+      title = EXCLUDED.title,
+      tg_username = COALESCE(EXCLUDED.tg_username, partners.tg_username)`;
+}
+
+export async function setPartnerBlocked(userId: number, blocked: boolean): Promise<void> {
+  await ensureListingSchema();
+  await sql()`UPDATE partners SET blocked = ${blocked} WHERE tg_user_id = ${userId}`;
+}
+
+export async function getListing(id: string): Promise<ListingRow | null> {
+  await ensureListingSchema();
+  const s = sql();
+  const [row] = await s<ListingRow[]>`
+    SELECT ${s(LISTING_COLS)} FROM profiles WHERE id = ${id} LIMIT 1`;
+  return row ? norm(row) : null;
+}
+
+export async function getListingByToken(token: string): Promise<ListingRow | null> {
+  await ensureListingSchema();
+  const s = sql();
+  const [row] = await s<ListingRow[]>`
+    SELECT ${s(LISTING_COLS)} FROM profiles WHERE consent_token = ${token} LIMIT 1`;
+  return row ? norm(row) : null;
+}
+
+export async function listOwnListings(userId: number): Promise<ListingRow[]> {
+  await ensureListingSchema();
+  const s = sql();
+  const rows = await s<ListingRow[]>`
+    SELECT ${s(LISTING_COLS)} FROM profiles
+    WHERE owner_tg_id = ${userId} OR model_tg_id = ${userId}
+    ORDER BY created_at DESC LIMIT 30`;
+  return rows.map(norm);
+}
+
+export async function countOwnListings(userId: number): Promise<number> {
+  await ensureListingSchema();
+  const [row] = await sql()<{ n: number }[]>`
+    SELECT COUNT(*)::int AS n FROM profiles
+    WHERE owner_tg_id = ${userId} AND moderation IS DISTINCT FROM 'withdrawn'
+      AND moderation IS DISTINCT FROM 'rejected'`;
+  return row?.n ?? 0;
+}
+
+export type ListingPatch = Partial<{
+  moderation: Moderation;
+  moderation_note: string | null;
+  model_tg_id: number | null;
+  consent_token: string | null;
+  consent_at: Date | null;
+  age_doc_file_id: string | null;
+  age_verified_at: Date | null;
+  age_verified_by: number | null;
+  listed_until: Date | null;
+  top_until: Date | null;
+  status: "draft" | "published";
+  owner_tg_id: number | null;
+  owner_kind: PartnerKind | null;
+}>;
+
+export async function patchListing(id: string, patch: ListingPatch): Promise<void> {
+  await ensureListingSchema();
+  const cols = Object.keys(patch);
+  if (!cols.length) return;
+  const s = sql();
+  await s`UPDATE profiles SET ${s(patch as Record<string, unknown>, ...cols)}, updated_at = now() WHERE id = ${id}`;
+}
+
+export type RecordedListingPayment = {
+  duplicate: boolean;
+  listedUntil: Date | null;
+  topUntil: Date | null;
+};
+
+/**
+ * Store a successful payment and apply it in one transaction. Idempotent on
+ * Telegram's charge id. Placement publishes an approved profile until the paid
+ * date; a top spot is only shown while the profile itself is published.
+ */
+export async function recordListingPayment(p: {
+  payload: ListingPayload;
+  username?: string | null;
+  stars: number;
+  chargeId: string;
+}): Promise<RecordedListingPayment> {
+  await ensureListingSchema();
+  const { product, profileId, userId } = p.payload;
+  return await sql().begin(async (tx) => {
+    const inserted = await tx`
+      INSERT INTO listing_payments ${tx({
+        profile_id: profileId,
+        tg_user_id: userId,
+        tg_username: p.username ?? null,
+        product: product.id,
+        days: product.days,
+        stars: p.stars,
+        charge_id: p.chargeId,
+      })}
+      ON CONFLICT (charge_id) DO NOTHING
+      RETURNING id`;
+    if (inserted.length === 0) return { duplicate: true, listedUntil: null, topUntil: null };
+
+    const [cur] = await tx<{ listed_until: Date | null; top_until: Date | null }[]>`
+      SELECT listed_until, top_until FROM profiles WHERE id = ${profileId} FOR UPDATE`;
+    if (!cur) return { duplicate: false, listedUntil: null, topUntil: null };
+    if (product.kind === "place") {
+      const until = extendUntil(cur.listed_until ? new Date(cur.listed_until) : null, product.days);
+      await tx`
+        UPDATE profiles SET listed_until = ${until}, status = 'published', updated_at = now()
+        WHERE id = ${profileId} AND moderation = 'approved'
+          AND moderation_note IS DISTINCT FROM 'reported'`;
+      return { duplicate: false, listedUntil: until, topUntil: cur.top_until };
+    }
+    const until = extendUntil(cur.top_until ? new Date(cur.top_until) : null, product.days);
+    // Same top as the admin's "raise to top" (db.ts): top_until keeps it in the
+    // top, top_at puts the newest raise first. Paid days add up.
+    await tx`
+      UPDATE profiles SET top_until = ${until}, top_at = now(), updated_at = now()
+      WHERE id = ${profileId}`;
+    return { duplicate: false, listedUntil: cur.listed_until, topUntil: until };
+  });
+}
+
+export type ListingPaymentRow = {
+  profile_id: string | null;
+  tg_user_id: number;
+  tg_username: string | null;
+  product: string;
+  days: number;
+  stars: number;
+  charge_id: string;
+  status: "paid" | "refunded";
+  created_at: Date;
+};
+
+export async function findListingPayment(chargeId: string): Promise<ListingPaymentRow | null> {
+  await ensureListingSchema();
+  const [row] = await sql()<ListingPaymentRow[]>`
+    SELECT * FROM listing_payments WHERE charge_id = ${chargeId} LIMIT 1`;
+  return row ?? null;
+}
+
+/** Mark a payment refunded and take its days back. */
+export async function markListingRefunded(chargeId: string): Promise<void> {
+  await ensureListingSchema();
+  await sql().begin(async (tx) => {
+    const [pay] = await tx<{ profile_id: string | null; product: string; days: number }[]>`
+      UPDATE listing_payments SET status = 'refunded'
+      WHERE charge_id = ${chargeId} AND status = 'paid'
+      RETURNING profile_id, product, days`;
+    if (!pay?.profile_id) return;
+    if (getProduct(pay.product)?.kind === "place") {
+      await tx`
+        UPDATE profiles SET listed_until = listed_until - make_interval(days => ${pay.days})
+        WHERE id = ${pay.profile_id} AND listed_until IS NOT NULL`;
+    } else {
+      await tx`
+        UPDATE profiles SET top_until = top_until - make_interval(days => ${pay.days})
+        WHERE id = ${pay.profile_id} AND top_until IS NOT NULL`;
+    }
+  });
+}
+
+export type ListingStats = {
+  partners: number;
+  pending: number;
+  live: number;
+  inTop: number;
+  paidStars: number;
+  openReports: number;
+  recent: ListingPaymentRow[];
+};
+
+export async function getListingStats(): Promise<ListingStats> {
+  await ensureListingSchema();
+  const s = sql();
+  const [pr] = await s<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM partners`;
+  const [l] = await s<{ pending: number; live: number; top: number }[]>`
+    SELECT
+      COUNT(*) FILTER (WHERE moderation = 'pending')::int AS pending,
+      COUNT(*) FILTER (WHERE owner_tg_id IS NOT NULL AND status = 'published')::int AS live,
+      COUNT(*) FILTER (WHERE owner_tg_id IS NOT NULL AND status = 'published' AND top_until > now())::int AS top
+    FROM profiles`;
+  const [p] = await s<{ stars: number }[]>`
+    SELECT COALESCE(SUM(stars), 0)::int AS stars FROM listing_payments WHERE status = 'paid'`;
+  const [r] = await s<{ n: number }[]>`
+    SELECT COUNT(*)::int AS n FROM profile_reports WHERE status = 'open'`;
+  const recent = await s<ListingPaymentRow[]>`
+    SELECT * FROM listing_payments ORDER BY created_at DESC LIMIT 10`;
+  return {
+    partners: pr?.n ?? 0,
+    pending: l?.pending ?? 0,
+    live: l?.live ?? 0,
+    inTop: l?.top ?? 0,
+    paidStars: p?.stars ?? 0,
+    openReports: r?.n ?? 0,
+    recent,
+  };
+}
+
+export async function listPendingListings(): Promise<ListingRow[]> {
+  await ensureListingSchema();
+  const s = sql();
+  const rows = await s<ListingRow[]>`
+    SELECT ${s(LISTING_COLS)} FROM profiles WHERE moderation = 'pending'
+    ORDER BY updated_at ASC LIMIT 20`;
+  return rows.map(norm);
+}
+
+export async function addReport(r: {
+  profileId: string;
+  reporterId: number | null;
+  reason: ReportReason;
+  details?: string | null;
+}): Promise<string> {
+  await ensureListingSchema();
+  const [row] = await sql()<{ id: string }[]>`
+    INSERT INTO profile_reports ${sql()({
+      profile_id: r.profileId,
+      reporter_tg_id: r.reporterId,
+      reason: r.reason,
+      details: r.details ?? null,
+    })}
+    RETURNING id`;
+  return row.id;
+}
+
+export async function closeReports(profileId: string, status: "resolved" | "dismissed") {
+  await ensureListingSchema();
+  await sql()`
+    UPDATE profile_reports SET status = ${status}
+    WHERE profile_id = ${profileId} AND status = 'open'`;
+}
+
+/** Recent reports from one user, to stop a flood of fake complaints. */
+export async function reportsByUserSince(userId: number, hours: number): Promise<number> {
+  await ensureListingSchema();
+  const [row] = await sql()<{ n: number }[]>`
+    SELECT COUNT(*)::int AS n FROM profile_reports
+    WHERE reporter_tg_id = ${userId} AND created_at > now() - make_interval(hours => ${hours})`;
+  return row?.n ?? 0;
+}
+
+/**
+ * Hide self-placed profiles whose paid placement ended. Returns them so the
+ * owners can be told. Profiles added by the agency itself are never touched.
+ */
+export async function expireListings(): Promise<ListingRow[]> {
+  await ensureListingSchema();
+  const s = sql();
+  const rows = await s<ListingRow[]>`
+    UPDATE profiles SET status = 'draft', updated_at = now()
+    WHERE owner_tg_id IS NOT NULL AND status = 'published'
+      AND listed_until IS NOT NULL AND listed_until < now()
+    RETURNING ${s(LISTING_COLS)}`;
+  return rows.map(norm);
+}

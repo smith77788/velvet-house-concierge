@@ -10,6 +10,7 @@ import { AvailabilityMark, ProfileCard } from "@/components/site/ProfileCard";
 import { ProfileGallery } from "@/components/site/ProfileGallery";
 import { Reveal } from "@/components/site/Reveal";
 import { FavoriteButton, ShareButton } from "@/components/site/ProfileActions";
+import { ReportButton } from "@/components/site/PartnerLinks";
 import { useI18n } from "@/lib/i18n";
 import { getInitData, useBackButton, useMainButton, haptic, isTelegram, tg } from "@/lib/telegram";
 import { requestPrice } from "@/lib/inquiry.server";
@@ -289,6 +290,7 @@ function ProfileDetail() {
                 <div className="mt-5 flex items-center gap-3">
                   <FavoriteButton id={profile.id} />
                   <ShareButton id={profile.id} name={profile.name} />
+                  <ReportButton id={profile.id} />
                 </div>
               </div>
 
