@@ -1,4 +1,5 @@
 import { dbAvailable, purgeClosedLeads } from "./db";
+import { purgeOldEvents } from "./analytics";
 
 // Guests' contact details should not be kept longer than needed (152-FZ,
 // GDPR). Closed requests are deleted after LEAD_RETENTION_DAYS (default 180);
@@ -21,6 +22,11 @@ async function sweep(days: number): Promise<void> {
       console.log(`[retention] deleted ${removed} closed lead(s) older than ${days} days`);
   } catch (e) {
     console.error("[retention] cleanup failed:", e);
+  }
+  try {
+    await purgeOldEvents(); // anonymous analytics events older than ~13 months
+  } catch (e) {
+    console.error("[retention] event cleanup failed:", e);
   }
 }
 
