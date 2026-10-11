@@ -392,15 +392,20 @@ export async function markRefunded(chargeId: string): Promise<void> {
       RETURNING tg_user_id, days, scope, access_before_expires_at, access_after_expires_at`;
     if (!pay) return;
     if (pay.access_after_expires_at) {
-      // Only rewind when the current grant still ends at or before this
-      // payment's end. A later purchase/manual grant has a later end and must
-      // survive the refund. For a new grant, `now()` removes it entirely.
+      // Remove this payment's interval while preserving any later extension.
+      // When there is no later extension, restore the exact previous expiry;
+      // for a brand-new grant, `now()` removes it entirely.
       const previous = pay.access_before_expires_at ?? new Date();
       await tx`
         UPDATE club_access
-        SET expires_at = ${previous}, updated_at = now()
+        SET expires_at = CASE
+          WHEN expires_at > ${pay.access_after_expires_at}
+            THEN expires_at - make_interval(days => ${pay.days})
+          ELSE ${previous}
+        END,
+        updated_at = now()
         WHERE tg_user_id = ${pay.tg_user_id} AND scope = ${pay.scope}
-          AND expires_at <= ${pay.access_after_expires_at} AND expires_at > now()`;
+          AND expires_at > now()`;
     } else {
       // Payments recorded before the boundary columns were introduced do not
       // have an exact previous expiry; retain the old best-effort behaviour.

@@ -471,14 +471,20 @@ export async function markListingRefunded(chargeId: string): Promise<void> {
     if (pay.access_after_expires_at) {
       if (getProduct(pay.product)?.kind === "place") {
         await tx`
-          UPDATE profiles SET listed_until = ${before}
-          WHERE id = ${pay.profile_id} AND listed_until <= ${pay.access_after_expires_at}
-            AND listed_until > now()`;
+          UPDATE profiles SET listed_until = CASE
+            WHEN listed_until > ${pay.access_after_expires_at}
+              THEN listed_until - make_interval(days => ${pay.days})
+            ELSE ${before}
+          END
+          WHERE id = ${pay.profile_id} AND listed_until > now()`;
       } else {
         await tx`
-          UPDATE profiles SET top_until = ${before}
-          WHERE id = ${pay.profile_id} AND top_until <= ${pay.access_after_expires_at}
-            AND top_until > now()`;
+          UPDATE profiles SET top_until = CASE
+            WHEN top_until > ${pay.access_after_expires_at}
+              THEN top_until - make_interval(days => ${pay.days})
+            ELSE ${before}
+          END
+          WHERE id = ${pay.profile_id} AND top_until > now()`;
       }
       return;
     }
