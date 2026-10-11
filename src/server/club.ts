@@ -173,6 +173,9 @@ function ensureClubSchema(): Promise<void> {
       `;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
       await s`CREATE INDEX IF NOT EXISTS idx_club_payments_user ON club_payments(tg_user_id)`;
+      // 0 = nothing sent, 1 = "ends soon" sent, 2 = "ended" sent. Reset on extension.
+      await s`ALTER TABLE club_access ADD COLUMN IF NOT EXISTS reminder_stage INT NOT NULL DEFAULT 0`;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_access_expires ON club_access(expires_at)`;
       // Access granted before per-city access existed covered every city.
       const [old] = await s<{ t: string | null }[]>`SELECT to_regclass('club_members')::text AS t`;
       if (old?.t) {
@@ -228,8 +231,76 @@ async function extendAccess(
     ON CONFLICT (tg_user_id, scope) DO UPDATE SET
       expires_at = EXCLUDED.expires_at,
       tg_username = COALESCE(EXCLUDED.tg_username, club_access.tg_username),
+      reminder_stage = 0,
       updated_at = now()`;
   return expires;
+}
+
+/** End access early (a manager's decision). Returns how many scopes were closed. */
+export async function revokeAccess(userId: number, scope?: AccessScope): Promise<number> {
+  await ensureClubSchema();
+  const rows = scope
+    ? await sql()`
+        UPDATE club_access SET expires_at = now(), reminder_stage = 2, updated_at = now()
+        WHERE tg_user_id = ${userId} AND scope = ${scope} AND expires_at > now()
+        RETURNING scope`
+    : await sql()`
+        UPDATE club_access SET expires_at = now(), reminder_stage = 2, updated_at = now()
+        WHERE tg_user_id = ${userId} AND expires_at > now()
+        RETURNING scope`;
+  return rows.length;
+}
+
+export type ActiveGrantRow = {
+  tg_user_id: number;
+  tg_username: string | null;
+  scope: string;
+  expires_at: Date;
+};
+
+/** Everyone with open access right now, soonest expiry first. */
+export async function listActiveGrants(limit = 30): Promise<ActiveGrantRow[]> {
+  await ensureClubSchema();
+  return await sql()<ActiveGrantRow[]>`
+    SELECT tg_user_id, tg_username, scope, expires_at FROM club_access
+    WHERE expires_at > now() ORDER BY expires_at ASC LIMIT ${limit}`;
+}
+
+export type Reminder = {
+  kind: "soon" | "ended";
+  userId: number;
+  scope: AccessScope;
+  expiresAt: Date;
+};
+
+/** How long before the end the "ends soon" reminder goes out. */
+export const REMIND_BEFORE_DAYS = 3;
+
+/**
+ * Claim the reminders that are due and mark them sent in the same statement,
+ * so a reminder goes out at most once even if two sweeps overlap. "Ended" is
+ * only sent for access that ended within the last two days (no old spam).
+ */
+export async function takeDueReminders(): Promise<Reminder[]> {
+  await ensureClubSchema();
+  const s = sql();
+  const soon = await s<{ tg_user_id: number; scope: string; expires_at: Date }[]>`
+    UPDATE club_access SET reminder_stage = 1
+    WHERE reminder_stage = 0 AND expires_at > now()
+      AND expires_at <= now() + make_interval(days => ${REMIND_BEFORE_DAYS})
+    RETURNING tg_user_id, scope, expires_at`;
+  const ended = await s<{ tg_user_id: number; scope: string; expires_at: Date }[]>`
+    UPDATE club_access SET reminder_stage = 2
+    WHERE reminder_stage < 2 AND expires_at <= now() AND expires_at > now() - interval '2 days'
+    RETURNING tg_user_id, scope, expires_at`;
+  const map =
+    (kind: Reminder["kind"]) => (r: { tg_user_id: number; scope: string; expires_at: Date }) => ({
+      kind,
+      userId: Number(r.tg_user_id),
+      scope: r.scope,
+      expiresAt: new Date(r.expires_at),
+    });
+  return [...soon.map(map("soon")), ...ended.map(map("ended"))];
 }
 
 export type RecordedPayment = { duplicate: boolean; expiresAt: Date | null };
