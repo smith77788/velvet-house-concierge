@@ -182,8 +182,8 @@ export function startBot(): void {
       const text = ctx.message.text ?? "";
       if (text.startsWith("/start")) {
         const param = String(text.split(/\s+/)[1] ?? "").slice(0, 64) || null;
-        void trackTelegram(from, "bot_start", { startParam: param }).then((created) => {
-          if (created) void notifyAdmins(formatNewBotUser(from, param));
+        void trackTelegram(from, "bot_start", { startParam: param }).then((newBotUser) => {
+          if (newBotUser) void notifyAdmins(formatNewBotUser(from, param));
         });
       }
     }

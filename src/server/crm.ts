@@ -467,12 +467,21 @@ export async function trackTelegram(
       opts.source ?? (kind.startsWith("bot") ? "бот" : "приложение"),
     );
     const s = sql();
+    let firstBotStart = false;
     if (kind === "bot_start") {
-      await s`UPDATE clients SET
-          bot_started_at = COALESCE(bot_started_at, now()),
+      const [first] = await s<{ id: string }[]>`UPDATE clients SET
+          bot_started_at = now(),
           bot_blocked_at = NULL,
           start_param = COALESCE(start_param, ${opts.startParam || null})
-        WHERE id = ${id}`;
+        WHERE id = ${id} AND bot_started_at IS NULL
+        RETURNING id`;
+      firstBotStart = !!first;
+      if (!firstBotStart) {
+        await s`UPDATE clients SET
+            bot_blocked_at = NULL,
+            start_param = COALESCE(start_param, ${opts.startParam || null})
+          WHERE id = ${id}`;
+      }
     } else if (kind === "app_open") {
       await s`UPDATE clients SET app_opens = app_opens + 1 WHERE id = ${id}`;
     } else if (kind === "bot_blocked") {
@@ -487,10 +496,10 @@ export async function trackTelegram(
         SELECT COUNT(*)::int AS n FROM client_events
         WHERE client_id = ${id} AND kind = ${kind} AND summary = ${summary}
           AND created_at > now() - make_interval(hours => ${gap}::int)`;
-      if (recent.n > 0) return inserted;
+      if (recent.n > 0) return inserted || firstBotStart;
     }
     await addEvent(id, kind, summary);
-    return inserted;
+    return inserted || firstBotStart;
   } catch (e) {
     console.error(`[crm] track ${kind} failed:`, e);
     return false;
