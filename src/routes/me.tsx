@@ -94,6 +94,7 @@ const TXT = {
       string
     >,
     since: "С нами с",
+    error: "Ошибка. Попробуйте ещё раз.",
   },
   en: {
     title: "My profile",
@@ -156,6 +157,7 @@ const TXT = {
       string
     >,
     since: "With us since",
+    error: "Something went wrong. Please try again.",
   },
   ar: {
     title: "ملفي",
@@ -218,6 +220,7 @@ const TXT = {
     expired: "منتهي",
     replyHint: "سيرى المدير رسالتك ويرد عليك في تيليجرام.",
     since: "معنا منذ",
+    error: "حدث خطأ. يُرجى المحاولة مرة أخرى.",
   },
 };
 
@@ -369,7 +372,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
       toast.success(T.saved_ok);
       qc.invalidateQueries({ queryKey: ["me"] });
     },
-    onError: () => toast.error("Ошибка / Error"),
+    onError: () => toast.error(T.error),
   });
   const [erased, setErased] = useState(false);
   const erase = useMutation({
@@ -377,7 +380,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
       meDelete({ data: { initData: getInitData() || (await waitForInitData(5000)) } }),
     // No refetch: reading the profile again would start a fresh card.
     onSuccess: () => setErased(true),
-    onError: () => toast.error("Ошибка / Error"),
+    onError: () => toast.error(T.error),
   });
   const logout = useMutation({
     mutationFn: () => meLogout(),
@@ -397,7 +400,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
       toast.success(T.messageSent);
       qc.invalidateQueries({ queryKey: ["me"] });
     },
-    onError: () => toast.error("Ошибка / Error"),
+    onError: () => toast.error(T.error),
   });
 
   if (erased) return <p className="mt-6 text-ink-2">{T.erased}</p>;

@@ -21,14 +21,13 @@ describe.each([
   });
 
   it("contains no Cyrillic text and no empty strings", () => {
-    const bad = Object.entries(dict).filter(([, v]) => !v?.trim() || /[Ѐ-ӿ]/.test(v));
+    const bad = Object.entries(dict).filter(([, v]) => !v?.trim() || /[\u0400-\u04FF]/.test(v));
     expect(bad).toEqual([]);
   });
 
   it("keeps the same {placeholders} as Russian", () => {
     const bad = Object.entries(dict).filter(
-      ([k, v]) =>
-        placeholders(v ?? "").join() !== placeholders(ru[k as keyof typeof ru]).join(),
+      ([k, v]) => placeholders(v ?? "").join() !== placeholders(ru[k as keyof typeof ru]).join(),
     );
     expect(bad).toEqual([]);
   });
