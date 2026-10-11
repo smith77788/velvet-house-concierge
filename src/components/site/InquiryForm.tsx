@@ -19,7 +19,13 @@ import { EASE } from "./Reveal";
 import { profileBusyDays } from "@/lib/calendar.server";
 import { todayKey } from "@/lib/calendar";
 
-type Props = { profileId?: string; profileName?: string; initialDate?: string };
+type Props = {
+  profileId?: string;
+  profileName?: string;
+  initialDate?: string;
+  /** City of the chosen profile: requests are almost always for that city. */
+  citySlug?: string;
+};
 
 const DURATIONS = ["2h", "3h", "evening", "dinner", "24h", "weekend", "travel"] as const;
 const DURATION_LABEL: Record<string, { ru: string; en: string; ar: string }> = {
@@ -39,7 +45,7 @@ const METHODS: { value: string; label?: string; key?: DictKey }[] = [
   { value: "email", label: "Email" },
 ];
 
-export function InquiryForm({ profileId, profileName, initialDate }: Props) {
+export function InquiryForm({ profileId, profileName, initialDate, citySlug }: Props) {
   const { t, locale } = useI18n();
   const [form, setForm] = useState({
     name: "",
@@ -77,14 +83,19 @@ export function InquiryForm({ profileId, profileName, initialDate }: Props) {
   // profile) — after mount, so the server-rendered form stays identical.
   useEffect(() => {
     const known = contactPrefill(loadSavedContact(), getTelegramUser());
+    const profileCity = CITIES.find((c) => c.slug === citySlug);
     setForm((f) => ({
       ...f,
       name: f.name || known.name || "",
-      city: f.city || known.city || "",
+      city:
+        f.city ||
+        (profileCity ? (locale === "ru" ? profileCity.ru : profileCity.en) : "") ||
+        known.city ||
+        "",
       contact: f.contact || known.contact || "",
       method: f.contact ? f.method : (known.method ?? f.method),
     }));
-  }, []);
+  }, [citySlug, locale]);
   useClosingConfirmation(!sent && [form.name, form.contact, form.notes].some((v) => v.trim()));
 
   const submit = async (e: React.FormEvent) => {
