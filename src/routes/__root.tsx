@@ -137,7 +137,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
     ],
     scripts: [
-      { src: "https://telegram.org/js/telegram-web-app.js" },
       { type: "application/ld+json", children: ORG_JSONLD },
     ],
   }),
@@ -156,6 +155,11 @@ function RootShell({ children }: { children: React.ReactNode }) {
   return (
     <html lang={SSR_LOCALE.htmlLang} dir={SSR_LOCALE.dir} className="dark" suppressHydrationWarning>
       <head>
+        {/* Telegram SDK: rendered once in the shell, not via route `scripts`. The
+            router re-injects route scripts on every client-side navigation, which
+            re-ran the SDK and replaced window.Telegram.WebApp — dropping the
+            BackButton/MainButton handlers registered by the page. */}
+        <script src="https://telegram.org/js/telegram-web-app.js" />
         <HeadContent />
       </head>
       <body className="bg-paper text-ink">
