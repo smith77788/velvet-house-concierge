@@ -352,7 +352,7 @@ export async function createManualOrder(input: {
   if (!amount || !details) return null;
   const s = sql();
   const [existing] = await s<ManualOrderRow[]>`
-    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
     FROM club_manual_orders
     WHERE tg_user_id = ${input.userId} AND plan = ${input.plan.id} AND scope = ${input.scope}
       AND method = ${input.method} AND status = 'pending' AND expires_at > now()
@@ -384,7 +384,7 @@ export async function approveManualOrder(
   await ensureClubSchema();
   return await sql().begin(async (tx) => {
     const [row] = await tx<ManualOrderRow[]>`
-      SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at
+      SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
       FROM club_manual_orders WHERE id = ${orderId} FOR UPDATE`;
     if (!row) return { kind: "not_found" };
     if (row.status !== "pending") return { kind: "already_done" };
@@ -418,7 +418,7 @@ export async function rejectManualOrder(
   await ensureClubSchema();
   return await sql().begin(async (tx) => {
     const [row] = await tx<ManualOrderRow[]>`
-      SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at
+      SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
       FROM club_manual_orders WHERE id = ${orderId} FOR UPDATE`;
     if (!row) return { kind: "not_found" };
     if (row.status !== "pending") return { kind: "already_done" };
@@ -443,7 +443,7 @@ export async function listManualOrders(
   await ensureClubSchema();
   const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
   const rows = await sql()<ManualOrderRow[]>`
-    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
     FROM club_manual_orders
     WHERE status = ${status} AND (status <> 'pending' OR expires_at > now())
     ORDER BY created_at ASC LIMIT ${safeLimit}`;
