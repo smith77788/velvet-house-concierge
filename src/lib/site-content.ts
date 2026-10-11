@@ -131,16 +131,27 @@ export function managerChatLink(
   c: { telegram?: string; whatsapp?: string },
   text: string,
 ): { url: string; telegram: boolean } | null {
-  if (c.telegram?.trim()) {
-    const url = new URL(telegramUrl(c.telegram));
+  // Contacts are free text typed by the owner: a malformed value must not throw
+  // during render (it would take every profile page down), it is just skipped.
+  const parse = (raw: string) => {
+    try {
+      const url = new URL(raw);
+      return /^https?:$/.test(url.protocol) ? url : null;
+    } catch {
+      return null;
+    }
+  };
+  const tgUrl = c.telegram?.trim() ? parse(telegramUrl(c.telegram)) : null;
+  if (tgUrl && tgUrl.pathname !== "/") {
     // Only a public username accepts a draft; invite links (+… / joinchat) do not.
-    if (/^\/[A-Za-z0-9_]{4,}$/.test(url.pathname)) url.search = draft(text);
-    return { url: url.toString(), telegram: true };
+    if (/^\/[A-Za-z0-9_]{4,}$/.test(tgUrl.pathname)) tgUrl.search = draft(text);
+    return { url: tgUrl.toString(), telegram: true };
   }
-  if (c.whatsapp?.trim()) {
-    const url = new URL(whatsappUrl(c.whatsapp));
-    url.search = draft(text);
-    return { url: url.toString(), telegram: false };
+  const waUrl = c.whatsapp?.trim() ? parse(whatsappUrl(c.whatsapp)) : null;
+  // "wa.me/" without a number opens nothing useful.
+  if (waUrl && waUrl.pathname !== "/") {
+    waUrl.search = draft(text);
+    return { url: waUrl.toString(), telegram: false };
   }
   return null;
 }
