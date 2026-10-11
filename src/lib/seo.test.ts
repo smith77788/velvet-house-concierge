@@ -32,6 +32,15 @@ describe("seo()", () => {
     expect(langs).toEqual(["ru", "en", "ar", "x-default"]);
   });
 
+  it("does not duplicate a brand already present with different casing", () => {
+    const head = seo({
+      title: "Trump Curves — private catalogue",
+      description: "x",
+      locale: "en",
+    });
+    expect(head.meta[0]).toEqual({ title: "Trump Curves — private catalogue" });
+  });
+
   it("does not offer alternates for pages hidden from search", () => {
     const head = seo({ title: "x", description: "y", path: "/book/1", noindex: true });
     expect(head.links.filter((l) => l.rel === "alternate")).toHaveLength(0);

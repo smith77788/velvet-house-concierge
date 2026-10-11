@@ -301,7 +301,9 @@ export function seo({
 }: SeoInput) {
   const t = pick(title, locale);
   const desc = pick(description, locale);
-  const fullTitle = t.includes(BRAND.name) ? t : `${t} — ${BRAND.name}`;
+  const fullTitle = t.toLocaleUpperCase().includes(BRAND.name.toLocaleUpperCase())
+    ? t
+    : `${t} — ${BRAND.name}`;
   const url = localeUrl(path, locale);
   const ogImage = image ?? absoluteUrl("/og.jpg");
 

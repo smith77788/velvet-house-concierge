@@ -3,7 +3,7 @@
 @import "tw-animate-css";
 
 /*
- * RASPUTIN — design system
+ * Trump Curves — design system
  * ---------------------------------------------------------------------------
  * Dark, intimate, private — a members' lounge after midnight. Burgundy-black
  * ground lit by low crimson and plum glows, ivory type, gold for accents and
@@ -322,9 +322,28 @@
   stroke-width: 1.45;
 }
 .app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48rem;
   text-align: center;
   line-height: 1;
   color: var(--ink);
+}
+.app-brand-emblem {
+  display: block;
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 2rem;
+}
+.app-brand-emblem img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.app-brand-copy {
+  display: block;
+  text-align: left;
 }
 .app-brand-kicker {
   display: block;

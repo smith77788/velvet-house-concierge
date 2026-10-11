@@ -48,8 +48,8 @@ const siteJsonLd = (locale: LocaleCode) => [
     "@id": `${siteUrl()}/#organization`,
     name: BRAND.name,
     url: siteUrl(),
-    logo: absoluteUrl("/apple-touch-icon.png"),
-    image: absoluteUrl("/og.jpg"),
+    logo: absoluteUrl("/brand/trump-curves-mark.png"),
+    image: absoluteUrl("/brand/trump-curves-lockup.png"),
     description: pick(TAGLINE, locale),
     areaServed: [
       ...[...new Set(CITIES.map((c) => c.country))].map((code) => ({
@@ -171,16 +171,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { property: "og:title", content: title },
         { property: "og:description", content: desc },
         { property: "og:url", content: localeUrl("/", locale) },
-        { property: "og:image", content: absoluteUrl("/og.jpg") },
+        { property: "og:image", content: absoluteUrl("/brand/trump-curves-lockup.png") },
         { property: "og:image:width", content: "1200" },
         { property: "og:image:height", content: "630" },
         { name: "twitter:card", content: "summary_large_image" },
       ],
       links: [
         { rel: "stylesheet", href: appCss },
-        { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
-        { rel: "icon", href: "/favicon-32.png", type: "image/png", sizes: "32x32" },
-        { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+        { rel: "icon", href: "/brand/trump-curves-mark.png", type: "image/png" },
+        { rel: "apple-touch-icon", href: "/brand/trump-curves-mark.png" },
         { rel: "preconnect", href: "https://fonts.googleapis.com" },
         { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
         {
