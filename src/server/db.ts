@@ -426,6 +426,18 @@ export async function deleteLead(id: string): Promise<void> {
   await s`DELETE FROM leads WHERE id = ${id}`;
 }
 
+/** Delete closed leads older than `days`. Returns how many were removed. */
+export async function purgeClosedLeads(days: number): Promise<number> {
+  const s = sql();
+  await ensureSchema();
+  const rows = await s`
+    DELETE FROM leads
+    WHERE status = 'closed' AND created_at < now() - make_interval(days => ${days}::int)
+    RETURNING id
+  `;
+  return rows.length;
+}
+
 /** Aggregate counts for the admin dashboard. */
 export async function getStats(): Promise<{
   profilesTotal: number;

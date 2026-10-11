@@ -5,6 +5,7 @@ import { renderErrorPage } from "./lib/error-page";
 import { serveUpload } from "./server/uploads";
 import { startBot } from "./bot";
 import { getBotStatus } from "./bot/status";
+import { startLeadRetention } from "./server/retention";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -21,6 +22,8 @@ try {
 } catch (e) {
   console.error("[bot] startBot() threw synchronously:", e);
 }
+// Delete old closed requests (guests' contact details) on a daily schedule.
+startLeadRetention();
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
