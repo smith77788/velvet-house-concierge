@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRouterState } from "@tanstack/react-router";
 import {
   fetchCatalog,
   fetchSettings,
@@ -8,13 +9,22 @@ import {
 import { DEFAULT_CONTENT, type SiteContent } from "./site-content";
 import type { ProfileRow } from "./profiles";
 
+/** The public catalogue query, shared by route loaders and components. */
+export const catalogQuery = {
+  queryKey: ["catalog"],
+  queryFn: () => fetchCatalog(),
+  staleTime: 60_000,
+};
+
 export function useCatalog(): { profiles: ProfileRow[]; isLoading: boolean } {
-  const { data, isLoading } = useQuery({
-    queryKey: ["catalog"],
-    queryFn: () => fetchCatalog(),
-    staleTime: 60_000,
+  // The root route loader fetches the catalogue during SSR, so pages render
+  // real profiles in the HTML (search engines, link previews, first paint)
+  // and the client hydrates with the same data instead of a skeleton.
+  const preloaded = useRouterState({
+    select: (s) => s.matches[0]?.loaderData as ProfileRow[] | undefined,
   });
-  return { profiles: data ?? [], isLoading };
+  const { data, isLoading } = useQuery({ ...catalogQuery, initialData: preloaded });
+  return { profiles: data ?? [], isLoading: isLoading && !data };
 }
 
 export function useSettings(): PublicSettings | undefined {

@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { ChevronDown, Heart, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, Heart, Lock, Search, SlidersHorizontal, X } from "lucide-react";
 import { filterProfiles } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
 import { ProfileCard, ProfileCardSkeleton } from "@/components/site/ProfileCard";
@@ -337,6 +337,22 @@ function ProfilesPage() {
             ))}
           </div>
         )}
+
+        {/* Entry to the paid private catalogue (profiles not listed here). */}
+        <Link
+          to="/premium"
+          onClick={() => haptic.tap()}
+          className="mt-14 md:mt-20 flex items-center gap-4 border border-line p-5 md:p-6 hover:border-ink/40 transition-colors"
+        >
+          <Lock className="w-5 h-5 shrink-0 text-ink-muted" strokeWidth={1.25} aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <span className="block serif text-[1.375rem] leading-tight text-ink">
+              {t("premium.title")}
+            </span>
+            <span className="mt-1 block text-[13px] text-ink-muted">{t("premium.cta")}</span>
+          </span>
+          <span aria-hidden="true" className="text-ink-muted rtl:rotate-180">→</span>
+        </Link>
 
         <p className="mt-14 max-w-xl text-[12px] leading-relaxed text-ink-muted">
           {t("catalog.placeholder.note")}

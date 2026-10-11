@@ -117,3 +117,43 @@ export function whatsappUrl(v: string): string {
   if (/^wa\.me\//i.test(s)) return `https://${s}`;
   return `https://wa.me/${s.replace(/\D/g, "")}`;
 }
+
+// encodeURIComponent, not URLSearchParams: messengers show "+" literally.
+const draft = (text: string) => `?text=${encodeURIComponent(text)}`;
+
+/**
+ * Link that opens a chat with the manager with `text` already typed in.
+ * Telegram is preferred (t.me/<username>?text=…), then WhatsApp (wa.me/…?text=…).
+ * Null when neither is configured.
+ */
+export function managerChatLink(
+  c: { telegram?: string; whatsapp?: string },
+  text: string,
+): { url: string; telegram: boolean } | null {
+  if (c.telegram?.trim()) {
+    const url = new URL(telegramUrl(c.telegram));
+    // Only a public username accepts a draft; invite links (+… / joinchat) do not.
+    if (/^\/[A-Za-z0-9_]{4,}$/.test(url.pathname)) url.search = draft(text);
+    return { url: url.toString(), telegram: true };
+  }
+  if (c.whatsapp?.trim()) {
+    const url = new URL(whatsappUrl(c.whatsapp));
+    url.search = draft(text);
+    return { url: url.toString(), telegram: false };
+  }
+  return null;
+}
+
+/** The draft a guest sends when asking about a profile's terms. */
+export function priceRequestText(o: {
+  locale: string;
+  name: string;
+  age: number;
+  city?: string;
+  url: string;
+}): string {
+  const who = `${o.name}, ${o.age}${o.city ? ` · ${o.city}` : ""}`;
+  return o.locale === "ru"
+    ? `Здравствуйте! Хочу узнать стоимость и условия.\nАнкета: ${who}\n${o.url}`
+    : `Hello! I would like to know the rates and terms.\nProfile: ${who}\n${o.url}`;
+}
