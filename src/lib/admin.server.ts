@@ -127,6 +127,7 @@ const patchSchema = z.object({
     availability: z.enum(["available", "limited", "unavailable"]).optional(),
     travel_available: z.boolean().optional(),
     featured: z.boolean().optional(),
+    private: z.boolean().optional(),
     status: z.enum(["draft", "published"]).optional(),
   }),
 });

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { Api } from "grammy";
 import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
 
@@ -24,9 +25,8 @@ export const CLUB_PLANS: readonly ClubPlan[] = [
 export const CLUB_PRICE_KEYS = CLUB_PLANS.map((p) => `club_price_${p.id}`);
 
 export const CLUB_DESCRIPTION =
-  "Членство в клубе: приоритетная обработка запросов, личный консьерж и помощь " +
-  "с логистикой (рестораны, трансферы, мероприятия). Оплачивается только " +
-  "консьерж-сервис. 18+.";
+  "Членство в клубе: закрытый каталог, приоритет запросов, личный консьерж и " +
+  "логистика. Это оплата доступа и консьерж-сервиса, а не встреч или интимных услуг. 18+.";
 
 export function getPlan(id: string): ClubPlan | undefined {
   return CLUB_PLANS.find((p) => p.id === id);
@@ -270,6 +270,94 @@ export async function memberBadge(userId?: number): Promise<string | null> {
     console.error("[club] membership lookup failed:", e);
     return null;
   }
+}
+
+/** Grant (or extend) a membership by hand, e.g. a manager approving a request. */
+export async function grantMembership(
+  userId: number,
+  days: number,
+  username?: string | null,
+): Promise<Date> {
+  await ensureClubSchema();
+  return await sql().begin(async (tx) => {
+    const [cur] = await tx<{ expires_at: Date }[]>`
+      SELECT expires_at FROM club_members WHERE tg_user_id = ${userId} FOR UPDATE`;
+    const expires = extendExpiry(cur ? new Date(cur.expires_at) : null, days);
+    await tx`
+      INSERT INTO club_members ${tx({
+        tg_user_id: userId,
+        tg_username: username ?? null,
+        expires_at: expires,
+      })}
+      ON CONFLICT (tg_user_id) DO UPDATE SET
+        expires_at = EXCLUDED.expires_at,
+        tg_username = COALESCE(EXCLUDED.tg_username, club_members.tg_username),
+        updated_at = now()`;
+    return expires;
+  });
+}
+
+// ---- signed photo URLs for the closed catalogue ----
+// Photos of private profiles are served only with a short-lived signature that
+// the server hands to club members, so a copied /uploads/<name> link is a 404.
+
+const SIG_TTL_S = 2 * 3600;
+
+function sigKey(): Buffer | null {
+  const token = process.env.BOT_TOKEN?.trim();
+  return token ? crypto.createHmac("sha256", "ClubPhotos").update(token).digest() : null;
+}
+
+function sign(name: string, exp: number, key: Buffer): string {
+  return crypto.createHmac("sha256", key).update(`${name}:${exp}`).digest("base64url").slice(0, 32);
+}
+
+/** `/uploads/<name>?t=<exp>.<sig>`, stable for an hour so the browser can cache it. */
+export function signedUploadUrl(name: string, now = Date.now()): string {
+  const key = sigKey();
+  if (!key || /^https?:\/\//i.test(name))
+    return /^https?:\/\//i.test(name) ? name : `/uploads/${name}`;
+  const exp = Math.floor(now / 3_600_000) * 3600 + SIG_TTL_S;
+  return `/uploads/${name}?t=${exp}.${sign(name, exp, key)}`;
+}
+
+export function verifyUploadToken(name: string, token: string | null, now = Date.now()): boolean {
+  const key = sigKey();
+  const m = /^(\d{1,12})\.([A-Za-z0-9_-]{32})$/.exec(token ?? "");
+  if (!key || !m) return false;
+  const exp = Number(m[1]);
+  if (exp * 1000 < now) return false;
+  const a = Buffer.from(sign(name, exp, key));
+  const b = Buffer.from(m[2]);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// ---- access requests handled by a manager ----
+
+export function accessRequestText(
+  user: { id: number; username?: string; first_name?: string },
+  source: string,
+): string {
+  const esc = (v = "") =>
+    v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const who = user.username ? "@" + esc(user.username) : esc(user.first_name || "гость");
+  return [
+    "🔑 <b>Запрос доступа в закрытый каталог</b>",
+    `От: ${who} (<code>${user.id}</code>)`,
+    `Источник: ${esc(source)}`,
+    "",
+    "Выдайте доступ кнопкой ниже или откажите. Клиент получит сообщение от бота.",
+  ].join("\n");
+}
+
+export function accessRequestKeyboard(userId: number) {
+  const b = (text: string, data: string) => ({ text, callback_data: data });
+  return {
+    inline_keyboard: [
+      [b("✅ 30 дней", `club:grant:${userId}:30`), b("✅ 1 год", `club:grant:${userId}:365`)],
+      [b("✖ Отказать", `club:deny:${userId}`)],
+    ],
+  };
 }
 
 export function formatDate(d: Date | string): string {

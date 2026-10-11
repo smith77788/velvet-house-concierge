@@ -267,7 +267,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "club.eyebrow": "Membership",
   "club.title": "RASPUTIN Club",
   "club.lede":
-    "A paid concierge membership: your requests come first, a personal concierge and every detail arranged. Paid in Telegram Stars.",
+    "A paid membership: the private catalogue, your requests come first, a personal concierge and every detail arranged. Paid in Telegram Stars.",
   "club.benefits": "What the club gives you",
   "club.b1.title": "Priority",
   "club.b1.desc": "Members' requests are handled first.",
@@ -291,6 +291,16 @@ export const en: Partial<Record<DictKey, string>> = {
   "club.unavailable": "Club payments are temporarily unavailable.",
   "club.onlyTelegram":
     "Membership is purchased in the app inside Telegram: open the bot and tap the app button.",
+  "club.closed.title": "Private catalogue",
+  "club.closed.teaser":
+    "Top models, media personalities, bloggers and other well-known people who prefer not to be listed publicly. Only club members see their profiles.",
+  "club.closed.count": "Profiles in the private catalogue",
+  "club.closed.empty": "Private profiles are coming soon. The concierge will suggest options personally.",
+  "club.ask": "Request access via a manager",
+  "club.ask.sent": "Request sent. A manager will reply in the bot.",
+  "club.ask.error": "Couldn't send the request. Please try later.",
+  "club.b0.title": "Private catalogue",
+  "club.b0.desc": "Top models, media personalities and bloggers not listed publicly.",
   "club.terms":
-    "18+ only. The membership pays for concierge service and is not payment for meetings or any intimate services. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
+    "18+ only. The membership pays for private catalogue access and concierge service and is not payment for meetings or any intimate services. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
 };

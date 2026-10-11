@@ -11,6 +11,9 @@ import {
   getClubStats,
   getMembership,
   getPlan,
+  grantMembership,
+  accessRequestKeyboard,
+  accessRequestText,
   markRefunded,
   parsePayload,
   recordPayment,
@@ -23,6 +26,7 @@ const PLAN_LABEL: Record<string, string> = { month: "30 дней", year: "12 м�
 
 /** Benefits shown in the bot. Concierge service only — never a paid meeting. */
 export const CLUB_BENEFITS = [
+  "• закрытый каталог: ТОП-модели, медийные персоны и блогеры, которых нет в открытом доступе",
   "• приоритет: ваши запросы консьерж берёт в работу первыми",
   "• личный консьерж на всё время членства",
   "• помощь с логистикой: рестораны, трансферы, мероприятия",
@@ -39,8 +43,8 @@ const PAYSUPPORT_TEXT = [
 const TERMS_TEXT = [
   "<b>Условия клуба</b>",
   "1. Только для совершеннолетних (18+).",
-  "2. Членство оплачивает консьерж-сервис: приоритетную обработку запросов, личного " +
-    "консьержа и организацию логистики. Оно не является оплатой встреч или каких-либо " +
+  "2. Членство оплачивает доступ к закрытому каталогу и консьерж-сервис: приоритетную " +
+    "обработку запросов, личного консьержа и организацию логистики. Оно не является оплатой встреч или каких-либо " +
     "интимных услуг и не гарантирует согласия какой-либо модели на встречу.",
   "3. Оплата в Telegram Stars. Срок членства продлевается с даты окончания текущего.",
   "4. Вопросы по оплате и возвратам: /paysupport.",
@@ -64,6 +68,7 @@ async function clubKeyboard(webAppUrl: string): Promise<InlineKeyboard> {
   for (const p of CLUB_PLANS) {
     kb.text(`${PLAN_LABEL[p.id]} · ${prices[p.id]} ⭐`, `club:buy:${p.id}`).row();
   }
+  kb.text("🔑 Запросить доступ через менеджера", "club:ask").row();
   if (webAppUrl) kb.webApp("Открыть клуб в приложении", `${webAppUrl}/club`);
   return kb;
 }
@@ -119,6 +124,66 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       "XTR",
       [{ label: plan.title, amount: stars }],
     );
+  });
+
+  // A guest asks for access; every admin gets approve/decline buttons.
+  bot.callbackQuery("club:ask", async (ctx) => {
+    const sent = await notifyAdmins(
+      accessRequestText(ctx.from, "бот"),
+      accessRequestKeyboard(ctx.from.id),
+    );
+    await ctx.answerCallbackQuery({
+      text: sent
+        ? "Запрос отправлен менеджеру. Ответ придёт сюда."
+        : "Не удалось связаться с менеджером. Попробуйте позже.",
+      show_alert: true,
+    });
+  });
+
+  bot.callbackQuery(/^club:(grant|deny):(\d{1,20})(?::(\d{1,4}))?$/, async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) {
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    }
+    const [, action, rawId, rawDays] = ctx.match as RegExpMatchArray;
+    const userId = Number(rawId);
+    const who = ctx.from.username ? "@" + ctx.from.username : ctx.from.first_name;
+    const base =
+      (ctx.callbackQuery.message && "text" in ctx.callbackQuery.message
+        ? ctx.callbackQuery.message.text
+        : "") || "";
+    let outcome: string;
+    if (action === "grant") {
+      if (!dbAvailable()) {
+        return ctx.answerCallbackQuery({ text: "БД не подключена.", show_alert: true });
+      }
+      const days = Math.min(Math.max(Number(rawDays) || 30, 1), 3660);
+      const until = formatDate(await grantMembership(userId, days));
+      outcome = `✅ Доступ выдан до ${until} · ${who}`;
+      await ctx.api
+        .sendMessage(
+          userId,
+          `✦ <b>Доступ в клуб RASPUTIN открыт</b> до <b>${until}</b>.\n` +
+            "Закрытый каталог — в приложении, раздел «Клуб».",
+          {
+            parse_mode: "HTML",
+            reply_markup: opts.webAppUrl
+              ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/club`)
+              : undefined,
+          },
+        )
+        .catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
+    } else {
+      outcome = `✖ Отказано · ${who}`;
+      await ctx.api
+        .sendMessage(userId, "Спасибо за интерес к клубу. Сейчас менеджер не может открыть доступ.")
+        .catch((e) => console.warn("[club] could not notify guest:", (e as Error).message));
+    }
+    await ctx.answerCallbackQuery({ text: outcome });
+    await ctx
+      .editMessageText(`${base.replace(/\n\n(✅|✖) .*$/s, "")}\n\n${outcome}`, {
+        reply_markup: action === "grant" ? undefined : accessRequestKeyboard(userId),
+      })
+      .catch(() => {});
   });
 
   bot.callbackQuery("club:stats", async (ctx) => {

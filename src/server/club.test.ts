@@ -47,3 +47,19 @@ describe("extendExpiry", () => {
     expect(extendExpiry(active, 30, now).getTime()).toBe(active.getTime() + 30 * day);
   });
 });
+
+describe("signed closed-catalogue photo URLs", () => {
+  it("accepts its own signature and rejects tampering or expiry", async () => {
+    const { vi } = await import("vitest");
+    vi.stubEnv("BOT_TOKEN", "123:test");
+    const { signedUploadUrl, verifyUploadToken } = await import("./club");
+    const now = Date.UTC(2026, 9, 11, 12, 30);
+    const url = signedUploadUrl("a.webp", now);
+    const token = new URL(url, "http://x").searchParams.get("t");
+    expect(verifyUploadToken("a.webp", token, now)).toBe(true);
+    expect(verifyUploadToken("b.webp", token, now)).toBe(false);
+    expect(verifyUploadToken("a.webp", null, now)).toBe(false);
+    expect(verifyUploadToken("a.webp", token, now + 3 * 3_600_000)).toBe(false);
+    vi.unstubAllEnvs();
+  });
+});

@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { getProfile, similarProfiles } from "@/lib/profiles";
-import { useCatalog } from "@/lib/useCatalog";
+import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { getCity, COUNTRIES, languageLabel } from "@/lib/cities";
 import { AvailabilityMark, ProfileCard } from "@/components/site/ProfileCard";
 import { ProfileGallery } from "@/components/site/ProfileGallery";
@@ -26,7 +26,7 @@ function ProfileDetail() {
   const { id } = Route.useParams();
   const nav = useNavigate();
   const { t, locale } = useI18n();
-  const { profiles, isLoading } = useCatalog();
+  const { profiles, isLoading } = useCatalogWithClosed();
   const profile = getProfile(profiles, id);
 
   // Inside Telegram the native MainButton is the CTA; elsewhere we render our
@@ -34,7 +34,7 @@ function ProfileDetail() {
   const [tgClient, setTgClient] = useState<boolean | null>(null);
   useEffect(() => setTgClient(isTelegram()), []);
 
-  useBackButton(() => nav({ to: "/profiles" }));
+  useBackButton(() => nav({ to: profile?.closed ? "/club" : "/profiles" }));
   useMainButton(
     t("cta.invite"),
     () => {

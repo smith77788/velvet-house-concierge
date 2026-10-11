@@ -1,15 +1,21 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { verifyInitData } from "@/server/telegram-auth";
-import { dbAvailable } from "@/server/db";
+import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
+import { dbAvailable, listPhotosFor, listPrivateProfiles } from "@/server/db";
+import { allowSubmission, notifyAdmins } from "@/server/inquiry";
 import {
   CLUB_PLANS,
   clubPrices,
   createClubInvoiceLink,
   getMembership,
   getPlan,
+  signedUploadUrl,
+  accessRequestKeyboard,
+  accessRequestText,
   type ClubPlanId,
 } from "@/server/club";
+import { mapProfile } from "./catalog.server";
+import type { ProfileRow } from "./profiles";
 
 export type ClubState = {
   plans: { id: ClubPlanId; days: number; stars: number }[];
@@ -66,4 +72,46 @@ export const createClubInvoice = createServerFn({ method: "POST" })
       console.error("[club] createInvoiceLink failed:", e);
       return { ok: false, reason: "failed" };
     }
+  });
+
+export type ClosedCatalog =
+  { access: true; profiles: ProfileRow[] } | { access: false; count: number };
+
+/**
+ * The closed catalogue: profiles that never appear on the public site. Only
+ * active club members (and admins) get the profiles, with signed photo URLs;
+ * everyone else learns just how many there are.
+ */
+export const fetchClosedCatalog = createServerFn({ method: "POST" })
+  .validator((d: unknown) => authInput.parse(d))
+  .handler(async ({ data }): Promise<ClosedCatalog> => {
+    if (!dbAvailable()) return { access: false, count: 0 };
+    try {
+      const profiles = await listPrivateProfiles();
+      const user = data.initData ? verifyInitData(data.initData) : null;
+      const allowed = !!user && (isAdminUser(user) || (await getMembership(user.id)).active);
+      if (!allowed) return { access: false, count: profiles.length };
+      const photos = await listPhotosFor(profiles.map((p) => p.id));
+      return {
+        access: true,
+        profiles: profiles.map((p) => mapProfile(p, photos, signedUploadUrl)),
+      };
+    } catch (e) {
+      console.error("[club] fetchClosedCatalog failed:", e);
+      return { access: false, count: 0 };
+    }
+  });
+
+/** Ask a manager for club access; admins get approve/decline buttons in the bot. */
+export const requestClubAccess = createServerFn({ method: "POST" })
+  .validator((d: unknown) => authInput.parse(d))
+  .handler(async ({ data }): Promise<{ ok: boolean }> => {
+    const user = verifyInitData(data.initData);
+    if (!user) return { ok: false };
+    if (!allowSubmission(`club:${user.id}`)) return { ok: false };
+    const sent = await notifyAdmins(
+      accessRequestText(user, "Mini App"),
+      accessRequestKeyboard(user.id),
+    );
+    return { ok: sent > 0 };
   });

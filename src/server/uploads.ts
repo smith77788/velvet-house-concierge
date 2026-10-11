@@ -2,6 +2,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { IMAGE_WIDTHS } from "@/lib/image";
+import { dbAvailable, isPrivatePhotoFile } from "./db";
+import { verifyUploadToken } from "./club";
 
 // Photo storage on the Railway volume. In production mount a volume and set
 // UPLOAD_DIR to its path (e.g. /data/uploads). Local dev falls back to ./.data.
@@ -105,6 +107,26 @@ async function readVariant(name: string, width: number): Promise<Buffer | null> 
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
+// Short cache so a profile moved into the closed catalogue is locked quickly.
+const privacyCache = new Map<string, { value: boolean; at: number }>();
+
+async function privatePhoto(name: string): Promise<boolean> {
+  if (!dbAvailable()) return false;
+  const hit = privacyCache.get(name);
+  if (hit && Date.now() - hit.at < 30_000) return hit.value;
+  try {
+    const value = await isPrivatePhotoFile(name);
+    if (privacyCache.size > 5000) privacyCache.clear();
+    privacyCache.set(name, { value, at: Date.now() });
+    return value;
+  } catch (e) {
+    // Public photos must keep working when the DB blips. File names are random,
+    // so an unsigned private photo is still not discoverable.
+    console.error("[uploads] privacy lookup failed:", e);
+    return false;
+  }
+}
+
 /**
  * Serve a stored file for a /uploads/<name> request. Guards against traversal.
  * `?w=<width>` (one of IMAGE_WIDTHS) returns a resized WebP copy instead.
@@ -115,13 +137,20 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
   if (!name || name !== rel || name.startsWith(".")) {
     return new Response("Not found", { status: 404 });
   }
-  const width = Number(new URLSearchParams(search).get("w"));
+  const params = new URLSearchParams(search);
+  // Closed-catalogue photos need a valid signature (see signedUploadUrl).
+  const isPrivate = await privatePhoto(name);
+  if (isPrivate && !verifyUploadToken(name, params.get("t"))) {
+    return new Response("Not found", { status: 404 });
+  }
+  const cache = isPrivate ? "private, max-age=3600" : IMMUTABLE;
+  const width = Number(params.get("w"));
   if ((IMAGE_WIDTHS as readonly number[]).includes(width)) {
     const variant = await readVariant(name, width);
     if (variant) {
       return new Response(new Uint8Array(variant), {
         status: 200,
-        headers: { "content-type": "image/webp", "cache-control": IMMUTABLE },
+        headers: { "content-type": "image/webp", "cache-control": cache },
       });
     }
     // Fall through to the original when resizing is unavailable.
@@ -131,7 +160,7 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
     const ct = CONTENT_TYPES[path.extname(name).toLowerCase()] || "application/octet-stream";
     return new Response(new Uint8Array(data), {
       status: 200,
-      headers: { "content-type": ct, "cache-control": IMMUTABLE },
+      headers: { "content-type": ct, "cache-control": cache },
     });
   } catch {
     return new Response("Not found", { status: 404 });

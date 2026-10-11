@@ -20,6 +20,8 @@ import {
   Phone,
   Clock3,
   Type,
+  Lock,
+  LockOpen,
 } from "lucide-react";
 import {
   checkAdmin,
@@ -475,6 +477,7 @@ function ProfilesAdmin() {
                 <span className="serif text-lg text-ivory truncate">{p.name}</span>
                 <span className="text-ivory/50 text-sm">{p.age}</span>
                 {p.featured && <Star className="w-3.5 h-3.5 text-gold" fill="currentColor" />}
+                {p.private && <Lock className="w-3.5 h-3.5 text-gold" aria-label="Закрытый каталог" />}
               </div>
               <div className="text-[11px] text-ivory/50 mt-0.5">
                 {p.city_slug} · фото: {p.photoCount} ·{" "}
@@ -488,6 +491,12 @@ function ProfilesAdmin() {
                   onClick={() => patch.mutate({ id: p.id, patch: { featured: !p.featured } })}
                 >
                   <Star className="w-3.5 h-3.5" />
+                </IconBtn>
+                <IconBtn
+                  title={p.private ? "В открытый каталог" : "В закрытый каталог (только клуб)"}
+                  onClick={() => patch.mutate({ id: p.id, patch: { private: !p.private } })}
+                >
+                  {p.private ? <LockOpen className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
                 </IconBtn>
                 <IconBtn
                   title={p.status === "published" ? "Скрыть" : "Показать"}

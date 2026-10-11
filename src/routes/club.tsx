@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
@@ -8,7 +8,10 @@ import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { haptic, isTelegram, tg, useBackButton, waitForInitData } from "@/lib/telegram";
 import { seo } from "@/lib/site";
-import { createClubInvoice, getClubState } from "@/lib/club.server";
+import { createClubInvoice, getClubState, requestClubAccess } from "@/lib/club.server";
+import { useClosedCatalog } from "@/lib/useClosedCatalog";
+import { ProfileCard } from "@/components/site/ProfileCard";
+import { Lock } from "lucide-react";
 
 export const Route = createFileRoute("/club")({
   head: () =>
@@ -22,6 +25,7 @@ export const Route = createFileRoute("/club")({
 });
 
 const BENEFITS: { title: DictKey; desc: DictKey }[] = [
+  { title: "club.b0.title", desc: "club.b0.desc" },
   { title: "club.b1.title", desc: "club.b1.desc" },
   { title: "club.b2.title", desc: "club.b2.desc" },
   { title: "club.b3.title", desc: "club.b3.desc" },
@@ -39,6 +43,27 @@ function ClubPage() {
   useEffect(() => setInTelegram(isTelegram()), []);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
+
+  const qc = useQueryClient();
+  const closed = useClosedCatalog();
+  const [askState, setAskState] = useState<"idle" | "busy" | "sent" | "error">("idle");
+  const askManager = async () => {
+    haptic.tap();
+    if (!isTelegram()) {
+      setNotice({ tone: "warn", key: "club.onlyTelegram" });
+      return;
+    }
+    setAskState("busy");
+    try {
+      const res = await requestClubAccess({ data: { initData: await waitForInitData(1500) } });
+      setAskState(res.ok ? "sent" : "error");
+      if (res.ok) haptic.success();
+      else haptic.error();
+    } catch {
+      setAskState("error");
+      haptic.error();
+    }
+  };
 
   const { data, refetch } = useQuery({
     queryKey: ["club-state"],
@@ -83,7 +108,10 @@ function ClubPage() {
           haptic.success();
           setNotice({ tone: "ok", key: "club.paid" });
           // The bot records the payment a moment after Telegram confirms it.
-          window.setTimeout(() => void refetch(), 1500);
+          window.setTimeout(() => {
+            void refetch();
+            void qc.invalidateQueries({ queryKey: ["closed-catalog"] });
+          }, 1500);
         } else if (status === "pending") {
           setNotice({ tone: "ok", key: "club.pending" });
           window.setTimeout(() => void refetch(), 5000);
@@ -119,6 +147,57 @@ function ClubPage() {
             <span aria-hidden="true">💎</span>
             {t("club.active")} <span className="tabular-nums font-medium">{until}</span>
           </p>
+        )}
+      </section>
+
+      <section className="container-page mb-14 md:mb-20" aria-labelledby="club-closed">
+        <h2 id="club-closed" className="flex items-center gap-3 meta text-ink-muted mb-6">
+          <Lock className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+          {t("club.closed.title")}
+          <span className="h-px flex-1 bg-line" aria-hidden="true" />
+        </h2>
+        {closed.data?.access ? (
+          closed.data.profiles.length ? (
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10">
+              {closed.data.profiles.map((p, i) => (
+                <ProfileCard key={p.id} profile={p} index={i} />
+              ))}
+            </div>
+          ) : (
+            <p className="text-[0.9375rem] text-ink-2">{t("club.closed.empty")}</p>
+          )
+        ) : (
+          <div className="border border-line p-6 max-w-2xl">
+            <p className="text-[1.0625rem] leading-relaxed text-ink">{t("club.closed.teaser")}</p>
+            {!!closed.data?.count && (
+              <p className="mt-2 text-[13px] text-ink-muted">
+                {t("club.closed.count")}: <span className="tabular-nums">{closed.data.count}</span>
+              </p>
+            )}
+            <div className="mt-5 flex flex-wrap gap-3">
+              <a href="#club-plans" className="btn-primary" onClick={() => haptic.tap()}>
+                {t("club.buy")}
+              </a>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={askState === "busy" || askState === "sent"}
+                onClick={() => void askManager()}
+              >
+                {t("club.ask")}
+              </button>
+            </div>
+            {askState === "sent" && (
+              <p className="mt-4 text-[0.9375rem] text-ink" aria-live="polite">
+                {t("club.ask.sent")}
+              </p>
+            )}
+            {askState === "error" && (
+              <p className="mt-4 text-[0.9375rem] text-ink-2" aria-live="polite">
+                {t("club.ask.error")}
+              </p>
+            )}
+          </div>
         )}
       </section>
 
