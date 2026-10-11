@@ -7,6 +7,7 @@ import { getCity, COUNTRIES, languageLabel } from "@/lib/cities";
 import { AvailabilityMark, ProfileCard } from "@/components/site/ProfileCard";
 import { ProfileGallery } from "@/components/site/ProfileGallery";
 import { Reveal } from "@/components/site/Reveal";
+import { FavoriteButton, ShareButton } from "@/components/site/ProfileActions";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton, useMainButton, haptic, isTelegram } from "@/lib/telegram";
 import { seo } from "@/lib/site";
@@ -172,6 +173,10 @@ function ProfileDetail() {
                     <span className="text-ink-muted">{t("common.travels")}</span>
                   )}
                 </p>
+                <div className="mt-5 flex items-center gap-3">
+                  <FavoriteButton id={profile.id} />
+                  <ShareButton id={profile.id} name={profile.name} />
+                </div>
               </div>
 
               {profile.shortIntro && (

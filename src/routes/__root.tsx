@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useNavigate,
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
@@ -14,7 +15,7 @@ import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
 import { ArrowRight } from "lucide-react";
 import { I18nProvider, useTranslate } from "@/lib/i18n";
-import { initTelegram } from "@/lib/telegram";
+import { initTelegram, tg } from "@/lib/telegram";
 import { BRAND, DEFAULT_LOCALE, LOCALE_REGISTRY, SITE_URL, absoluteUrl } from "@/lib/site";
 import { CITIES, COUNTRIES } from "@/lib/cities";
 
@@ -177,9 +178,14 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const navigate = useNavigate();
   useEffect(() => {
     initTelegram();
-  }, []);
+    // Opened from a shared link (t.me/<bot>/<app>?startapp=p_<id>): go to that profile.
+    const start = tg()?.initDataUnsafe.start_param;
+    const m = typeof start === "string" ? /^p_([0-9a-f-]{36})$/i.exec(start) : null;
+    if (m) navigate({ to: "/profiles/$id", params: { id: m[1].toLowerCase() }, replace: true });
+  }, [navigate]);
   return (
     <QueryClientProvider client={queryClient}>
       <I18nProvider>

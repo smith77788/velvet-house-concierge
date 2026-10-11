@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { adminIds } from "./telegram-auth";
-import { dbAvailable, insertLead } from "./db";
+import { dbAvailable, getLeadById, insertLead, updateLeadStatus, type LeadStatus } from "./db";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -81,32 +81,81 @@ export function leadKeyboard(leadId: string, status = "new") {
   return { inline_keyboard: [row] };
 }
 
+/** Send one HTML message via the Bot API; throws when Telegram refuses it. */
+async function sendMessage(chatId: number, text: string, replyMarkup?: unknown): Promise<void> {
+  const token = process.env.BOT_TOKEN?.trim();
+  if (!token) throw new Error("BOT_TOKEN not set");
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      chat_id: chatId,
+      text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+      ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`sendMessage to ${chatId} failed: HTTP ${res.status}`);
+}
+
 /** Send an HTML message to every admin via the Bot API. Returns how many got it. */
 export async function notifyAdmins(text: string, replyMarkup?: unknown): Promise<number> {
-  const token = process.env.BOT_TOKEN?.trim();
   const ids = adminIds();
-  if (!token || ids.length === 0) return 0;
+  if (!process.env.BOT_TOKEN?.trim() || ids.length === 0) return 0;
   const results = await Promise.allSettled(
-    ids.map(async (chatId) => {
-      const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text,
-          parse_mode: "HTML",
-          disable_web_page_preview: true,
-          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-        }),
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) throw new Error(`sendMessage to ${chatId} failed: HTTP ${res.status}`);
-    }),
+    ids.map((chatId) => sendMessage(chatId, text, replyMarkup)),
   );
   for (const r of results) {
     if (r.status === "rejected") console.error("[inquiry]", (r.reason as Error).message);
   }
   return results.filter((r) => r.status === "fulfilled").length;
+}
+
+// ---- messages to the guest ----
+
+/** What the guest is told in the bot chat, in the language of their request. */
+export const CLIENT_TEXT = {
+  received: {
+    ru: "✦ Заявка принята.\nКонсьерж свяжется с вами лично по выбранному каналу. Всё строго конфиденциально.",
+    en: "✦ Your request has been received.\nThe concierge will contact you personally via the channel you chose. Everything stays strictly confidential.",
+  },
+  in_progress: {
+    ru: "✦ Консьерж уже занимается вашим запросом и скоро свяжется с вами.",
+    en: "✦ The concierge is now handling your request and will be in touch shortly.",
+  },
+} as const;
+
+export function clientText(kind: keyof typeof CLIENT_TEXT, locale?: string | null): string {
+  return locale === "ru" || !locale ? CLIENT_TEXT[kind].ru : CLIENT_TEXT[kind].en;
+}
+
+/**
+ * Message the guest in the bot chat. Best effort: a guest who never started the
+ * bot cannot be messaged, and that must never fail the request itself.
+ */
+export async function notifyClient(chatId: number, text: string): Promise<boolean> {
+  try {
+    await sendMessage(chatId, text);
+    return true;
+  } catch (e) {
+    console.warn("[inquiry] guest notification skipped:", (e as Error).message);
+    return false;
+  }
+}
+
+/**
+ * Change a lead's status from any admin surface (bot card, bot menu, admin
+ * panel). When a new lead is taken into work, the guest who sent it from
+ * Telegram is told so.
+ */
+export async function changeLeadStatus(id: string, status: LeadStatus): Promise<void> {
+  const before = await getLeadById(id);
+  await updateLeadStatus(id, status);
+  if (before?.tg_user_id && before.status === "new" && status === "in_progress") {
+    await notifyClient(Number(before.tg_user_id), clientText("in_progress", before.locale));
+  }
 }
 
 export type DeliveryResult = { ok: boolean; stored: boolean; notified: number };
