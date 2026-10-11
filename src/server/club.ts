@@ -514,6 +514,7 @@ export function accessRequestKeyboard(userId: number, scope: AccessScope = ALL_C
   }
   rows.push(b("✅ Все города · 30 дней", `club:grant:${userId}:30:all`));
   rows.push(b("✅ Все города · 12 месяцев", `club:grant:${userId}:365:all`));
+  rows.push(b("💳 Запросить оплату по реквизитам", `club:bill:${userId}:${scope}`));
   rows.push(b("✖ Отказать", `club:deny:${userId}`));
   return { inline_keyboard: rows };
 }

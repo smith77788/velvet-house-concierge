@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
-import { registerClub, sendClubOffer } from "./club";
+import { registerClub, registerClubReceipts, sendClubOffer } from "./club";
 import { CLUB_PRICE_KEYS } from "@/server/club";
+import { CLUB_RUB_KEYS, REQUISITES_KEY } from "@/server/club-manual";
 import { registerListings } from "./listings";
 import { LISTING_PRICE_KEYS } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
@@ -260,6 +261,9 @@ export function startBot(): void {
   // Paid self-placement by models and agencies. First, so its deep links
   // (?start=join / c_ / r_) and form answers win over the generic handlers;
   // everything else passes through.
+  // Receipts for closed-catalogue bills paid by bank details: only guests with
+  // an open bill are intercepted, before any upload or chat handler sees the file.
+  registerClubReceipts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
 
   bot.command("start", async (ctx) => {
@@ -400,6 +404,8 @@ export function startBot(): void {
         `source_channel: ${esc(s.source_channel || "— (любой источник)")}`,
         `info_channel: ${esc(s.info_channel || "— (не публиковать)")}`,
         ...CLUB_PRICE_KEYS.map((k) => `${k}: ${esc(s[k] || "— (по умолчанию)")}`),
+        ...CLUB_RUB_KEYS.map((k) => `${k}: ${esc(s[k] || "— (по умолчанию)")}`),
+        `${REQUISITES_KEY}: ${esc(s[REQUISITES_KEY] || "— (не заданы)")}`,
         ...LISTING_PRICE_KEYS.map((k) => `${k}: ${esc(s[k] || "— (по умолчанию)")}`),
         "",
         "Изменить: /set &lt;ключ&gt; &lt;значение&gt;",
@@ -427,6 +433,8 @@ export function startBot(): void {
       "source_channel",
       "info_channel",
       ...CLUB_PRICE_KEYS,
+      ...CLUB_RUB_KEYS,
+      REQUISITES_KEY,
       ...LISTING_PRICE_KEYS,
     ];
     if (!allowed.includes(key))
