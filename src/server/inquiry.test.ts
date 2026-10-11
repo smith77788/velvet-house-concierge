@@ -1,0 +1,65 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { allowSubmission, deliverInquiry, formatInquiry, inquirySchema } from "./inquiry";
+
+const base = { name: "Иван", city: "Москва", method: "telegram", contact: "@ivan", locale: "ru" };
+
+describe("inquirySchema", () => {
+  it("trims and validates required fields", () => {
+    expect(inquirySchema.safeParse({ ...base, name: "  " }).success).toBe(false);
+    expect(inquirySchema.parse({ ...base, name: "  Иван  " }).name).toBe("Иван");
+  });
+
+  it("coerces an unknown contact method", () => {
+    expect(inquirySchema.parse({ ...base, method: "pigeon" }).method).toBe("telegram");
+  });
+});
+
+describe("formatInquiry", () => {
+  it("escapes user-provided HTML", () => {
+    const text = formatInquiry(inquirySchema.parse({ ...base, notes: "<b>x</b> & y" }));
+    expect(text).toContain("&lt;b&gt;x&lt;/b&gt; &amp; y");
+    expect(text).not.toContain("<b>x</b>");
+  });
+});
+
+describe("allowSubmission", () => {
+  it("limits bursts per key", () => {
+    const t = 1_000_000;
+    const results = Array.from({ length: 6 }, () => allowSubmission("k1", t));
+    expect(results).toEqual([true, true, true, true, true, false]);
+    expect(allowSubmission("k2", t)).toBe(true);
+    expect(allowSubmission("k1", t + 11 * 60 * 1000)).toBe(true);
+  });
+});
+
+describe("deliverInquiry", () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.BOT_TOKEN;
+    delete process.env.ADMIN_IDS;
+  });
+
+  it("is not ok when nothing can receive the lead", async () => {
+    const r = await deliverInquiry(inquirySchema.parse(base));
+    expect(r).toEqual({ ok: false, stored: false, notified: 0 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("notifies every admin through the Bot API", async () => {
+    process.env.BOT_TOKEN = "1:abc";
+    process.env.ADMIN_IDS = "10,20";
+    fetchMock
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 403 }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await deliverInquiry(inquirySchema.parse(base));
+    expect(r).toEqual({ ok: true, stored: false, notified: 1 });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ chat_id: 10, parse_mode: "HTML" });
+  });
+});

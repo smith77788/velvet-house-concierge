@@ -29,17 +29,38 @@ export type ParsedProfile = {
 };
 
 const KEY_ALIASES: Record<string, string> = {
-  имя: "name", name: "name", "имя модели": "name",
-  возраст: "age", age: "age", лет: "age",
-  город: "city", city: "city",
-  рост: "height", height: "height",
-  языки: "languages", язык: "languages", languages: "languages",
-  интересы: "interests", хобби: "interests", interests: "interests",
-  статус: "availability", доступность: "availability", availability: "availability",
-  поездки: "travel", travel: "travel", путешествия: "travel",
-  топ: "featured", featured: "featured",
-  тег: "intro", слоган: "intro", intro: "intro",
-  описание: "bio", "о себе": "bio", bio: "bio", about: "bio", описание_модели: "bio",
+  имя: "name",
+  name: "name",
+  "имя модели": "name",
+  возраст: "age",
+  age: "age",
+  лет: "age",
+  город: "city",
+  city: "city",
+  рост: "height",
+  height: "height",
+  языки: "languages",
+  язык: "languages",
+  languages: "languages",
+  интересы: "interests",
+  хобби: "interests",
+  interests: "interests",
+  статус: "availability",
+  доступность: "availability",
+  availability: "availability",
+  поездки: "travel",
+  travel: "travel",
+  путешествия: "travel",
+  топ: "featured",
+  featured: "featured",
+  тег: "intro",
+  слоган: "intro",
+  intro: "intro",
+  описание: "bio",
+  "о себе": "bio",
+  bio: "bio",
+  about: "bio",
+  описание_модели: "bio",
 };
 
 const BIO_KEYS = new Set(["описание", "о себе", "bio", "about", "описание модели"]);
@@ -130,6 +151,8 @@ export function parseProfileCaption(caption: string): { data: ParsedProfile; mis
   if (!data.name) missing.push("Имя");
   if (!fields.city) missing.push("Город");
   if (!data.age) missing.push("Возраст");
+  // Never accept a profile that is not clearly an adult (same bounds as the admin panel).
+  else if (data.age < 18 || data.age > 99) missing.push("Возраст (от 18 до 99)");
 
   return { data, missing };
 }

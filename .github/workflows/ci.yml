@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bun run typecheck
+      - name: Lint
+        # Formatting (prettier) is reported locally via `bun run lint`; CI
+        # enforces correctness rules only until the codebase is reformatted.
+        run: bunx eslint . --rule 'prettier/prettier: off'
+      - name: Unit tests
+        run: bun run test
+      - name: Build
+        run: bun run build
+      - name: Smoke test
+        run: |
+          PORT=4173 node dist/server/index.mjs > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:4173/healthz >/dev/null && break; sleep 1; done
+          curl -sf http://localhost:4173/healthz
+          curl -sf -o /dev/null http://localhost:4173/
+          curl -sf -o /dev/null http://localhost:4173/contact
+      - if: failure()
+        run: cat server.log || true
