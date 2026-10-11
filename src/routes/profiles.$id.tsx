@@ -2,7 +2,8 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { getProfile, similarProfiles } from "@/lib/profiles";
-import { catalogQuery, useCatalog, useSettings } from "@/lib/useCatalog";
+import { catalogQuery, useSettings } from "@/lib/useCatalog";
+import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { managerChatLink, priceRequestText } from "@/lib/site-content";
 import { getCity, COUNTRIES, languageLabel } from "@/lib/cities";
 import { AvailabilityMark, ProfileCard } from "@/components/site/ProfileCard";
@@ -40,7 +41,7 @@ function ProfileDetail() {
   const { id } = Route.useParams();
   const nav = useNavigate();
   const { t, locale } = useI18n();
-  const { profiles, isLoading } = useCatalog();
+  const { profiles, isLoading } = useCatalogWithClosed();
   const profile = getProfile(profiles, id);
 
   // Inside Telegram the native MainButton is the CTA; elsewhere we render our
@@ -79,7 +80,7 @@ function ProfileDetail() {
     }
   };
 
-  useBackButton(() => nav({ to: "/profiles" }));
+  useBackButton(() => nav({ to: profile?.closed ? "/premium" : "/profiles" }));
   useMainButton(
     hasChat ? t("cta.askPrice") : t("cta.invite"),
     () => {
@@ -95,7 +96,9 @@ function ProfileDetail() {
     [profiles, profile],
   );
 
-  if (!profile && isLoading) return <ProfileSkeleton />;
+  // Closed (club) profiles load only on the client, so until mount an unknown
+  // id renders the skeleton on both sides instead of a 404 that then flips.
+  if (!profile && (isLoading || tgClient === null)) return <ProfileSkeleton />;
 
   if (!profile) {
     return (

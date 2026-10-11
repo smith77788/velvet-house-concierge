@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { getProfile } from "@/lib/profiles";
-import { useCatalog } from "@/lib/useCatalog";
+import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { cityName } from "@/lib/cities";
 import { InquiryForm } from "@/components/site/InquiryForm";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
@@ -24,7 +24,7 @@ function BookPage() {
   const { profileId } = Route.useParams();
   const nav = useNavigate();
   const { t, locale } = useI18n();
-  const { profiles } = useCatalog();
+  const { profiles } = useCatalogWithClosed();
   const profile = getProfile(profiles, profileId);
 
   useBackButton(() => nav({ to: "/profiles/$id", params: { id: profileId } }));
