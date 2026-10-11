@@ -50,6 +50,10 @@ describe("verifyInitDataDetailed", () => {
     });
   });
 
+  it("rejects signed data without auth_date", () => {
+    expect(verifyInitDataDetailed(sign({ user }))).toMatchObject({ ok: false, reason: "expired" });
+  });
+
   it("explains a missing token or payload", () => {
     expect(verifyInitDataDetailed("")).toMatchObject({ reason: "no_init_data" });
     delete process.env.BOT_TOKEN;

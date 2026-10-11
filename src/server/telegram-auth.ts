@@ -55,8 +55,10 @@ export function verifyInitDataDetailed(initData: string, maxAgeSeconds = 86400):
     return { ok: false, reason: "bad_signature" };
   }
 
+  // Telegram always signs auth_date; data without it cannot be dated, so it is
+  // treated as expired rather than valid forever.
   const authDate = Number(params.get("auth_date") || 0);
-  if (authDate && Date.now() / 1000 - authDate > maxAgeSeconds) {
+  if (!authDate || Date.now() / 1000 - authDate > maxAgeSeconds) {
     return { ok: false, reason: "expired", authDate };
   }
 
