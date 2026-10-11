@@ -5,10 +5,19 @@ import { getInitData } from "./telegram";
 // profiles. Only inside Telegram (signed initData), only actions the guest
 // takes in the app, and never blocking: failures are ignored.
 
-export function trackActivity(kind: "app_open" | "profile_view", profileName?: string): void {
+export function trackActivity(
+  kind: "app_open" | "profile_view",
+  profile?: { id: string; name: string },
+): void {
   const initData = getInitData();
   if (!initData) return;
-  void meTrack({ data: { initData, kind, profileName } }).catch(() => {});
+  // A profile opened from a manager's personal selection carries ?sel=<id>.
+  const sel =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("sel") : null;
+  const via = sel && /^[0-9a-f-]{36}$/i.test(sel) ? `sel:${sel}` : undefined;
+  void meTrack({
+    data: { initData, kind, profileName: profile?.name, profileId: profile?.id, via },
+  }).catch(() => {});
 }
 
 let favTimer: number | undefined;
