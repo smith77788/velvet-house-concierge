@@ -5,6 +5,7 @@ import { renderErrorPage } from "./lib/error-page";
 import { serveUpload } from "./server/uploads";
 import { startBot } from "./bot";
 import { getBotStatus } from "./bot/status";
+import { startClientRetention } from "./server/crm";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -20,6 +21,12 @@ try {
   startBot();
 } catch (e) {
   console.error("[bot] startBot() threw synchronously:", e);
+}
+// Client base: optional erasure of long-inactive clients (admin setting).
+try {
+  startClientRetention();
+} catch (e) {
+  console.error("[crm] retention start failed:", e);
 }
 
 type ServerEntry = {

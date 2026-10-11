@@ -1,0 +1,170 @@
+import { beforeAll, describe, expect, it } from "vitest";
+
+// Runs against a real Postgres only when TEST_DATABASE_URL is set (a throwaway
+// database: tables are dropped first). Skipped otherwise, e.g. in CI.
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)("client base on Postgres", () => {
+  let db: typeof import("./db");
+  let crm: typeof import("./crm");
+  let dialogs: typeof import("./dialogs");
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = url;
+    db = await import("./db");
+    const s = db.sql();
+    await s.unsafe(
+      "DROP TABLE IF EXISTS message_relay, client_messages, client_tasks, client_notes, client_events, crm_audit, leads, clients, photos, profiles, settings, club_payments, club_members CASCADE",
+    );
+    crm = await import("./crm");
+    dialogs = await import("./dialogs");
+  });
+
+  it("links an earlier request on first use, then new ones by Telegram and by phone", async () => {
+    await db.ensureSchema();
+    const early = await db.insertLead({
+      name: "Ранний",
+      city: "Москва",
+      method: "phone",
+      contact: "8 (999) 111-22-33",
+      locale: "ru",
+    });
+    await crm.ensureCrmSchema(); // backfill
+    const [row] = await db.sql()<
+      { client_id: string }[]
+    >`SELECT client_id FROM leads WHERE id = ${early}`;
+    expect(row.client_id).toBeTruthy();
+
+    const tgLead = await db.insertLead({
+      name: "Иван",
+      city: "Дубай",
+      method: "telegram",
+      contact: "@ivan_test",
+      locale: "ru",
+      tg_user_id: 101,
+      tg_username: "ivan_test",
+    });
+    await crm.linkNewLead(tgLead, { id: 101, username: "ivan_test", first_name: "Иван" });
+
+    // The same person later writes from the website with the same phone.
+    const site = await db.insertLead({
+      name: "Ранний",
+      city: "Москва",
+      method: "whatsapp",
+      contact: "+7 999 111 22 33",
+      locale: "ru",
+    });
+    await crm.linkNewLead(site);
+    const { rows } = await crm.listClients({});
+    expect(rows).toHaveLength(2);
+    const early2 = rows.find((r) => r.phones.includes("+79991112233"))!;
+    expect(early2.leads_total).toBe(2);
+    expect(early2.consent_at).toBeTruthy();
+  });
+
+  it("searches, filters and opens a card", async () => {
+    expect((await crm.listClients({ q: "ivan" })).rows).toHaveLength(1);
+    expect((await crm.listClients({ q: "1112233" })).rows).toHaveLength(1);
+    expect((await crm.listClients({ q: "101" })).rows).toHaveLength(0); // ids need 4+ digits
+    expect((await crm.listClients({ leads: "open" })).rows).toHaveLength(2);
+    expect((await crm.listClients({ temperature: "hot" })).rows).toHaveLength(2);
+    expect((await crm.listClients({ paid: "paid" })).rows).toHaveLength(0);
+    const ivan = (await crm.listClients({ q: "ivan" })).rows[0];
+    await crm.updateClient(ivan.id, { status: "vip", tags: ["Дубай", " Дубай "] }, "@admin");
+    await crm.addNote(ivan.id, "Любит тишину", "@admin");
+    await crm.addTask(ivan.id, {
+      text: "Позвонить",
+      dueAt: new Date(Date.now() - 1000),
+      author: "@admin",
+      assigneeId: 1,
+    });
+    const card = (await crm.getClientCard(ivan.id))!;
+    expect(card.client.status).toBe("vip");
+    expect(card.client.tags).toEqual(["Дубай"]);
+    expect(card.notes[0].text).toBe("Любит тишину");
+    expect(card.tasks).toHaveLength(1);
+    expect(card.events.map((e) => e.kind)).toContain("inquiry");
+    expect((await crm.listClients({ tasksDue: true })).rows).toHaveLength(1);
+    const due = await crm.takeDueTasks();
+    expect(due).toHaveLength(1);
+    expect(await crm.takeDueTasks()).toHaveLength(0);
+  });
+
+  it("archives the conversation and counts unread", async () => {
+    const id = await dialogs.storeIncoming(
+      { id: 101, first_name: "Иван" },
+      { text: "Здравствуйте", media: null, fileId: null, messageId: 5 },
+    );
+    await dialogs.rememberRelay(1, 77, id);
+    expect((await dialogs.clientForRelay(1, 77))?.id).toBe(id);
+    expect((await crm.listClients({ unread: true })).rows).toHaveLength(1);
+    await dialogs.storeMessage({
+      clientId: id,
+      direction: "out",
+      text: "Добрый день",
+      author: "@admin",
+    });
+    expect((await crm.listClients({ unread: true })).rows).toHaveLength(0);
+    const card = (await crm.getClientCard(id))!;
+    expect(card.messages.map((m) => m.text)).toEqual(["Здравствуйте", "Добрый день"]);
+  });
+
+  it("exports and imports back without duplicates", async () => {
+    const t = await crm.exportClients({});
+    expect(t.rows).toHaveLength(2);
+    const dry = await crm.importClients(t.header, t.rows, { dryRun: true, actor: "@admin" });
+    expect(dry).toMatchObject({ created: 0, updated: 2 });
+    const res = await crm.importClients(
+      ["Telegram ID", "Имя", "Телефон", "Статус", "Теги", "Заметка"],
+      [
+        ["202", "Новая", "+971 50 123 4567", "Постоянный", "Импорт", "Из старой базы"],
+        ["abc", "Сломанная", "", "", "", ""],
+        ["", "", "", "Нечто", "", ""],
+      ],
+      { dryRun: false, actor: "@admin" },
+    );
+    expect(res.created).toBe(1);
+    expect(res.errors).toHaveLength(2);
+    const imported = (await crm.listClients({ q: "Новая" })).rows[0];
+    expect(imported.status).toBe("regular");
+    expect(imported.notes_count).toBe(1);
+  });
+
+  it("reads payments when the paid catalogue tables exist", async () => {
+    const s = db.sql();
+    await s`CREATE TABLE club_members (tg_user_id BIGINT PRIMARY KEY, tg_username TEXT, expires_at TIMESTAMPTZ NOT NULL)`;
+    await s`CREATE TABLE club_payments (id SERIAL, tg_user_id BIGINT, plan TEXT, days INT, stars INT, status TEXT, charge_id TEXT, created_at TIMESTAMPTZ DEFAULT now())`;
+    await s`INSERT INTO club_payments (tg_user_id, plan, days, stars, status, charge_id) VALUES (101, 'month', 30, 1500, 'paid', 'x')`;
+    await s`INSERT INTO club_members VALUES (101, 'ivan_test', now() + interval '10 days')`;
+    const { rows } = await crm.listClients({ paid: "member" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].stars_total).toBe(1500);
+    const me = await crm.getMyProfile({ id: 101 });
+    expect(me.payments).toHaveLength(1);
+    expect(me.memberUntil).toBeTruthy();
+    expect(me.leads).toHaveLength(1);
+  });
+
+  it("finds duplicates, merges and erases", async () => {
+    const a = (await crm.listClients({ q: "1112233" })).rows[0];
+    const dupLead = await db.insertLead({
+      name: "Двойник",
+      city: "",
+      method: "email",
+      contact: "x@y.ru",
+      locale: "ru",
+    });
+    await crm.linkNewLead(dupLead);
+    const b = (await crm.listClients({ q: "x@y.ru" })).rows[0];
+    await crm.updateClient(b.id, { phones: ["+7 999 111 22 33"] }, "@admin");
+    const card = (await crm.getClientCard(a.id))!;
+    expect(card.duplicates.map((d) => d.id)).toContain(b.id);
+    await crm.mergeClients(a.id, b.id, "@admin");
+    const merged = (await crm.getClientCard(a.id))!;
+    expect(merged.client.emails).toContain("x@y.ru");
+    expect(merged.leads).toHaveLength(3);
+    const removed = await crm.eraseClient(a.id);
+    expect(removed).toBe(3);
+    expect(await crm.getClientCard(a.id)).toBeNull();
+  });
+});

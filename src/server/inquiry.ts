@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { adminIds } from "./telegram-auth";
 import { dbAvailable, getLeadById, insertLead, updateLeadStatus, type LeadStatus } from "./db";
+import { logBotMessage } from "./dialogs";
+import { linkNewLead, recordLeadStatus, wantsStatusUpdates, type TgProfile } from "./crm";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -25,7 +27,14 @@ export const inquirySchema = z.object({
 
 export type Inquiry = z.infer<typeof inquirySchema>;
 
-export type InquirySender = { id?: number; username?: string; first_name?: string };
+export type InquirySender = {
+  id?: number;
+  username?: string;
+  first_name?: string;
+  last_name?: string;
+  language_code?: string;
+  is_premium?: boolean;
+};
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -138,9 +147,11 @@ export function clientText(kind: keyof typeof CLIENT_TEXT, locale?: string | nul
 export async function notifyClient(chatId: number, text: string): Promise<boolean> {
   try {
     await sendMessage(chatId, text);
+    await logBotMessage(chatId, text);
     return true;
   } catch (e) {
     console.warn("[inquiry] guest notification skipped:", (e as Error).message);
+    await logBotMessage(chatId, text, false);
     return false;
   }
 }
@@ -150,10 +161,20 @@ export async function notifyClient(chatId: number, text: string): Promise<boolea
  * panel). When a new lead is taken into work, the guest who sent it from
  * Telegram is told so.
  */
-export async function changeLeadStatus(id: string, status: LeadStatus): Promise<void> {
+export async function changeLeadStatus(
+  id: string,
+  status: LeadStatus,
+  actor?: string,
+): Promise<void> {
   const before = await getLeadById(id);
   await updateLeadStatus(id, status);
-  if (before?.tg_user_id && before.status === "new" && status === "in_progress") {
+  if (before && before.status !== status) await recordLeadStatus(id, status, actor);
+  if (
+    before?.tg_user_id &&
+    before.status === "new" &&
+    status === "in_progress" &&
+    (await wantsStatusUpdates(Number(before.tg_user_id)))
+  ) {
     await notifyClient(Number(before.tg_user_id), clientText("in_progress", before.locale));
   }
 }
@@ -196,6 +217,8 @@ export async function deliverInquiry(
     } catch (e) {
       console.error("[inquiry] insertLead failed:", e);
     }
+    // Client base: attach the request to the guest's card (best effort).
+    if (leadId) await linkNewLead(leadId, from?.id ? (from as TgProfile) : undefined);
   }
 
   const notified = await notifyAdmins(

@@ -1,0 +1,89 @@
+import crypto from "node:crypto";
+import type { TgProfile } from "./crm";
+
+// Website sign-in for clients through the Telegram Login Widget, kept as a
+// signed cookie. Inside the Mini App the signed initData is used instead.
+// Docs: https://core.telegram.org/widgets/login#checking-authorization
+
+export const SESSION_COOKIE = "vh_client";
+export const SESSION_DAYS = 30;
+
+export type LoginWidgetData = {
+  id: number;
+  first_name?: string;
+  last_name?: string;
+  username?: string;
+  photo_url?: string;
+  auth_date: number;
+  hash: string;
+};
+
+/** Check a Login Widget payload against BOT_TOKEN. Returns the user or null. */
+export function verifyLoginWidget(
+  data: LoginWidgetData,
+  token = process.env.BOT_TOKEN?.trim(),
+  maxAgeSeconds = 86400,
+  now = Date.now() / 1000,
+): TgProfile | null {
+  if (!token || !data?.hash || !data.id) return null;
+  const check = Object.entries(data)
+    .filter(([k, v]) => k !== "hash" && v !== undefined && v !== null)
+    .map(([k, v]) => `${k}=${v}`)
+    .sort()
+    .join("\n");
+  const secret = crypto.createHash("sha256").update(token).digest();
+  const expected = crypto.createHmac("sha256", secret).update(check).digest();
+  const given = Buffer.from(/^[0-9a-f]{64}$/i.test(data.hash) ? data.hash : "", "hex");
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
+  if (!data.auth_date || now - data.auth_date > maxAgeSeconds) return null;
+  return {
+    id: data.id,
+    first_name: data.first_name,
+    last_name: data.last_name,
+    username: data.username,
+  };
+}
+
+function sessionKey(token: string): Buffer {
+  return crypto.createHmac("sha256", "vh-client-session").update(token).digest();
+}
+
+/** "<base64url json>.<base64url hmac>" valid for SESSION_DAYS. */
+export function signSession(
+  u: TgProfile,
+  token = process.env.BOT_TOKEN?.trim(),
+  now = Date.now(),
+): string | null {
+  if (!token) return null;
+  const body = Buffer.from(
+    JSON.stringify({
+      id: u.id,
+      username: u.username,
+      first_name: u.first_name,
+      last_name: u.last_name,
+      exp: Math.floor(now / 1000) + SESSION_DAYS * 86400,
+    }),
+  ).toString("base64url");
+  const mac = crypto.createHmac("sha256", sessionKey(token)).update(body).digest("base64url");
+  return `${body}.${mac}`;
+}
+
+export function readSession(
+  raw: string | undefined,
+  token = process.env.BOT_TOKEN?.trim(),
+  now = Date.now(),
+): TgProfile | null {
+  if (!raw || !token) return null;
+  const [body, mac] = raw.split(".");
+  if (!body || !mac) return null;
+  const expected = crypto.createHmac("sha256", sessionKey(token)).update(body).digest();
+  const given = Buffer.from(mac, "base64url");
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
+  try {
+    const p = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    if (typeof p.id !== "number" || !p.exp || p.exp < now / 1000) return null;
+    return { id: p.id, username: p.username, first_name: p.first_name, last_name: p.last_name };
+  } catch {
+    return null;
+  }
+}

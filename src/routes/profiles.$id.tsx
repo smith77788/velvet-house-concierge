@@ -11,6 +11,7 @@ import { FavoriteButton, ShareButton } from "@/components/site/ProfileActions";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton, useMainButton, haptic, isTelegram } from "@/lib/telegram";
 import { seo } from "@/lib/site";
+import { trackActivity } from "@/lib/activity";
 
 export const Route = createFileRoute("/profiles/$id")({
   head: ({ params }) =>
@@ -44,6 +45,11 @@ function ProfileDetail() {
     },
     { visible: !!profile },
   );
+
+  const viewedName = profile?.name;
+  useEffect(() => {
+    if (viewedName) trackActivity("profile_view", viewedName);
+  }, [id, viewedName]);
 
   const similar = useMemo(
     () => (profile ? similarProfiles(profiles, profile, 4) : []),

@@ -1,0 +1,1685 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import {
+  Search,
+  X,
+  Download,
+  Upload,
+  Send,
+  MessageCircle,
+  Trash2,
+  ShieldCheck,
+  History,
+  StickyNote,
+  Inbox,
+  User,
+  Star,
+  SlidersHorizontal,
+  Clock3,
+  Check,
+} from "lucide-react";
+import {
+  crmList,
+  crmOverview,
+  crmCard,
+  crmUpdate,
+  crmAddNote,
+  crmDeleteNote,
+  crmErase,
+  crmExport,
+  crmImport,
+  crmAudit,
+  crmSetRetention,
+  crmSendMessage,
+  crmMarkRead,
+  crmAllowDirect,
+  crmAddTask,
+  crmTaskDone,
+  crmDeleteTask,
+  crmMerge,
+  crmBulk,
+  crmTemplates,
+  crmSetTemplates,
+  type CrmFilter,
+  type ClientRow,
+  type ClientCard,
+} from "@/lib/crm.server";
+import { adminSetLeadStatus } from "@/lib/admin.server";
+import { getInitData, haptic } from "@/lib/telegram";
+
+// Client base in the admin: one searchable list with quick filters, and a card
+// per client with tabs (overview, conversation, requests, history, notes).
+// Export to Excel/CSV (download or straight into the admin's bot chat) and
+// import from the same files.
+
+const initData = () => getInitData();
+const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+
+const STATUSES = [
+  { value: "new", label: "Новый", cls: "text-gold border-gold/40" },
+  { value: "active", label: "В работе", cls: "text-sky-400 border-sky-400/40" },
+  { value: "regular", label: "Постоянный", cls: "text-emerald-400 border-emerald-400/40" },
+  { value: "vip", label: "VIP", cls: "text-amber-300 border-amber-300/50" },
+  { value: "paused", label: "Пауза", cls: "text-ivory/50 border-ivory/20" },
+  { value: "blocked", label: "Чёрный список", cls: "text-rose-400 border-rose-400/40" },
+] as const;
+
+type Status = (typeof STATUSES)[number]["value"];
+
+const TEMP: Record<string, { label: string; cls: string }> = {
+  hot: { label: "горячий", cls: "bg-rose-500" },
+  warm: { label: "тёплый", cls: "bg-amber-400" },
+  cold: { label: "холодный", cls: "bg-sky-500/70" },
+};
+
+const statusOf = (v: string) => STATUSES.find((s) => s.value === v) ?? STATUSES[0];
+
+const QUICK: { key: string; label: string; filter: Partial<CrmFilter> }[] = [
+  { key: "all", label: "Все", filter: {} },
+  { key: "unread", label: "Непрочитанные", filter: { unread: true, sort: "messages" } },
+  { key: "tasks", label: "Задачи на сегодня", filter: { tasksDue: true, sort: "tasks" } },
+  { key: "hot", label: "🔥 Горячие", filter: { temperature: "hot" } },
+  { key: "open", label: "Открытые заявки", filter: { leads: "open" } },
+  { key: "new", label: "Новые", filter: { status: "new", sort: "created" } },
+  { key: "vip", label: "VIP", filter: { status: "vip" } },
+  { key: "paid", label: "Платили", filter: { paid: "paid", sort: "paid" } },
+  { key: "member", label: "Доступ активен", filter: { paid: "member" } },
+  { key: "cold", label: "Холодные", filter: { temperature: "cold" } },
+];
+
+const SORTS: { value: NonNullable<CrmFilter["sort"]>; label: string }[] = [
+  { value: "activity", label: "По активности" },
+  { value: "messages", label: "По сообщениям" },
+  { value: "tasks", label: "По задачам" },
+  { value: "created", label: "Сначала новые" },
+  { value: "leads", label: "По числу заявок" },
+  { value: "paid", label: "По оплатам" },
+  { value: "name", label: "По имени" },
+];
+
+const FIELD =
+  "w-full px-3 py-2 bg-onyx gold-border text-ivory text-sm focus:outline-none focus:border-gold";
+const CHIP = "shrink-0 px-3 py-1.5 text-[11px] border transition-colors whitespace-nowrap";
+const BTN =
+  "inline-flex items-center justify-center gap-1.5 px-3 py-2 gold-border text-[11px] uppercase tracking-[0.12em] text-ivory/80 hover:text-gold disabled:opacity-40";
+
+function ago(v: string | null | undefined): string {
+  if (!v) return "—";
+  const ms = Date.now() - new Date(v).getTime();
+  const m = Math.round(ms / 60000);
+  if (m < 1) return "только что";
+  if (m < 60) return `${m} мин назад`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} ч назад`;
+  const d = Math.round(h / 24);
+  if (d < 31) return `${d} дн назад`;
+  return new Date(v).toLocaleDateString("ru-RU");
+}
+
+const when = (v: string | null | undefined) =>
+  v
+    ? new Date(v).toLocaleString("ru-RU", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "—";
+
+function useDebounced<T>(value: T, ms = 300): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = window.setTimeout(() => setV(value), ms);
+    return () => window.clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
+function clientName(c: Pick<ClientRow, "display_name" | "first_name" | "tg_username" | "phones">) {
+  return (
+    c.display_name ||
+    c.first_name ||
+    (c.tg_username ? `@${c.tg_username}` : "") ||
+    c.phones[0] ||
+    "Без имени"
+  );
+}
+
+// ======================================================================
+
+export function ClientsAdmin({ openId }: { openId?: string | null }) {
+  const [quick, setQuick] = useState("all");
+  const [q, setQ] = useState("");
+  const [more, setMore] = useState(false);
+  const [status, setStatus] = useState<"" | Status>("");
+  const [tag, setTag] = useState("");
+  const [source, setSource] = useState("");
+  const [sort, setSort] = useState<NonNullable<CrmFilter["sort"]>>("activity");
+  const [opened, setOpened] = useState<string | null>(openId ?? null);
+  const [panel, setPanel] = useState<"" | "export" | "import" | "audit">("");
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const dq = useDebounced(q);
+
+  const filter: CrmFilter = useMemo(() => {
+    const base = QUICK.find((x) => x.key === quick)?.filter ?? {};
+    return {
+      sort,
+      ...base,
+      q: dq || undefined,
+      ...(status ? { status } : {}),
+      ...(tag ? { tag } : {}),
+      ...(source ? { source } : {}),
+    };
+  }, [quick, dq, status, tag, source, sort]);
+
+  const overview = useQuery({
+    queryKey: ["crm-overview"],
+    queryFn: () => crmOverview({ data: { initData: initData() } }),
+    staleTime: 30_000,
+  });
+
+  const PAGE = 40;
+  const list = useInfiniteQuery({
+    queryKey: ["crm-list", filter],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      crmList({
+        data: { initData: initData(), filter: { ...filter, limit: PAGE, offset: pageParam } },
+      }),
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((n, p) => n + p.rows.length, 0);
+      return loaded < last.total ? loaded : undefined;
+    },
+    refetchInterval: 30_000,
+  });
+  const rows = list.data?.pages.flatMap((p) => p.rows) ?? [];
+  const total = list.data?.pages[0]?.total ?? 0;
+  const ov = overview.data;
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+        {[
+          { label: "Клиентов", value: ov?.total, key: "all" },
+          { label: "Непрочитано", value: ov?.unreadClients, key: "unread", accent: true },
+          { label: "Открытые заявки", value: ov?.withOpenLeads, key: "open", accent: true },
+          { label: "Новых за неделю", value: ov?.newWeek, key: "new" },
+          { label: "Активны 30 дн", value: ov?.activeMonth, key: "all" },
+        ].map((c) => (
+          <button
+            key={c.label}
+            onClick={() => {
+              haptic.tap();
+              setQuick(c.key);
+            }}
+            className="bg-card gold-border p-2.5 text-center"
+          >
+            <div
+              className={`serif text-xl ${c.accent && (c.value ?? 0) > 0 ? "text-gold" : "text-ivory"}`}
+            >
+              {c.value ?? "—"}
+            </div>
+            <div className="text-[9.5px] uppercase tracking-[0.14em] text-ivory/50 mt-0.5 leading-tight">
+              {c.label}
+            </div>
+          </button>
+        ))}
+      </div>
+
+      <div className="relative">
+        <Search className="w-4 h-4 text-ivory/40 absolute left-3 top-1/2 -translate-y-1/2" />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Имя, @username, телефон, e-mail, ID, заметка…"
+          className={`${FIELD} pl-9 pr-9`}
+          inputMode="search"
+        />
+        {q && (
+          <button
+            onClick={() => setQ("")}
+            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-ivory/50"
+            aria-label="Очистить"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+        {QUICK.map((x) => (
+          <button
+            key={x.key}
+            onClick={() => {
+              haptic.tap();
+              setQuick(x.key);
+            }}
+            className={`${CHIP} ${quick === x.key ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"}`}
+          >
+            {x.label}
+          </button>
+        ))}
+        <button
+          onClick={() => setMore((v) => !v)}
+          className={`${CHIP} inline-flex items-center gap-1 ${more ? "border-gold text-gold" : "border-gold/20 text-ivory/60"}`}
+        >
+          <SlidersHorizontal className="w-3 h-3" /> Ещё
+        </button>
+      </div>
+
+      {more && (
+        <div className="grid grid-cols-2 gap-2 p-3 bg-card gold-border">
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value as Status | "")}
+            className={FIELD}
+          >
+            <option value="">Любой статус</option>
+            {STATUSES.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as typeof sort)}
+            className={FIELD}
+          >
+            {SORTS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          <select value={tag} onChange={(e) => setTag(e.target.value)} className={FIELD}>
+            <option value="">Любой тег</option>
+            {ov?.tags.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <select value={source} onChange={(e) => setSource(e.target.value)} className={FIELD}>
+            <option value="">Любой источник</option>
+            {ov?.sources.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <button
+            className={`${BTN} col-span-2`}
+            onClick={() => {
+              setStatus("");
+              setTag("");
+              setSource("");
+              setSort("activity");
+              setQuick("all");
+              setQ("");
+            }}
+          >
+            Сбросить фильтры
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-1.5">
+        <button className={BTN} onClick={() => setPanel(panel === "export" ? "" : "export")}>
+          <Download className="w-3.5 h-3.5" /> Экспорт
+        </button>
+        <button className={BTN} onClick={() => setPanel(panel === "import" ? "" : "import")}>
+          <Upload className="w-3.5 h-3.5" /> Импорт
+        </button>
+        <button className={BTN} onClick={() => setPanel(panel === "audit" ? "" : "audit")}>
+          <ShieldCheck className="w-3.5 h-3.5" /> Журнал и хранение
+        </button>
+        <button
+          className={`${BTN} ${selecting ? "text-gold border-gold" : ""}`}
+          onClick={() => {
+            setSelecting((v) => !v);
+            setSelected(new Set());
+          }}
+        >
+          <Check className="w-3.5 h-3.5" /> {selecting ? "Готово" : "Выбрать"}
+        </button>
+      </div>
+
+      {selecting && (
+        <BulkBar
+          ids={[...selected]}
+          tags={ov?.tags ?? []}
+          onSelectAll={() => setSelected(new Set(rows.map((r) => r.id)))}
+          onDone={() => setSelected(new Set())}
+        />
+      )}
+
+      {panel === "export" && <ExportPanel filter={filter} count={total} />}
+      {panel === "import" && <ImportPanel />}
+      {panel === "audit" && <AuditPanel retentionDays={ov?.retentionDays ?? 0} />}
+
+      <div className="text-[11px] text-ivory/50">
+        {list.isLoading ? "Загрузка…" : `Найдено: ${total}`}
+      </div>
+
+      {!list.isLoading && rows.length === 0 && (
+        <div className="py-10 text-center text-sm text-ivory/60">
+          {dq || quick !== "all"
+            ? "Никого не нашлось. Попробуйте другой запрос или фильтр."
+            : "Клиентов пока нет. Они появятся, как только кто-то откроет бота, приложение или оставит заявку."}
+        </div>
+      )}
+
+      <div className="space-y-2">
+        {rows.map((c) => (
+          <ClientListItem
+            key={c.id}
+            c={c}
+            selecting={selecting}
+            selected={selected.has(c.id)}
+            onOpen={() => (selecting ? toggle(c.id) : setOpened(c.id))}
+          />
+        ))}
+      </div>
+
+      {list.hasNextPage && (
+        <button
+          className={`${BTN} w-full`}
+          disabled={list.isFetchingNextPage}
+          onClick={() => void list.fetchNextPage()}
+        >
+          {list.isFetchingNextPage ? "Загрузка…" : "Показать ещё"}
+        </button>
+      )}
+
+      {opened && <ClientCardView id={opened} onClose={() => setOpened(null)} />}
+    </div>
+  );
+}
+
+function ClientListItem({
+  c,
+  onOpen,
+  selecting,
+  selected,
+}: {
+  c: ClientRow;
+  onOpen: () => void;
+  selecting: boolean;
+  selected: boolean;
+}) {
+  const st = statusOf(c.status);
+  const temp = TEMP[c.temperature] ?? TEMP.cold;
+  return (
+    <button
+      onClick={() => {
+        haptic.tap();
+        onOpen();
+      }}
+      className={`w-full text-left p-3 bg-card gold-border hover:border-gold/60 transition-colors ${selected ? "border-gold bg-gold/5" : ""}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            {selecting && (
+              <span
+                className={`shrink-0 w-4 h-4 border grid place-items-center ${selected ? "border-gold bg-gold text-onyx" : "border-gold/40"}`}
+              >
+                {selected && <Check className="w-3 h-3" />}
+              </span>
+            )}
+            <span className={`shrink-0 w-2 h-2 rounded-full ${temp.cls}`} title={temp.label} />
+            <span className="serif text-[17px] text-ivory truncate">{clientName(c)}</span>
+            <span
+              className={`shrink-0 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] border ${st.cls}`}
+            >
+              {st.label}
+            </span>
+          </div>
+          <div className="text-[11px] text-ivory/50 mt-0.5 truncate">
+            {[c.tg_username && `@${c.tg_username}`, c.phones[0], c.city]
+              .filter(Boolean)
+              .join(" · ") || "контактов нет"}
+          </div>
+        </div>
+        {c.unread > 0 && (
+          <span className="shrink-0 min-w-5 h-5 px-1.5 grid place-items-center rounded-full bg-gold text-onyx text-[11px] font-medium">
+            {c.unread}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[11px] text-ivory/60">
+        <span className="inline-flex items-center gap-1">
+          <Clock3 className="w-3 h-3" /> {ago(c.last_seen_at)}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Inbox className="w-3 h-3" /> {c.leads_total}
+          {c.leads_open > 0 && <span className="text-gold">({c.leads_open} откр.)</span>}
+        </span>
+        {c.tasks_open > 0 && (
+          <span
+            className={`inline-flex items-center gap-1 ${c.next_task_at && new Date(c.next_task_at) < new Date() ? "text-rose-400" : "text-ivory/70"}`}
+          >
+            ⏰ {c.next_task_at ? when(c.next_task_at) : c.tasks_open}
+          </span>
+        )}
+        {c.messages_total > 0 && (
+          <span className="inline-flex items-center gap-1">
+            <MessageCircle className="w-3 h-3" /> {c.messages_total}
+          </span>
+        )}
+        {c.stars_total > 0 && (
+          <span className="inline-flex items-center gap-1 text-amber-300">
+            <Star className="w-3 h-3" /> {c.stars_total}
+          </span>
+        )}
+        {c.member_until && new Date(c.member_until) > new Date() && (
+          <span className="text-emerald-400">
+            доступ до {new Date(c.member_until).toLocaleDateString("ru-RU")}
+          </span>
+        )}
+        {c.tags.slice(0, 4).map((t) => (
+          <span key={t} className="px-1.5 border border-gold/20 text-ivory/70">
+            {t}
+          </span>
+        ))}
+      </div>
+    </button>
+  );
+}
+
+type BulkOp =
+  | { kind: "status"; status: Status }
+  | { kind: "addTag"; tag: string }
+  | { kind: "removeTag"; tag: string }
+  | { kind: "message"; text: string };
+
+function BulkBar({
+  ids,
+  tags,
+  onSelectAll,
+  onDone,
+}: {
+  ids: string[];
+  tags: string[];
+  onSelectAll: () => void;
+  onDone: () => void;
+}) {
+  const qc = useQueryClient();
+  const [tag, setTag] = useState("");
+  const [msg, setMsg] = useState("");
+  const run = useMutation({
+    mutationFn: (op: BulkOp) => crmBulk({ data: { initData: initData(), ids, op } }),
+    onSuccess: (r, op) => {
+      toast.success(
+        op.kind === "message"
+          ? `Отправлено: ${r.done}${r.failed ? `, не доставлено: ${r.failed}` : ""}`
+          : `Готово: ${r.done}`,
+      );
+      if (op.kind === "message") setMsg("");
+      qc.invalidateQueries({ queryKey: ["crm-list"] });
+      qc.invalidateQueries({ queryKey: ["crm-overview"] });
+      onDone();
+    },
+    onError: onErr,
+  });
+  const none = ids.length === 0 || run.isPending;
+  return (
+    <div className="p-3 bg-card gold-border space-y-2 sticky top-[calc(var(--topbar-h,3.5rem)+4px)] z-10">
+      <div className="flex items-center justify-between text-[12px] text-ivory/80">
+        <span>
+          Выбрано: <b>{ids.length}</b>
+        </span>
+        <button className="text-gold text-[11px]" onClick={onSelectAll}>
+          Выбрать всех на экране
+        </button>
+      </div>
+      <div className="flex gap-1.5 overflow-x-auto">
+        {STATUSES.map((s) => (
+          <button
+            key={s.value}
+            disabled={none}
+            onClick={() => run.mutate({ kind: "status", status: s.value })}
+            className={`${CHIP} border-gold/20 text-ivory/70 disabled:opacity-40`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-1.5">
+        <input
+          value={tag}
+          onChange={(e) => setTag(e.target.value)}
+          list="crm-tags"
+          placeholder="Тег"
+          className={FIELD}
+        />
+        <datalist id="crm-tags">
+          {tags.map((t) => (
+            <option key={t} value={t} />
+          ))}
+        </datalist>
+        <button
+          className={BTN}
+          disabled={none || !tag.trim()}
+          onClick={() => run.mutate({ kind: "addTag", tag })}
+        >
+          + Тег
+        </button>
+        <button
+          className={BTN}
+          disabled={none || !tag.trim()}
+          onClick={() => run.mutate({ kind: "removeTag", tag })}
+        >
+          − Тег
+        </button>
+      </div>
+      <div className="flex gap-1.5">
+        <textarea
+          value={msg}
+          onChange={(e) => setMsg(e.target.value)}
+          rows={2}
+          placeholder="Сообщение выбранным через бота"
+          className={FIELD}
+        />
+        <button
+          className={`${BTN} text-gold`}
+          disabled={none || !msg.trim()}
+          onClick={() => {
+            if (confirm(`Отправить сообщение ${ids.length} клиентам через бота?`))
+              run.mutate({ kind: "message", text: msg });
+          }}
+          aria-label="Отправить выбранным"
+        >
+          <Send className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ======================================================================
+// Export / import / audit
+
+function download(base64: string, fileName: string, mime: string) {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
+  const [format, setFormat] = useState<"xlsx" | "csv">("xlsx");
+  const run = useMutation({
+    mutationFn: (delivery: "download" | "telegram") =>
+      crmExport({
+        data: {
+          initData: initData(),
+          filter: { ...filter, limit: undefined, offset: undefined },
+          format,
+          delivery,
+        },
+      }),
+    onSuccess: (r) => {
+      if (r.base64) download(r.base64, r.fileName, r.mime);
+      toast.success(
+        r.base64
+          ? `Файл готов: ${r.count} клиентов`
+          : `Файл отправлен вам в чат с ботом (${r.count})`,
+      );
+    },
+    onError: onErr,
+  });
+  return (
+    <div className="p-3 bg-card gold-border space-y-2.5">
+      <div className="text-[12px] text-ivory/70">
+        Выгрузятся клиенты по текущему поиску и фильтрам: <b className="text-ivory">{count}</b>. Все
+        поля карточки, заявки, оплаты и заметки. Каждая выгрузка записывается в журнал.
+      </div>
+      <div className="flex gap-1.5">
+        {(["xlsx", "csv"] as const).map((f) => (
+          <button
+            key={f}
+            onClick={() => setFormat(f)}
+            className={`${CHIP} flex-1 ${format === f ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"}`}
+          >
+            {f === "xlsx" ? "Excel (.xlsx)" : "CSV"}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <button className={BTN} disabled={run.isPending} onClick={() => run.mutate("telegram")}>
+          <Send className="w-3.5 h-3.5" /> В чат с ботом
+        </button>
+        <button className={BTN} disabled={run.isPending} onClick={() => run.mutate("download")}>
+          <Download className="w-3.5 h-3.5" /> Скачать
+        </button>
+      </div>
+      <div className="text-[11px] text-ivory/45">
+        В приложении Telegram надёжнее «В чат с ботом»: файл придёт документом. «Скачать» работает
+        на компьютере и в браузере.
+      </div>
+    </div>
+  );
+}
+
+function ImportPanel() {
+  const qc = useQueryClient();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<{ name: string; base64: string } | null>(null);
+  const [result, setResult] = useState<Awaited<ReturnType<typeof crmImport>> | null>(null);
+
+  const run = useMutation({
+    mutationFn: (dryRun: boolean) =>
+      crmImport({
+        data: { initData: initData(), fileName: file!.name, base64: file!.base64, dryRun },
+      }),
+    onSuccess: (r) => {
+      setResult(r);
+      if (!r.dryRun) {
+        toast.success(`Готово: добавлено ${r.created}, обновлено ${r.updated}`);
+        qc.invalidateQueries({ queryKey: ["crm-list"] });
+        qc.invalidateQueries({ queryKey: ["crm-overview"] });
+      }
+    },
+    onError: onErr,
+  });
+
+  const pick = async (f: File | undefined) => {
+    setResult(null);
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) return toast.error("Файл больше 5 МБ");
+    const buf = new Uint8Array(await f.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000)
+      bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    setFile({ name: f.name, base64: btoa(bin) });
+  };
+
+  return (
+    <div className="p-3 bg-card gold-border space-y-2.5">
+      <div className="text-[12px] text-ivory/70">
+        Загрузите Excel (.xlsx) или CSV. Проще всего взять шапку из экспорта. Клиент находится по
+        Telegram ID, ID карточки, @username, телефону или e-mail; заполненные ячейки обновляют
+        карточку, пустые ничего не стирают. Сначала проверка, потом загрузка.
+      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        className="hidden"
+        onChange={(e) => void pick(e.target.files?.[0])}
+      />
+      <button className={`${BTN} w-full`} onClick={() => fileRef.current?.click()}>
+        <Upload className="w-3.5 h-3.5" /> {file ? file.name : "Выбрать файл"}
+      </button>
+      {file && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <button className={BTN} disabled={run.isPending} onClick={() => run.mutate(true)}>
+            Проверить
+          </button>
+          <button
+            className={`${BTN} text-gold`}
+            disabled={run.isPending || !result?.dryRun}
+            onClick={() => run.mutate(false)}
+          >
+            Загрузить
+          </button>
+        </div>
+      )}
+      {result && (
+        <div className="text-[12px] text-ivory/80 space-y-1">
+          <div>
+            {result.dryRun ? "Будет" : "Сделано"}: новых <b>{result.created}</b>, обновится{" "}
+            <b>{result.updated}</b>, ошибок <b>{result.errors.length}</b>
+          </div>
+          {result.errors.slice(0, 15).map((e, i) => (
+            <div key={i} className="text-rose-300/90 text-[11px]">
+              Строка {e.line}: {e.error}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const AUDIT_LABEL: Record<string, string> = {
+  export: "Скачал выгрузку",
+  export_telegram: "Выгрузка в Telegram",
+  import: "Импорт",
+  erase: "Удалил клиента",
+  client_self_erase: "Клиент удалил свои данные",
+  retention: "Срок хранения",
+};
+
+function AuditPanel({ retentionDays }: { retentionDays: number }) {
+  const qc = useQueryClient();
+  const [days, setDays] = useState(String(retentionDays || ""));
+  const log = useQuery({
+    queryKey: ["crm-audit"],
+    queryFn: () => crmAudit({ data: { initData: initData() } }),
+  });
+  const save = useMutation({
+    mutationFn: () =>
+      crmSetRetention({
+        data: { initData: initData(), days: Math.max(0, Math.floor(Number(days) || 0)) },
+      }),
+    onSuccess: () => {
+      toast.success("Сохранено");
+      qc.invalidateQueries({ queryKey: ["crm-overview"] });
+      qc.invalidateQueries({ queryKey: ["crm-audit"] });
+    },
+    onError: onErr,
+  });
+  return (
+    <div className="p-3 bg-card gold-border space-y-3">
+      <div className="space-y-1.5">
+        <div className="text-[12px] text-ivory/80">Срок хранения неактивных клиентов</div>
+        <div className="text-[11px] text-ivory/50">
+          Клиента без активности дольше этого срока, без открытых заявок и без действующего доступа
+          удалим полностью. Пусто или 0 — хранить без срока. Закрытые заявки отдельно удаляются
+          через срок из настройки сервера LEAD_RETENTION_DAYS, а строка о заявке остаётся в истории
+          клиента.
+        </div>
+        <div className="flex gap-1.5">
+          <input
+            value={days}
+            onChange={(e) => setDays(e.target.value.replace(/\D/g, ""))}
+            placeholder="0 — без срока"
+            inputMode="numeric"
+            className={FIELD}
+          />
+          <button className={BTN} disabled={save.isPending} onClick={() => save.mutate()}>
+            <Check className="w-3.5 h-3.5" /> Дней
+          </button>
+        </div>
+      </div>
+      <div>
+        <div className="text-[12px] text-ivory/80 mb-1.5">Журнал доступа к базе</div>
+        {log.data?.length ? (
+          <div className="space-y-1 max-h-64 overflow-y-auto">
+            {log.data.map((a) => (
+              <div key={a.id} className="text-[11px] text-ivory/65">
+                <span className="text-ivory/40">{when(a.created_at)}</span> · {a.actor} ·{" "}
+                <span className="text-ivory/85">{AUDIT_LABEL[a.action] ?? a.action}</span>
+                {a.details ? ` · ${a.details}` : ""}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="text-[11px] text-ivory/45">Записей пока нет.</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ======================================================================
+// Client card
+
+type CardTab = "overview" | "chat" | "leads" | "history" | "notes";
+
+function ClientCardView({ id, onClose }: { id: string; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [tab, setTab] = useState<CardTab>("overview");
+  const card = useQuery({
+    queryKey: ["crm-card", id],
+    queryFn: () => crmCard({ data: { initData: initData(), id } }),
+    refetchInterval: tab === "chat" ? 10_000 : false,
+  });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["crm-card", id] });
+    qc.invalidateQueries({ queryKey: ["crm-list"] });
+    qc.invalidateQueries({ queryKey: ["crm-overview"] });
+  };
+
+  // Lock page scroll behind the sheet.
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  const c = card.data?.client;
+  const unread = c?.unread ?? 0;
+  useEffect(() => {
+    if (tab === "chat" && unread > 0)
+      void crmMarkRead({ data: { initData: initData(), id } }).then(refresh);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, unread, id]);
+
+  const tabs: { key: CardTab; label: string; icon: typeof User; badge?: number }[] = [
+    { key: "overview", label: "Обзор", icon: User },
+    { key: "chat", label: "Переписка", icon: MessageCircle, badge: unread },
+    { key: "leads", label: "Заявки", icon: Inbox, badge: c?.leads_open },
+    { key: "history", label: "История", icon: History },
+    { key: "notes", label: "Заметки", icon: StickyNote, badge: c?.notes_count },
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-paper/95 backdrop-blur-sm overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="container-luxe max-w-2xl mx-auto pt-4 pb-16">
+        <div className="flex items-start justify-between gap-3 mb-3">
+          <div className="min-w-0">
+            <div className="serif text-2xl text-ivory truncate">{c ? clientName(c) : "…"}</div>
+            {c && (
+              <div className="text-[11px] text-ivory/50 mt-0.5">
+                {c.tg_user_id ? `Telegram ID ${c.tg_user_id}` : "без Telegram"} · с нами с{" "}
+                {new Date(c.first_seen_at).toLocaleDateString("ru-RU")} · активность{" "}
+                {ago(c.last_seen_at)}
+              </div>
+            )}
+          </div>
+          <button
+            onClick={onClose}
+            className="w-9 h-9 grid place-items-center gold-border text-ivory/70"
+            aria-label="Закрыть"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-5 gap-1 mb-4">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              onClick={() => {
+                haptic.tap();
+                setTab(t.key);
+              }}
+              className={`relative flex flex-col items-center gap-1 py-2 text-[9.5px] uppercase tracking-[0.08em] border ${
+                tab === t.key ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"
+              }`}
+            >
+              <t.icon className="w-4 h-4" strokeWidth={1.5} />
+              <span className="truncate max-w-full px-0.5">{t.label}</span>
+              {!!t.badge && (
+                <span className="absolute -top-1.5 -right-1 min-w-4 h-4 px-1 grid place-items-center rounded-full bg-gold text-onyx text-[9px]">
+                  {t.badge}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        {card.isLoading && <div className="text-ivory/50 text-sm py-8">Загрузка…</div>}
+        {card.data === null && (
+          <div className="text-ivory/60 text-sm py-8">Клиент не найден (удалён?).</div>
+        )}
+        {card.data && tab === "overview" && (
+          <Overview card={card.data} onChanged={refresh} onErased={onClose} />
+        )}
+        {card.data && tab === "chat" && <Chat card={card.data} onChanged={refresh} />}
+        {card.data && tab === "leads" && <Leads card={card.data} onChanged={refresh} />}
+        {card.data && tab === "history" && <Timeline card={card.data} />}
+        {card.data && tab === "notes" && <Notes card={card.data} onChanged={refresh} />}
+      </div>
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex justify-between gap-3 py-1.5 border-b border-gold/10 text-[12.5px]">
+      <span className="text-ivory/50 shrink-0">{label}</span>
+      <span className="text-ivory text-right break-words min-w-0">{children}</span>
+    </div>
+  );
+}
+
+function Overview({
+  card,
+  onChanged,
+  onErased,
+}: {
+  card: ClientCard;
+  onChanged: () => void;
+  onErased: () => void;
+}) {
+  const c = card.client;
+  const [edit, setEdit] = useState(false);
+  const [form, setForm] = useState(() => ({
+    display_name: c.display_name,
+    tg_username: c.tg_username ?? "",
+    phones: c.phones.join(", "),
+    emails: c.emails.join(", "),
+    city: c.city,
+    tags: c.tags.join(", "),
+    manager: c.manager,
+    source: c.source,
+    preferred_contact: c.preferred_contact,
+    about: c.about,
+  }));
+  const list = (v: string) =>
+    v
+      .split(/[,;\n]/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+
+  const update = useMutation({
+    mutationFn: (patch: Record<string, unknown>) =>
+      crmUpdate({ data: { initData: initData(), id: c.id, patch: patch as never } }),
+    onSuccess: () => {
+      haptic.success();
+      setEdit(false);
+      onChanged();
+    },
+    onError: onErr,
+  });
+  const erase = useMutation({
+    mutationFn: () => crmErase({ data: { initData: initData(), id: c.id } }),
+    onSuccess: (r) => {
+      toast.success(`Клиент удалён, заявок удалено: ${r.leads}`);
+      onChanged();
+      onErased();
+    },
+    onError: onErr,
+  });
+  const allow = useMutation({
+    mutationFn: () => crmAllowDirect({ data: { initData: initData(), id: c.id } }),
+    onSuccess: (r) => {
+      if (r.ok) toast.success("Клиенту отправлена ссылка на ваш личный чат");
+      else toast.error(r.reason ?? "Не удалось");
+      onChanged();
+    },
+    onError: onErr,
+  });
+
+  const memberActive = c.member_until && new Date(c.member_until) > new Date();
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50 mb-1.5">Статус</div>
+        <div className="flex flex-wrap gap-1.5">
+          {STATUSES.map((s) => (
+            <button
+              key={s.value}
+              disabled={update.isPending}
+              onClick={() => update.mutate({ status: s.value })}
+              className={`${CHIP} ${c.status === s.value ? `${s.cls} bg-gold/5` : "border-gold/20 text-ivory/55"}`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <Tasks card={card} onChanged={onChanged} />
+
+      <div className="grid grid-cols-4 gap-2">
+        {[
+          { label: "Заявок", value: c.leads_total },
+          { label: "Открыто", value: c.leads_open },
+          { label: "Сообщений", value: c.messages_total },
+          { label: "Звёзд", value: c.stars_total },
+        ].map((x) => (
+          <div key={x.label} className="bg-card gold-border p-2 text-center">
+            <div className="serif text-lg text-ivory">{x.value}</div>
+            <div className="text-[9px] uppercase tracking-[0.14em] text-ivory/50">{x.label}</div>
+          </div>
+        ))}
+      </div>
+
+      {!edit ? (
+        <div className="bg-card gold-border p-3">
+          <Row label="Как обращаться">{c.display_name || "—"}</Row>
+          <Row label="Telegram">
+            {c.tg_username ? (
+              <a
+                href={`https://t.me/${c.tg_username}`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-sky-400"
+              >
+                @{c.tg_username}
+              </a>
+            ) : (
+              "—"
+            )}
+            {c.is_premium ? " · Premium" : ""}
+          </Row>
+          <Row label="Имя в Telegram">
+            {[c.first_name, c.last_name].filter(Boolean).join(" ") || "—"}
+          </Row>
+          <Row label="Телефоны">{c.phones.join(", ") || "—"}</Row>
+          <Row label="E-mail">{c.emails.join(", ") || "—"}</Row>
+          <Row label="Город">{c.city || "—"}</Row>
+          <Row label="Язык">{c.locale || c.language_code || "—"}</Row>
+          <Row label="Способ связи">{c.preferred_contact || "—"}</Row>
+          <Row label="Пожелания клиента">{c.about || "—"}</Row>
+          <Row label="Теги">{c.tags.join(", ") || "—"}</Row>
+          <Row label="Менеджер">{c.manager || "—"}</Row>
+          <Row label="Источник">
+            {c.source || "—"}
+            {c.start_param ? ` · метка ${c.start_param}` : ""}
+          </Row>
+          <Row label="Закрытый каталог">
+            {c.member_until
+              ? `${memberActive ? "активен" : "истёк"} до ${new Date(c.member_until).toLocaleDateString("ru-RU")}`
+              : "нет"}
+          </Row>
+          <Row label="Бот">
+            {c.bot_blocked_at
+              ? `остановлен ${when(c.bot_blocked_at)}`
+              : c.bot_started_at
+                ? `запущен ${when(c.bot_started_at)}`
+                : "не запускал"}
+          </Row>
+          <Row label="Открытий приложения">{c.app_opens}</Row>
+          <Row label="Сохранённых анкет">{c.favorites.length}</Row>
+          <Row label="Уведомления">
+            {c.notify_status ? "о заявках: да" : "о заявках: нет"} ·{" "}
+            {c.notify_news ? "новости: да" : "новости: нет"}
+          </Row>
+          <Row label="Согласие на обработку">
+            {c.consent_at ? `${when(c.consent_at)} (${c.consent_source ?? "—"})` : "не получено"}
+          </Row>
+          <Row label="Личный диалог">
+            {c.direct_allowed_at
+              ? `разрешён ${when(c.direct_allowed_at)} · ${c.direct_allowed_by ?? ""}`
+              : "нет, только через бота"}
+          </Row>
+        </div>
+      ) : (
+        <div className="bg-card gold-border p-3 space-y-2">
+          {(
+            [
+              ["display_name", "Как обращаться"],
+              ["tg_username", "@username"],
+              ["phones", "Телефоны (через запятую)"],
+              ["emails", "E-mail (через запятую)"],
+              ["city", "Город"],
+              ["tags", "Теги (через запятую)"],
+              ["manager", "Менеджер"],
+              ["source", "Источник"],
+              ["preferred_contact", "Способ связи"],
+            ] as const
+          ).map(([k, label]) => (
+            <label key={k} className="block">
+              <span className="text-[10px] uppercase tracking-[0.16em] text-ivory/50">{label}</span>
+              <input
+                value={form[k]}
+                onChange={(e) => setForm({ ...form, [k]: e.target.value })}
+                className={FIELD}
+              />
+            </label>
+          ))}
+          <label className="block">
+            <span className="text-[10px] uppercase tracking-[0.16em] text-ivory/50">
+              Пожелания клиента
+            </span>
+            <textarea
+              value={form.about}
+              onChange={(e) => setForm({ ...form, about: e.target.value })}
+              rows={3}
+              className={FIELD}
+            />
+          </label>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-1.5">
+        {!edit ? (
+          <button className={BTN} onClick={() => setEdit(true)}>
+            Изменить данные
+          </button>
+        ) : (
+          <>
+            <button
+              className={`${BTN} text-gold`}
+              disabled={update.isPending}
+              onClick={() =>
+                update.mutate({
+                  ...form,
+                  tg_username: form.tg_username || null,
+                  phones: list(form.phones),
+                  emails: list(form.emails),
+                  tags: list(form.tags),
+                })
+              }
+            >
+              Сохранить
+            </button>
+            <button className={BTN} onClick={() => setEdit(false)}>
+              Отмена
+            </button>
+          </>
+        )}
+        {!edit && c.tg_user_id && !c.direct_allowed_at && (
+          <button
+            className={BTN}
+            disabled={allow.isPending}
+            onClick={() => {
+              if (confirm("Отправить клиенту ссылку на ваш личный Telegram?")) allow.mutate();
+            }}
+          >
+            Разрешить личный диалог
+          </button>
+        )}
+      </div>
+
+      {card.duplicates.length > 0 && <Duplicates card={card} onChanged={onChanged} />}
+
+      <div className="pt-2 border-t border-gold/10">
+        <button
+          className={`${BTN} w-full text-rose-400/90`}
+          disabled={erase.isPending}
+          onClick={() => {
+            if (
+              confirm(
+                "Удалить клиента полностью: карточку, переписку, историю и все его заявки? Это нельзя отменить. Используйте по запросу клиента.",
+              )
+            )
+              erase.mutate();
+          }}
+        >
+          <Trash2 className="w-3.5 h-3.5" /> Удалить все данные клиента
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function localInput(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function Tasks({ card, onChanged }: { card: ClientCard; onChanged: () => void }) {
+  const [text, setText] = useState("");
+  const [due, setDue] = useState(() => localInput(new Date(Date.now() + 24 * 3600_000)));
+  const add = useMutation({
+    mutationFn: () =>
+      crmAddTask({
+        data: {
+          initData: initData(),
+          id: card.client.id,
+          text,
+          dueAt: new Date(due).toISOString(),
+        },
+      }),
+    onSuccess: () => {
+      setText("");
+      haptic.success();
+      onChanged();
+    },
+    onError: onErr,
+  });
+  const done = useMutation({
+    mutationFn: (v: { taskId: string; done: boolean }) =>
+      crmTaskDone({ data: { initData: initData(), ...v } }),
+    onSuccess: onChanged,
+    onError: onErr,
+  });
+  const del = useMutation({
+    mutationFn: (taskId: string) => crmDeleteTask({ data: { initData: initData(), taskId } }),
+    onSuccess: onChanged,
+    onError: onErr,
+  });
+  const quick = (hours: number) => setDue(localInput(new Date(Date.now() + hours * 3600_000)));
+  return (
+    <div className="bg-card gold-border p-3 space-y-2">
+      <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50">
+        Задачи и напоминания
+      </div>
+      {card.tasks.map((t) => {
+        const overdue = !t.done_at && new Date(t.due_at) < new Date();
+        return (
+          <div key={t.id} className="flex items-start gap-2 text-[12.5px]">
+            <button
+              onClick={() => done.mutate({ taskId: t.id, done: !t.done_at })}
+              className={`mt-0.5 shrink-0 w-4 h-4 border grid place-items-center ${t.done_at ? "border-gold bg-gold text-onyx" : "border-gold/40"}`}
+              aria-label={t.done_at ? "Вернуть задачу" : "Выполнено"}
+            >
+              {t.done_at && <Check className="w-3 h-3" />}
+            </button>
+            <div
+              className={`flex-1 min-w-0 ${t.done_at ? "line-through text-ivory/40" : "text-ivory"}`}
+            >
+              <div className="break-words">{t.text}</div>
+              <div className={`text-[10.5px] ${overdue ? "text-rose-400" : "text-ivory/45"}`}>
+                {when(t.due_at)} · {t.author}
+              </div>
+            </div>
+            <button
+              onClick={() => del.mutate(t.id)}
+              className="text-ivory/30 p-0.5"
+              aria-label="Удалить задачу"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        );
+      })}
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Например: перезвонить и предложить выезд"
+        className={FIELD}
+      />
+      <div className="flex gap-1.5 flex-wrap">
+        {[
+          [2, "Через 2 ч"],
+          [24, "Завтра"],
+          [72, "3 дня"],
+          [168, "Неделя"],
+        ].map(([h, l]) => (
+          <button
+            key={h}
+            onClick={() => quick(h as number)}
+            className={`${CHIP} border-gold/20 text-ivory/60`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-1.5">
+        <input
+          type="datetime-local"
+          value={due}
+          onChange={(e) => setDue(e.target.value)}
+          className={FIELD}
+        />
+        <button
+          className={`${BTN} text-gold`}
+          disabled={!text.trim() || add.isPending}
+          onClick={() => add.mutate()}
+        >
+          Добавить
+        </button>
+      </div>
+      <div className="text-[10.5px] text-ivory/40">
+        В назначенное время бот напомнит вам в Telegram.
+      </div>
+    </div>
+  );
+}
+
+function Duplicates({ card, onChanged }: { card: ClientCard; onChanged: () => void }) {
+  const merge = useMutation({
+    mutationFn: (sourceId: string) =>
+      crmMerge({ data: { initData: initData(), targetId: card.client.id, sourceId } }),
+    onSuccess: () => {
+      toast.success("Карточки объединены");
+      onChanged();
+    },
+    onError: onErr,
+  });
+  return (
+    <div className="bg-card gold-border p-3 space-y-2">
+      <div className="text-[10px] uppercase tracking-[0.2em] text-amber-300/80">
+        Похоже на дубли
+      </div>
+      {card.duplicates.map((d) => (
+        <div key={d.id} className="flex items-center justify-between gap-2 text-[12.5px]">
+          <div className="min-w-0">
+            <div className="text-ivory truncate">{d.display_name || "Без имени"}</div>
+            <div className="text-[10.5px] text-ivory/45">
+              {d.reason} · активность {ago(d.last_seen_at)}
+            </div>
+          </div>
+          <button
+            className={BTN}
+            disabled={merge.isPending}
+            onClick={() => {
+              if (confirm("Перенести всё из той карточки в эту и удалить ту?")) merge.mutate(d.id);
+            }}
+          >
+            Объединить
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Templates({ onPick }: { onPick: (t: string) => void }) {
+  const qc = useQueryClient();
+  const [edit, setEdit] = useState(false);
+  const [draft, setDraft] = useState("");
+  const list = useQuery({
+    queryKey: ["crm-templates"],
+    queryFn: () => crmTemplates({ data: { initData: initData() } }),
+    staleTime: 5 * 60_000,
+  });
+  const save = useMutation({
+    mutationFn: (templates: string[]) =>
+      crmSetTemplates({ data: { initData: initData(), templates } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["crm-templates"] }),
+    onError: onErr,
+  });
+  const items = list.data ?? [];
+  return (
+    <div className="space-y-1.5">
+      <div className="flex gap-1.5 overflow-x-auto pb-1">
+        {items.map((t, i) => (
+          <span key={i} className="shrink-0 inline-flex items-center">
+            <button
+              onClick={() => onPick(t)}
+              className={`${CHIP} border-gold/20 text-ivory/70 max-w-[220px] truncate`}
+              title={t}
+            >
+              {t}
+            </button>
+            {edit && (
+              <button
+                onClick={() => save.mutate(items.filter((_, j) => j !== i))}
+                className="px-1 text-rose-400/80"
+                aria-label="Удалить шаблон"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </span>
+        ))}
+        <button onClick={() => setEdit((v) => !v)} className={`${CHIP} border-gold/20 text-gold`}>
+          {edit ? "Готово" : "Шаблоны…"}
+        </button>
+      </div>
+      {edit && (
+        <div className="flex gap-1.5">
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Новый шаблон ответа"
+            className={FIELD}
+          />
+          <button
+            className={BTN}
+            disabled={!draft.trim()}
+            onClick={() => {
+              save.mutate([...items, draft.trim()]);
+              setDraft("");
+            }}
+          >
+            Добавить
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) {
+  const [text, setText] = useState("");
+  const endRef = useRef<HTMLDivElement>(null);
+  const send = useMutation({
+    mutationFn: () => crmSendMessage({ data: { initData: initData(), id: card.client.id, text } }),
+    onSuccess: (r) => {
+      if (r.ok) {
+        haptic.success();
+        setText("");
+      } else toast.error(r.reason ?? "Не доставлено");
+      onChanged();
+    },
+    onError: onErr,
+  });
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [card.messages.length]);
+
+  return (
+    <div className="space-y-3">
+      <div className="text-[11px] text-ivory/45">
+        Переписка идёт через бота и хранится здесь целиком, даже если чат в Telegram очищен. В боте
+        можно отвечать, нажав «Ответить» на сообщении клиента.
+      </div>
+      <div className="space-y-2">
+        {card.messages.length === 0 && (
+          <div className="py-8 text-center text-sm text-ivory/55">Сообщений пока нет.</div>
+        )}
+        {card.messages.map((m) => (
+          <div
+            key={m.id}
+            className={`flex ${m.direction === "out" ? "justify-end" : "justify-start"}`}
+          >
+            <div
+              className={`max-w-[85%] px-3 py-2 text-[13px] whitespace-pre-wrap break-words ${
+                m.direction === "out" ? "bg-gold/10 border border-gold/30" : "bg-card gold-border"
+              }`}
+            >
+              {m.media && <div className="text-[11px] text-ivory/50 mb-0.5">[{m.media}]</div>}
+              {m.text && <div className="text-ivory">{m.text}</div>}
+              <div className="text-[10px] text-ivory/40 mt-1 text-right">
+                {m.direction === "out" ? `${m.author ?? "менеджер"} · ` : ""}
+                {when(m.created_at)}
+                {!m.delivered && <span className="text-rose-400"> · не доставлено</span>}
+              </div>
+            </div>
+          </div>
+        ))}
+        <div ref={endRef} />
+      </div>
+      {card.client.tg_user_id && (
+        <Templates onPick={(t) => setText((v) => (v ? `${v}\n${t}` : t))} />
+      )}
+      {card.client.tg_user_id ? (
+        <div className="flex gap-1.5 sticky bottom-2">
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={2}
+            placeholder="Ответ клиенту от имени бота…"
+            className={FIELD}
+          />
+          <button
+            className={`${BTN} text-gold`}
+            disabled={!text.trim() || send.isPending}
+            onClick={() => send.mutate()}
+            aria-label="Отправить"
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        </div>
+      ) : (
+        <div className="text-[12px] text-ivory/55">
+          У клиента нет Telegram: свяжитесь по контактам из обзора.
+        </div>
+      )}
+    </div>
+  );
+}
+
+const LEAD_STATUS = [
+  { value: "new", label: "Новая" },
+  { value: "in_progress", label: "В работе" },
+  { value: "closed", label: "Закрыта" },
+] as const;
+
+function Leads({ card, onChanged }: { card: ClientCard; onChanged: () => void }) {
+  const qc = useQueryClient();
+  const set = useMutation({
+    mutationFn: (v: { id: string; status: (typeof LEAD_STATUS)[number]["value"] }) =>
+      adminSetLeadStatus({ data: { initData: initData(), ...v } }),
+    onSuccess: () => {
+      onChanged();
+      qc.invalidateQueries({ queryKey: ["admin-leads"] });
+      qc.invalidateQueries({ queryKey: ["admin-stats"] });
+    },
+    onError: onErr,
+  });
+  if (!card.leads.length)
+    return <div className="py-8 text-center text-sm text-ivory/55">Заявок нет.</div>;
+  return (
+    <div className="space-y-2">
+      {card.leads.map((l) => (
+        <div
+          key={l.id}
+          className={`p-3 bg-card gold-border space-y-1.5 ${l.status === "closed" ? "opacity-60" : ""}`}
+        >
+          <div className="flex justify-between gap-2 text-[12px]">
+            <span className="text-ivory">
+              {l.profile_name ? `Анкета: ${l.profile_name}` : "Без анкеты"}
+            </span>
+            <span className="text-ivory/45">{when(l.created_at)}</span>
+          </div>
+          <div className="text-[12px] text-ivory/70">
+            {[l.name, l.city, l.date && `дата ${l.date}`, l.duration, l.language]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
+          <div className="text-[12px] text-ivory">
+            {l.method}: <span className="select-all">{l.contact}</span>
+          </div>
+          {l.notes && (
+            <div className="text-[12px] text-ivory/65 whitespace-pre-wrap">{l.notes}</div>
+          )}
+          <div className="flex gap-1.5 pt-1">
+            {LEAD_STATUS.map((s) => (
+              <button
+                key={s.value}
+                onClick={() => set.mutate({ id: l.id, status: s.value })}
+                className={`flex-1 py-1.5 text-[10px] uppercase tracking-[0.12em] border ${
+                  l.status === s.value
+                    ? "border-gold text-gold bg-gold/5"
+                    : "border-gold/20 text-ivory/50"
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const EVENT_ICON: Record<string, string> = {
+  created: "✦",
+  inquiry: "📩",
+  inquiry_status: "↻",
+  bot_start: "▶︎",
+  bot_blocked: "⛔",
+  bot_unblocked: "✓",
+  app_open: "📱",
+  profile_view: "👁",
+  favorite: "★",
+  edit: "✎",
+  self_edit: "✎",
+  import: "⇪",
+  direct_allowed: "🔓",
+  payment: "⭐",
+  task: "⏰",
+  task_done: "☑︎",
+  merge: "⇄",
+};
+
+function Timeline({ card }: { card: ClientCard }) {
+  const items = [
+    ...card.events.map((e) => ({
+      at: e.created_at,
+      icon: EVENT_ICON[e.kind] ?? "•",
+      text: e.summary,
+      who: e.actor,
+    })),
+    ...card.payments.map((p) => ({
+      at: p.created_at,
+      icon: "⭐",
+      text: `Оплата: ${p.stars} звёзд, ${p.days} дн. (${p.plan})${p.status !== "paid" ? ` · ${p.status === "refunded" ? "возврат" : p.status}` : ""}`,
+      who: null as string | null,
+    })),
+  ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+  if (!items.length)
+    return <div className="py-8 text-center text-sm text-ivory/55">Истории пока нет.</div>;
+  return (
+    <div className="space-y-0">
+      {items.map((it, i) => (
+        <div key={i} className="flex gap-3 py-2 border-b border-gold/10">
+          <span className="w-5 text-center shrink-0">{it.icon}</span>
+          <div className="min-w-0">
+            <div className="text-[12.5px] text-ivory break-words">{it.text}</div>
+            <div className="text-[10.5px] text-ivory/40">
+              {when(it.at)}
+              {it.who ? ` · ${it.who}` : ""}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Notes({ card, onChanged }: { card: ClientCard; onChanged: () => void }) {
+  const [text, setText] = useState("");
+  const add = useMutation({
+    mutationFn: () => crmAddNote({ data: { initData: initData(), id: card.client.id, text } }),
+    onSuccess: () => {
+      setText("");
+      onChanged();
+    },
+    onError: onErr,
+  });
+  const del = useMutation({
+    mutationFn: (noteId: string) => crmDeleteNote({ data: { initData: initData(), noteId } }),
+    onSuccess: onChanged,
+    onError: onErr,
+  });
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1.5">
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={3}
+          placeholder="Заметка для команды: предпочтения, договорённости, важное…"
+          className={FIELD}
+        />
+        <button
+          className={`${BTN} w-full text-gold`}
+          disabled={!text.trim() || add.isPending}
+          onClick={() => add.mutate()}
+        >
+          Добавить заметку
+        </button>
+      </div>
+      {card.notes.length === 0 && (
+        <div className="text-center text-sm text-ivory/55 py-4">Заметок нет.</div>
+      )}
+      {card.notes.map((n) => (
+        <div key={n.id} className="p-3 bg-card gold-border">
+          <div className="text-[13px] text-ivory whitespace-pre-wrap break-words">{n.text}</div>
+          <div className="flex justify-between items-center mt-1.5">
+            <span className="text-[10.5px] text-ivory/40">
+              {when(n.created_at)} · {n.author}
+            </span>
+            <button
+              onClick={() => {
+                if (confirm("Удалить заметку?")) del.mutate(n.id);
+              }}
+              className="text-rose-400/70 p-1"
+              aria-label="Удалить заметку"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

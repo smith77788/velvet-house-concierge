@@ -10,6 +10,13 @@ vi.mock("./db", () => ({
   },
 }));
 
+vi.mock("./dialogs", () => ({ logBotMessage: async () => {} }));
+vi.mock("./crm", () => ({
+  linkNewLead: async () => {},
+  recordLeadStatus: async () => {},
+  wantsStatusUpdates: async () => true,
+}));
+
 const { changeLeadStatus, clientText } = await import("./inquiry");
 
 describe("changeLeadStatus", () => {

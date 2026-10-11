@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { UserRound } from "lucide-react";
 import { haptic, tg } from "@/lib/telegram";
 
 /** Brand ground tone — mirrored into the Telegram header and browser chrome. */
@@ -38,7 +39,7 @@ function useChromeColor() {
 }
 
 export function TopBar() {
-  const { t, brand } = useI18n();
+  const { t, brand, locale } = useI18n();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [scrolled, setScrolled] = useState(false);
   useChromeColor();
@@ -88,6 +89,16 @@ export function TopBar() {
 
         <div className="flex items-center gap-2 md:gap-4">
           <LanguageSwitcher />
+          <Link
+            to="/me"
+            onClick={() => haptic.tap()}
+            aria-label={locale === "ru" ? "Мой профиль" : "My profile"}
+            className={`w-9 h-9 grid place-items-center transition-colors ${
+              path === "/me" ? "text-ink" : "text-ink-muted hover:text-ink"
+            }`}
+          >
+            <UserRound className="w-[19px] h-[19px]" strokeWidth={1.4} />
+          </Link>
           <div className="hidden md:block">
             <Link to="/contact" onClick={() => haptic.tap()} className="btn-primary btn-compact">
               {t("cta.inquiry")}
