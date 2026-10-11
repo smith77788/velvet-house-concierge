@@ -36,7 +36,8 @@ export const CITIES: City[] = [
       "Столичный ритм, закрытые рестораны и деловые вечера — сопровождение в Москве для тех, кто ценит безупречный тон и полную приватность.",
     introEn:
       "The capital's tempo, private dining and business evenings — companionship in Moscow for those who value impeccable manners and full discretion.",
-    introAr: "إيقاع العاصمة والمطاعم الخاصة وأمسيات الأعمال — مرافقة في موسكو لمن يقدّر الأسلوب الرفيع والخصوصية التامة.",
+    introAr:
+      "إيقاع العاصمة والمطاعم الخاصة وأمسيات الأعمال — مرافقة في موسكو لمن يقدّر الأسلوب الرفيع والخصوصية التامة.",
   },
   {
     slug: "saint-petersburg",
@@ -50,7 +51,8 @@ export const CITIES: City[] = [
       "Северная столица с её театрами, набережными и особой эстетикой — сопровождение в Санкт-Петербурге для утончённых сценариев.",
     introEn:
       "The northern capital of theatres, embankments and its own aesthetic — companionship in Saint Petersburg for refined occasions.",
-    introAr: "العاصمة الشمالية بمسارحها وضفافها وجمالياتها الخاصة — مرافقة في سانت بطرسبرغ للمناسبات الراقية.",
+    introAr:
+      "العاصمة الشمالية بمسارحها وضفافها وجمالياتها الخاصة — مرافقة في سانت بطرسبرغ للمناسبات الراقية.",
   },
   {
     slug: "sochi",
@@ -78,7 +80,8 @@ export const CITIES: City[] = [
       "Деловой центр Урала — сопровождение в Екатеринбурге для бизнес-визитов и светских мероприятий.",
     introEn:
       "The business heart of the Urals — companionship in Ekaterinburg for corporate visits and social events.",
-    introAr: "قلب الأعمال في جبال الأورال — مرافقة في يكاترينبورغ لزيارات العمل والمناسبات الاجتماعية.",
+    introAr:
+      "قلب الأعمال في جبال الأورال — مرافقة في يكاترينبورغ لزيارات العمل والمناسبات الاجتماعية.",
   },
   {
     slug: "kazan",
@@ -92,7 +95,8 @@ export const CITIES: City[] = [
       "Город с характером и гастрономией — сопровождение в Казани для визитов, форумов и культурной программы.",
     introEn:
       "A city of character and cuisine — companionship in Kazan for visits, forums and a cultural programme.",
-    introAr: "مدينة ذات طابع مميز ومطبخ غني — مرافقة في قازان للزيارات والمنتديات والبرامج الثقافية.",
+    introAr:
+      "مدينة ذات طابع مميز ومطبخ غني — مرافقة في قازان للزيارات والمنتديات والبرامج الثقافية.",
   },
   {
     slug: "novosibirsk",
@@ -119,7 +123,8 @@ export const CITIES: City[] = [
       "Международный курорт и деловая столица залива — сопровождение в Дубае для поездок, ужинов и яхт-вечеров на высшем уровне.",
     introEn:
       "An international resort and Gulf business capital — companionship in Dubai for travel, fine dining and yacht evenings at the highest level.",
-    introAr: "منتجع عالمي وعاصمة أعمال في الخليج — مرافقة في دبي للسفر والعشاء الفاخر وأمسيات اليخوت على أعلى مستوى.",
+    introAr:
+      "منتجع عالمي وعاصمة أعمال في الخليج — مرافقة في دبي للسفر والعشاء الفاخر وأمسيات اليخوت على أعلى مستوى.",
   },
   {
     slug: "abu-dhabi",
@@ -133,7 +138,8 @@ export const CITIES: City[] = [
       "Столица ОАЭ с приватной роскошью и культурной программой — сопровождение в Абу-Даби для взыскательных сценариев.",
     introEn:
       "The UAE capital of private luxury and culture — companionship in Abu Dhabi for the most discerning occasions.",
-    introAr: "عاصمة الإمارات بفخامتها الهادئة وبرامجها الثقافية — مرافقة في أبوظبي لأكثر المناسبات تميّزًا.",
+    introAr:
+      "عاصمة الإمارات بفخامتها الهادئة وبرامجها الثقافية — مرافقة في أبوظبي لأكثر المناسبات تميّزًا.",
   },
 ];
 

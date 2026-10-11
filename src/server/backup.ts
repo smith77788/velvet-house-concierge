@@ -20,9 +20,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const CHECK_EVERY_MS = 60 * 60 * 1000;
 /** Telegram bots may send files up to 50 MB. */
 const MAX_BYTES = 49 * 1024 * 1024;
+export const BACKUP_FORMAT = "trump-curves-backup" as const;
 
 export type Backup = {
-  format: "velvet-house-backup";
+  format: typeof BACKUP_FORMAT;
   version: 1;
   createdAt: string;
   tables: { name: string; rows: Record<string, unknown>[] }[];
@@ -66,7 +67,7 @@ export async function createBackup(): Promise<Backup> {
     refs.map((r) => [r.child, r.parent]),
   );
   const out: Backup = {
-    format: "velvet-house-backup",
+    format: BACKUP_FORMAT,
     version: 1,
     createdAt: new Date().toISOString(),
     tables: [],
@@ -79,6 +80,10 @@ export async function createBackup(): Promise<Backup> {
     }
   });
   return out;
+}
+
+export function backupFileName(day: string): string {
+  return `${BACKUP_FORMAT}-${day}.vhb`;
 }
 
 async function sendToAdmins(file: Buffer, fileName: string, caption: string): Promise<void> {
@@ -111,7 +116,7 @@ export async function runBackup(): Promise<void> {
   }
   await sendToAdmins(
     file,
-    `velvet-house-backup-${day}.vhb`,
+    backupFileName(day),
     `Резервная копия базы за ${day} (зашифрована паролем BACKUP_PASSWORD). Сохраните файл. Записей — ${counts}.`,
   );
   await sql()`

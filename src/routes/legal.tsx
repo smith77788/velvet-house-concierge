@@ -75,7 +75,13 @@ function LegalPage() {
   return (
     <>
       <section className="container-page pt-8 md:pt-16 pb-10 md:pb-16">
-        <SectionTitle as="h1" size="xl" eyebrow={t("legal.eyebrow")} title={t("legal.title")} rule={false} />
+        <SectionTitle
+          as="h1"
+          size="xl"
+          eyebrow={t("legal.eyebrow")}
+          title={t("legal.title")}
+          rule={false}
+        />
       </section>
 
       <section className="container-page grid md:grid-cols-12 gap-x-10 gap-y-10">

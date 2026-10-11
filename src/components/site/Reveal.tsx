@@ -1,4 +1,4 @@
-import { motion, useReducedMotion } from "framer-motion";
+import { m, useReducedMotion } from "framer-motion";
 
 export const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -26,8 +26,8 @@ export function Reveal({ children, className, delay = 0, y = 12, as = "div" }: P
     viewport: { once: true, margin: "0px 0px -8% 0px" as const },
     transition: { duration: reduce ? 0.2 : 0.9, delay: reduce ? 0 : delay, ease: EASE },
   };
-  if (as === "li") return <motion.li {...anim}>{children}</motion.li>;
-  if (as === "section") return <motion.section {...anim}>{children}</motion.section>;
-  if (as === "article") return <motion.article {...anim}>{children}</motion.article>;
-  return <motion.div {...anim}>{children}</motion.div>;
+  if (as === "li") return <m.li {...anim}>{children}</m.li>;
+  if (as === "section") return <m.section {...anim}>{children}</m.section>;
+  if (as === "article") return <m.article {...anim}>{children}</m.article>;
+  return <m.div {...anim}>{children}</m.div>;
 }

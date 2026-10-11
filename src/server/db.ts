@@ -402,6 +402,10 @@ export async function reorderPhotos(profileId: string, orderedIds: string[]): Pr
   const s = sql();
   await ensureSchema();
   await s.begin(async (tx) => {
+    // Appends also take this transaction-scoped lock. Without it, an append
+    // can observe a half-reordered gallery and reintroduce duplicate or stale
+    // sort_order values after the admin saves a drag-and-drop reorder.
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${profileId}, 0))`;
     for (let i = 0; i < orderedIds.length; i++) {
       await tx`UPDATE photos SET sort_order = ${i} WHERE id = ${orderedIds[i]} AND profile_id = ${profileId}`;
     }
@@ -412,12 +416,19 @@ export async function reorderPhotos(profileId: string, orderedIds: string[]): Pr
 export async function appendPhoto(profileId: string, fileName: string): Promise<string> {
   const s = sql();
   await ensureSchema();
-  const [{ next }] = await s<{ next: number }[]>`
-    SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM photos WHERE profile_id = ${profileId}`;
-  const [row] = await s<{ id: string }[]>`
-    INSERT INTO photos ${s({ profile_id: profileId, file_name: fileName, sort_order: next })}
-    RETURNING id`;
-  return row.id;
+  return await s.begin(async (tx) => {
+    // MAX()+1 is not safe across concurrent admin requests. PostgreSQL's
+    // transaction advisory lock gives every writer for this profile the same
+    // serialization point without adding a global lock or a schema constraint
+    // that would interfere with the existing reorder transaction.
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${profileId}, 0))`;
+    const [{ next }] = await tx<{ next: number }[]>`
+      SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM photos WHERE profile_id = ${profileId}`;
+    const [row] = await tx<{ id: string }[]>`
+      INSERT INTO photos ${tx({ profile_id: profileId, file_name: fileName, sort_order: next })}
+      RETURNING id`;
+    return row.id;
+  });
 }
 
 // ---------- Settings ----------

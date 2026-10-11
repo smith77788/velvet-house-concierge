@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { CITIES, COUNTRIES, cityIntro, cityName, countryName, type Country } from "@/lib/cities";
 import { countByCity } from "@/lib/profiles";
@@ -7,7 +7,7 @@ import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
-import { haptic } from "@/lib/telegram";
+import { haptic, useBackButton } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 
@@ -21,7 +21,9 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 function CitiesPage() {
   const { t, locale } = useI18n();
-  const { profiles, isLoading } = useCatalog();
+  const nav = useNavigate();
+  const { profiles, isLoading, isError, refetch } = useCatalog();
+  useBackButton(() => nav({ to: "/" }));
   const loading = isLoading && profiles.length === 0;
   const groups = (Object.keys(COUNTRIES) as Country[])
     .map((code) => ({
@@ -34,18 +36,49 @@ function CitiesPage() {
   return (
     <>
       <section className="container-page pt-8 md:pt-16 pb-10 md:pb-14">
-        <SectionTitle as="h1" size="xl" eyebrow={t("cities.eyebrow")} title={t("cities.title")} rule={false}>
+        <SectionTitle
+          as="h1"
+          size="xl"
+          eyebrow={t("cities.eyebrow")}
+          title={t("cities.title")}
+          rule={false}
+        >
           {t("cities.lede")}
         </SectionTitle>
         {/* Quick jump between countries */}
-        <nav aria-label={t("cities.jump")} className="mt-8 flex flex-wrap gap-2 animate-fade-up delay-2">
+        <nav
+          aria-label={t("cities.jump")}
+          className="mt-8 flex flex-wrap gap-2 animate-fade-up delay-2"
+        >
           {groups.map((g) => (
-            <a key={g.code} href={`#country-${g.code.toLowerCase()}`} className="chip [--chip-h:2.75rem]">
+            <a
+              key={g.code}
+              href={`#country-${g.code.toLowerCase()}`}
+              className="chip [--chip-h:2.75rem]"
+            >
               {g.name}
               <span className="text-ink-muted tabular-nums">{g.cities.length}</span>
             </a>
           ))}
         </nav>
+        {isError && profiles.length === 0 && (
+          <div
+            className="mt-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-y border-line py-4"
+            role="alert"
+          >
+            <p className="text-[0.9375rem] text-ink-2">{t("error.desc")}</p>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                void refetch();
+              }}
+              className="btn-secondary btn-compact shrink-0"
+            >
+              {t("error.retry")}
+            </button>
+          </div>
+        )}
       </section>
 
       <section className="container-page space-y-16 md:space-y-24">
@@ -63,7 +96,12 @@ function CitiesPage() {
                 const count = countByCity(profiles, c.slug);
                 const name = cityName(c.slug, locale);
                 return (
-                  <Reveal as="li" key={c.slug} delay={Math.min(i * 0.04, 0.16)} className="border-b border-line">
+                  <Reveal
+                    as="li"
+                    key={c.slug}
+                    delay={Math.min(i * 0.04, 0.16)}
+                    className="border-b border-line"
+                  >
                     <Link
                       to="/cities/$slug"
                       params={{ slug: c.slug }}
@@ -108,7 +146,11 @@ function CitiesPage() {
             {t("faq.a3")}
           </p>
           <div className="md:col-span-4 md:justify-self-end">
-            <Link to="/contact" onClick={() => haptic.tap()} className="btn-primary w-full md:w-auto">
+            <Link
+              to="/contact"
+              onClick={() => haptic.tap()}
+              className="btn-primary w-full md:w-auto"
+            >
               {t("cta.inquiry")}
             </Link>
           </div>

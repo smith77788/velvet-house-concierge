@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { orderByDependencies } from "./backup";
+import { BACKUP_FORMAT, backupFileName, orderByDependencies } from "./backup";
+
+describe("backup branding", () => {
+  it("uses the current product name while keeping a stable extension", () => {
+    expect(BACKUP_FORMAT).toBe("trump-curves-backup");
+    expect(backupFileName("2026-10-11")).toBe("trump-curves-backup-2026-10-11.vhb");
+  });
+});
 
 describe("orderByDependencies", () => {
   it("puts referenced tables first", () => {

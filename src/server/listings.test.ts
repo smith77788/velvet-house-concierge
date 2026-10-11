@@ -5,12 +5,20 @@ import {
   extendUntil,
   getProduct,
   isListingPayload,
+  LISTING_DESCRIPTION,
   parseListingPayload,
   productPrice,
 } from "./listings";
 
 const id = "0f8b6a3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
 const top7 = getProduct("top7")!;
+
+describe("listing branding", () => {
+  it("uses the current catalogue name in the Bot API description", () => {
+    expect(LISTING_DESCRIPTION).toContain("Trump Curves");
+    expect(LISTING_DESCRIPTION).not.toContain("RASPUTIN");
+  });
+});
 
 describe("listing payload", () => {
   it("round-trips product, profile, payer and price within Telegram's 128 bytes", () => {

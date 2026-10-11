@@ -22,7 +22,7 @@ export function describeError(error: unknown): string {
   }
   if (typeof error === "string") return error;
   try {
-    return JSON.stringify(error);
+    return JSON.stringify(error) ?? String(error);
   } catch {
     return String(error);
   }
@@ -66,14 +66,19 @@ export function reportError(where: string, error: unknown): void {
   if (!shouldAlert(`${where}|${text}`)) return;
   const body = `⚠️ <b>Ошибка на сервере</b> (${escapeHtml(where)})\n<code>${escapeHtml(text)}</code>`;
   for (const chatId of ids) {
-    fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text: body, parse_mode: "HTML" }),
-      signal: AbortSignal.timeout(10_000),
-    }).catch(() => {
-      /* alerting must never cause another error */
-    });
+    // Wrapped so that even a synchronous throw stays inside the promise.
+    Promise.resolve()
+      .then(() =>
+        fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ chat_id: chatId, text: body, parse_mode: "HTML" }),
+          signal: AbortSignal.timeout(10_000),
+        }),
+      )
+      .catch(() => {
+        /* alerting must never cause another error */
+      });
   }
 }
 

@@ -1,4 +1,4 @@
-# Velvet House — Build Plan
+# RASPUTIN — Build Plan
 
 A cinematic, conversion-optimized luxury agency site with a real backend (profiles, bookings, admin) and a simulated deposit checkout. Framed as a Netherlands-licensed agency with proper 18+ gating, KvK/license placeholders, and discreet editorial tone.
 

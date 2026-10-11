@@ -1,6 +1,6 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { m } from "framer-motion";
 import { Check, ChevronDown, ShieldCheck } from "lucide-react";
 import { CITIES, LANGUAGES, cityName, languageLabel } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
@@ -10,14 +10,21 @@ import {
   getInitData,
   haptic,
   useClosingConfirmation,
+  getTelegramUser,
   type InquiryPayload,
 } from "@/lib/telegram";
+import { contactPrefill, loadSavedContact, saveContact } from "@/lib/inquiry-prefill";
 import { submitInquiry } from "@/lib/inquiry.server";
 import { EASE } from "./Reveal";
 import { profileBusyDays } from "@/lib/calendar.server";
 import { todayKey } from "@/lib/calendar";
 
-type Props = { profileId?: string; profileName?: string; initialDate?: string };
+type Props = {
+  profileId?: string;
+  profileName?: string;
+  initialDate?: string;
+  citySlug?: string;
+};
 
 const DURATIONS = ["2h", "3h", "evening", "dinner", "24h", "weekend", "travel"] as const;
 const DURATION_LABEL: Record<string, { ru: string; en: string; ar: string }> = {
@@ -37,7 +44,7 @@ const METHODS: { value: string; label?: string; key?: DictKey }[] = [
   { value: "email", label: "Email" },
 ];
 
-export function InquiryForm({ profileId, profileName, initialDate }: Props) {
+export function InquiryForm({ profileId, profileName, initialDate, citySlug }: Props) {
   const { t, locale } = useI18n();
   const [form, setForm] = useState({
     name: "",
@@ -70,6 +77,24 @@ export function InquiryForm({ profileId, profileName, initialDate }: Props) {
   const today = useMemo(() => todayKey(), []);
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  // Start from what we already know (last request on this device, Telegram
+  // profile) — after mount, so the server-rendered form stays identical.
+  useEffect(() => {
+    const known = contactPrefill(loadSavedContact(), getTelegramUser());
+    const profileCity = CITIES.find((c) => c.slug === citySlug);
+    setForm((f) => ({
+      ...f,
+      name: f.name || known.name || "",
+      city:
+        f.city ||
+        (profileCity ? (locale === "ru" ? profileCity.ru : profileCity.en) : "") ||
+        known.city ||
+        "",
+      contact: f.contact || known.contact || "",
+      method: f.contact ? f.method : (known.method ?? f.method),
+    }));
+  }, [citySlug, locale]);
   useClosingConfirmation(!sent && [form.name, form.contact, form.notes].some((v) => v.trim()));
 
   const submit = async (e: React.FormEvent) => {
@@ -107,6 +132,12 @@ export function InquiryForm({ profileId, profileName, initialDate }: Props) {
       const res = await submitInquiry({ data: { ...fields, initData: getInitData(), website } });
       if (res.ok) {
         haptic.success();
+        saveContact({
+          name: payload.name,
+          city: payload.city,
+          method: payload.method,
+          contact: payload.contact,
+        });
         setSent(true);
       } else {
         haptic.error();
@@ -129,7 +160,7 @@ export function InquiryForm({ profileId, profileName, initialDate }: Props) {
 
   if (sent) {
     return (
-      <motion.div
+      <m.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.8, ease: EASE }}
@@ -143,7 +174,7 @@ export function InquiryForm({ profileId, profileName, initialDate }: Props) {
         <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
           {t("confirm.lede")}
         </p>
-      </motion.div>
+      </m.div>
     );
   }
 

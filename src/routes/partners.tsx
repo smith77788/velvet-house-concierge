@@ -5,7 +5,7 @@ import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
 import { haptic, isTelegram, tg, useBackButton } from "@/lib/telegram";
-import { localeFromSearch, seo } from "@/lib/site";
+import { BRAND, localeFromSearch, seo } from "@/lib/site";
 import { fetchPlacementOffer } from "@/lib/listings.server";
 
 // For models and partner agencies: what placement gives, how it works, what it
@@ -21,9 +21,9 @@ export const Route = createFileRoute("/partners")({
         ar: "انشر ملفك: للعارضات والوكالات",
       },
       description: {
-        ru: "Разместите анкету в каталоге RASPUTIN: сайт, Telegram-приложение и канал. Проверка модератором, оплата в Telegram Stars только после одобрения. 18+.",
-        en: "Place a profile in the RASPUTIN catalogue: website, Telegram app and channel. Moderated, paid in Telegram Stars only after approval. 18+.",
-        ar: "انشر ملفك في كتالوج RASPUTIN: الموقع وتطبيق تيليجرام والقناة. مراجعة من المشرف، والدفع بنجوم تيليجرام بعد الموافقة فقط. ‎18+‎",
+        ru: `Разместите анкету в каталоге ${BRAND.name}: сайт, Telegram-приложение и канал. Проверка модератором, оплата в Telegram Stars только после одобрения. 18+.`,
+        en: `Place a profile in the ${BRAND.name} catalogue: website, Telegram app and channel. Moderated, paid in Telegram Stars only after approval. 18+.`,
+        ar: `انشر ملفك في كتالوج ${BRAND.name}: الموقع وتطبيق تيليجرام والقناة. مراجعة من المشرف، والدفع بنجوم تيليجرام بعد الموافقة فقط. ‎18+‎`,
       },
       path: "/partners",
       locale: localeFromSearch(match.search),
@@ -34,7 +34,7 @@ export const Route = createFileRoute("/partners")({
 const COPY = {
   ru: {
     eyebrow: "Моделям и агентствам",
-    title: "Ваша анкета в каталоге RASPUTIN",
+    title: `Ваша анкета в каталоге ${BRAND.name}`,
     lede: "Анкета появляется на сайте, в Telegram-приложении и в канале агентства. Клиенты пишут консьержу, вы получаете заявки, а не спам.",
     cta: "Разместить анкету в боте",
     ctaNote: "Заполнение занимает около 5 минут. Платить ничего не нужно, пока анкету не одобрят.",
@@ -87,7 +87,7 @@ const COPY = {
   },
   en: {
     eyebrow: "For models and agencies",
-    title: "Your profile in the RASPUTIN catalogue",
+    title: `Your profile in the ${BRAND.name} catalogue`,
     lede: "Your profile appears on the website, in the Telegram app and in the agency channel. Clients write to the concierge, so you get requests, not spam.",
     cta: "Place a profile in the bot",
     ctaNote: "It takes about 5 minutes. You pay nothing until the profile is approved.",

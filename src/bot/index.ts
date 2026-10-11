@@ -24,6 +24,7 @@ import {
   clientText,
   deliverInquiry,
   escapeHtml as esc,
+  formatNewBotUser,
   inquirySchema,
   leadKeyboard,
   clientChatUrl,
@@ -181,7 +182,9 @@ export function startBot(): void {
       const text = ctx.message.text ?? "";
       if (text.startsWith("/start")) {
         const param = String(text.split(/\s+/)[1] ?? "").slice(0, 64) || null;
-        void trackTelegram(from, "bot_start", { startParam: param });
+        void trackTelegram(from, "bot_start", { startParam: param }).then((newBotUser) => {
+          if (newBotUser) void notifyAdmins(formatNewBotUser(from, param));
+        });
       }
     }
     await next();
@@ -264,6 +267,29 @@ export function startBot(): void {
 
   bot.command("start", async (ctx) => {
     const admin = isAdmin(ctx.from?.id);
+    const manualOrder = /^manual_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
+    if (manualOrder) {
+      const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
+      await ctx.reply(
+        ru
+          ? [
+              "💳 <b>Заявка на ручную оплату</b>",
+              `Код заявки: <code>${esc(manualOrder[1])}</code>`,
+              "",
+              "Отправьте сюда чек, скриншот перевода или хэш транзакции одним сообщением и добавьте код заявки. Менеджер проверит перевод и включит доступ.",
+              "Если вы ещё не создали заявку, откройте закрытый каталог в приложении.",
+            ].join("\n")
+          : [
+              "💳 <b>Manual payment request</b>",
+              `Request code: <code>${esc(manualOrder[1])}</code>`,
+              "",
+              "Send the receipt, transfer screenshot, or transaction hash here in one message together with the request code. A manager will verify it and enable access.",
+              "If you have not created a request yet, open the private catalogue in the app.",
+            ].join("\n"),
+        { parse_mode: "HTML" },
+      );
+      return;
+    }
     const text = [
       `<b>${BRAND.name}</b>`,
       "<i>Частное международное агентство сопровождения.</i>",
@@ -294,8 +320,10 @@ export function startBot(): void {
         ),
       });
     }
-    // Closed catalogue offer: t.me/<bot>?start=premium.
-    if (String(ctx.match ?? "") === "premium") await sendClubOffer(ctx, WEBAPP_URL);
+    // Closed catalogue offer: t.me/<bot>?start=premium;
+    // ?start=premium_<city slug> opens that city's prices.
+    const premium = /^premium(?:_([a-z][a-z-]{0,40}))?$/.exec(String(ctx.match ?? ""));
+    if (premium) await sendClubOffer(ctx, WEBAPP_URL, premium[1]);
   });
 
   // Admin panel: an INLINE Web App button. Mini Apps opened from a reply-keyboard

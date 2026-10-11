@@ -24,6 +24,7 @@ import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import { recordBotError } from "./status";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { announceProfile } from "@/server/channel";
+import { downloadTelegramFile } from "@/server/telegram-file";
 
 // Profile intake: an admin forwards a post from the channel (text, a photo, or
 // a whole album) → the bot parses it into the canonical profile format, shows
@@ -48,6 +49,8 @@ type Draft = {
   skippedMedia: number;
   source: { chatId: number; messageId: number; title: string } | null;
   existing: { id: string; name: string } | null;
+  /** Goes to the closed (paid) catalogue, never the public one. */
+  private: boolean;
   preview: { messageId: number; withPhoto: boolean } | null;
   busy: boolean;
   /** Opened from the admin menu to edit a catalogue profile (not a forward). */
@@ -130,6 +133,7 @@ function previewText(d: Draft, limit: number): string {
     d.existing && d.media.length === 0 ? "Фото: без изменений" : `Фото: ${d.media.length}`,
   ];
   if (d.skippedMedia) media.push(`видео и файлы пропущены: ${d.skippedMedia}`);
+  if (d.private) media.push("🔒 закрытый каталог");
   const foot = ["", `<i>${media.join(" · ")}</i>`];
   if (d.check.profile.citySlug === "" && d.cityRaw) foot.push(`Город в посте: «${esc(d.cityRaw)}»`);
   if (errors.length) foot.push(`⛔ Исправьте: ${esc(errors.join("; "))}`);
@@ -154,7 +158,13 @@ function mainKeyboard(d: Draft): InlineKeyboard {
     .text("📝 В черновики", `pf:${d.id}:draft`)
     .row()
     .text("✏️ Изменить", `pf:${d.id}:edit`)
-    .text("❌ Отмена", `pf:${d.id}:cancel`);
+    .text("❌ Отмена", `pf:${d.id}:cancel`)
+    .row()
+    // Set before publishing, so a closed profile is never public even for a moment.
+    .text(
+      d.private ? "🔒 В закрытом каталоге ✓" : "🔒 Сразу в закрытый каталог",
+      `pf:${d.id}:t:private`,
+    );
   return kb;
 }
 
@@ -328,6 +338,7 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
 
   const source = channelSource(messages);
   let existing: Draft["existing"] = null;
+  let closed = false;
   if (dbAvailable()) {
     try {
       // Optional: accept posts only when forwarded from the configured channel.
@@ -353,7 +364,10 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
       }
       if (source) {
         const found = await findProfileBySource(source.chatId, source.messageId);
-        if (found) existing = { id: found.id, name: found.name };
+        if (found) {
+          existing = { id: found.id, name: found.name };
+          closed = found.private;
+        }
       }
     } catch (e) {
       console.error("[intake] settings/duplicate lookup failed:", e);
@@ -375,6 +389,7 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
     skippedMedia,
     source,
     existing,
+    private: closed,
     preview: null,
     busy: false,
     fromCatalog: false,
@@ -391,9 +406,9 @@ async function downloadFile(ctx: Context, fileId: string): Promise<Buffer | null
   try {
     const file = await ctx.api.getFile(fileId);
     if (!file.file_path) return null;
-    const res = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
-    if (!res.ok) return null;
-    return Buffer.from(await res.arrayBuffer());
+    return await downloadTelegramFile(
+      `https://api.telegram.org/file/bot${token}/${file.file_path}`,
+    );
   } catch (e) {
     console.error("[intake] download failed:", e);
     return null;
@@ -414,6 +429,7 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     availability: p.availability,
     travel_available: p.travelAvailable,
     featured: p.featured,
+    private: d.private,
     status,
   };
 
@@ -421,7 +437,8 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
   const files: string[] = [];
   for (const m of d.media) {
     const buf = await downloadFile(ctx, m.fileId);
-    if (buf) files.push(await savePhoto(buf, m.ext));
+    const name = buf && (await savePhoto(buf));
+    if (name) files.push(name);
   }
 
   let id: string;
@@ -452,7 +469,9 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     `✅ Анкета ${verb}: <b>${esc(p.name)}</b>, ${p.age} · ${esc(CITIES.find((c) => c.slug === p.citySlug)?.ru ?? "")}`,
     `Фото: ${files.length}${files.length < d.media.length ? ` из ${d.media.length} (часть не скачалась)` : ""}`,
     status === "published"
-      ? "Видна на сайте и в приложении."
+      ? d.private
+        ? "🔒 Видна только в закрытом каталоге."
+        : "Видна на сайте и в приложении."
       : `Скрыта. Опубликовать: /show ${id.slice(0, 8)}`,
     `ID: <code>${id}</code>`,
   ];
@@ -557,6 +576,7 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
     skippedMedia: 0,
     source: null,
     existing: { id: p.id, name: p.name },
+    private: p.private,
     preview: null,
     busy: false,
     fromCatalog: true,
@@ -728,6 +748,9 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       if (a in AVAILABILITY_RU) d.fields.availability = a;
       recheck(d);
       kb = editKeyboard(d);
+    } else if (action === "t:private") {
+      d.private = !d.private;
+      kb = mainKeyboard(d);
     } else if (action === "t:travel" || action === "t:featured") {
       if (action === "t:travel") d.fields.travelAvailable = !d.fields.travelAvailable;
       else d.fields.featured = !d.fields.featured;

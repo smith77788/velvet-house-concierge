@@ -1,14 +1,11 @@
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { z } from "zod";
 import { adminIds } from "./telegram-auth";
+import { retryInBackground, SendError } from "./send-retry";
+import { reportError } from "./alerts";
 import { dbAvailable, getLeadById, insertLead, updateLeadStatus, type LeadStatus } from "./db";
 import { logBotMessage } from "./dialogs";
-import {
-  linkNewLead,
-  recordLeadStatusEvent,
-  wantsStatusUpdates,
-  type TgProfile,
-} from "./crm";
+import { linkNewLead, recordLeadStatusEvent, wantsStatusUpdates, type TgProfile } from "./crm";
 import { memberBadge } from "./club";
 import { recordLeadStatus } from "./analytics";
 import { formatDay, isDayKey } from "@/lib/calendar";
@@ -56,6 +53,25 @@ const METHOD_LABEL: Record<string, string> = {
 
 export function escapeHtml(s = ""): string {
   return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+/** Admin notification for the first private chat opened by a Telegram user. */
+export function formatNewBotUser(
+  from: InquirySender & { id: number },
+  startParam?: string | null,
+): string {
+  const name = [from.first_name, from.last_name].filter(Boolean).join(" ") || "гость";
+  return [
+    "👤 <b>Новый пользователь бота</b>",
+    `Имя: <b>${escapeHtml(name)}</b>`,
+    from.username ? `Username: @${escapeHtml(from.username)}` : null,
+    `Telegram ID: <code>${from.id}</code>`,
+    from.language_code ? `Язык: ${escapeHtml(from.language_code)}` : null,
+    from.is_premium ? "Telegram Premium: да" : null,
+    startParam ? `Источник: <code>${escapeHtml(startParam)}</code>` : null,
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n");
 }
 
 /** Admin notification text (Telegram HTML parse mode). All user input is escaped. */
@@ -155,19 +171,39 @@ async function sendMessage(chatId: number, text: string, replyMarkup?: unknown):
     }),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!res.ok) throw new Error(`sendMessage to ${chatId} failed: HTTP ${res.status}`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as {
+      parameters?: { retry_after?: number };
+    } | null;
+    throw new SendError(
+      `sendMessage to ${chatId} failed: HTTP ${res.status}`,
+      res.status,
+      body?.parameters?.retry_after,
+    );
+  }
 }
 
-/** Send an HTML message to every admin via the Bot API. Returns how many got it. */
+/**
+ * Send an HTML message to every admin via the Bot API. Returns how many got it
+ * on the first try; a temporary failure (network, 429, 5xx) is retried in the
+ * background so a request is never lost to a Telegram hiccup.
+ */
 export async function notifyAdmins(text: string, replyMarkup?: unknown): Promise<number> {
   const ids = adminIds();
   if (!process.env.BOT_TOKEN?.trim() || ids.length === 0) return 0;
   const results = await Promise.allSettled(
     ids.map((chatId) => sendMessage(chatId, text, replyMarkup)),
   );
-  for (const r of results) {
-    if (r.status === "rejected") console.error("[inquiry]", (r.reason as Error).message);
-  }
+  results.forEach((r, i) => {
+    if (r.status === "fulfilled") return;
+    const chatId = ids[i];
+    console.error("[inquiry]", (r.reason as Error).message);
+    retryInBackground(
+      () => sendMessage(chatId, text, replyMarkup),
+      r.reason,
+      (e) => reportError("notify-admin", e),
+    );
+  });
   return results.filter((r) => r.status === "fulfilled").length;
 }
 
@@ -303,12 +339,20 @@ export async function deliverInquiry(
 
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_PER_WINDOW = 5;
+export const MAX_TRACKED_SUBMISSION_KEYS = 5_000;
 const hits = new Map<string, { count: number; resetAt: number }>();
 
 /** Returns false when `key` exceeded MAX_PER_WINDOW submissions in the window. */
 export function allowSubmission(key: string, now = Date.now()): boolean {
-  if (hits.size > 5000) {
+  if (!hits.has(key) && hits.size >= MAX_TRACKED_SUBMISSION_KEYS) {
     for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+    // A bot can keep every entry alive by rotating source addresses. Keep the
+    // limiter bounded so that this public endpoint cannot grow the process
+    // indefinitely; the oldest active key is the least useful one to retain.
+    if (hits.size >= MAX_TRACKED_SUBMISSION_KEYS) {
+      const oldest = hits.keys().next().value;
+      if (oldest !== undefined) hits.delete(oldest);
+    }
   }
   const h = hits.get(key);
   if (!h || h.resetAt <= now) {

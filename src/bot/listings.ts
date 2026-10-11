@@ -66,6 +66,8 @@ import {
 } from "@/server/listing-actions";
 import { renderProfileCard } from "./intake";
 import { recordBotError } from "./status";
+import { downloadTelegramFile } from "@/server/telegram-file";
+import { BRAND } from "@/lib/site";
 
 // Bot side of paid self-placement (see src/server/listings.ts for the rules).
 // A model or an agency fills a short form in the bot → the model confirms
@@ -265,7 +267,7 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
       // Prices up front: a surprise at the payment step loses the partner.
       const prices = await listingPrices();
       const text = [
-        "<b>Разместить анкету в каталоге RASPUTIN</b>",
+        `<b>Разместить анкету в каталоге ${BRAND.name}</b>`,
         "Сайт, приложение в Telegram и канал агентства. Клиенты пишут консьержу, вы получаете заявки.",
         "",
         "<b>Стоимость</b>",
@@ -404,8 +406,9 @@ async function downloadFile(ctx: Context, fileId: string): Promise<Buffer | null
   try {
     const file = await ctx.api.getFile(fileId);
     if (!file.file_path) return null;
-    const res = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
-    return res.ok ? Buffer.from(await res.arrayBuffer()) : null;
+    return await downloadTelegramFile(
+      `https://api.telegram.org/file/bot${token}/${file.file_path}`,
+    );
   } catch (e) {
     console.error("[listings] download failed:", e);
     return null;
@@ -539,7 +542,8 @@ async function submit(ctx: Context, w: Wizard): Promise<void> {
   const files: string[] = [];
   for (const ph of w.photos) {
     const buf = await downloadFile(ctx, ph.fileId);
-    if (buf) files.push(await savePhoto(buf, ph.ext));
+    const name = buf && (await savePhoto(buf));
+    if (name) files.push(name);
   }
   if (!files.length) {
     await ctx.reply("Не удалось загрузить фото. Попробуйте ещё раз чуть позже: /join");
@@ -608,7 +612,7 @@ async function submit(ctx: Context, w: Wizard): Promise<void> {
       reply_markup: new InlineKeyboard().url(
         "📤 Отправить ссылку модели",
         `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(
-          "Подтверди, пожалуйста, согласие на публикацию анкеты в RASPUTIN",
+          `Подтверди, пожалуйста, согласие на публикацию анкеты в ${BRAND.name}`,
         )}`,
       ),
     },
@@ -692,7 +696,8 @@ async function submitEdit(ctx: Context, w: Wizard): Promise<void> {
     await ctx.reply("Сохраняю фото…");
     for (const ph of w.photos) {
       const buf = await downloadFile(ctx, ph.fileId);
-      if (buf) files.push(await savePhoto(buf, ph.ext));
+      const name = buf && (await savePhoto(buf));
+      if (name) files.push(name);
     }
     if (!files.length) {
       await ctx.reply("Не удалось загрузить фото, анкета не изменена. Попробуйте ещё раз: /my");
@@ -952,7 +957,7 @@ export function registerListings(bot: Bot, opts: Options): void {
       [
         "<b>Согласие на публикацию анкеты</b>",
         `Агентство${partner?.title ? ` «${esc(partner.title)}»` : ""} хочет разместить вашу анкету ` +
-          "в каталоге RASPUTIN:",
+          "в каталоге Trump Curves:",
         "",
         prof
           ? `<b>${esc(prof.name)}</b>, ${prof.age} · ${esc(cityRu(prof.city_slug))}\n<i>${esc(prof.short_intro)}</i>`
@@ -1331,7 +1336,12 @@ export function registerListings(bot: Bot, opts: Options): void {
     if (!isListingPayload(sp.invoice_payload)) return next();
     const payload = parseListingPayload(sp.invoice_payload);
     const from = ctx.from;
-    if (!payload || sp.currency !== "XTR") {
+    if (
+      !payload ||
+      sp.currency !== "XTR" ||
+      sp.total_amount !== payload.stars ||
+      payload.userId !== from.id
+    ) {
       await notifyAdminsText(
         ctx,
         `⚠️ Оплата размещения с неизвестным счётом от <code>${from.id}</code>: ${sp.total_amount} ` +

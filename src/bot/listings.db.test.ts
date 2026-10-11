@@ -358,7 +358,9 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     const before = (await getListing(profileId))?.top_until;
     await press(ADMIN, `ls:grant:top:7:${profileId}`);
     const after = (await getListing(profileId))?.top_until;
-    expect(new Date(after!).getTime() - new Date(before!).getTime()).toBeGreaterThan(6 * 86_400_000);
+    expect(new Date(after!).getTime() - new Date(before!).getTime()).toBeGreaterThan(
+      6 * 86_400_000,
+    );
   });
 
   it("owners are reminded once before placement and top end", async () => {

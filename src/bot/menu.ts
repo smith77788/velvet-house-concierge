@@ -75,7 +75,11 @@ const SETTING_GROUPS = {
 type SettingGroup = keyof typeof SETTING_GROUPS;
 
 const SETTING_KEYS: Record<string, { label: string; hint: string; group: SettingGroup }> = {
-  telegram: { label: "Telegram", hint: "логин менеджера, например @velvet_manager", group: "c" },
+  telegram: {
+    label: "Telegram",
+    hint: "логин менеджера, например @trumpcurves_manager",
+    group: "c",
+  },
   whatsapp: {
     label: "WhatsApp",
     hint: "номер в международном формате, например +971501234567",

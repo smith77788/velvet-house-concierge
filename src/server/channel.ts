@@ -40,6 +40,19 @@ export function channelUrl(value: string | undefined | null): string | null {
   return id?.startsWith("@") ? `https://t.me/${id.slice(1)}` : null;
 }
 
+export const MAX_CHANNEL_CAPTION_LENGTH = 1_024;
+
+/** Truncate escaped text without cutting an HTML entity in half. */
+function truncateEscaped(value: string, maxLength: number): string {
+  let out = "";
+  for (const char of value) {
+    const escaped = escapeHtml(char);
+    if (out.length + escaped.length > maxLength) break;
+    out += escaped;
+  }
+  return out;
+}
+
 /** Link that opens the bot, which answers with a button to the profile in the Mini App. */
 export function profileStartLink(botUsername: string, profileId: string): string {
   return `https://t.me/${botUsername}?start=p_${profileId}`;
@@ -47,15 +60,13 @@ export function profileStartLink(botUsername: string, profileId: string): string
 
 /** Channel caption for a profile (Telegram HTML, ≤ 1024 characters). */
 export function channelCaption(p: Pick<DBProfile, "name" | "age" | "city_slug" | "short_intro">) {
-  const city = CITIES.find((c) => c.slug === p.city_slug)?.ru ?? p.city_slug;
-  const intro = (p.short_intro ?? "").trim();
-  return [
-    `✦ <b>${escapeHtml(p.name)}, ${p.age}</b>`,
-    city ? `📍 ${escapeHtml(city)}` : null,
-    intro ? `\n${escapeHtml(intro.slice(0, 600))}` : null,
-  ]
-    .filter((x) => x !== null)
-    .join("\n");
+  const city = truncateEscaped(CITIES.find((c) => c.slug === p.city_slug)?.ru ?? p.city_slug, 160);
+  const header = `✦ <b>${truncateEscaped(p.name, 240)}, ${p.age}</b>`;
+  const cityLine = city ? `📍 ${city}` : null;
+  const prefix = [header, cityLine].filter((x): x is string => x !== null).join("\n");
+  const introBudget = Math.max(0, MAX_CHANNEL_CAPTION_LENGTH - prefix.length - 2);
+  const intro = truncateEscaped((p.short_intro ?? "").trim().slice(0, 600), introBudget);
+  return intro ? `${prefix}\n\n${intro}` : prefix;
 }
 
 async function botApi(method: string, body: FormData | Record<string, unknown>) {
