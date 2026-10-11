@@ -127,8 +127,9 @@ function MePage() {
 
   const me = useQuery({
     queryKey: ["me"],
-    queryFn: async () => meGet({ data: { initData: await waitForInitData(2000) } }),
+    queryFn: async () => meGet({ data: { initData: await waitForInitData(8000) } }),
     staleTime: 30_000,
+    retry: 1,
   });
 
   return (
@@ -215,7 +216,9 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
   const update = useMutation({
     mutationFn: async (patch: Record<string, unknown>) =>
-      meUpdate({ data: { initData: getInitData(), patch: patch as never } }),
+      meUpdate({
+        data: { initData: getInitData() || (await waitForInitData(5000)), patch: patch as never },
+      }),
     onSuccess: () => {
       haptic.success();
       toast.success(T.saved_ok);
@@ -225,7 +228,8 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   });
   const [erased, setErased] = useState(false);
   const erase = useMutation({
-    mutationFn: async () => meDelete({ data: { initData: getInitData() } }),
+    mutationFn: async () =>
+      meDelete({ data: { initData: getInitData() || (await waitForInitData(5000)) } }),
     // No refetch: reading the profile again would start a fresh card.
     onSuccess: () => setErased(true),
     onError: () => toast.error("Ошибка / Error"),

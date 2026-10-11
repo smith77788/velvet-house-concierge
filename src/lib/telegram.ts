@@ -101,9 +101,12 @@ export function getInitData(): string {
   const fromSdk = tg()?.initData;
   if (fromSdk) return fromSdk;
   try {
-    const hash = window.location.hash.replace(/^#/, "");
-    if (hash) {
-      const v = new URLSearchParams(hash).get("tgWebAppData");
+    // Telegram normally uses the hash, while some direct-link and embedded
+    // clients expose the same launch payload in the query string. Preserve
+    // the raw signed value from either location until the SDK is ready.
+    for (const source of [window.location.hash, window.location.search]) {
+      const params = source.replace(/^[#?]/, "");
+      const v = params ? new URLSearchParams(params).get("tgWebAppData") : null;
       if (v) return v;
     }
   } catch {
@@ -111,9 +114,15 @@ export function getInitData(): string {
   }
   try {
     const raw = window.sessionStorage.getItem("__telegram__initParams");
-    if (raw) {
-      const v = (JSON.parse(raw) as Record<string, unknown>)?.tgWebAppData;
-      if (typeof v === "string" && v) return v;
+    if (raw && raw.length <= 32_768) {
+      try {
+        const parsed = JSON.parse(raw) as Record<string, unknown> | string;
+        const v = typeof parsed === "string" ? parsed : parsed?.tgWebAppData;
+        if (typeof v === "string" && v) return v;
+      } catch {
+        const v = new URLSearchParams(raw.replace(/^[#?]/, "")).get("tgWebAppData");
+        if (v) return v;
+      }
     }
   } catch {
     /* ignore */

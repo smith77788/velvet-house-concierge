@@ -321,6 +321,17 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.badge": "الكتالوج الخاص",
   "premium.terms":
     "للبالغين فقط ‎18+‎. يتيح الدفع مشاهدة ملفات الكتالوج الخاص للمدة المختارة، وليس مقابلًا للقاءات أو لأي خدمات من العارضات. يتم الاتفاق على شروط اللقاء مع الكونسيرج بشكل منفصل. تُحتسب المدة من نهاية المدة الحالية. دعم الدفع والاسترداد: ‎/paysupport‎ في البوت.",
+  "premium.manual.title": "الدفع عبر المدير",
+  "premium.manual.rub": "الروبل",
+  "premium.manual.crypto": "العملات الرقمية",
+  "premium.manual.pending":
+    "تم إنشاء طلبك. حوّل المبلغ باستخدام البيانات وأرسل الإيصال أو معرّف المعاملة إلى المدير في البوت.",
+  "premium.manual.details": "بيانات الدفع",
+  "premium.manual.order": "الطلب",
+  "premium.manual.sendProof":
+    "بعد التحويل، أرسل الإيصال أو معرّف المعاملة إلى المدير. يُفتح الوصول بعد التحقق.",
+  "premium.manual.error": "تعذّر إنشاء طلب الدفع. يرجى المحاولة لاحقًا.",
+  "premium.manual.notConfigured": "طريقة الدفع هذه غير مفعّلة بعد.",
   // favourites & sharing
   "fav.add": "حفظ الملف",
   "fav.remove": "إزالة من المحفوظات",
