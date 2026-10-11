@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/profile-locations";
 
 // Postgres data layer (Railway Postgres). Lazy singleton connection.
 // When DATABASE_URL is unset (e.g. local dev without a DB) the app falls back
@@ -34,6 +35,15 @@ export type DBProfile = {
   channel_message_id: number | null;
   created_at: string;
   updated_at: string;
+  /** Normalised cities; city_slug remains the backwards-compatible primary. */
+  locations?: DBProfileLocation[];
+};
+
+export type DBProfileLocation = {
+  profile_id: string;
+  city_slug: string;
+  is_primary: boolean;
+  sort_order: number;
 };
 
 export type DBPhoto = {
@@ -169,6 +179,27 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_at TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_until TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS channel_message_id BIGINT`;
+      await s`
+        CREATE TABLE IF NOT EXISTS profile_locations (
+          profile_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          city_slug TEXT NOT NULL,
+          is_primary BOOLEAN NOT NULL DEFAULT false,
+          sort_order INT NOT NULL DEFAULT 0,
+          PRIMARY KEY (profile_id, city_slug)
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_profile_locations_city ON profile_locations(city_slug)`;
+      await s`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_profile_locations_primary
+        ON profile_locations(profile_id) WHERE is_primary
+      `;
+      // Existing profiles keep their old city as the single primary location.
+      await s`
+        INSERT INTO profile_locations (profile_id, city_slug, is_primary, sort_order)
+        SELECT id, city_slug, true, 0 FROM profiles
+        WHERE city_slug <> ''
+        ON CONFLICT (profile_id, city_slug) DO NOTHING
+      `;
       await s`CREATE INDEX IF NOT EXISTS idx_photos_profile ON photos(profile_id)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_status ON profiles(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status)`;
@@ -197,18 +228,40 @@ export async function listProfiles(opts: { onlyPublished?: boolean } = {}): Prom
                  CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
                  featured DESC, created_at DESC`
     : await s<DBProfile[]>`SELECT * FROM profiles ORDER BY created_at DESC`;
-  return rows;
+  return hydrateProfileLocations(rows);
 }
 
 /** Published profiles of the closed catalogue (club members only). */
 export async function listPrivateProfiles(): Promise<DBProfile[]> {
   const s = sql();
   await ensureSchema();
-  return await s<DBProfile[]>`
+  const rows = await s<DBProfile[]>`
     SELECT * FROM profiles WHERE status = 'published' AND private
     ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
              CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
              featured DESC, created_at DESC`;
+  return hydrateProfileLocations(rows);
+}
+
+export async function listProfileLocations(
+  profileIds: string[],
+): Promise<Map<string, DBProfileLocation[]>> {
+  const out = new Map<string, DBProfileLocation[]>();
+  if (!profileIds.length) return out;
+  const s = sql();
+  await ensureSchema();
+  const rows = await s<DBProfileLocation[]>`
+    SELECT profile_id::text, city_slug, is_primary, sort_order
+    FROM profile_locations
+    WHERE profile_id IN ${s(profileIds)}
+    ORDER BY profile_id, is_primary DESC, sort_order ASC, city_slug ASC`;
+  for (const row of rows) out.set(row.profile_id, [...(out.get(row.profile_id) ?? []), row]);
+  return out;
+}
+
+async function hydrateProfileLocations(rows: DBProfile[]): Promise<DBProfile[]> {
+  const locations = await listProfileLocations(rows.map((profile) => profile.id));
+  return rows.map((profile) => ({ ...profile, locations: locations.get(profile.id) ?? [] }));
 }
 
 /** Whether a stored photo file belongs to a closed-catalogue profile. */
@@ -225,7 +278,9 @@ export async function getProfileById(id: string): Promise<DBProfile | null> {
   const s = sql();
   await ensureSchema();
   const [row] = await s<DBProfile[]>`SELECT * FROM profiles WHERE id = ${id} LIMIT 1`;
-  return row ?? null;
+  if (!row) return null;
+  const locations = await listProfileLocations([id]);
+  return { ...row, locations: locations.get(id) ?? [] };
 }
 
 export type NewProfile = {
@@ -244,31 +299,44 @@ export type NewProfile = {
   status: ProfileStatus;
   source_message_id?: number | null;
   source_chat_id?: number | null;
+  locations?: ProfileLocationInput[];
 };
 
 export async function insertProfile(p: NewProfile): Promise<string> {
   const s = sql();
   await ensureSchema();
-  const [row] = await s<{ id: string }[]>`
-    INSERT INTO profiles ${s({
-      name: p.name,
-      age: p.age,
-      city_slug: p.city_slug,
-      languages: p.languages,
-      interests: p.interests,
-      short_intro: p.short_intro,
-      bio: p.bio,
-      height_cm: p.height_cm,
-      availability: p.availability,
-      travel_available: p.travel_available,
-      featured: p.featured,
-      private: p.private ?? false,
-      status: p.status,
-      source_message_id: p.source_message_id ?? null,
-      source_chat_id: p.source_chat_id ?? null,
-    })}
-    RETURNING id
-  `;
+  const locations = normalizeProfileLocations(p.locations, p.city_slug);
+  const [row] = await s.begin(async (tx) => {
+    const [created] = await tx<{ id: string }[]>`
+      INSERT INTO profiles ${tx({
+        name: p.name,
+        age: p.age,
+        city_slug: locations.find((location) => location.primary)?.citySlug ?? p.city_slug,
+        languages: p.languages,
+        interests: p.interests,
+        short_intro: p.short_intro,
+        bio: p.bio,
+        height_cm: p.height_cm,
+        availability: p.availability,
+        travel_available: p.travel_available,
+        featured: p.featured,
+        private: p.private ?? false,
+        status: p.status,
+        source_message_id: p.source_message_id ?? null,
+        source_chat_id: p.source_chat_id ?? null,
+      })}
+      RETURNING id
+    `;
+    for (const location of locations) {
+      await tx`INSERT INTO profile_locations ${tx({
+        profile_id: created.id,
+        city_slug: location.citySlug,
+        is_primary: location.primary,
+        sort_order: location.order,
+      })}`;
+    }
+    return [created];
+  });
   return row.id;
 }
 
@@ -286,14 +354,66 @@ const EDITABLE = [
   "featured",
   "private",
   "status",
+  "source_message_id",
+  "source_chat_id",
 ] as const;
 
 export async function updateProfile(id: string, patch: Partial<NewProfile>): Promise<void> {
   const s = sql();
   await ensureSchema();
-  const cols = Object.keys(patch).filter((k) => (EDITABLE as readonly string[]).includes(k));
-  if (cols.length === 0) return;
-  await s`UPDATE profiles SET ${s(patch as Record<string, unknown>, ...cols)}, updated_at = now() WHERE id = ${id}`;
+  const locations = patch.locations;
+  const profilePatch = { ...patch } as Record<string, unknown>;
+  delete profilePatch.locations;
+  // Location writes also update the legacy city_slug column. Avoid performing
+  // a second, non-transactional city update before the location replacement.
+  if (locations || patch.city_slug) delete profilePatch.city_slug;
+  const cols = Object.keys(profilePatch).filter((k) => (EDITABLE as readonly string[]).includes(k));
+  if (cols.length > 0) {
+    await s`UPDATE profiles SET ${s(profilePatch, ...cols)}, updated_at = now() WHERE id = ${id}`;
+  }
+  if (locations) {
+    await setProfileLocations(id, locations);
+  } else if (patch.city_slug) {
+    const current = await listProfileLocations([id]);
+    const existing = current.get(id) ?? [];
+    // A legacy caller changing city_slug must make the new city primary even
+    // when that city was already present as a secondary location.
+    const next = [
+      { citySlug: patch.city_slug, primary: true, order: 0 },
+      ...existing
+        .filter((location) => location.city_slug !== patch.city_slug)
+        .map((location) => ({
+          citySlug: location.city_slug,
+          primary: false,
+          order: location.sort_order + 1,
+        })),
+    ];
+    await setProfileLocations(id, next);
+  }
+}
+
+export async function setProfileLocations(
+  id: string,
+  input: ProfileLocationInput[],
+): Promise<void> {
+  const locations = normalizeProfileLocations(input, "");
+  if (!locations.length) throw new Error("PROFILE_LOCATION_REQUIRED");
+  const s = sql();
+  await ensureSchema();
+  await s.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    await tx`DELETE FROM profile_locations WHERE profile_id = ${id}`;
+    for (const location of locations) {
+      await tx`INSERT INTO profile_locations ${tx({
+        profile_id: id,
+        city_slug: location.citySlug,
+        is_primary: location.primary,
+        sort_order: location.order,
+      })}`;
+    }
+    const primary = locations.find((location) => location.primary)!;
+    await tx`UPDATE profiles SET city_slug = ${primary.citySlug}, updated_at = now() WHERE id = ${id}`;
+  });
 }
 
 /**
@@ -330,6 +450,37 @@ export async function findProfileBySource(
   const [row] = await s<DBProfile[]>`
     SELECT * FROM profiles
     WHERE source_chat_id = ${chatId} AND source_message_id = ${messageId}
+    LIMIT 1`;
+  return row ?? null;
+}
+
+/**
+ * Find an exact duplicate after the importer has normalised the profile.
+ *
+ * This deliberately compares the canonical fields rather than the raw
+ * Telegram caption: contacts, prices, emoji and formatting are intentionally
+ * removed by the parser, so reposting the same profile cannot create a second
+ * catalogue entry just because the caption was rewritten.
+ */
+export async function findDuplicateProfile(
+  p: Pick<
+    NewProfile,
+    "name" | "age" | "city_slug" | "languages" | "interests" | "short_intro" | "bio" | "height_cm"
+  >,
+): Promise<DBProfile | null> {
+  const s = sql();
+  await ensureSchema();
+  const [row] = await s<DBProfile[]>`
+    SELECT * FROM profiles
+    WHERE lower(trim(name)) = lower(trim(${p.name}))
+      AND age = ${p.age}
+      AND city_slug = ${p.city_slug}
+      AND languages = ${p.languages}
+      AND interests = ${p.interests}
+      AND short_intro = ${p.short_intro}
+      AND bio = ${p.bio}
+      AND height_cm IS NOT DISTINCT FROM ${p.height_cm}
+    ORDER BY updated_at DESC, created_at ASC
     LIMIT 1`;
   return row ?? null;
 }

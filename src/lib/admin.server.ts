@@ -33,6 +33,7 @@ import { changeLeadStatus } from "@/server/inquiry";
 import { announceProfile } from "@/server/channel";
 import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
+import { CITIES } from "@/lib/cities";
 
 export type AdminProfile = DBProfile & { photoCount: number; cover: string | null };
 export type { LeadStatus } from "@/server/db";
@@ -42,10 +43,29 @@ const ENTITY_ID = z.string().uuid();
 const PROFILE_LANGUAGES = z.array(z.string().max(64)).max(50);
 const PROFILE_INTERESTS = z.array(z.string().max(120)).max(50);
 const PROFILE_NAME = z.string().min(1).max(200);
-const PROFILE_CITY = z.string().max(64);
+const PROFILE_CITY = z
+  .string()
+  .max(64)
+  .refine((value) => CITIES.some((city) => city.slug === value), "unknown city");
+const PROFILE_LOCATIONS = z
+  .array(
+    z.object({
+      city_slug: PROFILE_CITY,
+      is_primary: z.boolean(),
+      sort_order: z.number().int().min(0).max(CITIES.length),
+    }),
+  )
+  .min(1)
+  .max(CITIES.length)
+  .superRefine((locations, ctx) => {
+    const cities = new Set(locations.map((location) => location.city_slug));
+    if (cities.size !== locations.length)
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "duplicate city" });
+    if (locations.filter((location) => location.is_primary).length !== 1)
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "one primary city required" });
+  });
 const PROFILE_SHORT_INTRO = z.string().max(1_000);
 const PROFILE_BIO = z.string().max(10_000);
-
 // Keep every admin entry point behind the same practical boundary as the
 // Telegram verifier. This prevents oversized signed data from reaching the
 // validator/handler stack and makes the limit auditable in one place.
@@ -144,6 +164,7 @@ export const adminProfilePatchSchema = adminAuthInput.extend({
     featured: z.boolean().optional(),
     private: z.boolean().optional(),
     status: z.enum(["draft", "published"]).optional(),
+    locations: PROFILE_LOCATIONS.optional(),
   }),
 });
 
@@ -151,7 +172,19 @@ export const adminUpdateProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminProfilePatchSchema.parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
-    await updateProfile(data.id, data.patch);
+    const { locations, ...patch } = data.patch;
+    await updateProfile(data.id, {
+      ...patch,
+      ...(locations
+        ? {
+            locations: locations.map((location) => ({
+              citySlug: location.city_slug,
+              primary: location.is_primary,
+              order: location.sort_order,
+            })),
+          }
+        : {}),
+    });
     if (data.patch.status === "published" || data.patch.private === false)
       void announceProfile(data.id);
     return { ok: true as const };
@@ -240,7 +273,7 @@ export const adminCreateProfileSchema = adminAuthInput.extend({
   profile: z.object({
     name: PROFILE_NAME,
     age: z.number().int().min(18).max(99),
-    city_slug: PROFILE_CITY.min(1),
+    city_slug: PROFILE_CITY,
     languages: PROFILE_LANGUAGES.default([]),
     interests: PROFILE_INTERESTS.default([]),
     short_intro: PROFILE_SHORT_INTRO.default(""),
@@ -250,6 +283,7 @@ export const adminCreateProfileSchema = adminAuthInput.extend({
     travel_available: z.boolean().default(true),
     featured: z.boolean().default(false),
     status: z.enum(["draft", "published"]).default("draft"),
+    locations: PROFILE_LOCATIONS.optional(),
   }),
 });
 
@@ -257,7 +291,19 @@ export const adminCreateProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminCreateProfileSchema.parse(d))
   .handler(async ({ data }): Promise<{ id: string }> => {
     requireAdmin(data.initData);
-    const id = await insertProfile(data.profile);
+    const { locations, ...profile } = data.profile;
+    const id = await insertProfile({
+      ...profile,
+      ...(locations
+        ? {
+            locations: locations.map((location) => ({
+              citySlug: location.city_slug,
+              primary: location.is_primary,
+              order: location.sort_order,
+            })),
+          }
+        : {}),
+    });
     return { id };
   });
 

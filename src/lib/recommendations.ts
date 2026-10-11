@@ -1,4 +1,5 @@
 import { CITIES, type Availability } from "./cities";
+import { profileCitySlugs } from "./profile-locations";
 import type { ProfileRow } from "./profiles";
 
 /** The small, explainable set of signals used by the personal catalogue. */
@@ -88,7 +89,7 @@ export function rankProfiles(
     languageCounts.set(localeLanguage, (languageCounts.get(localeLanguage) ?? 0) + 1);
 
   const saved = context.favoriteProfiles ?? [];
-  const savedCities = new Set(saved.map((profile) => profile.citySlug));
+  const savedCities = new Set(saved.flatMap((profile) => profileCitySlugs(profile)));
   const savedLanguages = new Set(saved.flatMap((profile) => profile.languages.map(normalize)));
   const savedInterests = new Set(saved.flatMap((profile) => profile.interests.flatMap(words)));
   const preferenceWords = new Set(words(context.about));
@@ -98,12 +99,16 @@ export function rankProfiles(
       let score = availabilityScore(profile.availability);
       const reasons: RecommendationReason[] = [];
 
-      if (preferredCity && profile.citySlug === preferredCity) {
+      const profileCities = profileCitySlugs(profile);
+      if (preferredCity && profileCities.includes(preferredCity)) {
         score += 28;
         addReason(reasons, "city");
       }
 
-      const previousCityRequests = cityCounts.get(profile.citySlug) ?? 0;
+      const previousCityRequests = profileCities.reduce(
+        (total, city) => total + (cityCounts.get(city) ?? 0),
+        0,
+      );
       if (previousCityRequests > 0) {
         score += Math.min(18, previousCityRequests * 6);
         addReason(reasons, "history");
@@ -128,7 +133,7 @@ export function rankProfiles(
       const sharedSavedInterests = profile.interests.filter((interest) =>
         savedInterests.has(normalize(interest)),
       ).length;
-      if (savedCities.has(profile.citySlug)) {
+      if (profileCities.some((city) => savedCities.has(city))) {
         score += 6;
         addReason(reasons, "saved");
       }
@@ -148,7 +153,7 @@ export function rankProfiles(
 
       if (profile.availability !== "unavailable") addReason(reasons, "availability");
 
-      if (preferredCity && profile.citySlug !== preferredCity && profile.travelAvailable) {
+      if (preferredCity && !profileCities.includes(preferredCity) && profile.travelAvailable) {
         score += 3;
         addReason(reasons, "travel");
       }

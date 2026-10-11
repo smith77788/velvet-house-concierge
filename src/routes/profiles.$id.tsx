@@ -47,6 +47,7 @@ import { formatDay, nextFreeDay, todayKey } from "@/lib/calendar";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
+import { profileCitySlugs } from "@/lib/profile-locations";
 
 const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
@@ -58,7 +59,11 @@ export const Route = createFileRoute("/profiles/$id")({
     const locale = localeFromSearch(match.search);
     const path = `/profiles/${params.id}`;
     if (!p) return seo({ ...SEO_COPY.profile, path, locale, noindex: true });
-    const where = getCity(p.citySlug) ? ` · ${localCityName(p.citySlug, locale)}` : "";
+    const where = profileCitySlugs(p).length
+      ? ` · ${profileCitySlugs(p)
+          .map((slug) => localCityName(slug, locale))
+          .join(", ")}`
+      : "";
     const intro = locale === "ru" && p.shortIntro ? `${p.shortIntro} ` : "";
     return seo({
       title: `${p.name}, ${p.age}${where}`,
@@ -240,8 +245,16 @@ function ProfileDetail() {
   }
 
   const city = getCity(profile.citySlug);
-  const cityName = localCityName(profile.citySlug, locale);
-  const countryName = city ? localCountryName(city.country, locale) : "";
+  const profileLocations = profileCitySlugs(profile);
+  const cityName = profileLocations.map((slug) => localCityName(slug, locale)).join(" · ");
+  const countryName = [
+    ...new Set(
+      profileLocations
+        .map((slug) => getCity(slug)?.country)
+        .filter((country): country is NonNullable<typeof city>["country"] => Boolean(country))
+        .map((country) => localCountryName(country, locale)),
+    ),
+  ].join(" · ");
   const images =
     profile.gallery.length > 0
       ? profile.gallery
@@ -380,13 +393,13 @@ function ProfileDetail() {
 
               {/* CTA hierarchy: rates in chat (primary, when a manager channel is
                   set) → request form → concierge */}
-              <div className="mt-9 animate-fade-up delay-2">
+              <div className="profile-actions mt-9 animate-fade-up delay-2">
                 {canAskPrice && (
                   <button
                     type="button"
                     onClick={() => void askPrice()}
                     disabled={asking}
-                    className="btn-primary w-full mb-3"
+                    className="profile-action btn-primary"
                   >
                     {t("cta.askPrice")}
                     <ArrowUpRight
@@ -396,11 +409,11 @@ function ProfileDetail() {
                     />
                   </button>
                 )}
-                <div className="flex flex-col sm:flex-row gap-3">
+                <div className="profile-action-secondary">
                   <button
                     type="button"
                     onClick={goBook}
-                    className={`${canAskPrice ? "btn-secondary" : "btn-primary"} sm:flex-1`}
+                    className={`profile-action ${canAskPrice ? "btn-secondary" : "btn-primary"}`}
                   >
                     {t("cta.invite")}
                     <ArrowRight
@@ -414,7 +427,7 @@ function ProfileDetail() {
                     <Link
                       to="/contact"
                       onClick={() => haptic.tap()}
-                      className="btn-secondary sm:flex-1"
+                      className="profile-action btn-secondary"
                     >
                       {t("profile.askConcierge")}
                     </Link>
@@ -605,7 +618,7 @@ function ProfileDetail() {
             <button
               type="button"
               onClick={canAskPrice ? () => void askPrice() : goBook}
-              className="shrink-0 btn-primary"
+              className="profile-sticky-action btn-primary"
             >
               {canAskPrice ? t("cta.askPrice") : t("cta.invite")}
             </button>

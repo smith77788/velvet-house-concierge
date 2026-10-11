@@ -553,7 +553,10 @@ function ProfilesAdmin() {
                 )}
               </div>
               <div className="text-[11px] text-ivory/50 mt-0.5">
-                {p.city_slug} · фото: {p.photoCount} ·{" "}
+                {p.locations?.length
+                  ? p.locations.map((location) => location.city_slug).join(" · ")
+                  : p.city_slug}{" "}
+                · фото: {p.photoCount} ·{" "}
                 <span className={p.status === "published" ? "text-emerald-400" : "text-amber-400"}>
                   {p.status === "published" ? "виден" : "скрыт"}
                 </span>
@@ -705,10 +708,16 @@ function ProfileForm({
   onSave: (data: Record<string, unknown>) => void;
   onCancel: () => void;
 }) {
+  const initialLocations = profile?.locations?.length
+    ? [...profile.locations]
+        .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order)
+        .map((location) => location.city_slug)
+    : [profile?.city_slug ?? CITIES[0]?.slug ?? ""];
   const [f, setF] = useState({
     name: profile?.name ?? "",
     age: profile?.age ?? ("" as number | ""),
     city_slug: profile?.city_slug ?? CITIES[0]?.slug ?? "",
+    locations: initialLocations,
     availability: profile?.availability ?? ("available" as AdminProfile["availability"]),
     short_intro: profile?.short_intro ?? "",
     bio: profile?.bio ?? "",
@@ -726,11 +735,17 @@ function ProfileForm({
     const ageNum = Number(f.age);
     if (!Number.isFinite(ageNum) || ageNum < 18 || ageNum > 99)
       return setErr("Возраст: число 18–99");
+    if (f.locations.length === 0) return setErr("Выберите хотя бы один город");
     setErr(null);
     onSave({
       name: f.name.trim(),
       age: ageNum,
       city_slug: f.city_slug,
+      locations: f.locations.map((citySlug, order) => ({
+        city_slug: citySlug,
+        is_primary: citySlug === f.city_slug,
+        sort_order: order,
+      })),
       availability: f.availability,
       short_intro: f.short_intro.trim(),
       bio: f.bio.trim(),
@@ -778,7 +793,14 @@ function ProfileForm({
       <select
         className={FIELD}
         value={f.city_slug}
-        onChange={(e) => setF({ ...f, city_slug: e.target.value })}
+        onChange={(e) => {
+          const citySlug = e.target.value;
+          setF({
+            ...f,
+            city_slug: citySlug,
+            locations: [citySlug, ...f.locations.filter((value) => value !== citySlug)],
+          });
+        }}
       >
         {CITIES.map((c) => (
           <option key={c.slug} value={c.slug}>
@@ -786,6 +808,33 @@ function ProfileForm({
           </option>
         ))}
       </select>
+      <fieldset className="space-y-2">
+        <legend className="text-xs uppercase tracking-[0.12em] text-ivory/65">Города анкеты</legend>
+        <div className="grid grid-cols-2 gap-2 rounded border border-line/60 p-2">
+          {CITIES.map((city) => (
+            <label key={city.slug} className="inline-flex items-center gap-2 text-xs text-ivory/85">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-gold"
+                checked={f.locations.includes(city.slug)}
+                onChange={(e) => {
+                  const locations = e.target.checked
+                    ? [...f.locations, city.slug]
+                    : f.locations.filter((value) => value !== city.slug);
+                  const primary = locations.includes(f.city_slug)
+                    ? f.city_slug
+                    : (locations[0] ?? "");
+                  setF({ ...f, locations, city_slug: primary });
+                }}
+              />
+              {city.ru}
+            </label>
+          ))}
+        </div>
+        <p className="text-[11px] text-ivory/55">
+          Модель отображается в каждом выбранном городе. Основной город задаётся селектором выше.
+        </p>
+      </fieldset>
       <div className="grid grid-cols-2 gap-2">
         <select
           className={FIELD}

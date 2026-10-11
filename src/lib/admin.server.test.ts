@@ -84,4 +84,31 @@ describe("admin input boundaries", () => {
       false,
     );
   });
+
+  it("accepts distinct known cities with exactly one primary", () => {
+    expect(
+      adminProfilePatchSchema.safeParse({
+        initData: "",
+        id,
+        patch: {
+          locations: [
+            { city_slug: "dubai", is_primary: true, sort_order: 0 },
+            { city_slug: "abu-dhabi", is_primary: false, sort_order: 1 },
+          ],
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      adminProfilePatchSchema.safeParse({
+        initData: "",
+        id,
+        patch: {
+          locations: [
+            { city_slug: "dubai", is_primary: true, sort_order: 0 },
+            { city_slug: "dubai", is_primary: false, sort_order: 1 },
+          ],
+        },
+      }).success,
+    ).toBe(false);
+  });
 });

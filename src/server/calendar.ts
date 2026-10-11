@@ -13,7 +13,12 @@ let _ready: Promise<void> | null = null;
 
 export type CalendarViewer = { userId: number; admin?: boolean };
 
-export type CalendarProfile = { status: string; private: boolean; city_slug: string };
+export type CalendarProfile = {
+  status: string;
+  private: boolean;
+  city_slug: string;
+  city_slugs?: string[];
+};
 
 /** Pure policy used by the database boundary and easy to regression-test. */
 export function canViewCalendarForProfile(
@@ -24,7 +29,10 @@ export function canViewCalendarForProfile(
   if (profile.status !== "published") return false;
   if (!profile.private) return true;
   if (!viewer) return false;
-  return !!viewer.admin || canView(grants, profile.city_slug);
+  return (
+    !!viewer.admin ||
+    (profile.city_slugs ?? [profile.city_slug]).some((city) => canView(grants, city))
+  );
 }
 
 /**
@@ -39,7 +47,16 @@ export async function canReadProfileCalendar(
   if (!dbAvailable() || !UUID_RE.test(profileId)) return false;
   await ensureSchema();
   const [profile] = await sql()<CalendarProfile[]>`
-    SELECT status, private, city_slug FROM profiles WHERE id = ${profileId} LIMIT 1`;
+    SELECT p.status, p.private, p.city_slug,
+      COALESCE(
+        array_agg(pl.city_slug) FILTER (WHERE pl.city_slug IS NOT NULL),
+        ARRAY[p.city_slug]
+      ) AS city_slugs
+    FROM profiles p
+    LEFT JOIN profile_locations pl ON pl.profile_id = p.id
+    WHERE p.id = ${profileId}
+    GROUP BY p.id
+    LIMIT 1`;
   if (!profile) return false;
   if (!profile.private || viewer?.admin) return canViewCalendarForProfile(profile, viewer);
   if (!viewer) return false;

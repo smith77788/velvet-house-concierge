@@ -9,6 +9,7 @@ import { photoSrc, photoSrcSet } from "@/lib/image";
 import { Reveal } from "./Reveal";
 import { FavoriteButton } from "./ProfileActions";
 import { publicTrustLabel } from "@/lib/trust-policy";
+import { profileCitySlugs } from "@/lib/profile-locations";
 
 /* -------------------------------------------------------------------------- */
 /* Placeholder imagery                                                         */
@@ -140,7 +141,9 @@ export function ProfileCard({
 }) {
   const Heading = headingLevel;
   const { t, locale } = useI18n();
-  const city = cityLabel(profile.citySlug, locale);
+  const city = profileCitySlugs(profile)
+    .map((slug) => cityLabel(slug, locale))
+    .join(" · ");
   const eager = priority || index < 2;
   const langs = profile.languages
     .slice(0, 3)

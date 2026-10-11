@@ -30,6 +30,11 @@ import { mapProfile } from "./catalog.server";
 import { listPublicTrust } from "@/server/trust";
 import type { ProfileRow } from "./profiles";
 
+function dbProfileCitySlugs(profile: { city_slug: string; locations?: { city_slug: string }[] }) {
+  const locations = profile.locations?.map((location) => location.city_slug).filter(Boolean) ?? [];
+  return [...new Set(locations.length ? locations : [profile.city_slug].filter(Boolean))];
+}
+
 export type ClubState = {
   plans: { id: ClubPlanId; days: number }[];
   /** Stars per plan: for all cities, and for any single city. */
@@ -183,10 +188,12 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
         : isAdminUser(user)
           ? [{ scope: ALL_CITIES, expiresAt: "" }]
           : await getAccess(user.id);
-      const open = all.filter((p) => canView(grants, p.city_slug));
+      const open = all.filter((p) => dbProfileCitySlugs(p).some((city) => canView(grants, city)));
       const locked: Record<string, number> = {};
       for (const p of all) {
-        if (!canView(grants, p.city_slug)) locked[p.city_slug] = (locked[p.city_slug] ?? 0) + 1;
+        for (const city of dbProfileCitySlugs(p)) {
+          if (!canView(grants, city)) locked[city] = (locked[city] ?? 0) + 1;
+        }
       }
       const photos = open.length ? await listPhotosFor(open.map((p) => p.id)) : [];
       const trust = await listPublicTrust(open.map((p) => p.id));

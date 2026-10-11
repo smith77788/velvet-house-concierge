@@ -28,6 +28,7 @@ import {
   type RecommendationContext,
 } from "@/lib/recommendations";
 import { useMemberProfile } from "@/lib/useMemberProfile";
+import { profileCitySlugs, profileMatchesCity } from "@/lib/profile-locations";
 
 export const Route = createFileRoute("/")({
   head: ({ match }) => seo({ ...SEO_COPY.home, path: "/", locale: localeFromSearch(match.search) }),
@@ -36,7 +37,9 @@ export const Route = createFileRoute("/")({
 
 function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: number }) {
   const { locale, t } = useI18n();
-  const city = cityName(profile.citySlug, locale);
+  const city = profileCitySlugs(profile)
+    .map((slug) => cityName(slug, locale))
+    .join(" · ");
   return (
     <article className="mini-profile-card">
       <Link
@@ -121,7 +124,7 @@ function HomePage() {
     return result.length ? result : filterProfiles(profiles, { limit: 6 });
   }, [profiles, personalized, recommendationContext]);
   const cities = CITIES.filter((city) =>
-    profiles.some((profile) => profile.citySlug === city.slug),
+    profiles.some((profile) => profileMatchesCity(profile, city.slug)),
   ).slice(0, 4);
   const loading = isLoading && profiles.length === 0;
 

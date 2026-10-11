@@ -461,9 +461,10 @@ export async function getAccess(userId: number): Promise<AccessGrant[]> {
   return rows.map((r) => ({ scope: r.scope, expiresAt: new Date(r.expires_at).toISOString() }));
 }
 
-/** Whether these grants open a profile in `citySlug`. */
-export function canView(grants: AccessGrant[], citySlug: string): boolean {
-  return grants.some((g) => g.scope === ALL_CITIES || g.scope === citySlug);
+/** Whether these grants open a profile in one or more assigned cities. */
+export function canView(grants: AccessGrant[], citySlug: string | string[]): boolean {
+  const cities = Array.isArray(citySlug) ? citySlug : [citySlug];
+  return grants.some((g) => g.scope === ALL_CITIES || cities.includes(g.scope));
 }
 
 async function extendAccess(

@@ -117,6 +117,11 @@ describe("canView", () => {
     expect(canView([{ scope: "all", expiresAt: until }], "dubai")).toBe(true);
     expect(canView([], "moscow")).toBe(false);
   });
+
+  it("opens a multi-city profile when any assigned city is granted", () => {
+    expect(canView([{ scope: "abu-dhabi", expiresAt: until }], ["dubai", "abu-dhabi"])).toBe(true);
+    expect(canView([{ scope: "moscow", expiresAt: until }], ["dubai", "abu-dhabi"])).toBe(false);
+  });
 });
 
 describe("extendExpiry", () => {
