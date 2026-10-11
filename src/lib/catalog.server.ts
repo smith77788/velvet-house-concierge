@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { PLACEHOLDER_PROFILES, type ProfileRow } from "./profiles";
 import { getBotStatus } from "@/bot/status";
+import { channelUrl } from "@/server/channel";
+import { isTopNow } from "./profile-top";
 import { contentFromSettings, DEFAULT_CONTENT, type SiteContent } from "./site-content";
 import {
   dbAvailable,
@@ -16,11 +18,15 @@ import {
 export const uploadUrl = (fileName: string) =>
   /^https?:\/\//i.test(fileName) ? fileName : `/uploads/${fileName}`;
 
-function mapProfile(p: DBProfile, photos: DBPhoto[]): ProfileRow {
+export function mapProfile(
+  p: DBProfile,
+  photos: DBPhoto[],
+  url: (fileName: string) => string = uploadUrl,
+): ProfileRow {
   const gallery = photos
     .filter((ph) => ph.profile_id === p.id)
     .sort((a, b) => a.sort_order - b.sort_order)
-    .map((ph) => uploadUrl(ph.file_name));
+    .map((ph) => url(ph.file_name));
   return {
     id: p.id,
     name: p.name,
@@ -34,8 +40,10 @@ function mapProfile(p: DBProfile, photos: DBPhoto[]): ProfileRow {
     availability: p.availability,
     travelAvailable: p.travel_available,
     featured: p.featured,
+    top: isTopNow(p),
     heroImageUrl: gallery[0] ?? null,
     gallery,
+    ...(p.private ? { closed: true } : {}),
   };
 }
 
@@ -61,12 +69,21 @@ export type PublicSettings = {
   email: string;
   phone: string;
   hours: string;
+  /** Public link to the agency's Telegram channel, "" when not set. */
+  channel: string;
 };
 
 /** Public contact settings (owner-editable via admin). Empty when unset. */
 export const fetchSettings = createServerFn({ method: "GET" }).handler(
   async (): Promise<PublicSettings> => {
-    const empty: PublicSettings = { telegram: "", whatsapp: "", email: "", phone: "", hours: "" };
+    const empty: PublicSettings = {
+      telegram: "",
+      whatsapp: "",
+      email: "",
+      phone: "",
+      hours: "",
+      channel: "",
+    };
     if (!dbAvailable()) return empty;
     try {
       const s = await getSettings();
@@ -76,6 +93,7 @@ export const fetchSettings = createServerFn({ method: "GET" }).handler(
         email: s.email ?? "",
         phone: s.phone ?? "",
         hours: s.hours ?? "",
+        channel: channelUrl(s.info_channel) ?? "",
       };
     } catch (e) {
       console.error("fetchSettings failed:", e);

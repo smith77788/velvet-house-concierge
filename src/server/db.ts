@@ -20,10 +20,18 @@ export type DBProfile = {
   availability: Availability;
   travel_available: boolean;
   featured: boolean;
+  /** Closed catalogue: visible only to club members, never on the public site. */
+  private: boolean;
   status: ProfileStatus;
   source_message_id: number | null;
   /** Telegram channel the profile was forwarded from (re-forward = update). */
   source_chat_id: number | null;
+  /** When the profile was last raised to the top (newest raise is listed first). */
+  top_at: string | null;
+  /** The profile stays in the top until this moment. */
+  top_until: string | null;
+  /** Post in the info channel announcing this profile (posted once). */
+  channel_message_id: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -58,7 +66,12 @@ export type DBLead = {
 
 const DATABASE_URL = process.env.DATABASE_URL;
 
-let _sql: ReturnType<typeof postgres> | null = null;
+// One pool per process, kept on globalThis: the bot and the pages load
+// separate copies of this module, and two pools would double the connections
+// and leave one open on shutdown.
+const pool = globalThis as typeof globalThis & {
+  __velvetHouseSql?: ReturnType<typeof postgres> | null;
+};
 let _schemaReady: Promise<void> | null = null;
 
 export function dbAvailable(): boolean {
@@ -67,8 +80,8 @@ export function dbAvailable(): boolean {
 
 export function sql() {
   if (!DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  if (!_sql) {
-    _sql = postgres(DATABASE_URL, {
+  if (!pool.__velvetHouseSql) {
+    pool.__velvetHouseSql = postgres(DATABASE_URL, {
       max: 5,
       idle_timeout: 20,
       // Railway internal Postgres requires no SSL; external needs it. Auto: on
@@ -78,7 +91,15 @@ export function sql() {
         : undefined,
     });
   }
-  return _sql;
+  return pool.__velvetHouseSql;
+}
+
+/** Close the connection pool (on shutdown), letting running queries finish. */
+export async function closeDb(): Promise<void> {
+  const s = pool.__velvetHouseSql;
+  pool.__velvetHouseSql = null;
+  _schemaReady = null;
+  if (s) await s.end({ timeout: 5 });
 }
 
 /** Create tables if missing. Safe to call repeatedly; runs once per process. */
@@ -144,10 +165,16 @@ export function ensureSchema(): Promise<void> {
         )
       `;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_chat_id BIGINT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS private BOOLEAN NOT NULL DEFAULT false`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_at TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_until TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS channel_message_id BIGINT`;
       await s`CREATE INDEX IF NOT EXISTS idx_photos_profile ON photos(profile_id)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_status ON profiles(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at DESC)`;
+      // Re-forwarding a channel post looks the profile up by its source post.
+      await s`CREATE INDEX IF NOT EXISTS idx_profiles_source ON profiles(source_chat_id, source_message_id)`;
     })().catch((e) => {
       _schemaReady = null;
       throw e;
@@ -161,12 +188,37 @@ export function ensureSchema(): Promise<void> {
 export async function listProfiles(opts: { onlyPublished?: boolean } = {}): Promise<DBProfile[]> {
   const s = sql();
   await ensureSchema();
+  // "Published" means the public catalogue: closed (private) profiles never
+  // reach the website, its API or the sitemap.
   const rows = opts.onlyPublished
     ? await s<DBProfile[]>`
-        SELECT * FROM profiles WHERE status = 'published'
-        ORDER BY featured DESC, created_at DESC`
+        SELECT * FROM profiles WHERE status = 'published' AND NOT private
+        ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
+                 CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
+                 featured DESC, created_at DESC`
     : await s<DBProfile[]>`SELECT * FROM profiles ORDER BY created_at DESC`;
   return rows;
+}
+
+/** Published profiles of the closed catalogue (club members only). */
+export async function listPrivateProfiles(): Promise<DBProfile[]> {
+  const s = sql();
+  await ensureSchema();
+  return await s<DBProfile[]>`
+    SELECT * FROM profiles WHERE status = 'published' AND private
+    ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
+             CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
+             featured DESC, created_at DESC`;
+}
+
+/** Whether a stored photo file belongs to a closed-catalogue profile. */
+export async function isPrivatePhotoFile(fileName: string): Promise<boolean> {
+  const s = sql();
+  await ensureSchema();
+  const [row] = await s<{ n: number }[]>`
+    SELECT COUNT(*)::int AS n FROM photos ph JOIN profiles p ON p.id = ph.profile_id
+    WHERE ph.file_name = ${fileName} AND p.private`;
+  return (row?.n ?? 0) > 0;
 }
 
 export async function getProfileById(id: string): Promise<DBProfile | null> {
@@ -188,6 +240,7 @@ export type NewProfile = {
   availability: Availability;
   travel_available: boolean;
   featured: boolean;
+  private?: boolean;
   status: ProfileStatus;
   source_message_id?: number | null;
   source_chat_id?: number | null;
@@ -209,6 +262,7 @@ export async function insertProfile(p: NewProfile): Promise<string> {
       availability: p.availability,
       travel_available: p.travel_available,
       featured: p.featured,
+      private: p.private ?? false,
       status: p.status,
       source_message_id: p.source_message_id ?? null,
       source_chat_id: p.source_chat_id ?? null,
@@ -230,6 +284,7 @@ const EDITABLE = [
   "availability",
   "travel_available",
   "featured",
+  "private",
   "status",
 ] as const;
 
@@ -239,6 +294,30 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
   const cols = Object.keys(patch).filter((k) => (EDITABLE as readonly string[]).includes(k));
   if (cols.length === 0) return;
   await s`UPDATE profiles SET ${s(patch as Record<string, unknown>, ...cols)}, updated_at = now() WHERE id = ${id}`;
+}
+
+/**
+ * Raise a profile to the top for `days` (it becomes the first one listed), or
+ * take it out of the top with `days = 0`.
+ */
+export async function setProfileTop(id: string, days: number): Promise<void> {
+  const s = sql();
+  await ensureSchema();
+  if (days > 0) {
+    await s`
+      UPDATE profiles
+      SET top_at = now(), top_until = now() + ${days}::float8 * interval '1 day', updated_at = now()
+      WHERE id = ${id}`;
+  } else {
+    await s`UPDATE profiles SET top_at = NULL, top_until = NULL, updated_at = now() WHERE id = ${id}`;
+  }
+}
+
+/** Remember the channel post announcing a profile, so it is never posted twice. */
+export async function setChannelMessage(id: string, messageId: number): Promise<void> {
+  const s = sql();
+  await ensureSchema();
+  await s`UPDATE profiles SET channel_message_id = ${messageId} WHERE id = ${id}`;
 }
 
 /** A profile previously imported from this channel post, if any. */
@@ -343,11 +422,32 @@ export async function appendPhoto(profileId: string, fileName: string): Promise<
 
 // ---------- Settings ----------
 
+// Every page render reads the settings (contacts, texts) more than once. They
+// change only through setSetting() in this same process, so a short in-memory
+// copy is safe: it is dropped on every write and expires on its own anyway.
+// Held on globalThis because the bot and the pages load separate copies of
+// this module, and an edit in the bot must reach the site at once.
+const SETTINGS_TTL_MS = 30_000;
+type SettingsCache = { at: number; value: Promise<Record<string, string>> } | null;
+const cacheHolder = globalThis as typeof globalThis & { __velvetHouseSettings?: SettingsCache };
+
 export async function getSettings(): Promise<Record<string, string>> {
+  const cached = cacheHolder.__velvetHouseSettings;
+  if (cached && Date.now() - cached.at < SETTINGS_TTL_MS) {
+    return { ...(await cached.value) };
+  }
   const s = sql();
-  await ensureSchema();
-  const rows = await s<{ key: string; value: string }[]>`SELECT key, value FROM settings`;
-  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const value = (async () => {
+    await ensureSchema();
+    const rows = await s<{ key: string; value: string }[]>`SELECT key, value FROM settings`;
+    return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  })();
+  const entry = { at: Date.now(), value };
+  cacheHolder.__velvetHouseSettings = entry;
+  value.catch(() => {
+    if (cacheHolder.__velvetHouseSettings === entry) cacheHolder.__velvetHouseSettings = null;
+  });
+  return { ...(await value) };
 }
 
 export async function setSetting(key: string, value: string): Promise<void> {
@@ -356,6 +456,7 @@ export async function setSetting(key: string, value: string): Promise<void> {
   await s`
     INSERT INTO settings ${s({ key, value })}
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+  cacheHolder.__velvetHouseSettings = null;
 }
 
 // ---------- Leads (inquiries) ----------
@@ -424,6 +525,18 @@ export async function deleteLead(id: string): Promise<void> {
   const s = sql();
   await ensureSchema();
   await s`DELETE FROM leads WHERE id = ${id}`;
+}
+
+/** Delete closed leads older than `days`. Returns how many were removed. */
+export async function purgeClosedLeads(days: number): Promise<number> {
+  const s = sql();
+  await ensureSchema();
+  const rows = await s`
+    DELETE FROM leads
+    WHERE status = 'closed' AND created_at < now() - make_interval(days => ${days}::int)
+    RETURNING id
+  `;
+  return rows.length;
 }
 
 /** Aggregate counts for the admin dashboard. */

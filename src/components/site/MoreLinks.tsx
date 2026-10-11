@@ -19,6 +19,7 @@ export function MoreLinks() {
     { to: "/profiles", label: t("nav.catalog") },
     { to: "/cities", label: t("nav.cities") },
     { to: "/services", label: t("nav.services") },
+    { to: "/premium", label: t("nav.premium") },
     { to: "/contact", label: t("nav.contact") },
   ];
   const house = [

@@ -89,6 +89,8 @@ export type ClientNote = { id: string; text: string; author: string; created_at:
 
 export type ClientPayment = {
   plan: string;
+  /** "all" or a city slug (access bought for one city). */
+  scope: string;
   days: number;
   stars: number;
   status: string;
@@ -341,7 +343,7 @@ async function hasClubTables(): Promise<boolean> {
   if (_clubTables) return true;
   const [row] = await sql()<{ ok: boolean }[]>`
     SELECT to_regclass('public.club_payments') IS NOT NULL
-       AND to_regclass('public.club_members') IS NOT NULL AS ok`;
+       AND to_regclass('public.club_access') IS NOT NULL AS ok`;
   _clubTables = !!row?.ok;
   return _clubTables;
 }
@@ -593,7 +595,7 @@ const LEAD_STATUS_RU: Record<string, string> = {
   closed: "закрыта",
 };
 
-export async function recordLeadStatus(
+export async function recordLeadStatusEvent(
   leadId: string,
   status: string,
   actor?: string,
@@ -774,7 +776,10 @@ async function selectClients(
               SELECT SUM(stars) AS stars FROM club_payments
               WHERE tg_user_id = c.tg_user_id AND status = 'paid'
             ) p ON true
-            LEFT JOIN club_members m ON m.tg_user_id = c.tg_user_id`
+            LEFT JOIN LATERAL (
+              SELECT MAX(expires_at) AS expires_at FROM club_access
+              WHERE tg_user_id = c.tg_user_id
+            ) m ON true`
         : s``
     }
     WHERE ${where}
@@ -830,7 +835,7 @@ export async function clientStats(): Promise<{
 async function paymentsOf(tgUserId: number | null): Promise<ClientPayment[]> {
   if (!tgUserId || !(await hasClubTables())) return [];
   return await sql()<ClientPayment[]>`
-    SELECT plan, days, stars, status, created_at FROM club_payments
+    SELECT plan, days, stars, status, scope, created_at FROM club_payments
     WHERE tg_user_id = ${tgUserId} ORDER BY created_at DESC LIMIT 200`;
 }
 
@@ -1388,7 +1393,7 @@ export async function getMyProfile(u: TgProfile): Promise<MyProfile> {
   let memberUntil: string | null = null;
   if (await hasClubTables()) {
     const [m] = await s<{ expires_at: string }[]>`
-      SELECT expires_at FROM club_members WHERE tg_user_id = ${u.id}`;
+      SELECT MAX(expires_at) AS expires_at FROM club_access WHERE tg_user_id = ${u.id}`;
     memberUntil = m?.expires_at ?? null;
   }
   return { client, leads, payments, memberUntil };
@@ -1428,7 +1433,7 @@ export async function purgeInactiveClients(days: number): Promise<number> {
     SELECT c.id FROM clients c
     WHERE c.last_seen_at < now() - make_interval(days => ${days}::int)
       AND NOT EXISTS (SELECT 1 FROM leads WHERE client_id = c.id AND status <> 'closed')
-      ${club ? s`AND NOT EXISTS (SELECT 1 FROM club_members m WHERE m.tg_user_id = c.tg_user_id AND m.expires_at > now())` : s``}
+      ${club ? s`AND NOT EXISTS (SELECT 1 FROM club_access m WHERE m.tg_user_id = c.tg_user_id AND m.expires_at > now())` : s``}
     LIMIT 1000`;
   for (const r of rows) await eraseClient(r.id);
   return rows.length;

@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import {
+  CLUB_PLANS,
+  canView,
+  encodePayload,
+  extendExpiry,
+  getPlan,
+  parsePayload,
+  planPrice,
+} from "./club";
+
+const month = getPlan("month")!;
+
+describe("club payload", () => {
+  it("round-trips plan, scope, user and price", () => {
+    expect(parsePayload(encodePayload(month, "all", 123456789, 1500))).toEqual({
+      plan: month,
+      scope: "all",
+      userId: 123456789,
+      stars: 1500,
+    });
+    expect(parsePayload(encodePayload(month, "saint-petersburg", 7, 900))?.scope).toBe(
+      "saint-petersburg",
+    );
+  });
+
+  it("reads the older payload without a scope as all cities", () => {
+    expect(parsePayload("club:month:42:1500")?.scope).toBe("all");
+  });
+
+  it("rejects unknown plans, unknown cities and malformed payloads", () => {
+    expect(parsePayload("club:forever:all:1:100")).toBeNull();
+    expect(parsePayload("club:month:atlantis:1:100")).toBeNull();
+    expect(parsePayload("club:month:all:abc:100")).toBeNull();
+    expect(parsePayload("club:month:all:1:0")).toBeNull();
+    expect(parsePayload("inquiry")).toBeNull();
+    expect(parsePayload(undefined)).toBeNull();
+  });
+});
+
+describe("planPrice", () => {
+  it("prices all cities and one city separately, with overrides", () => {
+    const all = planPrice(month);
+    const city = planPrice(month, {}, "moscow");
+    expect(city).toBeLessThan(all);
+    expect(planPrice(month, { club_price_month: "990" })).toBe(990);
+    expect(planPrice(month, { club_price_month: "990" }, "moscow")).toBe(city);
+    expect(planPrice(month, { club_price_city_month: "500" }, "moscow")).toBe(500);
+    expect(planPrice(month, { club_price_month: "abc" })).toBe(all);
+    expect(planPrice(month, { club_price_month: "-5" })).toBe(all);
+    expect(planPrice(month, { club_price_month: "1.5" })).toBe(all);
+  });
+
+  it("has a positive default for every plan and scope", () => {
+    for (const p of CLUB_PLANS) {
+      expect(planPrice(p)).toBeGreaterThan(0);
+      expect(planPrice(p, {}, "dubai")).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("canView", () => {
+  const until = "2099-01-01T00:00:00.000Z";
+  it("opens one city or every city", () => {
+    expect(canView([{ scope: "moscow", expiresAt: until }], "moscow")).toBe(true);
+    expect(canView([{ scope: "moscow", expiresAt: until }], "dubai")).toBe(false);
+    expect(canView([{ scope: "all", expiresAt: until }], "dubai")).toBe(true);
+    expect(canView([], "moscow")).toBe(false);
+  });
+});
+
+describe("extendExpiry", () => {
+  const now = new Date("2026-10-11T12:00:00Z");
+  const day = 86_400_000;
+
+  it("starts from now for a new or expired member", () => {
+    expect(extendExpiry(null, 30, now).getTime()).toBe(now.getTime() + 30 * day);
+    const expired = new Date(now.getTime() - 5 * day);
+    expect(extendExpiry(expired, 30, now).getTime()).toBe(now.getTime() + 30 * day);
+  });
+
+  it("adds on top of remaining time for an active member", () => {
+    const active = new Date(now.getTime() + 10 * day);
+    expect(extendExpiry(active, 30, now).getTime()).toBe(active.getTime() + 30 * day);
+  });
+});
+
+describe("signed closed-catalogue photo URLs", () => {
+  it("accepts its own signature and rejects tampering or expiry", async () => {
+    const { vi } = await import("vitest");
+    vi.stubEnv("BOT_TOKEN", "123:test");
+    const { signedUploadUrl, verifyUploadToken } = await import("./club");
+    const now = Date.UTC(2026, 9, 11, 12, 30);
+    const url = signedUploadUrl("a.webp", now);
+    const token = new URL(url, "http://x").searchParams.get("t");
+    expect(verifyUploadToken("a.webp", token, now)).toBe(true);
+    expect(verifyUploadToken("b.webp", token, now)).toBe(false);
+    expect(verifyUploadToken("a.webp", null, now)).toBe(false);
+    expect(verifyUploadToken("a.webp", token, now + 3 * 3_600_000)).toBe(false);
+    vi.unstubAllEnvs();
+  });
+});

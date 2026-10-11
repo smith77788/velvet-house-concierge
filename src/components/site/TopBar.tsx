@@ -55,8 +55,9 @@ export function TopBar() {
     <header
       style={{ viewTransitionName: "vh-topbar" }}
       className={`sticky top-0 z-40 safe-top border-b transition-colors duration-500 ${
-        // Transparent over the page's ambient glow at the top; frosted once scrolled.
-        scrolled ? "surface-blur border-line" : "border-transparent"
+        // Transparent over the page's ambient glow at the top; solid once scrolled, so
+        // content never shows through (Android WebViews often lack backdrop blur).
+        scrolled ? "surface-solid border-line" : "border-transparent"
       }`}
     >
       <div className="container-page flex items-center justify-between gap-6 h-[var(--topbar-h)]">

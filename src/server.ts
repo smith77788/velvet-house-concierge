@@ -6,6 +6,9 @@ import { serveUpload } from "./server/uploads";
 import { startBot } from "./bot";
 import { getBotStatus } from "./bot/status";
 import { startClientRetention } from "./server/crm";
+import { startLeadRetention } from "./server/retention";
+import { maybeCompress } from "./server/compress";
+import { reportError } from "./server/alerts";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -22,6 +25,8 @@ try {
 } catch (e) {
   console.error("[bot] startBot() threw synchronously:", e);
 }
+// Delete old closed requests (guests' contact details) on a daily schedule.
+startLeadRetention();
 // Client base: optional erasure of long-inactive clients (admin setting).
 try {
   startClientRetention();
@@ -111,7 +116,7 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
     return response;
   }
 
-  console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
+  reportError("ssr", consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
   return brandedErrorResponse();
 }
 
@@ -146,7 +151,7 @@ function withSecurityHeaders(response: Response): Response {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    return withSecurityHeaders(await handle(request, env, ctx));
+    return maybeCompress(request, withSecurityHeaders(await handle(request, env, ctx)));
   },
 };
 
@@ -163,7 +168,7 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
     const response = await handler.fetch(request, env, ctx);
     return await normalizeCatastrophicSsrResponse(response);
   } catch (error) {
-    console.error(error);
+    reportError("web", error);
     return brandedErrorResponse();
   }
 }

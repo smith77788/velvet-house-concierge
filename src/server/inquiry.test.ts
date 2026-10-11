@@ -5,7 +5,10 @@ import {
   formatInquiry,
   inquirySchema,
   leadKeyboard,
+  clientChatUrl,
 } from "./inquiry";
+
+const cb = (b: object) => ("callback_data" in b ? String(b.callback_data) : "");
 
 const base = { name: "Иван", city: "Москва", method: "telegram", contact: "@ivan", locale: "ru" };
 
@@ -74,11 +77,44 @@ describe("leadKeyboard", () => {
   const id = "00000000-0000-4000-8000-000000000000";
   it("offers the next statuses and fits Telegram's 64-byte callback limit", () => {
     const kb = leadKeyboard(id);
-    const data = kb.inline_keyboard[0].map((b) => b.callback_data);
+    const data = kb.inline_keyboard[0].map(cb);
     expect(data).toEqual([`lead:in_progress:${id}`, `lead:closed:${id}`]);
     for (const d of data) expect(Buffer.byteLength(d)).toBeLessThanOrEqual(64);
-    expect(leadKeyboard(id, "closed").inline_keyboard[0].map((b) => b.callback_data)).toEqual([
-      `lead:new:${id}`,
+    expect(leadKeyboard(id, "closed").inline_keyboard[0].map(cb)).toEqual([`lead:new:${id}`]);
+  });
+});
+
+describe("clientChatUrl", () => {
+  it("prefers the verified Telegram username", () => {
+    expect(clientChatUrl({ tg_username: "ivan_petrov", method: "phone", contact: "+7 999" })).toBe(
+      "https://t.me/ivan_petrov",
+    );
+  });
+
+  it("reads a typed Telegram handle or WhatsApp number", () => {
+    expect(clientChatUrl({ method: "telegram", contact: "@ivan_petrov" })).toBe(
+      "https://t.me/ivan_petrov",
+    );
+    expect(clientChatUrl({ method: "telegram", contact: "t.me/ivan_petrov" })).toBe(
+      "https://t.me/ivan_petrov",
+    );
+    expect(clientChatUrl({ method: "whatsapp", contact: "+971 50 123 45 67" })).toBe(
+      "https://wa.me/971501234567",
+    );
+  });
+
+  it("gives no link for a phone, an email or a malformed handle", () => {
+    expect(clientChatUrl({ method: "phone", contact: "+7 999 123-45-67" })).toBeNull();
+    expect(clientChatUrl({ method: "email", contact: "a@b.c" })).toBeNull();
+    expect(clientChatUrl({ method: "telegram", contact: "+7 999 123-45-67" })).toBeNull();
+  });
+
+  it("puts the chat button above the status buttons", () => {
+    const id = "00000000-0000-4000-8000-000000000000";
+    const kb = leadKeyboard(id, "new", "https://t.me/ivan_petrov");
+    expect(kb.inline_keyboard[0]).toEqual([
+      { text: "💬 Написать клиенту", url: "https://t.me/ivan_petrov" },
     ]);
+    expect(kb.inline_keyboard[1].map(cb)).toEqual([`lead:in_progress:${id}`, `lead:closed:${id}`]);
   });
 });

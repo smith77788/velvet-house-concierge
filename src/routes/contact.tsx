@@ -32,6 +32,7 @@ function ContactPage() {
     email: settings?.email || CONTACTS.email,
     phone: settings?.phone || CONTACTS.phone,
     hours: settings?.hours || CONTACTS.hours,
+    channel: settings?.channel ?? "",
   };
 
   const open = (url: string, telegram = false) => {
@@ -50,7 +51,14 @@ function ContactPage() {
     { label: "WhatsApp", value: c.whatsapp, onClick: () => open(whatsappUrl(c.whatsapp)) },
     { label: "Email", value: c.email, onClick: () => open(`mailto:${c.email}`) },
     { label: t("contact.phone"), value: c.phone, onClick: () => open(`tel:${c.phone}`) },
-  ];
+    {
+      label: t("contact.channel"),
+      value: c.channel.replace(/^https:\/\/t\.me\//, "@"),
+      onClick: () => open(c.channel, true),
+    },
+    // Only channels the owner has filled in are shown.
+  ].filter((ch) => ch.value.trim());
+  const hours = c.hours.trim();
 
   return (
     <>
@@ -71,44 +79,52 @@ function ContactPage() {
           <InquiryForm />
         </div>
 
-        <aside className="lg:col-span-5 lg:order-1" aria-labelledby="channels-title">
-          <h2 id="channels-title" className="flex items-center gap-3 meta text-ink-muted mb-2">
-            {t("contact.channels")}
-            <span className="h-px flex-1 bg-line" aria-hidden="true" />
-          </h2>
-          <ul>
-            {channels.map((ch) => (
-              <li key={ch.label} className="border-b border-line">
-                <button
-                  type="button"
-                  onClick={ch.value ? ch.onClick : undefined}
-                  disabled={!ch.value}
-                  className="group w-full flex items-center justify-between gap-4 min-h-16 py-4 text-start disabled:cursor-default"
+        {(channels.length > 0 || hours) && (
+          <aside className="lg:col-span-5 lg:order-1" aria-label={t("contact.channels")}>
+            {channels.length > 0 && (
+              <>
+                <h2
+                  id="channels-title"
+                  className="flex items-center gap-3 meta text-ink-muted mb-2"
                 >
-                  <span className="min-w-0">
-                    <span className="block serif text-[1.375rem] leading-tight text-ink">
-                      {ch.label}
-                    </span>
-                    <span className="mt-1 block text-[13px] text-ink-muted truncate">
-                      {ch.value || t("contact.onRequest")}
-                    </span>
-                  </span>
-                  {ch.value && (
-                    <ArrowUpRight
-                      className="w-5 h-5 shrink-0 text-ink-muted group-hover:text-ink transition-colors rtl:-scale-x-100"
-                      strokeWidth={1.25}
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <dl className="mt-8 flex items-baseline justify-between gap-6">
-            <dt className="meta text-ink-muted">{t("contact.hours")}</dt>
-            <dd className="text-[0.9375rem] text-ink tabular-nums">{c.hours}</dd>
-          </dl>
-        </aside>
+                  {t("contact.channels")}
+                  <span className="h-px flex-1 bg-line" aria-hidden="true" />
+                </h2>
+                <ul>
+                  {channels.map((ch) => (
+                    <li key={ch.label} className="border-b border-line">
+                      <button
+                        type="button"
+                        onClick={ch.onClick}
+                        className="group w-full flex items-center justify-between gap-4 min-h-16 py-4 text-start"
+                      >
+                        <span className="min-w-0">
+                          <span className="block serif text-[1.375rem] leading-tight text-ink">
+                            {ch.label}
+                          </span>
+                          <span className="mt-1 block text-[13px] text-ink-muted truncate">
+                            {ch.value}
+                          </span>
+                        </span>
+                        <ArrowUpRight
+                          className="w-5 h-5 shrink-0 text-ink-muted group-hover:text-ink transition-colors rtl:-scale-x-100"
+                          strokeWidth={1.25}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {hours && (
+              <dl className="mt-8 flex items-baseline justify-between gap-6">
+                <dt className="meta text-ink-muted">{t("contact.hours")}</dt>
+                <dd className="text-[0.9375rem] text-ink tabular-nums">{hours}</dd>
+              </dl>
+            )}
+          </aside>
+        )}
       </section>
 
       <MoreLinks />

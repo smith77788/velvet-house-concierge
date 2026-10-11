@@ -1,0 +1,59 @@
+import { createServerFn } from "@tanstack/react-start";
+import { getRequestIP } from "@tanstack/react-start/server";
+import { z } from "zod";
+import { EVENT_KINDS, getAnalytics, recordEvent, type Analytics } from "@/server/analytics";
+import { requireAdmin } from "@/server/telegram-auth";
+
+// ---- public: anonymous product events (see src/server/analytics.ts) ----
+
+const WINDOW_MS = 10 * 60 * 1000;
+const MAX_PER_WINDOW = 120;
+const hits = new Map<string, { count: number; resetAt: number }>();
+
+function allowEvent(key: string, now = Date.now()): boolean {
+  if (hits.size > 10_000) {
+    for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+  }
+  const h = hits.get(key);
+  if (!h || h.resetAt <= now) {
+    hits.set(key, { count: 1, resetAt: now + WINDOW_MS });
+    return true;
+  }
+  return ++h.count <= MAX_PER_WINDOW;
+}
+
+const eventInput = z.object({
+  kind: z.enum(EVENT_KINDS),
+  visit: z.string().regex(/^[a-z0-9]{8,32}$/),
+  profileId: z.string().trim().max(64).nullish(),
+  citySlug: z.string().trim().max(64).nullish(),
+  source: z.enum(["web", "tg"]).catch("web"),
+});
+
+export const trackEvent = createServerFn({ method: "POST" })
+  .validator((d: unknown) => eventInput.parse(d))
+  .handler(async ({ data }): Promise<{ ok: boolean }> => {
+    // The IP is used only for this in-memory limit and never stored.
+    const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+    if (!allowEvent(ip)) return { ok: false };
+    try {
+      await recordEvent(data);
+      return { ok: true };
+    } catch (e) {
+      console.error("[analytics] recordEvent failed:", e);
+      return { ok: false };
+    }
+  });
+
+// ---- admin: the dashboard ----
+
+export const adminAnalytics = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z
+      .object({ initData: z.string(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]) })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<Analytics> => {
+    requireAdmin(data.initData);
+    return getAnalytics(data.days);
+  });

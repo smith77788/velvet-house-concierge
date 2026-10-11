@@ -301,6 +301,11 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
               : T.accessExpired
             : T.accessNone}
         </p>
+        {!memberActive && (
+          <Link to="/premium" className="btn-secondary btn-compact mt-4">
+            {T.access}
+          </Link>
+        )}
         {data.payments.length > 0 && (
           <div className="mt-4">
             <div className="text-[13px] text-ink-muted mb-2">{T.payments}</div>

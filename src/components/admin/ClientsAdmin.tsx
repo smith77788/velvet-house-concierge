@@ -1601,7 +1601,7 @@ function Timeline({ card }: { card: ClientCard }) {
     ...card.payments.map((p) => ({
       at: p.created_at,
       icon: "⭐",
-      text: `Оплата: ${p.stars} звёзд, ${p.days} дн. (${p.plan})${p.status !== "paid" ? ` · ${p.status === "refunded" ? "возврат" : p.status}` : ""}`,
+      text: `Оплата: ${p.stars} звёзд, ${p.days} дн. (${p.scope === "all" ? "все города" : p.scope})${p.status !== "paid" ? ` · ${p.status === "refunded" ? "возврат" : p.status}` : ""}`,
       who: null as string | null,
     })),
   ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());

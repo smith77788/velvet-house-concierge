@@ -14,7 +14,7 @@ describe.skipIf(!url)("client base on Postgres", () => {
     db = await import("./db");
     const s = db.sql();
     await s.unsafe(
-      "DROP TABLE IF EXISTS message_relay, client_messages, client_tasks, client_notes, client_events, crm_audit, leads, clients, photos, profiles, settings, club_payments, club_members CASCADE",
+      "DROP TABLE IF EXISTS message_relay, client_messages, client_tasks, client_notes, client_events, crm_audit, leads, clients, photos, profiles, settings, club_payments, club_access CASCADE",
     );
     crm = await import("./crm");
     dialogs = await import("./dialogs");
@@ -132,10 +132,10 @@ describe.skipIf(!url)("client base on Postgres", () => {
 
   it("reads payments when the paid catalogue tables exist", async () => {
     const s = db.sql();
-    await s`CREATE TABLE club_members (tg_user_id BIGINT PRIMARY KEY, tg_username TEXT, expires_at TIMESTAMPTZ NOT NULL)`;
-    await s`CREATE TABLE club_payments (id SERIAL, tg_user_id BIGINT, plan TEXT, days INT, stars INT, status TEXT, charge_id TEXT, created_at TIMESTAMPTZ DEFAULT now())`;
+    await s`CREATE TABLE club_access (tg_user_id BIGINT, scope TEXT, tg_username TEXT, expires_at TIMESTAMPTZ NOT NULL, PRIMARY KEY (tg_user_id, scope))`;
+    await s`CREATE TABLE club_payments (id SERIAL, tg_user_id BIGINT, plan TEXT, days INT, stars INT, status TEXT, charge_id TEXT, scope TEXT NOT NULL DEFAULT 'all', created_at TIMESTAMPTZ DEFAULT now())`;
     await s`INSERT INTO club_payments (tg_user_id, plan, days, stars, status, charge_id) VALUES (101, 'month', 30, 1500, 'paid', 'x')`;
-    await s`INSERT INTO club_members VALUES (101, 'ivan_test', now() + interval '10 days')`;
+    await s`INSERT INTO club_access VALUES (101, 'all', 'ivan_test', now() + interval '10 days'), (101, 'moscow', 'ivan_test', now() + interval '20 days')`;
     const { rows } = await crm.listClients({ paid: "member" });
     expect(rows).toHaveLength(1);
     expect(rows[0].stars_total).toBe(1500);
