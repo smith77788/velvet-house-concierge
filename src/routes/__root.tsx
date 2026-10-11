@@ -170,6 +170,11 @@ function RootShell({ children }: { children: React.ReactNode }) {
             BackButton/MainButton handlers registered by the page. */}
         <script src="https://telegram.org/js/telegram-web-app.js" />
         <HeadContent />
+        {/* Scroll reveals are server-rendered hidden (opacity 0) and faded in by
+            JS. Without JS they would stay invisible, so show them as-is. */}
+        <noscript>
+          <style>{`[style*="opacity:0"]{opacity:1!important;transform:none!important}`}</style>
+        </noscript>
       </head>
       <body className="bg-paper text-ink">
         {children}
