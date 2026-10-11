@@ -45,6 +45,8 @@ import { trackActivity } from "@/lib/activity";
 import { profileBusyDays } from "@/lib/calendar.server";
 import { formatDay, nextFreeDay, todayKey } from "@/lib/calendar";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
+import { publicTrustLabel } from "@/lib/trust-policy";
+import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
 
 const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
@@ -358,6 +360,11 @@ function ProfileDetail() {
                     <span className="text-ink-muted">{t("common.travels")}</span>
                   )}
                 </p>
+                {profile.trustStatus !== "unverified" && (
+                  <p className="mt-3 text-[12px] text-ink-muted">
+                    {publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
+                  </p>
+                )}
                 <div className="mt-5 flex items-center gap-3">
                   <FavoriteButton id={profile.id} />
                   <ShareButton id={profile.id} name={profile.name} />
@@ -475,6 +482,7 @@ function ProfileDetail() {
                     </span>
                   ) : null}
                 </div>
+                <AvailabilityWatch profileId={profile.id} selectedDay={date} />
               </Reveal>
 
               {profile.bio && (

@@ -1,4 +1,5 @@
 import { CITIES, type Availability } from "./cities";
+import type { TrustRole, TrustStatus } from "./trust-policy";
 
 // Client-facing profile shape. Data comes from the DB at runtime (mapped in
 // catalog.server.ts); when no DB is configured the placeholders below are used
@@ -23,6 +24,9 @@ export type ProfileRow = {
   gallery: string[];
   /** Closed catalogue (club members only). */
   closed?: boolean;
+  /** Conservative public trust state; never inferred from Telegram login alone. */
+  trustStatus: TrustStatus;
+  trustRole: TrustRole | null;
 };
 
 const mk = (
@@ -39,6 +43,8 @@ const mk = (
   top: false,
   heroImageUrl: null,
   gallery: [],
+  trustStatus: "unverified",
+  trustRole: null,
   ...p,
 });
 

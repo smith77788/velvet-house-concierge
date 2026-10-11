@@ -27,6 +27,7 @@ import {
   type ManualPaymentMethod,
 } from "@/server/club";
 import { mapProfile } from "./catalog.server";
+import { listPublicTrust } from "@/server/trust";
 import type { ProfileRow } from "./profiles";
 
 export type ClubState = {
@@ -188,7 +189,11 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
         if (!canView(grants, p.city_slug)) locked[p.city_slug] = (locked[p.city_slug] ?? 0) + 1;
       }
       const photos = open.length ? await listPhotosFor(open.map((p) => p.id)) : [];
-      return { profiles: open.map((p) => mapProfile(p, photos, signedUploadUrl)), locked };
+      const trust = await listPublicTrust(open.map((p) => p.id));
+      return {
+        profiles: open.map((p) => mapProfile(p, photos, signedUploadUrl, trust.get(p.id))),
+        locked,
+      };
     } catch (e) {
       console.error("[club] fetchClosedCatalog failed:", e);
       return empty;

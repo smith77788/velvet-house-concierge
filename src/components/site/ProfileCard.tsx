@@ -8,6 +8,7 @@ import { haptic } from "@/lib/telegram";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 import { Reveal } from "./Reveal";
 import { FavoriteButton } from "./ProfileActions";
+import { publicTrustLabel } from "@/lib/trust-policy";
 
 /* -------------------------------------------------------------------------- */
 /* Placeholder imagery                                                         */
@@ -185,6 +186,11 @@ export function ProfileCard({
                 <span className="max-sm:sr-only">{t("home.featured.eyebrow")}</span>
               </span>
             )
+          )}
+          {profile.trustStatus !== "unverified" && (
+            <span className="absolute bottom-5 start-5 z-[3] badge-gold bg-paper/90 text-ink border-transparent">
+              {publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
+            </span>
           )}
         </div>
 
