@@ -16,6 +16,7 @@ import { AgeGate } from "@/components/site/AgeGate";
 import { ArrowRight } from "lucide-react";
 import { I18nProvider, useTranslate } from "@/lib/i18n";
 import { initTelegram, tg } from "@/lib/telegram";
+import { catalogQuery } from "@/lib/useCatalog";
 import { BRAND, DEFAULT_LOCALE, LOCALE_REGISTRY, SITE_URL, absoluteUrl } from "@/lib/site";
 import { CITIES, COUNTRIES } from "@/lib/cities";
 
@@ -146,6 +147,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { type: "application/ld+json", children: ORG_JSONLD },
     ],
   }),
+  // Catalogue for every page's SSR; cached on the client by React Query.
+  loader: ({ context }) => context.queryClient.ensureQueryData(catalogQuery),
   shellComponent: RootShell,
   component: RootComponent,
   notFoundComponent: NotFoundComponent,

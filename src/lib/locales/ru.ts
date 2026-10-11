@@ -18,6 +18,7 @@ export const ru = {
   "cta.concierge": "Консьерж",
   "cta.allCatalog": "Весь каталог",
   "cta.back": "Назад",
+  "cta.askPrice": "Узнать стоимость",
   "cta.send": "Отправить запрос",
   "cta.reset": "Сбросить",
   "common.loading": "Загрузка…",
