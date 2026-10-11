@@ -1,4 +1,4 @@
-import { InlineKeyboard, type Bot } from "grammy";
+import { InlineKeyboard, type Api, type Bot, type Context } from "grammy";
 import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc, notifyAdmins } from "@/server/inquiry";
 import {
@@ -23,6 +23,10 @@ import {
   markRefunded,
   parsePayload,
   recordPayment,
+  revokeAccess,
+  listActiveGrants,
+  takeDueReminders,
+  type Reminder,
 } from "@/server/club";
 import { CITIES } from "@/lib/cities";
 import { recordBotError } from "./status";
@@ -121,7 +125,76 @@ async function statsText(): Promise<string> {
     "Цены, все города: /set club_price_month 1500 · /set club_price_year 12000",
     "Цены, один город: /set club_price_city_month 900 · /set club_price_city_year 7000",
     "Возврат: /refund &lt;код оплаты&gt;",
+    "Выдать доступ: /grant &lt;id&gt; &lt;дней&gt; [город|all] · закрыть: /revoke &lt;id&gt; [город|all]",
+    "Кто с доступом: /members",
   ].join("\n");
+}
+
+/** Parse "moscow", "Москва", "all", "все" into a scope; undefined when unknown. */
+function parseScopeArg(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const v = raw.trim().toLowerCase();
+  if (v === "all" || v === "все" || v === "всё") return ALL_CITIES;
+  const city = CITIES.find((c) => c.slug === v || c.ru.toLowerCase() === v);
+  return city?.slug;
+}
+
+/** The closed-catalogue offer, also used by the /start premium deep link. */
+export async function sendClubOffer(ctx: Context, webAppUrl: string): Promise<void> {
+  await ctx.reply(await clubText(ctx.from?.id), {
+    parse_mode: "HTML",
+    reply_markup: await clubKeyboard(webAppUrl),
+  });
+}
+
+function renewKeyboard(scope: string, webAppUrl: string, stillOpen: boolean): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  for (const p of CLUB_PLANS) kb.text(`Продлить · ${p.label}`, `club:buy:${p.id}:${scope}`).row();
+  if (scope !== ALL_CITIES) kb.text("Все города сразу", "club:home").row();
+  if (webAppUrl && stillOpen) kb.webApp("Открыть закрытый каталог", `${webAppUrl}/premium`);
+  return kb;
+}
+
+async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<void> {
+  // A user who also holds a longer grant that covers this scope needs no nudge.
+  const covered = (await getAccess(r.userId)).some(
+    (g) =>
+      (g.scope === ALL_CITIES || g.scope === r.scope) &&
+      new Date(g.expiresAt).getTime() > r.expiresAt.getTime() + 60_000,
+  );
+  if (covered) return;
+  const where = esc(scopeLabel(r.scope));
+  const text =
+    r.kind === "soon"
+      ? `⏳ Доступ к закрытому каталогу (${where}) заканчивается <b>${formatDate(r.expiresAt)}</b>.\n` +
+        "Продлите сейчас: новый срок добавится к текущему."
+      : `🔒 Доступ к закрытому каталогу (${where}) закончился.\n` +
+        "Продлите, чтобы снова видеть закрытые анкеты.";
+  await api.sendMessage(r.userId, text, {
+    parse_mode: "HTML",
+    reply_markup: renewKeyboard(r.scope, webAppUrl, r.kind === "soon"),
+  });
+}
+
+let reminderTimer: ReturnType<typeof setInterval> | null = null;
+
+/** Hourly sweep: "ends soon" three days ahead and "ended" once, with renew buttons. */
+export function startClubReminders(api: Api, webAppUrl: string): void {
+  if (reminderTimer || !dbAvailable()) return;
+  const sweep = async () => {
+    try {
+      for (const r of await takeDueReminders()) {
+        await sendReminder(api, r, webAppUrl).catch((e) =>
+          console.warn("[club] reminder not delivered:", (e as Error).message),
+        );
+      }
+    } catch (e) {
+      console.error("[club] reminder sweep failed:", e);
+    }
+  };
+  setTimeout(sweep, 60_000).unref?.();
+  reminderTimer = setInterval(sweep, 60 * 60_000);
+  reminderTimer.unref?.();
 }
 
 export function registerClub(bot: Bot, opts: ClubOptions): void {
@@ -129,9 +202,74 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     if (opts.isAdmin(ctx.from?.id)) {
       await ctx.reply(await statsText(), { parse_mode: "HTML" });
     }
-    await ctx.reply(await clubText(ctx.from?.id), {
+    await sendClubOffer(ctx, opts.webAppUrl);
+  });
+
+  startClubReminders(bot.api, opts.webAppUrl);
+
+  bot.command("grant", async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const [rawId, rawDays, rawScope] = (ctx.match?.toString() ?? "").trim().split(/\s+/);
+    const userId = Number(rawId);
+    const days = Number(rawDays);
+    const scope = rawScope ? parseScopeArg(rawScope) : ALL_CITIES;
+    if (
+      !Number.isSafeInteger(userId) ||
+      userId <= 0 ||
+      !Number.isInteger(days) ||
+      days < 1 ||
+      days > 3660 ||
+      !scope
+    ) {
+      return ctx.reply(
+        "Формат: /grant <id пользователя> <дней> [город|all], например /grant 123456 30 moscow",
+      );
+    }
+    const until = formatDate(await grantAccess(userId, scope, days));
+    const where = scopeLabel(scope);
+    await ctx.api
+      .sendMessage(
+        userId,
+        `✦ <b>Закрытый каталог RASPUTIN открыт</b> (${esc(where)}) до <b>${until}</b>.`,
+        {
+          parse_mode: "HTML",
+          reply_markup: opts.webAppUrl
+            ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
+            : undefined,
+        },
+      )
+      .catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
+    await ctx.reply(`✅ Доступ (${where}) для ${userId} до ${until}.`);
+  });
+
+  bot.command("revoke", async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const [rawId, rawScope] = (ctx.match?.toString() ?? "").trim().split(/\s+/);
+    const userId = Number(rawId);
+    const scope = rawScope ? parseScopeArg(rawScope) : undefined;
+    if (!Number.isSafeInteger(userId) || userId <= 0 || (rawScope && !scope)) {
+      return ctx.reply(
+        "Формат: /revoke <id пользователя> [город|all]. Без города закрывает весь доступ.",
+      );
+    }
+    const n = await revokeAccess(userId, scope);
+    await ctx.reply(n ? `Доступ закрыт (${n}).` : "Активного доступа не найдено.");
+  });
+
+  bot.command("members", async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const rows = await listActiveGrants(40);
+    if (!rows.length) return ctx.reply("Сейчас ни у кого нет доступа к закрытому каталогу.");
+    const lines = rows.map(
+      (r) =>
+        `${r.tg_username ? "@" + esc(r.tg_username) : ""} <code>${r.tg_user_id}</code> · ` +
+        `${esc(scopeLabel(r.scope))} · до ${formatDate(r.expires_at)}`,
+    );
+    await ctx.reply(["<b>С доступом (скоро заканчиваются сверху)</b>", ...lines].join("\n"), {
       parse_mode: "HTML",
-      reply_markup: await clubKeyboard(opts.webAppUrl),
     });
   });
 

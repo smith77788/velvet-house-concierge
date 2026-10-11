@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { Lock } from "lucide-react";
 import { AVAILABILITY_TONE, cityName as cityLabel, languageLabel } from "@/lib/cities";
 import type { ProfileRow } from "@/lib/profiles";
 import type { Availability } from "@/lib/cities";
@@ -188,6 +189,13 @@ export function ProfileCard({
         <div className="pt-3.5">
           <div className="flex items-baseline justify-between gap-3">
             <Heading className="serif text-[1.375rem] md:text-2xl leading-tight text-ink truncate transition-colors duration-700 group-hover:text-brand-2">
+              {profile.closed && (
+                <Lock
+                  className="inline w-3.5 h-3.5 me-1.5 text-brand align-[0.05em]"
+                  strokeWidth={1.5}
+                  aria-label={t("premium.badge")}
+                />
+              )}
               {profile.name}
               <span className="ms-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em]">
                 {profile.age}

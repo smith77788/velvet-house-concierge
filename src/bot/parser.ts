@@ -143,7 +143,7 @@ export function resolveCity(raw: string): string {
 
 function resolveAvailability(raw: string): Availability {
   const v = raw.trim().toLowerCase();
-  if (/огранич|limited|part/.test(v)) return "limited";
+  if (/огранич|запис|предзаказ|limited|appointment|part/.test(v)) return "limited";
   if (/занят|busy|unavail|нет/.test(v)) return "unavailable";
   return "available";
 }

@@ -166,6 +166,10 @@ describe("admin menu", () => {
     await press(`m:pf:${P1}`);
     expect(store.profiles[0].featured).toBe(true);
 
+    await press(`m:ps:limited:${P1}`);
+    expect(store.profiles[0].availability).toBe("limited");
+    expect(buttons(last("editMessageText").payload)).toContain("✓ 🟡 По записи");
+
     await press(`m:pd:${P1}`);
     expect(last("editMessageText").payload.text).toContain("Удалить анкету");
     expect(store.profiles.length).toBe(1);

@@ -37,7 +37,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "error.retry": "Try again",
 
   "avail.available": "Available",
-  "avail.limited": "Limited",
+  "avail.limited": "By appointment",
   "avail.unavailable": "Busy",
 
   "home.eyebrow": "Private · International · Discreet",
