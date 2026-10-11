@@ -8,7 +8,14 @@ import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { CITIES, cityName } from "@/lib/cities";
-import { haptic, isTelegram, tg, useBackButton, waitForInitData } from "@/lib/telegram";
+import {
+  getInitData,
+  haptic,
+  isTelegram,
+  tg,
+  useBackButton,
+  waitForInitData,
+} from "@/lib/telegram";
 import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import {
@@ -151,15 +158,24 @@ function PremiumPage() {
   const buy = async (plan: string) => {
     haptic.tap();
     setNotice(null);
-    const w = tg();
-    if (!w?.openInvoice) {
+    // Telegram may inject WebApp.initData a moment after the SDK object. Do
+    // not reject a valid Mini App launch before that handoff has completed.
+    const initialInitData = getInitData();
+    const initialWebApp = tg();
+    if (!initialWebApp?.openInvoice && !initialInitData) {
       if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
       return;
     }
     setBusy(plan);
     try {
+      const initData = initialInitData || (await waitForInitData(5000));
+      const w = tg();
+      if (!initData || !w?.openInvoice) {
+        if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+        return;
+      }
       const res = await createClubInvoice({
-        data: { initData: await waitForInitData(5000), plan, scope },
+        data: { initData, plan, scope },
       });
       if (!res.ok) {
         haptic.error();
