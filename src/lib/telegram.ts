@@ -280,6 +280,43 @@ export type InquiryPayload = {
   locale: string;
 };
 
+const TELEGRAM_SEND_DATA_LIMIT = 4096;
+
+function utf8Bytes(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+/** Serialize sendData without exceeding Telegram's byte (not character) cap. */
+export function serializeInquiry(payload: InquiryPayload): string | null {
+  const encode = (value: InquiryPayload) => JSON.stringify(value);
+  const fits = (value: InquiryPayload) => {
+    const json = encode(value);
+    return utf8Bytes(json) <= TELEGRAM_SEND_DATA_LIMIT ? json : null;
+  };
+
+  const full = fits(payload);
+  if (full) return full;
+
+  // Notes are the only large free-form field. Trim by Unicode code points so
+  // an emoji is never split in half, while retaining as much of the message
+  // as Telegram's 4096-byte limit allows.
+  const notes = Array.from(payload.notes ?? "");
+  let low = 0;
+  let high = notes.length;
+  let best: string | null = null;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate = fits({ ...payload, notes: notes.slice(0, mid).join("") });
+    if (candidate) {
+      best = candidate;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return best;
+}
+
 /**
  * Send an inquiry to the bot. Uses Telegram WebApp.sendData, which delivers a
  * service message to the bot and closes the Mini App. sendData only works when
@@ -290,10 +327,9 @@ export function sendInquiry(payload: InquiryPayload): boolean {
   const w = tg();
   if (!w || typeof w.sendData !== "function") return false;
   try {
-    const json = JSON.stringify(payload);
-    // sendData is capped at 4096 bytes; trim notes defensively.
-    const safe = json.length > 4096 ? JSON.stringify({ ...payload, notes: "" }) : json;
-    w.sendData(safe);
+    const json = serializeInquiry(payload);
+    if (!json) return false;
+    w.sendData(json);
     return true;
   } catch {
     return false;

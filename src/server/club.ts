@@ -411,6 +411,22 @@ export async function getClubStats(): Promise<ClubStats> {
 // ---- invoices ----
 
 /** A t.me/$… invoice link the Mini App opens with WebApp.openInvoice. */
+export function clubInvoicePayload(
+  plan: ClubPlan,
+  scope: AccessScope,
+  userId: number,
+  stars: number,
+) {
+  const title = invoiceTitle(plan, scope);
+  return {
+    title,
+    description: CLUB_DESCRIPTION,
+    payload: encodePayload(plan, scope, userId, stars),
+    currency: "XTR",
+    prices: [{ label: title, amount: stars }],
+  };
+}
+
 export async function createClubInvoiceLink(
   plan: ClubPlan,
   scope: AccessScope,
@@ -419,16 +435,11 @@ export async function createClubInvoiceLink(
 ): Promise<string> {
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) throw new Error("BOT_TOKEN is not set");
-  const title = invoiceTitle(plan, scope);
-  // Stars invoices take an empty provider token and the XTR currency.
-  return await new Api(token).createInvoiceLink(
-    title,
-    CLUB_DESCRIPTION,
-    encodePayload(plan, scope, userId, stars),
-    "",
-    "XTR",
-    [{ label: title, amount: stars }],
-  );
+  // For Telegram Stars Bot API 7.4+ requires provider_token to be omitted,
+  // rather than sent as an empty string. grammY's convenience overload always
+  // serializes the positional provider_token, so use the raw method here.
+  // This is the invoice path used by WebApp.openInvoice in the Mini App.
+  return await new Api(token).raw.createInvoiceLink(clubInvoicePayload(plan, scope, userId, stars));
 }
 
 export function describeGrants(grants: AccessGrant[]): string {

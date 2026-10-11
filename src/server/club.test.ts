@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CLUB_PLANS,
   canView,
+  clubInvoicePayload,
   encodePayload,
   extendExpiry,
   getPlan,
@@ -35,6 +36,18 @@ describe("club payload", () => {
     expect(parsePayload("club:month:all:1:0")).toBeNull();
     expect(parsePayload("inquiry")).toBeNull();
     expect(parsePayload(undefined)).toBeNull();
+  });
+});
+
+describe("club invoice links", () => {
+  it("omits provider_token for Telegram Stars invoices", () => {
+    const payload = clubInvoicePayload(month, "all", 123, 1500);
+    expect(payload).toMatchObject({
+      title: expect.any(String),
+      currency: "XTR",
+      prices: [{ label: expect.any(String), amount: 1500 }],
+    });
+    expect(payload).not.toHaveProperty("provider_token");
   });
 });
 

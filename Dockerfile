@@ -6,7 +6,7 @@ RUN npm install -g bun@1
 
 # Install dependencies (cached layer)
 COPY package.json bun.lock bunfig.toml ./
-RUN bun install --frozen-lockfile || bun install
+RUN bun install --frozen-lockfile
 
 # Build the app (client assets + Nitro node-server bundle in dist/)
 COPY . .

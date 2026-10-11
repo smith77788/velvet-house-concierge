@@ -50,6 +50,22 @@ describe("verifyInitDataDetailed", () => {
     });
   });
 
+  it("rejects payloads with a clock far in the future", () => {
+    const future = String(Math.floor(Date.now() / 1000) + 301);
+    expect(verifyInitDataDetailed(sign({ auth_date: future, user }))).toMatchObject({
+      ok: false,
+      reason: "expired",
+    });
+  });
+
+  it("rejects signed payloads with an invalid user id", () => {
+    const invalidUser = JSON.stringify({ id: 0, first_name: "Ann" });
+    expect(verifyInitDataDetailed(sign({ auth_date: now(), user: invalidUser }))).toMatchObject({
+      ok: false,
+      reason: "no_init_data",
+    });
+  });
+
   it("rejects signed data without auth_date", () => {
     expect(verifyInitDataDetailed(sign({ user }))).toMatchObject({ ok: false, reason: "expired" });
   });

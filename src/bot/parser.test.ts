@@ -85,6 +85,41 @@ describe("parseProfileCaption", () => {
     expect(warnings.length).toBeGreaterThan(0);
     expect(profile.shortIntro).toBe("Сопровождение в Казани.");
   });
+
+  test.each([
+    ["Возраст — 24 y\nГород - Dubai", 24, "dubai"],
+    ["Age | 25 years old\nLocation: Saint Petersburg", 25, "saint-petersburg"],
+    ["Алина 26 yo\n📍 DXB", 26, "dubai"],
+    ["Имя = Sofia\nВозраст: 23 г.\nГде: Санкт-Петербург", 23, "saint-petersburg"],
+  ])("normalizes alternate age/city notation: %s", (caption, age, city) => {
+    const { profile, errors } = parse(caption);
+    expect(errors.filter((error) => error.includes("возраст"))).toEqual([]);
+    expect(profile.age).toBe(age);
+    expect(profile.citySlug).toBe(city);
+  });
+
+  test("normalizes compact languages and measurements", () => {
+    const { profile, errors } = parse(
+      [
+        "Name: Alina",
+        "Age: 24 yo",
+        "City: Abu Dhabi",
+        "Height — 1.75 m",
+        "Languages | RU + EN + FR",
+      ].join("\n"),
+    );
+    expect(errors).toEqual([]);
+    expect(profile.citySlug).toBe("abu-dhabi");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Русский", "Английский", "Французский"]);
+  });
+
+  test("keeps languages when they share a line with height", () => {
+    const { profile } = parse("Алина, 24 yo\nРост 175 · English + French\nМосква");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Английский", "Французский"]);
+    expect(profile.citySlug).toBe("moscow");
+  });
 });
 
 describe("free-form edge cases", () => {

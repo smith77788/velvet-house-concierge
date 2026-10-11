@@ -36,15 +36,26 @@ const KEY_ALIASES: Record<string, string> = {
   возраст: "age",
   age: "age",
   лет: "age",
+  "сколько лет": "age",
   город: "city",
   city: "city",
   локация: "city",
   location: "city",
+  "место": "city",
+  где: "city",
+  "база": "city",
+  based: "city",
+  "based in": "city",
   рост: "height",
   height: "height",
+  "рост см": "height",
+  "height cm": "height",
   языки: "languages",
   язык: "languages",
   languages: "languages",
+  language: "languages",
+  spoken: "languages",
+  "spoken languages": "languages",
   "знание языков": "languages",
   интересы: "interests",
   хобби: "interests",
@@ -55,9 +66,13 @@ const KEY_ALIASES: Record<string, string> = {
   availability: "availability",
   поездки: "travel",
   travel: "travel",
+  traveling: "travel",
   путешествия: "travel",
   выезд: "travel",
+  выезды: "travel",
   топ: "featured",
+  top: "featured",
+  vip: "featured",
   featured: "featured",
   избранное: "featured",
   тег: "intro",
@@ -86,6 +101,12 @@ const KEY_ALIASES: Record<string, string> = {
   telegram: "_skip",
   price: "_skip",
   contact: "_skip",
+  contacts: "_skip",
+  "параметры тела": "_skip",
+  body: "_skip",
+  bust: "_skip",
+  weight: "_skip",
+  bwh: "_skip",
 };
 
 // Lowercase aliases → city slug. Checked as whole words.
@@ -93,10 +114,13 @@ const CITY_ALIASES: [RegExp, string][] = [
   ...CITIES.flatMap((c): [RegExp, string][] => [
     [wordRe(c.ru), c.slug],
     [wordRe(c.en), c.slug],
+    [wordRe(c.ar), c.slug],
   ]),
   [wordRe("мск"), "moscow"],
   [wordRe("москве"), "moscow"],
+  [wordRe("moscow city"), "moscow"],
   [wordRe("спб"), "saint-petersburg"],
+  [wordRe("с-пб"), "saint-petersburg"],
   [wordRe("питер"), "saint-petersburg"],
   [wordRe("петербург"), "saint-petersburg"],
   [wordRe("санкт петербург"), "saint-petersburg"],
@@ -104,11 +128,17 @@ const CITY_ALIASES: [RegExp, string][] = [
   [wordRe("екб"), "ekaterinburg"],
   [wordRe("екатеринбурге"), "ekaterinburg"],
   [wordRe("yekaterinburg"), "ekaterinburg"],
+  [wordRe("екатеринбург"), "ekaterinburg"],
+  [wordRe("кзн"), "kazan"],
   [wordRe("казани"), "kazan"],
+  [wordRe("новосиб"), "novosibirsk"],
   [wordRe("нск"), "novosibirsk"],
   [wordRe("новосибирске"), "novosibirsk"],
+  [wordRe("сочи"), "sochi"],
+  [wordRe("dxb"), "dubai"],
   [wordRe("дубаи"), "dubai"],
   [wordRe("дубае"), "dubai"],
+  [wordRe("abudhabi"), "abu-dhabi"],
   [wordRe("абу даби"), "abu-dhabi"],
 ];
 
@@ -122,17 +152,17 @@ function wordRe(word: string): RegExp {
 
 // Language stems → canonical name.
 const LANGUAGE_STEMS: [RegExp, (typeof LANGUAGES)[number]][] = [
-  [/(?<!\p{L})(русск|russian|рус(?!\p{L}))/iu, "Русский"],
-  [/(?<!\p{L})(английск|english|англ(?!\p{L})|eng(?!\p{L}))/iu, "Английский"],
-  [/(?<!\p{L})(арабск|arabic)/iu, "Арабский"],
-  [/(?<!\p{L})(французск|french|франц(?!\p{L}))/iu, "Французский"],
-  [/(?<!\p{L})(итальянск|italian)/iu, "Итальянский"],
-  [/(?<!\p{L})(испанск|spanish)/iu, "Испанский"],
-  [/(?<!\p{L})(немецк|german|deutsch)/iu, "Немецкий"],
+  [/(?<!\p{L})(русск|russian|рус(?!\p{L})|ru(?!\p{L}))/iu, "Русский"],
+  [/(?<!\p{L})(английск|english|англ(?!\p{L})|eng(?!\p{L})|en(?!\p{L}))/iu, "Английский"],
+  [/(?<!\p{L})(арабск|arabic|араб(?!\p{L})|ar(?!\p{L}))/iu, "Арабский"],
+  [/(?<!\p{L})(французск|french|франц(?!\p{L})|fr(?!\p{L}))/iu, "Французский"],
+  [/(?<!\p{L})(итальянск|italian|итал(?!\p{L})|it(?!\p{L}))/iu, "Итальянский"],
+  [/(?<!\p{L})(испанск|spanish|исп(?!\p{L})|es(?!\p{L}))/iu, "Испанский"],
+  [/(?<!\p{L})(немецк|german|deutsch|нем(?!\p{L})|de(?!\p{L}))/iu, "Немецкий"],
 ];
 
 const FALSE_RE = /^(нет|no|false|0|не(?!\p{L})|без(?!\p{L})|невозможн)/iu;
-const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возможен)$/i;
+const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возможен|available|open|vip|top)$/i;
 
 export function resolveCity(raw: string): string {
   const v = raw.trim();
@@ -150,7 +180,7 @@ function resolveAvailability(raw: string): Availability {
 
 export function splitList(raw: string): string[] {
   return raw
-    .split(/[,;/·|•]+|\s+и\s+/)
+    .split(/[,;/·|•+&]+|\s+(?:и|and)\s+/i)
     .map((x) => x.trim())
     .filter(Boolean);
 }
@@ -183,10 +213,69 @@ const PARAMS_RE =
 const CONTACT_RE =
   /(^|\s)(связь|контакт|запись|пиши(те)?|звони(те)?|бронь|бронирование|whatsapp|telegram|viber|тел\.?)(\s|$|:)/i;
 
-const NAME_AGE_RE =
-  /^([A-ZА-ЯЁ][a-zа-яё]+(?:[- ][A-ZА-ЯЁ][a-zа-яё]+)?)\s*[,|–—-]?\s*(\d{2})(?:\s*(?:года|год|лет|y\.?o\.?|years?))?(?![\p{L}\d])/u;
-const AGE_RE = /(?<!\d)(\d{2})\s*(?:года|год|лет|y\.?o\.?|years?\s*old)/iu;
-const HEIGHT_RE = /рост[:\s-]*(\d{3})|(?<!\d)(1[4-9]\d)\s*см/iu;
+const AGE_MARKER = String.raw`(?:лет(?:него|няя|ний)?|год(?:а|ы)?|л\.?|г\.?|y(?:\s*[./]?\s*o\.?)?|years?(?:\s*[- ]?\s*old)?|yrs?)`;
+const NAME_AGE_RE = new RegExp(
+  String.raw`^([\p{L}][\p{L}'’]*(?:[\s-]+[\p{L}][\p{L}'’]*){0,2})\s*[,|–—-]?\s*(\d{2})(?:\s*[-–—]?\s*${AGE_MARKER})?(?![\p{L}\d])`,
+  "iu",
+);
+const AGE_RE = new RegExp(String.raw`(?<!\d)(\d{2})\s*[-–—]?\s*${AGE_MARKER}(?![\p{L}\d])`, "iu");
+const HEIGHT_RE =
+  /(?:рост\s*[:=–—-]?\s*(\d{2,3}(?:[.,]\d{1,2})?)\s*(см|cm|м|m)?|(?<!\d)((?:1[4-9]\d|200))\s*(см|cm)|(?<!\d)(1[.,]\d{2})\s*(м|m))/iu;
+
+function normalizeLabel(raw: string): string {
+  return stripEmoji(raw)
+    .toLocaleLowerCase("ru")
+    .replace(/ё/g, "е")
+    .replace(/[()[\]{}]/g, " ")
+    .replace(/[_.]/g, " ")
+    .replace(/[\s_-]+/g, " ")
+    .trim();
+}
+
+function keyForLabel(raw: string): string | undefined {
+  const label = normalizeLabel(raw);
+  return KEY_ALIASES[label];
+}
+
+function parseFieldLine(line: string): { key: string; value: string } | null {
+  // Accept the common forms `Age: 24`, `Age — 24`, `Age = 24`, `Age | 24`
+  // and the compact `Age 24`. The key is still checked against the allow-list,
+  // so ordinary prose is never swallowed as a field by accident.
+  const match = line.match(
+    /^([\p{L}\d][\p{L}\d _./()&+-]{1,48}?)\s*(?::|：|=|\||[-–—])\s*(.+)$/u,
+  );
+  const compact = match ?? line.match(/^([\p{L}][\p{L} ]{1,32}?)\s+(.+)$/u);
+  if (!compact) return null;
+  const key = keyForLabel(compact[1]);
+  return key ? { key, value: compact[2].trim() } : null;
+}
+
+function ageFromValue(raw: string): string {
+  return raw.match(/(?<!\d)(\d{2})(?!\d)/)?.[1] ?? "";
+}
+
+function heightFromMatch(match: RegExpMatchArray): string {
+  const raw = match[1] ?? match[3] ?? match[5] ?? "";
+  const unit = (match[2] ?? match[4] ?? match[6] ?? "").toLowerCase();
+  if (!raw) return "";
+  const value = Number(raw.replace(",", "."));
+  if (!Number.isFinite(value)) return "";
+  return unit === "м" || unit === "m" || value < 10 ? String(Math.round(value * 100)) : String(Math.round(value));
+}
+
+function heightFromValue(raw: string): string {
+  const match = raw.match(HEIGHT_RE);
+  if (match) return heightFromMatch(match);
+  const bare = raw.match(/(?<!\d)(\d{2,3})(?!\d)/)?.[1] ?? "";
+  return bare;
+}
+
+function heightTail(raw: string): string {
+  return raw
+    .replace(/^\s*\d{1,3}(?:[.,]\d{1,2})?\s*(?:см|cm|м|m)?(?=$|[\s,;·|•])/iu, "")
+    .replace(/^[\s,;·|•]+/, "")
+    .trim();
+}
 
 export function parseProfileCaption(caption: string): ParsedProfile {
   const fields: Record<string, string> = {};
@@ -217,16 +306,21 @@ export function parseProfileCaption(caption: string): ParsedProfile {
       continue;
     }
 
-    const m = line.match(/^([\p{L} _]{2,24}?)\s*[:：]\s*(.*)$/u);
-    const key = m ? KEY_ALIASES[m[1].trim().toLowerCase()] : undefined;
-    if (m && key) {
-      const value = m[2].trim();
+    const labelled = parseFieldLine(line);
+    if (labelled) {
+      const { key } = labelled;
+      const value = labelled.value.trim();
       if (key === "_skip") continue;
       if (key === "bio") {
         bioLines = value ? [value] : [];
         continue;
       }
-      fields[key] = value;
+      if (key === "age") fields[key] = ageFromValue(value) || value;
+      else if (key === "height") {
+        fields[key] = heightFromValue(value);
+        const tail = heightTail(value);
+        if (!fields.languages && detectLanguages(tail).length) fields.languages = tail;
+      } else fields[key] = value;
       continue;
     }
     // A 📍 pin marks the location line, even for a city we do not serve.
@@ -269,7 +363,7 @@ export function parseProfileCaption(caption: string): ParsedProfile {
     }
     const h = rest.match(HEIGHT_RE);
     if (h) {
-      fields.height ||= h[1] ?? h[2];
+      fields.height ||= heightFromMatch(h);
       rest = rest.replace(h[0], " ");
     }
     const citySlug = resolveCity(rest);
