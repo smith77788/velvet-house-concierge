@@ -88,6 +88,13 @@ const QUICK: { key: string; label: string; filter: Partial<CrmFilter> }[] = [
   { key: "cold", label: "Холодные", filter: { temperature: "cold" } },
 ];
 
+// Filters behind the overview tiles that have no chip of their own: a tile
+// opens exactly the clients its number counts.
+const TILE_ONLY: { key: string; filter: Partial<CrmFilter> }[] = [
+  { key: "week", filter: { createdDays: 7, sort: "created" } },
+  { key: "active30", filter: { activeDays: 30 } },
+];
+
 const SORTS: { value: NonNullable<CrmFilter["sort"]>; label: string }[] = [
   { value: "activity", label: "По активности" },
   { value: "messages", label: "По сообщениям" },
@@ -171,7 +178,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
   const dq = useDebounced(q);
 
   const filter: CrmFilter = useMemo(() => {
-    const base = QUICK.find((x) => x.key === quick)?.filter ?? {};
+    const base = [...QUICK, ...TILE_ONLY].find((x) => x.key === quick)?.filter ?? {};
     return {
       sort,
       ...base,
@@ -213,8 +220,8 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
           { label: "Клиентов", value: ov?.total, key: "all" },
           { label: "Непрочитано", value: ov?.unreadClients, key: "unread", accent: true },
           { label: "Открытые заявки", value: ov?.withOpenLeads, key: "open", accent: true },
-          { label: "Новых за неделю", value: ov?.newWeek, key: "new" },
-          { label: "Активны 30 дн", value: ov?.activeMonth, key: "all" },
+          { label: "Новых за неделю", value: ov?.newWeek, key: "week" },
+          { label: "Активны 30 дн", value: ov?.activeMonth, key: "active30" },
         ].map((c) => (
           <button
             key={c.label}
@@ -773,6 +780,13 @@ const AUDIT_LABEL: Record<string, string> = {
 function AuditPanel({ retentionDays }: { retentionDays: number }) {
   const qc = useQueryClient();
   const [days, setDays] = useState(String(retentionDays || ""));
+  // The overview may arrive after the panel opened: show the saved value
+  // instead of an empty field that would reset the period to "forever".
+  const [synced, setSynced] = useState(retentionDays);
+  if (synced !== retentionDays) {
+    setSynced(retentionDays);
+    setDays(String(retentionDays || ""));
+  }
   const log = useQuery({
     queryKey: ["crm-audit"],
     queryFn: () => crmAudit({ data: { initData: initData() } }),
@@ -962,7 +976,7 @@ function Overview({
 }) {
   const c = card.client;
   const [edit, setEdit] = useState(false);
-  const [form, setForm] = useState(() => ({
+  const fromClient = () => ({
     display_name: c.display_name,
     tg_username: c.tg_username ?? "",
     phones: c.phones.join(", "),
@@ -973,7 +987,8 @@ function Overview({
     source: c.source,
     preferred_contact: c.preferred_contact,
     about: c.about,
-  }));
+  });
+  const [form, setForm] = useState(fromClient);
   const list = (v: string) =>
     v
       .split(/[,;\n]/)
@@ -1145,7 +1160,14 @@ function Overview({
 
       <div className="grid grid-cols-2 gap-1.5">
         {!edit ? (
-          <button className={BTN} onClick={() => setEdit(true)}>
+          <button
+            className={BTN}
+            onClick={() => {
+              // Start from the card as it is now (it refreshes while open).
+              setForm(fromClient());
+              setEdit(true);
+            }}
+          >
             Изменить данные
           </button>
         ) : (
@@ -1267,7 +1289,9 @@ function Tasks({ card, onChanged }: { card: ClientCard; onChanged: () => void })
               </div>
             </div>
             <button
-              onClick={() => del.mutate(t.id)}
+              onClick={() => {
+                if (confirm("Удалить задачу?")) del.mutate(t.id);
+              }}
               className="text-ivory/30 p-0.5"
               aria-label="Удалить задачу"
             >

@@ -674,6 +674,8 @@ export type ClientFilter = {
   activeDays?: number;
   /** Not active for at least N days. */
   silentDays?: number;
+  /** Card created within the last N days. */
+  createdDays?: number;
   sort?: ClientSort;
   limit?: number;
   offset?: number;
@@ -711,7 +713,12 @@ async function selectClients(
   }
   if (f.status) conds.push(s`c.status = ${f.status}`);
   if (f.unread) conds.push(s`COALESCE(mm.unread, 0) > 0`);
-  if (f.tasksDue) conds.push(s`tk.next_due < now() + interval '1 day'`);
+  // "Due today": up to the end of the current day on the agency's calendar,
+  // not "within the next 24 hours" (which would pull in tomorrow's tasks).
+  if (f.tasksDue)
+    conds.push(
+      s`tk.next_due < (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + interval '1 day') AT TIME ZONE 'Europe/Moscow'`,
+    );
   if (f.temperature === "hot")
     conds.push(
       s`(COALESCE(l.open, 0) > 0 OR COALESCE(mm.unread, 0) > 0 OR c.last_seen_at > now() - interval '3 days')`,
@@ -734,6 +741,8 @@ async function selectClients(
   if (f.paid === "member" && club) conds.push(s`m.expires_at > now()`);
   if (f.activeDays && f.activeDays > 0)
     conds.push(s`c.last_seen_at > now() - make_interval(days => ${f.activeDays}::int)`);
+  if (f.createdDays && f.createdDays > 0)
+    conds.push(s`c.created_at > now() - make_interval(days => ${f.createdDays}::int)`);
   if (f.silentDays && f.silentDays > 0)
     conds.push(s`c.last_seen_at < now() - make_interval(days => ${f.silentDays}::int)`);
   const where = conds.reduce((acc, c) => s`${acc} AND ${c}`);
