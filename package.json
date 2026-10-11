@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "start": "node dist/server/index.mjs",
     "lint": "eslint .",
+    "test": "bun test tests",
     "format": "prettier --write ."
   },
   "engines": {

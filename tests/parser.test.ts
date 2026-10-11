@@ -1,0 +1,97 @@
+import { describe, expect, test } from "bun:test";
+import { parseProfileCaption } from "@/bot/parser";
+import { normalizeProfile } from "@/lib/profile-format";
+
+const parse = (s: string) => normalizeProfile(parseProfileCaption(s));
+
+describe("parseProfileCaption", () => {
+  test("field template", () => {
+    const { profile, errors } = parse(
+      [
+        "Имя: алиса",
+        "Возраст: 24",
+        "Город: Москва",
+        "Рост: 175",
+        "Языки: английский, Русский",
+        "Интересы: искусство, гастрономия",
+        "Статус: свободна",
+        "Поездки: да",
+        "Описание: Люблю театр.",
+        "И долгие прогулки.",
+      ].join("\n"),
+    );
+    expect(errors).toEqual([]);
+    expect(profile.name).toBe("Алиса");
+    expect(profile.age).toBe(24);
+    expect(profile.citySlug).toBe("moscow");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Русский", "Английский"]);
+    expect(profile.interests).toEqual(["Искусство", "Гастрономия"]);
+    expect(profile.bio).toBe("Люблю театр. И долгие прогулки.");
+    expect(profile.travelAvailable).toBe(true);
+  });
+
+  test("free-form channel post with emoji, contacts and prices", () => {
+    const { profile, errors } = parse(
+      [
+        "🔥 Алина, 23 года",
+        "📍 Мск, центр",
+        "Рост 168, вес 50, грудь 2",
+        "Говорю на английском и французском",
+        "",
+        "Обожаю живую музыку и хорошие рестораны 🍷. Легко поддержу беседу.",
+        "",
+        "💰 1 час — 20 000₽",
+        "Связь: @velvet_manager",
+        "#москва #новинка",
+      ].join("\n"),
+    );
+    expect(errors).toEqual([]);
+    expect(profile.name).toBe("Алина");
+    expect(profile.age).toBe(23);
+    expect(profile.citySlug).toBe("moscow");
+    expect(profile.heightCm).toBe(168);
+    expect(profile.languages).toEqual(["Английский", "Французский"]);
+    expect(profile.bio).toBe("Обожаю живую музыку и хорошие рестораны. Легко поддержу беседу.");
+    expect(profile.bio).not.toMatch(/@|₽|вес/);
+    expect(profile.shortIntro).toBe("Обожаю живую музыку и хорошие рестораны.");
+  });
+
+  test("city from hashtag, name alone on first line", () => {
+    const { profile } = parse("Виктория\n26 лет, 170 см\nЭлегантная и спокойная.\n#дубай");
+    expect(profile.name).toBe("Виктория");
+    expect(profile.age).toBe(26);
+    expect(profile.heightCm).toBe(170);
+    expect(profile.citySlug).toBe("dubai");
+    expect(profile.bio).toBe("Элегантная и спокойная.");
+  });
+
+  test("Питер and no travel", () => {
+    const { profile } = parse("София 22\nПитер\nБез выездов\nСтудентка, люблю балет");
+    expect(profile.citySlug).toBe("saint-petersburg");
+    expect(profile.travelAvailable).toBe(false);
+    expect(profile.bio).toBe("Студентка, люблю балет");
+  });
+
+  test("under 18 and unknown city are blocking errors", () => {
+    const { errors } = parse("Имя: Катя\nВозраст: 17\nГород: Тверь");
+    expect(errors.some((e) => e.includes("младше 18"))).toBe(true);
+    expect(errors.some((e) => e.includes("город"))).toBe(true);
+  });
+
+  test("defaults: language and generated intro", () => {
+    const { profile, warnings } = parse("Ева, 25\nКазань");
+    expect(profile.languages).toEqual(["Русский"]);
+    expect(warnings.length).toBeGreaterThan(0);
+    expect(profile.shortIntro).toBe("Сопровождение в Казани.");
+  });
+});
+
+describe("free-form edge cases", () => {
+  test("pin marks an unknown city; contact tail is cut, text kept", () => {
+    const parsed = parseProfileCaption("🔥 Алина, 23\n📍 Тверь\nОбожаю музыку. Связь @m");
+    expect(parsed.cityRaw).toBe("Тверь");
+    expect(parsed.citySlug).toBe("");
+    expect(parsed.bio).toBe("Обожаю музыку.");
+  });
+});

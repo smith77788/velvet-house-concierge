@@ -1,12 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
-import type { Message } from "grammy/types";
-import { parseProfileCaption, type ParsedProfile } from "./parser";
+import { registerProfileIntake } from "./intake";
 import { adminIds } from "@/server/telegram-auth";
 import {
   dbAvailable,
-  insertProfile,
-  addPhoto,
   listProfiles,
   deleteProfile,
   updateProfile,
@@ -14,8 +11,6 @@ import {
   getSettings,
   insertLead,
 } from "@/server/db";
-import { savePhoto } from "@/server/uploads";
-import { CITIES } from "@/lib/cities";
 import { getBotStatus, markStatus, recordBotError } from "./status";
 
 let started = false;
@@ -71,146 +66,9 @@ async function replyWithWebAppFallback(
 const NON_ADMIN_HINT =
   "Здравствуйте! Чтобы открыть Velvet House, отправьте /start и нажмите кнопку приложения.";
 
-function previewText(p: ParsedProfile, photos: number, missing: string[]): string {
-  const city = CITIES.find((c) => c.slug === p.citySlug);
-  const lines = [
-    "🔍 <b>Предпросмотр анкеты</b> (БД не подключена — не сохранено)",
-    "",
-    `Имя: <b>${p.name || "—"}</b>`,
-    `Возраст: ${p.age || "—"}`,
-    `Город: ${city ? city.ru : p.cityRaw || "—"}`,
-    p.heightCm ? `Рост: ${p.heightCm}` : null,
-    `Языки: ${p.languages.join(", ") || "—"}`,
-    `Интересы: ${p.interests.join(", ") || "—"}`,
-    `Статус: ${p.availability}`,
-    `Поездки: ${p.travelAvailable ? "да" : "нет"}`,
-    p.featured ? "⭐ Featured" : null,
-    `Фото: ${photos}`,
-    p.bio ? `\nОписание:\n${p.bio}` : null,
-  ].filter(Boolean);
-  if (missing.length) lines.push("", `⚠️ Не хватает: ${missing.join(", ")}`);
-  lines.push("", "Подключите DATABASE_URL, чтобы анкеты сохранялись.");
-  return lines.join("\n");
-}
-
 function esc(s = ""): string {
   return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
-
-async function downloadPhoto(fileId: string): Promise<Buffer | null> {
-  const token = process.env.BOT_TOKEN;
-  if (!token || !bot) return null;
-  try {
-    const file = await bot.api.getFile(fileId);
-    if (!file.file_path) return null;
-    const res = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
-    if (!res.ok) return null;
-    return Buffer.from(await res.arrayBuffer());
-  } catch (e) {
-    console.error("downloadPhoto failed:", e);
-    return null;
-  }
-}
-
-function largestPhotoId(msg: Message): string | null {
-  const photos = msg.photo;
-  if (photos && photos.length) return photos[photos.length - 1].file_id;
-  return null;
-}
-
-// Handle one logical post (single message or a collected media group).
-async function handleProfilePost(ctx: any, messages: Message[]) {
-  const caption =
-    messages.map((m) => m.caption ?? m.text ?? "").find((c) => c && c.trim().length > 0) || "";
-  const photoIds = messages.map(largestPhotoId).filter((x): x is string => !!x);
-
-  if (!caption && photoIds.length === 0) return;
-
-  const { data, missing } = parseProfileCaption(caption);
-
-  if (!dbAvailable()) {
-    await ctx.reply(previewText(data, photoIds.length, missing), { parse_mode: "HTML" });
-    return;
-  }
-
-  const settings = await getSettings();
-
-  // Optional: accept profile posts only when forwarded from the configured channel.
-  const src = (settings.source_channel || "").trim().replace(/^@/, "").toLowerCase();
-  if (src) {
-    const origin = (messages[0] as any).forward_origin;
-    const chat = origin?.chat;
-    const candidates = [
-      chat?.username?.toLowerCase(),
-      String(chat?.id ?? ""),
-      chat?.title?.toLowerCase(),
-    ].filter(Boolean);
-    if (!candidates.includes(src)) {
-      await ctx.reply(
-        `Принимаю анкеты только пересылкой из канала @${esc(src)}. Перешлите пост оттуда.`,
-        { parse_mode: "HTML" },
-      );
-      return;
-    }
-  }
-
-  const status: "draft" | "published" = settings.auto_publish === "0" ? "draft" : "published";
-
-  if (missing.length) {
-    await ctx.reply(
-      `⚠️ Не хватает полей: <b>${esc(missing.join(", "))}</b>.\n` +
-        "Добавьте их в подпись и перешлите пост снова.\n\n" +
-        "Шаблон:\nИмя: …\nВозраст: …\nГород: …\nЯзыки: …\nИнтересы: …\nОписание: …",
-      { parse_mode: "HTML" },
-    );
-    return;
-  }
-
-  try {
-    const id = await insertProfile({
-      name: data.name,
-      age: data.age,
-      city_slug: data.citySlug,
-      languages: data.languages,
-      interests: data.interests,
-      short_intro: data.shortIntro,
-      bio: data.bio,
-      height_cm: data.heightCm,
-      availability: data.availability,
-      travel_available: data.travelAvailable,
-      featured: data.featured,
-      status,
-      source_message_id: messages[0]?.message_id ?? null,
-    });
-
-    let saved = 0;
-    for (let i = 0; i < photoIds.length; i++) {
-      const buf = await downloadPhoto(photoIds[i]);
-      if (!buf) continue;
-      const name = await savePhoto(buf, ".jpg");
-      await addPhoto(id, name, i);
-      saved++;
-    }
-
-    const kb = new InlineKeyboard();
-    if (WEBAPP_URL) kb.webApp("Открыть в приложении", `${WEBAPP_URL}/profiles/${id}`);
-    await replyWithWebAppFallback(
-      ctx,
-      `✅ Анкета сохранена: <b>${esc(data.name)}</b> (${data.age}), фото: ${saved}.\n` +
-        `Статус: ${status === "published" ? "опубликована" : "черновик — /show " + id.slice(0, 8)}\n` +
-        `ID: <code>${id}</code>\n` +
-        `Команды: /list · /hide ${id.slice(0, 8)} · /feature ${id.slice(0, 8)} · /delete ${id.slice(0, 8)}`,
-      { parse_mode: "HTML", reply_markup: kb.inline_keyboard.length ? kb : undefined },
-    );
-  } catch (e) {
-    console.error("save profile failed:", e);
-    await ctx.reply("❌ Не удалось сохранить анкету. Проверьте DATABASE_URL и логи.");
-  }
-}
-
-// ---- media group buffering ----
-type Bucket = { messages: Message[]; timer: ReturnType<typeof setTimeout>; ctx: any };
-const groups = new Map<string, Bucket>();
 
 async function resolveByShortId(short: string) {
   const all = await listProfiles();
@@ -251,7 +109,7 @@ export function startBot(): void {
       "",
       WEBAPP_URL ? "Откройте приложение кнопкой ниже." : "Приложение подключается…",
       isAdmin(ctx.from?.id)
-        ? "\n<b>Админ:</b> перешлите пост-анкету из канала (фото + подпись по шаблону), чтобы добавить анкету. /admin — админ-панель, /help — команды."
+        ? "\n<b>Админ:</b> перешлите пост-анкету из канала (текст, фото или альбом) — бот покажет карточку для проверки перед публикацией. /admin — админ-панель, /help — команды."
         : "",
     ]
       .filter(Boolean)
@@ -298,9 +156,13 @@ export function startBot(): void {
     await ctx.reply(
       [
         "<b>Команды администратора</b>",
-        "Переслать/отправить пост (фото + подпись по шаблону) — добавить анкету.",
+        "<b>Добавить анкету</b>: перешлите пост из канала целиком (текст, фото или альбом).",
+        "Бот сам разберёт имя, возраст, город, рост, языки и описание, уберёт эмодзи,",
+        "контакты и цены и покажет карточку. Дальше: ✅ Опубликовать, 📝 В черновики,",
+        "✏️ Изменить (любое поле) или ❌ Отмена. Повторная пересылка того же поста",
+        "обновляет анкету, а не создаёт дубль. Младше 18 лет — публикация запрещена.",
         "",
-        "Шаблон подписи:",
+        "Шаблон необязателен, но разбирается точнее:",
         "<code>Имя: Алиса",
         "Возраст: 24",
         "Город: Москва",
@@ -309,7 +171,6 @@ export function startBot(): void {
         "Интересы: Искусство, Гастрономия",
         "Статус: свободна",
         "Поездки: да",
-        "Featured: нет",
         "Описание: текст…</code>",
         "",
         "/admin — открыть админ-панель (кнопка Mini App)",
@@ -320,6 +181,7 @@ export function startBot(): void {
         "/settings — контакты, /set &lt;ключ&gt; &lt;значение&gt;",
         "(ключи: telegram, whatsapp, email, phone, hours)",
         "/status — состояние бота и БД",
+        "/cancel — отменить ввод значения при правке анкеты",
       ].join("\n"),
       { parse_mode: "HTML" },
     );
@@ -446,40 +308,13 @@ export function startBot(): void {
     await ctx.reply(`✅ ${key} = ${esc(value)}`);
   });
 
-  // Posts with photos (single or media group) → profile.
-  bot.on("message:photo", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return;
-    const msg = ctx.message;
-    const gid = msg.media_group_id;
-    if (!gid) {
-      await handleProfilePost(ctx, [msg]);
-      return;
-    }
-    const existing = groups.get(gid);
-    if (existing) {
-      existing.messages.push(msg);
-      clearTimeout(existing.timer);
-      existing.timer = setTimeout(() => flushGroup(gid), 1500);
-    } else {
-      const bucket: Bucket = {
-        messages: [msg],
-        ctx,
-        timer: setTimeout(() => flushGroup(gid), 1500),
-      };
-      groups.set(gid, bucket);
-    }
-  });
+  // Forwarded channel posts / photos / albums → profile preview → publish.
+  registerProfileIntake(bot, { isAdmin, webAppUrl: WEBAPP_URL });
 
-  // Text-only template post (no photos).
+  // Plain text from non-admins gets a polite pointer to the Mini App.
   bot.on("message:text", async (ctx, next) => {
     if (ctx.message.text?.startsWith("/")) return next();
-    if (!isAdmin(ctx.from?.id)) {
-      await ctx.reply(NON_ADMIN_HINT);
-      return;
-    }
-    if (/[:：]/.test(ctx.message.text || "")) {
-      await handleProfilePost(ctx, [ctx.message]);
-    }
+    if (!isAdmin(ctx.from?.id)) await ctx.reply(NON_ADMIN_HINT);
   });
 
   // Inquiries sent from the Mini App via WebApp.sendData arrive here as a
@@ -557,13 +392,6 @@ async function launchPolling(b: Bot): Promise<void> {
     // Leave `started` = true: a single clear failure beats a per-request retry
     // storm. Fix the cause (replicas/webhook/token) and redeploy.
   }
-}
-
-function flushGroup(gid: string) {
-  const bucket = groups.get(gid);
-  if (!bucket) return;
-  groups.delete(gid);
-  handleProfilePost(bucket.ctx, bucket.messages).catch((e) => console.error("flushGroup:", e));
 }
 
 // ---- inquiries (Mini App → bot) ----

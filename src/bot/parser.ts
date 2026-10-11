@@ -1,55 +1,144 @@
 import { CITIES, LANGUAGES, type Availability } from "@/lib/cities";
+import { stripEmoji, type ProfileFields } from "@/lib/profile-format";
 
-// Parse a channel post caption written as a field template into profile data.
+// Turn a channel post (caption or text) into raw profile fields.
 //
-// Example caption:
-//   Имя: Алиса
-//   Возраст: 24
-//   Город: Москва
-//   Рост: 175
-//   Языки: Русский, Английский
-//   Интересы: Искусство, Гастрономия
-//   Статус: свободна
-//   Поездки: да
-//   Описание: несколько строк текста…
+// Two styles are understood, and may be mixed in one post:
+//
+// 1. Field template:
+//      Имя: Алиса
+//      Возраст: 24
+//      Город: Москва
+//      Описание: несколько строк текста…
+//
+// 2. A free-form channel post, as people actually write them:
+//      🔥 Алиса, 24 года
+//      📍 Москва, выезд в Сочи
+//      Рост 175 · английский, французский
+//      Люблю театр и гастрономию…
+//      Связь: @manager · 5000₽/час
+//
+// Contacts, links, hashtags, prices and body parameters are dropped: the site
+// shows the agency's own contacts and the same set of fields for everyone.
+// The result is raw; normalizeProfile() (lib/profile-format) gives the
+// canonical form.
 
-export type ParsedProfile = {
-  name: string;
-  age: number;
-  citySlug: string;
+export type ParsedProfile = ProfileFields & {
+  /** City text as written, when it did not match a known city. */
   cityRaw: string;
-  languages: string[];
-  interests: string[];
-  heightCm: number | null;
-  availability: Availability;
-  travelAvailable: boolean;
-  featured: boolean;
-  shortIntro: string;
-  bio: string;
 };
 
 const KEY_ALIASES: Record<string, string> = {
-  имя: "name", name: "name", "имя модели": "name",
-  возраст: "age", age: "age", лет: "age",
-  город: "city", city: "city",
-  рост: "height", height: "height",
-  языки: "languages", язык: "languages", languages: "languages",
-  интересы: "interests", хобби: "interests", interests: "interests",
-  статус: "availability", доступность: "availability", availability: "availability",
-  поездки: "travel", travel: "travel", путешествия: "travel",
-  топ: "featured", featured: "featured",
-  тег: "intro", слоган: "intro", intro: "intro",
-  описание: "bio", "о себе": "bio", bio: "bio", about: "bio", описание_модели: "bio",
+  имя: "name",
+  name: "name",
+  "имя модели": "name",
+  модель: "name",
+  возраст: "age",
+  age: "age",
+  лет: "age",
+  город: "city",
+  city: "city",
+  локация: "city",
+  location: "city",
+  рост: "height",
+  height: "height",
+  языки: "languages",
+  язык: "languages",
+  languages: "languages",
+  "знание языков": "languages",
+  интересы: "interests",
+  хобби: "interests",
+  interests: "interests",
+  увлечения: "interests",
+  статус: "availability",
+  доступность: "availability",
+  availability: "availability",
+  поездки: "travel",
+  travel: "travel",
+  путешествия: "travel",
+  выезд: "travel",
+  топ: "featured",
+  featured: "featured",
+  избранное: "featured",
+  тег: "intro",
+  слоган: "intro",
+  intro: "intro",
+  кратко: "intro",
+  описание: "bio",
+  "о себе": "bio",
+  bio: "bio",
+  about: "bio",
+  "описание модели": "bio",
+  "обо мне": "bio",
+  // recognised so they are dropped, never shown on the site
+  вес: "_skip",
+  грудь: "_skip",
+  параметры: "_skip",
+  размер: "_skip",
+  цена: "_skip",
+  стоимость: "_skip",
+  прайс: "_skip",
+  контакт: "_skip",
+  контакты: "_skip",
+  связь: "_skip",
+  телефон: "_skip",
+  whatsapp: "_skip",
+  telegram: "_skip",
+  price: "_skip",
+  contact: "_skip",
 };
 
-const BIO_KEYS = new Set(["описание", "о себе", "bio", "about", "описание модели"]);
+// Lowercase aliases → city slug. Checked as whole words.
+const CITY_ALIASES: [RegExp, string][] = [
+  ...CITIES.flatMap((c): [RegExp, string][] => [
+    [wordRe(c.ru), c.slug],
+    [wordRe(c.en), c.slug],
+  ]),
+  [wordRe("мск"), "moscow"],
+  [wordRe("москве"), "moscow"],
+  [wordRe("спб"), "saint-petersburg"],
+  [wordRe("питер"), "saint-petersburg"],
+  [wordRe("петербург"), "saint-petersburg"],
+  [wordRe("санкт петербург"), "saint-petersburg"],
+  [wordRe("st petersburg"), "saint-petersburg"],
+  [wordRe("екб"), "ekaterinburg"],
+  [wordRe("екатеринбурге"), "ekaterinburg"],
+  [wordRe("yekaterinburg"), "ekaterinburg"],
+  [wordRe("казани"), "kazan"],
+  [wordRe("нск"), "novosibirsk"],
+  [wordRe("новосибирске"), "novosibirsk"],
+  [wordRe("дубаи"), "dubai"],
+  [wordRe("дубае"), "dubai"],
+  [wordRe("абу даби"), "abu-dhabi"],
+];
 
-function resolveCity(raw: string): { slug: string; raw: string } {
-  const v = raw.trim().toLowerCase();
-  const found = CITIES.find(
-    (c) => c.ru.toLowerCase() === v || c.en.toLowerCase() === v || c.slug === v,
-  );
-  return { slug: found ? found.slug : v.replace(/\s+/g, "-"), raw: raw.trim() };
+function wordRe(word: string): RegExp {
+  const body = word
+    .toLowerCase()
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/[\s-]+/g, "[\\s-]+");
+  return new RegExp(`(?<![\\p{L}])${body}(?![\\p{L}])`, "iu");
+}
+
+// Language stems → canonical name.
+const LANGUAGE_STEMS: [RegExp, (typeof LANGUAGES)[number]][] = [
+  [/(?<!\p{L})(русск|russian|рус(?!\p{L}))/iu, "Русский"],
+  [/(?<!\p{L})(английск|english|англ(?!\p{L})|eng(?!\p{L}))/iu, "Английский"],
+  [/(?<!\p{L})(арабск|arabic)/iu, "Арабский"],
+  [/(?<!\p{L})(французск|french|франц(?!\p{L}))/iu, "Французский"],
+  [/(?<!\p{L})(итальянск|italian)/iu, "Итальянский"],
+  [/(?<!\p{L})(испанск|spanish)/iu, "Испанский"],
+  [/(?<!\p{L})(немецк|german|deutsch)/iu, "Немецкий"],
+];
+
+const FALSE_RE = /^(нет|no|false|0|не(?!\p{L})|без(?!\p{L})|невозможн)/iu;
+const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возможен)$/i;
+
+export function resolveCity(raw: string): string {
+  const v = raw.trim();
+  if (!v) return "";
+  for (const [re, slug] of CITY_ALIASES) if (re.test(v)) return slug;
+  return "";
 }
 
 function resolveAvailability(raw: string): Availability {
@@ -59,77 +148,175 @@ function resolveAvailability(raw: string): Availability {
   return "available";
 }
 
-const TRUE_RE = /^(да|yes|true|1|✓|✅|y)$/i;
-
-function splitList(raw: string): string[] {
+export function splitList(raw: string): string[] {
   return raw
-    .split(/[,;/·]+/)
+    .split(/[,;/·|•]+|\s+и\s+/)
     .map((x) => x.trim())
     .filter(Boolean);
 }
 
-// Normalise a language token to the canonical LANGUAGES spelling when possible.
-function normLang(x: string): string {
-  const v = x.trim().toLowerCase();
-  const match = LANGUAGES.find((l) => l.toLowerCase() === v);
-  return match ?? x.trim();
+function detectLanguages(text: string): string[] {
+  return LANGUAGE_STEMS.filter(([re]) => re.test(text)).map(([, name]) => name);
 }
 
-export function parseProfileCaption(caption: string): { data: ParsedProfile; missing: string[] } {
-  const lines = caption.replace(/\r/g, "").split("\n");
-  const fields: Record<string, string> = {};
-  let bioLines: string[] = [];
-  let collectingBio = false;
+export function toLanguages(raw: string): string[] {
+  const detected = detectLanguages(raw);
+  return detected.length ? detected : splitList(raw);
+}
 
-  for (const line of lines) {
-    if (collectingBio) {
-      bioLines.push(line);
+/** Remove contacts, links, hashtags and the leading bullets/emoji of a line. */
+function cleanLine(line: string): string {
+  return stripEmoji(line)
+    .replace(/https?:\/\/\S+|t\.me\/\S+|www\.\S+/gi, " ")
+    .replace(/(^|\s)@[\w\d_]{3,}/g, " ")
+    .replace(/(^|\s)#[\p{L}\d_]+/gu, " ")
+    .replace(/\+?\d[\d\s()-]{8,}\d/g, " ")
+    .replace(/^[\s\-–—•·*>|_~]+/, "")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
+const PRICE_RE =
+  /(\d[\d\s]*\s*(₽|руб|р\.|\$|usd|aed|дирх|€|eur|k(?!\p{L})|к(?!\p{L})|тыс))|(^|\s)(час|ночь|сутки)\s*[-–—:]?\s*\d/iu;
+const PARAMS_RE =
+  /(\b\d{2,3}\s*[/x×]\s*\d{2,3}\s*[/x×]\s*\d{2,3}\b)|(^|\s)(вес|грудь|размер|параметры|bust|weight)(\s|$|:)/i;
+const CONTACT_RE =
+  /(^|\s)(связь|контакт|запись|пиши(те)?|звони(те)?|бронь|бронирование|whatsapp|telegram|viber|тел\.?)(\s|$|:)/i;
+
+const NAME_AGE_RE =
+  /^([A-ZА-ЯЁ][a-zа-яё]+(?:[- ][A-ZА-ЯЁ][a-zа-яё]+)?)\s*[,|–—-]?\s*(\d{2})(?:\s*(?:года|год|лет|y\.?o\.?|years?))?(?![\p{L}\d])/u;
+const AGE_RE = /(?<!\d)(\d{2})\s*(?:года|год|лет|y\.?o\.?|years?\s*old)/iu;
+const HEIGHT_RE = /рост[:\s-]*(\d{3})|(?<!\d)(1[4-9]\d)\s*см/iu;
+
+export function parseProfileCaption(caption: string): ParsedProfile {
+  const fields: Record<string, string> = {};
+  const free: string[] = [];
+  let bioLines: string[] | null = null;
+
+  const rawLines = caption.replace(/\r/g, "").split("\n");
+  let cityHint = "";
+
+  for (const raw of rawLines) {
+    // City hashtags (#москва) are a strong hint even though tags are dropped.
+    for (const tag of raw.match(/#[\p{L}_]+/gu) ?? []) {
+      cityHint ||= resolveCity(tag.slice(1).replace(/_/g, " "));
+    }
+    let line = cleanLine(raw);
+    // "…люблю музыку. Связь: @manager" — keep the text, drop the contact tail.
+    const contact = line.search(CONTACT_RE);
+    if (contact > 0) line = line.slice(0, contact).replace(/[\s,;:|–—-]+$/, "");
+
+    if (bioLines) {
+      // After "Описание:" every line is bio, except trailing contacts/prices.
+      if (!line) bioLines.push("");
+      else if (!PRICE_RE.test(line) && !CONTACT_RE.test(line)) bioLines.push(line);
       continue;
     }
-    const m = line.match(/^\s*([A-Za-zА-Яа-яЁё _]+?)\s*[:：]\s*(.*)$/);
-    if (!m) {
-      // stray line before any key → treat as intro/bio hint later
-      if (Object.keys(fields).length === 0 && line.trim()) {
-        fields["_lead"] = (fields["_lead"] ? fields["_lead"] + " " : "") + line.trim();
-      } else if (bioLines.length || fields.bio) {
-        bioLines.push(line);
+    if (!line) {
+      free.push("");
+      continue;
+    }
+
+    const m = line.match(/^([\p{L} _]{2,24}?)\s*[:：]\s*(.*)$/u);
+    const key = m ? KEY_ALIASES[m[1].trim().toLowerCase()] : undefined;
+    if (m && key) {
+      const value = m[2].trim();
+      if (key === "_skip") continue;
+      if (key === "bio") {
+        bioLines = value ? [value] : [];
+        continue;
       }
+      fields[key] = value;
       continue;
     }
-    const rawKey = m[1].trim().toLowerCase();
-    const key = KEY_ALIASES[rawKey];
-    const value = m[2].trim();
-    if (BIO_KEYS.has(rawKey)) {
-      fields.bio = value;
-      bioLines = value ? [value] : [];
-      collectingBio = true;
+    // A 📍 pin marks the location line, even for a city we do not serve.
+    if (/^\s*(📍|🏙|🌆|г\.\s)/u.test(raw) && !fields.city) {
+      fields.city = line.replace(/^г\.\s*/, "");
       continue;
     }
-    if (key) fields[key] = value;
+    if (PRICE_RE.test(line) || PARAMS_RE.test(line) || CONTACT_RE.test(line)) {
+      // Height often shares a line with body parameters: keep just the height.
+      const h = line.match(HEIGHT_RE);
+      if (h && !fields.height) fields.height = h[1] ?? h[2];
+      continue;
+    }
+    free.push(line);
   }
 
-  if (bioLines.length) fields.bio = bioLines.join("\n").trim();
+  // ---- free-form detection over the remaining lines ----
+  const bio: string[] = [];
+  for (const line of free) {
+    if (!line) {
+      bio.push("");
+      continue;
+    }
+    let rest = line;
 
-  const city = resolveCity(fields.city ?? "");
-  const data: ParsedProfile = {
-    name: fields.name?.trim() || fields._lead?.trim() || "",
+    if (!fields.name) {
+      const na = rest.match(NAME_AGE_RE);
+      if (na) {
+        fields.name = na[1];
+        fields.age ||= na[2];
+        rest = rest.slice(na[0].length);
+      }
+    }
+    if (!fields.age) {
+      const a = rest.match(AGE_RE);
+      if (a) {
+        fields.age = a[1];
+        rest = rest.replace(a[0], " ");
+      }
+    }
+    const h = rest.match(HEIGHT_RE);
+    if (h) {
+      fields.height ||= h[1] ?? h[2];
+      rest = rest.replace(h[0], " ");
+    }
+    const citySlug = resolveCity(rest);
+    const isShort = rest.replace(/[^\p{L}]/gu, "").length < 40;
+    if (citySlug && !fields.city) fields.city = rest;
+    if (
+      /язык|languages|speak|говорю|владею/i.test(rest) ||
+      (isShort && detectLanguages(rest).length >= 2)
+    ) {
+      fields.languages ||= rest.replace(
+        /^.*?(язык[а-я]*|languages|speak|говорю на|владею)\s*[:-]?\s*/i,
+        "",
+      );
+      continue;
+    }
+    if (/выезд|поездк|путешеств|travel/i.test(rest) && isShort) {
+      fields.travel ||= /нет|не\s|без|no\b/i.test(rest) ? "нет" : "да";
+      continue;
+    }
+    if (citySlug && isShort) continue; // a "📍 Москва, центр" line
+    rest = rest.replace(/^[\s,.;:|–—-]+/, "").trim();
+    // A bare name on the first line ("Алиса") with the age elsewhere.
+    if (!fields.name && bio.every((b) => !b) && /^[A-ZА-ЯЁ][a-zа-яё]{1,15}$/u.test(rest)) {
+      fields.name = rest;
+      continue;
+    }
+    if (rest.replace(/[^\p{L}]/gu, "").length >= 3) bio.push(rest);
+  }
+
+  const bioText = (bioLines ?? bio)
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const cityText = fields.city ?? "";
+
+  return {
+    name: fields.name?.trim() ?? "",
     age: fields.age ? parseInt(fields.age, 10) || 0 : 0,
-    citySlug: city.slug,
-    cityRaw: city.raw,
-    languages: fields.languages ? splitList(fields.languages).map(normLang) : [],
+    citySlug: resolveCity(cityText) || cityHint,
+    cityRaw: cityText.trim(),
+    languages: fields.languages ? toLanguages(fields.languages) : [],
     interests: fields.interests ? splitList(fields.interests) : [],
     heightCm: fields.height ? parseInt(fields.height, 10) || null : null,
     availability: resolveAvailability(fields.availability ?? ""),
-    travelAvailable: fields.travel ? TRUE_RE.test(fields.travel.trim()) : true,
+    travelAvailable: fields.travel ? !FALSE_RE.test(fields.travel.trim()) : true,
     featured: fields.featured ? TRUE_RE.test(fields.featured.trim()) : false,
-    shortIntro: fields.intro?.trim() || "",
-    bio: fields.bio?.trim() || "",
+    shortIntro: fields.intro?.trim() ?? "",
+    bio: bioLines ? bioText : free.some(Boolean) ? bioText : "",
   };
-
-  const missing: string[] = [];
-  if (!data.name) missing.push("Имя");
-  if (!fields.city) missing.push("Город");
-  if (!data.age) missing.push("Возраст");
-
-  return { data, missing };
 }

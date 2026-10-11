@@ -1,0 +1,673 @@
+import crypto from "node:crypto";
+import path from "node:path";
+import { InlineKeyboard, type Bot, type Context } from "grammy";
+import type { Message } from "grammy/types";
+import { parseProfileCaption, resolveCity, splitList, toLanguages } from "./parser";
+import {
+  AVAILABILITY_RU,
+  normalizeProfile,
+  type Normalized,
+  type ProfileFields,
+} from "@/lib/profile-format";
+import { CITIES, type Availability } from "@/lib/cities";
+import {
+  dbAvailable,
+  getSettings,
+  insertProfile,
+  updateProfile,
+  addPhoto,
+  deletePhotosOf,
+  findProfileBySource,
+} from "@/server/db";
+import { savePhoto, deletePhotoFile } from "@/server/uploads";
+import { recordBotError } from "./status";
+
+// Profile intake: an admin forwards a post from the channel (text, a photo, or
+// a whole album) → the bot parses it into the canonical profile format, shows
+// a preview card with buttons, lets the admin fix any field, and only then
+// publishes to the catalogue (site + Mini App). Re-forwarding the same channel
+// post updates the existing profile instead of creating a duplicate.
+
+type MediaItem = { fileId: string; ext: string };
+
+type EditableField =
+  "name" | "age" | "height" | "languages" | "interests" | "intro" | "bio" | "city";
+
+type Draft = {
+  id: string;
+  chatId: number;
+  fields: ProfileFields;
+  /** Short intro typed by the admin; otherwise it is derived from the bio. */
+  introManual: boolean;
+  cityRaw: string;
+  check: Normalized;
+  media: MediaItem[];
+  skippedMedia: number;
+  source: { chatId: number; messageId: number; title: string } | null;
+  existing: { id: string; name: string } | null;
+  preview: { messageId: number; withPhoto: boolean } | null;
+  busy: boolean;
+  createdAt: number;
+};
+
+export type IntakeOptions = {
+  isAdmin: (id?: number) => boolean;
+  webAppUrl: string;
+};
+
+const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
+const GROUP_WAIT_MS = 1500;
+const CAPTION_LIMIT = 1024;
+const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
+
+const drafts = new Map<string, Draft>();
+/** Admin id → field they are about to type a new value for. */
+const awaiting = new Map<number, { draftId: string; field: EditableField }>();
+const groups = new Map<
+  string,
+  { messages: Message[]; ctx: Context; timer: ReturnType<typeof setTimeout> }
+>();
+
+const FIELD_LABEL: Record<EditableField, string> = {
+  name: "Имя",
+  age: "Возраст",
+  city: "Город",
+  height: "Рост",
+  languages: "Языки",
+  interests: "Интересы",
+  intro: "Кратко",
+  bio: "Описание",
+};
+
+const FIELD_HINT: Partial<Record<EditableField, string>> = {
+  height: "число в сантиметрах, «-» чтобы убрать",
+  languages: "через запятую: русский, английский",
+  interests: "через запятую, до 5 штук",
+  intro: "одна фраза до 140 символов, «-» чтобы собрать из описания",
+  city: CITIES.map((c) => c.ru).join(", "),
+};
+
+export function esc(s = ""): string {
+  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+// ---------- rendering ----------
+
+/** The canonical profile card, identical for every profile. */
+export function renderProfileCard(p: ProfileFields, bioLimit = Infinity): string {
+  const city = CITIES.find((c) => c.slug === p.citySlug);
+  const bio =
+    p.bio.length > bioLimit ? p.bio.slice(0, Math.max(0, bioLimit - 1)).trimEnd() + "…" : p.bio;
+  return [
+    `<b>${esc(p.name || "Без имени")}</b>, ${p.age || "—"} · ${esc(city?.ru ?? "город?")}`,
+    p.shortIntro ? `<i>${esc(p.shortIntro)}</i>` : null,
+    "",
+    p.heightCm ? `Рост: ${p.heightCm} см` : null,
+    `Языки: ${esc(p.languages.join(", ") || "—")}`,
+    p.interests.length ? `Интересы: ${esc(p.interests.join(", "))}` : null,
+    `Статус: ${AVAILABILITY_RU[p.availability]} · Поездки: ${p.travelAvailable ? "да" : "нет"}`,
+    p.featured ? "⭐ В избранном" : null,
+    bio ? `\n${esc(bio)}` : null,
+  ]
+    .filter((x) => x !== null)
+    .join("\n");
+}
+
+function previewText(d: Draft, limit: number): string {
+  const { errors, warnings } = d.check;
+  const head = [
+    d.existing
+      ? `♻️ <b>Обновление анкеты</b> «${esc(d.existing.name)}» (этот пост уже импортирован)`
+      : "📝 <b>Предпросмотр анкеты</b>",
+    "",
+  ];
+  const media = [`Фото: ${d.media.length}`];
+  if (d.skippedMedia) media.push(`видео и файлы пропущены: ${d.skippedMedia}`);
+  if (d.existing && d.media.length === 0) media.push("старые фото останутся");
+  const foot = ["", `<i>${media.join(" · ")}</i>`];
+  if (d.check.profile.citySlug === "" && d.cityRaw) foot.push(`Город в посте: «${esc(d.cityRaw)}»`);
+  if (errors.length) foot.push(`⛔ Исправьте: ${esc(errors.join("; "))}`);
+  if (warnings.length) foot.push(`⚠️ ${esc(warnings.join("; "))}`);
+
+  const build = (bioLimit: number) =>
+    [...head, renderProfileCard(d.check.profile, bioLimit), ...foot].join("\n");
+  let text = build(Infinity);
+  if (text.length <= limit) return text;
+  // Trim the bio for the preview only (stored in full), leaving room for the rest.
+  const over = text.length - limit + 20;
+  text = build(Math.max(0, d.check.profile.bio.length - over));
+  return text.slice(0, limit);
+}
+
+function mainKeyboard(d: Draft): InlineKeyboard {
+  const kb = new InlineKeyboard()
+    .text(d.existing ? "✅ Обновить" : "✅ Опубликовать", `pf:${d.id}:pub`)
+    .text("📝 В черновики", `pf:${d.id}:draft`)
+    .row()
+    .text("✏️ Изменить", `pf:${d.id}:edit`)
+    .text("❌ Отмена", `pf:${d.id}:cancel`);
+  return kb;
+}
+
+function editKeyboard(d: Draft): InlineKeyboard {
+  const f = d.fields;
+  const b = (field: EditableField) => [FIELD_LABEL[field], `pf:${d.id}:f:${field}`] as const;
+  return new InlineKeyboard()
+    .text(...b("name"))
+    .text(...b("age"))
+    .text(...b("city"))
+    .row()
+    .text(...b("height"))
+    .text(...b("languages"))
+    .text(...b("interests"))
+    .row()
+    .text(...b("intro"))
+    .text(...b("bio"))
+    .row()
+    .text(`Статус: ${AVAILABILITY_RU[f.availability]}`, `pf:${d.id}:status`)
+    .text(`Поездки: ${f.travelAvailable ? "да" : "нет"}`, `pf:${d.id}:t:travel`)
+    .row()
+    .text(f.featured ? "⭐ Убрать из избранного" : "☆ В избранное", `pf:${d.id}:t:featured`)
+    .row()
+    .text("« Готово", `pf:${d.id}:back`);
+}
+
+function cityKeyboard(d: Draft): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  CITIES.forEach((c, i) => {
+    kb.text(c.ru, `pf:${d.id}:c:${c.slug}`);
+    if (i % 2 === 1) kb.row();
+  });
+  return kb.row().text("« Назад", `pf:${d.id}:edit`);
+}
+
+function statusKeyboard(d: Draft): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  (Object.keys(AVAILABILITY_RU) as Availability[]).forEach((a) =>
+    kb.text(AVAILABILITY_RU[a], `pf:${d.id}:a:${a}`),
+  );
+  return kb.row().text("« Назад", `pf:${d.id}:edit`);
+}
+
+function recheck(d: Draft) {
+  d.check = normalizeProfile({ ...d.fields, shortIntro: d.introManual ? d.fields.shortIntro : "" });
+  // Keep stored fields canonical so repeated edits stay stable.
+  d.fields = { ...d.check.profile, shortIntro: d.introManual ? d.check.profile.shortIntro : "" };
+}
+
+async function sendPreview(ctx: Context, d: Draft): Promise<void> {
+  const cover = d.media[0];
+  if (cover) {
+    try {
+      const m = await ctx.api.sendPhoto(d.chatId, cover.fileId, {
+        caption: previewText(d, CAPTION_LIMIT),
+        parse_mode: "HTML",
+        reply_markup: mainKeyboard(d),
+      });
+      d.preview = { messageId: m.message_id, withPhoto: true };
+      return;
+    } catch (e) {
+      // e.g. an image sent as a file: fall back to a text preview
+      console.error("[intake] photo preview failed:", e);
+    }
+  }
+  const m = await ctx.api.sendMessage(d.chatId, previewText(d, 4096), {
+    parse_mode: "HTML",
+    reply_markup: mainKeyboard(d),
+  });
+  d.preview = { messageId: m.message_id, withPhoto: false };
+}
+
+/** Re-render the preview in place with the given keyboard. */
+async function refreshPreview(ctx: Context, d: Draft, kb: InlineKeyboard): Promise<void> {
+  if (!d.preview) return;
+  const { messageId, withPhoto } = d.preview;
+  try {
+    if (withPhoto) {
+      await ctx.api.editMessageCaption(d.chatId, messageId, {
+        caption: previewText(d, CAPTION_LIMIT),
+        parse_mode: "HTML",
+        reply_markup: kb,
+      });
+    } else {
+      await ctx.api.editMessageText(d.chatId, messageId, previewText(d, 4096), {
+        parse_mode: "HTML",
+        reply_markup: kb,
+      });
+    }
+  } catch (e) {
+    if (!String(e).includes("message is not modified")) throw e;
+  }
+}
+
+/** Replace the final state of the preview: plain text, no buttons. */
+async function closePreview(ctx: Context, d: Draft, text: string, kb?: InlineKeyboard) {
+  if (!d.preview) return;
+  const { messageId, withPhoto } = d.preview;
+  const markup = kb ?? new InlineKeyboard();
+  try {
+    if (withPhoto)
+      await ctx.api.editMessageCaption(d.chatId, messageId, {
+        caption: text,
+        parse_mode: "HTML",
+        reply_markup: markup,
+      });
+    else
+      await ctx.api.editMessageText(d.chatId, messageId, text, {
+        parse_mode: "HTML",
+        reply_markup: markup,
+      });
+  } catch (e) {
+    if (kb) return closePreview(ctx, d, text); // a rejected Web App button must not hide the result
+    console.error("[intake] closePreview failed:", e);
+  }
+}
+
+// ---------- intake ----------
+
+function mediaOf(msg: Message): MediaItem | "skip" | null {
+  if (msg.photo?.length) return { fileId: msg.photo[msg.photo.length - 1].file_id, ext: ".jpg" };
+  const doc = msg.document;
+  if (doc) {
+    const ext =
+      path.extname(doc.file_name ?? "").toLowerCase() ||
+      (doc.mime_type === "image/png" ? ".png" : ".jpg");
+    if (doc.mime_type?.startsWith("image/") && IMAGE_EXTS.has(ext))
+      return { fileId: doc.file_id, ext };
+    return "skip";
+  }
+  if (msg.video || msg.animation || msg.video_note || msg.audio || msg.voice) return "skip";
+  return null;
+}
+
+function channelSource(messages: Message[]): Draft["source"] {
+  const origins = messages
+    .map((m) => m.forward_origin)
+    .filter(
+      (o): o is Extract<NonNullable<Message["forward_origin"]>, { type: "channel" }> =>
+        o?.type === "channel",
+    );
+  if (!origins.length) return null;
+  return {
+    chatId: origins[0].chat.id,
+    messageId: Math.min(...origins.map((o) => o.message_id)),
+    title: origins[0].chat.title ?? "",
+  };
+}
+
+function sweepDrafts() {
+  const now = Date.now();
+  for (const [id, d] of drafts) if (now - d.createdAt > DRAFT_TTL_MS) drafts.delete(id);
+}
+
+async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
+  const chatId = ctx.chat?.id;
+  if (!chatId) return;
+  messages.sort((a, b) => a.message_id - b.message_id);
+  const text = messages.map((m) => m.caption ?? m.text ?? "").find((t) => t.trim()) ?? "";
+  const media: MediaItem[] = [];
+  let skippedMedia = 0;
+  for (const m of messages) {
+    const item = mediaOf(m);
+    if (item === "skip") skippedMedia++;
+    else if (item) media.push(item);
+  }
+  if (!text.trim() && media.length === 0) {
+    if (skippedMedia) await ctx.reply("В посте только видео/файлы — нужны фото или текст анкеты.");
+    return;
+  }
+
+  const source = channelSource(messages);
+  let existing: Draft["existing"] = null;
+  if (dbAvailable()) {
+    try {
+      // Optional: accept posts only when forwarded from the configured channel.
+      const settings = await getSettings();
+      const src = (settings.source_channel || "").trim().replace(/^@/, "").toLowerCase();
+      if (src) {
+        const origin = messages[0].forward_origin;
+        const chat = origin?.type === "channel" ? origin.chat : null;
+        const candidates = [
+          chat?.username?.toLowerCase(),
+          String(chat?.id ?? ""),
+          chat?.title?.toLowerCase(),
+        ];
+        if (!candidates.includes(src)) {
+          await ctx.reply(
+            `Принимаю анкеты только пересылкой из канала @${esc(src)}. Перешлите пост оттуда.`,
+            {
+              parse_mode: "HTML",
+            },
+          );
+          return;
+        }
+      }
+      if (source) {
+        const found = await findProfileBySource(source.chatId, source.messageId);
+        if (found) existing = { id: found.id, name: found.name };
+      }
+    } catch (e) {
+      console.error("[intake] settings/duplicate lookup failed:", e);
+      recordBotError(e);
+    }
+  }
+
+  sweepDrafts();
+  const parsed = parseProfileCaption(text);
+  const { cityRaw, ...fields } = parsed;
+  const d: Draft = {
+    id: crypto.randomBytes(4).toString("hex"),
+    chatId,
+    fields,
+    introManual: !!fields.shortIntro.trim(),
+    cityRaw,
+    check: normalizeProfile(fields),
+    media: media.slice(0, 10),
+    skippedMedia,
+    source,
+    existing,
+    preview: null,
+    busy: false,
+    createdAt: Date.now(),
+  };
+  recheck(d);
+  drafts.set(d.id, d);
+  await sendPreview(ctx, d);
+}
+
+async function downloadFile(ctx: Context, fileId: string): Promise<Buffer | null> {
+  const token = process.env.BOT_TOKEN;
+  if (!token) return null;
+  try {
+    const file = await ctx.api.getFile(fileId);
+    if (!file.file_path) return null;
+    const res = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
+    if (!res.ok) return null;
+    return Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    console.error("[intake] download failed:", e);
+    return null;
+  }
+}
+
+async function publish(ctx: Context, d: Draft, status: "published" | "draft", opts: IntakeOptions) {
+  const p = d.check.profile;
+  const row = {
+    name: p.name,
+    age: p.age,
+    city_slug: p.citySlug,
+    languages: p.languages,
+    interests: p.interests,
+    short_intro: p.shortIntro,
+    bio: p.bio,
+    height_cm: p.heightCm,
+    availability: p.availability,
+    travel_available: p.travelAvailable,
+    featured: p.featured,
+    status,
+  };
+
+  // Download first, so a failed download never leaves a profile without photos.
+  const files: string[] = [];
+  for (const m of d.media) {
+    const buf = await downloadFile(ctx, m.fileId);
+    if (buf) files.push(await savePhoto(buf, m.ext));
+  }
+
+  let id: string;
+  if (d.existing) {
+    id = d.existing.id;
+    await updateProfile(id, row);
+    if (files.length) {
+      const old = await deletePhotosOf(id);
+      for (const f of old) await deletePhotoFile(f);
+    }
+  } else {
+    id = await insertProfile({
+      ...row,
+      source_message_id: d.source?.messageId ?? null,
+      source_chat_id: d.source?.chatId ?? null,
+    });
+  }
+  for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);
+
+  const verb = d.existing
+    ? "обновлена"
+    : status === "published"
+      ? "опубликована"
+      : "сохранена в черновики";
+  const lines = [
+    `✅ Анкета ${verb}: <b>${esc(p.name)}</b>, ${p.age} · ${esc(CITIES.find((c) => c.slug === p.citySlug)?.ru ?? "")}`,
+    `Фото: ${files.length}${files.length < d.media.length ? ` из ${d.media.length} (часть не скачалась)` : ""}`,
+    status === "published"
+      ? "Видна на сайте и в приложении."
+      : `Скрыта. Опубликовать: /show ${id.slice(0, 8)}`,
+    `ID: <code>${id}</code>`,
+  ];
+  const kb = opts.webAppUrl
+    ? new InlineKeyboard().webApp("Открыть в приложении", `${opts.webAppUrl}/profiles/${id}`)
+    : undefined;
+  await closePreview(ctx, d, lines.join("\n"), kb);
+}
+
+const EDITABLE: EditableField[] = [
+  "name",
+  "age",
+  "height",
+  "languages",
+  "interests",
+  "intro",
+  "bio",
+  "city",
+];
+
+function applyValue(d: Draft, field: EditableField, raw: string): string | null {
+  const v = raw.trim();
+  const clear = v === "-" || v === "—";
+  const f = d.fields;
+  switch (field) {
+    case "name":
+      f.name = v;
+      break;
+    case "age": {
+      const n = parseInt(v, 10);
+      if (!n) return "Нужно число, например 24.";
+      f.age = n;
+      break;
+    }
+    case "height": {
+      if (clear) f.heightCm = null;
+      else {
+        const n = parseInt(v, 10);
+        if (!n) return "Нужно число в сантиметрах, например 170.";
+        f.heightCm = n;
+      }
+      break;
+    }
+    case "languages":
+      f.languages = toLanguages(v);
+      break;
+    case "interests":
+      f.interests = clear ? [] : splitList(v);
+      break;
+    case "intro":
+      d.introManual = !clear;
+      f.shortIntro = clear ? "" : v;
+      break;
+    case "bio":
+      f.bio = clear ? "" : v;
+      break;
+    case "city": {
+      const slug = resolveCity(v);
+      if (!slug) return `Не знаю такой город. Доступны: ${CITIES.map((c) => c.ru).join(", ")}.`;
+      f.citySlug = slug;
+      break;
+    }
+  }
+  return null;
+}
+
+export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
+  bot.command("cancel", async (ctx, next) => {
+    if (!opts.isAdmin(ctx.from?.id) || !ctx.from) return next();
+    const was = awaiting.delete(ctx.from.id);
+    await ctx.reply(was ? "Ок, правка отменена." : "Нечего отменять.");
+  });
+
+  bot.on("message", async (ctx, next) => {
+    const msg = ctx.message;
+    const from = ctx.from?.id;
+    if (!from || !opts.isAdmin(from) || msg.web_app_data) return next();
+    if (msg.text?.startsWith("/")) return next();
+
+    // A typed value for a field the admin chose to edit.
+    const pending = awaiting.get(from);
+    if (pending && msg.text && !msg.forward_origin) {
+      awaiting.delete(from);
+      const d = drafts.get(pending.draftId);
+      if (!d) {
+        await ctx.reply("Черновик устарел — перешлите пост ещё раз.");
+        return;
+      }
+      const err = applyValue(d, pending.field, msg.text);
+      if (err) {
+        awaiting.set(from, pending);
+        await ctx.reply(`${err} Или /cancel.`);
+        return;
+      }
+      recheck(d);
+      // Show the updated card at the bottom of the chat and retire the old one.
+      if (d.preview) {
+        await ctx.api
+          .editMessageReplyMarkup(d.chatId, d.preview.messageId, {
+            reply_markup: new InlineKeyboard(),
+          })
+          .catch(() => {});
+      }
+      await sendPreview(ctx, d);
+      return;
+    }
+
+    const isPost = !!msg.forward_origin || mediaOf(msg) !== null || /[:：]/.test(msg.text ?? "");
+    if (!isPost) return next();
+
+    const gid = msg.media_group_id;
+    if (!gid) {
+      await handlePost(ctx, [msg]);
+      return;
+    }
+    // Albums arrive as separate updates sharing media_group_id: collect them.
+    const key = `${msg.chat.id}:${gid}`;
+    const bucket = groups.get(key);
+    const flush = () => {
+      const b = groups.get(key);
+      groups.delete(key);
+      if (b)
+        handlePost(b.ctx, b.messages).catch((e) => {
+          console.error("[intake] album failed:", e);
+          recordBotError(e);
+        });
+    };
+    if (bucket) {
+      bucket.messages.push(msg);
+      clearTimeout(bucket.timer);
+      bucket.timer = setTimeout(flush, GROUP_WAIT_MS);
+    } else {
+      groups.set(key, { messages: [msg], ctx, timer: setTimeout(flush, GROUP_WAIT_MS) });
+    }
+  });
+
+  bot.callbackQuery(/^pf:([0-9a-f]+):(.+)$/, async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery();
+    const [, draftId, action] = ctx.match as RegExpMatchArray;
+    const d = drafts.get(draftId);
+    if (!d) {
+      await ctx.answerCallbackQuery({
+        text: "Черновик устарел — перешлите пост ещё раз.",
+        show_alert: true,
+      });
+      return;
+    }
+    if (d.busy) return ctx.answerCallbackQuery({ text: "Сохраняю…" });
+
+    if (action === "pub" || action === "draft") {
+      if (d.check.errors.length) {
+        await ctx.answerCallbackQuery({
+          text: `Сначала исправьте: ${d.check.errors.join("; ")}`.slice(0, 200),
+          show_alert: true,
+        });
+        return;
+      }
+      if (!dbAvailable()) {
+        await ctx.answerCallbackQuery({
+          text: "БД не подключена (DATABASE_URL) — сохранить некуда.",
+          show_alert: true,
+        });
+        return;
+      }
+      d.busy = true;
+      await ctx.answerCallbackQuery({ text: "Сохраняю…" });
+      try {
+        await publish(ctx, d, action === "pub" ? "published" : "draft", opts);
+        drafts.delete(d.id);
+        for (const [admin, p] of awaiting) if (p.draftId === d.id) awaiting.delete(admin);
+      } catch (e) {
+        console.error("[intake] publish failed:", e);
+        recordBotError(e);
+        d.busy = false;
+        await ctx.reply(
+          "❌ Не удалось сохранить анкету. Проверьте БД и логи, затем нажмите кнопку ещё раз.",
+        );
+      }
+      return;
+    }
+
+    if (action === "cancel") {
+      drafts.delete(d.id);
+      await ctx.answerCallbackQuery({ text: "Отменено" });
+      await closePreview(ctx, d, "❌ Импорт анкеты отменён.");
+      return;
+    }
+
+    let kb: InlineKeyboard = mainKeyboard(d);
+    if (action === "edit") kb = editKeyboard(d);
+    else if (action === "back") kb = mainKeyboard(d);
+    else if (action === "status") kb = statusKeyboard(d);
+    else if (action.startsWith("f:")) {
+      const field = action.slice(2) as EditableField;
+      if (!EDITABLE.includes(field)) return ctx.answerCallbackQuery();
+      if (field === "city") kb = cityKeyboard(d);
+      else {
+        awaiting.set(ctx.from.id, { draftId: d.id, field });
+        await ctx.answerCallbackQuery();
+        const hint = FIELD_HINT[field] ? ` (${FIELD_HINT[field]})` : "";
+        await ctx.reply(
+          `Отправьте новое значение для «${FIELD_LABEL[field]}»${hint}. /cancel — отмена.`,
+        );
+        return;
+      }
+    } else if (action.startsWith("c:")) {
+      const slug = action.slice(2);
+      if (CITIES.some((c) => c.slug === slug)) d.fields.citySlug = slug;
+      recheck(d);
+      kb = editKeyboard(d);
+    } else if (action.startsWith("a:")) {
+      const a = action.slice(2) as Availability;
+      if (a in AVAILABILITY_RU) d.fields.availability = a;
+      recheck(d);
+      kb = editKeyboard(d);
+    } else if (action === "t:travel" || action === "t:featured") {
+      if (action === "t:travel") d.fields.travelAvailable = !d.fields.travelAvailable;
+      else d.fields.featured = !d.fields.featured;
+      recheck(d);
+      kb = editKeyboard(d);
+    }
+    await ctx.answerCallbackQuery();
+    try {
+      await refreshPreview(ctx, d, kb);
+    } catch (e) {
+      console.error("[intake] refreshPreview failed:", e);
+      await sendPreview(ctx, d);
+    }
+  });
+}

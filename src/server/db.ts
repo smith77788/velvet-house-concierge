@@ -22,6 +22,8 @@ export type DBProfile = {
   featured: boolean;
   status: ProfileStatus;
   source_message_id: number | null;
+  /** Telegram channel the profile was forwarded from (re-forward = update). */
+  source_chat_id: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -141,6 +143,7 @@ export function ensureSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_chat_id BIGINT`;
       await s`CREATE INDEX IF NOT EXISTS idx_photos_profile ON photos(profile_id)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_status ON profiles(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status)`;
@@ -187,6 +190,7 @@ export type NewProfile = {
   featured: boolean;
   status: ProfileStatus;
   source_message_id?: number | null;
+  source_chat_id?: number | null;
 };
 
 export async function insertProfile(p: NewProfile): Promise<string> {
@@ -207,6 +211,7 @@ export async function insertProfile(p: NewProfile): Promise<string> {
       featured: p.featured,
       status: p.status,
       source_message_id: p.source_message_id ?? null,
+      source_chat_id: p.source_chat_id ?? null,
     })}
     RETURNING id
   `;
@@ -236,6 +241,20 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
   await s`UPDATE profiles SET ${s(patch as Record<string, unknown>, ...cols)}, updated_at = now() WHERE id = ${id}`;
 }
 
+/** A profile previously imported from this channel post, if any. */
+export async function findProfileBySource(
+  chatId: number,
+  messageId: number,
+): Promise<DBProfile | null> {
+  const s = sql();
+  await ensureSchema();
+  const [row] = await s<DBProfile[]>`
+    SELECT * FROM profiles
+    WHERE source_chat_id = ${chatId} AND source_message_id = ${messageId}
+    LIMIT 1`;
+  return row ?? null;
+}
+
 export async function deleteProfile(id: string): Promise<void> {
   const s = sql();
   await ensureSchema();
@@ -252,6 +271,15 @@ export async function addPhoto(
   const s = sql();
   await ensureSchema();
   await s`INSERT INTO photos ${s({ profile_id: profileId, file_name: fileName, sort_order: sortOrder })}`;
+}
+
+/** Remove all photo rows of a profile; returns the stored file names. */
+export async function deletePhotosOf(profileId: string): Promise<string[]> {
+  const s = sql();
+  await ensureSchema();
+  const rows = await s<{ file_name: string }[]>`
+    DELETE FROM photos WHERE profile_id = ${profileId} RETURNING file_name`;
+  return rows.map((r) => r.file_name);
 }
 
 export async function listPhotos(profileId: string): Promise<DBPhoto[]> {
