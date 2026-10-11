@@ -4,28 +4,41 @@ import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
 import { dbAvailable, listPhotosFor, listPrivateProfiles } from "@/server/db";
 import { allowSubmission, notifyAdmins } from "@/server/inquiry";
 import {
+  ALL_CITIES,
   CLUB_PLANS,
+  canView,
   clubPrices,
   createClubInvoiceLink,
-  getMembership,
+  getAccess,
   getPlan,
+  isValidScope,
+  priceFor,
   signedUploadUrl,
   accessRequestKeyboard,
   accessRequestText,
+  type AccessGrant,
   type ClubPlanId,
+  type ClubPrices,
 } from "@/server/club";
 import { mapProfile } from "./catalog.server";
 import type { ProfileRow } from "./profiles";
 
 export type ClubState = {
-  plans: { id: ClubPlanId; days: number; stars: number }[];
+  plans: { id: ClubPlanId; days: number }[];
+  /** Stars per plan: for all cities, and for any single city. */
+  prices: ClubPrices;
   /** False when payments can't be taken (no DB or no bot token on the server). */
   available: boolean;
-  /** Present only for a verified Telegram user. */
-  membership: { active: boolean; expiresAt: string | null } | null;
+  /** The verified Telegram user's active access ("all" or city slugs). */
+  access: AccessGrant[];
 };
 
 const authInput = z.object({ initData: z.string().max(8192).default("") });
+const scopeField = z
+  .string()
+  .max(48)
+  .default(ALL_CITIES)
+  .refine((s) => isValidScope(s), "unknown city");
 
 function paymentsConfigured(): boolean {
   return dbAvailable() && !!process.env.BOT_TOKEN?.trim();
@@ -36,18 +49,19 @@ export const getClubState = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<ClubState> => {
     const prices = await clubPrices();
     const user = data.initData ? verifyInitData(data.initData) : null;
-    let membership: ClubState["membership"] = null;
+    let access: AccessGrant[] = [];
     if (user && dbAvailable()) {
       try {
-        membership = await getMembership(user.id);
+        access = await getAccess(user.id);
       } catch (e) {
-        console.error("[club] getMembership failed:", e);
+        console.error("[club] getAccess failed:", e);
       }
     }
     return {
-      plans: CLUB_PLANS.map((p) => ({ id: p.id, days: p.days, stars: prices[p.id] })),
+      plans: CLUB_PLANS.map((p) => ({ id: p.id, days: p.days })),
+      prices,
       available: paymentsConfigured(),
-      membership,
+      access,
     };
   });
 
@@ -56,7 +70,9 @@ export type ClubInvoiceResult =
   | { ok: false; reason: "unauthorized" | "unavailable" | "bad_plan" | "failed" };
 
 export const createClubInvoice = createServerFn({ method: "POST" })
-  .validator((d: unknown) => authInput.extend({ plan: z.string().max(16) }).parse(d))
+  .validator((d: unknown) =>
+    authInput.extend({ plan: z.string().max(16), scope: scopeField }).parse(d),
+  )
   .handler(async ({ data }): Promise<ClubInvoiceResult> => {
     // The invoice is bound to the signed-in Telegram user: the bot only accepts
     // the payment from that same account.
@@ -66,52 +82,62 @@ export const createClubInvoice = createServerFn({ method: "POST" })
     const plan = getPlan(data.plan);
     if (!plan) return { ok: false, reason: "bad_plan" };
     try {
-      const stars = (await clubPrices())[plan.id];
-      return { ok: true, link: await createClubInvoiceLink(plan, user.id, stars) };
+      const stars = priceFor(await clubPrices(), plan, data.scope);
+      return { ok: true, link: await createClubInvoiceLink(plan, data.scope, user.id, stars) };
     } catch (e) {
       console.error("[club] createInvoiceLink failed:", e);
       return { ok: false, reason: "failed" };
     }
   });
 
-export type ClosedCatalog =
-  { access: true; profiles: ProfileRow[] } | { access: false; count: number };
+export type ClosedCatalog = {
+  /** Profiles the user may open (paid cities; every city for "all" or admins). */
+  profiles: ProfileRow[];
+  /** Locked profiles per city slug: only counts, never names or photos. */
+  locked: Record<string, number>;
+};
 
 /**
- * The closed catalogue: profiles that never appear on the public site. Only
- * active club members (and admins) get the profiles, with signed photo URLs;
- * everyone else learns just how many there are.
+ * The closed catalogue: profiles that never appear on the public site. A user
+ * gets the profiles of the cities they have access to, with signed photo URLs;
+ * for every other city they learn only how many profiles are there.
  */
 export const fetchClosedCatalog = createServerFn({ method: "POST" })
   .validator((d: unknown) => authInput.parse(d))
   .handler(async ({ data }): Promise<ClosedCatalog> => {
-    if (!dbAvailable()) return { access: false, count: 0 };
+    const empty: ClosedCatalog = { profiles: [], locked: {} };
+    if (!dbAvailable()) return empty;
     try {
-      const profiles = await listPrivateProfiles();
+      const all = await listPrivateProfiles();
       const user = data.initData ? verifyInitData(data.initData) : null;
-      const allowed = !!user && (isAdminUser(user) || (await getMembership(user.id)).active);
-      if (!allowed) return { access: false, count: profiles.length };
-      const photos = await listPhotosFor(profiles.map((p) => p.id));
-      return {
-        access: true,
-        profiles: profiles.map((p) => mapProfile(p, photos, signedUploadUrl)),
-      };
+      const grants: AccessGrant[] = !user
+        ? []
+        : isAdminUser(user)
+          ? [{ scope: ALL_CITIES, expiresAt: "" }]
+          : await getAccess(user.id);
+      const open = all.filter((p) => canView(grants, p.city_slug));
+      const locked: Record<string, number> = {};
+      for (const p of all) {
+        if (!canView(grants, p.city_slug)) locked[p.city_slug] = (locked[p.city_slug] ?? 0) + 1;
+      }
+      const photos = open.length ? await listPhotosFor(open.map((p) => p.id)) : [];
+      return { profiles: open.map((p) => mapProfile(p, photos, signedUploadUrl)), locked };
     } catch (e) {
       console.error("[club] fetchClosedCatalog failed:", e);
-      return { access: false, count: 0 };
+      return empty;
     }
   });
 
-/** Ask a manager for club access; admins get approve/decline buttons in the bot. */
+/** Ask a manager for access; admins get approve/decline buttons in the bot. */
 export const requestClubAccess = createServerFn({ method: "POST" })
-  .validator((d: unknown) => authInput.parse(d))
+  .validator((d: unknown) => authInput.extend({ scope: scopeField }).parse(d))
   .handler(async ({ data }): Promise<{ ok: boolean }> => {
     const user = verifyInitData(data.initData);
     if (!user) return { ok: false };
     if (!allowSubmission(`club:${user.id}`)) return { ok: false };
     const sent = await notifyAdmins(
-      accessRequestText(user, "Mini App"),
-      accessRequestKeyboard(user.id),
+      accessRequestText(user, "Mini App", data.scope),
+      accessRequestKeyboard(user.id, data.scope),
     );
     return { ok: sent > 0 };
   });
