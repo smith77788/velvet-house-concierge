@@ -88,3 +88,12 @@ export function useI18n(): I18nCtx {
   if (!ctx) throw new Error("useI18n must be used within I18nProvider");
   return ctx;
 }
+
+/**
+ * Like useI18n, but safe outside the provider (e.g. the root error boundary,
+ * which replaces the whole tree). Falls back to the Russian dictionary.
+ */
+export function useTranslate(): (key: DictKey) => string {
+  const ctx = useContext(Ctx);
+  return ctx?.t ?? ((key: DictKey) => ru[key] ?? key);
+}

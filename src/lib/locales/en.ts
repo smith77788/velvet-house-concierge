@@ -26,6 +26,13 @@ export const en: Partial<Record<DictKey, string>> = {
   "common.language": "Languages",
   "common.city": "City",
   "common.optional": "optional",
+  "notFound.eyebrow": "Error 404",
+  "notFound.title": "This page doesn't exist",
+  "notFound.desc": "The link may be out of date, or the profile is no longer published.",
+  "error.eyebrow": "Something broke",
+  "error.title": "Something went wrong",
+  "error.desc": "Please try again, or return to the home page.",
+  "error.retry": "Try again",
 
   "avail.available": "Available",
   "avail.limited": "Limited",
