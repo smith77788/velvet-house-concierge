@@ -18,7 +18,15 @@ import { Reveal } from "@/components/site/Reveal";
 import { FavoriteButton, ShareButton } from "@/components/site/ProfileActions";
 import { ReportButton } from "@/components/site/PartnerLinks";
 import { useI18n } from "@/lib/i18n";
-import { getInitData, useBackButton, useMainButton, haptic, isTelegram, tg } from "@/lib/telegram";
+import {
+  getInitData,
+  useBackButton,
+  useMainButton,
+  haptic,
+  isTelegram,
+  tg,
+  waitForInitData,
+} from "@/lib/telegram";
 import { requestPrice } from "@/lib/inquiry.server";
 import { toast } from "sonner";
 import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from "@/lib/site";
@@ -92,7 +100,8 @@ function ProfileDetail() {
   const [date, setDate] = useState<string | null>(null);
   const { data: busyList } = useQuery({
     queryKey: ["busy-days", id],
-    queryFn: () => profileBusyDays({ data: { profileId: id } }),
+    queryFn: async () =>
+      profileBusyDays({ data: { profileId: id, initData: await waitForInitData(1500) } }),
     enabled: tgClient !== null,
     staleTime: 60_000,
   });
