@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { allowSubmission, deliverInquiry, formatInquiry, inquirySchema } from "./inquiry";
+import {
+  allowSubmission,
+  deliverInquiry,
+  formatInquiry,
+  inquirySchema,
+  leadKeyboard,
+} from "./inquiry";
 
 const base = { name: "Иван", city: "Москва", method: "telegram", contact: "@ivan", locale: "ru" };
 
@@ -61,5 +67,18 @@ describe("deliverInquiry", () => {
     expect(r).toEqual({ ok: true, stored: false, notified: 1 });
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body).toMatchObject({ chat_id: 10, parse_mode: "HTML" });
+  });
+});
+
+describe("leadKeyboard", () => {
+  const id = "00000000-0000-4000-8000-000000000000";
+  it("offers the next statuses and fits Telegram's 64-byte callback limit", () => {
+    const kb = leadKeyboard(id);
+    const data = kb.inline_keyboard[0].map((b) => b.callback_data);
+    expect(data).toEqual([`lead:in_progress:${id}`, `lead:closed:${id}`]);
+    for (const d of data) expect(Buffer.byteLength(d)).toBeLessThanOrEqual(64);
+    expect(leadKeyboard(id, "closed").inline_keyboard[0].map((b) => b.callback_data)).toEqual([
+      `lead:new:${id}`,
+    ]);
   });
 });

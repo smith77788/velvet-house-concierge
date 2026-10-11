@@ -12,8 +12,18 @@ import {
   updateProfile,
   setSetting,
   getSettings,
+  listLeads,
+  updateLeadStatus,
+  getLeadById,
+  type LeadStatus,
 } from "@/server/db";
-import { deliverInquiry, escapeHtml as esc, inquirySchema } from "@/server/inquiry";
+import {
+  deliverInquiry,
+  escapeHtml as esc,
+  inquirySchema,
+  leadKeyboard,
+  LEAD_STATUS_LABEL,
+} from "@/server/inquiry";
 import { savePhoto } from "@/server/uploads";
 import { CITIES } from "@/lib/cities";
 import { getBotStatus, markStatus, recordBotError } from "./status";
@@ -321,6 +331,7 @@ export function startBot(): void {
         "Описание: текст…</code>",
         "",
         "/admin — открыть админ-панель (кнопка Mini App)",
+        "/leads — открытые заявки",
         "/list — список анкет",
         "/feature &lt;id&gt; — вкл/выкл «избранное»",
         "/hide &lt;id&gt; — скрыть, /show &lt;id&gt; — опубликовать",
@@ -488,6 +499,63 @@ export function startBot(): void {
     if (/[:：]/.test(ctx.message.text || "")) {
       await handleProfilePost(ctx, [ctx.message]);
     }
+  });
+
+  // Lead status buttons attached to every new-inquiry notification.
+  bot.callbackQuery(/^lead:(new|in_progress|closed):([0-9a-f-]{36})$/, async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) {
+      await ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+      return;
+    }
+    if (!dbAvailable()) {
+      await ctx.answerCallbackQuery({ text: "БД не подключена." });
+      return;
+    }
+    const [, status, id] = ctx.match as RegExpMatchArray;
+    const lead = await getLeadById(id);
+    if (!lead) {
+      await ctx.answerCallbackQuery({ text: "Заявка не найдена (удалена?)." });
+      return;
+    }
+    await updateLeadStatus(id, status as LeadStatus);
+    const who = ctx.from.username ? "@" + ctx.from.username : ctx.from.first_name;
+    await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[status]}` });
+    const msg = ctx.callbackQuery.message;
+    const base = (msg && "text" in msg ? msg.text : "") || "";
+    // Keep the original card (as plain text: Telegram returns it without
+    // formatting), replacing the trailing status line, if any.
+    const body = base.replace(/\n\nСтатус: .*$/s, "");
+    try {
+      await ctx.editMessageText(
+        `${body}\n\nСтатус: ${LEAD_STATUS_LABEL[status]} · ${who || "админ"}`,
+        { reply_markup: leadKeyboard(id, status) },
+      );
+    } catch (e) {
+      // "message is not modified" and similar are harmless.
+      console.warn("[bot] lead card edit skipped:", (e as Error).message);
+    }
+  });
+
+  bot.command("leads", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const open = (await listLeads(100)).filter((l) => l.status !== "closed").slice(0, 20);
+    if (!open.length) return ctx.reply("Открытых заявок нет. 🎉");
+    const lines = open.map(
+      (l) =>
+        `${l.status === "new" ? "🆕" : "🟡"} <b>${esc(l.name)}</b>, ${esc(l.city)} — ` +
+        `${esc(l.contact)}${l.profile_name ? ` · ${esc(l.profile_name)}` : ""}`,
+    );
+    const kb = new InlineKeyboard();
+    if (WEBAPP_URL) kb.webApp("Все заявки в админке", `${WEBAPP_URL}/admin`);
+    await replyWithWebAppFallback(
+      ctx,
+      [`<b>Открытые заявки (${open.length})</b>`, ...lines].join("\n"),
+      {
+        parse_mode: "HTML",
+        reply_markup: kb.inline_keyboard.length ? kb : undefined,
+      },
+    );
   });
 
   // Inquiries sent from the Mini App via WebApp.sendData arrive here as a

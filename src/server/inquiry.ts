@@ -63,8 +63,26 @@ export function formatInquiry(d: Inquiry, from?: InquirySender, source?: string)
     .join("\n");
 }
 
+export const LEAD_STATUS_LABEL: Record<string, string> = {
+  new: "🆕 новая",
+  in_progress: "🟡 в работе",
+  closed: "✅ закрыта",
+};
+
+/** Inline buttons that let an admin move a stored lead through its statuses. */
+export function leadKeyboard(leadId: string, status = "new") {
+  const btn = (text: string, to: string) => ({ text, callback_data: `lead:${to}:${leadId}` });
+  const row =
+    status === "closed"
+      ? [btn("↩︎ Вернуть", "new")]
+      : status === "in_progress"
+        ? [btn("✅ Закрыть", "closed")]
+        : [btn("🟡 В работу", "in_progress"), btn("✅ Закрыть", "closed")];
+  return { inline_keyboard: [row] };
+}
+
 /** Send an HTML message to every admin via the Bot API. Returns how many got it. */
-export async function notifyAdmins(text: string): Promise<number> {
+export async function notifyAdmins(text: string, replyMarkup?: unknown): Promise<number> {
   const token = process.env.BOT_TOKEN?.trim();
   const ids = adminIds();
   if (!token || ids.length === 0) return 0;
@@ -78,6 +96,7 @@ export async function notifyAdmins(text: string): Promise<number> {
           text,
           parse_mode: "HTML",
           disable_web_page_preview: true,
+          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
         }),
         signal: AbortSignal.timeout(10_000),
       });
@@ -106,9 +125,10 @@ export async function deliverInquiry(
   const profileId = d.profileId && UUID_RE.test(d.profileId) ? d.profileId : null;
 
   let stored = false;
+  let leadId: string | null = null;
   if (dbAvailable()) {
     try {
-      await insertLead({
+      leadId = await insertLead({
         profile_id: profileId,
         profile_name: d.profileName ?? null,
         name: d.name,
@@ -129,7 +149,10 @@ export async function deliverInquiry(
     }
   }
 
-  const notified = await notifyAdmins(formatInquiry(d, from, source));
+  const notified = await notifyAdmins(
+    formatInquiry(d, from, source),
+    leadId ? leadKeyboard(leadId) : undefined,
+  );
   if (!stored && notified === 0) {
     console.error(
       "[inquiry] lead was NOT delivered: no DATABASE_URL/insert failed and no admin " +
