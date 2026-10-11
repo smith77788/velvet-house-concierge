@@ -85,7 +85,10 @@ function PremiumPage() {
   const openBot = (): boolean => {
     if (!botName) return false;
     const start = scope === ALL ? "premium" : `premium_${scope}`;
-    window.open(`https://t.me/${botName}?start=${start}`, "_blank", "noopener");
+    const url = `https://t.me/${botName}?start=${start}`;
+    const webApp = tg();
+    if (webApp?.openTelegramLink) webApp.openTelegramLink(url);
+    else window.open(url, "_blank", "noopener");
     return true;
   };
 
