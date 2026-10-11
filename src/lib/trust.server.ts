@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { dbAvailable } from "@/server/db";
-import { isAdminUser, requireAdmin, verifyInitData } from "@/server/telegram-auth";
+import { requireAdmin, verifyInitData } from "@/server/telegram-auth";
 import {
   listMyTrustClaims,
   listTrustQueue,
@@ -68,10 +68,3 @@ export const adminReviewTrust = createServerFn({ method: "POST" })
       data.decisionCode as TrustDecisionCode,
     );
   });
-
-// Keep the helper used by UI guards in one place; it intentionally does not
-// grant access and never treats a Telegram account as identity verification.
-export function isVerifiedAdmin(initData: string): boolean {
-  const user = verifyInitData(initData);
-  return !!user && isAdminUser(user);
-}
