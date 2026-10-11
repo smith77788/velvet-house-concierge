@@ -3,6 +3,11 @@ import { Api } from "grammy";
 import type { TransactionSql } from "postgres";
 import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
 import { CITIES, getCity } from "@/lib/cities";
+import {
+  MANUAL_PAYMENT_METHODS,
+  MANUAL_METHOD_LABEL,
+  type ManualPaymentMethod,
+} from "@/lib/payment-methods";
 
 // Paid private catalogue: access to profiles that are not in the free public
 // catalogue (top models, media personalities, bloggers), sold for Telegram
@@ -50,17 +55,39 @@ export const CLUB_PRICE_KEYS = [
   "club_price_city_year",
 ];
 
-export const MANUAL_PAYMENT_METHODS = ["rub", "crypto"] as const;
-export type ManualPaymentMethod = (typeof MANUAL_PAYMENT_METHODS)[number];
+export {
+  MANUAL_PAYMENT_METHODS,
+  MANUAL_METHOD_LABEL,
+  type ManualPaymentMethod,
+} from "@/lib/payment-methods";
+
+export function isCryptoMethod(method: ManualPaymentMethod): boolean {
+  return method !== "rub";
+}
 
 export type ManualClubOptions = {
   [method in ManualPaymentMethod]: Record<"all" | "city", Record<ClubPlanId, string | null>>;
 };
 
-const manualPriceKey = (method: ManualPaymentMethod, plan: ClubPlan, scope: AccessScope) =>
-  `club_price_${method}_${scope === ALL_CITIES ? "all" : "city"}_${plan.id}`;
+/** Live coin prices in USD, for BTC/ETH amounts computed from the dollar price. */
+export type CryptoRates = Partial<Record<"btc" | "eth", number>>;
+
+const tier = (scope: AccessScope) => (scope === ALL_CITIES ? "all" : "city");
+
+const manualPriceKey = (method: "rub" | "crypto" | "usd", plan: ClubPlan, scope: AccessScope) =>
+  `club_price_${method}_${tier(scope)}_${plan.id}`;
 
 const manualDetailsKey = (method: ManualPaymentMethod) => `club_payment_${method}_details`;
+
+/** Every settings key the manual methods read, for the admin form and /set. */
+export const MANUAL_SETTING_KEYS: string[] = [
+  ...MANUAL_PAYMENT_METHODS.map(manualDetailsKey),
+  ...(["rub", "usd", "crypto"] as const).flatMap((m) =>
+    (["all", "city"] as const).flatMap((t) =>
+      (["month", "year"] as const).map((p) => `club_price_${m}_${t}_${p}`),
+    ),
+  ),
+];
 
 function validManualAmount(raw: string | undefined): string | null {
   const value = raw?.trim() ?? "";
@@ -71,13 +98,41 @@ function validManualAmount(raw: string | undefined): string | null {
     : null;
 }
 
+/** "120", "120 $", "1 200,50 USD" → 120 / 1200.5; null when not a positive number. */
+function usdNumber(raw: string | undefined): number | null {
+  const m = /^\s*([\d\s]+(?:[.,]\d+)?)\s*(?:\$|usd|usdt|долл\.?)?\s*$/i.exec(raw ?? "");
+  if (!m) return null;
+  const n = Number(m[1].replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(n) && n > 0 && n < 10_000_000 ? n : null;
+}
+
+function fmtUsd(n: number): string {
+  return Number.isInteger(n) ? n.toLocaleString("en-US") : n.toFixed(2);
+}
+
+/** Round a coin amount up, so the guest never underpays because of rounding. */
+export function coinAmount(usd: number, rate: number, digits: number): string {
+  const f = 10 ** digits;
+  return (Math.ceil((usd / rate) * f) / f).toFixed(digits);
+}
+
 export function manualClubAmount(
   method: ManualPaymentMethod,
   plan: ClubPlan,
   scope: AccessScope,
   settings: Record<string, string> = {},
+  rates: CryptoRates = {},
 ): string | null {
-  return validManualAmount(settings[manualPriceKey(method, plan, scope)]);
+  if (method === "rub" || method === "crypto") {
+    return validManualAmount(settings[manualPriceKey(method, plan, scope)]);
+  }
+  const usd = usdNumber(settings[manualPriceKey("usd", plan, scope)]);
+  if (!usd) return null;
+  if (method === "usdt" || method === "usdc") return `${fmtUsd(usd)} ${method.toUpperCase()}`;
+  const rate = rates[method];
+  if (!rate) return null;
+  const coin = coinAmount(usd, rate, method === "btc" ? 6 : 5);
+  return `${coin} ${method.toUpperCase()} (≈ ${fmtUsd(usd)} $)`;
 }
 
 export function manualClubDetails(
@@ -86,6 +141,39 @@ export function manualClubDetails(
 ): string | null {
   const value = settings[manualDetailsKey(method)]?.trim() ?? "";
   return value.length > 0 && value.length <= 4000 ? value : null;
+}
+
+const RATES_TTL_MS = 5 * 60_000;
+let ratesCache: { at: number; value: CryptoRates } | null = null;
+
+/** BTC and ETH in USD from CoinGecko, cached for five minutes; {} when unreachable. */
+export async function cryptoRates(): Promise<CryptoRates> {
+  if (ratesCache && Date.now() - ratesCache.at < RATES_TTL_MS) return ratesCache.value;
+  try {
+    const res = await fetch(
+      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd",
+      { signal: AbortSignal.timeout(4000), headers: { accept: "application/json" } },
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const j = (await res.json()) as { bitcoin?: { usd?: number }; ethereum?: { usd?: number } };
+    const value: CryptoRates = {};
+    if (j.bitcoin?.usd && j.bitcoin.usd > 0) value.btc = j.bitcoin.usd;
+    if (j.ethereum?.usd && j.ethereum.usd > 0) value.eth = j.ethereum.usd;
+    ratesCache = { at: Date.now(), value };
+    return value;
+  } catch (e) {
+    console.warn("[club] crypto rates unavailable:", (e as Error).message);
+    // A stale rate is better than none for a while; after an hour, none.
+    if (ratesCache && Date.now() - ratesCache.at < 60 * 60_000) return ratesCache.value;
+    return {};
+  }
+}
+
+/** Rates only when BTC/ETH can actually be offered (dollar price and wallet set). */
+async function ratesIfNeeded(settings: Record<string, string>): Promise<CryptoRates> {
+  const wanted = (["btc", "eth"] as const).some((m) => manualClubDetails(m, settings));
+  const hasUsd = Object.keys(settings).some((k) => k.startsWith("club_price_usd_") && settings[k]);
+  return wanted && hasUsd ? await cryptoRates() : {};
 }
 
 const priceKey = (plan: ClubPlan, scope: AccessScope) =>
@@ -140,7 +228,10 @@ export async function clubPrices(): Promise<ClubPrices> {
   return { all: row(ALL_CITIES), city: row(CITIES[0].slug) };
 }
 
-/** Amounts configured for manager-confirmed RUB/crypto payments. */
+/**
+ * Amounts for manager-confirmed payments, per method; null where the method
+ * has no price or no details, so a guest never picks a method that can't work.
+ */
 export async function manualClubOptions(): Promise<ManualClubOptions> {
   let settings: Record<string, string> = {};
   if (dbAvailable()) {
@@ -150,18 +241,25 @@ export async function manualClubOptions(): Promise<ManualClubOptions> {
       console.error("[club] getSettings failed, manual payment options unavailable:", e);
     }
   }
+  const rates = await ratesIfNeeded(settings);
   return Object.fromEntries(
-    MANUAL_PAYMENT_METHODS.map((method) => [
-      method,
-      Object.fromEntries(
-        ([ALL_CITIES, "city"] as const).map((scope) => [
-          scope,
-          Object.fromEntries(
-            CLUB_PLANS.map((plan) => [plan.id, manualClubAmount(method, plan, scope, settings)]),
-          ),
-        ]),
-      ),
-    ]),
+    MANUAL_PAYMENT_METHODS.map((method) => {
+      const ready = !!manualClubDetails(method, settings);
+      return [
+        method,
+        Object.fromEntries(
+          ([ALL_CITIES, "city"] as const).map((scope) => [
+            scope,
+            Object.fromEntries(
+              CLUB_PLANS.map((plan) => [
+                plan.id,
+                ready ? manualClubAmount(method, plan, scope, settings, rates) : null,
+              ]),
+            ),
+          ]),
+        ),
+      ];
+    }),
   ) as ManualClubOptions;
 }
 
@@ -367,7 +465,9 @@ export async function createManualOrder(input: {
 }): Promise<ClubManualOrder | null> {
   await ensureClubSchema();
   const settings = dbAvailable() ? await getSettings() : {};
-  const amount = manualClubAmount(input.method, input.plan, input.scope, settings);
+  const rates =
+    input.method === "btc" || input.method === "eth" ? await cryptoRates() : ({} as CryptoRates);
+  const amount = manualClubAmount(input.method, input.plan, input.scope, settings, rates);
   const details = manualClubDetails(input.method, settings);
   if (!amount || !details) return null;
   // The Mini App may retry a request while the first one is still in flight.
@@ -493,7 +593,11 @@ export async function pendingOrderFor(userId: number): Promise<ClubManualOrder |
 }
 
 /** Keep the latest receipt on the order; returns false when it is no longer pending. */
-export async function attachReceipt(orderId: string, fileId: string, kind: string): Promise<boolean> {
+export async function attachReceipt(
+  orderId: string,
+  fileId: string,
+  kind: string,
+): Promise<boolean> {
   await ensureClubSchema();
   const rows = await sql()`
     UPDATE club_manual_orders
@@ -515,13 +619,18 @@ export function manualOrderClientText(order: ClubManualOrder, esc: (s: string) =
     "<b>💳 Оплата доступа в закрытый каталог</b>",
     "",
     `Доступ: <b>${esc(scopeLabel(order.scope))} · ${esc(order.plan.label)}</b>`,
+    `Способ: <b>${esc(MANUAL_METHOD_LABEL[order.method])}</b>`,
     `Сумма: <b>${esc(order.amount)}</b>`,
     "",
-    `<b>${order.method === "rub" ? "Реквизиты" : "Кошелёк"}</b>`,
+    `<b>${order.method === "rub" ? "Реквизиты" : "Адрес кошелька"}</b>`,
     esc(order.details),
     "",
-    `В комментарии к переводу укажите код <code>${orderCode(order.id)}</code>.`,
-    "После оплаты пришлите сюда <b>фото или PDF квитанции</b> одним сообщением. " +
+    order.method === "rub"
+      ? `В комментарии к переводу укажите код <code>${orderCode(order.id)}</code>.`
+      : `Код заявки: <code>${orderCode(order.id)}</code>. Переводите точную сумму в указанной сети.`,
+    (order.method === "rub"
+      ? "После оплаты пришлите сюда <b>фото или PDF квитанции</b> одним сообщением. "
+      : "После оплаты пришлите сюда <b>хеш транзакции</b> или скриншот перевода. ") +
       "Менеджер проверит поступление и откроет доступ.",
     "",
     "Оплата открывает только просмотр анкет закрытого каталога (18+), не встречи и не услуги.",

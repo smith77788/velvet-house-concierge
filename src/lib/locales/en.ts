@@ -369,7 +369,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.manual.details": "Payment details",
   "premium.manual.order": "Order",
   "premium.manual.sendProof":
-    "After the transfer, send the receipt or transaction hash to the manager. Access opens after verification.",
+    "The details and amount are also in your bot chat. After the transfer, send the receipt or transaction hash there; access opens after verification.",
   "premium.manual.openBot": "Open manager chat",
   "premium.manual.error": "Could not create the payment request. Please try again later.",
   "premium.manual.notConfigured": "This payment method is not configured yet.",
