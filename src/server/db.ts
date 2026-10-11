@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import postgres from "postgres";
 import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/profile-locations";
 
@@ -33,6 +34,11 @@ export type DBProfile = {
   top_until: string | null;
   /** Post in the info channel announcing this profile (posted once). */
   channel_message_id: number | null;
+  canonical_fingerprint: string | null;
+  source_kind: ProfileSourceKind | null;
+  source_payload: ProfileSourcePayload | null;
+  source_received_at: string | null;
+  import_idempotency_key: string | null;
   created_at: string;
   updated_at: string;
   /** Normalised cities; city_slug remains the backwards-compatible primary. */
@@ -179,6 +185,26 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_at TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_until TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS channel_message_id BIGINT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS canonical_fingerprint TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_kind TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_payload JSONB`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_received_at TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS import_idempotency_key TEXT`;
+      await s`CREATE INDEX IF NOT EXISTS idx_profiles_fingerprint ON profiles(canonical_fingerprint)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_profiles_import_key ON profiles(import_idempotency_key)`;
+      await s`
+        CREATE TABLE IF NOT EXISTS profile_audit_events (
+          id BIGSERIAL PRIMARY KEY,
+          profile_id UUID REFERENCES profiles(id) ON DELETE SET NULL,
+          event TEXT NOT NULL,
+          actor TEXT NOT NULL DEFAULT 'system',
+          idempotency_key TEXT,
+          payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_profile_audit_profile ON profile_audit_events(profile_id, created_at DESC)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_profile_audit_key ON profile_audit_events(idempotency_key)`;
       await s`
         CREATE TABLE IF NOT EXISTS profile_locations (
           profile_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -206,6 +232,25 @@ export function ensureSchema(): Promise<void> {
       await s`CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at DESC)`;
       // Re-forwarding a channel post looks the profile up by its source post.
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_source ON profiles(source_chat_id, source_message_id)`;
+      // Bounded, repeatable backfill: older rows become dedupe-aware over
+      // successive boots without holding a long migration transaction.
+      const legacy = await s<({ id: string } & CanonicalProfile)[]>`
+        SELECT id, name, age, city_slug, languages, interests, short_intro, bio, height_cm
+        FROM profiles WHERE canonical_fingerprint IS NULL LIMIT 5000`;
+      for (const profile of legacy) {
+        await s`UPDATE profiles SET canonical_fingerprint = ${canonicalProfileFingerprint(profile)}
+          WHERE id = ${profile.id} AND canonical_fingerprint IS NULL`;
+      }
+      const legacyKeys = await s<
+        { id: string; source_chat_id: number; source_message_id: number }[]
+      >`
+        SELECT id, source_chat_id, source_message_id FROM profiles
+        WHERE import_idempotency_key IS NULL AND source_chat_id IS NOT NULL
+          AND source_message_id IS NOT NULL LIMIT 5000`;
+      for (const profile of legacyKeys) {
+        await s`UPDATE profiles SET import_idempotency_key = ${`telegram:${profile.source_chat_id}:${profile.source_message_id}`}
+          WHERE id = ${profile.id} AND import_idempotency_key IS NULL`;
+      }
     })().catch((e) => {
       _schemaReady = null;
       throw e;
@@ -300,13 +345,136 @@ export type NewProfile = {
   source_message_id?: number | null;
   source_chat_id?: number | null;
   locations?: ProfileLocationInput[];
+  provenance?: ProfileImportProvenance | null;
+  idempotencyKey?: string | null;
 };
+
+export type ProfileSourceKind = "telegram" | "manual" | "api" | "unknown";
+
+export type ProfileSourcePayload = {
+  kind: ProfileSourceKind;
+  chatId: number | null;
+  messageId: number | null;
+  receivedAt: string | null;
+  rawText: string | null;
+  metadata: Record<string, string | number | boolean | null> | null;
+};
+
+export type ProfileImportProvenance = {
+  kind: ProfileSourceKind;
+  chatId?: number | null;
+  messageId?: number | null;
+  receivedAt?: string | null;
+  rawText?: string | null;
+  metadata?: Record<string, string | number | boolean | null> | null;
+};
+
+export type ProfileAuditEvent = {
+  profileId?: string | null;
+  event: string;
+  actor?: string | null;
+  idempotencyKey?: string | null;
+  payload?: Record<string, unknown> | null;
+};
+
+type CanonicalProfile = Pick<
+  NewProfile,
+  "name" | "age" | "city_slug" | "languages" | "interests" | "short_intro" | "bio" | "height_cm"
+>;
+
+const CANONICAL_PROFILE_KEYS = [
+  "name",
+  "age",
+  "city_slug",
+  "languages",
+  "interests",
+  "short_intro",
+  "bio",
+  "height_cm",
+] as const;
+
+const canonicalText = (value: string) =>
+  value.normalize("NFKC").trim().toLocaleLowerCase("ru-RU").replace(/\s+/g, " ");
+
+const canonicalList = (values: string[]) =>
+  [...new Set(values.map(canonicalText).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
+
+/** Deterministic duplicate key independent of caption formatting and array order. */
+export function canonicalProfileFingerprint(p: CanonicalProfile): string {
+  return crypto
+    .createHash("sha256")
+    .update(
+      JSON.stringify({
+        name: canonicalText(p.name),
+        age: p.age,
+        city_slug: canonicalText(p.city_slug),
+        languages: canonicalList(p.languages),
+        interests: canonicalList(p.interests),
+        short_intro: canonicalText(p.short_intro),
+        bio: canonicalText(p.bio),
+        height_cm: p.height_cm,
+      }),
+    )
+    .digest("hex");
+}
+
+/** Stable import boundary shared by Telegram, API, and replaying workers. */
+export function profileImportIdempotencyKey(
+  p: Pick<NewProfile, "idempotencyKey" | "source_chat_id" | "source_message_id">,
+): string | null {
+  const explicit = p.idempotencyKey?.trim();
+  if (explicit && explicit.length <= 200) return explicit;
+  if (p.source_chat_id != null && p.source_message_id != null)
+    return `telegram:${p.source_chat_id}:${p.source_message_id}`;
+  return null;
+}
+
+function sourcePayload(p: NewProfile): ProfileSourcePayload | null {
+  const provenance = p.provenance;
+  if (!provenance) return null;
+  return {
+    kind: provenance.kind,
+    chatId: provenance.chatId ?? p.source_chat_id ?? null,
+    messageId: provenance.messageId ?? p.source_message_id ?? null,
+    receivedAt: provenance.receivedAt ?? null,
+    rawText: provenance.rawText?.slice(0, 20_000) ?? null,
+    metadata: provenance.metadata ?? null,
+  };
+}
+
+function sourceKind(p: NewProfile): ProfileSourceKind | null {
+  return p.provenance?.kind ?? (p.source_chat_id != null ? "telegram" : null);
+}
+
+function sourceReceivedAt(p: NewProfile): string | null {
+  return p.provenance?.receivedAt ?? null;
+}
+
+/** Append-only audit boundary for importer/admin integrations. */
+export async function recordProfileAuditEvent(event: ProfileAuditEvent): Promise<void> {
+  const s = sql();
+  await ensureSchema();
+  await s`INSERT INTO profile_audit_events ${s({
+    profile_id: event.profileId ?? null,
+    event: event.event.slice(0, 100),
+    actor: (event.actor ?? "system").slice(0, 120),
+    idempotency_key: event.idempotencyKey?.slice(0, 200) ?? null,
+    payload: JSON.stringify(event.payload ?? {}),
+  })}`;
+}
 
 export async function insertProfile(p: NewProfile): Promise<string> {
   const s = sql();
   await ensureSchema();
   const locations = normalizeProfileLocations(p.locations, p.city_slug);
+  const idempotencyKey = profileImportIdempotencyKey(p);
   const [row] = await s.begin(async (tx) => {
+    if (idempotencyKey) {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${idempotencyKey}, 0))`;
+      const [existing] = await tx<{ id: string }[]>`
+        SELECT id FROM profiles WHERE import_idempotency_key = ${idempotencyKey} LIMIT 1`;
+      if (existing) return [existing];
+    }
     const [created] = await tx<{ id: string }[]>`
       INSERT INTO profiles ${tx({
         name: p.name,
@@ -324,6 +492,11 @@ export async function insertProfile(p: NewProfile): Promise<string> {
         status: p.status,
         source_message_id: p.source_message_id ?? null,
         source_chat_id: p.source_chat_id ?? null,
+        canonical_fingerprint: canonicalProfileFingerprint(p),
+        source_kind: sourceKind(p),
+        source_payload: sourcePayload(p),
+        source_received_at: sourceReceivedAt(p),
+        import_idempotency_key: idempotencyKey,
       })}
       RETURNING id
     `;
@@ -335,6 +508,13 @@ export async function insertProfile(p: NewProfile): Promise<string> {
         sort_order: location.order,
       })}`;
     }
+    await tx`INSERT INTO profile_audit_events ${tx({
+      profile_id: created.id,
+      event: "created",
+      actor: "system",
+      idempotency_key: idempotencyKey,
+      payload: JSON.stringify(sourcePayload(p) ?? {}),
+    })}`;
     return [created];
   });
   return row.id;
@@ -358,12 +538,24 @@ const EDITABLE = [
   "source_chat_id",
 ] as const;
 
+async function refreshProfileFingerprint(id: string): Promise<void> {
+  const s = sql();
+  const [current] = await s<({ id: string } & CanonicalProfile)[]>`
+    SELECT id, name, age, city_slug, languages, interests, short_intro, bio, height_cm
+    FROM profiles WHERE id = ${id}`;
+  if (current)
+    await s`UPDATE profiles SET canonical_fingerprint = ${canonicalProfileFingerprint(current)}
+      WHERE id = ${id}`;
+}
+
 export async function updateProfile(id: string, patch: Partial<NewProfile>): Promise<void> {
   const s = sql();
   await ensureSchema();
   const locations = patch.locations;
   const profilePatch = { ...patch } as Record<string, unknown>;
   delete profilePatch.locations;
+  delete profilePatch.provenance;
+  delete profilePatch.idempotencyKey;
   // Location writes also update the legacy city_slug column. Avoid performing
   // a second, non-transactional city update before the location replacement.
   if (locations || patch.city_slug) delete profilePatch.city_slug;
@@ -373,6 +565,7 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
   }
   if (locations) {
     await setProfileLocations(id, locations);
+    await refreshProfileFingerprint(id);
   } else if (patch.city_slug) {
     const current = await listProfileLocations([id]);
     const existing = current.get(id) ?? [];
@@ -389,6 +582,11 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
         })),
     ];
     await setProfileLocations(id, next);
+    await refreshProfileFingerprint(id);
+  } else if (
+    cols.some((column) => (CANONICAL_PROFILE_KEYS as readonly string[]).includes(column))
+  ) {
+    await refreshProfileFingerprint(id);
   }
 }
 
@@ -470,16 +668,19 @@ export async function findDuplicateProfile(
 ): Promise<DBProfile | null> {
   const s = sql();
   await ensureSchema();
+  const fingerprint = canonicalProfileFingerprint(p);
   const [row] = await s<DBProfile[]>`
     SELECT * FROM profiles
-    WHERE lower(trim(name)) = lower(trim(${p.name}))
+    WHERE canonical_fingerprint = ${fingerprint}
+       OR (canonical_fingerprint IS NULL
+        AND lower(trim(name)) = lower(trim(${p.name}))
       AND age = ${p.age}
       AND city_slug = ${p.city_slug}
       AND languages = ${p.languages}
       AND interests = ${p.interests}
       AND short_intro = ${p.short_intro}
       AND bio = ${p.bio}
-      AND height_cm IS NOT DISTINCT FROM ${p.height_cm}
+      AND height_cm IS NOT DISTINCT FROM ${p.height_cm})
     ORDER BY updated_at DESC, created_at ASC
     LIMIT 1`;
   return row ?? null;

@@ -30,6 +30,7 @@ const TABLES = [
   "club_access",
   "club_payments",
   "profile_busy_days",
+  "profile_audit_events",
   "events",
   "lead_status_log",
   "lead_reminders",
