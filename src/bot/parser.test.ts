@@ -237,6 +237,7 @@ describe("parseProfileCaption", () => {
     ["LED", "saint-petersburg"],
     ["DXB", "dubai"],
     ["AUH", "abu-dhabi"],
+    ["أبو ظبي", "abu-dhabi"],
   ])("recognizes the city code %s", (code, city) => {
     expect(parse(`Возраст: 25\nГород: ${code}`).profile.citySlug).toBe(city);
   });

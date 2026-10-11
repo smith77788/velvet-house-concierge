@@ -171,6 +171,7 @@ const CITY_ALIASES: [RegExp, string][] = [
   [wordRe("дубаи"), "dubai"],
   [wordRe("дубае"), "dubai"],
   [wordRe("abudhabi"), "abu-dhabi"],
+  [wordRe("أبو ظبي"), "abu-dhabi"],
   [wordRe("абу даби"), "abu-dhabi"],
 ];
 
