@@ -6,6 +6,8 @@ import {
   CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH,
 } from "./calendar.server";
 
+const profileId = "00000000-0000-4000-8000-000000000001";
+
 describe("admin server-function input boundaries", () => {
   it("caps analytics initData before validation reaches the handler", () => {
     expect(
@@ -24,15 +26,21 @@ describe("admin server-function input boundaries", () => {
 
   it("caps calendar admin auth for both read and write operations", () => {
     const oversized = "x".repeat(CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH + 1);
-    expect(adminBusyDaysInput.safeParse({ initData: oversized, profileId: "p" }).success).toBe(
-      false,
-    );
-    expect(adminSetBusyDaysInput.safeParse({ initData: oversized, profileId: "p" }).success).toBe(
+    expect(adminBusyDaysInput.safeParse({ initData: oversized, profileId }).success).toBe(false);
+    expect(adminSetBusyDaysInput.safeParse({ initData: oversized, profileId }).success).toBe(false);
+    expect(
+      adminSetBusyDaysInput.safeParse({ initData: "x", profileId, busy: [], free: [] }).success,
+    ).toBe(true);
+    expect(adminBusyDaysInput.safeParse({ initData: "x", profileId: "not-a-uuid" }).success).toBe(
       false,
     );
     expect(
-      adminSetBusyDaysInput.safeParse({ initData: "x", profileId: "p", busy: [], free: [] })
-        .success,
-    ).toBe(true);
+      adminSetBusyDaysInput.safeParse({
+        initData: "x",
+        profileId,
+        busy: ["2026-10-20"],
+        free: ["2026-10-20"],
+      }).success,
+    ).toBe(false);
   });
 });

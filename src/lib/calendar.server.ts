@@ -32,7 +32,7 @@ export const profileBusyDays = createServerFn({ method: "GET" })
 
 export const adminBusyDaysInput = z.object({
   initData: z.string().max(CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH),
-  profileId: z.string().trim().max(64),
+  profileId: z.string().uuid(),
 });
 
 export const adminBusyDays = createServerFn({ method: "POST" })
@@ -42,12 +42,24 @@ export const adminBusyDays = createServerFn({ method: "POST" })
     return await getBusyDays(data.profileId, false);
   });
 
-export const adminSetBusyDaysInput = z.object({
-  initData: z.string().max(CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH),
-  profileId: z.string().trim().max(64),
-  busy: z.array(day).max(400).default([]),
-  free: z.array(day).max(400).default([]),
-});
+export const adminSetBusyDaysInput = z
+  .object({
+    initData: z.string().max(CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH),
+    profileId: z.string().uuid(),
+    busy: z.array(day).max(400).default([]),
+    free: z.array(day).max(400).default([]),
+  })
+  .superRefine((value, ctx) => {
+    const free = new Set(value.free);
+    const overlap = value.busy.find((date) => free.has(date));
+    if (overlap) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["free"],
+        message: `Дата ${overlap} не может быть одновременно занятой и свободной`,
+      });
+    }
+  });
 
 export const adminSetBusyDays = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminSetBusyDaysInput.parse(d))
