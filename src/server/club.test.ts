@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CLUB_DESCRIPTION,
   CLUB_PLANS,
   canView,
   clubInvoicePayload,
@@ -43,6 +44,11 @@ describe("club payload", () => {
 });
 
 describe("club invoice links", () => {
+  it("uses the Trump Curves brand in the paid-section invoice description", () => {
+    expect(CLUB_DESCRIPTION).toContain("Trump Curves");
+    expect(CLUB_DESCRIPTION).not.toContain("RASPUTIN");
+  });
+
   it("keeps Stars invoice titles within Telegram's 32-character limit", () => {
     for (const plan of CLUB_PLANS) {
       for (const scope of ["all", "moscow", "saint-petersburg", "dubai"] as const) {
