@@ -261,6 +261,9 @@ export const ru = {
   // editorial redesign
   "profile.photoSoon": "Фото скоро",
   "profile.top": "Топ",
+  "reviews.title": "Отзывы гостей",
+  "reviews.average": "Средняя оценка",
+  "reviews.note": "Отзывы оставляют только гости, чей запрос мы выполнили. Каждый отзыв проверяет менеджер.",
   "contact.channel": "Наш канал",
   "profile.breadcrumbs": "Навигационная цепочка",
   "footer.explore": "Разделы",

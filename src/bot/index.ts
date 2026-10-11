@@ -2,6 +2,7 @@
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
 import { registerClub } from "./club";
+import { registerReviews } from "./reviews";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { adminIds } from "@/server/telegram-auth";
@@ -334,6 +335,11 @@ export function startBot(): void {
     await setSetting(key, value);
     await ctx.reply(`✅ ${key} = ${esc(value)}`);
   });
+
+  // Guest reviews after a closed request, and their moderation. First, so a
+  // reply to the review prompt is never mistaken for admin input (owners test
+  // the flow from their own account).
+  registerReviews(bot, { isAdmin });
 
   // Button menu first: its pending-input handler must see admin text before intake.
   registerAdminMenu(bot, menuOptions);

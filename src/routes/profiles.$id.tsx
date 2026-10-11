@@ -15,6 +15,7 @@ import { getInitData, useBackButton, useMainButton, haptic, isTelegram, tg } fro
 import { requestPrice } from "@/lib/inquiry.server";
 import { toast } from "sonner";
 import { absoluteUrl, CONTACTS, seo } from "@/lib/site";
+import { Reviews } from "@/components/site/Reviews";
 import { photoSrc } from "@/lib/image";
 
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
@@ -397,6 +398,8 @@ function ProfileDetail() {
           </div>
         </div>
       </section>
+
+      <Reviews profileId={profile.id} />
 
       {similar.length > 0 && (
         <section

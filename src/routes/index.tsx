@@ -16,6 +16,7 @@ import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { haptic } from "@/lib/telegram";
 import { seo } from "@/lib/site";
+import { Reviews } from "@/components/site/Reviews";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 
 export const Route = createFileRoute("/")({
@@ -235,6 +236,10 @@ function HomePage() {
           </ul>
         </div>
       </section>
+
+      <div className="pb-20 md:pb-32">
+        <Reviews withProfile />
+      </div>
 
       {/* ------------------------------------------------------------------ */}
       {/* Closing CTA                                                         */}

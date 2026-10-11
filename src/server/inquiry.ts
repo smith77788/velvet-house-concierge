@@ -1,6 +1,7 @@
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { z } from "zod";
 import { adminIds } from "./telegram-auth";
+import { requestReview } from "./reviews";
 import { dbAvailable, getLeadById, insertLead, updateLeadStatus, type LeadStatus } from "./db";
 import { memberBadge } from "./club";
 
@@ -201,6 +202,10 @@ export async function changeLeadStatus(id: string, status: LeadStatus): Promise<
   await updateLeadStatus(id, status);
   if (before?.tg_user_id && before.status === "new" && status === "in_progress") {
     await notifyClient(Number(before.tg_user_id), clientText("in_progress", before.locale));
+  }
+  // A closed request: invite the guest to leave a (moderated) review, once.
+  if (before && before.status !== "closed" && status === "closed") {
+    await requestReview(before);
   }
 }
 

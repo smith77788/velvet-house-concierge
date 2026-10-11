@@ -242,6 +242,9 @@ export const en: Partial<Record<DictKey, string>> = {
 
   "profile.photoSoon": "Photo coming soon",
   "profile.top": "Top",
+  "reviews.title": "Guest reviews",
+  "reviews.average": "Average rating",
+  "reviews.note": "Only guests whose request we fulfilled can leave a review. Every review is checked by a manager.",
   "contact.channel": "Our channel",
   "profile.breadcrumbs": "Breadcrumb",
   "footer.explore": "Explore",

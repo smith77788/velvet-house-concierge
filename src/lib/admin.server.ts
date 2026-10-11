@@ -31,6 +31,12 @@ import {
 import { deletePhotoFile, deletePhotoFiles } from "@/server/uploads";
 import { changeLeadStatus } from "@/server/inquiry";
 import { announceProfile } from "@/server/channel";
+import {
+  deleteReview,
+  listReviews,
+  setReviewStatus,
+  type DBReview,
+} from "@/server/reviews";
 import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 
@@ -191,6 +197,42 @@ export const adminAnnounceProfile = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ ok: boolean }> => {
     requireAdmin(data.initData);
     return { ok: await announceProfile(data.id) };
+  });
+
+// ---------- Guest reviews ----------
+
+export type AdminReview = DBReview;
+
+export const adminListReviews = createServerFn({ method: "POST" })
+  .validator((d: unknown) => authInput.parse(d))
+  .handler(async ({ data }): Promise<AdminReview[]> => {
+    requireAdmin(data.initData);
+    if (!dbAvailable()) return [];
+    return await listReviews();
+  });
+
+export const adminSetReviewStatus = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z
+      .object({
+        initData: z.string(),
+        id: z.string().uuid(),
+        status: z.enum(["pending", "approved", "rejected"]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    await setReviewStatus(data.id, data.status);
+    return { ok: true as const };
+  });
+
+export const adminDeleteReview = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ initData: z.string(), id: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    await deleteReview(data.id);
+    return { ok: true as const };
   });
 
 // ---------- Dashboard ----------

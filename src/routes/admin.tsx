@@ -41,6 +41,10 @@ import {
   adminDeletePhoto,
   adminReorderPhotos,
   adminListLeads,
+  adminListReviews,
+  adminSetReviewStatus,
+  adminDeleteReview,
+  type AdminReview,
   adminSetLeadStatus,
   adminDeleteLead,
   type AdminProfile,
@@ -61,7 +65,7 @@ import {
 import { useBackButton, haptic, getInitData, waitForInitData, launchContext } from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
 
-type Tab = "profiles" | "leads" | "settings" | "texts";
+type Tab = "profiles" | "leads" | "reviews" | "settings" | "texts";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -163,7 +167,7 @@ function AdminPage() {
 
         {access.dbReady && <StatsRow />}
 
-        <div className="grid grid-cols-4 gap-1.5 my-6" role="tablist">
+        <div className="grid grid-cols-5 gap-1.5 my-6" role="tablist">
           <TabBtn
             active={tab === "profiles"}
             onClick={() => setTab("profiles")}
@@ -175,6 +179,12 @@ function AdminPage() {
             onClick={() => setTab("leads")}
             icon={Inbox}
             label="Заявки"
+          />
+          <TabBtn
+            active={tab === "reviews"}
+            onClick={() => setTab("reviews")}
+            icon={Star}
+            label="Отзывы"
           />
           <TabBtn
             active={tab === "settings"}
@@ -194,6 +204,8 @@ function AdminPage() {
           <ProfilesAdmin />
         ) : tab === "leads" ? (
           <LeadsAdmin />
+        ) : tab === "reviews" ? (
+          <ReviewsAdmin />
         ) : tab === "texts" ? (
           <TextsAdmin />
         ) : (
@@ -909,6 +921,107 @@ const LEAD_STATUS: { value: LeadStatus; label: string; cls: string }[] = [
   { value: "in_progress", label: "В работе", cls: "text-sky-400" },
   { value: "closed", label: "Закрыта", cls: "text-ivory/40" },
 ];
+
+const REVIEW_STATUS: Record<string, { label: string; cls: string }> = {
+  pending: { label: "ждёт проверки", cls: "text-amber-400" },
+  approved: { label: "на сайте", cls: "text-emerald-400" },
+  rejected: { label: "отклонён", cls: "text-ivory/40" },
+};
+
+function ReviewsAdmin() {
+  const qc = useQueryClient();
+  const { data: reviews, isLoading } = useQuery({
+    queryKey: ["admin-reviews"],
+    queryFn: () => adminListReviews({ data: { initData: initData() } }),
+  });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["admin-reviews"] });
+    qc.invalidateQueries({ queryKey: ["reviews"] });
+  };
+  const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+  const setStatus = useMutation({
+    mutationFn: (v: { id: string; status: "approved" | "rejected" }) =>
+      adminSetReviewStatus({ data: { initData: initData(), ...v } }),
+    onSuccess: (_r, v) => {
+      toast.success(v.status === "approved" ? "Опубликован на сайте" : "Скрыт");
+      invalidate();
+    },
+    onError: onErr,
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => adminDeleteReview({ data: { initData: initData(), id } }),
+    onSuccess: () => {
+      toast.success("Удалено");
+      invalidate();
+    },
+    onError: onErr,
+  });
+
+  if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
+  if (!reviews?.length)
+    return (
+      <div className="py-12 text-center text-sm text-ivory/60">
+        Отзывов пока нет. Когда вы закрываете заявку из Telegram, бот сам предлагает гостю
+        оценить встречу. Отзыв попадёт сюда и на сайт только после вашей проверки.
+      </div>
+    );
+
+  return (
+    <div className="space-y-3">
+      {reviews.map((r: AdminReview) => {
+        const st = REVIEW_STATUS[r.status] ?? REVIEW_STATUS.pending;
+        return (
+          <div key={r.id} className="p-3 bg-card gold-border space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-gold tracking-[0.15em]">
+                {"★".repeat(r.rating)}
+                <span className="text-ivory/20">{"★".repeat(5 - r.rating)}</span>
+              </span>
+              <span className={`text-[10px] uppercase tracking-[0.2em] ${st.cls}`}>{st.label}</span>
+            </div>
+            {r.text ? (
+              <p className="text-sm text-ivory/90 whitespace-pre-line">{r.text}</p>
+            ) : (
+              <p className="text-sm text-ivory/40 italic">без текста</p>
+            )}
+            <div className="text-[11px] text-ivory/50">
+              {r.author}
+              {r.profile_name ? ` · ${r.profile_name}` : ""} ·{" "}
+              {new Date(r.created_at).toLocaleDateString("ru-RU")}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {r.status !== "approved" && (
+                <IconBtn
+                  title="Опубликовать"
+                  onClick={() => setStatus.mutate({ id: r.id, status: "approved" })}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                </IconBtn>
+              )}
+              {r.status !== "rejected" && (
+                <IconBtn
+                  title={r.status === "approved" ? "Снять с сайта" : "Отклонить"}
+                  onClick={() => setStatus.mutate({ id: r.id, status: "rejected" })}
+                >
+                  <EyeOff className="w-3.5 h-3.5" />
+                </IconBtn>
+              )}
+              <IconBtn
+                title="Удалить"
+                danger
+                onClick={() => {
+                  if (confirm("Удалить отзыв?")) del.mutate(r.id);
+                }}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </IconBtn>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 function LeadsAdmin() {
   const qc = useQueryClient();
