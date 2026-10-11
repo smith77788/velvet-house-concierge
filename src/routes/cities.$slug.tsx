@@ -99,7 +99,7 @@ function CityPage() {
     nav({ to: "/contact" });
   });
 
-  const { profiles: all, isLoading } = useCatalog();
+  const { profiles: all, isLoading, isError, refetch } = useCatalog();
   const loading = isLoading && all.length === 0;
   const profiles = useMemo(() => filterProfiles(all, { city: slug }), [all, slug]);
   const travellers = useMemo(() => travelReadyFrom(all, slug).slice(0, 4), [all, slug]);
@@ -125,7 +125,10 @@ function CityPage() {
   const facts: { label: string; value: string }[] = [
     { label: t("cities.country"), value: country },
     { label: t("cities.timezone"), value: city.timezone },
-    { label: t("cities.profilesCount"), value: loading ? "—" : String(profiles.length) },
+    {
+      label: t("cities.profilesCount"),
+      value: loading || (isError && all.length === 0) ? "—" : String(profiles.length),
+    },
   ];
 
   return (
@@ -207,6 +210,24 @@ function CityPage() {
             {Array.from({ length: 4 }).map((_, i) => (
               <ProfileCardSkeleton key={i} />
             ))}
+          </div>
+        ) : isError && all.length === 0 ? (
+          <div className="py-12 md:py-16 border-y border-line text-center" role="alert">
+            <p className="meta text-ink-muted">{t("error.eyebrow")}</p>
+            <h3 className="display-sm text-ink mt-3">{t("error.title")}</h3>
+            <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
+              {t("error.desc")}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                void refetch();
+              }}
+              className="btn-primary mt-8"
+            >
+              {t("error.retry")}
+            </button>
           </div>
         ) : profiles.length ? (
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14">
