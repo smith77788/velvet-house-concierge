@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, ArrowUpRight, Lock, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ConciergeBell, Lock, ShieldCheck, Sparkles, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { PLACEHOLDER_PROFILES, getProfile, similarProfiles } from "@/lib/profiles";
@@ -397,6 +397,22 @@ function ProfileDetail() {
                   )}
                 </div>
                 <p className="mt-3 text-[12px] text-ink-muted">{t("profile.priceNote")}</p>
+                {/* Reassurance at the moment of decision: the house's own promises,
+                    set quietly under the buttons. */}
+                <ul className="mt-6 pt-5 border-t border-line grid grid-cols-3 gap-3 text-[11px] leading-snug text-ink-2">
+                  {(
+                    [
+                      [ShieldCheck, "home.why.1.title"],
+                      [Sparkles, "home.why.2.title"],
+                      [ConciergeBell, "home.why.4.title"],
+                    ] as const
+                  ).map(([Icon, key]) => (
+                    <li key={key} className="flex flex-col items-start gap-2">
+                      <Icon className="w-4 h-4 text-brand" strokeWidth={1.25} aria-hidden="true" />
+                      {t(key)}
+                    </li>
+                  ))}
+                </ul>
               </div>
 
               <Reveal className="mt-14">
