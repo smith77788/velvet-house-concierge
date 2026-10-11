@@ -120,6 +120,26 @@ describe("parseProfileCaption", () => {
     expect(profile.languages).toEqual(["Английский", "Французский"]);
     expect(profile.citySlug).toBe("moscow");
   });
+
+  test("recognizes common city and language codes from channel posts", () => {
+    const { profile, errors } = parse(
+      "Alina, 24 yo · MOW\n175 cm · RUS + ENG + ARA\nAvailable for travel",
+    );
+    expect(errors).toEqual([]);
+    expect(profile.citySlug).toBe("moscow");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Русский", "Английский", "Арабский"]);
+    expect(profile.travelAvailable).toBe(true);
+  });
+
+  test.each([
+    ["SPB", "saint-petersburg"],
+    ["LED", "saint-petersburg"],
+    ["DXB", "dubai"],
+    ["AUH", "abu-dhabi"],
+  ])("recognizes the city code %s", (code, city) => {
+    expect(parse(`Возраст: 25\nГород: ${code}`).profile.citySlug).toBe(city);
+  });
 });
 
 describe("free-form edge cases", () => {
