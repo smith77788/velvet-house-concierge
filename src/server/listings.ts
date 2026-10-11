@@ -194,6 +194,9 @@ export function ensureListingSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS age_verified_at TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS age_verified_by BIGINT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS listed_until TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS place_reminded_for TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_reminded_for TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS pay_reminded_at TIMESTAMPTZ`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_owner ON profiles(owner_tg_id)`;
       await s`CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_consent_token ON profiles(consent_token)`;
       await s`
@@ -554,4 +557,81 @@ export async function expireListings(): Promise<ListingRow[]> {
       AND listed_until IS NOT NULL AND listed_until < now()
     RETURNING ${s(LISTING_COLS)}`;
   return rows.map(norm);
+}
+
+/**
+ * Self-placed profiles whose placement ends within 3 days, or whose top ends
+ * within a day, that were not reminded about this end date yet; and approved
+ * profiles left unpaid for a day. Marks them as
+ * reminded in the same statement, so a reminder goes out once per end date.
+ */
+export async function listingsToRemind(): Promise<{
+  place: ListingRow[];
+  top: ListingRow[];
+  unpaid: ListingRow[];
+}> {
+  await ensureListingSchema();
+  const s = sql();
+  const place = await s<ListingRow[]>`
+    UPDATE profiles SET place_reminded_for = listed_until
+    WHERE owner_tg_id IS NOT NULL AND status = 'published'
+      AND listed_until > now() AND listed_until < now() + interval '3 days'
+      AND place_reminded_for IS DISTINCT FROM listed_until
+    RETURNING ${s(LISTING_COLS)}`;
+  const top = await s<ListingRow[]>`
+    UPDATE profiles SET top_reminded_for = top_until
+    WHERE owner_tg_id IS NOT NULL AND status = 'published'
+      AND top_until > now() AND top_until < now() + interval '1 day'
+      AND top_reminded_for IS DISTINCT FROM top_until
+    RETURNING ${s(LISTING_COLS)}`;
+  // Approved a day ago and never paid for: one nudge to finish.
+  const unpaid = await s<ListingRow[]>`
+    UPDATE profiles SET pay_reminded_at = now()
+    WHERE owner_tg_id IS NOT NULL AND moderation = 'approved' AND status = 'draft'
+      AND listed_until IS NULL AND age_verified_at < now() - interval '1 day'
+      AND pay_reminded_at IS NULL
+    RETURNING ${s(LISTING_COLS)}`;
+  return { place: place.map(norm), top: top.map(norm), unpaid: unpaid.map(norm) };
+}
+
+/**
+ * Why an admin must not publish this profile by hand, or null. Self-placed
+ * profiles go live only after moderation (consent + 18+ checked), and not
+ * while an urgent report is open. Profiles the agency added itself are free.
+ */
+export async function publishBlocker(id: string): Promise<string | null> {
+  if (!dbAvailable()) return null;
+  const l = await getListing(id);
+  if (!l?.owner_tg_id) return null;
+  if (l.moderation_note === "reported") {
+    return "По анкете открыта жалоба (нет согласия или младше 18). Сначала решите её.";
+  }
+  if (l.moderation !== "approved") {
+    return "Анкета партнёра ещё не прошла модерацию: нет проверки согласия и возраста 18+.";
+  }
+  return null;
+}
+
+export type OpenReport = {
+  profile_id: string;
+  name: string;
+  age: number;
+  status: "draft" | "published";
+  reasons: string[];
+  count: number;
+  last_at: Date;
+};
+
+/** Open reports grouped by profile, newest first. */
+export async function listOpenReports(): Promise<OpenReport[]> {
+  await ensureListingSchema();
+  const rows = await sql()<OpenReport[]>`
+    SELECT r.profile_id, p.name, p.age, p.status,
+      array_agg(DISTINCT r.reason) AS reasons,
+      COUNT(*)::int AS count, MAX(r.created_at) AS last_at
+    FROM profile_reports r JOIN profiles p ON p.id = r.profile_id
+    WHERE r.status = 'open'
+    GROUP BY r.profile_id, p.name, p.age, p.status
+    ORDER BY MAX(r.created_at) DESC LIMIT 50`;
+  return rows;
 }

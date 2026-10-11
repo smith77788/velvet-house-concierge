@@ -30,6 +30,7 @@ import {
 } from "@/server/db";
 import { deletePhotoFile, deletePhotoFiles } from "@/server/uploads";
 import { changeLeadStatus } from "@/server/inquiry";
+import { publishBlocker } from "@/server/listings";
 import { announceProfile } from "@/server/channel";
 import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
@@ -138,6 +139,10 @@ export const adminUpdateProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => patchSchema.parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
+    if (data.patch.status === "published") {
+      const blocked = await publishBlocker(data.id);
+      if (blocked) throw new Error(blocked);
+    }
     await updateProfile(data.id, data.patch);
     if (data.patch.status === "published" || data.patch.private === false)
       void announceProfile(data.id);

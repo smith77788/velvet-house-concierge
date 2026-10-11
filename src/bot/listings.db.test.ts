@@ -130,7 +130,15 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
       .toBuffer();
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(new Uint8Array(png), { status: 200 })),
+      vi.fn(async (url: string, init?: { body?: string }) => {
+        // Messages sent straight through the Bot API (src/server/listing-actions.ts).
+        const m = /\/bot[^/]+\/(\w+)$/.exec(String(url));
+        if (m && init?.body) {
+          calls.push({ method: m[1], payload: JSON.parse(init.body) });
+          return new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
+        }
+        return new Response(new Uint8Array(png), { status: 200 });
+      }),
     );
 
     const { sql } = await import("@/server/db");
@@ -299,6 +307,59 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     expect(expired.map((l) => l.id)).toEqual([profileId]);
     expect((await getListing(profileId))?.status).toBe("draft");
     await sql()`UPDATE profiles SET listed_until = now() + interval '1 day', status = 'published' WHERE id = ${profileId}`;
+  });
+
+  it("the agency edits text only: back to moderation, hidden, live again on approval", async () => {
+    const { getListing } = await import("@/server/listings");
+    await text(AGENCY, "/my");
+    expect(buttons(AGENCY)).toContain(`ls:edit:${profileId}`);
+    await press(AGENCY, `ls:edit:${profileId}`);
+    await press(AGENCY, "ls:keep"); // name
+    await press(AGENCY, "ls:keep"); // age
+    await press(AGENCY, "ls:keep"); // city
+    await press(AGENCY, "ls:keep"); // height
+    await press(AGENCY, "ls:keep"); // languages
+    await text(AGENCY, "Обожаю оперу, живопись и неспешные ужины с хорошим разговором.");
+    await press(AGENCY, "ls:keep"); // photos
+    expect(lastText(AGENCY)).toMatch(/повторную модерацию/);
+    await press(AGENCY, "ls:submit");
+    let l = await getListing(profileId);
+    expect(l).toMatchObject({ moderation: "pending", status: "draft" });
+    // No new photos: no new document needed.
+    expect(lastText(ADMIN)).toMatch(/уже подтверждён/);
+    await press(ADMIN, `ls:ok:${profileId}`);
+    l = await getListing(profileId);
+    expect(l).toMatchObject({ moderation: "approved", status: "published" });
+    const { getProfileById } = await import("@/server/db");
+    expect((await getProfileById(profileId))?.bio).toMatch(/оперу/);
+  });
+
+  it("new photos from the agency ask the model for the document again", async () => {
+    const { getListing } = await import("@/server/listings");
+    await press(AGENCY, `ls:edit:${profileId}`);
+    for (let i = 0; i < 6; i++) await press(AGENCY, "ls:keep");
+    await photo(AGENCY, "p3");
+    await press(AGENCY, "ls:photos");
+    await press(AGENCY, "ls:submit");
+    expect((await getListing(profileId))?.moderation).toBe("awaiting_age");
+    expect(buttons(MODEL)).toContain(`ls:doc:${profileId}`);
+    await press(MODEL, `ls:doc:${profileId}`);
+    await photo(MODEL, "passport2");
+    expect((await getListing(profileId))?.moderation).toBe("pending");
+    await press(ADMIN, `ls:ok:${profileId}`);
+    expect((await getListing(profileId))?.status).toBe("published");
+  });
+
+  it("owners are reminded once before placement and top end", async () => {
+    const { sql } = await import("@/server/db");
+    const { listingsToRemind } = await import("@/server/listings");
+    await sql()`UPDATE profiles SET listed_until = now() + interval '2 days', top_until = now() + interval '5 hours' WHERE id = ${profileId}`;
+    const first = await listingsToRemind();
+    expect(first.place.map((l) => l.id)).toEqual([profileId]);
+    expect(first.top.map((l) => l.id)).toEqual([profileId]);
+    const again = await listingsToRemind();
+    expect(again.place).toHaveLength(0);
+    expect(again.top).toHaveLength(0);
   });
 
   it("the model can take her profile down herself", async () => {

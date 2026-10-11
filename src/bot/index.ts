@@ -4,7 +4,7 @@ import { registerProfileIntake } from "./intake";
 import { registerClub, sendClubOffer } from "./club";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
-import { LISTING_PRICE_KEYS } from "@/server/listings";
+import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { adminIds } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
@@ -273,6 +273,7 @@ export function startBot(): void {
         ? "Каталог и частный запрос — в приложении, кнопка ниже."
         : "Приложение подключается…",
       admin ? `\n<b>Админ:</b> всё управление — кнопкой «${MENU_BUTTON}» внизу.` : "",
+      admin ? "" : "\nВы модель или агентство? Разместить анкету: /join",
     ]
       .filter(Boolean)
       .join("\n");
@@ -378,6 +379,8 @@ export function startBot(): void {
     return "Скрыто из каталога.";
   });
   adminAction("show", async (id) => {
+    const blocked = await publishBlocker(id);
+    if (blocked) return esc(blocked);
     await updateProfile(id, { status: "published" });
     void announceProfile(id);
     return "Опубликовано.";

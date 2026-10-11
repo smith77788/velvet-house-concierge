@@ -16,6 +16,7 @@ import { Route as ContactRouteImport } from './routes/contact'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as LegalRouteImport } from './routes/legal'
 import { Route as MeRouteImport } from './routes/me'
+import { Route as PartnersRouteImport } from './routes/partners'
 import { Route as PremiumRouteImport } from './routes/premium'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as ServicesRouteImport } from './routes/services'
@@ -59,6 +60,11 @@ const LegalRoute = LegalRouteImport.update({
 const MeRoute = MeRouteImport.update({
   id: '/me',
   path: '/me',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PartnersRoute = PartnersRouteImport.update({
+  id: '/partners',
+  path: '/partners',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PremiumRoute = PremiumRouteImport.update({
@@ -115,6 +121,7 @@ export interface FileRoutesByFullPath {
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
   '/me': typeof MeRoute
+  '/partners': typeof PartnersRoute
   '/premium': typeof PremiumRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
@@ -133,6 +140,7 @@ export interface FileRoutesByTo {
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
   '/me': typeof MeRoute
+  '/partners': typeof PartnersRoute
   '/premium': typeof PremiumRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
@@ -152,6 +160,7 @@ export interface FileRoutesById {
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
   '/me': typeof MeRoute
+  '/partners': typeof PartnersRoute
   '/premium': typeof PremiumRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
@@ -172,6 +181,7 @@ export interface FileRouteTypes {
     | '/faq'
     | '/legal'
     | '/me'
+    | '/partners'
     | '/premium'
     | '/robots.txt'
     | '/services'
@@ -190,6 +200,7 @@ export interface FileRouteTypes {
     | '/faq'
     | '/legal'
     | '/me'
+    | '/partners'
     | '/premium'
     | '/robots.txt'
     | '/services'
@@ -208,6 +219,7 @@ export interface FileRouteTypes {
     | '/faq'
     | '/legal'
     | '/me'
+    | '/partners'
     | '/premium'
     | '/robots.txt'
     | '/services'
@@ -227,6 +239,7 @@ export interface RootRouteChildren {
   FaqRoute: typeof FaqRoute
   LegalRoute: typeof LegalRoute
   MeRoute: typeof MeRoute
+  PartnersRoute: typeof PartnersRoute
   PremiumRoute: typeof PremiumRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   ServicesRoute: typeof ServicesRoute
@@ -287,6 +300,13 @@ declare module '@tanstack/react-router' {
       path: '/me'
       fullPath: '/me'
       preLoaderRoute: typeof MeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/partners': {
+      id: '/partners'
+      path: '/partners'
+      fullPath: '/partners'
+      preLoaderRoute: typeof PartnersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/premium': {
@@ -363,6 +383,7 @@ const rootRouteChildren: RootRouteChildren = {
   FaqRoute: FaqRoute,
   LegalRoute: LegalRoute,
   MeRoute: MeRoute,
+  PartnersRoute: PartnersRoute,
   PremiumRoute: PremiumRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   ServicesRoute: ServicesRoute,
