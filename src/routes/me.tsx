@@ -121,7 +121,7 @@ declare global {
 
 function MePage() {
   const nav = useNavigate();
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const T = locale === "ru" ? TXT.ru : TXT.en;
   useBackButton(() => nav({ to: "/" }));
 
@@ -135,7 +135,33 @@ function MePage() {
   return (
     <section className="container-narrow pt-8 md:pt-14 pb-16">
       <h1 className="display-md text-ink">{T.title}</h1>
-      {me.isLoading && <p className="mt-6 text-ink-muted">…</p>}
+      {me.isLoading && (
+        <div className="mt-8 space-y-3" role="status" aria-busy="true">
+          <span className="sr-only">{t("common.loading")}</span>
+          <div className="h-5 w-40 skeleton-luxe" aria-hidden="true" />
+          <div className="h-3 w-64 max-w-full skeleton-luxe" aria-hidden="true" />
+          <div className="h-3 w-52 max-w-full skeleton-luxe" aria-hidden="true" />
+        </div>
+      )}
+      {me.isError && !me.data && (
+        <div className="mt-8 py-10 border-y border-line" role="alert">
+          <p className="meta text-ink-muted">{t("error.eyebrow")}</p>
+          <h2 className="display-sm text-ink mt-3">{t("error.title")}</h2>
+          <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm leading-relaxed">
+            {t("error.desc")}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              haptic.tap();
+              void me.refetch();
+            }}
+            className="btn-primary mt-8"
+          >
+            {t("error.retry")}
+          </button>
+        </div>
+      )}
       {me.data && !me.data.signedIn && (
         <SignIn state={me.data} T={T} onDone={() => void me.refetch()} />
       )}
