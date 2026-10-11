@@ -293,9 +293,9 @@ export async function deliverInquiry(
   let stored = false;
   let leadId: string | null = null;
   if (dbAvailable()) {
-    try {
-      leadId = await insertLead({
-        profile_id: profileId,
+    const insert = (profile_id: string | null) =>
+      insertLead({
+        profile_id,
         profile_name: d.profileName ?? null,
         name: d.name,
         city: d.city,
@@ -309,6 +309,15 @@ export async function deliverInquiry(
         tg_user_id: from?.id ?? null,
         tg_username: from?.username ?? null,
       });
+    try {
+      try {
+        leadId = await insert(profileId);
+      } catch (e) {
+        // The profile was deleted while the guest filled in the form (FK
+        // violation): keep the request, it still carries the profile's name.
+        if (!profileId || (e as { code?: string }).code !== "23503") throw e;
+        leadId = await insert(null);
+      }
       stored = true;
     } catch (e) {
       console.error("[inquiry] insertLead failed:", e);

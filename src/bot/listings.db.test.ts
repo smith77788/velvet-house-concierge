@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
+import { freshDatabase } from "@/test-utils/fresh-db";
 
 // End-to-end run of the self-placement flow against a real Postgres, with the
 // Telegram API faked. Runs only when TEST_DATABASE_URL points at a scratch DB
@@ -118,7 +119,7 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     String(calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload.payload);
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = DB;
+    process.env.DATABASE_URL = await freshDatabase(DB!, "listings");
     process.env.ADMIN_IDS = String(ADMIN);
     process.env.BOT_TOKEN = "123:fake";
     process.env.UPLOAD_DIR = await fs.mkdtemp(path.join(os.tmpdir(), "lst-"));
