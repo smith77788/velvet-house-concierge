@@ -1,0 +1,96 @@
+import { redact } from "@/bot/status";
+import { adminIds } from "./telegram-auth";
+
+// Error alerts to the owner in Telegram. The site has no external monitoring,
+// so a crash on a page or in the bot would otherwise be seen only in Railway
+// logs. Each distinct error is sent at most once per 30 minutes and at most
+// 10 alerts go out per hour, so a broken page can never flood the chat.
+// Disable with ERROR_ALERTS=0.
+
+const SAME_ERROR_MS = 30 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const MAX_PER_HOUR = 10;
+
+const lastSent = new Map<string, number>();
+let windowStart = 0;
+let sentInWindow = 0;
+
+export function describeError(error: unknown): string {
+  if (error instanceof Error) {
+    const frame = error.stack?.split("\n").find((l) => l.trim().startsWith("at "));
+    return `${error.name}: ${error.message}${frame ? `\n${frame.trim()}` : ""}`;
+  }
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+}
+
+/** Whether an alert with this text may go out now (and records that it did). */
+export function shouldAlert(text: string, now = Date.now()): boolean {
+  const key = text.slice(0, 200);
+  const prev = lastSent.get(key);
+  if (prev !== undefined && now - prev < SAME_ERROR_MS) return false;
+  if (now - windowStart >= HOUR_MS) {
+    windowStart = now;
+    sentInWindow = 0;
+  }
+  if (sentInWindow >= MAX_PER_HOUR) return false;
+  sentInWindow++;
+  lastSent.set(key, now);
+  if (lastSent.size > 500) lastSent.clear();
+  return true;
+}
+
+export function resetAlertsForTest(): void {
+  lastSent.clear();
+  windowStart = 0;
+  sentInWindow = 0;
+}
+
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/**
+ * Log an error and, when possible, tell the admins in Telegram. Never throws
+ * and never awaits the network on the caller's path.
+ */
+export function reportError(where: string, error: unknown): void {
+  console.error(`[${where}]`, error);
+  const token = process.env.BOT_TOKEN?.trim();
+  const ids = adminIds();
+  if (!token || ids.length === 0 || process.env.ERROR_ALERTS === "0") return;
+  const text = redact(describeError(error)).slice(0, 1500);
+  if (!shouldAlert(`${where}|${text}`)) return;
+  const body = `⚠️ <b>Ошибка на сервере</b> (${escapeHtml(where)})\n<code>${escapeHtml(text)}</code>`;
+  for (const chatId of ids) {
+    fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text: body, parse_mode: "HTML" }),
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => {
+      /* alerting must never cause another error */
+    });
+  }
+}
+
+let processHandlers = false;
+
+/**
+ * Keep the process alive on a stray promise rejection (Node would otherwise
+ * exit and take the site and the bot down with it) and report it.
+ */
+export function registerProcessErrorHandlers(): void {
+  if (processHandlers || typeof process === "undefined" || !process.on) return;
+  processHandlers = true;
+  process.on("unhandledRejection", (reason) => reportError("unhandledRejection", reason));
+  // After an uncaught exception the process state is unreliable: report it,
+  // give the alert a moment to leave, then exit so Railway restarts cleanly.
+  process.on("uncaughtException", (error) => {
+    reportError("uncaughtException", error);
+    setTimeout(() => process.exit(1), 2_000).unref();
+  });
+}

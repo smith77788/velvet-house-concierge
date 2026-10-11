@@ -26,9 +26,15 @@ import {
 } from "@/server/inquiry";
 import { deletePhotoFiles } from "@/server/uploads";
 import { getBotStatus, markStatus, recordBotError } from "./status";
+import { isConflict, pollingRetryDelay } from "./polling";
+import { reportError } from "@/server/alerts";
 
 let started = false;
 let bot: Bot | null = null;
+
+// Kept on globalThis like the status: the Nitro plugin and the SSR entry may
+// load this module separately, and shutdown must reach whichever one started.
+const liveBot = globalThis as typeof globalThis & { __velvetHouseBot?: Bot };
 
 // Telegram accepts Web App buttons ONLY with an https:// URL. If WEBAPP_URL is
 // set as a bare host (e.g. "x.up.railway.app"), every reply carrying the button
@@ -135,6 +141,7 @@ export function startBot(): void {
   }
   started = true;
   bot = new Bot(token);
+  liveBot.__velvetHouseBot = bot;
   markStatus({ started: true, startedAt: new Date().toISOString() });
   console.log(
     `[bot] config: webapp=${WEBAPP_URL || "—"} admins=${adminIds().length} db=${dbAvailable() ? "on" : "off"}`,
@@ -411,7 +418,7 @@ export function startBot(): void {
     } else if (e instanceof HttpError) {
       console.error("[bot] network error:", e);
     } else {
-      console.error("[bot] handler error:", e);
+      reportError("bot", e);
     }
   });
 
@@ -450,7 +457,9 @@ async function launchPolling(b: Bot): Promise<void> {
   try {
     // If a webhook is configured, bot.start() (getUpdates) fails with 409.
     // Deleting it first is the single most common fix for "bot won't start".
-    await b.api.deleteWebhook({ drop_pending_updates: true });
+    // Pending updates are kept: messages guests sent during a redeploy are
+    // answered once the new process is up instead of being thrown away.
+    await b.api.deleteWebhook();
     console.log("[bot] webhook cleared — starting long polling…");
   } catch (e) {
     // Non-fatal: continue to bot.start(), which will report the real problem.
@@ -458,32 +467,58 @@ async function launchPolling(b: Bot): Promise<void> {
     recordBotError(e);
   }
 
+  for (let attempt = 0; !stopping; attempt++) {
+    try {
+      await b.start({
+        onStart: (info) => {
+          attempt = 0;
+          markStatus({
+            polling: true,
+            username: info.username,
+            pollingSince: new Date().toISOString(),
+          });
+          console.log(`[bot] @${info.username} started (long polling).`);
+        },
+      });
+      // bot.start() resolves only when polling stops (bot.stop() on shutdown).
+      markStatus({ polling: false });
+      console.log("[bot] long polling stopped.");
+      return;
+    } catch (e) {
+      markStatus({ polling: false });
+      recordBotError(e);
+      const delay = pollingRetryDelay(e, attempt);
+      if (delay === null || stopping) {
+        console.error("[bot] FAILED to start long polling (BOT_TOKEN rejected?):", e);
+        return;
+      }
+      console.error(
+        isConflict(e)
+          ? `[bot] 409 Conflict — another process polls this BOT_TOKEN (normal for a few ` +
+              `seconds during a redeploy). Retrying in ${delay / 1000}s.`
+          : `[bot] long polling failed, retrying in ${delay / 1000}s:`,
+        isConflict(e) ? "" : e,
+      );
+      await new Promise((r) => setTimeout(r, delay).unref?.());
+    }
+  }
+}
+
+let stopping = false;
+
+/**
+ * Stop polling on shutdown so the next deploy's process takes over at once
+ * (Telegram allows one poller per token) and the update offset is saved.
+ */
+export async function stopBot(): Promise<void> {
+  stopping = true;
+  const running = liveBot.__velvetHouseBot;
+  if (!running?.isRunning()) return;
   try {
-    await b.start({
-      drop_pending_updates: true,
-      onStart: (info) => {
-        markStatus({
-          polling: true,
-          username: info.username,
-          pollingSince: new Date().toISOString(),
-        });
-        console.log(`[bot] @${info.username} started (long polling).`);
-      },
-    });
-    // bot.start() resolves only when polling stops (e.g. bot.stop()).
-    markStatus({ polling: false });
-    console.log("[bot] long polling stopped.");
+    await running.stop();
+    console.log("[bot] polling stopped for shutdown.");
   } catch (e) {
-    markStatus({ polling: false });
-    recordBotError(e);
-    console.error("[bot] FAILED to start long polling:", e);
-    console.error(
-      "[bot] A 409 Conflict means another process is calling getUpdates for this " +
-        "BOT_TOKEN — ensure only ONE replica runs (Railway: set replicas = 1), " +
-        "and that no webhook is set for this token.",
-    );
-    // Leave `started` = true: a single clear failure beats a per-request retry
-    // storm. Fix the cause (replicas/webhook/token) and redeploy.
+    console.error("[bot] stop failed:", e);
   }
 }
 
