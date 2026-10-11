@@ -7,8 +7,16 @@
  * Set VITE_SITE_URL in the environment for production. The `.example` fallback
  * is an intentionally non-routable placeholder — replace it with the real domain.
  */
-const CONFIGURED_SITE_URL: string | undefined =
-  (import.meta.env.VITE_SITE_URL as string | undefined)?.trim().replace(/\/$/, "") || undefined;
+/** "example.com/" → "https://example.com": a bare domain is a common entry in Railway. */
+export function normalizeSiteUrl(raw: string | undefined): string | undefined {
+  const v = raw?.trim().replace(/\/+$/, "");
+  if (!v) return undefined;
+  return /^https?:\/\//i.test(v) ? v : `https://${v}`;
+}
+
+const CONFIGURED_SITE_URL: string | undefined = normalizeSiteUrl(
+  import.meta.env.VITE_SITE_URL as string | undefined,
+);
 
 export const SITE_URL: string = CONFIGURED_SITE_URL || "https://www.velvet-house.example";
 
@@ -26,8 +34,8 @@ export function resolveOrigin(request: Request): string {
   // (e.g. Railway service variables not passed as Docker build args).
   const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
     ?.env;
-  const runtimeEnv = (env?.SITE_URL || env?.VITE_SITE_URL)?.trim().replace(/\/$/, "");
-  if (runtimeEnv && /^https?:\/\//.test(runtimeEnv)) return runtimeEnv;
+  const runtimeEnv = normalizeSiteUrl(env?.SITE_URL || env?.VITE_SITE_URL);
+  if (runtimeEnv) return runtimeEnv;
   const url = new URL(request.url);
   const first = (v: string | null) => v?.split(",")[0]?.trim() || undefined;
   const host =

@@ -10,13 +10,12 @@ import {
   listPhotos,
   listProfiles,
   setSetting,
-  updateLeadStatus,
   updateProfile,
   type DBLead,
   type DBProfile,
   type LeadStatus,
 } from "@/server/db";
-import { escapeHtml as esc, LEAD_STATUS_LABEL } from "@/server/inquiry";
+import { changeLeadStatus, escapeHtml as esc, LEAD_STATUS_LABEL } from "@/server/inquiry";
 import { deletePhotoFiles } from "@/server/uploads";
 import { CITIES } from "@/lib/cities";
 import { BRAND } from "@/lib/site";
@@ -555,7 +554,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
       }
       if ((m = action.match(new RegExp(`^ls:(new|in_progress|closed):(${UUID})$`)))) {
         if (!dbAvailable()) return ctx.answerCallbackQuery({ text: NO_DB, show_alert: true });
-        await updateLeadStatus(m[2], m[1] as LeadStatus);
+        await changeLeadStatus(m[2], m[1] as LeadStatus);
         await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[m[1]]}` });
         return show(ctx, await leadScreen(m[2]), true);
       }

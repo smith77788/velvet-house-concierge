@@ -69,6 +69,11 @@ export type TelegramWebApp = {
   setBackgroundColor: (c: string) => void;
   enableClosingConfirmation?: () => void;
   disableClosingConfirmation?: () => void;
+  CloudStorage?: {
+    getItem: (key: string, cb: (err: unknown, value?: string) => void) => void;
+    setItem: (key: string, value: string, cb?: (err: unknown, ok?: boolean) => void) => void;
+  };
+  isVersionAtLeast?: (v: string) => boolean;
   onEvent: (e: string, cb: () => void) => void;
   offEvent: (e: string, cb: () => void) => void;
 };

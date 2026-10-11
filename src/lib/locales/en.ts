@@ -303,4 +303,12 @@ export const en: Partial<Record<DictKey, string>> = {
   "club.b0.desc": "Top models, media personalities and bloggers not listed publicly.",
   "club.terms":
     "18+ only. The membership pays for private catalogue access and concierge service and is not payment for meetings or any intimate services. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
+  // favourites & sharing
+  "fav.add": "Save profile",
+  "fav.remove": "Remove from saved",
+  "fav.filter": "Saved",
+  "fav.empty.title": "No saved profiles yet",
+  "fav.empty.lede": "Tap the heart on a profile to come back to it quickly.",
+  "share.button": "Share",
+  "share.copied": "Link copied",
 };

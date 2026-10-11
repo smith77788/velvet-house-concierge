@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, Heart, Search, SlidersHorizontal, X } from "lucide-react";
 import { filterProfiles } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
 import { ProfileCard, ProfileCardSkeleton } from "@/components/site/ProfileCard";
@@ -9,6 +9,7 @@ import { CITIES, LANGUAGES, getCity, cityName, languageLabel } from "@/lib/citie
 import { useI18n } from "@/lib/i18n";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { haptic } from "@/lib/telegram";
+import { useFavorites } from "@/lib/favorites";
 import { seo } from "@/lib/site";
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 
@@ -60,6 +61,8 @@ function ProfilesPage() {
   const [language, setLanguage] = useState("all");
   const [availability, setAvailability] = useState("all");
   const [travel, setTravel] = useState(false);
+  const [favOnly, setFavOnly] = useState(false);
+  const favorites = useFavorites();
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const setCity = (v: string) => {
@@ -72,10 +75,10 @@ function ProfilesPage() {
   };
 
   const { profiles: all, isLoading } = useCatalog();
-  const profiles = useMemo(
-    () => filterProfiles(all, { search, city, language, availability, travel }),
-    [all, search, city, language, availability, travel],
-  );
+  const profiles = useMemo(() => {
+    const list = filterProfiles(all, { search, city, language, availability, travel });
+    return favOnly ? list.filter((p) => favorites.ids.includes(p.id)) : list;
+  }, [all, search, city, language, availability, travel, favOnly, favorites.ids]);
 
   const reset = () => {
     haptic.select();
@@ -84,6 +87,7 @@ function ProfilesPage() {
     setLanguage("all");
     setAvailability("all");
     setTravel(false);
+    setFavOnly(false);
   };
 
   const cityOptions: Option[] = [
@@ -119,6 +123,9 @@ function ProfilesPage() {
     });
   if (travel)
     chips.push({ key: "travel", label: t("common.travels"), clear: () => setTravel(false) });
+
+  if (favOnly)
+    chips.push({ key: "fav", label: t("fav.filter"), clear: () => setFavOnly(false) });
 
   const activeFilters = chips.length;
   const hasAnyCriteria = activeFilters > 0 || search.trim() !== "";
@@ -246,6 +253,20 @@ function ProfilesPage() {
           >
             {countLabel}
           </span>
+          {!favOnly && favorites.ids.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                haptic.select();
+                setFavOnly(true);
+              }}
+              className="chip [--chip-h:2.25rem] gap-1.5"
+            >
+              <Heart className="w-3.5 h-3.5 fill-brand text-brand" strokeWidth={1.4} aria-hidden="true" />
+              {t("fav.filter")}
+              <span className="tabular-nums text-ink-muted">{favorites.ids.length}</span>
+            </button>
+          )}
           {chips.length > 0 && (
             <ul className="contents" aria-label={t("catalog.activeFilters")}>
               {chips.map((c) => (
@@ -288,9 +309,15 @@ function ProfilesPage() {
           </div>
         ) : profiles.length === 0 ? (
           <div className="py-16 md:py-24 border-y border-line text-center">
-            <h2 className="display-sm text-ink">{t("catalog.empty.title")}</h2>
+            <h2 className="display-sm text-ink">
+              {favOnly && favorites.ids.length === 0
+                ? t("fav.empty.title")
+                : t("catalog.empty.title")}
+            </h2>
             <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
-              {t("catalog.empty.lede")}
+              {favOnly && favorites.ids.length === 0
+                ? t("fav.empty.lede")
+                : t("catalog.empty.lede")}
             </p>
             <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
               {hasAnyCriteria && (
