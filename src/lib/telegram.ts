@@ -63,6 +63,8 @@ export type TelegramWebApp = {
   sendData: (data: string) => void;
   openLink: (url: string, opts?: { try_instant_view?: boolean }) => void;
   openTelegramLink: (url: string) => void;
+  /** Bot API 6.1+: opens an invoice link; status is "paid" | "cancelled" | "failed" | "pending". */
+  openInvoice?: (url: string, cb?: (status: string) => void) => void;
   setHeaderColor: (c: string) => void;
   setBackgroundColor: (c: string) => void;
   enableClosingConfirmation?: () => void;

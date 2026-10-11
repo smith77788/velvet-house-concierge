@@ -131,7 +131,9 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
     .text("📢 Канал анкет", "m:st:o")
     .row()
     .text("📊 Состояние бота", "m:status")
-    .text("❓ Как добавить анкету", "m:howto");
+    .text("❓ Как добавить анкету", "m:howto")
+    .row()
+    .text("🔒 Закрытый каталог: оплаты", "club:stats");
   if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
   return { text: lines.join("\n"), kb };
 }
@@ -176,11 +178,13 @@ async function profileScreen(id: string, opts: MenuOptions): Promise<Screen> {
   const text = [
     renderProfileCard(toFields(p), 600),
     "",
-    `<i>${visible ? "👁 На сайте и в приложении" : "🙈 Скрыта"} · фото: ${photos.length}</i>`,
+    `<i>${visible ? (p.private ? "🔒 В закрытом (платном) каталоге" : "👁 На сайте и в приложении") : "🙈 Скрыта"} · фото: ${photos.length}</i>`,
   ].join("\n");
   const kb = new InlineKeyboard()
     .text(visible ? "🙈 Скрыть" : "👁 Показать на сайте", `m:pv:${id}`)
     .text(p.featured ? "☆ Убрать из избранного" : "⭐ В избранное", `m:pf:${id}`)
+    .row()
+    .text(p.private ? "🔓 В открытый каталог" : "🔒 В закрытый каталог", `m:pc:${id}`)
     .row()
     .text("✏️ Изменить текст", `m:pe:${id}`)
     .text("🗑 Удалить", `m:pd:${id}`)
@@ -489,7 +493,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         await ctx.answerCallbackQuery();
         return show(ctx, await profileScreen(m[1], opts), true);
       }
-      if ((m = action.match(new RegExp(`^p([vf]):(${UUID})$`)))) {
+      if ((m = action.match(new RegExp(`^p([vfc]):(${UUID})$`)))) {
         const p = dbAvailable() ? await getProfileById(m[2]) : null;
         if (!p) return ctx.answerCallbackQuery({ text: "Анкета не найдена.", show_alert: true });
         if (m[1] === "v") {
@@ -497,6 +501,13 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
           await updateProfile(p.id, { status });
           await ctx.answerCallbackQuery({
             text: status === "published" ? "Показана на сайте" : "Скрыта",
+          });
+        } else if (m[1] === "c") {
+          await updateProfile(p.id, { private: !p.private });
+          await ctx.answerCallbackQuery({
+            text: p.private
+              ? "🔓 Анкета снова в открытом каталоге"
+              : "🔒 Анкета в закрытом каталоге: видна только после оплаты доступа",
           });
         } else {
           await updateProfile(p.id, { featured: !p.featured });
