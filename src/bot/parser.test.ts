@@ -156,6 +156,13 @@ describe("parseProfileCaption", () => {
     expect(parse("Алина, 24\nМосква\nEnglish").profile.languages).toEqual(["Английский"]);
   });
 
+  test.each(["Английский язык", "English language"])(
+    "recognizes a language followed by its marker: %s",
+    (line) => {
+      expect(parse(`Алина, 24\nМосква\n${line}`).profile.languages).toEqual(["Английский"]);
+    },
+  );
+
   test.each([
     ["175 см / 90-60-90", 175],
     ["1,75 м · 90×60×90", 175],

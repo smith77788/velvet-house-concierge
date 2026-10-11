@@ -174,6 +174,7 @@ const LANGUAGE_STEMS: [RegExp, (typeof LANGUAGES)[number]][] = [
 ];
 const LANGUAGE_ONLY_RE =
   /^(?:русск(?:ий|ая|ом)?|russian|rus|рус|ru|английск(?:ий|ая|ом)?|english|eng|англ|en|арабск(?:ий|ая|ом)?|arabic|arab|араб|ara|ar|французск(?:ий|ая|ом)?|french|fra|fre|франц|fr|итальянск(?:ий|ая|ом)?|italian|ita|итал|it|испанск(?:ий|ая|ом)?|spanish|spa|исп|es|немецк(?:ий|ая|ом)?|german|ger|deutsch|нем|de)\s*[.!]?$/iu;
+const LANGUAGE_HINT_RE = /язык|languages?|speak|говорю|владею/i;
 
 const FALSE_RE = /^(нет|no|false|0|не(?!\p{L})|без(?!\p{L})|невозможн)/iu;
 const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возможен|available|open|vip|top)$/i;
@@ -206,6 +207,14 @@ function detectLanguages(text: string): string[] {
 export function toLanguages(raw: string): string[] {
   const detected = detectLanguages(raw);
   return detected.length ? detected : splitList(raw);
+}
+
+function languageValue(raw: string): string {
+  return raw
+    .replace(/^(?:язык[а-я]*|languages?|speak(?:ing)?|говорю(?:\s+на)?|владею)\s*[:-]?\s*/iu, "")
+    .replace(/^.*?\b(?:speak(?:ing)?|говорю(?:\s+на)?|владею)\s*[:-]?\s*/iu, "")
+    .replace(/\s+(?:язык[а-я]*|languages?)\s*[.!]?$/iu, "")
+    .trim();
 }
 
 /** Remove contacts, links, hashtags and the leading bullets/emoji of a line. */
@@ -443,13 +452,10 @@ export function parseProfileCaption(caption: string): ParsedProfile {
     const detectedLanguages = detectLanguages(rest);
     if (citySlug && !fields.city) fields.city = rest;
     if (
-      /язык|languages|speak|говорю|владею/i.test(rest) ||
+      LANGUAGE_HINT_RE.test(rest) ||
       (isShort && (detectedLanguages.length >= 2 || LANGUAGE_ONLY_RE.test(rest)))
     ) {
-      fields.languages ||= rest.replace(
-        /^.*?(язык[а-я]*|languages|speak|говорю на|владею)\s*[:-]?\s*/i,
-        "",
-      );
+      fields.languages ||= languageValue(rest);
       continue;
     }
     if (/выезд|поездк|путешеств|travel/i.test(rest) && isShort) {
