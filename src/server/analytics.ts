@@ -11,8 +11,25 @@ export const EVENT_KINDS = [
   "book_open",
   "share",
   "favorite",
+  // Paid catalogue funnel. These events intentionally carry no user payload.
+  "paywall_view",
+  "access_request",
+  "payment_started",
+  "payment_approved",
+  "catalogue_view",
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
+
+export const FUNNEL_EVENT_KINDS = [
+  "paywall_view",
+  "access_request",
+  "payment_started",
+  "payment_approved",
+  "catalogue_view",
+] as const satisfies readonly EventKind[];
+export type FunnelEventKind = (typeof FUNNEL_EVENT_KINDS)[number];
+
+export type FunnelMetrics = Record<FunnelEventKind, number>;
 
 export type TrackedEvent = {
   kind: EventKind;
@@ -20,6 +37,14 @@ export type TrackedEvent = {
   profileId?: string | null;
   citySlug?: string | null;
   source: "web" | "tg";
+};
+
+export const EMPTY_FUNNEL: FunnelMetrics = {
+  paywall_view: 0,
+  access_request: 0,
+  payment_started: 0,
+  payment_approved: 0,
+  catalogue_view: 0,
 };
 
 let _ready: Promise<void> | null = null;
@@ -115,6 +140,8 @@ export type Analytics = {
   cities: CityRowStat[];
   response: { taken: number; medianMinutes: number | null; within1h: number };
   sources: { web: number; tg: number };
+  /** Distinct anonymous visits reaching each paid-catalogue funnel stage. */
+  funnel: FunnelMetrics;
   catalogue: CatalogueRevenue;
 };
 
@@ -126,6 +153,7 @@ export const EMPTY_ANALYTICS = (days: number): Analytics => ({
   cities: [],
   response: { taken: 0, medianMinutes: null, within1h: 0 },
   sources: { web: 0, tg: 0 },
+  funnel: { ...EMPTY_FUNNEL },
   catalogue: {
     available: false,
     stars: 0,
@@ -149,14 +177,30 @@ export async function getAnalytics(days: number): Promise<Analytics> {
       AT TIME ZONE ${tz}) AS since`;
 
   const [totals] = await s<
-    { visits: number; profile_visits: number; price_visits: number; web: number; tg: number }[]
+    {
+      visits: number;
+      profile_visits: number;
+      price_visits: number;
+      web: number;
+      tg: number;
+      paywall_views: number;
+      access_requests: number;
+      payment_starts: number;
+      payment_approvals: number;
+      catalogue_views: number;
+    }[]
   >`
     SELECT
       COUNT(DISTINCT visit)::int AS visits,
       COUNT(DISTINCT visit) FILTER (WHERE kind = 'profile_view')::int AS profile_visits,
       COUNT(DISTINCT visit) FILTER (WHERE kind IN ('price_click', 'book_open'))::int AS price_visits,
       COUNT(DISTINCT visit) FILTER (WHERE source = 'web')::int AS web,
-      COUNT(DISTINCT visit) FILTER (WHERE source = 'tg')::int AS tg
+      COUNT(DISTINCT visit) FILTER (WHERE source = 'tg')::int AS tg,
+      COUNT(DISTINCT visit) FILTER (WHERE kind = 'paywall_view')::int AS paywall_views,
+      COUNT(DISTINCT visit) FILTER (WHERE kind = 'access_request')::int AS access_requests,
+      COUNT(DISTINCT visit) FILTER (WHERE kind = 'payment_started')::int AS payment_starts,
+      COUNT(DISTINCT visit) FILTER (WHERE kind = 'payment_approved')::int AS payment_approvals,
+      COUNT(DISTINCT visit) FILTER (WHERE kind = 'catalogue_view')::int AS catalogue_views
     FROM events WHERE created_at >= ${since}`;
 
   const [leadTotals] = await s<{ leads: number; tg: number }[]>`
@@ -297,6 +341,13 @@ export async function getAnalytics(days: number): Promise<Analytics> {
       within1h: resp?.within1h ?? 0,
     },
     sources: { web: totals?.web ?? 0, tg: totals?.tg ?? 0 },
+    funnel: {
+      paywall_view: totals?.paywall_views ?? 0,
+      access_request: totals?.access_requests ?? 0,
+      payment_started: totals?.payment_starts ?? 0,
+      payment_approved: totals?.payment_approvals ?? 0,
+      catalogue_view: totals?.catalogue_views ?? 0,
+    },
     catalogue,
   };
 }
