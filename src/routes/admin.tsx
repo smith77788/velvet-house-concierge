@@ -548,6 +548,34 @@ function ProfilesAdmin() {
                   {p.status === "published" ? "виден" : "скрыт"}
                 </span>
               </div>
+              <div
+                className="grid grid-cols-3 mt-2 border border-gold/20"
+                role="radiogroup"
+                aria-label="Статус для гостей"
+              >
+                {AVAILABILITY_OPTIONS.map((o) => {
+                  const on = p.availability === o.value;
+                  return (
+                    <button
+                      key={o.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => {
+                        if (on) return;
+                        haptic.select();
+                        patch.mutate({ id: p.id, patch: { availability: o.value } });
+                      }}
+                      className={`py-1.5 text-[10px] uppercase tracking-[0.08em] inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        on ? "bg-gold/10 text-ivory" : "text-ivory/45"
+                      }`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${o.dot}`} aria-hidden="true" />
+                      {o.label}
+                    </button>
+                  );
+                })}
+              </div>
               <div className="flex flex-wrap gap-1.5 mt-2">
                 <IconBtn
                   title="Избранное"
@@ -613,6 +641,13 @@ function ProfilesAdmin() {
 }
 
 const inTop = (p: AdminProfile) => isTopNow(p);
+
+const AVAILABILITY_OPTIONS: { value: AdminProfile["availability"]; label: string; dot: string }[] =
+  [
+    { value: "available", label: "Свободна", dot: "bg-emerald-400" },
+    { value: "limited", label: "По записи", dot: "bg-amber-400" },
+    { value: "unavailable", label: "Занята", dot: "bg-red-400" },
+  ];
 
 const topDay = (iso: string) =>
   new Date(iso).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
@@ -750,7 +785,7 @@ function ProfileForm({
           }
         >
           <option value="available">Свободна</option>
-          <option value="limited">Ограниченно</option>
+          <option value="limited">По записи</option>
           <option value="unavailable">Занята</option>
         </select>
         <select
