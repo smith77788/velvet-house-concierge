@@ -27,6 +27,8 @@ import {
   rejectManualOrder,
   revokeAccess,
   listActiveGrants,
+  listManualOrders,
+  manualOrderKeyboard,
   takeDueReminders,
   type Reminder,
 } from "@/server/club";
@@ -124,18 +126,38 @@ async function statsText(): Promise<string> {
       `${esc(scopeLabel(r.scope))} · ${PLAN_LABEL[r.plan] ?? esc(r.plan)} · ${r.stars} ⭐\n` +
       `<code>${esc(r.charge_id)}</code>`,
   );
+  const manualRecent = s.manualRecent.map(
+    (r) =>
+      `${r.status === "paid" ? "✅" : r.status === "pending" ? "⏳" : "✖"} ${formatDate(r.createdAt)} · ` +
+      `${r.username ? "@" + esc(r.username) : r.userId} · ${esc(scopeLabel(r.scope))} · ` +
+      `${PLAN_LABEL[r.plan.id] ?? esc(r.plan.label)} · ${r.amount} (${r.method})`,
+  );
   return [
     "<b>🔒 Закрытый каталог: оплаты</b>",
     `С открытым доступом: ${s.activeMembers}`,
     `Оплат: ${s.payments}, получено: ${s.paidStars} ⭐`,
+    `Ручных оплат подтверждено: ${s.manualPayments} · ожидают: ${s.manualPending}`,
     "",
     recent.length ? "<b>Последние оплаты</b>\n" + recent.join("\n") : "Оплат пока нет.",
+    manualRecent.length ? "\n<b>Последние ручные оплаты</b>\n" + manualRecent.join("\n") : "",
     "",
     "Цены, все города: /set club_price_month 1500 · /set club_price_year 12000",
     "Цены, один город: /set club_price_city_month 900 · /set club_price_city_year 7000",
     "Возврат: /refund &lt;код оплаты&gt;",
     "Выдать доступ: /grant &lt;id&gt; &lt;дней&gt; [город|all] · закрыть: /revoke &lt;id&gt; [город|all]",
     "Кто с доступом: /members",
+  ].join("\n");
+}
+
+function manualOrderText(order: Awaited<ReturnType<typeof listManualOrders>>[number]): string {
+  return [
+    "💳 <b>Ожидающая ручная оплата</b>",
+    `От: ${order.username ? "@" + esc(order.username) : "гость"} (<code>${order.userId}</code>)`,
+    `Способ: <b>${order.method === "rub" ? "Рубли" : "Криптовалюта"}</b> · ${esc(order.amount)}`,
+    `Доступ: ${esc(scopeLabel(order.scope))} · ${esc(order.plan.label)}`,
+    `Заявка: <code>${esc(order.id)}</code> · истекает ${formatDate(order.expiresAt)}`,
+    "",
+    "Проверьте перевод/чек в сообщениях пользователя, затем подтвердите или отклоните заявку.",
   ].join("\n");
 }
 
@@ -294,6 +316,20 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     await ctx.reply(["<b>С доступом (скоро заканчиваются сверху)</b>", ...lines].join("\n"), {
       parse_mode: "HTML",
     });
+  });
+
+  bot.command("manual", async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const orders = await listManualOrders("pending", 30);
+    if (!orders.length) return ctx.reply("Ожидающих ручных оплат нет.");
+    await ctx.reply(`Ожидающих ручных оплат: ${orders.length}.`, { parse_mode: "HTML" });
+    for (const order of orders) {
+      await ctx.reply(manualOrderText(order), {
+        parse_mode: "HTML",
+        reply_markup: manualOrderKeyboard(order.id),
+      });
+    }
   });
 
   // Telegram requires bots that take payments to answer /paysupport and /terms.

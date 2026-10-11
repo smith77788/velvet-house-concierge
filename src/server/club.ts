@@ -307,6 +307,7 @@ type ManualOrderRow = {
   details: string;
   status: ManualOrderStatus;
   expires_at: Date;
+  created_at: Date;
 };
 
 function mapManualOrder(row: ManualOrderRow): ClubManualOrder | null {
@@ -433,6 +434,20 @@ export async function rejectManualOrder(
       ? { kind: "rejected", order: { ...order, status: "rejected" } }
       : { kind: "already_done" };
   });
+}
+
+export async function listManualOrders(
+  status: ManualOrderStatus = "pending",
+  limit = 30,
+): Promise<ClubManualOrder[]> {
+  await ensureClubSchema();
+  const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
+  const rows = await sql()<ManualOrderRow[]>`
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at
+    FROM club_manual_orders
+    WHERE status = ${status} AND (status <> 'pending' OR expires_at > now())
+    ORDER BY created_at ASC LIMIT ${safeLimit}`;
+  return rows.map(mapManualOrder).filter((order): order is ClubManualOrder => !!order);
 }
 
 /** Scopes the user can view right now (unexpired), longest first. */
@@ -662,6 +677,19 @@ export type ClubStats = {
   activeMembers: number;
   paidStars: number;
   payments: number;
+  manualPayments: number;
+  manualPending: number;
+  manualRecent: Array<{
+    id: string;
+    userId: number;
+    username: string | null;
+    plan: ClubPlan;
+    scope: AccessScope;
+    method: ManualPaymentMethod;
+    amount: string;
+    status: ManualOrderStatus;
+    createdAt: Date;
+  }>;
   recent: ClubPaymentRow[];
 };
 
@@ -673,12 +701,39 @@ export async function getClubStats(): Promise<ClubStats> {
   const [p] = await s<{ n: number; stars: number }[]>`
     SELECT COUNT(*)::int AS n, COALESCE(SUM(stars), 0)::int AS stars
     FROM club_payments WHERE status = 'paid'`;
+  const [manual] = await s<{ paid: number; pending: number }[]>`
+    SELECT COUNT(*) FILTER (WHERE status = 'paid')::int AS paid,
+      COUNT(*) FILTER (WHERE status = 'pending' AND expires_at > now())::int AS pending
+    FROM club_manual_orders`;
+  const manualRows = await s<ManualOrderRow[]>`
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, status, created_at, details, expires_at
+    FROM club_manual_orders ORDER BY created_at DESC LIMIT 10`;
   const recent = await s<ClubPaymentRow[]>`
     SELECT * FROM club_payments ORDER BY created_at DESC LIMIT 10`;
   return {
     activeMembers: m?.n ?? 0,
     paidStars: p?.stars ?? 0,
     payments: p?.n ?? 0,
+    manualPayments: manual?.paid ?? 0,
+    manualPending: manual?.pending ?? 0,
+    manualRecent: manualRows
+      .map((row) => {
+        const order = mapManualOrder(row);
+        return order
+          ? {
+              id: order.id,
+              userId: order.userId,
+              username: order.username,
+              plan: order.plan,
+              scope: order.scope,
+              method: order.method,
+              amount: order.amount,
+              status: order.status,
+              createdAt: new Date(row.created_at),
+            }
+          : null;
+      })
+      .filter((row): row is NonNullable<typeof row> => !!row),
     recent,
   };
 }
