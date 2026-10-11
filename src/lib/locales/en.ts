@@ -262,4 +262,12 @@ export const en: Partial<Record<DictKey, string>> = {
   "legal.terms.2": "The app provides information and accepts companionship inquiries.",
   "legal.terms.3": "Terms and fees are agreed individually.",
   "legal.terms.4": "Final versions of the documents and company details are provided by the owner.",
+  // favourites & sharing
+  "fav.add": "Save profile",
+  "fav.remove": "Remove from saved",
+  "fav.filter": "Saved",
+  "fav.empty.title": "No saved profiles yet",
+  "fav.empty.lede": "Tap the heart on a profile to come back to it quickly.",
+  "share.button": "Share",
+  "share.copied": "Link copied",
 };

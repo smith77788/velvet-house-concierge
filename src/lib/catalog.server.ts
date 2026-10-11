@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { PLACEHOLDER_PROFILES, type ProfileRow } from "./profiles";
+import { getBotStatus } from "@/bot/status";
 import { contentFromSettings, DEFAULT_CONTENT, type SiteContent } from "./site-content";
 import {
   dbAvailable,
@@ -94,4 +95,9 @@ export const fetchSiteContent = createServerFn({ method: "GET" }).handler(
       return DEFAULT_CONTENT;
     }
   },
+);
+
+/** Public bot username (without "@") for share links, or null while unknown. */
+export const fetchBotUsername = createServerFn({ method: "GET" }).handler(
+  async (): Promise<string | null> => getBotStatus().username,
 );

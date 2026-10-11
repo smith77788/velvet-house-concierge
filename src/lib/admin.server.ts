@@ -21,7 +21,6 @@ import {
   setSetting,
   dbAvailable,
   listLeads,
-  updateLeadStatus,
   deleteLead,
   getStats,
   type DBProfile,
@@ -29,6 +28,7 @@ import {
   type LeadStatus,
 } from "@/server/db";
 import { deletePhotoFile, deletePhotoFiles } from "@/server/uploads";
+import { changeLeadStatus } from "@/server/inquiry";
 import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 
@@ -301,7 +301,7 @@ export const adminSetLeadStatus = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
-    await updateLeadStatus(data.id, data.status as LeadStatus);
+    await changeLeadStatus(data.id, data.status as LeadStatus);
     return { ok: true as const };
   });
 

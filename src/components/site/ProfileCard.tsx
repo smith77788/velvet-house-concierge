@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 import { Reveal } from "./Reveal";
+import { FavoriteButton } from "./ProfileActions";
 
 /* -------------------------------------------------------------------------- */
 /* Placeholder imagery                                                         */
@@ -144,7 +145,7 @@ export function ProfileCard({
     .join(", ");
 
   return (
-    <Reveal delay={Math.min((index % 4) * 0.06, 0.24)} y={14}>
+    <Reveal delay={Math.min((index % 4) * 0.06, 0.24)} y={14} className="relative">
       <Link
         to="/profiles/$id"
         params={{ id: profile.id }}
@@ -196,6 +197,8 @@ export function ProfileCard({
           </p>
         </div>
       </Link>
+      {/* Outside the link: a button may not be nested inside an <a>. */}
+      <FavoriteButton id={profile.id} variant="overlay" className="absolute top-2.5 end-2.5" />
     </Reveal>
   );
 }
