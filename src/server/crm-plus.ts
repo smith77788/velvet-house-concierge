@@ -313,15 +313,43 @@ async function markSelectionOpened(
 ): Promise<void> {
   if (!/^[0-9a-f-]{36}$/i.test(selId)) return;
   const s = sql();
-  const rows = await s<{ id: string }[]>`
+  const rows = await s<{ opened: number; author: string }[]>`
     UPDATE client_selections SET opened_ids = array_append(opened_ids, ${profileId}::uuid)
     WHERE id = ${selId} AND client_id = ${clientId}
       AND ${profileId}::uuid = ANY(profile_ids) AND NOT (${profileId}::uuid = ANY(opened_ids))
-    RETURNING id`;
-  if (rows.length) {
-    const [p] = await s<{ name: string }[]>`SELECT name FROM profiles WHERE id = ${profileId}`;
-    await addEvent(clientId, "selection_open", `Открыл анкету из подборки: ${p?.name ?? "—"}`);
-  }
+    RETURNING cardinality(opened_ids) AS opened, author`;
+  if (!rows.length) return;
+  const [p] = await s<{ name: string }[]>`SELECT name FROM profiles WHERE id = ${profileId}`;
+  await addEvent(clientId, "selection_open", `Открыл анкету из подборки: ${p?.name ?? "—"}`);
+  // The first open is the warmest moment to write: tell the manager right away.
+  if (rows[0].opened === 1)
+    await alertSelectionOpened(clientId, p?.name ?? "анкету").catch(() => {});
+}
+
+async function alertSelectionOpened(clientId: string, profileName: string): Promise<void> {
+  const [c] = await sql()<
+    { display_name: string; tg_username: string | null; manager_id: string | null }[]
+  >`SELECT display_name, tg_username, manager_id FROM clients WHERE id = ${clientId}`;
+  if (!c) return;
+  const name = c.display_name || (c.tg_username ? `@${c.tg_username}` : "Клиент");
+  const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const base = webAppUrl();
+  const to = c.manager_id ? [Number(c.manager_id)] : adminIds();
+  for (const id of to)
+    await botCall("sendMessage", {
+      chat_id: id,
+      parse_mode: "HTML",
+      text:
+        `🔥 <b>${esc(name)}</b> открыл(а) из вашей подборки: ${esc(profileName)}.\n` +
+        "Сейчас лучший момент написать: предложить время или ответить на вопросы.",
+      reply_markup: base
+        ? {
+            inline_keyboard: [
+              [{ text: "Карточка клиента", web_app: { url: `${base}/admin?client=${clientId}` } }],
+            ],
+          }
+        : undefined,
+    });
 }
 
 export type SelectionRow = {
