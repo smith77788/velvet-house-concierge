@@ -80,8 +80,8 @@ function ServicesPage() {
               {t("cta.inquiry")}
               <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
             </Link>
-            <Link to="/club" onClick={() => haptic.tap()} className="btn-secondary">
-              {t("club.title")}
+            <Link to="/premium" onClick={() => haptic.tap()} className="btn-secondary">
+              {t("premium.title")}
             </Link>
           </div>
         </div>

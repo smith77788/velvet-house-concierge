@@ -2,10 +2,11 @@ import crypto from "node:crypto";
 import { Api } from "grammy";
 import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
 
-// RASPUTIN Club: a paid concierge membership sold for Telegram Stars (XTR).
-// The membership pays for concierge service only (priority handling, a
-// personal manager, lifestyle logistics). It never pays for a meeting or any
-// intimate service, and it is offered to adults only.
+// Paid private catalogue: access to profiles that are not in the free public
+// catalogue (top models, media personalities, bloggers), sold for Telegram
+// Stars (XTR) or granted by a manager. It pays for viewing profiles only, never
+// for a meeting or any service of a model, and it is offered to adults only.
+// ("club" in identifiers and table names is historical.)
 
 export type ClubPlanId = "month" | "year";
 
@@ -18,15 +19,16 @@ export type ClubPlan = {
 };
 
 export const CLUB_PLANS: readonly ClubPlan[] = [
-  { id: "month", days: 30, defaultStars: 1500, title: "Клуб RASPUTIN · 30 дней" },
-  { id: "year", days: 365, defaultStars: 12000, title: "Клуб RASPUTIN · 12 месяцев" },
+  { id: "month", days: 30, defaultStars: 1500, title: "Закрытый каталог · 30 дней" },
+  { id: "year", days: 365, defaultStars: 12000, title: "Закрытый каталог · 12 месяцев" },
 ];
 
 export const CLUB_PRICE_KEYS = CLUB_PLANS.map((p) => `club_price_${p.id}`);
 
 export const CLUB_DESCRIPTION =
-  "Членство в клубе: закрытый каталог, приоритет запросов, личный консьерж и " +
-  "логистика. Это оплата доступа и консьерж-сервиса, а не встреч или интимных услуг. 18+.";
+  "Доступ к закрытому каталогу RASPUTIN: ТОП-модели, медийные личности и блогеры, " +
+  "которых нет в открытом каталоге. Оплачивается только просмотр анкет, не встречи " +
+  "и не услуги моделей. 18+.";
 
 export function getPlan(id: string): ClubPlan | undefined {
   return CLUB_PLANS.find((p) => p.id === id);
@@ -264,7 +266,7 @@ export async function memberBadge(userId?: number): Promise<string | null> {
   try {
     const m = await getMembership(userId);
     return m.active && m.expiresAt
-      ? `💎 Член клуба до ${formatDate(m.expiresAt)} · приоритет`
+      ? `🔒 Доступ к закрытому каталогу до ${formatDate(m.expiresAt)}`
       : null;
   } catch (e) {
     console.error("[club] membership lookup failed:", e);

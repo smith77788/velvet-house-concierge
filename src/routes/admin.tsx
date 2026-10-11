@@ -493,7 +493,7 @@ function ProfilesAdmin() {
                   <Star className="w-3.5 h-3.5" />
                 </IconBtn>
                 <IconBtn
-                  title={p.private ? "В открытый каталог" : "В закрытый каталог (только клуб)"}
+                  title={p.private ? "В открытый каталог" : "В закрытый (платный) каталог"}
                   onClick={() => patch.mutate({ id: p.id, patch: { private: !p.private } })}
                 >
                   {p.private ? <LockOpen className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}

@@ -328,7 +328,7 @@ export function startBot(): void {
   // Forwarded channel posts / photos / albums → profile preview → publish.
   registerProfileIntake(bot, { isAdmin, webAppUrl: WEBAPP_URL, onPrompt: cancelMenuPrompt });
 
-  // Paid club membership (Telegram Stars): /club, invoices, payments, refunds.
+  // Paid private catalogue (Telegram Stars): /premium, invoices, payments, refunds.
   registerClub(bot, { isAdmin, webAppUrl: WEBAPP_URL });
 
   // Plain text from non-admins gets a polite pointer to the Mini App.
@@ -435,7 +435,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
   try {
     await b.api.setMyCommands([
       { command: "start", description: `Открыть ${BRAND.name}` },
-      { command: "club", description: "Клуб: членство и приоритет" },
+      { command: "premium", description: "Закрытый каталог" },
       { command: "paysupport", description: "Поддержка по оплате" },
     ]);
   } catch (e) {
@@ -447,7 +447,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
         [
           { command: "menu", description: "Админ-меню" },
           { command: "start", description: `Открыть ${BRAND.name}` },
-          { command: "club", description: "Клуб: статистика и оплаты" },
+          { command: "premium", description: "Закрытый каталог: оплаты" },
         ],
         { scope: { type: "chat", chat_id: id } },
       )

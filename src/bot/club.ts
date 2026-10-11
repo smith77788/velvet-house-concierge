@@ -24,40 +24,39 @@ type ClubOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
 
 const PLAN_LABEL: Record<string, string> = { month: "30 дней", year: "12 месяцев" };
 
-/** Benefits shown in the bot. Concierge service only — never a paid meeting. */
-export const CLUB_BENEFITS = [
-  "• закрытый каталог: ТОП-модели, медийные персоны и блогеры, которых нет в открытом доступе",
-  "• приоритет: ваши запросы консьерж берёт в работу первыми",
-  "• личный консьерж на всё время членства",
-  "• помощь с логистикой: рестораны, трансферы, мероприятия",
-  "• приглашения на закрытые светские события клуба",
-];
-
 const PAYSUPPORT_TEXT = [
   "<b>Поддержка по оплате</b>",
-  "Если с оплатой членства что-то пошло не так, напишите сюда одним сообщением, " +
-    "что случилось, и консьерж ответит лично.",
-  "Возврат звёзд возможен, если клубом ещё не пользовались.",
+  "Если с оплатой доступа что-то пошло не так, напишите сюда одним сообщением, " +
+    "что случилось, и менеджер ответит лично.",
+  "Возврат звёзд возможен, если закрытым каталогом ещё не пользовались.",
 ].join("\n");
 
 const TERMS_TEXT = [
-  "<b>Условия клуба</b>",
+  "<b>Условия закрытого каталога</b>",
   "1. Только для совершеннолетних (18+).",
-  "2. Членство оплачивает доступ к закрытому каталогу и консьерж-сервис: приоритетную " +
-    "обработку запросов, личного консьержа и организацию логистики. Оно не является оплатой встреч или каких-либо " +
-    "интимных услуг и не гарантирует согласия какой-либо модели на встречу.",
-  "3. Оплата в Telegram Stars. Срок членства продлевается с даты окончания текущего.",
-  "4. Вопросы по оплате и возвратам: /paysupport.",
+  "2. Оплата открывает просмотр анкет закрытого каталога на выбранный срок. Это не " +
+    "оплата встреч или каких-либо услуг моделей и не гарантия согласия модели на встречу. " +
+    "Условия встречи согласовываются с консьержем отдельно.",
+  "3. Оплата в Telegram Stars. Срок доступа продлевается с даты окончания текущего.",
+  "4. Доступ также может выдать менеджер.",
+  "5. Вопросы по оплате и возвратам: /paysupport.",
 ].join("\n");
 
 async function clubText(userId: number | undefined): Promise<string> {
   const prices = await clubPrices();
-  const lines = ["<b>💎 Клуб RASPUTIN</b>", "", ...CLUB_BENEFITS, ""];
+  const lines = [
+    "<b>🔒 Закрытый каталог RASPUTIN</b>",
+    "",
+    "ТОП-модели, медийные личности, блогеры и другие известные люди, которых нет в " +
+      "открытом каталоге. Анкеты видны только после оплаты доступа или по решению менеджера.",
+    "",
+  ];
   if (userId && dbAvailable()) {
     const m = await getMembership(userId);
-    if (m.active && m.expiresAt) lines.push(`Вы в клубе до <b>${formatDate(m.expiresAt)}</b>.`, "");
+    if (m.active && m.expiresAt)
+      lines.push(`Ваш доступ открыт до <b>${formatDate(m.expiresAt)}</b>.`, "");
   }
-  for (const p of CLUB_PLANS) lines.push(`${PLAN_LABEL[p.id]} — ${prices[p.id]} ⭐`);
+  for (const p of CLUB_PLANS) lines.push(`Доступ на ${PLAN_LABEL[p.id]} — ${prices[p.id]} ⭐`);
   lines.push("", "Оплата в Telegram Stars. Условия: /terms");
   return lines.join("\n");
 }
@@ -68,13 +67,13 @@ async function clubKeyboard(webAppUrl: string): Promise<InlineKeyboard> {
   for (const p of CLUB_PLANS) {
     kb.text(`${PLAN_LABEL[p.id]} · ${prices[p.id]} ⭐`, `club:buy:${p.id}`).row();
   }
-  kb.text("🔑 Запросить доступ через менеджера", "club:ask").row();
-  if (webAppUrl) kb.webApp("Открыть клуб в приложении", `${webAppUrl}/club`);
+  kb.text("🔑 Получить доступ через менеджера", "club:ask").row();
+  if (webAppUrl) kb.webApp("Открыть закрытый каталог", `${webAppUrl}/premium`);
   return kb;
 }
 
 async function statsText(): Promise<string> {
-  if (!dbAvailable()) return "БД не подключена: платежи клуба не сохраняются.";
+  if (!dbAvailable()) return "БД не подключена: оплаты закрытого каталога не сохраняются.";
   const s = await getClubStats();
   const recent = s.recent.map(
     (r) =>
@@ -83,8 +82,8 @@ async function statsText(): Promise<string> {
       `${PLAN_LABEL[r.plan] ?? esc(r.plan)} · ${r.stars} ⭐\n<code>${esc(r.charge_id)}</code>`,
   );
   return [
-    "<b>💎 Клуб: статистика</b>",
-    `Активных членов: ${s.activeMembers}`,
+    "<b>🔒 Закрытый каталог: оплаты</b>",
+    `С открытым доступом: ${s.activeMembers}`,
     `Оплат: ${s.payments}, получено: ${s.paidStars} ⭐`,
     "",
     recent.length ? "<b>Последние оплаты</b>\n" + recent.join("\n") : "Оплат пока нет.",
@@ -95,7 +94,7 @@ async function statsText(): Promise<string> {
 }
 
 export function registerClub(bot: Bot, opts: ClubOptions): void {
-  bot.command("club", async (ctx) => {
+  bot.command(["premium", "club"], async (ctx) => {
     if (opts.isAdmin(ctx.from?.id)) {
       await ctx.reply(await statsText(), { parse_mode: "HTML" });
     }
@@ -160,22 +159,20 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       const until = formatDate(await grantMembership(userId, days));
       outcome = `✅ Доступ выдан до ${until} · ${who}`;
       await ctx.api
-        .sendMessage(
-          userId,
-          `✦ <b>Доступ в клуб RASPUTIN открыт</b> до <b>${until}</b>.\n` +
-            "Закрытый каталог — в приложении, раздел «Клуб».",
-          {
-            parse_mode: "HTML",
-            reply_markup: opts.webAppUrl
-              ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/club`)
-              : undefined,
-          },
-        )
+        .sendMessage(userId, `✦ <b>Закрытый каталог RASPUTIN открыт</b> до <b>${until}</b>.`, {
+          parse_mode: "HTML",
+          reply_markup: opts.webAppUrl
+            ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
+            : undefined,
+        })
         .catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
     } else {
       outcome = `✖ Отказано · ${who}`;
       await ctx.api
-        .sendMessage(userId, "Спасибо за интерес к клубу. Сейчас менеджер не может открыть доступ.")
+        .sendMessage(
+          userId,
+          "Спасибо за интерес к закрытому каталогу. Сейчас менеджер не может открыть доступ.",
+        )
         .catch((e) => console.warn("[club] could not notify guest:", (e as Error).message));
     }
     await ctx.answerCallbackQuery({ text: outcome });
@@ -199,12 +196,12 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const q = ctx.preCheckoutQuery;
     const payload = parsePayload(q.invoice_payload);
     let error: string | null = null;
-    if (!payload) error = "Этот счёт устарел. Откройте клуб заново.";
+    if (!payload) error = "Этот счёт устарел. Откройте закрытый каталог заново.";
     else if (!dbAvailable()) error = "Оплата временно недоступна. Попробуйте позже.";
     else if (q.currency !== "XTR" || q.total_amount !== payload.stars) error = "Неверная сумма.";
     else if (payload.userId !== q.from.id) error = "Этот счёт выписан на другой аккаунт.";
     else if ((await clubPrices())[payload.plan.id] !== payload.stars) {
-      error = "Цена изменилась. Откройте клуб заново, чтобы увидеть новую.";
+      error = "Цена изменилась. Откройте закрытый каталог заново, чтобы увидеть новую.";
     }
     try {
       await (error
@@ -240,18 +237,22 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       const until = res.expiresAt ? formatDate(res.expiresAt) : "—";
       await ctx.reply(
         [
-          "✦ <b>Добро пожаловать в клуб RASPUTIN.</b>",
-          `Членство действует до <b>${until}</b>.`,
-          "Ваши запросы теперь идут консьержу в приоритете. Всё строго конфиденциально.",
+          "✦ <b>Закрытый каталог RASPUTIN открыт.</b>",
+          `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
         ].join("\n"),
-        { parse_mode: "HTML" },
+        {
+          parse_mode: "HTML",
+          reply_markup: opts.webAppUrl
+            ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
+            : undefined,
+        },
       );
       await notifyAdmins(
         [
-          "💎 <b>Новая оплата клуба</b>",
+          "🔒 <b>Новая оплата закрытого каталога</b>",
           `От: ${from.username ? "@" + esc(from.username) : esc(from.first_name)} (<code>${from.id}</code>)`,
           `Тариф: ${PLAN_LABEL[payload.plan.id]} · ${sp.total_amount} ⭐`,
-          `Членство до: ${until}`,
+          `Доступ до: ${until}`,
           `Код оплаты: <code>${esc(sp.telegram_payment_charge_id)}</code>`,
         ].join("\n"),
       );
@@ -260,11 +261,11 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       console.error("[club] recordPayment failed:", e);
       recordBotError(e);
       await notifyAdmins(
-        `❗️ Оплата клуба получена, но НЕ сохранена. Пользователь <code>${from.id}</code>, ` +
+        `❗️ Оплата закрытого каталога получена, но НЕ сохранена. Пользователь <code>${from.id}</code>, ` +
           `${sp.total_amount} ⭐, код <code>${esc(sp.telegram_payment_charge_id)}</code>. ` +
           "Проверьте БД; при необходимости верните оплату командой /refund.",
       );
-      await ctx.reply("Оплата получена. Консьерж подтвердит членство лично в ближайшее время.");
+      await ctx.reply("Оплата получена. Менеджер откроет доступ лично в ближайшее время.");
     }
   });
 
@@ -272,7 +273,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     if (!opts.isAdmin(ctx.from?.id)) return;
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const chargeId = ctx.match?.toString().trim();
-    if (!chargeId) return ctx.reply("Формат: /refund <код оплаты> (код есть в /club).");
+    if (!chargeId) return ctx.reply("Формат: /refund <код оплаты> (код есть в /premium).");
     const pay = await findPayment(chargeId);
     if (!pay) return ctx.reply("Оплата с таким кодом не найдена.");
     if (pay.status === "refunded") return ctx.reply("Эта оплата уже возвращена.");
@@ -283,6 +284,6 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       return ctx.reply(`Telegram отклонил возврат: ${(e as Error).message}`);
     }
     await markRefunded(chargeId);
-    await ctx.reply(`↩︎ Возвращено ${pay.stars} ⭐, срок членства уменьшен на ${pay.days} дн.`);
+    await ctx.reply(`↩︎ Возвращено ${pay.stars} ⭐, срок доступа уменьшен на ${pay.days} дн.`);
   });
 }

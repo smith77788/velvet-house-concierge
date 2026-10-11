@@ -35,7 +35,7 @@ function ProfileDetail() {
   const [tgClient, setTgClient] = useState<boolean | null>(null);
   useEffect(() => setTgClient(isTelegram()), []);
 
-  useBackButton(() => nav({ to: profile?.closed ? "/club" : "/profiles" }));
+  useBackButton(() => nav({ to: profile?.closed ? "/premium" : "/profiles" }));
   useMainButton(
     t("cta.invite"),
     () => {

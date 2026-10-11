@@ -133,7 +133,7 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
     .text("📊 Состояние бота", "m:status")
     .text("❓ Как добавить анкету", "m:howto")
     .row()
-    .text("💎 Клуб и оплаты", "club:stats");
+    .text("🔒 Закрытый каталог: оплаты", "club:stats");
   if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
   return { text: lines.join("\n"), kb };
 }
@@ -178,7 +178,7 @@ async function profileScreen(id: string, opts: MenuOptions): Promise<Screen> {
   const text = [
     renderProfileCard(toFields(p), 600),
     "",
-    `<i>${visible ? (p.private ? "🔒 В закрытом каталоге клуба" : "👁 На сайте и в приложении") : "🙈 Скрыта"} · фото: ${photos.length}</i>`,
+    `<i>${visible ? (p.private ? "🔒 В закрытом (платном) каталоге" : "👁 На сайте и в приложении") : "🙈 Скрыта"} · фото: ${photos.length}</i>`,
   ].join("\n");
   const kb = new InlineKeyboard()
     .text(visible ? "🙈 Скрыть" : "👁 Показать на сайте", `m:pv:${id}`)
@@ -507,7 +507,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
           await ctx.answerCallbackQuery({
             text: p.private
               ? "🔓 Анкета снова в открытом каталоге"
-              : "🔒 Анкета в закрытом каталоге: видна только членам клуба",
+              : "🔒 Анкета в закрытом каталоге: видна только после оплаты доступа",
           });
         } else {
           await updateProfile(p.id, { featured: !p.featured });
