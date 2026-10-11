@@ -1,0 +1,1362 @@
+import path from "node:path";
+import { InlineKeyboard, type Bot, type Context } from "grammy";
+import type { InputMediaPhoto } from "grammy/types";
+import { CITIES } from "@/lib/cities";
+import { LIMITS, MIN_AGE, normalizeProfile, type ProfileFields } from "@/lib/profile-format";
+import { adminIds } from "@/server/telegram-auth";
+import {
+  addPhoto,
+  dbAvailable,
+  deleteProfile,
+  insertProfile,
+  listPhotos,
+  getProfileById,
+} from "@/server/db";
+import { escapeHtml as esc } from "@/server/inquiry";
+import { savePhoto, deletePhotoFiles } from "@/server/uploads";
+import {
+  LISTING_DESCRIPTION,
+  LISTING_PRODUCTS,
+  REPORT_REASONS,
+  URGENT_REASONS,
+  addReport,
+  closeReports,
+  contentProblem,
+  countOwnListings,
+  encodeListingPayload,
+  expireListings,
+  findListingPayment,
+  getListing,
+  getListingByToken,
+  getListingStats,
+  getPartner,
+  getProduct,
+  isListingPayload,
+  listOwnListings,
+  listPendingListings,
+  listingPrices,
+  markListingRefunded,
+  newToken,
+  parseListingPayload,
+  patchListing,
+  recordListingPayment,
+  reportsByUserSince,
+  setPartnerBlocked,
+  upsertPartner,
+  type ListingRow,
+  type PartnerKind,
+  type ReportReason,
+} from "@/server/listings";
+import { announceProfile } from "@/server/channel";
+import { renderProfileCard } from "./intake";
+import { recordBotError } from "./status";
+
+// Bot side of paid self-placement (see src/server/listings.ts for the rules).
+// A model or an agency fills a short form in the bot → the model confirms
+// consent from her own account and sends an 18+ document → an admin moderates
+// → the owner pays for placement → the profile is published until the paid
+// date; a spot at the top is bought the same way.
+
+type Options = { isAdmin: (id?: number) => boolean; webAppUrl: string };
+
+type Step =
+  | "kind"
+  | "terms"
+  | "title"
+  | "name"
+  | "age"
+  | "city"
+  | "height"
+  | "languages"
+  | "bio"
+  | "photos"
+  | "preview"
+  | "age_doc";
+
+type Photo = { fileId: string; ext: string };
+
+type Wizard = {
+  step: Step;
+  kind: PartnerKind | null;
+  title: string;
+  name: string;
+  age: number;
+  citySlug: string;
+  heightCm: number | null;
+  languages: string[];
+  bio: string;
+  photos: Photo[];
+  /** Saved profile waiting for the model's 18+ document. */
+  profileId: string | null;
+  photoTimer: ReturnType<typeof setTimeout> | null;
+  touched: number;
+};
+
+const MAX_PHOTOS = 8;
+const AGENCY_LIMIT = 50;
+const WIZARD_TTL_MS = 24 * 3600_000;
+const SWEEP_MS = 3600_000;
+
+const wizards = new Map<number, Wizard>();
+
+const PRODUCT_LABEL: Record<string, string> = {
+  place30: "Размещение на 30 дней",
+  top7: "Топ на 7 дней",
+  top30: "Топ на 30 дней",
+};
+
+const MODERATION_LABEL: Record<string, string> = {
+  awaiting_consent: "ждёт согласия модели",
+  awaiting_age: "ждёт документ 18+",
+  pending: "на модерации",
+  approved: "одобрена, ждёт оплаты размещения",
+  rejected: "отклонена",
+  withdrawn: "снята с публикации",
+};
+
+export const RULES_TEXT = [
+  "<b>Правила размещения анкет</b>",
+  "",
+  "1. Только совершеннолетние (18+). Каждая модель подтверждает возраст фото документа. " +
+    "Его видит только модератор, он не сохраняется.",
+  "2. Каждая модель сама даёт согласие на публикацию со своего Telegram. " +
+    "Агентство получает для этого личную ссылку для модели.",
+  "3. Только настоящие фото самой модели, без откровенных снимков.",
+  "4. Спокойное описание: без интим-услуг, цен и контактов.",
+  "5. Каждую анкету проверяет модератор. Платить нужно только после одобрения, " +
+    "и только за показ анкеты в каталоге, а не за встречи или услуги.",
+  "6. Модель может в любой момент снять или удалить анкету командой /my.",
+  "",
+  "Нажимая «Принимаю», вы соглашаетесь на обработку данных анкеты для её публикации " +
+    "(152-ФЗ, GDPR). Данные удаляются по вашей просьбе.",
+].join("\n");
+
+const CONSENT_TEXT =
+  "Подтверждаю, что мне есть 18 лет, на фото я, и я сама согласна на публикацию этой " +
+  "анкеты в каталоге. Я могу снять её в любой момент командой /my.";
+
+function fresh(): Wizard {
+  return {
+    step: "kind",
+    kind: null,
+    title: "",
+    name: "",
+    age: 0,
+    citySlug: "",
+    heightCm: null,
+    languages: [],
+    bio: "",
+    photos: [],
+    profileId: null,
+    photoTimer: null,
+    touched: Date.now(),
+  };
+}
+
+function fields(w: Wizard): ProfileFields {
+  return {
+    name: w.name,
+    age: w.age,
+    citySlug: w.citySlug,
+    languages: w.languages,
+    interests: [],
+    heightCm: w.heightCm,
+    availability: "available",
+    travelAvailable: true,
+    featured: false,
+    shortIntro: "",
+    bio: w.bio,
+  };
+}
+
+const cancelKb = () => new InlineKeyboard().text("✖ Отменить", "ls:cancel");
+
+function cityKb(): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  CITIES.forEach((c, i) => {
+    kb.text(c.ru, `ls:city:${c.slug}`);
+    if (i % 2 === 1) kb.row();
+  });
+  return kb.row().text("✖ Отменить", "ls:cancel");
+}
+
+function fmt(d: Date | string | null): string {
+  if (!d) return "—";
+  return new Date(d).toLocaleDateString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "Europe/Moscow",
+  });
+}
+
+const cityRu = (slug: string) => CITIES.find((c) => c.slug === slug)?.ru ?? slug;
+
+async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
+  w.step = step;
+  w.touched = Date.now();
+  switch (step) {
+    case "kind":
+      await ctx.reply(["<b>Разместить анкету в каталоге RASPUTIN</b>", "", "Кто вы?"].join("\n"), {
+        parse_mode: "HTML",
+        reply_markup: new InlineKeyboard()
+          .text("Я модель", "ls:kind:model")
+          .text("Я агентство", "ls:kind:agency")
+          .row()
+          .text("✖ Отменить", "ls:cancel"),
+      });
+      return;
+    case "terms":
+      await ctx.reply(RULES_TEXT, {
+        parse_mode: "HTML",
+        reply_markup: new InlineKeyboard()
+          .text("✅ Принимаю", "ls:terms")
+          .text("✖ Отменить", "ls:cancel"),
+      });
+      return;
+    case "title":
+      await ctx.reply("Как называется ваше агентство? Одной строкой.", {
+        reply_markup: cancelKb(),
+      });
+      return;
+    case "name":
+      await ctx.reply(
+        w.kind === "agency" ? "Имя модели, как его показать в анкете:" : "Ваше имя для анкеты:",
+        { reply_markup: cancelKb() },
+      );
+      return;
+    case "age":
+      await ctx.reply("Возраст, числом:", { reply_markup: cancelKb() });
+      return;
+    case "city":
+      await ctx.reply("Город:", { reply_markup: cityKb() });
+      return;
+    case "height":
+      await ctx.reply("Рост в сантиметрах (например, 172):", {
+        reply_markup: new InlineKeyboard()
+          .text("Пропустить", "ls:skip")
+          .text("✖ Отменить", "ls:cancel"),
+      });
+      return;
+    case "languages":
+      await ctx.reply("Языки через запятую (например: русский, английский):", {
+        reply_markup: cancelKb(),
+      });
+      return;
+    case "bio":
+      await ctx.reply(
+        [
+          "Короткое описание: характер, увлечения, чем интересно провести вечер.",
+          `От 30 до ${LIMITS.bio} символов. Без интим-услуг, цен и контактов.`,
+        ].join("\n"),
+        { reply_markup: cancelKb() },
+      );
+      return;
+    case "photos":
+      await ctx.reply(
+        [
+          `Пришлите от 1 до ${MAX_PHOTOS} фото модели (можно альбомом).`,
+          "Только настоящие фото, без откровенных снимков. Когда закончите, нажмите «Готово».",
+        ].join("\n"),
+        {
+          reply_markup: new InlineKeyboard()
+            .text("Готово", "ls:photos")
+            .text("✖ Отменить", "ls:cancel"),
+        },
+      );
+      return;
+    case "preview": {
+      const n = normalizeProfile(fields(w));
+      const lines = [
+        "📝 <b>Так будет выглядеть анкета</b>",
+        "",
+        renderProfileCard(n.profile, 600),
+        "",
+        `<i>Фото: ${w.photos.length}</i>`,
+      ];
+      if (n.errors.length) lines.push(`⛔ ${esc(n.errors.join("; "))}`);
+      const kb = new InlineKeyboard();
+      if (!n.errors.length) {
+        const label =
+          w.kind === "model" ? "✅ Подтверждаю и отправляю" : "✅ Отправить на модерацию";
+        kb.text(label, "ls:submit").row();
+      }
+      kb.text("↺ Заполнить заново", "ls:restart").text("✖ Отменить", "ls:cancel");
+      await ctx.reply(lines.join("\n"), { parse_mode: "HTML", reply_markup: kb });
+      return;
+    }
+    case "age_doc":
+      await ctx.reply(
+        [
+          "<b>Подтверждение возраста 18+</b>",
+          "Пришлите фото документа, где видны фото, имя и дата рождения. Остальное можно закрыть.",
+          "Документ увидит только модератор. Мы его не сохраняем: после проверки удаляется даже ссылка на него.",
+        ].join("\n"),
+        { parse_mode: "HTML", reply_markup: cancelKb() },
+      );
+      return;
+  }
+}
+
+function photoOf(ctx: Context): Photo | null {
+  const m = ctx.message;
+  if (!m) return null;
+  if (m.photo?.length) return { fileId: m.photo[m.photo.length - 1].file_id, ext: ".jpg" };
+  const doc = m.document;
+  if (doc && /^image\/(jpeg|png|webp)$/.test(doc.mime_type ?? "")) {
+    const ext = path.extname(doc.file_name ?? "").toLowerCase() || ".jpg";
+    return { fileId: doc.file_id, ext };
+  }
+  return null;
+}
+
+async function downloadFile(ctx: Context, fileId: string): Promise<Buffer | null> {
+  const token = process.env.BOT_TOKEN;
+  if (!token) return null;
+  try {
+    const file = await ctx.api.getFile(fileId);
+    if (!file.file_path) return null;
+    const res = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
+    return res.ok ? Buffer.from(await res.arrayBuffer()) : null;
+  } catch (e) {
+    console.error("[listings] download failed:", e);
+    return null;
+  }
+}
+
+/** Text answers of the form. Returns false when the message is not for the form. */
+async function onText(ctx: Context, w: Wizard, text: string): Promise<boolean> {
+  const t = text.trim();
+  switch (w.step) {
+    case "title": {
+      const bad = contentProblem(t);
+      if (!t || t.length > 60 || bad) {
+        await ctx.reply(bad ? `Уберите ${bad}.` : "Название от 1 до 60 символов.");
+        return true;
+      }
+      w.title = t;
+      await ask(ctx, w, "name");
+      return true;
+    }
+    case "name": {
+      const n = normalizeProfile({ ...fields(w), name: t }).profile.name;
+      if (!n || contentProblem(t)) {
+        await ctx.reply("Только имя, буквами. Например: Алина.");
+        return true;
+      }
+      w.name = n;
+      await ask(ctx, w, "age");
+      return true;
+    }
+    case "age": {
+      const age = Number(t.replace(/\D/g, ""));
+      if (!Number.isInteger(age) || age < 1 || age > 99) {
+        await ctx.reply("Напишите возраст числом, например 24.");
+        return true;
+      }
+      if (age < MIN_AGE) {
+        wizards.delete(ctx.from!.id);
+        await ctx.reply("Анкеты моделей младше 18 лет не принимаются.");
+        return true;
+      }
+      w.age = age;
+      await ask(ctx, w, "city");
+      return true;
+    }
+    case "height": {
+      const h = Number(t.replace(/\D/g, ""));
+      if (!Number.isInteger(h) || h < 140 || h > 200) {
+        await ctx.reply("Рост числом от 140 до 200, или нажмите «Пропустить».");
+        return true;
+      }
+      w.heightCm = h;
+      await ask(ctx, w, "languages");
+      return true;
+    }
+    case "languages": {
+      const { toLanguages } = await import("./parser");
+      const langs = toLanguages(t).slice(0, 6);
+      if (!langs.length || contentProblem(t)) {
+        await ctx.reply("Перечислите языки через запятую.");
+        return true;
+      }
+      w.languages = langs;
+      await ask(ctx, w, "bio");
+      return true;
+    }
+    case "bio": {
+      const bad = contentProblem(t);
+      if (bad) {
+        await ctx.reply(`В описании есть ${bad}. Перепишите, пожалуйста.`);
+        return true;
+      }
+      if (t.length < 30 || t.length > LIMITS.bio) {
+        await ctx.reply(`Описание от 30 до ${LIMITS.bio} символов, сейчас ${t.length}.`);
+        return true;
+      }
+      w.bio = t;
+      await ask(ctx, w, "photos");
+      return true;
+    }
+    case "photos":
+      await ctx.reply("Пришлите фото или нажмите «Готово».");
+      return true;
+    case "age_doc":
+      await ctx.reply("Пришлите именно фото документа.");
+      return true;
+    default:
+      await ctx.reply("Нажмите одну из кнопок выше или /cancel, чтобы выйти.");
+      return true;
+  }
+}
+
+async function onPhoto(ctx: Context, w: Wizard, photo: Photo): Promise<void> {
+  if (w.step === "age_doc") {
+    await submitAgeDoc(ctx, w, photo);
+    return;
+  }
+  if (w.step !== "photos") {
+    await ctx.reply("Фото пригодятся чуть позже. Сначала ответьте на вопрос выше.");
+    return;
+  }
+  if (w.photos.length >= MAX_PHOTOS) return;
+  w.photos.push(photo);
+  w.touched = Date.now();
+  // An album arrives as several messages: answer once when it has settled.
+  if (w.photoTimer) clearTimeout(w.photoTimer);
+  w.photoTimer = setTimeout(() => {
+    w.photoTimer = null;
+    const full = w.photos.length >= MAX_PHOTOS;
+    ctx
+      .reply(
+        full
+          ? `Фото: ${w.photos.length}, это максимум.`
+          : `Фото: ${w.photos.length}. Пришлите ещё или нажмите «Готово».`,
+        { reply_markup: new InlineKeyboard().text("Готово", "ls:photos") },
+      )
+      .catch((e) => console.warn("[listings] photo ack failed:", (e as Error).message));
+  }, 1200);
+}
+
+/** Save the form as a hidden profile and start the consent / 18+ steps. */
+async function submit(ctx: Context, w: Wizard): Promise<void> {
+  const from = ctx.from!;
+  const n = normalizeProfile(fields(w));
+  if (n.errors.length || !w.kind || !w.photos.length) {
+    await ctx.reply("В анкете не хватает данных. Заполните её заново: /join");
+    wizards.delete(from.id);
+    return;
+  }
+  await ctx.reply("Сохраняю анкету и фото…");
+  const files: string[] = [];
+  for (const ph of w.photos) {
+    const buf = await downloadFile(ctx, ph.fileId);
+    if (buf) files.push(await savePhoto(buf, ph.ext));
+  }
+  if (!files.length) {
+    await ctx.reply("Не удалось загрузить фото. Попробуйте ещё раз чуть позже: /join");
+    wizards.delete(from.id);
+    return;
+  }
+  await upsertPartner({
+    userId: from.id,
+    username: from.username ?? null,
+    kind: w.kind,
+    title: w.kind === "agency" ? w.title : n.profile.name,
+  });
+  const p = n.profile;
+  const id = await insertProfile({
+    name: p.name,
+    age: p.age,
+    city_slug: p.citySlug,
+    languages: p.languages,
+    interests: p.interests,
+    short_intro: p.shortIntro,
+    bio: p.bio,
+    height_cm: p.heightCm,
+    availability: p.availability,
+    travel_available: p.travelAvailable,
+    featured: false,
+    // Hidden until moderation and payment.
+    status: "draft",
+  });
+  for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);
+
+  if (w.kind === "model") {
+    await patchListing(id, {
+      owner_tg_id: from.id,
+      owner_kind: "model",
+      model_tg_id: from.id,
+      consent_at: new Date(),
+      moderation: "awaiting_age",
+    });
+    w.profileId = id;
+    await ask(ctx, w, "age_doc");
+    return;
+  }
+
+  const token = newToken();
+  await patchListing(id, {
+    owner_tg_id: from.id,
+    owner_kind: "agency",
+    consent_token: token,
+    moderation: "awaiting_consent",
+  });
+  wizards.delete(from.id);
+  const link = `https://t.me/${ctx.me.username}?start=c_${token}`;
+  await ctx.reply(
+    [
+      "✅ <b>Анкета сохранена.</b> Она пока скрыта.",
+      "",
+      `Перешлите эту ссылку модели <b>${esc(p.name)}</b>. Она должна открыть её со своего ` +
+        "Telegram, подтвердить согласие на публикацию и прислать документ 18+:",
+      link,
+      "",
+      "После этого анкету проверит модератор. Статус: /my",
+    ].join("\n"),
+    { parse_mode: "HTML", link_preview_options: { is_disabled: true } },
+  );
+}
+
+async function submitAgeDoc(ctx: Context, w: Wizard, photo: Photo): Promise<void> {
+  const from = ctx.from!;
+  const l = w.profileId ? await getListing(w.profileId) : null;
+  wizards.delete(from.id);
+  if (!l || l.model_tg_id !== from.id || l.moderation !== "awaiting_age") {
+    await ctx.reply("Эта анкета уже не ждёт документа. Статус: /my");
+    return;
+  }
+  await patchListing(l.id, { age_doc_file_id: photo.fileId, moderation: "pending" });
+  await ctx.reply("✅ Документ получен. Анкета ушла на модерацию, ответ придёт сюда. Статус: /my");
+  if (l.owner_tg_id && l.owner_tg_id !== from.id) {
+    await ctx.api
+      .sendMessage(
+        Number(l.owner_tg_id),
+        `Модель ${l.name} подтвердила согласие и возраст. Анкета на модерации.`,
+      )
+      .catch(() => {});
+  }
+  await sendModerationCard(ctx, l.id);
+}
+
+// ---------- moderation ----------
+
+function moderationKb(id: string, ownerId: number | null): InlineKeyboard {
+  const kb = new InlineKeyboard()
+    .text("✅ Одобрить (18+ проверено)", `ls:ok:${id}`)
+    .row()
+    .text("🎁 Одобрить и опубликовать бесплатно", `ls:free:${id}`)
+    .row()
+    .text("✖ Фото", `ls:rej:photo:${id}`)
+    .text("✖ Текст", `ls:rej:text:${id}`)
+    .text("✖ Возраст", `ls:rej:age:${id}`);
+  if (ownerId) kb.row().text("⛔ Заблокировать автора", `ls:block:${ownerId}`);
+  return kb;
+}
+
+async function ownerLine(l: ListingRow): Promise<string> {
+  if (!l.owner_tg_id) return "";
+  const partner = await getPartner(Number(l.owner_tg_id));
+  const kind = l.owner_kind === "agency" ? "агентство" : "модель";
+  return `Автор: ${kind}${partner?.title ? ` «${esc(partner.title)}»` : ""} (<code>${l.owner_tg_id}</code>)`;
+}
+
+/** Card for every admin: photos, the profile, the 18+ document, decision buttons. */
+async function sendModerationCard(ctx: Context, id: string): Promise<void> {
+  const l = await getListing(id);
+  const prof = await getProfileById(id);
+  if (!l || !prof) return;
+  const photos = await listPhotos(id);
+  const base = process.env.WEBAPP_URL?.trim();
+  const card = [
+    "🛂 <b>Новая анкета на модерацию</b>",
+    await ownerLine(l),
+    `Модель подтвердила согласие со своего Telegram: <code>${l.model_tg_id ?? "—"}</code>`,
+    "",
+    renderProfileCard(
+      {
+        name: prof.name,
+        age: prof.age,
+        citySlug: prof.city_slug,
+        languages: prof.languages,
+        interests: prof.interests,
+        heightCm: prof.height_cm,
+        availability: prof.availability,
+        travelAvailable: prof.travel_available,
+        featured: false,
+        shortIntro: prof.short_intro,
+        bio: prof.bio,
+      },
+      700,
+    ),
+    "",
+    "Проверьте: фото документа совпадает с фото анкеты, по дате рождения есть 18, " +
+      "в фото и тексте нет откровенного, цен и контактов.",
+  ]
+    .filter((x) => x !== "")
+    .join("\n");
+  for (const admin of adminIds()) {
+    try {
+      if (base && photos.length) {
+        const media: InputMediaPhoto[] = photos.slice(0, 10).map((ph) => ({
+          type: "photo",
+          media: /^https?:\/\//i.test(ph.file_name)
+            ? ph.file_name
+            : `${base.replace(/\/+$/, "").replace(/^(?!https?:\/\/)/, "https://")}/uploads/${ph.file_name}`,
+        }));
+        await ctx.api.sendMediaGroup(admin, media).catch((e) => {
+          console.warn("[listings] media group failed:", (e as Error).message);
+        });
+      }
+      if (l.age_doc_file_id) {
+        await ctx.api.sendPhoto(admin, l.age_doc_file_id, {
+          caption: "Документ 18+ (не хранится, удаляется после решения)",
+          protect_content: true,
+        });
+      }
+      await ctx.api.sendMessage(admin, card, {
+        parse_mode: "HTML",
+        reply_markup: moderationKb(id, l.owner_tg_id ? Number(l.owner_tg_id) : null),
+      });
+    } catch (e) {
+      console.error(`[listings] moderation card to ${admin} failed:`, e);
+      recordBotError(e);
+    }
+  }
+}
+
+async function tell(ctx: Context, l: ListingRow, text: string, kb?: InlineKeyboard) {
+  const to = new Set<number>();
+  if (l.owner_tg_id) to.add(Number(l.owner_tg_id));
+  if (l.model_tg_id) to.add(Number(l.model_tg_id));
+  for (const id of to) {
+    await ctx.api
+      .sendMessage(id, text, { parse_mode: "HTML", reply_markup: kb })
+      .catch((e) => console.warn("[listings] notify failed:", (e as Error).message));
+  }
+}
+
+async function buyKb(id: string, kind: "place" | "top"): Promise<InlineKeyboard> {
+  const prices = await listingPrices();
+  const kb = new InlineKeyboard();
+  for (const p of LISTING_PRODUCTS.filter((x) => x.kind === kind)) {
+    kb.text(`${PRODUCT_LABEL[p.id]} · ${prices[p.id]} ⭐`, `ls:buy:${p.id}:${id}`).row();
+  }
+  return kb;
+}
+
+const REJECT_TEXT: Record<string, string> = {
+  photo: "фото не подходят (нужны настоящие фото модели без откровенных снимков)",
+  text: "описание не подходит (без интим-услуг, цен и контактов)",
+  age: "возраст 18+ не подтверждён документом",
+};
+
+// ---------- owner's list ----------
+
+function listingLine(l: ListingRow): string {
+  const live = l.status === "published";
+  const parts = [
+    `${live ? "🟢" : "⚪️"} <b>${esc(l.name)}</b>, ${l.age} · ${esc(cityRu(l.city_slug))}`,
+    live
+      ? `В каталоге до ${fmt(l.listed_until)}`
+      : `Статус: ${MODERATION_LABEL[l.moderation ?? ""] ?? "скрыта"}`,
+  ];
+  if (l.top_until && new Date(l.top_until) > new Date())
+    parts.push(`⭐ В топе до ${fmt(l.top_until)}`);
+  return parts.join("\n");
+}
+
+async function listingKb(l: ListingRow, userId: number): Promise<InlineKeyboard> {
+  const kb = new InlineKeyboard();
+  const isModel = l.model_tg_id === userId;
+  const isOwner = l.owner_tg_id === userId;
+  if (isOwner && l.moderation === "approved") {
+    for (const row of (await buyKb(l.id, "place")).inline_keyboard) kb.row(...row);
+    if (l.status === "published") {
+      for (const row of (await buyKb(l.id, "top")).inline_keyboard) kb.row(...row);
+    }
+  }
+  if (isModel && l.moderation === "awaiting_age")
+    kb.row().text("📄 Отправить документ 18+", `ls:doc:${l.id}`);
+  if (l.status === "published") kb.row().text("Снять с публикации", `ls:hide:${l.id}`);
+  if (isModel || isOwner) kb.row().text("🗑 Удалить анкету и фото", `ls:del:${l.id}`);
+  return kb;
+}
+
+async function sendMyListings(ctx: Context): Promise<void> {
+  const uid = ctx.from!.id;
+  const rows = await listOwnListings(uid);
+  if (!rows.length) {
+    await ctx.reply("У вас пока нет анкет. Разместить: /join");
+    return;
+  }
+  for (const l of rows) {
+    const kb = await listingKb(l, uid);
+    await ctx.reply(listingLine(l), {
+      parse_mode: "HTML",
+      reply_markup: kb.inline_keyboard.length ? kb : undefined,
+    });
+  }
+}
+
+// ---------- reports ----------
+
+function reportKb(id: string): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  for (const [code, label] of Object.entries(REPORT_REASONS)) {
+    kb.text(label, `ls:rep:${code}:${id}`).row();
+  }
+  return kb;
+}
+
+function reportAdminKb(id: string, hidden: boolean): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  if (hidden) kb.text("↩︎ Жалоба ложная, вернуть", `ls:rback:${id}`);
+  else kb.text("🙈 Скрыть анкету", `ls:rhide:${id}`);
+  return kb
+    .row()
+    .text("Оставить как есть", `ls:rkeep:${id}`)
+    .row()
+    .text("🗑 Удалить анкету", `ls:rdel:${id}`);
+}
+
+// ---------- registration ----------
+
+export function registerListings(bot: Bot, opts: Options): void {
+  const startJoin = async (ctx: Context) => {
+    if (!ctx.from) return;
+    if (!dbAvailable()) {
+      await ctx.reply("Размещение анкет временно недоступно.");
+      return;
+    }
+    const partner = await getPartner(ctx.from.id);
+    if (partner?.blocked) {
+      await ctx.reply("Размещение анкет для вас закрыто. Вопросы: напишите агентству.");
+      return;
+    }
+    const w = fresh();
+    wizards.set(ctx.from.id, w);
+    await ask(ctx, w, "kind");
+  };
+
+  const startConsent = async (ctx: Context, token: string) => {
+    const l = dbAvailable() ? await getListingByToken(token) : null;
+    if (!l || l.moderation !== "awaiting_consent") {
+      await ctx.reply("Ссылка устарела или уже использована.");
+      return;
+    }
+    if (l.owner_tg_id === ctx.from!.id) {
+      await ctx.reply(
+        "Эту ссылку должна открыть сама модель со своего Telegram, а не агентство. Перешлите её модели.",
+      );
+      return;
+    }
+    const prof = await getProfileById(l.id);
+    const partner = l.owner_tg_id ? await getPartner(Number(l.owner_tg_id)) : null;
+    await ctx.reply(
+      [
+        "<b>Согласие на публикацию анкеты</b>",
+        `Агентство${partner?.title ? ` «${esc(partner.title)}»` : ""} хочет разместить вашу анкету ` +
+          "в каталоге RASPUTIN:",
+        "",
+        prof
+          ? `<b>${esc(prof.name)}</b>, ${prof.age} · ${esc(cityRu(prof.city_slug))}\n<i>${esc(prof.short_intro)}</i>`
+          : "",
+        "",
+        RULES_TEXT,
+        "",
+        `<b>${CONSENT_TEXT}</b>`,
+      ].join("\n"),
+      {
+        parse_mode: "HTML",
+        reply_markup: new InlineKeyboard()
+          .text("✅ Да, это я, согласна", `ls:agree:${l.id}`)
+          .row()
+          .text("✖ Нет, не согласна", `ls:refuse:${l.id}`),
+      },
+    );
+  };
+
+  const startReport = async (ctx: Context, id: string) => {
+    const prof = dbAvailable() ? await getProfileById(id) : null;
+    if (!prof) {
+      await ctx.reply("Анкета не найдена.");
+      return;
+    }
+    await ctx.reply(`Пожаловаться на анкету <b>${esc(prof.name)}</b>. Что не так?`, {
+      parse_mode: "HTML",
+      reply_markup: reportKb(id),
+    });
+  };
+
+  // Deep links: ?start=join, ?start=c_<token> (model consent), ?start=r_<id> (report).
+  bot.command("start", async (ctx, next) => {
+    const arg = String(ctx.match ?? "");
+    if (arg === "join") return startJoin(ctx);
+    const c = /^c_([A-Za-z0-9_-]{16})$/.exec(arg);
+    if (c) return startConsent(ctx, c[1]);
+    const r = /^r_([0-9a-f-]{36})$/i.exec(arg);
+    if (r) return startReport(ctx, r[1].toLowerCase());
+    return next();
+  });
+
+  bot.command(["join", "place"], startJoin);
+
+  bot.command("my", async (ctx) => {
+    if (!dbAvailable()) return ctx.reply("Сервис временно недоступен.");
+    await sendMyListings(ctx);
+  });
+
+  bot.command("cancel", async (ctx, next) => {
+    if (!ctx.from || !wizards.has(ctx.from.id)) return next();
+    wizards.delete(ctx.from.id);
+    await ctx.reply("Отменено. Начать заново: /join");
+  });
+
+  // Form answers. Only users in the middle of the form are handled here.
+  bot.on("message", async (ctx, next) => {
+    const w = ctx.from ? wizards.get(ctx.from.id) : undefined;
+    if (!w) return next();
+    if (Date.now() - w.touched > WIZARD_TTL_MS) {
+      wizards.delete(ctx.from!.id);
+      return next();
+    }
+    const text = ctx.message.text;
+    // Commands, payments and Mini App data are never form answers.
+    if (text?.startsWith("/") || ctx.message.successful_payment || ctx.message.web_app_data) {
+      return next();
+    }
+    const photo = photoOf(ctx);
+    if (photo) return onPhoto(ctx, w, photo);
+    if (text) return void (await onText(ctx, w, text));
+    await ctx.reply("Пришлите текст или фото, как просит бот. Выйти: /cancel");
+  });
+
+  bot.callbackQuery(
+    /^ls:(kind|terms|city|skip|photos|submit|restart|cancel)(?::(.+))?$/,
+    async (ctx) => {
+      const [, action, arg] = ctx.match as RegExpMatchArray;
+      const uid = ctx.from.id;
+      const w = wizards.get(uid);
+      await ctx.answerCallbackQuery();
+      if (action === "cancel") {
+        wizards.delete(uid);
+        await ctx.editMessageReplyMarkup().catch(() => {});
+        return ctx.reply("Отменено. Начать заново: /join");
+      }
+      if (!w) return ctx.reply("Форма устарела. Начните заново: /join");
+      if (action === "kind" && w.step === "kind" && (arg === "model" || arg === "agency")) {
+        w.kind = arg;
+        if (arg === "model" && (await countOwnListings(uid)) >= 1) {
+          wizards.delete(uid);
+          return ctx.reply("У вас уже есть анкета. Управлять ей: /my");
+        }
+        if (arg === "agency" && (await countOwnListings(uid)) >= AGENCY_LIMIT) {
+          wizards.delete(uid);
+          return ctx.reply("Достигнут лимит анкет агентства. Напишите менеджеру.");
+        }
+        await ctx.editMessageReplyMarkup().catch(() => {});
+        return ask(ctx, w, "terms");
+      }
+      if (action === "terms" && w.step === "terms") {
+        await ctx.editMessageReplyMarkup().catch(() => {});
+        return ask(ctx, w, w.kind === "agency" ? "title" : "name");
+      }
+      if (action === "city" && w.step === "city" && CITIES.some((c) => c.slug === arg)) {
+        w.citySlug = arg!;
+        await ctx.editMessageReplyMarkup().catch(() => {});
+        return ask(ctx, w, "height");
+      }
+      if (action === "skip" && w.step === "height") {
+        w.heightCm = null;
+        return ask(ctx, w, "languages");
+      }
+      if (action === "photos" && w.step === "photos") {
+        if (!w.photos.length) return ctx.reply("Нужно хотя бы одно фото.");
+        if (w.photoTimer) clearTimeout(w.photoTimer);
+        w.photoTimer = null;
+        if (w.kind === "model") {
+          await ctx.reply(CONSENT_TEXT);
+        }
+        return ask(ctx, w, "preview");
+      }
+      if (action === "restart") {
+        const k = w.kind;
+        const t = w.title;
+        const nw = { ...fresh(), kind: k, title: t };
+        wizards.set(uid, nw);
+        return ask(ctx, nw, "name");
+      }
+      if (action === "submit" && w.step === "preview") {
+        await ctx.editMessageReplyMarkup().catch(() => {});
+        try {
+          await submit(ctx, w);
+        } catch (e) {
+          console.error("[listings] submit failed:", e);
+          recordBotError(e);
+          wizards.delete(uid);
+          await ctx.reply("Не удалось сохранить анкету. Попробуйте позже: /join");
+        }
+      }
+    },
+  );
+
+  // The model's answer to an agency's consent link.
+  bot.callbackQuery(/^ls:(agree|refuse):([0-9a-f-]{36})$/, async (ctx) => {
+    const [, action, id] = ctx.match as RegExpMatchArray;
+    const l = await getListing(id);
+    await ctx.answerCallbackQuery();
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    if (!l || l.moderation !== "awaiting_consent" || l.owner_tg_id === ctx.from.id) {
+      return ctx.reply("Ссылка устарела или уже использована.");
+    }
+    if (action === "refuse") {
+      // Without consent nothing of hers stays with us.
+      await deletePhotoFiles(await deleteProfile(id));
+      await ctx.reply("Понятно. Анкета и фото удалены, никто их не увидит.");
+      if (l.owner_tg_id) {
+        await ctx.api
+          .sendMessage(Number(l.owner_tg_id), `Модель ${l.name} не дала согласия. Анкета удалена.`)
+          .catch(() => {});
+      }
+      return;
+    }
+    await patchListing(id, {
+      model_tg_id: ctx.from.id,
+      consent_at: new Date(),
+      consent_token: null,
+      moderation: "awaiting_age",
+    });
+    const w = { ...fresh(), profileId: id };
+    wizards.set(ctx.from.id, w);
+    await ask(ctx, w, "age_doc");
+  });
+
+  bot.callbackQuery(/^ls:doc:([0-9a-f-]{36})$/, async (ctx) => {
+    const l = await getListing((ctx.match as RegExpMatchArray)[1]);
+    await ctx.answerCallbackQuery();
+    if (!l || l.model_tg_id !== ctx.from.id || l.moderation !== "awaiting_age") {
+      return ctx.reply("Эта анкета уже не ждёт документа.");
+    }
+    const w = { ...fresh(), profileId: l.id };
+    wizards.set(ctx.from.id, w);
+    await ask(ctx, w, "age_doc");
+  });
+
+  // Admin decisions on a moderation card.
+  bot.callbackQuery(/^ls:(ok|free|rej:(?:photo|text|age)):([0-9a-f-]{36})$/, async (ctx) => {
+    if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const [, action, id] = ctx.match as RegExpMatchArray;
+    const l = await getListing(id);
+    if (!l || l.moderation !== "pending") {
+      await ctx.answerCallbackQuery({ text: "Уже решено другим админом или анкета удалена." });
+      return ctx.editMessageReplyMarkup().catch(() => {});
+    }
+    const who = ctx.from.username ? "@" + ctx.from.username : ctx.from.first_name;
+    let outcome: string;
+    if (action === "ok" || action === "free") {
+      const free = action === "free";
+      const until = free ? new Date(Date.now() + 30 * 86_400_000) : null;
+      await patchListing(id, {
+        moderation: "approved",
+        moderation_note: null,
+        age_verified_at: new Date(),
+        age_verified_by: ctx.from.id,
+        age_doc_file_id: null,
+        ...(free ? { status: "published" as const, listed_until: until } : {}),
+      });
+      if (free) void announceProfile(id);
+      outcome = free ? `🎁 Одобрено и опубликовано бесплатно до ${fmt(until)}` : "✅ Одобрено";
+      const link = opts.webAppUrl
+        ? new InlineKeyboard().webApp("Открыть анкету", `${opts.webAppUrl}/profiles/${id}`)
+        : undefined;
+      if (free) {
+        await tell(
+          ctx,
+          l,
+          `✅ Анкета <b>${esc(l.name)}</b> одобрена и опубликована до ${fmt(until)}. Управление: /my`,
+          link,
+        );
+      } else {
+        const kb = await buyKb(id, "place");
+        await tell(ctx, l, `✅ Анкета <b>${esc(l.name)}</b> одобрена.`);
+        if (l.owner_tg_id) {
+          await ctx.api
+            .sendMessage(
+              Number(l.owner_tg_id),
+              "Чтобы анкета появилась в каталоге, оплатите размещение:",
+              { reply_markup: kb },
+            )
+            .catch(() => {});
+        }
+      }
+    } else {
+      const code = action.split(":")[1];
+      await patchListing(id, {
+        moderation: "rejected",
+        moderation_note: code,
+        age_doc_file_id: null,
+        status: "draft",
+      });
+      outcome = `✖ Отклонено: ${REJECT_TEXT[code]}`;
+      await tell(
+        ctx,
+        l,
+        `Анкета <b>${esc(l.name)}</b> не прошла модерацию: ${REJECT_TEXT[code]}. ` +
+          "Исправьте и отправьте заново: /join",
+      );
+    }
+    await ctx.answerCallbackQuery({ text: outcome });
+    const msg = ctx.callbackQuery.message;
+    const base = (msg && "text" in msg ? msg.text : "") || "";
+    await ctx.editMessageText(`${base}\n\n${outcome} · ${who}`).catch(() => {});
+  });
+
+  bot.callbackQuery(/^ls:block:(\d{1,20})$/, async (ctx) => {
+    if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    await setPartnerBlocked(Number((ctx.match as RegExpMatchArray)[1]), true);
+    await ctx.answerCallbackQuery({
+      text: "Автор заблокирован: новые анкеты он отправить не сможет.",
+    });
+  });
+
+  // Owner or model: hide or delete.
+  bot.callbackQuery(/^ls:(hide|del):([0-9a-f-]{36})$/, async (ctx) => {
+    const [, action, id] = ctx.match as RegExpMatchArray;
+    const l = await getListing(id);
+    const uid = ctx.from.id;
+    if (!l || (l.owner_tg_id !== uid && l.model_tg_id !== uid)) {
+      return ctx.answerCallbackQuery({ text: "Анкета не найдена." });
+    }
+    await ctx.answerCallbackQuery();
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    if (action === "hide") {
+      await patchListing(id, { status: "draft", moderation: "withdrawn" });
+      await ctx.reply(
+        "Анкета снята с публикации. Вернуть её можно только через новую модерацию: /join",
+      );
+    } else {
+      await deletePhotoFiles(await deleteProfile(id));
+      await ctx.reply("Анкета и все фото удалены.");
+    }
+    const other = [l.owner_tg_id, l.model_tg_id].filter((x) => x && x !== uid);
+    for (const o of new Set(other)) {
+      await ctx.api
+        .sendMessage(
+          Number(o),
+          `Анкета ${l.name} ${action === "hide" ? "снята с публикации" : "удалена"}.`,
+        )
+        .catch(() => {});
+    }
+    await notifyAdminsText(
+      ctx,
+      `ℹ️ Анкета <b>${esc(l.name)}</b> ${action === "hide" ? "снята с публикации" : "удалена"} ` +
+        `${l.model_tg_id === uid ? "самой моделью" : "автором"} (<code>${uid}</code>).`,
+    );
+  });
+
+  // Purchases.
+  bot.callbackQuery(/^ls:buy:([a-z0-9]+):([0-9a-f-]{36})$/, async (ctx) => {
+    const [, pid, id] = ctx.match as RegExpMatchArray;
+    const product = getProduct(pid);
+    const l = await getListing(id);
+    if (!product || !l || l.owner_tg_id !== ctx.from.id) {
+      return ctx.answerCallbackQuery({ text: "Анкета не найдена." });
+    }
+    if (l.moderation !== "approved") {
+      return ctx.answerCallbackQuery({ text: "Анкета ещё не одобрена.", show_alert: true });
+    }
+    if (product.kind === "top" && l.status !== "published") {
+      return ctx.answerCallbackQuery({
+        text: "Сначала оплатите размещение: в топ можно поднять только опубликованную анкету.",
+        show_alert: true,
+      });
+    }
+    await ctx.answerCallbackQuery();
+    const stars = (await listingPrices())[product.id];
+    await ctx.replyWithInvoice(
+      `${product.title}: ${l.name}`.slice(0, 32),
+      LISTING_DESCRIPTION,
+      encodeListingPayload(product, id, ctx.from.id, stars),
+      "XTR",
+      [{ label: product.title, amount: stars }],
+    );
+  });
+
+  // Payments for listings; every other invoice goes on to the club handlers.
+  bot.on("pre_checkout_query", async (ctx, next) => {
+    const q = ctx.preCheckoutQuery;
+    if (!isListingPayload(q.invoice_payload)) return next();
+    const payload = parseListingPayload(q.invoice_payload);
+    let error: string | null = null;
+    if (!payload) error = "Этот счёт устарел. Откройте /my заново.";
+    else if (!dbAvailable()) error = "Оплата временно недоступна. Попробуйте позже.";
+    else if (q.currency !== "XTR" || q.total_amount !== payload.stars) error = "Неверная сумма.";
+    else if (payload.userId !== q.from.id) error = "Этот счёт выписан на другой аккаунт.";
+    else if ((await listingPrices())[payload.product.id] !== payload.stars) {
+      error = "Цена изменилась. Откройте /my, чтобы увидеть новую.";
+    } else {
+      const l = await getListing(payload.profileId);
+      if (
+        !l ||
+        l.owner_tg_id !== q.from.id ||
+        l.moderation !== "approved" ||
+        l.moderation_note === "reported"
+      ) {
+        error = "Анкета сейчас недоступна для оплаты.";
+      } else if (payload.product.kind === "top" && l.status !== "published") {
+        error = "Сначала оплатите размещение анкеты.";
+      }
+    }
+    try {
+      await (error
+        ? ctx.answerPreCheckoutQuery(false, { error_message: error })
+        : ctx.answerPreCheckoutQuery(true));
+    } catch (e) {
+      console.error("[listings] answerPreCheckoutQuery failed:", e);
+      recordBotError(e);
+    }
+  });
+
+  bot.on("message:successful_payment", async (ctx, next) => {
+    const sp = ctx.message.successful_payment;
+    if (!isListingPayload(sp.invoice_payload)) return next();
+    const payload = parseListingPayload(sp.invoice_payload);
+    const from = ctx.from;
+    if (!payload || sp.currency !== "XTR") {
+      await notifyAdminsText(
+        ctx,
+        `⚠️ Оплата размещения с неизвестным счётом от <code>${from.id}</code>: ${sp.total_amount} ` +
+          `${esc(sp.currency)}\n<code>${esc(sp.telegram_payment_charge_id)}</code>`,
+      );
+      return;
+    }
+    try {
+      const res = await recordListingPayment({
+        payload,
+        username: from.username ?? null,
+        stars: sp.total_amount,
+        chargeId: sp.telegram_payment_charge_id,
+      });
+      if (res.duplicate) return;
+      const l = await getListing(payload.profileId);
+      const isPlace = payload.product.kind === "place";
+      // Posted to the info channel once, the first time it goes live.
+      if (isPlace) void announceProfile(payload.profileId);
+      const until = isPlace ? res.listedUntil : res.topUntil;
+      await ctx.reply(
+        isPlace
+          ? `✦ <b>Оплачено.</b> Анкета ${esc(l?.name ?? "")} в каталоге до <b>${fmt(until)}</b>.`
+          : `✦ <b>Оплачено.</b> Анкета ${esc(l?.name ?? "")} в топе до <b>${fmt(until)}</b>.`,
+        {
+          parse_mode: "HTML",
+          reply_markup:
+            isPlace && l
+              ? await buyKb(l.id, "top")
+              : opts.webAppUrl
+                ? new InlineKeyboard().webApp(
+                    "Открыть анкету",
+                    `${opts.webAppUrl}/profiles/${payload.profileId}`,
+                  )
+                : undefined,
+        },
+      );
+      if (isPlace)
+        await ctx.reply("Хотите, чтобы анкету видели первой? Поднимите её в топ кнопками выше.");
+      await notifyAdminsText(
+        ctx,
+        [
+          "💫 <b>Оплата размещения анкеты</b>",
+          `Анкета: ${esc(l?.name ?? payload.profileId)}`,
+          `От: ${from.username ? "@" + esc(from.username) : esc(from.first_name)} (<code>${from.id}</code>)`,
+          `${PRODUCT_LABEL[payload.product.id]} · ${sp.total_amount} ⭐ · до ${fmt(until)}`,
+          `Код оплаты: <code>${esc(sp.telegram_payment_charge_id)}</code>`,
+        ].join("\n"),
+      );
+    } catch (e) {
+      console.error("[listings] recordListingPayment failed:", e);
+      recordBotError(e);
+      await notifyAdminsText(
+        ctx,
+        `❗️ Оплата размещения получена, но НЕ сохранена. Пользователь <code>${from.id}</code>, ` +
+          `${sp.total_amount} ⭐, код <code>${esc(sp.telegram_payment_charge_id)}</code>. ` +
+          "Проверьте БД; при необходимости верните оплату командой /refund.",
+      );
+      await ctx.reply("Оплата получена. Менеджер включит анкету вручную в ближайшее время.");
+    }
+  });
+
+  // /refund for listing payments; club payments go on to the club handler.
+  bot.command("refund", async (ctx, next) => {
+    if (!opts.isAdmin(ctx.from?.id) || !dbAvailable()) return next();
+    const chargeId = ctx.match?.toString().trim();
+    const pay = chargeId ? await findListingPayment(chargeId) : null;
+    if (!pay) return next();
+    if (pay.status === "refunded") return ctx.reply("Эта оплата уже возвращена.");
+    try {
+      await ctx.api.refundStarPayment(Number(pay.tg_user_id), chargeId!);
+    } catch (e) {
+      return ctx.reply(`Telegram отклонил возврат: ${(e as Error).message}`);
+    }
+    await markListingRefunded(chargeId!);
+    await ctx.reply(`↩︎ Возвращено ${pay.stars} ⭐, срок уменьшен на ${pay.days} дн.`);
+  });
+
+  // Reports from guests.
+  bot.callbackQuery(/^ls:rep:([a-z]+):([0-9a-f-]{36})$/, async (ctx) => {
+    const [, code, id] = ctx.match as RegExpMatchArray;
+    if (!(code in REPORT_REASONS)) return ctx.answerCallbackQuery();
+    const reason = code as ReportReason;
+    await ctx.answerCallbackQuery();
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    const prof = await getProfileById(id);
+    if (!prof) return ctx.reply("Анкета уже удалена.");
+    if ((await reportsByUserSince(ctx.from.id, 24)) >= 5) {
+      return ctx.reply("Вы отправили много жалоб. Модератор уже их разбирает.");
+    }
+    await addReport({ profileId: id, reporterId: ctx.from.id, reason });
+    const urgent = URGENT_REASONS.includes(reason) && prof.status === "published";
+    // "reported" keeps it hidden even if the owner pays, until an admin decides.
+    if (urgent) await patchListing(id, { status: "draft", moderation_note: "reported" });
+    await ctx.reply(
+      urgent
+        ? "Спасибо. Анкета сразу скрыта до решения модератора. Если нужно, он напишет вам здесь."
+        : "Спасибо. Модератор проверит анкету.",
+    );
+    await notifyAdminsText(
+      ctx,
+      [
+        `🚩 <b>Жалоба на анкету</b> ${esc(prof.name)}, ${prof.age}`,
+        `Причина: ${REPORT_REASONS[reason]}`,
+        `От: ${ctx.from.username ? "@" + esc(ctx.from.username) : esc(ctx.from.first_name)} (<code>${ctx.from.id}</code>)`,
+        urgent
+          ? "Анкета скрыта автоматически."
+          : `Анкета ${prof.status === "published" ? "видна" : "скрыта"}.`,
+        `ID: <code>${id}</code>`,
+      ].join("\n"),
+      reportAdminKb(id, urgent || prof.status !== "published"),
+    );
+  });
+
+  bot.callbackQuery(/^ls:(rback|rhide|rkeep|rdel):([0-9a-f-]{36})$/, async (ctx) => {
+    if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const [, action, id] = ctx.match as RegExpMatchArray;
+    const prof = await getProfileById(id);
+    const l = await getListing(id);
+    if (!prof || !l) {
+      await ctx.answerCallbackQuery({ text: "Анкета уже удалена." });
+      return ctx.editMessageReplyMarkup().catch(() => {});
+    }
+    let outcome = "";
+    if (action === "rback") {
+      // Only a profile that may be live goes back: moderated self-placement
+      // with paid time left, or one the agency added itself.
+      const canLive =
+        !l.owner_tg_id ||
+        (l.moderation === "approved" && l.listed_until && new Date(l.listed_until) > new Date());
+      await patchListing(id, {
+        moderation_note: null,
+        ...(canLive ? { status: "published" as const } : {}),
+      });
+      await closeReports(id, "dismissed");
+      outcome = canLive ? "↩︎ Жалоба отклонена, анкета снова в каталоге" : "Жалоба отклонена";
+    } else if (action === "rhide") {
+      await patchListing(id, { status: "draft" });
+      await closeReports(id, "resolved");
+      outcome = "🙈 Анкета скрыта";
+    } else if (action === "rkeep") {
+      await closeReports(id, "dismissed");
+      outcome = "Оставлено как есть";
+    } else {
+      await deletePhotoFiles(await deleteProfile(id));
+      outcome = "🗑 Анкета удалена";
+      if (l.owner_tg_id) {
+        await tell(ctx, l, `Анкета <b>${esc(l.name)}</b> удалена модератором после жалобы.`);
+      }
+    }
+    await ctx.answerCallbackQuery({ text: outcome });
+    const msg = ctx.callbackQuery.message;
+    const base = (msg && "text" in msg ? msg.text : "") || "";
+    const who = ctx.from.username ? "@" + ctx.from.username : ctx.from.first_name;
+    await ctx.editMessageText(`${base}\n\n${outcome} · ${who}`).catch(() => {});
+  });
+
+  // Admin overview: /listings shows numbers and re-sends waiting moderation cards.
+  bot.command("listings", async (ctx) => {
+    if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
+    const s = await getListingStats();
+    const prices = await listingPrices();
+    const recent = s.recent.map(
+      (r) =>
+        `${r.status === "refunded" ? "↩︎" : "✓"} ${fmt(r.created_at)} · ` +
+        `${r.tg_username ? "@" + esc(r.tg_username) : r.tg_user_id} · ` +
+        `${PRODUCT_LABEL[r.product] ?? esc(r.product)} · ${r.stars} ⭐\n<code>${esc(r.charge_id)}</code>`,
+    );
+    await ctx.reply(
+      [
+        "<b>💫 Платное размещение анкет</b>",
+        `Авторов: ${s.partners} · На модерации: ${s.pending}`,
+        `Опубликовано: ${s.live} · В топе: ${s.inTop}`,
+        `Получено: ${s.paidStars} ⭐ · Открытых жалоб: ${s.openReports}`,
+        "",
+        recent.length ? "<b>Последние оплаты</b>\n" + recent.join("\n") : "Оплат пока нет.",
+        "",
+        "<b>Цены</b>",
+        ...LISTING_PRODUCTS.map(
+          (p) =>
+            `${PRODUCT_LABEL[p.id]}: ${prices[p.id]} ⭐ · /set listing_price_${p.id} ${prices[p.id]}`,
+        ),
+        "Возврат: /refund &lt;код оплаты&gt;",
+      ].join("\n"),
+      { parse_mode: "HTML" },
+    );
+    for (const l of await listPendingListings()) await sendModerationCard(ctx, l.id);
+  });
+
+  startExpirySweep(bot);
+}
+
+async function notifyAdminsText(ctx: Context, text: string, kb?: InlineKeyboard): Promise<void> {
+  for (const id of adminIds()) {
+    await ctx.api
+      .sendMessage(id, text, { parse_mode: "HTML", reply_markup: kb })
+      .catch((e) => console.warn(`[listings] admin ${id} not notified:`, (e as Error).message));
+  }
+}
+
+let sweepTimer: ReturnType<typeof setInterval> | undefined;
+
+/** Hourly: hide self-placed profiles whose paid time ended and tell the owner. */
+function startExpirySweep(bot: Bot): void {
+  if (sweepTimer || !dbAvailable()) return;
+  const run = async () => {
+    try {
+      for (const l of await expireListings()) {
+        if (!l.owner_tg_id) continue;
+        const prices = await listingPrices();
+        const p = LISTING_PRODUCTS.find((x) => x.kind === "place")!;
+        await bot.api
+          .sendMessage(
+            Number(l.owner_tg_id),
+            `Срок размещения анкеты <b>${esc(l.name)}</b> закончился, она скрыта. Продлить:`,
+            {
+              parse_mode: "HTML",
+              reply_markup: new InlineKeyboard().text(
+                `${PRODUCT_LABEL[p.id]} · ${prices[p.id]} ⭐`,
+                `ls:buy:${p.id}:${l.id}`,
+              ),
+            },
+          )
+          .catch(() => {});
+      }
+      const now = Date.now();
+      for (const [id, w] of wizards) if (now - w.touched > WIZARD_TTL_MS) wizards.delete(id);
+    } catch (e) {
+      console.error("[listings] expiry sweep failed:", e);
+    }
+  };
+  setTimeout(() => void run(), 30_000).unref?.();
+  sweepTimer = setInterval(() => void run(), SWEEP_MS);
+  sweepTimer.unref?.();
+}
