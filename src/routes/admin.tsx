@@ -145,7 +145,7 @@ function AdminPage() {
   return (
     <section className="pt-6 pb-10">
       <div className="container-luxe">
-        <h1 className="serif text-3xl text-ivory mb-1">Администрирование</h1>
+        <h1 className="serif text-3xl text-ivory mb-5">Администрирование</h1>
         {!access.dbReady && (
           <p className="text-[12px] text-amber-400/90 mb-4">
             БД не подключена: задайте <code>DATABASE_URL</code> в Railway, иначе изменения не
@@ -155,7 +155,7 @@ function AdminPage() {
 
         {access.dbReady && <StatsRow />}
 
-        <div className="flex gap-2 my-5">
+        <div className="grid grid-cols-4 gap-1.5 my-6" role="tablist">
           <TabBtn
             active={tab === "profiles"}
             onClick={() => setTab("profiles")}
@@ -354,15 +354,19 @@ function TabBtn({
 }) {
   return (
     <button
+      type="button"
+      role="tab"
+      aria-selected={active}
       onClick={() => {
         haptic.tap();
         onClick();
       }}
-      className={`flex-1 inline-flex items-center justify-center gap-2 py-2.5 text-xs uppercase tracking-[0.2em] border ${
-        active ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"
+      className={`min-w-0 flex flex-col items-center justify-center gap-1.5 py-3 px-1 text-[10.5px] uppercase tracking-[0.1em] border transition-colors duration-300 ${
+        active ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60 hover:text-ivory"
       }`}
     >
-      <Icon className="w-4 h-4" /> {label}
+      <Icon className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+      <span className="truncate max-w-full">{label}</span>
     </button>
   );
 }
