@@ -52,6 +52,7 @@ export function TopBar() {
 
   return (
     <header
+      style={{ viewTransitionName: "vh-topbar" }}
       className={`sticky top-0 z-40 safe-top surface-blur border-b transition-colors duration-500 ${
         scrolled ? "border-line" : "border-transparent"
       }`}
@@ -87,11 +88,7 @@ export function TopBar() {
         <div className="flex items-center gap-2 md:gap-4">
           <LanguageSwitcher />
           <div className="hidden md:block">
-            <Link
-              to="/contact"
-              onClick={() => haptic.tap()}
-              className="btn-primary btn-compact"
-            >
+            <Link to="/contact" onClick={() => haptic.tap()} className="btn-primary btn-compact">
               {t("cta.inquiry")}
             </Link>
           </div>

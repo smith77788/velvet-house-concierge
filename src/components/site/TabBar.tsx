@@ -30,6 +30,7 @@ export function TabBar() {
       <div className="tabbar-spacer md:hidden" aria-hidden="true" />
       <nav
         aria-label={t("nav.primary")}
+        style={{ viewTransitionName: "vh-tabbar" }}
         className="md:hidden fixed bottom-0 inset-x-0 z-40 surface-blur border-t border-line tab-safe"
       >
         <ul className="grid grid-cols-5 h-[var(--tabbar-h)] max-w-xl mx-auto">

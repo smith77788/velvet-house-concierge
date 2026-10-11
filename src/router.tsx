@@ -9,6 +9,9 @@ export const getRouter = () => {
     routeTree,
     context: { queryClient },
     scrollRestoration: true,
+    // Soft cross-fade between pages (View Transitions API; no-op where unsupported).
+    defaultViewTransition: true,
+    defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
   });
 
