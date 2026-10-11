@@ -260,6 +260,8 @@ export const ru = {
 
   // editorial redesign
   "profile.photoSoon": "Фото скоро",
+  "profile.top": "Топ",
+  "contact.channel": "Наш канал",
   "profile.breadcrumbs": "Навигационная цепочка",
   "footer.explore": "Разделы",
   "footer.house": "Компания",
@@ -310,6 +312,16 @@ export const ru = {
   "premium.onlyTelegram":
     "Оплатить доступ можно в приложении внутри Telegram: откройте бота и нажмите кнопку приложения.",
   "premium.cta": "ТОП-модели, медийные личности и блогеры. Доступ после оплаты.",
+  "premium.access": "Ваш доступ",
+  "premium.until": "до",
+  "premium.allCities": "Все города",
+  "premium.oneCity": "Один город",
+  "premium.chooseScope": "Что открыть",
+  "premium.chooseCity": "Выберите город",
+  "premium.allCities.note": "Все закрытые анкеты во всех городах",
+  "premium.oneCity.note": "Закрытые анкеты только выбранного города",
+  "premium.lockedIn": "Закрыто",
+  "premium.profilesShort": "анк.",
   "premium.badge": "Закрытый каталог",
   "premium.terms":
     "Только 18+. Оплата открывает просмотр анкет закрытого каталога на выбранный срок и не является оплатой встреч или каких-либо услуг моделей. Условия встречи согласовываются с консьержем отдельно. Срок продлевается с даты окончания текущего. Поддержка по оплате и возвраты: команда /paysupport в боте.",

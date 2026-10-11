@@ -169,10 +169,16 @@ export function ProfileCard({
           ) : (
             <PortraitPlaceholder name={profile.name} caption={t("profile.photoSoon")} />
           )}
-          {profile.featured && (
-            <span className="absolute top-3 start-3 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
-              {t("home.featured.eyebrow")}
+          {profile.top ? (
+            <span className="absolute top-3 start-3 meta-xs text-ink px-2 py-1 bg-brand">
+              {t("profile.top")}
             </span>
+          ) : (
+            profile.featured && (
+              <span className="absolute top-3 left-3 meta-xs text-ink px-2 py-1 bg-paper/85 backdrop-blur-sm">
+                {t("home.featured.eyebrow")}
+              </span>
+            )
           )}
         </div>
 

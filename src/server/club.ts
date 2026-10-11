@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { Api } from "grammy";
+import type { TransactionSql } from "postgres";
 import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
+import { CITIES, getCity } from "@/lib/cities";
 
 // Paid private catalogue: access to profiles that are not in the free public
 // catalogue (top models, media personalities, bloggers), sold for Telegram
@@ -13,17 +15,43 @@ export type ClubPlanId = "month" | "year";
 export type ClubPlan = {
   id: ClubPlanId;
   days: number;
-  /** Default price in Stars; the owner can override it with /set club_price_<id>. */
-  defaultStars: number;
-  title: string;
+  label: string;
 };
 
 export const CLUB_PLANS: readonly ClubPlan[] = [
-  { id: "month", days: 30, defaultStars: 1500, title: "Закрытый каталог · 30 дней" },
-  { id: "year", days: 365, defaultStars: 12000, title: "Закрытый каталог · 12 месяцев" },
+  { id: "month", days: 30, label: "30 дней" },
+  { id: "year", days: 365, label: "12 месяцев" },
 ];
 
-export const CLUB_PRICE_KEYS = CLUB_PLANS.map((p) => `club_price_${p.id}`);
+/** What a purchase opens: every city at once, or one city (by slug). */
+export type AccessScope = "all" | string;
+
+export const ALL_CITIES: AccessScope = "all";
+
+export function isValidScope(scope: string): boolean {
+  return scope === ALL_CITIES || !!getCity(scope);
+}
+
+export function scopeLabel(scope: AccessScope): string {
+  return scope === ALL_CITIES ? "все города" : (getCity(scope)?.ru ?? scope);
+}
+
+// Default prices in Stars. The owner overrides them with /set, e.g.
+// club_price_month (all cities, 30 days) or club_price_city_year (one city, a year).
+const DEFAULT_PRICES: Record<"all" | "city", Record<ClubPlanId, number>> = {
+  all: { month: 1500, year: 12000 },
+  city: { month: 900, year: 7000 },
+};
+
+export const CLUB_PRICE_KEYS = [
+  "club_price_month",
+  "club_price_year",
+  "club_price_city_month",
+  "club_price_city_year",
+];
+
+const priceKey = (plan: ClubPlan, scope: AccessScope) =>
+  scope === ALL_CITIES ? `club_price_${plan.id}` : `club_price_city_${plan.id}`;
 
 export const CLUB_DESCRIPTION =
   "Доступ к закрытому каталогу RASPUTIN: ТОП-модели, медийные личности и блогеры, " +
@@ -34,14 +62,27 @@ export function getPlan(id: string): ClubPlan | undefined {
   return CLUB_PLANS.find((p) => p.id === id);
 }
 
-/** Current price of a plan in Stars, honouring a positive integer override. */
-export function planPrice(plan: ClubPlan, settings: Record<string, string> = {}): number {
-  const raw = settings[`club_price_${plan.id}`]?.trim();
-  const n = raw ? Number(raw) : NaN;
-  return Number.isInteger(n) && n > 0 && n <= 100_000 ? n : plan.defaultStars;
+export function invoiceTitle(plan: ClubPlan, scope: AccessScope): string {
+  const where = scope === ALL_CITIES ? "все города" : scopeLabel(scope);
+  return `Закрытый каталог · ${where} · ${plan.label}`;
 }
 
-export async function clubPrices(): Promise<Record<ClubPlanId, number>> {
+/** Current price in Stars, honouring a positive integer override. */
+export function planPrice(
+  plan: ClubPlan,
+  settings: Record<string, string> = {},
+  scope: AccessScope = ALL_CITIES,
+): number {
+  const raw = settings[priceKey(plan, scope)]?.trim();
+  const n = raw ? Number(raw) : NaN;
+  return Number.isInteger(n) && n > 0 && n <= 100_000
+    ? n
+    : DEFAULT_PRICES[scope === ALL_CITIES ? "all" : "city"][plan.id];
+}
+
+export type ClubPrices = Record<"all" | "city", Record<ClubPlanId, number>>;
+
+export async function clubPrices(): Promise<ClubPrices> {
   let settings: Record<string, string> = {};
   if (dbAvailable()) {
     try {
@@ -50,31 +91,44 @@ export async function clubPrices(): Promise<Record<ClubPlanId, number>> {
       console.error("[club] getSettings failed, using default prices:", e);
     }
   }
-  return Object.fromEntries(CLUB_PLANS.map((p) => [p.id, planPrice(p, settings)])) as Record<
-    ClubPlanId,
-    number
-  >;
+  const row = (scope: AccessScope) =>
+    Object.fromEntries(CLUB_PLANS.map((p) => [p.id, planPrice(p, settings, scope)])) as Record<
+      ClubPlanId,
+      number
+    >;
+  return { all: row(ALL_CITIES), city: row(CITIES[0].slug) };
 }
 
+export const priceFor = (prices: ClubPrices, plan: ClubPlan, scope: AccessScope) =>
+  prices[scope === ALL_CITIES ? "all" : "city"][plan.id];
+
 // ---- invoice payload ----
-// Format: club:<plan>:<telegram user id>:<price in stars>. Telegram returns it
-// untouched in pre_checkout_query / successful_payment, so the bot can check
-// who pays, for what, and that the price is still current.
+// Format: club:<plan>:<scope>:<telegram user id>:<price in stars>. Telegram
+// returns it untouched in pre_checkout_query / successful_payment, so the bot
+// can check who pays, for what, and that the price is still current.
+// The older form without <scope> (all cities) is still accepted.
 
-export type ClubPayload = { plan: ClubPlan; userId: number; stars: number };
+export type ClubPayload = { plan: ClubPlan; scope: AccessScope; userId: number; stars: number };
 
-export function encodePayload(plan: ClubPlan, userId: number, stars: number): string {
-  return `club:${plan.id}:${userId}:${stars}`;
+export function encodePayload(
+  plan: ClubPlan,
+  scope: AccessScope,
+  userId: number,
+  stars: number,
+): string {
+  return `club:${plan.id}:${scope}:${userId}:${stars}`;
 }
 
 export function parsePayload(raw: string | undefined): ClubPayload | null {
-  const m = /^club:([a-z]+):(\d{1,20}):(\d{1,7})$/.exec(raw ?? "");
+  const m = /^club:([a-z]+):(?:([a-z][a-z-]{0,40}):)?(\d{1,20}):(\d{1,7})$/.exec(raw ?? "");
   if (!m) return null;
   const plan = getPlan(m[1]);
-  const userId = Number(m[2]);
-  const stars = Number(m[3]);
-  if (!plan || !Number.isSafeInteger(userId) || userId <= 0 || stars <= 0) return null;
-  return { plan, userId, stars };
+  const scope = m[2] ?? ALL_CITIES;
+  const userId = Number(m[3]);
+  const stars = Number(m[4]);
+  if (!plan || !isValidScope(scope) || !Number.isSafeInteger(userId) || userId <= 0 || stars <= 0)
+    return null;
+  return { plan, scope, userId, stars };
 }
 
 /** New expiry: paid days are added on top of any time still left. */
@@ -92,13 +146,16 @@ function ensureClubSchema(): Promise<void> {
     const s = sql();
     _clubSchema = (async () => {
       await ensureSchema();
+      // One row per user and scope ("all" or a city slug).
       await s`
-        CREATE TABLE IF NOT EXISTS club_members (
-          tg_user_id BIGINT PRIMARY KEY,
+        CREATE TABLE IF NOT EXISTS club_access (
+          tg_user_id BIGINT NOT NULL,
+          scope TEXT NOT NULL,
           tg_username TEXT,
           expires_at TIMESTAMPTZ NOT NULL,
           created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (tg_user_id, scope)
         )
       `;
       await s`
@@ -114,7 +171,16 @@ function ensureClubSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
+      await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
       await s`CREATE INDEX IF NOT EXISTS idx_club_payments_user ON club_payments(tg_user_id)`;
+      // Access granted before per-city access existed covered every city.
+      const [old] = await s<{ t: string | null }[]>`SELECT to_regclass('club_members')::text AS t`;
+      if (old?.t) {
+        await s`
+          INSERT INTO club_access (tg_user_id, scope, tg_username, expires_at)
+          SELECT tg_user_id, 'all', tg_username, expires_at FROM club_members
+          ON CONFLICT (tg_user_id, scope) DO NOTHING`;
+      }
     })().catch((e) => {
       _clubSchema = null;
       throw e;
@@ -123,28 +189,60 @@ function ensureClubSchema(): Promise<void> {
   return _clubSchema;
 }
 
-export type Membership = { active: boolean; expiresAt: string | null };
+export type AccessGrant = { scope: AccessScope; expiresAt: string };
 
-export async function getMembership(userId: number): Promise<Membership> {
-  if (!dbAvailable()) return { active: false, expiresAt: null };
+/** Scopes the user can view right now (unexpired), longest first. */
+export async function getAccess(userId: number): Promise<AccessGrant[]> {
+  if (!dbAvailable()) return [];
   await ensureClubSchema();
-  const [row] = await sql()<{ expires_at: Date }[]>`
-    SELECT expires_at FROM club_members WHERE tg_user_id = ${userId} LIMIT 1`;
-  if (!row) return { active: false, expiresAt: null };
-  const expires = new Date(row.expires_at);
-  return { active: expires.getTime() > Date.now(), expiresAt: expires.toISOString() };
+  const rows = await sql()<{ scope: string; expires_at: Date }[]>`
+    SELECT scope, expires_at FROM club_access
+    WHERE tg_user_id = ${userId} AND expires_at > now()
+    ORDER BY (scope = 'all') DESC, expires_at DESC`;
+  return rows.map((r) => ({ scope: r.scope, expiresAt: new Date(r.expires_at).toISOString() }));
+}
+
+/** Whether these grants open a profile in `citySlug`. */
+export function canView(grants: AccessGrant[], citySlug: string): boolean {
+  return grants.some((g) => g.scope === ALL_CITIES || g.scope === citySlug);
+}
+
+async function extendAccess(
+  tx: TransactionSql,
+  userId: number,
+  scope: AccessScope,
+  days: number,
+  username?: string | null,
+): Promise<Date> {
+  const [cur] = await tx<{ expires_at: Date }[]>`
+    SELECT expires_at FROM club_access
+    WHERE tg_user_id = ${userId} AND scope = ${scope} FOR UPDATE`;
+  const expires = extendExpiry(cur ? new Date(cur.expires_at) : null, days);
+  await tx`
+    INSERT INTO club_access ${tx({
+      tg_user_id: userId,
+      scope,
+      tg_username: username ?? null,
+      expires_at: expires,
+    })}
+    ON CONFLICT (tg_user_id, scope) DO UPDATE SET
+      expires_at = EXCLUDED.expires_at,
+      tg_username = COALESCE(EXCLUDED.tg_username, club_access.tg_username),
+      updated_at = now()`;
+  return expires;
 }
 
 export type RecordedPayment = { duplicate: boolean; expiresAt: Date | null };
 
 /**
- * Store a successful payment and extend the membership in one transaction.
+ * Store a successful payment and extend that scope's access in one transaction.
  * Idempotent on Telegram's charge id: a re-delivered update changes nothing.
  */
 export async function recordPayment(p: {
   userId: number;
   username?: string | null;
   plan: ClubPlan;
+  scope: AccessScope;
   stars: number;
   chargeId: string;
 }): Promise<RecordedPayment> {
@@ -155,6 +253,7 @@ export async function recordPayment(p: {
         tg_user_id: p.userId,
         tg_username: p.username ?? null,
         plan: p.plan.id,
+        scope: p.scope,
         days: p.plan.days,
         stars: p.stars,
         charge_id: p.chargeId,
@@ -162,28 +261,27 @@ export async function recordPayment(p: {
       ON CONFLICT (charge_id) DO NOTHING
       RETURNING id`;
     if (inserted.length === 0) return { duplicate: true, expiresAt: null };
-
-    const [cur] = await tx<{ expires_at: Date }[]>`
-      SELECT expires_at FROM club_members WHERE tg_user_id = ${p.userId} FOR UPDATE`;
-    const expires = extendExpiry(cur ? new Date(cur.expires_at) : null, p.plan.days);
-    await tx`
-      INSERT INTO club_members ${tx({
-        tg_user_id: p.userId,
-        tg_username: p.username ?? null,
-        expires_at: expires,
-      })}
-      ON CONFLICT (tg_user_id) DO UPDATE SET
-        expires_at = EXCLUDED.expires_at,
-        tg_username = COALESCE(EXCLUDED.tg_username, club_members.tg_username),
-        updated_at = now()`;
+    const expires = await extendAccess(tx, p.userId, p.scope, p.plan.days, p.username);
     return { duplicate: false, expiresAt: expires };
   });
+}
+
+/** Grant (or extend) access by hand, e.g. a manager approving a request. */
+export async function grantAccess(
+  userId: number,
+  scope: AccessScope,
+  days: number,
+  username?: string | null,
+): Promise<Date> {
+  await ensureClubSchema();
+  return await sql().begin((tx) => extendAccess(tx, userId, scope, days, username));
 }
 
 export type ClubPaymentRow = {
   tg_user_id: number;
   tg_username: string | null;
   plan: string;
+  scope: string;
   days: number;
   stars: number;
   charge_id: string;
@@ -198,19 +296,19 @@ export async function findPayment(chargeId: string): Promise<ClubPaymentRow | nu
   return row ?? null;
 }
 
-/** Mark a payment refunded and take its days back from the membership. */
+/** Mark a payment refunded and take its days back from that scope's access. */
 export async function markRefunded(chargeId: string): Promise<void> {
   await ensureClubSchema();
   await sql().begin(async (tx) => {
-    const [pay] = await tx<{ tg_user_id: number; days: number }[]>`
+    const [pay] = await tx<{ tg_user_id: number; days: number; scope: string }[]>`
       UPDATE club_payments SET status = 'refunded'
       WHERE charge_id = ${chargeId} AND status = 'paid'
-      RETURNING tg_user_id, days`;
+      RETURNING tg_user_id, days, scope`;
     if (!pay) return;
     await tx`
-      UPDATE club_members
+      UPDATE club_access
       SET expires_at = expires_at - make_interval(days => ${pay.days}), updated_at = now()
-      WHERE tg_user_id = ${pay.tg_user_id}`;
+      WHERE tg_user_id = ${pay.tg_user_id} AND scope = ${pay.scope}`;
   });
 }
 
@@ -225,7 +323,7 @@ export async function getClubStats(): Promise<ClubStats> {
   await ensureClubSchema();
   const s = sql();
   const [m] = await s<{ n: number }[]>`
-    SELECT COUNT(*)::int AS n FROM club_members WHERE expires_at > now()`;
+    SELECT COUNT(DISTINCT tg_user_id)::int AS n FROM club_access WHERE expires_at > now()`;
   const [p] = await s<{ n: number; stars: number }[]>`
     SELECT COUNT(*)::int AS n, COALESCE(SUM(stars), 0)::int AS stars
     FROM club_payments WHERE status = 'paid'`;
@@ -244,59 +342,38 @@ export async function getClubStats(): Promise<ClubStats> {
 /** A t.me/$… invoice link the Mini App opens with WebApp.openInvoice. */
 export async function createClubInvoiceLink(
   plan: ClubPlan,
+  scope: AccessScope,
   userId: number,
   stars: number,
 ): Promise<string> {
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) throw new Error("BOT_TOKEN is not set");
+  const title = invoiceTitle(plan, scope);
   // Stars invoices take an empty provider token and the XTR currency.
   return await new Api(token).createInvoiceLink(
-    plan.title,
+    title,
     CLUB_DESCRIPTION,
-    encodePayload(plan, userId, stars),
+    encodePayload(plan, scope, userId, stars),
     "",
     "XTR",
-    [{ label: plan.title, amount: stars }],
+    [{ label: title, amount: stars }],
   );
 }
 
-/** Line for an admin's inquiry card when the sender is an active club member. */
+export function describeGrants(grants: AccessGrant[]): string {
+  return grants.map((g) => `${scopeLabel(g.scope)} до ${formatDate(g.expiresAt)}`).join(", ");
+}
+
+/** Line for an admin's inquiry card when the sender has catalogue access. */
 export async function memberBadge(userId?: number): Promise<string | null> {
   if (!userId || !dbAvailable()) return null;
   try {
-    const m = await getMembership(userId);
-    return m.active && m.expiresAt
-      ? `🔒 Доступ к закрытому каталогу до ${formatDate(m.expiresAt)}`
-      : null;
+    const grants = await getAccess(userId);
+    return grants.length ? `🔒 Доступ к закрытому каталогу: ${describeGrants(grants)}` : null;
   } catch (e) {
-    console.error("[club] membership lookup failed:", e);
+    console.error("[club] access lookup failed:", e);
     return null;
   }
-}
-
-/** Grant (or extend) a membership by hand, e.g. a manager approving a request. */
-export async function grantMembership(
-  userId: number,
-  days: number,
-  username?: string | null,
-): Promise<Date> {
-  await ensureClubSchema();
-  return await sql().begin(async (tx) => {
-    const [cur] = await tx<{ expires_at: Date }[]>`
-      SELECT expires_at FROM club_members WHERE tg_user_id = ${userId} FOR UPDATE`;
-    const expires = extendExpiry(cur ? new Date(cur.expires_at) : null, days);
-    await tx`
-      INSERT INTO club_members ${tx({
-        tg_user_id: userId,
-        tg_username: username ?? null,
-        expires_at: expires,
-      })}
-      ON CONFLICT (tg_user_id) DO UPDATE SET
-        expires_at = EXCLUDED.expires_at,
-        tg_username = COALESCE(EXCLUDED.tg_username, club_members.tg_username),
-        updated_at = now()`;
-    return expires;
-  });
 }
 
 // ---- signed photo URLs for the closed catalogue ----
@@ -339,6 +416,7 @@ export function verifyUploadToken(name: string, token: string | null, now = Date
 export function accessRequestText(
   user: { id: number; username?: string; first_name?: string },
   source: string,
+  scope: AccessScope = ALL_CITIES,
 ): string {
   const esc = (v = "") =>
     v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -346,20 +424,30 @@ export function accessRequestText(
   return [
     "🔑 <b>Запрос доступа в закрытый каталог</b>",
     `От: ${who} (<code>${user.id}</code>)`,
+    `Что просит: ${esc(scope === ALL_CITIES ? "все города" : scopeLabel(scope))}`,
     `Источник: ${esc(source)}`,
     "",
     "Выдайте доступ кнопкой ниже или откажите. Клиент получит сообщение от бота.",
   ].join("\n");
 }
 
-export function accessRequestKeyboard(userId: number) {
+/** Approve buttons for the requested scope, plus "all cities" when one city was asked. */
+export function accessRequestKeyboard(userId: number, scope: AccessScope = ALL_CITIES) {
   const b = (text: string, data: string) => ({ text, callback_data: data });
-  return {
-    inline_keyboard: [
-      [b("✅ 30 дней", `club:grant:${userId}:30`), b("✅ 1 год", `club:grant:${userId}:365`)],
-      [b("✖ Отказать", `club:deny:${userId}`)],
-    ],
-  };
+  const rows = [];
+  if (scope !== ALL_CITIES) {
+    const city = scopeLabel(scope);
+    rows.push([
+      b(`✅ ${city} · 30 дн.`, `club:grant:${userId}:30:${scope}`),
+      b(`✅ ${city} · год`, `club:grant:${userId}:365:${scope}`),
+    ]);
+  }
+  rows.push([
+    b("✅ Все города · 30 дн.", `club:grant:${userId}:30:all`),
+    b("✅ Все города · год", `club:grant:${userId}:365:all`),
+  ]);
+  rows.push([b("✖ Отказать", `club:deny:${userId}`)]);
+  return { inline_keyboard: rows };
 }
 
 export function formatDate(d: Date | string): string {

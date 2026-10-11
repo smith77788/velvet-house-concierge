@@ -50,9 +50,9 @@ export const SEO_COPY = {
   premium: {
     title: { ru: "Закрытый каталог", en: "Private catalogue", ar: "الكتالوج الخاص" },
     description: {
-      ru: "Платный раздел RASPUTIN: анкеты ТОП-моделей, медийных личностей и блогеров, которых нет в открытом каталоге. Доступ после оплаты в приложении или через менеджера. 18+.",
-      en: "RASPUTIN's paid section: profiles of top models, public figures and bloggers that are not in the open catalogue. Access after payment in the app or through a manager. 18+.",
-      ar: "القسم المدفوع في RASPUTIN: ملفات عارضات بارزات وشخصيات عامة ومدوّنات غير موجودة في الكتالوج المفتوح. الوصول بعد الدفع داخل التطبيق أو عبر المدير. للبالغين فقط ‎18+‎.",
+      ru: "Платный раздел RASPUTIN: анкеты ТОП-моделей, медийных личностей и блогеров, которых нет в открытом каталоге. Доступ к одному городу или ко всем сразу, после оплаты в приложении или через менеджера. 18+.",
+      en: "RASPUTIN's paid section: profiles of top models, public figures and bloggers that are not in the open catalogue. Access to one city or all of them, after payment in the app or through a manager. 18+.",
+      ar: "القسم المدفوع في RASPUTIN: ملفات عارضات بارزات وشخصيات عامة ومدوّنات غير موجودة في الكتالوج المفتوح. الوصول إلى مدينة واحدة أو إلى كل المدن، بعد الدفع داخل التطبيق أو عبر المدير. للبالغين فقط ‎18+‎.",
     },
   },
   about: {

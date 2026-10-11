@@ -1,0 +1,136 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { CITIES } from "@/lib/cities";
+import { getBotStatus } from "@/bot/status";
+import {
+  dbAvailable,
+  getProfileById,
+  getSettings,
+  listPhotos,
+  setChannelMessage,
+  type DBProfile,
+} from "./db";
+import { escapeHtml } from "./inquiry";
+import { UPLOAD_DIR } from "./uploads";
+
+// The agency's public info channel: newly published profiles are announced
+// there with a button that opens the profile in the Mini App, and the app links
+// back to the channel. The channel is an owner setting (`info_channel`); the
+// bot must be an administrator of it with the right to post.
+
+/**
+ * "@name", "t.me/name", "https://t.me/name" or a numeric id ("-100…") → the
+ * chat_id for the Bot API, or null when the value is empty or unusable.
+ */
+export function channelChatId(value: string | undefined | null): string | null {
+  const v = (value ?? "").trim();
+  if (!v || v === "-") return null;
+  if (/^-100\d{5,}$/.test(v)) return v;
+  const name = v
+    .replace(/^https?:\/\//i, "")
+    .replace(/^(?:t\.me|telegram\.me)\//i, "")
+    .replace(/^@/, "")
+    .split(/[/?#]/)[0];
+  return /^[a-z][a-z0-9_]{3,31}$/i.test(name) ? `@${name}` : null;
+}
+
+/** Public link to the channel (only for channels with a username). */
+export function channelUrl(value: string | undefined | null): string | null {
+  const id = channelChatId(value);
+  return id?.startsWith("@") ? `https://t.me/${id.slice(1)}` : null;
+}
+
+/** Link that opens the bot, which answers with a button to the profile in the Mini App. */
+export function profileStartLink(botUsername: string, profileId: string): string {
+  return `https://t.me/${botUsername}?start=p_${profileId}`;
+}
+
+/** Channel caption for a profile (Telegram HTML, ≤ 1024 characters). */
+export function channelCaption(p: Pick<DBProfile, "name" | "age" | "city_slug" | "short_intro">) {
+  const city = CITIES.find((c) => c.slug === p.city_slug)?.ru ?? p.city_slug;
+  const intro = (p.short_intro ?? "").trim();
+  return [
+    `✦ <b>${escapeHtml(p.name)}, ${p.age}</b>`,
+    city ? `📍 ${escapeHtml(city)}` : null,
+    intro ? `\n${escapeHtml(intro.slice(0, 600))}` : null,
+  ]
+    .filter((x) => x !== null)
+    .join("\n");
+}
+
+async function botApi(method: string, body: FormData | Record<string, unknown>) {
+  const token = process.env.BOT_TOKEN?.trim();
+  if (!token) throw new Error("BOT_TOKEN not set");
+  const isForm = body instanceof FormData;
+  const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    method: "POST",
+    ...(isForm
+      ? { body }
+      : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const json = (await res.json().catch(() => null)) as {
+    ok?: boolean;
+    result?: { message_id?: number };
+    description?: string;
+  } | null;
+  if (!res.ok || !json?.ok) {
+    throw new Error(`${method} failed: ${json?.description ?? `HTTP ${res.status}`}`);
+  }
+  return json.result;
+}
+
+/**
+ * Post a published profile to the info channel once. Best effort: any failure
+ * is logged and never breaks publishing. Returns true when a post was made.
+ */
+export async function announceProfile(id: string): Promise<boolean> {
+  if (!dbAvailable() || !process.env.BOT_TOKEN?.trim()) return false;
+  try {
+    const chatId = channelChatId((await getSettings()).info_channel);
+    if (!chatId) return false;
+    const p = await getProfileById(id);
+    // Closed-catalogue (paid) profiles are never shown in the public channel.
+    if (!p || p.status !== "published" || p.private || p.channel_message_id) return false;
+
+    const bot = getBotStatus().username;
+    const markup = bot
+      ? { inline_keyboard: [[{ text: "Открыть анкету", url: profileStartLink(bot, p.id) }]] }
+      : undefined;
+    const caption = channelCaption(p);
+    const [cover] = await listPhotos(p.id);
+
+    let result: { message_id?: number } | undefined;
+    if (cover && /^https:\/\//i.test(cover.file_name)) {
+      result = await botApi("sendPhoto", {
+        chat_id: chatId,
+        photo: cover.file_name,
+        caption,
+        parse_mode: "HTML",
+        ...(markup ? { reply_markup: markup } : {}),
+      });
+    } else if (cover) {
+      const file = await fs.readFile(path.join(UPLOAD_DIR, path.basename(cover.file_name)));
+      const form = new FormData();
+      form.set("chat_id", chatId);
+      form.set("caption", caption);
+      form.set("parse_mode", "HTML");
+      if (markup) form.set("reply_markup", JSON.stringify(markup));
+      form.set("photo", new Blob([new Uint8Array(file)]), path.basename(cover.file_name));
+      result = await botApi("sendPhoto", form);
+    } else {
+      result = await botApi("sendMessage", {
+        chat_id: chatId,
+        text: caption,
+        parse_mode: "HTML",
+        ...(markup ? { reply_markup: markup } : {}),
+      });
+    }
+    if (result?.message_id) await setChannelMessage(p.id, result.message_id);
+    console.log(`[channel] profile ${p.id} announced in ${chatId}`);
+    return true;
+  } catch (e) {
+    console.error(`[channel] could not announce profile ${id}:`, (e as Error).message);
+    return false;
+  }
+}
