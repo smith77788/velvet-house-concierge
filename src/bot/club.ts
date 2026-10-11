@@ -14,6 +14,7 @@ import {
   getClubStats,
   getPlan,
   grantAccess,
+  grantRequestedAccess,
   invoiceTitle,
   isValidScope,
   priceFor,
@@ -26,6 +27,7 @@ import {
   recordPayment,
   rejectManualOrder,
   revokeAccess,
+  listAccessLog,
   listActiveGrants,
   listManualOrders,
   manualOrderKeyboard,
@@ -33,6 +35,8 @@ import {
   type Reminder,
 } from "@/server/club";
 import { CITIES } from "@/lib/cities";
+import { isListingPayload, markListingRefunded } from "@/server/listings";
+import { guestHoursNow } from "@/server/reminders";
 import { recordBotError } from "./status";
 
 type ClubOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
@@ -227,6 +231,9 @@ let reminderTimer: ReturnType<typeof setInterval> | null = null;
 export function startClubReminders(api: Api, webAppUrl: string): void {
   if (reminderTimer || !dbAvailable()) return;
   const sweep = async () => {
+    // Guests are not woken at night: due reminders wait for the next daytime
+    // sweep ("ended" stays due for two days, so none is lost).
+    if (!guestHoursNow()) return;
     try {
       for (const r of await takeDueReminders()) {
         await sendReminder(api, r, webAppUrl).catch((e) =>
@@ -271,7 +278,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         "Формат: /grant <id пользователя> <дней> [город|all], например /grant 123456 30 moscow",
       );
     }
-    const until = formatDate(await grantAccess(userId, scope, days));
+    const until = formatDate(await grantAccess(userId, scope, days, null, ctx.from));
     const where = scopeLabel(scope);
     await ctx.api
       .sendMessage(
@@ -299,7 +306,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         "Формат: /revoke <id пользователя> [город|all]. Без города закрывает весь доступ.",
       );
     }
-    const n = await revokeAccess(userId, scope);
+    const n = await revokeAccess(userId, scope, ctx.from);
     await ctx.reply(n ? `Доступ закрыт (${n}).` : "Активного доступа не найдено.");
   });
 
@@ -313,9 +320,21 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         `${r.tg_username ? "@" + esc(r.tg_username) : ""} <code>${r.tg_user_id}</code> · ` +
         `${esc(scopeLabel(r.scope))} · до ${formatDate(r.expires_at)}`,
     );
-    await ctx.reply(["<b>С доступом (скоро заканчиваются сверху)</b>", ...lines].join("\n"), {
-      parse_mode: "HTML",
-    });
+    const ACTION: Record<string, string> = { grant: "выдан", revoke: "закрыт", refund: "возврат" };
+    const log = (await listAccessLog(undefined, 10)).map(
+      (r) =>
+        `${formatDate(r.created_at)} · ${esc(r.actor ?? "")} · ${ACTION[r.action] ?? esc(r.action)} · ` +
+        `<code>${r.tg_user_id}</code> · ${esc(scopeLabel(r.scope))}` +
+        (r.expires_at && r.action !== "revoke" ? ` · до ${formatDate(r.expires_at)}` : ""),
+    );
+    await ctx.reply(
+      [
+        "<b>С доступом (скоро заканчиваются сверху)</b>",
+        ...lines,
+        ...(log.length ? ["", "<b>Последние ручные изменения</b>", ...log] : []),
+      ].join("\n"),
+      { parse_mode: "HTML" },
+    );
   });
 
   bot.command("manual", async (ctx) => {
@@ -427,8 +446,19 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
           return ctx.answerCallbackQuery({ text: "БД не подключена.", show_alert: true });
         }
         const days = Math.min(Math.max(Number(rawDays) || 30, 1), 3660);
-        const until = formatDate(await grantAccess(userId, scope, days));
+        const res = await grantRequestedAccess(userId, scope, days, ctx.from);
         const where = scopeLabel(scope);
+        if (!res.granted) {
+          // Another admin (or a double tap) already approved this request.
+          const until = res.expiresAt ? formatDate(res.expiresAt) : "—";
+          outcome = `✅ Доступ (${where}) уже выдан до ${until} · ${res.by}`;
+          await ctx.answerCallbackQuery({ text: outcome, show_alert: true });
+          await ctx
+            .editMessageText(`${base.replace(/\n\n(✅|✖) .*$/s, "")}\n\n${outcome}`)
+            .catch(() => {});
+          return;
+        }
+        const until = formatDate(res.expiresAt);
         outcome = `✅ Доступ (${where}) выдан до ${until} · ${who}`;
         await ctx.api
           .sendMessage(
@@ -637,6 +667,29 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     }
   });
 
+  // Telegram reports every refund of a Stars payment, including ones not made
+  // through /refund: take the paid days back once and tell the managers.
+  bot.on("message:refunded_payment", async (ctx) => {
+    const rp = ctx.message.refunded_payment;
+    const chargeId = rp.telegram_payment_charge_id;
+    if (!dbAvailable()) return;
+    try {
+      const listing = isListingPayload(rp.invoice_payload);
+      const changed = listing
+        ? await markListingRefunded(chargeId)
+        : await markRefunded(chargeId, { first_name: "Telegram" });
+      if (!changed) return;
+      await notifyAdmins(
+        `↩︎ Telegram сообщил о возврате ${rp.total_amount} ⭐ от <code>${ctx.from?.id ?? "?"}</code> ` +
+          `(${listing ? "размещение анкеты" : "закрытый каталог"}), срок уменьшен.\n` +
+          `Код оплаты: <code>${esc(chargeId)}</code>`,
+      );
+    } catch (e) {
+      console.error("[club] refunded_payment not applied:", e);
+      recordBotError(e);
+    }
+  });
+
   bot.command("refund", async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) return;
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
@@ -651,7 +704,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       console.error("[club] refundStarPayment failed:", e);
       return ctx.reply(`Telegram отклонил возврат: ${(e as Error).message}`);
     }
-    await markRefunded(chargeId);
+    await markRefunded(chargeId, ctx.from);
     await ctx.reply(`↩︎ Возвращено ${pay.stars} ⭐, срок доступа уменьшен на ${pay.days} дн.`);
   });
 }

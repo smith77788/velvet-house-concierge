@@ -140,6 +140,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       (m.text ?? "").startsWith("/") ||
       m.web_app_data ||
       m.successful_payment ||
+      m.refunded_payment ||
       m.forward_origin?.type === "channel"
     )
       return next();
