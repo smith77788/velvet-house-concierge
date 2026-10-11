@@ -160,7 +160,6 @@ export const ru = {
   "contact.lede":
     "Оставьте запрос — консьерж свяжется с вами по выбранному каналу. Регистрация не требуется.",
   "contact.channels": "Каналы связи",
-  "contact.onRequest": "Предоставляется по запросу",
   "contact.hours": "Часы работы",
   "form.name": "Имя",
   "form.city": "Город",
