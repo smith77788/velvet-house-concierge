@@ -10,6 +10,7 @@ import {
   retainSearchParams,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { LazyMotion, domAnimation } from "framer-motion";
 import { Toaster } from "@/components/ui/sonner";
 import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
@@ -266,15 +267,18 @@ function RootComponent() {
   }, [navigate]);
   return (
     <QueryClientProvider client={queryClient}>
-      <I18nProvider>
-        <TopBar />
-        <main className="min-h-[calc(100vh-3.5rem)] pb-24">
-          <Outlet />
-        </main>
-        <TabBar />
-        <AgeGate />
-        <Toaster position="top-center" />
-      </I18nProvider>
+      {/* Light `m` components + DOM animation features only, not all of motion. */}
+      <LazyMotion features={domAnimation}>
+        <I18nProvider>
+          <TopBar />
+          <main className="min-h-[calc(100vh-3.5rem)] pb-24">
+            <Outlet />
+          </main>
+          <TabBar />
+          <AgeGate />
+          <Toaster position="top-center" />
+        </I18nProvider>
+      </LazyMotion>
     </QueryClientProvider>
   );
 }

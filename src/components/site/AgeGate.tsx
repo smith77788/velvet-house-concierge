@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Wordmark } from "./Wordmark";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { m, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
 import { haptic, tg } from "@/lib/telegram";
@@ -74,7 +74,7 @@ export function AgeGate() {
     <>
       <AnimatePresence>
         {show && (
-          <motion.div
+          <m.div
             key="age"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -93,7 +93,7 @@ export function AgeGate() {
                 </span>
               </div>
 
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, y: reduce ? 0 : 14 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.9, delay: 0.1, ease: EASE }}
@@ -123,7 +123,7 @@ export function AgeGate() {
                     </button>
                   </div>
                 </div>
-              </motion.div>
+              </m.div>
 
               <div className="container-narrow pb-[calc(2rem+env(safe-area-inset-bottom))]">
                 <Link
@@ -135,13 +135,13 @@ export function AgeGate() {
                 </Link>
               </div>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
       <AnimatePresence>
         {cookie && !show && (
-          <motion.div
+          <m.div
             key="cookie"
             initial={{ opacity: 0, y: reduce ? 0 : 16 }}
             animate={{ opacity: 1, y: 0 }}
@@ -179,7 +179,7 @@ export function AgeGate() {
                 </button>
               </div>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </>
