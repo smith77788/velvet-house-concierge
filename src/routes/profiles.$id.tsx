@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -60,8 +60,15 @@ const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
 export const Route = createFileRoute("/profiles/$id")({
-  loader: async ({ context, params }) =>
-    getProfile(await context.queryClient.ensureQueryData(catalogQuery), params.id) ?? null,
+  loader: async ({ context, params }) => {
+    const profile = getProfile(await context.queryClient.ensureQueryData(catalogQuery), params.id);
+    // Closed profiles are deliberately fetched only in the browser after a
+    // Telegram session is established. Keep those links usable in the Mini
+    // App, while making an ordinary browser request for an unknown profile a
+    // real HTTP 404 instead of a crawlable soft 404.
+    if (!profile && typeof window === "undefined") throw notFound();
+    return profile ?? null;
+  },
   head: ({ params, match, loaderData: p }) => {
     const locale = localeFromSearch(match.search);
     const path = `/profiles/${params.id}`;
