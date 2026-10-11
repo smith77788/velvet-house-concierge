@@ -67,8 +67,8 @@ export const SITEMAP_STATIC_ROUTES: SitemapEntry[] = [
 export const ROBOTS_DISALLOW = ["/admin", "/book/"];
 
 export const BRAND = {
-  name: "Velvet House",
-  wordmark: ["VELVET", "HOUSE"] as const,
+  name: "RASPUTIN",
+  wordmark: ["RASPUTIN"] as const,
   // Short, factual descriptor. No unverifiable claims (years, awards, counts).
   taglineRu: "Частное международное агентство сопровождения и lifestyle-консьержа.",
   taglineEn: "A private international companionship & lifestyle concierge agency.",

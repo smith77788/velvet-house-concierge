@@ -57,7 +57,7 @@ type Tab = "profiles" | "leads" | "settings" | "texts";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
-    meta: [{ title: "Admin — Velvet House" }, { name: "robots", content: "noindex, nofollow" }],
+    meta: [{ title: `Admin — ${BRAND.name}` }, { name: "robots", content: "noindex, nofollow" }],
   }),
   component: AdminPage,
 });

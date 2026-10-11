@@ -58,9 +58,14 @@ export function defaultText(locale: EditableLocale, key: DictKey): string {
   return (locale === "en" ? (en as Partial<Record<DictKey, string>>)[key] : undefined) ?? ru[key];
 }
 
-/** The brand name replaces "Velvet House" inside texts too (e.g. "Почему Velvet House"). */
+/** The agency's former working name, still present in some default texts. */
+const LEGACY_BRAND = "Velvet House";
+
+/** The brand name replaces the default/legacy name inside texts (e.g. "Почему Velvet House"). */
 export function applyBrand(text: string, brandName: string): string {
-  return brandName && brandName !== BRAND.name ? text.split(BRAND.name).join(brandName) : text;
+  let out = text.split(LEGACY_BRAND).join(brandName || BRAND.name);
+  if (brandName && brandName !== BRAND.name) out = out.split(BRAND.name).join(brandName);
+  return out;
 }
 
 // Sections for browsing texts in the admin (by key prefix).

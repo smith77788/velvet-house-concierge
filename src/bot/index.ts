@@ -3,6 +3,7 @@ import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { adminIds } from "@/server/telegram-auth";
+import { BRAND } from "@/lib/site";
 import {
   dbAvailable,
   listProfiles,
@@ -50,7 +51,7 @@ function isAdmin(id?: number): boolean {
 function launchKeyboard(admin = false) {
   if (!WEBAPP_URL && !admin) return undefined;
   const kb = new Keyboard();
-  if (WEBAPP_URL) kb.webApp("✦ Открыть Velvet House", WEBAPP_URL);
+  if (WEBAPP_URL) kb.webApp(`✦ Открыть ${BRAND.name}`, WEBAPP_URL);
   // Admins get a permanent button for the admin menu: no commands to type.
   if (admin) kb.row().text(MENU_BUTTON);
   return kb.resized().persistent(admin);
@@ -80,7 +81,7 @@ async function replyWithWebAppFallback(
 }
 
 const NON_ADMIN_HINT =
-  "Здравствуйте! Чтобы открыть Velvet House, отправьте /start и нажмите кнопку приложения.";
+  `Здравствуйте! Чтобы открыть ${BRAND.name}, отправьте /start и нажмите кнопку приложения.`;
 
 async function resolveByShortId(short: string) {
   const all = await listProfiles();
@@ -159,7 +160,7 @@ export function startBot(): void {
   bot.command("start", async (ctx) => {
     const admin = isAdmin(ctx.from?.id);
     const text = [
-      "<b>Velvet House</b>",
+      `<b>${BRAND.name}</b>`,
       "Частное международное агентство сопровождения.",
       "",
       WEBAPP_URL ? "Откройте приложение кнопкой ниже." : "Приложение подключается…",
@@ -192,7 +193,7 @@ export function startBot(): void {
     await replyWithWebAppFallback(
       ctx,
       [
-        "<b>Админка Velvet House</b>",
+        `<b>Админка ${BRAND.name}</b>`,
         "Нажмите кнопку ниже — она открывает панель с подписанными данными Telegram.",
         `Ваш Telegram ID: <code>${ctx.from?.id ?? "—"}</code>`,
         "",
@@ -411,7 +412,7 @@ export function startBot(): void {
 // Every admin action itself is a button, so nothing else is listed.
 async function setCommandMenu(b: Bot): Promise<void> {
   try {
-    await b.api.setMyCommands([{ command: "start", description: "Открыть Velvet House" }]);
+    await b.api.setMyCommands([{ command: "start", description: `Открыть ${BRAND.name}` }]);
   } catch (e) {
     console.warn("[bot] setMyCommands failed:", (e as Error).message);
   }
@@ -420,7 +421,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       .setMyCommands(
         [
           { command: "menu", description: "Админ-меню" },
-          { command: "start", description: "Открыть Velvet House" },
+          { command: "start", description: `Открыть ${BRAND.name}` },
         ],
         { scope: { type: "chat", chat_id: id } },
       )

@@ -41,6 +41,7 @@ describe("site content", () => {
 
   it("renames the brand inside texts", () => {
     expect(applyBrand("Почему Velvet House", "Golden Dolls")).toBe("Почему Golden Dolls");
+    expect(applyBrand("Почему Velvet House", "")).toBe("Почему RASPUTIN");
   });
 
   it("turns contact shorthands into links", () => {
