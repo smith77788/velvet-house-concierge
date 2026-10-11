@@ -371,4 +371,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "cal.clear": "مسح التاريخ",
   "cal.nextFree": "أقرب تاريخ متاح",
   "cal.busyWarn": "هذا التاريخ محجوز بالفعل. سيقترح المدير أقرب يوم متاح.",
+  "trust.reply": "يرد المدير في المتوسط خلال",
+  "trust.free": "الطلب مجاني ولا يلزمك بشيء",
+  "trust.private": "لا يطّلع على بياناتك سوى مديري الوكالة",
 };

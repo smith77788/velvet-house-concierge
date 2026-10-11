@@ -380,4 +380,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "cal.clear": "Clear date",
   "cal.nextFree": "Next available date",
   "cal.busyWarn": "This date is already booked. The manager will offer the nearest available day.",
+  "trust.reply": "Managers reply on average within",
+  "trust.free": "The request is free and commits you to nothing",
+  "trust.private": "Only the agency's managers see your details",
 };
