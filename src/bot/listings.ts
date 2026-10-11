@@ -198,14 +198,17 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
   w.touched = Date.now();
   switch (step) {
     case "kind":
-      await ctx.reply(["<b>Разместить анкету в каталоге RASPUTIN</b>", "", "Кто вы?"].join("\n"), {
-        parse_mode: "HTML",
-        reply_markup: new InlineKeyboard()
-          .text("Я модель", "ls:kind:model")
-          .text("Я агентство", "ls:kind:agency")
-          .row()
-          .text("✖ Отменить", "ls:cancel"),
-      });
+      await ctx.reply(
+        ["<b>Разместить анкету в каталоге Trump Curves</b>", "", "Кто вы?"].join("\n"),
+        {
+          parse_mode: "HTML",
+          reply_markup: new InlineKeyboard()
+            .text("Я модель", "ls:kind:model")
+            .text("Я агентство", "ls:kind:agency")
+            .row()
+            .text("✖ Отменить", "ls:cancel"),
+        },
+      );
       return;
     case "terms":
       await ctx.reply(RULES_TEXT, {
@@ -760,7 +763,7 @@ export function registerListings(bot: Bot, opts: Options): void {
       [
         "<b>Согласие на публикацию анкеты</b>",
         `Агентство${partner?.title ? ` «${esc(partner.title)}»` : ""} хочет разместить вашу анкету ` +
-          "в каталоге RASPUTIN:",
+          "в каталоге Trump Curves:",
         "",
         prof
           ? `<b>${esc(prof.name)}</b>, ${prof.age} · ${esc(cityRu(prof.city_slug))}\n<i>${esc(prof.short_intro)}</i>`
