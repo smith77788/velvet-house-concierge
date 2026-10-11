@@ -83,6 +83,14 @@ export function sql() {
   return _sql;
 }
 
+/** Close the connection pool (on shutdown), letting running queries finish. */
+export async function closeDb(): Promise<void> {
+  const s = _sql;
+  _sql = null;
+  _schemaReady = null;
+  if (s) await s.end({ timeout: 5 });
+}
+
 /** Create tables if missing. Safe to call repeatedly; runs once per process. */
 export function ensureSchema(): Promise<void> {
   if (!DATABASE_URL) return Promise.resolve();
@@ -151,6 +159,8 @@ export function ensureSchema(): Promise<void> {
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_status ON profiles(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at DESC)`;
+      // Re-forwarding a channel post looks the profile up by its source post.
+      await s`CREATE INDEX IF NOT EXISTS idx_profiles_source ON profiles(source_chat_id, source_message_id)`;
     })().catch((e) => {
       _schemaReady = null;
       throw e;
@@ -370,11 +380,32 @@ export async function appendPhoto(profileId: string, fileName: string): Promise<
 
 // ---------- Settings ----------
 
+// Every page render reads the settings (contacts, texts) more than once. They
+// change only through setSetting() in this same process, so a short in-memory
+// copy is safe: it is dropped on every write and expires on its own anyway.
+// Held on globalThis because the bot and the pages load separate copies of
+// this module, and an edit in the bot must reach the site at once.
+const SETTINGS_TTL_MS = 30_000;
+type SettingsCache = { at: number; value: Promise<Record<string, string>> } | null;
+const cacheHolder = globalThis as typeof globalThis & { __velvetHouseSettings?: SettingsCache };
+
 export async function getSettings(): Promise<Record<string, string>> {
+  const cached = cacheHolder.__velvetHouseSettings;
+  if (cached && Date.now() - cached.at < SETTINGS_TTL_MS) {
+    return { ...(await cached.value) };
+  }
   const s = sql();
-  await ensureSchema();
-  const rows = await s<{ key: string; value: string }[]>`SELECT key, value FROM settings`;
-  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const value = (async () => {
+    await ensureSchema();
+    const rows = await s<{ key: string; value: string }[]>`SELECT key, value FROM settings`;
+    return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  })();
+  const entry = { at: Date.now(), value };
+  cacheHolder.__velvetHouseSettings = entry;
+  value.catch(() => {
+    if (cacheHolder.__velvetHouseSettings === entry) cacheHolder.__velvetHouseSettings = null;
+  });
+  return { ...(await value) };
 }
 
 export async function setSetting(key: string, value: string): Promise<void> {
@@ -383,6 +414,7 @@ export async function setSetting(key: string, value: string): Promise<void> {
   await s`
     INSERT INTO settings ${s({ key, value })}
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+  cacheHolder.__velvetHouseSettings = null;
 }
 
 // ---------- Leads (inquiries) ----------
