@@ -12,6 +12,7 @@ import {
   meUpdate,
   type MeState,
 } from "@/lib/me.server";
+import { MyTrustClaims } from "@/components/site/MyTrustClaims";
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
@@ -695,6 +696,8 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
           </div>
         )}
       </Block>
+
+      <MyTrustClaims />
 
       <Block title={T.data}>
         <div className="grid sm:grid-cols-2 gap-x-8 gap-y-6">

@@ -95,7 +95,11 @@ export function PlacementPanel({ initData }: { initData: () => string }) {
       </section>
 
       <section>
-        <h2 className="serif text-xl text-ivory mb-3">Жалобы</h2>
+        <h2 className="serif text-xl text-ivory mb-1">Жалобы</h2>
+        <p className="text-[12px] text-ivory/60 mb-3">
+          Жалобы гостей из бота. Если у анкеты есть заявка или отметка проверки связи, жалоба также
+          видна во вкладке «Доверие»: там снимается отметка, здесь решается судьба анкеты.
+        </p>
         {data.reports.length === 0 ? (
           <p className="text-sm text-ivory/60">Открытых жалоб нет.</p>
         ) : (

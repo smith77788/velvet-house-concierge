@@ -54,6 +54,7 @@ import {
   type PartnerKind,
   type ReportReason,
 } from "@/server/listings";
+import { mirrorReportToTrust } from "@/server/trust";
 import { announceProfile, retractOrAlert } from "@/server/channel";
 import {
   PRODUCT_LABEL,
@@ -1480,6 +1481,12 @@ export function registerListings(bot: Bot, opts: Options): void {
             : "Спасибо. Модератор проверит анкету.",
     );
     if (report.duplicate) return;
+    // A reviewed (or pending) relationship is challenged too: copy the
+    // complaint to the «Доверие» queue. Never let that block the report itself.
+    const inTrustQueue = await mirrorReportToTrust(ctx.from.id, id, reason).catch((e) => {
+      console.error("[trust] mirror report failed", e);
+      return false;
+    });
     await notifyAdminsText(
       ctx,
       [
@@ -1491,8 +1498,13 @@ export function registerListings(bot: Bot, opts: Options): void {
           : urgent
             ? `Анкета остаётся видимой до проверки; независимых жалоб: ${report.distinctUrgentReporters}.`
             : `Анкета ${prof.status === "published" ? "видна" : "скрыта"}.`,
+        inTrustQueue
+          ? "У анкеты есть заявка или отметка проверки связи: жалоба также во вкладке «Доверие»."
+          : "",
         `ID: <code>${id}</code>`,
-      ].join("\n"),
+      ]
+        .filter(Boolean)
+        .join("\n"),
       reportAdminKb(id, autoHidden || prof.status !== "published"),
     );
   });
