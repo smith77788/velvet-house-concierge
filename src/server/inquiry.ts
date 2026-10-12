@@ -273,9 +273,19 @@ export const CLIENT_TEXT = {
   },
 } as const;
 
+/**
+ * The language of a guest-facing bot message: Russian by default, Arabic and
+ * English when the request (or Telegram) says so. Tolerates region tags
+ * ("ar-SA", "en-US") and case, which Telegram's language_code may carry.
+ */
+export function guestLocale(locale?: string | null): "ru" | "en" | "ar" {
+  const l = String(locale ?? "").trim().toLowerCase();
+  if (!l || l.startsWith("ru")) return "ru";
+  return l.startsWith("ar") ? "ar" : "en";
+}
+
 export function clientText(kind: keyof typeof CLIENT_TEXT, locale?: string | null): string {
-  if (locale === "ru" || !locale) return CLIENT_TEXT[kind].ru;
-  return locale === "ar" ? CLIENT_TEXT[kind].ar : CLIENT_TEXT[kind].en;
+  return CLIENT_TEXT[kind][guestLocale(locale)];
 }
 
 /**

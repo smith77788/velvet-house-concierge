@@ -1,5 +1,5 @@
 import { dbAvailable, ensureSchema, sql, type DBLead } from "./db";
-import { clientChatUrl, escapeHtml, leadKeyboard, notifyAdmins, notifyClient } from "./inquiry";
+import { clientChatUrl, escapeHtml, guestLocale, leadKeyboard, notifyAdmins, notifyClient } from "./inquiry";
 import { wantsStatusUpdates } from "./crm";
 import { addDays, CALENDAR_TZ, formatDay, todayKey } from "@/lib/calendar";
 
@@ -89,9 +89,12 @@ export function eveAdminText(
 }
 
 export function eveGuestText(date: string, locale?: string | null): string {
-  return locale === "ru" || !locale
-    ? `✦ Напоминаем: ваш запрос на завтра, ${formatDay(date, "ru", true)}.\nЕсли нужно что-то уточнить или изменить, просто напишите консьержу.`
-    : `✦ A reminder: your request is for tomorrow, ${formatDay(date, "en", true)}.\nIf anything needs to change, just message the concierge.`;
+  const lang = guestLocale(locale);
+  if (lang === "ru")
+    return `✦ Напоминаем: ваш запрос на завтра, ${formatDay(date, "ru", true)}.\nЕсли нужно что-то уточнить или изменить, просто напишите консьержу.`;
+  if (lang === "ar")
+    return `✦ تذكير: طلبك ليوم غد، ${formatDay(date, "ar", true)}.\nإذا احتجت إلى توضيح أو تغيير أي شيء، راسل الكونسيرج فحسب.`;
+  return `✦ A reminder: your request is for tomorrow, ${formatDay(date, "en", true)}.\nIf anything needs to change, just message the concierge.`;
 }
 
 /** Claim a reminder; true only for the caller that inserted it first. */

@@ -220,12 +220,17 @@ export const REFERRAL_TEXT = {
   linked: {
     ru: "✦ Вас пригласил наш гость. Добро пожаловать: консьерж уделит вашему первому запросу особое внимание.",
     en: "✦ You were invited by one of our guests. Welcome: the concierge will take special care of your first request.",
+    ar: "✦ لقد دعاك أحد ضيوفنا. أهلًا بك: سيولي الكونسيرج طلبك الأول عناية خاصة.",
   },
   thanks: {
     ru: "✦ Гость, которого вы порекомендовали, воспользовался нашими услугами. Спасибо! Ваш статус растёт: /bonus",
     en: "✦ A guest you recommended has used our services. Thank you! Your status grows: /bonus",
+    ar: "✦ استفاد ضيف أوصيت به من خدماتنا. شكرًا لك! مستواك يرتفع: /bonus",
   },
 } as const;
 
-export const referralText = (k: keyof typeof REFERRAL_TEXT, locale?: string | null) =>
-  locale === "ru" || !locale ? REFERRAL_TEXT[k].ru : REFERRAL_TEXT[k].en;
+export const referralText = (k: keyof typeof REFERRAL_TEXT, locale?: string | null) => {
+  const l = String(locale ?? "").trim().toLowerCase();
+  if (!l || l.startsWith("ru")) return REFERRAL_TEXT[k].ru;
+  return l.startsWith("ar") ? REFERRAL_TEXT[k].ar : REFERRAL_TEXT[k].en;
+};

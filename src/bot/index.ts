@@ -412,10 +412,7 @@ export function startBot(): void {
         console.error("[loyalty] referral failed:", e);
         return null;
       });
-      if (outcome === "linked") {
-        const locale = ctx.from.language_code?.startsWith("ru") ? "ru" : "en";
-        await ctx.reply(referralText("linked", locale));
-      }
+      if (outcome === "linked") await ctx.reply(referralText("linked", ctx.from.language_code));
     }
     if (ctx.match === "bonus") await sendBonus(ctx, WEBAPP_URL);
 
