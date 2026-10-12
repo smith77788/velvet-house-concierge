@@ -1,11 +1,11 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Bell, Search } from "lucide-react";
+import { Bell, Search, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { Wordmark } from "./Wordmark";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import type { DictKey } from "@/lib/locales/ru";
-import { applyBrandChrome, haptic, tg } from "@/lib/telegram";
+import { applyBrandChrome, getTelegramUser, haptic, tg } from "@/lib/telegram";
 
 const PAPER_HEX = "#13070b";
 
@@ -30,17 +30,20 @@ function useChromeColor() {
 export function TopBar() {
   const { brand, t } = useI18n();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const [user, setUser] = useState(() => tg()?.initDataUnsafe.user);
+  // Read Telegram user only after mount: the server renders without it, and
+  // a different first client render breaks hydration.
+  const [user, setUser] = useState<ReturnType<typeof getTelegramUser>>();
   useChromeColor();
 
   useEffect(() => {
-    const syncUser = () => setUser(tg()?.initDataUnsafe.user);
+    const syncUser = () => setUser(getTelegramUser());
     syncUser();
     const timer = window.setTimeout(syncUser, 250);
     return () => window.clearTimeout(timer);
   }, []);
 
-  const initials = user?.first_name?.slice(0, 1) || brand.name.slice(0, 1);
+  // Brand name starts with a "•" ornament, so it is no fallback for initials.
+  const initials = user?.first_name?.trim().slice(0, 1).toUpperCase();
 
   return (
     <header className="app-topbar safe-top">
@@ -53,8 +56,10 @@ export function TopBar() {
         >
           {user?.photo_url ? (
             <img src={user.photo_url} alt="" width={38} height={38} referrerPolicy="no-referrer" />
-          ) : (
+          ) : initials ? (
             <span>{initials}</span>
+          ) : (
+            <UserRound aria-hidden="true" className="app-avatar-icon" />
           )}
         </Link>
 
