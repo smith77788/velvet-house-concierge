@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireAdmin, requireOwner } from "@/server/telegram-auth";
+import { requireOwner, requirePerm } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import { loadGeography, profilesPerCity, saveGeography } from "@/server/geography";
 import { CITIES, COUNTRIES, isBuiltinCity, isBuiltinCountry, type GeographyExtra } from "./cities";
@@ -29,7 +29,7 @@ export type AdminGeography = {
 export const adminGetGeography = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.parse(d))
   .handler(async ({ data }): Promise<AdminGeography> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     const [extra, counts] = await Promise.all([loadGeography(), profilesPerCity()]);
     return { extra, counts };
   });
@@ -62,7 +62,7 @@ function requireDb() {
 export const adminSaveCity = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminSaveCityInput.parse(d))
   .handler(async ({ data }): Promise<{ slug: string; country: string }> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     requireDb();
     const extra = await loadGeography();
     const countries = [...extra.countries];
@@ -135,7 +135,7 @@ export const adminRenameCountry = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     requireDb();
     if (isBuiltinCountry(data.code)) throw new Error("Встроенную страну нельзя переименовать");
     const extra = await loadGeography();

@@ -59,4 +59,35 @@ describe.skipIf(!url)("managers on Postgres", () => {
       reason: "invalid",
     });
   });
+
+  it("keeps per-manager permissions: by invite, by id, and edited later", async () => {
+    const token = await staff.createInvite(100, ["profiles"]);
+    await staff.acceptInvite(token, { id: 600, name: "Ира" });
+    expect(auth.permsOf(600)).toEqual(["profiles"]);
+    expect(auth.hasPerm(600, "leads")).toBe(false);
+    expect(auth.adminIdsWith("leads")).toEqual([100]);
+
+    await expect(staff.addStaff(600, { id: 700, name: "", perms: [] })).rejects.toThrow(
+      "FORBIDDEN",
+    );
+    expect(await staff.addStaff(100, { id: 100, name: "", perms: [] })).toBe("owner");
+    expect(await staff.addStaff(100, { id: 700, name: "Олег", perms: ["leads", "texts"] })).toBe(
+      "added",
+    );
+    expect(auth.permsOf(700)).toEqual(["leads", "texts"]);
+    expect(await staff.addStaff(100, { id: 700, name: "", perms: [] })).toBe("updated");
+    expect(auth.permsOf(700)).toEqual([]);
+    expect((await staff.listStaff()).find((m) => m.tg_user_id === 700)?.name).toBe("Олег");
+
+    expect(await staff.setStaffPerms(600, ["stats", "profiles"])).toBe(true);
+    expect(auth.permsOf(600)).toEqual(["profiles", "stats"]);
+    expect(await staff.setStaffPerms(999, ["stats"])).toBe(false);
+
+    // A manager from before permissions existed keeps the old fixed set.
+    await db.sql()`UPDATE staff SET perms = NULL WHERE tg_user_id = 600`;
+    await staff.refreshStaff();
+    expect(auth.permsOf(600)).toEqual(["leads", "profiles", "moderation", "placement"]);
+    // The owner holds everything.
+    expect(auth.hasPerm(100, "settings")).toBe(true);
+  });
 });

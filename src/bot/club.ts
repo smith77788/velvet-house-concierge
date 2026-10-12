@@ -52,7 +52,7 @@ import {
 import { CITIES } from "@/lib/cities";
 import { isListingPayload, markListingRefunded } from "@/server/listings";
 import { guestHoursNow } from "@/server/reminders";
-import { adminIds, isOwnerId } from "@/server/telegram-auth";
+import { adminIdsWith, isOwnerId } from "@/server/telegram-auth";
 import { logClubHistory } from "@/server/club-history";
 import { createCryptoInvoice, cryptoPayEnabled, cryptoPrices } from "@/server/crypto-pay";
 import { htmlToPlain, sendToGuest } from "@/server/guest-message";
@@ -550,7 +550,7 @@ export function registerClubReceipts(bot: Bot, opts: ClubOptions): void {
     ].join("\n");
     const kb = manualOrderKeyboard(order.id);
     let sent = 0;
-    for (const id of adminIds()) {
+    for (const id of adminIdsWith("placement")) {
       try {
         if (kind === "tx") {
           await ctx.api.sendMessage(id, esc(card), {

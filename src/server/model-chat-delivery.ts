@@ -1,7 +1,7 @@
 import { escapeHtml as esc } from "./inquiry";
 import { chatFlag } from "./listings";
 import { webAppUrl } from "./webapp-url";
-import { adminIds } from "./telegram-auth";
+import { adminIdsWith } from "./telegram-auth";
 import { contactLines, type ProfileContacts } from "@/lib/contacts";
 import {
   MAX_NEW_CHATS_PER_DAY,
@@ -274,7 +274,7 @@ export async function reportChatToAdmins(chat: ModelChat, side: Side): Promise<v
   const base = webAppUrl();
   if (base)
     rows.push([{ text: "Все переписки в админке", web_app: { url: `${base}/admin?tab=chats` } }]);
-  for (const id of adminIds()) {
+  for (const id of adminIdsWith("leads")) {
     await tgCall("sendMessage", {
       chat_id: id,
       text,

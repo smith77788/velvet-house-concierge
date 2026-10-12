@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { z } from "zod";
-import { adminIds } from "./telegram-auth";
+import { adminIdsWith } from "./telegram-auth";
 import { escapeHtml } from "./html";
 import { requestReview } from "./reviews";
 import { retryInBackground, SendError } from "./send-retry";
@@ -236,7 +236,7 @@ export async function notifyAdminsQueued(
   text: string,
   replyMarkup?: unknown,
 ): Promise<{ sent: number; queued: number }> {
-  const ids = adminIds();
+  const ids = adminIdsWith("leads");
   if (!process.env.BOT_TOKEN?.trim() || ids.length === 0) return { sent: 0, queued: 0 };
   const results = await Promise.allSettled(
     ids.map((chatId) => sendMessage(chatId, text, replyMarkup)),

@@ -32,7 +32,10 @@ import {
   ShieldCheck,
   MessageCircle,
   MapPin,
+  UserCog,
 } from "lucide-react";
+import { TeamPanel } from "@/components/admin/TeamPanel";
+import type { StaffPerm } from "@/lib/staff-perms";
 import {
   checkAdmin,
   adminListProfiles,
@@ -118,6 +121,7 @@ type Tab =
   | "reviews"
   | "settings"
   | "texts"
+  | "team"
   | "geo";
 
 export const Route = createFileRoute("/admin")({
@@ -137,17 +141,9 @@ type AccessView = AdminAccess & { launch?: LaunchCtx };
  * telegram-web-app.js never produces a false "access denied".
  */
 async function resolveAccess(): Promise<AccessView> {
+  // Without initData (the website) the server checks the Telegram sign-in
+  // cookie set on "My profile".
   const data = await waitForInitData(3000);
-  if (!data) {
-    // Never sent to the server: nothing to verify. Explain locally.
-    return {
-      admin: false,
-      dbReady: false,
-      reason: "no_init_data",
-      adminsConfigured: true,
-      launch: launchContext(),
-    };
-  }
   const res = await checkAdmin({ data: { initData: data } });
   // Only a definite answer changes the footer shortcut.
   if (res.admin || res.reason === "not_admin") rememberAdmin(res.admin);
@@ -223,11 +219,12 @@ function AdminPage() {
     );
   }
 
-  // Managers (invited by the owner) work leads, clients and profiles only.
+  // Managers see only the sections the owner gave them permissions for.
   const owner = access.owner !== false;
+  const perms = new Set<StaffPerm>(access.perms ?? []);
 
-  const tabs = TABS.filter((t) => owner || !t.ownerOnly);
-  const current = tabs.some((t) => t.id === tab) ? tab : "clients";
+  const tabs = TABS.filter((t) => (t.ownerOnly ? owner : t.perm ? perms.has(t.perm) : true));
+  const current = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id;
   const go = (next: Tab) => {
     haptic.tap();
     setTab(next);
@@ -292,7 +289,12 @@ function AdminPage() {
           </div>
         )}
 
-        {current === "clients" ? (
+        {!current ? (
+          <p className={`${CARD} px-4 py-6 text-center text-ink-muted`}>
+            Владелец пока не выдал вам ни одного права. Попросите его включить нужные разделы в
+            «Команде».
+          </p>
+        ) : current === "clients" ? (
           <ClientsAdmin openId={openClient} />
         ) : current === "profiles" ? (
           <ProfilesAdmin initialProfileId={openProfile} />
@@ -312,6 +314,8 @@ function AdminPage() {
           <ReviewsAdmin />
         ) : current === "texts" ? (
           <TextsAdmin />
+        ) : current === "team" ? (
+          <TeamPanel initData={initData} />
         ) : (
           <SettingsAdmin />
         )}
@@ -325,22 +329,25 @@ type TabDef = {
   label: string;
   icon: typeof Users;
   group: "work" | "catalog" | "manage";
+  /** Permission a manager needs to see the tab. */
+  perm?: StaffPerm;
   ownerOnly?: boolean;
 };
 
 // Grouped by what the owner does: daily work, the catalogue, running the business.
 const TABS: TabDef[] = [
-  { id: "clients", label: "Клиенты", icon: Contact, group: "work" },
-  { id: "leads", label: "Заявки", icon: Inbox, group: "work" },
-  { id: "chats", label: "Чаты", icon: MessageCircle, group: "work" },
-  { id: "profiles", label: "Анкеты", icon: Users, group: "catalog" },
-  { id: "geo", label: "Города", icon: MapPin, group: "catalog" },
-  { id: "placement", label: "Размещение", icon: BadgeCheck, group: "catalog" },
-  { id: "trust", label: "Доверие", icon: ShieldCheck, group: "catalog" },
-  { id: "reviews", label: "Отзывы", icon: Star, group: "catalog" },
-  { id: "stats", label: "Отчёты", icon: BarChart3, group: "manage", ownerOnly: true },
-  { id: "settings", label: "Настройки", icon: Settings2, group: "manage", ownerOnly: true },
-  { id: "texts", label: "Тексты", icon: Type, group: "manage", ownerOnly: true },
+  { id: "clients", label: "Клиенты", icon: Contact, group: "work", perm: "leads" },
+  { id: "leads", label: "Заявки", icon: Inbox, group: "work", perm: "leads" },
+  { id: "chats", label: "Чаты", icon: MessageCircle, group: "work", perm: "leads" },
+  { id: "profiles", label: "Анкеты", icon: Users, group: "catalog", perm: "profiles" },
+  { id: "geo", label: "Города", icon: MapPin, group: "catalog", perm: "profiles" },
+  { id: "placement", label: "Размещение", icon: BadgeCheck, group: "catalog", perm: "placement" },
+  { id: "trust", label: "Доверие", icon: ShieldCheck, group: "catalog", perm: "moderation" },
+  { id: "reviews", label: "Отзывы", icon: Star, group: "catalog", perm: "moderation" },
+  { id: "stats", label: "Отчёты", icon: BarChart3, group: "manage", perm: "stats" },
+  { id: "settings", label: "Настройки", icon: Settings2, group: "manage", perm: "settings" },
+  { id: "texts", label: "Тексты", icon: Type, group: "manage", perm: "texts" },
+  { id: "team", label: "Команда", icon: UserCog, group: "manage", ownerOnly: true },
 ];
 
 const TAB_IDS = new Set<string>(TABS.map((t) => t.id));
@@ -421,6 +428,21 @@ function describeDenial(a: AccessView | undefined): { lines: React.ReactNode[]; 
           : a.launch === "browser"
             ? "Страница открыта в обычном браузере, а не внутри Telegram."
             : "Telegram не передал данные авторизации. Так бывает, если приложение открыто по ссылке или кнопкой клавиатуры под полем ввода.";
+      if (a.launch !== "telegram")
+        return {
+          code: "no_init_data",
+          lines: [
+            "Вы не вошли на сайте.",
+            <>
+              Откройте{" "}
+              <a href="/me" className="text-gold underline">
+                «Мой профиль»
+              </a>
+              , войдите через Telegram под аккаунтом администратора и нажмите «Админка». Или
+              откройте админку в боте: {openViaBot}
+            </>,
+          ],
+        };
       return {
         code: "no_init_data",
         lines: [where, <>Откройте админку через кнопку бота, а не по ссылке. {openViaBot}</>],

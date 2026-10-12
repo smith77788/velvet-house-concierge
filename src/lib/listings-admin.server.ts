@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireAdmin } from "@/server/telegram-auth";
+import { requirePerm } from "@/server/telegram-auth";
 import { dbAvailable, getProfileById, listPhotos } from "@/server/db";
 import {
   REPORT_REASONS,
@@ -78,7 +78,7 @@ export const adminListingAuthInput = z.object({
 export const adminPlacementOverview = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminListingAuthInput.parse(d))
   .handler(async ({ data }): Promise<PlacementOverview> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "placement");
     if (!dbAvailable())
       return { dbReady: false, stats: null, pending: [], reports: [], payments: [] };
     const [stats, pendingRows, reports] = await Promise.all([
@@ -145,7 +145,7 @@ const decideInput = z.object({
 export const adminPlacementDecide = createServerFn({ method: "POST" })
   .validator((d: unknown) => decideInput.parse(d))
   .handler(async ({ data }) => {
-    const admin = requireAdmin(data.initData);
+    const admin = requirePerm(data.initData, "placement");
     if (data.action === "ok" || data.action === "free") {
       return approveListing(data.id, admin.id, data.action === "free");
     }
@@ -161,7 +161,7 @@ const reportInput = z.object({
 export const adminReportDecide = createServerFn({ method: "POST" })
   .validator((d: unknown) => reportInput.parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "placement");
     return resolveReports(data.id, data.action);
   });
 
@@ -172,7 +172,7 @@ export const adminReportDecide = createServerFn({ method: "POST" })
 export const adminAgeDocument = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminListingAuthInput.extend({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data }): Promise<{ dataUrl: string | null }> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "placement");
     const l = await getListing(data.id);
     const token = process.env.BOT_TOKEN?.trim();
     if (!l?.age_doc_file_id || l.moderation !== "pending" || !token) return { dataUrl: null };
@@ -203,7 +203,7 @@ export const adminPlacementReport = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }): Promise<PlacementReport> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "placement");
     if (!dbAvailable()) return EMPTY_PLACEMENT_REPORT;
     return placementReport(data.days);
   });

@@ -33,6 +33,8 @@ import {
 } from "@/lib/site-content";
 import { defaultText } from "@/lib/site-content-defaults";
 import { recordBotError } from "./status";
+import { permsOf } from "@/server/telegram-auth";
+import { STAFF_PERMS, type StaffPerm } from "@/lib/staff-perms";
 import {
   announceProfile,
   channelChatId,
@@ -165,7 +167,11 @@ const back = (to = "m:home", label = "« Меню") => new InlineKeyboard().text
 
 type Screen = { text: string; kb: InlineKeyboard };
 
-async function homeScreen(opts: MenuOptions, owner = true): Promise<Screen> {
+async function homeScreen(
+  opts: MenuOptions,
+  owner = true,
+  perms: readonly StaffPerm[] = STAFF_PERMS,
+): Promise<Screen> {
   const lines = ["<b>Админ-меню</b>"];
   let profilesLabel = "📋 Анкеты";
   let leadsLabel = "📩 Заявки";
@@ -186,15 +192,22 @@ async function homeScreen(opts: MenuOptions, owner = true): Promise<Screen> {
   }
   lines.push("", "Чтобы добавить анкету, просто перешлите сюда пост из канала.");
 
-  const kb = new InlineKeyboard().text(profilesLabel, "m:pl:0").text(leadsLabel, "m:ll").row();
   if (!owner) {
-    kb.text("📊 Состояние бота", "m:status")
-      .text("❓ Как добавить анкету", "m:howto")
-      .row()
-      .text("💫 Размещение анкет", "ls:menu");
+    // A manager sees only what the owner gave them.
+    const can = (p: StaffPerm) => perms.includes(p);
+    const kb = new InlineKeyboard();
+    if (can("profiles")) kb.text(profilesLabel, "m:pl:0");
+    if (can("leads")) kb.text(leadsLabel, "m:ll");
+    kb.row();
+    if (can("texts")) kb.text("📝 Тексты сайта", "m:tx");
+    if (can("settings")) kb.text("☎️ Контакты", "m:st:c");
+    kb.row().text("📊 Состояние бота", "m:status");
+    if (can("profiles")) kb.text("❓ Как добавить анкету", "m:howto");
+    if (can("placement")) kb.row().text("💫 Размещение анкет", "ls:menu");
     if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
     return { text: lines.join("\n"), kb };
   }
+  const kb = new InlineKeyboard().text(profilesLabel, "m:pl:0").text(leadsLabel, "m:ll").row();
   kb.text("☎️ Контакты", "m:st:c")
     .text("🏷 Бренд", "m:st:b")
     .row()
@@ -528,15 +541,25 @@ async function show(ctx: Context, screen: Screen, edit: boolean): Promise<void> 
   }
 }
 
-// Settings, site texts and deleting profiles are the owner's; managers work the
-// leads and profiles.
-const OWNER_ACTIONS = /^(st|se|tx|ts|tk|te|pd|pdy)(:|$)/;
+// Deleting profiles is the owner's; everything else needs the matching
+// permission (owners hold them all).
+const OWNER_ACTIONS = /^(pd|pdy)(:|$)/;
+const ACTION_PERMS: [RegExp, StaffPerm][] = [
+  [/^(st|se)(:|$)/, "settings"],
+  [/^(tx|ts|tk|te|tr)(:|$)/, "texts"],
+  [/^(pl|p[vfcstae]?)(:|$)/, "profiles"],
+  [/^(ll|lla|l|ls)(:|$)/, "leads"],
+];
 
 const isOwnerView = (opts: MenuOptions, ctx: Context) =>
   opts.isOwner ? opts.isOwner(ctx.from?.id) : true;
 
+/** Permissions behind the menu: all of them unless this is a manager. */
+const menuPerms = (opts: MenuOptions, ctx: Context): readonly StaffPerm[] =>
+  isOwnerView(opts, ctx) ? STAFF_PERMS : permsOf(ctx.from?.id);
+
 export async function sendAdminMenu(ctx: Context, opts: MenuOptions): Promise<void> {
-  await show(ctx, await homeScreen(opts, isOwnerView(opts, ctx)), false);
+  await show(ctx, await homeScreen(opts, isOwnerView(opts, ctx), menuPerms(opts, ctx)), false);
 }
 
 // ---------- wiring ----------
@@ -610,11 +633,23 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
       await ctx.answerCallbackQuery({ text: "Это может только владелец.", show_alert: true });
       return;
     }
+    const need = ACTION_PERMS.find(([re]) => re.test(action))?.[1];
+    if (need && !menuPerms(opts, ctx).includes(need)) {
+      await ctx.answerCallbackQuery({
+        text: "Владелец не выдал вам права на этот раздел.",
+        show_alert: true,
+      });
+      return;
+    }
     let m: RegExpMatchArray | null;
     try {
       if (action === "home") {
         await ctx.answerCallbackQuery();
-        return show(ctx, await homeScreen(opts, isOwnerView(opts, ctx)), true);
+        return show(
+          ctx,
+          await homeScreen(opts, isOwnerView(opts, ctx), menuPerms(opts, ctx)),
+          true,
+        );
       }
       if ((m = action.match(/^pl:(\d+)$/))) {
         await ctx.answerCallbackQuery();

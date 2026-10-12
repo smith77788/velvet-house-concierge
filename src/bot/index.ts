@@ -21,7 +21,7 @@ import { registerModelChat } from "./model-chat";
 import { eraseClientChats } from "@/server/model-chat";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
-import { adminIds, isOwnerId } from "@/server/telegram-auth";
+import { adminIds, hasPerm, isOwnerId } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
 import { normalizeWebAppUrl } from "@/server/webapp-url";
 import {
@@ -633,7 +633,12 @@ export function startBot(): void {
   // Button menu first: its pending-input handler must see admin text before intake.
   registerAdminMenu(bot, menuOptions);
   // Forwarded channel posts / photos / albums → profile preview → publish.
-  registerProfileIntake(bot, { isAdmin, webAppUrl: WEBAPP_URL, onPrompt: cancelMenuPrompt });
+  // Adding profiles by forwarding a post: only admins allowed to manage profiles.
+  registerProfileIntake(bot, {
+    isAdmin: (id) => isAdmin(id) && hasPerm(id, "profiles"),
+    webAppUrl: WEBAPP_URL,
+    onPrompt: cancelMenuPrompt,
+  });
 
   // Paid private catalogue (Telegram Stars): /premium, invoices, payments, refunds.
   registerClub(bot, { isAdmin, webAppUrl: WEBAPP_URL });

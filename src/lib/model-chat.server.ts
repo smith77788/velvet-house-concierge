@@ -15,7 +15,7 @@ import {
   type OpenRefusal,
 } from "@/server/model-chat-delivery";
 import { z } from "zod";
-import { isAdminUser, requireAdmin, verifyInitData } from "@/server/telegram-auth";
+import { isAdminUser, verifyInitData, requirePerm } from "@/server/telegram-auth";
 import { dbAvailable, getProfileById } from "@/server/db";
 import { getAccess, canView } from "@/server/club";
 import {
@@ -108,7 +108,7 @@ const inviteUrl = (bot: string | null, token: string | null): string | null =>
 export const adminGetContacts = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ initData: INIT_DATA, profileId: ID }).parse(d))
   .handler(async ({ data }): Promise<AdminContacts> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     const [c, l, r] = await Promise.all([
       getContacts(data.profileId),
       getListing(data.profileId),
@@ -131,7 +131,7 @@ export const adminChatInvite = createServerFn({ method: "POST" })
     z.object({ initData: INIT_DATA, profileId: ID, unlink: z.boolean().default(false) }).parse(d),
   )
   .handler(async ({ data }): Promise<{ inviteUrl: string | null }> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     if (data.unlink) {
       await unlinkChatResponder(data.profileId);
       return { inviteUrl: null };
@@ -157,7 +157,7 @@ export const adminSaveContacts = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }): Promise<{ ok: true; contacts: ProfileContacts }> => {
-    const admin = requireAdmin(data.initData);
+    const admin = requirePerm(data.initData, "profiles");
     const { contacts, errors } = checkContacts(data);
     if (errors.length) throw new Error(errors.join("; "));
     await saveContacts(data.profileId, contacts, data.visibility as ContactVisibility, admin.id);
@@ -170,7 +170,7 @@ export type AdminChatsOverview = { dbReady: boolean; chats: AdminChatRow[] };
 export const adminListChats = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ initData: INIT_DATA }).parse(d))
   .handler(async ({ data }): Promise<AdminChatsOverview> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "leads");
     if (!dbAvailable()) return { dbReady: false, chats: [] };
     return { dbReady: true, chats: await adminChatList(150) };
   });
@@ -188,7 +188,7 @@ export type AdminChatMessage = {
 export const adminChatMessages = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ initData: INIT_DATA, chatId: ID }).parse(d))
   .handler(async ({ data }): Promise<{ alias: string; messages: AdminChatMessage[] }> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "leads");
     const msgs = await chatMessages(data.chatId, 300);
     return {
       alias: clientAlias(data.chatId),
@@ -209,7 +209,7 @@ export const adminSetChatStatus = createServerFn({ method: "POST" })
     z.object({ initData: INIT_DATA, chatId: ID, status: z.enum(["open", "closed"]) }).parse(d),
   )
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "leads");
     const chat = await getChat(data.chatId);
     if (!chat) throw new Error("Переписка не найдена");
     await setChatStatus(data.chatId, data.status);

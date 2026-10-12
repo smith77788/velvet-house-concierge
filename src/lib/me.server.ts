@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
+import { isAdminUser, isOwnerId, verifyInitData } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import {
   audit,
@@ -51,7 +51,12 @@ function requireUser(initData: string): TgProfile {
 
 export type MeState =
   | { signedIn: false; botUsername: string | null; dbReady: boolean }
-  | ({ signedIn: true; dbReady: true } & MyProfile);
+  | ({
+      signedIn: true;
+      dbReady: true;
+      /** Set for owners and managers: "My profile" then shows the admin entry. */
+      staff: { owner: boolean } | null;
+    } & MyProfile);
 
 export const meGet = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.parse(d))
@@ -59,7 +64,8 @@ export const meGet = createServerFn({ method: "POST" })
     const u = currentUser(data.initData);
     if (!u || !dbAvailable())
       return { signedIn: false, botUsername: getBotStatus().username, dbReady: dbAvailable() };
-    return { signedIn: true, dbReady: true, ...(await getMyProfile(u)) };
+    const staff = isAdminUser(u) ? { owner: isOwnerId(u.id) } : null;
+    return { signedIn: true, dbReady: true, staff, ...(await getMyProfile(u)) };
   });
 
 /** Website: sign in with the Telegram Login Widget. */
