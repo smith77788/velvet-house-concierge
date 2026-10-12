@@ -142,6 +142,12 @@ export function getInitData(): string {
  */
 export function waitForInitData(timeoutMs = 3000, stepMs = 100): Promise<string> {
   if (typeof window === "undefined") return Promise.resolve("");
+  // A normal browser cannot become authenticated later in this lifecycle.
+  // Do not make public pages wait several seconds for a Telegram SDK that is
+  // not present; only a real Telegram WebApp may be initialized lazily.
+  const webApp = tg();
+  if (!webApp || !webApp.platform || webApp.platform === "unknown")
+    return Promise.resolve("");
   const now = getInitData();
   if (now) return Promise.resolve(now);
   return new Promise((resolve) => {

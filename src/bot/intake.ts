@@ -78,7 +78,7 @@ export type IntakeOptions = {
 };
 
 const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
-const GROUP_WAIT_MS = 1500;
+const GROUP_WAIT_MS = 900;
 const CAPTION_LIMIT = 1024;
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 
@@ -433,7 +433,12 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
   if (dbAvailable()) {
     try {
       // Optional: accept posts only when forwarded from the configured channel.
-      const settings = await getSettings();
+      // These reads are independent; keeping them parallel removes one full
+      // database round-trip from the admin's preview path.
+      const [settings, found] = await Promise.all([
+        getSettings(),
+        source ? findProfileBySource(source.chatId, source.messageId) : Promise.resolve(null),
+      ]);
       const src = (settings.source_channel || "").trim().replace(/^@/, "").toLowerCase();
       if (src) {
         const origin = messages[0].forward_origin;
@@ -453,12 +458,9 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
           return;
         }
       }
-      if (source) {
-        const found = await findProfileBySource(source.chatId, source.messageId);
-        if (found) {
-          existing = { id: found.id, name: found.name };
-          closed = found.private;
-        }
+      if (found) {
+        existing = { id: found.id, name: found.name };
+        closed = found.private;
       }
     } catch (e) {
       console.error("[intake] settings/duplicate lookup failed:", e);
