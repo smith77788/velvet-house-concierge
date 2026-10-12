@@ -145,18 +145,21 @@ async function resolveAccess(): Promise<AccessView> {
 
 function AdminPage() {
   const nav = useNavigate();
-  // Opened from the bot's "client card" button: /admin?client=<id>.
-  const [openClient] = useState(() =>
+  const [launchParams] = useState(() =>
     typeof window === "undefined"
-      ? null
-      : new URLSearchParams(window.location.search).get("client"),
+      ? new URLSearchParams()
+      : new URLSearchParams(window.location.search),
   );
-  // The bot's complaint cards open /admin?tab=chats.
+  // Opened from the bot's "client card" button: /admin?client=<id>.
+  const [openClient] = useState(() => launchParams.get("client"));
+  const [openProfile] = useState(() => launchParams.get("profile"));
+  // Bot links can open a specific workspace directly.
   const [tab, setTab] = useState<Tab>(() =>
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("tab") === "chats"
+    launchParams.get("tab") === "chats"
       ? "chats"
-      : "clients",
+      : launchParams.get("tab") === "profiles" || launchParams.has("profile")
+        ? "profiles"
+        : "clients",
   );
   useBackButton(() => nav({ to: "/" }));
 
@@ -307,7 +310,7 @@ function AdminPage() {
         {tab === "clients" ? (
           <ClientsAdmin openId={openClient} />
         ) : tab === "profiles" ? (
-          <ProfilesAdmin />
+          <ProfilesAdmin initialProfileId={openProfile} />
         ) : tab === "leads" ? (
           <LeadsAdmin />
         ) : tab === "placement" ? (
@@ -507,13 +510,13 @@ function TabBtn({
   );
 }
 
-function ProfilesAdmin() {
+function ProfilesAdmin({ initialProfileId = null }: { initialProfileId?: string | null }) {
   const qc = useQueryClient();
   const { data: profiles, isLoading } = useQuery({
     queryKey: ["admin-profiles"],
     queryFn: () => adminListProfiles({ data: { initData: initData() } }),
   });
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(initialProfileId);
   const [creating, setCreating] = useState(false);
 
   const invalidate = () => {

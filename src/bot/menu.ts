@@ -287,9 +287,14 @@ async function profileScreen(id: string, opts: MenuOptions): Promise<Screen> {
   kb.row();
   if (visible && !p.private && !p.channel_message_id)
     kb.text("📣 Опубликовать в канале", `m:pa:${id}`).row();
-  kb.text("✏️ Изменить текст", `m:pe:${id}`).text("🗑 Удалить", `m:pd:${id}`).row();
-  if (opts.webAppUrl)
-    kb.webApp("🔗 Открыть в приложении", `${opts.webAppUrl}/profiles/${id}`).row();
+  kb.text("✏️ Редактировать анкету", `m:pe:${id}`).text("🗑 Удалить", `m:pd:${id}`).row();
+  if (opts.webAppUrl) {
+    kb.webApp(
+      "✏️ Изменить в приложении",
+      `${opts.webAppUrl}/admin?tab=profiles&profile=${encodeURIComponent(id)}`,
+    ).row();
+    kb.webApp("👁 Открыть анкету", `${opts.webAppUrl}/profiles/${id}`).row();
+  }
   kb.text("« К списку", "m:pl:0");
   return { text, kb };
 }

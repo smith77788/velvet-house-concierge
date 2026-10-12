@@ -67,6 +67,8 @@ type Draft = {
   publishArmed: boolean;
   /** Opened from the admin menu to edit a catalogue profile (not a forward). */
   fromCatalog: boolean;
+  /** A city chosen in the editor replaces the catalogue location list on save. */
+  cityChanged: boolean;
   createdAt: number;
 };
 
@@ -332,14 +334,18 @@ function recheck(d: Draft) {
   d.audit.suspicious = d.check.warnings;
 }
 
-async function sendPreview(ctx: Context, d: Draft): Promise<void> {
+async function sendPreview(
+  ctx: Context,
+  d: Draft,
+  kb: InlineKeyboard = mainKeyboard(d),
+): Promise<void> {
   const cover = d.media[0];
   if (cover) {
     try {
       const m = await ctx.api.sendPhoto(d.chatId, cover.fileId, {
         caption: previewText(d, CAPTION_LIMIT),
         parse_mode: "HTML",
-        reply_markup: mainKeyboard(d),
+        reply_markup: kb,
       });
       d.preview = { messageId: m.message_id, withPhoto: true };
       return;
@@ -350,7 +356,7 @@ async function sendPreview(ctx: Context, d: Draft): Promise<void> {
   }
   const m = await ctx.api.sendMessage(d.chatId, previewText(d, 4096), {
     parse_mode: "HTML",
-    reply_markup: mainKeyboard(d),
+    reply_markup: kb,
   });
   d.preview = { messageId: m.message_id, withPhoto: false };
 }
@@ -523,6 +529,7 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
     preview: null,
     busy: false,
     fromCatalog: false,
+    cityChanged: false,
     createdAt: Date.now(),
   };
   recheck(d);
@@ -616,6 +623,7 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
       : {}),
     ...(provenance ? { provenance } : {}),
     auditActor: `telegram:${d.operatorId}`,
+    ...(d.cityChanged ? { locations: [{ citySlug: p.citySlug, primary: true, order: 0 }] } : {}),
   };
 
   // Download first, so a failed download never leaves a profile without photos.
@@ -793,11 +801,14 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
     preview: null,
     busy: false,
     fromCatalog: true,
+    cityChanged: false,
     createdAt: Date.now(),
   };
   recheck(d);
   drafts.set(d.id, d);
-  await sendPreview(ctx, d);
+  // A catalogue edit is already an explicit action. Open the fields directly
+  // instead of forcing the operator through a second, ambiguous "edit" tap.
+  await sendPreview(ctx, d, editKeyboard(d));
 }
 
 export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
@@ -963,7 +974,10 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       }
     } else if (action.startsWith("c:")) {
       const slug = action.slice(2);
-      if (CITIES.some((c) => c.slug === slug)) d.fields.citySlug = slug;
+      if (CITIES.some((c) => c.slug === slug)) {
+        d.fields.citySlug = slug;
+        d.cityChanged = true;
+      }
       recheck(d);
       kb = editKeyboard(d);
     } else if (action.startsWith("a:")) {
