@@ -280,6 +280,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "profile.breadcrumbs": "مسار التنقل",
   "footer.explore": "استكشف",
   "footer.house": "الوكالة",
+  "footer.admin": "لوحة الإدارة",
   "form.method.phone": "مكالمة هاتفية",
   "home.cta.eyebrow": "طلب خاص",
   "catalog.results.one": "ملف",

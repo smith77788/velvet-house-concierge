@@ -299,6 +299,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "profile.breadcrumbs": "Breadcrumb",
   "footer.explore": "Explore",
   "footer.house": "The house",
+  "footer.admin": "Admin panel",
   "form.method.phone": "Phone call",
   "home.cta.eyebrow": "Private inquiry",
   "catalog.results.one": "profile",

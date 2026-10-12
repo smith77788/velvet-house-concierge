@@ -318,6 +318,7 @@ export const ru = {
   "profile.breadcrumbs": "Навигационная цепочка",
   "footer.explore": "Разделы",
   "footer.house": "Компания",
+  "footer.admin": "Админ-панель",
   "form.method.phone": "Звонок",
   "home.cta.eyebrow": "Частный запрос",
   "catalog.results.one": "анкета",

@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { rememberAdmin } from "@/lib/admin-hint";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -126,6 +127,8 @@ async function resolveAccess(): Promise<AccessView> {
     };
   }
   const res = await checkAdmin({ data: { initData: data } });
+  // Only a definite answer changes the footer shortcut.
+  if (res.admin || res.reason === "not_admin") rememberAdmin(res.admin);
   return { ...res, launch: launchContext() };
 }
 

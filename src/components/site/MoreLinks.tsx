@@ -7,6 +7,7 @@ import { BrandLockup } from "./BrandMark";
 import { useI18n } from "@/lib/i18n";
 import { CITIES, cityName } from "@/lib/cities";
 import { haptic, isTelegram } from "@/lib/telegram";
+import { seenAsAdmin } from "@/lib/admin-hint";
 
 /**
  * Site footer (rendered at the end of each top-level page). Editorial:
@@ -14,9 +15,11 @@ import { haptic, isTelegram } from "@/lib/telegram";
  */
 export function MoreLinks() {
   const { t, locale, brand } = useI18n();
-  // Show the admin entry only inside Telegram (client-only to avoid hydration mismatch).
-  const [tgClient, setTgClient] = useState(false);
-  useEffect(() => setTgClient(isTelegram()), []);
+  // The admin shortcut only for a Telegram user the server has confirmed as an
+  // admin on this device (client-only to avoid a hydration mismatch). Everyone
+  // else never sees it; /admin stays reachable by URL and from the bot.
+  const [adminClient, setAdminClient] = useState(false);
+  useEffect(() => setAdminClient(isTelegram() && seenAsAdmin()), []);
 
   const explore = [
     { to: "/profiles", label: t("nav.catalog") },
@@ -30,7 +33,7 @@ export function MoreLinks() {
     { to: "/about", label: t("nav.about") },
     { to: "/faq", label: t("nav.faq") },
     { to: "/legal", label: t("nav.legal") },
-    ...(tgClient ? [{ to: "/admin", label: "Админ" }] : []),
+    ...(adminClient ? [{ to: "/admin", label: t("footer.admin") }] : []),
   ];
 
   const linkCls =
