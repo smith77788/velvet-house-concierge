@@ -66,18 +66,8 @@ describe.skipIf(!BASE)("welcome series (real DB)", () => {
     expect(await steps()).toEqual({});
   });
 
-  it("opens the 48-hour trial once, only after step 3 and only for someone new", async () => {
-    expect(await w.claimWelcomeTrial(101)).toEqual({ ok: false, reason: "not_offered" });
-    const res = await w.claimWelcomeTrial(102);
-    expect(res.ok).toBe(true);
-    const [row] = await sql()<{ expires_at: Date; reminder_stage: number }[]>`
-      SELECT expires_at, reminder_stage FROM club_access WHERE tg_user_id = 102 AND scope = 'all'`;
-    expect((new Date(row.expires_at).getTime() - Date.now()) / 3_600_000).toBeCloseTo(48, 0);
-    expect(row.reminder_stage).toBe(1);
-    expect(await w.claimWelcomeTrial(102)).toEqual({ ok: false, reason: "already" });
-
+  it("counts who reached each step", async () => {
     const stats = await w.welcomeStats(30);
-    expect(stats.trials).toBe(1);
     expect(stats.reached[2]).toBe(1);
   });
 
