@@ -2983,3 +2983,40 @@ textarea.inq-input {
 .inq-select:has(option[value=""]:checked) {
   color: color-mix(in oklab, var(--ink-muted) 80%, transparent);
 }
+
+/* Services: formats and steps as compact velvet cards instead of tall
+   hairline rows (the page ran over several screens on a phone). */
+.svc-card,
+.svc-step {
+  padding: 1rem 1rem 1.05rem;
+  border: 1px solid rgb(243 230 220 / 0.1);
+  border-radius: 1rem;
+  background: linear-gradient(150deg, rgb(107 20 38 / 0.22), rgb(255 255 255 / 0.015) 70%);
+  box-shadow: var(--edge-light), var(--shadow-sm);
+  transition:
+    border-color 0.35s var(--ease-editorial),
+    transform 0.35s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .svc-card:hover {
+    border-color: var(--gold-line);
+    transform: translateY(-2px);
+  }
+}
+.svc-step {
+  padding-block: 0.85rem;
+  border-color: rgb(209 166 94 / 0.2);
+}
+.svc-step-num {
+  width: 2.75rem;
+  height: 2.75rem;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--gold-line);
+  border-radius: 50%;
+  font-size: 1.5rem;
+  line-height: 1;
+  padding: 0;
+  margin: 0;
+}
