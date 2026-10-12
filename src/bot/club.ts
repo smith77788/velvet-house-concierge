@@ -43,6 +43,7 @@ import {
   type ClubManualOrder,
   type ManualPaymentMethod,
   takeDueReminders,
+  takeUnpaidOrders,
   type Reminder,
 } from "@/server/club";
 import { CITIES } from "@/lib/cities";
@@ -294,6 +295,23 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
           console.warn("[club] reminder not delivered:", (e as Error).message),
         );
       }
+      // A guest who asked for payment details and went quiet gets them once more.
+      for (const order of await takeUnpaidOrders()) {
+        const sent = await sendOrderToGuest(
+          api,
+          order,
+          "⏳ Ваша заявка на закрытый каталог ещё ждёт оплаты. Напоминаем сумму и реквизиты. " +
+            "Если есть вопрос или передумали, просто напишите сюда.\n\n",
+        );
+        if (sent) {
+          await logClubHistory(
+            { id: order.userId, username: order.username ?? undefined },
+            "club_bill",
+            `Напоминание об оплате: ${scopeLabel(order.scope)} · ${order.plan.label}, ${order.amount} (${orderCode(order.id)})`,
+            "бот",
+          );
+        }
+      }
     } catch (e) {
       console.error("[club] reminder sweep failed:", e);
     }
@@ -401,9 +419,13 @@ export async function manualOrderStartText(
 }
 
 /** Send the guest the amount, details and receipt hint; false if the bot can't reach them. */
-export async function sendOrderToGuest(api: Api, order: ClubManualOrder): Promise<boolean> {
+export async function sendOrderToGuest(
+  api: Api,
+  order: ClubManualOrder,
+  intro = "",
+): Promise<boolean> {
   try {
-    await sendToGuest(api, order.userId, manualOrderClientText(order, esc), {
+    await sendToGuest(api, order.userId, intro + manualOrderClientText(order, esc), {
       parse_mode: "HTML",
       reply_markup: (() => {
         const kb = new InlineKeyboard();
