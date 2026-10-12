@@ -60,7 +60,7 @@ Current branch status: the storage-agnostic multi-city availability contract and
 - [ ] Every publish/update decision has a source message and operator context available for audit.
 - [ ] Similar-but-not-exact candidates go to an explicit review state before publication once the similarity queue is delivered.
 
-Current implementation has source-post lookup, canonical exact-match lookup, preview, draft, and provenance/audit boundaries. Content fingerprints, fuzzy matching, persisted possible-duplicate queue, import dry-run, and generic merge/undo remain planned.
+Current implementation has source-post lookup, canonical exact-match lookup, persisted content fingerprints with a transaction lock, preview, draft, and provenance/audit boundaries. Fuzzy matching, a persisted possible-duplicate queue, import dry-run, and generic merge/undo remain planned.
 
 Rollback: keep the candidate in draft, hide an accidental publication, and use the owner-approved database recovery procedure. There is no safe one-click merge or last-import undo today.
 

@@ -6,6 +6,7 @@ const url = process.env.TEST_DATABASE_URL;
 describe.skipIf(!url)("profile import provenance and operator audit", () => {
   let db: typeof import("./db");
   let profileId: string;
+  let raceProfileId: string | undefined;
 
   beforeAll(async () => {
     process.env.DATABASE_URL = await freshDatabase(url!, "profile-import-audit");
@@ -40,6 +41,7 @@ describe.skipIf(!url)("profile import provenance and operator audit", () => {
 
   afterAll(async () => {
     if (profileId) await db.deleteProfile(profileId);
+    if (raceProfileId && raceProfileId !== profileId) await db.deleteProfile(raceProfileId);
     await db?.closeDb();
   });
 
@@ -82,5 +84,36 @@ describe.skipIf(!url)("profile import provenance and operator audit", () => {
       WHERE profile_id = ${profileId} ORDER BY id DESC LIMIT 1
     `;
     expect(events[0]).toMatchObject({ event: "updated", actor: "telegram:778" });
+  });
+
+  it("serializes equivalent imports from different source messages", async () => {
+    const base: import("./db").NewProfile = {
+      name: "Гонка",
+      age: 29,
+      city_slug: "dubai",
+      languages: ["Английский"],
+      interests: ["Искусство"],
+      short_intro: "Вечер в Дубае.",
+      bio: "Проверка конкурентного импорта",
+      height_cm: 170,
+      availability: "available",
+      travel_available: true,
+      featured: false,
+      status: "draft",
+    };
+    const [first, second] = await Promise.all([
+      db.insertProfileResult({ ...base, source_chat_id: -100, source_message_id: 51 }),
+      db.insertProfileResult({ ...base, source_chat_id: -100, source_message_id: 52 }),
+    ]);
+    raceProfileId = first.id;
+    expect(second.id).toBe(first.id);
+    expect([first.created, second.created].sort()).toEqual([false, true]);
+    const profile = await db.getProfileById(first.id);
+    expect(profile?.canonical_fingerprint).toBeTruthy();
+    const sql = db.sql();
+    const rows = await sql<{ count: number }[]>`
+      SELECT COUNT(*)::int AS count FROM profiles WHERE canonical_fingerprint = ${profile!.canonical_fingerprint}
+    `;
+    expect(rows[0]?.count).toBe(1);
   });
 });

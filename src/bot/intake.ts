@@ -13,7 +13,7 @@ import { CITIES, type Availability } from "@/lib/cities";
 import {
   dbAvailable,
   getSettings,
-  insertProfile,
+  insertProfileResult,
   updateProfile,
   addPhoto,
   deletePhotosOf,
@@ -604,7 +604,7 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     if (name) files.push(name);
   }
 
-  const wasExisting = !!d.existing || !!d.persistedId;
+  let wasExisting = !!d.existing || !!d.persistedId;
   let id: string;
   if (d.existing || d.persistedId) {
     id = d.existing?.id ?? d.persistedId!;
@@ -614,9 +614,18 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
       await deletePhotoFiles(old);
     }
   } else {
-    id = await insertProfile({
+    const result = await insertProfileResult({
       ...row,
     });
+    id = result.id;
+    if (!result.created) {
+      wasExisting = true;
+      await updateProfile(id, row);
+      if (files.length) {
+        const old = await deletePhotosOf(id);
+        await deletePhotoFiles(old);
+      }
+    }
     d.persistedId = id;
   }
   for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);

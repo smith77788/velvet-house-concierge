@@ -53,4 +53,4 @@ The complete release gate is also described in [`release-gate.md`](release-gate.
 
 ## Explicit product gaps
 
-The roadmap describes several future release signals that are not currently implemented: a similarity-based possible-duplicate queue, content fingerprints, import dry-run/export rollback, a full payment/availability/inbox control plane, and a health panel beyond `/healthz` and `/status`. Do not mark those checks complete based on the current admin UI.
+The roadmap describes several future release signals that are not currently implemented: a similarity-based possible-duplicate queue, import dry-run/export rollback, a full payment/availability/inbox control plane, and a health panel beyond `/healthz` and `/status`. Do not mark those checks complete based on the current admin UI.

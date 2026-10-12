@@ -465,18 +465,31 @@ export async function recordProfileAuditEvent(event: ProfileAuditEvent): Promise
   })}`;
 }
 
-export async function insertProfile(p: NewProfile): Promise<string> {
+export type InsertProfileResult = { id: string; created: boolean };
+
+/**
+ * Insert a profile exactly once for both its import event and canonical
+ * fingerprint. The fingerprint lock closes the race where two operators
+ * confirm equivalent previews created from different Telegram posts.
+ */
+export async function insertProfileResult(p: NewProfile): Promise<InsertProfileResult> {
   const s = sql();
   await ensureSchema();
   const locations = normalizeProfileLocations(p.locations, p.city_slug);
   const idempotencyKey = profileImportIdempotencyKey(p);
+  const fingerprint = canonicalProfileFingerprint(p);
   const [row] = await s.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`fingerprint:${fingerprint}`}, 0))`;
     if (idempotencyKey) {
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${idempotencyKey}, 0))`;
       const [existing] = await tx<{ id: string }[]>`
         SELECT id FROM profiles WHERE import_idempotency_key = ${idempotencyKey} LIMIT 1`;
-      if (existing) return [existing];
+      if (existing) return [{ id: existing.id, created: false }];
     }
+    const [duplicate] = await tx<{ id: string }[]>`
+      SELECT id FROM profiles WHERE canonical_fingerprint = ${fingerprint}
+      ORDER BY updated_at DESC, created_at ASC LIMIT 1`;
+    if (duplicate) return [{ id: duplicate.id, created: false }];
     const [created] = await tx<{ id: string }[]>`
       INSERT INTO profiles ${tx({
         name: p.name,
@@ -517,9 +530,14 @@ export async function insertProfile(p: NewProfile): Promise<string> {
       idempotency_key: idempotencyKey,
       payload: JSON.stringify(sourcePayload(p) ?? {}),
     })}`;
-    return [created];
+    return [{ id: created.id, created: true }];
   });
-  return row.id;
+  return row;
+}
+
+/** Backward-compatible insert API for callers that only need the profile id. */
+export async function insertProfile(p: NewProfile): Promise<string> {
+  return (await insertProfileResult(p)).id;
 }
 
 const EDITABLE = [
