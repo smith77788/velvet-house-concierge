@@ -180,6 +180,8 @@ function ChatThreadPage() {
     onSuccess: (r, _t, ctx) => {
       if (r.ok) {
         haptic.success();
+        // Saved, but no one could be notified in Telegram right now.
+        if (!r.delivered) toast.message(T.undelivered);
       } else {
         haptic.error();
         toast.error(r.error);

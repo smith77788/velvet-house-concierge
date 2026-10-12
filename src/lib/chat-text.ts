@@ -5,6 +5,8 @@ import type { LocaleCode } from "./site";
 
 export const CHAT_TEXT = {
   ru: {
+    undelivered:
+      "Сообщение сохранено в переписке, но уведомление в Telegram сейчас не дошло. Его увидят, открыв чат.",
     today: "Сегодня",
     yesterday: "Вчера",
     seen: "Прочитано",
@@ -46,6 +48,8 @@ export const CHAT_TEXT = {
     error: "Не удалось отправить. Попробуйте ещё раз.",
   },
   en: {
+    undelivered:
+      "The message is saved in the conversation, but the Telegram notification did not get through. It will be seen when the chat is opened.",
     today: "Today",
     yesterday: "Yesterday",
     seen: "Seen",
@@ -86,6 +90,8 @@ export const CHAT_TEXT = {
     error: "Could not send. Please try again.",
   },
   ar: {
+    undelivered:
+      "حُفظت الرسالة في المحادثة، لكن إشعار تيليجرام لم يصل الآن. ستُرى عند فتح المحادثة.",
     today: "اليوم",
     yesterday: "أمس",
     seen: "تمت القراءة",
