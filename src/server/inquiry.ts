@@ -228,22 +228,32 @@ async function sendMessage(chatId: number, text: string, replyMarkup?: unknown):
  * background so a request is never lost to a Telegram hiccup.
  */
 export async function notifyAdmins(text: string, replyMarkup?: unknown): Promise<number> {
+  return (await notifyAdminsQueued(text, replyMarkup)).sent;
+}
+
+/** Like notifyAdmins, also counting managers whose copy is queued for a retry. */
+export async function notifyAdminsQueued(
+  text: string,
+  replyMarkup?: unknown,
+): Promise<{ sent: number; queued: number }> {
   const ids = adminIds();
-  if (!process.env.BOT_TOKEN?.trim() || ids.length === 0) return 0;
+  if (!process.env.BOT_TOKEN?.trim() || ids.length === 0) return { sent: 0, queued: 0 };
   const results = await Promise.allSettled(
     ids.map((chatId) => sendMessage(chatId, text, replyMarkup)),
   );
+  let queued = 0;
   results.forEach((r, i) => {
     if (r.status === "fulfilled") return;
     const chatId = ids[i];
     console.error("[inquiry]", (r.reason as Error).message);
-    retryInBackground(
+    const scheduled = retryInBackground(
       () => sendMessage(chatId, text, replyMarkup),
       r.reason,
       (e) => reportError("notify-admin", e),
     );
+    if (scheduled) queued++;
   });
-  return results.filter((r) => r.status === "fulfilled").length;
+  return { sent: results.filter((r) => r.status === "fulfilled").length, queued };
 }
 
 // ---- messages to the guest ----
@@ -348,7 +358,14 @@ export async function changeLeadStatus(
   }
 }
 
-export type DeliveryResult = { ok: boolean; stored: boolean; notified: number; duplicate?: boolean };
+export type DeliveryResult = {
+  ok: boolean;
+  stored: boolean;
+  notified: number;
+  duplicate?: boolean;
+  /** Managers whose copy failed now but is queued for a background retry. */
+  queued?: number;
+};
 
 const recentIdempotency = new Map<string, number>();
 const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
@@ -488,6 +505,9 @@ export async function deliverInquiry(
       await recordLeadStatus(leadId, "new");
     } catch (e) {
       console.error("[inquiry] insertLead failed:", e instanceof Error ? e.message : "unknown error");
+      // Requests now live only in the Telegram card: managers must know the
+      // database is failing before the next guest's request is lost too.
+      reportError("insert-lead", e);
     }
     // Client base: attach the request to the guest's card (best effort).
     if (leadId) await linkNewLead(leadId, from?.id ? (from as TgProfile) : undefined);
@@ -498,7 +518,7 @@ export async function deliverInquiry(
     [await memberBadge(from?.id), await loyaltyBadge(from?.id)].filter(Boolean).join("\n") ||
     null;
   const card = formatInquiry(d, from, source);
-  const notified = await notifyAdmins(
+  const { sent: notified, queued } = await notifyAdminsQueued(
     badge ? `${badge}\n${card}` : card,
     leadId
       ? leadKeyboard(
@@ -508,15 +528,18 @@ export async function deliverInquiry(
         )
       : undefined,
   );
-  if (!stored && notified === 0) {
+  // A copy queued for a background retry will reach the managers: telling the
+  // guest "failed" would make them resend and the managers get duplicates.
+  const accepted = stored || notified > 0 || queued > 0;
+  if (!accepted) {
     console.error(
       "[inquiry] lead was NOT delivered: no DATABASE_URL/insert failed and no admin " +
         "notified (check BOT_TOKEN and ADMIN_IDS).",
     );
   }
-  if (d.idempotencyKey && (stored || notified > 0))
+  if (d.idempotencyKey && accepted)
     recentIdempotency.set(d.idempotencyKey, Date.now() + IDEMPOTENCY_TTL_MS);
-  return { ok: stored || notified > 0, stored, notified };
+  return { ok: accepted, stored, notified, ...(queued ? { queued } : {}) };
 }
 
 // ---- rate limiting (per process, fixed window) ----
