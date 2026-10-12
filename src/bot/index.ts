@@ -2,6 +2,9 @@
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
 import { registerClub, registerClubReceipts, sendClubOffer } from "./club";
+import { registerReviews } from "./reviews";
+import { registerLoyalty, sendBonus } from "./loyalty";
+import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
@@ -394,6 +397,20 @@ export function startBot(): void {
     });
     if (admin) await sendAdminMenu(ctx, menuOptions);
 
+    // Personal invitation link of another guest: t.me/<bot>?start=ref_<code>.
+    const ref = REF_RE.exec(String(ctx.match ?? ""));
+    if (ref && ctx.from && dbAvailable()) {
+      const outcome = await acceptReferral(ctx.from.id, ref[1]).catch((e) => {
+        console.error("[loyalty] referral failed:", e);
+        return null;
+      });
+      if (outcome === "linked") {
+        const locale = ctx.from.language_code?.startsWith("ru") ? "ru" : "en";
+        await ctx.reply(referralText("linked", locale));
+      }
+    }
+    if (ctx.match === "bonus") await sendBonus(ctx, WEBAPP_URL);
+
     // Shared profile link: t.me/<bot>?start=p_<profile id>.
     const shared = /^p_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
     if (shared && !WEBAPP_URL) {
@@ -559,6 +576,14 @@ export function startBot(): void {
     await ctx.reply(`✅ ${key} = ${esc(value)}`);
   });
 
+  // Loyalty status and personal invitation link: /bonus.
+  registerLoyalty(bot, { webAppUrl: WEBAPP_URL });
+
+  // Guest reviews after a closed request, and their moderation. First, so a
+  // reply to the review prompt is never mistaken for admin input (owners test
+  // the flow from their own account).
+  registerReviews(bot, { isAdmin });
+
   // Client ⇄ manager conversation through the bot (admin replies and guest
   // messages); before the menu so a reply to a relayed message is never taken
   // as menu input.
@@ -600,13 +625,18 @@ export function startBot(): void {
     await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[status]}` });
     const msg = ctx.callbackQuery.message;
     const base = (msg && "text" in msg ? msg.text : "") || "";
-    // Keep the original card (as plain text: Telegram returns it without
-    // formatting), replacing the trailing status line, if any.
-    const body = base.replace(/\n\nСтатус: .*$/s, "");
+    // Keep the original card, replacing only the trailing status line we added
+    // (the last line: a guest's comment may itself contain "Статус: …").
+    const body = base.replace(/\n\nСтатус: [^\n]*$/, "");
+    // Telegram returns the text without markup, so carry its formatting over
+    // as entities (offsets are unchanged: only the tail was cut).
+    const entities = (msg && "entities" in msg ? msg.entities : undefined)?.filter(
+      (e) => e.offset + e.length <= body.length,
+    );
     try {
       await ctx.editMessageText(
         `${body}\n\nСтатус: ${LEAD_STATUS_LABEL[status]} · ${who || "админ"}`,
-        { reply_markup: leadKeyboard(id, status, clientChatUrl(lead)) },
+        { entities, reply_markup: leadKeyboard(id, status, clientChatUrl(lead)) },
       );
     } catch (e) {
       // "message is not modified" and similar are harmless.
@@ -679,6 +709,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       { command: "start", description: `Открыть ${BRAND.name}` },
       { command: "help", description: "Что умеет бот" },
       { command: "premium", description: "Закрытый каталог" },
+      { command: "bonus", description: "Мой статус и приглашение для друга" },
       { command: "join", description: "Разместить анкету (модели и агентства)" },
       { command: "my", description: "Мои анкеты" },
       { command: "paysupport", description: "Поддержка по оплате" },
@@ -693,6 +724,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       .setMyCommands(
         [
           { command: "menu", description: "Админ-меню" },
+          { command: "inbox", description: "Входящие: кто ждёт ответа" },
           { command: "start", description: `Открыть ${BRAND.name}` },
           { command: "status", description: "Состояние бота" },
           { command: "help", description: "Справка по админке" },

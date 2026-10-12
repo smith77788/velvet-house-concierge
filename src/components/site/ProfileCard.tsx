@@ -222,7 +222,7 @@ export function ProfileCard({
               />
             )}
             {profile.name}
-            <span className="ms-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em]">
+            <span className="ms-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em] [unicode-bidi:isolate]">
               {profile.age}
             </span>
           </Heading>
@@ -232,6 +232,7 @@ export function ProfileCard({
           </p>
           {(large || list) && profile.shortIntro && (
             <p
+              dir="auto"
               className={`serif italic font-light text-ink-2 ${large ? "mt-2.5 text-[1.0625rem] leading-snug line-clamp-2" : "mt-2 text-[0.9375rem] leading-snug line-clamp-2 max-sm:hidden"}`}
             >
               {profile.shortIntro}

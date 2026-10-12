@@ -39,6 +39,7 @@ import { requestPrice } from "@/lib/inquiry.server";
 import { toast } from "sonner";
 import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from "@/lib/site";
 import { CRUMB, SEO_COPY } from "@/lib/locales/seo";
+import { Reviews } from "@/components/site/Reviews";
 import { photoSrc } from "@/lib/image";
 import {
   WRITTEN_IN_RUSSIAN,
@@ -235,8 +236,8 @@ function ProfileDetail() {
 
   const viewedName = profile?.name;
   useEffect(() => {
-    if (viewedName) trackActivity("profile_view", viewedName);
-  }, [id, viewedName]);
+    if (viewedName && viewedId) trackActivity("profile_view", { id: viewedId, name: viewedName });
+  }, [id, viewedId, viewedName]);
 
   const similar = useMemo(
     () => (profile ? similarProfiles(profiles, profile, 4) : []),
@@ -378,7 +379,7 @@ function ProfileDetail() {
                 )}
                 <h1 className="mt-4 display-lg text-ink">
                   {profile.name}
-                  <span className="ms-3 font-sans text-[1.125rem] md:text-xl font-normal tracking-normal text-ink-muted tabular-nums align-[0.35em]">
+                  <span className="ms-3 font-sans text-[1.125rem] md:text-xl font-normal tracking-normal text-ink-muted tabular-nums align-[0.35em] [unicode-bidi:isolate]">
                     {profile.age}
                   </span>
                 </h1>
@@ -600,6 +601,8 @@ function ProfileDetail() {
         </div>
       </section>
 
+      <Reviews profileId={profile.id} />
+
       {similar.length > 0 && (
         <section
           className={`pt-16 md:pt-24 border-t border-line ${showStickyCta ? "max-lg:pb-28" : ""}`}
@@ -633,7 +636,7 @@ function ProfileDetail() {
             <div className="min-w-0 flex-1">
               <div className="serif text-[1.25rem] text-ink leading-tight truncate">
                 {profile.name}
-                <span className="ms-2 font-sans text-[0.8125rem] text-ink-muted tabular-nums">
+                <span className="ms-2 font-sans text-[0.8125rem] text-ink-muted tabular-nums [unicode-bidi:isolate]">
                   {profile.age}
                 </span>
               </div>

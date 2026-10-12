@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
   Heart,
@@ -30,7 +30,10 @@ import { useMemberProfile } from "@/lib/useMemberProfile";
 import { removeSearch, saveSearch, useSavedSearches, type SavedSearch } from "@/lib/saved-searches";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
-import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
+
+// The mobile filter sheet (vaul + Radix) is fetched on demand, not with the page.
+const loadFilterSheet = () => import("@/components/site/FilterSheet");
+const FilterSheet = lazy(loadFilterSheet);
 
 /** Shareable catalogue state. Only the city lives in the URL (?city=moscow). */
 type CatalogSearch = { city?: string };
@@ -79,6 +82,14 @@ function ProfilesPage() {
   const [sortMode, setSortMode] = useState<"catalog" | "recommended">("catalog");
   const favorites = useFavorites();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // Mount the sheet only once it is wanted; phones prefetch its code when idle
+  // so the first tap opens it without waiting for the network.
+  const [sheetWanted, setSheetWanted] = useState(false);
+  useEffect(() => {
+    if (!window.matchMedia("(max-width: 767px)").matches) return;
+    const id = window.setTimeout(() => void loadFilterSheet().catch(() => {}), 1500);
+    return () => window.clearTimeout(id);
+  }, []);
   const [view, setView] = useViewPref<CardLayout>(VIEW_KEY, "grid", VIEW_IDS);
   const { searches: savedSearches } = useSavedSearches();
 
@@ -304,6 +315,7 @@ function ProfilesPage() {
             <button
               type="button"
               onClick={() => {
+                setSheetWanted(true);
                 setFiltersOpen(true);
                 haptic.tap();
               }}
@@ -557,24 +569,38 @@ function ProfilesPage() {
         </p>
       </section>
 
-      {/* Mobile filter sheet */}
-      <Drawer open={filtersOpen} onOpenChange={setFiltersOpen} shouldScaleBackground={false}>
-        <DrawerContent className="bg-paper border-line rounded-t-[14px] max-h-[88vh]">
-          <div className="px-5 pt-4 pb-2 flex items-center justify-between">
-            <DrawerTitle className="display-sm text-ink">{t("catalog.filters")}</DrawerTitle>
-            {activeFilters > 0 && (
+      {/* Mobile filter sheet: its code loads on first use (or when idle on phones). */}
+      {sheetWanted && (
+        <Suspense fallback={null}>
+          <FilterSheet
+            open={filtersOpen}
+            onOpenChange={setFiltersOpen}
+            title={t("catalog.filters")}
+            description={t("catalog.lede")}
+            headerAction={
+              activeFilters > 0 && (
+                <button
+                  type="button"
+                  onClick={reset}
+                  className="min-h-11 px-1 text-[0.875rem] text-ink-muted hover:text-ink"
+                >
+                  {t("catalog.resetAll")}
+                </button>
+              )
+            }
+            footer={
               <button
                 type="button"
-                onClick={reset}
-                className="min-h-11 px-1 text-[0.875rem] text-ink-muted hover:text-ink"
+                onClick={() => {
+                  haptic.tap();
+                  setFiltersOpen(false);
+                }}
+                className="btn-primary w-full"
               >
-                {t("catalog.resetAll")}
+                {t("catalog.show")} · {profiles.length}
               </button>
-            )}
-          </div>
-          <DrawerDescription className="sr-only">{t("catalog.lede")}</DrawerDescription>
-
-          <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3 space-y-8">
+            }
+          >
             <ChipGroup
               label={t("common.city")}
               value={city}
@@ -605,22 +631,9 @@ function ProfilesPage() {
                 className="w-5 h-5 accent-[var(--ink)]"
               />
             </label>
-          </div>
-
-          <div className="px-5 pt-3 sheet-safe border-t border-line">
-            <button
-              type="button"
-              onClick={() => {
-                haptic.tap();
-                setFiltersOpen(false);
-              }}
-              className="btn-primary w-full"
-            >
-              {t("catalog.show")} · {profiles.length}
-            </button>
-          </div>
-        </DrawerContent>
-      </Drawer>
+          </FilterSheet>
+        </Suspense>
+      )}
 
       <MoreLinks />
     </>

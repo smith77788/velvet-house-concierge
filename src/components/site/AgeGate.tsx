@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Wordmark } from "./Wordmark";
 import { m, AnimatePresence, useReducedMotion } from "framer-motion";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
 import { haptic, isTelegram, tg } from "@/lib/telegram";
 import { EASE } from "./Reveal";
@@ -31,13 +31,17 @@ function write(key: string, value: string) {
 export function AgeGate() {
   const { t } = useI18n();
   const reduce = useReducedMotion();
-  const [show, setShow] = useState(false);
+  // Unconfirmed visitors see the gate everywhere except the legal page it links
+  // to; leaving that page brings the gate back (it was a way around it).
+  const [pending, setPending] = useState(false);
+  const onLegal = useRouterState({ select: (s) => s.location.pathname === "/legal" });
+  const show = pending && !onLegal;
   const [cookie, setCookie] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const ageOk = !!read(AGE_KEY);
-    setShow(!ageOk);
+    setPending(!ageOk);
     if (ageOk && !read(COOKIE_KEY)) setCookie(true);
   }, []);
 
@@ -54,7 +58,7 @@ export function AgeGate() {
   const accept = () => {
     write(AGE_KEY, "1");
     haptic.success();
-    setShow(false);
+    setPending(false);
     if (!read(COOKIE_KEY)) window.setTimeout(() => setCookie(true), 900);
   };
 
@@ -130,10 +134,7 @@ export function AgeGate() {
               <div className="container-narrow pb-[calc(2rem+env(safe-area-inset-bottom))]">
                 <Link
                   to="/legal"
-                  onClick={() => {
-                    haptic.tap();
-                    setShow(false);
-                  }}
+                  onClick={() => haptic.tap()}
                   className="meta text-ink-muted hover:text-ink transition-colors"
                 >
                   {t("nav.legal")}

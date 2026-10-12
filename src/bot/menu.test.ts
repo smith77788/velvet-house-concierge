@@ -206,6 +206,14 @@ describe("admin menu", () => {
     expect(buttons(card)).toContain("✅ Сохранить");
   });
 
+  test("editing a hidden profile says that saving shows it on the site", async () => {
+    store.profiles[0].status = "draft";
+    await press(`m:pe:${P1}`);
+    const card = last("sendMessage").payload;
+    expect(buttons(card)).toContain("✅ Сохранить и показать");
+    expect(buttons(card)).not.toContain("✅ Сохранить");
+  });
+
   test("leads: open → take in work → close", async () => {
     await press("m:ll");
     expect(buttons(last("editMessageText").payload)[0]).toContain("🆕 Иван, Москва → Алина");

@@ -38,6 +38,7 @@ import { isTopNow } from "@/lib/profile-top";
 import { LISTING_PRODUCTS, publishBlocker } from "@/server/listings";
 import { PRODUCT_LABEL } from "@/server/listing-actions";
 import { AVAILABILITY_RU } from "@/lib/profile-format";
+import { LEVELS, perksKey } from "@/lib/loyalty-levels";
 
 // Button-driven admin menu: everything an admin does in the bot (profiles,
 // leads, contacts, status) is reachable by tapping, without typing commands.
@@ -64,6 +65,13 @@ const SETTING_GROUPS = {
     note:
       "Откуда бот принимает пересланные анкеты и куда публикует новые. " +
       "Для публикации добавьте бота администратором информационного канала.",
+  },
+  l: {
+    title: "Привилегии гостей",
+    note:
+      "Что получает гость каждого статуса. Статус растёт с выполненными запросами и " +
+      "рекомендациями друзей (/bonus в боте, страница «Привилегии» на сайте). " +
+      "Пусто — стандартный текст.",
   },
   p: {
     title: "Цены размещения анкет",
@@ -101,6 +109,16 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
     hint: "@username канала, куда публиковать новые анкеты; «-» — не публиковать",
     group: "o",
   },
+  ...Object.fromEntries(
+    LEVELS.map((l) => [
+      perksKey(l.id),
+      {
+        label: l.name,
+        hint: `привилегии статуса ${l.name} одной-двумя фразами (с ${l.min} выполненных запросов или рекомендаций); «-» — стандартный текст`,
+        group: "l" as const,
+      },
+    ]),
+  ),
   ...Object.fromEntries(
     LISTING_PRODUCTS.map((p) => [
       `listing_price_${p.id}`,
@@ -170,6 +188,8 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
     .text("❓ Как добавить анкету", "m:howto")
     .row()
     .text("🔒 Закрытый каталог: оплаты", "club:stats")
+    .row()
+    .text("🎖 Привилегии гостей", "m:st:l")
     .row()
     .text("💫 Размещение анкет", "ls:menu")
     .text("💲 Цены размещения", "m:st:p");
@@ -674,7 +694,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[m[1]]}` });
         return show(ctx, await leadScreen(m[2]), true);
       }
-      if ((m = action.match(/^st(?::([cbop]))?$/))) {
+      if ((m = action.match(/^st(?::([cbolp]))?$/))) {
         await ctx.answerCallbackQuery();
         return show(ctx, await settingsScreen((m[1] as SettingGroup) ?? "c"), true);
       }

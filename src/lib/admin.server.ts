@@ -33,10 +33,17 @@ import { deletePhotoFile, deletePhotoFiles } from "@/server/uploads";
 import { changeLeadStatus } from "@/server/inquiry";
 import { publishBlocker } from "@/server/listings";
 import { announceProfile } from "@/server/channel";
-import { signedUploadUrl } from "@/server/club";
-import { actorName } from "@/server/crm";
+import {
+  deleteReview,
+  listReviews,
+  setReviewStatus,
+  type DBReview,
+} from "@/server/reviews";
 import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
+import { PERKS_KEYS } from "@/lib/loyalty-levels";
+import { signedUploadUrl } from "@/server/club";
+import { actorName } from "@/server/crm";
 import { CITIES } from "@/lib/cities";
 
 export type AdminProfile = DBProfile & { photoCount: number; cover: string | null };
@@ -301,6 +308,38 @@ export const adminAnnounceProfile = createServerFn({ method: "POST" })
     return { ok: await announceProfile(data.id) };
   });
 
+// ---------- Guest reviews ----------
+
+export type AdminReview = DBReview;
+
+export const adminListReviews = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.parse(d))
+  .handler(async ({ data }): Promise<AdminReview[]> => {
+    requireAdmin(data.initData);
+    if (!dbAvailable()) return [];
+    return await listReviews();
+  });
+
+export const adminSetReviewStatus = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput
+      .extend({ id: ENTITY_ID, status: z.enum(["pending", "approved", "rejected"]) })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    await setReviewStatus(data.id, data.status);
+    return { ok: true as const };
+  });
+
+export const adminDeleteReview = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.extend({ id: ENTITY_ID }).parse(d))
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    await deleteReview(data.id);
+    return { ok: true as const };
+  });
+
 // ---------- Dashboard ----------
 
 export type AdminStats = {
@@ -493,4 +532,5 @@ export const SETTING_KEYS = [
   "club_price_crypto_city_month",
   "club_price_crypto_city_year",
   ...BRAND_KEYS, // brand name and taglines shown across the site
+  ...PERKS_KEYS, // perks of each guest status (Russian; other languages keep defaults)
 ] as const;

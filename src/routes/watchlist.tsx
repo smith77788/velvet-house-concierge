@@ -6,17 +6,50 @@ import { getMyAvailabilityWatches, cancelMyAvailabilityWatch } from "@/lib/watch
 import { waitForInitData } from "@/lib/telegram";
 import { useI18n } from "@/lib/i18n";
 import { formatDay } from "@/lib/calendar";
-import { BRAND } from "@/lib/site";
+import { BRAND, localeFromSearch, type LocaleCode } from "@/lib/site";
 
 export const Route = createFileRoute("/watchlist")({
-  head: () => ({
+  head: ({ match }) => ({
     meta: [
-      { title: `Watchlist — ${BRAND.name}` },
+      { title: `${LABELS[localeFromSearch(match.search)].title} — ${BRAND.name}` },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: WatchlistPage,
 });
+
+const LABELS = {
+  ru: {
+    eyebrow: "Приватное пространство",
+    title: "Мои наблюдения",
+    lede: "Сохранённые окна доступности остаются в вашем Telegram-профиле и видны консьержу только для обработки запроса.",
+    empty: "Пока нет активных наблюдений.",
+    any: "Любая ближайшая дата",
+    remove: "Отключить",
+    back: "Вернуться в каталог",
+    telegram: "Откройте приложение из Telegram, чтобы увидеть синхронизированные наблюдения.",
+  },
+  en: {
+    eyebrow: "Private space",
+    title: "My watches",
+    lede: "Saved availability windows stay with your Telegram profile and are visible to the concierge only to handle your request.",
+    empty: "No active watches yet.",
+    any: "Any upcoming date",
+    remove: "Remove",
+    back: "Back to catalogue",
+    telegram: "Open the app from Telegram to see your synchronised watches.",
+  },
+  ar: {
+    eyebrow: "مساحة خاصة",
+    title: "متابعاتي",
+    lede: "تبقى مواعيد التوفّر المحفوظة مرتبطة بملفك في Telegram، ولا يراها الكونسيرج إلا لمعالجة طلبك.",
+    empty: "لا توجد متابعات نشطة بعد.",
+    any: "أي موعد قريب",
+    remove: "إيقاف",
+    back: "العودة إلى الكتالوج",
+    telegram: "افتح التطبيق من Telegram لرؤية متابعاتك المتزامنة.",
+  },
+} satisfies Record<LocaleCode, unknown>;
 
 function WatchlistPage() {
   const { locale } = useI18n();
@@ -38,28 +71,7 @@ function WatchlistPage() {
     mutationFn: (id: string) => cancelMyAvailabilityWatch({ data: { initData, id } }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["availability-watches"] }),
   });
-  const labels =
-    locale === "ru"
-      ? {
-          eyebrow: "Приватное пространство",
-          title: "Мои наблюдения",
-          lede: "Сохранённые окна доступности остаются в вашем Telegram-профиле и видны консьержу только для обработки запроса.",
-          empty: "Пока нет активных наблюдений.",
-          any: "Любая ближайшая дата",
-          remove: "Отключить",
-          back: "Вернуться в каталог",
-          telegram: "Откройте приложение из Telegram, чтобы увидеть синхронизированные наблюдения.",
-        }
-      : {
-          eyebrow: "Private space",
-          title: "My watches",
-          lede: "Saved availability windows stay with your Telegram profile and are visible to the concierge only to handle your request.",
-          empty: "No active watches yet.",
-          any: "Any upcoming date",
-          remove: "Remove",
-          back: "Back to catalogue",
-          telegram: "Open the app from Telegram to see your synchronised watches.",
-        };
+  const labels = LABELS[locale];
   const watches = query.data?.ok ? query.data.watches : [];
 
   return (
