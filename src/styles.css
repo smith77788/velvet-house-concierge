@@ -3226,3 +3226,123 @@ textarea.inq-input {
     transform: scale(1.1);
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Page chrome (src/components/site/PageChrome.tsx)
+   --------------------------------------------------------------------------- */
+
+/* Gold hairline while a page loads. */
+.nav-progress {
+  position: fixed;
+  top: 0;
+  inset-inline: 0;
+  z-index: 60;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--brand) 30%, var(--brand-2));
+  box-shadow: 0 0 12px rgb(217 191 142 / 0.55);
+  transform: scaleX(0);
+  transform-origin: left;
+  opacity: 0;
+}
+[dir="rtl"] .nav-progress {
+  transform-origin: right;
+  background: linear-gradient(270deg, transparent, var(--brand) 30%, var(--brand-2));
+}
+.nav-progress[data-phase="loading"] {
+  opacity: 1;
+  transform: scaleX(0.82);
+  transition:
+    transform 6s cubic-bezier(0.08, 0.82, 0.17, 1),
+    opacity 0.2s ease;
+}
+.nav-progress[data-phase="done"] {
+  opacity: 0;
+  transform: scaleX(1);
+  transition:
+    transform 0.25s ease-out,
+    opacity 0.3s ease 0.2s;
+}
+
+/* Round "back to top" button with a reading-progress ring. */
+.back-to-top {
+  --progress: 0;
+  --lift: 0px;
+  position: fixed;
+  inset-inline-end: max(1rem, env(safe-area-inset-right));
+  bottom: max(calc(var(--lift) + 1rem), calc(var(--safe-bottom) + 1rem));
+  z-index: 39;
+  width: 3rem;
+  height: 3rem;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  color: var(--brand-2);
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow:
+    0 10px 28px rgb(0 0 0 / 0.45),
+    inset 0 1px 0 rgb(238 233 225 / 0.06);
+  opacity: 0;
+  transform: translateY(0.75rem) scale(0.9);
+  pointer-events: none;
+  transition:
+    opacity 0.35s var(--ease-editorial),
+    transform 0.45s var(--ease-editorial),
+    color 0.3s ease;
+}
+.back-to-top[data-visible] {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.back-to-top-meter {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.back-to-top-meter circle {
+  fill: none;
+  stroke-width: 1.5;
+}
+.back-to-top-track {
+  stroke: rgb(238 233 225 / 0.12);
+}
+.back-to-top-ring {
+  stroke: var(--brand);
+  stroke-linecap: round;
+  stroke-dasharray: 131.95;
+  stroke-dashoffset: calc(131.95 * (1 - var(--progress)));
+  transition: stroke-dashoffset 0.12s linear;
+}
+.back-to-top > .lucide {
+  width: 1.1rem;
+  height: 1.1rem;
+  transition: transform 0.35s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .back-to-top:hover {
+    color: var(--ink);
+  }
+  .back-to-top:hover > .lucide {
+    transform: translateY(-2px);
+  }
+}
+.back-to-top:active {
+  transform: scale(0.94);
+}
+@media (min-width: 1024px) {
+  .back-to-top {
+    inset-inline-end: 2rem;
+    bottom: max(calc(var(--lift) + 2rem), calc(var(--safe-bottom) + 2rem));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress,
+  .back-to-top,
+  .back-to-top-ring {
+    transition-duration: 0s !important;
+  }
+}

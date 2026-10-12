@@ -24,6 +24,7 @@ import {
   chatMessages,
   chatMessagesAfter,
   markChatRead,
+  chatReadId,
   recordChatReport,
   type AppChatRow,
   type ChatStatus,
@@ -31,7 +32,7 @@ import {
   clientAlias,
   closeChatReports,
   createChatInvite,
-  roleOf,
+  actorSide,
   unlinkChatResponder,
   getChat,
   getContacts,
@@ -291,6 +292,8 @@ export type AppChatView = {
   canShare: boolean;
   /** Why writing is impossible now (shown above the input), or null. */
   blocker: string | null;
+  /** Newest message the other side has opened in the app ("seen" marks). */
+  peerReadId: number;
 };
 
 export type AppChatMessage = {
@@ -315,7 +318,7 @@ export const appChatThread = createServerFn({ method: "POST" })
     if (!u) return { ok: false, reason: "signin" };
     if (!dbAvailable()) return { ok: false, reason: "missing" };
     const chat = await getChat(data.chatId);
-    const role = chat ? roleOf(chat, u.id) : null;
+    const role = chat ? actorSide(chat, u.id) : null;
     if (!chat || !role) return { ok: false, reason: "missing" };
     const msgs = data.after
       ? await chatMessagesAfter(chat.id, data.after)
@@ -332,6 +335,7 @@ export const appChatThread = createServerFn({ method: "POST" })
         contactsShared: !!chat.contacts_shared_at,
         canShare: role === "model" && !!(await getContacts(chat.profile_id)),
         blocker: await sendBlocker(chat, role),
+        peerReadId: await chatReadId(chat.id, role === "client" ? "model" : "client"),
       },
       messages: msgs.map((m) => ({
         id: m.id,
@@ -348,19 +352,21 @@ export const appChatSend = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     appAuth.extend({ chatId: ID, text: z.string().min(1).max(MAX_APP_TEXT) }).parse(d),
   )
-  .handler(async ({ data }): Promise<{ ok: true } | { ok: false; error: string }> => {
-    const u = appUser(data.initData);
-    if (!u || !dbAvailable()) return { ok: false, error: "Войдите через Telegram." };
-    if (!allowAppSend(`chat:${u.id}`))
-      return { ok: false, error: "Слишком много сообщений. Подождите минуту." };
-    const chat = await getChat(data.chatId);
-    const role = chat ? roleOf(chat, u.id) : null;
-    if (!chat || !role) return { ok: false, error: "Переписка не найдена." };
-    const r = await sendFromApp(chat, role, data.text);
-    if (!r.ok) return r;
-    await markChatRead(chat.id, role);
-    return { ok: true };
-  });
+  .handler(
+    async ({ data }): Promise<{ ok: true; delivered: boolean } | { ok: false; error: string }> => {
+      const u = appUser(data.initData);
+      if (!u || !dbAvailable()) return { ok: false, error: "Войдите через Telegram." };
+      if (!allowAppSend(`chat:${u.id}`))
+        return { ok: false, error: "Слишком много сообщений. Подождите минуту." };
+      const chat = await getChat(data.chatId);
+      const role = chat ? actorSide(chat, u.id) : null;
+      if (!chat || !role) return { ok: false, error: "Переписка не найдена." };
+      const r = await sendFromApp(chat, role, data.text);
+      if (!r.ok) return r;
+      await markChatRead(chat.id, role);
+      return { ok: true, delivered: r.delivered };
+    },
+  );
 
 export const appChatAction = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
@@ -372,7 +378,7 @@ export const appChatAction = createServerFn({ method: "POST" })
     const u = appUser(data.initData);
     if (!u || !dbAvailable()) return { ok: false, message: "Войдите через Telegram." };
     const chat = await getChat(data.chatId);
-    const role = chat ? roleOf(chat, u.id) : null;
+    const role = chat ? actorSide(chat, u.id) : null;
     if (!chat || !role) return { ok: false, message: "Переписка не найдена." };
     if (data.action === "report") {
       const fresh = await recordChatReport(chat.id, u.id, role);

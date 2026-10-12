@@ -10,7 +10,10 @@ import {
   NUDGE_AFTER_HOURS,
   acceptChatInvite,
   activeChat,
-  chatForReply,
+  actorSide,
+  relayForReply,
+  fallbackResponders,
+  TEAM,
   chatMessages,
   chatRetentionDays,
   chatTarget,
@@ -25,7 +28,6 @@ import {
   recordChatReport,
   rememberChatRelay,
   responders,
-  roleOf,
   setActive,
   setChatStatus,
   storeChatMessage,
@@ -38,6 +40,7 @@ import {
   modelKeyboard,
   peerTitle,
   relayHeader,
+  FALLBACK_NOTE,
   openChatFor,
   appChatUrl,
   OPEN_REFUSAL_TEXT,
@@ -66,7 +69,7 @@ type Side = "client" | "model";
 const MAX_TEXT = 4096;
 const SWEEP_MS = 15 * 60_000;
 
-const sideOf = (chat: ModelChat, userId: number): Side | null => roleOf(chat, userId);
+const sideOf = (chat: ModelChat, userId: number): Side | null => actorSide(chat, userId);
 
 const modelKb = (chat: ModelChat) => modelKeyboard(chat.id);
 const clientKb = clientKeyboard;
@@ -111,16 +114,16 @@ async function relay(ctx: any, chat: ModelChat, side: Side): Promise<void> {
   const targets = side === "client" ? responders(chat) : [chat.client_tg_id];
   const info = describeMessage(m);
   const firstForModel = side === "client" && !chat.last_model_at && chat.unanswered === 0;
-  const head = relayHeader(chat, side);
   let kb: InlineKb | undefined;
   if (side === "client") kb = modelKb(chat);
   else {
     const peerActive = await activeChat(chat.client_tg_id).catch(() => null);
     kb = clientKb(chat, peerActive?.id === chat.id);
   }
+  // A Reply to what we relay speaks for the other side of the conversation.
+  const answerAs: Side = side === "client" ? "model" : "client";
 
-  let ok = false;
-  for (const to of targets) {
+  const sendTo = async (to: number, head: string): Promise<boolean> => {
     try {
       const inline = m.text ? `${head}\n\n${esc(m.text)}` : "";
       if (m.text && inline.length <= MAX_TEXT) {
@@ -129,20 +132,28 @@ async function relay(ctx: any, chat: ModelChat, side: Side): Promise<void> {
           reply_markup: kb,
           link_preview_options: { is_disabled: true },
         });
-        await rememberChatRelay(to, sent.message_id, chat.id);
+        await rememberChatRelay(to, sent.message_id, chat.id, answerAs);
       } else {
         const h = await ctx.api.sendMessage(to, head, { parse_mode: "HTML", reply_markup: kb });
-        await rememberChatRelay(to, h.message_id, chat.id);
+        await rememberChatRelay(to, h.message_id, chat.id, answerAs);
         const copy = await ctx.api.copyMessage(to, ctx.chat.id, m.message_id, {
           protect_content: true,
         });
-        await rememberChatRelay(to, copy.message_id, chat.id);
+        await rememberChatRelay(to, copy.message_id, chat.id, answerAs);
       }
-      ok = true;
+      return true;
     } catch (e) {
       console.warn("[model-chat] delivery failed:", (e as Error).message);
+      return false;
     }
-  }
+  };
+
+  let ok = false;
+  for (const to of targets) if (await sendTo(to, relayHeader(chat, side, to))) ok = true;
+  // The model could not be reached in the bot: the agency answers for her.
+  if (!ok && side === "client" && chat.recipient_tg_id !== TEAM)
+    for (const to of fallbackResponders(chat))
+      if (await sendTo(to, `${relayHeader(chat, side, to)}${FALLBACK_NOTE}`)) ok = true;
   await storeChatMessage({
     chatId: chat.id,
     sender: side,
@@ -329,12 +340,30 @@ export function registerModelChat(bot: Bot, opts: Options): void {
       return next();
     try {
       let chat: ModelChat | null = null;
+      let side: Side | null = null;
       const replyTo = m.reply_to_message;
-      if (replyTo) chat = await chatForReply(ctx.chat.id, replyTo.message_id);
-      if (chat && !sideOf(chat, from.id)) chat = null;
-      if (!chat) chat = await activeChat(from.id);
-      if (!chat) return next();
-      const side = sideOf(chat, from.id)!;
+      if (replyTo) {
+        const r = await relayForReply(ctx.chat.id, replyTo.message_id);
+        // A Reply answers for the side the message was relayed to, when this
+        // person may speak for it (an admin checking their own agency profile
+        // answers as the profile, not as the client they also are).
+        const own = r ? sideOf(r.chat, from.id) : null;
+        const relayed =
+          r?.side === "model" && actorSide({ ...r.chat, client_tg_id: -1 }, from.id) === "model"
+            ? "model"
+            : r?.side === "client" && r.chat.client_tg_id === from.id
+              ? "client"
+              : null;
+        if (r && (relayed || own)) {
+          chat = r.chat;
+          side = relayed ?? own;
+        }
+      }
+      if (!chat) {
+        chat = await activeChat(from.id);
+        side = chat ? sideOf(chat, from.id) : null;
+      }
+      if (!chat || !side) return next();
       // A Reply to an older conversation makes it the active one.
       await setActive(from.id, chat.id);
       await relay(ctx, chat, side);

@@ -39,6 +39,12 @@ import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 // App identity comes from Telegram automatically; on the website the client
 // signs in with the Telegram Login Widget.
 
+const COMPARE_ME: Record<string, string> = {
+  ru: "Сравнить",
+  en: "Compare",
+  ar: "قارن",
+};
+
 export const Route = createFileRoute("/me")({
   head: ({ match }) => ({
     meta: [
@@ -668,6 +674,11 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
               </li>
             ))}
           </ul>
+        )}
+        {favProfiles.length >= 2 && (
+          <Link to="/compare" className="btn-secondary btn-compact mt-4">
+            {COMPARE_ME[locale] ?? COMPARE_ME.en}
+          </Link>
         )}
       </Block>
 

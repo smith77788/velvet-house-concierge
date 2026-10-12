@@ -411,11 +411,12 @@ function ProfileDetail() {
             </ol>
           </nav>
 
-          <div className="lg:grid lg:grid-cols-12 lg:gap-x-12 xl:gap-x-20 lg:items-start">
+          <div className="lg:flex lg:justify-center lg:gap-x-16 xl:gap-x-20 lg:items-start">
             {/* Gallery — full-bleed on phones. On desktop it stays in view while
-                the details scroll, so it is capped to fit the screen height
-                (4:5 photo + thumbnail row ≈ 6rem). */}
-            <div className="-mx-5 md:mx-0 lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] lg:max-w-[calc((100svh-var(--topbar-h)-9rem)*0.8)] animate-fade-in">
+                the details scroll, so it is sized to fit the screen height
+                (4:5 photo + thumbnail row ≈ 6rem) and the details sit right
+                beside it instead of across an empty gutter. */}
+            <div className="-mx-5 md:mx-0 lg:shrink-0 lg:w-[min(calc((100svh-var(--topbar-h)-9rem)*0.8),52%)] lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] animate-fade-in">
               <ProfileGallery
                 images={images}
                 name={profile.name}
@@ -430,7 +431,7 @@ function ProfileDetail() {
             </div>
 
             {/* Info */}
-            <div className="mt-8 lg:mt-0 lg:col-span-5">
+            <div className="mt-8 lg:mt-0 lg:flex-1 lg:min-w-0 lg:max-w-[34rem]">
               <div className="animate-fade-up">
                 <p className="meta text-ink-muted">
                   {countryName ? `${cityName} · ${countryName}` : cityName}
@@ -725,7 +726,10 @@ function ProfileDetail() {
 
       {/* Sticky mobile CTA (web only — Telegram shows its native MainButton) */}
       {showStickyCta && (
-        <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 surface-solid border-t border-line cta-safe animate-fade-in">
+        <div
+          data-bottom-bar
+          className="lg:hidden fixed inset-x-0 bottom-0 z-40 surface-solid border-t border-line cta-safe animate-fade-in"
+        >
           <div className="container-page pt-3 flex items-center gap-4">
             <div className="min-w-0 flex-1">
               <div className="serif text-[1.25rem] text-ink leading-tight truncate">
@@ -766,9 +770,9 @@ function ProfileSkeleton() {
         <div className="h-11 md:mb-6 flex items-center">
           <span className="h-2 w-40 skeleton-luxe" />
         </div>
-        <div className="lg:grid lg:grid-cols-12 lg:gap-x-12 xl:gap-x-20">
-          <div className="-mx-5 md:mx-0 lg:col-span-7 aspect-[4/5] skeleton-luxe" />
-          <div className="mt-8 lg:mt-0 lg:col-span-5 space-y-4">
+        <div className="lg:flex lg:justify-center lg:gap-x-16 xl:gap-x-20">
+          <div className="-mx-5 md:mx-0 lg:shrink-0 lg:w-[min(calc((100svh-var(--topbar-h)-9rem)*0.8),52%)] aspect-[4/5] skeleton-luxe" />
+          <div className="mt-8 lg:mt-0 lg:flex-1 lg:max-w-[34rem] space-y-4">
             <div className="h-2.5 w-28 skeleton-luxe" />
             <div className="h-12 w-2/3 skeleton-luxe" />
             <div className="h-3 w-1/2 skeleton-luxe" />

@@ -17,6 +17,7 @@ import {
   storeChatMessage,
   chatMessages,
   responders,
+  fallbackResponders,
   TEAM,
   type ChatMessage,
   type ModelChat,
@@ -77,9 +78,21 @@ export function peerTitle(chat: ModelChat, forSide: Side): string {
     : `${clientAlias(chat.id)} · анкета ${chat.profile_name}`;
 }
 
+/** Header line for the agency team when the model herself was not reachable. */
+export const FALLBACK_NOTE =
+  "\n<i>⚠️ Модель не получила это сообщение в боте (не запускала его или заблокировала). " +
+  "Ответьте за неё Reply на это сообщение: клиент получит ответ от имени анкеты.</i>";
+
+/** Header line for an admin who wrote to an agency profile from their own account. */
+export const SELF_NOTE =
+  "\n<i>Вы написали в анкету агентства со своего аккаунта, поэтому сообщение пришло вам. " +
+  "Ответьте Reply: ответ придёт вам как клиенту. Другие менеджеры с доступом к заявкам получают такие сообщения сами.</i>";
+
 /** The header of a relayed message, as the receiving side sees it. */
-export function relayHeader(chat: ModelChat, from: Side): string {
+export function relayHeader(chat: ModelChat, from: Side, to?: number): string {
   const firstForModel = from === "client" && !chat.last_model_at && chat.unanswered === 0;
+  if (from === "client" && to !== undefined && to === chat.client_tg_id)
+    return `💬 <b>${esc(peerTitle(chat, "model"))}</b>${SELF_NOTE}`;
   return (
     `💬 <b>${esc(peerTitle(chat, from === "client" ? "model" : "client"))}</b>` +
     (firstForModel
@@ -150,17 +163,26 @@ export async function sendFromApp(
   const blocker = await sendBlocker(chat, side);
   if (blocker) return { ok: false, error: blocker };
   let delivered = false;
-  for (const to of side === "client" ? responders(chat) : [chat.client_tg_id]) {
+  const sendTo = async (to: number, header: string) => {
     const sent = await tgCall("sendMessage", {
       chat_id: to,
-      text: `${relayHeader(chat, side)}\n\n${esc(t)}`,
+      text: `${header}\n\n${esc(t)}`,
       parse_mode: "HTML",
       link_preview_options: { is_disabled: true },
       reply_markup: side === "client" ? modelKeyboard(chat.id) : clientKeyboard(chat, false),
     });
-    if (sent?.message_id) {
-      delivered = true;
-      await rememberChatRelay(to, sent.message_id, chat.id);
+    if (!sent?.message_id) return false;
+    // A Reply to it speaks for the other side of the conversation.
+    await rememberChatRelay(to, sent.message_id, chat.id, side === "client" ? "model" : "client");
+    return true;
+  };
+  for (const to of side === "client" ? responders(chat) : [chat.client_tg_id]) {
+    if (await sendTo(to, relayHeader(chat, side, to))) delivered = true;
+  }
+  // The model could not be reached: the agency answers for her.
+  if (!delivered && side === "client" && chat.recipient_tg_id !== TEAM) {
+    for (const to of fallbackResponders(chat)) {
+      if (await sendTo(to, `${relayHeader(chat, side, to)}${FALLBACK_NOTE}`)) delivered = true;
     }
   }
   await storeChatMessage({

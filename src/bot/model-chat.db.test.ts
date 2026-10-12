@@ -20,6 +20,8 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
   let upd = 1;
   let msgId = 1;
   let profileId = "";
+  // Accounts that never started the bot (Telegram refuses to message them).
+  const unreachable = new Set<number>();
 
   const to = (chat: number) => calls.filter((c) => c.payload.chat_id === chat);
   const lastText = (chat: number) => String(to(chat).at(-1)?.payload.text ?? "");
@@ -132,6 +134,9 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
       } as never,
     });
     bot.api.config.use(async (_prev, method, payload) => {
+      const target = (payload as { chat_id?: number }).chat_id;
+      if (target !== undefined && unreachable.has(target))
+        return { ok: false, error_code: 403, description: "Forbidden: bot was blocked" } as never;
       const id = msgId++;
       calls.push({ method, payload: payload as Record<string, unknown>, id });
       const result =
@@ -369,6 +374,103 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
     expect((await chatsOf(GUEST))[0].recipient_tg_id).toBe(TEAM);
     await text(GUEST, "/stop");
     expect(await (await import("@/server/model-chat")).eraseClientChats(GUEST)).toBe(1);
+  });
+
+  it("an owner writing to a profile they placed gets it and answers as the profile", async () => {
+    const { insertProfile } = await import("@/server/db");
+    const { patchListing } = await import("@/server/listings");
+    const { openChatFor, sendFromApp } = await import("@/server/model-chat-delivery");
+    const { chatMessages, TEAM, eraseClientChats } = await import("@/server/model-chat");
+    const own = await insertProfile({
+      name: "Лана",
+      age: 23,
+      city_slug: "moscow",
+      languages: ["Русский"],
+      interests: [],
+      short_intro: "",
+      bio: "Анкета, которую владелец разместил сам.",
+      height_cm: null,
+      availability: "available",
+      travel_available: true,
+      featured: false,
+      status: "published",
+    });
+    await patchListing(own, { owner_tg_id: ADMIN, owner_kind: "agency", moderation: "approved" });
+    // Placed by an owner: the agency's profile, answered by the whole team.
+    const opened = await openChatFor({ id: ADMIN, name: "Owner" }, own);
+    if (!opened.ok) throw new Error(opened.reason);
+    expect(opened.chat.recipient_tg_id).toBe(TEAM);
+
+    // With another admin around, the other admin gets it.
+    expect(await sendFromApp(opened.chat, "client", "Проверка связи")).toEqual({
+      ok: true,
+      delivered: true,
+    });
+    expect(lastText(ADMIN2)).toMatch(/Проверка связи/);
+
+    // Alone in the team, the owner gets it themselves and a Reply answers as Лана.
+    process.env.ADMIN_IDS = `${ADMIN}`;
+    try {
+      expect(await sendFromApp(opened.chat, "client", "Есть кто?")).toEqual({
+        ok: true,
+        delivered: true,
+      });
+      const relayed = to(ADMIN).at(-1)!;
+      expect(String(relayed.payload.text)).toMatch(/Есть кто\?/);
+      expect(String(relayed.payload.text)).toMatch(/со своего аккаунта/);
+      await text(ADMIN, "Да, слушаю", relayed.id);
+      // The answer comes back to the owner's client side, under the profile name.
+      const answer = textsTo(ADMIN).filter(Boolean).at(-1);
+      expect(answer).toMatch(/Лана/);
+      expect(answer).toMatch(/Да, слушаю/);
+      expect((await chatMessages(opened.chat.id)).map((m) => m.sender)).toEqual([
+        "client",
+        "client",
+        "model",
+      ]);
+    } finally {
+      process.env.ADMIN_IDS = `${ADMIN},${ADMIN2}`;
+    }
+    await eraseClientChats(ADMIN);
+  });
+
+  it("a model who never started the bot: the team gets her messages and answers for her", async () => {
+    const SILENT = 3900;
+    const GUEST = 7100;
+    const { insertProfile } = await import("@/server/db");
+    const { patchListing, upsertPartner } = await import("@/server/listings");
+    const { chatMessages, chatsOf, eraseClientChats } = await import("@/server/model-chat");
+    const p = await insertProfile({
+      name: "Ника",
+      age: 26,
+      city_slug: "moscow",
+      languages: ["Русский"],
+      interests: [],
+      short_intro: "",
+      bio: "Модель, которая ещё не открыла бота.",
+      height_cm: null,
+      availability: "available",
+      travel_available: true,
+      featured: false,
+      status: "published",
+    });
+    await upsertPartner({ userId: SILENT, kind: "model", title: "Ника" });
+    await patchListing(p, { owner_tg_id: SILENT, owner_kind: "model", moderation: "approved" });
+    unreachable.add(SILENT);
+    await text(GUEST, `/start m_${p}`);
+    await text(GUEST, "Добрый вечер, Ника");
+    for (const a of [ADMIN, ADMIN2]) {
+      expect(lastText(a)).toMatch(/Добрый вечер, Ника/);
+      expect(lastText(a)).toMatch(/Модель не получила/);
+    }
+    expect(lastText(GUEST)).toMatch(/Сообщение передано/);
+    await text(ADMIN, "Здравствуйте! Ника на связи с 19:00", to(ADMIN).at(-1)!.id);
+    expect(lastText(GUEST)).toMatch(/Ника/);
+    expect(lastText(GUEST)).toMatch(/на связи с 19:00/);
+    const [c] = await chatsOf(GUEST);
+    expect((await chatMessages(c.id)).map((m) => m.sender)).toEqual(["client", "model"]);
+    unreachable.delete(SILENT);
+    await eraseClientChats(GUEST);
   });
 
   it("/forget erases the client's conversations", async () => {

@@ -9,6 +9,7 @@ const READY: LaunchFacts = {
   admins: 1,
   published: MIN_PUBLISHED,
   publishedNoPhoto: 0,
+  publishedNoPrice: 0,
   cities: 2,
   privateProfiles: 3,
   contacts: 1,
@@ -48,6 +49,12 @@ describe("launch checklist", () => {
     const text = launchText(items, esc);
     expect(text.indexOf("Без этого")).toBeLessThan(text.indexOf("Желательно"));
     expect(text).toContain("/setinline");
+  });
+
+  it("asks for price guides on public profiles", () => {
+    const item = evaluateLaunch({ ...READY, publishedNoPrice: 4 }).find((i) => i.id === "prices")!;
+    expect(item.ok).toBe(false);
+    expect(item.fix).toContain("4");
   });
 
   it("does not nag about inline mode when Telegram can't be asked", () => {

@@ -29,7 +29,7 @@ import { LanguageSwitcher } from "@/components/site/LanguageSwitcher";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { Reviews } from "@/components/site/Reviews";
 import { BrandLockup, BrandMark } from "@/components/site/BrandMark";
-import { photoSrc, photoSrcSet } from "@/lib/image";
+import { fadeIn, photoSrc, photoSrcSet } from "@/lib/image";
 import { useFavorites } from "@/lib/favorites";
 import {
   hasRecommendationSignals,
@@ -69,9 +69,10 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
               loading={index === 0 ? "eager" : "lazy"}
               fetchPriority={index === 0 ? "high" : "auto"}
               decoding="async"
-              sizes="156px"
+              sizes="(min-width: 1024px) 280px, (min-width: 640px) 33vw, 50vw"
               width={360}
               height={480}
+              {...fadeIn}
             />
           ) : (
             <PortraitPlaceholder name={profile.name} size="sm" />

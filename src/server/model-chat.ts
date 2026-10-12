@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { dbAvailable, sql } from "./db";
 import { ensureListingSchema } from "./listings";
-import { adminIds } from "./telegram-auth";
+import { adminIds, adminIdsWith, hasPerm } from "./telegram-auth";
 import {
   EMPTY_CONTACTS,
   hasContacts,
@@ -141,6 +141,8 @@ export function ensureModelChatSchema(): Promise<void> {
           PRIMARY KEY (tg_chat_id, tg_message_id)
         )
       `;
+      // Which side a Reply to this relayed message speaks for (null: by role).
+      await s`ALTER TABLE model_chat_relay ADD COLUMN IF NOT EXISTS side TEXT`;
       // The conversation a person's plain messages currently go to.
       await s`
         CREATE TABLE IF NOT EXISTS model_chat_active (
@@ -263,7 +265,37 @@ export const TEAM = 0;
 /** Telegram accounts that receive the client's messages. */
 export function responders(chat: Pick<ModelChat, "recipient_tg_id" | "client_tg_id">): number[] {
   if (chat.recipient_tg_id !== TEAM) return [chat.recipient_tg_id];
-  return adminIds().filter((id) => id !== chat.client_tg_id);
+  const team = chatTeam();
+  const others = team.filter((id) => id !== chat.client_tg_id);
+  // An admin writing to an agency profile from their own account (checking how
+  // it works) still gets the message: a Reply to it answers as the profile.
+  return others.length ? others : team;
+}
+
+/** Who answers clients for the agency: owners and managers who work the leads. */
+export function chatTeam(): number[] {
+  return adminIdsWith("leads");
+}
+
+/**
+ * The agency team, when the model herself could not be reached in the bot
+ * (never started it, or blocked it): her clients are not left unanswered.
+ */
+export function fallbackResponders(
+  chat: Pick<ModelChat, "recipient_tg_id" | "client_tg_id">,
+): number[] {
+  return chatTeam().filter((id) => id !== chat.client_tg_id && id !== chat.recipient_tg_id);
+}
+
+/**
+ * The side a person acts on: their own role, or the profile's side for the
+ * agency team, who may answer any conversation on the model's behalf.
+ */
+export function actorSide(
+  chat: Pick<ModelChat, "recipient_tg_id" | "client_tg_id">,
+  userId: number,
+): "client" | "model" | null {
+  return roleOf(chat, userId) ?? (hasPerm(userId, "leads") ? "model" : null);
 }
 
 /** The side a person is on in a conversation, or null when not a participant. */
@@ -327,12 +359,12 @@ export async function chatTarget(
       name: string;
       status: string;
       chat_enabled: boolean;
-      responder: string | null;
+      chat_tg_id: string | null;
+      owner_tg_id: string | null;
       blocked: boolean | null;
     }[]
   >`
-    SELECT p.id, p.name, p.status, p.chat_enabled,
-           COALESCE(p.chat_tg_id, p.owner_tg_id) AS responder, pa.blocked
+    SELECT p.id, p.name, p.status, p.chat_enabled, p.chat_tg_id, p.owner_tg_id, pa.blocked
     FROM profiles p LEFT JOIN partners pa ON pa.tg_user_id = p.owner_tg_id
     WHERE p.id = ${profileId}`;
   if (!row || row.status !== "published") return { ok: false, reason: "missing" };
@@ -342,10 +374,24 @@ export async function chatTarget(
     target: {
       profileId: row.id,
       name: row.name,
-      recipient: row.responder ? Number(row.responder) : TEAM,
+      recipient: chatResponderOf(row),
       published: true,
     },
   };
+}
+
+/**
+ * Who answers a profile's chat: the model's bound account, else the person
+ * who placed it, else the agency team. A profile placed by an owner or a
+ * manager is the agency's own, so the whole team gets its messages.
+ */
+export function chatResponderOf(p: {
+  chat_tg_id: string | number | null;
+  owner_tg_id: string | number | null;
+}): number {
+  if (p.chat_tg_id) return Number(p.chat_tg_id);
+  if (p.owner_tg_id && !adminIds().includes(Number(p.owner_tg_id))) return Number(p.owner_tg_id);
+  return TEAM;
 }
 
 /** A one-time link token that binds the model's Telegram account to a profile. */
@@ -374,10 +420,11 @@ export async function acceptChatInvite(
 /** Unlink the model's account; the chat goes back to the owner or the team. */
 export async function unlinkChatResponder(profileId: string): Promise<void> {
   await ensureModelChatSchema();
-  await sql()`UPDATE profiles SET chat_tg_id = NULL, chat_invite_token = NULL WHERE id = ${profileId}`;
-  await sql()`
-    UPDATE model_chats c SET recipient_tg_id = COALESCE(p.owner_tg_id, ${TEAM})
-    FROM profiles p WHERE p.id = c.profile_id AND c.profile_id = ${profileId}`;
+  const [p] = await sql()<{ owner_tg_id: string | null }[]>`
+    UPDATE profiles SET chat_tg_id = NULL, chat_invite_token = NULL WHERE id = ${profileId}
+    RETURNING owner_tg_id`;
+  const to = chatResponderOf({ chat_tg_id: null, owner_tg_id: p?.owner_tg_id ?? null });
+  await sql()`UPDATE model_chats SET recipient_tg_id = ${to} WHERE profile_id = ${profileId}`;
 }
 
 export async function chatResponder(
@@ -461,11 +508,28 @@ export async function rememberChatRelay(
   tgChatId: number,
   tgMessageId: number,
   chatId: string,
+  /** The side the receiver answers for: "model" under a client's message. */
+  side: "client" | "model" | null = null,
 ): Promise<void> {
   await ensureModelChatSchema();
   await sql()`
-    INSERT INTO model_chat_relay (tg_chat_id, tg_message_id, chat_id)
-    VALUES (${tgChatId}, ${tgMessageId}, ${chatId}) ON CONFLICT DO NOTHING`;
+    INSERT INTO model_chat_relay (tg_chat_id, tg_message_id, chat_id, side)
+    VALUES (${tgChatId}, ${tgMessageId}, ${chatId}, ${side}) ON CONFLICT DO NOTHING`;
+}
+
+/** The conversation a Reply belongs to and the side it was relayed for. */
+export async function relayForReply(
+  tgChatId: number,
+  tgMessageId: number,
+): Promise<{ chat: ModelChat; side: "client" | "model" | null } | null> {
+  await ensureModelChatSchema();
+  const [row] = await sql()<{ chat_id: string; side: string | null }[]>`
+    SELECT chat_id, side FROM model_chat_relay
+    WHERE tg_chat_id = ${tgChatId} AND tg_message_id = ${tgMessageId}`;
+  if (!row) return null;
+  const chat = await getChat(row.chat_id);
+  if (!chat) return null;
+  return { chat, side: row.side === "client" || row.side === "model" ? row.side : null };
 }
 
 export async function chatForReply(
@@ -611,6 +675,15 @@ export async function markChatRead(chatId: string, side: "client" | "model"): Pr
     await sql()`UPDATE model_chats SET client_read_id = GREATEST(client_read_id, ${last}) WHERE id = ${chatId}`;
   else
     await sql()`UPDATE model_chats SET model_read_id = GREATEST(model_read_id, ${last}) WHERE id = ${chatId}`;
+}
+
+/** The newest message this side has seen in the app (0 if never opened there). */
+export async function chatReadId(chatId: string, side: "client" | "model"): Promise<number> {
+  await ensureModelChatSchema();
+  const [r] = await sql()<{ id: string }[]>`
+    SELECT ${side === "client" ? sql()`client_read_id` : sql()`model_read_id`} AS id
+    FROM model_chats WHERE id = ${chatId}`;
+  return Number(r?.id ?? 0);
 }
 
 /** Messages newer than `afterId` (the app polls with the last id it has). */
