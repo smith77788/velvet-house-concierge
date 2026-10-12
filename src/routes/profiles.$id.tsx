@@ -347,7 +347,9 @@ function ProfileDetail() {
 
   return (
     <>
-      <section className={`pt-2 md:pt-6 pb-16 md:pb-24 ${showStickyCta ? "max-lg:pb-32" : ""}`}>
+      <section
+        className={`pt-2 md:pt-6 pb-12 md:pb-24 ${showStickyCta && similar.length === 0 ? "max-lg:pb-32" : ""}`}
+      >
         <div className="container-page">
           {/* Breadcrumbs — also the web back-navigation outside Telegram */}
           <nav aria-label={t("profile.breadcrumbs")} className="mb-2 md:mb-6">
@@ -662,7 +664,7 @@ function ProfileDetail() {
 
       {similar.length > 0 && (
         <section
-          className={`pt-16 md:pt-24 border-t border-line ${showStickyCta ? "max-lg:pb-28" : ""}`}
+          className={`pt-12 md:pt-24 border-t border-line ${showStickyCta ? "max-lg:pb-28" : ""}`}
           aria-labelledby="similar-title"
         >
           <div className="container-page">

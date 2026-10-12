@@ -859,6 +859,7 @@
   color: var(--paper);
   font: 0.5625rem var(--font-sans);
   letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 .mini-profile-copy {
   padding: 0.58rem 0.2rem 0;
@@ -3077,4 +3078,8 @@ textarea.inq-input {
   .placeholder-caption {
     display: none;
   }
+}
+/* Portraits: crop toward the face and shoulders, never the middle of the frame. */
+.mini-profile-image img {
+  object-position: 50% 28%;
 }

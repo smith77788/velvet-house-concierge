@@ -123,7 +123,7 @@ export function ProfileGallery({
                 draggable={false}
                 width={800}
                 height={1000}
-                className="absolute inset-0 w-full h-full object-cover select-none"
+                className="absolute inset-0 w-full h-full object-cover object-[50%_28%] select-none"
               />
             </div>
           ))}
@@ -219,7 +219,7 @@ export function ProfileGallery({
                 alt=""
                 loading="lazy"
                 decoding="async"
-                className="absolute inset-0 w-full h-full object-cover"
+                className="absolute inset-0 w-full h-full object-cover object-[50%_28%]"
               />
             </button>
           ))}
