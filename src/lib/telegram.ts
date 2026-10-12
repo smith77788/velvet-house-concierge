@@ -322,15 +322,21 @@ export const haptic = {
   },
 };
 
-// A full-screen overlay (the 18+ gate) hides the native MainButton: it lives
-// outside the DOM, so `inert` on the page cannot stop it, and a first-time
-// guest opening a shared profile must not send a request past the gate.
+// A full-screen overlay (the 18+ gate, the privacy cover) hides the native
+// MainButton: it lives outside the DOM, so `inert` on the page cannot stop it,
+// and a first-time guest opening a shared profile must not send a request past
+// the gate. Each overlay blocks under its own reason, so one closing does not
+// bring the button back over another.
+const mainButtonBlocks = new Set<string>();
 let mainButtonBlocked = false;
 const mainButtonBlockListeners = new Set<() => void>();
 
-export function setMainButtonBlocked(blocked: boolean) {
-  if (blocked === mainButtonBlocked) return;
-  mainButtonBlocked = blocked;
+export function setMainButtonBlocked(blocked: boolean, reason = "gate") {
+  if (blocked) mainButtonBlocks.add(reason);
+  else mainButtonBlocks.delete(reason);
+  const next = mainButtonBlocks.size > 0;
+  if (next === mainButtonBlocked) return;
+  mainButtonBlocked = next;
   for (const listener of mainButtonBlockListeners) listener();
 }
 
