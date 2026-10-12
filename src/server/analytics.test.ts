@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_ANALYTICS, EVENT_KINDS } from "./analytics";
+import { assertPrivacySafeEvent, EMPTY_ANALYTICS, EVENT_KINDS } from "./analytics";
 
 describe("analytics contract", () => {
   it("keeps catalogue metrics unavailable until paid tables exist", () => {
@@ -34,5 +34,24 @@ describe("analytics contract", () => {
       payment_approved: 0,
       catalogue_view: 0,
     });
+  });
+
+  it("rejects sensitive dimensions at the event writer boundary", () => {
+    expect(() =>
+      assertPrivacySafeEvent({
+        kind: "paywall_view",
+        visit: "analytics01",
+        citySlug: "123456789",
+        source: "web",
+      }),
+    ).toThrow("UNSAFE_ANALYTICS_CITY");
+    expect(() =>
+      assertPrivacySafeEvent({
+        kind: "paywall_view",
+        visit: "analytics01",
+        profileId: "Jane Doe",
+        source: "web",
+      }),
+    ).toThrow("UNSAFE_ANALYTICS_PROFILE");
   });
 });

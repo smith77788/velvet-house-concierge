@@ -39,6 +39,23 @@ export type TrackedEvent = {
   source: "web" | "tg";
 };
 
+const SAFE_VISIT_ID = /^[a-z0-9]{8,32}$/;
+const SAFE_PROFILE_ID = /^(?:[0-9a-f]{8}-[0-9a-f-]{27,36}|p[0-9a-z_-]{1,31})$/i;
+const SAFE_CITY_SLUG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+/** Runtime privacy boundary for every event writer, including internal callers. */
+export function assertPrivacySafeEvent(e: TrackedEvent): void {
+  if (!EVENT_KINDS.includes(e.kind)) throw new Error("UNSAFE_ANALYTICS_EVENT_KIND");
+  if (!SAFE_VISIT_ID.test(e.visit)) throw new Error("UNSAFE_ANALYTICS_VISIT");
+  if (e.profileId != null && !SAFE_PROFILE_ID.test(e.profileId)) {
+    throw new Error("UNSAFE_ANALYTICS_PROFILE");
+  }
+  if (e.citySlug != null && !SAFE_CITY_SLUG.test(e.citySlug)) {
+    throw new Error("UNSAFE_ANALYTICS_CITY");
+  }
+  if (e.source !== "web" && e.source !== "tg") throw new Error("UNSAFE_ANALYTICS_SOURCE");
+}
+
 export const EMPTY_FUNNEL: FunnelMetrics = {
   paywall_view: 0,
   access_request: 0,
@@ -84,6 +101,7 @@ export function ensureAnalyticsSchema(): Promise<void> {
 }
 
 export async function recordEvent(e: TrackedEvent): Promise<void> {
+  assertPrivacySafeEvent(e);
   if (!dbAvailable()) return;
   await ensureAnalyticsSchema();
   await sql()`
