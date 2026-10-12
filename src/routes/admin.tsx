@@ -415,7 +415,7 @@ function AccessDenied({
         {busy ? "Проверка…" : "Повторить"}
       </button>
       {code && (
-        <div className="mt-4 text-[10px] uppercase tracking-[0.25em] text-ivory/30">
+        <div className="mt-4 text-[10px] uppercase tracking-[0.25em] text-ivory/60">
           Код: {code}
         </div>
       )}
@@ -626,7 +626,7 @@ function ProfilesAdmin() {
                         patch.mutate({ id: p.id, patch: { availability: o.value } });
                       }}
                       className={`py-1.5 text-[10px] uppercase tracking-[0.08em] inline-flex items-center justify-center gap-1.5 transition-colors ${
-                        on ? "bg-gold/10 text-ivory" : "text-ivory/45"
+                        on ? "bg-gold/10 text-ivory" : "text-ivory/60"
                       }`}
                     >
                       <span className={`w-1.5 h-1.5 rounded-full ${o.dot}`} aria-hidden="true" />
@@ -1060,7 +1060,7 @@ function CalendarManager({ profileId }: { profileId: string }) {
           busy: "занята",
         }}
       />
-      <p className="text-[10px] text-ivory/40 leading-relaxed">
+      <p className="text-[10px] text-ivory/60 leading-relaxed">
         Нажмите на день, чтобы отметить его занятым (золотой), повторное нажатие освобождает. Гости
         видят только «свободна» или «занята», без подробностей. Прошедшие дни удаляются
         автоматически.
@@ -1133,7 +1133,7 @@ function PhotoManager({ profileId }: { profileId: string }) {
                   </span>
                 )}
               </div>
-              <div className="flex-1 min-w-0 text-[11px] text-ivory/40 truncate">{ph.url}</div>
+              <div className="flex-1 min-w-0 text-[11px] text-ivory/60 truncate">{ph.url}</div>
               <IconBtn
                 title="Выше"
                 disabled={i === 0 || reorder.isPending}
@@ -1184,7 +1184,7 @@ function PhotoManager({ profileId }: { profileId: string }) {
           <ImagePlus className="w-4 h-4" />
         </button>
       </div>
-      <p className="text-[10px] text-ivory/40">
+      <p className="text-[10px] text-ivory/60">
         Фото по ссылке (только https://). Загрузка файлов с телефона — пересылкой поста боту.
       </p>
     </div>
@@ -1194,7 +1194,7 @@ function PhotoManager({ profileId }: { profileId: string }) {
 const LEAD_STATUS: { value: LeadStatus; label: string; cls: string }[] = [
   { value: "new", label: "Новая", cls: "text-gold" },
   { value: "in_progress", label: "В работе", cls: "text-sky-400" },
-  { value: "closed", label: "Закрыта", cls: "text-ivory/40" },
+  { value: "closed", label: "Закрыта", cls: "text-ivory/60" },
 ];
 
 const REVIEW_STATUS: Record<string, { label: string; cls: string }> = {

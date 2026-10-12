@@ -259,7 +259,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
       </div>
 
       <div className="relative">
-        <Search className="w-4 h-4 text-ivory/40 absolute left-3 top-1/2 -translate-y-1/2" />
+        <Search className="w-4 h-4 text-ivory/60 absolute left-3 top-1/2 -translate-y-1/2" />
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -694,7 +694,7 @@ function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
           <Download className="w-3.5 h-3.5" /> Скачать
         </button>
       </div>
-      <div className="text-[11px] text-ivory/45">
+      <div className="text-[11px] text-ivory/60">
         В приложении Telegram надёжнее «В чат с ботом»: файл придёт документом. «Скачать» работает
         на компьютере и в браузере.
       </div>
@@ -851,14 +851,14 @@ function AuditPanel({ retentionDays }: { retentionDays: number }) {
           <div className="space-y-1 max-h-64 overflow-y-auto">
             {log.data.map((a) => (
               <div key={a.id} className="text-[11px] text-ivory/65">
-                <span className="text-ivory/40">{when(a.created_at)}</span> · {a.actor} ·{" "}
+                <span className="text-ivory/60">{when(a.created_at)}</span> · {a.actor} ·{" "}
                 <span className="text-ivory/85">{AUDIT_LABEL[a.action] ?? a.action}</span>
                 {a.details ? ` · ${a.details}` : ""}
               </div>
             ))}
           </div>
         ) : (
-          <div className="text-[11px] text-ivory/45">Записей пока нет.</div>
+          <div className="text-[11px] text-ivory/60">Записей пока нет.</div>
         )}
       </div>
     </div>
@@ -1304,10 +1304,10 @@ function Tasks({ card, onChanged }: { card: ClientCard; onChanged: () => void })
               {t.done_at && <Check className="w-3 h-3" />}
             </button>
             <div
-              className={`flex-1 min-w-0 ${t.done_at ? "line-through text-ivory/40" : "text-ivory"}`}
+              className={`flex-1 min-w-0 ${t.done_at ? "line-through text-ivory/60" : "text-ivory"}`}
             >
               <div className="break-words">{t.text}</div>
-              <div className={`text-[10.5px] ${overdue ? "text-rose-400" : "text-ivory/45"}`}>
+              <div className={`text-[10.5px] ${overdue ? "text-rose-400" : "text-ivory/60"}`}>
                 {when(t.due_at)} · {t.author}
               </div>
             </div>
@@ -1315,7 +1315,7 @@ function Tasks({ card, onChanged }: { card: ClientCard; onChanged: () => void })
               onClick={() => {
                 if (confirm("Удалить задачу?")) del.mutate(t.id);
               }}
-              className="text-ivory/30 p-0.5"
+              className="text-ivory/60 p-0.5"
               aria-label="Удалить задачу"
             >
               <X className="w-3.5 h-3.5" />
@@ -1360,7 +1360,7 @@ function Tasks({ card, onChanged }: { card: ClientCard; onChanged: () => void })
           Добавить
         </button>
       </div>
-      <div className="text-[10.5px] text-ivory/40">
+      <div className="text-[10.5px] text-ivory/60">
         В назначенное время бот напомнит вам в Telegram.
       </div>
     </div>
@@ -1386,7 +1386,7 @@ function Duplicates({ card, onChanged }: { card: ClientCard; onChanged: () => vo
         <div key={d.id} className="flex items-center justify-between gap-2 text-[12.5px]">
           <div className="min-w-0">
             <div className="text-ivory truncate">{d.display_name || "Без имени"}</div>
-            <div className="text-[10.5px] text-ivory/45">
+            <div className="text-[10.5px] text-ivory/60">
               {d.reason} · активность {ago(d.last_seen_at)}
             </div>
           </div>
@@ -1492,7 +1492,7 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
 
   return (
     <div className="space-y-3">
-      <div className="text-[11px] text-ivory/45">
+      <div className="text-[11px] text-ivory/60">
         Переписка идёт через бота и хранится здесь целиком, даже если чат в Telegram очищен. В боте
         можно отвечать, нажав «Ответить» на сообщении клиента.
       </div>
@@ -1512,7 +1512,7 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
             >
               {m.media && <div className="text-[11px] text-ivory/50 mb-0.5">[{m.media}]</div>}
               {m.text && <div className="text-ivory">{m.text}</div>}
-              <div className="text-[10px] text-ivory/40 mt-1 text-right">
+              <div className="text-[10px] text-ivory/60 mt-1 text-right">
                 {m.direction === "out" ? `${m.author ?? "менеджер"} · ` : ""}
                 {when(m.created_at)}
                 {!m.delivered && <span className="text-rose-400"> · не доставлено</span>}
@@ -1583,7 +1583,7 @@ function Leads({ card, onChanged }: { card: ClientCard; onChanged: () => void })
             <span className="text-ivory">
               {l.profile_name ? `Анкета: ${l.profile_name}` : "Без анкеты"}
             </span>
-            <span className="text-ivory/45">{when(l.created_at)}</span>
+            <span className="text-ivory/60">{when(l.created_at)}</span>
           </div>
           <div className="text-[12px] text-ivory/70">
             {[l.name, l.city, l.date && `дата ${l.date}`, l.duration, l.language]
@@ -1663,7 +1663,7 @@ function Timeline({ card }: { card: ClientCard }) {
           <span className="w-5 text-center shrink-0">{it.icon}</span>
           <div className="min-w-0">
             <div className="text-[12.5px] text-ivory break-words">{it.text}</div>
-            <div className="text-[10.5px] text-ivory/40">
+            <div className="text-[10.5px] text-ivory/60">
               {when(it.at)}
               {it.who ? ` · ${it.who}` : ""}
             </div>
@@ -1714,7 +1714,7 @@ function Notes({ card, onChanged }: { card: ClientCard; onChanged: () => void })
         <div key={n.id} className="p-3 bg-card gold-border">
           <div className="text-[13px] text-ivory whitespace-pre-wrap break-words">{n.text}</div>
           <div className="flex justify-between items-center mt-1.5">
-            <span className="text-[10.5px] text-ivory/40">
+            <span className="text-[10.5px] text-ivory/60">
               {when(n.created_at)} · {n.author}
             </span>
             <button

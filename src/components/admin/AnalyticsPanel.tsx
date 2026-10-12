@@ -109,7 +109,7 @@ function Report({ a }: { a: Analytics }) {
                 <span className="tabular-nums text-ivory">
                   {nf.format(f.value)}
                   {i > 0 && (
-                    <span className="ms-2 text-ivory/45">{pct(f.value, funnel[i - 1].value)}</span>
+                    <span className="ms-2 text-ivory/60">{pct(f.value, funnel[i - 1].value)}</span>
                   )}
                 </span>
               </div>
@@ -122,7 +122,7 @@ function Report({ a }: { a: Analytics }) {
             </li>
           ))}
         </ol>
-        <p className="mt-3 text-[11px] text-ivory/45">
+        <p className="mt-3 text-[11px] text-ivory/60">
           Процент справа: какая доля дошла с предыдущего шага.
         </p>
       </Section>
@@ -141,7 +141,7 @@ function Report({ a }: { a: Analytics }) {
         ) : (
           <table className="w-full text-[12.5px]">
             <thead>
-              <tr className="text-[10px] uppercase tracking-[0.14em] text-ivory/45">
+              <tr className="text-[10px] uppercase tracking-[0.14em] text-ivory/60">
                 <th className="text-start font-normal pb-2">Анкета</th>
                 <th className="text-end font-normal pb-2">Просм.</th>
                 <th className="text-end font-normal pb-2">Цена</th>
@@ -200,7 +200,7 @@ function Report({ a }: { a: Analytics }) {
             {minutesLabel(a.response.medianMinutes)}
           </dd>
         </dl>
-        <p className="mt-3 text-[11px] text-ivory/45">
+        <p className="mt-3 text-[11px] text-ivory/60">
           Время от заявки до первой смены статуса. Считается для заявок с момента обновления.
         </p>
       </Section>
@@ -242,7 +242,7 @@ function Report({ a }: { a: Analytics }) {
         </dl>
       </Section>
 
-      <p className="text-[11px] text-ivory/40 leading-relaxed">
+      <p className="text-[11px] text-ivory/60 leading-relaxed">
         Статистика анонимна: не хранятся IP-адреса, имена и Telegram ID посетителей. Посещение
         определяется случайным номером, который живёт в браузере до закрытия вкладки.
       </p>
@@ -260,7 +260,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function Empty() {
-  return <p className="text-[12.5px] text-ivory/45">Пока нет данных.</p>;
+  return <p className="text-[12.5px] text-ivory/60">Пока нет данных.</p>;
 }
 
 const shortDay = (iso: string) => {
@@ -316,7 +316,7 @@ function DayBars({
         })}
       </div>
       {rows.length > 0 && (
-        <div className="flex justify-between mt-1.5 text-[10px] text-ivory/40 tabular-nums">
+        <div className="flex justify-between mt-1.5 text-[10px] text-ivory/60 tabular-nums">
           <span>{shortDay(rows[0].day)}</span>
           <span>{shortDay(rows[rows.length - 1].day)}</span>
         </div>
