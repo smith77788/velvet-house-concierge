@@ -16,6 +16,7 @@ import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
 import {
+  confirmAction,
   getInitData,
   haptic,
   isTelegram,
@@ -844,7 +845,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
           className="btn-secondary btn-compact text-[var(--destructive)]"
           disabled={erase.isPending}
           onClick={() => {
-            if (confirm(T.eraseConfirm)) erase.mutate();
+            void confirmAction(T.eraseConfirm).then((ok) => ok && erase.mutate());
           }}
         >
           <Trash2 className="w-4 h-4" /> {T.erase}

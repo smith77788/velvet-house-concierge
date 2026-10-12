@@ -71,11 +71,17 @@ export type TelegramWebApp = {
   setBackgroundColor: (c: string) => void;
   /** Bot API 7.10+: colour of the bottom bar that holds Main/SecondaryButton. */
   setBottomBarColor?: (c: string) => void;
+  /** Bot API 6.2+: native confirm popup; the callback gets true on "OK". */
+  showConfirm?: (message: string, cb?: (ok: boolean) => void) => void;
   enableClosingConfirmation?: () => void;
   disableClosingConfirmation?: () => void;
   CloudStorage?: {
     getItem: (key: string, cb: (err: unknown, value?: string) => void) => void;
     setItem: (key: string, value: string, cb?: (err: unknown, ok?: boolean) => void) => void;
+    getItems?: (
+      keys: string[],
+      cb: (err: unknown, values?: Record<string, string>) => void,
+    ) => void;
   };
   isVersionAtLeast?: (v: string) => boolean;
   onEvent: (e: string, cb: () => void) => void;
@@ -148,8 +154,7 @@ export function waitForInitData(timeoutMs = 3000, stepMs = 100): Promise<string>
   // Do not make public pages wait several seconds for a Telegram SDK that is
   // not present; only a real Telegram WebApp may be initialized lazily.
   const webApp = tg();
-  if (!webApp || !webApp.platform || webApp.platform === "unknown")
-    return Promise.resolve("");
+  if (!webApp || !webApp.platform || webApp.platform === "unknown") return Promise.resolve("");
   const now = getInitData();
   if (now) return Promise.resolve(now);
   // The SDK fills initData while it constructs WebApp, so once it exists an
@@ -278,6 +283,28 @@ export function openExternal(url: string) {
   }
   if (web) window.open(parsed.href, "_blank", "noopener");
   else window.location.href = parsed.href;
+}
+
+/**
+ * Ask a yes/no question. Inside the Telegram client the native popup is used
+ * (window.confirm is blocked or looks foreign in some clients); everywhere
+ * else, or if the popup cannot open, it falls back to window.confirm.
+ */
+export function confirmAction(message: string): Promise<boolean> {
+  const w = tg();
+  if (typeof window === "undefined") return Promise.resolve(false);
+  const show = w?.showConfirm;
+  if (show && isTelegram() && w.isVersionAtLeast?.("6.2")) {
+    return new Promise((resolve) => {
+      try {
+        show.call(w, message, (ok) => resolve(!!ok));
+      } catch {
+        // Another popup is open or the client refused: use the browser dialog.
+        resolve(window.confirm(message));
+      }
+    });
+  }
+  return Promise.resolve(window.confirm(message));
 }
 
 export const haptic = {
