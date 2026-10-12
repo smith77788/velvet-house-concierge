@@ -25,4 +25,11 @@ describe("profile calendar access", () => {
     );
     expect(canViewCalendarForProfile(closed, { userId: 1, admin: true })).toBe(true);
   });
+
+  it("accepts access for any assigned profile city", () => {
+    const multiCity = { ...closed, city_slugs: ["dubai", "abu-dhabi"] };
+    expect(
+      canViewCalendarForProfile(multiCity, { userId: 42 }, [{ scope: "abu-dhabi", expiresAt: "" }]),
+    ).toBe(true);
+  });
 });

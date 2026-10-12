@@ -6,6 +6,8 @@ export const CALENDAR_TZ = "Europe/Moscow";
 /** How far ahead guests see the calendar and managers can mark busy days. */
 export const CALENDAR_HORIZON_DAYS = 90;
 
+export type BusyDaysByProfile = ReadonlyMap<string, ReadonlySet<string>>;
+
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function isDayKey(s: string): boolean {
@@ -34,6 +36,19 @@ export function addDays(day: string, n: number): string {
 /** Whether `day` is within [today, today + horizon). */
 export function inHorizon(day: string, today: string, horizon = CALENDAR_HORIZON_DAYS): boolean {
   return isDayKey(day) && day >= today && day < addDays(today, horizon);
+}
+
+/**
+ * Returns whether a profile is free on a requested day when a calendar entry
+ * is available. Missing calendar data stays unknown rather than being treated
+ * as confirmation of availability.
+ */
+export function profileAvailableOnDay(
+  profileId: string,
+  day: string,
+  busyDaysByProfile: BusyDaysByProfile,
+): boolean {
+  return !busyDaysByProfile.get(profileId)?.has(day);
 }
 
 /** First day of the month containing `day`, shifted by `offset` months. */

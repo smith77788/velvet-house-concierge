@@ -6,6 +6,7 @@ import {
   adminProfilePatchSchema,
   adminReorderPhotosSchema,
   adminSettingsInputSchema,
+  previewAdminSettings,
 } from "./admin.server";
 
 const id = "00000000-0000-4000-8000-000000000001";
@@ -83,5 +84,57 @@ describe("admin input boundaries", () => {
     expect(adminProfilePatchSchema.safeParse({ initData: "", id: "1", patch: {} }).success).toBe(
       false,
     );
+  });
+
+  it("accepts distinct known cities with exactly one primary", () => {
+    expect(
+      adminProfilePatchSchema.safeParse({
+        initData: "",
+        id,
+        patch: {
+          locations: [
+            { city_slug: "dubai", is_primary: true, sort_order: 0 },
+            { city_slug: "abu-dhabi", is_primary: false, sort_order: 1 },
+          ],
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      adminProfilePatchSchema.safeParse({
+        initData: "",
+        id,
+        patch: {
+          locations: [
+            { city_slug: "dubai", is_primary: true, sort_order: 0 },
+            { city_slug: "dubai", is_primary: false, sort_order: 1 },
+          ],
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("returns a bounded redacted diff for settings confirmation", () => {
+    const preview = previewAdminSettings(
+      {
+        club_payment_rub_details: "old bank details",
+        telegram: "@old",
+      },
+      {
+        club_payment_rub_details: "new bank details",
+        telegram: "@new",
+        unknown_key: "must be ignored",
+      },
+    );
+
+    expect(preview.changedCount).toBe(2);
+    expect(preview.changes).toEqual([
+      {
+        key: "club_payment_rub_details",
+        before: "•••• (16 симв.)",
+        after: "•••• (16 симв.)",
+        sensitive: true,
+      },
+      { key: "telegram", before: "@old", after: "@new", sensitive: false },
+    ]);
   });
 });

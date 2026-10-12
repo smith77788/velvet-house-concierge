@@ -11,8 +11,35 @@ export const EVENT_KINDS = [
   "book_open",
   "share",
   "favorite",
+  // Paid catalogue funnel. These events intentionally carry no user payload.
+  "paywall_view",
+  "access_request",
+  "payment_started",
+  "payment_approved",
+  "catalogue_view",
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
+
+export const FUNNEL_EVENT_KINDS = [
+  "paywall_view",
+  "access_request",
+  "payment_started",
+  "payment_approved",
+  "catalogue_view",
+] as const satisfies readonly EventKind[];
+export type FunnelEventKind = (typeof FUNNEL_EVENT_KINDS)[number];
+
+export type FunnelMetrics = Record<FunnelEventKind, number>;
+
+export const ANALYTICS_LATENCY_BUCKETS_MS = [50, 100, 250, 500, 1000, 2500, 5000] as const;
+export type AnalyticsHealth = {
+  available: boolean;
+  eventsAccepted: number;
+  eventsRejected: number;
+  recordFailures: number;
+  latency: { count: number; totalMs: number; maxMs: number; buckets: number[] };
+  lastEventAt: string | null;
+};
 
 export type TrackedEvent = {
   kind: EventKind;
@@ -22,9 +49,84 @@ export type TrackedEvent = {
   source: "web" | "tg";
 };
 
+const SAFE_VISIT_ID = /^[a-z0-9]{8,32}$/;
+const SAFE_PROFILE_ID = /^(?:[0-9a-f]{8}-[0-9a-f-]{27,36}|p[0-9a-z_-]{1,31})$/i;
+const SAFE_CITY_SLUG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+const healthState: Omit<AnalyticsHealth, "available"> = {
+  eventsAccepted: 0,
+  eventsRejected: 0,
+  recordFailures: 0,
+  latency: {
+    count: 0,
+    totalMs: 0,
+    maxMs: 0,
+    buckets: Array(ANALYTICS_LATENCY_BUCKETS_MS.length + 1).fill(0),
+  },
+  lastEventAt: null,
+};
+
+export function analyticsLatencyBucket(elapsedMs: number): number {
+  const elapsed = Math.max(0, Math.round(elapsedMs));
+  const bucket = ANALYTICS_LATENCY_BUCKETS_MS.findIndex((limit) => elapsed <= limit);
+  return bucket === -1 ? ANALYTICS_LATENCY_BUCKETS_MS.length : bucket;
+}
+
+function observeEvent(elapsedMs: number, outcome: "accepted" | "failure"): void {
+  const elapsed = Math.max(0, Math.round(elapsedMs));
+  healthState.latency.count++;
+  healthState.latency.totalMs += elapsed;
+  healthState.latency.maxMs = Math.max(healthState.latency.maxMs, elapsed);
+  healthState.latency.buckets[analyticsLatencyBucket(elapsed)]++;
+  healthState.lastEventAt = new Date().toISOString();
+  if (outcome === "accepted") healthState.eventsAccepted++;
+  else healthState.recordFailures++;
+}
+
+export function noteAnalyticsEventRejected(): void {
+  healthState.eventsRejected++;
+}
+
+export function getAnalyticsHealth(available = dbAvailable()): AnalyticsHealth {
+  return {
+    available,
+    eventsAccepted: healthState.eventsAccepted,
+    eventsRejected: healthState.eventsRejected,
+    recordFailures: healthState.recordFailures,
+    latency: {
+      count: healthState.latency.count,
+      totalMs: healthState.latency.totalMs,
+      maxMs: healthState.latency.maxMs,
+      buckets: [...healthState.latency.buckets],
+    },
+    lastEventAt: healthState.lastEventAt,
+  };
+}
+
+/** Runtime privacy boundary for every event writer, including internal callers. */
+export function assertPrivacySafeEvent(e: TrackedEvent): void {
+  if (!EVENT_KINDS.includes(e.kind)) throw new Error("UNSAFE_ANALYTICS_EVENT_KIND");
+  if (!SAFE_VISIT_ID.test(e.visit)) throw new Error("UNSAFE_ANALYTICS_VISIT");
+  if (e.profileId != null && !SAFE_PROFILE_ID.test(e.profileId)) {
+    throw new Error("UNSAFE_ANALYTICS_PROFILE");
+  }
+  if (e.citySlug != null && !SAFE_CITY_SLUG.test(e.citySlug)) {
+    throw new Error("UNSAFE_ANALYTICS_CITY");
+  }
+  if (e.source !== "web" && e.source !== "tg") throw new Error("UNSAFE_ANALYTICS_SOURCE");
+}
+
+export const EMPTY_FUNNEL: FunnelMetrics = {
+  paywall_view: 0,
+  access_request: 0,
+  payment_started: 0,
+  payment_approved: 0,
+  catalogue_view: 0,
+};
+
 let _ready: Promise<void> | null = null;
 
-function ensureAnalyticsSchema(): Promise<void> {
+export function ensureAnalyticsSchema(): Promise<void> {
   _ready ??= (async () => {
     await ensureSchema();
     const s = sql();
@@ -59,12 +161,20 @@ function ensureAnalyticsSchema(): Promise<void> {
 }
 
 export async function recordEvent(e: TrackedEvent): Promise<void> {
+  assertPrivacySafeEvent(e);
   if (!dbAvailable()) return;
-  await ensureAnalyticsSchema();
-  await sql()`
-    INSERT INTO events (kind, visit, profile_id, city_slug, source)
-    VALUES (${e.kind}, ${e.visit}, ${e.profileId ?? null}, ${e.citySlug ?? null}, ${e.source})
-  `;
+  const started = Date.now();
+  try {
+    await ensureAnalyticsSchema();
+    await sql()`
+      INSERT INTO events (kind, visit, profile_id, city_slug, source)
+      VALUES (${e.kind}, ${e.visit}, ${e.profileId ?? null}, ${e.citySlug ?? null}, ${e.source})
+    `;
+    observeEvent(Date.now() - started, "accepted");
+  } catch (error) {
+    observeEvent(Date.now() - started, "failure");
+    throw error;
+  }
 }
 
 export async function recordLeadStatus(leadId: string, status: string): Promise<void> {
@@ -93,6 +203,13 @@ export type ProfileRowStat = {
   leads: number;
 };
 export type CityRowStat = { city: string; leads: number };
+export type CatalogueRevenue = {
+  available: boolean;
+  stars: number;
+  payments: number;
+  activeAccess: number;
+  pendingManualOrders: number;
+};
 
 export type Analytics = {
   days: number;
@@ -108,6 +225,10 @@ export type Analytics = {
   cities: CityRowStat[];
   response: { taken: number; medianMinutes: number | null; within1h: number };
   sources: { web: number; tg: number };
+  /** Distinct anonymous visits reaching each paid-catalogue funnel stage. */
+  funnel: FunnelMetrics;
+  health: AnalyticsHealth;
+  catalogue: CatalogueRevenue;
 };
 
 export const EMPTY_ANALYTICS = (days: number): Analytics => ({
@@ -118,6 +239,15 @@ export const EMPTY_ANALYTICS = (days: number): Analytics => ({
   cities: [],
   response: { taken: 0, medianMinutes: null, within1h: 0 },
   sources: { web: 0, tg: 0 },
+  funnel: { ...EMPTY_FUNNEL },
+  health: getAnalyticsHealth(false),
+  catalogue: {
+    available: false,
+    stars: 0,
+    payments: 0,
+    activeAccess: 0,
+    pendingManualOrders: 0,
+  },
 });
 
 /** Everything the dashboard shows, for the last `days` days (Moscow calendar days). */
@@ -125,18 +255,39 @@ export async function getAnalytics(days: number): Promise<Analytics> {
   if (!dbAvailable()) return EMPTY_ANALYTICS(days);
   await ensureAnalyticsSchema();
   const s = sql();
-  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
   const tz = "Europe/Moscow";
+  // The period is `days` whole calendar days ending today (Moscow), the same
+  // days the daily chart shows. A rolling "now minus N×24h" window would cut
+  // the first day short and make the totals disagree with the chart.
+  const [{ since }] = await s<{ since: Date }[]>`
+    SELECT (((now() AT TIME ZONE ${tz})::date - (${days}::int - 1))::timestamp
+      AT TIME ZONE ${tz}) AS since`;
 
   const [totals] = await s<
-    { visits: number; profile_visits: number; price_visits: number; web: number; tg: number }[]
+    {
+      visits: number;
+      profile_visits: number;
+      price_visits: number;
+      web: number;
+      tg: number;
+      paywall_views: number;
+      access_requests: number;
+      payment_starts: number;
+      payment_approvals: number;
+      catalogue_views: number;
+    }[]
   >`
     SELECT
       COUNT(DISTINCT visit)::int AS visits,
       COUNT(DISTINCT visit) FILTER (WHERE kind = 'profile_view')::int AS profile_visits,
       COUNT(DISTINCT visit) FILTER (WHERE kind IN ('price_click', 'book_open'))::int AS price_visits,
       COUNT(DISTINCT visit) FILTER (WHERE source = 'web')::int AS web,
-      COUNT(DISTINCT visit) FILTER (WHERE source = 'tg')::int AS tg
+      COUNT(DISTINCT visit) FILTER (WHERE source = 'tg')::int AS tg,
+      COUNT(DISTINCT visit) FILTER (WHERE kind = 'paywall_view')::int AS paywall_views,
+      COUNT(DISTINCT visit) FILTER (WHERE kind = 'access_request')::int AS access_requests,
+      COUNT(DISTINCT visit) FILTER (WHERE kind = 'payment_started')::int AS payment_starts,
+      COUNT(DISTINCT visit) FILTER (WHERE kind = 'payment_approved')::int AS payment_approvals,
+      COUNT(DISTINCT visit) FILTER (WHERE kind = 'catalogue_view')::int AS catalogue_views
     FROM events WHERE created_at >= ${since}`;
 
   const [leadTotals] = await s<{ leads: number; tg: number }[]>`
@@ -208,6 +359,46 @@ export async function getAnalytics(days: number): Promise<Analytics> {
       COUNT(*) FILTER (WHERE minutes <= 60)::int AS within1h
     FROM t`;
 
+  // Paid-catalogue tables are optional during first deploys and in local
+  // previews. Detect each table before querying it so analytics never makes
+  // the whole admin dashboard fail during a partial migration.
+  const [catalogueTables] = await s<{ payments: boolean; access: boolean; manual: boolean }[]>`
+    SELECT
+      to_regclass('public.club_payments') IS NOT NULL AS payments,
+      to_regclass('public.club_access') IS NOT NULL AS access,
+      to_regclass('public.club_manual_orders') IS NOT NULL AS manual`;
+  const catalogue: CatalogueRevenue = {
+    available: false,
+    stars: 0,
+    payments: 0,
+    activeAccess: 0,
+    pendingManualOrders: 0,
+  };
+  if (catalogueTables?.payments) {
+    const [paid] = await s<{ stars: number; payments: number }[]>`
+      SELECT COALESCE(SUM(stars), 0)::float8 AS stars,
+        COUNT(*)::int AS payments
+      FROM club_payments
+      WHERE status = 'paid' AND created_at >= ${since}`;
+    catalogue.stars = paid?.stars ?? 0;
+    catalogue.payments = paid?.payments ?? 0;
+    catalogue.available = true;
+  }
+  if (catalogueTables?.access) {
+    const [active] = await s<{ active: number }[]>`
+      SELECT COUNT(DISTINCT tg_user_id)::int AS active
+      FROM club_access WHERE expires_at > now()`;
+    catalogue.activeAccess = active?.active ?? 0;
+    catalogue.available = true;
+  }
+  if (catalogueTables?.manual) {
+    const [pendingOrders] = await s<{ pending: number }[]>`
+      SELECT COUNT(*)::int AS pending
+      FROM club_manual_orders WHERE status = 'pending' AND expires_at > now()`;
+    catalogue.pendingManualOrders = pendingOrders?.pending ?? 0;
+    catalogue.available = true;
+  }
+
   return {
     days,
     totals: {
@@ -237,5 +428,36 @@ export async function getAnalytics(days: number): Promise<Analytics> {
       within1h: resp?.within1h ?? 0,
     },
     sources: { web: totals?.web ?? 0, tg: totals?.tg ?? 0 },
+    funnel: {
+      paywall_view: totals?.paywall_views ?? 0,
+      access_request: totals?.access_requests ?? 0,
+      payment_started: totals?.payment_starts ?? 0,
+      payment_approved: totals?.payment_approvals ?? 0,
+      catalogue_view: totals?.catalogue_views ?? 0,
+    },
+    health: getAnalyticsHealth(true),
+    catalogue,
   };
+}
+
+/**
+ * Typical manager reply time for guests (last 30 days): the median minutes
+ * from a request to its first status change. Null until there is enough data
+ * to be honest about it.
+ */
+export async function getPublicResponseTime(minSample = 5): Promise<number | null> {
+  if (!dbAvailable()) return null;
+  await ensureAnalyticsSchema();
+  const [r] = await sql()<{ n: number; median: number | null }[]>`
+    WITH t AS (
+      SELECT EXTRACT(EPOCH FROM (MIN(g.created_at) - l.created_at)) / 60 AS minutes
+      FROM leads l JOIN lead_status_log g ON g.lead_id = l.id AND g.status <> 'new'
+      WHERE l.created_at >= now() - interval '30 days'
+      GROUP BY l.id, l.created_at
+    )
+    SELECT COUNT(*)::int AS n,
+      percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes)::float AS median
+    FROM t`;
+  if (!r || r.n < minSample || r.median == null) return null;
+  return Math.max(1, Math.round(r.median));
 }

@@ -19,6 +19,13 @@ export const ru = {
   "cta.allCatalog": "Весь каталог",
   "cta.back": "Назад",
   "cta.askPrice": "Узнать стоимость",
+  "cta.inquiryShort": "Запрос",
+  "cta.catalogShort": "Каталог",
+  "cta.sendShort": "Отправить",
+  "cta.backShort": "Назад",
+  "cta.askPriceShort": "Стоимость",
+  "a11y.languageSwitcher": "Язык",
+  "a11y.close": "Закрыть",
   "price.sent": "Запрос отправлен менеджеру. Он скоро напишет вам.",
   "cta.send": "Отправить запрос",
   "cta.reset": "Сбросить",
@@ -405,6 +412,9 @@ export const ru = {
   "cal.clear": "Сбросить дату",
   "cal.nextFree": "Ближайшая свободная дата",
   "cal.busyWarn": "На эту дату анкета уже занята. Менеджер предложит ближайший свободный день.",
+  "trust.reply": "Менеджер отвечает в среднем за",
+  "trust.free": "Запрос бесплатный и ни к чему не обязывает",
+  "trust.private": "Ваши данные видят только менеджеры агентства",
 } as const;
 
 export type DictKey = keyof typeof ru;

@@ -305,7 +305,7 @@ export function extendExpiry(current: Date | null, days: number, now = new Date(
 
 let _clubSchema: Promise<void> | null = null;
 
-function ensureClubSchema(): Promise<void> {
+export function ensureClubSchema(): Promise<void> {
   if (!_clubSchema) {
     const s = sql();
     _clubSchema = (async () => {
@@ -365,6 +365,22 @@ function ensureClubSchema(): Promise<void> {
       // 0 = nothing sent, 1 = "ends soon" sent, 2 = "ended" sent. Reset on extension.
       await s`ALTER TABLE club_access ADD COLUMN IF NOT EXISTS reminder_stage INT NOT NULL DEFAULT 0`;
       await s`CREATE INDEX IF NOT EXISTS idx_club_access_expires ON club_access(expires_at)`;
+      // Audit trail of every manual change and refund: who, whom, what, until when.
+      await s`
+        CREATE TABLE IF NOT EXISTS club_access_log (
+          id BIGSERIAL PRIMARY KEY,
+          tg_user_id BIGINT NOT NULL,
+          scope TEXT NOT NULL,
+          action TEXT NOT NULL,
+          source TEXT,
+          days INT,
+          expires_at TIMESTAMPTZ,
+          actor_id BIGINT,
+          actor TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_access_log_user ON club_access_log(tg_user_id, scope, created_at DESC)`;
       // Access granted before per-city access existed covered every city.
       const [old] = await s<{ t: string | null }[]>`SELECT to_regclass('club_members')::text AS t`;
       if (old?.t) {
@@ -454,26 +470,37 @@ export async function createManualOrder(input: {
   const amount = manualClubAmount(input.method, input.plan, input.scope, settings, rates);
   const details = manualClubDetails(input.method, settings);
   if (!amount || !details) return null;
-  const s = sql();
-  const [existing] = await s<ManualOrderRow[]>`
-    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
-    FROM club_manual_orders
-    WHERE tg_user_id = ${input.userId} AND plan = ${input.plan.id} AND scope = ${input.scope}
-      AND method = ${input.method} AND status = 'pending' AND expires_at > now()
-    ORDER BY created_at DESC LIMIT 1`;
-  if (existing) return mapManualOrder(existing);
-  const [row] = await s<ManualOrderRow[]>`
-    INSERT INTO club_manual_orders ${s({
-      tg_user_id: input.userId,
-      tg_username: input.username ?? null,
-      plan: input.plan.id,
-      scope: input.scope,
-      method: input.method,
-      amount,
-      details,
-    })}
-    RETURNING id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at`;
-  return row ? mapManualOrder(row) : null;
+  // The Mini App may retry a request while the first one is still in flight.
+  // There is deliberately no schema change here, so serialise the lookup and
+  // insert with the same advisory-lock pattern used for access extensions.
+  return await sql().begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${[
+      "club:manual",
+      input.userId,
+      input.plan.id,
+      input.scope,
+      input.method,
+    ].join(":")}, 0))`;
+    const [existing] = await tx<ManualOrderRow[]>`
+      SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
+      FROM club_manual_orders
+      WHERE tg_user_id = ${input.userId} AND plan = ${input.plan.id} AND scope = ${input.scope}
+        AND method = ${input.method} AND status = 'pending' AND expires_at > now()
+      ORDER BY created_at DESC LIMIT 1`;
+    if (existing) return mapManualOrder(existing);
+    const [row] = await tx<ManualOrderRow[]>`
+      INSERT INTO club_manual_orders ${tx({
+        tg_user_id: input.userId,
+        tg_username: input.username ?? null,
+        plan: input.plan.id,
+        scope: input.scope,
+        method: input.method,
+        amount,
+        details,
+      })}
+      RETURNING id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at`;
+    return row ? mapManualOrder(row) : null;
+  });
 }
 
 export type ManualOrderDecision =
@@ -621,9 +648,26 @@ export async function getAccess(userId: number): Promise<AccessGrant[]> {
   return rows.map((r) => ({ scope: r.scope, expiresAt: new Date(r.expires_at).toISOString() }));
 }
 
-/** Whether these grants open a profile in `citySlug`. */
-export function canView(grants: AccessGrant[], citySlug: string): boolean {
-  return grants.some((g) => g.scope === ALL_CITIES || g.scope === citySlug);
+/** Whether these grants open a profile in one or more assigned cities. */
+export function canView(grants: AccessGrant[], citySlug: string | string[]): boolean {
+  const cities = Array.isArray(citySlug) ? citySlug : [citySlug];
+  return grants.some((g) => {
+    // The empty expiry is reserved for the trusted admin override used by the
+    // server-side closed catalogue. User grants always carry an ISO expiry.
+    const active =
+      !g.expiresAt ||
+      (Number.isFinite(Date.parse(g.expiresAt)) && Date.parse(g.expiresAt) > Date.now());
+    return active && (g.scope === ALL_CITIES || cities.includes(g.scope));
+  });
+}
+
+/**
+ * Serialise every change to one user's scope. A row lock alone is not enough:
+ * two first-time purchases (or a purchase and a manager's grant) would both see
+ * no row, both start from now, and one of the paid periods would be lost.
+ */
+async function lockScope(tx: TransactionSql, userId: number, scope: AccessScope): Promise<void> {
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`club:${userId}:${scope}`}, 0))`;
 }
 
 async function extendAccess(
@@ -633,6 +677,7 @@ async function extendAccess(
   days: number,
   username?: string | null,
 ): Promise<Date> {
+  await lockScope(tx, userId, scope);
   const [cur] = await tx<{ expires_at: Date }[]>`
     SELECT expires_at FROM club_access
     WHERE tg_user_id = ${userId} AND scope = ${scope} FOR UPDATE`;
@@ -652,19 +697,61 @@ async function extendAccess(
   return expires;
 }
 
+/** Who made a manual change, for the audit trail. */
+export type Actor = { id?: number; username?: string; first_name?: string } | null;
+
+export function actorLabel(a: Actor): string {
+  if (!a) return "система";
+  return a.username ? `@${a.username}` : a.first_name || String(a.id ?? "админ");
+}
+
+async function logAccess(
+  tx: TransactionSql,
+  e: {
+    userId: number;
+    scope: AccessScope;
+    action: "grant" | "revoke" | "refund";
+    source?: string;
+    days?: number | null;
+    expiresAt?: Date | null;
+    actor?: Actor;
+  },
+): Promise<void> {
+  await tx`
+    INSERT INTO club_access_log ${tx({
+      tg_user_id: e.userId,
+      scope: e.scope,
+      action: e.action,
+      source: e.source ?? null,
+      days: e.days ?? null,
+      expires_at: e.expiresAt ?? null,
+      actor_id: e.actor?.id ?? null,
+      actor: actorLabel(e.actor ?? null),
+    })}`;
+}
+
 /** End access early (a manager's decision). Returns how many scopes were closed. */
-export async function revokeAccess(userId: number, scope?: AccessScope): Promise<number> {
+export async function revokeAccess(
+  userId: number,
+  scope?: AccessScope,
+  actor: Actor = null,
+): Promise<number> {
   await ensureClubSchema();
-  const rows = scope
-    ? await sql()`
-        UPDATE club_access SET expires_at = now(), reminder_stage = 2, updated_at = now()
-        WHERE tg_user_id = ${userId} AND scope = ${scope} AND expires_at > now()
-        RETURNING scope`
-    : await sql()`
-        UPDATE club_access SET expires_at = now(), reminder_stage = 2, updated_at = now()
-        WHERE tg_user_id = ${userId} AND expires_at > now()
-        RETURNING scope`;
-  return rows.length;
+  return await sql().begin(async (tx) => {
+    const rows = scope
+      ? await tx<{ scope: string }[]>`
+          UPDATE club_access SET expires_at = now(), reminder_stage = 2, updated_at = now()
+          WHERE tg_user_id = ${userId} AND scope = ${scope} AND expires_at > now()
+          RETURNING scope`
+      : await tx<{ scope: string }[]>`
+          UPDATE club_access SET expires_at = now(), reminder_stage = 2, updated_at = now()
+          WHERE tg_user_id = ${userId} AND expires_at > now()
+          RETURNING scope`;
+    for (const r of rows) {
+      await logAccess(tx, { userId, scope: r.scope, action: "revoke", source: "command", actor });
+    }
+    return rows.length;
+  });
 }
 
 export type ActiveGrantRow = {
@@ -735,6 +822,7 @@ export async function recordPayment(p: {
 }): Promise<RecordedPayment> {
   await ensureClubSchema();
   return await sql().begin(async (tx) => {
+    await lockScope(tx, p.userId, p.scope);
     const [cur] = await tx<{ expires_at: Date }[]>`
       SELECT expires_at FROM club_access
       WHERE tg_user_id = ${p.userId} AND scope = ${p.scope} FOR UPDATE`;
@@ -760,15 +848,97 @@ export async function recordPayment(p: {
   });
 }
 
-/** Grant (or extend) access by hand, e.g. a manager approving a request. */
+/** Grant (or extend) access by hand, e.g. a manager's /grant. Logged with who did it. */
 export async function grantAccess(
   userId: number,
   scope: AccessScope,
   days: number,
   username?: string | null,
+  actor: Actor = null,
 ): Promise<Date> {
   await ensureClubSchema();
-  return await sql().begin((tx) => extendAccess(tx, userId, scope, days, username));
+  return await sql().begin(async (tx) => {
+    const expires = await extendAccess(tx, userId, scope, days, username);
+    await logAccess(tx, {
+      userId,
+      scope,
+      action: "grant",
+      source: "command",
+      days,
+      expiresAt: expires,
+      actor,
+    });
+    return expires;
+  });
+}
+
+/** A request already approved this recently is not approved a second time. */
+export const REQUEST_GRANT_WINDOW_MIN = 30;
+
+export type RequestGrant =
+  { granted: true; expiresAt: Date } | { granted: false; by: string; expiresAt: Date | null };
+
+/**
+ * Approve a guest's access request from the buttons every admin receives. Each
+ * admin gets their own copy of the request, and a double tap sends two
+ * callbacks: only the first approval for this user and scope counts.
+ */
+export async function grantRequestedAccess(
+  userId: number,
+  scope: AccessScope,
+  days: number,
+  actor: Actor,
+): Promise<RequestGrant> {
+  await ensureClubSchema();
+  return await sql().begin(async (tx): Promise<RequestGrant> => {
+    await lockScope(tx, userId, scope);
+    const [prev] = await tx<{ actor: string | null; expires_at: Date | null }[]>`
+      SELECT actor, expires_at FROM club_access_log
+      WHERE tg_user_id = ${userId} AND scope = ${scope} AND action = 'grant'
+        AND source = 'request'
+        AND created_at > now() - make_interval(mins => ${REQUEST_GRANT_WINDOW_MIN})
+      ORDER BY created_at DESC LIMIT 1`;
+    if (prev) {
+      return {
+        granted: false,
+        by: prev.actor ?? "",
+        expiresAt: prev.expires_at ? new Date(prev.expires_at) : null,
+      };
+    }
+    const expires = await extendAccess(tx, userId, scope, days);
+    await logAccess(tx, {
+      userId,
+      scope,
+      action: "grant",
+      source: "request",
+      days,
+      expiresAt: expires,
+      actor,
+    });
+    return { granted: true, expiresAt: expires };
+  });
+}
+
+export type AccessLogRow = {
+  tg_user_id: number;
+  scope: string;
+  action: string;
+  source: string | null;
+  days: number | null;
+  expires_at: Date | null;
+  actor: string | null;
+  created_at: Date;
+};
+
+/** Latest manual changes and refunds, newest first (optionally for one user). */
+export async function listAccessLog(userId?: number, limit = 20): Promise<AccessLogRow[]> {
+  await ensureClubSchema();
+  const s = sql();
+  return await s<AccessLogRow[]>`
+    SELECT tg_user_id, scope, action, source, days, expires_at, actor, created_at
+    FROM club_access_log
+    ${userId ? s`WHERE tg_user_id = ${userId}` : s``}
+    ORDER BY created_at DESC, id DESC LIMIT ${limit}`;
 }
 
 export type ClubPaymentRow = {
@@ -790,13 +960,17 @@ export async function findPayment(chargeId: string): Promise<ClubPaymentRow | nu
   return row ?? null;
 }
 
-/** Mark a payment refunded and take its days back from that scope's access. */
-export async function markRefunded(chargeId: string): Promise<void> {
+/**
+ * Mark a payment refunded and take its days back from that scope's access.
+ * Idempotent: returns false when the payment is unknown or already refunded
+ * (the /refund command and Telegram's refunded_payment notice both land here).
+ */
+export async function markRefunded(chargeId: string, actor: Actor = null): Promise<boolean> {
   await ensureClubSchema();
-  await sql().begin(async (tx) => {
+  return await sql().begin(async (tx) => {
     const [pay] = await tx<
       {
-        tg_user_id: number;
+        tg_user_id: string;
         days: number;
         scope: string;
         access_before_expires_at: Date | null;
@@ -806,13 +980,16 @@ export async function markRefunded(chargeId: string): Promise<void> {
       UPDATE club_payments SET status = 'refunded'
       WHERE charge_id = ${chargeId} AND status = 'paid'
       RETURNING tg_user_id, days, scope, access_before_expires_at, access_after_expires_at`;
-    if (!pay) return;
+    if (!pay) return false;
+    const userId = Number(pay.tg_user_id);
+    await lockScope(tx, userId, pay.scope);
+    let acc: { expires_at: Date } | undefined;
     if (pay.access_after_expires_at) {
       // Remove this payment's interval while preserving any later extension.
       // When there is no later extension, restore the exact previous expiry;
       // for a brand-new grant, `now()` removes it entirely.
       const previous = pay.access_before_expires_at ?? new Date();
-      await tx`
+      [acc] = await tx<{ expires_at: Date }[]>`
         UPDATE club_access
         SET expires_at = CASE
           WHEN expires_at > ${pay.access_after_expires_at}
@@ -820,16 +997,34 @@ export async function markRefunded(chargeId: string): Promise<void> {
           ELSE ${previous}
         END,
         updated_at = now()
-        WHERE tg_user_id = ${pay.tg_user_id} AND scope = ${pay.scope}
-          AND expires_at > now()`;
+        WHERE tg_user_id = ${userId} AND scope = ${pay.scope}
+          AND expires_at > now()
+        RETURNING expires_at`;
     } else {
       // Payments recorded before the boundary columns were introduced do not
       // have an exact previous expiry; retain the old best-effort behaviour.
-      await tx`
+      [acc] = await tx<{ expires_at: Date }[]>`
         UPDATE club_access
         SET expires_at = expires_at - make_interval(days => ${pay.days}), updated_at = now()
-        WHERE tg_user_id = ${pay.tg_user_id} AND scope = ${pay.scope}`;
+        WHERE tg_user_id = ${userId} AND scope = ${pay.scope}
+        RETURNING expires_at`;
     }
+    // When nothing is left, the access is over: no "renew" reminders after a refund.
+    if (acc && new Date(acc.expires_at).getTime() <= Date.now()) {
+      await tx`
+        UPDATE club_access SET reminder_stage = 2
+        WHERE tg_user_id = ${userId} AND scope = ${pay.scope}`;
+    }
+    await logAccess(tx, {
+      userId,
+      scope: pay.scope,
+      action: "refund",
+      source: chargeId.slice(0, 200),
+      days: pay.days,
+      expiresAt: acc ? new Date(acc.expires_at) : null,
+      actor,
+    });
+    return true;
   });
 }
 
@@ -977,7 +1172,9 @@ export function verifyUploadToken(name: string, token: string | null, now = Date
   const m = /^(\d{1,12})\.([A-Za-z0-9_-]{32})$/.exec(token ?? "");
   if (!key || !m) return false;
   const exp = Number(m[1]);
-  if (exp * 1000 < now) return false;
+  // Expiry is exclusive: accepting the exact boundary creates a small but
+  // avoidable replay window for copied private-photo URLs.
+  if (exp * 1000 <= now) return false;
   const a = Buffer.from(sign(name, exp, key));
   const b = Buffer.from(m[2]);
   return a.length === b.length && crypto.timingSafeEqual(a, b);

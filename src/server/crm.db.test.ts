@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { freshDatabase } from "@/test-utils/fresh-db";
 
 // Runs against a real Postgres only when TEST_DATABASE_URL is set (a throwaway
-// database: tables are dropped first). Skipped otherwise, e.g. in CI.
+// database: this file gets its own copy, see freshDatabase). Skipped otherwise.
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("client base on Postgres", () => {
@@ -10,7 +11,7 @@ describe.skipIf(!url)("client base on Postgres", () => {
   let dialogs: typeof import("./dialogs");
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = url;
+    process.env.DATABASE_URL = await freshDatabase(url!, "crm");
     db = await import("./db");
     const s = db.sql();
     await s.unsafe(
@@ -72,12 +73,63 @@ describe.skipIf(!url)("client base on Postgres", () => {
     const ivan = (await crm.listClients({ q: "ivan" })).rows[0];
     await crm.updateClient(ivan.id, { status: "vip", tags: ["Дубай", " Дубай "] }, "@admin");
     await crm.addNote(ivan.id, "Любит тишину", "@admin");
-    await crm.addTask(ivan.id, {
-      text: "Позвонить",
-      dueAt: new Date(Date.now() - 1000),
-      author: "@admin",
-      assigneeId: 1,
-    });
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    expect(
+      await crm.addTask(ivan.id, {
+        id: taskId,
+        text: "Позвонить",
+        dueAt: new Date(Date.now() - 1000),
+        author: "@admin",
+        assigneeId: 1,
+      }),
+    ).toBe(taskId);
+    expect(
+      await crm.addTask(ivan.id, {
+        id: taskId,
+        text: "Позвонить",
+        dueAt: new Date(Date.now() - 1000),
+        author: "@admin",
+        assigneeId: 1,
+      }),
+    ).toBeNull();
+    await crm.setTaskDone(taskId, true, "@admin");
+    await crm.setTaskDone(taskId, true, "@admin");
+    expect(
+      (
+        await db.sql()<{ n: number }[]>`
+          SELECT COUNT(*)::int AS n FROM client_events
+          WHERE client_id = ${ivan.id} AND kind = 'task_done'`
+      )[0].n,
+    ).toBe(1);
+    await crm.setTaskDone(taskId, false, "@admin");
+    await crm.setTaskDone(taskId, false, "@admin");
+    expect(
+      (
+        await db.sql()<{ n: number }[]>`
+          SELECT COUNT(*)::int AS n FROM client_events
+          WHERE client_id = ${ivan.id} AND kind = 'task_reopened'`
+      )[0].n,
+    ).toBe(1);
+    await crm.setTaskDone(taskId, true, "@admin");
+    /* A failed follow-up creation must roll back its partial work. */
+    await expect(
+      crm.addTask("00000000-0000-4000-8000-000000000000", {
+        text: "Не создавать",
+        dueAt: new Date(),
+        author: "@admin",
+        assigneeId: 1,
+      }),
+    ).rejects.toThrow("Клиент не найден");
+    expect(
+      (
+        await db.sql()<{ n: number }[]>`
+          SELECT COUNT(*)::int AS n FROM client_tasks WHERE text = 'Не создавать'`
+      )[0].n,
+    ).toBe(0);
+    // The task was deliberately completed above while checking idempotency.
+    // Reopen it before asserting the due-task queue, which only contains
+    // unfinished tasks.
+    await crm.setTaskDone(taskId, false, "@admin");
     const card = (await crm.getClientCard(ivan.id))!;
     expect(card.client.status).toBe("vip");
     expect(card.client.tags).toEqual(["Дубай"]);
@@ -105,6 +157,9 @@ describe.skipIf(!url)("client base on Postgres", () => {
       author: "@admin",
     });
     expect(await dialogs.storeClientMessage(id, "Подскажите, пожалуйста")).toEqual({ ok: true });
+    // A new incoming message is unread until a manager opens the thread.
+    expect((await crm.listClients({ unread: true })).rows).toHaveLength(1);
+    await dialogs.markRead(id);
     expect((await crm.listClients({ unread: true })).rows).toHaveLength(0);
     const card = (await crm.getClientCard(id))!;
     expect(card.messages.map((m) => m.text)).toEqual([

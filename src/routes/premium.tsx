@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Check, Lock, Star } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
@@ -25,7 +25,7 @@ import {
   requestManualClubPayment,
 } from "@/lib/club.server";
 import { MANUAL_METHOD_LABEL, MANUAL_PAYMENT_METHODS, type ManualPaymentMethod } from "@/lib/payment-methods";
-import { useClosedCatalog } from "@/lib/useClosedCatalog";
+import { telegramUserCacheKey, useClosedCatalog } from "@/lib/useClosedCatalog";
 import { fetchBotUsername } from "@/lib/catalog.server";
 
 export const Route = createFileRoute("/premium")({
@@ -41,7 +41,6 @@ const ALL = "all";
 function PremiumPage() {
   const { t, locale } = useI18n();
   const nav = useNavigate();
-  const qc = useQueryClient();
   useBackButton(() => nav({ to: "/" }));
 
   const [inTelegram, setInTelegram] = useState(false);
@@ -62,15 +61,28 @@ function PremiumPage() {
   const scope = mode === "all" ? ALL : city;
 
   const closed = useClosedCatalog();
+  const [sessionKey, setSessionKey] = useState(() => telegramUserCacheKey(getInitData()));
+  useEffect(() => {
+    let alive = true;
+    void waitForInitData(5000).then((initData) => {
+      if (alive) setSessionKey(telegramUserCacheKey(initData));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const { data, refetch } = useQuery({
-    queryKey: ["club-state"],
+    queryKey: ["club-state", sessionKey],
     queryFn: async () => getClubState({ data: { initData: await waitForInitData(5000) } }),
     staleTime: 30_000,
   });
 
   const refresh = () => {
     void refetch();
-    void qc.invalidateQueries({ queryKey: ["closed-catalog"] });
+    // Telegram confirms the invoice before the bot receives successful_payment.
+    // Refresh both the entitlement summary and the catalogue once the bot has
+    // had a chance to persist the grant.
+    void closed.refetch();
   };
 
   const dateFmt = (iso: string) =>
@@ -194,11 +206,12 @@ function PremiumPage() {
         if (status === "paid") {
           haptic.success();
           setNotice({ tone: "ok", key: "premium.paid" });
-          // The bot records the payment a moment after Telegram confirms it.
-          window.setTimeout(refresh, 1500);
+          // The bot records the payment a moment after Telegram confirms it
+          // (successful_payment reaches it asynchronously): look again a few times.
+          for (const ms of [1500, 4000, 9000, 20000]) window.setTimeout(refresh, ms);
         } else if (status === "pending") {
           setNotice({ tone: "ok", key: "premium.pending" });
-          window.setTimeout(refresh, 5000);
+          for (const ms of [5000, 15000, 30000]) window.setTimeout(refresh, ms);
         } else if (status === "failed") {
           haptic.error();
           setNotice({ tone: "warn", key: "premium.failed" });

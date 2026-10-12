@@ -57,7 +57,11 @@ export function retryInBackground(
   pendingRetries++;
   const t = setTimeout(() => {
     pendingRetries--;
-    send().catch((e) => retryInBackground(send, e, onGiveUp, attempt + 1));
+    // Promise.resolve().then() also captures an accidental synchronous throw
+    // from a callback, keeping the "never throws" contract of this helper.
+    Promise.resolve()
+      .then(send)
+      .catch((e) => retryInBackground(send, e, onGiveUp, attempt + 1));
   }, delay);
   t.unref?.();
 }

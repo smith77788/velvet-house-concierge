@@ -12,7 +12,9 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "qa:smoke": "node scripts/smoke.mjs",
+    "qa:parser-fixtures": "vitest run --project unit src/bot/parser.fixtures.test.ts"
   },
   "engines": {
     "node": ">=20"

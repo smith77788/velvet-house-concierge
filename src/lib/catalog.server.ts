@@ -13,6 +13,7 @@ import {
   type DBPhoto,
 } from "@/server/db";
 import { listPublicTrust, type PublicTrust } from "@/server/trust";
+import { normalizeProfileLocations } from "./profile-locations";
 
 // A stored photo is either a local file on the Railway volume (served at
 // /uploads/<name>) or an absolute URL added manually from the admin panel.
@@ -33,6 +34,7 @@ export function mapProfile(
     id: p.id,
     name: p.name,
     age: p.age,
+    status: p.status,
     citySlug: p.city_slug,
     languages: p.languages ?? [],
     interests: p.interests ?? [],
@@ -45,6 +47,14 @@ export function mapProfile(
     top: isTopNow(p),
     heroImageUrl: gallery[0] ?? null,
     gallery,
+    locations: normalizeProfileLocations(
+      p.locations?.map((location) => ({
+        citySlug: location.city_slug,
+        primary: location.is_primary,
+        order: location.sort_order,
+      })),
+      p.city_slug,
+    ),
     ...(p.private ? { closed: true } : {}),
     trustStatus: trust.status,
     trustRole: trust.role,

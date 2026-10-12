@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localeFromSearch, localeUrl, pick, seo, siteUrl } from "./site";
+import { localeFromSearch, localeUrl, pick, ROBOTS_DISALLOW, seo, siteUrl } from "./site";
 import { en } from "./locales/en";
 import { ar } from "./locales/ar";
 import { SEO_COPY } from "./locales/seo";
@@ -58,6 +58,14 @@ describe("seo()", () => {
   });
 });
 
+describe("private route discoverability", () => {
+  it("keeps account and watchlist URLs out of robots crawl space", () => {
+    expect(ROBOTS_DISALLOW).toEqual(
+      expect.arrayContaining(["/admin", "/book/", "/me", "/watchlist"]),
+    );
+  });
+});
+
 describe("Arabic", () => {
   it("translates every English interface string", () => {
     const missing = Object.keys(en).filter((k) => !(k in ar));
@@ -86,5 +94,21 @@ describe("city FAQ", () => {
         expect(qa).toHaveLength(4);
         expect(qa[0].q).toContain(name);
       }
+  });
+});
+
+describe("profile intro for foreign visitors", () => {
+  it("builds the line in the visitor's language when the owner wrote Russian", async () => {
+    const { profileIntro, isForeignText } = await import("./profile-i18n");
+    const p = {
+      shortIntro: "Утончённая спутница",
+      citySlug: "dubai",
+      languages: ["Русский", "Английский"],
+    };
+    expect(profileIntro(p, "ru")).toBe("Утончённая спутница");
+    expect(profileIntro(p, "en")).toBe("Companion in Dubai · speaks Russian and English");
+    expect(profileIntro(p, "ar")).toBe("مرافقة في دبي · تتحدث الروسية والإنجليزية");
+    expect(profileIntro({ ...p, shortIntro: "" }, "ru")).toBe("");
+    expect(isForeignText("Hello", "en")).toBe(false);
   });
 });

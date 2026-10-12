@@ -134,6 +134,17 @@ describe("canView", () => {
     expect(canView([{ scope: "all", expiresAt: until }], "dubai")).toBe(true);
     expect(canView([], "moscow")).toBe(false);
   });
+
+  it("opens a multi-city profile when any assigned city is granted", () => {
+    expect(canView([{ scope: "abu-dhabi", expiresAt: until }], ["dubai", "abu-dhabi"])).toBe(true);
+    expect(canView([{ scope: "moscow", expiresAt: until }], ["dubai", "abu-dhabi"])).toBe(false);
+  });
+
+  it("does not open a profile after a city grant expires", () => {
+    expect(canView([{ scope: "moscow", expiresAt: "2020-01-01T00:00:00.000Z" }], "moscow")).toBe(
+      false,
+    );
+  });
 });
 
 describe("extendExpiry", () => {
@@ -163,6 +174,9 @@ describe("signed closed-catalogue photo URLs", () => {
     expect(verifyUploadToken("a.webp", token, now)).toBe(true);
     expect(verifyUploadToken("b.webp", token, now)).toBe(false);
     expect(verifyUploadToken("a.webp", null, now)).toBe(false);
+    const expiry = Number(token!.split(".")[0]) * 1000;
+    expect(verifyUploadToken("a.webp", token, expiry - 1)).toBe(true);
+    expect(verifyUploadToken("a.webp", token, expiry)).toBe(false);
     expect(verifyUploadToken("a.webp", token, now + 3 * 3_600_000)).toBe(false);
     vi.unstubAllEnvs();
   });

@@ -72,6 +72,7 @@ type WatchRow = {
   city_slug: string;
   availability: string;
   private: boolean;
+  city_slugs: string[];
   requested_day: string | null;
   created_at: string;
 };
@@ -83,6 +84,7 @@ type ProfileWatchTarget = {
   availability: string;
   private: boolean;
   status: string;
+  city_slugs: string[];
 };
 
 function mapWatch(row: WatchRow): AvailabilityWatch {
@@ -110,13 +112,21 @@ async function canWatchProfile(
   userId: number,
 ): Promise<ProfileWatchTarget | null> {
   const [profile] = await sql()<ProfileWatchTarget[]>`
-    SELECT id::text AS profile_id, name AS profile_name, city_slug,
-           availability, private, status
-    FROM profiles WHERE id = ${profileId} LIMIT 1`;
+    SELECT p.id::text AS profile_id, p.name AS profile_name, p.city_slug,
+           p.availability, p.private, p.status,
+           COALESCE(
+             array_agg(pl.city_slug) FILTER (WHERE pl.city_slug IS NOT NULL),
+             ARRAY[p.city_slug]
+           ) AS city_slugs
+    FROM profiles p
+    LEFT JOIN profile_locations pl ON pl.profile_id = p.id
+    WHERE p.id = ${profileId}
+    GROUP BY p.id
+    LIMIT 1`;
   if (!profile || profile.status !== "published") throw new Error("PROFILE_UNAVAILABLE");
   if (profile.private) {
     const grants: AccessGrant[] = await getAccess(userId);
-    if (!canView(grants, profile.city_slug)) throw new Error("ACCESS_REQUIRED");
+    if (!canView(grants, profile.city_slugs)) throw new Error("ACCESS_REQUIRED");
   }
   return profile;
 }
@@ -143,13 +153,19 @@ export async function saveAvailabilityWatch(input: {
   const [row] = await s<WatchRow[]>`
     SELECT w.id::text, w.profile_id::text, p.name AS profile_name,
            p.city_slug, p.availability, p.private,
+           COALESCE(
+             array_agg(pl.city_slug) FILTER (WHERE pl.city_slug IS NOT NULL),
+             ARRAY[p.city_slug]
+           ) AS city_slugs,
            to_char(w.requested_day, 'YYYY-MM-DD') AS requested_day,
            w.created_at
     FROM client_availability_watches w
     JOIN profiles p ON p.id = w.profile_id
+    LEFT JOIN profile_locations pl ON pl.profile_id = p.id
     WHERE w.tg_user_id = ${input.userId} AND w.profile_id = ${input.profileId}
       AND w.status = 'active'
       AND w.requested_day IS NOT DISTINCT FROM ${day}::date
+    GROUP BY w.id, p.id
     LIMIT 1`;
   if (!row) throw new Error("WATCH_SAVE_FAILED");
   const watch = mapWatch(row);
@@ -183,14 +199,20 @@ export async function listAvailabilityWatches(
   const rows = await s<WatchRow[]>`
     SELECT w.id::text, w.profile_id::text, p.name AS profile_name,
            p.city_slug, p.availability, p.private,
+           COALESCE(
+             array_agg(pl.city_slug) FILTER (WHERE pl.city_slug IS NOT NULL),
+             ARRAY[p.city_slug]
+           ) AS city_slugs,
            to_char(w.requested_day, 'YYYY-MM-DD') AS requested_day,
            w.created_at
     FROM client_availability_watches w
     JOIN profiles p ON p.id = w.profile_id
+    LEFT JOIN profile_locations pl ON pl.profile_id = p.id
     WHERE w.tg_user_id = ${userId} AND w.status = 'active' AND p.status = 'published'
+    GROUP BY w.id, p.id
     ORDER BY w.created_at DESC LIMIT ${safeLimit}`;
   const grants: AccessGrant[] = await getAccess(userId);
-  return rows.filter((row) => !row.private || canView(grants, row.city_slug)).map(mapWatch);
+  return rows.filter((row) => !row.private || canView(grants, row.city_slugs)).map(mapWatch);
 }
 
 export async function cancelAvailabilityWatch(userId: number, id: string): Promise<boolean> {

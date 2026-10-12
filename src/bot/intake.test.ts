@@ -68,6 +68,9 @@ describe("profile intake", () => {
     expect(p.caption).toContain("<b>Алина</b>, 23");
     expect(p.caption).toContain("Фото: 2");
     expect(p.caption).toContain("пропущены: 1");
+    expect(p.caption).toContain("Источник: «Ch» · сообщение #10");
+    expect(p.caption).toContain("Распознано:");
+    expect(p.caption).toContain("контакты/ссылки");
     expect(p.caption).toContain("город не распознан");
     expect(p.caption).not.toContain("@m");
     const draftId = p.reply_markup.inline_keyboard[0][0].callback_data.split(":")[1];
@@ -103,6 +106,17 @@ describe("profile intake", () => {
       },
     );
     expect(calls.length).toBe(before);
+  });
+
+  test("preview labels normalization warnings as suspicious", async () => {
+    await msg({
+      forward_origin: origin(30),
+      text: "Имя: Ева\nВозраст: 66\nГород: Казань\nРост: 220",
+    });
+    const preview = lastCall("sendMessage").payload;
+    expect(preview.text).toContain("Подозрительно:");
+    expect(preview.text).toContain("возраст 66");
+    expect(preview.text).toContain("рост 220");
   });
 
   test("stale draft buttons answer politely", async () => {

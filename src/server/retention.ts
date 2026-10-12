@@ -21,12 +21,15 @@ export function retentionDays(raw = process.env.LEAD_RETENTION_DAYS): number {
 let timer: ReturnType<typeof setInterval> | undefined;
 
 async function sweep(days: number): Promise<void> {
-  try {
-    const removed = await purgeClosedLeads(days);
-    if (removed)
-      console.log(`[retention] deleted ${removed} closed lead(s) older than ${days} days`);
-  } catch (e) {
-    console.error("[retention] cleanup failed:", e);
+  // days = 0 keeps requests forever; the other housekeeping still runs.
+  if (days > 0) {
+    try {
+      const removed = await purgeClosedLeads(days);
+      if (removed)
+        console.log(`[retention] deleted ${removed} closed lead(s) older than ${days} days`);
+    } catch (e) {
+      console.error("[retention] cleanup failed:", e);
+    }
   }
   try {
     await purgeOldEvents(); // anonymous analytics events older than ~13 months
@@ -43,7 +46,7 @@ async function sweep(days: number): Promise<void> {
 /** Run the cleanup now and then once a day. Idempotent; no-op without a DB. */
 export function startLeadRetention(): void {
   const days = retentionDays();
-  if (timer || !days || !dbAvailable()) return;
+  if (timer || !dbAvailable()) return;
   void sweep(days);
   timer = setInterval(() => void sweep(days), DAY_MS);
   timer.unref?.();

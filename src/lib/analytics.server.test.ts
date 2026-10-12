@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowEvent, MAX_TRACKED_EVENT_KEYS } from "./analytics.server";
+import { allowEvent, isSafeAnalyticsDimension, MAX_TRACKED_EVENT_KEYS } from "./analytics.server";
 
 describe("allowEvent", () => {
   it("evicts old active keys instead of growing without a bound", () => {
@@ -11,5 +11,14 @@ describe("allowEvent", () => {
     }
     // The original key was evicted under pressure, so it starts a fresh window.
     expect(allowEvent(key, t)).toBe(true);
+  });
+});
+
+describe("analytics privacy allowlist", () => {
+  it("allows internal dimensions but rejects names and Telegram IDs", () => {
+    expect(isSafeAnalyticsDimension("550e8400-e29b-41d4-a716-446655440000", "profile")).toBe(true);
+    expect(isSafeAnalyticsDimension("moscow-city", "city")).toBe(true);
+    expect(isSafeAnalyticsDimension("Jane Doe", "profile")).toBe(false);
+    expect(isSafeAnalyticsDimension("123456789", "city")).toBe(false);
   });
 });
