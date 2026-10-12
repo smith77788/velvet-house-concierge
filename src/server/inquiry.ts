@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { z } from "zod";
 import { adminIds } from "./telegram-auth";
@@ -43,6 +44,31 @@ export const inquirySchema = z.object({
 });
 
 export type Inquiry = z.infer<typeof inquirySchema>;
+
+/** Stable retry identity for a composer submission. Contact data is hashed and
+ * never used as an idempotency key in logs or Telegram messages. */
+export function inquiryIdempotencyKey(
+  inquiry: Omit<Inquiry, "idempotencyKey">,
+  senderId?: number | null,
+): string {
+  const canonical = [
+    senderId ?? "anonymous",
+    inquiry.profileId ?? "",
+    inquiry.profileName ?? "",
+    inquiry.name,
+    inquiry.city,
+    inquiry.date ?? "",
+    inquiry.duration ?? "",
+    inquiry.language ?? "",
+    inquiry.method,
+    inquiry.contact,
+    inquiry.notes ?? "",
+    inquiry.locale,
+  ]
+    .map((value) => value.trim().normalize("NFKC").toLocaleLowerCase("en-US"))
+    .join("\u001f");
+  return `inquiry:${createHash("sha256").update(canonical).digest("hex")}`;
+}
 
 export type InquirySender = {
   id?: number;
@@ -255,6 +281,11 @@ export async function notifyClient(chatId: number, text: string): Promise<boolea
     return true;
   } catch (e) {
     console.warn("[inquiry] guest notification skipped:", (e as Error).message);
+    retryInBackground(
+      () => sendMessage(chatId, text).then(() => logBotMessage(chatId, text)),
+      e,
+      (retryError) => reportError("notify-client", retryError),
+    );
     await logBotMessage(chatId, text, false);
     return false;
   }
@@ -314,6 +345,33 @@ export async function getInquiryTimeline(id: string): Promise<InquiryTimelineEnt
   }
 }
 
+/** Timeline visible to the signed-in owner of a Telegram request only. */
+export async function getInquiryTimelineForUser(
+  id: string,
+  tgUserId: number,
+): Promise<InquiryTimelineEntry[]> {
+  if (!dbAvailable()) return [];
+  try {
+    const { ensureAnalyticsSchema } = await import("./analytics");
+    const { sql } = await import("./db");
+    await ensureAnalyticsSchema();
+    const [owned] = await sql()<{ id: string }[]>`
+      SELECT id FROM leads WHERE id = ${id} AND tg_user_id = ${tgUserId} LIMIT 1`;
+    if (!owned) return [];
+    return await sql()<InquiryTimelineEntry[]>`
+      SELECT status, created_at AS "createdAt"
+      FROM lead_status_log
+      WHERE lead_id = ${id}
+      ORDER BY created_at ASC, id ASC`;
+  } catch (e) {
+    console.error(
+      "[inquiry] owner timeline unavailable:",
+      e instanceof Error ? e.message : "unknown error",
+    );
+    return [];
+  }
+}
+
 /**
  * Store the lead (when a DB is configured) and notify admins. `ok` is true only
  * if the lead reached at least one place a human will see it.
@@ -323,6 +381,7 @@ export async function deliverInquiry(
   from?: InquirySender,
   source?: string,
 ): Promise<DeliveryResult> {
+  d = { ...d, idempotencyKey: d.idempotencyKey ?? inquiryIdempotencyKey(d, from?.id) };
   if (d.idempotencyKey) {
     const now = Date.now();
     for (const [key, expiresAt] of recentIdempotency) {

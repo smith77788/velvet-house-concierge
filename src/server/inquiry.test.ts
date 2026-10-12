@@ -5,6 +5,7 @@ import {
   formatNewBotUser,
   formatInquiry,
   inquirySchema,
+  inquiryIdempotencyKey,
   leadKeyboard,
   clientChatUrl,
   MAX_TRACKED_SUBMISSION_KEYS,
@@ -126,6 +127,17 @@ describe("deliverInquiry", () => {
     expect(first.duplicate).toBeUndefined();
     expect(second).toMatchObject({ ok: true, duplicate: true });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("inquiryIdempotencyKey", () => {
+  it("is stable for a retry and changes when the request changes", () => {
+    const inquiry = inquirySchema.parse({ ...base });
+    expect(inquiryIdempotencyKey(inquiry, 42)).toBe(inquiryIdempotencyKey(inquiry, 42));
+    expect(inquiryIdempotencyKey(inquiry, 42)).not.toBe(
+      inquiryIdempotencyKey({ ...inquiry, city: "Дубай" }, 42),
+    );
+    expect(inquiryIdempotencyKey(inquiry, 42)).not.toContain(inquiry.contact);
   });
 });
 

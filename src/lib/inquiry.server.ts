@@ -7,6 +7,7 @@ import {
   allowSubmission,
   clientText,
   deliverInquiry,
+  getInquiryTimelineForUser,
   inquirySchema,
   notifyClient,
 } from "@/server/inquiry";
@@ -49,6 +50,19 @@ export const submitInquiry = createServerFn({ method: "POST" })
 export type RequestPriceResult =
   | { ok: true; reachable: boolean }
   | { ok: false; reason: "not_telegram" | "rate_limited" | "undeliverable" };
+
+export const getInquiryTimeline = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z.object({ initData: z.string().max(8192), leadId: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const user = verifyInitData(data.initData);
+    if (!user) return { ok: false as const, timeline: [] as const };
+    return {
+      ok: true as const,
+      timeline: await getInquiryTimelineForUser(data.leadId, user.id),
+    };
+  });
 
 const priceInput = z.object({
   initData: z.string().max(8192),
