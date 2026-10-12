@@ -62,6 +62,24 @@ describe("upload hardening", () => {
     expect(await uploads.savePhoto(jpeg, "image/png")).toBeNull();
     expect(await uploads.savePhoto(jpeg, "application/octet-stream")).toBeNull();
     expect(await uploads.savePhoto(Buffer.alloc(uploads.MAX_PHOTO_BYTES + 1))).toBeNull();
+    expect(await uploads.savePhoto(jpeg, "image/jpeg; charset=binary")).not.toBeNull();
+  });
+
+  it("rejects vector images instead of passing them to the raster pipeline", async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>');
+    expect(await uploads.savePhoto(svg, "image/svg+xml")).toBeNull();
+  });
+
+  it("does not serve unknown or temporary files from the upload volume", async () => {
+    expect((await uploads.serveUpload("/uploads/secret.tmp")).status).toBe(404);
+    expect((await uploads.serveUpload("/uploads/secret.bin")).status).toBe(404);
+  });
+
+  it("does not let cleanup paths escape the upload directory", async () => {
+    const sentinel = path.join(dir, "sentinel.webp");
+    await (await import("node:fs/promises")).writeFile(sentinel, "keep");
+    await uploads.deletePhotoFile("../sentinel.webp");
+    expect(existsSync(sentinel)).toBe(true);
   });
 
   it("refuses decompression bombs (huge declared canvas)", async () => {

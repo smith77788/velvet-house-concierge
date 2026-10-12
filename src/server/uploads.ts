@@ -22,6 +22,9 @@ export const MAX_PHOTO_SIDE = 1600;
 /** Reject oversized request bodies before passing them to a native decoder. */
 export const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
 
+/** Decoded pixel cap; keep this explicit even if sharp changes its defaults. */
+export const MAX_INPUT_PIXELS = 100_000_000;
+
 /** Only raster formats that are safe and useful for catalogue photos. */
 const ALLOWED_FORMATS = new Set(["jpeg", "png", "webp", "gif"]);
 const MIME_TO_FORMAT: Record<string, string> = {
@@ -36,8 +39,6 @@ const MIME_TO_FORMAT: Record<string, string> = {
  * that declares a huge canvas would otherwise take gigabytes of memory.
  * 100 MP is above any phone camera; sharp's own default is 268 MP.
  */
-const MAX_INPUT_PIXELS = 100_000_000;
-
 const CONTENT_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -45,6 +46,12 @@ const CONTENT_TYPES: Record<string, string> = {
   ".webp": "image/webp",
   ".gif": "image/gif",
 };
+
+function safeStoredName(value: string): string | null {
+  const base = path.basename(value);
+  const ext = path.extname(base).toLowerCase();
+  return base === value && base && !base.startsWith(".") && CONTENT_TYPES[ext] ? base : null;
+}
 
 type Sharp = typeof import("sharp").default;
 let sharpPromise: Promise<Sharp | null> | undefined;
@@ -66,14 +73,23 @@ function loadSharp(): Promise<Sharp | null> {
  */
 export async function optimizePhoto(buffer: Buffer, declaredMime?: string): Promise<Buffer | null> {
   if (buffer.length === 0 || buffer.length > MAX_PHOTO_BYTES) return null;
-  const expectedFormat = declaredMime ? MIME_TO_FORMAT[declaredMime.toLowerCase()] : undefined;
-  if (declaredMime && !expectedFormat) return null;
+  const normalizedMime = declaredMime?.split(";", 1)[0].trim().toLowerCase();
+  const expectedFormat = normalizedMime ? MIME_TO_FORMAT[normalizedMime] : undefined;
+  if (normalizedMime && !expectedFormat) return null;
   const sharp = await loadSharp();
   if (!sharp) return null;
   try {
     const input = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS });
     const metadata = await input.metadata();
-    if (!metadata.format || !ALLOWED_FORMATS.has(metadata.format)) return null;
+    if (
+      !metadata.format ||
+      !ALLOWED_FORMATS.has(metadata.format) ||
+      !metadata.width ||
+      !metadata.height ||
+      metadata.width * metadata.height > MAX_INPUT_PIXELS ||
+      (metadata.pages ?? 1) > 1
+    )
+      return null;
     if (expectedFormat && metadata.format !== expectedFormat) return null;
     const output = await input
       .rotate()
@@ -132,6 +148,7 @@ async function readVariant(name: string, width: number): Promise<Buffer | null> 
       .resize(Math.min(width, MAX_PHOTO_SIDE), undefined, { withoutEnlargement: true })
       .webp({ quality: 78 })
       .toBuffer();
+    if (out.length > MAX_PHOTO_BYTES) return null;
     await fs.mkdir(VARIANT_DIR, { recursive: true });
     // Write to a temp name first so a concurrent reader never sees half a file.
     tmp = `${file}.${crypto.randomBytes(4).toString("hex")}.tmp`;
@@ -162,7 +179,10 @@ const privacyCache = new Map<string, { value: boolean; at: number }>();
 
 /** true/false, or null when the lookup failed. */
 async function privatePhoto(name: string): Promise<boolean | null> {
-  if (!dbAvailable()) return false;
+  // In production, an unavailable DB must not downgrade private media to
+  // public media. Local development without a configured DB keeps the old
+  // public behavior so the upload route remains usable in isolation.
+  if (!dbAvailable()) return process.env.NODE_ENV === "production" ? null : false;
   const hit = privacyCache.get(name);
   if (hit && Date.now() - hit.at < 30_000) return hit.value;
   try {
@@ -189,8 +209,8 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
   } catch {
     return new Response("Not found", { status: 404 }); // malformed %-escape
   }
-  const name = path.basename(rel); // strip any directory component
-  if (!name || name !== rel || name.startsWith(".")) {
+  const name = safeStoredName(rel);
+  if (!name) {
     return new Response("Not found", { status: 404 });
   }
   const params = new URLSearchParams(search);
@@ -239,7 +259,8 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
 }
 
 export async function deletePhotoFile(name: string): Promise<void> {
-  const base = path.basename(name);
+  const base = safeStoredName(name);
+  if (!base) return;
   await Promise.all(
     [
       path.join(UPLOAD_DIR, base),

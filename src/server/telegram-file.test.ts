@@ -7,14 +7,24 @@ describe("downloadTelegramFile", () => {
   it("fails gracefully for invalid URLs and fetch errors", async () => {
     expect(await downloadTelegramFile("http://example.test/file")).toBeNull();
     vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("network down"));
+    expect(await downloadTelegramFile("https://api.telegram.org/file/bot123/photo.jpg")).toBeNull();
     expect(await downloadTelegramFile("https://example.test/file")).toBeNull();
   });
 
   it("rejects a response over the cap even when it is streamed", async () => {
     const oversized = new Uint8Array(MAX_TELEGRAM_FILE_BYTES + 1);
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(oversized, { headers: { "content-length": String(oversized.byteLength) } }),
+      new Response(oversized, {
+        headers: { "content-length": String(oversized.byteLength) },
+      }),
     );
-    expect(await downloadTelegramFile("https://example.test/file")).toBeNull();
+    expect(await downloadTelegramFile("https://api.telegram.org/file/bot123/photo.jpg")).toBeNull();
+  });
+
+  it("rejects a redirect that lands outside Telegram", async () => {
+    const response = new Response("ok");
+    Object.defineProperty(response, "url", { value: "https://evil.example/file" });
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response);
+    expect(await downloadTelegramFile("https://api.telegram.org/file/bot123/photo.jpg")).toBeNull();
   });
 });

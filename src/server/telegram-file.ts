@@ -1,12 +1,22 @@
 /** Maximum download size accepted from Telegram for a user-uploaded photo. */
 export const MAX_TELEGRAM_FILE_BYTES = 20 * 1024 * 1024;
 
+function isTelegramFileUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === "api.telegram.org";
+  } catch {
+    return false;
+  }
+}
+
 /** Download a Telegram file with a timeout and a streaming byte cap. */
 export async function downloadTelegramFile(url: string): Promise<Buffer | null> {
-  if (!/^https:\/\//i.test(url)) return null;
+  if (!isTelegramFileUrl(url)) return null;
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
     if (!response.ok) return null;
+    if (response.url && !isTelegramFileUrl(response.url)) return null;
 
     const advertised = Number(response.headers.get("content-length"));
     if (Number.isFinite(advertised) && advertised > MAX_TELEGRAM_FILE_BYTES) return null;
