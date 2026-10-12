@@ -1,5 +1,5 @@
 import { InlineKeyboard, type Api, type Bot, type Context } from "grammy";
-import { dbAvailable } from "@/server/db";
+import { dbAvailable, listPrivateProfiles } from "@/server/db";
 import { escapeHtml as esc, guestLocale, notifyAdmins } from "@/server/inquiry";
 import {
   ALL_CITIES,
@@ -93,6 +93,31 @@ const TERMS_TEXT = [
   "5. Вопросы по оплате и возвратам: /paysupport.",
 ].join("\n");
 
+let countsCache: { at: number; total: number; byCity: Map<string, number> } | null = null;
+
+/** How many closed profiles there are, in all and per city (cached ten minutes). */
+async function closedCounts(): Promise<{ total: number; byCity: Map<string, number> }> {
+  if (countsCache && Date.now() - countsCache.at < 10 * 60_000) return countsCache;
+  const byCity = new Map<string, number>();
+  let total = 0;
+  if (dbAvailable()) {
+    try {
+      const all = await listPrivateProfiles();
+      total = all.length;
+      for (const p of all) {
+        const cities = new Set(
+          (p.locations?.map((l) => l.city_slug) ?? []).concat(p.city_slug ? [p.city_slug] : []),
+        );
+        for (const c of cities) byCity.set(c, (byCity.get(c) ?? 0) + 1);
+      }
+    } catch (e) {
+      console.warn("[club] closed counts unavailable:", (e as Error).message);
+    }
+  }
+  countsCache = { at: Date.now(), total, byCity };
+  return countsCache;
+}
+
 async function clubText(userId: number | undefined): Promise<string> {
   const prices = await clubPrices();
   const lines = [
@@ -102,6 +127,15 @@ async function clubText(userId: number | undefined): Promise<string> {
       "открытом каталоге. Анкеты видны только после оплаты доступа или по решению менеджера.",
     "",
   ];
+  const counts = await closedCounts();
+  if (counts.total > 0) {
+    const top = [...counts.byCity.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([c, n]) => `${esc(scopeLabel(c))} ${n}`)
+      .join(", ");
+    lines.push(`Сейчас в закрытом каталоге ${counts.total} анк.${top ? `: ${top}` : ""}.`, "");
+  }
   if (userId && dbAvailable()) {
     const grants = await getAccess(userId);
     if (grants.length) lines.push(`Ваш доступ: ${esc(describeGrants(grants))}.`, "");
@@ -170,9 +204,11 @@ async function cityKeyboard(slug: string): Promise<InlineKeyboard> {
   return kb.text("« Другой город", "club:cities");
 }
 
-function cityText(slug: string): string {
+async function cityText(slug: string): Promise<string> {
+  const n = (await closedCounts()).byCity.get(slug) ?? 0;
   return (
     `<b>🔒 Закрытый каталог · ${esc(scopeLabel(slug))}</b>\n` +
+    (n > 0 ? `Закрытых анкет в этом городе: ${n}.\n` : "") +
     "Доступ к закрытым анкетам только этого города. Открывается сразу после оплаты."
   );
 }
@@ -252,7 +288,7 @@ export async function sendClubOffer(
   scope?: string,
 ): Promise<void> {
   if (scope && scope !== ALL_CITIES && isValidScope(scope)) {
-    await ctx.reply(cityText(scope), {
+    await ctx.reply(await cityText(scope), {
       parse_mode: "HTML",
       reply_markup: await cityKeyboard(scope),
     });
@@ -712,7 +748,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     if (!isValidScope(slug)) return ctx.answerCallbackQuery({ text: "Город не найден." });
     await ctx.answerCallbackQuery();
     await ctx
-      .editMessageText(cityText(slug), {
+      .editMessageText(await cityText(slug), {
         parse_mode: "HTML",
         reply_markup: await cityKeyboard(slug),
       })
