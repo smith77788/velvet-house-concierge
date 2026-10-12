@@ -3,15 +3,15 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 const workflows = [
-  [".github/workflows/ci.yml", "Visual/layout smoke matrix"],
-  [".github/workflows/preview.yml", "Screenshots"],
+  [".github/workflows/ci.yml", "Visual/layout smoke matrix", "healthz"],
+  [".github/workflows/preview.yml", "Screenshots", ""],
 ];
 
 function readWorkflow(path) {
   return readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 }
 
-function assertServerLifecycle(source, visualStep, path) {
+function assertServerLifecycle(source, visualStep, healthPath, path) {
   assert.match(source, /server_pid_file="\$RUNNER_TEMP\/vhc-server\.pid"/, path);
   assert.match(source, /printf '%s' "\$server_pid" > "\$server_pid_file"/, path);
   assert.match(source, /name: Stop (?:smoke|preview) server/, path);
@@ -21,6 +21,13 @@ function assertServerLifecycle(source, visualStep, path) {
     path,
   );
   assert.doesNotMatch(source, /trap 'kill "\$server_pid"/, path);
+  assert.match(
+    source,
+    new RegExp(
+      `curl --fail --silent --show-error --max-time 5 http://localhost:4173/${healthPath}`,
+    ),
+    path,
+  );
 
   const visualIndex = source.indexOf(`name: ${visualStep}`);
   const stopIndex = source.indexOf("name: Stop ");
@@ -29,9 +36,9 @@ function assertServerLifecycle(source, visualStep, path) {
 }
 
 describe("release workflow server lifecycle", () => {
-  for (const [path, visualStep] of workflows) {
+  for (const [path, visualStep, healthPath] of workflows) {
     it(`keeps the server alive for ${path}`, () => {
-      assertServerLifecycle(readWorkflow(path), visualStep, path);
+      assertServerLifecycle(readWorkflow(path), visualStep, healthPath, path);
     });
   }
 });
