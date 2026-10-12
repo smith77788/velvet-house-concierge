@@ -5,7 +5,10 @@ import {
   CalendarDays,
   ChevronRight,
   Clock3,
+  Gem,
   GalleryHorizontal,
+  KeyRound,
+  Layers,
   LayoutGrid,
   MapPin,
   MessageCircle,
@@ -283,12 +286,16 @@ function HomePage() {
             onClick={() => haptic.tap()}
             className="app-quick-card app-quick-gold"
           >
-            <span className="app-quick-icon">✦</span>
+            <span className="app-quick-icon" aria-hidden="true">
+              <Gem />
+            </span>
             <strong>{t("app.quick.catalog")}</strong>
             <small>{t("app.quick.catalogNote")}</small>
           </Link>
           <Link to="/cities" onClick={() => haptic.tap()} className="app-quick-card app-quick-rose">
-            <span className="app-quick-icon">⌖</span>
+            <span className="app-quick-icon" aria-hidden="true">
+              <MapPin />
+            </span>
             <strong>{t("app.quick.cities")}</strong>
             <small>{t("app.quick.citiesNote")}</small>
           </Link>
@@ -297,12 +304,16 @@ function HomePage() {
             onClick={() => haptic.tap()}
             className="app-quick-card app-quick-plum"
           >
-            <span className="app-quick-icon">◌</span>
+            <span className="app-quick-icon" aria-hidden="true">
+              <Layers />
+            </span>
             <strong>{t("app.quick.formats")}</strong>
             <small>{t("app.quick.formatsNote")}</small>
           </Link>
           <Link to="/premium" onClick={() => haptic.tap()} className="app-quick-card app-quick-ink">
-            <span className="app-quick-icon">♢</span>
+            <span className="app-quick-icon" aria-hidden="true">
+              <KeyRound />
+            </span>
             <strong>{t("app.quick.private")}</strong>
             <small>{t("app.quick.privateNote")}</small>
           </Link>

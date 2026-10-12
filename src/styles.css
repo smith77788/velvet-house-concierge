@@ -140,7 +140,7 @@
   --shadow-sm: 0 1px 2px rgb(4 3 3 / 0.5), 0 4px 12px -6px rgb(4 3 3 / 0.55);
   --shadow-md: 0 2px 4px rgb(4 3 3 / 0.4), 0 14px 32px -14px rgb(4 3 3 / 0.75);
   --shadow-lg: 0 4px 10px rgb(4 3 3 / 0.35), 0 30px 60px -24px rgb(4 3 3 / 0.85);
-  --shadow-glow-gold: 0 10px 34px -12px rgb(196 165 107 / 0.55);
+  --shadow-glow-gold: 0 10px 26px -16px rgb(196 165 107 / 0.5);
   --shadow-glow-crimson: 0 18px 50px -20px rgb(70 60 49 / 0.65);
   --edge-light: inset 0 1px 0 rgb(248 242 232 / 0.09);
   --edge-light-strong: inset 0 1px 0 rgb(248 242 232 / 0.18);
@@ -548,8 +548,8 @@
   width: 0.34rem;
   height: 0.34rem;
   border-radius: 50%;
-  background: #b3d27c;
-  box-shadow: 0 0 0 0.2rem rgb(179 210 124 / 0.12);
+  background: #a7b79b;
+  box-shadow: 0 0 0 0.2rem rgb(167 183 155 / 0.12);
 }
 .app-hero-copy {
   position: relative;
@@ -903,7 +903,7 @@
   background: var(--signal-off);
 }
 .mini-profile-status i.status-available {
-  background: #a2c276;
+  background: #a7b79b;
 }
 .mini-profile-status i.status-limited {
   background: var(--brand);
@@ -2487,7 +2487,7 @@ html:lang(ar) .app-hero-copy em {
   border-radius: 0.95rem;
 }
 .mini-profile-status i.status-available {
-  box-shadow: 0 0 0 0.16rem rgb(162 194 118 / 0.14);
+  box-shadow: 0 0 0 0.16rem rgb(167 183 155 / 0.14);
 }
 .mini-profile-skeleton {
   background: var(--paper-2);
@@ -3019,4 +3019,62 @@ textarea.inq-input {
   line-height: 1;
   padding: 0;
   margin: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Finish pass: no clipped headings, no stray glows, one quiet status colour.
+   --------------------------------------------------------------------------- */
+/* A section title never ends in "…": the actions drop below it instead. */
+.app-section-heading {
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
+.app-section-heading > div {
+  flex: 1 1 auto;
+  min-width: max-content;
+}
+.app-section-heading h2 {
+  overflow: visible;
+  text-overflow: clip;
+}
+.app-section-heading > a {
+  margin-inline-start: auto;
+}
+.app-section-heading > .app-section-actions {
+  display: flex;
+  align-items: center;
+  flex-grow: 1;
+  justify-content: flex-end;
+}
+/* Quick tiles: drop the coloured corner blobs, keep the velvet and the ring. */
+.app-quick-card::after {
+  display: none;
+}
+.app-quick-icon svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  stroke-width: 1.25;
+}
+/* The portrait caption is one line or nothing: narrow cards hide it rather
+   than wrapping it into the frame. */
+.portrait-placeholder {
+  container-type: inline-size;
+}
+.placeholder-caption {
+  font-size: clamp(0.5625rem, 5cqi, 0.6875rem);
+}
+@container (max-width: 12.5rem) {
+  .placeholder-caption {
+    inset-inline: 0.75rem;
+    justify-content: center;
+    letter-spacing: 0.08em;
+  }
+  .placeholder-caption > span:first-child {
+    display: none;
+  }
+}
+@container (max-width: 8.5rem) {
+  .placeholder-caption {
+    display: none;
+  }
 }
