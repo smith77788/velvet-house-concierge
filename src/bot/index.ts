@@ -542,14 +542,13 @@ export function startBot(): void {
         ...contact.map((k) => `${k}: ${esc(s[k] || "—")}`),
         "",
         "<b>Настройки</b>",
-        `auto_publish: ${s.auto_publish === "0" ? "0 (черновик)" : "1 (сразу публиковать)"}`,
         `source_channel: ${esc(s.source_channel || "— (любой источник)")}`,
         `info_channel: ${esc(s.info_channel || "— (не публиковать)")}`,
         ...CLUB_PRICE_KEYS.map((k) => `${k}: ${esc(s[k] || "— (по умолчанию)")}`),
         ...LISTING_PRICE_KEYS.map((k) => `${k}: ${esc(s[k] || "— (по умолчанию)")}`),
         "",
         "Изменить: /set &lt;ключ&gt; &lt;значение&gt;",
-        "Напр.: /set auto_publish 0 · /set source_channel @mychannel",
+        "Напр.: /set source_channel @mychannel",
       ].join("\n"),
       { parse_mode: "HTML" },
     );
@@ -569,7 +568,6 @@ export function startBot(): void {
       "email",
       "phone",
       "hours",
-      "auto_publish",
       "source_channel",
       "info_channel",
       ...CLUB_PRICE_KEYS,
@@ -578,7 +576,8 @@ export function startBot(): void {
     if (!allowed.includes(key))
       return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
     await setSetting(key, value);
-    await ctx.reply(`✅ ${key} = ${esc(value)}`);
+    // Plain text (no parse_mode): escaping here would show "&amp;" literally.
+    await ctx.reply(`✅ ${key} = ${value}`);
   });
 
   // Loyalty status and personal invitation link: /bonus.

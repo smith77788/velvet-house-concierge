@@ -533,7 +533,6 @@ export const SETTING_KEYS = [
   "email",
   "phone",
   "hours",
-  "auto_publish", // "1" publish forwarded profiles immediately, "0" save as draft
   "source_channel", // if set, bot accepts profile forwards only from this channel
   "info_channel", // public channel where newly published profiles are announced
   // Manager-confirmed payment methods for the paid private catalogue.

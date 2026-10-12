@@ -1474,7 +1474,6 @@ function SettingsAdmin() {
     email: data?.email ?? "",
     phone: data?.phone ?? "",
     hours: data?.hours ?? "",
-    auto_publish: data?.auto_publish ?? "1",
     brand_name: data?.brand_name ?? "",
     brand_tagline_ru: data?.brand_tagline_ru ?? "",
     brand_tagline_en: data?.brand_tagline_en ?? "",
@@ -1641,19 +1640,6 @@ function SettingsAdmin() {
       </div>
 
       <div className="pt-2 border-t border-gold/10">
-        <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">
-          Публикация анкет из бота
-        </label>
-        <select
-          className={inp}
-          value={values.auto_publish ?? "1"}
-          onChange={(e) => updateForm({ ...values, auto_publish: e.target.value })}
-        >
-          <option value="1">Публиковать сразу</option>
-          <option value="0">Сохранять черновиком (модерация)</option>
-        </select>
-      </div>
-      <div>
         <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">
           Канал-источник (необязательно)
         </label>
