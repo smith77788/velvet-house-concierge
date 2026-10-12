@@ -13,4 +13,39 @@ describe("filterProfiles ordering", () => {
     const list = PLACEHOLDER_PROFILES.map((p) => ({ ...p, featured: false, top: p.id === "p6" }));
     expect(filterProfiles(list, { featuredOnly: true }).map((p) => p.id)).toEqual(["p6"]);
   });
+
+  it("returns a multi-city profile once for every assigned city filter", () => {
+    const profile = {
+      ...PLACEHOLDER_PROFILES[3],
+      locations: [
+        { citySlug: "dubai", primary: true, order: 0 },
+        { citySlug: "abu-dhabi", primary: false, order: 1 },
+      ],
+    };
+    expect(filterProfiles([profile], { city: "dubai" })).toHaveLength(1);
+    expect(filterProfiles([profile], { city: "abu-dhabi" })).toHaveLength(1);
+    expect(filterProfiles([profile], { city: "moscow" })).toHaveLength(0);
+  });
+
+  it("excludes a profile only when its requested date is calendar-confirmed busy", () => {
+    const profile = { ...PLACEHOLDER_PROFILES[3], id: "dubai-profile" };
+    const busyDaysByProfile = new Map([[profile.id, new Set(["2026-10-14"])]]);
+    expect(
+      filterProfiles([profile], { requestedDay: "2026-10-14", busyDaysByProfile }),
+    ).toHaveLength(0);
+    expect(
+      filterProfiles([profile], { requestedDay: "2026-10-15", busyDaysByProfile }),
+    ).toHaveLength(1);
+    expect(filterProfiles([profile], { requestedDay: "2026-10-14" })).toHaveLength(1);
+  });
+
+  it("honors an explicit zero limit", () => {
+    expect(filterProfiles(PLACEHOLDER_PROFILES, { limit: 0 })).toEqual([]);
+  });
+
+  it("excludes explicitly unpublished profiles while keeping legacy rows visible", () => {
+    const draft = { ...PLACEHOLDER_PROFILES[0], id: "draft", status: "draft" as const };
+    expect(filterProfiles([draft, PLACEHOLDER_PROFILES[1]])).toEqual([PLACEHOLDER_PROFILES[1]]);
+    expect(filterProfiles([PLACEHOLDER_PROFILES[0]])).toHaveLength(1);
+  });
 });

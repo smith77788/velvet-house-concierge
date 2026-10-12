@@ -18,19 +18,51 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: bun install --frozen-lockfile || bun install
+      - run: bun install --frozen-lockfile
+      - name: Verify Railway release contract
+        run: |
+          node --test scripts/verify-release-config.test.mjs
+          node --test scripts/release-workflow.test.mjs
+          node scripts/verify-release-config.mjs
       - run: bun run build
       - name: Start server
         run: |
           PORT=4173 node dist/server/index.mjs > server.log 2>&1 &
-          for i in $(seq 1 40); do curl -sf http://localhost:4173/ >/dev/null && break; sleep 1; done
+          server_pid=$!
+          server_pid_file="$RUNNER_TEMP/vhc-server.pid"
+          printf '%s' "$server_pid" > "$server_pid_file"
+          ready=0
+          for i in $(seq 1 40); do
+            if curl --fail --silent --show-error --max-time 5 http://localhost:4173/ >/dev/null; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              cat server.log
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat server.log
+            exit 1
+          fi
+          node --test scripts/smoke-checks.test.mjs
+          node scripts/smoke.mjs http://localhost:4173
           mkdir -p shots
           { echo '== sitemap'; curl -s http://localhost:4173/sitemap.xml | head -40; echo; echo '== robots'; curl -s http://localhost:4173/robots.txt; echo; echo '== healthz'; curl -s http://localhost:4173/healthz; echo; } > shots/report.txt 2>&1
       - name: Screenshots
         run: |
           mkdir -p /tmp/shot && cd /tmp/shot && npm init -y >/dev/null && npm i --no-save playwright@1.48.2 >/dev/null
           npx playwright install --with-deps chromium >/dev/null
-          node "$GITHUB_WORKSPACE/scripts/screenshots.mjs" http://localhost:4173 "$GITHUB_WORKSPACE/shots" | tee -a "$GITHUB_WORKSPACE/shots/report.txt"
+          node "$GITHUB_WORKSPACE/scripts/screenshots.mjs" http://localhost:4173 "$GITHUB_WORKSPACE/shots" --assert --rtl | tee -a "$GITHUB_WORKSPACE/shots/report.txt"
+      - name: Stop preview server
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/vhc-server.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/vhc-server.pid")" 2>/dev/null || true
+            rm -f "$RUNNER_TEMP/vhc-server.pid"
+          fi
       - name: Publish preview to ci-preview branch
         if: always()
         run: |

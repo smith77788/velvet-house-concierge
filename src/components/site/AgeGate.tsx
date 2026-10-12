@@ -3,7 +3,7 @@ import { Wordmark } from "./Wordmark";
 import { m, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
-import { haptic, tg } from "@/lib/telegram";
+import { haptic, isTelegram, tg } from "@/lib/telegram";
 import { EASE } from "./Reveal";
 
 const AGE_KEY = "vh_age_ok";
@@ -61,7 +61,8 @@ export function AgeGate() {
   const leave = () => {
     haptic.tap();
     const w = tg();
-    if (w) w.close();
+    // The SDK is loaded in plain browsers too, where close() does nothing.
+    if (w && isTelegram()) w.close();
     else window.location.href = "https://www.google.com";
   };
 

@@ -14,10 +14,13 @@ import { startBot } from "../bot";
 import { registerShutdown } from "../server/shutdown";
 import { registerProcessErrorHandlers } from "../server/alerts";
 import { startBackups } from "../server/backup";
+import { prepareSchemasAtBoot } from "../server/schema";
 
 export default definePlugin(() => {
   registerShutdown();
   registerProcessErrorHandlers();
+  // Create every table up front (see src/server/schema.ts).
+  prepareSchemasAtBoot();
   startBackups();
   console.log("[boot] nitro plugin — initializing Telegram bot…");
   try {

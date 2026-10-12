@@ -62,10 +62,13 @@ export type PlacementOverview = {
   }[];
 };
 
-const auth = z.object({ initData: z.string() });
+export const LISTINGS_ADMIN_INIT_DATA_MAX_LENGTH = 16_384;
+export const adminListingAuthInput = z.object({
+  initData: z.string().max(LISTINGS_ADMIN_INIT_DATA_MAX_LENGTH),
+});
 
 export const adminPlacementOverview = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.parse(d))
+  .validator((d: unknown) => adminListingAuthInput.parse(d))
   .handler(async ({ data }): Promise<PlacementOverview> => {
     requireAdmin(data.initData);
     if (!dbAvailable())
@@ -123,7 +126,7 @@ export const adminPlacementOverview = createServerFn({ method: "POST" })
   });
 
 const decideInput = z.object({
-  initData: z.string(),
+  initData: z.string().max(LISTINGS_ADMIN_INIT_DATA_MAX_LENGTH),
   id: z.string().uuid(),
   action: z.enum(["ok", "free", "rej_photo", "rej_text", "rej_age"]),
 });
@@ -139,7 +142,7 @@ export const adminPlacementDecide = createServerFn({ method: "POST" })
   });
 
 const reportInput = z.object({
-  initData: z.string(),
+  initData: z.string().max(LISTINGS_ADMIN_INIT_DATA_MAX_LENGTH),
   id: z.string().uuid(),
   action: z.enum(["back", "hide", "keep", "delete"]),
 });
@@ -156,7 +159,7 @@ export const adminReportDecide = createServerFn({ method: "POST" })
  * admin's screen. It is never written to disk or kept on the server.
  */
 export const adminAgeDocument = createServerFn({ method: "POST" })
-  .validator((d: unknown) => z.object({ initData: z.string(), id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => adminListingAuthInput.extend({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data }): Promise<{ dataUrl: string | null }> => {
     requireAdmin(data.initData);
     const l = await getListing(data.id);

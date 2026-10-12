@@ -17,10 +17,10 @@ export type StoredMessage = {
   delivered?: boolean;
 };
 
-export async function storeMessage(m: StoredMessage): Promise<void> {
+export async function storeMessage(m: StoredMessage): Promise<boolean> {
   await ensureCrmSchema();
   const s = sql();
-  await s`INSERT INTO client_messages ${s({
+  const inserted = await s`INSERT INTO client_messages ${s({
     client_id: m.clientId,
     direction: m.direction,
     text: m.text.slice(0, 8000),
@@ -31,11 +31,13 @@ export async function storeMessage(m: StoredMessage): Promise<void> {
     delivered: m.delivered ?? true,
     // A manager's reply means the conversation has been read.
     read_at: m.direction === "out" ? new Date() : null,
-  })}`;
+  })} ON CONFLICT DO NOTHING RETURNING id`;
+  if (inserted.length === 0) return false;
   if (m.direction === "out")
     await s`UPDATE client_messages SET read_at = now()
       WHERE client_id = ${m.clientId} AND direction = 'in' AND read_at IS NULL`;
   else await s`UPDATE clients SET last_seen_at = now() WHERE id = ${m.clientId}`;
+  return true;
 }
 
 /** Store a message the guest sent to the bot; returns their client id. */
@@ -57,10 +59,26 @@ export async function storeIncoming(
 
 /** Store a message composed in the signed-in Mini App. A small server-side
  * limit keeps the concierge inbox useful even if a client retries rapidly. */
+export type StoreClientMessageResult =
+  | { ok: true; duplicate?: boolean }
+  | { ok: false; reason: "RATE_LIMIT" };
+
+const recentClientMessageKeys = new Map<string, number>();
+const CLIENT_MESSAGE_KEY_TTL_MS = 10 * 60 * 1000;
+
 export async function storeClientMessage(
   clientId: string,
   text: string,
-): Promise<{ ok: true } | { ok: false; reason: "RATE_LIMIT" }> {
+  idempotencyKey?: string,
+): Promise<StoreClientMessageResult> {
+  if (idempotencyKey) {
+    const now = Date.now();
+    for (const [key, expiresAt] of recentClientMessageKeys) {
+      if (expiresAt <= now) recentClientMessageKeys.delete(key);
+    }
+    const key = `${clientId}:${idempotencyKey}`;
+    if (recentClientMessageKeys.has(key)) return { ok: true, duplicate: true };
+  }
   await ensureCrmSchema();
   const s = sql();
   const [recent] = await s<{ count: number }[]>`
@@ -69,6 +87,11 @@ export async function storeClientMessage(
       AND created_at > now() - interval '1 minute'`;
   if ((recent?.count ?? 0) >= 5) return { ok: false, reason: "RATE_LIMIT" };
   await storeMessage({ clientId, direction: "in", text });
+  if (idempotencyKey)
+    recentClientMessageKeys.set(
+      `${clientId}:${idempotencyKey}`,
+      Date.now() + CLIENT_MESSAGE_KEY_TTL_MS,
+    );
   return { ok: true };
 }
 

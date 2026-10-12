@@ -74,7 +74,12 @@ const filterSchema = z.object({
   silentDays: z.number().int().min(0).max(3650).optional(),
   /** Only clients the signed-in admin is responsible for. */
   mine: z.boolean().optional(),
-  sort: z.enum(["activity", "tasks", "messages", "created", "leads", "paid", "name"]).optional(),
+  createdDays: z.number().int().min(0).max(3650).optional(),
+  priority: z.enum(["urgent", "high", "normal", "low", ""]).optional(),
+  sla: z.enum(["overdue", "at_risk", "all", ""]).optional(),
+  sort: z
+    .enum(["activity", "priority", "tasks", "messages", "created", "leads", "paid", "name"])
+    .optional(),
   limit: z.number().int().min(1).max(200).optional(),
   offset: z.number().int().min(0).optional(),
 });
@@ -367,6 +372,9 @@ export const crmAddTask = createServerFn({ method: "POST" })
     crmAuthInput
       .extend({
         id: z.string().uuid(),
+        // Stable task ids make retries safe: the same request can be sent
+        // again after a network timeout without creating a second follow-up.
+        taskId: z.string().uuid().optional(),
         text: z.string().trim().min(1).max(1000),
         dueAt: z.string().datetime(),
       })
@@ -375,13 +383,14 @@ export const crmAddTask = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const admin = requireAdmin(data.initData);
     needDb();
-    await addTask(data.id, {
+    const taskId = await addTask(data.id, {
+      id: data.taskId,
       text: data.text,
       dueAt: new Date(data.dueAt),
       author: actorName(admin),
       assigneeId: admin.id,
     });
-    return { ok: true as const };
+    return { ok: true as const, taskId, duplicate: taskId === null };
   });
 
 export const crmTaskDone = createServerFn({ method: "POST" })

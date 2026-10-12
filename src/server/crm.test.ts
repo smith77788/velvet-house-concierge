@@ -6,6 +6,10 @@ import {
   normPhone,
   normUsername,
   parseImportRows,
+  isOverdue,
+  priorityForClient,
+  safeSpreadsheetCell,
+  slaDeadline,
   statusFromText,
 } from "./crm";
 
@@ -64,6 +68,32 @@ describe("crm helpers", () => {
     });
     expect(contactParts("telegram", "+7 999 123 45 67").phone).toBe("+79991234567");
     expect(contactParts("phone", "A@B.ru").email).toBe("a@b.ru");
+  });
+
+  it("calculates stable SLA deadlines and overdue state", () => {
+    const created = new Date("2026-01-01T10:00:00.000Z");
+    expect(slaDeadline(created, "urgent").toISOString()).toBe("2026-01-01T11:00:00.000Z");
+    expect(slaDeadline(created, "high").toISOString()).toBe("2026-01-01T14:00:00.000Z");
+    expect(isOverdue("2026-01-01T09:59:59.000Z", created)).toBe(true);
+    expect(isOverdue("2026-01-01T10:00:00.000Z", created)).toBe(false);
+    expect(priorityForClient({ unread: 1 })).toBe("urgent");
+    expect(priorityForClient({ openLeads: 1 })).toBe("high");
+    expect(
+      priorityForClient({
+        lastSeenAt: "2026-01-02T10:00:00.000Z",
+        now: new Date("2026-01-02T12:00:00.000Z"),
+      }),
+    ).toBe("normal");
+    expect(priorityForClient({ lastSeenAt: "2025-12-01T10:00:00.000Z", now: created })).toBe("low");
+  });
+
+  it("keeps exported spreadsheet cells inert", () => {
+    expect(safeSpreadsheetCell('=HYPERLINK("https://evil.test")')).toBe(
+      '\'=HYPERLINK("https://evil.test")',
+    );
+    expect(safeSpreadsheetCell("  +79991234567")).toBe("'  +79991234567");
+    expect(safeSpreadsheetCell("VIP")).toBe("VIP");
+    expect(safeSpreadsheetCell("hello - world")).toBe("hello - world");
   });
 
   it("maps headers and reports bad rows", () => {

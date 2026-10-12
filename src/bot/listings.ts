@@ -24,7 +24,7 @@ import {
   LISTING_PRODUCTS,
   REPORT_REASONS,
   URGENT_REASONS,
-  addReport,
+  URGENT_REPORT_QUORUM,
   closeReports,
   contentProblem,
   countOwnListings,
@@ -46,6 +46,7 @@ import {
   patchListing,
   recordListingPayment,
   reportsByUserSince,
+  recordReport,
   setPartnerBlocked,
   upsertPartner,
   type ListingRow,
@@ -1359,9 +1360,25 @@ export function registerListings(bot: Bot, opts: Options): void {
       if (res.duplicate) return;
       const l = await getListing(payload.profileId);
       const isPlace = payload.product.kind === "place";
+      const until = isPlace ? res.listedUntil : res.topUntil;
+      if (!until) {
+        // The profile was hidden, withdrawn or deleted after checkout: nothing
+        // went live, so a manager decides (usually a refund).
+        await notifyAdminsText(
+          ctx,
+          `❗️ Оплата размещения получена, но НЕ применена: анкета ${esc(l?.name ?? payload.profileId)} ` +
+            `недоступна (скрыта, снята или удалена). Пользователь <code>${from.id}</code>, ` +
+            `${sp.total_amount} ⭐, код <code>${esc(sp.telegram_payment_charge_id)}</code>. ` +
+            "Верните оплату командой /refund или включите анкету вручную.",
+        );
+        await ctx.reply(
+          "Оплата получена, но анкета сейчас недоступна для показа. Менеджер свяжется с вами: " +
+            "вернёт звёзды или включит анкету.",
+        );
+        return;
+      }
       // Posted to the info channel once, the first time it goes live.
       if (isPlace) void announceProfile(payload.profileId);
-      const until = isPlace ? res.listedUntil : res.topUntil;
       await ctx.reply(
         isPlace
           ? `✦ <b>Оплачено.</b> Анкета ${esc(l?.name ?? "")} в каталоге до <b>${fmt(until)}</b>.`
@@ -1432,27 +1449,37 @@ export function registerListings(bot: Bot, opts: Options): void {
     if ((await reportsByUserSince(ctx.from.id, 24)) >= 5) {
       return ctx.reply("Вы отправили много жалоб. Модератор уже их разбирает.");
     }
-    await addReport({ profileId: id, reporterId: ctx.from.id, reason });
+    const report = await recordReport({ profileId: id, reporterId: ctx.from.id, reason });
     const urgent = URGENT_REASONS.includes(reason) && prof.status === "published";
-    // "reported" keeps it hidden even if the owner pays, until an admin decides.
-    if (urgent) await patchListing(id, { status: "draft", moderation_note: "reported" });
+    const quorumReached = report.distinctUrgentReporters >= URGENT_REPORT_QUORUM;
+    const autoHidden = urgent && quorumReached && report.autoQuarantineAllowed;
+    // One report only enters the urgent moderation queue. A quorum is needed
+    // before "reported" hides the profile and blocks paid re-publication.
+    if (autoHidden) await patchListing(id, { status: "draft", moderation_note: "reported" });
     await ctx.reply(
-      urgent
-        ? "Спасибо. Анкета сразу скрыта до решения модератора. Если нужно, он напишет вам здесь."
-        : "Спасибо. Модератор проверит анкету.",
+      report.duplicate
+        ? "Эта жалоба уже зарегистрирована. Модератор проверит её."
+        : autoHidden
+          ? "Спасибо. После нескольких независимых жалоб анкета временно скрыта до решения модератора."
+          : urgent
+            ? "Спасибо. Жалоба направлена на срочную проверку. Одна жалоба не скрывает анкету автоматически."
+            : "Спасибо. Модератор проверит анкету.",
     );
+    if (report.duplicate) return;
     await notifyAdminsText(
       ctx,
       [
         `🚩 <b>Жалоба на анкету</b> ${esc(prof.name)}, ${prof.age}`,
         `Причина: ${REPORT_REASONS[reason]}`,
         `От: ${ctx.from.username ? "@" + esc(ctx.from.username) : esc(ctx.from.first_name)} (<code>${ctx.from.id}</code>)`,
-        urgent
-          ? "Анкета скрыта автоматически."
-          : `Анкета ${prof.status === "published" ? "видна" : "скрыта"}.`,
+        autoHidden
+          ? `Анкета скрыта автоматически после ${report.distinctUrgentReporters} независимых жалоб.`
+          : urgent
+            ? `Анкета остаётся видимой до проверки; независимых жалоб: ${report.distinctUrgentReporters}.`
+            : `Анкета ${prof.status === "published" ? "видна" : "скрыта"}.`,
         `ID: <code>${id}</code>`,
       ].join("\n"),
-      reportAdminKb(id, urgent || prof.status !== "published"),
+      reportAdminKb(id, autoHidden || prof.status !== "published"),
     );
   });
 

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
-import { registerClub, sendClubOffer } from "./club";
+import { registerClub, registerClubReceipts, sendClubOffer } from "./club";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
@@ -97,7 +97,67 @@ async function replyWithWebAppFallback(
   }
 }
 
-const NON_ADMIN_HINT = `Здравствуйте! Чтобы открыть ${BRAND.name}, отправьте /start и нажмите кнопку приложения.`;
+type BotLocale = "ru" | "en";
+
+function localeOf(ctx: any): BotLocale {
+  return String(ctx.from?.language_code ?? "ru")
+    .toLowerCase()
+    .startsWith("ru")
+    ? "ru"
+    : "en";
+}
+
+export function nonAdminHint(locale: BotLocale): string {
+  return locale === "ru"
+    ? `Здравствуйте! Чтобы открыть ${BRAND.name}, отправьте /start и нажмите кнопку приложения.`
+    : `Hello! Send /start and tap the app button to open ${BRAND.name}.`;
+}
+
+export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
+  if (locale === "ru") {
+    return [
+      `<b>${BRAND.name} · помощь</b>`,
+      "",
+      appAvailable
+        ? "Каталог и частный запрос открываются через кнопку приложения в /start."
+        : "Приложение сейчас недоступно. Попробуйте позже или напишите менеджеру.",
+      "",
+      "/premium — закрытый каталог",
+      "/join — разместить анкету (модели и агентства)",
+      "/profile — мои заявки и настройки",
+      "/paysupport — помощь с оплатой",
+      "",
+      "Для повторного открытия приложения отправьте /start.",
+    ].join("\n");
+  }
+  return [
+    `<b>${BRAND.name} · help</b>`,
+    "",
+    appAvailable
+      ? "Open the catalogue and send a private request with the app button in /start."
+      : "The app is temporarily unavailable. Please try again later or contact the manager.",
+    "",
+    "/premium — private catalogue",
+    "/join — submit a profile (models and agencies)",
+    "/profile — my requests and settings",
+    "/paysupport — payment support",
+    "",
+    "Send /start to open the app again.",
+  ].join("\n");
+}
+
+export function unavailableDeepLink(locale: BotLocale, kind: "profile" | "app"): string {
+  if (locale === "ru") {
+    return kind === "profile"
+      ? "Эта ссылка на анкету временно недоступна: приложение не подключено. Отправьте /help или попробуйте позже."
+      : "Приложение временно недоступно. Отправьте /help или попробуйте позже.";
+  }
+  return kind === "profile"
+    ? "This profile link is temporarily unavailable because the app is offline. Send /help or try again later."
+    : "The app is temporarily unavailable. Send /help or try again later.";
+}
+
+const seenStarts = new Set<string>();
 
 async function resolveByShortId(short: string) {
   const all = await listProfiles();
@@ -149,6 +209,9 @@ export function startBot(): void {
         "stored in the DB. Set ADMIN_IDS to your Telegram user id.",
     );
   }
+  // A graceful shutdown is reversible in tests and in a long-lived host;
+  // don't let the previous stop request suppress a later explicit start.
+  stopping = false;
   started = true;
   bot = new Bot(token);
   liveBot.__velvetHouseBot = bot;
@@ -182,9 +245,15 @@ export function startBot(): void {
       const text = ctx.message.text ?? "";
       if (text.startsWith("/start")) {
         const param = String(text.split(/\s+/)[1] ?? "").slice(0, 64) || null;
-        void trackTelegram(from, "bot_start", { startParam: param }).then((newBotUser) => {
-          if (newBotUser) void notifyAdmins(formatNewBotUser(from, param));
-        });
+        const startKey = `${from.id}:${param ?? ""}`;
+        const firstStartForLink = !seenStarts.has(startKey);
+        seenStarts.add(startKey);
+        if (seenStarts.size > 10_000) seenStarts.delete(seenStarts.keys().next().value!);
+        if (firstStartForLink) {
+          void trackTelegram(from, "bot_start", { startParam: param }).then((newBotUser) => {
+            if (newBotUser) void notifyAdmins(formatNewBotUser(from, param));
+          });
+        }
       }
     }
     await next();
@@ -263,13 +332,17 @@ export function startBot(): void {
   // Paid self-placement by models and agencies. First, so its deep links
   // (?start=join / c_ / r_) and form answers win over the generic handlers;
   // everything else passes through.
+  // Receipts for closed-catalogue RUB/crypto orders: only guests with an unpaid
+  // order are intercepted, before any upload or chat handler sees the file.
+  registerClubReceipts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
 
   bot.command("start", async (ctx) => {
     const admin = isAdmin(ctx.from?.id);
+    const locale = localeOf(ctx);
     const manualOrder = /^manual_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
     if (manualOrder) {
-      const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
+      const ru = locale === "ru";
       await ctx.reply(
         ru
           ? [
@@ -292,14 +365,25 @@ export function startBot(): void {
     }
     const text = [
       `<b>${BRAND.name}</b>`,
-      "<i>Частное международное агентство сопровождения.</i>",
+      locale === "ru"
+        ? "<i>Частное международное агентство сопровождения.</i>"
+        : "<i>Private international concierge agency.</i>",
       "",
-      "Приватность, вкус и безупречная организация.",
+      locale === "ru"
+        ? "Приватность, вкус и безупречная организация."
+        : "Privacy, taste and flawless organisation.",
       WEBAPP_URL
-        ? "Каталог и частный запрос — в приложении, кнопка ниже."
-        : "Приложение подключается…",
-      admin ? `\n<b>Админ:</b> всё управление — кнопкой «${MENU_BUTTON}» внизу.` : "",
-      admin ? "" : "\nВы модель или агентство? Разместить анкету: /join",
+        ? locale === "ru"
+          ? "Каталог и частный запрос — в приложении, кнопка ниже."
+          : "Open the catalogue and send a private request with the button below."
+        : unavailableDeepLink(locale, "app"),
+      admin
+        ? locale === "ru"
+          ? `\n<b>Админ:</b> всё управление — кнопкой «${MENU_BUTTON}» внизу.`
+          : `\n<b>Admin:</b> use the “${MENU_BUTTON}” button below.`
+        : locale === "ru"
+          ? "\nВы модель или агентство? Разместить анкету: /join"
+          : "\nAre you a model or agency? Submit a profile: /join",
     ]
       .filter(Boolean)
       .join("\n");
@@ -312,13 +396,19 @@ export function startBot(): void {
 
     // Shared profile link: t.me/<bot>?start=p_<profile id>.
     const shared = /^p_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
-    if (shared && WEBAPP_URL) {
-      await replyWithWebAppFallback(ctx, "С вами поделились анкетой.", {
-        reply_markup: new InlineKeyboard().webApp(
-          "✦ Открыть анкету",
-          `${WEBAPP_URL}/profiles/${shared[1].toLowerCase()}`,
-        ),
-      });
+    if (shared && !WEBAPP_URL) {
+      await ctx.reply(unavailableDeepLink(locale, "profile"));
+    } else if (shared && WEBAPP_URL) {
+      await replyWithWebAppFallback(
+        ctx,
+        locale === "ru" ? "С вами поделились анкетой." : "Someone shared a profile with you.",
+        {
+          reply_markup: new InlineKeyboard().webApp(
+            "✦ Открыть анкету",
+            `${WEBAPP_URL}/profiles/${shared[1].toLowerCase()}`,
+          ),
+        },
+      );
     }
     // Closed catalogue offer: t.me/<bot>?start=premium;
     // ?start=premium_<city slug> opens that city's prices.
@@ -332,11 +422,13 @@ export function startBot(): void {
   bot.command("admin", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) {
       console.log(`[bot] /admin refused for ${ctx.from?.id ?? "?"} (not in ADMIN_IDS)`);
-      await ctx.reply(NON_ADMIN_HINT);
+      await ctx.reply(nonAdminHint(localeOf(ctx)));
       return;
     }
     if (!WEBAPP_URL) {
-      await ctx.reply("WEBAPP_URL не задан на сервере — кнопку админки показать нельзя.");
+      await ctx.reply(
+        "WEBAPP_URL не задан на сервере — кнопка админки временно недоступна. Проверьте /status.",
+      );
       return;
     }
     const kb = new InlineKeyboard().webApp("⚙︎ Открыть админку", `${WEBAPP_URL}/admin`);
@@ -355,14 +447,17 @@ export function startBot(): void {
 
   bot.command("help", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) {
-      await ctx.reply(NON_ADMIN_HINT);
+      await ctx.reply(publicHelp(localeOf(ctx), !!WEBAPP_URL), { parse_mode: "HTML" });
       return;
     }
     await sendAdminMenu(ctx, menuOptions);
   });
 
   bot.command("status", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return;
+    if (!isAdmin(ctx.from?.id)) {
+      await ctx.reply(nonAdminHint(localeOf(ctx)));
+      return;
+    }
     await ctx.reply(await buildStatusText(), { parse_mode: "HTML" });
   });
 
@@ -481,7 +576,7 @@ export function startBot(): void {
   // gets a polite pointer to the Mini App instead of being relayed.
   bot.on("message:text", async (ctx, next) => {
     if (ctx.message.text?.startsWith("/")) return next();
-    if (!isAdmin(ctx.from?.id)) await ctx.reply(NON_ADMIN_HINT);
+    if (!isAdmin(ctx.from?.id)) await ctx.reply(nonAdminHint(localeOf(ctx)));
   });
 
   // Lead status buttons attached to every new-inquiry notification.
@@ -582,6 +677,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
   try {
     await b.api.setMyCommands([
       { command: "start", description: `Открыть ${BRAND.name}` },
+      { command: "help", description: "Что умеет бот" },
       { command: "premium", description: "Закрытый каталог" },
       { command: "join", description: "Разместить анкету (модели и агентства)" },
       { command: "my", description: "Мои анкеты" },
@@ -599,6 +695,8 @@ async function setCommandMenu(b: Bot): Promise<void> {
           { command: "menu", description: "Админ-меню" },
           { command: "inbox", description: "Входящие: кто ждёт ответа" },
           { command: "start", description: `Открыть ${BRAND.name}` },
+          { command: "status", description: "Состояние бота" },
+          { command: "help", description: "Справка по админке" },
           { command: "premium", description: "Закрытый каталог: оплаты" },
           { command: "members", description: "Закрытый каталог: у кого доступ" },
           { command: "listings", description: "Размещение анкет: модерация и оплаты" },

@@ -1,0 +1,62 @@
+# Admin runbook
+
+This is the day-to-day operating guide for the owner and Telegram admins. Admin authorization comes from the Telegram user ID in `ADMIN_IDS`; an empty or malformed value disables admin actions.
+
+## Access and health
+
+1. Open the bot and send `/start`.
+2. Tap `⚙️ Админ-меню` or open the full admin app at `/admin` from the bot.
+3. Use `/status` or `/healthz` when diagnosing the service.
+
+The web admin verifies Telegram Mini App `initData` on the server. A browser visit without valid Telegram launch data is not an admin session. If the page says access is denied, first check that the user ID is in `ADMIN_IDS`, then reopen the app from Telegram.
+
+The bot and web server share one Railway process. A bot that is not polling does not necessarily mean the web server is down; inspect `/healthz` and Railway Deploy Logs separately.
+
+## Catalogue operations
+
+### Import or edit a profile
+
+Forward the complete channel post to the bot as an admin. The importer accepts text/caption, one photo, or an album. It parses RU/EN/AR labels and free-form text, normalizes the canonical fields, removes contacts/links/prices/body parameters from the public copy, and shows a preview.
+
+Use the preview buttons:
+
+- `✅ Опубликовать` / `✅ Обновить` saves the canonical profile.
+- `📝 В черновики` saves it hidden.
+- `✏️ Изменить` edits supported fields.
+- `🔒 Сразу в закрытый каталог` keeps it out of the public catalogue.
+- `❌ Отмена` discards the draft.
+
+An unknown city, age under 18, or other validation error must be fixed before publishing. Videos and non-image files are skipped and shown in the preview. Draft previews live only in process memory for 24 hours, so a restart requires forwarding the post again.
+
+### Publish, hide, delete, and lead handling
+
+The bot menu can list profiles, toggle visibility, mark featured/top, edit text/photos, announce a profile to the configured info channel, and delete a profile. The web admin exposes tabs for clients, profiles, leads, paid placement, trust, reports, settings, and localized texts.
+
+Treat deletion as irreversible from the operator perspective: profile rows and photo rows are removed, and photo files must be cleaned up by the application. Keep an export/backup before bulk or uncertain changes. There is currently no general admin “undo last change” function.
+
+For leads, move new requests to in-progress, add the operational follow-up in the client workflow, and close only after the request is complete. Closed leads with contact data are removed by the retention job after `LEAD_RETENTION_DAYS` (default 180; `0` disables deletion). Open leads are not removed by that job.
+
+### Reports and auto-quarantine
+
+Treat reports alleging a minor or missing consent as urgent. They enter the urgent moderation queue; a published self-placement listing may be auto-quarantined immediately. The abuse guard permits at most 10 automatic quarantines per hour. The final urgent escalation uses a two-reporter quorum from independent reporters. Keep the listing hidden while the case is unresolved, inspect the evidence, and record the owner decision. If the hourly cap is reached, the report is retained for manual review and must not be treated as clearance.
+
+## Settings and channels
+
+Use the bot admin menu for contacts, brand text, source channel, info channel, and paid-placement prices. A value of `-` disables a configured channel. The bot must have the required permissions in the source/info channel for channel workflows to work.
+
+The web admin can edit content/settings and localized text. Verify the preview after changing customer-facing copy; the app supports RU, EN, and AR, with RTL layout for Arabic.
+
+## Routine checks
+
+- Check `/healthz` after each deploy and after a Railway restart.
+- Check `/status` if Telegram messages appear delayed or the bot seems silent.
+- Check `DATABASE_URL` status before importing or changing catalogue data.
+- Confirm the upload volume is mounted before accepting new photos.
+- Review admin notifications for backup, error, payment, trust, and moderation failures.
+- Keep one known-good encrypted `.vhb` backup and the matching password available to the owner.
+- Before any restore, run `scripts/restore-backup.mjs --dry-run`; archive its provenance line (file name, SHA-256, format, version, creation time) with the incident.
+- Restore only after explicit owner approval with `--apply`. Never use `--apply` against production as an exploratory undo: restore is additive and skips conflicting primary keys.
+
+## Not implemented yet
+
+The roadmap names a broad admin control plane (possible duplicates, payments, availability, audit-log viewer, feature flags, exports, rollback, and a health panel). Current operations must use the actual bot/web tabs and database-backed workflows listed above; do not represent roadmap items as available controls.

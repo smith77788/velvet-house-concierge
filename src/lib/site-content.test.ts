@@ -83,6 +83,15 @@ describe("managerChatLink", () => {
     expect(managerChatLink({ telegram: " ", whatsapp: "" }, "x")).toBeNull();
   });
 
+  it("skips malformed contacts instead of throwing", async () => {
+    const { managerChatLink } = await import("./site-content");
+    expect(() => managerChatLink({ telegram: "https://" }, "x")).not.toThrow();
+    expect(managerChatLink({ telegram: "https://", whatsapp: "+7 900 111" }, "x")?.url).toBe(
+      "https://wa.me/7900111?text=x",
+    );
+    expect(managerChatLink({ telegram: "@", whatsapp: "on request" }, "x")).toBeNull();
+  });
+
   it("names the profile and links to it", async () => {
     const { priceRequestText } = await import("./site-content");
     const text = priceRequestText({

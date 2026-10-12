@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { isAdminUser, verifyInitDataDetailed } from "./telegram-auth";
+import { createInitDataReplayGuard, isAdminUser, verifyInitDataDetailed } from "./telegram-auth";
 
 const TOKEN = "123456:TEST-token";
 
@@ -74,6 +74,30 @@ describe("verifyInitDataDetailed", () => {
     expect(verifyInitDataDetailed("x=" + "a".repeat(16_384))).toMatchObject({
       ok: false,
       reason: "no_init_data",
+    });
+  });
+
+  it("rejects malformed signatures and malformed user fields", () => {
+    expect(verifyInitDataDetailed("auth_date=1&user=%7B%22id%22%3A1%7D&hash=short")).toMatchObject({
+      ok: false,
+      reason: "no_init_data",
+    });
+    const invalidUser = JSON.stringify({ id: 42, username: 7 });
+    expect(verifyInitDataDetailed(sign({ auth_date: now(), user: invalidUser }))).toMatchObject({
+      ok: false,
+      reason: "no_init_data",
+    });
+  });
+
+  it("can consume a verified initData only once for one-shot operations", () => {
+    const guard = createInitDataReplayGuard();
+    const initData = sign({ auth_date: now(), user });
+    expect(verifyInitDataDetailed(initData, 86400, guard).ok).toBe(true);
+    expect(
+      verifyInitDataDetailed(initData.split("&").reverse().join("&"), 86400, guard),
+    ).toMatchObject({
+      ok: false,
+      reason: "bad_signature",
     });
   });
 

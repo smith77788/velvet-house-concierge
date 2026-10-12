@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { getInitData, serializeInquiry, type InquiryPayload } from "./telegram";
+import { getInitData, inquiryPayloadKey, serializeInquiry, type InquiryPayload } from "./telegram";
 
 const payload: InquiryPayload = {
   type: "inquiry",
@@ -20,16 +20,29 @@ describe("Telegram WebApp payloads", () => {
     else Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
   });
 
-  it("reads launch data from the query string before the SDK is ready", () => {
+  it("reads launch data from the Telegram hash fallback before initData is ready", () => {
     const raw = "auth_date=1700000000&user=%7B%22id%22%3A42%7D&hash=abc";
     Object.defineProperty(globalThis, "window", {
       configurable: true,
       value: {
-        location: { hash: "", search: `?tgWebAppData=${encodeURIComponent(raw)}` },
+        location: { hash: `#tgWebAppData=${encodeURIComponent(raw)}`, search: "" },
         sessionStorage: { getItem: () => null },
+        Telegram: { WebApp: { platform: "android", initData: "" } },
       },
     });
     expect(getInitData()).toBe(raw);
+  });
+
+  it("does not trust launch fallbacks in an ordinary browser", () => {
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        location: { hash: "#tgWebAppData=stale", search: "?tgWebAppData=stale" },
+        sessionStorage: { getItem: () => "tgWebAppData=stale" },
+        Telegram: undefined,
+      },
+    });
+    expect(getInitData()).toBe("");
   });
 
   it("keeps sendData within Telegram's byte limit for non-ASCII notes", () => {
@@ -42,5 +55,12 @@ describe("Telegram WebApp payloads", () => {
   it("returns null when the fixed fields alone exceed the limit", () => {
     const json = serializeInquiry({ ...payload, name: "x".repeat(5000), notes: "" });
     expect(json).toBeNull();
+  });
+
+  it("creates a stable retry key without exposing contact data", () => {
+    const key = inquiryPayloadKey(payload);
+    expect(key).toBe(inquiryPayloadKey({ ...payload }));
+    expect(key).not.toContain(payload.contact);
+    expect(key).not.toBe(inquiryPayloadKey({ ...payload, city: "Дубай" }));
   });
 });

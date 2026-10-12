@@ -3,6 +3,10 @@ import {
   channelCaption,
   channelChatId,
   channelUrl,
+  channelSourceKey,
+  channelSourceLabel,
+  channelSourceProvenance,
+  updateChannelSource,
   MAX_CHANNEL_CAPTION_LENGTH,
   profileStartLink,
 } from "./channel";
@@ -56,5 +60,53 @@ describe("channel post", () => {
     });
     expect(caption.length).toBeLessThanOrEqual(MAX_CHANNEL_CAPTION_LENGTH);
     expect(caption).not.toMatch(/&(amp|lt|gt)$/);
+  });
+});
+
+describe("channel source provenance", () => {
+  const origin = (message_id: number, extra: Record<string, unknown> = {}) => ({
+    type: "channel",
+    chat: { id: -100123, title: "Private <source>", username: "source_channel" },
+    message_id,
+    ...extra,
+  });
+
+  it("keeps every source message and the album identity", () => {
+    const source = channelSourceProvenance([
+      { message_id: 90, media_group_id: "album-7", forward_origin: origin(12) },
+      { message_id: 91, media_group_id: "album-7", forward_origin: origin(10) },
+      { message_id: 92, media_group_id: "album-7", forward_origin: origin(12) },
+    ]);
+    expect(source).toEqual({
+      chatId: -100123,
+      messageIds: [10, 12],
+      primaryMessageId: 10,
+      albumId: "album-7",
+      title: "Private <source>",
+      username: "source_channel",
+    });
+    expect(channelSourceKey(source!)).toBe("-100123:album-7");
+  });
+
+  it("preserves provenance on a retry and replaces it for a new source", () => {
+    const first = channelSourceProvenance([{ message_id: 1, forward_origin: origin(20) }])!;
+    const retry = channelSourceProvenance([{ message_id: 2, forward_origin: origin(21) }])!;
+    expect(updateChannelSource(first, null)).toEqual(first);
+    expect(updateChannelSource(first, retry)).toEqual(retry);
+
+    const album = channelSourceProvenance([
+      { message_id: 3, media_group_id: "a", forward_origin: origin(30) },
+    ])!;
+    const albumRetry = channelSourceProvenance([
+      { message_id: 4, media_group_id: "a", forward_origin: origin(31) },
+    ])!;
+    expect(updateChannelSource(album, albumRetry)?.messageIds).toEqual([30, 31]);
+  });
+
+  it("renders an operator label with escaped channel metadata", () => {
+    const source = channelSourceProvenance([{ message_id: 1, forward_origin: origin(8) }])!;
+    expect(channelSourceLabel(source)).toContain("@source_channel");
+    expect(channelSourceLabel(source)).toContain("сообщения 8");
+    expect(channelSourceLabel({ ...source, username: null })).toContain("-100123");
   });
 });

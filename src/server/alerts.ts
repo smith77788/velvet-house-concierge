@@ -58,13 +58,17 @@ const escapeHtml = (s: string) =>
  * and never awaits the network on the caller's path.
  */
 export function reportError(where: string, error: unknown): void {
-  console.error(`[${where}]`, error);
+  // Railway logs are an external sink too: never write the raw error before
+  // redaction, because database URLs, bot tokens or user contact data can be
+  // embedded in an exception message.
+  const text = redact(describeError(error));
+  console.error(`[${where}]`, text);
   const token = process.env.BOT_TOKEN?.trim();
   const ids = adminIds();
   if (!token || ids.length === 0 || process.env.ERROR_ALERTS === "0") return;
-  const text = redact(describeError(error)).slice(0, 1500);
-  if (!shouldAlert(`${where}|${text}`)) return;
-  const body = `⚠️ <b>Ошибка на сервере</b> (${escapeHtml(where)})\n<code>${escapeHtml(text)}</code>`;
+  const alertText = text.slice(0, 1500);
+  if (!shouldAlert(`${where}|${alertText}`)) return;
+  const body = `⚠️ <b>Ошибка на сервере</b> (${escapeHtml(where)})\n<code>${escapeHtml(alertText)}</code>`;
   for (const chatId of ids) {
     // Wrapped so that even a synchronous throw stays inside the promise.
     Promise.resolve()

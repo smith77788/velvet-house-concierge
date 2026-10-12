@@ -15,6 +15,12 @@ describe("backup encryption", () => {
     expect(() => decryptBackup(enc, "wrong password!!")).toThrow();
   });
 
+  it("rejects a truncated encrypted file before attempting decryption", () => {
+    expect(() => decryptBackup(Buffer.from("VHB1"), "correct horse battery")).toThrow(
+      "truncated encrypted backup",
+    );
+  });
+
   it("requires a long enough password", () => {
     expect(backupPassword("short")).toBeNull();
     expect(backupPassword(undefined)).toBeNull();

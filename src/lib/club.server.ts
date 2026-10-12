@@ -1,3 +1,4 @@
+import { Api } from "grammy";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
@@ -16,6 +17,7 @@ import {
   priceFor,
   manualClubOptions,
   manualOrderKeyboard,
+  manualOrderClientText,
   signedUploadUrl,
   scopeLabel,
   accessRequestKeyboard,
@@ -29,6 +31,11 @@ import {
 import { mapProfile } from "./catalog.server";
 import { listPublicTrust } from "@/server/trust";
 import type { ProfileRow } from "./profiles";
+
+function dbProfileCitySlugs(profile: { city_slug: string; locations?: { city_slug: string }[] }) {
+  const locations = profile.locations?.map((location) => location.city_slug).filter(Boolean) ?? [];
+  return [...new Set(locations.length ? locations : [profile.city_slug].filter(Boolean))];
+}
 
 export type ClubState = {
   plans: { id: ClubPlanId; days: number }[];
@@ -130,6 +137,10 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
         method: data.method,
       });
       if (!order) return { ok: false, reason: "not_configured" };
+      // The same details in the bot chat, so the guest can answer with the receipt there.
+      await new Api(process.env.BOT_TOKEN!.trim())
+        .sendMessage(user.id, manualOrderClientText(order, escapeHtml), { parse_mode: "HTML" })
+        .catch((e) => console.warn("[club] order details not sent to guest:", (e as Error).message));
       const methodLabel = data.method === "rub" ? "Рубли" : "Криптовалюта";
       const sent = await notifyAdmins(
         [
@@ -139,7 +150,8 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
           `Доступ: ${escapeHtml(scopeLabel(order.scope))} · ${escapeHtml(order.plan.label)}`,
           `Заявка: <code>${escapeHtml(order.id)}</code>`,
           "",
-          "После проверки перевода нажмите «Подтвердить оплату». Кнопка выдаёт доступ один раз.",
+          "Клиент пришлёт квитанцию в бот, она придёт вам отдельно. После проверки перевода " +
+            "нажмите «Подтвердить оплату». Кнопка выдаёт доступ один раз.",
         ].join("\n"),
         manualOrderKeyboard(order.id),
       );
@@ -183,10 +195,12 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
         : isAdminUser(user)
           ? [{ scope: ALL_CITIES, expiresAt: "" }]
           : await getAccess(user.id);
-      const open = all.filter((p) => canView(grants, p.city_slug));
+      const open = all.filter((p) => canView(grants, dbProfileCitySlugs(p)));
       const locked: Record<string, number> = {};
       for (const p of all) {
-        if (!canView(grants, p.city_slug)) locked[p.city_slug] = (locked[p.city_slug] ?? 0) + 1;
+        for (const city of dbProfileCitySlugs(p)) {
+          if (!canView(grants, city)) locked[city] = (locked[city] ?? 0) + 1;
+        }
       }
       const photos = open.length ? await listPhotosFor(open.map((p) => p.id)) : [];
       const trust = await listPublicTrust(open.map((p) => p.id));

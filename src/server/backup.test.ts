@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BACKUP_FORMAT, backupFileName, orderByDependencies } from "./backup";
+import { BACKUP_FORMAT, backupFileName, orderByDependencies, validateBackup } from "./backup";
 
 describe("backup branding", () => {
   it("uses the current product name while keeping a stable extension", () => {
@@ -32,5 +32,31 @@ describe("orderByDependencies", () => {
       ],
     );
     expect(order.sort()).toEqual(["a", "b"]);
+  });
+});
+
+describe("backup envelope", () => {
+  const valid = {
+    format: BACKUP_FORMAT,
+    version: 1,
+    createdAt: "2026-10-11T00:00:00.000Z",
+    tables: [{ name: "profiles", rows: [{ id: "p1" }] }],
+  };
+
+  it("accepts the current version and rejects malformed or future payloads", () => {
+    expect(() => validateBackup(valid)).not.toThrow();
+    expect(() => validateBackup({ ...valid, version: 2 })).toThrow("unsupported backup version: 2");
+    expect(() =>
+      validateBackup({ ...valid, tables: [{ name: "profiles;drop", rows: [] }] }),
+    ).toThrow("invalid table name");
+    expect(() =>
+      validateBackup({
+        ...valid,
+        tables: [
+          { name: "profiles", rows: [] },
+          { name: "profiles", rows: [] },
+        ],
+      }),
+    ).toThrow("duplicate table");
   });
 });

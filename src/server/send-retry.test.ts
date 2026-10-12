@@ -40,6 +40,23 @@ describe("retryInBackground", () => {
     expect(giveUp).not.toHaveBeenCalled();
   });
 
+  it("turns a synchronous callback throw into a background retry", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const send = vi.fn(() => {
+      calls++;
+      if (calls === 1) throw new Error("socket setup failed");
+      return Promise.resolve();
+    });
+    const giveUp = vi.fn();
+
+    retryInBackground(send, new SendError("busy", 503), giveUp);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(send).toHaveBeenCalledOnce();
+    expect(giveUp).not.toHaveBeenCalled();
+  });
+
   it("gives up at once on a final refusal", () => {
     const giveUp = vi.fn();
     retryInBackground(vi.fn(), new SendError("blocked", 403), giveUp);

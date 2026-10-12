@@ -17,15 +17,28 @@ export const UPLOAD_DIR =
 const VARIANT_DIR = path.join(UPLOAD_DIR, ".variants");
 
 /** Longest side of a stored photo; larger uploads are scaled down. */
-const MAX_SIDE = 1600;
+export const MAX_PHOTO_SIDE = 1600;
+
+/** Reject oversized request bodies before passing them to a native decoder. */
+export const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
+
+/** Decoded pixel cap; keep this explicit even if sharp changes its defaults. */
+export const MAX_INPUT_PIXELS = 100_000_000;
+
+/** Only raster formats that are safe and useful for catalogue photos. */
+const ALLOWED_FORMATS = new Set(["jpeg", "png", "webp", "gif"]);
+const MIME_TO_FORMAT: Record<string, string> = {
+  "image/jpeg": "jpeg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
 
 /**
  * Decoded-size cap (width x height) against decompression bombs: a tiny file
  * that declares a huge canvas would otherwise take gigabytes of memory.
  * 100 MP is above any phone camera; sharp's own default is 268 MP.
  */
-const MAX_INPUT_PIXELS = 100_000_000;
-
 const CONTENT_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -34,15 +47,35 @@ const CONTENT_TYPES: Record<string, string> = {
   ".gif": "image/gif",
 };
 
+function safeStoredName(value: string): string | null {
+  const base = path.basename(value);
+  const ext = path.extname(base).toLowerCase();
+  return base === value && base && !base.startsWith(".") && CONTENT_TYPES[ext] ? base : null;
+}
+
 type Sharp = typeof import("sharp").default;
 let sharpPromise: Promise<Sharp | null> | undefined;
 
-/** sharp is a native module: if it fails to load, photos are kept as-is. */
+export type PhotoRejectReason =
+  | "empty"
+  | "too-large"
+  | "unsupported-mime"
+  | "decoder-unavailable"
+  | "unsupported-format"
+  | "invalid-dimensions"
+  | "animated"
+  | "mime-mismatch"
+  | "decode-failed"
+  | "storage-failed";
+
+export type PhotoSaveResult = { ok: true; name: string } | { ok: false; reason: PhotoRejectReason };
+
+/** sharp is a native module; an unavailable decoder fails the upload closed. */
 function loadSharp(): Promise<Sharp | null> {
   sharpPromise ??= import("sharp")
     .then((m) => m.default)
     .catch((e) => {
-      console.error("[uploads] sharp unavailable, photos are stored unprocessed:", e);
+      console.error("[uploads] sharp unavailable, photo upload rejected:", e);
       return null;
     });
   return sharpPromise;
@@ -52,18 +85,50 @@ function loadSharp(): Promise<Sharp | null> {
  * Normalise a photo for the web: apply EXIF orientation, drop all metadata
  * (camera, GPS), cap the size and encode as WebP. Null when it cannot be decoded.
  */
-export async function optimizePhoto(buffer: Buffer): Promise<Buffer | null> {
+export async function optimizePhoto(buffer: Buffer, declaredMime?: string): Promise<Buffer | null> {
+  const result = await optimizePhotoDetailed(buffer, declaredMime);
+  return result.ok ? result.buffer : null;
+}
+
+export async function optimizePhotoDetailed(
+  buffer: Buffer,
+  declaredMime?: string,
+): Promise<{ ok: true; buffer: Buffer } | { ok: false; reason: PhotoRejectReason }> {
+  if (buffer.length === 0) return { ok: false, reason: "empty" };
+  if (buffer.length > MAX_PHOTO_BYTES) return { ok: false, reason: "too-large" };
+  const normalizedMime = declaredMime?.split(";", 1)[0].trim().toLowerCase();
+  const expectedFormat = normalizedMime ? MIME_TO_FORMAT[normalizedMime] : undefined;
+  if (normalizedMime && !expectedFormat) return { ok: false, reason: "unsupported-mime" };
   const sharp = await loadSharp();
-  if (!sharp) return null;
+  if (!sharp) return { ok: false, reason: "decoder-unavailable" };
   try {
-    return await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
+    const input = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS });
+    const metadata = await input.metadata();
+    if (!metadata.format || !ALLOWED_FORMATS.has(metadata.format)) {
+      return { ok: false, reason: "unsupported-format" };
+    }
+    if (
+      !metadata.width ||
+      !metadata.height ||
+      metadata.width * metadata.height > MAX_INPUT_PIXELS
+    ) {
+      return { ok: false, reason: "invalid-dimensions" };
+    }
+    if ((metadata.pages ?? 1) > 1) return { ok: false, reason: "animated" };
+    if (expectedFormat && metadata.format !== expectedFormat) {
+      return { ok: false, reason: "mime-mismatch" };
+    }
+    const output = await input
       .rotate()
-      .resize(MAX_SIDE, MAX_SIDE, { fit: "inside", withoutEnlargement: true })
+      .resize(MAX_PHOTO_SIDE, MAX_PHOTO_SIDE, { fit: "inside", withoutEnlargement: true })
       .webp({ quality: 82 })
       .toBuffer();
+    return output.length <= MAX_PHOTO_BYTES
+      ? { ok: true, buffer: output }
+      : { ok: false, reason: "too-large" };
   } catch (e) {
     console.error("[uploads] could not decode photo:", (e as Error).message);
-    return null;
+    return { ok: false, reason: "decode-failed" };
   }
 }
 
@@ -73,13 +138,26 @@ export async function optimizePhoto(buffer: Buffer): Promise<Buffer | null> {
  * bytes may carry EXIF/GPS (the model's location) or not be an image at all,
  * so a file that cannot be decoded and cleaned is never kept as-is.
  */
-export async function savePhoto(buffer: Buffer): Promise<string | null> {
-  const optimized = await optimizePhoto(buffer);
-  if (!optimized) return null;
-  await fs.mkdir(UPLOAD_DIR, { recursive: true });
-  const name = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.webp`;
-  await fs.writeFile(path.join(UPLOAD_DIR, name), optimized);
-  return name;
+export async function savePhoto(buffer: Buffer, declaredMime?: string): Promise<string | null> {
+  const result = await savePhotoDetailed(buffer, declaredMime);
+  return result.ok ? result.name : null;
+}
+
+export async function savePhotoDetailed(
+  buffer: Buffer,
+  declaredMime?: string,
+): Promise<PhotoSaveResult> {
+  const optimized = await optimizePhotoDetailed(buffer, declaredMime);
+  if (!optimized.ok) return optimized;
+  try {
+    await fs.mkdir(UPLOAD_DIR, { recursive: true });
+    const name = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.webp`;
+    await fs.writeFile(path.join(UPLOAD_DIR, name), optimized.buffer, { flag: "wx" });
+    return { ok: true, name };
+  } catch (e) {
+    console.error("[uploads] could not persist photo:", e);
+    return { ok: false, reason: "storage-failed" };
+  }
 }
 
 const variantName = (name: string, width: number) =>
@@ -104,9 +182,10 @@ async function readVariant(name: string, width: number): Promise<Buffer | null> 
     const source = await fs.readFile(path.join(UPLOAD_DIR, name));
     const out = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS })
       .rotate()
-      .resize(width, undefined, { withoutEnlargement: true })
+      .resize(Math.min(width, MAX_PHOTO_SIDE), undefined, { withoutEnlargement: true })
       .webp({ quality: 78 })
       .toBuffer();
+    if (out.length > MAX_PHOTO_BYTES) return null;
     await fs.mkdir(VARIANT_DIR, { recursive: true });
     // Write to a temp name first so a concurrent reader never sees half a file.
     tmp = `${file}.${crypto.randomBytes(4).toString("hex")}.tmp`;
@@ -137,7 +216,10 @@ const privacyCache = new Map<string, { value: boolean; at: number }>();
 
 /** true/false, or null when the lookup failed. */
 async function privatePhoto(name: string): Promise<boolean | null> {
-  if (!dbAvailable()) return false;
+  // In production, an unavailable DB must not downgrade private media to
+  // public media. Local development without a configured DB keeps the old
+  // public behavior so the upload route remains usable in isolation.
+  if (!dbAvailable()) return process.env.NODE_ENV === "production" ? null : false;
   const hit = privacyCache.get(name);
   if (hit && Date.now() - hit.at < 30_000) return hit.value;
   try {
@@ -164,8 +246,8 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
   } catch {
     return new Response("Not found", { status: 404 }); // malformed %-escape
   }
-  const name = path.basename(rel); // strip any directory component
-  if (!name || name !== rel || name.startsWith(".")) {
+  const name = safeStoredName(rel);
+  if (!name) {
     return new Response("Not found", { status: 404 });
   }
   const params = new URLSearchParams(search);
@@ -214,7 +296,8 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
 }
 
 export async function deletePhotoFile(name: string): Promise<void> {
-  const base = path.basename(name);
+  const base = safeStoredName(name);
+  if (!base) return;
   await Promise.all(
     [
       path.join(UPLOAD_DIR, base),

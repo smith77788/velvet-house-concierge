@@ -2,12 +2,20 @@ import { describe, expect, it } from "vitest";
 import { PLACEHOLDER_PROFILES, type ProfileRow } from "./profiles";
 import { hasRecommendationSignals, rankProfiles } from "./recommendations";
 
-const profile = (id: string, patch: Partial<ProfileRow>): ProfileRow => ({
-  ...PLACEHOLDER_PROFILES[0],
-  id,
-  name: id,
-  ...patch,
-});
+const profile = (id: string, patch: Partial<ProfileRow>): ProfileRow => {
+  const result = {
+    ...PLACEHOLDER_PROFILES[0],
+    id,
+    name: id,
+    ...patch,
+  };
+  // Keep the legacy citySlug and the normalized multi-city field aligned in
+  // fixtures unless a test explicitly supplies a multi-city location list.
+  if (!Object.prototype.hasOwnProperty.call(patch, "locations")) {
+    result.locations = [{ citySlug: result.citySlug, primary: true, order: 0 }];
+  }
+  return result;
+};
 
 describe("rankProfiles", () => {
   it("uses city and request history before the stable catalogue order", () => {
@@ -59,5 +67,56 @@ describe("rankProfiles", () => {
     expect(rankProfiles(list).map((item) => item.profile.id)).toEqual(["first", "second"]);
     expect(hasRecommendationSignals({})).toBe(false);
     expect(hasRecommendationSignals({ history: [{ city: "Дубай" }] })).toBe(true);
+  });
+
+  it("matches a secondary city and explains the Dubai/Abu Dhabi choice", () => {
+    const multiCity = profile("multi-city", {
+      citySlug: "dubai",
+      locations: [
+        { citySlug: "dubai", primary: true, order: 0 },
+        { citySlug: "abu-dhabi", primary: false, order: 1 },
+      ],
+    });
+    const [result] = rankProfiles([multiCity], { city: "Абу-Даби", locale: "ru" });
+    expect(result.reasons).toContain("city");
+    expect(result.explanation).toBe("Подходит по выбранному городу");
+
+    const nearby = rankProfiles([profile("dubai", { citySlug: "dubai" })], {
+      city: "abu-dhabi",
+      locale: "en",
+    })[0];
+    expect(nearby.reasons).toContain("nearby");
+    expect(nearby.explanation).toBe("Near your selected city");
+  });
+
+  it("uses travel as a cautious fallback outside the requested city", () => {
+    const result = rankProfiles(
+      [profile("traveller", { citySlug: "moscow", travelAvailable: true })],
+      { city: "Dubai", locale: "en" },
+    )[0];
+    expect(result.reasons).toContain("travel");
+    expect(result.explanation).toContain("concierge confirms");
+  });
+
+  it("marks a calendar-confirmed busy date without claiming unknown dates are free", () => {
+    const candidate = profile("candidate", { citySlug: "dubai" });
+    const busy = new Map<string, ReadonlySet<string>>([[candidate.id, new Set(["2026-10-14"])]]);
+    const [result] = rankProfiles([candidate], {
+      city: "Dubai",
+      locale: "en",
+      requestedDay: "2026-10-14",
+      busyDaysByProfile: busy,
+    });
+    expect(result.explanation).toBe("The calendar marks the selected date as busy");
+    expect(
+      rankProfiles([candidate], { city: "Dubai", locale: "en", requestedDay: "2026-10-14" })[0]
+        .explanation,
+    ).toContain("current status");
+  });
+
+  it("never recommends an explicitly unpublished profile", () => {
+    const draft = profile("draft", { status: "draft" });
+    const published = profile("published", { status: "published" });
+    expect(rankProfiles([draft, published]).map((item) => item.profile.id)).toEqual(["published"]);
   });
 });

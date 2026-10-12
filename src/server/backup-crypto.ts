@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 // scripts/restore-backup.mjs decrypts the same format — keep them in sync.
 
 const MAGIC = Buffer.from("VHB1");
+const HEADER_BYTES = 48;
 
 function keyFor(password: string, salt: Buffer): Buffer {
   return crypto.scryptSync(password, salt, 32, {
@@ -26,6 +27,7 @@ export function encryptBackup(data: Buffer, password: string): Buffer {
 
 export function decryptBackup(file: Buffer, password: string): Buffer {
   if (!file.subarray(0, 4).equals(MAGIC)) throw new Error("not an encrypted backup");
+  if (file.length < HEADER_BYTES) throw new Error("truncated encrypted backup");
   const salt = file.subarray(4, 20);
   const iv = file.subarray(20, 32);
   const tag = file.subarray(32, 48);

@@ -27,6 +27,7 @@ import {
   type RecommendationContext,
 } from "@/lib/recommendations";
 import { useMemberProfile } from "@/lib/useMemberProfile";
+import { removeSearch, saveSearch, useSavedSearches, type SavedSearch } from "@/lib/saved-searches";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
@@ -79,6 +80,7 @@ function ProfilesPage() {
   const favorites = useFavorites();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [view, setView] = useViewPref<CardLayout>(VIEW_KEY, "grid", VIEW_IDS);
+  const { searches: savedSearches } = useSavedSearches();
 
   const setCity = (v: string) => {
     nav({
@@ -87,6 +89,34 @@ function ProfilesPage() {
       replace: true,
       resetScroll: false,
     });
+  };
+
+  const currentSearch = {
+    search,
+    city,
+    language,
+    availability,
+    travel,
+  };
+  const canSaveSearch =
+    !!search.trim() || city !== "all" || language !== "all" || availability !== "all" || travel;
+  const saveLabel = [
+    search.trim(),
+    city !== "all" ? cityName(city, locale) : "",
+    language !== "all" ? languageLabel(language, locale) : "",
+    availability !== "all"
+      ? t(`avail.${availability as "available" | "limited" | "unavailable"}`)
+      : "",
+    travel ? t("common.travels") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const applySavedSearch = (saved: SavedSearch) => {
+    setSearch(saved.search);
+    setCity(saved.city);
+    setLanguage(saved.language);
+    setAvailability(saved.availability);
+    setTravel(saved.travel);
   };
 
   const { profiles: all, isLoading, isError, refetch } = useCatalog();
@@ -113,11 +143,12 @@ function ProfilesPage() {
     [favoriteProfiles, locale, signedMember?.client, signedMember?.leads],
   );
   const canRecommend = hasRecommendationSignals(recommendationContext);
-  const profiles = useMemo(() => {
+  const ranked = useMemo(() => {
     const list = filterProfiles(all, { search, city, language, availability, travel });
     const visible = favOnly ? list.filter((p) => favorites.ids.includes(p.id)) : list;
-    if (!canRecommend || sortMode !== "recommended") return visible;
-    return rankProfiles(visible, recommendationContext).map((item) => item.profile);
+    if (!canRecommend || sortMode !== "recommended")
+      return visible.map((profile) => ({ profile, explanation: undefined }));
+    return rankProfiles(visible, recommendationContext);
   }, [
     all,
     search,
@@ -131,6 +162,12 @@ function ProfilesPage() {
     sortMode,
     recommendationContext,
   ]);
+  const profiles = ranked.map((item) => item.profile);
+  const recommendationExplanations = new Map(
+    ranked.flatMap((item) =>
+      item.explanation ? ([[item.profile.id, item.explanation]] as const) : [],
+    ),
+  );
 
   const reset = () => {
     haptic.select();
@@ -391,6 +428,46 @@ function ProfilesPage() {
           </p>
         )}
 
+        {(canSaveSearch || savedSearches.length > 0) && (
+          <div className="mb-8 flex flex-wrap items-center gap-2" aria-label="Saved searches">
+            {savedSearches.map((saved) => (
+              <span
+                key={saved.id}
+                className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-[12px] text-ink-muted"
+              >
+                <button
+                  type="button"
+                  onClick={() => applySavedSearch(saved)}
+                  className="hover:text-ink"
+                >
+                  {saved.label}
+                </button>
+                <button
+                  type="button"
+                  aria-label={locale === "ru" ? "Удалить сохранённый поиск" : "Remove saved search"}
+                  onClick={() => removeSearch(saved.id)}
+                  className="ms-1 text-ink-muted hover:text-ink"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {canSaveSearch && (
+              <button
+                type="button"
+                className="chip [--chip-h:2.25rem]"
+                onClick={() => saveSearch(currentSearch, saveLabel)}
+              >
+                {locale === "ru"
+                  ? "Сохранить поиск"
+                  : locale === "ar"
+                    ? "حفظ البحث"
+                    : "Save search"}
+              </button>
+            )}
+          </div>
+        )}
+
         {loading ? (
           <div
             className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14"
@@ -451,6 +528,7 @@ function ProfilesPage() {
                 headingLevel="h2"
                 layout={view}
                 sizes={VIEW_SIZES[view]}
+                recommendationReason={recommendationExplanations.get(p.id)}
               />
             ))}
           </div>
