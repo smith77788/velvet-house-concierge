@@ -78,6 +78,26 @@ export const fetchCatalog = createServerFn({ method: "GET" }).handler(
   },
 );
 
+/**
+ * Published public profiles for sitemap.xml with their real last-change time
+ * (closed-catalogue profiles are excluded by listProfiles). Empty without a DB:
+ * demo placeholders are never listed.
+ */
+export const fetchSitemapProfiles = createServerFn({ method: "GET" }).handler(
+  async (): Promise<Array<{ id: string; citySlug: string; lastmod: string | null }>> => {
+    if (!dbAvailable()) return [];
+    const profiles = await listProfiles({ onlyPublished: true });
+    return profiles.map((p) => {
+      const t = p.updated_at ? new Date(p.updated_at) : null;
+      return {
+        id: p.id,
+        citySlug: p.city_slug,
+        lastmod: t && !Number.isNaN(t.getTime()) ? t.toISOString() : null,
+      };
+    });
+  },
+);
+
 export type PublicSettings = {
   telegram: string;
   whatsapp: string;
