@@ -54,7 +54,7 @@ export function TabBar() {
 
   return (
     <>
-      <div className="tabbar-spacer md:hidden" aria-hidden="true" />
+      <div className="tabbar-spacer lg:hidden" aria-hidden="true" />
       <nav aria-label={t("nav.primary")} className="app-tabbar tab-safe">
         <ul className="app-tabbar-list">
           {TABS.map((tab) => {

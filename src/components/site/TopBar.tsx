@@ -3,9 +3,19 @@ import { Bell, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { Wordmark } from "./Wordmark";
+import { LanguageSwitcher } from "./LanguageSwitcher";
+import type { DictKey } from "@/lib/locales/ru";
 import { haptic, tg } from "@/lib/telegram";
 
 const PAPER_HEX = "#13070b";
+
+/** Desktop navigation (≥ lg). Phones and the Mini App use the bottom tab bar. */
+const NAV: { to: string; key: DictKey }[] = [
+  { to: "/profiles", key: "nav.catalog" },
+  { to: "/cities", key: "nav.cities" },
+  { to: "/services", key: "nav.services" },
+  { to: "/about", key: "nav.about" },
+];
 
 function useChromeColor() {
   useEffect(() => {
@@ -66,7 +76,26 @@ export function TopBar() {
           </span>
         </Link>
 
+        <nav aria-label={t("nav.primary")} className="app-desktop-nav">
+          {NAV.map((n) => {
+            const active = path === n.to || path.startsWith(`${n.to}/`);
+            return (
+              <Link
+                key={n.to}
+                to={n.to}
+                aria-current={active ? "page" : undefined}
+                className={active ? "is-active" : ""}
+              >
+                {t(n.key)}
+              </Link>
+            );
+          })}
+        </nav>
+
         <div className="app-topbar-actions">
+          <div className="app-desktop-only">
+            <LanguageSwitcher />
+          </div>
           <Link
             to="/profiles"
             onClick={() => haptic.tap()}
@@ -82,6 +111,13 @@ export function TopBar() {
             className="app-icon-button app-notification-button"
           >
             <Bell aria-hidden="true" />
+          </Link>
+          <Link
+            to="/contact"
+            onClick={() => haptic.tap()}
+            className="app-desktop-only btn-primary btn-compact"
+          >
+            {t("cta.inquiry")}
           </Link>
         </div>
       </div>
