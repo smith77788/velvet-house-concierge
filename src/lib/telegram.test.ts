@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { getInitData, serializeInquiry, type InquiryPayload } from "./telegram";
+import { getInitData, inquiryPayloadKey, serializeInquiry, type InquiryPayload } from "./telegram";
 
 const payload: InquiryPayload = {
   type: "inquiry",
@@ -55,5 +55,12 @@ describe("Telegram WebApp payloads", () => {
   it("returns null when the fixed fields alone exceed the limit", () => {
     const json = serializeInquiry({ ...payload, name: "x".repeat(5000), notes: "" });
     expect(json).toBeNull();
+  });
+
+  it("creates a stable retry key without exposing contact data", () => {
+    const key = inquiryPayloadKey(payload);
+    expect(key).toBe(inquiryPayloadKey({ ...payload }));
+    expect(key).not.toContain(payload.contact);
+    expect(key).not.toBe(inquiryPayloadKey({ ...payload, city: "Дубай" }));
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "framer-motion";
 import { Check, ChevronDown, ShieldCheck } from "lucide-react";
@@ -7,6 +7,7 @@ import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import {
   sendInquiry,
+  inquiryPayloadKey,
   getInitData,
   haptic,
   useClosingConfirmation,
@@ -134,6 +135,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
       notes: form.notes.trim() || undefined,
       locale,
     };
+    payload.idempotencyKey = inquiryPayloadKey(payload);
     try {
       // Primary path: the server stores the lead and notifies the concierge.
       // Works on the website and in every Mini App launch mode.

@@ -349,6 +349,8 @@ export function useBackButton(onClick: () => void) {
 
 export type InquiryPayload = {
   type: "inquiry";
+  /** Stable per-composer retry key; never shown to the guest or managers. */
+  idempotencyKey?: string;
   profileId?: string | null;
   profileName?: string | null;
   name: string;
@@ -361,6 +363,31 @@ export type InquiryPayload = {
   notes?: string;
   locale: string;
 };
+
+/** Small synchronous hash for a client retry token; no contact data is stored. */
+export function inquiryPayloadKey(payload: InquiryPayload): string {
+  const canonical = [
+    payload.profileId ?? "",
+    payload.profileName ?? "",
+    payload.name,
+    payload.city,
+    payload.date ?? "",
+    payload.duration ?? "",
+    payload.language ?? "",
+    payload.method,
+    payload.contact,
+    payload.notes ?? "",
+    payload.locale,
+  ]
+    .map((value) => value.trim().normalize("NFKC").toLocaleLowerCase("en-US"))
+    .join("\u001f");
+  let hash = 2166136261;
+  for (const byte of new TextEncoder().encode(canonical)) {
+    hash ^= byte;
+    hash = Math.imul(hash, 16777619);
+  }
+  return `composer:${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
 
 const TELEGRAM_SEND_DATA_LIMIT = 4096;
 
