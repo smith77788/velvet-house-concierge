@@ -369,6 +369,23 @@
 .app-brand-wordmark span {
   font-weight: 400;
 }
+.app-brand-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  margin-top: 0.32rem;
+  color: var(--ink-muted);
+  font: 0.47rem/1 var(--font-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.app-brand-status i {
+  width: 0.34rem;
+  height: 0.34rem;
+  border-radius: 999px;
+  background: var(--signal-limited);
+  box-shadow: 0 0 0 0.18rem rgb(201 154 78 / 0.12);
+}
 .app-topbar-actions {
   justify-self: end;
   display: flex;
@@ -1096,6 +1113,26 @@
 }
 
 @media (max-width: 22rem) {
+  .app-topbar-inner {
+    gap: 0.5rem;
+  }
+  .app-topbar-actions {
+    gap: 0.25rem;
+  }
+  .app-avatar,
+  .app-icon-button {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+  .app-brand-kicker {
+    display: none;
+  }
+  .app-brand-wordmark {
+    font-size: 1.12rem;
+  }
+  .app-brand-status {
+    margin-top: 0.24rem;
+  }
   .app-page {
     padding-inline: 1rem;
   }

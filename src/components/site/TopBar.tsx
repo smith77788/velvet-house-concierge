@@ -18,7 +18,7 @@ function useChromeColor() {
 }
 
 export function TopBar() {
-  const { brand, locale, t } = useI18n();
+  const { brand, t } = useI18n();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [user, setUser] = useState(() => tg()?.initDataUnsafe.user);
   useChromeColor();
@@ -56,6 +56,10 @@ export function TopBar() {
             <span className="app-brand-kicker">{t("app.brand.kicker")}</span>
             <span className="app-brand-wordmark">
               <Wordmark />
+            </span>
+            <span className="app-brand-status">
+              <i aria-hidden="true" />
+              {t("app.online")}
             </span>
           </span>
         </Link>

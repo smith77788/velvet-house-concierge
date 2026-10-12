@@ -4,6 +4,10 @@ import { describe, expect, it } from "vitest";
 
 const styles = readFileSync(fileURLToPath(new URL("../styles.css", import.meta.url)), "utf8");
 const root = readFileSync(fileURLToPath(new URL("../routes/__root.tsx", import.meta.url)), "utf8");
+const topbar = readFileSync(
+  fileURLToPath(new URL("../components/site/TopBar.tsx", import.meta.url)),
+  "utf8",
+);
 
 describe("Mini App shell layout", () => {
   it("keeps sticky offsets and reserved bar space aligned with rendered bars", () => {
@@ -30,6 +34,17 @@ describe("Mini App shell layout", () => {
     expect(styles).toMatch(/\.app-shell-main\s*\{[\s\S]*?padding-bottom:\s*6rem;/);
     expect(styles).toMatch(
       /\.app-tabbar\s*\{[\s\S]*?padding-inline:\s*env\(safe-area-inset-left\)\s+env\(safe-area-inset-right\)/,
+    );
+  });
+
+  it("keeps the top bar compact and exposes its live status", () => {
+    expect(topbar).toContain('className="app-brand-status"');
+    expect(styles).toMatch(/\.app-brand-status\s*\{[\s\S]*?text-transform:\s*uppercase;/);
+    expect(styles).toMatch(
+      /@media\s*\(max-width:\s*22rem\)[\s\S]*?\.app-topbar-inner\s*\{[\s\S]*?gap:\s*0\.5rem;/,
+    );
+    expect(styles).toMatch(
+      /@media\s*\(max-width:\s*22rem\)[\s\S]*?\.app-brand-kicker\s*\{[\s\S]*?display:\s*none;/,
     );
   });
 });
