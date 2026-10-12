@@ -74,7 +74,28 @@ export function describeMessage(m: any): {
 const ACK = {
   ru: "✦ Сообщение передано консьержу. Ответ придёт сюда, в этот чат.",
   en: "✦ Your message has been passed to the concierge. The reply will arrive here, in this chat.",
+  ar: "✦ تم تسليم رسالتك إلى الكونسيرج. سيصلك الرد هنا، في هذه المحادثة.",
 };
+
+/** The automatic "message received" reply in the guest's language. */
+export function ackText(languageCode?: string): string {
+  const l = (languageCode || "ru").toLowerCase();
+  if (l.startsWith("ru")) return ACK.ru;
+  return l.startsWith("ar") ? ACK.ar : ACK.en;
+}
+
+/** Telegram's limit for one text message (after entity parsing). */
+const MAX_TEXT = 4096;
+
+/**
+ * The last messages of a conversation for the admin's inbox card, oldest
+ * first, dropping the oldest ones until the whole card fits in one message.
+ */
+export function fitConversation(parts: string[], budget: number): string {
+  const kept = [...parts];
+  while (kept.length > 1 && kept.join("\n\n").length > budget) kept.shift();
+  return kept.join("\n\n");
+}
 
 function adminKeyboard(clientId: string, webAppUrl: string, directAllowed: boolean) {
   const kb = new InlineKeyboard();
@@ -181,8 +202,11 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
 
     for (const adminId of adminIds()) {
       try {
-        if (m.text) {
-          const sent = await ctx.api.sendMessage(adminId, `${header}\n\n${esc(m.text)}`, {
+        // A long text would push the card past Telegram's limit: then the
+        // header goes first and the guest's message is copied as is.
+        const inline = m.text ? `${header}\n\n${esc(m.text)}` : "";
+        if (m.text && inline.length <= MAX_TEXT) {
+          const sent = await ctx.api.sendMessage(adminId, inline, {
             parse_mode: "HTML",
             reply_markup: kb,
           });
@@ -205,9 +229,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       const settings = await loadCrmSettings();
       const text = isOffHours(settings.hours, settings.tzOffset)
         ? offHoursText(settings, from.language_code)
-        : (from.language_code ?? "ru").startsWith("ru")
-          ? ACK.ru
-          : ACK.en;
+        : ackText(from.language_code);
       try {
         await ctx.reply(text);
         await logBotMessage(from.id, text);
@@ -250,24 +272,28 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     const c = await clientBrief(clientId);
     if (!c) return ctx.answerCallbackQuery({ text: "Клиент удалён." });
     const msgs = await recentMessages(clientId, 8);
-    const body = msgs
-      .map((m) => {
-        const who = m.direction === "in" ? "👤" : `↪️ ${m.author ?? ""}`.trim();
+    // Answer first: a failed reply below must not leave the button spinning.
+    await ctx.answerCallbackQuery();
+    const head =
+      `💬 <b>${esc(c.display_name || "без имени")}</b>` +
+      (c.tg_username ? ` @${esc(c.tg_username)}` : "");
+    const foot = "<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>";
+    const body = fitConversation(
+      msgs.map((m) => {
+        const who = m.direction === "in" ? "👤" : esc(`↪️ ${m.author ?? ""}`.trim());
         const text = m.text || `[${m.media ?? "сообщение"}]`;
         return `${who} <i>${ago(m.created_at)}</i>\n${esc(text.slice(0, 600))}`;
-      })
-      .join("\n\n");
+      }),
+      MAX_TEXT - head.length - foot.length - 8,
+    );
     const kb =
       adminKeyboard(clientId, opts.webAppUrl, !!c.direct_allowed_at) ?? new InlineKeyboard();
     kb.row().text("✓ Прочитано", `inbox:read:${clientId}`);
-    const sent = await ctx.reply(
-      `💬 <b>${esc(c.display_name || "без имени")}</b>` +
-        (c.tg_username ? ` @${esc(c.tg_username)}` : "") +
-        `\n\n${body || "—"}\n\n<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>`,
-      { parse_mode: "HTML", reply_markup: kb },
-    );
+    const sent = await ctx.reply(`${head}\n\n${body || "—"}\n\n${foot}`, {
+      parse_mode: "HTML",
+      reply_markup: kb,
+    });
     await rememberRelay(ctx.chat.id, sent.message_id, clientId);
-    await ctx.answerCallbackQuery();
   });
 
   // A manager lets the guest move to a private chat.

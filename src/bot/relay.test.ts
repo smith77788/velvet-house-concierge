@@ -1,5 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { describeMessage, taskReminderRecipients, taskReminderText } from "./relay";
+import {
+  ackText,
+  describeMessage,
+  fitConversation,
+  taskReminderRecipients,
+  taskReminderText,
+} from "./relay";
+import { offHoursText, crmSettings } from "@/server/crm-plus";
+
+describe("guest auto-replies and inbox card", () => {
+  it("answers in the guest's language, Arabic included", () => {
+    expect(ackText("ar-SA")).toMatch(/الكونسيرج/);
+    expect(ackText("en")).toMatch(/concierge/);
+    expect(ackText(undefined)).toMatch(/консьержу/);
+    expect(offHoursText(crmSettings({}), "ar")).toMatch(/الكونسيرج/);
+    expect(offHoursText(crmSettings({}), "de")).toMatch(/concierge/);
+  });
+
+  it("drops the oldest messages so the inbox card fits one Telegram message", () => {
+    const parts = ["a".repeat(3000), "b".repeat(1500), "c".repeat(1500)];
+    const body = fitConversation(parts, 3500);
+    expect(body.length).toBeLessThanOrEqual(3500);
+    expect(body.startsWith("b")).toBe(true);
+    expect(body.endsWith("c")).toBe(true);
+  });
+});
 
 describe("describeMessage", () => {
   it("keeps text, caption and media kind for the archive", () => {

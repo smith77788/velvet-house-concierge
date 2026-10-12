@@ -456,11 +456,15 @@ export const DEFAULT_OFF_TEXT =
   "✦ Сообщение получено. Консьерж сейчас вне рабочего времени и ответит вам в начале рабочего дня.";
 const DEFAULT_OFF_TEXT_EN =
   "✦ Message received. The concierge is off duty right now and will reply at the start of the working day.";
+const DEFAULT_OFF_TEXT_AR =
+  "✦ تم استلام رسالتك. الكونسيرج خارج ساعات العمل الآن وسيرد عليك في بداية يوم العمل.";
 
 /** The out-of-hours reply in the guest's language (a custom text is used as is). */
 export function offHoursText(settings: CrmSettings, languageCode?: string): string {
   if (settings.offText !== DEFAULT_OFF_TEXT) return settings.offText;
-  return (languageCode ?? "ru").startsWith("ru") ? DEFAULT_OFF_TEXT : DEFAULT_OFF_TEXT_EN;
+  const l = (languageCode || "ru").toLowerCase();
+  if (l.startsWith("ru")) return DEFAULT_OFF_TEXT;
+  return l.startsWith("ar") ? DEFAULT_OFF_TEXT_AR : DEFAULT_OFF_TEXT_EN;
 }
 
 export function crmSettings(raw: Record<string, string>): CrmSettings {
