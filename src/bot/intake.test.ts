@@ -108,6 +108,17 @@ describe("profile intake", () => {
     expect(calls.length).toBe(before);
   });
 
+  test("preview labels normalization warnings as suspicious", async () => {
+    await msg({
+      forward_origin: origin(30),
+      text: "Имя: Ева\nВозраст: 66\nГород: Казань\nРост: 220",
+    });
+    const preview = lastCall("sendMessage").payload;
+    expect(preview.text).toContain("Подозрительно:");
+    expect(preview.text).toContain("возраст 66");
+    expect(preview.text).toContain("рост 220");
+  });
+
   test("stale draft buttons answer politely", async () => {
     await press("pf:deadbeef:pub");
     expect(lastCall("answerCallbackQuery").payload.text).toContain("устарел");

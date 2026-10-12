@@ -72,6 +72,7 @@ type Draft = {
 type IntakeAudit = {
   recognized: string[];
   missing: string[];
+  suspicious: string[];
   sanitized: string[];
 };
 
@@ -142,7 +143,7 @@ function auditInput(text: string, fields: ProfileFields, check: Normalized): Int
     sanitized.add("цены");
   if (/(?:\b(?:вес|грудь|размер|параметры|bust|weight)\b|\d{2,3}\s*[/x×]\s*\d{2,3})/iu.test(text))
     sanitized.add("телесные параметры");
-  return { recognized, missing, sanitized: [...sanitized] };
+  return { recognized, missing, suspicious: check.warnings, sanitized: [...sanitized] };
 }
 
 function recognizedFields(fields: ProfileFields): string[] {
@@ -195,7 +196,7 @@ export function renderProfileCard(p: ProfileFields, bioLimit = Infinity): string
 }
 
 function previewText(d: Draft, limit: number): string {
-  const { errors, warnings } = d.check;
+  const { errors } = d.check;
   const head = [
     d.fromCatalog
       ? `✏️ <b>Редактирование анкеты</b> «${esc(d.existing?.name ?? "")}»`
@@ -218,12 +219,14 @@ function previewText(d: Draft, limit: number): string {
   const audit = [
     d.audit.recognized.length ? `✅ Распознано: ${d.audit.recognized.join(", ")}` : null,
     d.audit.missing.length ? `⛔ Не хватает: ${d.audit.missing.join(", ")}` : null,
+    d.audit.suspicious.length ? `⚠️ Подозрительно: ${d.audit.suspicious.join("; ")}` : null,
     d.audit.sanitized.length ? `🧹 Не попадёт в каталог: ${d.audit.sanitized.join(", ")}` : null,
   ].filter((line): line is string => !!line);
   const foot = ["", `<i>${media.join(" · ")}</i>`, ...audit];
   if (d.check.profile.citySlug === "" && d.cityRaw) foot.push(`Город в посте: «${esc(d.cityRaw)}»`);
   if (errors.length) foot.push(`⛔ Исправьте: ${esc(errors.join("; "))}`);
-  if (warnings.length) foot.push(`⚠️ ${esc(warnings.join("; "))}`);
+  // Normalisation warnings are included in the explicit suspicious-fields
+  // audit line above so the operator sees one actionable report.
 
   const build = (bioLimit: number) =>
     [...head, renderProfileCard(d.check.profile, bioLimit), ...foot].join("\n");
@@ -308,6 +311,7 @@ function recheck(d: Draft) {
   d.audit.missing = d.check.errors
     .filter((error) => /нет имени|нет возраста|город не распознан/.test(error))
     .map((error) => error.replace(/ —.*$/, ""));
+  d.audit.suspicious = d.check.warnings;
 }
 
 async function sendPreview(ctx: Context, d: Draft): Promise<void> {
@@ -736,6 +740,7 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
     audit: {
       recognized: ["имя", "возраст", "город", "языки", "описание"],
       missing: [],
+      suspicious: [],
       sanitized: [],
     },
     source: null,
