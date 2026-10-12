@@ -1,12 +1,13 @@
 import crypto from "node:crypto";
 import postgres from "postgres";
 import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/profile-locations";
+import type { Availability } from "@/lib/cities";
 
 // Postgres data layer (Railway Postgres). Lazy singleton connection.
 // When DATABASE_URL is unset (e.g. local dev without a DB) the app falls back
 // to placeholder profiles — see src/lib/profiles.data.ts consumers.
 
-export type Availability = "available" | "limited" | "unavailable";
+export type { Availability } from "@/lib/cities";
 export type ProfileStatus = "draft" | "published";
 
 export type DBProfile = {
