@@ -27,7 +27,11 @@ import {
   requestClubAccess,
   requestManualClubPayment,
 } from "@/lib/club.server";
-import { MANUAL_METHOD_LABEL, MANUAL_PAYMENT_METHODS, type ManualPaymentMethod } from "@/lib/payment-methods";
+import {
+  MANUAL_METHOD_LABEL,
+  MANUAL_PAYMENT_METHODS,
+  type ManualPaymentMethod,
+} from "@/lib/payment-methods";
 import { telegramUserCacheKey, useClosedCatalog } from "@/lib/useClosedCatalog";
 import { fetchBotUsername } from "@/lib/catalog.server";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
@@ -60,9 +64,8 @@ function PremiumPage() {
   const [notice, setNotice] = useState<Notice>(null);
   const [askState, setAskState] = useState<"idle" | "busy" | "sent" | "error">("idle");
   // What the buyer unlocks: "all" cities, or one city slug.
-  const [mode, setMode] = useState<"all" | "city">("all");
+  const [pickedMode, setMode] = useState<"all" | "city">("all");
   const [city, setCity] = useState<string>(CITIES[0].slug);
-  const scope = mode === "all" ? ALL : city;
 
   const closed = useClosedCatalog();
   const [sessionKey, setSessionKey] = useState(() => telegramUserCacheKey(getInitData()));
@@ -95,6 +98,10 @@ function PremiumPage() {
 
   const grants = data?.access ?? [];
   const hasAll = grants.some((g) => g.scope === ALL);
+  // All-cities access already opens every city: buying one city on top of it
+  // would be paid for nothing, so such a guest is only offered the renewal.
+  const mode = hasAll ? "all" : pickedMode;
+  const scope = mode === "all" ? ALL : city;
   const profiles = closed.data?.profiles ?? [];
   const locked = useMemo(
     () => Object.entries(closed.data?.locked ?? {}).sort((a, b) => b[1] - a[1]),
@@ -380,44 +387,53 @@ function PremiumPage() {
       )}
 
       {/* Pay for access: all cities at once, or one city */}
-      <section className="mt-14 md:mt-20 py-12 md:py-20 band-velvet" aria-labelledby="premium-plans">
+      <section
+        className="mt-14 md:mt-20 py-12 md:py-20 band-velvet"
+        aria-labelledby="premium-plans"
+      >
         <div className="container-page">
           <h2 id="premium-plans" className="flex items-center gap-3 meta text-ink-muted">
-            {t("premium.chooseScope")}
+            {t(hasAll ? "premium.renewAll" : "premium.chooseScope")}
             <span className="h-px flex-1 bg-line" aria-hidden="true" />
           </h2>
 
-          <div
-            role="radiogroup"
-            aria-labelledby="premium-plans"
-            onKeyDown={onRadioGroupKeyDown}
-            className="mt-6 grid sm:grid-cols-2 gap-3 max-w-3xl"
-          >
-            {(["all", "city"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={mode === m}
-                tabIndex={mode === m ? 0 : -1}
-                onClick={() => {
-                  haptic.select();
-                  setMode(m);
-                  setAskState("idle");
-                }}
-                className={`text-start p-4 border transition-colors ${
-                  mode === m ? "border-brand bg-brand-tint" : "border-line hover:border-gold-line"
-                }`}
-              >
-                <span className="block serif text-[1.375rem] leading-tight text-ink">
-                  {t(m === "all" ? "premium.allCities" : "premium.oneCity")}
-                </span>
-                <span className="mt-1 block text-[13px] text-ink-muted">
-                  {t(m === "all" ? "premium.allCities.note" : "premium.oneCity.note")}
-                </span>
-              </button>
-            ))}
-          </div>
+          {hasAll ? (
+            <p className="mt-4 max-w-3xl text-[0.9375rem] text-ink-2">
+              {t("premium.renewAll.note")}
+            </p>
+          ) : (
+            <div
+              role="radiogroup"
+              aria-labelledby="premium-plans"
+              onKeyDown={onRadioGroupKeyDown}
+              className="mt-6 grid sm:grid-cols-2 gap-3 max-w-3xl"
+            >
+              {(["all", "city"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m}
+                  tabIndex={mode === m ? 0 : -1}
+                  onClick={() => {
+                    haptic.select();
+                    setMode(m);
+                    setAskState("idle");
+                  }}
+                  className={`text-start p-4 border transition-colors ${
+                    mode === m ? "border-brand bg-brand-tint" : "border-line hover:border-gold-line"
+                  }`}
+                >
+                  <span className="block serif text-[1.375rem] leading-tight text-ink">
+                    {t(m === "all" ? "premium.allCities" : "premium.oneCity")}
+                  </span>
+                  <span className="mt-1 block text-[13px] text-ink-muted">
+                    {t(m === "all" ? "premium.allCities.note" : "premium.oneCity.note")}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {mode === "city" && (
             <div className="mt-6 max-w-3xl">
@@ -496,7 +512,9 @@ function PremiumPage() {
                             ? t("common.loading")
                             : `${t("premium.crypto.pay")} · ${usd.toLocaleString("en-US")} $`}
                         </button>
-                        <p className="mt-2 text-[12px] text-ink-muted">{t("premium.crypto.note")}</p>
+                        <p className="mt-2 text-[12px] text-ink-muted">
+                          {t("premium.crypto.note")}
+                        </p>
                       </div>
                     );
                   })()}
@@ -572,16 +590,18 @@ function PremiumPage() {
             ))}
           </ul>
 
-          <div className="mt-8 max-w-3xl">
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={askState === "busy" || askState === "sent"}
-              onClick={() => void askManager()}
-            >
-              {t("premium.ask")}
-            </button>
-          </div>
+          {!hasAll && (
+            <div className="mt-8 max-w-3xl">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={askState === "busy" || askState === "sent"}
+                onClick={() => void askManager()}
+              >
+                {t("premium.ask")}
+              </button>
+            </div>
+          )}
 
           <div aria-live="polite" className="mt-6 max-w-3xl space-y-2 text-[0.9375rem]">
             {!canBuy && <p className="text-ink-muted">{t("premium.unavailable")}</p>}

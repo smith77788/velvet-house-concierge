@@ -359,6 +359,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.allCities": "All cities",
   "premium.oneCity": "One city",
   "premium.chooseScope": "What to unlock",
+  "premium.renewAll": "Extend your all-cities access",
+  "premium.renewAll.note": "The new term is added to your current one — no paid days are lost.",
   "premium.chooseCity": "Choose a city",
   "premium.allCities.note": "Every private profile in every city",
   "premium.oneCity.note": "Private profiles of the chosen city only",

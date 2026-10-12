@@ -379,6 +379,8 @@ export const ru = {
   "premium.allCities": "Все города",
   "premium.oneCity": "Один город",
   "premium.chooseScope": "Что открыть",
+  "premium.renewAll": "Продлить доступ ко всем городам",
+  "premium.renewAll.note": "Новый срок добавится к текущему — оплаченные дни не пропадут.",
   "premium.chooseCity": "Выберите город",
   "premium.allCities.note": "Все закрытые анкеты во всех городах",
   "premium.oneCity.note": "Закрытые анкеты только выбранного города",
