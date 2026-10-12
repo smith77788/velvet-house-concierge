@@ -635,8 +635,9 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
   for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);
   // Announce a newly published profile in the info channel (once, best effort).
   if (status === "published") void announceProfile(id);
-  // An existing profile moved into the closed catalogue leaves the public channel.
-  if (d.existing && d.private) void retractAnnouncement(id);
+  // A closed-catalogue profile never keeps a post in the public channel
+  // (no-op when there is none, e.g. a new profile).
+  if (d.private) void retractAnnouncement(id);
 
   const verb = wasExisting
     ? "обновлена"
