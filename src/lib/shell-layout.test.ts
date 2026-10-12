@@ -15,21 +15,26 @@ describe("Mini App shell layout", () => {
     expect(styles).toMatch(/--tabbar-h:\s*4\.55rem;/);
     expect(styles).toMatch(/\.app-topbar-inner\s*\{[\s\S]*?height:\s*var\(--topbar-h\);/);
     expect(styles).toMatch(
-      /\.app-tabbar\s*\{[\s\S]*?height:\s*calc\(var\(--tabbar-h\)\s*\+\s*env\(safe-area-inset-bottom\)\)/,
+      /\.app-tabbar\s*\{[\s\S]*?height:\s*calc\(var\(--tabbar-h\)\s*\+\s*var\(--safe-bottom\)\)/,
     );
     expect(styles).toMatch(/\.app-tabbar-list\s*\{[\s\S]*?height:\s*var\(--tabbar-h\);/);
   });
 
+  it("defines the safe-area variables from the device insets", () => {
+    expect(styles).toMatch(/--safe-top:\s*env\(safe-area-inset-top,\s*0px\);/);
+    expect(styles).toMatch(/--safe-bottom:\s*env\(safe-area-inset-bottom,\s*0px\);/);
+  });
+
   it("includes the top safe area when scrolling to anchored content", () => {
     expect(styles).toMatch(
-      /scroll-padding-top:\s*calc\(var\(--topbar-h\)\s*\+\s*env\(safe-area-inset-top\)\s*\+\s*1rem\)/,
+      /scroll-padding-top:\s*calc\(var\(--topbar-h\)\s*\+\s*var\(--safe-top\)\s*\+\s*1rem\)/,
     );
   });
 
   it("keeps the root shell viewport-sized and reserves the tabbar", () => {
     expect(root).toContain('<main className="app-shell-main">');
     expect(styles).toMatch(
-      /\.app-shell-main\s*\{[\s\S]*?min-height:\s*max\(calc\(100dvh\s*-\s*var\(--topbar-h\)\s*-\s*env\(safe-area-inset-top\)\),\s*0px\)/,
+      /\.app-shell-main\s*\{[\s\S]*?min-height:\s*max\(calc\(100dvh\s*-\s*var\(--topbar-h\)\s*-\s*var\(--safe-top\)\),\s*0px\)/,
     );
     expect(styles).toMatch(/\.app-shell-main\s*\{[\s\S]*?padding-bottom:\s*6rem;/);
     expect(styles).toMatch(

@@ -29,8 +29,9 @@ describe("guest statuses", () => {
     );
   });
 
-  it("speaks Russian by default and English otherwise", () => {
+  it("speaks Russian by default, plus English and Arabic", () => {
     expect(referralText("thanks")).toMatch(/Спасибо/);
-    expect(referralText("thanks", "ar")).toMatch(/Thank you/);
+    expect(referralText("thanks", "en")).toMatch(/Thank you/);
+    expect(referralText("thanks", "ar")).toMatch(/شكر/);
   });
 });
