@@ -10,20 +10,43 @@ function isTelegramFileUrl(value: string): boolean {
   }
 }
 
+export type TelegramFileFailureReason =
+  | "invalid-url"
+  | "network"
+  | "http-status"
+  | "redirect"
+  | "advertised-too-large"
+  | "stream-too-large"
+  | "read-failed";
+
+export type TelegramFileResult =
+  { ok: true; buffer: Buffer } | { ok: false; reason: TelegramFileFailureReason };
+
 /** Download a Telegram file with a timeout and a streaming byte cap. */
 export async function downloadTelegramFile(url: string): Promise<Buffer | null> {
-  if (!isTelegramFileUrl(url)) return null;
+  const result = await downloadTelegramFileDetailed(url);
+  return result.ok ? result.buffer : null;
+}
+
+export async function downloadTelegramFileDetailed(url: string): Promise<TelegramFileResult> {
+  if (!isTelegramFileUrl(url)) return { ok: false, reason: "invalid-url" };
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-    if (!response.ok) return null;
-    if (response.url && !isTelegramFileUrl(response.url)) return null;
+    if (!response.ok) return { ok: false, reason: "http-status" };
+    if (response.url && !isTelegramFileUrl(response.url)) {
+      return { ok: false, reason: "redirect" };
+    }
 
     const advertised = Number(response.headers.get("content-length"));
-    if (Number.isFinite(advertised) && advertised > MAX_TELEGRAM_FILE_BYTES) return null;
+    if (Number.isFinite(advertised) && advertised > MAX_TELEGRAM_FILE_BYTES) {
+      return { ok: false, reason: "advertised-too-large" };
+    }
 
     if (!response.body) {
       const bytes = await response.arrayBuffer();
-      return bytes.byteLength <= MAX_TELEGRAM_FILE_BYTES ? Buffer.from(bytes) : null;
+      return bytes.byteLength <= MAX_TELEGRAM_FILE_BYTES
+        ? { ok: true, buffer: Buffer.from(bytes) }
+        : { ok: false, reason: "stream-too-large" };
     }
 
     const reader = response.body.getReader();
@@ -36,7 +59,7 @@ export async function downloadTelegramFile(url: string): Promise<Buffer | null> 
         total += value.byteLength;
         if (total > MAX_TELEGRAM_FILE_BYTES) {
           await reader.cancel();
-          return null;
+          return { ok: false, reason: "stream-too-large" };
         }
         chunks.push(value);
       }
@@ -44,12 +67,15 @@ export async function downloadTelegramFile(url: string): Promise<Buffer | null> 
       reader.releaseLock();
     }
 
-    return Buffer.concat(
-      chunks.map((chunk) => Buffer.from(chunk)),
-      total,
-    );
+    return {
+      ok: true,
+      buffer: Buffer.concat(
+        chunks.map((chunk) => Buffer.from(chunk)),
+        total,
+      ),
+    };
   } catch (e) {
     console.error("[telegram-file] download failed:", e);
-    return null;
+    return { ok: false, reason: "read-failed" };
   }
 }

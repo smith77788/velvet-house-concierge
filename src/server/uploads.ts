@@ -56,6 +56,20 @@ function safeStoredName(value: string): string | null {
 type Sharp = typeof import("sharp").default;
 let sharpPromise: Promise<Sharp | null> | undefined;
 
+export type PhotoRejectReason =
+  | "empty"
+  | "too-large"
+  | "unsupported-mime"
+  | "decoder-unavailable"
+  | "unsupported-format"
+  | "invalid-dimensions"
+  | "animated"
+  | "mime-mismatch"
+  | "decode-failed"
+  | "storage-failed";
+
+export type PhotoSaveResult = { ok: true; name: string } | { ok: false; reason: PhotoRejectReason };
+
 /** sharp is a native module; an unavailable decoder fails the upload closed. */
 function loadSharp(): Promise<Sharp | null> {
   sharpPromise ??= import("sharp")
@@ -72,34 +86,49 @@ function loadSharp(): Promise<Sharp | null> {
  * (camera, GPS), cap the size and encode as WebP. Null when it cannot be decoded.
  */
 export async function optimizePhoto(buffer: Buffer, declaredMime?: string): Promise<Buffer | null> {
-  if (buffer.length === 0 || buffer.length > MAX_PHOTO_BYTES) return null;
+  const result = await optimizePhotoDetailed(buffer, declaredMime);
+  return result.ok ? result.buffer : null;
+}
+
+export async function optimizePhotoDetailed(
+  buffer: Buffer,
+  declaredMime?: string,
+): Promise<{ ok: true; buffer: Buffer } | { ok: false; reason: PhotoRejectReason }> {
+  if (buffer.length === 0) return { ok: false, reason: "empty" };
+  if (buffer.length > MAX_PHOTO_BYTES) return { ok: false, reason: "too-large" };
   const normalizedMime = declaredMime?.split(";", 1)[0].trim().toLowerCase();
   const expectedFormat = normalizedMime ? MIME_TO_FORMAT[normalizedMime] : undefined;
-  if (normalizedMime && !expectedFormat) return null;
+  if (normalizedMime && !expectedFormat) return { ok: false, reason: "unsupported-mime" };
   const sharp = await loadSharp();
-  if (!sharp) return null;
+  if (!sharp) return { ok: false, reason: "decoder-unavailable" };
   try {
     const input = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS });
     const metadata = await input.metadata();
+    if (!metadata.format || !ALLOWED_FORMATS.has(metadata.format)) {
+      return { ok: false, reason: "unsupported-format" };
+    }
     if (
-      !metadata.format ||
-      !ALLOWED_FORMATS.has(metadata.format) ||
       !metadata.width ||
       !metadata.height ||
-      metadata.width * metadata.height > MAX_INPUT_PIXELS ||
-      (metadata.pages ?? 1) > 1
-    )
-      return null;
-    if (expectedFormat && metadata.format !== expectedFormat) return null;
+      metadata.width * metadata.height > MAX_INPUT_PIXELS
+    ) {
+      return { ok: false, reason: "invalid-dimensions" };
+    }
+    if ((metadata.pages ?? 1) > 1) return { ok: false, reason: "animated" };
+    if (expectedFormat && metadata.format !== expectedFormat) {
+      return { ok: false, reason: "mime-mismatch" };
+    }
     const output = await input
       .rotate()
       .resize(MAX_PHOTO_SIDE, MAX_PHOTO_SIDE, { fit: "inside", withoutEnlargement: true })
       .webp({ quality: 82 })
       .toBuffer();
-    return output.length <= MAX_PHOTO_BYTES ? output : null;
+    return output.length <= MAX_PHOTO_BYTES
+      ? { ok: true, buffer: output }
+      : { ok: false, reason: "too-large" };
   } catch (e) {
     console.error("[uploads] could not decode photo:", (e as Error).message);
-    return null;
+    return { ok: false, reason: "decode-failed" };
   }
 }
 
@@ -110,16 +139,24 @@ export async function optimizePhoto(buffer: Buffer, declaredMime?: string): Prom
  * so a file that cannot be decoded and cleaned is never kept as-is.
  */
 export async function savePhoto(buffer: Buffer, declaredMime?: string): Promise<string | null> {
-  const optimized = await optimizePhoto(buffer, declaredMime);
-  if (!optimized) return null;
+  const result = await savePhotoDetailed(buffer, declaredMime);
+  return result.ok ? result.name : null;
+}
+
+export async function savePhotoDetailed(
+  buffer: Buffer,
+  declaredMime?: string,
+): Promise<PhotoSaveResult> {
+  const optimized = await optimizePhotoDetailed(buffer, declaredMime);
+  if (!optimized.ok) return optimized;
   try {
     await fs.mkdir(UPLOAD_DIR, { recursive: true });
     const name = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.webp`;
-    await fs.writeFile(path.join(UPLOAD_DIR, name), optimized, { flag: "wx" });
-    return name;
+    await fs.writeFile(path.join(UPLOAD_DIR, name), optimized.buffer, { flag: "wx" });
+    return { ok: true, name };
   } catch (e) {
     console.error("[uploads] could not persist photo:", e);
-    return null;
+    return { ok: false, reason: "storage-failed" };
   }
 }
 
