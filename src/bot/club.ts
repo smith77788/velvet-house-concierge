@@ -120,7 +120,7 @@ const TERMS_TEXT = [
 async function clubText(userId: number | undefined): Promise<string> {
   const prices = await clubPrices();
   const lines = [
-    "<b>🔒 Закрытый каталог Trump Curves</b>",
+    "<b>🔒 Закрытый каталог TRUMP CURVES</b>",
     "",
     "ТОП-модели, медийные личности, блогеры и другие известные люди, которых нет в " +
       "открытом каталоге. Анкеты видны только после оплаты доступа или по решению менеджера.",
@@ -525,7 +525,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     await sendToGuest(
       ctx.api,
       userId,
-      `✦ <b>Закрытый каталог Trump Curves открыт</b> (${esc(where)}) до <b>${until}</b>.`,
+      `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(where)}) до <b>${until}</b>.`,
       {
         parse_mode: "HTML",
         reply_markup: opts.webAppUrl
@@ -753,7 +753,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         await sendToGuest(
           ctx.api,
           userId,
-          `✦ <b>Закрытый каталог Trump Curves открыт</b> (${esc(where)}) до <b>${until}</b>.`,
+          `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(where)}) до <b>${until}</b>.`,
           {
             parse_mode: "HTML",
             reply_markup: opts.webAppUrl
@@ -906,7 +906,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         ctx.api,
         order.userId,
         [
-          `✦ <b>Оплата подтверждена. Закрытый каталог Trump Curves открыт</b> (${esc(scopeLabel(order.scope))}).`,
+          `✦ <b>Оплата подтверждена. Закрытый каталог TRUMP CURVES открыт</b> (${esc(scopeLabel(order.scope))}).`,
           `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
         ].join("\n"),
         {
@@ -1022,7 +1022,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     try {
       await ctx.reply(
         [
-          `✦ <b>Закрытый каталог Trump Curves открыт</b> (${esc(scopeLabel(payload.scope))}).`,
+          `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(scopeLabel(payload.scope))}).`,
           `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
         ].join("\n"),
         {

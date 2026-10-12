@@ -61,13 +61,17 @@ export function defaultText(locale: EditableLocale, key: DictKey): string {
 /** Former working names that can still exist in owner-edited text overrides. */
 const LEGACY_BRANDS = ["Velvet House", "RASPUTIN"] as const;
 
+const DEFAULT_BRAND_RE = new RegExp(BRAND.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+
 /** Replace current and former brand names inside editable interface text. */
 export function applyBrand(text: string, brandName: string): string {
   const replacement = brandName.trim() || BRAND.name;
   let out = text;
   for (const legacy of LEGACY_BRANDS) out = out.split(legacy).join(replacement);
-  return replacement === BRAND.name ? out : out.split(BRAND.name).join(replacement);
+  // Case-insensitive: an owner override may spell the default brand "Trump Curves".
+  return replacement === BRAND.name ? out : out.replace(DEFAULT_BRAND_RE, () => replacement);
 }
+
 
 // Sections for browsing texts in the admin (by key prefix).
 export const TEXT_SECTIONS: { id: string; label: string }[] = [

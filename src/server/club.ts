@@ -189,7 +189,7 @@ const priceKey = (plan: ClubPlan, scope: AccessScope) =>
   scope === ALL_CITIES ? `club_price_${plan.id}` : `club_price_city_${plan.id}`;
 
 export const CLUB_DESCRIPTION =
-  "Доступ к закрытому каталогу Trump Curves: ТОП-модели, медийные личности и блогеры, " +
+  "Доступ к закрытому каталогу TRUMP CURVES: ТОП-модели, медийные личности и блогеры, " +
   "которых нет в открытом каталоге. Оплачивается только просмотр анкет, не встречи " +
   "и не услуги моделей. 18+.";
 
