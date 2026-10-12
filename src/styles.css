@@ -1960,3 +1960,8 @@ body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="date"
   [data-tabbar] {
   display: none;
 }
+
+.app-avatar-icon {
+  width: 1.15rem;
+  height: 1.15rem;
+}

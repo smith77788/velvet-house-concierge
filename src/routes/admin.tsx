@@ -1562,6 +1562,11 @@ function SettingsAdmin() {
             Bitcoin и Ethereum сумма считается по текущему курсу. Способ появится у клиента, когда
             у него есть и цена, и кошелёк. Доступ откроется после подтверждения менеджером в боте.
           </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-ivory/50">
+            Автоматическая криптооплата (без менеджера): заведите кабинет NOWPayments и добавьте в
+            Railway переменные NOWPAYMENTS_API_KEY и NOWPAYMENTS_IPN_SECRET. Цены берутся из полей
+            USD ниже, доступ открывается сам после подтверждения сети.
+          </p>
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
           {(

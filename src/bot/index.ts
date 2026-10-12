@@ -69,13 +69,16 @@ function isAdmin(id?: number): boolean {
   return !!id && adminIds().includes(id);
 }
 
+// Mini Apps opened from a reply-keyboard button get NO signed initData, so the
+// guest arrived anonymous: profile, payments and the closed catalogue showed
+// "sign in". The app is therefore opened only from signed launch points: an
+// inline button on the welcome message and the chat menu button. Admins keep a
+// reply keyboard, but only with the admin-menu text button; sending it also
+// replaces the old keyboard that carried the unsigned app button.
 function launchKeyboard(admin = false) {
-  if (!WEBAPP_URL && !admin) return undefined;
-  const kb = new Keyboard();
-  if (WEBAPP_URL) kb.webApp(`✦ Открыть ${BRAND.name}`, WEBAPP_URL);
-  // Admins get a permanent button for the admin menu: no commands to type.
-  if (admin) kb.row().text(MENU_BUTTON);
-  return kb.resized().persistent(admin);
+  if (admin) return new Keyboard().text(MENU_BUTTON).resized().persistent(true);
+  if (!WEBAPP_URL) return undefined;
+  return new InlineKeyboard().webApp(`✦ Открыть ${BRAND.name}`, WEBAPP_URL);
 }
 
 // Reply with a Web App button, falling back to a plain reply if Telegram
@@ -279,6 +282,11 @@ export function startBot(): void {
       await ctx.reply(ru ? "Приложение пока недоступно." : "The app is not available yet.");
       return;
     }
+    await sendProfileButton(ctx);
+  });
+
+  async function sendProfileButton(ctx: any) {
+    const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
     await replyWithWebAppFallback(
       ctx,
       ru
@@ -291,7 +299,7 @@ export function startBot(): void {
         ),
       },
     );
-  });
+  }
 
   bot.command("forget", async (ctx) => {
     const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
@@ -399,7 +407,13 @@ export function startBot(): void {
       parse_mode: "HTML",
       reply_markup: launchKeyboard(admin),
     });
+    if (admin && WEBAPP_URL) {
+      await replyWithWebAppFallback(ctx, locale === "ru" ? "Приложение:" : "App:", {
+        reply_markup: new InlineKeyboard().webApp(`✦ Открыть ${BRAND.name}`, WEBAPP_URL),
+      });
+    }
     if (admin) await sendAdminMenu(ctx, menuOptions);
+    if (ctx.match === "profile" && WEBAPP_URL) await sendProfileButton(ctx);
 
     // Personal invitation link of another guest: t.me/<bot>?start=ref_<code>.
     const ref = REF_RE.exec(String(ctx.match ?? ""));
@@ -708,6 +722,15 @@ export function startBot(): void {
 // The "/" menu in Telegram: guests see only /start; admins also get /menu.
 // Every admin action itself is a button, so nothing else is listed.
 async function setCommandMenu(b: Bot): Promise<void> {
+  // The button left of the message field opens the app WITH signed user data
+  // (unlike a reply-keyboard button), so the guest is recognised everywhere.
+  if (WEBAPP_URL) {
+    await b.api
+      .setChatMenuButton({
+        menu_button: { type: "web_app", text: "Открыть", web_app: { url: WEBAPP_URL } },
+      })
+      .catch((e) => console.warn("[bot] setChatMenuButton failed:", (e as Error).message));
+  }
   try {
     await b.api.setMyCommands([
       { command: "start", description: `Открыть ${BRAND.name}` },

@@ -21,6 +21,7 @@ import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import {
   createClubInvoice,
+  createCryptoClubInvoice,
   getClubState,
   requestClubAccess,
   requestManualClubPayment,
@@ -222,6 +223,39 @@ function PremiumPage() {
     } catch {
       haptic.error();
       setNotice({ tone: "warn", key: "premium.error" });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const payCrypto = async (plan: string) => {
+    haptic.tap();
+    setNotice(null);
+    const initData = await waitForInitData(5000);
+    if (!initData) {
+      if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+      return;
+    }
+    setBusy(`crypto:${plan}`);
+    try {
+      const res = await createCryptoClubInvoice({ data: { initData, plan, scope } });
+      if (!res.ok) {
+        haptic.error();
+        setNotice({
+          tone: "warn",
+          key: res.reason === "unauthorized" ? "premium.onlyTelegram" : "premium.crypto.error",
+        });
+        return;
+      }
+      const w = tg();
+      if (w?.openLink) w.openLink(res.url);
+      else window.open(res.url, "_blank", "noopener");
+      setNotice({ tone: "ok", key: "premium.crypto.opened" });
+      // The provider confirms on-chain payments in minutes: look again a few times.
+      for (const ms of [60_000, 180_000, 420_000, 900_000]) window.setTimeout(refresh, ms);
+    } catch {
+      haptic.error();
+      setNotice({ tone: "warn", key: "premium.crypto.error" });
     } finally {
       setBusy(null);
     }
@@ -452,6 +486,25 @@ function PremiumPage() {
                       ? t("common.loading")
                       : t(currentGrant ? "premium.extend" : "premium.buy")}
                   </button>
+                  {(() => {
+                    const usd = data?.crypto?.[scope === ALL ? "all" : "city"]?.[p.id];
+                    if (!usd) return null;
+                    return (
+                      <div>
+                        <button
+                          type="button"
+                          className="btn-secondary w-full"
+                          disabled={busy !== null}
+                          onClick={() => void payCrypto(p.id)}
+                        >
+                          {busy === `crypto:${p.id}`
+                            ? t("common.loading")
+                            : `${t("premium.crypto.pay")} · ${usd.toLocaleString("en-US")} $`}
+                        </button>
+                        <p className="mt-2 text-[12px] text-ink-muted">{t("premium.crypto.note")}</p>
+                      </div>
+                    );
+                  })()}
                   <div className="mt-1 border-t border-line pt-4">
                     <p className="text-[12px] text-ink-muted mb-2">{t("premium.manual.title")}</p>
                     <div className="flex flex-wrap gap-2">

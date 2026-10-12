@@ -49,6 +49,7 @@ import { isListingPayload, markListingRefunded } from "@/server/listings";
 import { guestHoursNow } from "@/server/reminders";
 import { adminIds } from "@/server/telegram-auth";
 import { logClubHistory } from "@/server/club-history";
+import { createCryptoInvoice, cryptoPayEnabled, cryptoPrices } from "@/server/crypto-pay";
 import { recordBotError } from "./status";
 
 type ClubOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
@@ -90,8 +91,27 @@ async function clubText(userId: number | undefined): Promise<string> {
   for (const p of CLUB_PLANS) lines.push(`${p.label} — ${prices.all[p.id]} ⭐`);
   lines.push("", "<b>Один город на выбор</b>");
   for (const p of CLUB_PLANS) lines.push(`${p.label} — ${prices.city[p.id]} ⭐`);
-  lines.push("", "Оплата в Telegram Stars или переводом через менеджера. Условия: /terms");
+  lines.push(
+    "",
+    cryptoPayEnabled()
+      ? "Оплата в Telegram Stars, криптовалютой онлайн (доступ откроется сам) или переводом через менеджера. Условия: /terms"
+      : "Оплата в Telegram Stars или переводом через менеджера. Условия: /terms",
+  );
   return lines.join("\n");
+}
+
+const CRYPTO_BUTTON = "₿ Криптой: USDT, USDC, BTC, ETH";
+
+/** Plans with dollar prices for automatic crypto payment; null when it is off or unpriced. */
+async function cryptoKeyboard(scope: string): Promise<InlineKeyboard | null> {
+  const prices = await cryptoPrices(scope);
+  const plans = CLUB_PLANS.filter((p) => prices[p.id]);
+  if (!plans.length) return null;
+  const kb = new InlineKeyboard();
+  for (const p of plans) {
+    kb.text(`${p.label} · ${prices[p.id].toLocaleString("en-US")} $`, `club:crypay:${p.id}:${scope}`).row();
+  }
+  return kb;
 }
 
 async function clubKeyboard(webAppUrl: string): Promise<InlineKeyboard> {
@@ -100,6 +120,7 @@ async function clubKeyboard(webAppUrl: string): Promise<InlineKeyboard> {
   for (const p of CLUB_PLANS) {
     kb.text(`Все города · ${p.label} · ${prices.all[p.id]} ⭐`, `club:buy:${p.id}:all`).row();
   }
+  if (cryptoPayEnabled()) kb.text(CRYPTO_BUTTON, "club:cry:all").row();
   kb.text("🏙 Выбрать один город", "club:cities").row();
   kb.text("🔑 Получить доступ через менеджера", "club:ask:all").row();
   kb.text("🎁 Подарить доступ другу, анонимно", "gift:home").row();
@@ -122,6 +143,7 @@ async function cityKeyboard(slug: string): Promise<InlineKeyboard> {
   for (const p of CLUB_PLANS) {
     kb.text(`${p.label} · ${prices.city[p.id]} ⭐`, `club:buy:${p.id}:${slug}`).row();
   }
+  if (cryptoPayEnabled()) kb.text(CRYPTO_BUTTON, `club:cry:${slug}`).row();
   kb.text("🔑 Доступ через менеджера", `club:ask:${slug}`).row();
   return kb.text("« Другой город", "club:cities");
 }
@@ -140,7 +162,7 @@ async function statsText(): Promise<string> {
     (r) =>
       `${r.status === "refunded" ? "↩︎" : "✓"} ${formatDate(r.created_at)} · ` +
       `${r.tg_username ? "@" + esc(r.tg_username) : r.tg_user_id} · ` +
-      `${esc(scopeLabel(r.scope))} · ${PLAN_LABEL[r.plan] ?? esc(r.plan)} · ${r.stars} ⭐\n` +
+      `${esc(scopeLabel(r.scope))} · ${PLAN_LABEL[r.plan] ?? esc(r.plan)} · ${r.provider === "stars" ? `${r.stars} ⭐` : esc(r.amount ?? "крипта")}\n` +
       `<code>${esc(r.charge_id)}</code>`,
   );
   const manualRecent = s.manualRecent.map(
@@ -212,6 +234,7 @@ export async function sendClubOffer(
 function renewKeyboard(scope: string, webAppUrl: string, stillOpen: boolean): InlineKeyboard {
   const kb = new InlineKeyboard();
   for (const p of CLUB_PLANS) kb.text(`Продлить · ${p.label}`, `club:buy:${p.id}:${scope}`).row();
+  if (cryptoPayEnabled()) kb.text("₿ Продлить криптой", `club:cry:${scope}`).row();
   if (scope !== ALL_CITIES) kb.text("Все города сразу", "club:home").row();
   if (webAppUrl && stillOpen) kb.webApp("Открыть закрытый каталог", `${webAppUrl}/premium`);
   return kb;
@@ -313,10 +336,17 @@ export async function sendOrderToGuest(api: Api, order: ClubManualOrder): Promis
   try {
     await api.sendMessage(order.userId, manualOrderClientText(order, esc), {
       parse_mode: "HTML",
-      reply_markup: new InlineKeyboard().text(
-        "⭐ Или оплатить звёздами сразу",
-        `club:buy:${order.plan.id}:${order.scope}`,
-      ),
+      reply_markup: (() => {
+        const kb = new InlineKeyboard();
+        // A crypto bill can be paid online instead: the access then opens by itself.
+        if (order.method !== "rub" && cryptoPayEnabled()) {
+          kb.text(
+            "⚡ Оплатить онлайн, доступ откроется сам",
+            `club:crypay:${order.plan.id}:${order.scope}`,
+          ).row();
+        }
+        return kb.text("⭐ Или оплатить звёздами сразу", `club:buy:${order.plan.id}:${order.scope}`);
+      })(),
     });
     return true;
   } catch (e) {
@@ -569,6 +599,55 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       encodePayload(plan, scope, ctx.from.id, stars),
       "XTR",
       [{ label: title, amount: stars }],
+    );
+  });
+
+  // Automatic crypto payment: the guest picks a plan, then pays on the provider's page.
+  bot.callbackQuery(/^club:cry:([a-z][a-z-]{0,40})$/, async (ctx) => {
+    const [, scope] = ctx.match as RegExpMatchArray;
+    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Город не найден." });
+    const kb = cryptoPayEnabled() ? await cryptoKeyboard(scope) : null;
+    if (!kb) {
+      return ctx.answerCallbackQuery({
+        text: "Онлайн-оплата криптой сейчас недоступна. Оплатите звёздами или через менеджера.",
+        show_alert: true,
+      });
+    }
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      `<b>₿ Оплата криптой · ${esc(scopeLabel(scope))}</b>\n` +
+        "Выберите срок. Откроется страница оплаты: USDT, USDC, Bitcoin, Ethereum и другие " +
+        "монеты. Доступ откроется сам, как только сеть подтвердит платёж, и бот пришлёт сообщение.",
+      { parse_mode: "HTML", reply_markup: kb },
+    );
+  });
+
+  bot.callbackQuery(/^club:crypay:([a-z]+):([a-z][a-z-]{0,40})$/, async (ctx) => {
+    const [, planId, scope] = ctx.match as RegExpMatchArray;
+    const plan = getPlan(planId);
+    if (!plan || !isValidScope(scope) || !ctx.from) {
+      return ctx.answerCallbackQuery({ text: "Тариф не найден." });
+    }
+    const res = await createCryptoInvoice({
+      userId: ctx.from.id,
+      username: ctx.from.username ?? null,
+      plan,
+      scope,
+    });
+    if (!res.ok) {
+      return ctx.answerCallbackQuery({
+        text:
+          res.reason === "failed"
+            ? "Не удалось открыть счёт. Попробуйте ещё раз через минуту."
+            : "Онлайн-оплата криптой сейчас недоступна. Оплатите звёздами или через менеджера.",
+        show_alert: true,
+      });
+    }
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      `Счёт: <b>${res.usd.toLocaleString("en-US")} $</b> · ${esc(scopeLabel(scope))} · ${esc(plan.label)}.\n` +
+        "Монету и сеть выберите на странице оплаты. После подтверждения сети доступ откроется сам.",
+      { parse_mode: "HTML", reply_markup: new InlineKeyboard().url("Перейти к оплате", res.url) },
     );
   });
 
@@ -968,6 +1047,15 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const pay = await findPayment(chargeId);
     if (!pay) return ctx.reply("Оплата с таким кодом не найдена.");
     if (pay.status === "refunded") return ctx.reply("Эта оплата уже возвращена.");
+    if (pay.provider === "nowpayments") {
+      // Crypto cannot be sent back through Telegram: the manager returns it from
+      // the NOWPayments account, and here only the access is taken back.
+      await markRefunded(chargeId, ctx.from);
+      return ctx.reply(
+        `↩︎ Доступ уменьшен на ${pay.days} дн. Саму сумму (${pay.amount ?? "крипта"}) верните ` +
+          "клиенту из кабинета NOWPayments.",
+      );
+    }
     try {
       await ctx.api.refundStarPayment(Number(pay.tg_user_id), chargeId);
     } catch (e) {

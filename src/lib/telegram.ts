@@ -150,6 +150,11 @@ export function waitForInitData(timeoutMs = 3000, stepMs = 100): Promise<string>
     return Promise.resolve("");
   const now = getInitData();
   if (now) return Promise.resolve(now);
+  // The SDK fills initData while it constructs WebApp, so once it exists an
+  // empty value means this launch carries no signed data (e.g. a reply-keyboard
+  // button). Re-check briefly for the URL/session fallback instead of making
+  // the guest stare at a skeleton for the whole timeout.
+  timeoutMs = Math.min(timeoutMs, 600);
   return new Promise((resolve) => {
     const started = Date.now();
     const timer = window.setInterval(() => {

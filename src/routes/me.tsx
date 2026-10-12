@@ -15,7 +15,16 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
-import { getInitData, haptic, isTelegram, useBackButton, waitForInitData } from "@/lib/telegram";
+import {
+  getInitData,
+  haptic,
+  isTelegram,
+  launchContext,
+  openExternal,
+  tg,
+  useBackButton,
+  waitForInitData,
+} from "@/lib/telegram";
 import { BRAND, LOCALE_REGISTRY, localeFromSearch, type LocaleCode } from "@/lib/site";
 import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 
@@ -37,6 +46,10 @@ const TXT = {
   ru: {
     title: "Мой профиль",
     signIn: "Войдите через Telegram, чтобы увидеть свои заявки, сохранённые анкеты и настройки.",
+    tgNoData:
+      "Эта кнопка открыла приложение без ваших данных Telegram, поэтому профиль не виден. Откройте его одним нажатием ниже: бот пришлёт кнопку «Мой профиль».",
+    tgOpen: "Открыть мой профиль",
+    tgMenuHint: "Дальше открывайте приложение кнопкой «Открыть» слева от поля ввода в чате бота.",
     widgetHint:
       "Если кнопка входа не появилась, откройте профиль в приложении Telegram: команда /profile в боте.",
     noDb: "Профиль временно недоступен. Попробуйте позже.",
@@ -101,6 +114,11 @@ const TXT = {
   en: {
     title: "My profile",
     signIn: "Sign in with Telegram to see your requests, saved profiles and settings.",
+    tgNoData:
+      "This button opened the app without your Telegram details, so your profile is hidden. Open it with one tap below: the bot will send a “My profile” button.",
+    tgOpen: "Open my profile",
+    tgMenuHint:
+      "Next time, open the app with the “Open” button left of the message field in the bot chat.",
     widgetHint:
       "If the sign-in button does not appear, open your profile in the Telegram app: the /profile command in the bot.",
     noDb: "Your profile is temporarily unavailable. Please try again later.",
@@ -165,6 +183,10 @@ const TXT = {
   ar: {
     title: "ملفي",
     signIn: "سجّل الدخول عبر تيليجرام لترى طلباتك والملفات المحفوظة والإعدادات.",
+    tgNoData:
+      "فتح هذا الزر التطبيق دون بيانات تيليجرام الخاصة بك، لذلك ملفك غير ظاهر. افتحه بنقرة واحدة أدناه: سيرسل البوت زر «ملفي».",
+    tgOpen: "افتح ملفي",
+    tgMenuHint: "في المرة القادمة افتح التطبيق بزر «فتح» بجانب حقل الرسالة في محادثة البوت.",
     widgetHint:
       "إذا لم يظهر زر تسجيل الدخول، افتح ملفك في تطبيق تيليجرام: الأمر ‎/profile‎ في البوت.",
     noDb: "ملفك غير متاح مؤقتًا. يرجى المحاولة لاحقًا.",
@@ -318,6 +340,31 @@ function SignIn({
   }, [state.botUsername, onDone]);
 
   if (!state.dbReady) return <p className="mt-6 text-ink-2">{T.noDb}</p>;
+  // Inside Telegram but launched from a button that carries no signed data
+  // (an old reply-keyboard button): the login widget cannot work here, so send
+  // the guest to the bot, which answers with a signed "My profile" button.
+  if (launchContext() === "telegram") {
+    const bot = state.botUsername;
+    return (
+      <div className="mt-6 space-y-5">
+        <p className="text-ink-2 leading-relaxed">{T.tgNoData}</p>
+        {bot && (
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              haptic.tap();
+              openExternal(`https://t.me/${bot}?start=profile`);
+              window.setTimeout(() => tg()?.close(), 300);
+            }}
+          >
+            {T.tgOpen}
+          </button>
+        )}
+        <p className="text-[13px] text-ink-muted">{T.tgMenuHint}</p>
+      </div>
+    );
+  }
   return (
     <div className="mt-6 space-y-5">
       <p className="text-ink-2 leading-relaxed">{T.signIn}</p>
