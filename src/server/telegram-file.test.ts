@@ -21,6 +21,18 @@ describe("downloadTelegramFile", () => {
     expect(await downloadTelegramFile("https://api.telegram.org/file/bot123/photo.jpg")).toBeNull();
   });
 
+  it("enforces the cap while reading chunked data without content-length", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(MAX_TELEGRAM_FILE_BYTES - 1));
+        controller.enqueue(new Uint8Array(2));
+        controller.close();
+      },
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(stream));
+    expect(await downloadTelegramFile("https://api.telegram.org/file/bot123/photo.jpg")).toBeNull();
+  });
+
   it("rejects a redirect that lands outside Telegram", async () => {
     const response = new Response("ok");
     Object.defineProperty(response, "url", { value: "https://evil.example/file" });
