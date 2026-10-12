@@ -10,7 +10,7 @@ import {
   formatDate,
   formatNumber,
   formatTime,
-  useUrlLocale,
+  useActiveLocale,
   type I18nCtx,
 } from "./i18n";
 
@@ -18,10 +18,12 @@ import {
  * The URL is the source of truth for the language (`?lang=en`, `?lang=ar`;
  * Russian has no param), so the server renders the same language search
  * engines and shared links see. A visitor arriving on a bare URL is moved to
- * their saved / Telegram / browser language once, on the client.
+ * their saved / Telegram / browser language once, on the client. A switch
+ * keeps the previous language on screen until the new dictionary chunk has
+ * loaded (the root route's beforeLoad awaits it).
  */
 export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const locale = useUrlLocale();
+  const locale = useActiveLocale();
   const navigate = useNavigate();
 
   const switchTo = useCallback(

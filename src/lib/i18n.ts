@@ -1,8 +1,7 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { ru, type DictKey } from "./locales/ru";
-import { en } from "./locales/en";
-import { ar } from "./locales/ar";
+import { isLocaleLoaded, loadLocale, loadedDict, subscribeLocales } from "./locales/load";
 import {
   DEFAULT_LOCALE,
   LOCALE_REGISTRY,
@@ -19,9 +18,8 @@ import { applyBrand, type SiteContent } from "./site-content";
 // so React Fast Refresh can hot-swap it.
 
 // Locale dictionaries may be intentionally partial: missing copy falls back via
-// LOCALE_REGISTRY[code].fallback, then to Russian.
-type Dictionary = Partial<Record<DictKey, string>>;
-const DICTS: Record<LocaleCode, Dictionary> = { ru, en, ar };
+// LOCALE_REGISTRY[code].fallback, then to Russian. Only Russian is bundled;
+// the others are loaded on demand (locales/load.ts).
 
 /** Values accepted by the locale formatters. Date-only strings stay on UTC
  * noon so a user's time zone cannot move them to the previous day. */
@@ -99,6 +97,28 @@ export function useUrlLocale(): LocaleCode {
 }
 
 /**
+ * Language to render: the URL language once its dictionary has loaded. The
+ * router updates the URL before a switch has finished loading the new
+ * dictionary chunk, so until then the page keeps the previous language
+ * instead of flashing the Russian fallback.
+ */
+export function useActiveLocale(): LocaleCode {
+  const urlLocale = useUrlLocale();
+  const ready = useSyncExternalStore(
+    subscribeLocales,
+    () => isLocaleLoaded(urlLocale),
+    () => isLocaleLoaded(urlLocale),
+  );
+  const [shown, setShown] = useState(urlLocale);
+  if (ready && shown !== urlLocale) setShown(urlLocale);
+  // Safety net; normally the root beforeLoad / router hydrate already loaded it.
+  useEffect(() => {
+    if (!ready) void loadLocale(urlLocale);
+  }, [ready, urlLocale]);
+  return ready ? urlLocale : shown;
+}
+
+/**
  * Translator for a locale. Owner overrides from the admin win over the code
  * dictionaries; missing keys fall back to the locale's fallback, then Russian.
  */
@@ -106,9 +126,9 @@ export function makeTranslator(
   locale: LocaleCode,
   content: Pick<SiteContent, "texts" | "brand">,
 ): (key: DictKey) => string {
-  const dict = DICTS[locale] ?? {};
+  const dict = loadedDict(locale) ?? {};
   const fb = LOCALE_REGISTRY[locale]?.fallback;
-  const fallbackDict = fb ? DICTS[fb] : undefined;
+  const fallbackDict = fb ? loadedDict(fb) : undefined;
   const own = locale === "ru" || locale === "en" ? content.texts[locale] : undefined;
   const ownFallback = fb === "en" || fb === "ru" ? content.texts[fb] : undefined;
   return (key: DictKey): string =>
@@ -145,5 +165,5 @@ export function useTranslate(): (key: DictKey) => string {
  */
 export function translate(locale: LocaleCode, key: DictKey): string {
   const fb = LOCALE_REGISTRY[locale]?.fallback;
-  return DICTS[locale]?.[key] ?? (fb ? DICTS[fb]?.[key] : undefined) ?? ru[key] ?? key;
+  return loadedDict(locale)?.[key] ?? (fb ? loadedDict(fb)?.[key] : undefined) ?? ru[key] ?? key;
 }

@@ -63,11 +63,11 @@ import { isTopNow } from "@/lib/profile-top";
 import { BRAND } from "@/lib/site";
 import {
   TEXT_SECTIONS,
-  defaultText,
   keysInSection,
   textSettingKey,
   type EditableLocale,
 } from "@/lib/site-content";
+import { defaultText } from "@/lib/site-content-defaults";
 import {
   useBackButton,
   haptic,

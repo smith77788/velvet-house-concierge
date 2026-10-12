@@ -25,13 +25,13 @@ import {
   EDITABLE_LOCALES,
   TEXT_SECTIONS,
   contentFromSettings,
-  defaultText,
   isDictKey,
   keysInSection,
   sectionOf,
   textSettingKey,
   type EditableLocale,
 } from "@/lib/site-content";
+import { defaultText } from "@/lib/site-content-defaults";
 import { recordBotError } from "./status";
 import {
   announceProfile,

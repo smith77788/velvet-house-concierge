@@ -1,5 +1,4 @@
 import { ru, type DictKey } from "./locales/ru";
-import { en } from "./locales/en";
 import { BRAND } from "./site";
 
 // Owner-editable site content, stored in the `settings` table next to the
@@ -53,10 +52,6 @@ export function contentFromSettings(s: Record<string, string>): SiteContent {
   };
 }
 
-/** Default (code) text for a key, before any override. */
-export function defaultText(locale: EditableLocale, key: DictKey): string {
-  return (locale === "en" ? (en as Partial<Record<DictKey, string>>)[key] : undefined) ?? ru[key];
-}
 
 /** Former working names that can still exist in owner-edited text overrides. */
 const LEGACY_BRANDS = ["Velvet House", "RASPUTIN"] as const;

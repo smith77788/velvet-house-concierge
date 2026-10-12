@@ -15,7 +15,8 @@ import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
 import { ArrowRight } from "lucide-react";
-import { useTranslate, useUrlLocale } from "@/lib/i18n";
+import { useActiveLocale, useTranslate } from "@/lib/i18n";
+import { loadLocale } from "@/lib/locales/load";
 import { I18nProvider } from "@/lib/i18n-provider";
 import { initTelegram, tg } from "@/lib/telegram";
 import { trackActivity } from "@/lib/activity";
@@ -148,6 +149,12 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
   );
 }
 
+// Dictionary chunk of the URL language (Russian is bundled): the server
+// renders with it, and a client-side language switch commits once it is here.
+async function loadUrlLocale({ search }: { search: RootSearch }): Promise<void> {
+  await loadLocale(localeFromSearch(search));
+}
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   // `?lang=en|ar` selects the language (Russian has no param) and is kept on every link.
   validateSearch: (search: Record<string, unknown>): RootSearch =>
@@ -205,6 +212,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       scripts: siteJsonLd(locale).map(jsonLdScript),
     };
   },
+  beforeLoad: loadUrlLocale,
   // Catalogue for every page's SSR; cached on the client by React Query.
   loader: ({ context }) => context.queryClient.ensureQueryData(catalogQuery),
   shellComponent: RootShell,
@@ -223,7 +231,7 @@ const TELEGRAM_SDK = "https://telegram.org/js/telegram-web-app.js";
 const TELEGRAM_SDK_LOADER = `(function(){var s="${TELEGRAM_SDK}",t=/tgWebApp/.test(location.hash+location.search)||!!window.TelegramWebviewProxy||window.parent!==window;if(!t)try{t=!!sessionStorage.getItem("__telegram__initParams")}catch(e){}if(t){document.write('<script src="'+s+'"><\\/script>')}else{var e=document.createElement("script");e.src=s;e.async=true;document.head.appendChild(e)}})()`;
 
 function RootShell({ children }: { children: React.ReactNode }) {
-  const meta = LOCALE_REGISTRY[useUrlLocale()];
+  const meta = LOCALE_REGISTRY[useActiveLocale()];
   const verify = siteVerification();
   // CSP nonce of this response (src/lib/csp.ts): inline scripts run only with it.
   const nonce = useRouter().options.ssr?.nonce;
