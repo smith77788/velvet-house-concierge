@@ -518,30 +518,36 @@ function PremiumPage() {
                       </div>
                     );
                   })()}
-                  <div className="mt-1 border-t border-line pt-4">
-                    <p className="text-[12px] text-ink-muted mb-2">{t("premium.manual.title")}</p>
-                    <div className="flex flex-wrap gap-2">
-                      {MANUAL_PAYMENT_METHODS.map((method) => {
-                        const amount =
-                          data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id];
-                        if (!amount) return null;
-                        const key = `${method}:${p.id}`;
-                        return (
-                          <button
-                            key={method}
-                            type="button"
-                            className="btn-secondary text-[12px] px-3 py-2"
-                            disabled={manualBusy !== null}
-                            onClick={() => void requestManual(p.id, method)}
-                          >
-                            {manualBusy === key
-                              ? t("common.loading")
-                              : `${method === "rub" ? t("premium.manual.rub") : method === "crypto" ? t("premium.manual.crypto") : MANUAL_METHOD_LABEL[method]} · ${amount}`}
-                          </button>
-                        );
-                      })}
+                  {/* Only when the owner has set a price and details for some method:
+                      otherwise the heading would stand alone with nothing under it. */}
+                  {MANUAL_PAYMENT_METHODS.some(
+                    (method) => data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id],
+                  ) && (
+                    <div className="mt-1 border-t border-line pt-4">
+                      <p className="text-[12px] text-ink-muted mb-2">{t("premium.manual.title")}</p>
+                      <div className="flex flex-wrap gap-2">
+                        {MANUAL_PAYMENT_METHODS.map((method) => {
+                          const amount =
+                            data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id];
+                          if (!amount) return null;
+                          const key = `${method}:${p.id}`;
+                          return (
+                            <button
+                              key={method}
+                              type="button"
+                              className="btn-secondary text-[12px] px-3 py-2"
+                              disabled={manualBusy !== null}
+                              onClick={() => void requestManual(p.id, method)}
+                            >
+                              {manualBusy === key
+                                ? t("common.loading")
+                                : `${method === "rub" ? t("premium.manual.rub") : method === "crypto" ? t("premium.manual.crypto") : MANUAL_METHOD_LABEL[method]} · ${amount}`}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </li>
               );
             })}
