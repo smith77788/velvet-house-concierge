@@ -620,7 +620,7 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
     await s`
       UPDATE profiles
       SET source_kind = ${source?.kind ?? null},
-          source_payload = ${source ? JSON.stringify(source) : null},
+          source_payload = ${source ? s.json(source as never) : null},
           source_received_at = ${source?.receivedAt ?? null},
           import_idempotency_key = COALESCE(${idempotencyKey}, import_idempotency_key),
           updated_at = now()
