@@ -42,4 +42,10 @@ describe("filterProfiles ordering", () => {
   it("honors an explicit zero limit", () => {
     expect(filterProfiles(PLACEHOLDER_PROFILES, { limit: 0 })).toEqual([]);
   });
+
+  it("excludes explicitly unpublished profiles while keeping legacy rows visible", () => {
+    const draft = { ...PLACEHOLDER_PROFILES[0], id: "draft", status: "draft" as const };
+    expect(filterProfiles([draft, PLACEHOLDER_PROFILES[1]])).toEqual([PLACEHOLDER_PROFILES[1]]);
+    expect(filterProfiles([PLACEHOLDER_PROFILES[0]])).toHaveLength(1);
+  });
 });

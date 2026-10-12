@@ -34,6 +34,7 @@ export function mapProfile(
     id: p.id,
     name: p.name,
     age: p.age,
+    status: p.status,
     citySlug: p.city_slug,
     languages: p.languages ?? [],
     interests: p.interests ?? [],

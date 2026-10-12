@@ -172,6 +172,7 @@ export function rankProfiles(
   const preferenceWords = new Set(words(context.about));
 
   return profiles
+    .filter((profile) => profile.status !== "draft")
     .map((profile, index): RankedProfile & { index: number } => {
       let score = availabilityScore(profile.availability);
       const reasons: RecommendationReason[] = [];

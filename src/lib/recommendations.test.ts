@@ -113,4 +113,10 @@ describe("rankProfiles", () => {
         .explanation,
     ).toContain("current status");
   });
+
+  it("never recommends an explicitly unpublished profile", () => {
+    const draft = profile("draft", { status: "draft" });
+    const published = profile("published", { status: "published" });
+    expect(rankProfiles([draft, published]).map((item) => item.profile.id)).toEqual(["published"]);
+  });
 });

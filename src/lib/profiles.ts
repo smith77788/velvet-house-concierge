@@ -11,6 +11,8 @@ export type ProfileRow = {
   id: string;
   name: string;
   age: number;
+  /** Optional boundary status; legacy/placeholder rows are treated as public. */
+  status?: "draft" | "published";
   citySlug: string;
   locations: ProfileLocation[];
   languages: string[];
@@ -142,7 +144,9 @@ export type ProfileFilter = {
 
 /** Pure, client-side filtering over a supplied list. */
 export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): ProfileRow[] {
-  let out = [...list];
+  // Keep unpublished rows out even if a stale cache or a non-catalogue caller
+  // hands them to the client. Rows without status are legacy/public fixtures.
+  let out = list.filter((profile) => profile.status !== "draft");
   if (opts.city && opts.city !== "all") out = out.filter((p) => profileMatchesCity(p, opts.city!));
   if (opts.availability && opts.availability !== "all")
     out = out.filter((p) => p.availability === opts.availability);
