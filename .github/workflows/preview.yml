@@ -48,6 +48,7 @@ jobs:
             exit 1
           fi
           node --test scripts/smoke-checks.test.mjs
+          node scripts/smoke.mjs http://localhost:4173
           mkdir -p shots
           { echo '== sitemap'; curl -s http://localhost:4173/sitemap.xml | head -40; echo; echo '== robots'; curl -s http://localhost:4173/robots.txt; echo; echo '== healthz'; curl -s http://localhost:4173/healthz; echo; } > shots/report.txt 2>&1
       - name: Screenshots

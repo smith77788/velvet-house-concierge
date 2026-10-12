@@ -50,3 +50,13 @@ describe("release workflow dependency installation", () => {
     assert.doesNotMatch(source, /bun install --frozen-lockfile \|\| bun install/);
   });
 });
+
+describe("preview release smoke coverage", () => {
+  it("runs the HTTP smoke contract before screenshots", () => {
+    const source = readWorkflow(".github/workflows/preview.yml");
+    const smokeIndex = source.indexOf("node scripts/smoke.mjs http://localhost:4173");
+    const screenshotsIndex = source.indexOf("name: Screenshots");
+    assert.ok(smokeIndex >= 0, "preview must run the HTTP smoke contract");
+    assert.ok(smokeIndex < screenshotsIndex, "HTTP smoke must pass before screenshots");
+  });
+});
