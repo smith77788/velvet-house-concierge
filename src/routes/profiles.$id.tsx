@@ -56,7 +56,8 @@ import { publicTrustLabel } from "@/lib/trust-policy";
 import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
 import { profileCitySlugs } from "@/lib/profile-locations";
 import { TrustNotes } from "@/components/site/TrustNotes";
-import { priceGuideLabel } from "@/lib/price-guide";
+import { priceGuideLabel, priceGuideShort } from "@/lib/price-guide";
+import { freshnessLabel } from "@/lib/freshness";
 import { TrustPassport } from "@/components/site/TrustPassport";
 import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
 
@@ -226,6 +227,11 @@ function ProfileDetail() {
       });
   };
   const canAskPrice = hasChat || tgClient === true;
+
+  // Computed after mount: a relative date must not differ between SSR and client.
+  const [freshness, setFreshness] = useState<string | null>(null);
+  const updatedAt = profile?.updatedAt;
+  useEffect(() => setFreshness(freshnessLabel(updatedAt, locale)), [updatedAt, locale]);
 
   const viewedId = profile?.id;
   const viewedCity = profile?.citySlug;
@@ -430,6 +436,7 @@ function ProfileDetail() {
                   </p>
                 )}
                 <TrustPassport profile={profile} locale={locale} />
+                {freshness && <p className="mt-2 text-[12px] text-ink-muted">{freshness}</p>}
                 <div className="mt-5 flex items-center gap-3">
                   <FavoriteButton id={profile.id} />
                   <ShareButton id={profile.id} name={profile.name} />
@@ -698,8 +705,13 @@ function ProfileDetail() {
                   {profile.age}
                 </span>
               </div>
-              <div className="mt-0.5 text-[12px] text-ink-muted truncate">
+              <div className="mt-0.5 flex items-center gap-x-3 text-[12px] text-ink-muted truncate">
                 <AvailabilityMark value={profile.availability} />
+                {profile.priceGuide && (
+                  <span className="text-ink tabular-nums [unicode-bidi:isolate]">
+                    {priceGuideShort(profile.priceGuide, locale)}
+                  </span>
+                )}
               </div>
             </div>
             <button

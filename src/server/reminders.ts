@@ -1,4 +1,4 @@
-import { dbAvailable, ensureSchema, sql, type DBLead } from "./db";
+import { dbAvailable, ensureSchema, getSettings, sql, type DBLead } from "./db";
 import {
   clientChatUrl,
   escapeHtml,
@@ -106,6 +106,34 @@ export function eveGuestText(date: string, locale?: string | null): string {
   return `✦ A reminder: your request is for tomorrow, ${formatDay(date, "en", true)}.\nIf anything needs to change, just message the concierge.`;
 }
 
+/** Minutes a new request may stay unanswered before the guest hears from us. */
+export const GUEST_WAIT_MINUTES = 30;
+
+/**
+ * "We haven't forgotten you": a guest left waiting 30 minutes otherwise
+ * assumes nobody is there and writes to someone else. Honest about the hours,
+ * never promises a time.
+ */
+export function waitText(
+  locale: string | null | undefined,
+  hours: string,
+  daytime: boolean,
+): string {
+  const lang = guestLocale(locale);
+  const h = hours.trim() ? escapeHtml(hours.trim()) : "";
+  if (lang === "ru")
+    return daytime
+      ? "✦ Ваша заявка у консьержа, мы не забыли о вас. Менеджер сейчас уточняет детали и напишет лично. Повторно отправлять ничего не нужно."
+      : `✦ Ваша заявка сохранена. Сейчас нерабочее время${h ? ` (мы на связи ${h})` : ""}, менеджер напишет вам лично, как только начнёт работу. Повторно отправлять ничего не нужно.`;
+  if (lang === "ar")
+    return daytime
+      ? "✦ طلبك لدى الكونسيرج ولم ننسك. يتحقق المدير الآن من التفاصيل وسيكتب إليك شخصياً. لا حاجة لإرسال أي شيء مجدداً."
+      : `✦ تم حفظ طلبك. نحن الآن خارج ساعات العمل${h ? ` (نعمل ${h})` : ""}، وسيكتب إليك المدير شخصياً فور بدء العمل. لا حاجة لإرسال أي شيء مجدداً.`;
+  return daytime
+    ? "✦ Your request is with the concierge and we have not forgotten you. A manager is checking the details and will write to you personally. No need to send anything again."
+    : `✦ Your request is saved. It is outside working hours now${h ? ` (we are available ${h})` : ""}; a manager will write to you personally as soon as they start. No need to send anything again.`;
+}
+
 /** Days after the meeting (or the request) before a guest is invited to book again. */
 export const REBOOK_AFTER_DAYS = 14;
 
@@ -178,6 +206,26 @@ export async function runReminders(now = new Date()): Promise<number> {
     for (const l of due) {
       if (!(await claim(l.id, kind))) continue;
       if ((await notifyAdmins(nudgeText(l, minutes), keyboard(l))) > 0) sent++;
+    }
+  }
+
+  // A guest still waiting after 30 minutes is told the request is not lost.
+  {
+    const waiting = await s<DBLead[]>`
+      SELECT l.* FROM leads l
+      WHERE l.status = 'new' AND l.tg_user_id IS NOT NULL
+        AND l.created_at <= ${now}::timestamptz - make_interval(mins => ${GUEST_WAIT_MINUTES}::int)
+        AND l.created_at > ${now}::timestamptz - make_interval(mins => ${GUEST_WAIT_MINUTES * 3}::int)
+        AND NOT EXISTS (SELECT 1 FROM lead_reminders r WHERE r.lead_id = l.id AND r.kind = 'wait')
+      ORDER BY l.created_at LIMIT 50`;
+    if (waiting.length) {
+      const hours = (await getSettings().catch(() => ({}) as Record<string, string>)).hours ?? "";
+      const daytime = guestHoursNow(now);
+      for (const l of waiting) {
+        if (!(await wantsStatusUpdates(Number(l.tg_user_id)))) continue;
+        if (!(await claim(l.id, "wait"))) continue;
+        if (await notifyClient(Number(l.tg_user_id), waitText(l.locale, hours, daytime))) sent++;
+      }
     }
   }
 

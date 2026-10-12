@@ -92,6 +92,7 @@ function BookPage() {
             profileName={profile?.name}
             citySlug={profile?.citySlug}
             initialDate={date}
+            priceGuide={profile?.priceGuide}
           />
         </div>
       </div>

@@ -68,6 +68,29 @@ describe.skipIf(!BASE)("rebook invitation (real DB)", () => {
 
     sent.length = 0;
     await reminders.runReminders(now);
+    expect(sent.filter((m) => /не забыли|сохранена/.test(m.text))).toEqual([]);
     expect(sent.filter((m) => /Повторить/.test(JSON.stringify(m.reply_markup ?? "")))).toEqual([]);
+  });
+
+  it("tells a guest waiting over 30 minutes that the request is not lost, once", async () => {
+    sent.length = 0;
+    const at = (min: number) => new Date(now.getTime() - min * 60_000);
+    const lead = (tg: number, min: number) =>
+      sql()`INSERT INTO leads ${sql()({
+        name: "Гость",
+        city: "Москва",
+        tg_user_id: tg,
+        status: "new",
+        created_at: at(min),
+      })}`;
+    await lead(10, 40); // due
+    await lead(11, 10); // too fresh
+    await lead(12, 200); // old backlog: not re-announced
+    await reminders.runReminders(now);
+    const waits = sent.filter((m) => /не забыли/.test(m.text));
+    expect(waits.map((m) => m.chat_id)).toEqual([10]);
+    sent.length = 0;
+    await reminders.runReminders(now);
+    expect(sent.filter((m) => /не забыли/.test(m.text))).toEqual([]);
   });
 });
