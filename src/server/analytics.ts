@@ -31,6 +31,16 @@ export type FunnelEventKind = (typeof FUNNEL_EVENT_KINDS)[number];
 
 export type FunnelMetrics = Record<FunnelEventKind, number>;
 
+export const ANALYTICS_LATENCY_BUCKETS_MS = [50, 100, 250, 500, 1000, 2500, 5000] as const;
+export type AnalyticsHealth = {
+  available: boolean;
+  eventsAccepted: number;
+  eventsRejected: number;
+  recordFailures: number;
+  latency: { count: number; totalMs: number; maxMs: number; buckets: number[] };
+  lastEventAt: string | null;
+};
+
 export type TrackedEvent = {
   kind: EventKind;
   visit: string;
@@ -42,6 +52,56 @@ export type TrackedEvent = {
 const SAFE_VISIT_ID = /^[a-z0-9]{8,32}$/;
 const SAFE_PROFILE_ID = /^(?:[0-9a-f]{8}-[0-9a-f-]{27,36}|p[0-9a-z_-]{1,31})$/i;
 const SAFE_CITY_SLUG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+const healthState: Omit<AnalyticsHealth, "available"> = {
+  eventsAccepted: 0,
+  eventsRejected: 0,
+  recordFailures: 0,
+  latency: {
+    count: 0,
+    totalMs: 0,
+    maxMs: 0,
+    buckets: Array(ANALYTICS_LATENCY_BUCKETS_MS.length + 1).fill(0),
+  },
+  lastEventAt: null,
+};
+
+export function analyticsLatencyBucket(elapsedMs: number): number {
+  const elapsed = Math.max(0, Math.round(elapsedMs));
+  const bucket = ANALYTICS_LATENCY_BUCKETS_MS.findIndex((limit) => elapsed <= limit);
+  return bucket === -1 ? ANALYTICS_LATENCY_BUCKETS_MS.length : bucket;
+}
+
+function observeEvent(elapsedMs: number, outcome: "accepted" | "failure"): void {
+  const elapsed = Math.max(0, Math.round(elapsedMs));
+  healthState.latency.count++;
+  healthState.latency.totalMs += elapsed;
+  healthState.latency.maxMs = Math.max(healthState.latency.maxMs, elapsed);
+  healthState.latency.buckets[analyticsLatencyBucket(elapsed)]++;
+  healthState.lastEventAt = new Date().toISOString();
+  if (outcome === "accepted") healthState.eventsAccepted++;
+  else healthState.recordFailures++;
+}
+
+export function noteAnalyticsEventRejected(): void {
+  healthState.eventsRejected++;
+}
+
+export function getAnalyticsHealth(available = dbAvailable()): AnalyticsHealth {
+  return {
+    available,
+    eventsAccepted: healthState.eventsAccepted,
+    eventsRejected: healthState.eventsRejected,
+    recordFailures: healthState.recordFailures,
+    latency: {
+      count: healthState.latency.count,
+      totalMs: healthState.latency.totalMs,
+      maxMs: healthState.latency.maxMs,
+      buckets: [...healthState.latency.buckets],
+    },
+    lastEventAt: healthState.lastEventAt,
+  };
+}
 
 /** Runtime privacy boundary for every event writer, including internal callers. */
 export function assertPrivacySafeEvent(e: TrackedEvent): void {
@@ -103,11 +163,18 @@ export function ensureAnalyticsSchema(): Promise<void> {
 export async function recordEvent(e: TrackedEvent): Promise<void> {
   assertPrivacySafeEvent(e);
   if (!dbAvailable()) return;
-  await ensureAnalyticsSchema();
-  await sql()`
-    INSERT INTO events (kind, visit, profile_id, city_slug, source)
-    VALUES (${e.kind}, ${e.visit}, ${e.profileId ?? null}, ${e.citySlug ?? null}, ${e.source})
-  `;
+  const started = Date.now();
+  try {
+    await ensureAnalyticsSchema();
+    await sql()`
+      INSERT INTO events (kind, visit, profile_id, city_slug, source)
+      VALUES (${e.kind}, ${e.visit}, ${e.profileId ?? null}, ${e.citySlug ?? null}, ${e.source})
+    `;
+    observeEvent(Date.now() - started, "accepted");
+  } catch (error) {
+    observeEvent(Date.now() - started, "failure");
+    throw error;
+  }
 }
 
 export async function recordLeadStatus(leadId: string, status: string): Promise<void> {
@@ -160,6 +227,7 @@ export type Analytics = {
   sources: { web: number; tg: number };
   /** Distinct anonymous visits reaching each paid-catalogue funnel stage. */
   funnel: FunnelMetrics;
+  health: AnalyticsHealth;
   catalogue: CatalogueRevenue;
 };
 
@@ -172,6 +240,7 @@ export const EMPTY_ANALYTICS = (days: number): Analytics => ({
   response: { taken: 0, medianMinutes: null, within1h: 0 },
   sources: { web: 0, tg: 0 },
   funnel: { ...EMPTY_FUNNEL },
+  health: getAnalyticsHealth(false),
   catalogue: {
     available: false,
     stars: 0,
@@ -366,6 +435,7 @@ export async function getAnalytics(days: number): Promise<Analytics> {
       payment_approved: totals?.payment_approvals ?? 0,
       catalogue_view: totals?.catalogue_views ?? 0,
     },
+    health: getAnalyticsHealth(true),
     catalogue,
   };
 }

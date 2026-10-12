@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { assertPrivacySafeEvent, EMPTY_ANALYTICS, EVENT_KINDS } from "./analytics";
+import {
+  ANALYTICS_LATENCY_BUCKETS_MS,
+  analyticsLatencyBucket,
+  assertPrivacySafeEvent,
+  EMPTY_ANALYTICS,
+  EVENT_KINDS,
+} from "./analytics";
 
 describe("analytics contract", () => {
   it("keeps catalogue metrics unavailable until paid tables exist", () => {
@@ -53,5 +59,20 @@ describe("analytics contract", () => {
         source: "web",
       }),
     ).toThrow("UNSAFE_ANALYTICS_PROFILE");
+  });
+
+  it("keeps operational latency aggregation bounded and admin-safe", () => {
+    expect(analyticsLatencyBucket(0)).toBe(0);
+    expect(analyticsLatencyBucket(ANALYTICS_LATENCY_BUCKETS_MS.at(-1)! + 1)).toBe(
+      ANALYTICS_LATENCY_BUCKETS_MS.length,
+    );
+    expect(EMPTY_ANALYTICS(30).health).toMatchObject({
+      available: false,
+      eventsAccepted: 0,
+      eventsRejected: 0,
+      recordFailures: 0,
+      latency: { count: 0, totalMs: 0, maxMs: 0, buckets: expect.any(Array) },
+      lastEventAt: null,
+    });
   });
 });

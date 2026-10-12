@@ -5,6 +5,7 @@ import {
   EVENT_KINDS,
   getAnalytics,
   getPublicResponseTime,
+  noteAnalyticsEventRejected,
   recordEvent,
   type Analytics,
 } from "@/server/analytics";
@@ -70,7 +71,10 @@ export const trackEvent = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ ok: boolean }> => {
     // The IP is used only for this in-memory limit and never stored.
     const ip = requestClientIp();
-    if (!allowEvent(ip)) return { ok: false };
+    if (!allowEvent(ip)) {
+      noteAnalyticsEventRejected();
+      return { ok: false };
+    }
     try {
       await recordEvent(data);
       return { ok: true };
