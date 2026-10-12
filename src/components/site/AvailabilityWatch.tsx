@@ -152,9 +152,7 @@ export function AvailabilityWatch({
             )}
           </div>
           {!initData && (
-            <p className="mt-2 text-[11px] text-ink-muted">
-              {WATCH_TXT[locale].telegramNote}
-            </p>
+            <p className="mt-2 text-[11px] text-ink-muted">{WATCH_TXT[locale].telegramNote}</p>
           )}
         </div>
       </div>

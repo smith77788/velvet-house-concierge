@@ -27,6 +27,7 @@ import { recordInterest, relayToAdmins } from "@/server/crm-plus";
 import { escapeHtml, notifyAdmins } from "@/server/inquiry";
 import { storeClientMessage } from "@/server/dialogs";
 import { getBotStatus } from "@/bot/status";
+import { leaveReview, myRequestDetails, type MyRequestDetails } from "@/server/my-requests";
 
 // The client's own side of the client base: "My profile" in the Mini App and
 // on the website. Identity comes from signed Telegram data only: initData in
@@ -56,6 +57,8 @@ export type MeState =
       dbReady: true;
       /** Set for owners and managers: "My profile" then shows the admin entry. */
       staff: { owner: boolean } | null;
+      /** Per request: status history and the guest's own review. */
+      requestDetails: Record<string, MyRequestDetails>;
     } & MyProfile);
 
 export const meGet = createServerFn({ method: "POST" })
@@ -65,7 +68,25 @@ export const meGet = createServerFn({ method: "POST" })
     if (!u || !dbAvailable())
       return { signedIn: false, botUsername: getBotStatus().username, dbReady: dbAvailable() };
     const staff = isAdminUser(u) ? { owner: isOwnerId(u.id) } : null;
-    return { signedIn: true, dbReady: true, staff, ...(await getMyProfile(u)) };
+    const profile = await getMyProfile(u);
+    const requestDetails = await myRequestDetails(profile.leads);
+    return { signedIn: true, dbReady: true, staff, requestDetails, ...profile };
+  });
+
+/** Rate a finished request from "My profile" (moderated before it is shown). */
+export const meReview = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth
+      .extend({
+        leadId: z.string().uuid(),
+        rating: z.number().int().min(1).max(5),
+        text: z.string().max(800).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const u = requireUser(data.initData);
+    return leaveReview(u, data.leadId, data.rating, data.text);
   });
 
 /** Website: sign in with the Telegram Login Widget. */

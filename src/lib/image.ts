@@ -36,3 +36,21 @@ export function photoSrcSet(url: string): string | undefined {
     ? IMAGE_WIDTHS.map((w) => `${withWidth(url, w)} ${w}w`).join(", ")
     : undefined;
 }
+
+const markLoaded = (el: HTMLImageElement, how: "fade" | "instant") => {
+  if (!el.dataset.loaded) el.dataset.loaded = how;
+};
+
+/**
+ * Spread onto an <img> to fade it in once its bytes arrive instead of popping
+ * in line by line (styles: img[data-fade]). A photo already decoded when React
+ * attaches (server-rendered, cached) is shown at once, without the fade.
+ */
+export const fadeIn = {
+  "data-fade": "",
+  ref: (el: HTMLImageElement | null) => {
+    if (el?.complete) markLoaded(el, "instant");
+  },
+  onLoad: (e: { currentTarget: HTMLImageElement }) => markLoaded(e.currentTarget, "fade"),
+  onError: (e: { currentTarget: HTMLImageElement }) => markLoaded(e.currentTarget, "instant"),
+};

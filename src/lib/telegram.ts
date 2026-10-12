@@ -73,6 +73,9 @@ export type TelegramWebApp = {
   setBottomBarColor?: (c: string) => void;
   /** Bot API 6.2+: native confirm popup; the callback gets true on "OK". */
   showConfirm?: (message: string, cb?: (ok: boolean) => void) => void;
+  /** Bot API 7.7+: stop the swipe-down gesture from minimising the Mini App. */
+  disableVerticalSwipes?: () => void;
+  enableVerticalSwipes?: () => void;
   enableClosingConfirmation?: () => void;
   disableClosingConfirmation?: () => void;
   CloudStorage?: {
@@ -419,24 +422,71 @@ export function useClosingConfirmation(active: boolean) {
   }, [active]);
 }
 
-/** Drive the native Telegram BackButton; hidden automatically on unmount. */
-export function useBackButton(onClick: () => void) {
+// Screens and overlays stack their back handlers: a photo viewer opened over a
+// profile takes Telegram's BackButton while it is open, and closing it hands
+// the button back to the profile instead of hiding it.
+const backStack: { current: () => void }[] = [];
+let backNative: (() => void) | null = null;
+
+function syncBackButton() {
+  const w = tg();
+  if (!w) return;
+  if (backStack.length > 0 && !backNative) {
+    backNative = () => {
+      const top = backStack[backStack.length - 1];
+      if (!top) return;
+      haptic.tap();
+      top.current();
+    };
+    w.BackButton.onClick(backNative);
+    w.BackButton.show();
+  } else if (backStack.length === 0 && backNative) {
+    w.BackButton.offClick(backNative);
+    backNative = null;
+    w.BackButton.hide();
+  }
+}
+
+/**
+ * Drive the native Telegram BackButton while `active`; the most recently
+ * mounted caller wins and the button hides once nobody needs it.
+ */
+export function useBackButton(onClick: () => void, active = true) {
   const cbRef = useRef(onClick);
   cbRef.current = onClick;
   useEffect(() => {
-    const w = tg();
-    if (!w) return;
-    const handler = () => {
-      haptic.tap();
-      cbRef.current();
+    if (!active || !tg()) return;
+    const entry = {
+      current: () => cbRef.current(),
     };
-    w.BackButton.onClick(handler);
-    w.BackButton.show();
+    backStack.push(entry);
+    syncBackButton();
     return () => {
-      w.BackButton.offClick(handler);
-      w.BackButton.hide();
+      const i = backStack.indexOf(entry);
+      if (i >= 0) backStack.splice(i, 1);
+      syncBackButton();
     };
-  }, []);
+  }, [active]);
+}
+
+/** Keep Telegram's swipe-to-minimise off while `active` (own swipe gestures). */
+export function useVerticalSwipesLock(active: boolean) {
+  useEffect(() => {
+    const w = tg();
+    if (!w || !active || !w.isVersionAtLeast?.("7.7")) return;
+    try {
+      w.disableVerticalSwipes?.();
+    } catch {
+      return;
+    }
+    return () => {
+      try {
+        w.enableVerticalSwipes?.();
+      } catch {
+        /* older clients */
+      }
+    };
+  }, [active]);
 }
 
 export type InquiryPayload = {

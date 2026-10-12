@@ -15,6 +15,7 @@ import {
 } from "@/lib/me.server";
 import { rememberAdmin } from "@/lib/admin-hint";
 import { MyTrustClaims } from "@/components/site/MyTrustClaims";
+import { MyRequests } from "@/components/site/MyRequests";
 import { ShieldSettings } from "@/components/site/PrivacyShield";
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
@@ -37,12 +38,6 @@ import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 // "My profile": the client's own view of what we keep about them. In the Mini
 // App identity comes from Telegram automatically; on the website the client
 // signs in with the Telegram Login Widget.
-
-const REPEAT_LABEL: Record<string, string> = {
-  ru: "Повторить",
-  en: "Book again",
-  ar: "احجز مجدداً",
-};
 
 export const Route = createFileRoute("/me")({
   head: ({ match }) => ({
@@ -418,9 +413,9 @@ function AdminEntry({ owner }: { owner: boolean }) {
   );
 }
 
-function Block({ title, children }: { title: string; children: React.ReactNode }) {
+function Block({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
   return (
-    <div className="pt-8 mt-8 border-t border-line">
+    <div id={id} className="pt-8 mt-8 border-t border-line scroll-mt-24">
       <h2 className="meta text-ink-muted mb-4">{title}</h2>
       {children}
     </div>
@@ -505,6 +500,13 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
     onError: () => toast.error(T.error),
   });
 
+  // "Track my request" after sending one lands here: the profile loads after
+  // the page, so the browser's own jump to #requests would miss it.
+  useEffect(() => {
+    if (window.location.hash === "#requests")
+      document.getElementById("requests")?.scrollIntoView({ block: "start" });
+  }, []);
+
   if (erased) return <p className="mt-6 text-ink-2">{T.erased}</p>;
 
   const memberActive = data.memberUntil && new Date(data.memberUntil) > new Date();
@@ -543,6 +545,17 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
       </div>
 
       {data.staff && <AdminEntry owner={data.staff.owner} />}
+
+      <Block title={T.requests} id="requests">
+        {data.leads.length === 0 ? (
+          <p className="text-ink-muted">{T.noRequests}</p>
+        ) : (
+          <MyRequests leads={data.leads} details={data.requestDetails} locale={locale} />
+        )}
+        <Link to="/contact" className="btn-secondary btn-compact mt-4">
+          {T.newRequest}
+        </Link>
+      </Block>
 
       <Block title={T.activity}>
         {data.activity.length === 0 ? (
@@ -633,55 +646,6 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             {sendMessage.isPending ? `${T.sendMessage}…` : T.sendMessage}
           </button>
         </form>
-      </Block>
-
-      <Block title={T.requests}>
-        {data.leads.length === 0 ? (
-          <p className="text-ink-muted">{T.noRequests}</p>
-        ) : (
-          <ul className="divide-y divide-line">
-            {data.leads.map((l) => (
-              <li key={l.id} className="py-3 flex justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="text-ink truncate">{l.profile_name || l.city}</div>
-                  <div className="text-[13px] text-ink-muted">
-                    {[fmt(l.created_at, locale), l.date, l.duration].filter(Boolean).join(" · ")}
-                  </div>
-                </div>
-                <div className="shrink-0 flex flex-col items-end gap-1.5">
-                  <span
-                    className={`text-[12px] uppercase tracking-[0.12em] ${l.status === "closed" ? "text-ink-muted" : "text-ink"}`}
-                  >
-                    {T.status[l.status] ?? l.status}
-                  </span>
-                  {/* One tap to book again: same model, contact details pre-filled. */}
-                  {l.status === "closed" &&
-                    (l.profile_id ? (
-                      <Link
-                        to="/book/$profileId"
-                        params={{ profileId: l.profile_id }}
-                        onClick={() => haptic.tap()}
-                        className="link-line text-[13px] text-ink"
-                      >
-                        {REPEAT_LABEL[locale] ?? REPEAT_LABEL.en}
-                      </Link>
-                    ) : (
-                      <Link
-                        to="/contact"
-                        onClick={() => haptic.tap()}
-                        className="link-line text-[13px] text-ink"
-                      >
-                        {REPEAT_LABEL[locale] ?? REPEAT_LABEL.en}
-                      </Link>
-                    ))}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        <Link to="/contact" className="btn-secondary btn-compact mt-4">
-          {T.newRequest}
-        </Link>
       </Block>
 
       <Block title={CHAT_TEXT[locale].title}>

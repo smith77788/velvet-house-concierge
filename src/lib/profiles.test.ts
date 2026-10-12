@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterProfiles, PLACEHOLDER_PROFILES } from "./profiles";
+import { filterProfiles, matchesSearch, PLACEHOLDER_PROFILES } from "./profiles";
 
 describe("filterProfiles ordering", () => {
   it("lists top profiles first, then featured, keeping the server order", () => {
@@ -47,5 +47,31 @@ describe("filterProfiles ordering", () => {
     const draft = { ...PLACEHOLDER_PROFILES[0], id: "draft", status: "draft" as const };
     expect(filterProfiles([draft, PLACEHOLDER_PROFILES[1]])).toEqual([PLACEHOLDER_PROFILES[1]]);
     expect(filterProfiles([PLACEHOLDER_PROFILES[0]])).toHaveLength(1);
+  });
+});
+
+describe("catalogue search", () => {
+  const [alisa, , sofia, daniela] = PLACEHOLDER_PROFILES;
+  it("finds by name regardless of ё and case", () => {
+    expect(matchesSearch({ ...alisa, name: "Алёна" }, "алена")).toBe(true);
+    expect(matchesSearch(alisa, "АЛИСА")).toBe(true);
+  });
+  it("finds by city in any language and grammatical form", () => {
+    expect(matchesSearch(alisa, "Москве")).toBe(true);
+    expect(matchesSearch(alisa, "moscow")).toBe(true);
+    expect(matchesSearch(daniela, "Дубай")).toBe(true);
+    expect(matchesSearch(sofia, "Дубай")).toBe(false);
+  });
+  it("needs every word to match: city and language together", () => {
+    expect(matchesSearch(daniela, "Дубай арабский")).toBe(true);
+    expect(matchesSearch(daniela, "Dubai french")).toBe(false);
+    expect(matchesSearch(alisa, "Москва французский")).toBe(true);
+  });
+  it("finds by interests and keeps the empty query neutral", () => {
+    expect(matchesSearch(sofia, "балет")).toBe(true);
+    expect(matchesSearch(sofia, "  ")).toBe(true);
+    expect(filterProfiles(PLACEHOLDER_PROFILES, { search: "балет" }).map((p) => p.id)).toEqual([
+      "p3",
+    ]);
   });
 });

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Heart, Share2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -20,6 +21,8 @@ export function FavoriteButton({
   const { t } = useI18n();
   const { has, toggle } = useFavorites();
   const on = has(id);
+  // Bumped on every save so the heart replays its pop.
+  const [pops, setPops] = useState(0);
   const label = on ? t("fav.remove") : t("fav.add");
   const shape =
     variant === "overlay"
@@ -34,14 +37,20 @@ export function FavoriteButton({
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        haptic.select();
-        if (!on) track("favorite", { profileId: id });
+        if (on) haptic.select();
+        else {
+          haptic.success();
+          track("favorite", { profileId: id });
+          setPops((n) => n + 1);
+          toast(t("fav.saved"), { id: "fav-saved", duration: 2200 });
+        }
         toggle(id);
       }}
       className={`grid place-items-center transition-colors ${shape} ${className}`}
     >
       <Heart
-        className={`w-[18px] h-[18px] transition-transform ${on ? "fill-brand text-brand scale-110" : ""}`}
+        key={pops}
+        className={`w-[18px] h-[18px] transition-transform ${on ? "fill-brand text-brand scale-110" : ""} ${pops > 0 && on ? "heart-pop" : ""}`}
         strokeWidth={1.5}
         aria-hidden="true"
       />

@@ -34,15 +34,53 @@ import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { useQuery } from "@tanstack/react-query";
 import { busyProfilesOn } from "@/lib/calendar.server";
-import { addDays, CALENDAR_HORIZON_DAYS, formatDay, todayKey } from "@/lib/calendar";
+import { addDays, CALENDAR_HORIZON_DAYS, formatDay, isDayKey, todayKey } from "@/lib/calendar";
 import { getInitData } from "@/lib/telegram";
+import { rememberCatalogExit } from "@/lib/catalog-return";
 
 // The mobile filter sheet (vaul + Radix) is fetched on demand, not with the page.
 const loadFilterSheet = () => import("@/components/site/FilterSheet");
 const FilterSheet = lazy(loadFilterSheet);
 
-/** Shareable catalogue state. Only the city lives in the URL (?city=moscow). */
-type CatalogSearch = { city?: string };
+/**
+ * Shareable catalogue state: every filter lives in the URL
+ * (?city=moscow&speaks=Английский&q=…; `lang` is the site language), so a link reproduces the selection and
+ * coming back from a profile finds the catalogue exactly as it was left.
+ */
+type CatalogSearch = {
+  city?: string;
+  q?: string;
+  speaks?: string;
+  avail?: "available" | "limited" | "unavailable";
+  travel?: true;
+  date?: string;
+  fav?: true;
+  sort?: "recommended" | "price";
+};
+
+const AVAIL_VALUES = ["available", "limited", "unavailable"] as const;
+
+function parseCatalogSearch(search: Record<string, unknown>): CatalogSearch {
+  const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+  const flag = (v: unknown) => v === true || v === "1" || v === 1 || v === "true";
+  const out: CatalogSearch = {};
+  const city = str(search.city);
+  if (city && getCity(city)) out.city = city;
+  const q = str(search.q).slice(0, 80);
+  if (q.trim()) out.q = q;
+  const speaks = str(search.speaks);
+  if ((LANGUAGES as readonly string[]).includes(speaks)) out.speaks = speaks;
+  const avail = str(search.avail);
+  if ((AVAIL_VALUES as readonly string[]).includes(avail))
+    out.avail = avail as CatalogSearch["avail"];
+  if (flag(search.travel)) out.travel = true;
+  const date = str(search.date);
+  if (isDayKey(date)) out.date = date;
+  if (flag(search.fav)) out.fav = true;
+  const sort = str(search.sort);
+  if (sort === "recommended" || sort === "price") out.sort = sort;
+  return out;
+}
 
 const PRICE_SORT_LABEL: Record<string, string> = {
   ru: "Сначала доступнее",
@@ -51,10 +89,7 @@ const PRICE_SORT_LABEL: Record<string, string> = {
 };
 
 export const Route = createFileRoute("/profiles/")({
-  validateSearch: (search: Record<string, unknown>): CatalogSearch => {
-    const city = typeof search.city === "string" ? search.city : undefined;
-    return city && getCity(city) ? { city } : {};
-  },
+  validateSearch: parseCatalogSearch,
   head: ({ match }) =>
     seo({ ...SEO_COPY.profiles, path: "/profiles", locale: localeFromSearch(match.search) }),
   component: ProfilesPage,
@@ -84,16 +119,57 @@ function ProfilesPage() {
   const { t, locale } = useI18n();
   const nav = useNavigate();
   const searchParams = Route.useSearch();
+  const patchSearch = (patch: Partial<Record<keyof CatalogSearch, unknown>>) =>
+    nav({
+      to: "/profiles",
+      search: (prev: CatalogSearch) => {
+        const next: Record<string, unknown> = { ...prev, ...patch };
+        for (const k of Object.keys(next)) {
+          const v = next[k];
+          if (v === undefined || v === "" || v === "all" || v === false) delete next[k];
+        }
+        return next as CatalogSearch;
+      },
+      replace: true,
+      resetScroll: false,
+    });
+  // Remember the filters when leaving, for "back" from a profile.
+  const searchRef = useRef(searchParams);
+  searchRef.current = searchParams;
+  useEffect(() => () => rememberCatalogExit({ ...searchRef.current }), []);
   const city = searchParams.city ?? "all";
-
-  const [search, setSearch] = useState("");
-  const [language, setLanguage] = useState("all");
-  const [availability, setAvailability] = useState("all");
-  const [travel, setTravel] = useState(false);
+  const language = searchParams.speaks ?? "all";
+  const availability = searchParams.avail ?? "all";
+  const travel = !!searchParams.travel;
   // "Free on a date": hides profiles already booked that day (from their calendars).
-  const [freeOn, setFreeOn] = useState("");
-  const [favOnly, setFavOnly] = useState(false);
-  const [sortMode, setSortMode] = useState<"catalog" | "recommended">("catalog");
+  const freeOn = searchParams.date ?? "";
+  const favOnly = !!searchParams.fav;
+  const sortMode = searchParams.sort === "recommended" ? "recommended" : "catalog";
+  const priceSort = searchParams.sort === "price";
+  // The field answers every keystroke; the address follows a moment later.
+  const [search, setSearchText] = useState(searchParams.q ?? "");
+  useEffect(() => {
+    setSearchText((cur) =>
+      cur.trim() === (searchParams.q ?? "").trim() ? cur : (searchParams.q ?? ""),
+    );
+  }, [searchParams.q]);
+  useEffect(() => {
+    if (search.trim() === (searchParams.q ?? "").trim()) return;
+    const id = window.setTimeout(() => patchSearch({ q: search.trim() ? search : undefined }), 350);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+  const setSearch = (v: string) => setSearchText(v);
+  const setLanguage = (v: string) => patchSearch({ speaks: v });
+  const setAvailability = (v: string) => patchSearch({ avail: v });
+  const setTravel = (v: boolean | ((cur: boolean) => boolean)) =>
+    patchSearch({ travel: (typeof v === "function" ? v(travel) : v) || undefined });
+  const setFreeOn = (v: string) => patchSearch({ date: v });
+  const setFavOnly = (v: boolean) => patchSearch({ fav: v || undefined });
+  const setSortMode = (v: "catalog" | "recommended") =>
+    patchSearch({ sort: v === "recommended" ? "recommended" : undefined });
+  const setPriceSort = (v: boolean | ((cur: boolean) => boolean)) =>
+    patchSearch({ sort: (typeof v === "function" ? v(priceSort) : v) ? "price" : undefined });
   const favorites = useFavorites();
   const [filtersOpen, setFiltersOpen] = useState(false);
   // The sheet has no Radix trigger, so focus returns to this button on close.
@@ -109,14 +185,7 @@ function ProfilesPage() {
   const [view, setView] = useViewPref<CardLayout>(VIEW_KEY, "grid", VIEW_IDS);
   const { searches: savedSearches } = useSavedSearches();
 
-  const setCity = (v: string) => {
-    nav({
-      to: "/profiles",
-      search: v === "all" ? {} : { city: v },
-      replace: true,
-      resetScroll: false,
-    });
-  };
+  const setCity = (v: string) => patchSearch({ city: v });
 
   const currentSearch = {
     search,
@@ -139,11 +208,15 @@ function ProfilesPage() {
     .filter(Boolean)
     .join(" · ");
   const applySavedSearch = (saved: SavedSearch) => {
-    setSearch(saved.search);
-    setCity(saved.city);
-    setLanguage(saved.language);
-    setAvailability(saved.availability);
-    setTravel(saved.travel);
+    haptic.select();
+    setSearchText(saved.search);
+    patchSearch({
+      q: saved.search.trim() ? saved.search : undefined,
+      city: saved.city,
+      speaks: saved.language,
+      avail: saved.availability,
+      travel: saved.travel || undefined,
+    });
   };
 
   const { profiles: all, isLoading, isError, refetch } = useCatalog();
@@ -178,7 +251,6 @@ function ProfilesPage() {
   );
   const canRecommend = hasRecommendationSignals(recommendationContext);
   // Price guide sort, offered only when the agency has set guides.
-  const [priceSort, setPriceSort] = useState(false);
   const hasPrices = useMemo(() => all.some((p) => p.priceGuide), [all]);
   const ranked = useMemo(() => {
     let list = filterProfiles(all, { search, city, language, availability, travel });
@@ -217,13 +289,13 @@ function ProfilesPage() {
 
   const reset = () => {
     haptic.select();
-    setSearch("");
-    setCity("all");
-    setLanguage("all");
-    setAvailability("all");
-    setTravel(false);
-    setFreeOn("");
-    setFavOnly(false);
+    setSearchText("");
+    nav({
+      to: "/profiles",
+      search: searchParams.sort ? { sort: searchParams.sort } : {},
+      replace: true,
+      resetScroll: false,
+    });
   };
 
   const cityOptions: Option[] = [

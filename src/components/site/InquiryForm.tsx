@@ -24,7 +24,7 @@ import { VerifyShield } from "./VerifyShield";
 import { priceGuideLabel, type PriceGuide } from "@/lib/price-guide";
 import { clearDraft, loadDraft, notesWithBudget, saveDraft } from "@/lib/inquiry-draft";
 import { profileBusyDays } from "@/lib/calendar.server";
-import { todayKey } from "@/lib/calendar";
+import { formatDay, nextFreeDay, todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
 
 type Props = {
@@ -65,21 +65,34 @@ const METHODS: { value: string; label?: string; key?: DictKey }[] = [
 
 const FORM_COPY: Record<
   string,
-  { guide: string; restored: string; budget: string; budgetPh: string }
+  {
+    guide: string;
+    restored: string;
+    budget: string;
+    budgetPh: string;
+    track: string;
+    freeDay: string;
+  }
 > = {
   ru: {
+    track: "Следить за заявкой",
+    freeDay: "Ближайший свободный день:",
     guide: "Ориентир",
     restored: "Мы сохранили то, что вы начали заполнять.",
     budget: "Бюджет",
     budgetPh: "Например, до 50 000 ₽ — так консьерж сразу предложит подходящее",
   },
   en: {
+    track: "Track my request",
+    freeDay: "Nearest free day:",
     guide: "Guide price",
     restored: "We kept what you had started to fill in.",
     budget: "Budget",
     budgetPh: "E.g. up to $700, so the concierge suggests the right match at once",
   },
   ar: {
+    track: "تابع طلبي",
+    freeDay: "أقرب يوم متاح:",
     guide: "سعر استرشادي",
     restored: "احتفظنا بما بدأت في تعبئته.",
     budget: "الميزانية",
@@ -129,6 +142,9 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
+  // Sent with the guest's Telegram identity: the request then shows, with its
+  // status, in "My profile".
+  const [trackable, setTrackable] = useState(false);
   const [busy, setBusy] = useState(false);
   // Synchronous guard: a double tap fires twice before `busy` re-renders.
   const submitting = useRef(false);
@@ -149,6 +165,12 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
     [busyList, form.date],
   );
   const today = useMemo(() => todayKey(), []);
+  // A busy day comes with the nearest free one after it, picked in one tap.
+  const freeDay = useMemo(
+    () =>
+      dateBusy && busyList && form.date >= today ? nextFreeDay(new Set(busyList), form.date) : null,
+    [busyList, dateBusy, form.date, today],
+  );
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -247,8 +269,10 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
       // Primary path: the server stores the lead and notifies the concierge.
       // Works on the website and in every Mini App launch mode.
       const { type: _type, ...fields } = payload;
-      const res = await submitInquiry({ data: { ...fields, initData: getInitData(), website } });
+      const initData = getInitData();
+      const res = await submitInquiry({ data: { ...fields, initData, website } });
       if (res.ok) {
+        setTrackable(!!initData);
         haptic.success();
         saveContact({
           name: payload.name,
@@ -318,12 +342,19 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
         <VerifyShield className="mt-2 max-w-sm mx-auto text-start" />
         {/* Not a dead end: the guest keeps browsing while the concierge replies. */}
         <div className="mt-8 flex flex-wrap justify-center gap-3">
-          <Link to="/profiles" className="btn-primary">
+          {trackable && (
+            <Link to="/me" hash="requests" className="btn-primary">
+              {(FORM_COPY[locale] ?? FORM_COPY.en).track}
+            </Link>
+          )}
+          <Link to="/profiles" className={trackable ? "btn-secondary" : "btn-primary"}>
             {t("confirm.catalog")}
           </Link>
-          <Link to="/" className="btn-secondary">
-            {t("confirm.home")}
-          </Link>
+          {!trackable && (
+            <Link to="/" className="btn-secondary">
+              {t("confirm.home")}
+            </Link>
+          )}
         </div>
       </m.div>
     );
@@ -416,6 +447,22 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
             {dateBusy && (
               <p id={`${id}-busy`} className="text-[12px] text-ink-2 mt-1.5">
                 {t("cal.busyWarn")}
+                {freeDay && (
+                  <>
+                    {" "}
+                    {(FORM_COPY[locale] ?? FORM_COPY.en).freeDay}{" "}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptic.select();
+                        set("date", freeDay);
+                      }}
+                      className="link-line text-ink"
+                    >
+                      {formatDay(freeDay, locale, true)}
+                    </button>
+                  </>
+                )}
               </p>
             )}
           </>

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Expand } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
-import { photoSrc, photoSrcSet } from "@/lib/image";
+import { fadeIn, photoSrc, photoSrcSet } from "@/lib/image";
 import { PortraitPlaceholder } from "./ProfileCard";
+import { PhotoViewer } from "./PhotoViewer";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -31,6 +32,7 @@ export function ProfileGallery({
   const { t, dir } = useI18n();
   const scroller = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
+  const [viewing, setViewing] = useState<number | null>(null);
   const count = images.length;
 
   // Track the visible slide from the scroll position (works for swipe + buttons).
@@ -112,7 +114,18 @@ export function ProfileGallery({
               aria-roledescription={count > 1 ? "slide" : undefined}
               aria-label={count > 1 ? slideLabel(i) : undefined}
             >
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.tap();
+                  setViewing(i);
+                }}
+                aria-label={`${t("profile.openPhoto")}: ${slideLabel(i)}`}
+                className="absolute inset-0 z-[1] cursor-zoom-in"
+                tabIndex={-1}
+              />
               <img
+                {...fadeIn}
                 src={photoSrc(src, 960)}
                 srcSet={photoSrcSet(src)}
                 sizes="(min-width: 1024px) 50vw, 100vw"
@@ -136,6 +149,14 @@ export function ProfileGallery({
         />
 
         {overlay}
+
+        {/* Quiet hint that a tap opens the photo full screen */}
+        <span
+          className="pointer-events-none absolute bottom-3 start-3 z-[2] grid h-8 w-8 place-items-center rounded-full bg-paper/70 backdrop-blur-sm text-ink"
+          aria-hidden="true"
+        >
+          <Expand className="h-3.5 w-3.5" strokeWidth={1.5} />
+        </span>
 
         {count > 1 && (
           <>
@@ -180,6 +201,18 @@ export function ProfileGallery({
           </>
         )}
       </div>
+
+      {viewing !== null && (
+        <PhotoViewer
+          images={images}
+          name={name}
+          start={viewing}
+          onClose={(last) => {
+            setViewing(null);
+            if (last !== index) goTo(last);
+          }}
+        />
+      )}
 
       {/* Progress hairlines (mobile) */}
       {count > 1 && (

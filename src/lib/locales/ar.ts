@@ -260,6 +260,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "profile.of": "من",
   "profile.prev": "الصورة السابقة",
   "profile.next": "الصورة التالية",
+  "profile.openPhoto": "فتح الصورة بملء الشاشة",
   "profile.details": "التفاصيل",
   "profile.height": "الطول",
   "profile.cm": "سم",
@@ -361,6 +362,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   // favourites & sharing
   "fav.add": "حفظ الملف",
   "fav.remove": "إزالة من المحفوظات",
+  "fav.saved": "تم الحفظ — ستجدها في الكتالوج",
   "fav.filter": "المحفوظات",
   "fav.empty.title": "لا توجد ملفات محفوظة بعد",
   "fav.empty.lede": "اضغط على القلب في الملف للعودة إليه بسرعة.",

@@ -1,4 +1,4 @@
-import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getProfile, isPlaceholderProfile, similarProfiles } from "@/lib/profiles";
 import { catalogQuery, useSettings } from "@/lib/useCatalog";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
@@ -59,6 +59,7 @@ import { profileCitySlugs } from "@/lib/profile-locations";
 import { TrustNotes } from "@/components/site/TrustNotes";
 import { priceGuideLabel, priceGuideShort } from "@/lib/price-guide";
 import { freshnessLabel } from "@/lib/freshness";
+import { cameFromCatalog, lastCatalogSearch } from "@/lib/catalog-return";
 import { TrustPassport } from "@/components/site/TrustPassport";
 import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
 
@@ -129,6 +130,7 @@ const PRICE_COPY: Record<string, { guide: string; exact: string }> = {
 function ProfileDetail() {
   const { id } = Route.useParams();
   const nav = useNavigate();
+  const router = useRouter();
   const { t, locale } = useI18n();
   const { profiles, isLoading } = useCatalogWithClosed();
   const profile = getProfile(profiles, id);
@@ -245,7 +247,17 @@ function ProfileDetail() {
       });
   }, [viewedId, viewedCity]);
 
-  useBackButton(() => nav({ to: profile?.closed ? "/premium" : "/profiles" }));
+  // Straight from the catalogue: a history step keeps its filters and scroll.
+  // Read after mount: the catalogue records its exit as it unmounts.
+  const fromCatalog = useRef(false);
+  useEffect(() => {
+    fromCatalog.current = cameFromCatalog();
+  }, []);
+  useBackButton(() => {
+    if (profile?.closed) return void nav({ to: "/premium" });
+    if (fromCatalog.current) return router.history.back();
+    nav({ to: "/profiles", search: lastCatalogSearch() as never });
+  });
   useMainButton(
     canAskPrice ? t("cta.askPrice") : t("cta.invite"),
     () => {
@@ -372,6 +384,7 @@ function ProfileDetail() {
               <li>
                 <Link
                   to="/profiles"
+                  search={lastCatalogSearch() as never}
                   className="inline-flex items-center min-h-11 hover:text-ink transition-colors"
                 >
                   {t("nav.catalog")}

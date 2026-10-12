@@ -292,6 +292,7 @@ export const ru = {
   "profile.of": "из",
   "profile.prev": "Предыдущее фото",
   "profile.next": "Следующее фото",
+  "profile.openPhoto": "Открыть фото на весь экран",
   "profile.details": "Детали",
   "profile.height": "Рост",
   "profile.cm": "см",
@@ -416,6 +417,7 @@ export const ru = {
   // favourites & sharing
   "fav.add": "Сохранить анкету",
   "fav.remove": "Убрать из сохранённых",
+  "fav.saved": "Анкета в сохранённых — найдёте её в каталоге",
   "fav.filter": "Сохранённые",
   "fav.empty.title": "Сохранённых анкет пока нет",
   "fav.empty.lede": "Нажмите на сердечко на анкете, чтобы быстро вернуться к ней.",

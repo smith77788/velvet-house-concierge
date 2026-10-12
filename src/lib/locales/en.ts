@@ -274,6 +274,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "profile.of": "of",
   "profile.prev": "Previous photo",
   "profile.next": "Next photo",
+  "profile.openPhoto": "Open photo full screen",
   "profile.details": "Details",
   "profile.height": "Height",
   "profile.cm": "cm",
@@ -396,6 +397,7 @@ export const en: Partial<Record<DictKey, string>> = {
   // favourites & sharing
   "fav.add": "Save profile",
   "fav.remove": "Remove from saved",
+  "fav.saved": "Saved — find it in the catalogue",
   "fav.filter": "Saved",
   "fav.empty.title": "No saved profiles yet",
   "fav.empty.lede": "Tap the heart on a profile to come back to it quickly.",
