@@ -1,0 +1,114 @@
+# Product leadership gap analysis
+
+Date: 2026-10-12
+
+This assessment treats a world-leading product as one that is measurably best at trust, speed,
+matching quality, discretion, service recovery and operator control. It does not use feature count
+as the target: every capability must improve a customer or operational outcome and have evidence,
+an owner and a rollback path.
+
+## Executive assessment
+
+The product is already beyond an ordinary catalogue. It has a Telegram-first shell, multilingual
+RU/EN/AR surfaces, a concierge request flow, private catalogue access, payments, CRM, availability,
+trust workflows, anonymous model chat, retention controls, analytics and a mature automated release
+gate. The strongest differentiator is the connected operating system: catalogue, bot, admin and
+concierge workflows share one data model.
+
+The gap to leadership is not a missing redesign. It is the absence of a complete, measurable
+service loop. Discovery is partially personalized, but matching is not yet outcome-trained.
+Availability exists, but is not a real-time promise. Trust exists, but the public proof is less
+specific than the internal process. Concierge operations are broad, but customers do not yet see a
+clear response commitment and resolution history everywhere. Several advanced capabilities remain
+operator-dependent rather than governed by durable queues and service-level objectives.
+
+## Scorecard
+
+| Dimension | Current maturity | Leadership bar | Primary gap |
+| --- | --- | --- | --- |
+| Trust and safety | Strong foundation | Verifiable, time-bound trust passport with consent lineage | Public proof and expiry/reverification clarity |
+| Catalogue quality | Strong pipeline | Zero silent data loss, freshness score, duplicate intelligence | Similar-duplicate queue and stale-data policy |
+| Discovery | Good | Intent-aware matching with explanations and outcome feedback | Feedback loop and richer preference model |
+| Availability | Partial | Reliable city/date inventory with confidence and alternatives | Real-time confirmation and smart availability graph |
+| Concierge journey | Good | Visible SLA, continuous timeline, proactive recovery | Response promise and service recovery automation |
+| Privacy | Strong | User-visible controls, minimization and provable deletion | Personal memory controls and deletion evidence |
+| Monetization | Good | Transparent entitlements, recovery, receipts and lifecycle messaging | Unified customer-facing entitlement history |
+| Operator control | Broad | Queue-driven work, ownership, audit, bulk safety and undo | Duplicate queue, audit viewer, feature flags and rollback |
+| Reliability | Strong CI | SLOs, readiness, deploy health, error budget and incident evidence | Dependency readiness and production SLO reporting |
+| Brand/UX | Distinctive | Consistent premium experience under every empty/error/loading state | Evidence-based conversion tuning and live usability data |
+
+## What must be true for leadership
+
+### P0 — trust, truthfulness and operational safety
+
+1. Never show fictional inventory as real. Demo profiles must be explicitly enabled and excluded
+   from production by default.
+2. Separate liveness from readiness. A running process with a failed database or disconnected bot
+   is not ready to accept traffic.
+3. Complete lossless questionnaire ingestion: canonical core fields plus safe additional facts,
+   with contacts and prices blocked at the boundary.
+4. Introduce catalogue freshness rules. Profiles need `last confirmed`, an expiry policy and an
+   operator queue before stale availability is presented as current.
+5. Make every trust claim traceable to role, consent, review date and expiry; never infer an
+   individual identity from an agency relationship.
+
+### P1 — superior customer outcome
+
+1. Ask for intent once, then rank by city/date/language/occasion/preferences and explain why each
+   result was selected.
+2. Turn availability into a promise: confirmed, awaiting confirmation or unavailable, with the
+   nearest alternatives offered automatically.
+3. Show a response commitment and live request timeline. Detect missed SLA, reassign and notify the
+   customer before they need to chase the service.
+4. Add shortlist comparison and a concierge-curated recommendation packet that can be shared
+   privately and expires safely.
+5. Close the learning loop with privacy-safe outcome signals: viewed, shortlisted, requested,
+   accepted, declined and completed. Do not optimize on clicks alone.
+
+### P2 — defensible operating advantage
+
+1. Persist possible-duplicate candidates with field/photo/source diffs and audited merge/keep
+   decisions.
+2. Add a feature-flag registry with owner, audience, expiry, metrics and an immediate kill switch.
+3. Expose an admin audit viewer and reversible operations for non-destructive catalogue changes.
+4. Give users a transparent concierge memory page with per-item deletion, retention and consent.
+5. Establish SLOs for request acknowledgement, first human response, availability confirmation,
+   failed notifications, import success and payment-to-access latency.
+
+## Required product metrics
+
+- Time to first useful shortlist and shortlist-to-request conversion.
+- Median and p95 first human response time, split by hour and city.
+- Availability confirmation success and time to confirmed alternative.
+- Import completeness, correction rate, duplicate rate and stale-profile rate.
+- Trust review age, consent expiry and urgent-report resolution time.
+- Payment-to-entitlement latency, failed delivery and support recovery rate.
+- Repeat request rate, opt-out/deletion completion and complaint rate.
+
+Metrics must be privacy-allowlisted, aggregate where possible and never contain message text,
+contacts, document data or payment secrets.
+
+## Delivery sequence
+
+1. Truthful catalogue, readiness endpoint and lossless profile data.
+2. Freshness/verification contract and public trust passport.
+3. Concierge SLA and automatic recovery queue.
+4. Smart availability and intent-based matching feedback loop.
+5. Duplicate intelligence, feature flags, audit viewer and safe rollback.
+6. Personal memory controls and curated private collections.
+
+Each stage ships only with tests, analytics acceptance criteria, operator documentation and a
+rollback guard. The roadmap status matrix remains the source of truth for what may be promised to
+customers.
+
+## Changes delivered in the first leadership pass
+
+- Production no longer silently substitutes fictional profiles when the database is empty or
+  absent. `DEMO_CATALOG=true` is now an explicit production opt-in.
+- The catalogue's “demonstration profiles” disclosure is rendered only when demonstration records
+  are actually present.
+- `/readyz` reports database connectivity/latency and bot polling readiness with HTTP 200/503,
+  while `/healthz` remains a process liveness probe.
+- Telegram imports retain height, weight, bust, measurements and safe additional labelled facts
+  across the real questionnaire formats supplied by the owner.
+

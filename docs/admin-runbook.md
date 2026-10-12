@@ -6,17 +6,22 @@ This is the day-to-day operating guide for the owner and Telegram admins. Admin 
 
 1. Open the bot and send `/start`.
 2. Tap `⚙️ Админ-меню` or open the full admin app at `/admin` from the bot.
-3. Use `/status` or `/healthz` when diagnosing the service.
+3. Use `/status` or `/healthz` when diagnosing the process. Use `/readyz` to verify that the
+   database is reachable and the configured Telegram bot is polling before accepting traffic.
 
 The web admin verifies Telegram Mini App `initData` on the server. A browser visit without valid Telegram launch data is not an admin session. If the page says access is denied, first check that the user ID is in `ADMIN_IDS`, then reopen the app from Telegram.
 
-The bot and web server share one Railway process. A bot that is not polling does not necessarily mean the web server is down; inspect `/healthz` and Railway Deploy Logs separately.
+The bot and web server share one Railway process. `/healthz` answers when the web process is alive;
+`/readyz` returns HTTP 503 when the database is unavailable or a configured bot is not polling.
+Inspect Railway Deploy Logs for the redacted underlying error.
 
 ## Catalogue operations
 
 ### Import or edit a profile
 
-Forward the complete channel post to the bot as an admin. The importer accepts text/caption, one photo, or an album. It parses RU/EN/AR labels and free-form text, normalizes the canonical fields, removes contacts/links/prices/body parameters from the public copy, and shows a preview.
+Forward the complete channel post to the bot as an admin. The importer accepts text/caption, one
+photo, or an album. It parses multilingual labels and free-form text, normalizes canonical fields,
+retains safe body/additional parameters, removes contacts, links and prices, and shows a preview.
 
 Use the preview buttons:
 

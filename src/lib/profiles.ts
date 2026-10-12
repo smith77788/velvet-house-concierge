@@ -142,6 +142,13 @@ export const PLACEHOLDER_PROFILES: ProfileRow[] = [
   }),
 ];
 
+const PLACEHOLDER_PROFILE_IDS = new Set(PLACEHOLDER_PROFILES.map((profile) => profile.id));
+
+/** Demo records are a local preview aid and must never be presented as real inventory. */
+export function isPlaceholderProfile(id: string): boolean {
+  return PLACEHOLDER_PROFILE_IDS.has(id);
+}
+
 export type ProfileFilter = {
   city?: string;
   language?: string;

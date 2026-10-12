@@ -16,6 +16,15 @@ import { listPublicTrust, type PublicTrust } from "@/server/trust";
 import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { normalizeProfileLocations } from "./profile-locations";
 
+/** Explicit opt-in is required for demo inventory in production. */
+export function demoCatalogEnabled(
+  env: { NODE_ENV?: string; DEMO_CATALOG?: string } = process.env,
+): boolean {
+  if (env.DEMO_CATALOG === "true") return true;
+  if (env.DEMO_CATALOG === "false") return false;
+  return env.NODE_ENV !== "production";
+}
+
 // A stored photo is either a local file on the Railway volume (served at
 // /uploads/<name>) or an absolute URL added manually from the admin panel.
 export const uploadUrl = (fileName: string) =>
@@ -69,13 +78,15 @@ export function mapProfile(
   };
 }
 
-/** Public catalogue (published profiles). Falls back to placeholders. */
+/** Public catalogue. Demo records are available only in local/explicit demo mode. */
 export const fetchCatalog = createServerFn({ method: "GET" }).handler(
   async (): Promise<ProfileRow[]> => {
-    if (!dbAvailable()) return PLACEHOLDER_PROFILES;
+    if (!dbAvailable()) return demoCatalogEnabled() ? PLACEHOLDER_PROFILES : [];
     try {
       const profiles = await listProfiles({ onlyPublished: true });
-      if (profiles.length === 0) return PLACEHOLDER_PROFILES;
+      // An empty production catalogue is an honest operational state. Never
+      // replace it with fictional people once a real database is configured.
+      if (profiles.length === 0) return [];
       const photos = await listPhotosFor(profiles.map((p) => p.id));
       const trust = await listPublicTrust(profiles.map((p) => p.id));
       // A failure only hides the chat button.

@@ -99,6 +99,32 @@ export function dbAvailable(): boolean {
   return !!DATABASE_URL;
 }
 
+/** Lightweight readiness probe. Error details stay in server logs, never in the response. */
+export async function probeDatabase(
+  timeoutMs = 2_000,
+): Promise<{ ok: boolean; latencyMs: number }> {
+  const started = Date.now();
+  if (!DATABASE_URL) return { ok: false, latencyMs: 0 };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      sql()`SELECT 1`,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("database readiness timeout")), timeoutMs);
+      }),
+    ]);
+    return { ok: true, latencyMs: Date.now() - started };
+  } catch (error) {
+    console.error(
+      "[readyz] database probe failed:",
+      error instanceof Error ? error.message : error,
+    );
+    return { ok: false, latencyMs: Date.now() - started };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function sql() {
   if (!DATABASE_URL) throw new Error("DATABASE_URL is not set");
   if (!pool.__velvetHouseSql) {

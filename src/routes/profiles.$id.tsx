@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { PLACEHOLDER_PROFILES, getProfile, similarProfiles } from "@/lib/profiles";
+import { getProfile, isPlaceholderProfile, similarProfiles } from "@/lib/profiles";
 import { catalogQuery, useSettings } from "@/lib/useCatalog";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { managerChatLink, priceRequestText } from "@/lib/site-content";
@@ -58,7 +58,6 @@ import { profileCitySlugs } from "@/lib/profile-locations";
 import { TrustNotes } from "@/components/site/TrustNotes";
 import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
 
-const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
 export const Route = createFileRoute("/profiles/$id")({
@@ -89,7 +88,7 @@ export const Route = createFileRoute("/profiles/$id")({
       locale,
       image: p.heroImageUrl ? absoluteImage(photoSrc(p.heroImageUrl, 960)) : undefined,
       // Demo profiles shown before the owner adds real ones are not for search.
-      noindex: PLACEHOLDER_IDS.has(p.id),
+      noindex: isPlaceholderProfile(p.id),
       jsonLd: [
         breadcrumbs(
           [
