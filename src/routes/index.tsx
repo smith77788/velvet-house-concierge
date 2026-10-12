@@ -159,7 +159,9 @@ function HomePage() {
               ? `${t("app.greeting")}, ${user.first_name}.`
               : `${t("app.greeting")}.`}
           </h1>
-          <p>{t("home.lede")}</p>
+          {/* Owner-edited copy can be blanked to a stray mark; show it only
+              when it carries actual words. */}
+          {/\p{L}/u.test(t("home.lede")) && <p>{t("home.lede")}</p>}
         </div>
         <div className="app-membership-pill">
           <Sparkles aria-hidden="true" />
@@ -189,52 +191,10 @@ function HomePage() {
         <BrandMark className="app-hero-crest" size={208} />
       </section>
 
-      <section className="app-section-block">
-        <div className="app-section-heading">
-          <div>
-            <span>01</span>
-            <h2>{t("app.quick.title")}</h2>
-          </div>
-          <Link to="/services" onClick={() => haptic.tap()}>
-            {t("app.quick.all")} <ArrowRight aria-hidden="true" />
-          </Link>
-        </div>
-        <div className="app-quick-grid">
-          <Link
-            to="/profiles"
-            onClick={() => haptic.tap()}
-            className="app-quick-card app-quick-gold"
-          >
-            <span className="app-quick-icon">✦</span>
-            <strong>{t("app.quick.catalog")}</strong>
-            <small>{t("app.quick.catalogNote")}</small>
-          </Link>
-          <Link to="/cities" onClick={() => haptic.tap()} className="app-quick-card app-quick-rose">
-            <span className="app-quick-icon">⌖</span>
-            <strong>{t("app.quick.cities")}</strong>
-            <small>{t("app.quick.citiesNote")}</small>
-          </Link>
-          <Link
-            to="/services"
-            onClick={() => haptic.tap()}
-            className="app-quick-card app-quick-plum"
-          >
-            <span className="app-quick-icon">◌</span>
-            <strong>{t("app.quick.formats")}</strong>
-            <small>{t("app.quick.formatsNote")}</small>
-          </Link>
-          <Link to="/premium" onClick={() => haptic.tap()} className="app-quick-card app-quick-ink">
-            <span className="app-quick-icon">♢</span>
-            <strong>{t("app.quick.private")}</strong>
-            <small>{t("app.quick.privateNote")}</small>
-          </Link>
-        </div>
-      </section>
-
       <section className="app-section-block app-featured-block">
         <div className="app-section-heading">
           <div>
-            <span>02</span>
+            <span>01</span>
             <h2>{t("app.recommended")}</h2>
           </div>
           <div className="app-section-actions">
@@ -302,6 +262,48 @@ function HomePage() {
               <MiniProfileCard key={profile.id} profile={profile} index={index} />
             ))
           )}
+        </div>
+      </section>
+
+      <section className="app-section-block">
+        <div className="app-section-heading">
+          <div>
+            <span>02</span>
+            <h2>{t("app.quick.title")}</h2>
+          </div>
+          <Link to="/services" onClick={() => haptic.tap()}>
+            {t("app.quick.all")} <ArrowRight aria-hidden="true" />
+          </Link>
+        </div>
+        <div className="app-quick-grid">
+          <Link
+            to="/profiles"
+            onClick={() => haptic.tap()}
+            className="app-quick-card app-quick-gold"
+          >
+            <span className="app-quick-icon">✦</span>
+            <strong>{t("app.quick.catalog")}</strong>
+            <small>{t("app.quick.catalogNote")}</small>
+          </Link>
+          <Link to="/cities" onClick={() => haptic.tap()} className="app-quick-card app-quick-rose">
+            <span className="app-quick-icon">⌖</span>
+            <strong>{t("app.quick.cities")}</strong>
+            <small>{t("app.quick.citiesNote")}</small>
+          </Link>
+          <Link
+            to="/services"
+            onClick={() => haptic.tap()}
+            className="app-quick-card app-quick-plum"
+          >
+            <span className="app-quick-icon">◌</span>
+            <strong>{t("app.quick.formats")}</strong>
+            <small>{t("app.quick.formatsNote")}</small>
+          </Link>
+          <Link to="/premium" onClick={() => haptic.tap()} className="app-quick-card app-quick-ink">
+            <span className="app-quick-icon">♢</span>
+            <strong>{t("app.quick.private")}</strong>
+            <small>{t("app.quick.privateNote")}</small>
+          </Link>
         </div>
       </section>
 

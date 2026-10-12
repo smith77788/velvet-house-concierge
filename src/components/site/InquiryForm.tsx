@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { m } from "framer-motion";
-import { Check, ChevronDown, ShieldCheck } from "lucide-react";
+import { Check, ChevronDown, Clock3, ShieldCheck } from "lucide-react";
 import { CITIES, LANGUAGES, cityName, getCity, languageLabel } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
@@ -198,7 +198,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.8, ease: EASE }}
-        className="py-14 md:py-20 border-y border-line text-center"
+        className="inq-panel inq-sent text-center"
         role="status"
       >
         <div className="w-14 h-14 mx-auto grid place-items-center rounded-full border border-gold-line text-brand mb-7">
@@ -226,8 +226,14 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
       ref={formRef}
       onSubmit={submit}
       noValidate
-      className="grid sm:grid-cols-2 gap-x-8 gap-y-7"
+      className="inq-panel grid sm:grid-cols-2 gap-x-4 gap-y-5"
     >
+      <div className="inq-panel-head sm:col-span-2">
+        <span className="inq-panel-badge">
+          <Clock3 aria-hidden="true" />
+          {t("app.event.response")}
+        </span>
+      </div>
       <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
         <label>
           Website
@@ -264,7 +270,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
               aria-describedby={describedBy}
               className={sel(errors.city)}
             >
-              <option value="">—</option>
+              <option value="">{t("form.choose")}</option>
               {CITIES.map((c) => (
                 <option key={c.slug} value={c.slug}>
                   {cityName(c.slug, locale)}
@@ -303,7 +309,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
               onChange={(e) => set("duration", e.target.value)}
               className={sel()}
             >
-              <option value="">—</option>
+              <option value="">{t("form.choose")}</option>
               {DURATIONS.map((d) => (
                 <option key={d} value={d}>
                   {DURATION_LABEL[d][locale]}
@@ -322,7 +328,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
               onChange={(e) => set("language", e.target.value)}
               className={sel()}
             >
-              <option value="">—</option>
+              <option value="">{t("form.choose")}</option>
               {LANGUAGES.map((l) => (
                 <option key={l} value={l}>
                   {languageLabel(l, locale)}
@@ -334,7 +340,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
       </Field>
 
       <fieldset className="sm:col-span-2">
-        <legend className="block text-[13px] text-ink-muted mb-3">{t("form.method")}</legend>
+        <legend className="inq-label">{t("form.method")}</legend>
         <div
           className="flex flex-wrap gap-2"
           role="radiogroup"
@@ -354,7 +360,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
                   haptic.select();
                   set("method", m.value);
                 }}
-                className="chip [--chip-h:2.75rem]"
+                className="chip inq-chip [--chip-h:2.75rem]"
               >
                 {m.key ? t(m.key) : m.label}
               </button>
@@ -397,7 +403,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
       </div>
 
       <div className="sm:col-span-2 pt-2">
-        <button type="submit" disabled={busy} className="btn-primary w-full">
+        <button type="submit" disabled={busy} className="btn-primary inq-submit w-full">
           {busy ? t("form.sending") : t("cta.send")}
         </button>
         {sendError && (
@@ -418,16 +424,16 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
   );
 }
 
-const inp = (error?: string) => `field ${error ? "[--field-line:var(--destructive)]" : ""}`;
+const inp = (error?: string) => `inq-input ${error ? "is-invalid" : ""}`;
 const sel = (error?: string) =>
-  `field appearance-none cursor-pointer [--field-pe:1.75rem] ${error ? "[--field-line:var(--destructive)]" : ""}`;
+  `inq-input inq-select appearance-none cursor-pointer ${error ? "is-invalid" : ""}`;
 
 function SelectWrap({ children }: { children: React.ReactNode }) {
   return (
     <div className="relative">
       {children}
       <ChevronDown
-        className="pointer-events-none absolute end-0 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted"
+        className="pointer-events-none absolute end-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand"
         strokeWidth={1.4}
         aria-hidden="true"
       />
@@ -448,7 +454,7 @@ function Field({
   const errId = `${id}-err`;
   return (
     <div>
-      <label htmlFor={id} className="block text-[13px] text-ink-muted">
+      <label htmlFor={id} className="inq-label">
         {label}
       </label>
       {children(id, error ? errId : undefined)}

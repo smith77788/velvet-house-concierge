@@ -196,6 +196,7 @@ export const en: Partial<Record<DictKey, string>> = {
     "Send a request — the concierge will reach you on your chosen channel. No registration required.",
   "contact.channels": "Channels",
   "contact.hours": "Working hours",
+  "form.choose": "Choose",
   "form.name": "Name",
   "form.city": "City",
   "form.date": "Preferred date",
