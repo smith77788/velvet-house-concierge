@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { LaunchPanel } from "@/components/admin/LaunchPanel";
 import { rememberAdmin } from "@/lib/admin-hint";
 import { PRICE_CURRENCIES, PRICE_MAX, PRICE_UNITS, PRICE_UNIT_ADMIN } from "@/lib/price-guide";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -234,6 +235,7 @@ function AdminPage() {
         )}
 
         {access.dbReady && <StatsRow />}
+        {owner && <LaunchPanel initData={initData} />}
 
         {/* Ten tabs (seven for managers): rows of three on phones, one row from tablet width. */}
         <div
