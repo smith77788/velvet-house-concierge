@@ -9,7 +9,7 @@ describe.skipIf(!url)("profile import provenance and operator audit", () => {
   let raceProfileId: string | undefined;
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = await freshDatabase(url!, "profile-import-audit");
+    process.env.DATABASE_URL = await freshDatabase(url!, "profile_import_audit");
     db = await import("./db");
     await db.ensureSchema();
     profileId = await db.insertProfile({
