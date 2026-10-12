@@ -10,7 +10,9 @@ Trust status is a reviewed relationship signal, not an absolute identity guarant
 - `rejected`: the claim did not pass review.
 - `reverification`: consent was revoked or a repeat review is required.
 
-The current implementation supports `owner` and `agency` roles. A Telegram login alone never changes a profile to verified.
+The implementation distinguishes `owner` (`individual_model`), `agency` (`verified_agency`), and `manager` (`agency_manager`) roles. A manager is never presented as the individual model. A Telegram login alone never changes a profile to verified.
+
+Trust intake is adult-only: a profile must have a stored age of at least 18, and an existing claimant cannot be replaced by another Telegram account. A request records the representation scope and consent version; an active representative row is required before the public catalogue can expose a reviewed relationship.
 
 ## Normal review
 
@@ -32,12 +34,14 @@ Escalate to the owner and keep the profile unverified or hidden when:
 - a report alleges a minor, stolen photos, coercion, impersonation, or publication without consent;
 - the profile changed materially after verification (contact identity, representative, or photos).
 
+Material profile and photo changes automatically move an existing reviewed claim to `pending_review`, revoke the active representative, clear the validity window, and create a system audit event with decision code `profile_changed`. The profile must pass review again before its public trust signal returns.
+
 For a consent or minor report on a self-placement listing, the implemented bot workflow places the case in the urgent moderation queue. A single urgent report can auto-quarantine a published listing, subject to a cap of 10 auto-quarantines per hour. Keep a quarantined listing hidden until resolved. Do not restore visibility merely because the submitter paid.
 
 The urgent queue uses a two-reporter quorum for the final moderation escalation: two independent reporters must support the urgent case before it is treated as corroborated. The hourly auto-quarantine cap is an abuse-control guard; when the cap is reached, preserve the report for admin review rather than assuming the listing is safe.
 
 ## Reverification and audit
 
-When consent is revoked, the representative becomes revoked and the profile status becomes `reverification`; it must not retain the verified public signal. The server records trust requests, reviews, and consent revocations in `trust_audit`.
+When consent is revoked, the representative becomes revoked and the profile status becomes `reverification`; it must not retain the verified public signal. The server records trust requests, reviews, consent revocations, profile-change reverification, reports, and moderation decisions in `trust_audit`.
 
-Current limitations: there is no full evidence/document vault, case SLA, automated identity provider, or general audit-log viewer in the UI. The 18+ document used by paid self-placement is sent to moderators and is not stored on disk; it is a moderation artifact, not a reusable identity record. The urgent queue and quorum are implemented for reports, but they are not a substitute for owner review of high-risk cases.
+Privacy boundary: the trust workflow stores only relationship metadata, reason codes, timestamps, decision codes, and reviewer IDs. It accepts no free-form report text, identity documents, selfies, or biometrics. The separate 18+ document used by paid self-placement is sent to moderators and is not stored on disk; it is a short-lived moderation artifact, not a reusable identity record. The urgent queue and quorum are implemented for reports, but they are not a substitute for owner review of high-risk cases.

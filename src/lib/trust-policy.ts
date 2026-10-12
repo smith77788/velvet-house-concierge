@@ -20,6 +20,22 @@ export const TRUST_STATES = [
 export type TrustState = (typeof TRUST_STATES)[number];
 export type TrustRole = "owner" | "agency" | "manager";
 
+export type TrustClaimEligibilityInput = {
+  age: number;
+  actorTgUserId: number;
+  existingClaimantTgUserId: number | null;
+};
+
+/** Claim intake is adult-only and cannot replace another claimant. */
+export function canRequestTrustClaim(input: TrustClaimEligibilityInput): boolean {
+  return (
+    Number.isInteger(input.age) &&
+    input.age >= 18 &&
+    (input.existingClaimantTgUserId === null ||
+      input.existingClaimantTgUserId === input.actorTgUserId)
+  );
+}
+
 const REVIEWED_STATES = new Set<TrustState>([
   "individual_model",
   "verified_agency",

@@ -61,6 +61,7 @@ const decisionCode = z.enum([
   "report_action",
   "appeal_review",
   "expired_review",
+  "profile_changed",
 ]);
 
 export const adminReviewTrust = createServerFn({ method: "POST" })

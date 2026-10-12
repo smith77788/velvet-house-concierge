@@ -1,6 +1,7 @@
 import { dbAvailable, ensureSchema, getProfileById, sql } from "./db";
 import type { TgUser } from "./telegram-auth";
 import {
+  canRequestTrustClaim,
   canTransitionTrustState,
   effectiveTrustState,
   publicStatusForState,
@@ -22,7 +23,8 @@ export type TrustDecisionCode =
   | "consent_withdrawn"
   | "report_action"
   | "appeal_review"
-  | "expired_review";
+  | "expired_review"
+  | "profile_changed";
 
 export type TrustReportReason =
   "impersonation" | "no_consent" | "misrepresentation" | "safety_concern" | "other";
@@ -156,6 +158,51 @@ export function ensureTrustSchema(): Promise<void> {
       await s`CREATE INDEX IF NOT EXISTS idx_trust_queue ON profile_trust(status, updated_at DESC)`;
       await s`CREATE INDEX IF NOT EXISTS idx_trust_reports_open ON trust_reports(status, created_at DESC)`;
       await s`CREATE INDEX IF NOT EXISTS idx_trust_reports_expiry ON trust_reports(expires_at)`;
+      await s`
+        CREATE OR REPLACE FUNCTION trust_apply_reverification(target_profile_id UUID, reason_code TEXT)
+        RETURNS VOID LANGUAGE plpgsql AS $$
+        DECLARE current_trust RECORD;
+        BEGIN
+          SELECT status, state, subject_role INTO current_trust
+          FROM profile_trust WHERE profile_id = target_profile_id FOR UPDATE;
+          IF NOT FOUND THEN RETURN; END IF;
+          UPDATE profile_representatives
+          SET status = 'revoked', revoked_at = COALESCE(revoked_at, now()),
+              consent_withdrawn_at = COALESCE(consent_withdrawn_at, now()), updated_at = now()
+          WHERE profile_id = target_profile_id AND status = 'active';
+          UPDATE profile_trust
+          SET status = 'reverification', state = 'pending_review', state_updated_at = now(),
+              reviewed_at = NULL, valid_until = NULL, updated_at = now()
+          WHERE profile_id = target_profile_id;
+          INSERT INTO trust_audit
+            (profile_id, actor_tg_id, action, from_status, to_status, role, decision_code, from_state, to_state)
+          VALUES
+            (target_profile_id, 0, 'review', current_trust.status, 'reverification', current_trust.subject_role,
+             reason_code, current_trust.state, 'pending_review');
+        END $$`;
+      await s`
+        CREATE OR REPLACE FUNCTION trust_reverify_profile_change()
+        RETURNS TRIGGER LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.name IS DISTINCT FROM OLD.name OR NEW.age IS DISTINCT FROM OLD.age
+             OR NEW.city_slug IS DISTINCT FROM OLD.city_slug OR NEW.languages IS DISTINCT FROM OLD.languages
+             OR NEW.short_intro IS DISTINCT FROM OLD.short_intro OR NEW.bio IS DISTINCT FROM OLD.bio THEN
+            PERFORM trust_apply_reverification(NEW.id, 'profile_changed');
+          END IF;
+          RETURN NEW;
+        END $$`;
+      await s`
+      CREATE OR REPLACE FUNCTION trust_reverify_photo_change()
+        RETURNS TRIGGER LANGUAGE plpgsql AS $$
+        BEGIN
+          PERFORM trust_apply_reverification(CASE WHEN TG_OP = 'DELETE' THEN OLD.profile_id ELSE NEW.profile_id END, 'profile_changed');
+          IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+          RETURN NEW;
+        END $$`;
+      await s`DROP TRIGGER IF EXISTS trust_profile_change ON profiles`;
+      await s`CREATE TRIGGER trust_profile_change AFTER UPDATE ON profiles FOR EACH ROW EXECUTE FUNCTION trust_reverify_profile_change()`;
+      await s`DROP TRIGGER IF EXISTS trust_photo_change ON photos`;
+      await s`CREATE TRIGGER trust_photo_change AFTER INSERT OR UPDATE OR DELETE ON photos FOR EACH ROW EXECUTE FUNCTION trust_reverify_photo_change()`;
     })().catch((e) => {
       schemaReady = null;
       throw e;
@@ -261,7 +308,8 @@ export type TrustRequestResult =
   | { ok: true; status: "pending" | "active" }
   | {
       ok: false;
-      reason: "unavailable" | "not_found" | "rate_limited" | "cooldown" | "already_claimed";
+      reason:
+        "unavailable" | "not_found" | "underage" | "rate_limited" | "cooldown" | "already_claimed";
     };
 
 export async function requestTrustClaim(
@@ -270,7 +318,16 @@ export async function requestTrustClaim(
   role: TrustRole,
 ): Promise<TrustRequestResult> {
   if (!dbAvailable()) return { ok: false, reason: "unavailable" };
-  if (!(await getProfileById(profileId))) return { ok: false, reason: "not_found" };
+  const profile = await getProfileById(profileId);
+  if (!profile) return { ok: false, reason: "not_found" };
+  if (
+    !canRequestTrustClaim({
+      age: profile.age,
+      actorTgUserId: user.id,
+      existingClaimantTgUserId: null,
+    })
+  )
+    return { ok: false, reason: "underage" };
   const s = sql();
   await ensureTrustSchema();
   const [existing] = await s<

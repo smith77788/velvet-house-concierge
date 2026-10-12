@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  canRequestTrustClaim,
   canPublishTrustedProfile,
   canShowVerifiedTrust,
   effectiveTrustState,
@@ -52,6 +53,18 @@ describe("trust policy", () => {
         validUntil: "2025-01-01T00:00:00.000Z",
       }),
     ).toBe(false);
+  });
+
+  it("enforces adult-only intake and claimant ownership", () => {
+    expect(
+      canRequestTrustClaim({ age: 17, actorTgUserId: 42, existingClaimantTgUserId: null }),
+    ).toBe(false);
+    expect(canRequestTrustClaim({ age: 18, actorTgUserId: 42, existingClaimantTgUserId: 99 })).toBe(
+      false,
+    );
+    expect(canRequestTrustClaim({ age: 18, actorTgUserId: 42, existingClaimantTgUserId: 42 })).toBe(
+      true,
+    );
   });
 
   it("downgrades withdrawn or expired trust to pending review", () => {
