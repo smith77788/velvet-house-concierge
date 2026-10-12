@@ -347,6 +347,7 @@
 }
 .app-brand-emblem img {
   display: block;
+  filter: drop-shadow(0 0 0.35rem rgb(229 192 132 / 0.35));
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -442,7 +443,7 @@
   max-width: 18rem;
   margin-top: 0.65rem;
   color: var(--ink);
-  font: 400 clamp(2rem, 9vw, 2.75rem)/0.98 var(--font-serif);
+  font: 400 clamp(1.75rem, 8vw, 2.5rem)/0.98 var(--font-serif);
   letter-spacing: -0.045em;
 }
 .app-welcome-row p {
@@ -531,7 +532,7 @@
 }
 .app-hero-copy p {
   color: var(--ink);
-  font: 400 2.35rem/0.88 var(--font-serif);
+  font: 400 2.05rem/0.9 var(--font-serif);
   letter-spacing: -0.055em;
 }
 .app-hero-copy em {
@@ -578,28 +579,46 @@
   );
   filter: blur(0.1rem);
 }
-.app-hero-ring {
+/* The gold spade as a foil emboss on the card: screen-blended so it glows on
+   the burgundy, faded toward the copy so it never competes with the text. */
+.app-hero-crest {
   position: absolute;
   z-index: 1;
-  border: 1px solid rgb(227 192 132 / 0.28);
-  border-radius: 50%;
-  transform: rotate(-22deg);
+  width: 12.5rem;
+  height: auto;
+  inset-inline-end: -2.6rem;
+  top: 0.9rem;
+  opacity: 0.5;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  transform: rotate(-8deg);
+  -webkit-mask-image: radial-gradient(circle at 62% 38%, #000 38%, transparent 74%);
+  mask-image: radial-gradient(circle at 62% 38%, #000 38%, transparent 74%);
+  filter: drop-shadow(0 0 1.2rem rgb(229 192 132 / 0.35));
+  animation: crest-breathe 9s ease-in-out infinite;
 }
-.app-hero-ring-a {
-  width: 16rem;
-  height: 22rem;
-  inset-inline-end: -1rem;
-  top: -5rem;
+[dir="rtl"] .app-hero-crest {
+  transform: rotate(8deg);
 }
-.app-hero-ring-b {
-  width: 12rem;
-  height: 18rem;
-  inset-inline-end: 2rem;
-  top: -2.2rem;
-  border-color: rgb(243 230 220 / 0.18);
+@keyframes crest-breathe {
+  0%,
+  100% {
+    opacity: 0.44;
+  }
+  50% {
+    opacity: 0.6;
+  }
 }
-[dir="rtl"] .app-hero-ring {
-  transform: rotate(22deg);
+@media (prefers-reduced-motion: reduce) {
+  .app-hero-crest {
+    animation: none;
+  }
+}
+@media (min-width: 768px) {
+  .app-hero-crest {
+    width: 15rem;
+    inset-inline-end: -1.5rem;
+  }
 }
 /* Directional icons on the home page point the reading way in Arabic. */
 [dir="rtl"] .app-page :is(.lucide-arrow-right, .lucide-arrow-up-right, .lucide-chevron-right) {
@@ -1306,7 +1325,7 @@
      Russian word ("международное", ~8.2em) always fits its column instead of
      breaking mid-word. Without a container ancestor cqi falls back to the
      viewport. */
-  font-size: clamp(2rem, min(10.5vw, 11.6cqi), 7rem);
+  font-size: clamp(1.875rem, min(9.6vw, 10.6cqi), 7rem);
   line-height: 0.96;
   letter-spacing: -0.03em;
   text-wrap: balance;
@@ -1315,7 +1334,7 @@
 @utility display-lg {
   font-family: var(--font-serif);
   font-weight: 300;
-  font-size: clamp(2.375rem, 7vw, 4.75rem);
+  font-size: clamp(1.875rem, 6.2vw, 4.75rem);
   line-height: 1;
   letter-spacing: -0.025em;
   text-wrap: balance;
@@ -1324,7 +1343,7 @@
 @utility display-md {
   font-family: var(--font-serif);
   font-weight: 400;
-  font-size: clamp(1.875rem, 4.6vw, 3rem);
+  font-size: clamp(1.5rem, 4.4vw, 3rem);
   line-height: 1.05;
   letter-spacing: -0.02em;
   text-wrap: balance;
@@ -1333,7 +1352,7 @@
 @utility display-sm {
   font-family: var(--font-serif);
   font-weight: 400;
-  font-size: clamp(1.375rem, 2.6vw, 1.75rem);
+  font-size: clamp(1.1875rem, 2.4vw, 1.75rem);
   line-height: 1.15;
   letter-spacing: -0.012em;
 }
@@ -1357,7 +1376,7 @@
   font-variant-numeric: tabular-nums;
 }
 @utility lede {
-  font-size: 1.0625rem;
+  font-size: 0.96875rem;
   line-height: 1.6;
   color: var(--ink-2);
   text-wrap: pretty;
@@ -1964,4 +1983,27 @@ body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="date"
 .app-avatar-icon {
   width: 1.15rem;
   height: 1.15rem;
+}
+
+.brand-lockup {
+  display: block;
+  height: auto;
+}
+
+/* Closing signature on the home page: the logo between two gold hairlines. */
+.app-home-crest {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 3rem;
+}
+.app-home-crest > span {
+  flex: 1;
+  max-width: 5.5rem;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold-line));
+}
+.app-home-crest > span:last-child {
+  background: linear-gradient(270deg, transparent, var(--gold-line));
 }

@@ -1,9 +1,9 @@
 import { BRAND } from "@/lib/site";
 import { Link } from "@tanstack/react-router";
-import { Wordmark } from "./Wordmark";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { JoinLink } from "./PartnerLinks";
 import { useEffect, useState } from "react";
+import { BrandLockup } from "./BrandMark";
 import { useI18n } from "@/lib/i18n";
 import { CITIES, cityName } from "@/lib/cities";
 import { haptic, isTelegram } from "@/lib/telegram";
@@ -44,9 +44,10 @@ export function MoreLinks() {
             <Link
               to="/"
               onClick={() => haptic.tap()}
-              className="serif text-[2rem] md:text-[2.5rem] leading-none tracking-[-0.02em] text-ink"
+              className="inline-block"
+              aria-label={brand.name}
             >
-              <Wordmark />
+              <BrandLockup className="w-[11.5rem] md:w-[13.5rem]" />
             </Link>
             <p className="mt-5 max-w-sm text-[0.9375rem] leading-relaxed text-ink-muted">
               {locale === "ru"

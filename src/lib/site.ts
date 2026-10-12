@@ -307,7 +307,7 @@ export function seo({
     ? t
     : `${t} — ${BRAND.name}`;
   const url = localeUrl(path, locale);
-  const ogImage = image ?? absoluteUrl("/brand/trump-curves-lockup.png");
+  const ogImage = image ?? absoluteUrl("/brand/trump-curves-og.jpg");
 
   const meta: Array<Record<string, string>> = [
     { title: fullTitle },

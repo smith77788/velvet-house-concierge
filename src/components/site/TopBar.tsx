@@ -3,6 +3,7 @@ import { Bell, Search, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { Wordmark } from "./Wordmark";
+import { BrandMark } from "./BrandMark";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import type { DictKey } from "@/lib/locales/ru";
 import { applyBrandChrome, getTelegramUser, haptic, tg } from "@/lib/telegram";
@@ -65,7 +66,7 @@ export function TopBar() {
 
         <Link to="/" onClick={() => haptic.tap()} className="app-brand" aria-label={brand.name}>
           <span className="app-brand-emblem" aria-hidden="true">
-            <img src="/brand/trump-curves-mark.png" alt="" width={34} height={34} />
+            <BrandMark />
           </span>
           <span className="app-brand-copy">
             <span className="app-brand-kicker">{t("app.brand.kicker")}</span>

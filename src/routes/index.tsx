@@ -24,6 +24,7 @@ import { FavoriteButton } from "@/components/site/ProfileActions";
 import { LanguageSwitcher } from "@/components/site/LanguageSwitcher";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { Reviews } from "@/components/site/Reviews";
+import { BrandLockup, BrandMark } from "@/components/site/BrandMark";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 import { useFavorites } from "@/lib/favorites";
 import {
@@ -181,8 +182,7 @@ function HomePage() {
           {t("app.hero.cta")} <ArrowUpRight aria-hidden="true" />
         </Link>
         <span className="app-hero-glow" aria-hidden="true" />
-        <span className="app-hero-ring app-hero-ring-a" aria-hidden="true" />
-        <span className="app-hero-ring app-hero-ring-b" aria-hidden="true" />
+        <BrandMark className="app-hero-crest" size={208} />
       </section>
 
       <section className="app-section-block">
@@ -361,6 +361,12 @@ function HomePage() {
           <span>{t("app.trust.telegram")}</span>
         </div>
       </section>
+
+      <div className="app-home-crest">
+        <span aria-hidden="true" />
+        <BrandLockup className="w-[10.5rem]" />
+        <span aria-hidden="true" />
+      </div>
 
       <div className="app-home-lang">
         <LanguageSwitcher />

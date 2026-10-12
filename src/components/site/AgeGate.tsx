@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Wordmark } from "./Wordmark";
+import { BrandLockup } from "./BrandMark";
 import { m, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
@@ -105,12 +105,6 @@ export function AgeGate() {
             aria-describedby="age-desc"
           >
             <div className="min-h-full flex flex-col safe-top">
-              <div className="container-page h-[var(--topbar-h)] flex items-center">
-                <span className="serif text-[1.3125rem] leading-none text-ink">
-                  <Wordmark />
-                </span>
-              </div>
-
               <m.div
                 initial={{ opacity: 0, y: reduce ? 0 : 14 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -118,7 +112,8 @@ export function AgeGate() {
                 className="flex-1 container-narrow flex flex-col justify-center py-10"
               >
                 <div className="max-w-md">
-                  <div className="numeral text-gold-metal text-[5.5rem] md:text-[7rem] leading-none">
+                  <BrandLockup eager className="w-[9.5rem] md:w-[11rem] mb-8 -ms-2" />
+                  <div className="numeral text-gold-metal text-[4.25rem] md:text-[6rem] leading-none">
                     {t("age.badge")}
                   </div>
                   <div className="mt-8 h-px w-12 bg-brand" aria-hidden="true" />
