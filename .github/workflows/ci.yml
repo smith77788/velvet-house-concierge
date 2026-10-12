@@ -34,6 +34,7 @@ jobs:
       - name: Verify Railway release contract
         run: |
           node --test scripts/verify-release-config.test.mjs
+          node --test scripts/release-workflow.test.mjs
           node scripts/verify-release-config.mjs
       - name: Typecheck
         run: bun run typecheck
@@ -58,7 +59,8 @@ jobs:
         run: |
           PORT=4173 node dist/server/index.mjs > server.log 2>&1 &
           server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          server_pid_file="$RUNNER_TEMP/vhc-server.pid"
+          printf '%s' "$server_pid" > "$server_pid_file"
           ready=0
           for i in $(seq 1 30); do
             if curl --fail --silent --show-error http://localhost:4173/healthz >/dev/null; then
@@ -84,3 +86,10 @@ jobs:
           mkdir -p /tmp/shot && cd /tmp/shot && npm init -y >/dev/null && npm i --no-save playwright@1.48.2 >/dev/null
           npx playwright install --with-deps chromium >/dev/null
           node "$GITHUB_WORKSPACE/scripts/screenshots.mjs" http://localhost:4173 "$GITHUB_WORKSPACE/shots" --assert --rtl
+      - name: Stop smoke server
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/vhc-server.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/vhc-server.pid")" 2>/dev/null || true
+            rm -f "$RUNNER_TEMP/vhc-server.pid"
+          fi
