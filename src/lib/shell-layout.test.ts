@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const styles = readFileSync(fileURLToPath(new URL("../styles.css", import.meta.url)), "utf8");
+const root = readFileSync(fileURLToPath(new URL("../routes/__root.tsx", import.meta.url)), "utf8");
 
 describe("Mini App shell layout", () => {
   it("keeps sticky offsets and reserved bar space aligned with rendered bars", () => {
@@ -18,6 +19,17 @@ describe("Mini App shell layout", () => {
   it("includes the top safe area when scrolling to anchored content", () => {
     expect(styles).toMatch(
       /scroll-padding-top:\s*calc\(var\(--topbar-h\)\s*\+\s*env\(safe-area-inset-top\)\s*\+\s*1rem\)/,
+    );
+  });
+
+  it("keeps the root shell viewport-sized and reserves the tabbar", () => {
+    expect(root).toContain('<main className="app-shell-main">');
+    expect(styles).toMatch(
+      /\.app-shell-main\s*\{[\s\S]*?min-height:\s*max\(calc\(100dvh\s*-\s*var\(--topbar-h\)\s*-\s*env\(safe-area-inset-top\)\),\s*0px\)/,
+    );
+    expect(styles).toMatch(/\.app-shell-main\s*\{[\s\S]*?padding-bottom:\s*6rem;/);
+    expect(styles).toMatch(
+      /\.app-tabbar\s*\{[\s\S]*?padding-inline:\s*env\(safe-area-inset-left\)\s+env\(safe-area-inset-right\)/,
     );
   });
 });

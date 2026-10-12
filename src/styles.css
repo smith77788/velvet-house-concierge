@@ -283,6 +283,15 @@
   gap: 1rem;
 }
 
+/* Keep the shell viewport-sized after the top bar grows or a Telegram
+   safe-area inset appears. The tabbar spacer owns the mobile bottom reserve;
+   this class only prevents the content surface from ending underneath the
+   sticky header on short viewports. */
+.app-shell-main {
+  min-height: max(calc(100dvh - var(--topbar-h) - env(safe-area-inset-top)), 0px);
+  padding-bottom: 6rem;
+}
+
 .app-avatar,
 .app-icon-button {
   width: 2.75rem;
@@ -980,6 +989,7 @@
   left: 0;
   z-index: 40;
   height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   padding-bottom: env(safe-area-inset-bottom);
   border-top: 1px solid rgb(243 230 220 / 0.1);
   background: color-mix(in srgb, var(--paper) 92%, transparent);

@@ -472,57 +472,61 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         {data.messages.length === 0 ? (
           <p className="text-ink-muted">{T.noMessages}</p>
         ) : (
-          <>
-            <ul className="divide-y divide-line">
-              {data.messages
-                .slice(-6)
-                .reverse()
-                .map((message) => (
-                  <li key={message.id} className="py-3 first:pt-0">
-                    <div className="flex justify-between gap-3">
-                      <span className="text-[13px] text-ink-muted">
-                        {message.direction === "out" ? T.managerMessage : T.yourMessage}
-                      </span>
-                      <time className="text-[12px] text-ink-muted" dateTime={message.created_at}>
-                        {fmtDateTime(message.created_at, locale)}
-                      </time>
-                    </div>
-                    <p className="mt-1 text-[14px] text-ink-2 whitespace-pre-wrap break-words">
-                      {message.text || (message.media ? "Media" : "—")}
-                    </p>
-                  </li>
-                ))}
-            </ul>
-            <p className="mt-3 text-[13px] text-ink-muted">
-              {data.pendingReplies > 0 ? `${data.pendingReplies} ${T.pendingReplies}` : T.replyHint}
-            </p>
-            <form
-              className="mt-5 border-t border-line pt-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const text = message.trim();
-                if (text && !sendMessage.isPending) sendMessage.mutate(text);
-              }}
-            >
-              <textarea
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-                placeholder={T.messagePlaceholder}
-                maxLength={2000}
-                rows={3}
-                className="field resize-none leading-relaxed"
-                aria-label={T.messagePlaceholder}
-              />
-              <button
-                type="submit"
-                className="btn-secondary btn-compact mt-3"
-                disabled={!message.trim() || sendMessage.isPending}
-              >
-                {T.sendMessage}
-              </button>
-            </form>
-          </>
+          <ul className="divide-y divide-line">
+            {data.messages
+              .slice(-6)
+              .reverse()
+              .map((message) => (
+                <li key={message.id} className="py-3 first:pt-0">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[13px] text-ink-muted">
+                      {message.direction === "out" ? T.managerMessage : T.yourMessage}
+                    </span>
+                    <time className="text-[12px] text-ink-muted" dateTime={message.created_at}>
+                      {fmtDateTime(message.created_at, locale)}
+                    </time>
+                  </div>
+                  <p className="mt-1 text-[14px] text-ink-2 whitespace-pre-wrap break-words">
+                    {message.text || (message.media ? "Media" : "—")}
+                  </p>
+                </li>
+              ))}
+          </ul>
         )}
+        <p className="mt-3 text-[13px] text-ink-muted">
+          {data.pendingReplies > 0 ? `${data.pendingReplies} ${T.pendingReplies}` : T.replyHint}
+        </p>
+        <form
+          className="mt-5 border-t border-line pt-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const text = message.trim();
+            if (text && !sendMessage.isPending) sendMessage.mutate(text);
+          }}
+        >
+          <textarea
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            placeholder={T.messagePlaceholder}
+            maxLength={2000}
+            rows={3}
+            className="field resize-none leading-relaxed"
+            aria-label={T.messagePlaceholder}
+            aria-busy={sendMessage.isPending}
+          />
+          {sendMessage.isError && (
+            <p role="alert" className="mt-2 text-[13px] text-rose-700">
+              {T.error}
+            </p>
+          )}
+          <button
+            type="submit"
+            className="btn-secondary btn-compact mt-3"
+            disabled={!message.trim() || sendMessage.isPending}
+          >
+            {sendMessage.isPending ? `${T.sendMessage}…` : T.sendMessage}
+          </button>
+        </form>
       </Block>
 
       <Block title={T.requests}>

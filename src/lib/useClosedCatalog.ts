@@ -10,7 +10,9 @@ export function telegramUserCacheKey(initData: string): string {
   try {
     const raw = new URLSearchParams(initData).get("user");
     const user = raw ? (JSON.parse(raw) as { id?: unknown }) : null;
-    return Number.isSafeInteger(user?.id) && Number(user.id) > 0 ? `user:${user.id}` : "anonymous";
+    return user && Number.isSafeInteger(user.id) && Number(user.id) > 0
+      ? `user:${user.id}`
+      : "anonymous";
   } catch {
     return "anonymous";
   }

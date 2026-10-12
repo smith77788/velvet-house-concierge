@@ -116,7 +116,7 @@ describe.skipIf(!url)("schema and restore on Postgres", () => {
     m = await modulesFor(dbUrl("dst"));
     await m.schema.ensureAllSchemas();
     await m.db.closeDb();
-    await promisify(execFile)(process.execPath, ["scripts/restore-backup.mjs", file], {
+    await promisify(execFile)(process.execPath, ["scripts/restore-backup.mjs", "--apply", file], {
       env: {
         ...process.env,
         DATABASE_URL: dbUrl("dst"),

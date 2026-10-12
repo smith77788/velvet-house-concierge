@@ -55,6 +55,7 @@ const KEY_ALIASES: Record<string, string> = {
   рост: "height",
   height: "height",
   الطول: "height",
+  طول: "height",
   "рост см": "height",
   "height cm": "height",
   языки: "languages",

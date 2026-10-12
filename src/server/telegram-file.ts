@@ -30,8 +30,14 @@ export async function downloadTelegramFile(url: string): Promise<Buffer | null> 
 
 export async function downloadTelegramFileDetailed(url: string): Promise<TelegramFileResult> {
   if (!isTelegramFileUrl(url)) return { ok: false, reason: "invalid-url" };
+  let response: Response;
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+    response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+  } catch (e) {
+    console.error("[telegram-file] request failed:", e);
+    return { ok: false, reason: "network" };
+  }
+  try {
     if (!response.ok) return { ok: false, reason: "http-status" };
     if (response.url && !isTelegramFileUrl(response.url)) {
       return { ok: false, reason: "redirect" };
@@ -75,7 +81,7 @@ export async function downloadTelegramFileDetailed(url: string): Promise<Telegra
       ),
     };
   } catch (e) {
-    console.error("[telegram-file] download failed:", e);
+    console.error("[telegram-file] response read failed:", e);
     return { ok: false, reason: "read-failed" };
   }
 }

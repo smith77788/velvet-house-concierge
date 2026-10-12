@@ -284,7 +284,7 @@ function RootComponent() {
       <LazyMotion features={domAnimation}>
         <I18nProvider>
           <TopBar />
-          <main className="min-h-[calc(100vh-3.5rem)] pb-24">
+          <main className="app-shell-main">
             <Outlet />
           </main>
           <TabBar />

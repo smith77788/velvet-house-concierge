@@ -126,6 +126,10 @@ describe.skipIf(!url)("client base on Postgres", () => {
           SELECT COUNT(*)::int AS n FROM client_tasks WHERE text = 'Не создавать'`
       )[0].n,
     ).toBe(0);
+    // The task was deliberately completed above while checking idempotency.
+    // Reopen it before asserting the due-task queue, which only contains
+    // unfinished tasks.
+    await crm.setTaskDone(taskId, false, "@admin");
     const card = (await crm.getClientCard(ivan.id))!;
     expect(card.client.status).toBe("vip");
     expect(card.client.tags).toEqual(["Дубай"]);
@@ -153,6 +157,9 @@ describe.skipIf(!url)("client base on Postgres", () => {
       author: "@admin",
     });
     expect(await dialogs.storeClientMessage(id, "Подскажите, пожалуйста")).toEqual({ ok: true });
+    // A new incoming message is unread until a manager opens the thread.
+    expect((await crm.listClients({ unread: true })).rows).toHaveLength(1);
+    await dialogs.markRead(id);
     expect((await crm.listClients({ unread: true })).rows).toHaveLength(0);
     const card = (await crm.getClientCard(id))!;
     expect(card.messages.map((m) => m.text)).toEqual([

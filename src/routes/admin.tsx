@@ -37,6 +37,7 @@ import {
   adminSetTop,
   adminAnnounceProfile,
   adminGetSettings,
+  adminPreviewSettings,
   adminSetSettings,
   adminStats,
   adminListPhotos,
@@ -50,6 +51,7 @@ import {
   type AdminAccess,
   type AdminLead,
   type LeadStatus,
+  type AdminSettingsPreview,
 } from "@/lib/admin.server";
 import { CITIES } from "@/lib/cities";
 import { isTopNow } from "@/lib/profile-top";
@@ -1333,6 +1335,7 @@ function SettingsAdmin() {
     queryFn: () => adminGetSettings({ data: { initData: initData() } }),
   });
   const [form, setForm] = useState<Record<string, string> | null>(null);
+  const [preview, setPreview] = useState<AdminSettingsPreview | null>(null);
   const values = form ?? {
     telegram: data?.telegram ?? "",
     whatsapp: data?.whatsapp ?? "",
@@ -1361,12 +1364,24 @@ function SettingsAdmin() {
     mutationFn: () => adminSetSettings({ data: { initData: initData(), values } }),
     onSuccess: () => {
       toast.success("Сохранено");
+      setPreview(null);
       qc.invalidateQueries({ queryKey: ["admin-settings"] });
       qc.invalidateQueries({ queryKey: ["settings"] });
       qc.invalidateQueries({ queryKey: ["site-content"] });
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
   });
+
+  const previewMutation = useMutation({
+    mutationFn: () => adminPreviewSettings({ data: { initData: initData(), values } }),
+    onSuccess: setPreview,
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Не удалось проверить"),
+  });
+
+  const updateForm = (next: Record<string, string>) => {
+    setForm(next);
+    setPreview(null);
+  };
 
   if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
   const inp =
@@ -1393,7 +1408,7 @@ function SettingsAdmin() {
             className={inp}
             value={values[fl.key] ?? ""}
             placeholder={fl.ph}
-            onChange={(e) => setForm({ ...values, [fl.key]: e.target.value })}
+            onChange={(e) => updateForm({ ...values, [fl.key]: e.target.value })}
           />
         </div>
       ))}
@@ -1427,7 +1442,7 @@ function SettingsAdmin() {
                 className={inp}
                 value={values[key] ?? ""}
                 placeholder={key.includes("crypto") ? "например 120 USDT" : "например 12 000 ₽"}
-                onChange={(e) => setForm({ ...values, [key]: e.target.value })}
+                onChange={(e) => updateForm({ ...values, [key]: e.target.value })}
               />
             </div>
           ))}
@@ -1454,7 +1469,7 @@ function SettingsAdmin() {
               className={`${inp} min-h-24 resize-y`}
               value={values[key] ?? ""}
               placeholder={placeholder}
-              onChange={(e) => setForm({ ...values, [key]: e.target.value })}
+              onChange={(e) => updateForm({ ...values, [key]: e.target.value })}
             />
           </div>
         ))}
@@ -1467,7 +1482,7 @@ function SettingsAdmin() {
         <select
           className={inp}
           value={values.auto_publish ?? "1"}
-          onChange={(e) => setForm({ ...values, auto_publish: e.target.value })}
+          onChange={(e) => updateForm({ ...values, auto_publish: e.target.value })}
         >
           <option value="1">Публиковать сразу</option>
           <option value="0">Сохранять черновиком (модерация)</option>
@@ -1481,7 +1496,7 @@ function SettingsAdmin() {
           className={inp}
           value={values.source_channel ?? ""}
           placeholder="@mychannel — принимать пересылки только отсюда"
-          onChange={(e) => setForm({ ...values, source_channel: e.target.value })}
+          onChange={(e) => updateForm({ ...values, source_channel: e.target.value })}
         />
       </div>
       <div>
@@ -1492,22 +1507,57 @@ function SettingsAdmin() {
           className={inp}
           value={values.info_channel ?? ""}
           placeholder="@mychannel — сюда уходят новые анкеты"
-          onChange={(e) => setForm({ ...values, info_channel: e.target.value })}
+          onChange={(e) => updateForm({ ...values, info_channel: e.target.value })}
         />
         <p className="mt-1.5 text-[11px] text-ivory/50">
           Бот должен быть администратором канала с правом публикации.
         </p>
       </div>
 
+      {preview && (
+        <div className="border border-gold/25 bg-gold/5 p-3 text-xs text-ivory/70" role="status">
+          <p className="text-gold font-medium">
+            Изменений: {preview.changedCount}. Проверьте diff перед сохранением.
+          </p>
+          {preview.changes.length > 0 ? (
+            <ul className="mt-2 space-y-1">
+              {preview.changes.map((change) => (
+                <li key={change.key} className="flex flex-wrap gap-x-2">
+                  <code className="text-ivory/90">{change.key}</code>
+                  <span>{change.before}</span>
+                  <span aria-hidden="true">→</span>
+                  <span>{change.after}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2">Новых изменений нет.</p>
+          )}
+        </div>
+      )}
+
       <button
+        type="button"
+        onClick={() => {
+          haptic.tap();
+          previewMutation.mutate();
+        }}
+        disabled={previewMutation.isPending || save.isPending}
+        className="w-full py-3 border border-gold/40 text-gold text-xs uppercase tracking-[0.2em] disabled:opacity-60"
+      >
+        {previewMutation.isPending ? "Проверка…" : "Проверить изменения"}
+      </button>
+
+      <button
+        type="button"
         onClick={() => {
           haptic.tap();
           save.mutate();
         }}
-        disabled={save.isPending}
+        disabled={save.isPending || !preview || preview.changedCount === 0}
         className="w-full py-3 bg-gold text-onyx text-xs uppercase tracking-[0.2em] disabled:opacity-60"
       >
-        {save.isPending ? "Сохранение…" : "Сохранить настройки"}
+        {save.isPending ? "Сохранение…" : "Подтвердить и сохранить"}
       </button>
     </div>
   );

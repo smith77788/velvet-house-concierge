@@ -226,6 +226,51 @@ const settingValues = z
 
 export const adminSettingsInputSchema = adminAuthInput.extend({ values: settingValues });
 
+const SENSITIVE_SETTING_KEYS = new Set(["club_payment_rub_details", "club_payment_crypto_details"]);
+
+export type AdminSettingsPreviewChange = {
+  key: string;
+  before: string;
+  after: string;
+  sensitive: boolean;
+};
+
+export type AdminSettingsPreview = {
+  changes: AdminSettingsPreviewChange[];
+  changedCount: number;
+};
+
+const previewValue = (key: string, value: string | undefined): string => {
+  if (!value) return "—";
+  return SENSITIVE_SETTING_KEYS.has(key) ? `•••• (${value.length} симв.)` : value;
+};
+
+/** Pure, redacted diff used by the admin confirmation step. */
+export function previewAdminSettings(
+  current: Record<string, string>,
+  proposed: Record<string, string>,
+): AdminSettingsPreview {
+  const keys = Object.keys(proposed)
+    .filter((key) => (SETTING_KEYS as readonly string[]).includes(key) || isContentSettingKey(key))
+    .sort();
+  const changes = keys
+    .filter((key) => (current[key] ?? "") !== proposed[key])
+    .map((key) => ({
+      key,
+      before: previewValue(key, current[key]),
+      after: previewValue(key, proposed[key]),
+      sensitive: SENSITIVE_SETTING_KEYS.has(key),
+    }));
+  return { changes, changedCount: changes.length };
+}
+
+export const adminPreviewSettings = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminSettingsInputSchema.parse(d))
+  .handler(async ({ data }): Promise<AdminSettingsPreview> => {
+    requireAdmin(data.initData);
+    return previewAdminSettings(await getSettings(), data.values);
+  });
+
 export const adminSetSettings = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminSettingsInputSchema.parse(d))
   .handler(async ({ data }) => {

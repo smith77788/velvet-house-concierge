@@ -6,6 +6,7 @@ import {
   adminProfilePatchSchema,
   adminReorderPhotosSchema,
   adminSettingsInputSchema,
+  previewAdminSettings,
 } from "./admin.server";
 
 const id = "00000000-0000-4000-8000-000000000001";
@@ -110,5 +111,30 @@ describe("admin input boundaries", () => {
         },
       }).success,
     ).toBe(false);
+  });
+
+  it("returns a bounded redacted diff for settings confirmation", () => {
+    const preview = previewAdminSettings(
+      {
+        club_payment_rub_details: "old bank details",
+        telegram: "@old",
+      },
+      {
+        club_payment_rub_details: "new bank details",
+        telegram: "@new",
+        unknown_key: "must be ignored",
+      },
+    );
+
+    expect(preview.changedCount).toBe(2);
+    expect(preview.changes).toEqual([
+      {
+        key: "club_payment_rub_details",
+        before: "•••• (16 симв.)",
+        after: "•••• (16 симв.)",
+        sensitive: true,
+      },
+      { key: "telegram", before: "@old", after: "@new", sensitive: false },
+    ]);
   });
 });

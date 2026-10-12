@@ -10,14 +10,14 @@ describe("downloadTelegramFile", () => {
 
   it("fails gracefully for invalid URLs and fetch errors", async () => {
     expect(await downloadTelegramFile("http://example.test/file")).toBeNull();
-    expect((await downloadTelegramFileDetailed("http://example.test/file")).reason).toBe(
-      "invalid-url",
-    );
+    const invalid = await downloadTelegramFileDetailed("http://example.test/file");
+    expect(invalid).toMatchObject({ ok: false, reason: "invalid-url" });
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network down"));
     expect(await downloadTelegramFile("https://api.telegram.org/file/bot123/photo.jpg")).toBeNull();
-    expect(
-      (await downloadTelegramFileDetailed("https://api.telegram.org/file/bot123/photo.jpg")).reason,
-    ).toBe("network");
+    const failed = await downloadTelegramFileDetailed(
+      "https://api.telegram.org/file/bot123/photo.jpg",
+    );
+    expect(failed).toMatchObject({ ok: false, reason: "network" });
     expect(await downloadTelegramFile("https://example.test/file")).toBeNull();
   });
 

@@ -212,6 +212,12 @@ describe("parseProfileCaption", () => {
     expect(profile.availability).toBe("unavailable");
   });
 
+  test("recognizes Arabic height without the definite article", () => {
+    const { profile, errors } = parse("الاسم: Alina\nالعمر: ٢٤\nالمدينة: دبي\nطول: ١٧٥ سم");
+    expect(errors).toEqual([]);
+    expect(profile.heightCm).toBe(175);
+  });
+
   test.each([
     ["175 см / 90-60-90", 175],
     ["1,75 м · 90×60×90", 175],

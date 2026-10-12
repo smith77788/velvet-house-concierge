@@ -63,10 +63,13 @@ describe("upload hardening", () => {
     expect(await uploads.savePhoto(jpeg, "application/octet-stream")).toBeNull();
     expect(await uploads.savePhoto(Buffer.alloc(uploads.MAX_PHOTO_BYTES + 1))).toBeNull();
     expect(await uploads.savePhoto(jpeg, "image/jpeg; charset=binary")).not.toBeNull();
-    expect((await uploads.savePhotoDetailed(jpeg, "image/png")).reason).toBe("mime-mismatch");
+    expect(await uploads.savePhotoDetailed(jpeg, "image/png")).toMatchObject({
+      ok: false,
+      reason: "mime-mismatch",
+    });
     expect(
-      (await uploads.savePhotoDetailed(Buffer.alloc(uploads.MAX_PHOTO_BYTES + 1))).reason,
-    ).toBe("too-large");
+      await uploads.savePhotoDetailed(Buffer.alloc(uploads.MAX_PHOTO_BYTES + 1)),
+    ).toMatchObject({ ok: false, reason: "too-large" });
   });
 
   it("rejects vector images instead of passing them to the raster pipeline", async () => {
