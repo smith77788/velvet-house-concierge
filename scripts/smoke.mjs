@@ -1,4 +1,7 @@
+import { assertHealthPayload, assertResponseHeaders } from "./smoke-checks.mjs";
+
 const base = (process.argv[2] ?? "http://localhost:4173").replace(/\/$/, "");
+const REQUEST_TIMEOUT_MS = 10_000;
 
 const checks = [
   ["/healthz", 200, "application/json"],
@@ -11,7 +14,9 @@ const checks = [
 ];
 
 async function fetchChecked(path, expectedStatus, expectedType) {
-  const response = await fetch(`${base}${path}`);
+  const response = await fetch(`${base}${path}`, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
   const type = response.headers.get("content-type") ?? "";
   const body = await response.text();
   console.log(`${path} -> ${response.status} ${type}`);
@@ -21,6 +26,7 @@ async function fetchChecked(path, expectedStatus, expectedType) {
   if (expectedType && !type.includes(expectedType)) {
     throw new Error(`${path}: expected content type containing ${expectedType}, got ${type}`);
   }
+  assertResponseHeaders(path, response.headers);
   return body;
 }
 
@@ -29,9 +35,7 @@ for (const [path, status, type] of checks) {
 }
 
 const health = JSON.parse(await fetchChecked("/healthz", 200, "application/json"));
-if (health.ok !== true || health.web !== true) {
-  throw new Error("/healthz: expected { ok: true, web: true }");
-}
+assertHealthPayload(health);
 
 const sitemap = await fetchChecked("/sitemap.xml", 200, "application/xml");
 if (!sitemap.includes("<urlset") || !sitemap.includes("/profiles?lang=en")) {
