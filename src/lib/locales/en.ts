@@ -210,6 +210,9 @@ export const en: Partial<Record<DictKey, string>> = {
   "form.errName": "Enter a name",
   "form.err.contact": "Enter a contact",
   "form.err.city": "Enter a city",
+  "form.err.contact.telegram": "Enter your Telegram @username or phone number",
+  "form.err.contact.phone": "Enter a phone number with the country code, e.g. +971 50 123 4567",
+  "form.err.contact.email": "Enter an e-mail like name@example.com",
   "form.err.send":
     "We couldn't send your request. Check your connection and try again, or contact us directly.",
   "form.err.rate": "Too many requests in a row. Please try again a little later.",

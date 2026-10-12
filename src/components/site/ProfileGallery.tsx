@@ -188,7 +188,7 @@ export function ProfileGallery({
             <span
               key={i}
               className={`h-px flex-1 transition-colors duration-500 ${
-                i === index ? "bg-ink" : "bg-ink/15"
+                i === index ? "bg-brand" : "bg-ink/20"
               }`}
             />
           ))}

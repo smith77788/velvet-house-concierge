@@ -43,7 +43,7 @@ export function SectionTitle({
     <div
       className={`flex items-center gap-3 meta text-ink-muted mb-5 md:mb-7 ${centered ? "justify-center" : ""}`}
     >
-      {index && <span className="text-ink">{index}</span>}
+      {index && <span className="text-brand">{index}</span>}
       {index && eyebrow && <span aria-hidden="true">—</span>}
       {eyebrow && <span>{eyebrow}</span>}
       {rule && !centered && <span className="h-px flex-1 bg-line" aria-hidden="true" />}

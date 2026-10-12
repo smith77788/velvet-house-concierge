@@ -103,7 +103,7 @@ function LegalPage() {
         </nav>
 
         <div className="md:col-span-9 lg:col-span-7 space-y-16">
-          <p className="text-[13px] leading-relaxed text-ink-2 bg-paper-2 px-5 py-4 border-s-2 border-ink/70">
+          <p className="text-[13px] leading-relaxed text-ink-2 bg-paper-2 px-5 py-4 border-s-2 border-brand/70">
             {t("legal.placeholder")}
           </p>
 

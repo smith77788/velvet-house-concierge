@@ -221,6 +221,9 @@ export const ru = {
   "form.errName": "Укажите имя",
   "form.err.contact": "Укажите контакт",
   "form.err.city": "Укажите город",
+  "form.err.contact.telegram": "Укажите @username в Telegram или номер телефона",
+  "form.err.contact.phone": "Укажите номер телефона с кодом страны, например +7 999 123-45-67",
+  "form.err.contact.email": "Укажите e-mail в формате name@example.com",
   "form.err.send":
     "Не удалось отправить запрос. Проверьте соединение и попробуйте ещё раз или напишите нам напрямую.",
   "form.err.rate": "Слишком много запросов подряд. Пожалуйста, попробуйте немного позже.",

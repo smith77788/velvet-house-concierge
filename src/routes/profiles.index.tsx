@@ -320,7 +320,7 @@ function ProfilesPage() {
               <span aria-hidden="true">{t("catalog.filters")}</span>
               {activeFilters > 0 && (
                 <span
-                  className="min-w-5 h-5 px-1 grid place-items-center rounded-full bg-ink text-paper text-[11px] tabular-nums"
+                  className="min-w-5 h-5 px-1 grid place-items-center rounded-full bg-brand text-paper text-[11px] tabular-nums"
                   aria-hidden="true"
                 >
                   {activeFilters}
@@ -538,7 +538,7 @@ function ProfilesPage() {
         <Link
           to="/premium"
           onClick={() => haptic.tap()}
-          className="mt-14 md:mt-20 flex items-center gap-4 border border-line p-5 md:p-6 hover:border-ink/40 transition-colors"
+          className="mt-14 md:mt-20 flex items-center gap-4 border border-gold-line p-5 md:p-6 hover:border-brand transition-colors"
         >
           <Lock className="w-5 h-5 shrink-0 text-ink-muted" strokeWidth={1.25} aria-hidden="true" />
           <span className="min-w-0 flex-1">

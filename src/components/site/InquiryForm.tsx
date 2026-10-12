@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "framer-motion";
 import { Check, ChevronDown, ShieldCheck } from "lucide-react";
-import { CITIES, LANGUAGES, cityName, languageLabel } from "@/lib/cities";
+import { CITIES, LANGUAGES, cityName, getCity, languageLabel } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import {
@@ -15,6 +15,7 @@ import {
   type InquiryPayload,
 } from "@/lib/telegram";
 import { contactPrefill, loadSavedContact, saveContact } from "@/lib/inquiry-prefill";
+import { normalizeContact } from "@/lib/contact";
 import { submitInquiry } from "@/lib/inquiry.server";
 import { EASE } from "./Reveal";
 import { profileBusyDays } from "@/lib/calendar.server";
@@ -23,8 +24,9 @@ import { todayKey } from "@/lib/calendar";
 type Props = {
   profileId?: string;
   profileName?: string;
-  initialDate?: string;
+  /** City of the profile being booked: the form starts with it selected. */
   citySlug?: string;
+  initialDate?: string;
 };
 
 const DURATIONS = ["2h", "3h", "evening", "dinner", "24h", "weekend", "travel"] as const;
@@ -38,6 +40,14 @@ const DURATION_LABEL: Record<string, { ru: string; en: string; ar: string }> = {
   travel: { ru: "Поездка", en: "Travel", ar: "سفر" },
 };
 
+/** What to fix when the contact cannot reach the guest on the chosen channel. */
+const CONTACT_ERROR: Record<string, DictKey> = {
+  telegram: "form.err.contact.telegram",
+  whatsapp: "form.err.contact.phone",
+  phone: "form.err.contact.phone",
+  email: "form.err.contact.email",
+};
+
 const METHODS: { value: string; label?: string; key?: DictKey }[] = [
   { value: "telegram", label: "Telegram" },
   { value: "whatsapp", label: "WhatsApp" },
@@ -45,11 +55,12 @@ const METHODS: { value: string; label?: string; key?: DictKey }[] = [
   { value: "email", label: "Email" },
 ];
 
-export function InquiryForm({ profileId, profileName, initialDate, citySlug }: Props) {
+export function InquiryForm({ profileId, profileName, citySlug, initialDate }: Props) {
   const { t, locale } = useI18n();
   const [form, setForm] = useState({
     name: "",
-    city: "",
+    // A city slug (the select's value); its Russian name goes to the managers.
+    city: citySlug && getCity(citySlug) ? citySlug : "",
     date: initialDate ?? "",
     duration: "",
     language: "",
@@ -60,6 +71,8 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Synchronous guard: a double tap fires twice before `busy` re-renders.
+  const submitting = useRef(false);
   const [sendError, setSendError] = useState<DictKey | null>(null);
   // Honeypot: real visitors never see or fill this field.
   const [website, setWebsite] = useState("");
@@ -85,19 +98,16 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
   useEffect(() => {
     const known = contactPrefill(loadSavedContact(), getTelegramUser());
     setPrefilled({ name: known.name || "", contact: known.contact || "" });
-    const profileCity = CITIES.find((c) => c.slug === citySlug);
+    // The booked profile's city wins; it can arrive after mount (closed catalogue).
+    const profileCity = citySlug ? getCity(citySlug)?.slug : undefined;
     setForm((f) => ({
       ...f,
       name: f.name || known.name || "",
-      city:
-        f.city ||
-        (profileCity ? (locale === "ru" ? profileCity.ru : profileCity.en) : "") ||
-        known.city ||
-        "",
+      city: f.city || profileCity || known.city || "",
       contact: f.contact || known.contact || "",
       method: f.contact ? f.method : (known.method ?? f.method),
     }));
-  }, [citySlug, locale]);
+  }, [citySlug]);
   // Ask before closing only once the guest has typed something themselves —
   // not merely because their Telegram name and @username were pre-filled.
   useClosingConfirmation(
@@ -109,29 +119,33 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (submitting.current) return;
     const errs: Record<string, string> = {};
     if (form.name.trim().length < 2) errs.name = t("form.errName");
-    if (form.city.trim().length < 2) errs.city = t("form.err.city");
-    if (form.contact.trim().length < 3) errs.contact = t("form.err.contact");
+    const city = getCity(form.city);
+    if (!city) errs.city = t("form.err.city");
+    const contact = normalizeContact(form.method, form.contact);
+    if (!form.contact.trim()) errs.contact = t("form.err.contact");
+    else if (!contact) errs.contact = t(CONTACT_ERROR[form.method] ?? "form.err.contact");
     setErrors(errs);
     setSendError(null);
-    if (Object.keys(errs).length) {
+    if (Object.keys(errs).length || !city || !contact) {
       haptic.error();
       return;
     }
+    submitting.current = true;
     setBusy(true);
     const payload: InquiryPayload = {
       type: "inquiry",
       profileId: profileId ?? null,
       profileName: profileName ?? null,
       name: form.name.trim(),
-      city: form.city.trim(),
+      city: city.ru,
       date: form.date || undefined,
       duration: form.duration ? DURATION_LABEL[form.duration]?.ru : undefined,
       language: form.language || undefined,
       method: form.method,
-      contact: form.contact.trim(),
+      contact,
       notes: form.notes.trim() || undefined,
       locale,
     };
@@ -145,7 +159,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
         haptic.success();
         saveContact({
           name: payload.name,
-          city: payload.city,
+          city: city.slug,
           method: payload.method,
           contact: payload.contact,
         });
@@ -165,6 +179,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
         setSendError("form.err.send");
       }
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -178,7 +193,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
         className="py-14 md:py-20 border-y border-line text-center"
         role="status"
       >
-        <div className="w-14 h-14 mx-auto grid place-items-center rounded-full border border-ink/25 text-ink mb-7">
+        <div className="w-14 h-14 mx-auto grid place-items-center rounded-full border border-gold-line text-brand mb-7">
           <Check className="w-5 h-5" strokeWidth={1.25} aria-hidden="true" />
         </div>
         <h2 className="display-sm text-ink">{t("confirm.title")}</h2>
@@ -209,6 +224,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
             value={form.name}
             onChange={(e) => set("name", e.target.value)}
             autoComplete="given-name"
+            maxLength={120}
             aria-invalid={!!errors.name}
             aria-describedby={describedBy}
             className={inp(errors.name)}
@@ -228,7 +244,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
             >
               <option value="">—</option>
               {CITIES.map((c) => (
-                <option key={c.slug} value={locale === "ru" ? c.ru : c.en}>
+                <option key={c.slug} value={c.slug}>
                   {cityName(c.slug, locale)}
                 </option>
               ))}
@@ -328,6 +344,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
               onChange={(e) => set("contact", e.target.value)}
               placeholder={t("form.contactPh")}
               autoComplete="off"
+              maxLength={200}
               aria-invalid={!!errors.contact}
               aria-describedby={describedBy}
               className={inp(errors.contact)}
@@ -343,6 +360,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
               value={form.notes}
               onChange={(e) => set("notes", e.target.value)}
               rows={3}
+              maxLength={2000}
               placeholder={t("form.notesPh")}
               className={`${inp()} resize-none leading-relaxed`}
             />

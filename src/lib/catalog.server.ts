@@ -72,9 +72,31 @@ export const fetchCatalog = createServerFn({ method: "GET" }).handler(
       const trust = await listPublicTrust(profiles.map((p) => p.id));
       return profiles.map((p) => mapProfile(p, photos, uploadUrl, trust.get(p.id)));
     } catch (e) {
+      // A live site whose database hiccups must not start offering the demo
+      // profiles to real guests: show the honest empty state instead.
       console.error("fetchCatalog failed:", e);
-      return PLACEHOLDER_PROFILES;
+      return [];
     }
+  },
+);
+
+/**
+ * Published public profiles for sitemap.xml with their real last-change time
+ * (closed-catalogue profiles are excluded by listProfiles). Empty without a DB:
+ * demo placeholders are never listed.
+ */
+export const fetchSitemapProfiles = createServerFn({ method: "GET" }).handler(
+  async (): Promise<Array<{ id: string; citySlug: string; lastmod: string | null }>> => {
+    if (!dbAvailable()) return [];
+    const profiles = await listProfiles({ onlyPublished: true });
+    return profiles.map((p) => {
+      const t = p.updated_at ? new Date(p.updated_at) : null;
+      return {
+        id: p.id,
+        citySlug: p.city_slug,
+        lastmod: t && !Number.isNaN(t.getTime()) ? t.toISOString() : null,
+      };
+    });
   },
 );
 

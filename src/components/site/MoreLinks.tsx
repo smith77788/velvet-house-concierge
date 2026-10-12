@@ -1,6 +1,7 @@
 import { BRAND } from "@/lib/site";
 import { Link } from "@tanstack/react-router";
 import { Wordmark } from "./Wordmark";
+import { LanguageSwitcher } from "./LanguageSwitcher";
 import { JoinLink } from "./PartnerLinks";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
@@ -112,6 +113,9 @@ export function MoreLinks() {
           <p className="max-w-xl text-[12px] leading-relaxed text-ink-muted">
             {t("footer.disclaimer")}
           </p>
+          <div className="-ms-2 -my-3 shrink-0">
+            <LanguageSwitcher />
+          </div>
           <p className="text-[12px] text-ink-muted shrink-0">
             © {new Date().getFullYear()} {brand.name}. {t("footer.rights")}
           </p>
