@@ -579,9 +579,11 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
                     {fmtDateTime(item.created_at, locale)}
                   </time>
                 </div>
-                <div className="mt-1 text-ink">{item.label}</div>
-                {(item.detail || item.status) && (
-                  <div className="mt-1 text-[13px] text-ink-muted">
+                {item.label !== activityTitle(item.kind, item.status) && (
+                  <div className="mt-1 text-ink">{item.label}</div>
+                )}
+                {(item.detail || statusLabel(item.status)) && (
+                  <div className="mt-1 text-[13px] text-ink-2 leading-relaxed">
                     {[item.detail, statusLabel(item.status)].filter(Boolean).join(" · ")}
                   </div>
                 )}

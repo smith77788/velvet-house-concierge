@@ -2,6 +2,7 @@ import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tansta
 import {
   ArrowRight,
   ArrowUpRight,
+  ChevronDown,
   ConciergeBell,
   Lock,
   ShieldCheck,
@@ -358,6 +359,8 @@ function ProfileDetail() {
       : []),
   ];
 
+  // Key facts under the name: the city is already in the eyebrow above it.
+  const params = details.slice(1);
   const showStickyCta = tgClient === false;
   let n = 0;
   const num = () => String(++n).padStart(2, "0");
@@ -371,7 +374,9 @@ function ProfileDetail() {
 
   return (
     <>
-      <section className={`pt-2 md:pt-6 pb-16 md:pb-24 ${showStickyCta ? "max-lg:pb-32" : ""}`}>
+      <section
+        className={`pt-2 md:pt-6 pb-12 md:pb-24 ${showStickyCta && similar.length === 0 ? "max-lg:pb-32" : ""}`}
+      >
         <div className="container-page">
           {/* Breadcrumbs — also the web back-navigation outside Telegram */}
           <nav aria-label={t("profile.breadcrumbs")} className="mb-2 md:mb-6">
@@ -464,24 +469,33 @@ function ProfileDetail() {
                 </div>
               </div>
 
-              <Reveal className="mt-8">
-                <h2 className="flex items-center gap-3 meta text-ink-muted mb-2">
-                  <span className="text-ink">{num()}</span>
-                  <span aria-hidden="true">—</span>
-                  {t("profile.details")}
-                </h2>
-                <dl className="border-t border-line">
-                  {details.map((d) => (
-                    <div
-                      key={d.label}
-                      className="flex items-baseline justify-between gap-6 py-4 border-b border-line"
-                    >
-                      <dt className="text-[13px] text-ink-muted shrink-0">{d.label}</dt>
-                      <dd className="text-[0.9375rem] text-ink text-end">{d.value}</dd>
+              {/* Parameters first: a compact spec sheet, what a guest decides on. */}
+              {params.length > 0 && (
+                <dl
+                  aria-label={t("profile.details")}
+                  className="profile-params mt-7 animate-fade-up delay-1"
+                >
+                  {params.map((d) => (
+                    <div key={d.label}>
+                      <dt>{d.label}</dt>
+                      <dd>{d.value}</dd>
                     </div>
                   ))}
                 </dl>
-              </Reveal>
+              )}
+              {profile.interests.length > 0 && (
+                <ul className="mt-4 flex flex-wrap gap-1.5" aria-label={t("profile.interests")}>
+                  {profile.interests.map((l) => (
+                    <li
+                      key={l}
+                      {...ownerTextAttrs(l, locale)}
+                      className="chip pointer-events-none [--chip-h:2rem] text-[12px]"
+                    >
+                      {l}
+                    </li>
+                  ))}
+                </ul>
+              )}
 
               {showIntro && (
                 <p className="mt-8 serif italic font-light text-[1.5rem] md:text-[1.75rem] leading-[1.3] text-ink text-balance animate-fade-up delay-1">
@@ -502,7 +516,7 @@ function ProfileDetail() {
 
               {/* CTA hierarchy: rates in chat (primary, when a manager channel is
                   set) → request form → concierge */}
-              <div className="profile-actions mt-9 animate-fade-up delay-2">
+              <div className="profile-actions mt-8 animate-fade-up delay-2">
                 {/* In Telegram the native MainButton already asks for rates. */}
                 {canAskPrice && !tgClient && (
                   <button
@@ -571,56 +585,8 @@ function ProfileDetail() {
                 </ul>
               </div>
 
-              <Reveal className="mt-14">
-                <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
-                  <span className="text-ink">{num()}</span>
-                  <span aria-hidden="true">—</span>
-                  {t("cal.title")}
-                </h2>
-                <p className="text-[13px] leading-relaxed text-ink-muted mb-5">{t("cal.lede")}</p>
-                <AvailabilityCalendar
-                  busy={busy}
-                  mode="pick"
-                  selected={date}
-                  locale={locale}
-                  onDay={(d) => {
-                    haptic.select();
-                    setDate((cur) => (cur === d ? null : d));
-                  }}
-                  labels={{
-                    prev: t("cal.prev"),
-                    next: t("cal.next"),
-                    free: t("cal.free"),
-                    busy: t("cal.busy"),
-                  }}
-                />
-                <div className="mt-4 min-h-11 flex items-center justify-between gap-4 border-t border-line pt-3 text-[13px]">
-                  {date ? (
-                    <>
-                      <span className="text-ink-muted">
-                        {t("cal.chosen")}: <span className="text-ink">{dateLabel}</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setDate(null)}
-                        aria-label={t("cal.clear")}
-                        className="w-11 h-11 -me-3 grid place-items-center text-ink-muted hover:text-ink"
-                      >
-                        <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-                      </button>
-                    </>
-                  ) : firstFree ? (
-                    <span className="text-ink-muted">
-                      {t("cal.nextFree")}:{" "}
-                      <span className="text-ink">{formatDay(firstFree, locale, true)}</span>
-                    </span>
-                  ) : null}
-                </div>
-                <AvailabilityWatch profileId={profile.id} selectedDay={date} />
-              </Reveal>
-
               {showBio && (
-                <Reveal className="mt-14">
+                <Reveal className="mt-10">
                   <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
                     <span className="text-ink">{num()}</span>
                     <span aria-hidden="true">—</span>
@@ -638,29 +604,73 @@ function ProfileDetail() {
                 </Reveal>
               )}
 
-              {profile.interests.length > 0 && (
-                <Reveal className="mt-14">
-                  <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
-                    <span className="text-ink">{num()}</span>
-                    <span aria-hidden="true">—</span>
-                    {t("profile.interests")}
-                  </h2>
-                  <ul className="flex flex-wrap gap-2">
-                    {profile.interests.map((l) => (
-                      <li
-                        key={l}
-                        {...ownerTextAttrs(l, locale)}
-                        className="chip pointer-events-none"
-                      >
-                        {l}
-                      </li>
-                    ))}
-                  </ul>
-                </Reveal>
-              )}
+              {/* Dates fold away: one line with the next free day, the full
+                  calendar on demand. */}
+              <Reveal className="mt-10">
+                <details className="profile-dates group" open={!!date}>
+                  <summary className="flex items-center justify-between gap-4 py-4 border-y border-line cursor-pointer list-none">
+                    <span className="min-w-0">
+                      <span className="block meta text-ink-muted">{t("cal.title")}</span>
+                      <span className="mt-1 block text-[0.9375rem] text-ink truncate">
+                        {date
+                          ? dateLabel
+                          : firstFree
+                            ? `${t("cal.nextFree")}: ${formatDay(firstFree, locale, true)}`
+                            : t("cal.lede")}
+                      </span>
+                    </span>
+                    <ChevronDown
+                      className="w-5 h-5 shrink-0 text-ink-muted transition-transform duration-300 group-open:rotate-180"
+                      strokeWidth={1.25}
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <div className="pt-5">
+                    <AvailabilityCalendar
+                      busy={busy}
+                      mode="pick"
+                      selected={date}
+                      locale={locale}
+                      onDay={(d) => {
+                        haptic.select();
+                        setDate((cur) => (cur === d ? null : d));
+                      }}
+                      labels={{
+                        prev: t("cal.prev"),
+                        next: t("cal.next"),
+                        free: t("cal.free"),
+                        busy: t("cal.busy"),
+                      }}
+                    />
+                    <div className="mt-4 min-h-11 flex items-center justify-between gap-4 border-t border-line pt-3 text-[13px]">
+                      {date ? (
+                        <>
+                          <span className="text-ink-muted">
+                            {t("cal.chosen")}: <span className="text-ink">{dateLabel}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDate(null)}
+                            aria-label={t("cal.clear")}
+                            className="w-11 h-11 -me-3 grid place-items-center text-ink-muted hover:text-ink"
+                          >
+                            <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                          </button>
+                        </>
+                      ) : firstFree ? (
+                        <span className="text-ink-muted">
+                          {t("cal.nextFree")}:{" "}
+                          <span className="text-ink">{formatDay(firstFree, locale, true)}</span>
+                        </span>
+                      ) : null}
+                    </div>
+                    <AvailabilityWatch profileId={profile.id} selectedDay={date} />
+                  </div>
+                </details>
+              </Reveal>
 
               {city && (
-                <Reveal className="mt-14">
+                <Reveal className="mt-10">
                   <Link
                     to="/cities/$slug"
                     params={{ slug: city.slug }}
@@ -690,7 +700,7 @@ function ProfileDetail() {
 
       {similar.length > 0 && (
         <section
-          className={`pt-16 md:pt-24 border-t border-line ${showStickyCta ? "max-lg:pb-28" : ""}`}
+          className={`pt-12 md:pt-24 border-t border-line ${showStickyCta ? "max-lg:pb-28" : ""}`}
           aria-labelledby="similar-title"
         >
           <div className="container-page">

@@ -77,7 +77,7 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
           ) : (
             <PortraitPlaceholder name={profile.name} size="sm" />
           )}
-          {profile.top && <span className="mini-profile-top">TOP</span>}
+          {profile.top && <span className="mini-profile-top">{t("home.featured.eyebrow")}</span>}
         </div>
         <div className="mini-profile-copy">
           <div className="mini-profile-name-row">

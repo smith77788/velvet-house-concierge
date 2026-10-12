@@ -190,7 +190,7 @@ export function ProfileCard({
               sizes={imgSizes}
               width={600}
               height={800}
-              className="absolute inset-0 w-full h-full object-cover img-zoom group-hover:scale-[1.03]"
+              className="absolute inset-0 w-full h-full object-cover object-[50%_28%] img-zoom group-hover:scale-[1.03]"
             />
           ) : (
             <PortraitPlaceholder
