@@ -157,6 +157,9 @@ describe("signed closed-catalogue photo URLs", () => {
     expect(verifyUploadToken("a.webp", token, now)).toBe(true);
     expect(verifyUploadToken("b.webp", token, now)).toBe(false);
     expect(verifyUploadToken("a.webp", null, now)).toBe(false);
+    const expiry = Number(token!.split(".")[0]) * 1000;
+    expect(verifyUploadToken("a.webp", token, expiry - 1)).toBe(true);
+    expect(verifyUploadToken("a.webp", token, expiry)).toBe(false);
     expect(verifyUploadToken("a.webp", token, now + 3 * 3_600_000)).toBe(false);
     vi.unstubAllEnvs();
   });

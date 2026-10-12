@@ -1012,7 +1012,9 @@ export function verifyUploadToken(name: string, token: string | null, now = Date
   const m = /^(\d{1,12})\.([A-Za-z0-9_-]{32})$/.exec(token ?? "");
   if (!key || !m) return false;
   const exp = Number(m[1]);
-  if (exp * 1000 < now) return false;
+  // Expiry is exclusive: accepting the exact boundary creates a small but
+  // avoidable replay window for copied private-photo URLs.
+  if (exp * 1000 <= now) return false;
   const a = Buffer.from(sign(name, exp, key));
   const b = Buffer.from(m[2]);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
