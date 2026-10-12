@@ -25,7 +25,7 @@ import {
   requestManualClubPayment,
 } from "@/lib/club.server";
 import type { ManualPaymentMethod } from "@/server/club";
-import { useClosedCatalog } from "@/lib/useClosedCatalog";
+import { telegramUserCacheKey, useClosedCatalog } from "@/lib/useClosedCatalog";
 import { fetchBotUsername } from "@/lib/catalog.server";
 
 export const Route = createFileRoute("/premium")({
@@ -61,8 +61,18 @@ function PremiumPage() {
   const scope = mode === "all" ? ALL : city;
 
   const closed = useClosedCatalog();
+  const [sessionKey, setSessionKey] = useState(() => telegramUserCacheKey(getInitData()));
+  useEffect(() => {
+    let alive = true;
+    void waitForInitData(5000).then((initData) => {
+      if (alive) setSessionKey(telegramUserCacheKey(initData));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const { data, refetch } = useQuery({
-    queryKey: ["club-state"],
+    queryKey: ["club-state", sessionKey],
     queryFn: async () => getClubState({ data: { initData: await waitForInitData(5000) } }),
     staleTime: 30_000,
   });

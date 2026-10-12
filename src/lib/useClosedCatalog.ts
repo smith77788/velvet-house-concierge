@@ -1,8 +1,43 @@
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchClosedCatalog, type ClosedCatalog } from "./club.server";
 import { useCatalog } from "./useCatalog";
-import { waitForInitData } from "./telegram";
+import { getInitData, waitForInitData } from "./telegram";
 import type { ProfileRow } from "./profiles";
+
+/** A cache partition only; the server still verifies the raw initData. */
+export function telegramUserCacheKey(initData: string): string {
+  try {
+    const raw = new URLSearchParams(initData).get("user");
+    const user = raw ? (JSON.parse(raw) as { id?: unknown }) : null;
+    return Number.isSafeInteger(user?.id) && Number(user.id) > 0 ? `user:${user.id}` : "anonymous";
+  } catch {
+    return "anonymous";
+  }
+}
+
+function useTelegramSession(): { initData: string; cacheKey: string; ready: boolean } {
+  const initial = getInitData();
+  const [session, setSession] = useState(() => ({
+    initData: initial,
+    cacheKey: telegramUserCacheKey(initial),
+    ready: !!initial,
+  }));
+
+  useEffect(() => {
+    if (session.ready) return;
+    let alive = true;
+    void waitForInitData(5000).then((initData) => {
+      if (!alive) return;
+      setSession({ initData, cacheKey: telegramUserCacheKey(initData), ready: true });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [session.ready]);
+
+  return session;
+}
 
 /** The closed catalogue for the signed-in Telegram user (empty without access). */
 export function useClosedCatalog(): {
@@ -10,12 +45,13 @@ export function useClosedCatalog(): {
   isLoading: boolean;
   refetch: () => Promise<unknown>;
 } {
+  const session = useTelegramSession();
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ["closed-catalog"],
-    queryFn: async () => fetchClosedCatalog({ data: { initData: await waitForInitData(5000) } }),
-    staleTime: 5 * 60_000,
+    queryKey: ["closed-catalog", session.cacheKey],
+    queryFn: async () => fetchClosedCatalog({ data: { initData: session.initData } }),
+    staleTime: 60_000,
     // Never rendered on the server: closed profiles must not end up in SSR HTML.
-    enabled: typeof window !== "undefined",
+    enabled: typeof window !== "undefined" && session.ready,
   });
   return { data, isLoading, refetch };
 }
