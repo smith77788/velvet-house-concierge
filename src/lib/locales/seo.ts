@@ -58,9 +58,9 @@ export const SEO_COPY = {
   privileges: {
     title: { ru: "Привилегии гостей", en: "Guest privileges", ar: "امتيازات الضيوف" },
     description: {
-      ru: "Статусы Silver, Gold и Black для постоянных гостей RASPUTIN: приоритет, личный менеджер и особые условия. Статус растёт с каждым запросом и рекомендацией.",
-      en: "Silver, Gold and Black statuses for RASPUTIN's regular guests: priority, a dedicated manager and special terms. Your status grows with every request and recommendation.",
-      ar: "مستويات Silver وGold وBlack لضيوف RASPUTIN الدائمين: أولوية ومدير مخصص وشروط خاصة. يرتفع مستواك مع كل طلب وتوصية.",
+      ru: "Статусы Silver, Gold и Black для постоянных гостей Trump Curves: приоритет, личный менеджер и особые условия. Статус растёт с каждым запросом и рекомендацией.",
+      en: "Silver, Gold and Black statuses for Trump Curves' regular guests: priority, a dedicated manager and special terms. Your status grows with every request and recommendation.",
+      ar: "مستويات Silver وGold وBlack لضيوف Trump Curves الدائمين: أولوية ومدير مخصص وشروط خاصة. يرتفع مستواك مع كل طلب وتوصية.",
     },
   },
   about: {

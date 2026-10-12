@@ -34,6 +34,8 @@ const TABLES = [
   "events",
   "lead_status_log",
   "lead_reminders",
+  "reviews",
+  "loyalty_members",
 ];
 
 describe.skipIf(!url)("schema and restore on Postgres", () => {

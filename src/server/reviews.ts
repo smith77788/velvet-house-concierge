@@ -38,7 +38,7 @@ const MAX_TEXT = 800;
 
 let _ready: Promise<void> | null = null;
 
-function ensureReviews(): Promise<void> {
+export function ensureReviewSchema(): Promise<void> {
   if (!_ready) {
     _ready = (async () => {
       await ensureSchema();
@@ -202,7 +202,7 @@ export async function notifyModerators(r: DBReview): Promise<void> {
 export async function requestReview(lead: DBLead): Promise<boolean> {
   if (!lead.tg_user_id || !dbAvailable() || !process.env.BOT_TOKEN?.trim()) return false;
   try {
-    await ensureReviews();
+    await ensureReviewSchema();
     const s = sql();
     // Claim the invitation atomically so two admins closing at once send one.
     const claimed = await s`
@@ -223,20 +223,20 @@ export async function requestReview(lead: DBLead): Promise<boolean> {
 }
 
 export async function getReviewByLead(leadId: string): Promise<DBReview | null> {
-  await ensureReviews();
+  await ensureReviewSchema();
   const [row] = await sql()<DBReview[]>`SELECT * FROM reviews WHERE lead_id = ${leadId} LIMIT 1`;
   return row ?? null;
 }
 
 export async function getReviewById(id: string): Promise<DBReview | null> {
-  await ensureReviews();
+  await ensureReviewSchema();
   const [row] = await sql()<DBReview[]>`SELECT * FROM reviews WHERE id = ${id} LIMIT 1`;
   return row ?? null;
 }
 
 /** Create or update the rating of a request's review (back to moderation). */
 export async function saveRating(lead: DBLead, rating: number, author: string): Promise<DBReview> {
-  await ensureReviews();
+  await ensureReviewSchema();
   const [row] = await sql()<DBReview[]>`
     INSERT INTO reviews ${sql()({
       lead_id: lead.id,
@@ -254,7 +254,7 @@ export async function saveRating(lead: DBLead, rating: number, author: string): 
 }
 
 export async function setPromptMessage(id: string, messageId: number): Promise<void> {
-  await ensureReviews();
+  await ensureReviewSchema();
   await sql()`UPDATE reviews SET prompt_message_id = ${messageId} WHERE id = ${id}`;
 }
 
@@ -263,7 +263,7 @@ export async function findByPrompt(
   tgUserId: number,
   promptMessageId: number,
 ): Promise<DBReview | null> {
-  await ensureReviews();
+  await ensureReviewSchema();
   const [row] = await sql()<DBReview[]>`
     SELECT * FROM reviews
     WHERE tg_user_id = ${tgUserId} AND prompt_message_id = ${promptMessageId}
@@ -272,7 +272,7 @@ export async function findByPrompt(
 }
 
 export async function saveReviewText(id: string, text: string): Promise<DBReview | null> {
-  await ensureReviews();
+  await ensureReviewSchema();
   const [row] = await sql()<DBReview[]>`
     UPDATE reviews SET text = ${cleanReviewText(text)}, status = 'pending'
     WHERE id = ${id} RETURNING *`;
@@ -280,17 +280,17 @@ export async function saveReviewText(id: string, text: string): Promise<DBReview
 }
 
 export async function setReviewStatus(id: string, status: ReviewStatus): Promise<void> {
-  await ensureReviews();
+  await ensureReviewSchema();
   await sql()`UPDATE reviews SET status = ${status} WHERE id = ${id}`;
 }
 
 export async function deleteReview(id: string): Promise<void> {
-  await ensureReviews();
+  await ensureReviewSchema();
   await sql()`DELETE FROM reviews WHERE id = ${id}`;
 }
 
 export async function listReviews(status?: ReviewStatus, limit = 100): Promise<DBReview[]> {
-  await ensureReviews();
+  await ensureReviewSchema();
   const s = sql();
   return status
     ? await s<DBReview[]>`
@@ -313,7 +313,7 @@ export function toPublic(r: DBReview): PublicReview {
 /** Approved reviews, newest first: of one profile, or of the whole agency. */
 export async function listApproved(profileId?: string, limit = 30): Promise<PublicReview[]> {
   if (!dbAvailable()) return [];
-  await ensureReviews();
+  await ensureReviewSchema();
   const s = sql();
   const rows = profileId
     ? await s<DBReview[]>`

@@ -69,7 +69,7 @@ export async function loyaltyLadder(locale = "ru") {
 
 let _ready: Promise<void> | null = null;
 
-function ensureLoyalty(): Promise<void> {
+export function ensureLoyaltySchema(): Promise<void> {
   if (!_ready) {
     _ready = (async () => {
       await ensureSchema();
@@ -101,7 +101,7 @@ const toMember = (r: LoyaltyMember): LoyaltyMember => ({
 });
 
 export async function getMember(tgUserId: number): Promise<LoyaltyMember | null> {
-  await ensureLoyalty();
+  await ensureLoyaltySchema();
   const [row] = await sql()<LoyaltyMember[]>`
     SELECT * FROM loyalty_members WHERE tg_user_id = ${tgUserId} LIMIT 1`;
   return row ? toMember(row) : null;
@@ -109,7 +109,7 @@ export async function getMember(tgUserId: number): Promise<LoyaltyMember | null>
 
 /** The guest's membership, created on first use (with a fresh link code). */
 export async function ensureMember(tgUserId: number, referredBy: number | null = null) {
-  await ensureLoyalty();
+  await ensureLoyaltySchema();
   const s = sql();
   for (let attempt = 0; attempt < 3; attempt++) {
     const [row] = await s<LoyaltyMember[]>`
@@ -136,7 +136,7 @@ export type ReferralOutcome = "linked" | "own_link" | "not_new" | "unknown_code"
  * membership and no request yet) is linked, and never to their own link.
  */
 export async function acceptReferral(tgUserId: number, code: string): Promise<ReferralOutcome> {
-  await ensureLoyalty();
+  await ensureLoyaltySchema();
   const s = sql();
   const [owner] = await s<LoyaltyMember[]>`
     SELECT * FROM loyalty_members WHERE ref_code = ${code} LIMIT 1`;
@@ -163,7 +163,7 @@ export async function acceptReferral(tgUserId: number, code: string): Promise<Re
  */
 export async function countFulfilled(lead: DBLead): Promise<{ referrer: number | null }> {
   if (!lead.tg_user_id || !dbAvailable()) return { referrer: null };
-  await ensureLoyalty();
+  await ensureLoyaltySchema();
   const s = sql();
   const claimed = await s`
     UPDATE leads SET loyalty_counted_at = now()
