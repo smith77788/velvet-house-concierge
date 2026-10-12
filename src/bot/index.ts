@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
+import { registerVerify } from "./verify";
 import { manualOrderStartText, registerClub, registerClubReceipts, sendClubOffer } from "./club";
 import { registerReviews } from "./reviews";
 import { handleStaffStart, registerStaff } from "./staff";
@@ -129,6 +130,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
       "/join — разместить анкету (модели и агентства)",
       "/profile — мои заявки и настройки",
       "/paysupport — помощь с оплатой",
+      "/check — проверить, что аккаунт, сайт или реквизиты действительно наши",
       "",
       "Для повторного открытия приложения отправьте /start.",
     ].join("\n");
@@ -145,6 +147,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
     "/join — submit a profile (models and agencies)",
     "/profile — my requests and settings",
     "/paysupport — payment support",
+    "/check — verify that an account, site or payment details are really ours",
     "",
     "Send /start to open the app again.",
   ].join("\n");
@@ -487,6 +490,9 @@ export function startBot(): void {
     await sendAdminMenu(ctx, menuOptions);
   });
 
+  // "Is this really Trump Curves?": /check @username, phone, site, card or wallet.
+  registerVerify(bot);
+
   bot.command("status", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) {
       await ctx.reply(nonAdminHint(localeOf(ctx)));
@@ -753,6 +759,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       { command: "join", description: "Разместить анкету (модели и агентства)" },
       { command: "my", description: "Мои анкеты" },
       { command: "paysupport", description: "Поддержка по оплате" },
+      { command: "check", description: "Проверить, что это действительно мы" },
       { command: "profile", description: "Мой профиль" },
       { command: "forget", description: "Удалить мои данные" },
     ]);

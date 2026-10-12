@@ -5,6 +5,7 @@ import { m } from "framer-motion";
 import { Check, ChevronDown, Clock3, ShieldCheck } from "lucide-react";
 import { CITIES, LANGUAGES, cityName, getCity, languageLabel } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
+import { useReplyPromise } from "@/lib/useReplyPromise";
 import type { DictKey } from "@/lib/locales/ru";
 import {
   sendInquiry,
@@ -19,6 +20,7 @@ import { contactPrefill, loadSavedContact, saveContact } from "@/lib/inquiry-pre
 import { normalizeContact } from "@/lib/contact";
 import { submitInquiry } from "@/lib/inquiry.server";
 import { EASE } from "./Reveal";
+import { VerifyShield } from "./VerifyShield";
 import { profileBusyDays } from "@/lib/calendar.server";
 import { todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
@@ -57,8 +59,34 @@ const METHODS: { value: string; label?: string; key?: DictKey }[] = [
   { value: "email", label: "Email" },
 ];
 
+/** After a request: what the concierge does next (with or without a chosen profile). */
+const NEXT_STEPS: Record<string, (withProfile: boolean) => string[]> = {
+  ru: (p) => [
+    p
+      ? "Менеджер лично уточнит, свободна ли модель на вашу дату."
+      : "Менеджер лично подберёт варианты под ваш город и дату.",
+    "Напишет вам в выбранный канал и назовёт условия и стоимость.",
+    "Встреча назначается только после вашего подтверждения. До этого вы ничего не должны.",
+  ],
+  en: (p) => [
+    p
+      ? "A manager personally confirms the model is free on your date."
+      : "A manager personally selects options for your city and date.",
+    "They write to you on the channel you chose with the terms and price.",
+    "Nothing is booked until you confirm. Until then you owe nothing.",
+  ],
+  ar: (p) => [
+    p
+      ? "يتأكد المدير شخصياً من أن العارضة متاحة في موعدك."
+      : "يختار المدير شخصياً خيارات تناسب مدينتك وموعدك.",
+    "يكتب إليك عبر القناة التي اخترتها ويخبرك بالشروط والسعر.",
+    "لا يُحجز أي موعد إلا بعد تأكيدك. وحتى ذلك الحين لا تدين بشيء.",
+  ],
+};
+
 export function InquiryForm({ profileId, profileName, citySlug, initialDate }: Props) {
   const { t, locale } = useI18n();
+  const replyPromise = useReplyPromise();
   const [form, setForm] = useState({
     name: "",
     // A city slug (the select's value); its Russian name goes to the managers.
@@ -208,6 +236,27 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
         <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
           {t("confirm.lede")}
         </p>
+        {/* What happens next: the cautious guest's three questions answered
+            before they ask — who checks, when they hear back, what they owe. */}
+        <ol className="mt-6 max-w-sm mx-auto space-y-3 text-start">
+          {(NEXT_STEPS[locale] ?? NEXT_STEPS.en)(!!profileName).map((step, i) => (
+            <li key={step} className="flex gap-3 text-[0.875rem] leading-relaxed text-ink-2">
+              <span className="meta text-ink-muted tabular-nums pt-[2px]">
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <span>{step}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-4 max-w-sm mx-auto flex items-center gap-2 text-start text-[12.5px] text-ink-2">
+          <Clock3
+            className="w-3.5 h-3.5 shrink-0 text-ink-muted"
+            strokeWidth={1.4}
+            aria-hidden="true"
+          />
+          {replyPromise}
+        </p>
+        <VerifyShield className="mt-2 max-w-sm mx-auto text-start" />
         {/* Not a dead end: the guest keeps browsing while the concierge replies. */}
         <div className="mt-8 flex flex-wrap justify-center gap-3">
           <Link to="/profiles" className="btn-primary">
@@ -231,7 +280,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
       <div className="inq-panel-head sm:col-span-2">
         <span className="inq-panel-badge">
           <Clock3 aria-hidden="true" />
-          {t("app.event.response")}
+          {replyPromise}
         </span>
       </div>
       <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">

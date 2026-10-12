@@ -17,6 +17,7 @@ import { useCatalog } from "@/lib/useCatalog";
 import { filterProfiles, type ProfileRow } from "@/lib/profiles";
 import { CITIES, cityName, countryName } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
+import { useReplyPromise } from "@/lib/useReplyPromise";
 import { getTelegramUser, haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
@@ -97,6 +98,7 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
 
 function HomePage() {
   const { t, locale, brand } = useI18n();
+  const replyPromise = useReplyPromise();
   const { profiles, isLoading, isError, refetch } = useCatalog();
   const favorites = useFavorites();
   const member = useMemberProfile();
@@ -316,7 +318,7 @@ function HomePage() {
           <strong>{t("app.event.title")}</strong>
           <div>
             <Clock3 aria-hidden="true" />
-            {t("app.event.response")}
+            {replyPromise}
           </div>
         </div>
         <Link to="/contact" onClick={() => haptic.tap()} aria-label={t("cta.inquiry")}>
