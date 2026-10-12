@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 // Minimal typing of the Telegram WebApp API surface we use.
 // Full API: https://core.telegram.org/bots/webapps
@@ -45,6 +45,8 @@ export type TelegramWebApp = {
   colorScheme: "light" | "dark";
   themeParams: ThemeParams;
   isExpanded: boolean;
+  /** Bot API 8.0+: the Mini App covers the whole screen. */
+  isFullscreen?: boolean;
   viewportHeight: number;
   viewportStableHeight: number;
   headerColor: string;
@@ -215,6 +217,26 @@ export function applyBrandChrome() {
   }
 }
 
+let fullscreenSync: (() => void) | null = null;
+
+/**
+ * Mark <html data-tg-fullscreen> while the Mini App runs fullscreen (launched
+ * so from BotFather or a ?mode=fullscreen link): styles.css then reserves room
+ * for Telegram's overlaid controls from the SDK's --tg-*-safe-area-inset-*
+ * variables. Registered once; the attribute follows fullscreenChanged.
+ */
+function trackFullscreen(w: TelegramWebApp) {
+  if (fullscreenSync) return;
+  fullscreenSync = () =>
+    document.documentElement.toggleAttribute("data-tg-fullscreen", w.isFullscreen === true);
+  fullscreenSync();
+  try {
+    w.onEvent("fullscreenChanged", fullscreenSync);
+  } catch {
+    /* older clients never go fullscreen */
+  }
+}
+
 /** Initialise the WebApp: expand, brand colors. */
 export function initTelegram() {
   const w = tg();
@@ -226,6 +248,7 @@ export function initTelegram() {
     /* ignore */
   }
   applyBrandChrome();
+  trackFullscreen(w);
 }
 
 /**
@@ -272,6 +295,29 @@ export const haptic = {
   },
 };
 
+// A full-screen overlay (the 18+ gate) hides the native MainButton: it lives
+// outside the DOM, so `inert` on the page cannot stop it, and a first-time
+// guest opening a shared profile must not send a request past the gate.
+let mainButtonBlocked = false;
+const mainButtonBlockListeners = new Set<() => void>();
+
+export function setMainButtonBlocked(blocked: boolean) {
+  if (blocked === mainButtonBlocked) return;
+  mainButtonBlocked = blocked;
+  for (const listener of mainButtonBlockListeners) listener();
+}
+
+function useMainButtonBlocked(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      mainButtonBlockListeners.add(listener);
+      return () => mainButtonBlockListeners.delete(listener);
+    },
+    () => mainButtonBlocked,
+    () => false,
+  );
+}
+
 /**
  * Drive the native Telegram MainButton. Renders nothing; controls the button
  * for the lifetime of the calling component.
@@ -281,7 +327,9 @@ export function useMainButton(
   onClick: () => void,
   opts: { visible?: boolean; active?: boolean; progress?: boolean } = {},
 ) {
-  const { visible = true, active = true, progress = false } = opts;
+  const { active = true, progress = false } = opts;
+  const blocked = useMainButtonBlocked();
+  const visible = (opts.visible ?? true) && !blocked;
   const cbRef = useRef(onClick);
   cbRef.current = onClick;
 
