@@ -11,6 +11,7 @@
   "viewports": [
     { "name": "mobile-360", "width": 360, "height": 800, "mobile": true },
     { "name": "mobile-390", "width": 390, "height": 844, "mobile": true },
+    { "name": "mobile-412", "width": 412, "height": 915, "mobile": true },
     { "name": "tablet-768", "width": 768, "height": 1024, "mobile": false },
     { "name": "desktop-1440", "width": 1440, "height": 900, "mobile": false }
   ],

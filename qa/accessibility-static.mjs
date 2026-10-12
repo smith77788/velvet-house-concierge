@@ -34,6 +34,26 @@ check(source.calendar.includes("w-11 h-11"), "calendar navigation controls must 
 check(source.catalogue.includes('aria-live="polite"') && source.catalogue.includes('aria-atomic="true"'), "catalogue updates must expose an atomic live region");
 check(source.profile.includes("cta-safe"), "profile sticky CTA must use the safe-area hook");
 
+const token = (name) => source.styles.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))?.[1];
+const luminance = (hex) => {
+  const channels = [0, 2, 4].map((offset) => Number.parseInt(hex.slice(offset + 1, offset + 3), 16) / 255);
+  const linear = channels.map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+};
+const contrast = (foreground, background) => {
+  const light = Math.max(luminance(foreground), luminance(background));
+  const dark = Math.min(luminance(foreground), luminance(background));
+  return (light + 0.05) / (dark + 0.05);
+};
+const paper = token("paper");
+const ink = token("ink");
+const brand = token("brand");
+check(Boolean(paper && ink && brand), "contrast tokens --paper, --ink and --brand must be six-digit hex colors");
+if (paper && ink && brand) {
+  check(contrast(ink, paper) >= 4.5, `--ink/--paper contrast is below AA: ${contrast(ink, paper).toFixed(2)}:1`);
+  check(contrast(brand, paper) >= 4.5, `--brand/--paper contrast is below AA: ${contrast(brand, paper).toFixed(2)}:1`);
+}
+
 const positiveTabIndexes = Object.entries(source).flatMap(([file, text]) =>
   [...text.matchAll(/tabIndex\s*=\s*\{?(\d+)\}?/g)].map((match) => `${file}: ${match[1]}`),
 );
