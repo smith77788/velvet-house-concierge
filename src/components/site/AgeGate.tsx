@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Wordmark } from "./Wordmark";
 import { m, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Link, useRouterState } from "@tanstack/react-router";
@@ -37,6 +37,7 @@ export function AgeGate() {
   const onLegal = useRouterState({ select: (s) => s.location.pathname === "/legal" });
   const show = pending && !onLegal;
   const [cookie, setCookie] = useState(false);
+  const gateRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -45,13 +46,23 @@ export function AgeGate() {
     if (ageOk && !read(COOKIE_KEY)) setCookie(true);
   }, []);
 
-  // Lock page scroll behind the gate.
+  // Lock page scroll behind the gate, and make the page behind it inert so
+  // Tab and screen readers stay inside the modal (aria-modal alone does not
+  // stop keyboard focus from reaching the top bar and links underneath).
   useEffect(() => {
     if (!show) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const gate = gateRef.current;
+    const behind = gate?.parentElement
+      ? Array.from(gate.parentElement.children).filter(
+          (el): el is HTMLElement => el !== gate && el instanceof HTMLElement && !el.inert,
+        )
+      : [];
+    for (const el of behind) el.inert = true;
     return () => {
       document.body.style.overflow = prev;
+      for (const el of behind) el.inert = false;
     };
   }, [show]);
 
@@ -82,6 +93,7 @@ export function AgeGate() {
         {show && (
           <m.div
             key="age"
+            ref={gateRef}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
