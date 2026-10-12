@@ -216,7 +216,8 @@ const LANGUAGE_ONLY_RE =
 const LANGUAGE_HINT_RE =
   /язык|languages?|spoken|speak|говорю|владею|لغة|لغات|يتحدث|تتحدث|أتحدث|اتحدث|أتكلم|اتكلم/i;
 
-const FALSE_RE = /^(нет|no|false|0|не(?!\p{L})|без(?!\p{L})|невозможн)/iu;
+const FALSE_RE =
+  /^(нет|no|false|0|не(?!\p{L})|без(?!\p{L})|невозможн|لا|كلا|غير\s+(?:متاح|متاحة|متوفر|متوفرة|ممكن|ممكنة)|ممنوع)/iu;
 const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возможен|available|open|vip|top)$/i;
 
 export function resolveCity(raw: string): string {
@@ -228,8 +229,13 @@ export function resolveCity(raw: string): string {
 
 function resolveAvailability(raw: string): Availability {
   const v = raw.trim().toLowerCase();
-  if (/огранич|запис|предзаказ|limited|appointment|part/.test(v)) return "limited";
-  if (/занят|busy|unavail|нет/.test(v)) return "unavailable";
+  if (/огранич|запис|предзаказ|limited|appointment|part|محدود|بحجز|موعد/.test(v)) return "limited";
+  if (
+    /занят|busy|unavail|нет|لا\s*يمكن|غير\s*(?:متاح|متاحة|متوفر|متوفرة|ممكن|ممكنة)|مشغول|مشغولة/.test(
+      v,
+    )
+  )
+    return "unavailable";
   return "available";
 }
 
@@ -514,8 +520,8 @@ export function parseProfileCaption(caption: string): ParsedProfile {
       fields.languages ||= languageValue(rest);
       continue;
     }
-    if (/выезд|поездк|путешеств|travel/i.test(rest) && isShort) {
-      fields.travel ||= /нет|не\s|без|no\b/i.test(rest) ? "нет" : "да";
+    if (/выезд|поездк|путешеств|travel|سفر|السفر|خروج/iu.test(rest) && isShort) {
+      fields.travel ||= /нет|не\s|без|no\b|لا|كلا|غير\s+(?:متاح|ممكن)/iu.test(rest) ? "нет" : "да";
       continue;
     }
     if (citySlug && isShort) continue; // a "📍 Москва, центр" line

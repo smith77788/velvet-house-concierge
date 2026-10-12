@@ -203,6 +203,15 @@ describe("parseProfileCaption", () => {
     expect(parse("Alina, 24\nدبي\nالإنجليزية").profile.languages).toEqual(["Английский"]);
   });
 
+  test("normalizes Arabic negative travel and availability values", () => {
+    const { profile, errors } = parse(
+      ["الاسم: Alina", "العمر: ٢٤", "المدينة: دبي", "السفر: لا", "الحالة: غير متاحة"].join("\n"),
+    );
+    expect(errors).toEqual([]);
+    expect(profile.travelAvailable).toBe(false);
+    expect(profile.availability).toBe("unavailable");
+  });
+
   test.each([
     ["175 см / 90-60-90", 175],
     ["1,75 м · 90×60×90", 175],
