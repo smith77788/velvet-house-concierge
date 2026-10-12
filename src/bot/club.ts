@@ -44,6 +44,8 @@ import {
   type ManualPaymentMethod,
   takeDueReminders,
   takeUnpaidOrders,
+  takeAbandonedCheckouts,
+  noteCheckout,
   type Reminder,
 } from "@/server/club";
 import { CITIES } from "@/lib/cities";
@@ -280,6 +282,20 @@ async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<v
   });
 }
 
+function abandonedText(scope: string): string {
+  return (
+    `Оплата доступа к закрытому каталогу (${esc(scopeLabel(scope))}) не завершилась.\n` +
+    "Если звёзд не хватило или что-то пошло не так, можно оплатить другим способом " +
+    "или получить доступ через менеджера. Анкеты откроются сразу после оплаты."
+  );
+}
+
+function abandonedKeyboard(planId: string, scope: string): InlineKeyboard {
+  const kb = new InlineKeyboard().text("⭐ Оплатить звёздами", `club:buy:${planId}:${scope}`).row();
+  if (cryptoPayEnabled()) kb.text(CRYPTO_BUTTON, `club:cry:${scope}`).row();
+  return kb.text("🔑 Через менеджера", `club:ask:${scope}`);
+}
+
 let reminderTimer: ReturnType<typeof setInterval> | null = null;
 
 /** Hourly sweep: "ends soon" three days ahead and "ended" once, with renew buttons. */
@@ -311,6 +327,13 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
             "бот",
           );
         }
+      }
+      // An invoice opened and left unpaid: once, offer the other ways to pay.
+      for (const c of await takeAbandonedCheckouts()) {
+        await sendToGuest(api, c.userId, abandonedText(c.scope), {
+          parse_mode: "HTML",
+          reply_markup: abandonedKeyboard(c.plan.id, c.scope),
+        }).catch((e) => console.warn("[club] checkout nudge not delivered:", (e as Error).message));
       }
     } catch (e) {
       console.error("[club] reminder sweep failed:", e);
@@ -686,6 +709,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     await ctx.answerCallbackQuery();
     const stars = priceFor(await clubPrices(), plan, scope);
     const title = invoiceTitle(plan, scope);
+    await noteCheckout(ctx.from.id, plan, scope);
     await ctx.replyWithInvoice(
       title,
       CLUB_DESCRIPTION,

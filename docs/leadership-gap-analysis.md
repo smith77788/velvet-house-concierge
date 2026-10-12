@@ -134,3 +134,15 @@ customers.
   when it is under an hour, and a neutral promise otherwise.
 - The request confirmation explains the next three steps (personal availability check, terms and
   price in the chosen channel, nothing booked or owed before the guest confirms).
+
+## Changes delivered in the price and repeat-order pass
+
+- Price guide: the agency can set "from <amount> <currency> for <hour | 2 hours | evening | 24 hours>"
+  per profile in the admin form (companion's time only, never imported from questionnaires).
+  It shows on the profile next to the request buttons and on catalogue cards; without it the
+  profile still says "on request". The catalogue offers "lowest guide price first" once any guide
+  is set.
+- My profile: every completed request has "Book again" (same profile, contact pre-filled).
+- Bot: two weeks after a completed request, one discreet "book again" invitation with a Mini App
+  button, only for guests who keep status messages on, at most once a month, never to a guest who
+  already wrote again, during guest hours only. Covered by a real-database test.

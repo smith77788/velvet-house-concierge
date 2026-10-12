@@ -10,6 +10,7 @@ import { Reveal } from "./Reveal";
 import { FavoriteButton } from "./ProfileActions";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { profileCitySlugs } from "@/lib/profile-locations";
+import { priceGuideShort } from "@/lib/price-guide";
 
 /* -------------------------------------------------------------------------- */
 /* Placeholder imagery                                                         */
@@ -19,10 +20,10 @@ import { profileCitySlugs } from "@/lib/profile-locations";
 // without photos still has rhythm (and SSR/CSR agree). Real portraits replace
 // these 1:1 — the frame ratio never changes, so there is no layout shift.
 const TONES = [
-  ["#3a1220", "#16070c"], // crimson
-  ["#2e1030", "#120610"], // plum
-  ["#341018", "#14060a"], // garnet
-  ["#2a0f22", "#10060d"], // aubergine
+  ["#211c16", "#0b0a08"], // umber
+  ["#1a1917", "#090908"], // smoke
+  ["#241e17", "#0c0a08"], // bronze
+  ["#181614", "#080707"], // sable
 ] as const;
 
 const toneFor = (seed: string) => {
@@ -56,9 +57,9 @@ export function PortraitPlaceholder({
         : "text-[5.5rem] md:text-[7rem]";
   return (
     <div
-      className={`absolute inset-0 grain flex items-center justify-center ${size === "sm" ? "" : "frame-inset"}`}
+      className={`portrait-placeholder absolute inset-0 grain flex items-center justify-center ${size === "sm" ? "" : "frame-inset"}`}
       style={{
-        backgroundImage: `radial-gradient(90% 55% at 50% 42%, rgb(209 166 94 / 0.10), transparent 70%), radial-gradient(120% 70% at 50% 18%, rgb(243 230 220 / 0.06), transparent 60%), linear-gradient(172deg, ${a} 0%, ${b} 100%)`,
+        backgroundImage: `radial-gradient(90% 55% at 50% 42%, rgb(196 165 107 / 0.10), transparent 70%), radial-gradient(120% 70% at 50% 18%, rgb(238 233 225 / 0.06), transparent 60%), linear-gradient(172deg, ${a} 0%, ${b} 100%)`,
       }}
       aria-hidden={caption ? undefined : true}
     >
@@ -69,8 +70,8 @@ export function PortraitPlaceholder({
         {initial}
       </span>
       {caption && (
-        <span className="absolute bottom-6 inset-x-6 flex items-center gap-3 meta text-brand-2/70">
-          <span className="h-px w-6 bg-brand/40" aria-hidden="true" />
+        <span className="placeholder-caption absolute bottom-6 inset-x-6 flex items-center gap-3 meta text-brand-2/70 whitespace-nowrap">
+          <span className="h-px w-6 shrink-0 bg-brand/40" aria-hidden="true" />
           {caption}
         </span>
       )}
@@ -241,6 +242,11 @@ export function ProfileCard({
           )}
           <p className="mt-1.5 text-[12px] text-ink-2 flex flex-wrap items-center gap-x-3 gap-y-1">
             <AvailabilityMark value={profile.availability} />
+            {profile.priceGuide && (
+              <span className="text-ink tabular-nums [unicode-bidi:isolate]">
+                {priceGuideShort(profile.priceGuide, locale)}
+              </span>
+            )}
             {profile.travelAvailable && (
               <span className="text-ink-muted">{t("common.travels")}</span>
             )}

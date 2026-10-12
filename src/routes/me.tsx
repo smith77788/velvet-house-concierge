@@ -37,6 +37,12 @@ import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 // App identity comes from Telegram automatically; on the website the client
 // signs in with the Telegram Login Widget.
 
+const REPEAT_LABEL: Record<string, string> = {
+  ru: "Повторить",
+  en: "Book again",
+  ar: "احجز مجدداً",
+};
+
 export const Route = createFileRoute("/me")({
   head: ({ match }) => ({
     meta: [
@@ -606,11 +612,33 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
                     {[fmt(l.created_at, locale), l.date, l.duration].filter(Boolean).join(" · ")}
                   </div>
                 </div>
-                <span
-                  className={`shrink-0 text-[12px] uppercase tracking-[0.12em] ${l.status === "closed" ? "text-ink-muted" : "text-ink"}`}
-                >
-                  {T.status[l.status] ?? l.status}
-                </span>
+                <div className="shrink-0 flex flex-col items-end gap-1.5">
+                  <span
+                    className={`text-[12px] uppercase tracking-[0.12em] ${l.status === "closed" ? "text-ink-muted" : "text-ink"}`}
+                  >
+                    {T.status[l.status] ?? l.status}
+                  </span>
+                  {/* One tap to book again: same model, contact details pre-filled. */}
+                  {l.status === "closed" &&
+                    (l.profile_id ? (
+                      <Link
+                        to="/book/$profileId"
+                        params={{ profileId: l.profile_id }}
+                        onClick={() => haptic.tap()}
+                        className="link-line text-[13px] text-ink"
+                      >
+                        {REPEAT_LABEL[locale] ?? REPEAT_LABEL.en}
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/contact"
+                        onClick={() => haptic.tap()}
+                        className="link-line text-[13px] text-ink"
+                      >
+                        {REPEAT_LABEL[locale] ?? REPEAT_LABEL.en}
+                      </Link>
+                    ))}
+                </div>
               </li>
             ))}
           </ul>

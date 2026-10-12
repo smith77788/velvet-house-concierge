@@ -9,6 +9,7 @@ import {
 } from "./inquiry";
 import { wantsStatusUpdates } from "./crm";
 import { maybeSendWeeklyDigest } from "./digest";
+import { webAppUrl } from "./webapp-url";
 import { addDays, CALENDAR_TZ, formatDay, todayKey } from "@/lib/calendar";
 
 // Reminders so no request is forgotten:
@@ -105,6 +106,48 @@ export function eveGuestText(date: string, locale?: string | null): string {
   return `✦ A reminder: your request is for tomorrow, ${formatDay(date, "en", true)}.\nIf anything needs to change, just message the concierge.`;
 }
 
+/** Days after the meeting (or the request) before a guest is invited to book again. */
+export const REBOOK_AFTER_DAYS = 14;
+
+/** "Would you like to repeat?" — one discreet message, never naming what happened. */
+export function rebookText(profileName: string | null, locale?: string | null): string {
+  const lang = guestLocale(locale);
+  const name = profileName ? escapeHtml(profileName) : null;
+  if (lang === "ru")
+    return name
+      ? `✦ Надеемся, вечер с ${name} оставил приятные впечатления.\nЕсли захотите повторить, нажмите кнопку ниже: ваши контакты уже заполнены, консьерж ответит лично.`
+      : "✦ Надеемся, всё прошло прекрасно.\nЕсли захотите повторить, нажмите кнопку ниже: ваши контакты уже заполнены, консьерж ответит лично.";
+  if (lang === "ar")
+    return name
+      ? `✦ نأمل أن تكون أمسيتك مع ${name} قد تركت انطباعاً جميلاً.\nإذا رغبت في التكرار فاضغط الزر أدناه: بيانات التواصل معبأة مسبقاً وسيرد الكونسيرج شخصياً.`
+      : "✦ نأمل أن كل شيء كان رائعاً.\nإذا رغبت في التكرار فاضغط الزر أدناه: بيانات التواصل معبأة مسبقاً وسيرد الكونسيرج شخصياً.";
+  return name
+    ? `✦ We hope your evening with ${name} was a pleasure.\nTo book again, tap the button below: your contact details are already filled in and the concierge replies personally.`
+    : "✦ We hope everything went beautifully.\nTo book again, tap the button below: your contact details are already filled in and the concierge replies personally.";
+}
+
+export function rebookKeyboard(
+  base: string,
+  profile: { id: string; name: string } | null,
+  locale?: string | null,
+) {
+  const lang = guestLocale(locale);
+  const again = lang === "ru" ? "Повторить" : lang === "ar" ? "احجز مجدداً" : "Book again";
+  const browse = lang === "ru" ? "Новые анкеты" : lang === "ar" ? "ملفات جديدة" : "New profiles";
+  const rows = [
+    profile
+      ? [
+          {
+            text: `${again} · ${profile.name}`.slice(0, 64),
+            web_app: { url: `${base}/book/${profile.id}` },
+          },
+        ]
+      : [{ text: again, web_app: { url: `${base}/contact` } }],
+    [{ text: browse, web_app: { url: `${base}/profiles` } }],
+  ];
+  return { inline_keyboard: rows };
+}
+
 /** Claim a reminder; true only for the caller that inserted it first. */
 async function claim(leadId: string, kind: string): Promise<boolean> {
   const rows = await sql()`
@@ -153,6 +196,42 @@ export async function runReminders(now = new Date()): Promise<number> {
       if (l.tg_user_id && (await wantsStatusUpdates(Number(l.tg_user_id))))
         await notifyClient(Number(l.tg_user_id), eveGuestText(tomorrow, l.locale));
       sent++;
+    }
+  }
+
+  // Repeat orders: two weeks after a completed request, one invitation to book
+  // again — only for guests who keep status messages on, never twice in a
+  // month, and not when they have already written again.
+  const base = webAppUrl();
+  if (guestHoursNow(now) && base) {
+    const today = todayKey(now);
+    const due = await s<(DBLead & { live_profile: string | null })[]>`
+      SELECT l.*, p.id AS live_profile FROM leads l
+      LEFT JOIN profiles p ON p.id = l.profile_id AND p.status = 'published'
+      WHERE l.status = 'closed' AND l.tg_user_id IS NOT NULL
+        AND (CASE WHEN l.date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN l.date::date ELSE l.created_at::date END)
+          BETWEEN ${addDays(today, -REBOOK_AFTER_DAYS - 7)}::date AND ${addDays(today, -REBOOK_AFTER_DAYS)}::date
+        AND NOT EXISTS (
+          SELECT 1 FROM leads n WHERE n.tg_user_id = l.tg_user_id AND n.created_at > l.created_at)
+        AND NOT EXISTS (
+          SELECT 1 FROM lead_reminders r JOIN leads o ON o.id = r.lead_id
+          WHERE r.kind = 'rebook' AND o.tg_user_id = l.tg_user_id
+            AND r.sent_at > ${now}::timestamptz - interval '30 days')
+      ORDER BY l.created_at LIMIT 50`;
+    for (const l of due) {
+      const chat = Number(l.tg_user_id);
+      if (!(await wantsStatusUpdates(chat))) continue;
+      if (!(await claim(l.id, "rebook"))) continue;
+      const profile =
+        l.live_profile && l.profile_name ? { id: l.live_profile, name: l.profile_name } : null;
+      if (
+        await notifyClient(
+          chat,
+          rebookText(profile ? l.profile_name : null, l.locale),
+          rebookKeyboard(base, profile, l.locale),
+        )
+      )
+        sent++;
     }
   }
   return sent;

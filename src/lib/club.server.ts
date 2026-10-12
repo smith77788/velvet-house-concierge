@@ -12,6 +12,7 @@ import {
   clubPrices,
   createManualOrder,
   createClubInvoiceLink,
+  noteCheckout,
   getAccess,
   getPlan,
   isValidScope,
@@ -114,6 +115,7 @@ export const createClubInvoice = createServerFn({ method: "POST" })
     if (!plan) return { ok: false, reason: "bad_plan" };
     try {
       const stars = priceFor(await clubPrices(), plan, data.scope);
+      await noteCheckout(user.id, plan, data.scope);
       return { ok: true, link: await createClubInvoiceLink(plan, data.scope, user.id, stars) };
     } catch (e) {
       console.error("[club] createInvoiceLink failed:", e);

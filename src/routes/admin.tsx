@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { LaunchPanel } from "@/components/admin/LaunchPanel";
 import { rememberAdmin } from "@/lib/admin-hint";
+import { PRICE_CURRENCIES, PRICE_MAX, PRICE_UNITS, PRICE_UNIT_ADMIN } from "@/lib/price-guide";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
@@ -880,6 +881,9 @@ function ProfileForm({
     languages: (profile?.languages ?? []).join(", "),
     interests: (profile?.interests ?? []).join(", "),
     height_cm: profile?.height_cm ?? ("" as number | ""),
+    price_from: profile?.price_from ?? ("" as number | ""),
+    price_currency: profile?.price_currency || "RUB",
+    price_unit: profile?.price_unit || "2h",
     travel_available: profile?.travel_available ?? true,
     featured: profile?.featured ?? false,
     status: profile?.status ?? ("draft" as AdminProfile["status"]),
@@ -893,6 +897,9 @@ function ProfileForm({
     if (!Number.isFinite(ageNum) || ageNum < 18 || ageNum > 99)
       return setErr("Возраст: число 18–99");
     if (f.locations.length === 0) return setErr("Выберите хотя бы один город");
+    const price = f.price_from === "" ? null : Number(f.price_from);
+    if (price !== null && (!Number.isInteger(price) || price <= 0 || price > PRICE_MAX))
+      return setErr("Цена «от»: целое число больше нуля или пусто");
     setErr(null);
     onSave({
       name: f.name.trim(),
@@ -915,6 +922,9 @@ function ProfileForm({
         .map((x) => x.trim())
         .filter(Boolean),
       height_cm: f.height_cm === "" ? null : Number(f.height_cm),
+      price_from: price,
+      price_currency: f.price_currency,
+      price_unit: f.price_unit,
       travel_available: f.travel_available,
       featured: f.featured,
       status: f.status,
@@ -1113,6 +1123,53 @@ function ProfileForm({
           />
         </Field>
       </div>
+
+      <fieldset className="space-y-2 rounded-xl border border-line p-3 sm:p-4">
+        <legend className="text-[0.8125rem] font-medium text-ink-2">
+          Ориентир цены (время сопровождения)
+        </legend>
+        <div className="grid grid-cols-[1fr_auto_auto] gap-2">
+          <input
+            className={FIELD}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            value={f.price_from}
+            onChange={(e) =>
+              setF({ ...f, price_from: e.target.value === "" ? "" : Number(e.target.value) })
+            }
+            placeholder="От, сумма"
+          />
+          <select
+            className={FIELD}
+            value={f.price_currency}
+            onChange={(e) => setF({ ...f, price_currency: e.target.value })}
+            aria-label="Валюта"
+          >
+            {PRICE_CURRENCIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <select
+            className={FIELD}
+            value={f.price_unit}
+            onChange={(e) => setF({ ...f, price_unit: e.target.value })}
+            aria-label="За что"
+          >
+            {PRICE_UNITS.map((u) => (
+              <option key={u} value={u}>
+                {PRICE_UNIT_ADMIN[u]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="text-[0.75rem] text-ink-muted">
+          Клиент увидит «от … за …» на анкете и в каталоге. Пусто — «стоимость по запросу». Только
+          время сопровождения, без цен на услуги.
+        </p>
+      </fieldset>
 
       <div className="flex flex-wrap gap-2">
         {(

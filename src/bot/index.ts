@@ -10,6 +10,10 @@ import { registerLoyalty, sendBonus } from "./loyalty";
 import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
+import { registerWelcome, startWelcomeSeries } from "./welcome";
+import { registerSources } from "./sources";
+import { WELCOME_SETTING } from "@/server/welcome";
+import { PASSES_SETTING } from "@/server/gifts";
 import { launchChecklist, launchText } from "@/server/launch";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
@@ -600,6 +604,8 @@ export function startBot(): void {
       "info_channel",
       ...CLUB_PRICE_KEYS,
       ...LISTING_PRICE_KEYS,
+      PASSES_SETTING,
+      WELCOME_SETTING,
     ];
     if (!allowed.includes(key))
       return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
@@ -631,6 +637,10 @@ export function startBot(): void {
 
   // Paid private catalogue (Telegram Stars): /premium, invoices, payments, refunds.
   registerClub(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+  // Three useful messages over three days for people who haven't written yet.
+  registerWelcome(bot, { webAppUrl: WEBAPP_URL, isAdmin });
+  registerSources(bot, { isAdmin });
+  startWelcomeSeries(bot.api, WEBAPP_URL);
 
   // Without a database there is no dialog archive: plain text from non-admins
   // gets a polite pointer to the Mini App instead of being relayed.
@@ -787,6 +797,8 @@ async function setCommandMenu(b: Bot): Promise<void> {
           { command: "premium", description: "Закрытый каталог: оплаты" },
           { command: "members", description: "Закрытый каталог: у кого доступ" },
           { command: "listings", description: "Размещение анкет: модерация и оплаты" },
+          { command: "sources", description: "Откуда пришли люди и ссылки для рекламы" },
+          { command: "launch", description: "Готовность к запуску" },
         ],
         { scope: { type: "chat", chat_id: id } },
       )
