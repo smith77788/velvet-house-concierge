@@ -113,6 +113,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "catalog.filter.city": "All cities",
   "catalog.filter.lang": "Any language",
   "catalog.filter.avail": "Any status",
+  "catalog.freeOn": "Free on",
   "catalog.filters": "Filters",
   "catalog.sort.label": "Sort",
   "catalog.sort.recommended": "For you",

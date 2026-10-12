@@ -13,6 +13,11 @@ export const profileBusyDaysInput = z.object({
   initData: z.string().max(8192).default(""),
 });
 
+export const busyProfilesOnInput = z.object({
+  day,
+  initData: z.string().max(8192).default(""),
+});
+
 export const adminBusyDaysInput = z.object({
   initData: z.string().max(CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH),
   profileId: z.string().uuid(),

@@ -117,6 +117,7 @@ export const ru = {
   "catalog.filter.city": "Все города",
   "catalog.filter.lang": "Любой язык",
   "catalog.filter.avail": "Любой статус",
+  "catalog.freeOn": "Свободна",
   "catalog.filters": "Фильтры",
   "catalog.sort.label": "Порядок",
   "catalog.sort.recommended": "Для вас",

@@ -1,9 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getBusyDays, setBusyDays } from "@/server/calendar";
+import { getBusyDays, getBusyProfilesOn, setBusyDays } from "@/server/calendar";
 import { isAdminUser, requireAdmin, verifyInitData } from "@/server/telegram-auth";
 import {
   adminBusyDaysInput,
   adminSetBusyDaysInput,
+  busyProfilesOnInput,
   profileBusyDaysInput,
 } from "./calendar.schemas";
 
@@ -27,6 +28,23 @@ export const profileBusyDays = createServerFn({ method: "GET" })
     } catch (e) {
       // The calendar is a hint; a failure must not break the profile page.
       console.error("[calendar] read failed:", e);
+      return [];
+    }
+  });
+
+/** Public: ids of profiles already booked on a day (catalogue date filter). */
+export const busyProfilesOn = createServerFn({ method: "GET" })
+  .validator((d: unknown) => busyProfilesOnInput.parse(d))
+  .handler(async ({ data }): Promise<string[]> => {
+    try {
+      const user = data.initData ? verifyInitData(data.initData) : null;
+      return await getBusyProfilesOn(
+        data.day,
+        user ? { userId: user.id, admin: isAdminUser(user) } : undefined,
+      );
+    } catch (e) {
+      // A failed lookup shows everyone rather than an empty catalogue.
+      console.error("[calendar] busy-on-day read failed:", e);
       return [];
     }
   });

@@ -131,3 +131,27 @@ export async function purgePastBusyDays(): Promise<void> {
   await ensureCalendarSchema();
   await sql()`DELETE FROM profile_busy_days WHERE day < ${todayKey()}::date`;
 }
+
+/**
+ * Profiles booked on one day, for the catalogue's "free on a date" filter.
+ * Same visibility as the profile calendar: published profiles, and closed
+ * ones only for admins or guests whose paid access covers them.
+ */
+export async function getBusyProfilesOn(day: string, viewer?: CalendarViewer): Promise<string[]> {
+  if (!dbAvailable() || !inHorizon(day, todayKey())) return [];
+  await ensureCalendarSchema();
+  const rows = await sql()<(CalendarProfile & { id: string })[]>`
+    SELECT p.id, p.status, p.private, p.city_slug,
+      COALESCE(
+        array_agg(pl.city_slug) FILTER (WHERE pl.city_slug IS NOT NULL),
+        ARRAY[p.city_slug]
+      ) AS city_slugs
+    FROM profile_busy_days b
+    JOIN profiles p ON p.id = b.profile_id
+    LEFT JOIN profile_locations pl ON pl.profile_id = p.id
+    WHERE b.day = ${day}::date AND p.status = 'published'
+    GROUP BY p.id`;
+  const grants: AccessGrant[] =
+    viewer && !viewer.admin && rows.some((r) => r.private) ? await getAccess(viewer.userId) : [];
+  return rows.filter((r) => canViewCalendarForProfile(r, viewer, grants)).map((r) => r.id);
+}
