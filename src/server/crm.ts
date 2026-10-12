@@ -1185,6 +1185,11 @@ const fmtDate = (v: string | Date | null | undefined) => {
   return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 16).replace("T", " ");
 };
 
+/** Keep admin exports inert when opened in spreadsheet software. */
+export function safeSpreadsheetCell(value: string): string {
+  return /^\s*[=+\-@]/.test(value) ? `'${value}` : value;
+}
+
 export async function exportClients(
   f: ClientFilter,
 ): Promise<{ header: string[]; rows: string[][] }> {
@@ -1202,37 +1207,39 @@ export async function exportClients(
     byClient.set(n.client_id, arr);
   }
   const label = (st: string) => CLIENT_STATUSES.find((x) => x.value === st)?.label ?? st;
-  const rows = list.map((c) => [
-    c.id,
-    c.tg_user_id ? String(c.tg_user_id) : "",
-    c.tg_username ? `@${c.tg_username}` : "",
-    c.first_name ?? "",
-    c.last_name ?? "",
-    c.display_name,
-    c.phones.join(", "),
-    c.emails.join(", "),
-    c.city,
-    c.locale ?? c.language_code ?? "",
-    label(c.status),
-    c.tags.join(", "),
-    c.manager,
-    c.source,
-    c.preferred_contact,
-    c.about,
-    String(c.leads_total),
-    String(c.leads_open),
-    fmtDate(c.last_lead_at),
-    String(c.stars_total || ""),
-    fmtDate(c.member_until),
-    fmtDate(c.consent_at),
-    fmtDate(c.first_seen_at),
-    fmtDate(c.last_seen_at),
-    fmtDate(c.bot_started_at),
-    fmtDate(c.bot_blocked_at),
-    String(c.app_opens),
-    String(c.favorites.length || ""),
-    (byClient.get(c.id) ?? []).join("\n---\n"),
-  ]);
+  const rows = list.map((c) =>
+    [
+      c.id,
+      c.tg_user_id ? String(c.tg_user_id) : "",
+      c.tg_username ? `@${c.tg_username}` : "",
+      c.first_name ?? "",
+      c.last_name ?? "",
+      c.display_name,
+      c.phones.join(", "),
+      c.emails.join(", "),
+      c.city,
+      c.locale ?? c.language_code ?? "",
+      label(c.status),
+      c.tags.join(", "),
+      c.manager,
+      c.source,
+      c.preferred_contact,
+      c.about,
+      String(c.leads_total),
+      String(c.leads_open),
+      fmtDate(c.last_lead_at),
+      String(c.stars_total || ""),
+      fmtDate(c.member_until),
+      fmtDate(c.consent_at),
+      fmtDate(c.first_seen_at),
+      fmtDate(c.last_seen_at),
+      fmtDate(c.bot_started_at),
+      fmtDate(c.bot_blocked_at),
+      String(c.app_opens),
+      String(c.favorites.length || ""),
+      (byClient.get(c.id) ?? []).join("\n---\n"),
+    ].map(safeSpreadsheetCell),
+  );
   return { header: [...EXPORT_COLUMNS], rows };
 }
 

@@ -8,6 +8,7 @@ import {
   parseImportRows,
   isOverdue,
   priorityForClient,
+  safeSpreadsheetCell,
   slaDeadline,
   statusFromText,
 } from "./crm";
@@ -84,6 +85,15 @@ describe("crm helpers", () => {
       }),
     ).toBe("normal");
     expect(priorityForClient({ lastSeenAt: "2025-12-01T10:00:00.000Z", now: created })).toBe("low");
+  });
+
+  it("keeps exported spreadsheet cells inert", () => {
+    expect(safeSpreadsheetCell('=HYPERLINK("https://evil.test")')).toBe(
+      '\'=HYPERLINK("https://evil.test")',
+    );
+    expect(safeSpreadsheetCell("  +79991234567")).toBe("'  +79991234567");
+    expect(safeSpreadsheetCell("VIP")).toBe("VIP");
+    expect(safeSpreadsheetCell("hello - world")).toBe("hello - world");
   });
 
   it("maps headers and reports bad rows", () => {
