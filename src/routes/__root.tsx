@@ -10,7 +10,7 @@ import {
   retainSearchParams,
 } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect } from "react";
-import { LazyMotion } from "framer-motion";
+import { LazyMotion, MotionConfig } from "framer-motion";
 import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
@@ -287,17 +287,20 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Light `m` components; DOM animation features load asynchronously. */}
       <LazyMotion features={loadMotionFeatures}>
-        <I18nProvider>
-          <TopBar />
-          <main className="app-shell-main">
-            <Outlet />
-          </main>
-          <TabBar />
-          <AgeGate />
-          <Suspense fallback={null}>
-            <Toaster position="top-center" />
-          </Suspense>
-        </I18nProvider>
+        {/* Honour the OS "reduce motion" setting in every framer-motion animation. */}
+        <MotionConfig reducedMotion="user">
+          <I18nProvider>
+            <TopBar />
+            <main className="app-shell-main">
+              <Outlet />
+            </main>
+            <TabBar />
+            <AgeGate />
+            <Suspense fallback={null}>
+              <Toaster position="top-center" />
+            </Suspense>
+          </I18nProvider>
+        </MotionConfig>
       </LazyMotion>
     </QueryClientProvider>
   );
