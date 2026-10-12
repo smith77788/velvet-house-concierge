@@ -73,6 +73,10 @@ async function evaluateChecks(page, variant, route) {
       .filter((style) => style.animationName !== "none" || style.transitionDuration !== "0s")
       .slice(0, 20)
       .map((style) => ({ animation: style.animationDuration, transition: style.transitionDuration }));
+    const safeAreaHooks = [...document.querySelectorAll(".cta-safe, [class*='safe-area']")]
+      .filter(visible)
+      .map((el) => ({ paddingBottom: getComputedStyle(el).paddingBottom, position: getComputedStyle(el).position }));
+    const focusStyle = getComputedStyle(document.documentElement);
     return {
       hasMain: Boolean(document.querySelector("main, [role=main]")),
       h1Count: document.querySelectorAll("h1").length,
@@ -81,6 +85,8 @@ async function evaluateChecks(page, variant, route) {
       liveRegions,
       touchTargets,
       motion,
+      safeAreaHooks,
+      focusStyle: { color: focusStyle.color },
       scrollWidth: document.documentElement.scrollWidth,
       viewportWidth: window.innerWidth,
     };
@@ -91,6 +97,7 @@ async function evaluateChecks(page, variant, route) {
   assert(result.unnamed.length === 0, `interactive elements without accessible names: ${result.unnamed.join(", ")}`);
   assert(result.positiveTabIndex.length === 0, `positive tabindex values: ${result.positiveTabIndex.join(", ")}`);
   assert(result.scrollWidth <= result.viewportWidth + 1, `horizontal overflow ${result.scrollWidth}px > ${result.viewportWidth}px`);
+  assert(result.focusStyle.color !== "transparent", "document has transparent default text color");
   if (route === "/profiles") assert(result.liveRegions.length > 0, "catalog route has no live region");
   if (variant.includes("reduced-motion")) {
     const animated = result.motion.filter(({ animation, transition }) =>
@@ -123,21 +130,27 @@ async function visit(page, route, variant, options = {}) {
       const el = document.activeElement;
       if (!el || el === document.body) return { focused: false, visible: false };
       const rect = el.getBoundingClientRect();
-      return { focused: true, visible: rect.width > 0 && rect.height > 0 };
+      const style = getComputedStyle(el);
+      return {
+        focused: true,
+        visible: rect.width > 0 && rect.height > 0,
+        focusRing: style.outlineStyle !== "none" || style.boxShadow !== "none",
+      };
     });
     assert(focusState.focused && focusState.visible, "keyboard focus left the document or landed on an invisible element");
+    assert(focusState.focusRing, "focused control has no visible focus ring");
   } catch (error) {
     record(variant, route, "accessibility", error);
   }
 }
 
 const browser = await chromium.launch();
-for (const viewport of fixture.mobileViewports) {
+for (const viewport of fixture.viewports) {
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     reducedMotion: "reduce",
-    hasTouch: true,
-    isMobile: true,
+    hasTouch: viewport.mobile,
+    isMobile: viewport.mobile,
   });
   const page = await context.newPage();
   await page.addInitScript(() => {
@@ -145,20 +158,15 @@ for (const viewport of fixture.mobileViewports) {
     localStorage.setItem("vh_cookie_consent", "essential");
   });
   for (const route of fixture.routes) await visit(page, route, viewport.name);
-  await visit(page, "/", `${viewport.name}-rtl`, { rtl: true });
+  for (const route of fixture.routes) await visit(page, route, `${viewport.name}-rtl`, { rtl: true });
   await context.close();
 }
 
-const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
-const desktopPage = await desktop.newPage();
-await desktopPage.addInitScript(() => localStorage.setItem("vh_age_ok", "1"));
-await visit(desktopPage, "/profiles", "desktop-reduced-motion");
-await desktop.close();
 await browser.close();
 
 if (failures.length) {
   console.error(failures.join("\n"));
   process.exitCode = 1;
 } else {
-  console.log(`Accessibility regression checks passed for ${fixture.routes.length} routes, mobile RTL, and reduced motion.`);
+  console.log(`Accessibility regression checks passed for ${fixture.routes.length} routes across ${fixture.viewports.length} LTR/RTL viewport variants.`);
 }
