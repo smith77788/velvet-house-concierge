@@ -24,6 +24,7 @@ import {
   chatMessages,
   chatMessagesAfter,
   markChatRead,
+  chatReadId,
   recordChatReport,
   type AppChatRow,
   type ChatStatus,
@@ -291,6 +292,8 @@ export type AppChatView = {
   canShare: boolean;
   /** Why writing is impossible now (shown above the input), or null. */
   blocker: string | null;
+  /** Newest message the other side has opened in the app ("seen" marks). */
+  peerReadId: number;
 };
 
 export type AppChatMessage = {
@@ -332,6 +335,7 @@ export const appChatThread = createServerFn({ method: "POST" })
         contactsShared: !!chat.contacts_shared_at,
         canShare: role === "model" && !!(await getContacts(chat.profile_id)),
         blocker: await sendBlocker(chat, role),
+        peerReadId: await chatReadId(chat.id, role === "client" ? "model" : "client"),
       },
       messages: msgs.map((m) => ({
         id: m.id,

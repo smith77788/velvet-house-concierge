@@ -16,6 +16,7 @@ import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
 import { PrivacyShield } from "@/components/site/PrivacyShield";
+import { BackToTop, NavProgress } from "@/components/site/PageChrome";
 import { ArrowRight } from "lucide-react";
 import { useActiveLocale, useTranslate } from "@/lib/i18n";
 import { loadLocale } from "@/lib/locales/load";
@@ -322,11 +323,13 @@ function RootComponent() {
         {/* Honour the OS "reduce motion" setting in every framer-motion animation. */}
         <MotionConfig reducedMotion="user">
           <I18nProvider>
+            <NavProgress />
             <TopBar />
             <main className="app-shell-main">
               <Outlet />
             </main>
             <TabBar />
+            <BackToTop />
             <AgeGate />
             <PrivacyShield />
             <Suspense fallback={null}>

@@ -5,6 +5,12 @@ import type { LocaleCode } from "./site";
 
 export const CHAT_TEXT = {
   ru: {
+    today: "Сегодня",
+    yesterday: "Вчера",
+    seen: "Прочитано",
+    delivered: "Отправлено",
+    newMessages: "Новые сообщения",
+    starters: "Начните с готовой фразы:",
     eyebrow: "Приватное пространство",
     title: "Мои чаты",
     lede: "Анонимные переписки с моделями. Те же чаты продолжаются в Telegram-боте: отвечайте там или здесь.",
@@ -40,6 +46,12 @@ export const CHAT_TEXT = {
     error: "Не удалось отправить. Попробуйте ещё раз.",
   },
   en: {
+    today: "Today",
+    yesterday: "Yesterday",
+    seen: "Seen",
+    delivered: "Sent",
+    newMessages: "New messages",
+    starters: "Start with a ready phrase:",
     eyebrow: "Private space",
     title: "My chats",
     lede: "Anonymous conversations with models. The same chats continue in the Telegram bot: answer there or here.",
@@ -74,6 +86,12 @@ export const CHAT_TEXT = {
     error: "Could not send. Please try again.",
   },
   ar: {
+    today: "اليوم",
+    yesterday: "أمس",
+    seen: "تمت القراءة",
+    delivered: "أُرسلت",
+    newMessages: "رسائل جديدة",
+    starters: "ابدأ بعبارة جاهزة:",
     eyebrow: "مساحة خاصة",
     title: "محادثاتي",
     lede: "محادثات مجهولة مع العارضات. تستمر المحادثات نفسها في بوت تيليجرام: أجب هناك أو هنا.",
