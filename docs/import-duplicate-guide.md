@@ -38,6 +38,6 @@ The public canonical copy removes contacts, links, hashtags, prices, and body pa
 
 ## Roadmap status
 
-Implemented: source-post re-forward update, exact canonical duplicate lookup, preview before save, draft mode, normalized RU/EN/AR parsing, and skipped-media reporting.
+Implemented: source-post re-forward update, exact canonical duplicate lookup, preview before save, draft mode, normalized RU/EN/AR parsing, skipped-media reporting, and durable import provenance. A confirmed Telegram import stores the source kind, chat/message identifiers, received timestamp, bounded original caption, operator id, and skipped-media count in `profiles.source_payload`; the append-only `profile_audit_events` row uses the same `telegram:<operator-id>` actor for create/update decisions. Editing an existing catalogue row without a new source keeps its previous provenance intact while still recording the operator action.
 
 Not implemented: content fingerprint, fuzzy/similarity matching, a persisted possible-duplicate queue, field/photo/source diff UI, merge/keep decisions, import dry-run, and import history/audit viewer. The roadmap requirement “nothing silently lost” is only partially met today: warnings are shown for some skipped/invalid data, but there is no durable import report for every source field.

@@ -53,6 +53,11 @@ type Draft = {
   existing: { id: string; name: string } | null;
   /** Goes to the closed (paid) catalogue, never the public one. */
   private: boolean;
+  /** Telegram operator who reviewed and confirmed this draft. */
+  operatorId: number;
+  /** Original caption/text retained for the source audit record. */
+  sourceText: string;
+  sourceReceivedAt: string | null;
   preview: { messageId: number; withPhoto: boolean } | null;
   busy: boolean;
   /** Set immediately after INSERT so a retry updates instead of duplicating. */
@@ -486,6 +491,12 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
     source,
     existing,
     private: closed,
+    operatorId: ctx.from?.id ?? chatId,
+    sourceText: text,
+    sourceReceivedAt:
+      typeof messages[0]?.date === "number"
+        ? new Date(messages[0].date * 1000).toISOString()
+        : null,
     publishArmed: false,
     preview: null,
     busy: false,
@@ -542,6 +553,21 @@ async function downloadFile(ctx: Context, fileId: string): Promise<Buffer | null
 
 async function publish(ctx: Context, d: Draft, status: "published" | "draft", opts: IntakeOptions) {
   const p = d.check.profile;
+  const imported = !d.fromCatalog;
+  const carriesSource = imported && (!d.existing || !!d.source);
+  const provenance = carriesSource
+    ? {
+        kind: d.source ? ("telegram" as const) : ("manual" as const),
+        chatId: d.source?.chatId ?? null,
+        messageId: d.source?.messageId ?? null,
+        receivedAt: d.sourceReceivedAt ?? new Date().toISOString(),
+        rawText: d.sourceText,
+        metadata: {
+          operatorId: d.operatorId,
+          skippedMedia: d.skippedMedia,
+        },
+      }
+    : undefined;
   const row = {
     name: p.name,
     age: p.age,
@@ -556,8 +582,14 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     featured: p.featured,
     private: d.private,
     status,
-    source_message_id: d.source?.messageId ?? null,
-    source_chat_id: d.source?.chatId ?? null,
+    ...(carriesSource
+      ? {
+          source_message_id: d.source?.messageId ?? null,
+          source_chat_id: d.source?.chatId ?? null,
+        }
+      : {}),
+    ...(provenance ? { provenance } : {}),
+    auditActor: `telegram:${d.operatorId}`,
   };
 
   // Download first, so a failed download never leaves a profile without photos.
@@ -580,8 +612,6 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
   } else {
     id = await insertProfile({
       ...row,
-      source_message_id: d.source?.messageId ?? null,
-      source_chat_id: d.source?.chatId ?? null,
     });
     d.persistedId = id;
   }
@@ -711,6 +741,9 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
     source: null,
     existing: { id: p.id, name: p.name },
     private: p.private,
+    operatorId: ctx.from?.id ?? chatId,
+    sourceText: "",
+    sourceReceivedAt: null,
     publishArmed: false,
     preview: null,
     busy: false,

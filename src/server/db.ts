@@ -347,6 +347,8 @@ export type NewProfile = {
   locations?: ProfileLocationInput[];
   provenance?: ProfileImportProvenance | null;
   idempotencyKey?: string | null;
+  /** Stable operator identity for append-only import audit events. */
+  auditActor?: string | null;
 };
 
 export type ProfileSourceKind = "telegram" | "manual" | "api" | "unknown";
@@ -511,7 +513,7 @@ export async function insertProfile(p: NewProfile): Promise<string> {
     await tx`INSERT INTO profile_audit_events ${tx({
       profile_id: created.id,
       event: "created",
-      actor: "system",
+      actor: (p.auditActor ?? "system").slice(0, 120),
       idempotency_key: idempotencyKey,
       payload: JSON.stringify(sourcePayload(p) ?? {}),
     })}`;
@@ -556,6 +558,7 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
   delete profilePatch.locations;
   delete profilePatch.provenance;
   delete profilePatch.idempotencyKey;
+  delete profilePatch.auditActor;
   // Location writes also update the legacy city_slug column. Avoid performing
   // a second, non-transactional city update before the location replacement.
   if (locations || patch.city_slug) delete profilePatch.city_slug;
@@ -588,6 +591,32 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
   ) {
     await refreshProfileFingerprint(id);
   }
+
+  // Telegram intake updates retain the latest source payload and leave a
+  // durable operator trail. Manual/admin callers may still record an audit
+  // actor, but never clear an existing source payload just because the edit
+  // had no new provenance.
+  if (patch.provenance) {
+    const source = sourcePayload(patch as NewProfile);
+    const idempotencyKey = profileImportIdempotencyKey(patch as NewProfile);
+    await s`
+      UPDATE profiles
+      SET source_kind = ${source?.kind ?? null},
+          source_payload = ${source ? JSON.stringify(source) : null},
+          source_received_at = ${source?.receivedAt ?? null},
+          import_idempotency_key = COALESCE(${idempotencyKey}, import_idempotency_key),
+          updated_at = now()
+      WHERE id = ${id}
+    `;
+  }
+  if (patch.provenance || patch.auditActor)
+    await recordProfileAuditEvent({
+      profileId: id,
+      event: "updated",
+      actor: patch.auditActor ?? "system",
+      idempotencyKey: profileImportIdempotencyKey(patch as NewProfile),
+      payload: sourcePayload(patch as NewProfile) ?? {},
+    });
 }
 
 export async function setProfileLocations(
