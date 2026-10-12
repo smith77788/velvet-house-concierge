@@ -38,4 +38,8 @@ describe("filterProfiles ordering", () => {
     ).toHaveLength(1);
     expect(filterProfiles([profile], { requestedDay: "2026-10-14" })).toHaveLength(1);
   });
+
+  it("honors an explicit zero limit", () => {
+    expect(filterProfiles(PLACEHOLDER_PROFILES, { limit: 0 })).toEqual([]);
+  });
 });

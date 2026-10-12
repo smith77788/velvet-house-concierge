@@ -160,7 +160,7 @@ export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): Pr
   }
   // Stable sort: the server order (newest raise first) is kept within each group.
   out.sort((a, b) => Number(b.top) - Number(a.top) || Number(b.featured) - Number(a.featured));
-  if (opts.limit) out = out.slice(0, opts.limit);
+  if (opts.limit !== undefined) out = out.slice(0, Math.max(0, opts.limit));
   return out;
 }
 
