@@ -37,6 +37,8 @@ export type ProfileRow = {
   /** Conservative public trust state; never inferred from Telegram login alone. */
   trustStatus: TrustStatus;
   trustRole: TrustRole | null;
+  trustReviewedAt?: string | null;
+  trustValidUntil?: string | null;
   /** A client can write to the model in the anonymous bot chat. */
   chat?: boolean;
   /** The profile has private contacts shown under this rule (never the data itself). */
@@ -64,6 +66,8 @@ const mk = (
   locations: [{ citySlug: p.citySlug, primary: true, order: 0 }],
   trustStatus: "unverified",
   trustRole: null,
+  trustReviewedAt: null,
+  trustValidUntil: null,
   ...p,
 });
 

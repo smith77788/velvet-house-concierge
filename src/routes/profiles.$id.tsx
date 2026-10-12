@@ -56,6 +56,7 @@ import { publicTrustLabel } from "@/lib/trust-policy";
 import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
 import { profileCitySlugs } from "@/lib/profile-locations";
 import { TrustNotes } from "@/components/site/TrustNotes";
+import { TrustPassport } from "@/components/site/TrustPassport";
 import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
 
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
@@ -409,6 +410,7 @@ function ProfileDetail() {
                     {publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
                   </p>
                 )}
+                <TrustPassport profile={profile} locale={locale} />
                 <div className="mt-5 flex items-center gap-3">
                   <FavoriteButton id={profile.id} />
                   <ShareButton id={profile.id} name={profile.name} />

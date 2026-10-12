@@ -73,6 +73,8 @@ export function mapProfile(
     ...(p.private ? { closed: true } : {}),
     trustStatus: trust.status,
     trustRole: trust.role,
+    trustReviewedAt: trust.reviewedAt ?? null,
+    trustValidUntil: trust.validUntil ?? null,
     ...(flags?.chat ? { chat: true } : {}),
     ...(flags?.contacts ? { contactsVisibility: flags.contacts } : {}),
   };

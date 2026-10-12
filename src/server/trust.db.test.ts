@@ -106,6 +106,23 @@ describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
     );
   });
 
+  it("publishes review evidence only while verification is effective", async () => {
+    const id = await profile(MODEL, "model");
+    await trust.requestTrustClaim({ id: MODEL }, id, "owner");
+    expect(await trust.reviewTrustClaim(999, id, "verified", "manual_review")).toEqual({
+      ok: true,
+      status: "verified",
+    });
+    const current = (await trust.listPublicTrust([id])).get(id);
+    expect(current).toMatchObject({ status: "verified", role: "owner" });
+    expect(current?.reviewedAt).toBeTruthy();
+    expect(current?.validUntil).toBeTruthy();
+
+    await db.sql()`UPDATE profile_trust SET valid_until = now() - interval '1 minute' WHERE profile_id = ${id}`;
+    const expired = (await trust.listPublicTrust([id])).get(id);
+    expect(expired).toMatchObject({ status: "pending", reviewedAt: null, validUntil: null });
+  });
+
   it("copies only trust-relevant bot reports on profiles with a trust record", async () => {
     const plain = await profile(MODEL, "model");
     expect(await trust.mirrorReportToTrust(GUEST, plain, "consent")).toBe(false);

@@ -112,3 +112,11 @@ customers.
 - Telegram imports retain height, weight, bust, measurements and safe additional labelled facts
   across the real questionnaire formats supplied by the owner.
 
+## Changes delivered in the trust-passport pass
+
+- Verified profiles expose a localized trust passport with the reviewed relationship, review date
+  and validity end date, without exposing the claimant or moderator identity.
+- The public trust projection removes review evidence as soon as consent becomes inactive or the
+  180-day review expires; an expired record returns to pending review instead of retaining a badge.
+- Unit and database integration coverage assert both the visible passport and the expiry boundary.
+
