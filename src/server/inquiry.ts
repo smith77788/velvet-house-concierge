@@ -263,6 +263,11 @@ export const CLIENT_TEXT = {
     en: "✦ The concierge is now handling your request and will be in touch shortly.",
     ar: "✦ يعمل الكونسيرج الآن على طلبك وسيتواصل معك قريبًا.",
   },
+  closed: {
+    ru: "✦ Запрос закрыт. Если понадобится продолжить, просто напишите консьержу снова.",
+    en: "✦ Your request is now closed. If you need anything else, just message the concierge again.",
+    ar: "✦ تم إغلاق طلبك الآن. إذا احتجت إلى أي شيء آخر، راسل الكونسيرج مجددًا.",
+  },
 } as const;
 
 export function clientText(kind: keyof typeof CLIENT_TEXT, locale?: string | null): string {
@@ -293,8 +298,8 @@ export async function notifyClient(chatId: number, text: string): Promise<boolea
 
 /**
  * Change a lead's status from any admin surface (bot card, bot menu, admin
- * panel). When a new lead is taken into work, the guest who sent it from
- * Telegram is told so.
+ * panel). Telegram guests receive one update for every real status transition
+ * when they have opted into request notifications.
  */
 export async function changeLeadStatus(
   id: string,
@@ -307,13 +312,9 @@ export async function changeLeadStatus(
     await recordLeadStatus(id, status);
     await recordLeadStatusEvent(id, status, actor);
   }
-  if (
-    before?.tg_user_id &&
-    before.status === "new" &&
-    status === "in_progress" &&
-    (await wantsStatusUpdates(Number(before.tg_user_id)))
-  ) {
-    await notifyClient(Number(before.tg_user_id), clientText("in_progress", before.locale));
+  if (before?.tg_user_id && before.status !== status && (await wantsStatusUpdates(Number(before.tg_user_id)))) {
+    const kind = status === "in_progress" ? "in_progress" : status === "closed" ? "closed" : "received";
+    await notifyClient(Number(before.tg_user_id), clientText(kind, before.locale));
   }
 }
 

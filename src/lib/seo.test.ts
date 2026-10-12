@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localeFromSearch, localeUrl, pick, seo, siteUrl } from "./site";
+import { localeFromSearch, localeUrl, pick, ROBOTS_DISALLOW, seo, siteUrl } from "./site";
 import { en } from "./locales/en";
 import { ar } from "./locales/ar";
 import { SEO_COPY } from "./locales/seo";
@@ -55,6 +55,14 @@ describe("seo()", () => {
   it("falls back to English, then Russian, for missing copy", () => {
     expect(pick({ ru: "р", en: "e" }, "ar")).toBe("e");
     expect(pick({ ru: "р" }, "en")).toBe("р");
+  });
+});
+
+describe("private route discoverability", () => {
+  it("keeps account and watchlist URLs out of robots crawl space", () => {
+    expect(ROBOTS_DISALLOW).toEqual(
+      expect.arrayContaining(["/admin", "/book/", "/me", "/watchlist"]),
+    );
   });
 });
 

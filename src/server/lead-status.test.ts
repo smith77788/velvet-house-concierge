@@ -47,13 +47,17 @@ describe("changeLeadStatus", () => {
     expect(body).toMatchObject({ chat_id: 42, text: clientText("in_progress", "en") });
   });
 
-  it("stays quiet for website leads and other transitions", async () => {
+  it("notifies Telegram guests on close and stays quiet for website leads", async () => {
     leads.set("web", { status: "new", tg_user_id: null, locale: "ru" });
     leads.set("tg", { status: "in_progress", tg_user_id: 42, locale: "ru" });
     await changeLeadStatus("web", "in_progress");
     await changeLeadStatus("tg", "closed");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ chat_id: 42, text: clientText("closed", "ru") });
     expect(leads.get("tg")!.status).toBe("closed");
+    await changeLeadStatus("tg", "closed");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("still changes the status when the guest cannot be messaged", async () => {
