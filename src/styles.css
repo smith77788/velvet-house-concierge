@@ -5,9 +5,9 @@
 /*
  * Trump Curves — design system
  * ---------------------------------------------------------------------------
- * Dark, intimate, private — a members' lounge after midnight. Burgundy-black
- * ground lit by low crimson and plum glows, ivory type, gold for accents and
- * interaction, crimson velvet for feature surfaces.
+ * Dark, quiet, private — a jeweller's salon after hours. Warm onyx ground
+ * lit by a low umber glow, ivory type, champagne gold for accents and
+ * interaction, smoked velvet for feature surfaces.
  *
  * Type: Noto Serif Display (high-contrast display serif, full Cyrillic) +
  * Inter Tight (compact modern grotesk, full Cyrillic). Loaded in __root.tsx.
@@ -96,54 +96,54 @@
   --radius: 2px;
 
   /* Ground & type */
-  --paper: #13070b; /* burgundy-black */
-  --paper-2: #1d0a10; /* raised / image ground */
-  --paper-3: #2b0f19; /* deeper tone for placeholders */
-  --ink: #f3e6dc; /* warm ivory */
-  --ink-2: #d6c2b8; /* body copy */
-  --ink-muted: #bfa59c; /* metadata — 8.5:1 on ground, 5.2:1 on crimson (AA) */
-  --line: rgb(243 230 220 / 0.12);
-  --line-strong: rgb(243 230 220 / 0.24);
+  --paper: #090807; /* warm onyx */
+  --paper-2: #0d0c0b; /* raised / image ground */
+  --paper-3: #141210; /* deeper tone for placeholders */
+  --ink: #eee9e1; /* warm ivory */
+  --ink-2: #d3cbbb; /* body copy */
+  --ink-muted: #b7afa4; /* metadata — 8.5:1 on ground, AA on raised surfaces */
+  --line: rgb(238 233 225 / 0.12);
+  --line-strong: rgb(238 233 225 / 0.24);
 
   /* Accent: gold */
-  --brand: #d1a65e;
-  --brand-2: #e3c084;
-  --brand-tint: rgb(209 166 94 / 0.12);
+  --brand: #c4a56b;
+  --brand-2: #d9bf8e;
+  --brand-tint: rgb(196 165 107 / 0.12);
   /* Polished gold: a soft highlight band across warm metal. Used sparingly —
      the hero accent, primary buttons, a few hairlines. */
   --gold-metal: linear-gradient(
     105deg,
-    #a87a3c 0%,
-    #d1a65e 22%,
-    #f3dfb0 46%,
-    #e3c084 58%,
-    #c0914c 80%,
-    #9c6f35 100%
+    #9c7f48 0%,
+    #c4a56b 22%,
+    #e4d5bf 46%,
+    #d9bf8e 58%,
+    #b39459 80%,
+    #917540 100%
   );
-  --gold-line: rgb(209 166 94 / 0.38);
+  --gold-line: rgb(196 165 107 / 0.38);
   /* Velvet — feature surfaces and ambient glow */
-  --wine: #6b1426; /* crimson */
-  --plum: #4a1238;
-  --glow-crimson: rgb(170 22 55 / 0.45);
-  --glow-plum: rgb(120 28 130 / 0.36);
+  --wine: #2d2721; /* velvet umber */
+  --plum: #201d19;
+  --glow-crimson: rgb(70 60 49 / 0.45);
+  --glow-plum: rgb(56 49 42 / 0.36);
 
   /* Availability signals — quiet, never neon */
-  --signal-limited: #c99a4e;
-  --signal-off: #6f675b;
+  --signal-limited: #bb9a5c;
+  --signal-off: #6d675d;
 
   --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 
-  /* Depth: layered shadows tinted toward the burgundy ground (pure black
+  /* Depth: layered shadows tinted toward the onyx ground (pure black
      reads grey on this palette), plus the ivory top-edge highlight that makes
      a surface look lit from above. */
-  --shadow-sm: 0 1px 2px rgb(8 2 4 / 0.5), 0 4px 12px -6px rgb(8 2 4 / 0.55);
-  --shadow-md: 0 2px 4px rgb(8 2 4 / 0.4), 0 14px 32px -14px rgb(8 2 4 / 0.75);
-  --shadow-lg: 0 4px 10px rgb(8 2 4 / 0.35), 0 30px 60px -24px rgb(8 2 4 / 0.85);
-  --shadow-glow-gold: 0 10px 34px -12px rgb(209 166 94 / 0.55);
-  --shadow-glow-crimson: 0 18px 50px -20px rgb(170 22 55 / 0.65);
-  --edge-light: inset 0 1px 0 rgb(255 240 225 / 0.09);
-  --edge-light-strong: inset 0 1px 0 rgb(255 240 225 / 0.18);
+  --shadow-sm: 0 1px 2px rgb(4 3 3 / 0.5), 0 4px 12px -6px rgb(4 3 3 / 0.55);
+  --shadow-md: 0 2px 4px rgb(4 3 3 / 0.4), 0 14px 32px -14px rgb(4 3 3 / 0.75);
+  --shadow-lg: 0 4px 10px rgb(4 3 3 / 0.35), 0 30px 60px -24px rgb(4 3 3 / 0.85);
+  --shadow-glow-gold: 0 10px 26px -16px rgb(196 165 107 / 0.5);
+  --shadow-glow-crimson: 0 18px 50px -20px rgb(70 60 49 / 0.65);
+  --edge-light: inset 0 1px 0 rgb(248 242 232 / 0.09);
+  --edge-light-strong: inset 0 1px 0 rgb(248 242 232 / 0.18);
 
   /* Layout */
   --topbar-h: 4.4rem;
@@ -157,9 +157,9 @@
   /* shadcn mapping */
   --background: var(--paper);
   --foreground: var(--ink);
-  --card: #1a090e;
+  --card: #0c0b0a;
   --card-foreground: var(--ink);
-  --popover: #220c13;
+  --popover: #100e0d;
   --popover-foreground: var(--ink);
   --primary: var(--ink);
   --primary-foreground: var(--paper);
@@ -169,7 +169,7 @@
   --muted-foreground: var(--ink-muted);
   --accent: var(--paper-2);
   --accent-foreground: var(--ink);
-  --destructive: #d0675b;
+  --destructive: #a29689;
   --destructive-foreground: var(--paper);
   --border: var(--line);
   --input: var(--line-strong);
@@ -226,7 +226,7 @@
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-x: none;
   }
-  /* Low lounge light: a crimson glow from the top, plum from below. A fixed
+  /* Low lounge light: a warm umber glow from the top, smoke from below. A fixed
      layer rather than background-attachment: fixed, which iOS Safari and the
      Telegram webview ignore (the glow would stretch over the whole page). */
   body::before {
@@ -256,9 +256,9 @@
   p {
     text-wrap: pretty;
   }
-  /* Thin burgundy scrollbars on desktop instead of the grey system ones. */
+  /* Thin onyx scrollbars on desktop instead of the grey system ones. */
   html {
-    scrollbar-color: rgb(209 166 94 / 0.28) transparent;
+    scrollbar-color: rgb(196 165 107 / 0.28) transparent;
     scrollbar-width: thin;
   }
   ::selection {
@@ -270,7 +270,7 @@
     outline: 1.5px solid var(--brand);
     outline-offset: 3px;
     border-radius: 1px;
-    box-shadow: 0 0 0 6px rgb(209 166 94 / 0.12);
+    box-shadow: 0 0 0 6px rgb(196 165 107 / 0.12);
   }
   input,
   select,
@@ -335,8 +335,8 @@
 .app-avatar {
   justify-self: start;
   overflow: hidden;
-  background: linear-gradient(145deg, #b08c67, #5a2730);
-  border-color: rgb(243 230 220 / 0.2);
+  background: linear-gradient(145deg, #a8946f, #2b2825);
+  border-color: rgb(238 233 225 / 0.2);
   color: var(--ink);
   font-family: var(--font-serif);
   font-size: 1rem;
@@ -373,7 +373,7 @@
 }
 .app-brand-emblem img {
   display: block;
-  filter: drop-shadow(0 0 0.35rem rgb(229 192 132 / 0.35));
+  filter: drop-shadow(0 0 0.35rem rgb(218 192 143 / 0.35));
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -434,7 +434,7 @@
   height: 0.34rem;
   border-radius: 999px;
   background: var(--signal-limited);
-  box-shadow: 0 0 0 0.18rem rgb(201 154 78 / 0.12);
+  box-shadow: 0 0 0 0.18rem rgb(187 154 92 / 0.12);
 }
 .app-topbar-actions {
   justify-self: end;
@@ -509,9 +509,9 @@
   position: relative;
   overflow: hidden;
   padding: 1.25rem;
-  border: 1px solid rgb(243 230 220 / 0.17);
+  border: 1px solid rgb(238 233 225 / 0.17);
   border-radius: 1.3rem;
-  background: linear-gradient(135deg, #641627 0%, #3d1023 54%, #210b17 100%);
+  background: linear-gradient(135deg, #2b2621 0%, #1b1815 54%, #0f0e0c 100%);
   box-shadow: 0 1.2rem 2.5rem rgb(0 0 0 / 0.2);
 }
 .app-hero-card::after {
@@ -519,7 +519,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(90deg, rgb(19 7 11 / 0.1), transparent 70%), var(--grain);
+  background: linear-gradient(90deg, rgb(9 8 7 / 0.1), transparent 70%), var(--grain);
   opacity: 0.12;
   mix-blend-mode: screen;
 }
@@ -539,7 +539,7 @@
   /* Sits on the bright gold orb: a dark pill keeps it readable. */
   padding: 0.3rem 0.55rem;
   border-radius: 999px;
-  background: rgb(19 7 11 / 0.55);
+  background: rgb(9 8 7 / 0.55);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   color: var(--ink-2);
@@ -548,8 +548,8 @@
   width: 0.34rem;
   height: 0.34rem;
   border-radius: 50%;
-  background: #b3d27c;
-  box-shadow: 0 0 0 0.2rem rgb(179 210 124 / 0.12);
+  background: #a7b79b;
+  box-shadow: 0 0 0 0.2rem rgb(167 183 155 / 0.12);
 }
 .app-hero-copy {
   position: relative;
@@ -599,14 +599,14 @@
   border-radius: 50%;
   background: radial-gradient(
     circle at 35% 35%,
-    rgb(229 192 132 / 0.9) 0%,
-    rgb(168 76 100 / 0.4) 27%,
+    rgb(218 192 143 / 0.9) 0%,
+    rgb(82 76 69 / 0.4) 27%,
     transparent 67%
   );
   filter: blur(0.1rem);
 }
 /* The gold spade as a foil emboss on the card: screen-blended so it glows on
-   the burgundy, faded toward the copy so it never competes with the text. */
+   the ground, faded toward the copy so it never competes with the text. */
 .app-hero-crest {
   position: absolute;
   z-index: 1;
@@ -620,7 +620,7 @@
   transform: rotate(-8deg);
   -webkit-mask-image: radial-gradient(circle at 62% 38%, #000 38%, transparent 74%);
   mask-image: radial-gradient(circle at 62% 38%, #000 38%, transparent 74%);
-  filter: drop-shadow(0 0 1.2rem rgb(229 192 132 / 0.35));
+  filter: drop-shadow(0 0 1.2rem rgb(218 192 143 / 0.35));
   animation: crest-breathe 9s ease-in-out infinite;
 }
 [dir="rtl"] .app-hero-crest {
@@ -797,19 +797,19 @@
   font: 1.45rem/1 var(--font-serif);
 }
 .app-quick-gold {
-  background: linear-gradient(135deg, #dec28e, #ab8755);
+  background: linear-gradient(135deg, #d5bf97, #a28a5e);
 }
 .app-quick-rose {
-  background: linear-gradient(135deg, #d4a9a7, #93636d);
+  background: linear-gradient(135deg, #cac0b1, #504c49);
 }
 .app-quick-plum {
-  background: linear-gradient(135deg, #957889, #503149);
+  background: linear-gradient(135deg, #8a8683, #2a2826);
   color: var(--ink);
 }
 .app-quick-ink {
-  background: linear-gradient(135deg, #37202b, #1f0c16);
+  background: linear-gradient(135deg, #1d1b19, #0f0d0c);
   color: var(--ink);
-  border: 1px solid rgb(243 230 220 / 0.12);
+  border: 1px solid rgb(238 233 225 / 0.12);
 }
 
 .mini-profile-rail {
@@ -836,7 +836,7 @@
   height: 12.2rem;
   position: relative;
   overflow: hidden;
-  border: 1px solid rgb(243 230 220 / 0.15);
+  border: 1px solid rgb(238 233 225 / 0.15);
   border-radius: 0.9rem;
   background: var(--paper-3);
 }
@@ -903,7 +903,7 @@
   background: var(--signal-off);
 }
 .mini-profile-status i.status-available {
-  background: #a2c276;
+  background: #a7b79b;
 }
 .mini-profile-status i.status-limited {
   background: var(--brand);
@@ -914,7 +914,7 @@
   position: absolute;
   top: 0.25rem;
   inset-inline-end: 0.15rem;
-  background: rgb(19 7 11 / 0.58) !important;
+  background: rgb(9 8 7 / 0.58) !important;
   backdrop-filter: blur(6px);
 }
 .mini-profile-favorite svg {
@@ -976,9 +976,9 @@
   gap: 0.85rem;
   margin-top: 1.5rem;
   padding: 1rem;
-  border: 1px solid rgb(243 230 220 / 0.12);
+  border: 1px solid rgb(238 233 225 / 0.12);
   border-radius: 1rem;
-  background: linear-gradient(115deg, rgb(209 166 94 / 0.12), rgb(255 255 255 / 0.025));
+  background: linear-gradient(115deg, rgb(196 165 107 / 0.12), rgb(255 255 255 / 0.025));
 }
 .app-event-icon {
   width: 2.35rem;
@@ -1094,7 +1094,7 @@
   height: calc(var(--tabbar-h) + var(--safe-bottom));
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   padding-bottom: var(--safe-bottom);
-  border-top: 1px solid rgb(243 230 220 / 0.1);
+  border-top: 1px solid rgb(238 233 225 / 0.1);
   background: color-mix(in srgb, var(--paper) 92%, transparent);
   backdrop-filter: blur(20px);
 }
@@ -1166,7 +1166,7 @@
   border-radius: 1rem;
   background: linear-gradient(145deg, var(--brand-2), var(--brand));
   color: var(--paper);
-  box-shadow: 0 0.5rem 1.2rem rgb(209 166 94 / 0.18);
+  box-shadow: 0 0.5rem 1.2rem rgb(196 165 107 / 0.18);
 }
 .app-tab.is-center .app-tab-icon svg {
   width: 1.25rem;
@@ -1468,8 +1468,8 @@
   letter-spacing: 0.005em;
   border-radius: 999px;
   box-shadow:
-    inset 0 1px 0 rgb(255 245 220 / 0.35),
-    0 10px 30px -14px rgb(209 166 94 / 0.55);
+    inset 0 1px 0 rgb(247 239 228 / 0.35),
+    0 10px 30px -14px rgb(196 165 107 / 0.55);
   transition:
     background-position 0.9s var(--ease-editorial),
     box-shadow 0.6s var(--ease-editorial),
@@ -1477,14 +1477,14 @@
   &:hover {
     background-position: 0% 0;
     box-shadow:
-      inset 0 1px 0 rgb(255 245 220 / 0.45),
-      0 14px 36px -12px rgb(209 166 94 / 0.7);
+      inset 0 1px 0 rgb(247 239 228 / 0.45),
+      0 14px 36px -12px rgb(196 165 107 / 0.7);
   }
   &:active {
     transform: scale(0.975);
     box-shadow:
-      inset 0 1px 0 rgb(255 245 220 / 0.3),
-      0 6px 18px -10px rgb(209 166 94 / 0.6);
+      inset 0 1px 0 rgb(247 239 228 / 0.3),
+      0 6px 18px -10px rgb(196 165 107 / 0.6);
     transition-duration: 0.12s;
   }
   &:focus-visible {
@@ -1522,7 +1522,7 @@
     background-color: var(--brand-tint);
     box-shadow:
       var(--edge-light),
-      0 10px 28px -16px rgb(209 166 94 / 0.45);
+      0 10px 28px -16px rgb(196 165 107 / 0.45);
   }
   &:active {
     background-color: var(--paper-2);
@@ -1627,8 +1627,8 @@
     border-color: transparent;
     color: var(--paper);
     box-shadow:
-      inset 0 1px 0 rgb(255 245 220 / 0.35),
-      0 6px 18px -10px rgb(209 166 94 / 0.6);
+      inset 0 1px 0 rgb(247 239 228 / 0.35),
+      0 6px 18px -10px rgb(196 165 107 / 0.6);
   }
 }
 /* Underlined form field */
@@ -1650,7 +1650,7 @@
     border-color 0.3s var(--ease-editorial),
     box-shadow 0.3s var(--ease-editorial);
   &:hover {
-    border-bottom-color: var(--field-line-hover, rgb(243 230 220 / 0.36));
+    border-bottom-color: var(--field-line-hover, rgb(238 233 225 / 0.36));
   }
   &::placeholder {
     color: color-mix(in oklab, var(--ink-muted) 75%, transparent);
@@ -1849,9 +1849,9 @@
     background-image: linear-gradient(
       90deg,
       transparent 0%,
-      rgb(243 230 220 / 0.05) 40%,
-      rgb(209 166 94 / 0.06) 50%,
-      rgb(243 230 220 / 0.05) 60%,
+      rgb(238 233 225 / 0.05) 40%,
+      rgb(196 165 107 / 0.06) 50%,
+      rgb(238 233 225 / 0.05) 60%,
       transparent 100%
     );
     background-size: 200% 100%;
@@ -2078,7 +2078,7 @@ html.shield-veiled body::after {
   position: fixed;
   inset: 0;
   z-index: 2147483646;
-  background: var(--paper, #13070b);
+  background: var(--paper, #090807);
 }
 html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]) {
   filter: blur(18px) saturate(0.6);
@@ -2176,8 +2176,8 @@ html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]):active {
 /* Top bar: a hairline that glows faintly gold in the middle. */
 .app-topbar {
   box-shadow:
-    0 1px 0 rgb(243 230 220 / 0.04),
-    0 18px 40px -30px rgb(8 2 4 / 0.9);
+    0 1px 0 rgb(238 233 225 / 0.04),
+    0 18px 40px -30px rgb(4 3 3 / 0.9);
 }
 .app-topbar::after {
   content: "";
@@ -2186,7 +2186,7 @@ html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]):active {
   bottom: -1px;
   height: 1px;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgb(209 166 94 / 0.22) 50%, transparent);
+  background: linear-gradient(90deg, transparent, rgb(196 165 107 / 0.22) 50%, transparent);
 }
 
 /* Round icon buttons and the avatar. */
@@ -2202,8 +2202,8 @@ html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]):active {
 }
 .app-avatar {
   box-shadow:
-    inset 0 1px 0 rgb(255 240 225 / 0.25),
-    0 0 0 3px rgb(209 166 94 / 0.08),
+    inset 0 1px 0 rgb(248 242 232 / 0.25),
+    0 0 0 3px rgb(196 165 107 / 0.08),
     var(--shadow-sm);
 }
 @media (hover: hover) {
@@ -2213,8 +2213,8 @@ html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]):active {
   }
   .app-avatar:hover {
     box-shadow:
-      inset 0 1px 0 rgb(255 240 225 / 0.25),
-      0 0 0 3px rgb(209 166 94 / 0.2),
+      inset 0 1px 0 rgb(248 242 232 / 0.25),
+      0 0 0 3px rgb(196 165 107 / 0.2),
       var(--shadow-sm);
   }
 }
@@ -2235,10 +2235,10 @@ html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]):active {
 @keyframes vh-pulse-dot {
   0%,
   100% {
-    box-shadow: 0 0 0 0.18rem rgb(201 154 78 / 0.12);
+    box-shadow: 0 0 0 0.18rem rgb(187 154 92 / 0.12);
   }
   50% {
-    box-shadow: 0 0 0 0.3rem rgb(201 154 78 / 0.04);
+    box-shadow: 0 0 0 0.3rem rgb(187 154 92 / 0.04);
   }
 }
 
@@ -2271,19 +2271,19 @@ html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]):active {
 .app-membership-pill {
   box-shadow:
     var(--edge-light),
-    0 8px 22px -14px rgb(209 166 94 / 0.5);
+    0 8px 22px -14px rgb(196 165 107 / 0.5);
 }
 
-/* Hero card: lit from the top edge, crimson bloom underneath. */
+/* Hero card: lit from the top edge, warm bloom underneath. */
 .app-hero-card {
-  border-color: rgb(243 230 220 / 0.14);
+  border-color: rgb(238 233 225 / 0.14);
   background:
-    radial-gradient(120% 80% at 0% 0%, rgb(170 22 55 / 0.35), transparent 60%),
-    linear-gradient(135deg, #681729 0%, #3f1024 54%, #1f0a15 100%);
+    radial-gradient(120% 80% at 0% 0%, rgb(70 60 49 / 0.35), transparent 60%),
+    linear-gradient(135deg, #2d2722 0%, #1c1815 54%, #0e0d0b 100%);
   box-shadow: var(--edge-light-strong), var(--shadow-lg), var(--shadow-glow-crimson);
 }
 .app-hero-copy p {
-  text-shadow: 0 2px 18px rgb(19 7 11 / 0.45);
+  text-shadow: 0 2px 18px rgb(9 8 7 / 0.45);
 }
 .app-hero-copy em {
   background-image: var(--gold-metal);
@@ -2361,8 +2361,8 @@ html:lang(ar) .app-hero-copy em {
 }
 .mini-view-switch button[aria-pressed="true"] {
   box-shadow:
-    inset 0 1px 0 rgb(255 245 220 / 0.4),
-    0 4px 12px -6px rgb(209 166 94 / 0.6);
+    inset 0 1px 0 rgb(247 239 228 / 0.4),
+    0 4px 12px -6px rgb(196 165 107 / 0.6);
 }
 @media (hover: hover) {
   .mini-view-switch button[aria-pressed="false"]:hover {
@@ -2388,8 +2388,8 @@ html:lang(ar) .app-hero-copy em {
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(90% 70% at 15% 0%, rgb(255 250 240 / 0.28), transparent 60%),
-    linear-gradient(180deg, transparent 55%, rgb(19 7 11 / 0.14));
+    radial-gradient(90% 70% at 15% 0%, rgb(252 248 243 / 0.28), transparent 60%),
+    linear-gradient(180deg, transparent 55%, rgb(9 8 7 / 0.14));
   mix-blend-mode: soft-light;
 }
 .app-quick-card::after {
@@ -2398,19 +2398,19 @@ html:lang(ar) .app-hero-copy em {
     border-color 0.7s var(--ease-editorial);
 }
 .app-quick-gold {
-  background: linear-gradient(140deg, #e8cf9c 0%, #c9a46b 45%, #9c7542 100%);
+  background: linear-gradient(140deg, #e0cba4 0%, #bfa575 45%, #927a4c 100%);
 }
 .app-quick-rose {
-  background: linear-gradient(140deg, #dcb3b0 0%, #b98186 45%, #8a5160 100%);
+  background: linear-gradient(140deg, #d2c8ba 0%, #a39d97 45%, #484440 100%);
 }
 .app-quick-plum {
-  background: linear-gradient(140deg, #a1849a 0%, #6f4865 50%, #46263f 100%);
+  background: linear-gradient(140deg, #96928f 0%, #3b3936 50%, #24211f 100%);
 }
 .app-quick-ink {
   background:
-    radial-gradient(80% 60% at 100% 100%, rgb(209 166 94 / 0.12), transparent 70%),
-    linear-gradient(140deg, #3b2230 0%, #241019 60%, #1a0a12 100%);
-  border-color: rgb(209 166 94 / 0.22);
+    radial-gradient(80% 60% at 100% 100%, rgb(196 165 107 / 0.12), transparent 70%),
+    linear-gradient(140deg, #1f1d1b 0%, #11100f 60%, #0c0b0a 100%);
+  border-color: rgb(196 165 107 / 0.22);
 }
 .app-quick-ink .app-quick-icon {
   color: var(--brand-2);
@@ -2433,7 +2433,7 @@ html:lang(ar) .app-hero-copy em {
 /* Profile tiles: the image sits on a shadow, a gold hairline wakes on hover,
    and a low vignette grounds the favourite button and the badge. */
 .mini-profile-image {
-  border-color: rgb(243 230 220 / 0.12);
+  border-color: rgb(238 233 225 / 0.12);
   box-shadow: var(--edge-light), var(--shadow-md);
   transition:
     border-color 0.5s var(--ease-editorial),
@@ -2446,8 +2446,8 @@ html:lang(ar) .app-hero-copy em {
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(180deg, rgb(19 7 11 / 0.35), transparent 28%),
-    linear-gradient(0deg, rgb(19 7 11 / 0.4), transparent 35%);
+    linear-gradient(180deg, rgb(9 8 7 / 0.35), transparent 28%),
+    linear-gradient(0deg, rgb(9 8 7 / 0.4), transparent 35%);
 }
 .mini-profile-image img {
   transition: transform 1.1s var(--ease-editorial);
@@ -2456,11 +2456,11 @@ html:lang(ar) .app-hero-copy em {
   z-index: 1;
   background: var(--gold-metal);
   background-color: var(--brand);
-  box-shadow: 0 4px 12px -4px rgb(8 2 4 / 0.6);
+  box-shadow: 0 4px 12px -4px rgb(4 3 3 / 0.6);
 }
 .mini-profile-favorite {
   z-index: 2;
-  border-color: rgb(243 230 220 / 0.16) !important;
+  border-color: rgb(238 233 225 / 0.16) !important;
 }
 .mini-profile-name-row strong {
   transition: color 0.3s var(--ease-editorial);
@@ -2487,15 +2487,15 @@ html:lang(ar) .app-hero-copy em {
   border-radius: 0.95rem;
 }
 .mini-profile-status i.status-available {
-  box-shadow: 0 0 0 0.16rem rgb(162 194 118 / 0.14);
+  box-shadow: 0 0 0 0.16rem rgb(167 183 155 / 0.14);
 }
 .mini-profile-skeleton {
   background: var(--paper-2);
   background-image: linear-gradient(
     90deg,
     transparent 0%,
-    rgb(243 230 220 / 0.05) 45%,
-    rgb(209 166 94 / 0.06) 50%,
+    rgb(238 233 225 / 0.05) 45%,
+    rgb(196 165 107 / 0.06) 50%,
     transparent 60%
   );
   background-size: 200% 100%;
@@ -2508,15 +2508,15 @@ html:lang(ar) .app-hero-copy em {
 
 /* Concierge banner. */
 .app-event-card {
-  border-color: rgb(209 166 94 / 0.2);
+  border-color: rgb(196 165 107 / 0.2);
   background:
-    radial-gradient(70% 120% at 0% 50%, rgb(209 166 94 / 0.14), transparent 70%),
-    linear-gradient(115deg, rgb(107 20 38 / 0.32), rgb(255 255 255 / 0.02));
+    radial-gradient(70% 120% at 0% 50%, rgb(196 165 107 / 0.14), transparent 70%),
+    linear-gradient(115deg, rgb(45 39 33 / 0.32), rgb(255 255 255 / 0.02));
   box-shadow: var(--edge-light), var(--shadow-md);
 }
 .app-event-icon {
   border: 1px solid var(--gold-line);
-  box-shadow: inset 0 1px 0 rgb(255 240 225 / 0.12);
+  box-shadow: inset 0 1px 0 rgb(248 242 232 / 0.12);
 }
 .app-event-card > a {
   border-color: var(--gold-line);
@@ -2548,7 +2548,7 @@ html:lang(ar) .app-hero-copy em {
   inset: 0 -0.6rem;
   z-index: -1;
   border-radius: 0.6rem;
-  background: linear-gradient(90deg, rgb(209 166 94 / 0.07), transparent 80%);
+  background: linear-gradient(90deg, rgb(196 165 107 / 0.07), transparent 80%);
   opacity: 0;
   transition: opacity 0.35s var(--ease-editorial);
 }
@@ -2584,10 +2584,10 @@ html:lang(ar) .app-hero-copy em {
 
 /* Tab bar: a lit top edge, a gold glow on the active icon, a jewel centre key. */
 .app-tabbar {
-  border-top-color: rgb(243 230 220 / 0.08);
+  border-top-color: rgb(238 233 225 / 0.08);
   box-shadow:
-    inset 0 1px 0 rgb(255 240 225 / 0.04),
-    0 -18px 40px -24px rgb(8 2 4 / 0.9);
+    inset 0 1px 0 rgb(248 242 232 / 0.04),
+    0 -18px 40px -24px rgb(4 3 3 / 0.9);
 }
 .app-tab {
   transition:
@@ -2600,7 +2600,7 @@ html:lang(ar) .app-hero-copy em {
     filter 0.25s var(--ease-editorial);
 }
 .app-tab.is-active:not(.is-center) .app-tab-icon svg {
-  filter: drop-shadow(0 0 6px rgb(227 192 132 / 0.45));
+  filter: drop-shadow(0 0 6px rgb(217 191 142 / 0.45));
 }
 .app-tab.is-active:not(.is-center) .app-tab-icon::after {
   content: "";
@@ -2612,14 +2612,14 @@ html:lang(ar) .app-hero-copy em {
   margin-left: -0.45rem;
   border-radius: 2px;
   background: var(--brand);
-  box-shadow: 0 0 8px rgb(209 166 94 / 0.6);
+  box-shadow: 0 0 8px rgb(196 165 107 / 0.6);
 }
 .app-tab.is-center .app-tab-icon {
   background: var(--gold-metal);
   background-color: var(--brand);
   box-shadow:
-    inset 0 1px 0 rgb(255 245 220 / 0.45),
-    0 0.6rem 1.4rem -0.3rem rgb(209 166 94 / 0.35);
+    inset 0 1px 0 rgb(247 239 228 / 0.45),
+    0 0.6rem 1.4rem -0.3rem rgb(196 165 107 / 0.35);
   transition:
     transform 0.3s var(--ease-spring),
     box-shadow 0.3s var(--ease-editorial);
@@ -2631,13 +2631,13 @@ html:lang(ar) .app-hero-copy em {
   .app-tab.is-center:hover .app-tab-icon {
     transform: translateY(-2px);
     box-shadow:
-      inset 0 1px 0 rgb(255 245 220 / 0.5),
-      0 0.8rem 1.8rem -0.3rem rgb(209 166 94 / 0.5);
+      inset 0 1px 0 rgb(247 239 228 / 0.5),
+      0 0.8rem 1.8rem -0.3rem rgb(196 165 107 / 0.5);
   }
 }
 @media (min-width: 768px) {
   .app-tabbar {
-    border: 1px solid rgb(243 230 220 / 0.08);
+    border: 1px solid rgb(238 233 225 / 0.08);
     border-bottom: 0;
   }
 }
@@ -2650,7 +2650,7 @@ html:lang(ar) .app-hero-copy em {
 /* Trust row icons: a soft gold halo instead of a bare stroke. */
 .app-trust-row svg {
   flex-shrink: 0;
-  filter: drop-shadow(0 0 6px rgb(209 166 94 / 0.25));
+  filter: drop-shadow(0 0 6px rgb(196 165 107 / 0.25));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2716,7 +2716,7 @@ html:lang(ar) .app-hero-copy em {
   font-size: 0.8125rem;
   font-weight: 500;
   box-shadow:
-    inset 0 1px 0 rgb(255 245 220 / 0.4),
+    inset 0 1px 0 rgb(247 239 228 / 0.4),
     var(--shadow-glow-gold);
   transition:
     background-position 0.9s var(--ease-editorial),
@@ -2778,12 +2778,12 @@ html:lang(ar) .app-hero-copy em {
   min-height: 6.4rem;
   padding: 0.85rem 0.9rem;
   color: var(--ink);
-  border: 1px solid rgb(243 230 220 / 0.1);
-  background-color: #1f0b13;
+  border: 1px solid rgb(238 233 225 / 0.1);
+  background-color: #0e0d0c;
 }
 .app-quick-card::before {
   mix-blend-mode: normal;
-  background: linear-gradient(180deg, rgb(255 240 225 / 0.04), transparent 40%);
+  background: linear-gradient(180deg, rgb(248 242 232 / 0.04), transparent 40%);
 }
 .app-quick-card::after {
   inset-inline-end: -2.2rem;
@@ -2794,23 +2794,23 @@ html:lang(ar) .app-hero-copy em {
   background: radial-gradient(circle, var(--tile-glow), transparent 68%);
 }
 .app-quick-gold {
-  --tile-glow: rgb(209 166 94 / 0.42);
-  background: linear-gradient(150deg, #33191c 0%, #1f0b13 70%);
-  border-color: rgb(209 166 94 / 0.3);
+  --tile-glow: rgb(196 165 107 / 0.42);
+  background: linear-gradient(150deg, #191816 0%, #0e0d0c 70%);
+  border-color: rgb(196 165 107 / 0.3);
 }
 .app-quick-rose {
-  --tile-glow: rgb(196 64 96 / 0.45);
-  background: linear-gradient(150deg, #3a1322 0%, #1f0b13 70%);
+  --tile-glow: rgb(145 130 115 / 0.45);
+  background: linear-gradient(150deg, #1b1815 0%, #0e0d0c 70%);
 }
 .app-quick-plum {
-  --tile-glow: rgb(140 56 150 / 0.45);
-  background: linear-gradient(150deg, #2e1330 0%, #1a0a14 70%);
+  --tile-glow: rgb(70 64 57 / 0.45);
+  background: linear-gradient(150deg, #171513 0%, #0c0b0a 70%);
   color: var(--ink);
 }
 .app-quick-ink {
-  --tile-glow: rgb(209 166 94 / 0.22);
-  background: linear-gradient(150deg, #261218 0%, #150810 70%);
-  border-color: rgb(243 230 220 / 0.1);
+  --tile-glow: rgb(196 165 107 / 0.22);
+  background: linear-gradient(150deg, #131110 0%, #0a0908 70%);
+  border-color: rgb(238 233 225 / 0.1);
 }
 .app-quick-icon,
 .app-quick-ink .app-quick-icon {
@@ -2820,10 +2820,10 @@ html:lang(ar) .app-hero-copy em {
   place-items: center;
   border: 1px solid var(--gold-line);
   border-radius: 50%;
-  background: rgb(209 166 94 / 0.08);
+  background: rgb(196 165 107 / 0.08);
   color: var(--brand-2);
   font-size: 0.95rem;
-  box-shadow: inset 0 1px 0 rgb(255 240 225 / 0.12);
+  box-shadow: inset 0 1px 0 rgb(248 242 232 / 0.12);
 }
 .app-quick-card strong {
   margin-top: 0.7rem;
@@ -2851,12 +2851,12 @@ html:lang(ar) .app-hero-copy em {
 .inq-panel {
   position: relative;
   padding: 1.25rem 1.1rem 1.35rem;
-  border: 1px solid rgb(209 166 94 / 0.22);
+  border: 1px solid rgb(196 165 107 / 0.22);
   border-radius: 1.25rem;
   background:
-    radial-gradient(90% 60% at 100% 0%, rgb(170 22 55 / 0.22), transparent 70%),
-    radial-gradient(80% 50% at 0% 100%, rgb(120 28 130 / 0.16), transparent 70%),
-    linear-gradient(180deg, #220c15, #170810);
+    radial-gradient(90% 60% at 100% 0%, rgb(70 60 49 / 0.22), transparent 70%),
+    radial-gradient(80% 50% at 0% 100%, rgb(56 49 42 / 0.16), transparent 70%),
+    linear-gradient(180deg, #100e0d, #0b0a09);
   box-shadow: var(--edge-light-strong), var(--shadow-lg);
 }
 @media (min-width: 768px) {
@@ -2903,14 +2903,14 @@ html:lang(ar) .inq-label {
   width: 100%;
   min-height: 3.25rem;
   padding: 0.8rem 1rem;
-  border: 1px solid rgb(243 230 220 / 0.12);
+  border: 1px solid rgb(238 233 225 / 0.12);
   border-radius: 0.85rem;
   background: rgb(255 255 255 / 0.04);
   color: var(--ink);
   font-size: 1rem;
   line-height: 1.4;
   color-scheme: dark;
-  box-shadow: inset 0 1px 2px rgb(8 2 4 / 0.35);
+  box-shadow: inset 0 1px 2px rgb(4 3 3 / 0.35);
   transition:
     border-color 0.25s var(--ease-editorial),
     background-color 0.25s var(--ease-editorial),
@@ -2921,7 +2921,7 @@ html:lang(ar) .inq-label {
 }
 @media (hover: hover) {
   .inq-input:hover {
-    border-color: rgb(243 230 220 / 0.22);
+    border-color: rgb(238 233 225 / 0.22);
   }
 }
 .inq-input:focus,
@@ -2930,8 +2930,8 @@ html:lang(ar) .inq-label {
   border-color: var(--brand);
   background: rgb(255 255 255 / 0.06);
   box-shadow:
-    inset 0 1px 2px rgb(8 2 4 / 0.35),
-    0 0 0 4px rgb(209 166 94 / 0.14);
+    inset 0 1px 2px rgb(4 3 3 / 0.35),
+    0 0 0 4px rgb(196 165 107 / 0.14);
 }
 .inq-input.is-invalid {
   border-color: var(--destructive);
@@ -2940,7 +2940,7 @@ html:lang(ar) .inq-label {
   padding-inline-end: 2.75rem;
 }
 .inq-select option {
-  background: #220c13;
+  background: #100e0d;
   color: var(--ink);
 }
 .inq-input[type="date"] {
@@ -2957,7 +2957,7 @@ textarea.inq-input {
 }
 .inq-chip:not([aria-checked="true"]) {
   background: rgb(255 255 255 / 0.03);
-  border-color: rgb(243 230 220 / 0.14);
+  border-color: rgb(238 233 225 / 0.14);
 }
 .inq-submit {
   --btn-h: 3.4rem;
@@ -2968,7 +2968,7 @@ textarea.inq-input {
 }
 .inq-aside > ul {
   overflow: hidden;
-  border: 1px solid rgb(243 230 220 / 0.1);
+  border: 1px solid rgb(238 233 225 / 0.1);
   border-radius: 1.1rem;
   background: rgb(255 255 255 / 0.02);
   box-shadow: var(--edge-light);
@@ -2989,9 +2989,9 @@ textarea.inq-input {
 .svc-card,
 .svc-step {
   padding: 1rem 1rem 1.05rem;
-  border: 1px solid rgb(243 230 220 / 0.1);
+  border: 1px solid rgb(238 233 225 / 0.1);
   border-radius: 1rem;
-  background: linear-gradient(150deg, rgb(107 20 38 / 0.22), rgb(255 255 255 / 0.015) 70%);
+  background: linear-gradient(150deg, rgb(45 39 33 / 0.22), rgb(255 255 255 / 0.015) 70%);
   box-shadow: var(--edge-light), var(--shadow-sm);
   transition:
     border-color 0.35s var(--ease-editorial),
@@ -3005,7 +3005,7 @@ textarea.inq-input {
 }
 .svc-step {
   padding-block: 0.85rem;
-  border-color: rgb(209 166 94 / 0.2);
+  border-color: rgb(196 165 107 / 0.2);
 }
 .svc-step-num {
   width: 2.75rem;
@@ -3019,4 +3019,62 @@ textarea.inq-input {
   line-height: 1;
   padding: 0;
   margin: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Finish pass: no clipped headings, no stray glows, one quiet status colour.
+   --------------------------------------------------------------------------- */
+/* A section title never ends in "…": the actions drop below it instead. */
+.app-section-heading {
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
+.app-section-heading > div {
+  flex: 1 1 auto;
+  min-width: max-content;
+}
+.app-section-heading h2 {
+  overflow: visible;
+  text-overflow: clip;
+}
+.app-section-heading > a {
+  margin-inline-start: auto;
+}
+.app-section-heading > .app-section-actions {
+  display: flex;
+  align-items: center;
+  flex-grow: 1;
+  justify-content: flex-end;
+}
+/* Quick tiles: drop the coloured corner blobs, keep the velvet and the ring. */
+.app-quick-card::after {
+  display: none;
+}
+.app-quick-icon svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  stroke-width: 1.25;
+}
+/* The portrait caption is one line or nothing: narrow cards hide it rather
+   than wrapping it into the frame. */
+.portrait-placeholder {
+  container-type: inline-size;
+}
+.placeholder-caption {
+  font-size: clamp(0.5625rem, 5cqi, 0.6875rem);
+}
+@container (max-width: 12.5rem) {
+  .placeholder-caption {
+    inset-inline: 0.75rem;
+    justify-content: center;
+    letter-spacing: 0.08em;
+  }
+  .placeholder-caption > span:first-child {
+    display: none;
+  }
+}
+@container (max-width: 8.5rem) {
+  .placeholder-caption {
+    display: none;
+  }
 }

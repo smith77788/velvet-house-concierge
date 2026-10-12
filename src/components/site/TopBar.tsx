@@ -9,7 +9,7 @@ import { ShieldButton } from "./PrivacyShield";
 import type { DictKey } from "@/lib/locales/ru";
 import { applyBrandChrome, getTelegramUser, haptic, tg } from "@/lib/telegram";
 
-const PAPER_HEX = "#13070b";
+const PAPER_HEX = "#090807";
 
 /** Desktop navigation (≥ lg). Phones and the Mini App use the bottom tab bar. */
 const NAV: { to: string; key: DictKey }[] = [

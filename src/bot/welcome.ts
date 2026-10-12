@@ -3,14 +3,8 @@ import { dbAvailable, listPhotosFor, listPrivateProfiles, listProfiles } from "@
 import { escapeHtml as esc } from "@/server/inquiry";
 import { cityName } from "@/lib/cities";
 import { guestHoursNow } from "@/server/reminders";
-import {
-  TRIAL_DAYS,
-  claimWelcomeTrial,
-  stopWelcome,
-  takeDueWelcome,
-  welcomeStats,
-  type WelcomeDue,
-} from "@/server/welcome";
+import { stopWelcome, takeDueWelcome, welcomeStats, type WelcomeDue } from "@/server/welcome";
+import { isNewToClub } from "@/server/gifts";
 import { recordBotError } from "./status";
 
 // Bot side of the welcome series (see src/server/welcome.ts).
@@ -90,27 +84,32 @@ export async function welcomeMessage(
     };
   }
 
-  // Step 3: a trial of the closed catalogue, only if there is something to see.
-  if (!(await listPrivateProfiles()).length) return null;
+  // Step 3: what the closed catalogue holds, and the way in. Paid only.
+  // Not to someone who already has (or had) access.
+  if (!(await isNewToClub(d.userId))) return null;
+  const closed = (await listPrivateProfiles()).length;
+  if (!closed || !app) return null;
+  kb.webApp(ru ? "Открыть доступ" : "Get access", `${app}/premium`).row();
   return {
     text: (ru
       ? [
-          `<b>🎁 ${TRIAL_DAYS * 24} часа в закрытом каталоге, бесплатно</b>`,
+          "<b>Закрытый каталог</b>",
           "",
-          "ТОП-модели, медийные личности и блогеры, которых нет в открытом каталоге. " +
-            "Посмотрите их сами: доступ откроется одной кнопкой и закроется сам, ничего не спишется.",
+          `Ещё ${closed} анкет, которых нет в открытом каталоге: ТОП-модели, медийные личности и блогеры. ` +
+            "Их видят только гости с доступом, поэтому вы не встретите их на других сайтах.",
+          "",
+          "Доступ оформляется за минуту, удобным способом оплаты. Всё конфиденциально.",
         ]
       : [
-          `<b>🎁 ${TRIAL_DAYS * 24} hours in the private catalogue, free</b>`,
+          "<b>The private catalogue</b>",
           "",
-          "Top models, public figures and bloggers who are not in the open catalogue. " +
-            "See for yourself: one tap opens it, it closes on its own, nothing is charged.",
+          `${closed} more profiles that are not in the open catalogue: top models, public figures and bloggers. ` +
+            "Only guests with access see them, so you won't find them elsewhere.",
+          "",
+          "Access takes a minute, with the payment method you prefer. Fully confidential.",
         ]
     ).join("\n"),
-    kb: new InlineKeyboard()
-      .text(ru ? "✓ Мне есть 18, открыть" : "✓ I am 18+, open it", "welcome:trial")
-      .row()
-      .text(STOP[lang], "welcome:stop"),
+    kb: kb.text(STOP[lang], "welcome:stop"),
   };
 }
 
@@ -155,8 +154,7 @@ export function registerWelcome(
       [
         "<b>👋 Приветственная серия, 30 дней</b>",
         `Новых людей в боте: ${s.started}`,
-        `Получили подборку: ${s.reached[0]} · «как это работает»: ${s.reached[1]} · пробный доступ: ${s.reached[2]}`,
-        `Открыли пробный доступ: ${s.trials}`,
+        `Получили подборку: ${s.reached[0]} · «как это работает»: ${s.reached[1]} · про закрытый каталог: ${s.reached[2]}`,
         `Потом оставили заявку: ${s.requested}`,
         "",
         "Выключить серию: /set welcome_series 0 · включить: /set welcome_series 1",
@@ -172,56 +170,5 @@ export function registerWelcome(
       text: ru ? "Больше не пришлём." : "We won't send these again.",
     });
     await ctx.editMessageReplyMarkup().catch(() => undefined);
-  });
-
-  bot.callbackQuery("welcome:trial", async (ctx) => {
-    const ru = langOf(ctx.from.language_code ?? null) === "ru";
-    try {
-      const res = await claimWelcomeTrial(ctx.from.id);
-      if (!res.ok) {
-        return ctx.answerCallbackQuery({
-          text:
-            res.reason === "already"
-              ? ru
-                ? "Пробный доступ уже открыт."
-                : "Your trial is already open."
-              : ru
-                ? "Пробный доступ только для новых гостей. Открыть доступ: /premium"
-                : "The trial is for new guests only. Get access: /premium",
-          show_alert: true,
-        });
-      }
-      await ctx.answerCallbackQuery();
-      await ctx.editMessageReplyMarkup().catch(() => undefined);
-      const until = res.expiresAt.toLocaleString(ru ? "ru-RU" : "en-GB", {
-        day: "2-digit",
-        month: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZone: "Europe/Moscow",
-      });
-      await ctx.reply(
-        ru
-          ? `✦ Закрытый каталог открыт до <b>${until}</b> (МСК). Всё строго конфиденциально.`
-          : `✦ The private catalogue is open until <b>${until}</b> (Moscow time). Fully confidential.`,
-        {
-          parse_mode: "HTML",
-          reply_markup: opts.webAppUrl.startsWith("https://")
-            ? new InlineKeyboard().webApp(
-                ru ? "Открыть закрытый каталог" : "Open the private catalogue",
-                `${opts.webAppUrl}/premium`,
-              )
-            : undefined,
-        },
-      );
-    } catch (e) {
-      console.error("[welcome] trial failed:", e);
-      recordBotError(e);
-      await ctx
-        .answerCallbackQuery({
-          text: ru ? "Не получилось, попробуйте позже." : "Please try later.",
-        })
-        .catch(() => undefined);
-    }
   });
 }
