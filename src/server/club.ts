@@ -354,6 +354,8 @@ export function ensureClubSchema(): Promise<void> {
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_file_id TEXT`;
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_kind TEXT`;
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_at TIMESTAMPTZ`;
+      // One reminder to a guest who asked for details but sent no receipt.
+      await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_before_expires_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_after_expires_at TIMESTAMPTZ`;
@@ -590,6 +592,38 @@ export async function pendingOrderFor(userId: number): Promise<ClubManualOrder |
     WHERE tg_user_id = ${userId} AND status = 'pending' AND expires_at > now()
     ORDER BY created_at DESC LIMIT 1`;
   return row ? mapManualOrder(row) : null;
+}
+
+/** Hours after which an unpaid order with no receipt gets its one reminder. */
+export const UNPAID_NUDGE_HOURS = 2;
+
+/**
+ * Pending orders with no receipt, older than UNPAID_NUDGE_HOURS and still
+ * valid, each returned once (marked as reminded in the same statement). An
+ * order whose scope the guest has since paid for another way is skipped.
+ */
+export async function takeUnpaidOrders(limit = 50): Promise<ClubManualOrder[]> {
+  await ensureClubSchema();
+  const rows = await sql()<(ManualOrderRow & { paid_otherwise: boolean })[]>`
+    UPDATE club_manual_orders o SET nudged_at = now()
+    WHERE o.id IN (
+      SELECT id FROM club_manual_orders
+      WHERE status = 'pending' AND receipt_at IS NULL AND nudged_at IS NULL
+        AND created_at < now() - make_interval(hours => ${UNPAID_NUDGE_HOURS})
+        AND expires_at > now() + interval '1 hour'
+      ORDER BY created_at LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED)
+    RETURNING o.id, o.tg_user_id, o.tg_username, o.plan, o.scope, o.method, o.amount,
+      o.details, o.status, o.created_at, o.expires_at,
+      EXISTS (
+        SELECT 1 FROM club_access a
+        WHERE a.tg_user_id = o.tg_user_id AND a.scope IN (o.scope, 'all')
+          AND a.expires_at > now() AND a.updated_at > o.created_at
+      ) AS paid_otherwise`;
+  return rows
+    .filter((r) => !r.paid_otherwise)
+    .map((r) => mapManualOrder(r))
+    .filter((o): o is ClubManualOrder => !!o);
 }
 
 /** Keep the latest receipt on the order; returns false when it is no longer pending. */

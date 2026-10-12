@@ -275,6 +275,14 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     const { sql } = await import("@/server/db");
     const [{ n }] = await sql()<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM listing_payments`;
     expect(n).toBe(2);
+
+    // The owner's «Отчёты» tab sees the money and the live profile.
+    const { placementReport } = await import("@/server/listings");
+    const r = await placementReport(7);
+    expect(r).toMatchObject({ available: true, stars: 1500, placePayments: 1, topPayments: 1 });
+    expect(r.live).toBe(1);
+    expect(r.inTop).toBe(1);
+    expect(r.awaitingPayment).toBe(0);
   });
 
   it("a price change invalidates an old invoice", async () => {
