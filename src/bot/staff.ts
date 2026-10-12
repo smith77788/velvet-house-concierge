@@ -9,6 +9,7 @@ import {
   createInvite,
   listStaff,
   removeStaff,
+  revokeAllStaff,
   setStaffPerms,
   staffInviteLink,
 } from "@/server/staff";
@@ -45,6 +46,7 @@ export async function staffScreen(): Promise<{ text: string; kb: InlineKeyboard 
   for (const m of staff) {
     kb.text(`⚙️ ${m.name || m.tg_user_id}`.slice(0, 60), `sf:m:${m.tg_user_id}`).row();
   }
+  if (staff.length) kb.text("🔒 Оставить доступ только владельцу", "sf:lock").row();
   kb.text("« Меню", "m:home");
   return { text: lines.join("\n"), kb };
 }
@@ -138,6 +140,35 @@ export function registerStaff(bot: Bot) {
         ),
       },
     );
+  });
+
+  bot.callbackQuery("sf:lock", async (ctx) => {
+    if (!(await ownerOnly(ctx))) return;
+    await ctx.answerCallbackQuery();
+    await ctx
+      .editMessageText(
+        "Отключить всех менеджеров и отозвать все ссылки-приглашения? Доступ останется только у владельцев из ADMIN_IDS.",
+        {
+          reply_markup: new InlineKeyboard()
+            .text("🔒 Да, только владелец", "sf:lock:yes")
+            .row()
+            .text("« Отмена", "sf:list"),
+        },
+      )
+      .catch(() => {});
+  });
+
+  bot.callbackQuery("sf:lock:yes", async (ctx) => {
+    if (!(await ownerOnly(ctx))) return;
+    const res = await revokeAllStaff();
+    await ctx.answerCallbackQuery({ text: "Доступ только у владельца" });
+    await audit(
+      ctx.from,
+      "Доступ оставлен только владельцу",
+      `менеджеров отключено: ${res.removed}, приглашений отозвано: ${res.invites}`,
+    );
+    const s = await staffScreen();
+    await ctx.editMessageText(s.text, { parse_mode: "HTML", reply_markup: s.kb }).catch(() => {});
   });
 
   bot.callbackQuery(/^sf:m:(\d+)$/, async (ctx) => {

@@ -90,4 +90,14 @@ describe.skipIf(!url)("managers on Postgres", () => {
     // The owner holds everything.
     expect(auth.hasPerm(100, "settings")).toBe(true);
   });
+
+  it("leaves the admin to the owners alone", async () => {
+    await staff.addStaff(100, { id: 800, name: "Лишний", perms: ["leads"] });
+    await staff.createInvite(100);
+    expect(await staff.pendingInvites()).toBeGreaterThan(0);
+    const res = await staff.revokeAllStaff();
+    expect(res.removed).toBeGreaterThan(0);
+    expect(await staff.pendingInvites()).toBe(0);
+    expect(auth.adminIds()).toEqual([100]);
+  });
 });

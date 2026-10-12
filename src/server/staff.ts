@@ -180,5 +180,25 @@ export async function removeStaff(tgUserId: number): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** Unused invitation links that still work. */
+export async function pendingInvites(): Promise<number> {
+  await ensureStaff();
+  const [r] = await sql()<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM staff_invites WHERE used_by IS NULL AND expires_at > now()`;
+  return r?.n ?? 0;
+}
+
+/** Owners only from here on: every manager removed, every open invitation voided. */
+export async function revokeAllStaff(): Promise<{ removed: number; invites: number }> {
+  await ensureStaff();
+  const s = sql();
+  const removed = await s`DELETE FROM staff RETURNING tg_user_id`;
+  const invites = await s`
+    UPDATE staff_invites SET expires_at = now()
+    WHERE used_by IS NULL AND expires_at > now() RETURNING token`;
+  await refreshStaff();
+  return { removed: removed.length, invites: invites.length };
+}
+
 export const staffInviteLink = (bot: string, token: string) =>
   `https://t.me/${bot}?start=staff_${token}`;

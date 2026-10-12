@@ -1,13 +1,15 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireOwner } from "@/server/telegram-auth";
+import { ownerIds, requireOwner } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import { audit } from "@/server/crm";
 import {
   addStaff,
   createInvite,
   listStaff,
+  pendingInvites,
   removeStaff,
+  revokeAllStaff,
   setStaffPerms,
   staffInviteLink,
   type StaffMember,
@@ -92,4 +94,42 @@ export const adminInviteStaff = createServerFn({ method: "POST" })
     const token = await createInvite(owner.id, data.perms);
     await audit(owner, "Приглашение менеджера создано");
     return { ok: true, link: staffInviteLink(bot, token) };
+  });
+
+export type AccessSummary = {
+  /** Telegram ids in ADMIN_IDS: full access, changed only in Railway. */
+  owners: number[];
+  /** The caller's own id, to tell "you" apart from other owners. */
+  me: number;
+  managers: number;
+  pendingInvites: number;
+};
+
+/** Who can open the admin right now. */
+export const adminAccessSummary = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.parse(d))
+  .handler(async ({ data }): Promise<AccessSummary> => {
+    const owner = requireOwner(data.initData);
+    const db = dbAvailable();
+    return {
+      owners: ownerIds(),
+      me: owner.id,
+      managers: db ? (await listStaff()).length : 0,
+      pendingInvites: db ? await pendingInvites() : 0,
+    };
+  });
+
+/** Leave the admin to the owners alone: remove every manager and void open invitations. */
+export const adminRevokeAllStaff = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.parse(d))
+  .handler(async ({ data }) => {
+    const owner = requireOwner(data.initData);
+    requireDb();
+    const res = await revokeAllStaff();
+    await audit(
+      owner,
+      "Доступ оставлен только владельцу",
+      `менеджеров отключено: ${res.removed}, приглашений отозвано: ${res.invites}`,
+    );
+    return { ok: true as const, ...res };
   });

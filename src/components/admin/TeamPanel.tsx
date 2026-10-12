@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Copy, Link2, Trash2, UserPlus } from "lucide-react";
+import { Copy, Link2, Lock, Trash2, UserPlus } from "lucide-react";
 import {
+  adminAccessSummary,
   adminAddStaff,
   adminInviteStaff,
+  adminRevokeAllStaff,
   adminListStaff,
   adminRemoveStaff,
   adminSetStaffPerms,
@@ -31,10 +33,14 @@ export function TeamPanel({ initData }: { initData: () => string }) {
     queryKey: ["admin-staff"],
     queryFn: () => adminListStaff({ data: { initData: initData() } }),
   });
-  const refresh = () => qc.invalidateQueries({ queryKey: ["admin-staff"] });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["admin-staff"] });
+    void qc.invalidateQueries({ queryKey: ["admin-access-summary"] });
+  };
 
   return (
     <div className="space-y-4">
+      <AccessSummary initData={initData} onDone={refresh} />
       <AddManager initData={initData} onDone={refresh} />
       <Section
         title="Менеджеры"
@@ -53,6 +59,75 @@ export function TeamPanel({ initData }: { initData: () => string }) {
         )}
       </Section>
     </div>
+  );
+}
+
+/** Who can open the admin right now, and a one-tap "only me". */
+function AccessSummary({ initData, onDone }: { initData: () => string; onDone: () => void }) {
+  const { data } = useQuery({
+    queryKey: ["admin-access-summary"],
+    queryFn: () => adminAccessSummary({ data: { initData: initData() } }),
+  });
+  const revoke = useMutation({
+    mutationFn: () => adminRevokeAllStaff({ data: { initData: initData() } }),
+    onSuccess: (r) => {
+      toast.success(`Готово: менеджеров отключено ${r.removed}, приглашений отозвано ${r.invites}`);
+      onDone();
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+  if (!data) return null;
+  const otherOwners = data.owners.filter((id) => id !== data.me);
+  const onlyMe = !otherOwners.length && !data.managers && !data.pendingInvites;
+
+  return (
+    <Section
+      title="Кто имеет доступ к админке"
+      hint="Владельцы задаются переменной ADMIN_IDS в Railway, менеджеры — здесь."
+    >
+      <ul className="space-y-1.5 text-[0.875rem] text-ink-2">
+        <li>
+          Владельцы:{" "}
+          {data.owners.map((id) => (
+            <span key={id} className="me-2">
+              <code>{id}</code>
+              {id === data.me ? " (вы)" : ""}
+            </span>
+          ))}
+        </li>
+        <li>Менеджеры: {data.managers}</li>
+        <li>Действующие ссылки-приглашения: {data.pendingInvites}</li>
+      </ul>
+      {otherOwners.length > 0 && (
+        <p className="mt-3 text-[0.8125rem] rounded-xl border border-amber-400/30 bg-amber-400/10 text-amber-200 px-3.5 py-2.5">
+          В ADMIN_IDS есть другие ID с полным доступом: {otherOwners.join(", ")}. Уберите их из
+          переменной ADMIN_IDS в Railway и перезапустите сервис.
+        </p>
+      )}
+      {onlyMe ? (
+        <div className="mt-3">
+          <Badge tone="ok">Доступ есть только у вас</Badge>
+        </div>
+      ) : (
+        (data.managers > 0 || data.pendingInvites > 0) && (
+          <button
+            type="button"
+            className="btn-primary btn-compact mt-3"
+            disabled={revoke.isPending}
+            onClick={async () => {
+              if (
+                await confirmAction(
+                  "Отключить всех менеджеров и отозвать все приглашения? Доступ останется только у владельцев.",
+                )
+              )
+                revoke.mutate();
+            }}
+          >
+            <Lock className="w-4 h-4" aria-hidden="true" /> Оставить доступ только владельцу
+          </button>
+        )
+      )}
+    </Section>
   );
 }
 
