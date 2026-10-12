@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { adminAnalytics } from "@/lib/analytics.server";
 import { adminGiftStats } from "@/lib/gifts.server";
 import type { GiftStats } from "@/server/gifts";
+import { adminPlacementReport } from "@/lib/listings-admin.server";
+import type { PlacementReport } from "@/server/listings";
 import type { Analytics, DayRow } from "@/server/analytics";
 import { haptic } from "@/lib/telegram";
 
@@ -35,6 +37,11 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
     queryFn: () => adminGiftStats({ data: { initData: initData(), days } }),
     staleTime: 60_000,
   });
+  const { data: placement } = useQuery({
+    queryKey: ["admin-placement-report", days],
+    queryFn: () => adminPlacementReport({ data: { initData: initData(), days } }),
+    staleTime: 60_000,
+  });
 
   return (
     <div className="space-y-6">
@@ -62,13 +69,21 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
       ) : isLoading || !data ? (
         <p className="text-[13px] text-ivory/50">Загрузка…</p>
       ) : (
-        <Report a={data} gifts={gifts} />
+        <Report a={data} gifts={gifts} placement={placement} />
       )}
     </div>
   );
 }
 
-function Report({ a, gifts }: { a: Analytics; gifts?: GiftStats }) {
+function Report({
+  a,
+  gifts,
+  placement: pl,
+}: {
+  a: Analytics;
+  gifts?: GiftStats;
+  placement?: PlacementReport;
+}) {
   const t = a.totals;
   const tiles = [
     { label: "Посетителей", value: nf.format(t.visits) },
@@ -233,6 +248,44 @@ function Report({ a, gifts }: { a: Analytics; gifts?: GiftStats }) {
         )}
         <p className="mt-3 text-[11px] text-ivory/60">
           Stars считаются за выбранный период, активные доступы и очередь — на текущий момент.
+        </p>
+      </Section>
+
+      <Section title="Размещение анкет моделями и агентствами">
+        {!pl?.available ? (
+          <Empty />
+        ) : (
+          <dl className="grid grid-cols-2 gap-y-2 text-[12.5px]">
+            <dt className="text-ivory/60">Stars за период</dt>
+            <dd className="text-end tabular-nums text-gold">{nf.format(pl.stars)}</dd>
+            <dt className="text-ivory/60">Оплат размещения / топа</dt>
+            <dd className="text-end tabular-nums text-ivory">
+              {pl.placePayments} / {pl.topPayments}
+            </dd>
+            <dt className="text-ivory/60">Новых анкет</dt>
+            <dd className="text-end tabular-nums text-ivory">{pl.submitted}</dd>
+            <dt className="text-ivory/60">Ждут модерации</dt>
+            <dd className={`text-end tabular-nums ${pl.pending ? "text-gold" : "text-ivory"}`}>
+              {pl.pending}
+            </dd>
+            <dt className="text-ivory/60">Одобрены, но не оплачены</dt>
+            <dd
+              className={`text-end tabular-nums ${pl.awaitingPayment ? "text-gold" : "text-ivory"}`}
+            >
+              {pl.awaitingPayment}
+            </dd>
+            <dt className="text-ivory/60">Опубликовано / в топе</dt>
+            <dd className="text-end tabular-nums text-ivory">
+              {pl.live} / {pl.inTop}
+            </dd>
+            <dt className="text-ivory/60">Заявок на их анкеты</dt>
+            <dd className="text-end tabular-nums text-gold">{pl.requests}</dd>
+          </dl>
+        )}
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Stars, оплаты, новые анкеты и заявки считаются за период, остальное на текущий момент.
+          «Одобрены, но не оплачены» означает деньги, которые ещё можно получить: бот сам напоминает
+          об оплате, менеджер может написать вручную.
         </p>
       </Section>
 
