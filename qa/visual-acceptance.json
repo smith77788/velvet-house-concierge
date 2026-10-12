@@ -1,0 +1,12 @@
+{
+  "viewports": [360, 390, 412, 768, 1440],
+  "directions": ["ltr", "rtl"],
+  "criteria": [
+    "no horizontal overflow",
+    "visible keyboard focus order",
+    "named bottom navigation with active page",
+    "fixed CTA and bottom navigation reserve safe-area space",
+    "loading, error, and empty states remain addressable"
+  ],
+  "requiredHooks": ["env(safe-area-inset-bottom)", ".tabbar-spacer", ".cta-safe", "aria-busy", "error.retry"]
+}

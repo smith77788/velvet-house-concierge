@@ -16,7 +16,8 @@ import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
 import { ArrowRight } from "lucide-react";
-import { I18nProvider, useTranslate, useUrlLocale } from "@/lib/i18n";
+import { useTranslate, useUrlLocale } from "@/lib/i18n";
+import { I18nProvider } from "@/lib/i18n-provider";
 import { initTelegram, tg } from "@/lib/telegram";
 import { trackActivity } from "@/lib/activity";
 import {
@@ -260,9 +261,22 @@ function RootComponent() {
     initTelegram();
     trackActivity("app_open");
     // Opened from a shared link (t.me/<bot>/<app>?startapp=p_<id>): go to that profile.
+    // Once per launch: the SDK restores the same start_param after an in-app
+    // reload, which must not throw the guest back onto that profile.
     const start = tg()?.initDataUnsafe.start_param;
     const m = typeof start === "string" ? /^p_([0-9a-f-]{36})$/i.exec(start) : null;
-    if (m) navigate({ to: "/profiles/$id", params: { id: m[1].toLowerCase() }, replace: true });
+    if (m) {
+      const key = `vh:start:${start}`;
+      let seen = false;
+      try {
+        seen = sessionStorage.getItem(key) === "1";
+        sessionStorage.setItem(key, "1");
+      } catch {
+        /* storage blocked: redirect anyway */
+      }
+      if (!seen)
+        navigate({ to: "/profiles/$id", params: { id: m[1].toLowerCase() }, replace: true });
+    }
   }, [navigate]);
   return (
     <QueryClientProvider client={queryClient}>
@@ -270,7 +284,7 @@ function RootComponent() {
       <LazyMotion features={domAnimation}>
         <I18nProvider>
           <TopBar />
-          <main className="min-h-[calc(100vh-3.5rem)] pb-24">
+          <main className="app-shell-main">
             <Outlet />
           </main>
           <TabBar />

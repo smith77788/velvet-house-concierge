@@ -13,10 +13,11 @@ import { CITIES, type Availability } from "@/lib/cities";
 import {
   dbAvailable,
   getSettings,
-  insertProfile,
+  insertProfileResult,
   updateProfile,
   addPhoto,
   deletePhotosOf,
+  findDuplicateProfile,
   findProfileBySource,
   type DBProfile,
 } from "@/server/db";
@@ -47,15 +48,32 @@ type Draft = {
   check: Normalized;
   media: MediaItem[];
   skippedMedia: number;
+  audit: IntakeAudit;
   source: { chatId: number; messageId: number; title: string } | null;
   existing: { id: string; name: string } | null;
   /** Goes to the closed (paid) catalogue, never the public one. */
   private: boolean;
+  /** Telegram operator who reviewed and confirmed this draft. */
+  operatorId: number;
+  /** Original caption/text retained for the source audit record. */
+  sourceText: string;
+  sourceReceivedAt: string | null;
   preview: { messageId: number; withPhoto: boolean } | null;
   busy: boolean;
+  /** Set immediately after INSERT so a retry updates instead of duplicating. */
+  persistedId?: string;
+  /** Publication requires an explicit second tap after the operator reviews the preview. */
+  publishArmed: boolean;
   /** Opened from the admin menu to edit a catalogue profile (not a forward). */
   fromCatalog: boolean;
   createdAt: number;
+};
+
+type IntakeAudit = {
+  recognized: string[];
+  missing: string[];
+  suspicious: string[];
+  sanitized: string[];
 };
 
 export type IntakeOptions = {
@@ -66,7 +84,7 @@ export type IntakeOptions = {
 };
 
 const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
-const GROUP_WAIT_MS = 1500;
+const GROUP_WAIT_MS = 900;
 const CAPTION_LIMIT = 1024;
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 
@@ -97,6 +115,64 @@ const FIELD_HINT: Partial<Record<EditableField, string>> = {
   city: CITIES.map((c) => c.ru).join(", "),
 };
 
+const FIELD_NAMES: Array<[keyof ProfileFields, string]> = [
+  ["name", "имя"],
+  ["age", "возраст"],
+  ["citySlug", "город"],
+  ["heightCm", "рост"],
+  ["languages", "языки"],
+  ["interests", "интересы"],
+  ["shortIntro", "кратко"],
+  ["bio", "описание"],
+];
+
+function auditInput(text: string, fields: ProfileFields, check: Normalized): IntakeAudit {
+  const recognized = recognizedFields(fields);
+  const missing = check.errors
+    .filter((error) => /нет имени|нет возраста|город не распознан/.test(error))
+    .map((error) => error.replace(/ —.*$/, ""));
+  const sanitized = new Set<string>();
+  // Keep the audit conservative but do not miss short handles in forwarded
+  // posts. The catalogue never stores this content, so even a one-character
+  // handle is useful to surface to the admin before publication.
+  if (
+    /(?:https?:\/\/|t\.me\/|@[\p{L}\d_]{1,}|\b(?:связь|контакт|whatsapp|telegram)\b)/iu.test(text)
+  )
+    sanitized.add("контакты/ссылки");
+  if (/(?:₽|руб\.?|\$|usd|aed|€|eur|дирх|\b(?:цена|прайс|стоимость|час|ночь)\b)/iu.test(text))
+    sanitized.add("цены");
+  if (/(?:\b(?:вес|грудь|размер|параметры|bust|weight)\b|\d{2,3}\s*[/x×]\s*\d{2,3})/iu.test(text))
+    sanitized.add("телесные параметры");
+  return { recognized, missing, suspicious: check.warnings, sanitized: [...sanitized] };
+}
+
+function recognizedFields(fields: ProfileFields): string[] {
+  return FIELD_NAMES.filter(([key]) => {
+    const value = fields[key];
+    return Array.isArray(value) ? value.length > 0 : value !== "" && value !== null && value !== 0;
+  }).map(([, label]) => label);
+}
+
+/** Defense in depth for parser output: imported contact text must not reach the preview or DB. */
+function scrubImportedText(value: string): string {
+  return value
+    .replace(/https?:\/\/\S+|t\.me\/\S+/giu, " ")
+    .replace(/(^|\s)@[\p{L}\d_]{1,}/gu, "$1")
+    .replace(/(?:^|\s)(?:связь|контакт|whatsapp|telegram)\s*[:—-]?.*$/imu, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function scrubImportedFields(fields: ProfileFields): ProfileFields {
+  return {
+    ...fields,
+    shortIntro: scrubImportedText(fields.shortIntro),
+    bio: scrubImportedText(fields.bio),
+    interests: fields.interests.map(scrubImportedText).filter(Boolean),
+  };
+}
+
 // ---------- rendering ----------
 
 /** The canonical profile card, identical for every profile. */
@@ -120,7 +196,7 @@ export function renderProfileCard(p: ProfileFields, bioLimit = Infinity): string
 }
 
 function previewText(d: Draft, limit: number): string {
-  const { errors, warnings } = d.check;
+  const { errors } = d.check;
   const head = [
     d.fromCatalog
       ? `✏️ <b>Редактирование анкеты</b> «${esc(d.existing?.name ?? "")}»`
@@ -134,10 +210,23 @@ function previewText(d: Draft, limit: number): string {
   ];
   if (d.skippedMedia) media.push(`видео и файлы пропущены: ${d.skippedMedia}`);
   if (d.private) media.push("🔒 закрытый каталог");
-  const foot = ["", `<i>${media.join(" · ")}</i>`];
+  if (d.source) {
+    const sourceLabel = d.source.title ? `«${esc(d.source.title)}»` : `чат ${d.source.chatId}`;
+    media.push(`Источник: ${sourceLabel} · сообщение #${d.source.messageId}`);
+  } else if (!d.fromCatalog) {
+    media.push("Источник: сообщение не переслано из канала");
+  }
+  const audit = [
+    d.audit.recognized.length ? `✅ Распознано: ${d.audit.recognized.join(", ")}` : null,
+    d.audit.missing.length ? `⛔ Не хватает: ${d.audit.missing.join(", ")}` : null,
+    d.audit.suspicious.length ? `⚠️ Подозрительно: ${d.audit.suspicious.join("; ")}` : null,
+    d.audit.sanitized.length ? `🧹 Не попадёт в каталог: ${d.audit.sanitized.join(", ")}` : null,
+  ].filter((line): line is string => !!line);
+  const foot = ["", `<i>${media.join(" · ")}</i>`, ...audit];
   if (d.check.profile.citySlug === "" && d.cityRaw) foot.push(`Город в посте: «${esc(d.cityRaw)}»`);
   if (errors.length) foot.push(`⛔ Исправьте: ${esc(errors.join("; "))}`);
-  if (warnings.length) foot.push(`⚠️ ${esc(warnings.join("; "))}`);
+  // Normalisation warnings are included in the explicit suspicious-fields
+  // audit line above so the operator sees one actionable report.
 
   const build = (bioLimit: number) =>
     [...head, renderProfileCard(d.check.profile, bioLimit), ...foot].join("\n");
@@ -152,8 +241,14 @@ function previewText(d: Draft, limit: number): string {
 function mainKeyboard(d: Draft): InlineKeyboard {
   const kb = new InlineKeyboard()
     .text(
-      d.fromCatalog ? "✅ Сохранить" : d.existing ? "✅ Обновить" : "✅ Опубликовать",
-      `pf:${d.id}:pub`,
+      d.publishArmed
+        ? "🚀 Подтвердить публикацию"
+        : d.fromCatalog
+          ? "✅ Сохранить"
+          : d.existing
+            ? "✅ Обновить"
+            : "✅ Опубликовать",
+      d.publishArmed ? `pf:${d.id}:confirm` : `pf:${d.id}:pub`,
     )
     .text("📝 В черновики", `pf:${d.id}:draft`)
     .row()
@@ -212,6 +307,11 @@ function recheck(d: Draft) {
   d.check = normalizeProfile({ ...d.fields, shortIntro: d.introManual ? d.fields.shortIntro : "" });
   // Keep stored fields canonical so repeated edits stay stable.
   d.fields = { ...d.check.profile, shortIntro: d.introManual ? d.check.profile.shortIntro : "" };
+  d.audit.recognized = recognizedFields(d.fields);
+  d.audit.missing = d.check.errors
+    .filter((error) => /нет имени|нет возраста|город не распознан/.test(error))
+    .map((error) => error.replace(/ —.*$/, ""));
+  d.audit.suspicious = d.check.warnings;
 }
 
 async function sendPreview(ctx: Context, d: Draft): Promise<void> {
@@ -342,7 +442,12 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
   if (dbAvailable()) {
     try {
       // Optional: accept posts only when forwarded from the configured channel.
-      const settings = await getSettings();
+      // These reads are independent; keeping them parallel removes one full
+      // database round-trip from the admin's preview path.
+      const [settings, found] = await Promise.all([
+        getSettings(),
+        source ? findProfileBySource(source.chatId, source.messageId) : Promise.resolve(null),
+      ]);
       const src = (settings.source_channel || "").trim().replace(/^@/, "").toLowerCase();
       if (src) {
         const origin = messages[0].forward_origin;
@@ -362,12 +467,9 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
           return;
         }
       }
-      if (source) {
-        const found = await findProfileBySource(source.chatId, source.messageId);
-        if (found) {
-          existing = { id: found.id, name: found.name };
-          closed = found.private;
-        }
+      if (found) {
+        existing = { id: found.id, name: found.name };
+        closed = found.private;
       }
     } catch (e) {
       console.error("[intake] settings/duplicate lookup failed:", e);
@@ -377,25 +479,63 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
 
   sweepDrafts();
   const parsed = parseProfileCaption(text);
-  const { cityRaw, ...fields } = parsed;
+  const { cityRaw, ...parsedFields } = parsed;
+  const fields = scrubImportedFields(parsedFields);
+  const initialCheck = normalizeProfile(fields);
   const d: Draft = {
     id: crypto.randomBytes(4).toString("hex"),
     chatId,
     fields,
     introManual: !!fields.shortIntro.trim(),
     cityRaw,
-    check: normalizeProfile(fields),
+    check: initialCheck,
     media: media.slice(0, 10),
     skippedMedia,
+    audit: auditInput(text, fields, initialCheck),
     source,
     existing,
     private: closed,
+    operatorId: ctx.from?.id ?? chatId,
+    sourceText: text,
+    sourceReceivedAt:
+      typeof messages[0]?.date === "number"
+        ? new Date(messages[0].date * 1000).toISOString()
+        : null,
+    publishArmed: false,
     preview: null,
     busy: false,
     fromCatalog: false,
     createdAt: Date.now(),
   };
   recheck(d);
+
+  // A repost with different formatting or from another channel message must
+  // still resolve to the same catalogue record once canonical fields match.
+  // This closes the gap left by source-message dedupe alone and also makes a
+  // retry safe when Telegram delivers the same post more than once.
+  if (dbAvailable() && !d.existing && d.check.errors.length === 0) {
+    try {
+      const duplicate = await findDuplicateProfile({
+        name: d.check.profile.name,
+        age: d.check.profile.age,
+        city_slug: d.check.profile.citySlug,
+        languages: d.check.profile.languages,
+        interests: d.check.profile.interests,
+        short_intro: d.check.profile.shortIntro,
+        bio: d.check.profile.bio,
+        height_cm: d.check.profile.heightCm,
+      });
+      if (duplicate) {
+        d.existing = { id: duplicate.id, name: duplicate.name };
+        d.private = duplicate.private;
+      }
+    } catch (e) {
+      // Duplicate protection is important, but an unavailable lookup must not
+      // make the preview unusable. Publishing still reports the DB failure.
+      console.error("[intake] content duplicate lookup failed:", e);
+      recordBotError(e);
+    }
+  }
   drafts.set(d.id, d);
   await sendPreview(ctx, d);
 }
@@ -417,6 +557,21 @@ async function downloadFile(ctx: Context, fileId: string): Promise<Buffer | null
 
 async function publish(ctx: Context, d: Draft, status: "published" | "draft", opts: IntakeOptions) {
   const p = d.check.profile;
+  const imported = !d.fromCatalog;
+  const carriesSource = imported && (!d.existing || !!d.source);
+  const provenance = carriesSource
+    ? {
+        kind: d.source ? ("telegram" as const) : ("manual" as const),
+        chatId: d.source?.chatId ?? null,
+        messageId: d.source?.messageId ?? null,
+        receivedAt: d.sourceReceivedAt ?? new Date().toISOString(),
+        rawText: d.sourceText,
+        metadata: {
+          operatorId: d.operatorId,
+          skippedMedia: d.skippedMedia,
+        },
+      }
+    : undefined;
   const row = {
     name: p.name,
     age: p.age,
@@ -431,6 +586,14 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     featured: p.featured,
     private: d.private,
     status,
+    ...(carriesSource
+      ? {
+          source_message_id: d.source?.messageId ?? null,
+          source_chat_id: d.source?.chatId ?? null,
+        }
+      : {}),
+    ...(provenance ? { provenance } : {}),
+    auditActor: `telegram:${d.operatorId}`,
   };
 
   // Download first, so a failed download never leaves a profile without photos.
@@ -441,26 +604,35 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     if (name) files.push(name);
   }
 
+  let wasExisting = !!d.existing || !!d.persistedId;
   let id: string;
-  if (d.existing) {
-    id = d.existing.id;
+  if (d.existing || d.persistedId) {
+    id = d.existing?.id ?? d.persistedId!;
     await updateProfile(id, row);
     if (files.length) {
       const old = await deletePhotosOf(id);
       await deletePhotoFiles(old);
     }
   } else {
-    id = await insertProfile({
+    const result = await insertProfileResult({
       ...row,
-      source_message_id: d.source?.messageId ?? null,
-      source_chat_id: d.source?.chatId ?? null,
     });
+    id = result.id;
+    if (!result.created) {
+      wasExisting = true;
+      await updateProfile(id, row);
+      if (files.length) {
+        const old = await deletePhotosOf(id);
+        await deletePhotoFiles(old);
+      }
+    }
+    d.persistedId = id;
   }
   for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);
   // Announce a newly published profile in the info channel (once, best effort).
   if (status === "published") void announceProfile(id);
 
-  const verb = d.existing
+  const verb = wasExisting
     ? "обновлена"
     : status === "published"
       ? "опубликована"
@@ -574,9 +746,19 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
     check: normalizeProfile(fields),
     media: [],
     skippedMedia: 0,
+    audit: {
+      recognized: ["имя", "возраст", "город", "языки", "описание"],
+      missing: [],
+      suspicious: [],
+      sanitized: [],
+    },
     source: null,
     existing: { id: p.id, name: p.name },
     private: p.private,
+    operatorId: ctx.from?.id ?? chatId,
+    sourceText: "",
+    sourceReceivedAt: null,
+    publishArmed: false,
     preview: null,
     busy: false,
     fromCatalog: true,
@@ -677,7 +859,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       return;
     }
 
-    if (action === "pub" || action === "draft") {
+    if (action === "pub" || action === "confirm" || action === "draft") {
       if (d.check.errors.length) {
         await ctx.answerCallbackQuery({
           text: `Сначала исправьте: ${d.check.errors.join("; ")}`.slice(0, 200),
@@ -692,10 +874,16 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
         });
         return;
       }
+      if (action === "pub") {
+        d.publishArmed = true;
+        await ctx.answerCallbackQuery({ text: "Проверьте карточку и подтвердите публикацию" });
+        await refreshPreview(ctx, d, mainKeyboard(d));
+        return;
+      }
       d.busy = true;
       await ctx.answerCallbackQuery({ text: "Сохраняю…" });
       try {
-        await publish(ctx, d, action === "pub" ? "published" : "draft", opts);
+        await publish(ctx, d, action === "confirm" ? "published" : "draft", opts);
         drafts.delete(d.id);
         for (const [admin, p] of awaiting) if (p.draftId === d.id) awaiting.delete(admin);
       } catch (e) {

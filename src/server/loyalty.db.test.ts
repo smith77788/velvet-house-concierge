@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { freshDatabase } from "@/test-utils/fresh-db";
 
-// Real Postgres only when TEST_DATABASE_URL is set (tables are dropped first).
+// Real Postgres only when TEST_DATABASE_URL is set (this file gets its own
+// empty database, see freshDatabase).
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("referrals on Postgres", () => {
@@ -8,13 +10,8 @@ describe.skipIf(!url)("referrals on Postgres", () => {
   let loyalty: typeof import("./loyalty");
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = url;
+    process.env.DATABASE_URL = await freshDatabase(url!, "loyalty");
     db = await import("./db");
-    await db
-      .sql()
-      .unsafe(
-        "DROP TABLE IF EXISTS loyalty_members, reviews, message_relay, client_messages, client_tasks, client_notes, client_events, crm_audit, leads, clients, photos, profiles, settings CASCADE",
-      );
     loyalty = await import("./loyalty");
   });
 

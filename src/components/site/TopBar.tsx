@@ -3,20 +3,14 @@ import { Bell, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { Wordmark } from "./Wordmark";
-import { haptic, tg } from "@/lib/telegram";
+import { applyBrandChrome, haptic, tg } from "@/lib/telegram";
 
 const PAPER_HEX = "#13070b";
 
 function useChromeColor() {
   useEffect(() => {
     const id = window.setTimeout(() => {
-      const w = tg();
-      try {
-        w?.setHeaderColor(PAPER_HEX);
-        w?.setBackgroundColor(PAPER_HEX);
-      } catch {
-        /* older clients */
-      }
+      applyBrandChrome();
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content", PAPER_HEX);
     }, 0);
     return () => window.clearTimeout(id);
@@ -24,7 +18,7 @@ function useChromeColor() {
 }
 
 export function TopBar() {
-  const { brand, locale, t } = useI18n();
+  const { brand, t } = useI18n();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [user, setUser] = useState(() => tg()?.initDataUnsafe.user);
   useChromeColor();
@@ -62,6 +56,10 @@ export function TopBar() {
             <span className="app-brand-kicker">{t("app.brand.kicker")}</span>
             <span className="app-brand-wordmark">
               <Wordmark />
+            </span>
+            <span className="app-brand-status">
+              <i aria-hidden="true" />
+              {t("app.online")}
             </span>
           </span>
         </Link>

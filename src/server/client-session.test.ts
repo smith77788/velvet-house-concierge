@@ -44,4 +44,16 @@ describe("client session", () => {
   it("rejects oversized cookie values before decoding them", () => {
     expect(readSession("x".repeat(MAX_SESSION_COOKIE_LENGTH + 1), TOKEN, now * 1000)).toBeNull();
   });
+
+  it("rejects cookie smuggling and malformed widget payloads", () => {
+    const t = signSession({ id: 42 }, TOKEN, now * 1000)!;
+    expect(readSession(`${t}.extra`, TOKEN, now * 1000)).toBeNull();
+    expect(readSession(t.replace(".", ".%"), TOKEN, now * 1000)).toBeNull();
+    expect(
+      verifyLoginWidget({ id: 42, auth_date: now, hash: "short" } as never, TOKEN, 86400, now),
+    ).toBeNull();
+    expect(
+      verifyLoginWidget({ id: 42, auth_date: now, hash: "0".repeat(64) } as never, TOKEN, -1, now),
+    ).toBeNull();
+  });
 });

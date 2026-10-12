@@ -3,6 +3,7 @@ import { getProfile } from "@/lib/profiles";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { cityName } from "@/lib/cities";
 import { InquiryForm } from "@/components/site/InquiryForm";
+import { TrustNotes } from "@/components/site/TrustNotes";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import { useBackButton } from "@/lib/telegram";
@@ -81,6 +82,7 @@ function BookPage() {
                 </span>
               </Link>
             )}
+            <TrustNotes className="mt-6 animate-fade-up delay-3" />
           </div>
         </header>
 

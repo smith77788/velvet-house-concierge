@@ -13,6 +13,15 @@ import {
 import { escapeHtml } from "./inquiry";
 import { UPLOAD_DIR } from "./uploads";
 
+export {
+  channelSourceKey,
+  channelSourceLabel,
+  channelSourceProvenance,
+  updateChannelSource,
+  type ChannelSourceMessage,
+  type ChannelSourceProvenance,
+} from "./channel-provenance";
+
 // The agency's public info channel: newly published profiles are announced
 // there with a button that opens the profile in the Mini App, and the app links
 // back to the channel. The channel is an owner setting (`info_channel`); the

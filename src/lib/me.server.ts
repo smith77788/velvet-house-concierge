@@ -138,17 +138,25 @@ export const meUpdate = createServerFn({ method: "POST" })
 
 /** Send a short follow-up directly from the signed-in member centre. */
 export const meSendMessage = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ text: z.string().trim().min(1).max(2000) }).parse(d))
+  .validator((d: unknown) =>
+    auth
+      .extend({
+        text: z.string().trim().min(1).max(2000),
+        idempotencyKey: z.string().trim().max(128).optional(),
+      })
+      .parse(d),
+  )
   .handler(async ({ data }) => {
     const u = requireUser(data.initData);
     const id = await upsertTelegramClient(u, "приложение");
-    const saved = await storeClientMessage(id, data.text);
+    const saved = await storeClientMessage(id, data.text, data.idempotencyKey);
     if (!saved.ok) return saved;
-    void notifyAdmins(
-      `💬 <b>Новое сообщение из приложения</b>\n` +
-        `От: ${escapeHtml(u.first_name || u.username || "клиент")} (<code>${u.id}</code>)\n\n` +
-        escapeHtml(data.text),
-    );
+    if (!saved.duplicate)
+      void notifyAdmins(
+        `💬 <b>Новое сообщение из приложения</b>\n` +
+          `От: ${escapeHtml(u.first_name || u.username || "клиент")} (<code>${u.id}</code>)\n\n` +
+          escapeHtml(data.text),
+      );
     return saved;
   });
 

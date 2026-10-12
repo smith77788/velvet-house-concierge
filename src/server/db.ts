@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import postgres from "postgres";
+import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/profile-locations";
 
 // Postgres data layer (Railway Postgres). Lazy singleton connection.
 // When DATABASE_URL is unset (e.g. local dev without a DB) the app falls back
@@ -32,8 +34,22 @@ export type DBProfile = {
   top_until: string | null;
   /** Post in the info channel announcing this profile (posted once). */
   channel_message_id: number | null;
+  canonical_fingerprint: string | null;
+  source_kind: ProfileSourceKind | null;
+  source_payload: ProfileSourcePayload | null;
+  source_received_at: string | null;
+  import_idempotency_key: string | null;
   created_at: string;
   updated_at: string;
+  /** Normalised cities; city_slug remains the backwards-compatible primary. */
+  locations?: DBProfileLocation[];
+};
+
+export type DBProfileLocation = {
+  profile_id: string;
+  city_slug: string;
+  is_primary: boolean;
+  sort_order: number;
 };
 
 export type DBPhoto = {
@@ -169,12 +185,72 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_at TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_until TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS channel_message_id BIGINT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS canonical_fingerprint TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_kind TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_payload JSONB`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_received_at TIMESTAMPTZ`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS import_idempotency_key TEXT`;
+      await s`CREATE INDEX IF NOT EXISTS idx_profiles_fingerprint ON profiles(canonical_fingerprint)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_profiles_import_key ON profiles(import_idempotency_key)`;
+      await s`
+        CREATE TABLE IF NOT EXISTS profile_audit_events (
+          id BIGSERIAL PRIMARY KEY,
+          profile_id UUID REFERENCES profiles(id) ON DELETE SET NULL,
+          event TEXT NOT NULL,
+          actor TEXT NOT NULL DEFAULT 'system',
+          idempotency_key TEXT,
+          payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_profile_audit_profile ON profile_audit_events(profile_id, created_at DESC)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_profile_audit_key ON profile_audit_events(idempotency_key)`;
+      await s`
+        CREATE TABLE IF NOT EXISTS profile_locations (
+          profile_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          city_slug TEXT NOT NULL,
+          is_primary BOOLEAN NOT NULL DEFAULT false,
+          sort_order INT NOT NULL DEFAULT 0,
+          PRIMARY KEY (profile_id, city_slug)
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_profile_locations_city ON profile_locations(city_slug)`;
+      await s`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_profile_locations_primary
+        ON profile_locations(profile_id) WHERE is_primary
+      `;
+      // Existing profiles keep their old city as the single primary location.
+      await s`
+        INSERT INTO profile_locations (profile_id, city_slug, is_primary, sort_order)
+        SELECT id, city_slug, true, 0 FROM profiles
+        WHERE city_slug <> ''
+        ON CONFLICT (profile_id, city_slug) DO NOTHING
+      `;
       await s`CREATE INDEX IF NOT EXISTS idx_photos_profile ON photos(profile_id)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_status ON profiles(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status)`;
       await s`CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at DESC)`;
       // Re-forwarding a channel post looks the profile up by its source post.
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_source ON profiles(source_chat_id, source_message_id)`;
+      // Bounded, repeatable backfill: older rows become dedupe-aware over
+      // successive boots without holding a long migration transaction.
+      const legacy = await s<({ id: string } & CanonicalProfile)[]>`
+        SELECT id, name, age, city_slug, languages, interests, short_intro, bio, height_cm
+        FROM profiles WHERE canonical_fingerprint IS NULL LIMIT 5000`;
+      for (const profile of legacy) {
+        await s`UPDATE profiles SET canonical_fingerprint = ${canonicalProfileFingerprint(profile)}
+          WHERE id = ${profile.id} AND canonical_fingerprint IS NULL`;
+      }
+      const legacyKeys = await s<
+        { id: string; source_chat_id: number; source_message_id: number }[]
+      >`
+        SELECT id, source_chat_id, source_message_id FROM profiles
+        WHERE import_idempotency_key IS NULL AND source_chat_id IS NOT NULL
+          AND source_message_id IS NOT NULL LIMIT 5000`;
+      for (const profile of legacyKeys) {
+        await s`UPDATE profiles SET import_idempotency_key = ${`telegram:${profile.source_chat_id}:${profile.source_message_id}`}
+          WHERE id = ${profile.id} AND import_idempotency_key IS NULL`;
+      }
     })().catch((e) => {
       _schemaReady = null;
       throw e;
@@ -197,18 +273,40 @@ export async function listProfiles(opts: { onlyPublished?: boolean } = {}): Prom
                  CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
                  featured DESC, created_at DESC`
     : await s<DBProfile[]>`SELECT * FROM profiles ORDER BY created_at DESC`;
-  return rows;
+  return hydrateProfileLocations(rows);
 }
 
 /** Published profiles of the closed catalogue (club members only). */
 export async function listPrivateProfiles(): Promise<DBProfile[]> {
   const s = sql();
   await ensureSchema();
-  return await s<DBProfile[]>`
+  const rows = await s<DBProfile[]>`
     SELECT * FROM profiles WHERE status = 'published' AND private
     ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
              CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
              featured DESC, created_at DESC`;
+  return hydrateProfileLocations(rows);
+}
+
+export async function listProfileLocations(
+  profileIds: string[],
+): Promise<Map<string, DBProfileLocation[]>> {
+  const out = new Map<string, DBProfileLocation[]>();
+  if (!profileIds.length) return out;
+  const s = sql();
+  await ensureSchema();
+  const rows = await s<DBProfileLocation[]>`
+    SELECT profile_id::text, city_slug, is_primary, sort_order
+    FROM profile_locations
+    WHERE profile_id IN ${s(profileIds)}
+    ORDER BY profile_id, is_primary DESC, sort_order ASC, city_slug ASC`;
+  for (const row of rows) out.set(row.profile_id, [...(out.get(row.profile_id) ?? []), row]);
+  return out;
+}
+
+async function hydrateProfileLocations(rows: DBProfile[]): Promise<DBProfile[]> {
+  const locations = await listProfileLocations(rows.map((profile) => profile.id));
+  return rows.map((profile) => ({ ...profile, locations: locations.get(profile.id) ?? [] }));
 }
 
 /** Whether a stored photo file belongs to a closed-catalogue profile. */
@@ -225,7 +323,9 @@ export async function getProfileById(id: string): Promise<DBProfile | null> {
   const s = sql();
   await ensureSchema();
   const [row] = await s<DBProfile[]>`SELECT * FROM profiles WHERE id = ${id} LIMIT 1`;
-  return row ?? null;
+  if (!row) return null;
+  const locations = await listProfileLocations([id]);
+  return { ...row, locations: locations.get(id) ?? [] };
 }
 
 export type NewProfile = {
@@ -244,32 +344,200 @@ export type NewProfile = {
   status: ProfileStatus;
   source_message_id?: number | null;
   source_chat_id?: number | null;
+  locations?: ProfileLocationInput[];
+  provenance?: ProfileImportProvenance | null;
+  idempotencyKey?: string | null;
+  /** Stable operator identity for append-only import audit events. */
+  auditActor?: string | null;
 };
 
-export async function insertProfile(p: NewProfile): Promise<string> {
+export type ProfileSourceKind = "telegram" | "manual" | "api" | "unknown";
+
+export type ProfileSourcePayload = {
+  kind: ProfileSourceKind;
+  chatId: number | null;
+  messageId: number | null;
+  receivedAt: string | null;
+  rawText: string | null;
+  metadata: Record<string, string | number | boolean | null> | null;
+};
+
+export type ProfileImportProvenance = {
+  kind: ProfileSourceKind;
+  chatId?: number | null;
+  messageId?: number | null;
+  receivedAt?: string | null;
+  rawText?: string | null;
+  metadata?: Record<string, string | number | boolean | null> | null;
+};
+
+export type ProfileAuditEvent = {
+  profileId?: string | null;
+  event: string;
+  actor?: string | null;
+  idempotencyKey?: string | null;
+  payload?: Record<string, unknown> | null;
+};
+
+type CanonicalProfile = Pick<
+  NewProfile,
+  "name" | "age" | "city_slug" | "languages" | "interests" | "short_intro" | "bio" | "height_cm"
+>;
+
+const CANONICAL_PROFILE_KEYS = [
+  "name",
+  "age",
+  "city_slug",
+  "languages",
+  "interests",
+  "short_intro",
+  "bio",
+  "height_cm",
+] as const;
+
+const canonicalText = (value: string) =>
+  value.normalize("NFKC").trim().toLocaleLowerCase("ru-RU").replace(/\s+/g, " ");
+
+const canonicalList = (values: string[]) =>
+  [...new Set(values.map(canonicalText).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
+
+/** Deterministic duplicate key independent of caption formatting and array order. */
+export function canonicalProfileFingerprint(p: CanonicalProfile): string {
+  return crypto
+    .createHash("sha256")
+    .update(
+      JSON.stringify({
+        name: canonicalText(p.name),
+        age: p.age,
+        city_slug: canonicalText(p.city_slug),
+        languages: canonicalList(p.languages),
+        interests: canonicalList(p.interests),
+        short_intro: canonicalText(p.short_intro),
+        bio: canonicalText(p.bio),
+        height_cm: p.height_cm,
+      }),
+    )
+    .digest("hex");
+}
+
+/** Stable import boundary shared by Telegram, API, and replaying workers. */
+export function profileImportIdempotencyKey(
+  p: Pick<NewProfile, "idempotencyKey" | "source_chat_id" | "source_message_id">,
+): string | null {
+  const explicit = p.idempotencyKey?.trim();
+  if (explicit && explicit.length <= 200) return explicit;
+  if (p.source_chat_id != null && p.source_message_id != null)
+    return `telegram:${p.source_chat_id}:${p.source_message_id}`;
+  return null;
+}
+
+function sourcePayload(p: NewProfile): ProfileSourcePayload | null {
+  const provenance = p.provenance;
+  if (!provenance) return null;
+  return {
+    kind: provenance.kind,
+    chatId: provenance.chatId ?? p.source_chat_id ?? null,
+    messageId: provenance.messageId ?? p.source_message_id ?? null,
+    receivedAt: provenance.receivedAt ?? null,
+    rawText: provenance.rawText?.slice(0, 20_000) ?? null,
+    metadata: provenance.metadata ?? null,
+  };
+}
+
+function sourceKind(p: NewProfile): ProfileSourceKind | null {
+  return p.provenance?.kind ?? (p.source_chat_id != null ? "telegram" : null);
+}
+
+function sourceReceivedAt(p: NewProfile): string | null {
+  return p.provenance?.receivedAt ?? null;
+}
+
+/** Append-only audit boundary for importer/admin integrations. */
+export async function recordProfileAuditEvent(event: ProfileAuditEvent): Promise<void> {
   const s = sql();
   await ensureSchema();
-  const [row] = await s<{ id: string }[]>`
-    INSERT INTO profiles ${s({
-      name: p.name,
-      age: p.age,
-      city_slug: p.city_slug,
-      languages: p.languages,
-      interests: p.interests,
-      short_intro: p.short_intro,
-      bio: p.bio,
-      height_cm: p.height_cm,
-      availability: p.availability,
-      travel_available: p.travel_available,
-      featured: p.featured,
-      private: p.private ?? false,
-      status: p.status,
-      source_message_id: p.source_message_id ?? null,
-      source_chat_id: p.source_chat_id ?? null,
-    })}
-    RETURNING id
-  `;
-  return row.id;
+  await s`INSERT INTO profile_audit_events ${s({
+    profile_id: event.profileId ?? null,
+    event: event.event.slice(0, 100),
+    actor: (event.actor ?? "system").slice(0, 120),
+    idempotency_key: event.idempotencyKey?.slice(0, 200) ?? null,
+    payload: JSON.stringify(event.payload ?? {}),
+  })}`;
+}
+
+export type InsertProfileResult = { id: string; created: boolean };
+
+/**
+ * Insert a profile exactly once for both its import event and canonical
+ * fingerprint. The fingerprint lock closes the race where two operators
+ * confirm equivalent previews created from different Telegram posts.
+ */
+export async function insertProfileResult(p: NewProfile): Promise<InsertProfileResult> {
+  const s = sql();
+  await ensureSchema();
+  const locations = normalizeProfileLocations(p.locations, p.city_slug);
+  const idempotencyKey = profileImportIdempotencyKey(p);
+  const fingerprint = canonicalProfileFingerprint(p);
+  const [row] = await s.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`fingerprint:${fingerprint}`}, 0))`;
+    if (idempotencyKey) {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${idempotencyKey}, 0))`;
+      const [existing] = await tx<{ id: string }[]>`
+        SELECT id FROM profiles WHERE import_idempotency_key = ${idempotencyKey} LIMIT 1`;
+      if (existing) return [{ id: existing.id, created: false }];
+    }
+    const [duplicate] = await tx<{ id: string }[]>`
+      SELECT id FROM profiles WHERE canonical_fingerprint = ${fingerprint}
+      ORDER BY updated_at DESC, created_at ASC LIMIT 1`;
+    if (duplicate) return [{ id: duplicate.id, created: false }];
+    const [created] = await tx<{ id: string }[]>`
+      INSERT INTO profiles ${tx({
+        name: p.name,
+        age: p.age,
+        city_slug: locations.find((location) => location.primary)?.citySlug ?? p.city_slug,
+        languages: p.languages,
+        interests: p.interests,
+        short_intro: p.short_intro,
+        bio: p.bio,
+        height_cm: p.height_cm,
+        availability: p.availability,
+        travel_available: p.travel_available,
+        featured: p.featured,
+        private: p.private ?? false,
+        status: p.status,
+        source_message_id: p.source_message_id ?? null,
+        source_chat_id: p.source_chat_id ?? null,
+        canonical_fingerprint: canonicalProfileFingerprint(p),
+        source_kind: sourceKind(p),
+        source_payload: sourcePayload(p),
+        source_received_at: sourceReceivedAt(p),
+        import_idempotency_key: idempotencyKey,
+      })}
+      RETURNING id
+    `;
+    for (const location of locations) {
+      await tx`INSERT INTO profile_locations ${tx({
+        profile_id: created.id,
+        city_slug: location.citySlug,
+        is_primary: location.primary,
+        sort_order: location.order,
+      })}`;
+    }
+    await tx`INSERT INTO profile_audit_events ${tx({
+      profile_id: created.id,
+      event: "created",
+      actor: (p.auditActor ?? "system").slice(0, 120),
+      idempotency_key: idempotencyKey,
+      payload: JSON.stringify(sourcePayload(p) ?? {}),
+    })}`;
+    return [{ id: created.id, created: true }];
+  });
+  return row;
+}
+
+/** Backward-compatible insert API for callers that only need the profile id. */
+export async function insertProfile(p: NewProfile): Promise<string> {
+  return (await insertProfileResult(p)).id;
 }
 
 const EDITABLE = [
@@ -286,14 +554,111 @@ const EDITABLE = [
   "featured",
   "private",
   "status",
+  "source_message_id",
+  "source_chat_id",
 ] as const;
+
+async function refreshProfileFingerprint(id: string): Promise<void> {
+  const s = sql();
+  const [current] = await s<({ id: string } & CanonicalProfile)[]>`
+    SELECT id, name, age, city_slug, languages, interests, short_intro, bio, height_cm
+    FROM profiles WHERE id = ${id}`;
+  if (current)
+    await s`UPDATE profiles SET canonical_fingerprint = ${canonicalProfileFingerprint(current)}
+      WHERE id = ${id}`;
+}
 
 export async function updateProfile(id: string, patch: Partial<NewProfile>): Promise<void> {
   const s = sql();
   await ensureSchema();
-  const cols = Object.keys(patch).filter((k) => (EDITABLE as readonly string[]).includes(k));
-  if (cols.length === 0) return;
-  await s`UPDATE profiles SET ${s(patch as Record<string, unknown>, ...cols)}, updated_at = now() WHERE id = ${id}`;
+  const locations = patch.locations;
+  const profilePatch = { ...patch } as Record<string, unknown>;
+  delete profilePatch.locations;
+  delete profilePatch.provenance;
+  delete profilePatch.idempotencyKey;
+  delete profilePatch.auditActor;
+  // Location writes also update the legacy city_slug column. Avoid performing
+  // a second, non-transactional city update before the location replacement.
+  if (locations || patch.city_slug) delete profilePatch.city_slug;
+  const cols = Object.keys(profilePatch).filter((k) => (EDITABLE as readonly string[]).includes(k));
+  if (cols.length > 0) {
+    await s`UPDATE profiles SET ${s(profilePatch, ...cols)}, updated_at = now() WHERE id = ${id}`;
+  }
+  if (locations) {
+    await setProfileLocations(id, locations);
+    await refreshProfileFingerprint(id);
+  } else if (patch.city_slug) {
+    const current = await listProfileLocations([id]);
+    const existing = current.get(id) ?? [];
+    // A legacy caller changing city_slug must make the new city primary even
+    // when that city was already present as a secondary location.
+    const next = [
+      { citySlug: patch.city_slug, primary: true, order: 0 },
+      ...existing
+        .filter((location) => location.city_slug !== patch.city_slug)
+        .map((location) => ({
+          citySlug: location.city_slug,
+          primary: false,
+          order: location.sort_order + 1,
+        })),
+    ];
+    await setProfileLocations(id, next);
+    await refreshProfileFingerprint(id);
+  } else if (
+    cols.some((column) => (CANONICAL_PROFILE_KEYS as readonly string[]).includes(column))
+  ) {
+    await refreshProfileFingerprint(id);
+  }
+
+  // Telegram intake updates retain the latest source payload and leave a
+  // durable operator trail. Manual/admin callers may still record an audit
+  // actor, but never clear an existing source payload just because the edit
+  // had no new provenance.
+  if (patch.provenance) {
+    const source = sourcePayload(patch as NewProfile);
+    const idempotencyKey = profileImportIdempotencyKey(patch as NewProfile);
+    await s`
+      UPDATE profiles
+      SET source_kind = ${source?.kind ?? null},
+          source_payload = ${source ? s.json(source as never) : null},
+          source_received_at = ${source?.receivedAt ?? null},
+          import_idempotency_key = COALESCE(${idempotencyKey}, import_idempotency_key),
+          updated_at = now()
+      WHERE id = ${id}
+    `;
+  }
+  if (patch.provenance || patch.auditActor)
+    await recordProfileAuditEvent({
+      profileId: id,
+      event: "updated",
+      actor: patch.auditActor ?? "system",
+      idempotencyKey: profileImportIdempotencyKey(patch as NewProfile),
+      payload: sourcePayload(patch as NewProfile) ?? {},
+    });
+}
+
+export async function setProfileLocations(
+  id: string,
+  input: ProfileLocationInput[],
+): Promise<void> {
+  const locations = normalizeProfileLocations(input, "");
+  if (!locations.length) throw new Error("PROFILE_LOCATION_REQUIRED");
+  const s = sql();
+  await ensureSchema();
+  await s.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    await tx`DELETE FROM profile_locations WHERE profile_id = ${id}`;
+    for (const location of locations) {
+      await tx`INSERT INTO profile_locations ${tx({
+        profile_id: id,
+        city_slug: location.citySlug,
+        is_primary: location.primary,
+        sort_order: location.order,
+      })}`;
+    }
+    const primary = locations.find((location) => location.primary)!;
+    await tx`UPDATE profiles SET city_slug = ${primary.citySlug}, updated_at = now() WHERE id = ${id}`;
+  });
 }
 
 /**
@@ -330,6 +695,40 @@ export async function findProfileBySource(
   const [row] = await s<DBProfile[]>`
     SELECT * FROM profiles
     WHERE source_chat_id = ${chatId} AND source_message_id = ${messageId}
+    LIMIT 1`;
+  return row ?? null;
+}
+
+/**
+ * Find an exact duplicate after the importer has normalised the profile.
+ *
+ * This deliberately compares the canonical fields rather than the raw
+ * Telegram caption: contacts, prices, emoji and formatting are intentionally
+ * removed by the parser, so reposting the same profile cannot create a second
+ * catalogue entry just because the caption was rewritten.
+ */
+export async function findDuplicateProfile(
+  p: Pick<
+    NewProfile,
+    "name" | "age" | "city_slug" | "languages" | "interests" | "short_intro" | "bio" | "height_cm"
+  >,
+): Promise<DBProfile | null> {
+  const s = sql();
+  await ensureSchema();
+  const fingerprint = canonicalProfileFingerprint(p);
+  const [row] = await s<DBProfile[]>`
+    SELECT * FROM profiles
+    WHERE canonical_fingerprint = ${fingerprint}
+       OR (canonical_fingerprint IS NULL
+        AND lower(trim(name)) = lower(trim(${p.name}))
+      AND age = ${p.age}
+      AND city_slug = ${p.city_slug}
+      AND languages = ${p.languages}
+      AND interests = ${p.interests}
+      AND short_intro = ${p.short_intro}
+      AND bio = ${p.bio}
+      AND height_cm IS NOT DISTINCT FROM ${p.height_cm})
+    ORDER BY updated_at DESC, created_at ASC
     LIMIT 1`;
   return row ?? null;
 }
@@ -511,6 +910,28 @@ export async function insertLead(l: NewLead): Promise<string> {
     RETURNING id
   `;
   return row.id;
+}
+
+/** Find a request that is being retried, without exposing any contact data. */
+export async function findRecentDuplicateLead(l: NewLead): Promise<string | null> {
+  const s = sql();
+  await ensureSchema();
+  const [row] = await s<{ id: string }[]>`
+    SELECT id FROM leads
+    WHERE created_at > now() - interval '10 minutes'
+      AND profile_id IS NOT DISTINCT FROM ${l.profile_id ?? null}
+      AND lower(trim(name)) = lower(trim(${l.name}))
+      AND lower(trim(city)) = lower(trim(${l.city}))
+      AND COALESCE(date, '') = COALESCE(${l.date ?? null}, '')
+      AND COALESCE(duration, '') = COALESCE(${l.duration ?? null}, '')
+      AND COALESCE(language, '') = COALESCE(${l.language ?? null}, '')
+      AND method = ${l.method}
+      AND lower(trim(contact)) = lower(trim(${l.contact}))
+      AND COALESCE(notes, '') = COALESCE(${l.notes ?? null}, '')
+      AND COALESCE(tg_user_id, 0) = COALESCE(${l.tg_user_id ?? null}, 0)
+    ORDER BY created_at DESC
+    LIMIT 1`;
+  return row?.id ?? null;
 }
 
 export async function listLeads(limit = 200): Promise<DBLead[]> {

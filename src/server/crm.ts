@@ -75,6 +75,9 @@ export type ClientRow = DBClient & {
   tasks_open: number;
   next_task_at: string | null;
   temperature: "hot" | "warm" | "cold";
+  priority: CrmPriority;
+  sla_due_at: string | null;
+  sla_overdue: boolean;
 };
 
 export type ClientEvent = {
@@ -112,8 +115,44 @@ export type ClientTask = {
   text: string;
   due_at: string;
   author: string;
+  assignee_id: number | null;
   done_at: string | null;
+  overdue: boolean;
 };
+
+/** The SLA clock is deliberately derived from existing CRM data. This keeps
+ * the workflow deployable to databases created by older versions. */
+export type CrmPriority = "urgent" | "high" | "normal" | "low";
+
+export const CRM_SLA_HOURS: Record<CrmPriority, number> = {
+  urgent: 1,
+  high: 4,
+  normal: 24,
+  low: 72,
+};
+
+export function slaDeadline(createdAt: Date | string, priority: CrmPriority = "normal"): Date {
+  const date = new Date(createdAt);
+  return new Date(date.getTime() + CRM_SLA_HOURS[priority] * 60 * 60 * 1000);
+}
+
+export function isOverdue(dueAt: Date | string, now = new Date()): boolean {
+  return new Date(dueAt).getTime() < now.getTime();
+}
+
+export function priorityForClient(input: {
+  unread?: number;
+  openLeads?: number;
+  lastSeenAt?: Date | string;
+  now?: Date;
+}): CrmPriority {
+  if ((input.unread ?? 0) > 0) return "urgent";
+  if ((input.openLeads ?? 0) > 0) return "high";
+  const lastSeen = input.lastSeenAt ? new Date(input.lastSeenAt).getTime() : 0;
+  const now = (input.now ?? new Date()).getTime();
+  if (lastSeen > now - 3 * 24 * 60 * 60 * 1000) return "normal";
+  return "low";
+}
 
 export type DuplicateHint = {
   id: string;
@@ -278,6 +317,13 @@ export function ensureCrmSchema(): Promise<void> {
           read_at TIMESTAMPTZ,
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
+      `;
+      // Telegram retries updates occasionally. The message id is unique per
+      // chat, so archiving can be idempotent without a separate dedup table.
+      await s`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_client_messages_telegram_unique
+        ON client_messages(client_id, tg_message_id)
+        WHERE tg_message_id IS NOT NULL
       `;
       await s`
         CREATE TABLE IF NOT EXISTS message_relay (
@@ -654,7 +700,8 @@ export async function wantsStatusUpdates(tgUserId: number): Promise<boolean> {
 
 // ---------- admin: list / search ----------
 
-export type ClientSort = "activity" | "tasks" | "messages" | "created" | "leads" | "paid" | "name";
+export type ClientSort =
+  "activity" | "priority" | "tasks" | "messages" | "created" | "leads" | "paid" | "name";
 
 export type ClientFilter = {
   q?: string;
@@ -668,12 +715,16 @@ export type ClientFilter = {
   /** Tasks due today or overdue. */
   tasksDue?: boolean;
   temperature?: "hot" | "warm" | "cold" | "";
+  priority?: CrmPriority | "";
+  sla?: "overdue" | "at_risk" | "all" | "";
   /** Only clients with unread messages. */
   unread?: boolean;
   /** Active within the last N days. */
   activeDays?: number;
   /** Not active for at least N days. */
   silentDays?: number;
+  /** Card created within the last N days. */
+  createdDays?: number;
   sort?: ClientSort;
   limit?: number;
   offset?: number;
@@ -711,7 +762,12 @@ async function selectClients(
   }
   if (f.status) conds.push(s`c.status = ${f.status}`);
   if (f.unread) conds.push(s`COALESCE(mm.unread, 0) > 0`);
-  if (f.tasksDue) conds.push(s`tk.next_due < now() + interval '1 day'`);
+  // "Due today": up to the end of the current day on the agency's calendar,
+  // not "within the next 24 hours" (which would pull in tomorrow's tasks).
+  if (f.tasksDue)
+    conds.push(
+      s`tk.next_due < (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + interval '1 day') AT TIME ZONE 'Europe/Moscow'`,
+    );
   if (f.temperature === "hot")
     conds.push(
       s`(COALESCE(l.open, 0) > 0 OR COALESCE(mm.unread, 0) > 0 OR c.last_seen_at > now() - interval '3 days')`,
@@ -724,6 +780,35 @@ async function selectClients(
     conds.push(
       s`COALESCE(l.open, 0) = 0 AND COALESCE(mm.unread, 0) = 0 AND c.last_seen_at <= now() - interval '30 days'`,
     );
+  const prioritySql = s`CASE
+    WHEN COALESCE(mm.unread, 0) > 0 THEN 'urgent'
+    WHEN COALESCE(l.open, 0) > 0 THEN 'high'
+    WHEN c.last_seen_at > now() - interval '3 days' THEN 'normal'
+    ELSE 'low'
+  END`;
+  if (f.priority) conds.push(s`${prioritySql} = ${f.priority}`);
+  if (f.sla === "overdue")
+    conds.push(s`(
+    (COALESCE(l.open, 0) > 0 OR COALESCE(mm.unread, 0) > 0)
+    AND COALESCE(l.first_open_at, mm.last_at, c.last_seen_at)
+      + CASE ${prioritySql}
+          WHEN 'urgent' THEN interval '1 hour'
+          WHEN 'high' THEN interval '4 hours'
+          WHEN 'normal' THEN interval '24 hours'
+          ELSE interval '72 hours'
+        END < now()
+  )`);
+  if (f.sla === "at_risk")
+    conds.push(s`(
+    (COALESCE(l.open, 0) > 0 OR COALESCE(mm.unread, 0) > 0)
+    AND COALESCE(l.first_open_at, mm.last_at, c.last_seen_at)
+      + CASE ${prioritySql}
+          WHEN 'urgent' THEN interval '1 hour'
+          WHEN 'high' THEN interval '4 hours'
+          WHEN 'normal' THEN interval '24 hours'
+          ELSE interval '72 hours'
+        END BETWEEN now() AND now() + interval '1 hour'
+  )`);
   if (f.tag?.trim()) conds.push(s`${f.tag.trim()} = ANY(c.tags)`);
   if (f.source?.trim()) conds.push(s`c.source = ${f.source.trim()}`);
   if (f.leads === "open") conds.push(s`COALESCE(l.open, 0) > 0`);
@@ -734,24 +819,29 @@ async function selectClients(
   if (f.paid === "member" && club) conds.push(s`m.expires_at > now()`);
   if (f.activeDays && f.activeDays > 0)
     conds.push(s`c.last_seen_at > now() - make_interval(days => ${f.activeDays}::int)`);
+  if (f.createdDays && f.createdDays > 0)
+    conds.push(s`c.created_at > now() - make_interval(days => ${f.createdDays}::int)`);
   if (f.silentDays && f.silentDays > 0)
     conds.push(s`c.last_seen_at < now() - make_interval(days => ${f.silentDays}::int)`);
   const where = conds.reduce((acc, c) => s`${acc} AND ${c}`);
 
   const order =
-    f.sort === "tasks"
-      ? s`tk.next_due ASC NULLS LAST, c.last_seen_at DESC`
-      : f.sort === "messages"
-        ? s`mm.last_at DESC NULLS LAST, c.last_seen_at DESC`
-        : f.sort === "created"
-          ? s`c.created_at DESC`
-          : f.sort === "leads"
-            ? s`COALESCE(l.total, 0) DESC, c.last_seen_at DESC`
-            : f.sort === "paid" && club
-              ? s`COALESCE(p.stars, 0) DESC, c.last_seen_at DESC`
-              : f.sort === "name"
-                ? s`lower(c.display_name) ASC`
-                : s`c.last_seen_at DESC`;
+    f.sort === "priority"
+      ? s`CASE ${prioritySql} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
+          COALESCE(l.first_open_at, mm.last_at, c.last_seen_at) ASC`
+      : f.sort === "tasks"
+        ? s`tk.next_due ASC NULLS LAST, c.last_seen_at DESC`
+        : f.sort === "messages"
+          ? s`mm.last_at DESC NULLS LAST, c.last_seen_at DESC`
+          : f.sort === "created"
+            ? s`c.created_at DESC`
+            : f.sort === "leads"
+              ? s`COALESCE(l.total, 0) DESC, c.last_seen_at DESC`
+              : f.sort === "paid" && club
+                ? s`COALESCE(p.stars, 0) DESC, c.last_seen_at DESC`
+                : f.sort === "name"
+                  ? s`lower(c.display_name) ASC`
+                  : s`c.last_seen_at DESC`;
 
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 20000);
   const offset = Math.max(f.offset ?? 0, 0);
@@ -775,11 +865,31 @@ async function selectClients(
         WHEN c.last_seen_at > now() - interval '30 days' THEN 'warm'
         ELSE 'cold'
       END AS temperature,
+      ${prioritySql} AS priority,
+      CASE WHEN (COALESCE(l.open, 0) > 0 OR COALESCE(mm.unread, 0) > 0)
+        THEN COALESCE(l.first_open_at, mm.last_at, c.last_seen_at)
+          + CASE ${prioritySql}
+              WHEN 'urgent' THEN interval '1 hour'
+              WHEN 'high' THEN interval '4 hours'
+              WHEN 'normal' THEN interval '24 hours'
+              ELSE interval '72 hours'
+            END
+        ELSE NULL::timestamptz END AS sla_due_at,
+      CASE WHEN (COALESCE(l.open, 0) > 0 OR COALESCE(mm.unread, 0) > 0)
+        THEN COALESCE(l.first_open_at, mm.last_at, c.last_seen_at)
+          + CASE ${prioritySql}
+              WHEN 'urgent' THEN interval '1 hour'
+              WHEN 'high' THEN interval '4 hours'
+              WHEN 'normal' THEN interval '24 hours'
+              ELSE interval '72 hours'
+            END < now()
+        ELSE false END AS sla_overdue,
       COUNT(*) OVER()::int AS total_count
     FROM clients c
     LEFT JOIN LATERAL (
       SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status <> 'closed') AS open,
-             MAX(created_at) AS last_at
+             MAX(created_at) AS last_at,
+             MIN(created_at) FILTER (WHERE status <> 'closed') AS first_open_at
       FROM leads WHERE client_id = c.id
     ) l ON true
     LEFT JOIN LATERAL (
@@ -878,7 +988,9 @@ export async function getClientCard(id: string): Promise<ClientCard | null> {
     paymentsOf(client.tg_user_id ? Number(client.tg_user_id) : null),
   ]);
   const tasks = await s<ClientTask[]>`
-    SELECT id, text, due_at, author, done_at FROM client_tasks WHERE client_id = ${id}
+    SELECT id, text, due_at, author, assignee_id, done_at,
+      (done_at IS NULL AND due_at < now()) AS overdue
+      FROM client_tasks WHERE client_id = ${id}
     ORDER BY done_at IS NOT NULL, due_at ASC LIMIT 200`;
   const duplicates = await findDuplicates(client);
   return {
@@ -953,20 +1065,38 @@ export async function updateClient(
   const clean = cleanPatch(patch);
   const cols = Object.keys(clean).filter((k) => k in PATCH_LABEL) as (keyof ClientPatch)[];
   if (!cols.length) return;
-  const s = sql();
-  await s`UPDATE clients SET ${s(clean as Record<string, unknown>, ...cols)}, updated_at = now() WHERE id = ${id}`;
-  const what =
-    clean.status && cols.length === 1
-      ? `Статус: ${CLIENT_STATUSES.find((x) => x.value === clean.status)?.label ?? clean.status}`
-      : `Изменено: ${cols.map((c) => PATCH_LABEL[c]).join(", ")}`;
-  await addEvent(id, kind, what, actor);
+  await sql().begin(async (tx) => {
+    const [current] = await tx<DBClient[]>`SELECT * FROM clients WHERE id = ${id} FOR UPDATE`;
+    if (!current) throw new Error("Клиент не найден");
+    const changed = cols.filter((col) => {
+      const next = clean[col];
+      const previous = current[col];
+      return Array.isArray(next) && Array.isArray(previous)
+        ? JSON.stringify(next) !== JSON.stringify(previous)
+        : next !== previous;
+    });
+    if (!changed.length) return;
+    await tx`UPDATE clients SET ${tx(clean as Record<string, unknown>, ...changed)}, updated_at = now() WHERE id = ${id}`;
+    const what =
+      clean.status && changed.length === 1
+        ? `Статус: ${CLIENT_STATUSES.find((x) => x.value === clean.status)?.label ?? clean.status}`
+        : `Изменено: ${changed.map((c) => PATCH_LABEL[c]).join(", ")}`;
+    await tx`INSERT INTO client_events ${tx({ client_id: id, kind, summary: what, actor })}`;
+  });
 }
 
 export async function addNote(clientId: string, text: string, author: string): Promise<void> {
   await ensureCrmSchema();
-  const s = sql();
-  await s`INSERT INTO client_notes ${s({ client_id: clientId, text: text.slice(0, 5000), author })}`;
-  await s`UPDATE clients SET updated_at = now() WHERE id = ${clientId}`;
+  await sql().begin(async (tx) => {
+    const [client] = await tx<
+      { id: string }[]
+    >`SELECT id FROM clients WHERE id = ${clientId} FOR UPDATE`;
+    if (!client) throw new Error("Клиент не найден");
+    const note = text.slice(0, 5000);
+    await tx`INSERT INTO client_notes ${tx({ client_id: clientId, text: note, author })}`;
+    await tx`UPDATE clients SET updated_at = now() WHERE id = ${clientId}`;
+    await tx`INSERT INTO client_events ${tx({ client_id: clientId, kind: "note", summary: `Внутренняя заметка: ${note.slice(0, 200)}`, actor: author })}`;
+  });
 }
 
 export async function deleteNote(noteId: string): Promise<void> {
@@ -1055,6 +1185,11 @@ const fmtDate = (v: string | Date | null | undefined) => {
   return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 16).replace("T", " ");
 };
 
+/** Keep admin exports inert when opened in spreadsheet software. */
+export function safeSpreadsheetCell(value: string): string {
+  return /^\s*[=+\-@]/.test(value) ? `'${value}` : value;
+}
+
 export async function exportClients(
   f: ClientFilter,
 ): Promise<{ header: string[]; rows: string[][] }> {
@@ -1072,37 +1207,39 @@ export async function exportClients(
     byClient.set(n.client_id, arr);
   }
   const label = (st: string) => CLIENT_STATUSES.find((x) => x.value === st)?.label ?? st;
-  const rows = list.map((c) => [
-    c.id,
-    c.tg_user_id ? String(c.tg_user_id) : "",
-    c.tg_username ? `@${c.tg_username}` : "",
-    c.first_name ?? "",
-    c.last_name ?? "",
-    c.display_name,
-    c.phones.join(", "),
-    c.emails.join(", "),
-    c.city,
-    c.locale ?? c.language_code ?? "",
-    label(c.status),
-    c.tags.join(", "),
-    c.manager,
-    c.source,
-    c.preferred_contact,
-    c.about,
-    String(c.leads_total),
-    String(c.leads_open),
-    fmtDate(c.last_lead_at),
-    String(c.stars_total || ""),
-    fmtDate(c.member_until),
-    fmtDate(c.consent_at),
-    fmtDate(c.first_seen_at),
-    fmtDate(c.last_seen_at),
-    fmtDate(c.bot_started_at),
-    fmtDate(c.bot_blocked_at),
-    String(c.app_opens),
-    String(c.favorites.length || ""),
-    (byClient.get(c.id) ?? []).join("\n---\n"),
-  ]);
+  const rows = list.map((c) =>
+    [
+      c.id,
+      c.tg_user_id ? String(c.tg_user_id) : "",
+      c.tg_username ? `@${c.tg_username}` : "",
+      c.first_name ?? "",
+      c.last_name ?? "",
+      c.display_name,
+      c.phones.join(", "),
+      c.emails.join(", "),
+      c.city,
+      c.locale ?? c.language_code ?? "",
+      label(c.status),
+      c.tags.join(", "),
+      c.manager,
+      c.source,
+      c.preferred_contact,
+      c.about,
+      String(c.leads_total),
+      String(c.leads_open),
+      fmtDate(c.last_lead_at),
+      String(c.stars_total || ""),
+      fmtDate(c.member_until),
+      fmtDate(c.consent_at),
+      fmtDate(c.first_seen_at),
+      fmtDate(c.last_seen_at),
+      fmtDate(c.bot_started_at),
+      fmtDate(c.bot_blocked_at),
+      String(c.app_opens),
+      String(c.favorites.length || ""),
+      (byClient.get(c.id) ?? []).join("\n---\n"),
+    ].map(safeSpreadsheetCell),
+  );
   return { header: [...EXPORT_COLUMNS], rows };
 }
 
@@ -1592,28 +1729,43 @@ export function startClientRetention(): void {
 
 export async function addTask(
   clientId: string,
-  t: { text: string; dueAt: Date; author: string; assigneeId: number | null },
-): Promise<void> {
+  t: { id?: string; text: string; dueAt: Date; author: string; assigneeId: number | null },
+): Promise<string | null> {
   await ensureCrmSchema();
-  const s = sql();
-  await s`INSERT INTO client_tasks ${s({
-    client_id: clientId,
-    text: t.text.slice(0, 1000),
-    due_at: t.dueAt,
-    author: t.author,
-    assignee_id: t.assigneeId,
-  })}`;
-  await addEvent(clientId, "task", `Задача: ${t.text.slice(0, 200)}`, t.author);
+  return await sql().begin(async (tx) => {
+    const [client] = await tx<
+      { id: string }[]
+    >`SELECT id FROM clients WHERE id = ${clientId} FOR UPDATE`;
+    if (!client) throw new Error("Клиент не найден");
+    const [task] = await tx<{ id: string }[]>`
+      INSERT INTO client_tasks ${tx({
+        ...(t.id ? { id: t.id } : {}),
+        client_id: clientId,
+        text: t.text.slice(0, 1000),
+        due_at: t.dueAt,
+        author: t.author,
+        assignee_id: t.assigneeId,
+      })}
+      ON CONFLICT (id) DO NOTHING
+      RETURNING id`;
+    if (!task) return null;
+    await tx`UPDATE clients SET updated_at = now() WHERE id = ${clientId}`;
+    await tx`INSERT INTO client_events ${tx({ client_id: clientId, kind: "task", summary: `Задача: ${t.text.slice(0, 200)}`, actor: t.author })}`;
+    return task.id;
+  });
 }
 
 export async function setTaskDone(taskId: string, done: boolean, actor: string): Promise<void> {
   await ensureCrmSchema();
-  const s = sql();
-  const [t] = await s<{ client_id: string; text: string }[]>`
-    UPDATE client_tasks SET done_at = ${done ? new Date() : null} WHERE id = ${taskId}
-    RETURNING client_id, text`;
-  if (t && done)
-    await addEvent(t.client_id, "task_done", `Выполнено: ${t.text.slice(0, 200)}`, actor);
+  await sql().begin(async (tx) => {
+    const [t] = await tx<{ client_id: string; text: string; changed: boolean }[]>`
+      UPDATE client_tasks SET done_at = ${done ? new Date() : null}
+      WHERE id = ${taskId} AND ${done ? tx`done_at IS NULL` : tx`done_at IS NOT NULL`}
+      RETURNING client_id, text, TRUE AS changed`;
+    if (!t) return;
+    await tx`UPDATE clients SET updated_at = now() WHERE id = ${t.client_id}`;
+    await tx`INSERT INTO client_events ${tx({ client_id: t.client_id, kind: done ? "task_done" : "task_reopened", summary: `${done ? "Выполнено" : "Возобновлено"}: ${t.text.slice(0, 200)}`, actor })}`;
+  });
 }
 
 export async function deleteTask(taskId: string): Promise<void> {

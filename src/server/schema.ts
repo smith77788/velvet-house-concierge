@@ -1,0 +1,53 @@
+import { dbAvailable, ensureSchema } from "./db";
+import { ensureAnalyticsSchema } from "./analytics";
+import { ensureCalendarSchema } from "./calendar";
+import { ensureClubSchema } from "./club";
+import { ensureCrmSchema } from "./crm";
+import { ensureListingSchema } from "./listings";
+import { ensureReminderSchema } from "./reminders";
+import { reportError } from "./alerts";
+
+// Every module creates its own tables lazily, on first use. At boot they are
+// all created up front, so that
+//  - a migration that fails shows up in the deploy logs right away, not as a
+//    broken button hours later;
+//  - "start the app once, then run scripts/restore-backup.mjs" really yields
+//    every table and column a backup can hold.
+
+const STEPS: [string, () => Promise<void>][] = [
+  ["core", ensureSchema],
+  ["listings", ensureListingSchema],
+  ["crm", ensureCrmSchema],
+  ["club", ensureClubSchema],
+  ["calendar", ensureCalendarSchema],
+  ["analytics", ensureAnalyticsSchema],
+  ["reminders", ensureReminderSchema],
+];
+
+/** Create every table and column the app uses. Steps run one at a time. */
+export async function ensureAllSchemas(): Promise<void> {
+  if (!dbAvailable()) return;
+  for (const [, step] of STEPS) await step();
+}
+
+/**
+ * Run ensureAllSchemas() in the background at boot. A step that fails (e.g.
+ * two processes creating the same table at once on a fresh database) is
+ * retried once; a second failure is reported to the admins. Never throws.
+ */
+export function prepareSchemasAtBoot(): void {
+  if (!dbAvailable()) return;
+  void (async () => {
+    for (const [name, step] of STEPS) {
+      try {
+        await step();
+      } catch {
+        try {
+          await step();
+        } catch (e) {
+          reportError(`schema:${name}`, e);
+        }
+      }
+    }
+  })();
+}

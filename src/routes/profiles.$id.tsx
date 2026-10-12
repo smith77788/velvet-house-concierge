@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -41,6 +41,12 @@ import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from 
 import { CRUMB, SEO_COPY } from "@/lib/locales/seo";
 import { Reviews } from "@/components/site/Reviews";
 import { photoSrc } from "@/lib/image";
+import {
+  WRITTEN_IN_RUSSIAN,
+  isForeignText,
+  ownerTextAttrs,
+  profileIntro,
+} from "@/lib/profile-i18n";
 import { track } from "@/lib/track";
 import { trackActivity } from "@/lib/activity";
 import { profileBusyDays } from "@/lib/calendar.server";
@@ -48,19 +54,33 @@ import { formatDay, nextFreeDay, todayKey } from "@/lib/calendar";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
+import { profileCitySlugs } from "@/lib/profile-locations";
+import { TrustNotes } from "@/components/site/TrustNotes";
 
 const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
 export const Route = createFileRoute("/profiles/$id")({
-  loader: async ({ context, params }) =>
-    getProfile(await context.queryClient.ensureQueryData(catalogQuery), params.id) ?? null,
+  loader: async ({ context, params }) => {
+    const profile = getProfile(await context.queryClient.ensureQueryData(catalogQuery), params.id);
+    // Closed profiles are deliberately fetched only in the browser after a
+    // Telegram session is established. Keep those links usable in the Mini
+    // App, while making an ordinary browser request for an unknown profile a
+    // real HTTP 404 instead of a crawlable soft 404.
+    if (!profile && typeof window === "undefined") throw notFound();
+    return profile ?? null;
+  },
   head: ({ params, match, loaderData: p }) => {
     const locale = localeFromSearch(match.search);
     const path = `/profiles/${params.id}`;
     if (!p) return seo({ ...SEO_COPY.profile, path, locale, noindex: true });
-    const where = getCity(p.citySlug) ? ` · ${localCityName(p.citySlug, locale)}` : "";
-    const intro = locale === "ru" && p.shortIntro ? `${p.shortIntro} ` : "";
+    const where = profileCitySlugs(p).length
+      ? ` · ${profileCitySlugs(p)
+          .map((slug) => localCityName(slug, locale))
+          .join(", ")}`
+      : "";
+    const line = profileIntro(p, locale);
+    const intro = line ? `${line.replace(/[.!?…]$/, "")}. ` : "";
     return seo({
       title: `${p.name}, ${p.age}${where}`,
       description: `${intro}${pick(SEO_COPY.profile.description, locale)}`,
@@ -241,8 +261,16 @@ function ProfileDetail() {
   }
 
   const city = getCity(profile.citySlug);
-  const cityName = localCityName(profile.citySlug, locale);
-  const countryName = city ? localCountryName(city.country, locale) : "";
+  const profileLocations = profileCitySlugs(profile);
+  const cityName = profileLocations.map((slug) => localCityName(slug, locale)).join(" · ");
+  const countryName = [
+    ...new Set(
+      profileLocations
+        .map((slug) => getCity(slug)?.country)
+        .filter((country): country is NonNullable<typeof city>["country"] => Boolean(country))
+        .map((country) => localCountryName(country, locale)),
+    ),
+  ].join(" · ");
   const images =
     profile.gallery.length > 0
       ? profile.gallery
@@ -373,21 +401,21 @@ function ProfileDetail() {
                 </div>
               </div>
 
-              {profile.shortIntro && (
+              {(profile.shortIntro || locale !== "ru") && (
                 <p className="mt-8 serif italic font-light text-[1.5rem] md:text-[1.75rem] leading-[1.3] text-ink text-balance animate-fade-up delay-1">
-                  {profile.shortIntro}
+                  {profileIntro(profile, locale)}
                 </p>
               )}
 
               {/* CTA hierarchy: rates in chat (primary, when a manager channel is
                   set) → request form → concierge */}
-              <div className="mt-9 animate-fade-up delay-2">
+              <div className="profile-actions mt-9 animate-fade-up delay-2">
                 {canAskPrice && (
                   <button
                     type="button"
                     onClick={() => void askPrice()}
                     disabled={asking}
-                    className="btn-primary w-full mb-3"
+                    className="profile-action btn-primary"
                   >
                     {t("cta.askPrice")}
                     <ArrowUpRight
@@ -397,11 +425,11 @@ function ProfileDetail() {
                     />
                   </button>
                 )}
-                <div className="flex flex-col sm:flex-row gap-3">
+                <div className="profile-action-secondary">
                   <button
                     type="button"
                     onClick={goBook}
-                    className={`${canAskPrice ? "btn-secondary" : "btn-primary"} sm:flex-1`}
+                    className={`profile-action ${canAskPrice ? "btn-secondary" : "btn-primary"}`}
                   >
                     {t("cta.invite")}
                     <ArrowRight
@@ -415,13 +443,14 @@ function ProfileDetail() {
                     <Link
                       to="/contact"
                       onClick={() => haptic.tap()}
-                      className="btn-secondary sm:flex-1"
+                      className="profile-action btn-secondary"
                     >
                       {t("profile.askConcierge")}
                     </Link>
                   )}
                 </div>
                 <p className="mt-3 text-[12px] text-ink-muted">{t("profile.priceNote")}</p>
+                <TrustNotes className="mt-4" privacy={false} />
                 <ul className="mt-6 grid grid-cols-3 gap-3 border-t border-line pt-5 text-[11px] leading-snug text-ink-2">
                   {(
                     [
@@ -493,7 +522,13 @@ function ProfileDetail() {
                     <span aria-hidden="true">—</span>
                     {t("profile.about")}
                   </h2>
-                  <p className="text-[1rem] leading-[1.7] text-ink-2 whitespace-pre-line">
+                  {isForeignText(profile.bio, locale) && (
+                    <p className="mb-2 text-[12px] text-ink-muted">{WRITTEN_IN_RUSSIAN[locale]}</p>
+                  )}
+                  <p
+                    {...ownerTextAttrs(profile.bio, locale)}
+                    className="text-[1rem] leading-[1.7] text-ink-2 whitespace-pre-line"
+                  >
                     {profile.bio}
                   </p>
                 </Reveal>
@@ -527,7 +562,11 @@ function ProfileDetail() {
                   </h2>
                   <ul className="flex flex-wrap gap-2">
                     {profile.interests.map((l) => (
-                      <li key={l} className="chip pointer-events-none">
+                      <li
+                        key={l}
+                        {...ownerTextAttrs(l, locale)}
+                        className="chip pointer-events-none"
+                      >
                         {l}
                       </li>
                     ))}
@@ -608,7 +647,7 @@ function ProfileDetail() {
             <button
               type="button"
               onClick={canAskPrice ? () => void askPrice() : goBook}
-              className="shrink-0 btn-primary"
+              className="profile-sticky-action btn-primary"
             >
               {canAskPrice ? t("cta.askPrice") : t("cta.invite")}
             </button>

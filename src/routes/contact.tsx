@@ -7,7 +7,7 @@ import { CONTACTS } from "@/lib/site";
 import { useI18n } from "@/lib/i18n";
 import { useSettings } from "@/lib/useCatalog";
 import { telegramUrl, whatsappUrl } from "@/lib/site-content";
-import { tg, haptic } from "@/lib/telegram";
+import { openExternal, haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 
@@ -31,26 +31,22 @@ function ContactPage() {
     channel: settings?.channel ?? "",
   };
 
-  const open = (url: string, telegram = false) => {
+  // openExternal: WebApp.openLink throws on mailto:/tel:, and in a plain
+  // browser the SDK's openTelegramLink would navigate the site away.
+  const open = (url: string) => {
     haptic.tap();
-    const w = tg();
-    if (w) {
-      if (telegram) w.openTelegramLink(url);
-      else w.openLink(url);
-    } else {
-      window.open(url, "_blank");
-    }
+    openExternal(url);
   };
 
   const channels = [
-    { label: "Telegram", value: c.telegram, onClick: () => open(telegramUrl(c.telegram), true) },
+    { label: "Telegram", value: c.telegram, onClick: () => open(telegramUrl(c.telegram)) },
     { label: "WhatsApp", value: c.whatsapp, onClick: () => open(whatsappUrl(c.whatsapp)) },
     { label: "Email", value: c.email, onClick: () => open(`mailto:${c.email}`) },
     { label: t("contact.phone"), value: c.phone, onClick: () => open(`tel:${c.phone}`) },
     {
       label: t("contact.channel"),
       value: c.channel.replace(/^https:\/\/t\.me\//, "@"),
-      onClick: () => open(c.channel, true),
+      onClick: () => open(telegramUrl(c.channel)),
     },
     // Only channels the owner has filled in are shown.
   ].filter((ch) => ch.value.trim());

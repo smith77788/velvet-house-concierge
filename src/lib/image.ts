@@ -2,13 +2,28 @@
 // requested at a smaller width (`?w=480`); the server resizes once and caches.
 // Absolute URLs added from the admin panel are left untouched.
 
-/** Widths the server will produce. Keep small: each one is a file on the volume. */
-export const IMAGE_WIDTHS = [480, 960] as const;
+/**
+ * Widths the server will produce. Each one is a file on the volume, but the
+ * steps matter: a catalogue card on a 3x iPhone needs ~600 px, and without a
+ * 720 step it downloaded the 960 copy (about twice the bytes on mobile data).
+ * No larger step: a full-screen photo on a phone would jump to it and load
+ * far slower on mobile data for little visible gain.
+ */
+export const IMAGE_WIDTHS = [480, 720, 960] as const;
 export type ImageWidth = (typeof IMAGE_WIDTHS)[number];
 
-const isLocal = (url: string) => url.startsWith("/uploads/");
+const isLocal = (url: string) => {
+  if (!url.startsWith("/uploads/")) return false;
+  const file = url.slice("/uploads/".length).split(/[?#]/, 1)[0];
+  return Boolean(file) && !file.startsWith(".") && !file.includes("/") && !file.includes("\\");
+};
 // Closed-catalogue photos carry a signature (?t=…): keep it and add the width.
-const withWidth = (url: string, w: number) => `${url}${url.includes("?") ? "&" : "?"}w=${w}`;
+const withWidth = (url: string, w: number) => {
+  const hashAt = url.indexOf("#");
+  const base = hashAt === -1 ? url : url.slice(0, hashAt);
+  const hash = hashAt === -1 ? "" : url.slice(hashAt);
+  return `${base}${base.includes("?") ? "&" : "?"}w=${w}${hash}`;
+};
 
 /** URL of the photo at `width` px wide (the original for external URLs). */
 export function photoSrc(url: string, width: ImageWidth): string {

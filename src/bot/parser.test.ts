@@ -99,6 +99,7 @@ describe("parseProfileCaption", () => {
     ["Age | 25 years old\nLocation: Saint Petersburg", 25, "saint-petersburg"],
     ["Алина 26 yo\n📍 DXB", 26, "dubai"],
     ["Имя = Sofia\nВозраст: 23 г.\nГде: Санкт-Петербург", 23, "saint-petersburg"],
+    ["الاسم: Alina\nالعمر: ٢٤ سنة\nالمدينة: دبي", 24, "dubai"],
   ])("normalizes alternate age/city notation: %s", (caption, age, city) => {
     const { profile, errors } = parse(caption);
     expect(errors.filter((error) => error.includes("возраст"))).toEqual([]);
@@ -179,6 +180,62 @@ describe("parseProfileCaption", () => {
     expect(profile.heightCm).toBe(175);
   });
 
+  test("parses Arabic field labels", () => {
+    const { profile, errors } = parse(
+      ["الاسم: Alina", "العمر: ٢٤", "المدينة: دبي", "الطول: ١٧٥ سم", "اللغات: English"].join("\n"),
+    );
+    expect(errors).toEqual([]);
+    expect(profile.name).toBe("Alina");
+    expect(profile.age).toBe(24);
+    expect(profile.citySlug).toBe("dubai");
+    expect(profile.heightCm).toBe(175);
+    expect(profile.languages).toEqual(["Английский"]);
+  });
+
+  test("parses Arabic free-form language markers and names", () => {
+    const { profile, errors } = parse("Alina, 24\nدبي\nأتحدث الإنجليزية والفرنسية");
+    expect(errors).toEqual([]);
+    expect(profile.citySlug).toBe("dubai");
+    expect(profile.languages).toEqual(["Английский", "Французский"]);
+  });
+
+  test("recognizes a standalone Arabic language row", () => {
+    expect(parse("Alina, 24\nدبي\nالإنجليزية").profile.languages).toEqual(["Английский"]);
+  });
+
+  test("normalizes Arabic negative travel and availability values", () => {
+    const { profile, errors } = parse(
+      ["الاسم: Alina", "العمر: ٢٤", "المدينة: دبي", "السفر: لا", "الحالة: غير متاحة"].join("\n"),
+    );
+    expect(errors).toEqual([]);
+    expect(profile.travelAvailable).toBe(false);
+    expect(profile.availability).toBe("unavailable");
+  });
+
+  test("recognizes Arabic height without the definite article", () => {
+    const { profile, errors } = parse("الاسم: Alina\nالعمر: ٢٤\nالمدينة: دبي\nطول: ١٧٥ سم");
+    expect(errors).toEqual([]);
+    expect(profile.heightCm).toBe(175);
+  });
+
+  test("does not leak Arabic body and contact fields into the bio", () => {
+    const parsed = parseProfileCaption(
+      [
+        "الاسم: Alina",
+        "العمر: ٢٤",
+        "المدينة: دبي",
+        "الوزن: ٥٠",
+        "المقاسات: 90-60-90",
+        "التواصل: @manager",
+        "أحب الموسيقى.",
+      ].join("\n"),
+    );
+    expect(parsed.bio).toBe("أحب الموسيقى.");
+    expect(parsed.bio).not.toContain("الوزن");
+    expect(parsed.bio).not.toContain("المقاسات");
+    expect(parsed.bio).not.toContain("التواصل");
+  });
+
   test.each([
     ["175 см / 90-60-90", 175],
     ["1,75 м · 90×60×90", 175],
@@ -213,6 +270,7 @@ describe("parseProfileCaption", () => {
     ["LED", "saint-petersburg"],
     ["DXB", "dubai"],
     ["AUH", "abu-dhabi"],
+    ["أبو ظبي", "abu-dhabi"],
   ])("recognizes the city code %s", (code, city) => {
     expect(parse(`Возраст: 25\nГород: ${code}`).profile.citySlug).toBe(city);
   });
@@ -259,5 +317,57 @@ describe("documented template (all fields)", () => {
       bio: "первая строка\nвторая строка",
     });
     expect(data.languages).toEqual(["Русский", "Английский"]);
+  });
+});
+
+describe("parser edge cases", () => {
+  test("empty or blank captions give an empty profile", () => {
+    for (const c of ["", "  \n\n "]) {
+      expect(parseProfileCaption(c)).toMatchObject({ name: "", age: 0, citySlug: "", bio: "" });
+    }
+  });
+
+  test("Windows line endings and a trailing contact line", () => {
+    const p = parseProfileCaption(
+      "Имя: Алиса\r\nВозраст: 24\r\nГород: Москва\r\nОписание: Люблю театр.\r\nВторая строка.\r\nСвязь: @manager_x",
+    );
+    expect(p).toMatchObject({ name: "Алиса", age: 24, citySlug: "moscow" });
+    expect(p.bio).toBe("Люблю театр.\nВторая строка.");
+  });
+
+  test("a contact word inside a field value does not swallow the field", () => {
+    const p = parseProfileCaption("Имя: Алиса\nОписание: Чудесная девушка, пишите @manager_x");
+    expect(p.bio).toBe("Чудесная девушка");
+    const q = parseProfileCaption("Город: Москва. Связь: @manager_x");
+    expect(q.citySlug).toBe("moscow");
+  });
+
+  test("never leaks phones, links, handles or prices into the profile", () => {
+    const p = parseProfileCaption(
+      "🔥 Алиса, 24 года\n📍 Москва\nРост 170, вес 50, грудь 3\n+7 (999) 123-45-67\nhttps://t.me/agency\nЧас 500$ ночь 2000$\nНежная и элегантная.\nwhatsapp +971501234567",
+    );
+    expect(p).toMatchObject({ name: "Алиса", age: 24, citySlug: "moscow", heightCm: 170 });
+    const all = JSON.stringify(p);
+    for (const leak of ["999", "t.me", "agency", "500", "971", "вес", "грудь"])
+      expect(all).not.toContain(leak);
+    expect(p.bio).toBe("Нежная и элегантная.");
+  });
+
+  test("recognises the city in the locative case", () => {
+    expect(parseProfileCaption("Анна\nЖиву в Санкт-Петербурге").citySlug).toBe("saint-petersburg");
+    expect(parseProfileCaption("Анна\nСейчас в Питере").citySlug).toBe("saint-petersburg");
+  });
+
+  test("template fields: no travel, busy", () => {
+    expect(parseProfileCaption("Имя: Алиса\nВыезд: нет\nСтатус: занята")).toMatchObject({
+      travelAvailable: false,
+      availability: "unavailable",
+    });
+  });
+
+  test("implausible numbers are rejected by normalizeProfile", () => {
+    const r = parse("Имя: Алиса\nВозраст: 17\nРост: 1700\nГород: Москва");
+    expect(r.errors.join(" ")).toContain("младше");
+    expect(r.profile.heightCm).toBeNull();
   });
 });
