@@ -1490,6 +1490,14 @@ function SettingsAdmin() {
     club_price_crypto_city_year: data?.club_price_crypto_city_year ?? "",
     club_payment_rub_details: data?.club_payment_rub_details ?? "",
     club_payment_crypto_details: data?.club_payment_crypto_details ?? "",
+    club_price_usd_all_month: data?.club_price_usd_all_month ?? "",
+    club_price_usd_all_year: data?.club_price_usd_all_year ?? "",
+    club_price_usd_city_month: data?.club_price_usd_city_month ?? "",
+    club_price_usd_city_year: data?.club_price_usd_city_year ?? "",
+    club_payment_usdt_details: data?.club_payment_usdt_details ?? "",
+    club_payment_usdc_details: data?.club_payment_usdc_details ?? "",
+    club_payment_btc_details: data?.club_payment_btc_details ?? "",
+    club_payment_eth_details: data?.club_payment_eth_details ?? "",
     ...Object.fromEntries(PERKS.map((l) => [l.key, data?.[l.key] ?? ""])),
   };
 
@@ -1550,8 +1558,9 @@ function SettingsAdmin() {
         <div>
           <p className="text-[10px] uppercase tracking-[0.25em] text-gold">Ручная оплата</p>
           <p className="mt-1 text-[11px] leading-relaxed text-ivory/50">
-            Заполните цену и реквизиты. Пользователь увидит их только после создания заявки в Mini
-            App, а доступ откроется после подтверждения менеджером в боте.
+            Заполните цены и реквизиты. Цена в USD действует для USDT и USDC один к одному, для
+            Bitcoin и Ethereum сумма считается по текущему курсу. Способ появится у клиента, когда
+            у него есть и цена, и кошелёк. Доступ откроется после подтверждения менеджером в боте.
           </p>
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
@@ -1561,6 +1570,10 @@ function SettingsAdmin() {
               ["club_price_rub_all_year", "RUB · все города · 12 месяцев"],
               ["club_price_rub_city_month", "RUB · один город · 30 дней"],
               ["club_price_rub_city_year", "RUB · один город · 12 месяцев"],
+              ["club_price_usd_all_month", "USD (USDT/USDC/BTC/ETH) · все города · 30 дней"],
+              ["club_price_usd_all_year", "USD (USDT/USDC/BTC/ETH) · все города · 12 месяцев"],
+              ["club_price_usd_city_month", "USD (USDT/USDC/BTC/ETH) · один город · 30 дней"],
+              ["club_price_usd_city_year", "USD (USDT/USDC/BTC/ETH) · один город · 12 месяцев"],
               ["club_price_crypto_all_month", "Crypto · все города · 30 дней"],
               ["club_price_crypto_all_year", "Crypto · все города · 12 месяцев"],
               ["club_price_crypto_city_month", "Crypto · один город · 30 дней"],
@@ -1574,7 +1587,13 @@ function SettingsAdmin() {
               <input
                 className={inp}
                 value={values[key] ?? ""}
-                placeholder={key.includes("crypto") ? "например 120 USDT" : "например 12 000 ₽"}
+                placeholder={
+                  key.includes("usd")
+                    ? "например 120 (в долларах)"
+                    : key.includes("crypto")
+                      ? "например 120 USDT"
+                      : "например 12 000 ₽"
+                }
                 onChange={(e) => updateForm({ ...values, [key]: e.target.value })}
               />
             </div>
@@ -1588,8 +1607,16 @@ function SettingsAdmin() {
               "Карта/СБП, получатель, комментарий к переводу…",
             ],
             [
+              "club_payment_usdt_details",
+              "Кошелёк USDT",
+              "TRC20: T…\nERC20: 0x… (укажите сеть для каждого адреса)",
+            ],
+            ["club_payment_usdc_details", "Кошелёк USDC", "ERC20: 0x…\nили другая сеть с адресом"],
+            ["club_payment_btc_details", "Кошелёк Bitcoin", "bc1…"],
+            ["club_payment_eth_details", "Кошелёк Ethereum", "0x… (сеть Ethereum)"],
+            [
               "club_payment_crypto_details",
-              "Реквизиты для Crypto",
+              "Другая криптовалюта (по желанию)",
               "Сеть, адрес кошелька, memo/tag и что прислать менеджеру…",
             ],
           ] as const
