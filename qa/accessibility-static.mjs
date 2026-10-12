@@ -9,7 +9,9 @@ const files = {
   root: "src/routes/__root.tsx",
   gallery: "src/components/site/ProfileGallery.tsx",
   calendar: "src/components/site/AvailabilityCalendar.tsx",
+  tabBar: "src/components/site/TabBar.tsx",
   catalogue: "src/routes/profiles.index.tsx",
+  home: "src/routes/index.tsx",
   profile: "src/routes/profiles.$id.tsx",
 };
 const source = Object.fromEntries(
@@ -24,15 +26,23 @@ check(source.styles.includes(":focus-visible"), "styles must define a visible fo
 check(source.styles.includes("prefers-reduced-motion: reduce"), "styles must honor prefers-reduced-motion");
 check(source.styles.includes("scroll-behavior: auto"), "reduced motion must disable smooth scrolling");
 check(source.styles.includes("cta-safe"), "styles must retain the Telegram safe-area hook");
+check(source.styles.includes("env(safe-area-inset-bottom)"), "styles must account for the bottom safe-area inset");
+check(source.styles.includes(".tabbar-spacer"), "styles must reserve space below fixed bottom navigation");
 check(source.root.includes("dir={meta.dir}"), "root document must apply locale direction");
 check(source.root.includes("<main"), "root layout must expose a main landmark");
+check(source.root.includes("<TabBar />") && source.root.includes("ErrorComponent"), "root shell must render bottom navigation and route error state");
 check(source.gallery.includes('aria-live="polite"'), "gallery status must be announced politely");
 check(source.gallery.includes("ArrowLeft") && source.gallery.includes("ArrowRight"), "gallery must support keyboard arrows");
 check(source.gallery.includes("prefersReducedMotion"), "gallery scrolling must honor reduced motion");
 check(source.calendar.includes('aria-live="polite"'), "calendar month changes must be announced politely");
 check(source.calendar.includes("w-11 h-11"), "calendar navigation controls must retain 44px touch targets");
 check(source.catalogue.includes('aria-live="polite"') && source.catalogue.includes('aria-atomic="true"'), "catalogue updates must expose an atomic live region");
+check(source.catalogue.includes('aria-busy="true"') && source.catalogue.includes("catalog.empty.title") && source.catalogue.includes("error.retry"), "catalogue must cover loading, empty, and retryable error states");
+check(source.home.includes("mini-profile-skeleton") && source.home.includes("aria-busy") && source.home.includes("error.retry"), "home must cover loading and retryable error states");
+check(source.tabBar.includes('data-tabbar') && source.tabBar.includes('aria-label={t("nav.primary")}'), "bottom navigation must have a named landmark");
+check(source.tabBar.includes('aria-current={active ? "page" : undefined}'), "bottom navigation must expose the active page");
 check(source.profile.includes("cta-safe"), "profile sticky CTA must use the safe-area hook");
+check(source.profile.includes('aria-busy="true"'), "profile must expose its loading state");
 
 const token = (name) => source.styles.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))?.[1];
 const luminance = (hex) => {
