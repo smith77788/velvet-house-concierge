@@ -50,6 +50,8 @@ Rollback: disable the affected route or revert the release. Do not change stored
 
 Rollback: turn off the affected UI entry point or revert the release; preserve profile and calendar rows. Reconcile any incorrect public visibility manually and record the action.
 
+Current branch status: the storage-agnostic multi-city availability contract and city/date evaluation helpers are present, and recommendation tests cover explainable ranking inputs. The end-to-end admin availability editor, release smoke path, and smart availability graph are still delivery work.
+
 ### C. Import and duplicate safety
 
 - [ ] A fixture post produces a preview containing recognized fields, warnings, skipped media, and validation errors.
@@ -91,6 +93,8 @@ Rollback: stop new approvals, preserve charge IDs, reconcile the entitlement, an
 
 Rollback: pause outbound actions, keep the lead record, and resume after delivery/retry state is understood. Do not delete a lead to hide a delivery failure.
 
+Current branch status: CRM now has client priorities/SLA, tasks, notes, export/import, audit viewing, merge/bulk operations, and retention controls. Remaining work is to prove the full operator journey with production-like fixtures and to close any privacy gaps in exported data.
+
 ### G. Admin and settings
 
 - [ ] Every admin mutation revalidates Telegram identity and admin membership server-side.
@@ -98,7 +102,7 @@ Rollback: pause outbound actions, keep the lead record, and resume after deliver
 - [ ] Destructive/bulk actions require confirmation and produce an audit entry.
 - [ ] Export/import and last-change rollback are delivered only with a dry-run and recovery test.
 
-Current settings are owner-editable database values and bot menu controls; a general feature-flag registry and complete admin audit viewer are not yet available.
+Current branch status: the admin UI exposes CRM audit/export/import controls and the existing owner-editable settings/bot menu controls. A general-purpose feature-flag registry, cross-domain audit viewer, settings dry-run, and last-change rollback are not yet available.
 
 ## Feature flags and staged rollout
 

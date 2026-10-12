@@ -54,6 +54,8 @@ The web admin can edit content/settings and localized text. Verify the preview a
 - Confirm the upload volume is mounted before accepting new photos.
 - Review admin notifications for backup, error, payment, trust, and moderation failures.
 - Keep one known-good encrypted `.vhb` backup and the matching password available to the owner.
+- Before any restore, run `scripts/restore-backup.mjs --dry-run`; archive its provenance line (file name, SHA-256, format, version, creation time) with the incident.
+- Restore only after explicit owner approval with `--apply`. Never use `--apply` against production as an exploratory undo: restore is additive and skips conflicting primary keys.
 
 ## Not implemented yet
 

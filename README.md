@@ -89,9 +89,12 @@ Telegram: без него копию не открыть, но и посторо
 создались таблицы):
 
 ```bash
-DATABASE_URL=postgres://… BACKUP_PASSWORD=… node scripts/restore-backup.mjs trump-curves-backup-ДАТА.vhb
+DATABASE_URL=postgres://… BACKUP_PASSWORD=… node scripts/restore-backup.mjs --dry-run trump-curves-backup-ДАТА.vhb
 ```
 
+Сначала запускайте read-only проверку: `node scripts/restore-backup.mjs --dry-run
+trump-curves-backup-ДАТА.vhb`. Она выводит SHA-256 файла и план восстановления,
+но ничего не меняет. После проверки и одобрения владельца добавьте `--apply`.
 Повторный запуск безопасен: существующие записи пропускаются. Фото лежат на
 томе (`UPLOAD_DIR`) и в копию не входят. `BACKUP_TO_TELEGRAM=0` отключает копии.
 

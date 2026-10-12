@@ -28,10 +28,16 @@ Daily encrypted database backups are sent to `ADMIN_IDS` when `BACKUP_PASSWORD`,
 To restore into a disposable or empty database, initialize the app once so tables exist, then run from the project directory:
 
 ```bash
-DATABASE_URL=postgres://… BACKUP_PASSWORD=… node scripts/restore-backup.mjs trump-curves-backup-YYYY-MM-DD.vhb
+DATABASE_URL=postgres://… BACKUP_PASSWORD=… node scripts/restore-backup.mjs --dry-run trump-curves-backup-YYYY-MM-DD.vhb
 ```
 
-The restore script skips existing records, so it is not a general point-in-time replacement. Validate the target database and backup contents before use. Do not point it at production unless the owner has approved the recovery plan and the target is known to be safe.
+Dry-run is the default and is read-only: it validates the encrypted payload, prints the source SHA-256, backup provenance, table compatibility, missing-table skips, and row counts. Save that output with the incident record. Only after reviewing it and confirming the target is disposable or explicitly approved, run the write pass:
+
+```bash
+DATABASE_URL=postgres://… BACKUP_PASSWORD=… node scripts/restore-backup.mjs --apply trump-curves-backup-YYYY-MM-DD.vhb
+```
+
+The apply pass is transactional, skips existing records, repairs serial sequences, and writes no backup rows to `backup_log`; it is not a general point-in-time replacement. Use the same file and password as the reviewed dry-run, and compare the printed SHA-256 before proceeding. Do not point it at production unless the owner has approved the recovery plan and the target is known to be safe. The restore script never prints row contents, passwords, database URLs, or SQL fragments.
 
 ## Bot-specific recovery
 

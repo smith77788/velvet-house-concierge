@@ -30,6 +30,7 @@ The complete release gate is also described in [`release-gate.md`](release-gate.
 - [ ] `ERROR_ALERTS` and `BACKUP_TO_TELEGRAM` have the intended values; setting either to `0` disables that function.
 - [ ] There is exactly one Railway replica for the bot token. Long polling with multiple replicas causes Telegram `409 Conflict`.
 - [ ] The previous encrypted backup has been downloaded or is otherwise recoverable before a high-risk release.
+- [ ] If recovery is needed, a `--dry-run` restore was reviewed and its backup SHA-256/provenance was recorded before any `--apply` run.
 
 ## Deploy and smoke test
 
