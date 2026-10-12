@@ -417,3 +417,19 @@ export async function claimGiftForRefund(code: string): Promise<GiftRow | null> 
 export async function reopenGift(code: string): Promise<void> {
   await sql()`UPDATE club_gifts SET status = 'open' WHERE code = ${code} AND status = 'refunded'`;
 }
+
+/** Whether a guest pass could open for this person: no club access ever, no pass used. */
+export async function isNewToClub(userId: number): Promise<boolean> {
+  await ensureGiftSchema();
+  const [had] = await sql()`
+    SELECT 1 FROM club_access WHERE tg_user_id = ${userId}
+    UNION ALL
+    SELECT 1 FROM club_gifts WHERE redeemed_by = ${userId} AND kind = 'pass'
+    LIMIT 1`;
+  return !had;
+}
+
+/** Short signature for inline-invite buttons, so nobody can spend another guest's passes. */
+export function inviteSig(giverId: number, secret = process.env.BOT_TOKEN ?? ""): string {
+  return crypto.createHmac("sha256", secret).update(`invite:${giverId}`).digest("hex").slice(0, 12);
+}

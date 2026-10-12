@@ -54,7 +54,7 @@ export function formatUntil(d: Date): string {
   });
 }
 
-export async function giftMenuText(userId: number): Promise<string> {
+export async function giftMenuText(userId: number, bot?: string): Promise<string> {
   const lines = [
     "<b>🎁 Подарок без имени</b>",
     "",
@@ -74,6 +74,11 @@ export async function giftMenuText(userId: number): Promise<string> {
       `Вы можете бесплатно пригласить друга на ${PASS_DAYS * 24} часов в закрытый каталог ` +
         `(${esc(scopeLabel(quota.scope))}). Осталось в этом месяце: <b>${quota.left} из ${quota.total}</b>.`,
     );
+    if (bot) {
+      lines.push(
+        `Быстрее всего прямо в переписке: в любом чате наберите @${esc(bot)} и выберите пропуск.`,
+      );
+    }
   }
   return lines.join("\n");
 }
@@ -100,7 +105,7 @@ export async function sendGiftMenu(ctx: Context): Promise<void> {
     await ctx.reply("Подарки временно недоступны.");
     return;
   }
-  await ctx.reply(await giftMenuText(ctx.from.id), {
+  await ctx.reply(await giftMenuText(ctx.from.id, ctx.me.username), {
     parse_mode: "HTML",
     reply_markup: await giftMenuKeyboard(ctx.from.id),
   });
