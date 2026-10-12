@@ -1823,9 +1823,9 @@ function Keeper({ card, onChanged }: { card: ClientCard; onChanged: () => void }
               {a.id === extras.data?.me ? `${a.name} (вы)` : a.name}
             </button>
           ))}
-          {!admins.length && <span className="text-[11px] text-ivory/45">Загрузка…</span>}
+          {!admins.length && <span className="text-[11px] text-ivory/60">Загрузка…</span>}
         </div>
-        <div className="text-[10.5px] text-ivory/40 mt-1">
+        <div className="text-[10.5px] text-ivory/60 mt-1">
           Ему приходят напоминания и тревоги «клиент ждёт ответа». Новые клиенты распределяются
           автоматически.
         </div>
@@ -1859,7 +1859,7 @@ function Keeper({ card, onChanged }: { card: ClientCard; onChanged: () => void }
             </span>
             <button
               onClick={() => delDate.mutate(d.id)}
-              className="p-1 text-ivory/40 hover:text-rose-400"
+              className="p-1 text-ivory/60 hover:text-rose-400"
               aria-label="Удалить дату"
             >
               <X className="w-3.5 h-3.5" />
@@ -1889,7 +1889,7 @@ function Keeper({ card, onChanged }: { card: ClientCard; onChanged: () => void }
             </button>
           </div>
         </div>
-        <div className="text-[10.5px] text-ivory/40 mt-1">
+        <div className="text-[10.5px] text-ivory/60 mt-1">
           За день до даты ответственному придёт напоминание.
         </div>
       </div>
@@ -1979,7 +1979,7 @@ function Pick({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
                 {taste.interests.join(", ")}
               </div>
             )}
-            <div className="text-[10.5px] text-ivory/40 pt-1">
+            <div className="text-[10.5px] text-ivory/60 pt-1">
               По {taste.signals} действиям: просмотры, сохранённые анкеты и заявки.
             </div>
           </div>
@@ -1991,7 +1991,7 @@ function Pick({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
           <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50">
             Подходят и ещё не видел
           </div>
-          <div className="text-[10.5px] text-ivory/45">выбрано {chosen.length} из 10</div>
+          <div className="text-[10.5px] text-ivory/60">выбрано {chosen.length} из 10</div>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {items.map((p) => {
@@ -2056,7 +2056,7 @@ function Pick({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
           <Send className="w-3.5 h-3.5" />
           {c.tg_user_id ? `Отправить подборку в бот (${chosen.length})` : "У клиента нет Telegram"}
         </button>
-        <div className="text-[10.5px] text-ivory/40">
+        <div className="text-[10.5px] text-ivory/60">
           Клиент получит обложки и кнопки, которые открывают анкеты в приложении. Вы увидите, какие
           он открыл. Фото закрытых анкет в чат не отправляются.
         </div>
@@ -2150,7 +2150,7 @@ function CrmSettingsBlock() {
     },
     onError: onErr,
   });
-  if (!form) return <div className="text-[11px] text-ivory/45">Загрузка настроек…</div>;
+  if (!form) return <div className="text-[11px] text-ivory/60">Загрузка настроек…</div>;
   const field = (
     k: keyof typeof form,
     label: string,
@@ -2165,7 +2165,7 @@ function CrmSettingsBlock() {
         className={`${FIELD} mt-1`}
         {...props}
       />
-      <span className="block text-[10.5px] text-ivory/45 mt-0.5">{hint}</span>
+      <span className="block text-[10.5px] text-ivory/60 mt-0.5">{hint}</span>
     </label>
   );
   return (

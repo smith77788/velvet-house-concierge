@@ -1200,7 +1200,7 @@ const LEAD_STATUS: { value: LeadStatus; label: string; cls: string }[] = [
 const REVIEW_STATUS: Record<string, { label: string; cls: string }> = {
   pending: { label: "ждёт проверки", cls: "text-amber-400" },
   approved: { label: "на сайте", cls: "text-emerald-400" },
-  rejected: { label: "отклонён", cls: "text-ivory/40" },
+  rejected: { label: "отклонён", cls: "text-ivory/60" },
 };
 
 function ReviewsAdmin() {
@@ -1257,7 +1257,7 @@ function ReviewsAdmin() {
             {r.text ? (
               <p className="text-sm text-ivory/90 whitespace-pre-line">{r.text}</p>
             ) : (
-              <p className="text-sm text-ivory/40 italic">без текста</p>
+              <p className="text-sm text-ivory/60 italic">без текста</p>
             )}
             <div className="text-[11px] text-ivory/50">
               {r.author}
