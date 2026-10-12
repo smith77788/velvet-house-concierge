@@ -310,6 +310,28 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     expect((await getListing(profileId))?.status).toBe("published");
   });
 
+  it("does not apply a top receipt after a moderation gate changes", async () => {
+    const { getProduct, getListing, patchListing, recordListingPayment, findListingPayment } =
+      await import("@/server/listings");
+    const product = getProduct("top7")!;
+    const before = await getListing(profileId);
+    await patchListing(profileId, { status: "draft", moderation_note: "reported" });
+
+    const result = await recordListingPayment({
+      payload: { product, profileId, userId: AGENCY, stars: 500 },
+      username: "u2000",
+      stars: 500,
+      chargeId: "blocked-top",
+    });
+    expect(result.topUntil).toBeNull();
+    expect((await findListingPayment("blocked-top"))?.days).toBe(0);
+    expect((await getListing(profileId))?.top_until?.toISOString()).toBe(
+      before?.top_until?.toISOString(),
+    );
+
+    await patchListing(profileId, { status: "published", moderation_note: null });
+  });
+
   it("an ended placement hides the profile", async () => {
     const { sql } = await import("@/server/db");
     const { expireListings, getListing } = await import("@/server/listings");

@@ -455,9 +455,18 @@ export async function recordListingPayment(p: {
     const until = extendUntil(cur.top_until ? new Date(cur.top_until) : null, product.days);
     // Same top as the admin's "raise to top" (db.ts): top_until keeps it in the
     // top, top_at puts the newest raise first. Paid days add up.
-    await tx`
+    const applied = await tx`
       UPDATE profiles SET top_until = ${until}, top_at = now(), updated_at = now()
-      WHERE id = ${profileId}`;
+      WHERE id = ${profileId} AND status = 'published' AND moderation = 'approved'
+        AND moderation_note IS DISTINCT FROM 'reported'
+      RETURNING id`;
+    if (!applied.length) {
+      // The profile can be reported or withdrawn after checkout but before
+      // Telegram delivers successful_payment. Keep the receipt auditable,
+      // grant no top time, and let the bot route the case to a manager/refund.
+      await tx`UPDATE listing_payments SET days = 0 WHERE charge_id = ${p.chargeId}`;
+      return { duplicate: false, listedUntil: cur.listed_until, topUntil: null };
+    }
     await tx`
       UPDATE listing_payments SET access_after_expires_at = ${until}
       WHERE charge_id = ${p.chargeId}`;
