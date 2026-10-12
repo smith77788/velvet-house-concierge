@@ -1,7 +1,7 @@
 import { deleteProfile } from "./db";
 import { escapeHtml as esc } from "./inquiry";
 import { deletePhotoFiles } from "./uploads";
-import { announceProfile } from "./channel";
+import { announceProfile, retractOrAlert } from "./channel";
 import { webAppUrl } from "./webapp-url";
 import {
   LISTING_PRODUCTS,
@@ -236,6 +236,7 @@ export async function resolveReports(id: string, action: ReportAction): Promise<
     await closeReports(id, "dismissed");
     return { ok: true, message: "Оставлено как есть" };
   }
+  await retractOrAlert(id, "deleted");
   await deletePhotoFiles(await deleteProfile(id));
   if (l.owner_tg_id) {
     await tellParties(l, `Анкета <b>${esc(l.name)}</b> удалена модератором после жалобы.`);

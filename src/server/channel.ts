@@ -10,7 +10,7 @@ import {
   setChannelMessage,
   type DBProfile,
 } from "./db";
-import { escapeHtml } from "./inquiry";
+import { escapeHtml, notifyAdmins } from "./inquiry";
 import { UPLOAD_DIR } from "./uploads";
 
 export {
@@ -182,4 +182,41 @@ export async function retractAnnouncement(id: string): Promise<boolean> {
     console.error(`[channel] could not remove the post of profile ${id}:`, (e as Error).message);
     return false;
   }
+}
+
+/** Link to a post in the channel, so a manager can open and delete it by hand. */
+export function channelPostUrl(value: string | undefined | null, messageId: number): string | null {
+  const id = channelChatId(value);
+  if (!id) return null;
+  return id.startsWith("@")
+    ? `https://t.me/${id.slice(1)}/${messageId}`
+    : `https://t.me/c/${id.replace(/^-100/, "")}/${messageId}`;
+}
+
+/**
+ * Take a profile's post down from the public channel before the profile is
+ * deleted (or moved into the closed catalogue). When Telegram refuses (bots
+ * cannot always delete posts older than 48 hours) every admin gets a link to
+ * remove it by hand. Must run while the profile row still exists: the post id
+ * lives on it. True when no post is left.
+ */
+export async function retractOrAlert(id: string, reason: "deleted" | "closed"): Promise<boolean> {
+  if (!dbAvailable()) return true;
+  let p: DBProfile | null;
+  try {
+    p = await getProfileById(id);
+  } catch {
+    return true;
+  }
+  if (!p?.channel_message_id) return true;
+  if (await retractAnnouncement(id)) return true;
+  const settings = await getSettings().catch(() => ({}) as Record<string, string>);
+  const url = channelPostUrl(settings.info_channel, p.channel_message_id);
+  const what = reason === "deleted" ? "удалена" : "перенесена в закрытый каталог";
+  await notifyAdmins(
+    `⚠️ Анкета <b>${escapeHtml(p.name)}</b> ${what}, но её пост в канале удалить не удалось ` +
+      `(Telegram не всегда даёт боту удалять посты старше 48 часов). Удалите его вручную` +
+      (url ? `: ${url}` : "."),
+  ).catch(() => 0);
+  return false;
 }

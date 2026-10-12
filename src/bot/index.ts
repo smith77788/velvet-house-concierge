@@ -36,7 +36,7 @@ import {
   LEAD_STATUS_LABEL,
 } from "@/server/inquiry";
 import { deletePhotoFiles } from "@/server/uploads";
-import { announceProfile } from "@/server/channel";
+import { announceProfile, retractOrAlert } from "@/server/channel";
 import { getBotStatus, markStatus, recordBotError } from "./status";
 import { eraseClient, findClientIdByTg, trackTelegram, audit } from "@/server/crm";
 import { notifyAdmins } from "@/server/inquiry";
@@ -511,6 +511,7 @@ export function startBot(): void {
     });
 
   adminAction("delete", async (id) => {
+    await retractOrAlert(id, "deleted");
     await deletePhotoFiles(await deleteProfile(id));
     return "🗑 Удалено.";
   });
