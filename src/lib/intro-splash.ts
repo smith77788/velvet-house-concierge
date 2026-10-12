@@ -112,33 +112,103 @@ export function introSplash(): void {
     [242, 216, 160],
     [255, 240, 205],
   ];
-  const SPR = 32;
-  const sprites = TONES.map(([r, g, b]) => {
-    const c = d.createElement("canvas");
-    c.width = c.height = SPR;
-    const x = c.getContext("2d")!;
-    const m = SPR / 2;
-    const halo = x.createRadialGradient(m, m, 0, m, m, m);
-    halo.addColorStop(0, `rgba(${r},${g},${b},0.42)`);
-    halo.addColorStop(0.25, `rgba(${r},${g},${b},0.18)`);
-    halo.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    x.fillStyle = halo;
-    x.fillRect(0, 0, SPR, SPR);
-    // Diamond facet with a bright tip.
-    x.beginPath();
-    x.moveTo(m, m - 6);
-    x.lineTo(m + 3.6, m);
-    x.lineTo(m, m + 6);
-    x.lineTo(m - 3.6, m);
-    x.closePath();
-    const facet = x.createLinearGradient(m - 4, m - 6, m + 4, m + 6);
-    facet.addColorStop(0, "rgba(255,250,235,1)");
-    facet.addColorStop(0.5, `rgba(${r},${g},${b},1)`);
-    facet.addColorStop(1, `rgba(${(r * 0.55) | 0},${(g * 0.55) | 0},${(b * 0.55) | 0},1)`);
-    x.fillStyle = facet;
-    x.fill();
-    return c;
-  });
+  // Two cuts per tone (a tall diamond and a squarer, tilted one) so the swarm
+  // reads as faceted stones catching light at different angles.
+  const SPR = 48;
+  const sprites: HTMLCanvasElement[] = [];
+  for (const [r, g, b] of TONES)
+    for (let cut = 0; cut < 2; cut++) {
+      const c = d.createElement("canvas");
+      c.width = c.height = SPR;
+      const x = c.getContext("2d")!;
+      const m = SPR / 2;
+      const halo = x.createRadialGradient(m, m, 0, m, m, m);
+      halo.addColorStop(0, `rgba(${r},${g},${b},0.42)`);
+      halo.addColorStop(0.18, `rgba(${r},${g},${b},0.2)`);
+      halo.addColorStop(0.5, `rgba(${r},${g},${b},0.05)`);
+      halo.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      x.fillStyle = halo;
+      x.fillRect(0, 0, SPR, SPR);
+      x.translate(m, m);
+      if (cut) x.rotate(Math.PI / 5);
+      const hh = cut ? 6.5 : 8.5;
+      const hw = cut ? 5 : 4.6;
+      // Four facets, each lit differently: the stone has a top light.
+      const shades = [1, 0.78, 0.5, 0.66];
+      const pts = [
+        [0, -hh],
+        [hw, 0],
+        [0, hh],
+        [-hw, 0],
+      ];
+      for (let f = 0; f < 4; f++) {
+        const [ax, ay] = pts[f];
+        const [bx, by] = pts[(f + 1) % 4];
+        const k = shades[f];
+        x.beginPath();
+        x.moveTo(0, 0);
+        x.lineTo(ax, ay);
+        x.lineTo(bx, by);
+        x.closePath();
+        x.fillStyle = `rgb(${Math.min(255, r * k + 40 * k) | 0},${Math.min(255, g * k + 34 * k) | 0},${Math.min(255, b * k + 20 * k) | 0})`;
+        x.fill();
+      }
+      // Specular table and a hairline rim.
+      x.fillStyle = "rgba(255,252,240,0.95)";
+      x.beginPath();
+      x.arc(-hw * 0.22, -hh * 0.42, 1.1, 0, Math.PI * 2);
+      x.fill();
+      x.strokeStyle = `rgba(255,245,220,0.35)`;
+      x.lineWidth = 0.6;
+      x.beginPath();
+      x.moveTo(0, -hh);
+      x.lineTo(hw, 0);
+      x.lineTo(0, hh);
+      x.lineTo(-hw, 0);
+      x.closePath();
+      x.stroke();
+      sprites.push(c);
+    }
+
+  // Star flare for glints: a hot core with four tapering rays.
+  const flare = d.createElement("canvas");
+  flare.width = flare.height = 96;
+  {
+    const x = flare.getContext("2d")!;
+    const m = 48;
+    const core = x.createRadialGradient(m, m, 0, m, m, 14);
+    core.addColorStop(0, "rgba(255,252,240,1)");
+    core.addColorStop(0.3, "rgba(255,226,170,0.55)");
+    core.addColorStop(1, "rgba(255,210,140,0)");
+    x.fillStyle = core;
+    x.fillRect(0, 0, 96, 96);
+    x.translate(m, m);
+    for (let i = 0; i < 4; i++) {
+      const long = i % 2 === 0 ? 46 : 30;
+      const ray = x.createLinearGradient(0, 0, long, 0);
+      ray.addColorStop(0, "rgba(255,248,225,0.95)");
+      ray.addColorStop(1, "rgba(255,220,160,0)");
+      x.fillStyle = ray;
+      x.beginPath();
+      x.moveTo(0, -1.4);
+      x.lineTo(long, 0);
+      x.lineTo(0, 1.4);
+      x.closePath();
+      x.fill();
+      x.rotate(Math.PI / 2);
+    }
+  }
+
+  // Background dust: slow motes at several depths, for parallax and air.
+  const motes = Array.from({ length: 90 }, () => ({
+    x: Math.random(),
+    y: Math.random(),
+    z: 0.25 + Math.random() * 0.75,
+    ph: Math.random() * Math.PI * 2,
+  }));
+  type Glint = { u: number; v: number; born: number; big: number };
+  const glints: Glint[] = [];
+  let nextGlint = 0;
 
   // Particles: target (u, v) on the logo in 0..1, a start offset in 3D around
   // the screen centre, tone, size, twinkle phase and arrival delay.
@@ -149,12 +219,13 @@ export function introSplash(): void {
     sy: number;
     sz: number;
     tone: number;
+    cut: number;
     size: number;
     ph: number;
     delay: number;
   };
   const small = Math.min(innerWidth, innerHeight) < 500;
-  const COUNT = small ? 1500 : 2300;
+  const COUNT = small ? 2000 : 3200;
   // The swarm exists from the first frame, drifting on a wide shell around the
   // centre (some behind the screen, some in front, so it reads as volume); the
   // logo, once decoded, only hands each crystal its place.
@@ -169,6 +240,7 @@ export function introSplash(): void {
       sy: Math.sin(a) * rr * 0.9,
       sz: -0.35 + Math.random() * 1.9,
       tone: (Math.random() * 6) | 0,
+      cut: Math.random() < 0.5 ? 0 : 1,
       size: 0.55 + Math.random() * 0.75,
       ph: Math.random() * Math.PI * 2,
       delay: 0,
@@ -308,6 +380,19 @@ export function introSplash(): void {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
+    // Dust drifting upward; nearer motes are bigger, brighter and faster.
+    ctx.globalCompositeOperation = "lighter";
+    const life = clamp((now - startedAt) / 600);
+    for (const m of motes) {
+      const y = (((m.y - (now - startedAt) * 0.000035 * m.z) % 1) + 1) % 1;
+      const x = m.x + Math.sin(now * 0.0004 + m.ph) * 0.01;
+      const size = 2 + m.z * 5;
+      ctx.globalAlpha = life * m.z * 0.35 * (0.6 + 0.4 * Math.sin(now * 0.003 + m.ph));
+      ctx.drawImage(sprites[4], x * W - size / 2, y * H - size / 2, size, size);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+
     // Crystals.
     if ((logoReady || !reduceMotion) && (!reduceMotion || reveal < 1)) {
       ctx.globalCompositeOperation = "lighter";
@@ -330,9 +415,13 @@ export function introSplash(): void {
         const x = cx + (tx - cx + rx) * s;
         const y = cy + (ty - cy + ry) * s;
         const tw = 0.6 + 0.4 * Math.sin(now * 0.008 + p.ph);
-        const size = p.size * s * (small ? 7 : 8) * (1 + rem * 0.8);
-        ctx.globalAlpha = clamp((0.4 + 0.6 * k) * tw * fade * clamp((now - startedAt) / 400));
-        ctx.drawImage(sprites[p.tone], x - size / 2, y - size / 2, size, size);
+        // Each stone flares as it lands in place.
+        const land = k > 0.85 ? Math.exp(-(((k - 0.965) / 0.035) ** 2)) : 0;
+        const size = p.size * s * (small ? 8.5 : 9.5) * (1 + rem * 0.8 + land * 0.6);
+        ctx.globalAlpha = clamp(
+          (0.4 + 0.6 * k) * tw * fade * (1 + land * 1.5) * clamp((now - startedAt) / 400),
+        );
+        ctx.drawImage(sprites[p.tone * 2 + p.cut], x - size / 2, y - size / 2, size, size);
       }
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
@@ -374,6 +463,49 @@ export function introSplash(): void {
         ctx.globalCompositeOperation = "source-over";
       }
     }
+
+    // Star glints on the finished gold: a few at a time, on the logo's own
+    // pixels, each blooming and fading in ~0.7 s.
+    if (logoReady && !reduceMotion && t > REVEAL_AT - 200 && parts.length) {
+      if (now > nextGlint) {
+        const p = parts[(Math.random() * parts.length) | 0];
+        glints.push({ u: p.u, v: p.v, born: now, big: Math.random() < 0.25 ? 1.7 : 1 });
+        nextGlint = now + 70 + Math.random() * 110;
+      }
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = glints.length - 1; i >= 0; i--) {
+        const g = glints[i];
+        const a = (now - g.born) / 700;
+        if (a >= 1) {
+          glints.splice(i, 1);
+          continue;
+        }
+        const e = Math.sin(a * Math.PI);
+        const size = (small ? 26 : 32) * g.big * (0.4 + 0.6 * e);
+        ctx.globalAlpha = e * 0.9;
+        ctx.save();
+        ctx.translate(lx + g.u * lw, ly + g.v * lh);
+        ctx.rotate(0.3 + a * 0.5);
+        ctx.drawImage(flare, -size / 2, -size / 2, size, size);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+    }
+
+    // Vignette: pull the eye to the centre, like a lit display case.
+    const vg = ctx.createRadialGradient(
+      cx,
+      cy,
+      Math.min(W, H) * 0.35,
+      cx,
+      cy,
+      Math.max(W, H) * 0.75,
+    );
+    vg.addColorStop(0, "rgba(0,0,0,0)");
+    vg.addColorStop(1, "rgba(0,0,0,0.55)");
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
 
     // Leave once the logo has shone — and the app beneath is live (or the cap
     // is near: the server-rendered page is already there to read).
