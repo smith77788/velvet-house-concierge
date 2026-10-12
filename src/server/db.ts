@@ -105,6 +105,13 @@ export function sql() {
       ssl: /proxy\.rlwy\.net|\.railway\.app|sslmode=require/.test(DATABASE_URL)
         ? "require"
         : undefined,
+      // Every boot re-runs the idempotent DDL, and each `IF NOT EXISTS` that
+      // finds its table/column/index makes Postgres send a NOTICE ("… already
+      // exists, skipping"); the driver prints each one as a multi-line object,
+      // burying real boot errors under hundreds of log lines. Keep others.
+      onnotice: (n) => {
+        if (!/skipping$/.test(String(n.message ?? ""))) console.log("[db] notice:", n.message);
+      },
     });
   }
   return pool.__velvetHouseSql;
