@@ -326,6 +326,8 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.extend": "تمديد الوصول",
   "premium.ask": "احصل على الوصول عبر المدير",
   "premium.ask.sent": "تم إرسال الطلب. سيرد المدير في البوت.",
+  "premium.ask.note": "أرسل طلبًا دون الدفع هنا: سيراسلك المدير في البوت ويفتح لك الوصول شخصيًا.",
+  "premium.ask.title": "لا توجد طريقة دفع مناسبة؟",
   "premium.ask.error": "تعذّر إرسال الطلب. يرجى المحاولة لاحقًا.",
   "premium.paid": "تم استلام الدفع. الكتالوج الخاص مفتوح الآن.",
   "premium.pending": "جارٍ معالجة الدفع. سيُفتح الكتالوج خلال دقيقة.",
@@ -341,7 +343,8 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.crypto.note": "USDT وUSDC وBTC وETH وعملات أخرى. يُفتح الوصول تلقائيًا بعد تأكيد الشبكة للدفع.",
   "premium.crypto.opened": "تم فتح الفاتورة. بعد الدفع يُفتح الوصول تلقائيًا خلال دقائق عادةً، وسيرسل البوت رسالة.",
   "premium.crypto.error": "تعذّر فتح فاتورة الدفع بالعملات الرقمية. حاول مرة أخرى أو ادفع عبر المدير.",
-  "premium.manual.title": "الدفع عبر المدير",
+  "premium.manual.title": "تحويل بالروبل أو بالعملات المشفرة",
+  "premium.manual.note": "نعرض المبلغ وبيانات الدفع، ويتحقق المدير من التحويل ويفتح الوصول.",
   "premium.manual.rub": "الروبل",
   "premium.manual.crypto": "العملات الرقمية",
   "premium.manual.pending":

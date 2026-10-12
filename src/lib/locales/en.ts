@@ -348,6 +348,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.extend": "Extend access",
   "premium.ask": "Get access via a manager",
   "premium.ask.sent": "Request sent. A manager will reply in the bot.",
+  "premium.ask.note": "Send a request without paying here: a manager will message you in the bot and open access personally.",
+  "premium.ask.title": "No suitable way to pay?",
   "premium.ask.error": "Couldn't send the request. Please try later.",
   "premium.paid": "Payment received. The private catalogue is open.",
   "premium.pending": "Payment is processing. The catalogue will open in a minute.",
@@ -376,7 +378,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.crypto.note": "USDT, USDC, BTC, ETH and other coins. Access opens by itself once the network confirms the payment.",
   "premium.crypto.opened": "The invoice is open. After you pay, access opens by itself, usually within minutes, and the bot sends a message.",
   "premium.crypto.error": "Could not open the crypto invoice. Please try again or pay through a manager.",
-  "premium.manual.title": "Pay through a manager",
+  "premium.manual.title": "Transfer in roubles or crypto",
+  "premium.manual.note": "We show the amount and payment details; a manager checks the transfer and opens access.",
   "premium.manual.rub": "Roubles",
   "premium.manual.crypto": "Crypto",
   "premium.manual.pending":

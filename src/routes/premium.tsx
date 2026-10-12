@@ -524,7 +524,8 @@ function PremiumPage() {
                     (method) => data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id],
                   ) && (
                     <div className="mt-1 border-t border-line pt-4">
-                      <p className="text-[12px] text-ink-muted mb-2">{t("premium.manual.title")}</p>
+                      <p className="text-[12px] text-ink-muted">{t("premium.manual.title")}</p>
+                      <p className="text-[12px] text-ink-muted mb-2">{t("premium.manual.note")}</p>
                       <div className="flex flex-wrap gap-2">
                         {MANUAL_PAYMENT_METHODS.map((method) => {
                           const amount =
@@ -597,7 +598,11 @@ function PremiumPage() {
           </ul>
 
           {!hasAll && (
-            <div className="mt-8 max-w-3xl">
+            <div className="mt-8 max-w-3xl border-t border-line pt-6">
+              <h3 className="text-[0.9375rem] text-ink">{t("premium.ask.title")}</h3>
+              <p className="mt-1 mb-4 text-[13px] leading-relaxed text-ink-muted">
+                {t("premium.ask.note")}
+              </p>
               <button
                 type="button"
                 className="btn-secondary"
