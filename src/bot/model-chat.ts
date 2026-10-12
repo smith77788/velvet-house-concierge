@@ -8,6 +8,7 @@ import { contactLinks, contactLines } from "@/lib/contacts";
 import {
   MAX_UNANSWERED,
   NUDGE_AFTER_HOURS,
+  acceptChatInvite,
   activeChat,
   chatForReply,
   chatMessages,
@@ -23,6 +24,8 @@ import {
   purgeOldChats,
   recordChatReport,
   rememberChatRelay,
+  responders,
+  roleOf,
   setActive,
   setChatStatus,
   storeChatMessage,
@@ -63,11 +66,7 @@ type Side = "client" | "model";
 const MAX_TEXT = 4096;
 const SWEEP_MS = 15 * 60_000;
 
-function sideOf(chat: ModelChat, userId: number): Side | null {
-  if (chat.client_tg_id === userId) return "client";
-  if (chat.recipient_tg_id === userId) return "model";
-  return null;
-}
+const sideOf = (chat: ModelChat, userId: number): Side | null => roleOf(chat, userId);
 
 const modelKb = (chat: ModelChat) => modelKeyboard(chat.id);
 const clientKb = clientKeyboard;
@@ -109,38 +108,40 @@ async function relay(ctx: any, chat: ModelChat, side: Side): Promise<void> {
     return;
   }
 
-  const to = side === "client" ? chat.recipient_tg_id : chat.client_tg_id;
+  const targets = side === "client" ? responders(chat) : [chat.client_tg_id];
   const info = describeMessage(m);
   const firstForModel = side === "client" && !chat.last_model_at && chat.unanswered === 0;
   const head = relayHeader(chat, side);
   let kb: InlineKb | undefined;
   if (side === "client") kb = modelKb(chat);
   else {
-    const peerActive = await activeChat(to).catch(() => null);
+    const peerActive = await activeChat(chat.client_tg_id).catch(() => null);
     kb = clientKb(chat, peerActive?.id === chat.id);
   }
 
-  let ok = true;
-  try {
-    const inline = m.text ? `${head}\n\n${esc(m.text)}` : "";
-    if (m.text && inline.length <= MAX_TEXT) {
-      const sent = await ctx.api.sendMessage(to, inline, {
-        parse_mode: "HTML",
-        reply_markup: kb,
-        link_preview_options: { is_disabled: true },
-      });
-      await rememberChatRelay(to, sent.message_id, chat.id);
-    } else {
-      const h = await ctx.api.sendMessage(to, head, { parse_mode: "HTML", reply_markup: kb });
-      await rememberChatRelay(to, h.message_id, chat.id);
-      const copy = await ctx.api.copyMessage(to, ctx.chat.id, m.message_id, {
-        protect_content: true,
-      });
-      await rememberChatRelay(to, copy.message_id, chat.id);
+  let ok = false;
+  for (const to of targets) {
+    try {
+      const inline = m.text ? `${head}\n\n${esc(m.text)}` : "";
+      if (m.text && inline.length <= MAX_TEXT) {
+        const sent = await ctx.api.sendMessage(to, inline, {
+          parse_mode: "HTML",
+          reply_markup: kb,
+          link_preview_options: { is_disabled: true },
+        });
+        await rememberChatRelay(to, sent.message_id, chat.id);
+      } else {
+        const h = await ctx.api.sendMessage(to, head, { parse_mode: "HTML", reply_markup: kb });
+        await rememberChatRelay(to, h.message_id, chat.id);
+        const copy = await ctx.api.copyMessage(to, ctx.chat.id, m.message_id, {
+          protect_content: true,
+        });
+        await rememberChatRelay(to, copy.message_id, chat.id);
+      }
+      ok = true;
+    } catch (e) {
+      console.warn("[model-chat] delivery failed:", (e as Error).message);
     }
-  } catch (e) {
-    ok = false;
-    console.warn("[model-chat] delivery failed:", (e as Error).message);
   }
   await storeChatMessage({
     chatId: chat.id,
@@ -272,6 +273,31 @@ export function registerModelChat(bot: Bot, opts: Options): void {
     const m = /^m_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
     if (!m || !ctx.from) return next();
     await openFromProfile(ctx, m[1].toLowerCase());
+  });
+
+  // Invite from the admin: ?start=mi_<token> binds this account to a profile,
+  // so the model answers its chat herself instead of the agency team.
+  bot.command("start", async (ctx, next) => {
+    const m = /^mi_([A-Za-z0-9_-]{8,40})$/.exec(String(ctx.match ?? ""));
+    if (!m || !ctx.from) return next();
+    if (!dbAvailable()) return ctx.reply("Сейчас недоступно, попробуйте позже.");
+    const p = await acceptChatInvite(m[1], ctx.from.id);
+    if (!p) {
+      await ctx.reply("Ссылка уже использована или устарела. Попросите менеджера прислать новую.");
+      return;
+    }
+    await ctx.reply(
+      [
+        `✅ Готово: сообщения клиентов по анкете <b>${esc(p.name)}</b> теперь приходят вам сюда.`,
+        "",
+        "Клиенты пишут анонимно и не видят ваш Telegram, вы не видите их. " +
+          "Отвечайте Reply на сообщение или кнопкой «Ответить». Под каждым сообщением есть кнопки " +
+          "«Мои контакты» (отправить клиенту ваши контакты), «Заблокировать» и «Жалоба».",
+        "",
+        "Все переписки: /chats",
+      ].join("\n"),
+      { parse_mode: "HTML" },
+    );
   });
 
   bot.command("chats", async (ctx) => {
@@ -475,7 +501,8 @@ export function registerModelChat(bot: Bot, opts: Options): void {
         sender: "system",
         text: "Переписка закрыта модератором",
       });
-      for (const to of [chat.client_tg_id, chat.recipient_tg_id]) {
+      const notify = [chat.client_tg_id, ...(chat.recipient_tg_id ? [chat.recipient_tg_id] : [])];
+      for (const to of notify) {
         await ctx.api
           .sendMessage(
             to,
@@ -504,17 +531,18 @@ function startChatSweep(bot: Bot): void {
   const run = async () => {
     try {
       for (const c of await takeChatsToNudge()) {
-        await bot.api
-          .sendMessage(
-            c.recipient_tg_id,
-            `⏳ ${esc(clientAlias(c.id))} ждёт ответа по анкете <b>${esc(c.profile_name)}</b> ` +
-              `больше ${NUDGE_AFTER_HOURS} ч. Ответьте, или вежливо откажите: клиенты ценят быстрый ответ.`,
-            {
-              parse_mode: "HTML",
-              reply_markup: new InlineKeyboard().text("↩️ Ответить", `mc:open:${c.id}`),
-            },
-          )
-          .catch(() => {});
+        for (const to of responders(c))
+          await bot.api
+            .sendMessage(
+              to,
+              `⏳ ${esc(clientAlias(c.id))} ждёт ответа по анкете <b>${esc(c.profile_name)}</b> ` +
+                `больше ${NUDGE_AFTER_HOURS} ч. Ответьте, или вежливо откажите: клиенты ценят быстрый ответ.`,
+              {
+                parse_mode: "HTML",
+                reply_markup: new InlineKeyboard().text("↩️ Ответить", `mc:open:${c.id}`),
+              },
+            )
+            .catch(() => {});
       }
       if (Date.now() - lastPurge > 24 * 3600_000) {
         lastPurge = Date.now();

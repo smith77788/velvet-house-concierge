@@ -93,7 +93,12 @@ import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 import { ChatsPanel } from "@/components/admin/ChatsPanel";
 import { CityForm, GeographyPanel, useAdminGeography } from "@/components/admin/GeographyPanel";
 import { Badge, CARD, Field, INPUT } from "@/components/admin/ui";
-import { adminGetContacts, adminSaveContacts } from "@/lib/model-chat.server";
+import {
+  adminChatInvite,
+  adminGetContacts,
+  adminSaveContacts,
+  type AdminContacts,
+} from "@/lib/model-chat.server";
 import {
   CONTACT_VISIBILITY,
   VISIBILITY_HINT,
@@ -1329,7 +1334,6 @@ function ContactsManager({ profileId }: { profileId: string }) {
           initData: initData(),
           profileId,
           ...form,
-          chatEnabled: data?.chatOwner ? form.chatEnabled : undefined,
         },
       }),
     onSuccess: () => {
@@ -1397,22 +1401,15 @@ function ContactsManager({ profileId }: { profileId: string }) {
           </label>
         ))}
       </fieldset>
-      {data?.chatOwner ? (
-        <label className="flex items-center gap-2 text-[12px] text-ivory/80">
-          <input
-            type="checkbox"
-            checked={form.chatEnabled}
-            onChange={(e) => set({ chatEnabled: e.target.checked })}
-          />
-          Клиенты могут писать в анонимный чат (сообщения получает аккаунт{" "}
-          <code>{data.chatOwner}</code>)
-        </label>
-      ) : (
-        <p className="text-[11px] text-ivory/50 leading-relaxed">
-          Анонимный чат доступен для анкет, размещённых самой моделью или агентством через бот. По
-          этой анкете клиенты пишут консьержу.
-        </p>
-      )}
+      <label className="flex items-center gap-2 text-[12px] text-ivory/80">
+        <input
+          type="checkbox"
+          checked={form.chatEnabled}
+          onChange={(e) => set({ chatEnabled: e.target.checked })}
+        />
+        Кнопка «Написать модели» на анкете (анонимный чат)
+      </label>
+      {data && <ChatResponder profileId={profileId} data={data} />}
       {f && errors.length > 0 && (
         <ul className="text-[11px] text-red-400 list-disc ps-4">
           {errors.map((e) => (
@@ -1431,6 +1428,62 @@ function ContactsManager({ profileId }: { profileId: string }) {
       >
         {save.isPending ? "Сохранение…" : "Сохранить контакты"}
       </button>
+    </div>
+  );
+}
+
+/** Who answers the profile's chat, and the invite link that lets the model answer herself. */
+function ChatResponder({ profileId, data }: { profileId: string; data: AdminContacts }) {
+  const qc = useQueryClient();
+  const invite = useMutation({
+    mutationFn: (unlink: boolean) =>
+      adminChatInvite({ data: { initData: initData(), profileId, unlink } }),
+    onSuccess: (r) => {
+      if (r.inviteUrl) {
+        void navigator.clipboard?.writeText(r.inviteUrl).catch(() => {});
+        toast.success("Ссылка скопирована: отправьте её модели");
+      } else toast.success("Аккаунт отвязан");
+      qc.invalidateQueries({ queryKey: ["admin-contacts", profileId] });
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
+  });
+  const who = data.chatLinked
+    ? `аккаунт модели ${data.chatLinked}`
+    : data.chatOwner
+      ? `аккаунт, разместивший анкету (${data.chatOwner})`
+      : "агентство: сообщения приходят всем админам в бот, ответить может любой";
+  return (
+    <div className="text-[11px] text-ivory/60 leading-relaxed space-y-1.5">
+      <p>Сообщения клиентов получает {who}.</p>
+      {data.inviteUrl && (
+        <p className="break-all">
+          Ссылка для модели (одноразовая): <code>{data.inviteUrl}</code>
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={invite.isPending}
+          onClick={() => invite.mutate(false)}
+          className="px-3 py-1.5 rounded-full border border-line text-ivory text-[11px]"
+        >
+          {data.chatLinked ? "Новая ссылка для модели" : "Ссылка, чтобы модель отвечала сама"}
+        </button>
+        {data.chatLinked && (
+          <button
+            type="button"
+            disabled={invite.isPending}
+            onClick={() =>
+              void confirmAction("Отвязать аккаунт модели? Чат снова будет у агентства.").then(
+                (ok) => ok && invite.mutate(true),
+              )
+            }
+            className="px-3 py-1.5 rounded-full border border-red-400/50 text-red-300 text-[11px]"
+          >
+            Отвязать
+          </button>
+        )}
+      </div>
     </div>
   );
 }
