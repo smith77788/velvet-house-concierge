@@ -17,6 +17,7 @@ import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
 import { getInitData, haptic, isTelegram, useBackButton, waitForInitData } from "@/lib/telegram";
 import { BRAND, LOCALE_REGISTRY, localeFromSearch, type LocaleCode } from "@/lib/site";
+import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 
 // "My profile": the client's own view of what we keep about them. In the Mini
 // App identity comes from Telegram automatically; on the website the client
@@ -77,6 +78,7 @@ const TXT = {
     phone: "Телефон",
     email: "E-mail",
     city: "Город",
+    birthday: "День рождения (по желанию)",
     contact: "Как удобнее связаться",
     about: "Пожелания для консьержа",
     save: "Сохранить",
@@ -140,6 +142,7 @@ const TXT = {
     phone: "Phone",
     email: "E-mail",
     city: "City",
+    birthday: "Birthday (optional)",
     contact: "Preferred contact",
     about: "Wishes for the concierge",
     save: "Save",
@@ -183,6 +186,7 @@ const TXT = {
     phone: "الهاتف",
     email: "البريد الإلكتروني",
     city: "المدينة",
+    birthday: "تاريخ الميلاد (اختياري)",
     contact: "طريقة التواصل المفضلة",
     about: "رغباتك للكونسيرج",
     save: "حفظ",
@@ -361,6 +365,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
     preferred_contact: (c.preferred_contact || "telegram") as
       "telegram" | "whatsapp" | "phone" | "email",
     about: c.about,
+    birthday: c.birthday ? new Date(c.birthday).toISOString().slice(0, 10) : "",
   });
 
   const update = useMutation({
@@ -662,15 +667,37 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
               />
             </label>
           ))}
+          <label className="block">
+            <span className="block text-[13px] text-ink-muted mb-2">{T.birthday}</span>
+            <input
+              type="date"
+              value={form.birthday}
+              max={new Date().toISOString().slice(0, 10)}
+              onChange={(e) => setForm({ ...form, birthday: e.target.value })}
+              className="field"
+            />
+          </label>
           <div className="sm:col-span-2">
-            <span className="block text-[13px] text-ink-muted mb-3">{T.contact}</span>
-            <div className="flex flex-wrap gap-2">
-              {(["telegram", "whatsapp", "phone", "email"] as const).map((m) => (
+            <span id="me-contact-label" className="block text-[13px] text-ink-muted mb-3">
+              {T.contact}
+            </span>
+            <div
+              className="flex flex-wrap gap-2"
+              role="radiogroup"
+              aria-labelledby="me-contact-label"
+              onKeyDown={onRadioGroupKeyDown}
+            >
+              {(["telegram", "whatsapp", "phone", "email"] as const).map((m, i, all) => (
                 <button
                   key={m}
                   type="button"
                   role="radio"
                   aria-checked={form.preferred_contact === m}
+                  tabIndex={radioTabIndex(
+                    form.preferred_contact === m,
+                    i,
+                    all.some((x) => x === form.preferred_contact),
+                  )}
                   onClick={() => setForm({ ...form, preferred_contact: m })}
                   className="chip [--chip-h:2.5rem]"
                 >
@@ -698,7 +725,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         <button
           className="btn-primary btn-compact mt-6"
           disabled={update.isPending}
-          onClick={() => update.mutate(form)}
+          onClick={() => update.mutate({ ...form, birthday: form.birthday || null })}
         >
           {T.save}
         </button>
@@ -706,13 +733,26 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
       <Block title={T.settings}>
         <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <span className="text-[14px] text-ink-2 w-24">{T.language}</span>
-            {(["ru", "en", "ar"] as const).map((l) => (
+          <div
+            className="flex items-center gap-3"
+            role="radiogroup"
+            aria-labelledby="me-lang-label"
+            onKeyDown={onRadioGroupKeyDown}
+          >
+            <span id="me-lang-label" className="text-[14px] text-ink-2 w-24">
+              {T.language}
+            </span>
+            {(["ru", "en", "ar"] as const).map((l, i, all) => (
               <button
                 key={l}
+                type="button"
                 role="radio"
                 aria-checked={locale === l}
+                tabIndex={radioTabIndex(
+                  locale === l,
+                  i,
+                  all.includes(locale as (typeof all)[number]),
+                )}
                 className="chip [--chip-h:2.25rem]"
                 onClick={() => {
                   setLocale(l);
@@ -732,7 +772,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             <button
               key={k}
               onClick={() => update.mutate({ [k]: !c[k] })}
-              className="flex items-center gap-3 text-left text-[14px] text-ink-2"
+              className="flex items-center gap-3 text-start text-[14px] text-ink-2"
               role="switch"
               aria-checked={c[k]}
             >

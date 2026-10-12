@@ -3,11 +3,18 @@ import { Drawer as DrawerPrimitive } from "vaul";
 
 import { cn } from "@/lib/utils";
 
+// autoFocus: vaul leaves focus on the trigger by default, so the dialog's
+// focus trap never engages and Tab walks the page behind the sheet.
 const Drawer = ({
   shouldScaleBackground = true,
+  autoFocus = true,
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Root>) => (
-  <DrawerPrimitive.Root shouldScaleBackground={shouldScaleBackground} {...props} />
+  <DrawerPrimitive.Root
+    shouldScaleBackground={shouldScaleBackground}
+    autoFocus={autoFocus}
+    {...props}
+  />
 );
 Drawer.displayName = "Drawer";
 

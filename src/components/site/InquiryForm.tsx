@@ -20,6 +20,7 @@ import { submitInquiry } from "@/lib/inquiry.server";
 import { EASE } from "./Reveal";
 import { profileBusyDays } from "@/lib/calendar.server";
 import { todayKey } from "@/lib/calendar";
+import { onRadioGroupKeyDown } from "@/lib/radio-group";
 
 type Props = {
   profileId?: string;
@@ -76,6 +77,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
   const [sendError, setSendError] = useState<DictKey | null>(null);
   // Honeypot: real visitors never see or fill this field.
   const [website, setWebsite] = useState("");
+  const formRef = useRef<HTMLFormElement>(null);
 
   // Warn (without blocking) when the chosen day is already booked.
   const { data: busyList } = useQuery({
@@ -131,6 +133,11 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
     setSendError(null);
     if (Object.keys(errs).length || !city || !contact) {
       haptic.error();
+      // Take keyboard and screen-reader users to the first field to fix; its
+      // error is announced through aria-describedby.
+      requestAnimationFrame(() =>
+        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+      );
       return;
     }
     submitting.current = true;
@@ -205,7 +212,12 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
   }
 
   return (
-    <form onSubmit={submit} noValidate className="grid sm:grid-cols-2 gap-x-8 gap-y-7">
+    <form
+      ref={formRef}
+      onSubmit={submit}
+      noValidate
+      className="grid sm:grid-cols-2 gap-x-8 gap-y-7"
+    >
       <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
         <label>
           Website
@@ -313,7 +325,12 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
 
       <fieldset className="sm:col-span-2">
         <legend className="block text-[13px] text-ink-muted mb-3">{t("form.method")}</legend>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("form.method")}>
+        <div
+          className="flex flex-wrap gap-2"
+          role="radiogroup"
+          aria-label={t("form.method")}
+          onKeyDown={onRadioGroupKeyDown}
+        >
           {METHODS.map((m) => {
             const active = form.method === m.value;
             return (
@@ -322,6 +339,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
                 type="button"
                 role="radio"
                 aria-checked={active}
+                tabIndex={active ? 0 : -1}
                 onClick={() => {
                   haptic.select();
                   set("method", m.value);

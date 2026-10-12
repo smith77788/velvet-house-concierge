@@ -24,7 +24,7 @@ import {
 import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import { recordBotError } from "./status";
 import { escapeHtml as esc } from "@/server/inquiry";
-import { announceProfile } from "@/server/channel";
+import { announceProfile, retractAnnouncement } from "@/server/channel";
 import { downloadTelegramFile } from "@/server/telegram-file";
 
 // Profile intake: an admin forwards a post from the channel (text, a photo, or
@@ -50,7 +50,8 @@ type Draft = {
   skippedMedia: number;
   audit: IntakeAudit;
   source: { chatId: number; messageId: number; title: string } | null;
-  existing: { id: string; name: string } | null;
+  /** The profile this draft overwrites; `hidden` when it is not on the site now. */
+  existing: { id: string; name: string; hidden?: boolean } | null;
   /** Goes to the closed (paid) catalogue, never the public one. */
   private: boolean;
   /** Telegram operator who reviewed and confirmed this draft. */
@@ -238,16 +239,19 @@ function previewText(d: Draft, limit: number): string {
   return text.slice(0, limit);
 }
 
+/** Label of the button that saves the draft as published. */
+function publishLabel(d: Draft): string {
+  if (!d.existing) return "✅ Опубликовать";
+  // Saving a hidden profile also puts it on the site: say so on the button.
+  if (d.existing.hidden)
+    return d.fromCatalog ? "✅ Сохранить и показать" : "✅ Обновить и показать";
+  return d.fromCatalog ? "✅ Сохранить" : "✅ Обновить";
+}
+
 function mainKeyboard(d: Draft): InlineKeyboard {
   const kb = new InlineKeyboard()
     .text(
-      d.publishArmed
-        ? "🚀 Подтвердить публикацию"
-        : d.fromCatalog
-          ? "✅ Сохранить"
-          : d.existing
-            ? "✅ Обновить"
-            : "✅ Опубликовать",
+      d.publishArmed ? "🚀 Подтвердить публикацию" : publishLabel(d),
       d.publishArmed ? `pf:${d.id}:confirm` : `pf:${d.id}:pub`,
     )
     .text("📝 В черновики", `pf:${d.id}:draft`)
@@ -468,7 +472,7 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
         }
       }
       if (found) {
-        existing = { id: found.id, name: found.name };
+        existing = { id: found.id, name: found.name, hidden: found.status !== "published" };
         closed = found.private;
       }
     } catch (e) {
@@ -631,6 +635,9 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
   for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);
   // Announce a newly published profile in the info channel (once, best effort).
   if (status === "published") void announceProfile(id);
+  // A closed-catalogue profile never keeps a post in the public channel
+  // (no-op when there is none, e.g. a new profile).
+  if (d.private) void retractAnnouncement(id);
 
   const verb = wasExisting
     ? "обновлена"
@@ -639,7 +646,9 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
       : "сохранена в черновики";
   const lines = [
     `✅ Анкета ${verb}: <b>${esc(p.name)}</b>, ${p.age} · ${esc(CITIES.find((c) => c.slug === p.citySlug)?.ru ?? "")}`,
-    `Фото: ${files.length}${files.length < d.media.length ? ` из ${d.media.length} (часть не скачалась)` : ""}`,
+    d.existing && d.media.length === 0
+      ? "Фото: без изменений"
+      : `Фото: ${files.length}${files.length < d.media.length ? ` из ${d.media.length} (часть не скачалась)` : ""}`,
     status === "published"
       ? d.private
         ? "🔒 Видна только в закрытом каталоге."
@@ -753,7 +762,7 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
       sanitized: [],
     },
     source: null,
-    existing: { id: p.id, name: p.name },
+    existing: { id: p.id, name: p.name, hidden: p.status !== "published" },
     private: p.private,
     operatorId: ctx.from?.id ?? chatId,
     sourceText: "",

@@ -154,3 +154,32 @@ export async function announceProfile(id: string): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Remove a profile's post from the info channel, e.g. when the profile moves
+ * into the closed catalogue: its name, photo and city must not stay public.
+ * Best effort. True when no post is left (or there never was one); false when
+ * the post could not be deleted and a manager has to remove it by hand.
+ */
+export async function retractAnnouncement(id: string): Promise<boolean> {
+  if (!dbAvailable()) return false;
+  try {
+    const p = await getProfileById(id);
+    if (!p?.channel_message_id) return true;
+    if (!process.env.BOT_TOKEN?.trim()) return false;
+    const chatId = channelChatId((await getSettings()).info_channel);
+    if (!chatId) return false;
+    try {
+      await botApi("deleteMessage", { chat_id: chatId, message_id: p.channel_message_id });
+    } catch (e) {
+      // Already deleted by hand: nothing left to retract.
+      if (!/message to delete not found/i.test((e as Error).message)) throw e;
+    }
+    await setChannelMessage(p.id, null);
+    console.log(`[channel] post of profile ${p.id} removed from ${chatId}`);
+    return true;
+  } catch (e) {
+    console.error(`[channel] could not remove the post of profile ${id}:`, (e as Error).message);
+    return false;
+  }
+}

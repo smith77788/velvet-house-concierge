@@ -1561,6 +1561,8 @@
   &:focus {
     outline: none;
     border-bottom-color: var(--brand);
+    /* Thicken the underline on focus so the change is easy to see. */
+    box-shadow: 0 1px 0 var(--brand);
   }
 }
 
@@ -1675,6 +1677,9 @@
   display: flex;
   width: max-content;
   animation: vh-marquee 60s linear infinite;
+  &:hover {
+    animation-play-state: paused;
+  }
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }

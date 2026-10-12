@@ -55,6 +55,14 @@ export const SEO_COPY = {
       ar: "القسم المدفوع في Trump Curves: ملفات عارضات بارزات وشخصيات عامة ومدوّنات غير موجودة في الكتالوج المفتوح. الوصول إلى مدينة واحدة أو إلى كل المدن، بعد الدفع داخل التطبيق أو عبر المدير. للبالغين فقط ‎18+‎.",
     },
   },
+  privileges: {
+    title: { ru: "Привилегии гостей", en: "Guest privileges", ar: "امتيازات الضيوف" },
+    description: {
+      ru: "Статусы Silver, Gold и Black для постоянных гостей Trump Curves: приоритет, личный менеджер и особые условия. Статус растёт с каждым запросом и рекомендацией.",
+      en: "Silver, Gold and Black statuses for Trump Curves' regular guests: priority, a dedicated manager and special terms. Your status grows with every request and recommendation.",
+      ar: "مستويات Silver وGold وBlack لضيوف Trump Curves الدائمين: أولوية ومدير مخصص وشروط خاصة. يرتفع مستواك مع كل طلب وتوصية.",
+    },
+  },
   about: {
     title: { ru: "О компании", en: "About", ar: "من نحن" },
     description: {

@@ -678,8 +678,8 @@ export async function setProfileTop(id: string, days: number): Promise<void> {
   }
 }
 
-/** Remember the channel post announcing a profile, so it is never posted twice. */
-export async function setChannelMessage(id: string, messageId: number): Promise<void> {
+/** Remember the channel post announcing a profile (never posted twice); null forgets it. */
+export async function setChannelMessage(id: string, messageId: number | null): Promise<void> {
   const s = sql();
   await ensureSchema();
   await s`UPDATE profiles SET channel_message_id = ${messageId} WHERE id = ${id}`;

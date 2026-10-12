@@ -294,8 +294,9 @@ function CityPage() {
           index={travellers.length > 0 && !loading ? "03" : "02"}
           eyebrow={t("nav.faq")}
           title={CITY_FAQ_TITLE[locale]}
+          id="city-faq"
         />
-        <div className="mt-10 border-t border-line max-w-3xl" id="city-faq">
+        <div className="mt-10 border-t border-line max-w-3xl">
           {cityFaq(city, locale).map(({ q, a }) => (
             <details key={q} className="group border-b border-line">
               <summary className="flex cursor-pointer list-none items-baseline justify-between gap-6 py-5 [&::-webkit-details-marker]:hidden">

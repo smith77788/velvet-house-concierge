@@ -23,6 +23,7 @@ export function MoreLinks() {
     { to: "/cities", label: t("nav.cities") },
     { to: "/services", label: t("nav.services") },
     { to: "/premium", label: t("nav.premium") },
+    { to: "/privileges", label: t("nav.privileges") },
     { to: "/contact", label: t("nav.contact") },
   ];
   const house = [

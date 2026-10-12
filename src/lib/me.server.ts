@@ -23,6 +23,7 @@ import {
   SESSION_COOKIE,
   SESSION_DAYS,
 } from "@/server/client-session";
+import { recordInterest } from "@/server/crm-plus";
 import { escapeHtml, notifyAdmins } from "@/server/inquiry";
 import { storeClientMessage } from "@/server/dialogs";
 import { getBotStatus } from "@/bot/status";
@@ -110,6 +111,11 @@ export const meUpdate = createServerFn({ method: "POST" })
           city: z.string().trim().max(120).optional(),
           preferred_contact: z.enum(["telegram", "whatsapp", "phone", "email", ""]).optional(),
           about: z.string().trim().max(2000).optional(),
+          birthday: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .nullable()
+            .optional(),
           locale: z.enum(LOCALES).optional(),
           notify_status: z.boolean().optional(),
           notify_news: z.boolean().optional(),
@@ -190,6 +196,12 @@ export const meTrack = createServerFn({ method: "POST" })
       .extend({
         kind: z.enum(["app_open", "profile_view"]),
         profileName: z.string().trim().max(120).optional(),
+        profileId: z.string().uuid().optional(),
+        // Opened from a manager's personal selection ("sel:<id>").
+        via: z
+          .string()
+          .regex(/^sel:[0-9a-f-]{36}$/i)
+          .optional(),
       })
       .parse(d),
   )
@@ -203,6 +215,8 @@ export const meTrack = createServerFn({ method: "POST" })
           ? `Смотрел анкету: ${data.profileName}`
           : undefined,
     });
+    if (data.kind === "profile_view" && data.profileId)
+      await recordInterest(u, data.profileId, "view", data.via ?? null);
     return { ok: true as const };
   });
 

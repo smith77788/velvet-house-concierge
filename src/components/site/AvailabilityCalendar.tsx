@@ -43,7 +43,7 @@ const LOOK: Record<
   admin: {
     head: "text-[12px] uppercase tracking-[0.18em] text-ivory capitalize",
     nav: "text-ivory/60 hover:text-gold disabled:opacity-25",
-    week: "text-ivory/40",
+    week: "text-ivory/60",
     free: "text-ivory hover:bg-ivory/10",
     busy: "bg-gold text-onyx",
     selected: "bg-gold text-onyx",
@@ -122,7 +122,7 @@ export function AvailabilityCalendar({
         </button>
       </div>
 
-      <table className="w-full table-fixed border-collapse" role="grid" aria-label={title}>
+      <table className="w-full table-fixed border-collapse" aria-label={title}>
         <thead>
           <tr>
             {weekdays.map((w) => (

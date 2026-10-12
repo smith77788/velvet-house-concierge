@@ -4,7 +4,9 @@ import { ensureCalendarSchema } from "./calendar";
 import { ensureClubSchema } from "./club";
 import { ensureCrmSchema } from "./crm";
 import { ensureListingSchema } from "./listings";
+import { ensureLoyaltySchema } from "./loyalty";
 import { ensureReminderSchema } from "./reminders";
+import { ensureReviewSchema } from "./reviews";
 import { reportError } from "./alerts";
 
 // Every module creates its own tables lazily, on first use. At boot they are
@@ -22,6 +24,8 @@ const STEPS: [string, () => Promise<void>][] = [
   ["calendar", ensureCalendarSchema],
   ["analytics", ensureAnalyticsSchema],
   ["reminders", ensureReminderSchema],
+  ["reviews", ensureReviewSchema],
+  ["loyalty", ensureLoyaltySchema],
 ];
 
 /** Create every table and column the app uses. Steps run one at a time. */

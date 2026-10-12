@@ -18,6 +18,9 @@ import {
   SlidersHorizontal,
   Clock3,
   Check,
+  Sparkles,
+  Gift,
+  Plus,
 } from "lucide-react";
 import {
   crmList,
@@ -41,12 +44,23 @@ import {
   crmBulk,
   crmTemplates,
   crmSetTemplates,
+  crmRecommend,
+  crmSendSelection,
+  crmCardExtras,
+  crmAssign,
+  crmAddDate,
+  crmDeleteDate,
+  crmGetSettings,
+  crmSaveSettings,
   type CrmFilter,
   type ClientRow,
   type ClientCard,
 } from "@/lib/crm.server";
 import { adminSetLeadStatus } from "@/lib/admin.server";
 import { getInitData, haptic } from "@/lib/telegram";
+import { photoSrc } from "@/lib/image";
+import { getCity } from "@/lib/cities";
+import { errorText } from "@/lib/error-text";
 
 // Client base in the admin: one searchable list with quick filters, and a card
 // per client with tabs (overview, conversation, requests, history, notes).
@@ -54,7 +68,7 @@ import { getInitData, haptic } from "@/lib/telegram";
 // import from the same files.
 
 const initData = () => getInitData();
-const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+const onErr = (e: unknown) => toast.error(errorText(e));
 
 const STATUSES = [
   { value: "new", label: "Новый", cls: "text-gold border-gold/40" },
@@ -77,6 +91,7 @@ const statusOf = (v: string) => STATUSES.find((s) => s.value === v) ?? STATUSES[
 
 const QUICK: { key: string; label: string; filter: Partial<CrmFilter> }[] = [
   { key: "all", label: "Все", filter: {} },
+  { key: "mine", label: "👤 Мои", filter: { mine: true } },
   { key: "unread", label: "Непрочитанные", filter: { unread: true, sort: "messages" } },
   { key: "tasks", label: "Задачи на сегодня", filter: { tasksDue: true, sort: "tasks" } },
   { key: "hot", label: "🔥 Горячие", filter: { temperature: "hot" } },
@@ -244,7 +259,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
       </div>
 
       <div className="relative">
-        <Search className="w-4 h-4 text-ivory/40 absolute left-3 top-1/2 -translate-y-1/2" />
+        <Search className="w-4 h-4 text-ivory/60 absolute left-3 top-1/2 -translate-y-1/2" />
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -679,7 +694,7 @@ function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
           <Download className="w-3.5 h-3.5" /> Скачать
         </button>
       </div>
-      <div className="text-[11px] text-ivory/45">
+      <div className="text-[11px] text-ivory/60">
         В приложении Telegram надёжнее «В чат с ботом»: файл придёт документом. «Скачать» работает
         на компьютере и в браузере.
       </div>
@@ -775,6 +790,9 @@ const AUDIT_LABEL: Record<string, string> = {
   erase: "Удалил клиента",
   client_self_erase: "Клиент удалил свои данные",
   retention: "Срок хранения",
+  crm_settings: "Настройки CRM",
+  broadcast: "Рассылка",
+  merge: "Объединил клиентов",
 };
 
 function AuditPanel({ retentionDays }: { retentionDays: number }) {
@@ -805,7 +823,8 @@ function AuditPanel({ retentionDays }: { retentionDays: number }) {
   });
   return (
     <div className="p-3 bg-card gold-border space-y-3">
-      <div className="space-y-1.5">
+      <CrmSettingsBlock />
+      <div className="space-y-1.5 pt-3 border-t border-gold/10">
         <div className="text-[12px] text-ivory/80">Срок хранения неактивных клиентов</div>
         <div className="text-[11px] text-ivory/50">
           Клиента без активности дольше этого срока, без открытых заявок и без действующего доступа
@@ -832,14 +851,14 @@ function AuditPanel({ retentionDays }: { retentionDays: number }) {
           <div className="space-y-1 max-h-64 overflow-y-auto">
             {log.data.map((a) => (
               <div key={a.id} className="text-[11px] text-ivory/65">
-                <span className="text-ivory/40">{when(a.created_at)}</span> · {a.actor} ·{" "}
+                <span className="text-ivory/60">{when(a.created_at)}</span> · {a.actor} ·{" "}
                 <span className="text-ivory/85">{AUDIT_LABEL[a.action] ?? a.action}</span>
                 {a.details ? ` · ${a.details}` : ""}
               </div>
             ))}
           </div>
         ) : (
-          <div className="text-[11px] text-ivory/45">Записей пока нет.</div>
+          <div className="text-[11px] text-ivory/60">Записей пока нет.</div>
         )}
       </div>
     </div>
@@ -849,7 +868,7 @@ function AuditPanel({ retentionDays }: { retentionDays: number }) {
 // ======================================================================
 // Client card
 
-type CardTab = "overview" | "chat" | "leads" | "history" | "notes";
+type CardTab = "overview" | "chat" | "pick" | "leads" | "history" | "notes";
 
 function ClientCardView({ id, onClose }: { id: string; onClose: () => void }) {
   const qc = useQueryClient();
@@ -884,7 +903,8 @@ function ClientCardView({ id, onClose }: { id: string; onClose: () => void }) {
 
   const tabs: { key: CardTab; label: string; icon: typeof User; badge?: number }[] = [
     { key: "overview", label: "Обзор", icon: User },
-    { key: "chat", label: "Переписка", icon: MessageCircle, badge: unread },
+    { key: "chat", label: "Чат", icon: MessageCircle, badge: unread },
+    { key: "pick", label: "Подбор", icon: Sparkles },
     { key: "leads", label: "Заявки", icon: Inbox, badge: c?.leads_open },
     { key: "history", label: "История", icon: History },
     { key: "notes", label: "Заметки", icon: StickyNote, badge: c?.notes_count },
@@ -917,7 +937,7 @@ function ClientCardView({ id, onClose }: { id: string; onClose: () => void }) {
           </button>
         </div>
 
-        <div className="grid grid-cols-5 gap-1 mb-4">
+        <div className="grid grid-cols-6 gap-1 mb-4">
           {tabs.map((t) => (
             <button
               key={t.key}
@@ -948,6 +968,7 @@ function ClientCardView({ id, onClose }: { id: string; onClose: () => void }) {
           <Overview card={card.data} onChanged={refresh} onErased={onClose} />
         )}
         {card.data && tab === "chat" && <Chat card={card.data} onChanged={refresh} />}
+        {card.data && tab === "pick" && <Pick card={card.data} onChanged={refresh} />}
         {card.data && tab === "leads" && <Leads card={card.data} onChanged={refresh} />}
         {card.data && tab === "history" && <Timeline card={card.data} />}
         {card.data && tab === "notes" && <Notes card={card.data} onChanged={refresh} />}
@@ -1045,6 +1066,8 @@ function Overview({
       </div>
 
       <Tasks card={card} onChanged={onChanged} />
+
+      <Keeper card={card} onChanged={onChanged} />
 
       <div className="grid grid-cols-4 gap-2">
         {[
@@ -1281,10 +1304,10 @@ function Tasks({ card, onChanged }: { card: ClientCard; onChanged: () => void })
               {t.done_at && <Check className="w-3 h-3" />}
             </button>
             <div
-              className={`flex-1 min-w-0 ${t.done_at ? "line-through text-ivory/40" : "text-ivory"}`}
+              className={`flex-1 min-w-0 ${t.done_at ? "line-through text-ivory/60" : "text-ivory"}`}
             >
               <div className="break-words">{t.text}</div>
-              <div className={`text-[10.5px] ${overdue ? "text-rose-400" : "text-ivory/45"}`}>
+              <div className={`text-[10.5px] ${overdue ? "text-rose-400" : "text-ivory/60"}`}>
                 {when(t.due_at)} · {t.author}
               </div>
             </div>
@@ -1292,7 +1315,7 @@ function Tasks({ card, onChanged }: { card: ClientCard; onChanged: () => void })
               onClick={() => {
                 if (confirm("Удалить задачу?")) del.mutate(t.id);
               }}
-              className="text-ivory/30 p-0.5"
+              className="text-ivory/60 p-0.5"
               aria-label="Удалить задачу"
             >
               <X className="w-3.5 h-3.5" />
@@ -1337,7 +1360,7 @@ function Tasks({ card, onChanged }: { card: ClientCard; onChanged: () => void })
           Добавить
         </button>
       </div>
-      <div className="text-[10.5px] text-ivory/40">
+      <div className="text-[10.5px] text-ivory/60">
         В назначенное время бот напомнит вам в Telegram.
       </div>
     </div>
@@ -1363,7 +1386,7 @@ function Duplicates({ card, onChanged }: { card: ClientCard; onChanged: () => vo
         <div key={d.id} className="flex items-center justify-between gap-2 text-[12.5px]">
           <div className="min-w-0">
             <div className="text-ivory truncate">{d.display_name || "Без имени"}</div>
-            <div className="text-[10.5px] text-ivory/45">
+            <div className="text-[10.5px] text-ivory/60">
               {d.reason} · активность {ago(d.last_seen_at)}
             </div>
           </div>
@@ -1469,7 +1492,7 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
 
   return (
     <div className="space-y-3">
-      <div className="text-[11px] text-ivory/45">
+      <div className="text-[11px] text-ivory/60">
         Переписка идёт через бота и хранится здесь целиком, даже если чат в Telegram очищен. В боте
         можно отвечать, нажав «Ответить» на сообщении клиента.
       </div>
@@ -1489,7 +1512,7 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
             >
               {m.media && <div className="text-[11px] text-ivory/50 mb-0.5">[{m.media}]</div>}
               {m.text && <div className="text-ivory">{m.text}</div>}
-              <div className="text-[10px] text-ivory/40 mt-1 text-right">
+              <div className="text-[10px] text-ivory/60 mt-1 text-right">
                 {m.direction === "out" ? `${m.author ?? "менеджер"} · ` : ""}
                 {when(m.created_at)}
                 {!m.delivered && <span className="text-rose-400"> · не доставлено</span>}
@@ -1560,7 +1583,7 @@ function Leads({ card, onChanged }: { card: ClientCard; onChanged: () => void })
             <span className="text-ivory">
               {l.profile_name ? `Анкета: ${l.profile_name}` : "Без анкеты"}
             </span>
-            <span className="text-ivory/45">{when(l.created_at)}</span>
+            <span className="text-ivory/60">{when(l.created_at)}</span>
           </div>
           <div className="text-[12px] text-ivory/70">
             {[l.name, l.city, l.date && `дата ${l.date}`, l.duration, l.language]
@@ -1612,6 +1635,8 @@ const EVENT_ICON: Record<string, string> = {
   task: "⏰",
   task_done: "☑︎",
   merge: "⇄",
+  selection: "🎁",
+  selection_open: "👀",
 };
 
 function Timeline({ card }: { card: ClientCard }) {
@@ -1638,7 +1663,7 @@ function Timeline({ card }: { card: ClientCard }) {
           <span className="w-5 text-center shrink-0">{it.icon}</span>
           <div className="min-w-0">
             <div className="text-[12.5px] text-ivory break-words">{it.text}</div>
-            <div className="text-[10.5px] text-ivory/40">
+            <div className="text-[10.5px] text-ivory/60">
               {when(it.at)}
               {it.who ? ` · ${it.who}` : ""}
             </div>
@@ -1689,7 +1714,7 @@ function Notes({ card, onChanged }: { card: ClientCard; onChanged: () => void })
         <div key={n.id} className="p-3 bg-card gold-border">
           <div className="text-[13px] text-ivory whitespace-pre-wrap break-words">{n.text}</div>
           <div className="flex justify-between items-center mt-1.5">
-            <span className="text-[10.5px] text-ivory/40">
+            <span className="text-[10.5px] text-ivory/60">
               {when(n.created_at)} · {n.author}
             </span>
             <button
@@ -1704,6 +1729,480 @@ function Notes({ card, onChanged }: { card: ClientCard; onChanged: () => void })
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+// ======================================================================
+// Responsible manager, birthday and important dates
+
+const MONTHS = [
+  "января",
+  "февраля",
+  "марта",
+  "апреля",
+  "мая",
+  "июня",
+  "июля",
+  "августа",
+  "сентября",
+  "октября",
+  "ноября",
+  "декабря",
+];
+
+function Keeper({ card, onChanged }: { card: ClientCard; onChanged: () => void }) {
+  const c = card.client;
+  const qc = useQueryClient();
+  const extras = useQuery({
+    queryKey: ["crm-extras", c.id],
+    queryFn: () => crmCardExtras({ data: { initData: initData(), id: c.id } }),
+  });
+  const reload = () => {
+    qc.invalidateQueries({ queryKey: ["crm-extras", c.id] });
+    onChanged();
+  };
+  const assign = useMutation({
+    mutationFn: (managerId: number | null) =>
+      crmAssign({ data: { initData: initData(), ids: [c.id], managerId } }),
+    onSuccess: () => {
+      haptic.success();
+      reload();
+    },
+    onError: onErr,
+  });
+  const birthday = useMutation({
+    mutationFn: (v: string) =>
+      crmUpdate({ data: { initData: initData(), id: c.id, patch: { birthday: v || null } } }),
+    onSuccess: () => {
+      haptic.success();
+      reload();
+    },
+    onError: onErr,
+  });
+  const [label, setLabel] = useState("");
+  const [date, setDate] = useState("");
+  const addDate = useMutation({
+    mutationFn: () => {
+      const [, m, d] = date.split("-").map(Number);
+      return crmAddDate({ data: { initData: initData(), id: c.id, label, month: m, day: d } });
+    },
+    onSuccess: () => {
+      setLabel("");
+      setDate("");
+      reload();
+    },
+    onError: onErr,
+  });
+  const delDate = useMutation({
+    mutationFn: (dateId: string) => crmDeleteDate({ data: { initData: initData(), dateId } }),
+    onSuccess: reload,
+    onError: onErr,
+  });
+  const admins = extras.data?.admins ?? [];
+  const bday = c.birthday ? new Date(c.birthday).toISOString().slice(0, 10) : "";
+
+  return (
+    <div className="bg-card gold-border p-3 space-y-3">
+      <div>
+        <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50 mb-1.5">
+          Ответственный
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {admins.map((a) => (
+            <button
+              key={a.id}
+              disabled={assign.isPending}
+              onClick={() => assign.mutate(Number(c.manager_id) === a.id ? null : a.id)}
+              className={`${CHIP} ${
+                Number(c.manager_id) === a.id
+                  ? "border-gold text-gold bg-gold/5"
+                  : "border-gold/20 text-ivory/55"
+              }`}
+            >
+              {a.id === extras.data?.me ? `${a.name} (вы)` : a.name}
+            </button>
+          ))}
+          {!admins.length && <span className="text-[11px] text-ivory/60">Загрузка…</span>}
+        </div>
+        <div className="text-[10.5px] text-ivory/60 mt-1">
+          Ему приходят напоминания и тревоги «клиент ждёт ответа». Новые клиенты распределяются
+          автоматически.
+        </div>
+      </div>
+
+      <label className="block">
+        <span className="text-[10px] uppercase tracking-[0.2em] text-ivory/50">День рождения</span>
+        <input
+          type="date"
+          defaultValue={bday}
+          key={bday}
+          onBlur={(e) => {
+            if (e.target.value !== bday) birthday.mutate(e.target.value);
+          }}
+          className={`${FIELD} mt-1`}
+        />
+      </label>
+
+      <div>
+        <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50 mb-1.5">
+          Важные даты
+        </div>
+        {extras.data?.dates.map((d) => (
+          <div
+            key={d.id}
+            className="flex items-center justify-between gap-2 py-1 text-[12.5px] text-ivory/85"
+          >
+            <span>
+              <Gift className="w-3.5 h-3.5 inline -mt-0.5 mr-1.5 text-gold/80" />
+              {d.day} {MONTHS[d.month - 1]} · {d.label}
+            </span>
+            <button
+              onClick={() => delDate.mutate(d.id)}
+              className="p-1 text-ivory/60 hover:text-rose-400"
+              aria-label="Удалить дату"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ))}
+        <div className="space-y-1.5 mt-1">
+          <input
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="Годовщина, день рождения жены…"
+            className={FIELD}
+          />
+          <div className="flex gap-1.5">
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className={FIELD}
+            />
+            <button
+              className={`${BTN} shrink-0`}
+              disabled={!label.trim() || !date || addDate.isPending}
+              onClick={() => addDate.mutate()}
+            >
+              <Plus className="w-3.5 h-3.5" /> Добавить
+            </button>
+          </div>
+        </div>
+        <div className="text-[10.5px] text-ivory/60 mt-1">
+          За день до даты ответственному придёт напоминание.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ======================================================================
+// Taste and personal selections
+
+function Pick({ card, onChanged }: { card: ClientCard; onChanged: () => void }) {
+  const c = card.client;
+  const qc = useQueryClient();
+  const rec = useQuery({
+    queryKey: ["crm-recommend", c.id],
+    queryFn: () => crmRecommend({ data: { initData: initData(), id: c.id } }),
+  });
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+  const send = useMutation({
+    mutationFn: () =>
+      crmSendSelection({
+        data: { initData: initData(), id: c.id, profileIds: chosen, note },
+      }),
+    onSuccess: (r) => {
+      if (r.ok) {
+        toast.success("Подборка отправлена клиенту в бот");
+        haptic.success();
+        setChosen([]);
+        setNote("");
+      } else toast.error(r.reason ?? "Не удалось отправить");
+      qc.invalidateQueries({ queryKey: ["crm-recommend", c.id] });
+      onChanged();
+    },
+    onError: onErr,
+  });
+  const pick = (id: string) =>
+    setChosen((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= 10 ? prev : [...prev, id],
+    );
+
+  if (rec.isLoading) return <div className="text-ivory/50 text-sm py-8">Считаю вкус клиента…</div>;
+  if (!rec.data) return null;
+  const { taste, items, selections } = rec.data;
+  const cityName = (slug: string) => getCity(slug)?.ru ?? slug;
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-card gold-border p-3">
+        <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50 mb-2">
+          Вкус клиента
+        </div>
+        {taste.signals === 0 ? (
+          <div className="text-[12px] text-ivory/60">
+            Пока мало данных: клиент ещё не смотрел и не сохранял анкеты в приложении. Ниже — лучшие
+            анкеты его города.
+          </div>
+        ) : (
+          <div className="space-y-1 text-[12.5px] text-ivory/85">
+            <div>
+              <span className="text-ivory/50">Города: </span>
+              {taste.cities.map((x) => cityName(x.slug)).join(", ")}
+            </div>
+            {taste.age && (
+              <div>
+                <span className="text-ivory/50">Возраст: </span>
+                {taste.age.min === taste.age.max
+                  ? taste.age.min
+                  : `${taste.age.min}–${taste.age.max}`}{" "}
+                (чаще около {taste.age.avg})
+              </div>
+            )}
+            {taste.heightAvg && (
+              <div>
+                <span className="text-ivory/50">Рост: </span>около {taste.heightAvg} см
+              </div>
+            )}
+            {taste.languages.length > 0 && (
+              <div>
+                <span className="text-ivory/50">Языки: </span>
+                {taste.languages.join(", ")}
+              </div>
+            )}
+            {taste.interests.length > 0 && (
+              <div>
+                <span className="text-ivory/50">Интересы: </span>
+                {taste.interests.join(", ")}
+              </div>
+            )}
+            <div className="text-[10.5px] text-ivory/60 pt-1">
+              По {taste.signals} действиям: просмотры, сохранённые анкеты и заявки.
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <div className="flex items-baseline justify-between mb-1.5">
+          <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50">
+            Подходят и ещё не видел
+          </div>
+          <div className="text-[10.5px] text-ivory/60">выбрано {chosen.length} из 10</div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {items.map((p) => {
+            const on = chosen.includes(p.id);
+            return (
+              <button
+                key={p.id}
+                onClick={() => pick(p.id)}
+                className={`relative text-left border ${on ? "border-gold" : "border-gold/20"} bg-card`}
+              >
+                <div className="aspect-[4/5] bg-onyx overflow-hidden">
+                  {p.cover && !p.closed ? (
+                    <img
+                      src={photoSrc(`/uploads/${p.cover}`, 480)}
+                      alt=""
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full grid place-items-center text-2xl text-ivory/25">
+                      {p.closed ? "🔒" : "✦"}
+                    </div>
+                  )}
+                </div>
+                <div className="p-1.5">
+                  <div className="text-[12px] text-ivory truncate">
+                    {p.name}, {p.age}
+                  </div>
+                  <div className="text-[10px] text-ivory/50 truncate">
+                    {cityName(p.city)} · совпадение {p.score}%
+                    {p.offeredBefore ? " · уже предлагали" : ""}
+                  </div>
+                </div>
+                {on && (
+                  <span className="absolute top-1.5 right-1.5 w-6 h-6 grid place-items-center rounded-full bg-gold text-onyx">
+                    <Check className="w-3.5 h-3.5" />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {!items.length && (
+          <div className="text-[12px] text-ivory/50">Нет подходящих опубликованных анкет.</div>
+        )}
+      </div>
+
+      <div className="bg-card gold-border p-3 space-y-2">
+        <textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          rows={2}
+          maxLength={1000}
+          placeholder="Сопроводительный текст: «Подобрала для вас на выходные…» (по желанию)"
+          className={FIELD}
+        />
+        <button
+          className={`${BTN} w-full text-gold`}
+          disabled={!chosen.length || send.isPending || !c.tg_user_id}
+          onClick={() => send.mutate()}
+        >
+          <Send className="w-3.5 h-3.5" />
+          {c.tg_user_id ? `Отправить подборку в бот (${chosen.length})` : "У клиента нет Telegram"}
+        </button>
+        <div className="text-[10.5px] text-ivory/60">
+          Клиент получит обложки и кнопки, которые открывают анкеты в приложении. Вы увидите, какие
+          он открыл. Фото закрытых анкет в чат не отправляются.
+        </div>
+      </div>
+
+      {selections.length > 0 && (
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50 mb-1.5">
+            Отправленные подборки
+          </div>
+          <div className="space-y-2">
+            {selections.map((sel) => {
+              const opened = sel.items.filter((i) => i.opened).length;
+              return (
+                <div key={sel.id} className="bg-card gold-border p-2.5 text-[12px]">
+                  <div className="flex justify-between gap-2 text-ivory/50 text-[10.5px]">
+                    <span>
+                      {when(sel.created_at)} · {sel.author}
+                      {!sel.delivered && <span className="text-rose-400"> · не доставлено</span>}
+                    </span>
+                    <span className={opened ? "text-gold" : ""}>
+                      открыто {opened} из {sel.items.length}
+                    </span>
+                  </div>
+                  {sel.note && <div className="text-ivory/70 mt-1">{sel.note}</div>}
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    {sel.items.map((i) => (
+                      <span
+                        key={i.id}
+                        className={`px-1.5 py-0.5 border text-[11px] ${
+                          i.opened ? "border-gold/60 text-gold" : "border-gold/15 text-ivory/55"
+                        }`}
+                      >
+                        {i.opened ? "👀 " : ""}
+                        {i.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ======================================================================
+// CRM settings: answer speed, working hours, "time to get in touch"
+
+function CrmSettingsBlock() {
+  const qc = useQueryClient();
+  const cur = useQuery({
+    queryKey: ["crm-settings"],
+    queryFn: () => crmGetSettings({ data: { initData: initData() } }),
+  });
+  const [form, setForm] = useState<{
+    sla: string;
+    hours: string;
+    tz: string;
+    offText: string;
+    revisit: string;
+  } | null>(null);
+  useEffect(() => {
+    if (cur.data && !form)
+      setForm({
+        sla: String(cur.data.slaMinutes),
+        hours: cur.data.hours,
+        tz: String(cur.data.tzOffset),
+        offText: cur.data.offText,
+        revisit: String(cur.data.revisitDays),
+      });
+  }, [cur.data, form]);
+  const save = useMutation({
+    mutationFn: () =>
+      crmSaveSettings({
+        data: {
+          initData: initData(),
+          slaMinutes: Math.floor(Number(form!.sla) || 0),
+          hours: form!.hours.trim(),
+          tzOffset: Number(form!.tz) || 0,
+          offText: form!.offText,
+          revisitDays: Math.floor(Number(form!.revisit) || 0),
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Настройки CRM сохранены");
+      qc.invalidateQueries({ queryKey: ["crm-settings"] });
+      qc.invalidateQueries({ queryKey: ["crm-audit"] });
+    },
+    onError: onErr,
+  });
+  if (!form) return <div className="text-[11px] text-ivory/60">Загрузка настроек…</div>;
+  const field = (
+    k: keyof typeof form,
+    label: string,
+    hint: string,
+    props: React.InputHTMLAttributes<HTMLInputElement> = {},
+  ) => (
+    <label className="block">
+      <span className="text-[12px] text-ivory/80">{label}</span>
+      <input
+        value={form[k]}
+        onChange={(e) => setForm({ ...form, [k]: e.target.value })}
+        className={`${FIELD} mt-1`}
+        {...props}
+      />
+      <span className="block text-[10.5px] text-ivory/60 mt-0.5">{hint}</span>
+    </label>
+  );
+  return (
+    <div className="space-y-2.5">
+      <div className="text-[12px] text-gold/90 uppercase tracking-[0.14em]">Работа с клиентами</div>
+      {field(
+        "sla",
+        "Ответить клиенту в течение, минут",
+        "Если клиент ждёт дольше, ответственному (или всем) придёт тревога в бот. 0 — выключено.",
+        { inputMode: "numeric" },
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        {field("hours", "Рабочие часы", "Например 10-23. Пусто — круглосуточно.", {
+          placeholder: "10-23",
+        })}
+        {field("tz", "Часовой пояс, UTC+", "Москва и Минск — 3, Дубай — 4.", {
+          inputMode: "decimal",
+        })}
+      </div>
+      <label className="block">
+        <span className="text-[12px] text-ivory/80">Автоответ вне рабочих часов</span>
+        <textarea
+          value={form.offText}
+          onChange={(e) => setForm({ ...form, offText: e.target.value })}
+          rows={2}
+          className={`${FIELD} mt-1`}
+        />
+      </label>
+      {field(
+        "revisit",
+        "Напомнить о клиенте через, дней",
+        "Если клиент давно не обращался, менеджер получит задачу «пора напомнить о себе». Для постоянных клиентов срок считается по их обычному ритму. 0 — выключено.",
+        { inputMode: "numeric" },
+      )}
+      <button className={`${BTN} w-full`} disabled={save.isPending} onClick={() => save.mutate()}>
+        <Check className="w-3.5 h-3.5" /> Сохранить настройки
+      </button>
     </div>
   );
 }

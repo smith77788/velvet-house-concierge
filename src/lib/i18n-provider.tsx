@@ -27,7 +27,9 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const switchTo = useCallback(
     (l: LocaleCode) =>
       navigate({
-        to: ".",
+        // The literal current path, not ".": on a 404 "." resolves to the
+        // nearest matched route (the root), which bounced visitors to home.
+        to: window.location.pathname,
         search: (prev: Record<string, unknown>) => ({
           ...prev,
           lang: l === DEFAULT_LOCALE ? undefined : l,

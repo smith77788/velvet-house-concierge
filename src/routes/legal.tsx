@@ -14,7 +14,7 @@ export const Route = createFileRoute("/legal")({
 });
 
 /** A dictionary key, or inline copy for sections not in the shared dictionary. */
-type Text = DictKey | { ru: string; en: string };
+type Text = DictKey | { ru: string; en: string; ar: string };
 
 const DOCS: { id: string; title: Text; lede: Text; items: Text[] }[] = [
   {
@@ -32,35 +32,42 @@ const DOCS: { id: string; title: Text; lede: Text; items: Text[] }[] = [
   {
     // Paid self-placement by models and agencies (src/bot/listings.ts).
     id: "placement",
-    title: { ru: "Размещение анкет", en: "Profile placement" },
+    title: { ru: "Размещение анкет", en: "Profile placement", ar: "نشر الملفات" },
     lede: {
       ru: "Условия для моделей и агентств, которые размещают анкеты через бота.",
       en: "Terms for models and agencies placing profiles through the bot.",
+      ar: "شروط للعارضات والوكالات اللواتي ينشرن الملفات عبر البوت.",
     },
     items: [
       {
         ru: "Размещаются только совершеннолетние (18+). Возраст каждой модели подтверждается документом, который видит только модератор. Документ не сохраняется: после решения удаляется даже ссылка на него.",
         en: "Adults only (18+). Each model's age is confirmed with an ID seen only by the moderator. The ID is not stored; even the reference to it is deleted after the decision.",
+        ar: "يُنشر للبالغين فقط (‎18+‎). يُثبت عمر كل عارضة بوثيقة هوية لا يراها إلا المشرف. لا تُحفظ الوثيقة، بل يُحذف حتى الرابط إليها بعد اتخاذ القرار.",
       },
       {
         ru: "Каждая модель лично даёт согласие на публикацию со своего Telegram-аккаунта. Без её согласия анкета не публикуется, а при отказе удаляется вместе с фото.",
         en: "Each model personally consents to publication from her own Telegram account. Without consent the profile is not published; on refusal it is deleted with its photos.",
+        ar: "تمنح كل عارضة موافقتها على النشر بنفسها من حسابها في Telegram. لا يُنشر الملف من دون موافقتها، وعند الرفض يُحذف مع صوره.",
       },
       {
         ru: "Каждая анкета проходит модерацию. Запрещены откровенные фото и тексты, предложения интим-услуг, цены и контакты.",
         en: "Every profile is moderated. Explicit photos or texts, offers of intimate services, prices and contacts are not allowed.",
+        ar: "يخضع كل ملف للمراجعة. يُمنع نشر الصور أو النصوص الفاضحة، وعروض الخدمات الحميمة، والأسعار، ووسائل الاتصال.",
       },
       {
         ru: "Оплата в Telegram Stars вносится только после одобрения и только за показ анкеты в каталоге на выбранный срок. Это не оплата встреч или услуг. Возврат возможен по обращению в /paysupport.",
         en: "Payment in Telegram Stars is made only after approval and only for showing the profile in the catalogue for the chosen period. It is not payment for meetings or services. Refunds on request via /paysupport.",
+        ar: "يتم الدفع بنجوم Telegram بعد الموافقة فقط، ومقابل عرض الملف في الكتالوج للمدة المختارة فقط. وهو ليس دفعًا مقابل لقاءات أو خدمات. يمكن استرداد المبلغ بطلب عبر ‎/paysupport‎.",
       },
       {
         ru: "Любой посетитель может пожаловаться на анкету. Если сообщают, что модели нет 18 лет или она не давала согласия, анкета скрывается сразу до решения модератора.",
         en: "Any visitor can report a profile. If a report says the model is under 18 or did not consent, the profile is hidden at once until a moderator decides.",
+        ar: "يمكن لأي زائر الإبلاغ عن ملف. إذا أفاد البلاغ بأن العارضة دون 18 عامًا أو أنها لم توافق، يُخفى الملف فورًا إلى أن يقرّر المشرف.",
       },
       {
         ru: "Модель или автор может в любой момент снять или удалить анкету командой /my в боте. Данные анкеты обрабатываются только для её публикации (152-ФЗ, GDPR) и удаляются по запросу.",
         en: "The model or the author can hide or delete the profile at any time with /my in the bot. Profile data is processed only for publication (152-FZ, GDPR) and deleted on request.",
+        ar: "يمكن للعارضة أو لصاحب الملف إخفاؤه أو حذفه في أي وقت عبر الأمر ‎/my‎ في البوت. تُعالج بيانات الملف لغرض نشره فقط (152-FZ وGDPR) وتُحذف عند الطلب.",
       },
     ],
   },
@@ -68,7 +75,7 @@ const DOCS: { id: string; title: Text; lede: Text; items: Text[] }[] = [
 
 function LegalPage() {
   const { t, locale } = useI18n();
-  const tx = (x: Text) => (typeof x === "string" ? t(x) : x[locale === "ru" ? "ru" : "en"]);
+  const tx = (x: Text) => (typeof x === "string" ? t(x) : x[locale]);
   const nav = useNavigate();
   useBackButton(() => nav({ to: "/" }));
 
