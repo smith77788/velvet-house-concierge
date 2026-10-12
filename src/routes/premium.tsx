@@ -27,6 +27,7 @@ import {
 import type { ManualPaymentMethod } from "@/server/club";
 import { telegramUserCacheKey, useClosedCatalog } from "@/lib/useClosedCatalog";
 import { fetchBotUsername } from "@/lib/catalog.server";
+import { onRadioGroupKeyDown } from "@/lib/radio-group";
 
 export const Route = createFileRoute("/premium")({
   head: ({ match }) =>
@@ -356,13 +357,19 @@ function PremiumPage() {
             <span className="h-px flex-1 bg-line" aria-hidden="true" />
           </h2>
 
-          <div role="radiogroup" className="mt-6 grid sm:grid-cols-2 gap-3 max-w-3xl">
+          <div
+            role="radiogroup"
+            aria-labelledby="premium-plans"
+            onKeyDown={onRadioGroupKeyDown}
+            className="mt-6 grid sm:grid-cols-2 gap-3 max-w-3xl"
+          >
             {(["all", "city"] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 role="radio"
                 aria-checked={mode === m}
+                tabIndex={mode === m ? 0 : -1}
                 onClick={() => {
                   haptic.select();
                   setMode(m);

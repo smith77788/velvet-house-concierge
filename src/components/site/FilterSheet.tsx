@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 
 // The catalogue's mobile filter sheet. Kept in its own module and loaded on
@@ -11,6 +11,7 @@ export default function FilterSheet({
   description,
   headerAction,
   footer,
+  returnFocusTo,
   children,
 }: {
   open: boolean;
@@ -19,11 +20,20 @@ export default function FilterSheet({
   description: string;
   headerAction?: ReactNode;
   footer: ReactNode;
+  /** Element that opened the sheet; it gets focus back on close. */
+  returnFocusTo?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   return (
     <Drawer open={open} onOpenChange={onOpenChange} shouldScaleBackground={false}>
-      <DrawerContent className="bg-paper border-line rounded-t-[14px] max-h-[88vh]">
+      <DrawerContent
+        className="bg-paper border-line rounded-t-[14px] max-h-[88vh]"
+        onCloseAutoFocus={(e) => {
+          if (!returnFocusTo?.current) return;
+          e.preventDefault();
+          returnFocusTo.current.focus();
+        }}
+      >
         <div className="px-5 pt-4 pb-2 flex items-center justify-between">
           <DrawerTitle className="display-sm text-ink">{title}</DrawerTitle>
           {headerAction}

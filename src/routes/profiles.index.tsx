@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   Heart,
@@ -29,6 +29,7 @@ import {
 import { useMemberProfile } from "@/lib/useMemberProfile";
 import { removeSearch, saveSearch, useSavedSearches, type SavedSearch } from "@/lib/saved-searches";
 import { localeFromSearch, seo } from "@/lib/site";
+import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 import { SEO_COPY } from "@/lib/locales/seo";
 
 // The mobile filter sheet (vaul + Radix) is fetched on demand, not with the page.
@@ -82,6 +83,8 @@ function ProfilesPage() {
   const [sortMode, setSortMode] = useState<"catalog" | "recommended">("catalog");
   const favorites = useFavorites();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // The sheet has no Radix trigger, so focus returns to this button on close.
+  const filtersBtn = useRef<HTMLButtonElement>(null);
   // Mount the sheet only once it is wanted; phones prefetch its code when idle
   // so the first tap opens it without waiting for the network.
   const [sheetWanted, setSheetWanted] = useState(false);
@@ -313,6 +316,7 @@ function ProfilesPage() {
 
             {/* Mobile filter trigger */}
             <button
+              ref={filtersBtn}
               type="button"
               onClick={() => {
                 setSheetWanted(true);
@@ -575,6 +579,7 @@ function ProfilesPage() {
           <FilterSheet
             open={filtersOpen}
             onOpenChange={setFiltersOpen}
+            returnFocusTo={filtersBtn}
             title={t("catalog.filters")}
             description={t("catalog.lede")}
             headerAction={
@@ -655,13 +660,23 @@ function ChipGroup({
   return (
     <fieldset>
       <legend className="meta text-ink-muted mb-3">{label}</legend>
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={label}>
-        {options.map((o) => (
+      <div
+        className="flex flex-wrap gap-2"
+        role="radiogroup"
+        aria-label={label}
+        onKeyDown={onRadioGroupKeyDown}
+      >
+        {options.map((o, i) => (
           <button
             key={o.value}
             type="button"
             role="radio"
             aria-checked={o.value === value}
+            tabIndex={radioTabIndex(
+              o.value === value,
+              i,
+              options.some((x) => x.value === value),
+            )}
             onClick={() => {
               haptic.select();
               onChange(o.value);
