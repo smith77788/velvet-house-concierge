@@ -527,6 +527,9 @@ export function serializeInquiry(payload: InquiryPayload): string | null {
 export function sendInquiry(payload: InquiryPayload): boolean {
   const w = tg();
   if (!w || typeof w.sendData !== "function") return false;
+  // Signed initData means an inline/menu-button launch, where Telegram drops
+  // sendData silently: claiming success there would lose the lead.
+  if (w.initData) return false;
   try {
     const json = serializeInquiry(payload);
     if (!json) return false;
