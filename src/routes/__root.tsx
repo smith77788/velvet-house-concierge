@@ -9,9 +9,8 @@ import {
   Scripts,
   retainSearchParams,
 } from "@tanstack/react-router";
-import { useEffect } from "react";
-import { LazyMotion, domAnimation } from "framer-motion";
-import { Toaster } from "@/components/ui/sonner";
+import { lazy, Suspense, useEffect } from "react";
+import { LazyMotion } from "framer-motion";
 import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
@@ -37,6 +36,12 @@ import {
 import { catalogQuery } from "@/lib/useCatalog";
 import { CITIES, COUNTRIES } from "@/lib/cities";
 import { SEO_COPY } from "@/lib/locales/seo";
+
+// Off the critical path: the motion engine and the toast UI load in their own
+// chunks after the entry. Scroll reveals are below the fold and toasts only
+// follow a user action, so neither is needed for the first paint/hydration.
+const loadMotionFeatures = () => import("@/lib/motion-features").then((m) => m.default);
+const Toaster = lazy(() => import("@/components/ui/sonner").then((m) => ({ default: m.Toaster })));
 
 const TAGLINE = { ru: BRAND.taglineRu, en: BRAND.taglineEn, ar: BRAND.taglineAr };
 
@@ -280,8 +285,8 @@ function RootComponent() {
   }, [navigate]);
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Light `m` components + DOM animation features only, not all of motion. */}
-      <LazyMotion features={domAnimation}>
+      {/* Light `m` components; DOM animation features load asynchronously. */}
+      <LazyMotion features={loadMotionFeatures}>
         <I18nProvider>
           <TopBar />
           <main className="app-shell-main">
@@ -289,7 +294,9 @@ function RootComponent() {
           </main>
           <TabBar />
           <AgeGate />
-          <Toaster position="top-center" />
+          <Suspense fallback={null}>
+            <Toaster position="top-center" />
+          </Suspense>
         </I18nProvider>
       </LazyMotion>
     </QueryClientProvider>
