@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSafeAnalyticsDimension } from "./analytics.server";
-import { allowEvent, MAX_TRACKED_EVENT_KEYS } from "@/server/analytics-limit";
+import { allowEvent, isSafeAnalyticsDimension, MAX_TRACKED_EVENT_KEYS } from "./analytics.server";
 
 describe("allowEvent", () => {
   it("evicts old active keys instead of growing without a bound", () => {

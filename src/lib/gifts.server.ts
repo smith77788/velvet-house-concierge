@@ -89,7 +89,7 @@ export const createGiftInvoice = createServerFn({ method: "POST" })
       const link = await new Api(process.env.BOT_TOKEN!.trim()).raw.createInvoiceLink({
         title,
         description:
-          "Подарочный доступ к закрытому каталогу Trump Curves для другого человека. Ссылка-подарок " +
+          "Подарочный доступ к закрытому каталогу TRUMP CURVES для другого человека. Ссылка-подарок " +
           "придёт в чат с ботом, имя дарителя не раскрывается. Только просмотр анкет, 18+.",
         payload: encodeGiftPayload(plan, user.id, stars),
         currency: "XTR",

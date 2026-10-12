@@ -45,8 +45,8 @@ describe("club payload", () => {
 });
 
 describe("club invoice links", () => {
-  it("uses the Trump Curves brand in the paid-section invoice description", () => {
-    expect(CLUB_DESCRIPTION).toContain("Trump Curves");
+  it("uses the TRUMP CURVES brand in the paid-section invoice description", () => {
+    expect(CLUB_DESCRIPTION).toContain("TRUMP CURVES");
     expect(CLUB_DESCRIPTION).not.toContain("RASPUTIN");
   });
 

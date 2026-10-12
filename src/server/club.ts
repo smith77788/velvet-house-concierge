@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { Api } from "grammy";
 import type { TransactionSql } from "postgres";
 import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
+import { escapeHtml } from "./html";
 import { CITIES, getCity } from "@/lib/cities";
 import {
   MANUAL_PAYMENT_METHODS,
@@ -189,7 +190,7 @@ const priceKey = (plan: ClubPlan, scope: AccessScope) =>
   scope === ALL_CITIES ? `club_price_${plan.id}` : `club_price_city_${plan.id}`;
 
 export const CLUB_DESCRIPTION =
-  "Доступ к закрытому каталогу Trump Curves: ТОП-модели, медийные личности и блогеры, " +
+  "Доступ к закрытому каталогу TRUMP CURVES: ТОП-модели, медийные личности и блогеры, " +
   "которых нет в открытом каталоге. Оплачивается только просмотр анкет, не встречи " +
   "и не услуги моделей. 18+.";
 
@@ -1206,8 +1207,7 @@ export function accessRequestText(
   source: string,
   scope: AccessScope = ALL_CITIES,
 ): string {
-  const esc = (v = "") =>
-    v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const esc = escapeHtml;
   const who = user.username ? "@" + esc(user.username) : esc(user.first_name || "гость");
   return [
     "🔑 <b>Запрос доступа в закрытый каталог</b>",

@@ -1,5 +1,6 @@
 import { redact } from "@/bot/status";
 import { adminIds } from "./telegram-auth";
+import { escapeHtml } from "./html";
 
 // Error alerts to the owner in Telegram. The site has no external monitoring,
 // so a crash on a page or in the bot would otherwise be seen only in Railway
@@ -49,9 +50,6 @@ export function resetAlertsForTest(): void {
   windowStart = 0;
   sentInWindow = 0;
 }
-
-const escapeHtml = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
  * Log an error and, when possible, tell the admins in Telegram. Never throws

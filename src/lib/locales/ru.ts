@@ -57,7 +57,7 @@ export const ru = {
   "home.scroll": "Прокрутить",
   "home.featured.eyebrow": "Избранное",
   "home.featured.title": "Избранные анкеты",
-  "home.why.eyebrow": "Почему Trump Curves",
+  "home.why.eyebrow": "Почему TRUMP CURVES",
   "home.why.title": "Внимание к деталям на уровне частного клуба.",
   "home.why.lede":
     "Каждое обращение ведётся лично: подбор, согласование деталей и логистика — внимательно, по чёткому регламенту и с уважением к вашему времени.",
@@ -168,9 +168,9 @@ export const ru = {
 
   // about
   "about.eyebrow": "О компании",
-  "about.title": "О Trump Curves",
+  "about.title": "О TRUMP CURVES",
   "about.lede":
-    "Trump Curves — частное агентство премиального сопровождения и lifestyle-консьержа. Мы делаем ставку на вкус, тактичность и надёжную организацию.",
+    "TRUMP CURVES — частное агентство премиального сопровождения и lifestyle-консьержа. Мы делаем ставку на вкус, тактичность и надёжную организацию.",
   "about.principles": "Принципы",
   "about.p1.title": "Приватность",
   "about.p1.desc": "Минимум данных, защищённые каналы, уважение к личным границам.",

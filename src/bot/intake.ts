@@ -91,7 +91,9 @@ const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 
 const drafts = new Map<string, Draft>();
 /** Admin id → field they are about to type a new value for. */
-const awaiting = new Map<number, { draftId: string; field: EditableField }>();
+const awaiting = new Map<number, { draftId: string; field: EditableField; at: number }>();
+/** An edit prompt left unanswered this long no longer captures the admin's text. */
+const PROMPT_TTL_MS = 15 * 60 * 1000;
 const groups = new Map<
   string,
   { messages: Message[]; ctx: Context; timer: ReturnType<typeof setTimeout> }
@@ -792,7 +794,11 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
     if (msg.text?.startsWith("/")) return next();
 
     // A typed value for a field the admin chose to edit.
-    const pending = awaiting.get(from);
+    let pending = awaiting.get(from);
+    if (pending && Date.now() - pending.at > PROMPT_TTL_MS) {
+      awaiting.delete(from);
+      pending = undefined;
+    }
     if (pending && msg.text && !msg.forward_origin) {
       awaiting.delete(from);
       const d = drafts.get(pending.draftId);
@@ -802,7 +808,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       }
       const err = applyValue(d, pending.field, msg.text);
       if (err) {
-        awaiting.set(from, pending);
+        awaiting.set(from, { ...pending, at: Date.now() });
         await ctx.reply(err, { reply_markup: promptCancel(pending.draftId) });
         return;
       }
@@ -926,7 +932,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       if (!EDITABLE.includes(field)) return ctx.answerCallbackQuery();
       if (field === "city") kb = cityKeyboard(d);
       else {
-        awaiting.set(ctx.from.id, { draftId: d.id, field });
+        awaiting.set(ctx.from.id, { draftId: d.id, field, at: Date.now() });
         opts.onPrompt?.(ctx.from.id);
         await ctx.answerCallbackQuery();
         const hint = FIELD_HINT[field] ? ` (${FIELD_HINT[field]})` : "";

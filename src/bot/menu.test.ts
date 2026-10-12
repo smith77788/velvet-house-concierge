@@ -240,6 +240,18 @@ describe("admin menu", () => {
     expect(store.settings.email).toBeUndefined();
   });
 
+  test("an abandoned settings prompt does not swallow later text", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await press("m:se:phone");
+      vi.setSystemTime(Date.now() + 16 * 60 * 1000);
+      await say("hello there");
+      expect(store.settings.phone).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("brand: edit name from its own screen", async () => {
     await press("m:st:b");
     expect(buttons(last("editMessageText").payload)).toContain("✏️ Название");

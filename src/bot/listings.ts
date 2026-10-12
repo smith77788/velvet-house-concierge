@@ -960,7 +960,7 @@ export function registerListings(bot: Bot, opts: Options): void {
       [
         "<b>Согласие на публикацию анкеты</b>",
         `Агентство${partner?.title ? ` «${esc(partner.title)}»` : ""} хочет разместить вашу анкету ` +
-          "в каталоге Trump Curves:",
+          "в каталоге TRUMP CURVES:",
         "",
         prof
           ? `<b>${esc(prof.name)}</b>, ${prof.age} · ${esc(cityRu(prof.city_slug))}\n<i>${esc(prof.short_intro)}</i>`

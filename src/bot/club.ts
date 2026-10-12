@@ -50,9 +50,41 @@ import { guestHoursNow } from "@/server/reminders";
 import { adminIds } from "@/server/telegram-auth";
 import { logClubHistory } from "@/server/club-history";
 import { createCryptoInvoice, cryptoPayEnabled, cryptoPrices } from "@/server/crypto-pay";
+import { logBotMessage } from "@/server/dialogs";
 import { recordBotError } from "./status";
 
 type ClubOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
+
+/** Plain-text copy of an HTML bot message, for the CRM conversation history. */
+export function htmlToPlain(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, "")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&amp;", "&");
+}
+
+/**
+ * A message the bot sends a guest on its own (renewal reminder, access
+ * granted, payment confirmed). Archived in the guest's CRM conversation like
+ * every other bot message, delivered or not; throws when Telegram refuses it.
+ */
+export async function sendToGuest(
+  api: Api,
+  userId: number,
+  text: string,
+  other?: Parameters<Api["sendMessage"]>[2],
+): Promise<void> {
+  const plain = other?.parse_mode === "HTML" ? htmlToPlain(text) : text;
+  try {
+    await api.sendMessage(userId, text, other);
+  } catch (e) {
+    await logBotMessage(userId, plain, false);
+    throw e;
+  }
+  await logBotMessage(userId, plain);
+}
 
 /**
  * Telegram refuses refundStarPayment with CHARGE_ALREADY_REFUNDED when the
@@ -88,7 +120,7 @@ const TERMS_TEXT = [
 async function clubText(userId: number | undefined): Promise<string> {
   const prices = await clubPrices();
   const lines = [
-    "<b>🔒 Закрытый каталог Trump Curves</b>",
+    "<b>🔒 Закрытый каталог TRUMP CURVES</b>",
     "",
     "ТОП-модели, медийные личности, блогеры и другие известные люди, которых нет в " +
       "открытом каталоге. Анкеты видны только после оплаты доступа или по решению менеджера.",
@@ -120,7 +152,10 @@ async function cryptoKeyboard(scope: string): Promise<InlineKeyboard | null> {
   if (!plans.length) return null;
   const kb = new InlineKeyboard();
   for (const p of plans) {
-    kb.text(`${p.label} · ${prices[p.id].toLocaleString("en-US")} $`, `club:crypay:${p.id}:${scope}`).row();
+    kb.text(
+      `${p.label} · ${prices[p.id].toLocaleString("en-US")} $`,
+      `club:crypay:${p.id}:${scope}`,
+    ).row();
   }
   return kb;
 }
@@ -266,7 +301,7 @@ async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<v
         "Продлите сейчас: новый срок добавится к текущему."
       : `🔒 Доступ к закрытому каталогу (${where}) закончился.\n` +
         "Продлите, чтобы снова видеть закрытые анкеты.";
-  await api.sendMessage(r.userId, text, {
+  await sendToGuest(api, r.userId, text, {
     parse_mode: "HTML",
     reply_markup: renewKeyboard(r.scope, webAppUrl, r.kind === "soon"),
   });
@@ -345,7 +380,7 @@ async function billKeyboard(
 /** Send the guest the amount, details and receipt hint; false if the bot can't reach them. */
 export async function sendOrderToGuest(api: Api, order: ClubManualOrder): Promise<boolean> {
   try {
-    await api.sendMessage(order.userId, manualOrderClientText(order, esc), {
+    await sendToGuest(api, order.userId, manualOrderClientText(order, esc), {
       parse_mode: "HTML",
       reply_markup: (() => {
         const kb = new InlineKeyboard();
@@ -356,7 +391,10 @@ export async function sendOrderToGuest(api: Api, order: ClubManualOrder): Promis
             `club:crypay:${order.plan.id}:${order.scope}`,
           ).row();
         }
-        return kb.text("⭐ Или оплатить звёздами сразу", `club:buy:${order.plan.id}:${order.scope}`);
+        return kb.text(
+          "⭐ Или оплатить звёздами сразу",
+          `club:buy:${order.plan.id}:${order.scope}`,
+        );
       })(),
     });
     return true;
@@ -484,18 +522,17 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     }
     const until = formatDate(await grantAccess(userId, scope, days, null, ctx.from));
     const where = scopeLabel(scope);
-    await ctx.api
-      .sendMessage(
-        userId,
-        `✦ <b>Закрытый каталог Trump Curves открыт</b> (${esc(where)}) до <b>${until}</b>.`,
-        {
-          parse_mode: "HTML",
-          reply_markup: opts.webAppUrl
-            ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
-            : undefined,
-        },
-      )
-      .catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
+    await sendToGuest(
+      ctx.api,
+      userId,
+      `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(where)}) до <b>${until}</b>.`,
+      {
+        parse_mode: "HTML",
+        reply_markup: opts.webAppUrl
+          ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
+          : undefined,
+      },
+    ).catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
     await ctx.reply(`✅ Доступ (${where}) для ${userId} до ${until}.`);
   });
 
@@ -713,29 +750,24 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         }
         const until = formatDate(res.expiresAt);
         outcome = `✅ Доступ (${where}) выдан до ${until} · ${who}`;
-        await ctx.api
-          .sendMessage(
-            userId,
-            `✦ <b>Закрытый каталог Trump Curves открыт</b> (${esc(where)}) до <b>${until}</b>.`,
-            {
-              parse_mode: "HTML",
-              reply_markup: opts.webAppUrl
-                ? new InlineKeyboard().webApp(
-                    "Открыть закрытый каталог",
-                    `${opts.webAppUrl}/premium`,
-                  )
-                : undefined,
-            },
-          )
-          .catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
+        await sendToGuest(
+          ctx.api,
+          userId,
+          `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(where)}) до <b>${until}</b>.`,
+          {
+            parse_mode: "HTML",
+            reply_markup: opts.webAppUrl
+              ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
+              : undefined,
+          },
+        ).catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
       } else {
         outcome = `✖ Отказано · ${who}`;
-        await ctx.api
-          .sendMessage(
-            userId,
-            "Спасибо за интерес к закрытому каталогу. Сейчас менеджер не может открыть доступ.",
-          )
-          .catch((e) => console.warn("[club] could not notify guest:", (e as Error).message));
+        await sendToGuest(
+          ctx.api,
+          userId,
+          "Спасибо за интерес к закрытому каталогу. Сейчас менеджер не может открыть доступ.",
+        ).catch((e) => console.warn("[club] could not notify guest:", (e as Error).message));
       }
       await ctx.answerCallbackQuery({ text: outcome });
       await ctx
@@ -870,23 +902,22 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const what = `${scopeLabel(order.scope)} · ${order.plan.label}, ${order.amount} (${orderCode(order.id)})`;
     if (decision.kind === "approved") {
       const until = formatDate(decision.expiresAt);
-      await ctx.api
-        .sendMessage(
-          order.userId,
-          [
-            `✦ <b>Оплата подтверждена. Закрытый каталог Trump Curves открыт</b> (${esc(scopeLabel(order.scope))}).`,
-            `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
-          ].join("\n"),
-          {
-            parse_mode: "HTML",
-            reply_markup: opts.webAppUrl
-              ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
-              : undefined,
-          },
-        )
-        .catch((e) =>
-          console.warn("[club] manual payment user notification failed:", (e as Error).message),
-        );
+      await sendToGuest(
+        ctx.api,
+        order.userId,
+        [
+          `✦ <b>Оплата подтверждена. Закрытый каталог TRUMP CURVES открыт</b> (${esc(scopeLabel(order.scope))}).`,
+          `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
+        ].join("\n"),
+        {
+          parse_mode: "HTML",
+          reply_markup: opts.webAppUrl
+            ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
+            : undefined,
+        },
+      ).catch((e) =>
+        console.warn("[club] manual payment user notification failed:", (e as Error).message),
+      );
       const outcome = `✅ Оплата подтверждена · ${esc(scopeLabel(order.scope))} · до ${until} · ${esc(admin)}`;
       await ctx.answerCallbackQuery({ text: "Оплата подтверждена." });
       await finish(`${base}\n\n${isCaption ? outcome.replace(/&amp;/g, "&") : outcome}`);
@@ -898,14 +929,13 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       );
       return;
     }
-    await ctx.api
-      .sendMessage(
-        order.userId,
-        "Спасибо за обращение. Менеджер не подтвердил этот перевод. Если это ошибка, напишите в поддержку.",
-      )
-      .catch((e) =>
-        console.warn("[club] manual payment rejection notification failed:", (e as Error).message),
-      );
+    await sendToGuest(
+      ctx.api,
+      order.userId,
+      "Спасибо за обращение. Менеджер не подтвердил этот перевод. Если это ошибка, напишите в поддержку.",
+    ).catch((e) =>
+      console.warn("[club] manual payment rejection notification failed:", (e as Error).message),
+    );
     const outcome = `✖ Ручная оплата отклонена · ${isCaption ? admin : esc(admin)}`;
     await ctx.answerCallbackQuery({ text: "Заявка отклонена." });
     await finish(`${base}\n\n${outcome}`);
@@ -992,7 +1022,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     try {
       await ctx.reply(
         [
-          `✦ <b>Закрытый каталог Trump Curves открыт</b> (${esc(scopeLabel(payload.scope))}).`,
+          `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(scopeLabel(payload.scope))}).`,
           `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
         ].join("\n"),
         {

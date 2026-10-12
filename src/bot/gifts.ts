@@ -57,7 +57,7 @@ export async function giftMenuText(userId: number): Promise<string> {
   const lines = [
     "<b>🎁 Подарок без имени</b>",
     "",
-    "Подарите другу доступ к закрытому каталогу Trump Curves. Вы получите ссылку, " +
+    "Подарите другу доступ к закрытому каталогу TRUMP CURVES. Вы получите ссылку, " +
       "которую можно переслать в любой чат, а в превью не будет ни названия, ни слова об агентстве.",
     "",
     "• Друг не узнает, от кого подарок, если вы сами не скажете.",
@@ -166,8 +166,8 @@ async function sendGiftOffer(ctx: Context, code: string): Promise<void> {
   }
   const what =
     g.kind === "gift"
-      ? `🎁 <b>Вам подарили доступ к закрытому каталогу Trump Curves</b> на ${PLAN_LABEL[g.plan ?? ""] ?? `${g.days} дн.`} (${esc(scopeLabel(g.scope))}).`
-      : `🎟 <b>Вас пригласили в закрытый каталог Trump Curves</b>: гостевой пропуск на ${g.days * 24} часов (${esc(scopeLabel(g.scope))}).`;
+      ? `🎁 <b>Вам подарили доступ к закрытому каталогу TRUMP CURVES</b> на ${PLAN_LABEL[g.plan ?? ""] ?? `${g.days} дн.`} (${esc(scopeLabel(g.scope))}).`
+      : `🎟 <b>Вас пригласили в закрытый каталог TRUMP CURVES</b>: гостевой пропуск на ${g.days * 24} часов (${esc(scopeLabel(g.scope))}).`;
   await ctx.reply(
     [
       what,
@@ -305,7 +305,7 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
     const title = `Подарок · все города · ${plan.id === "month" ? "мес" : "год"}`;
     await ctx.replyWithInvoice(
       title,
-      "Подарочный доступ к закрытому каталогу Trump Curves для другого человека. Вы получите " +
+      "Подарочный доступ к закрытому каталогу TRUMP CURVES для другого человека. Вы получите " +
         "ссылку-подарок, имя дарителя не раскрывается. Только просмотр анкет, 18+.",
       encodeGiftPayload(plan, ctx.from.id, stars),
       "XTR",

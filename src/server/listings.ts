@@ -52,7 +52,7 @@ export const LISTING_PRODUCTS: readonly ListingProduct[] = [
 export const LISTING_PRICE_KEYS = LISTING_PRODUCTS.map((p) => `listing_price_${p.id}`);
 
 export const LISTING_DESCRIPTION =
-  "Показ анкеты в каталоге Trump Curves. Оплачивается только размещение анкеты, " +
+  "Показ анкеты в каталоге TRUMP CURVES. Оплачивается только размещение анкеты, " +
   "не встречи и не услуги. 18+.";
 
 export function getProduct(id: string): ListingProduct | undefined {

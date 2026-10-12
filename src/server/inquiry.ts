@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { z } from "zod";
 import { adminIds } from "./telegram-auth";
+import { escapeHtml } from "./html";
 import { requestReview } from "./reviews";
 import { retryInBackground, SendError } from "./send-retry";
-import { fixedWindowLimiter } from "./rate-limit";
+import { fixedWindowLimiter } from "@/lib/rate-limit";
 import { reportError } from "./alerts";
 import { countFulfilled, loyaltyBadge, referralText } from "./loyalty";
 import {
@@ -91,9 +92,7 @@ const METHOD_LABEL: Record<string, string> = {
   email: "Email",
 };
 
-export function escapeHtml(s = ""): string {
-  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
+export { escapeHtml };
 
 /** Admin notification for the first private chat opened by a Telegram user. */
 export function formatNewBotUser(
@@ -299,6 +298,13 @@ export async function notifyClient(chatId: number, text: string): Promise<boolea
     return true;
   } catch (e) {
     console.warn("[inquiry] guest notification skipped:", (e as Error).message);
+    // 403 (the guest stopped the bot) and 400 (never started it) are the
+    // guest's choice, not a server error: no retries and no owner alert.
+    const status = e instanceof SendError ? e.status : undefined;
+    if (status === 403 || status === 400) {
+      await logBotMessage(chatId, text, false);
+      return false;
+    }
     retryInBackground(
       () => sendMessage(chatId, text).then(() => logBotMessage(chatId, text)),
       e,

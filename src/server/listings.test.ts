@@ -15,7 +15,7 @@ const top7 = getProduct("top7")!;
 
 describe("listing branding", () => {
   it("uses the current catalogue name in the Bot API description", () => {
-    expect(LISTING_DESCRIPTION).toContain("Trump Curves");
+    expect(LISTING_DESCRIPTION).toContain("TRUMP CURVES");
     expect(LISTING_DESCRIPTION).not.toContain("RASPUTIN");
   });
 });

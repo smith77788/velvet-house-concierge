@@ -2,6 +2,7 @@ import { dbAvailable, getSettings, sql } from "./db";
 import { addEvent, ensureCrmSchema, upsertTelegramClient, type TgProfile } from "./crm";
 import { storeMessage } from "./dialogs";
 import { adminIds } from "./telegram-auth";
+import { escapeHtml } from "./html";
 import { webAppUrl } from "./webapp-url";
 
 // The "smart" layer of the client base: what a client likes (from what they
@@ -327,7 +328,7 @@ async function alertSelectionOpened(clientId: string, profileName: string): Prom
   >`SELECT display_name, tg_username, manager_id FROM clients WHERE id = ${clientId}`;
   if (!c) return;
   const name = c.display_name || (c.tg_username ? `@${c.tg_username}` : "Клиент");
-  const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const esc = escapeHtml;
   const base = webAppUrl();
   const to = c.manager_id ? [Number(c.manager_id)] : adminIds();
   for (const id of to)
@@ -455,11 +456,15 @@ export const DEFAULT_OFF_TEXT =
   "✦ Сообщение получено. Консьерж сейчас вне рабочего времени и ответит вам в начале рабочего дня.";
 const DEFAULT_OFF_TEXT_EN =
   "✦ Message received. The concierge is off duty right now and will reply at the start of the working day.";
+const DEFAULT_OFF_TEXT_AR =
+  "✦ تم استلام رسالتك. الكونسيرج خارج ساعات العمل الآن وسيرد عليك في بداية يوم العمل.";
 
 /** The out-of-hours reply in the guest's language (a custom text is used as is). */
 export function offHoursText(settings: CrmSettings, languageCode?: string): string {
   if (settings.offText !== DEFAULT_OFF_TEXT) return settings.offText;
-  return (languageCode ?? "ru").startsWith("ru") ? DEFAULT_OFF_TEXT : DEFAULT_OFF_TEXT_EN;
+  const l = (languageCode || "ru").toLowerCase();
+  if (l.startsWith("ru")) return DEFAULT_OFF_TEXT;
+  return l.startsWith("ar") ? DEFAULT_OFF_TEXT_AR : DEFAULT_OFF_TEXT_EN;
 }
 
 export function crmSettings(raw: Record<string, string>): CrmSettings {
