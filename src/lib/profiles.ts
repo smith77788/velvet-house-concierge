@@ -1,4 +1,4 @@
-import { CITIES, type Availability } from "./cities";
+import type { Availability } from "./cities";
 import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calendar";
 import { profileCitySlugs, profileMatchesCity, type ProfileLocation } from "./profile-locations";
 import type { TrustRole, TrustStatus } from "./trust-policy";
@@ -173,8 +173,6 @@ export const getProfile = (list: ProfileRow[], id: string): ProfileRow | undefin
 
 export const countByCity = (list: ProfileRow[], slug: string): number =>
   list.filter((p) => profileMatchesCity(p, slug)).length;
-
-export const cityOf = (p: ProfileRow) => CITIES.find((c) => c.slug === p.citySlug);
 
 /** Profiles marked as open to travel, based outside the given city. */
 export const travelReadyFrom = (list: ProfileRow[], excludeCitySlug: string): ProfileRow[] =>

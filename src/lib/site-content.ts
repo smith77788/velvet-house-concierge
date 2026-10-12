@@ -72,7 +72,6 @@ export function applyBrand(text: string, brandName: string): string {
   return replacement === BRAND.name ? out : out.replace(DEFAULT_BRAND_RE, () => replacement);
 }
 
-
 // Sections for browsing texts in the admin (by key prefix).
 export const TEXT_SECTIONS: { id: string; label: string }[] = [
   { id: "home", label: "Главная" },

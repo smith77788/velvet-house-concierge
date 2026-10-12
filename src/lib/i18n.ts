@@ -61,12 +61,6 @@ export function formatTime(
   return new Intl.DateTimeFormat(LOCALE_REGISTRY[locale].dateLocale, options).format(asDate(value));
 }
 
-// Explicit aliases make call sites self-documenting when these helpers are
-// used outside React (route metadata, notifications and server-rendered copy).
-export const formatLocaleNumber = formatNumber;
-export const formatLocaleDate = formatDate;
-export const formatLocaleTime = formatTime;
-
 export type I18nCtx = {
   locale: LocaleCode;
   dir: TextDir;
