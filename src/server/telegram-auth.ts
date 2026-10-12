@@ -11,11 +11,32 @@ export type TgUser = {
   language_code?: string;
 };
 
-function adminIds(): number[] {
+/** Owners: the Telegram ids in ADMIN_IDS. They alone change settings, money and data. */
+function ownerIds(): number[] {
   return (process.env.ADMIN_IDS || "")
     .split(/[,\s]+/)
     .map((x) => Number(x.trim()))
     .filter((n) => Number.isFinite(n) && n > 0);
+}
+
+// Managers invited by an owner. src/server/staff.ts loads them from the
+// database into this process-wide list (globalThis, because the server is built
+// as more than one bundle and each has its own copy of this module).
+const staffHolder = globalThis as typeof globalThis & { __vhcStaffIds?: number[] };
+
+export function setStaffIds(ids: number[]): void {
+  staffHolder.__vhcStaffIds = ids;
+}
+
+const staffIds = (): number[] => staffHolder.__vhcStaffIds ?? [];
+
+/** Everyone who works the leads: owners and their managers. */
+function adminIds(): number[] {
+  return [...new Set([...ownerIds(), ...staffIds()])];
+}
+
+export function isOwnerId(id?: number | null): boolean {
+  return !!id && ownerIds().includes(id);
 }
 
 export type InitDataFailure = "no_bot_token" | "no_init_data" | "bad_signature" | "expired";
@@ -155,6 +176,13 @@ export function isAdminUser(user: TgUser | null): boolean {
   return adminIds().includes(user.id);
 }
 
+/** Validate initData and require an owner (not a manager). Throws on failure. */
+export function requireOwner(initData: string): TgUser {
+  const user = requireAdmin(initData);
+  if (!isOwnerId(user.id)) throw new Error("FORBIDDEN");
+  return user;
+}
+
 /** Validate initData and require the user to be an admin. Throws on failure. */
 export function requireAdmin(initData: string): TgUser {
   const user = verifyInitData(initData);
@@ -163,4 +191,4 @@ export function requireAdmin(initData: string): TgUser {
   return user;
 }
 
-export { adminIds };
+export { adminIds, ownerIds };

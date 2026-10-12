@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { dbAvailable, ensureSchema, sql } from "./db";
-import { adminIds } from "./telegram-auth";
+import { ownerIds } from "./telegram-auth";
 import { reportError } from "./alerts";
 import { backupPassword, encryptBackup } from "./backup-crypto";
 
@@ -128,7 +128,7 @@ export function backupFileName(day: string): string {
 async function sendToAdmins(file: Buffer, fileName: string, caption: string): Promise<void> {
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) return;
-  for (const chatId of adminIds()) {
+  for (const chatId of ownerIds()) {
     const form = new FormData();
     form.append("chat_id", String(chatId));
     form.append("caption", caption);
@@ -160,7 +160,7 @@ export async function runBackup(): Promise<void> {
   );
   await sql()`
     INSERT INTO backup_log (created_at, bytes) VALUES (now(), ${file.length})`;
-  console.log(`[backup] sent ${file.length} bytes to ${adminIds().length} admin(s)`);
+  console.log(`[backup] sent ${file.length} bytes to ${ownerIds().length} owner(s)`);
 }
 
 async function lastBackupAt(): Promise<number> {
@@ -203,7 +203,7 @@ async function tick(): Promise<void> {
 /** Check hourly and send a backup when the last one is a day old. Idempotent. */
 export function startBackups(): void {
   if (timer || process.env.BACKUP_TO_TELEGRAM === "0") return;
-  if (!dbAvailable() || !process.env.BOT_TOKEN?.trim() || adminIds().length === 0) return;
+  if (!dbAvailable() || !process.env.BOT_TOKEN?.trim() || ownerIds().length === 0) return;
   // First check a few minutes after boot, once the app has settled.
   setTimeout(() => void tick(), 5 * 60 * 1000).unref();
   timer = setInterval(() => void tick(), CHECK_EVERY_MS);

@@ -2,6 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import {
   requireAdmin,
+  requireOwner,
+  isOwnerId,
   verifyInitDataDetailed,
   isAdminUser,
   adminIds,
@@ -91,7 +93,11 @@ export type AdminDenyReason =
   "no_init_data" | "bad_signature" | "expired" | "not_admin" | "no_bot_token";
 
 export type AdminAccess =
-  | { admin: true; dbReady: boolean }
+  | {
+      admin: true;
+      dbReady: boolean;
+      /** False for managers: no settings, texts or reports. */ owner: boolean;
+    }
   | {
       admin: false;
       dbReady: boolean;
@@ -145,7 +151,7 @@ export const checkAdmin = createServerFn({ method: "POST" })
     }
 
     console.log(`[admin] access granted: userId=${r.user.id}`);
-    return { admin: true, dbReady };
+    return { admin: true, dbReady, owner: isOwnerId(r.user.id) };
   });
 
 export const adminListProfiles = createServerFn({ method: "POST" })
@@ -214,7 +220,7 @@ export const adminUpdateProfile = createServerFn({ method: "POST" })
 export const adminDeleteProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.extend({ id: ENTITY_ID }).parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requireOwner(data.initData);
     await retractOrAlert(data.id, "deleted");
     await deletePhotoFiles(await deleteProfile(data.id));
     return { ok: true as const };
@@ -223,7 +229,7 @@ export const adminDeleteProfile = createServerFn({ method: "POST" })
 export const adminGetSettings = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.parse(d))
   .handler(async ({ data }): Promise<Record<string, string>> => {
-    requireAdmin(data.initData);
+    requireOwner(data.initData);
     return await getSettings();
   });
 
@@ -284,7 +290,7 @@ export const adminPreviewSettings = createServerFn({ method: "POST" })
 export const adminSetSettings = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminSettingsInputSchema.parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requireOwner(data.initData);
     for (const [k, v] of Object.entries(data.values)) {
       if ((SETTING_KEYS as readonly string[]).includes(k) || isContentSettingKey(k))
         await setSetting(k, v);

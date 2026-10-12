@@ -37,22 +37,23 @@ export function retryDelay(error: unknown, attempt: number): number | null {
 
 /**
  * Keep calling `send` in the background until it succeeds or the error is
- * final. `onGiveUp` gets the last error. Never throws.
+ * final. `onGiveUp` gets the last error. Never throws. Returns whether a
+ * retry was scheduled (false: the error is final or the queue is full).
  */
 export function retryInBackground(
   send: () => Promise<void>,
   firstError: unknown,
   onGiveUp: (error: unknown) => void,
   attempt = 0,
-): void {
+): boolean {
   const delay = retryDelay(firstError, attempt);
   if (delay === null) {
     onGiveUp(firstError);
-    return;
+    return false;
   }
   if (pendingRetries >= MAX_PENDING_RETRIES) {
     onGiveUp(new Error("background retry queue is full"));
-    return;
+    return false;
   }
   pendingRetries++;
   const t = setTimeout(() => {
@@ -64,6 +65,7 @@ export function retryInBackground(
       .catch((e) => retryInBackground(send, e, onGiveUp, attempt + 1));
   }, delay);
   t.unref?.();
+  return true;
 }
 
 /** Test-only cleanup for fake timers; production code never resets this state. */

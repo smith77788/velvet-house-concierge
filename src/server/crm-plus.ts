@@ -1,6 +1,6 @@
 import { dbAvailable, getSettings, sql } from "./db";
 import { addEvent, ensureCrmSchema, upsertTelegramClient, type TgProfile } from "./crm";
-import { storeMessage } from "./dialogs";
+import { rememberRelay, storeMessage } from "./dialogs";
 import { adminIds } from "./telegram-auth";
 import { escapeHtml } from "./html";
 import { webAppUrl } from "./webapp-url";
@@ -697,4 +697,48 @@ export async function recentMessages(clientId: string, limit = 6) {
     SELECT direction, text, media, author, created_at FROM client_messages
     WHERE client_id = ${clientId} ORDER BY created_at DESC LIMIT ${limit}`;
   return rows.reverse();
+}
+
+/**
+ * Pass a client's message (written in the app) to the managers the same way
+ * bot messages arrive: with the card button, and so that a plain Reply in the
+ * bot goes back to the client. Returns how many managers got it.
+ */
+export async function relayToAdmins(
+  clientId: string,
+  header: string,
+  text: string,
+): Promise<number> {
+  const base = webAppUrl();
+  const [c] = await sql()<{ manager_id: string | null; direct_allowed_at: string | null }[]>`
+    SELECT manager_id, direct_allowed_at FROM clients WHERE id = ${clientId}`;
+  const keyboard = [
+    ...(base
+      ? [[{ text: "Карточка клиента", web_app: { url: `${base}/admin?client=${clientId}` } }]]
+      : []),
+    ...(c && !c.direct_allowed_at
+      ? [[{ text: "Разрешить личный диалог", callback_data: `dlg:allow:${clientId}` }]]
+      : []),
+  ];
+  const manager = await managerName(c?.manager_id ? Number(c.manager_id) : null).catch(() => null);
+  const body =
+    `${header}` +
+    (manager ? `\n👤 Ответственный: ${escapeHtml(manager)}` : "") +
+    "\n<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>\n\n" +
+    escapeHtml(text);
+  let sent = 0;
+  for (const id of adminIds()) {
+    const r = await botCall("sendMessage", {
+      chat_id: id,
+      text: body,
+      parse_mode: "HTML",
+      reply_markup: keyboard.length ? { inline_keyboard: keyboard } : undefined,
+    });
+    const messageId = (r.result as { message_id?: number } | undefined)?.message_id;
+    if (r.ok && messageId) {
+      await rememberRelay(id, messageId, clientId);
+      sent++;
+    }
+  }
+  return sent;
 }

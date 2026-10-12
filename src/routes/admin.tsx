@@ -198,6 +198,9 @@ function AdminPage() {
     );
   }
 
+  // Managers (invited by the owner) work leads, clients and profiles only.
+  const owner = access.owner !== false;
+
   return (
     <section className="pt-6 pb-10">
       <div className="container-luxe">
@@ -211,8 +214,11 @@ function AdminPage() {
 
         {access.dbReady && <StatsRow />}
 
-        {/* Nine tabs: three rows of three on phones, one row from tablet width. */}
-        <div className="grid grid-cols-3 sm:grid-cols-9 gap-1 my-6" role="tablist">
+        {/* Nine tabs (six for managers): rows of three on phones, one row from tablet width. */}
+        <div
+          className={`grid grid-cols-3 gap-1 my-6 ${owner ? "sm:grid-cols-9" : "sm:grid-cols-6"}`}
+          role="tablist"
+        >
           <TabBtn
             active={tab === "clients"}
             onClick={() => setTab("clients")}
@@ -243,30 +249,36 @@ function AdminPage() {
             icon={ShieldCheck}
             label="Доверие"
           />
-          <TabBtn
-            active={tab === "stats"}
-            onClick={() => setTab("stats")}
-            icon={BarChart3}
-            label="Отчёты"
-          />
+          {owner && (
+            <TabBtn
+              active={tab === "stats"}
+              onClick={() => setTab("stats")}
+              icon={BarChart3}
+              label="Отчёты"
+            />
+          )}
           <TabBtn
             active={tab === "reviews"}
             onClick={() => setTab("reviews")}
             icon={Star}
             label="Отзывы"
           />
-          <TabBtn
-            active={tab === "settings"}
-            onClick={() => setTab("settings")}
-            icon={Settings2}
-            label="Настройки"
-          />
-          <TabBtn
-            active={tab === "texts"}
-            onClick={() => setTab("texts")}
-            icon={Type}
-            label="Тексты"
-          />
+          {owner && (
+            <>
+              <TabBtn
+                active={tab === "settings"}
+                onClick={() => setTab("settings")}
+                icon={Settings2}
+                label="Настройки"
+              />
+              <TabBtn
+                active={tab === "texts"}
+                onClick={() => setTab("texts")}
+                icon={Type}
+                label="Тексты"
+              />
+            </>
+          )}
         </div>
 
         {tab === "clients" ? (
@@ -279,6 +291,8 @@ function AdminPage() {
           <PlacementPanel initData={initData} />
         ) : tab === "trust" ? (
           <TrustReviewPanel initData={initData} />
+        ) : !owner ? (
+          <LeadsAdmin />
         ) : tab === "stats" ? (
           <AnalyticsPanel initData={initData} />
         ) : tab === "reviews" ? (

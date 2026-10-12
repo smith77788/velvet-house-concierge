@@ -142,6 +142,20 @@ describe("deliverInquiry", () => {
     expect(body).toMatchObject({ chat_id: 10, parse_mode: "HTML" });
   });
 
+  it("accepts the request when the only manager copy is queued for a retry", async () => {
+    vi.useFakeTimers();
+    process.env.BOT_TOKEN = "1:abc";
+    process.env.ADMIN_IDS = "10";
+    fetchMock.mockResolvedValue(new Response("{}", { status: 502 }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await deliverInquiry(inquirySchema.parse({ ...base, idempotencyKey: "queued-1" }));
+    expect(r).toEqual({ ok: true, stored: false, notified: 0, queued: 1 });
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
   it("does not notify twice for the same idempotency key", async () => {
     process.env.BOT_TOKEN = "1:abc";
     process.env.ADMIN_IDS = "10";

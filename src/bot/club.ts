@@ -49,7 +49,7 @@ import {
 import { CITIES } from "@/lib/cities";
 import { isListingPayload, markListingRefunded } from "@/server/listings";
 import { guestHoursNow } from "@/server/reminders";
-import { adminIds } from "@/server/telegram-auth";
+import { adminIds, isOwnerId } from "@/server/telegram-auth";
 import { logClubHistory } from "@/server/club-history";
 import { createCryptoInvoice, cryptoPayEnabled, cryptoPrices } from "@/server/crypto-pay";
 import { htmlToPlain, sendToGuest } from "@/server/guest-message";
@@ -993,7 +993,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   });
 
   bot.callbackQuery("club:stats", async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) {
+    if (!isOwnerId(ctx.from?.id)) {
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     }
     await ctx.answerCallbackQuery();
@@ -1126,7 +1126,8 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   });
 
   bot.command("refund", async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) return;
+    // Money goes back only by the owner's decision, never a manager's.
+    if (!isOwnerId(ctx.from?.id)) return;
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const chargeId = ctx.match?.toString().trim();
     if (!chargeId) return ctx.reply("Формат: /refund <код оплаты> (код есть в /premium).");
