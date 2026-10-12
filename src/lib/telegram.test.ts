@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { getInitData, inquiryPayloadKey, serializeInquiry, type InquiryPayload } from "./telegram";
+import {
+  getInitData,
+  inquiryPayloadKey,
+  sendInquiry,
+  serializeInquiry,
+  type InquiryPayload,
+} from "./telegram";
 
 const payload: InquiryPayload = {
   type: "inquiry",
@@ -18,6 +24,18 @@ describe("Telegram WebApp payloads", () => {
   afterEach(() => {
     if (originalWindow === undefined) Reflect.deleteProperty(globalThis, "window");
     else Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
+  });
+  it("uses sendData only for unsigned (reply-keyboard) launches", () => {
+    const sent: string[] = [];
+    const webApp = { initData: "", platform: "android", sendData: (d: string) => sent.push(d) };
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: { Telegram: { WebApp: webApp } },
+    });
+    expect(sendInquiry(payload)).toBe(true);
+    webApp.initData = "user=%7B%7D&hash=x";
+    expect(sendInquiry(payload)).toBe(false);
+    expect(sent).toHaveLength(1);
   });
 
   it("reads launch data from the Telegram hash fallback before initData is ready", () => {
