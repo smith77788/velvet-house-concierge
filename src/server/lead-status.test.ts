@@ -67,4 +67,20 @@ describe("changeLeadStatus", () => {
     await changeLeadStatus("b", "in_progress");
     expect(leads.get("b")!.status).toBe("in_progress");
   });
+
+  it("does not alert the owner when a guest has blocked the bot", async () => {
+    process.env.ADMIN_IDS = "1";
+    try {
+      leads.set("c", { status: "new", tg_user_id: 8, locale: "ru" });
+      fetchMock.mockResolvedValue(new Response("{}", { status: 403 }));
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await changeLeadStatus("c", "in_progress");
+      await new Promise((r) => setTimeout(r, 0));
+      // Only the guest message itself: no retry and no "server error" alert.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      delete process.env.ADMIN_IDS;
+    }
+  });
 });

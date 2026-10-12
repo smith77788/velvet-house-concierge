@@ -298,6 +298,13 @@ export async function notifyClient(chatId: number, text: string): Promise<boolea
     return true;
   } catch (e) {
     console.warn("[inquiry] guest notification skipped:", (e as Error).message);
+    // 403 (the guest stopped the bot) and 400 (never started it) are the
+    // guest's choice, not a server error: no retries and no owner alert.
+    const status = e instanceof SendError ? e.status : undefined;
+    if (status === 403 || status === 400) {
+      await logBotMessage(chatId, text, false);
+      return false;
+    }
     retryInBackground(
       () => sendMessage(chatId, text).then(() => logBotMessage(chatId, text)),
       e,
