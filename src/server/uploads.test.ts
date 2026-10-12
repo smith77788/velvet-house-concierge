@@ -57,6 +57,13 @@ describe("upload hardening", () => {
     expect(await uploads.savePhoto(Buffer.from("<html><script>alert(1)</script>"))).toBeNull();
   });
 
+  it("validates declared MIME and rejects oversized input before decoding", async () => {
+    const jpeg = await photo(40, 30);
+    expect(await uploads.savePhoto(jpeg, "image/png")).toBeNull();
+    expect(await uploads.savePhoto(jpeg, "application/octet-stream")).toBeNull();
+    expect(await uploads.savePhoto(Buffer.alloc(uploads.MAX_PHOTO_BYTES + 1))).toBeNull();
+  });
+
   it("refuses decompression bombs (huge declared canvas)", async () => {
     // A tiny PNG whose header declares a 15000×15000 canvas (225 MP, under sharp's default cap).
     const png = await sharp({

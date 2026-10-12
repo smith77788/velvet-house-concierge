@@ -17,7 +17,19 @@ export const UPLOAD_DIR =
 const VARIANT_DIR = path.join(UPLOAD_DIR, ".variants");
 
 /** Longest side of a stored photo; larger uploads are scaled down. */
-const MAX_SIDE = 1600;
+export const MAX_PHOTO_SIDE = 1600;
+
+/** Reject oversized request bodies before passing them to a native decoder. */
+export const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
+
+/** Only raster formats that are safe and useful for catalogue photos. */
+const ALLOWED_FORMATS = new Set(["jpeg", "png", "webp", "gif"]);
+const MIME_TO_FORMAT: Record<string, string> = {
+  "image/jpeg": "jpeg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
 
 /**
  * Decoded-size cap (width x height) against decompression bombs: a tiny file
@@ -37,12 +49,12 @@ const CONTENT_TYPES: Record<string, string> = {
 type Sharp = typeof import("sharp").default;
 let sharpPromise: Promise<Sharp | null> | undefined;
 
-/** sharp is a native module: if it fails to load, photos are kept as-is. */
+/** sharp is a native module; an unavailable decoder fails the upload closed. */
 function loadSharp(): Promise<Sharp | null> {
   sharpPromise ??= import("sharp")
     .then((m) => m.default)
     .catch((e) => {
-      console.error("[uploads] sharp unavailable, photos are stored unprocessed:", e);
+      console.error("[uploads] sharp unavailable, photo upload rejected:", e);
       return null;
     });
   return sharpPromise;
@@ -52,15 +64,23 @@ function loadSharp(): Promise<Sharp | null> {
  * Normalise a photo for the web: apply EXIF orientation, drop all metadata
  * (camera, GPS), cap the size and encode as WebP. Null when it cannot be decoded.
  */
-export async function optimizePhoto(buffer: Buffer): Promise<Buffer | null> {
+export async function optimizePhoto(buffer: Buffer, declaredMime?: string): Promise<Buffer | null> {
+  if (buffer.length === 0 || buffer.length > MAX_PHOTO_BYTES) return null;
+  const expectedFormat = declaredMime ? MIME_TO_FORMAT[declaredMime.toLowerCase()] : undefined;
+  if (declaredMime && !expectedFormat) return null;
   const sharp = await loadSharp();
   if (!sharp) return null;
   try {
-    return await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
+    const input = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS });
+    const metadata = await input.metadata();
+    if (!metadata.format || !ALLOWED_FORMATS.has(metadata.format)) return null;
+    if (expectedFormat && metadata.format !== expectedFormat) return null;
+    const output = await input
       .rotate()
-      .resize(MAX_SIDE, MAX_SIDE, { fit: "inside", withoutEnlargement: true })
+      .resize(MAX_PHOTO_SIDE, MAX_PHOTO_SIDE, { fit: "inside", withoutEnlargement: true })
       .webp({ quality: 82 })
       .toBuffer();
+    return output.length <= MAX_PHOTO_BYTES ? output : null;
   } catch (e) {
     console.error("[uploads] could not decode photo:", (e as Error).message);
     return null;
@@ -73,13 +93,18 @@ export async function optimizePhoto(buffer: Buffer): Promise<Buffer | null> {
  * bytes may carry EXIF/GPS (the model's location) or not be an image at all,
  * so a file that cannot be decoded and cleaned is never kept as-is.
  */
-export async function savePhoto(buffer: Buffer): Promise<string | null> {
-  const optimized = await optimizePhoto(buffer);
+export async function savePhoto(buffer: Buffer, declaredMime?: string): Promise<string | null> {
+  const optimized = await optimizePhoto(buffer, declaredMime);
   if (!optimized) return null;
-  await fs.mkdir(UPLOAD_DIR, { recursive: true });
-  const name = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.webp`;
-  await fs.writeFile(path.join(UPLOAD_DIR, name), optimized);
-  return name;
+  try {
+    await fs.mkdir(UPLOAD_DIR, { recursive: true });
+    const name = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.webp`;
+    await fs.writeFile(path.join(UPLOAD_DIR, name), optimized, { flag: "wx" });
+    return name;
+  } catch (e) {
+    console.error("[uploads] could not persist photo:", e);
+    return null;
+  }
 }
 
 const variantName = (name: string, width: number) =>
@@ -104,7 +129,7 @@ async function readVariant(name: string, width: number): Promise<Buffer | null> 
     const source = await fs.readFile(path.join(UPLOAD_DIR, name));
     const out = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS })
       .rotate()
-      .resize(width, undefined, { withoutEnlargement: true })
+      .resize(Math.min(width, MAX_PHOTO_SIDE), undefined, { withoutEnlargement: true })
       .webp({ quality: 78 })
       .toBuffer();
     await fs.mkdir(VARIANT_DIR, { recursive: true });

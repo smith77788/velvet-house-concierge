@@ -105,9 +105,19 @@ DATABASE_URL=postgres://… BACKUP_PASSWORD=… node scripts/restore-backup.mjs 
 bun run typecheck   # TypeScript
 bun run lint        # ESLint + Prettier
 bun run test        # unit-тесты (vitest)
+
 ```
 
 CI (`.github/workflows/ci.yml`) запускает их, сборку и smoke-тест на каждый PR.
+
+## Операционная документация
+
+- [`docs/release-checklist.md`](docs/release-checklist.md) — проверка перед выпуском и smoke-проверки Railway.
+- [`docs/admin-runbook.md`](docs/admin-runbook.md) — ежедневная работа владельца и админов.
+- [`docs/import-duplicate-guide.md`](docs/import-duplicate-guide.md) — импорт, exact duplicate и текущие ограничения.
+- [`docs/trust-escalation-guide.md`](docs/trust-escalation-guide.md) — trust review и эскалации.
+- [`docs/paid-access-support-guide.md`](docs/paid-access-support-guide.md) — закрытый каталог, Stars, ручные оплаты и возвраты.
+- [`docs/railway-rollback.md`](docs/railway-rollback.md) — откат кода, восстановление и bot-specific recovery.
 
 ### Добавление анкет пересылкой из канала
 
