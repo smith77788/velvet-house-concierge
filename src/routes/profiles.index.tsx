@@ -82,6 +82,12 @@ function parseCatalogSearch(search: Record<string, unknown>): CatalogSearch {
   return out;
 }
 
+const COMPARE_LABEL: Record<string, string> = {
+  ru: "Сравнить избранное",
+  en: "Compare saved",
+  ar: "قارن المحفوظات",
+};
+
 const PRICE_SORT_LABEL: Record<string, string> = {
   ru: "Сначала доступнее",
   en: "Lowest guide price first",
@@ -486,6 +492,11 @@ function ProfilesPage() {
               {t("fav.filter")}
               <span className="tabular-nums text-ink-muted">{favorites.ids.length}</span>
             </button>
+          )}
+          {favorites.ids.length >= 2 && (
+            <Link to="/compare" onClick={() => haptic.tap()} className="chip [--chip-h:2.25rem]">
+              {COMPARE_LABEL[locale] ?? COMPARE_LABEL.en}
+            </Link>
           )}
           {chips.length > 0 && (
             <ul className="contents" aria-label={t("catalog.activeFilters")}>

@@ -29,6 +29,8 @@ export type LaunchFacts = {
   admins: number;
   published: number;
   publishedNoPhoto: number;
+  /** Public profiles without an agency price guide ("from … for 2 hours"). */
+  publishedNoPrice: number;
   cities: number;
   privateProfiles: number;
   contacts: number;
@@ -107,6 +109,13 @@ export function evaluateLaunch(f: LaunchFacts): LaunchItem[] {
       "must",
       "В закрытом каталоге есть анкеты",
       "Доступ к закрытому каталогу продаётся, а смотреть там нечего. Переведите в него хотя бы несколько ТОП-анкет.",
+    ),
+    item(
+      "prices",
+      f.publishedNoPrice === 0,
+      "should",
+      "У анкет указан ориентир цены",
+      `Анкет без цены «от»: ${f.publishedNoPrice}. Неизвестная цена — главная причина, по которой осторожный клиент уходит молча. В админке откройте анкету и заполните «Ориентир цены».`,
     ),
     item(
       "pay",
@@ -189,6 +198,7 @@ export async function gatherLaunchFacts(): Promise<LaunchFacts> {
     admins: adminIds().length,
     published: 0,
     publishedNoPhoto: 0,
+    publishedNoPrice: 0,
     cities: 0,
     privateProfiles: 0,
     contacts: ["telegram", "whatsapp", "phone", "email"].filter(filled).length,
@@ -201,17 +211,19 @@ export async function gatherLaunchFacts(): Promise<LaunchFacts> {
   if (!db) return facts;
   try {
     const [p] = await sql()<
-      { published: number; no_photo: number; cities: number; private: number }[]
+      { published: number; no_photo: number; no_price: number; cities: number; private: number }[]
     >`
       SELECT
         COUNT(*) FILTER (WHERE NOT private)::int AS published,
         COUNT(*) FILTER (WHERE NOT private AND NOT EXISTS (
           SELECT 1 FROM photos ph WHERE ph.profile_id = profiles.id))::int AS no_photo,
+        COUNT(*) FILTER (WHERE NOT private AND COALESCE(price_from, 0) <= 0)::int AS no_price,
         COUNT(DISTINCT city_slug) FILTER (WHERE NOT private AND city_slug <> '')::int AS cities,
         COUNT(*) FILTER (WHERE private)::int AS private
       FROM profiles WHERE status = 'published'`;
     facts.published = p?.published ?? 0;
     facts.publishedNoPhoto = p?.no_photo ?? 0;
+    facts.publishedNoPrice = p?.no_price ?? 0;
     facts.cities = p?.cities ?? 0;
     facts.privateProfiles = p?.private ?? 0;
     const [l] = await sql()<{ n: number }[]>`
