@@ -13,6 +13,7 @@ import {
   getInitData,
   haptic,
   isTelegram,
+  openExternal,
   tg,
   useBackButton,
   waitForInitData,
@@ -120,20 +121,16 @@ function PremiumPage() {
   const openBot = (): boolean => {
     if (!botName) return false;
     const start = scope === ALL ? "premium" : `premium_${scope}`;
-    const url = `https://t.me/${botName}?start=${start}`;
-    const webApp = tg();
-    if (webApp?.openTelegramLink) webApp.openTelegramLink(url);
-    else window.open(url, "_blank", "noopener");
+    // openExternal, not WebApp.openTelegramLink: the SDK is loaded in a plain
+    // browser too, where openTelegramLink navigates the whole site away.
+    openExternal(`https://t.me/${botName}?start=${start}`);
     return true;
   };
 
   const openManager = (orderId?: string): boolean => {
     if (!botName) return false;
     const start = orderId ? `?start=manual_${orderId}` : "";
-    const url = `https://t.me/${botName}${start}`;
-    const webApp = tg();
-    if (webApp?.openTelegramLink) webApp.openTelegramLink(url);
-    else window.open(url, "_blank", "noopener");
+    openExternal(`https://t.me/${botName}${start}`);
     return true;
   };
 
@@ -247,9 +244,7 @@ function PremiumPage() {
         });
         return;
       }
-      const w = tg();
-      if (w?.openLink) w.openLink(res.url);
-      else window.open(res.url, "_blank", "noopener");
+      openExternal(res.url);
       setNotice({ tone: "ok", key: "premium.crypto.opened" });
       // The provider confirms on-chain payments in minutes: look again a few times.
       for (const ms of [60_000, 180_000, 420_000, 900_000]) window.setTimeout(refresh, ms);

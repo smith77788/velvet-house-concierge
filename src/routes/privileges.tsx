@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
-import { haptic, isTelegram, tg, useBackButton, waitForInitData } from "@/lib/telegram";
+import { haptic, isTelegram, openExternal, useBackButton, waitForInitData } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { getLoyaltyPage, type LadderStep } from "@/lib/loyalty.server";
@@ -64,7 +64,12 @@ function PrivilegesPage() {
                 href={`https://t.me/${data.bot}?start=bonus`}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => haptic.tap()}
+                onClick={(e) => {
+                  haptic.tap();
+                  // Inside Telegram a t.me link must go through openTelegramLink.
+                  e.preventDefault();
+                  openExternal(e.currentTarget.href);
+                }}
                 className="btn-primary"
               >
                 {t("priv.openTg")}
@@ -131,10 +136,8 @@ function MyStatus({
   const share = () => {
     if (!link) return;
     haptic.tap();
-    const url = `https://t.me/share/url?url=${encodeURIComponent(link)}`;
-    const w = tg();
-    if (w) w.openTelegramLink(url);
-    else window.open(url, "_blank", "noopener");
+    // In a plain browser the SDK's openTelegramLink would navigate the site away.
+    openExternal(`https://t.me/share/url?url=${encodeURIComponent(link)}`);
   };
   const copy = async () => {
     if (!link) return;
