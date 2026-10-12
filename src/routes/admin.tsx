@@ -45,6 +45,10 @@ import {
   adminDeletePhoto,
   adminReorderPhotos,
   adminListLeads,
+  adminListReviews,
+  adminSetReviewStatus,
+  adminDeleteReview,
+  type AdminReview,
   adminSetLeadStatus,
   adminDeleteLead,
   type AdminProfile,
@@ -72,9 +76,18 @@ import { PlacementPanel } from "@/components/admin/PlacementPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
+import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 
 type Tab =
-  "clients" | "profiles" | "leads" | "placement" | "trust" | "stats" | "settings" | "texts";
+  | "clients"
+  | "profiles"
+  | "leads"
+  | "placement"
+  | "trust"
+  | "stats"
+  | "reviews"
+  | "settings"
+  | "texts";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -182,7 +195,8 @@ function AdminPage() {
 
         {access.dbReady && <StatsRow />}
 
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-1 my-6" role="tablist">
+        {/* Nine tabs: three rows of three on phones, one row from tablet width. */}
+        <div className="grid grid-cols-3 sm:grid-cols-9 gap-1 my-6" role="tablist">
           <TabBtn
             active={tab === "clients"}
             onClick={() => setTab("clients")}
@@ -220,6 +234,12 @@ function AdminPage() {
             label="Отчёты"
           />
           <TabBtn
+            active={tab === "reviews"}
+            onClick={() => setTab("reviews")}
+            icon={Star}
+            label="Отзывы"
+          />
+          <TabBtn
             active={tab === "settings"}
             onClick={() => setTab("settings")}
             icon={Settings2}
@@ -245,6 +265,8 @@ function AdminPage() {
           <TrustReviewPanel initData={initData} />
         ) : tab === "stats" ? (
           <AnalyticsPanel initData={initData} />
+        ) : tab === "reviews" ? (
+          <ReviewsAdmin />
         ) : tab === "texts" ? (
           <TextsAdmin />
         ) : (
@@ -1174,6 +1196,107 @@ const LEAD_STATUS: { value: LeadStatus; label: string; cls: string }[] = [
   { value: "closed", label: "Закрыта", cls: "text-ivory/40" },
 ];
 
+const REVIEW_STATUS: Record<string, { label: string; cls: string }> = {
+  pending: { label: "ждёт проверки", cls: "text-amber-400" },
+  approved: { label: "на сайте", cls: "text-emerald-400" },
+  rejected: { label: "отклонён", cls: "text-ivory/40" },
+};
+
+function ReviewsAdmin() {
+  const qc = useQueryClient();
+  const { data: reviews, isLoading } = useQuery({
+    queryKey: ["admin-reviews"],
+    queryFn: () => adminListReviews({ data: { initData: initData() } }),
+  });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["admin-reviews"] });
+    qc.invalidateQueries({ queryKey: ["reviews"] });
+  };
+  const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+  const setStatus = useMutation({
+    mutationFn: (v: { id: string; status: "approved" | "rejected" }) =>
+      adminSetReviewStatus({ data: { initData: initData(), ...v } }),
+    onSuccess: (_r, v) => {
+      toast.success(v.status === "approved" ? "Опубликован на сайте" : "Скрыт");
+      invalidate();
+    },
+    onError: onErr,
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => adminDeleteReview({ data: { initData: initData(), id } }),
+    onSuccess: () => {
+      toast.success("Удалено");
+      invalidate();
+    },
+    onError: onErr,
+  });
+
+  if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
+  if (!reviews?.length)
+    return (
+      <div className="py-12 text-center text-sm text-ivory/60">
+        Отзывов пока нет. Когда вы закрываете заявку из Telegram, бот сам предлагает гостю
+        оценить встречу. Отзыв попадёт сюда и на сайт только после вашей проверки.
+      </div>
+    );
+
+  return (
+    <div className="space-y-3">
+      {reviews.map((r: AdminReview) => {
+        const st = REVIEW_STATUS[r.status] ?? REVIEW_STATUS.pending;
+        return (
+          <div key={r.id} className="p-3 bg-card gold-border space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-gold tracking-[0.15em]">
+                {"★".repeat(r.rating)}
+                <span className="text-ivory/20">{"★".repeat(5 - r.rating)}</span>
+              </span>
+              <span className={`text-[10px] uppercase tracking-[0.2em] ${st.cls}`}>{st.label}</span>
+            </div>
+            {r.text ? (
+              <p className="text-sm text-ivory/90 whitespace-pre-line">{r.text}</p>
+            ) : (
+              <p className="text-sm text-ivory/40 italic">без текста</p>
+            )}
+            <div className="text-[11px] text-ivory/50">
+              {r.author}
+              {r.profile_name ? ` · ${r.profile_name}` : ""} ·{" "}
+              {new Date(r.created_at).toLocaleDateString("ru-RU")}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {r.status !== "approved" && (
+                <IconBtn
+                  title="Опубликовать"
+                  onClick={() => setStatus.mutate({ id: r.id, status: "approved" })}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                </IconBtn>
+              )}
+              {r.status !== "rejected" && (
+                <IconBtn
+                  title={r.status === "approved" ? "Снять с сайта" : "Отклонить"}
+                  onClick={() => setStatus.mutate({ id: r.id, status: "rejected" })}
+                >
+                  <EyeOff className="w-3.5 h-3.5" />
+                </IconBtn>
+              )}
+              <IconBtn
+                title="Удалить"
+                danger
+                onClick={() => {
+                  if (confirm("Удалить отзыв?")) del.mutate(r.id);
+                }}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </IconBtn>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function LeadsAdmin() {
   const qc = useQueryClient();
   const { data: leads, isLoading } = useQuery({
@@ -1328,6 +1451,14 @@ function methodLabel(m: string): string {
   return map[m] || m || "Связь";
 }
 
+/** Guest statuses whose perks the owner can rewrite (Russian). */
+const PERKS = LEVELS.map((l) => ({
+  key: perksKey(l.id),
+  name: l.name,
+  min: l.min,
+  placeholder: DEFAULT_PERKS[l.id].ru,
+}));
+
 function SettingsAdmin() {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({
@@ -1358,6 +1489,7 @@ function SettingsAdmin() {
     club_price_crypto_city_year: data?.club_price_crypto_city_year ?? "",
     club_payment_rub_details: data?.club_payment_rub_details ?? "",
     club_payment_crypto_details: data?.club_payment_crypto_details ?? "",
+    ...Object.fromEntries(PERKS.map((l) => [l.key, data?.[l.key] ?? ""])),
   };
 
   const save = useMutation({
@@ -1514,6 +1646,29 @@ function SettingsAdmin() {
         </p>
       </div>
 
+      <div className="pt-2 border-t border-gold/10">
+        <div className="text-[10px] uppercase tracking-[0.25em] text-gold mb-1">
+          Привилегии гостей
+        </div>
+        <p className="mb-3 text-[11px] text-ivory/50">
+          Статус растёт с выполненными заявками и рекомендациями друзей. Текст виден гостю в
+          боте (/bonus) и на странице «Привилегии». Пусто — стандартный текст.
+        </p>
+        {PERKS.map((l) => (
+          <div key={l.key} className="mb-3">
+            <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">
+              {l.name} · с {l.min}
+            </label>
+            <textarea
+              rows={2}
+              className={inp}
+              value={values[l.key] ?? ""}
+              placeholder={l.placeholder}
+              onChange={(e) => setForm({ ...values, [l.key]: e.target.value })}
+            />
+          </div>
+        ))}
+      </div>
       {preview && (
         <div className="border border-gold/25 bg-gold/5 p-3 text-xs text-ivory/70" role="status">
           <p className="text-gold font-medium">
