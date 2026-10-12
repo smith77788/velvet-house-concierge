@@ -1,20 +1,21 @@
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
 import { getBusyDays, setBusyDays } from "@/server/calendar";
 import { isAdminUser, requireAdmin, verifyInitData } from "@/server/telegram-auth";
-import { isDayKey } from "./calendar";
+import {
+  adminBusyDaysInput,
+  adminSetBusyDaysInput,
+  profileBusyDaysInput,
+} from "./calendar.schemas";
 
-export const CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH = 16_384;
-
-const day = z.string().refine(isDayKey, "Неверная дата");
+export {
+  adminBusyDaysInput,
+  adminSetBusyDaysInput,
+  CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH,
+} from "./calendar.schemas";
 
 /** Public: busy days of a published profile (no reasons, no guests). */
 export const profileBusyDays = createServerFn({ method: "GET" })
-  .validator((d: unknown) =>
-    z
-      .object({ profileId: z.string().trim().max(64), initData: z.string().max(8192).default("") })
-      .parse(d),
-  )
+  .validator((d: unknown) => profileBusyDaysInput.parse(d))
   .handler(async ({ data }): Promise<string[]> => {
     try {
       const user = data.initData ? verifyInitData(data.initData) : null;
@@ -30,35 +31,11 @@ export const profileBusyDays = createServerFn({ method: "GET" })
     }
   });
 
-export const adminBusyDaysInput = z.object({
-  initData: z.string().max(CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH),
-  profileId: z.string().uuid(),
-});
-
 export const adminBusyDays = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminBusyDaysInput.parse(d))
   .handler(async ({ data }): Promise<string[]> => {
     requireAdmin(data.initData);
     return await getBusyDays(data.profileId, false);
-  });
-
-export const adminSetBusyDaysInput = z
-  .object({
-    initData: z.string().max(CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH),
-    profileId: z.string().uuid(),
-    busy: z.array(day).max(400).default([]),
-    free: z.array(day).max(400).default([]),
-  })
-  .superRefine((value, ctx) => {
-    const free = new Set(value.free);
-    const overlap = value.busy.find((date) => free.has(date));
-    if (overlap) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["free"],
-        message: `Дата ${overlap} не может быть одновременно занятой и свободной`,
-      });
-    }
   });
 
 export const adminSetBusyDays = createServerFn({ method: "POST" })
