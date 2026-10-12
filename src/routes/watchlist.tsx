@@ -1,9 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Bell, X } from "lucide-react";
+import { ArrowUpRight, Bell, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getMyAvailabilityWatches, cancelMyAvailabilityWatch } from "@/lib/watchlist.server";
-import { haptic, useBackButton, waitForInitData } from "@/lib/telegram";
+import { haptic, openExternal, useBackButton, waitForInitData } from "@/lib/telegram";
+import { fetchBotUsername } from "@/lib/catalog.server";
 import { useI18n } from "@/lib/i18n";
 import { formatDay } from "@/lib/calendar";
 import { BRAND, localeFromSearch, type LocaleCode } from "@/lib/site";
@@ -28,6 +29,7 @@ const LABELS = {
     remove: "Отключить",
     back: "Вернуться в каталог",
     telegram: "Откройте приложение из Telegram, чтобы увидеть синхронизированные наблюдения.",
+    open: "Открыть в Telegram",
   },
   en: {
     eyebrow: "Private space",
@@ -38,6 +40,7 @@ const LABELS = {
     remove: "Remove",
     back: "Back to catalogue",
     telegram: "Open the app from Telegram to see your synchronised watches.",
+    open: "Open in Telegram",
   },
   ar: {
     eyebrow: "مساحة خاصة",
@@ -48,6 +51,7 @@ const LABELS = {
     remove: "إيقاف",
     back: "العودة إلى الكتالوج",
     telegram: "افتح التطبيق من Telegram لرؤية متابعاتك المتزامنة.",
+    open: "افتح في Telegram",
   },
 } satisfies Record<LocaleCode, unknown>;
 
@@ -85,6 +89,13 @@ function WatchlistPage() {
     },
     onError: () => haptic.error(),
   });
+  // Outside Telegram the page would be a dead end: offer the way in.
+  const { data: botName } = useQuery({
+    queryKey: ["bot-username"],
+    queryFn: () => fetchBotUsername(),
+    staleTime: Infinity,
+    enabled: resolved && !initData,
+  });
   const labels = LABELS[locale];
   const watches = query.data?.ok ? query.data.watches : [];
 
@@ -99,11 +110,38 @@ function WatchlistPage() {
           <div className="h-3 w-64 max-w-full skeleton-luxe" aria-hidden="true" />
         </div>
       ) : !initData ? (
-        <p className="mt-10 border border-line p-5 text-[14px] leading-relaxed text-ink-muted">
-          {labels.telegram}
-        </p>
+        <div className="relative mt-10 frame-inset border border-line bg-paper-2/40 p-6 md:p-8 [--frame-inset:6px]">
+          <span className="grid h-11 w-11 place-items-center rounded-full border border-gold-line text-brand">
+            <Bell className="h-4 w-4" strokeWidth={1.25} aria-hidden="true" />
+          </span>
+          <p className="mt-5 text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">
+            {labels.telegram}
+          </p>
+          {botName && (
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                openExternal(`https://t.me/${botName}`);
+              }}
+              className="mt-6 btn-primary"
+            >
+              {labels.open}
+              <ArrowUpRight
+                className="h-4 w-4 rtl:-scale-x-100"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            </button>
+          )}
+        </div>
       ) : watches.length === 0 ? (
-        <p className="mt-10 border-y border-line py-8 text-[14px] text-ink-muted">{labels.empty}</p>
+        <div className="mt-10 border-y border-line py-10 text-center">
+          <span className="mx-auto grid h-11 w-11 place-items-center rounded-full border border-gold-line text-brand">
+            <Bell className="h-4 w-4" strokeWidth={1.25} aria-hidden="true" />
+          </span>
+          <p className="mt-4 text-[0.9375rem] text-ink-2">{labels.empty}</p>
+        </div>
       ) : (
         <ul className="mt-10 divide-y divide-line border-y border-line">
           {watches.map((watch) => (
