@@ -2,6 +2,7 @@ import { dbAvailable, getSettings, sql } from "./db";
 import { addEvent, ensureCrmSchema, upsertTelegramClient, type TgProfile } from "./crm";
 import { storeMessage } from "./dialogs";
 import { adminIds } from "./telegram-auth";
+import { escapeHtml } from "./html";
 import { webAppUrl } from "./webapp-url";
 
 // The "smart" layer of the client base: what a client likes (from what they
@@ -327,7 +328,7 @@ async function alertSelectionOpened(clientId: string, profileName: string): Prom
   >`SELECT display_name, tg_username, manager_id FROM clients WHERE id = ${clientId}`;
   if (!c) return;
   const name = c.display_name || (c.tg_username ? `@${c.tg_username}` : "Клиент");
-  const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const esc = escapeHtml;
   const base = webAppUrl();
   const to = c.manager_id ? [Number(c.manager_id)] : adminIds();
   for (const id of to)

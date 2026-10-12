@@ -1,4 +1,5 @@
 import { adminIds } from "./telegram-auth";
+import { escapeHtml } from "./html";
 import { dbAvailable, ensureSchema, sql, type DBLead } from "./db";
 
 // Verified guest reviews. Only a guest whose request was closed by the agency
@@ -97,7 +98,7 @@ export function cleanReviewText(raw: string): string {
 
 export const stars = (n: number) => "★".repeat(n) + "☆".repeat(Math.max(0, 5 - n));
 
-const esc = (s = "") => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const esc = escapeHtml;
 
 export const REVIEW_TEXT = {
   invite: {

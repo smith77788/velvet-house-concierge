@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { Api } from "grammy";
 import type { TransactionSql } from "postgres";
 import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
+import { escapeHtml } from "./html";
 import { CITIES, getCity } from "@/lib/cities";
 import {
   MANUAL_PAYMENT_METHODS,
@@ -1206,8 +1207,7 @@ export function accessRequestText(
   source: string,
   scope: AccessScope = ALL_CITIES,
 ): string {
-  const esc = (v = "") =>
-    v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const esc = escapeHtml;
   const who = user.username ? "@" + esc(user.username) : esc(user.first_name || "гость");
   return [
     "🔑 <b>Запрос доступа в закрытый каталог</b>",

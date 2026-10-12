@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { z } from "zod";
 import { adminIds } from "./telegram-auth";
+import { escapeHtml } from "./html";
 import { requestReview } from "./reviews";
 import { retryInBackground, SendError } from "./send-retry";
 import { fixedWindowLimiter } from "@/lib/rate-limit";
@@ -91,9 +92,7 @@ const METHOD_LABEL: Record<string, string> = {
   email: "Email",
 };
 
-export function escapeHtml(s = ""): string {
-  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
+export { escapeHtml };
 
 /** Admin notification for the first private chat opened by a Telegram user. */
 export function formatNewBotUser(
