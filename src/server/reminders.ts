@@ -1,6 +1,14 @@
 import { dbAvailable, ensureSchema, sql, type DBLead } from "./db";
-import { clientChatUrl, escapeHtml, guestLocale, leadKeyboard, notifyAdmins, notifyClient } from "./inquiry";
+import {
+  clientChatUrl,
+  escapeHtml,
+  guestLocale,
+  leadKeyboard,
+  notifyAdmins,
+  notifyClient,
+} from "./inquiry";
 import { wantsStatusUpdates } from "./crm";
+import { maybeSendWeeklyDigest } from "./digest";
 import { addDays, CALENDAR_TZ, formatDay, todayKey } from "@/lib/calendar";
 
 // Reminders so no request is forgotten:
@@ -155,7 +163,13 @@ let timer: ReturnType<typeof setInterval> | undefined;
 /** Check for due reminders every few minutes. Idempotent; no-op without a DB. */
 export function startReminders(): void {
   if (timer || !dbAvailable()) return;
-  const tick = () => void runReminders().catch((e) => console.error("[reminders] pass failed:", e));
+  const tick = () => {
+    void runReminders().catch((e) => console.error("[reminders] pass failed:", e));
+    // Monday-morning summary for the owner (sent once per week).
+    void maybeSendWeeklyDigest(new Date(), agencyHour()).catch((e) =>
+      console.error("[digest] weekly summary failed:", e),
+    );
+  };
   timer = setInterval(tick, TICK_MS);
   timer.unref?.();
   setTimeout(tick, 30_000).unref?.();

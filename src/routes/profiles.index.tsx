@@ -31,6 +31,10 @@ import { removeSearch, saveSearch, useSavedSearches, type SavedSearch } from "@/
 import { localeFromSearch, seo } from "@/lib/site";
 import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 import { SEO_COPY } from "@/lib/locales/seo";
+import { useQuery } from "@tanstack/react-query";
+import { busyProfilesOn } from "@/lib/calendar.server";
+import { addDays, CALENDAR_HORIZON_DAYS, formatDay, todayKey } from "@/lib/calendar";
+import { getInitData } from "@/lib/telegram";
 
 // The mobile filter sheet (vaul + Radix) is fetched on demand, not with the page.
 const loadFilterSheet = () => import("@/components/site/FilterSheet");
@@ -79,6 +83,8 @@ function ProfilesPage() {
   const [language, setLanguage] = useState("all");
   const [availability, setAvailability] = useState("all");
   const [travel, setTravel] = useState(false);
+  // "Free on a date": hides profiles already booked that day (from their calendars).
+  const [freeOn, setFreeOn] = useState("");
   const [favOnly, setFavOnly] = useState(false);
   const [sortMode, setSortMode] = useState<"catalog" | "recommended">("catalog");
   const favorites = useFavorites();
@@ -134,6 +140,13 @@ function ProfilesPage() {
   };
 
   const { profiles: all, isLoading, isError, refetch } = useCatalog();
+  const today = useMemo(() => todayKey(), []);
+  const { data: busyOnDay } = useQuery({
+    queryKey: ["busy-on-day", freeOn],
+    queryFn: () => busyProfilesOn({ data: { day: freeOn, initData: getInitData() } }),
+    enabled: freeOn !== "",
+    staleTime: 60_000,
+  });
   const member = useMemberProfile();
   const signedMember = member.data?.signedIn ? member.data : undefined;
   const favoriteProfiles = useMemo(
@@ -158,7 +171,11 @@ function ProfilesPage() {
   );
   const canRecommend = hasRecommendationSignals(recommendationContext);
   const ranked = useMemo(() => {
-    const list = filterProfiles(all, { search, city, language, availability, travel });
+    let list = filterProfiles(all, { search, city, language, availability, travel });
+    if (freeOn) {
+      const busy = new Set(busyOnDay ?? []);
+      list = list.filter((p) => p.availability !== "unavailable" && !busy.has(p.id));
+    }
     const visible = favOnly ? list.filter((p) => favorites.ids.includes(p.id)) : list;
     if (!canRecommend || sortMode !== "recommended")
       return visible.map((profile) => ({ profile, explanation: undefined }));
@@ -170,6 +187,8 @@ function ProfilesPage() {
     language,
     availability,
     travel,
+    freeOn,
+    busyOnDay,
     favOnly,
     favorites.ids,
     canRecommend,
@@ -190,6 +209,7 @@ function ProfilesPage() {
     setLanguage("all");
     setAvailability("all");
     setTravel(false);
+    setFreeOn("");
     setFavOnly(false);
   };
 
@@ -226,6 +246,12 @@ function ProfilesPage() {
     });
   if (travel)
     chips.push({ key: "travel", label: t("common.travels"), clear: () => setTravel(false) });
+  if (freeOn)
+    chips.push({
+      key: "date",
+      label: `${t("catalog.freeOn")} ${formatDay(freeOn, locale)}`,
+      clear: () => setFreeOn(""),
+    });
 
   if (favOnly) chips.push({ key: "fav", label: t("fav.filter"), clear: () => setFavOnly(false) });
 
@@ -304,6 +330,7 @@ function ProfilesPage() {
               >
                 {t("common.travels")}
               </button>
+              <DateFilter value={freeOn} onChange={setFreeOn} min={today} />
             </div>
 
             <span
@@ -630,6 +657,7 @@ function ProfilesPage() {
               onChange={setAvailability}
               options={availabilityOptions}
             />
+            <DateFilter value={freeOn} onChange={setFreeOn} min={today} wide />
             <label className="flex items-center justify-between gap-3 min-h-12 py-2 border-t border-line cursor-pointer">
               <span className="text-[0.9375rem] text-ink">{t("common.travels")}</span>
               <input
@@ -694,6 +722,52 @@ function ChipGroup({
         ))}
       </div>
     </fieldset>
+  );
+}
+
+/** "Free on a date" picker: native date input, within the calendar horizon. */
+function DateFilter({
+  value,
+  onChange,
+  min,
+  wide = false,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  min: string;
+  wide?: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <label
+      className={
+        wide
+          ? "flex items-center justify-between gap-3 min-h-12 py-2 border-t border-line"
+          : "flex items-center gap-2 min-h-11"
+      }
+    >
+      <span
+        className={
+          wide ? "text-[0.9375rem] text-ink" : "hidden lg:inline text-[0.875rem] text-ink-muted"
+        }
+      >
+        {t("catalog.freeOn")}
+      </span>
+      <input
+        type="date"
+        aria-label={t("catalog.freeOn")}
+        value={value}
+        min={min}
+        max={addDays(min, CALENDAR_HORIZON_DAYS - 1)}
+        onChange={(e) => {
+          haptic.select();
+          onChange(e.target.value);
+        }}
+        className={`bg-transparent min-h-11 text-[0.875rem] tabular-nums cursor-pointer ${
+          value ? "text-ink" : "text-ink-muted"
+        }`}
+      />
+    </label>
   );
 }
 

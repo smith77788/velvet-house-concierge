@@ -105,6 +105,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "catalog.filter.city": "كل المدن",
   "catalog.filter.lang": "أي لغة",
   "catalog.filter.avail": "أي حالة",
+  "catalog.freeOn": "متاحة في",
   "catalog.filters": "الفلاتر",
   "catalog.sort.label": "الترتيب",
   "catalog.sort.recommended": "مقترح لك",
