@@ -57,6 +57,8 @@ type Draft = {
   busy: boolean;
   /** Set immediately after INSERT so a retry updates instead of duplicating. */
   persistedId?: string;
+  /** Publication requires an explicit second tap after the operator reviews the preview. */
+  publishArmed: boolean;
   /** Opened from the admin menu to edit a catalogue profile (not a forward). */
   fromCatalog: boolean;
   createdAt: number;
@@ -202,6 +204,12 @@ function previewText(d: Draft, limit: number): string {
   ];
   if (d.skippedMedia) media.push(`видео и файлы пропущены: ${d.skippedMedia}`);
   if (d.private) media.push("🔒 закрытый каталог");
+  if (d.source) {
+    const sourceLabel = d.source.title ? `«${esc(d.source.title)}»` : `чат ${d.source.chatId}`;
+    media.push(`Источник: ${sourceLabel} · сообщение #${d.source.messageId}`);
+  } else if (!d.fromCatalog) {
+    media.push("Источник: сообщение не переслано из канала");
+  }
   const audit = [
     d.audit.recognized.length ? `✅ Распознано: ${d.audit.recognized.join(", ")}` : null,
     d.audit.missing.length ? `⛔ Не хватает: ${d.audit.missing.join(", ")}` : null,
@@ -225,8 +233,14 @@ function previewText(d: Draft, limit: number): string {
 function mainKeyboard(d: Draft): InlineKeyboard {
   const kb = new InlineKeyboard()
     .text(
-      d.fromCatalog ? "✅ Сохранить" : d.existing ? "✅ Обновить" : "✅ Опубликовать",
-      `pf:${d.id}:pub`,
+      d.publishArmed
+        ? "🚀 Подтвердить публикацию"
+        : d.fromCatalog
+          ? "✅ Сохранить"
+          : d.existing
+            ? "✅ Обновить"
+            : "✅ Опубликовать",
+      d.publishArmed ? `pf:${d.id}:confirm` : `pf:${d.id}:pub`,
     )
     .text("📝 В черновики", `pf:${d.id}:draft`)
     .row()
@@ -470,6 +484,7 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
     source,
     existing,
     private: closed,
+    publishArmed: false,
     preview: null,
     busy: false,
     fromCatalog: false,
@@ -694,6 +709,7 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
     source: null,
     existing: { id: p.id, name: p.name },
     private: p.private,
+    publishArmed: false,
     preview: null,
     busy: false,
     fromCatalog: true,
@@ -794,7 +810,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       return;
     }
 
-    if (action === "pub" || action === "draft") {
+    if (action === "pub" || action === "confirm" || action === "draft") {
       if (d.check.errors.length) {
         await ctx.answerCallbackQuery({
           text: `Сначала исправьте: ${d.check.errors.join("; ")}`.slice(0, 200),
@@ -809,10 +825,16 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
         });
         return;
       }
+      if (action === "pub") {
+        d.publishArmed = true;
+        await ctx.answerCallbackQuery({ text: "Проверьте карточку и подтвердите публикацию" });
+        await refreshPreview(ctx, d, mainKeyboard(d));
+        return;
+      }
       d.busy = true;
       await ctx.answerCallbackQuery({ text: "Сохраняю…" });
       try {
-        await publish(ctx, d, action === "pub" ? "published" : "draft", opts);
+        await publish(ctx, d, action === "confirm" ? "published" : "draft", opts);
         drafts.delete(d.id);
         for (const [admin, p] of awaiting) if (p.draftId === d.id) awaiting.delete(admin);
       } catch (e) {
