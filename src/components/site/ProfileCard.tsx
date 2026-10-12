@@ -222,6 +222,7 @@ export function ProfileCard({
               />
             )}
             {profile.name}
+            <span className="sr-only">, </span>
             <span className="ms-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em] [unicode-bidi:isolate]">
               {profile.age}
             </span>

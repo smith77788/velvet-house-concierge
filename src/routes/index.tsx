@@ -76,6 +76,7 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
         <div className="mini-profile-copy">
           <div className="mini-profile-name-row">
             <strong>{profile.name}</strong>
+            <span className="sr-only">, </span>
             <span>{profile.age}</span>
           </div>
           <span className="mini-profile-meta">
