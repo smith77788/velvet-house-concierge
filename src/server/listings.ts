@@ -28,7 +28,7 @@ export type Moderation =
   | "rejected"
   | "withdrawn"; // the model or the owner took it down
 
-export type ListingProductId = "place30" | "top7" | "top30";
+export type ListingProductId = "place30" | "vip30" | "top7" | "top30";
 
 export type ListingProduct = {
   id: ListingProductId;
@@ -36,6 +36,8 @@ export type ListingProduct = {
   days: number;
   defaultStars: number;
   title: string;
+  /** Placement in the closed (paid) catalogue instead of the open one. */
+  private?: boolean;
 };
 
 export const LISTING_PRODUCTS: readonly ListingProduct[] = [
@@ -45,6 +47,14 @@ export const LISTING_PRODUCTS: readonly ListingProduct[] = [
     days: 30,
     defaultStars: 1000,
     title: "Размещение анкеты · 30 дней",
+  },
+  {
+    id: "vip30",
+    kind: "place",
+    days: 30,
+    defaultStars: 2500,
+    title: "Закрытый каталог · 30 дней",
+    private: true,
   },
   { id: "top7", kind: "top", days: 7, defaultStars: 500, title: "Место в топе · 7 дней" },
   { id: "top30", kind: "top", days: 30, defaultStars: 1500, title: "Место в топе · 30 дней" },
@@ -197,6 +207,8 @@ export type ListingRow = {
   top_until: Date | null;
   moderation_note: string | null;
   chat_enabled: boolean;
+  /** In the closed (paid) catalogue. */
+  private: boolean;
 };
 
 let _schema: Promise<void> | null = null;
@@ -301,6 +313,7 @@ const LISTING_COLS = [
   "top_until",
   "moderation_note",
   "chat_enabled",
+  "private",
 ];
 
 // BIGINT comes back from postgres.js as a string: compare ids as numbers.
@@ -401,6 +414,7 @@ export type ListingPatch = Partial<{
   status: "draft" | "published";
   owner_tg_id: number | null;
   owner_kind: PartnerKind | null;
+  private: boolean;
 }>;
 
 export async function patchListing(id: string, patch: ListingPatch): Promise<void> {
@@ -453,7 +467,10 @@ export async function recordListingPayment(p: {
     if (product.kind === "place") {
       const until = extendUntil(cur.listed_until ? new Date(cur.listed_until) : null, product.days);
       const applied = await tx`
-        UPDATE profiles SET listed_until = ${until}, status = 'published', updated_at = now()
+        UPDATE profiles SET listed_until = ${until}, status = 'published',
+          -- A closed-catalogue placement moves the profile there; an open one
+          -- never pulls a closed profile back into the public catalogue.
+          private = private OR ${!!product.private}, updated_at = now()
         WHERE id = ${profileId} AND moderation = 'approved'
           AND moderation_note IS DISTINCT FROM 'reported'
         RETURNING id`;

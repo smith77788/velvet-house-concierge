@@ -989,7 +989,7 @@ function listingLine(l: ListingRow): string {
   const parts = [
     `${live ? "🟢" : "⚪️"} <b>${esc(l.name)}</b>, ${l.age} · ${esc(cityRu(l.city_slug))}`,
     live
-      ? `В каталоге до ${fmt(l.listed_until)}`
+      ? `${l.private ? "🔒 В закрытом каталоге" : "В каталоге"} до ${fmt(l.listed_until)}`
       : `Статус: ${MODERATION_LABEL[l.moderation ?? ""] ?? "скрыта"}`,
   ];
   if (l.top_until && new Date(l.top_until) > new Date())
@@ -1297,28 +1297,30 @@ export function registerListings(bot: Bot, opts: Options): void {
   );
 
   // No Stars at hand: the partner asks a manager to arrange payment.
-  bot.callbackQuery(/^ls:mgr:(place|top):([0-9a-f-]{36})$/, async (ctx) => {
+  bot.callbackQuery(/^ls:mgr:(place|vip|top):([0-9a-f-]{36})$/, async (ctx) => {
     const [, kind, id] = ctx.match as RegExpMatchArray;
     const l = await getListing(id);
     if (!l || l.owner_tg_id !== ctx.from.id || l.moderation !== "approved") {
       return ctx.answerCallbackQuery({ text: "Анкета сейчас недоступна для оплаты." });
     }
     const who = ctx.from.username ? "@" + esc(ctx.from.username) : esc(ctx.from.first_name);
-    const days = kind === "place" ? 30 : 7;
-    const kb = new InlineKeyboard()
-      .text(
-        `✅ Оплата получена: ${kind === "place" ? "размещение" : "топ"} ${days} дн.`,
-        `ls:grant:${kind}:${days}:${id}`,
-      )
-      .row()
-      .text(`✅ ${kind === "place" ? "Размещение" : "Топ"} 30 дн.`, `ls:grant:${kind}:30:${id}`);
+    const days = kind === "top" ? 7 : 30;
+    const what = { place: "размещение", vip: "закрытый каталог", top: "топ" }[kind]!;
+    const kb = new InlineKeyboard().text(
+      `✅ Оплата получена: ${what} ${days} дн.`,
+      `ls:grant:${kind}:${days}:${id}`,
+    );
+    if (kind === "top") kb.row().text("✅ Топ 30 дн.", `ls:grant:top:30:${id}`);
+    // Open placement requested: the manager can still agree the closed one.
+    if (kind === "place" && !l.private)
+      kb.row().text("🔒 Закрытый каталог 30 дн.", `ls:grant:vip:30:${id}`);
     if (ctx.from.username) kb.row().url("✉️ Написать автору", `https://t.me/${ctx.from.username}`);
     await notifyAdminsText(
       ctx,
       [
         "💬 <b>Оплата размещения через менеджера</b>",
         `Анкета: ${esc(l.name)}, ${l.age} · ${esc(cityRu(l.city_slug))}`,
-        `Что: ${kind === "place" ? "размещение в каталоге" : "место в топе"}`,
+        `Что: ${{ place: "размещение в каталоге", vip: "размещение в закрытом каталоге", top: "место в топе" }[kind]}`,
         `Автор: ${who} (<code>${ctx.from.id}</code>)`,
         "",
         "Свяжитесь с автором, примите оплату и нажмите кнопку: анкета включится сразу.",
@@ -1331,10 +1333,10 @@ export function registerListings(bot: Bot, opts: Options): void {
     });
   });
 
-  bot.callbackQuery(/^ls:grant:(place|top):(\d{1,3}):([0-9a-f-]{36})$/, async (ctx) => {
+  bot.callbackQuery(/^ls:grant:(place|vip|top):(\d{1,3}):([0-9a-f-]{36})$/, async (ctx) => {
     if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, kind, rawDays, id] = ctx.match as RegExpMatchArray;
-    const res = await grantListing(id, kind as "place" | "top", Number(rawDays));
+    const res = await grantListing(id, kind as "place" | "vip" | "top", Number(rawDays));
     await ctx.answerCallbackQuery({ text: res.message });
     if (res.ok) await markCard(ctx, res.message);
   });
@@ -1603,10 +1605,13 @@ export function registerListings(bot: Bot, opts: Options): void {
         return;
       }
       // Posted to the info channel once, the first time it goes live.
-      if (isPlace) void announceProfile(payload.profileId);
+      // A closed-catalogue profile is never in the public channel: an earlier
+      // post is taken down when it moves there.
+      if (isPlace && l?.private) void retractOrAlert(payload.profileId, "closed");
+      else if (isPlace) void announceProfile(payload.profileId);
       await ctx.reply(
         isPlace
-          ? `✦ <b>Оплачено.</b> Анкета ${esc(l?.name ?? "")} в каталоге до <b>${fmt(until)}</b>.`
+          ? `✦ <b>Оплачено.</b> Анкета ${esc(l?.name ?? "")} ${l?.private ? "в закрытом каталоге" : "в каталоге"} до <b>${fmt(until)}</b>.`
           : `✦ <b>Оплачено.</b> Анкета ${esc(l?.name ?? "")} в топе до <b>${fmt(until)}</b>.`,
         {
           parse_mode: "HTML",

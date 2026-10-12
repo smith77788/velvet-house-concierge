@@ -4,7 +4,14 @@ import { getBotStatus } from "@/bot/status";
 
 export type PlacementOffer = {
   bot: string | null;
-  products: { id: string; kind: "place" | "top"; days: number; stars: number }[];
+  products: {
+    id: string;
+    kind: "place" | "top";
+    days: number;
+    stars: number;
+    /** Placement in the closed (paid) catalogue. */
+    private: boolean;
+  }[];
 };
 
 /** Public: current placement prices for the partners page. */
@@ -18,6 +25,7 @@ export const fetchPlacementOffer = createServerFn({ method: "GET" }).handler(
         kind: p.kind,
         days: p.days,
         stars: prices[p.id],
+        private: !!p.private,
       })),
     };
   },

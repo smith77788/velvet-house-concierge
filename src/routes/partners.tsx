@@ -77,9 +77,10 @@ const COPY = {
     ],
     pricesTitle: "Стоимость",
     place: (d: number) => `Размещение на ${d} дней`,
+    vip: (d: number) => `🔒 Закрытый каталог на ${d} дней`,
     top: (d: number) => `Место в топе на ${d} дней`,
     topNote:
-      "Топ можно купить для опубликованной анкеты. Оплаченные дни добавляются к текущему сроку.",
+      "Топ можно купить для опубликованной анкеты. Оплаченные дни добавляются к текущему сроку. Закрытый каталог — для тех, кто не хочет светиться в открытом: анкету видят только клиенты с платным доступом, её нет на сайте, в поиске и в канале.",
     rulesTitle: "Правила",
     rules: [
       "Только совершеннолетние (18+), возраст подтверждается документом.",
@@ -138,9 +139,10 @@ const COPY = {
     ],
     pricesTitle: "Pricing",
     place: (d: number) => `Placement for ${d} days`,
+    vip: (d: number) => `🔒 Private catalogue for ${d} days`,
     top: (d: number) => `Top spot for ${d} days`,
     topNote:
-      "A top spot is available for a published profile. Paid days add up to the current period.",
+      "A top spot is available for a published profile. Paid days add up to the current period. The private catalogue is for those who prefer not to appear in the open one: only clients with paid access see the profile, and it is not on the website, in search or in the channel.",
     rulesTitle: "Rules",
     rules: [
       "Adults only (18+), age is confirmed with an ID.",
@@ -196,6 +198,7 @@ const COPY = {
     ],
     pricesTitle: "الأسعار",
     place: (d: number) => `النشر لمدة ${d} يومًا`,
+    vip: (d: number) => `🔒 الكتالوج الخاص لمدة ${d} يومًا`,
     top: (d: number) => `الصدارة لمدة ${d} يومًا`,
     topNote: "تتوفر الصدارة للملفات المنشورة. تُضاف الأيام المدفوعة إلى المدة الحالية.",
     rulesTitle: "القواعد",
@@ -287,14 +290,14 @@ function PartnersPage() {
 
       <section className="container-page mt-20 md:mt-28">
         <SectionTitle index="03" title={c.pricesTitle} />
-        <ul className="mt-10 grid sm:grid-cols-3 gap-4">
+        <ul className="mt-10 grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {(data?.products ?? []).map((p) => (
             <li
               key={p.id}
               className={`rounded-2xl border p-6 ${p.kind === "top" ? "border-brand/60" : "border-line-strong"}`}
             >
               <p className="text-[0.9375rem] text-ink-2">
-                {p.kind === "place" ? c.place(p.days) : c.top(p.days)}
+                {p.private ? c.vip(p.days) : p.kind === "place" ? c.place(p.days) : c.top(p.days)}
               </p>
               <p className="mt-3 serif text-[2.25rem] leading-none text-ink">
                 {p.stars} <span aria-hidden="true">⭐</span>

@@ -415,6 +415,44 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     );
   });
 
+  it("closed-catalogue placement moves the profile there and renews only there", async () => {
+    const { getProduct, getListing, patchListing, recordListingPayment } =
+      await import("@/server/listings");
+    const { buyKeyboard } = await import("@/server/listing-actions");
+    const open = (await buyKeyboard(profileId, "place")).inline_keyboard.flat();
+    expect(open.map((b) => b.callback_data)).toContain(`ls:buy:vip30:${profileId}`);
+    expect(open.map((b) => b.callback_data)).toContain(`ls:buy:place30:${profileId}`);
+
+    const res = await recordListingPayment({
+      payload: { product: getProduct("vip30")!, profileId, userId: AGENCY, stars: 2500 },
+      username: "u2000",
+      stars: 2500,
+      chargeId: "vip-1",
+    });
+    expect(res.listedUntil).not.toBeNull();
+    expect((await getListing(profileId))?.private).toBe(true);
+
+    // An open placement bought later never pulls it back into the public catalogue.
+    await recordListingPayment({
+      payload: { product: getProduct("place30")!, profileId, userId: AGENCY, stars: 1000 },
+      username: "u2000",
+      stars: 1000,
+      chargeId: "vip-2",
+    });
+    expect((await getListing(profileId))?.private).toBe(true);
+    const renew = (await buyKeyboard(profileId, "place")).inline_keyboard.flat();
+    expect(renew.map((b) => b.callback_data)).not.toContain(`ls:buy:place30:${profileId}`);
+    expect(renew.map((b) => b.callback_data)).toContain(`ls:mgr:vip:${profileId}`);
+
+    // Manager path: a closed placement agreed by hand.
+    await patchListing(profileId, { private: false });
+    await press(AGENCY, `ls:mgr:place:${profileId}`);
+    expect(buttons(ADMIN)).toContain(`ls:grant:vip:30:${profileId}`);
+    await press(ADMIN, `ls:grant:vip:30:${profileId}`);
+    expect((await getListing(profileId))?.private).toBe(true);
+    await patchListing(profileId, { private: false });
+  });
+
   it("owners are reminded once before placement and top end", async () => {
     const { sql } = await import("@/server/db");
     const { listingsToRemind } = await import("@/server/listings");
