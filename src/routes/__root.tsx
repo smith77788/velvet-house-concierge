@@ -14,6 +14,7 @@ import { LazyMotion, MotionConfig } from "framer-motion";
 import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
+import { PrivacyShield } from "@/components/site/PrivacyShield";
 import { ArrowRight } from "lucide-react";
 import { useActiveLocale, useTranslate } from "@/lib/i18n";
 import { loadLocale } from "@/lib/locales/load";
@@ -307,6 +308,7 @@ function RootComponent() {
             </main>
             <TabBar />
             <AgeGate />
+            <PrivacyShield />
             <Suspense fallback={null}>
               <Toaster position="top-center" />
             </Suspense>

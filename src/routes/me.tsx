@@ -13,6 +13,7 @@ import {
   type MeState,
 } from "@/lib/me.server";
 import { MyTrustClaims } from "@/components/site/MyTrustClaims";
+import { ShieldSettings } from "@/components/site/PrivacyShield";
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
@@ -308,6 +309,7 @@ function MePage() {
         <SignIn state={me.data} T={T} onDone={() => void me.refetch()} />
       )}
       {me.data?.signedIn && <Profile data={me.data} T={T} />}
+      <ShieldSettings />
     </section>
   );
 }
