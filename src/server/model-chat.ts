@@ -613,6 +613,15 @@ export async function markChatRead(chatId: string, side: "client" | "model"): Pr
     await sql()`UPDATE model_chats SET model_read_id = GREATEST(model_read_id, ${last}) WHERE id = ${chatId}`;
 }
 
+/** The newest message this side has seen in the app (0 if never opened there). */
+export async function chatReadId(chatId: string, side: "client" | "model"): Promise<number> {
+  await ensureModelChatSchema();
+  const [r] = await sql()<{ id: string }[]>`
+    SELECT ${side === "client" ? sql()`client_read_id` : sql()`model_read_id`} AS id
+    FROM model_chats WHERE id = ${chatId}`;
+  return Number(r?.id ?? 0);
+}
+
 /** Messages newer than `afterId` (the app polls with the last id it has). */
 export async function chatMessagesAfter(chatId: string, afterId: number): Promise<ChatMessage[]> {
   await ensureModelChatSchema();
