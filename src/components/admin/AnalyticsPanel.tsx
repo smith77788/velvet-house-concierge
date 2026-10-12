@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { adminAnalytics } from "@/lib/analytics.server";
+import { adminGiftStats } from "@/lib/gifts.server";
+import type { GiftStats } from "@/server/gifts";
 import type { Analytics, DayRow } from "@/server/analytics";
 import { haptic } from "@/lib/telegram";
 
@@ -26,6 +28,11 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin-analytics", days],
     queryFn: () => adminAnalytics({ data: { initData: initData(), days } }),
+    staleTime: 60_000,
+  });
+  const { data: gifts } = useQuery({
+    queryKey: ["admin-gift-stats", days],
+    queryFn: () => adminGiftStats({ data: { initData: initData(), days } }),
     staleTime: 60_000,
   });
 
@@ -55,13 +62,13 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
       ) : isLoading || !data ? (
         <p className="text-[13px] text-ivory/50">Загрузка…</p>
       ) : (
-        <Report a={data} />
+        <Report a={data} gifts={gifts} />
       )}
     </div>
   );
 }
 
-function Report({ a }: { a: Analytics }) {
+function Report({ a, gifts }: { a: Analytics; gifts?: GiftStats }) {
   const t = a.totals;
   const tiles = [
     { label: "Посетителей", value: nf.format(t.visits) },
@@ -226,6 +233,33 @@ function Report({ a }: { a: Analytics }) {
         )}
         <p className="mt-3 text-[11px] text-ivory/60">
           Stars считаются за выбранный период, активные доступы и очередь — на текущий момент.
+        </p>
+      </Section>
+
+      <Section title="Подарки и гостевые пропуска">
+        {!gifts?.available ? (
+          <Empty />
+        ) : (
+          <dl className="grid grid-cols-2 gap-y-2 text-[12.5px]">
+            <dt className="text-ivory/60">Куплено подарков</dt>
+            <dd className="text-end tabular-nums text-ivory">{gifts.sold}</dd>
+            <dt className="text-ivory/60">Stars с подарков</dt>
+            <dd className="text-end tabular-nums text-gold">{nf.format(gifts.stars)}</dd>
+            <dt className="text-ivory/60">Подарков открыто</dt>
+            <dd className="text-end tabular-nums text-ivory">{gifts.giftsRedeemed}</dd>
+            <dt className="text-ivory/60">Пропусков выдано</dt>
+            <dd className="text-end tabular-nums text-ivory">{gifts.passesIssued}</dd>
+            <dt className="text-ivory/60">Пропусков активировано</dt>
+            <dd className="text-end tabular-nums text-ivory">{gifts.passesRedeemed}</dd>
+            <dt className="text-ivory/60">Из них потом оплатили</dt>
+            <dd className="text-end tabular-nums text-gold">
+              {gifts.passesConverted}
+              {gifts.passesRedeemed > 0 && ` (${pct(gifts.passesConverted, gifts.passesRedeemed)})`}
+            </dd>
+          </dl>
+        )}
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Новые гости, пришедшие по анонимным подаркам и пропускам от уже платящих гостей.
         </p>
       </Section>
 

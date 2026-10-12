@@ -102,6 +102,7 @@ async function clubKeyboard(webAppUrl: string): Promise<InlineKeyboard> {
   }
   kb.text("🏙 Выбрать один город", "club:cities").row();
   kb.text("🔑 Получить доступ через менеджера", "club:ask:all").row();
+  kb.text("🎁 Подарить доступ другу, анонимно", "gift:home").row();
   if (webAppUrl) kb.webApp("Открыть закрытый каталог", `${webAppUrl}/premium`);
   return kb;
 }

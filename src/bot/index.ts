@@ -5,6 +5,7 @@ import { registerClub, registerClubReceipts, sendClubOffer } from "./club";
 import { registerReviews } from "./reviews";
 import { registerLoyalty, sendBonus } from "./loyalty";
 import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
+import { registerGifts } from "./gifts";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
@@ -338,6 +339,9 @@ export function startBot(): void {
   // Receipts for closed-catalogue RUB/crypto orders: only guests with an unpaid
   // order are intercepted, before any upload or chat handler sees the file.
   registerClubReceipts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+  // Anonymous gifts and guest passes: their deep link (?start=g_<code>) and
+  // invoices are handled here; club and listing payments pass through.
+  registerGifts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
 
   bot.command("start", async (ctx) => {
