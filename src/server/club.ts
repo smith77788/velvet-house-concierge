@@ -613,27 +613,121 @@ export function orderCode(orderId: string): string {
   return "RP-" + orderId.replace(/-/g, "").slice(0, 6).toUpperCase();
 }
 
-/** What the guest is sent after an order is created: amount, details, code, receipt hint. */
-export function manualOrderClientText(order: ClubManualOrder, esc: (s: string) => string): string {
+/** A pending order of this guest by id (from the app's "send the receipt" link). */
+export async function getGuestManualOrder(
+  orderId: string,
+  userId: number,
+): Promise<ClubManualOrder | null> {
+  await ensureClubSchema();
+  const [row] = await sql()<ManualOrderRow[]>`
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
+    FROM club_manual_orders
+    WHERE id = ${orderId} AND tg_user_id = ${userId}
+    LIMIT 1`;
+  return row ? mapManualOrder(row) : null;
+}
+
+type OrderLocale = "ru" | "en" | "ar";
+
+const ORDER_TEXT = {
+  ru: {
+    title: "💳 Оплата доступа в закрытый каталог",
+    access: "Доступ",
+    method: "Способ",
+    amount: "Сумма",
+    order: "Заявка",
+    bank: "Реквизиты",
+    wallet: "Адрес кошелька",
+    rubCode: (c: string) => `В комментарии к переводу укажите код <code>${c}</code>.`,
+    cryptoCode: (c: string) =>
+      `Код заявки: <code>${c}</code>. Переводите точную сумму в указанной сети.`,
+    rubProof: "После оплаты пришлите сюда <b>фото или PDF квитанции</b> одним сообщением. ",
+    cryptoProof: "После оплаты пришлите сюда <b>хеш транзакции</b> или скриншот перевода. ",
+    check: "Менеджер проверит поступление и откроет доступ.",
+    note: "Оплата открывает только просмотр анкет закрытого каталога (18+), не встречи и не услуги.",
+    all: "все города",
+    plans: { month: "30 дней", year: "12 месяцев" },
+    rub: "Рубли",
+    crypto: "Криптовалюта",
+  },
+  en: {
+    title: "💳 Payment for the private catalogue",
+    access: "Access",
+    method: "Method",
+    amount: "Amount",
+    order: "Order",
+    bank: "Payment details",
+    wallet: "Wallet address",
+    rubCode: (c: string) => `Put the code <code>${c}</code> in the transfer comment.`,
+    cryptoCode: (c: string) =>
+      `Order code: <code>${c}</code>. Send the exact amount on the network shown.`,
+    rubProof: "After paying, send a <b>photo or PDF of the receipt</b> here in one message. ",
+    cryptoProof:
+      "After paying, send the <b>transaction hash</b> or a screenshot of the transfer here. ",
+    check: "A manager will check the payment and open access.",
+    note: "Payment opens viewing of private catalogue profiles only (18+), not meetings or services.",
+    all: "all cities",
+    plans: { month: "30 days", year: "12 months" },
+    rub: "Roubles",
+    crypto: "Cryptocurrency",
+  },
+  ar: {
+    title: "💳 الدفع مقابل الوصول إلى الكتالوج الخاص",
+    access: "الوصول",
+    method: "طريقة الدفع",
+    amount: "المبلغ",
+    order: "الطلب",
+    bank: "بيانات التحويل",
+    wallet: "عنوان المحفظة",
+    rubCode: (c: string) => `اكتب الرمز <code>${c}</code> في تعليق التحويل.`,
+    cryptoCode: (c: string) =>
+      `رمز الطلب: <code>${c}</code>. حوّل المبلغ بالضبط على الشبكة المحددة.`,
+    rubProof: "بعد الدفع أرسل هنا <b>صورة أو ملف PDF للإيصال</b> في رسالة واحدة. ",
+    cryptoProof: "بعد الدفع أرسل هنا <b>رمز المعاملة (hash)</b> أو لقطة شاشة للتحويل. ",
+    check: "سيتحقق المدير من وصول الدفعة ويفتح الوصول.",
+    note: "الدفع يفتح مشاهدة ملفات الكتالوج الخاص فقط (18+)، وليس لقاءات أو خدمات.",
+    all: "جميع المدن",
+    plans: { month: "30 يومًا", year: "12 شهرًا" },
+    rub: "روبل",
+    crypto: "عملة مشفرة",
+  },
+} as const;
+
+/**
+ * What the guest is sent for an order: access, amount, payment details, code
+ * and receipt hint. The guest is the payer, so the details are shown in full,
+ * exactly as the app shows them.
+ */
+export function manualOrderClientText(
+  order: ClubManualOrder,
+  esc: (s: string) => string,
+  locale: OrderLocale = "ru",
+): string {
+  const t = ORDER_TEXT[locale] ?? ORDER_TEXT.ru;
+  const scope =
+    order.scope === ALL_CITIES ? t.all : (getCity(order.scope)?.[locale] ?? order.scope);
+  const method =
+    order.method === "rub"
+      ? t.rub
+      : order.method === "crypto"
+        ? t.crypto
+        : MANUAL_METHOD_LABEL[order.method];
+  const code = orderCode(order.id);
   return [
-    "<b>💳 Оплата доступа в закрытый каталог</b>",
+    `<b>${t.title}</b>`,
     "",
-    `Доступ: <b>${esc(scopeLabel(order.scope))} · ${esc(order.plan.label)}</b>`,
-    `Способ: <b>${esc(MANUAL_METHOD_LABEL[order.method])}</b>`,
-    `Сумма: <b>${esc(order.amount)}</b>`,
+    `${t.access}: <b>${esc(scope)} · ${esc(t.plans[order.plan.id] ?? order.plan.label)}</b>`,
+    `${t.method}: <b>${esc(method)}</b>`,
+    `${t.amount}: <b>${esc(order.amount)}</b>`,
+    `${t.order}: <code>${esc(order.id)}</code>`,
     "",
-    `<b>${order.method === "rub" ? "Реквизиты" : "Адрес кошелька"}</b>`,
+    `<b>${order.method === "rub" ? t.bank : t.wallet}</b>`,
     esc(order.details),
     "",
-    order.method === "rub"
-      ? `В комментарии к переводу укажите код <code>${orderCode(order.id)}</code>.`
-      : `Код заявки: <code>${orderCode(order.id)}</code>. Переводите точную сумму в указанной сети.`,
-    (order.method === "rub"
-      ? "После оплаты пришлите сюда <b>фото или PDF квитанции</b> одним сообщением. "
-      : "После оплаты пришлите сюда <b>хеш транзакции</b> или скриншот перевода. ") +
-      "Менеджер проверит поступление и откроет доступ.",
+    order.method === "rub" ? t.rubCode(code) : t.cryptoCode(code),
+    (order.method === "rub" ? t.rubProof : t.cryptoProof) + t.check,
     "",
-    "Оплата открывает только просмотр анкет закрытого каталога (18+), не встречи и не услуги.",
+    t.note,
   ].join("\n");
 }
 

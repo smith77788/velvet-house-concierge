@@ -1,6 +1,6 @@
 import { InlineKeyboard, type Api, type Bot, type Context } from "grammy";
 import { dbAvailable } from "@/server/db";
-import { escapeHtml as esc, notifyAdmins } from "@/server/inquiry";
+import { escapeHtml as esc, guestLocale, notifyAdmins } from "@/server/inquiry";
 import {
   ALL_CITIES,
   CLUB_DESCRIPTION,
@@ -37,6 +37,7 @@ import {
   manualOrderClientText,
   orderCode,
   pendingOrderFor,
+  getGuestManualOrder,
   MANUAL_PAYMENT_METHODS,
   MANUAL_METHOD_LABEL,
   type ClubManualOrder,
@@ -375,6 +376,57 @@ async function billKeyboard(
     ).row();
   }
   return kb.text("« Способ оплаты", `club:bill:${userId}:${scope}`);
+}
+
+const MANUAL_START_FALLBACK = {
+  ru: (id: string) =>
+    [
+      "💳 <b>Заявка на ручную оплату</b>",
+      `Код заявки: <code>${esc(id)}</code>`,
+      "",
+      "Отправьте сюда чек, скриншот перевода или хеш транзакции одним сообщением. Менеджер проверит перевод и включит доступ.",
+      "Если заявка уже оплачена, отменена или вы её ещё не создали, откройте закрытый каталог в приложении.",
+    ].join("\n"),
+  en: (id: string) =>
+    [
+      "💳 <b>Manual payment request</b>",
+      `Request code: <code>${esc(id)}</code>`,
+      "",
+      "Send the receipt, transfer screenshot, or transaction hash here in one message. A manager will verify it and enable access.",
+      "If the request is already paid, cancelled or not created yet, open the private catalogue in the app.",
+    ].join("\n"),
+  ar: (id: string) =>
+    [
+      "💳 <b>طلب دفع يدوي</b>",
+      `رمز الطلب: <code>${esc(id)}</code>`,
+      "",
+      "أرسل هنا الإيصال أو لقطة شاشة للتحويل أو رمز المعاملة في رسالة واحدة. سيتحقق المدير من التحويل ويفعّل الوصول.",
+      "إذا كان الطلب مدفوعًا أو ملغى أو لم يُنشأ بعد، افتح الكتالوج الخاص في التطبيق.",
+    ].join("\n"),
+};
+
+/**
+ * The bot's answer to the app's "send the receipt" link (?start=manual_<id>):
+ * the guest's own pending order again with its amount and payment details, so
+ * a guest who left the app still has everything to pay; a short hint otherwise.
+ */
+export async function manualOrderStartText(
+  orderId: string,
+  userId: number | undefined,
+  languageCode?: string | null,
+): Promise<string> {
+  const locale = guestLocale(languageCode);
+  let order: ClubManualOrder | null = null;
+  if (userId && dbAvailable()) {
+    order = await getGuestManualOrder(orderId, userId).catch((e) => {
+      console.error("[club] manual order lookup failed:", e);
+      return null;
+    });
+  }
+  if (order && order.status === "pending" && Date.parse(order.expiresAt) > Date.now()) {
+    return manualOrderClientText(order, esc, locale);
+  }
+  return MANUAL_START_FALLBACK[locale](orderId);
 }
 
 /** Send the guest the amount, details and receipt hint; false if the bot can't reach them. */

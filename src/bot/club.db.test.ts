@@ -327,6 +327,31 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     expect(club.canView(await club.getAccess(guest), ["dubai", "abu-dhabi"])).toBe(true);
   });
 
+  it("repeats the amount and details when the guest follows the receipt link", async () => {
+    const { setSetting } = await import("@/server/db");
+    const { manualOrderStartText } = await import("./club");
+    await setSetting("club_price_rub_all_month", "20 000 ₽");
+    await setSetting("club_payment_rub_details", "СБП: +7 900 000-00-00");
+    const guest = 8060;
+    const order = await club.createManualOrder({
+      userId: guest,
+      plan: club.getPlan("month")!,
+      scope: "all",
+      method: "rub",
+    });
+    const ru = await manualOrderStartText(order!.id, guest, "ru");
+    expect(ru).toContain(order!.id);
+    expect(ru).toContain("20 000 ₽");
+    expect(ru).toContain("СБП: +7 900 000-00-00");
+    const ar = await manualOrderStartText(order!.id, guest, "ar-SA");
+    expect(ar).toContain("المبلغ");
+    expect(ar).toContain("20 000 ₽");
+    // Another user's order id reveals nothing.
+    const other = await manualOrderStartText(order!.id, guest + 1, "en");
+    expect(other).not.toContain("20 000");
+    expect(other).toContain("Manual payment request");
+  });
+
   it("revokes with an audit entry and sends no reminders to revoked users", async () => {
     const guest = 9000;
     await club.grantAccess(guest, "all", 2, null, user(ADMIN));
