@@ -1,3 +1,4 @@
+import { priceGuideOf } from "./price-guide";
 import { createServerFn } from "@tanstack/react-start";
 import { PLACEHOLDER_PROFILES, type ProfileRow } from "./profiles";
 import { getBotStatus } from "@/bot/status";
@@ -56,6 +57,7 @@ export function mapProfile(
     bust: p.bust ?? "",
     measurements: p.measurements ?? "",
     details: Array.isArray(p.details) ? p.details : [],
+    priceGuide: priceGuideOf(p.price_from, p.price_currency, p.price_unit),
     availability: p.availability,
     travelAvailable: p.travel_available,
     featured: p.featured,

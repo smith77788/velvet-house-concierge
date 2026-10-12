@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { PRICE_CURRENCIES, PRICE_MAX, PRICE_UNITS } from "./price-guide";
 import {
   requireAdmin,
   requireOwner,
@@ -169,6 +170,13 @@ export const adminListProfiles = createServerFn({ method: "POST" })
     });
   });
 
+/** Agency price guide for the companion's time; null clears it ("on request"). */
+const PRICE_FIELDS_OPTIONAL = {
+  price_from: z.number().int().positive().max(PRICE_MAX).nullable().optional(),
+  price_currency: z.enum(PRICE_CURRENCIES).optional(),
+  price_unit: z.enum(PRICE_UNITS).optional(),
+};
+
 export const adminProfilePatchSchema = adminAuthInput.extend({
   id: ENTITY_ID,
   patch: z.object({
@@ -180,6 +188,7 @@ export const adminProfilePatchSchema = adminAuthInput.extend({
     short_intro: PROFILE_SHORT_INTRO.optional(),
     bio: PROFILE_BIO.optional(),
     height_cm: z.number().int().nullable().optional(),
+    ...PRICE_FIELDS_OPTIONAL,
     availability: z.enum(["available", "limited", "unavailable"]).optional(),
     travel_available: z.boolean().optional(),
     featured: z.boolean().optional(),
@@ -387,6 +396,7 @@ export const adminCreateProfileSchema = adminAuthInput.extend({
     short_intro: PROFILE_SHORT_INTRO.default(""),
     bio: PROFILE_BIO.default(""),
     height_cm: z.number().int().nullable().default(null),
+    ...PRICE_FIELDS_OPTIONAL,
     availability: z.enum(["available", "limited", "unavailable"]).default("available"),
     travel_available: z.boolean().default(true),
     featured: z.boolean().default(false),

@@ -24,6 +24,10 @@ export type DBProfile = {
   bust: string;
   measurements: string;
   details: Array<{ label: string; value: string }>;
+  /** Agency price guide for the companion's time ("from …"); null = on request. */
+  price_from?: number | null;
+  price_currency?: string | null;
+  price_unit?: string | null;
   availability: Availability;
   travel_available: boolean;
   featured: boolean;
@@ -232,6 +236,9 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS bust TEXT NOT NULL DEFAULT ''`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS measurements TEXT NOT NULL DEFAULT ''`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '[]'::jsonb`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_from INT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_currency TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_unit TEXT`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_fingerprint ON profiles(canonical_fingerprint)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_import_key ON profiles(import_idempotency_key)`;
       await s`
@@ -383,6 +390,9 @@ export type NewProfile = {
   bust?: string;
   measurements?: string;
   details?: Array<{ label: string; value: string }>;
+  price_from?: number | null;
+  price_currency?: string | null;
+  price_unit?: string | null;
   availability: Availability;
   travel_available: boolean;
   featured: boolean;
@@ -603,6 +613,9 @@ const EDITABLE = [
   "bust",
   "measurements",
   "details",
+  "price_from",
+  "price_currency",
+  "price_unit",
   "availability",
   "travel_available",
   "featured",

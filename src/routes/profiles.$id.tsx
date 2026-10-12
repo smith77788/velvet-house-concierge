@@ -56,6 +56,7 @@ import { publicTrustLabel } from "@/lib/trust-policy";
 import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
 import { profileCitySlugs } from "@/lib/profile-locations";
 import { TrustNotes } from "@/components/site/TrustNotes";
+import { priceGuideLabel } from "@/lib/price-guide";
 import { TrustPassport } from "@/components/site/TrustPassport";
 import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
 
@@ -104,6 +105,24 @@ export const Route = createFileRoute("/profiles/$id")({
   },
   component: ProfileDetail,
 });
+
+/** Price guide copy: the guide is a floor; the concierge names the exact terms. */
+const PRICE_COPY: Record<string, { guide: string; exact: string }> = {
+  ru: {
+    guide: "Ориентир",
+    exact:
+      "Это нижняя граница за время сопровождения. Точную стоимость под ваш формат назовёт консьерж, запрос бесплатный.",
+  },
+  en: {
+    guide: "Guide price",
+    exact:
+      "This is the starting rate for the companion's time. The concierge confirms the exact price for your plans; asking is free.",
+  },
+  ar: {
+    guide: "سعر استرشادي",
+    exact: "هذا هو الحد الأدنى لوقت المرافقة. يؤكد الكونسيرج السعر الدقيق حسب خطتك، والسؤال مجاني.",
+  },
+};
 
 function ProfileDetail() {
   const { id } = Route.useParams();
@@ -424,6 +443,17 @@ function ProfileDetail() {
                 </p>
               )}
 
+              {profile.priceGuide && (
+                <p className="mt-7 flex flex-wrap items-baseline gap-x-3 gap-y-1 animate-fade-up delay-1">
+                  <span className="meta text-ink-muted">
+                    {PRICE_COPY[locale]?.guide ?? PRICE_COPY.en.guide}
+                  </span>
+                  <span className="serif text-[1.375rem] leading-tight text-ink tabular-nums [unicode-bidi:isolate]">
+                    {priceGuideLabel(profile.priceGuide, locale)}
+                  </span>
+                </p>
+              )}
+
               {/* CTA hierarchy: rates in chat (primary, when a manager channel is
                   set) → request form → concierge */}
               <div className="profile-actions mt-9 animate-fade-up delay-2">
@@ -470,7 +500,11 @@ function ProfileDetail() {
                     </Link>
                   )}
                 </div>
-                <p className="mt-3 text-[12px] text-ink-muted">{t("profile.priceNote")}</p>
+                <p className="mt-3 text-[12px] text-ink-muted">
+                  {profile.priceGuide
+                    ? (PRICE_COPY[locale]?.exact ?? PRICE_COPY.en.exact)
+                    : t("profile.priceNote")}
+                </p>
                 <ChatNote profile={profile} />
                 <ProfileContactsBlock profile={profile} />
                 <TrustNotes className="mt-4" privacy={false} />

@@ -19,6 +19,7 @@ describe("crm helpers", () => {
       leads: [
         {
           id: "lead-1",
+          profile_id: null,
           profile_name: "Анна",
           city: "Москва",
           date: "",
