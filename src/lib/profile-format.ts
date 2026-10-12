@@ -13,12 +13,20 @@ export type ProfileFields = {
   languages: string[];
   interests: string[];
   heightCm: number | null;
+  /** Physical attributes imported from heterogeneous source questionnaires. */
+  weightKg?: number | null;
+  bust?: string;
+  measurements?: string;
+  /** Safe labelled facts that do not have a dedicated canonical field. */
+  details?: ProfileDetail[];
   availability: Availability;
   travelAvailable: boolean;
   featured: boolean;
   shortIntro: string;
   bio: string;
 };
+
+export type ProfileDetail = { label: string; value: string };
 
 export const MIN_AGE = 18;
 export const LIMITS = {
@@ -27,7 +35,23 @@ export const LIMITS = {
   interest: 30,
   shortIntro: 140,
   bio: 1200,
+  details: 16,
+  detailLabel: 40,
+  detailValue: 160,
 } as const;
+
+function normalizeDetails(list: ProfileDetail[] | undefined): ProfileDetail[] {
+  const out: ProfileDetail[] = [];
+  for (const item of list ?? []) {
+    const label = collapse(stripEmoji(item.label)).slice(0, LIMITS.detailLabel);
+    const value = collapse(stripEmoji(item.value)).slice(0, LIMITS.detailValue);
+    if (!label || !value) continue;
+    if (!out.some((detail) => detail.label.toLocaleLowerCase() === label.toLocaleLowerCase()))
+      out.push({ label, value });
+    if (out.length >= LIMITS.details) break;
+  }
+  return out;
+}
 
 const EMOJI_RE =
   /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u{FE0F}|\u{200D}|\u{20E3}|[\u{1F3FB}-\u{1F3FF}]/gu;
@@ -163,6 +187,13 @@ export function normalizeProfile(input: ProfileFields): Normalized {
       languages,
       interests: normalizeInterests(input.interests),
       heightCm,
+      weightKg:
+        input.weightKg != null && input.weightKg >= 35 && input.weightKg <= 200
+          ? Math.round(input.weightKg)
+          : null,
+      bust: collapse(input.bust ?? "").slice(0, 30),
+      measurements: collapse(input.measurements ?? "").slice(0, 40),
+      details: normalizeDetails(input.details),
       availability: input.availability,
       travelAvailable: input.travelAvailable,
       featured: input.featured,

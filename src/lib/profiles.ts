@@ -1,3 +1,4 @@
+import type { ContactVisibility } from "./contacts";
 import type { Availability } from "./cities";
 import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calendar";
 import { profileCitySlugs, profileMatchesCity, type ProfileLocation } from "./profile-locations";
@@ -20,6 +21,10 @@ export type ProfileRow = {
   shortIntro: string;
   bio: string;
   heightCm: number | null;
+  weightKg?: number | null;
+  bust?: string;
+  measurements?: string;
+  details?: Array<{ label: string; value: string }>;
   availability: Availability;
   travelAvailable: boolean;
   featured: boolean;
@@ -32,6 +37,12 @@ export type ProfileRow = {
   /** Conservative public trust state; never inferred from Telegram login alone. */
   trustStatus: TrustStatus;
   trustRole: TrustRole | null;
+  trustReviewedAt?: string | null;
+  trustValidUntil?: string | null;
+  /** A client can write to the model in the anonymous bot chat. */
+  chat?: boolean;
+  /** The profile has private contacts shown under this rule (never the data itself). */
+  contactsVisibility?: ContactVisibility | null;
 };
 
 const mk = (
@@ -42,6 +53,10 @@ const mk = (
   shortIntro: "",
   bio: "",
   heightCm: null,
+  weightKg: null,
+  bust: "",
+  measurements: "",
+  details: [],
   availability: "available",
   travelAvailable: true,
   featured: false,
@@ -51,6 +66,8 @@ const mk = (
   locations: [{ citySlug: p.citySlug, primary: true, order: 0 }],
   trustStatus: "unverified",
   trustRole: null,
+  trustReviewedAt: null,
+  trustValidUntil: null,
   ...p,
 });
 
@@ -128,6 +145,13 @@ export const PLACEHOLDER_PROFILES: ProfileRow[] = [
     heightCm: 169,
   }),
 ];
+
+const PLACEHOLDER_PROFILE_IDS = new Set(PLACEHOLDER_PROFILES.map((profile) => profile.id));
+
+/** Demo records are a local preview aid and must never be presented as real inventory. */
+export function isPlaceholderProfile(id: string): boolean {
+  return PLACEHOLDER_PROFILE_IDS.has(id);
+}
 
 export type ProfileFilter = {
   city?: string;

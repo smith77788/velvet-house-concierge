@@ -34,6 +34,9 @@ export type PublicTrust = {
   status: TrustStatus;
   role: TrustRole | null;
   state?: TrustState | null;
+  /** Public review metadata only; never includes reviewer or claimant identity. */
+  reviewedAt?: string | null;
+  validUntil?: string | null;
 };
 
 export type TrustQueueItem = PublicTrust & {
@@ -247,6 +250,7 @@ export async function listPublicTrust(profileIds: string[]): Promise<Map<string,
       profile_id: string;
       status: TrustStatus;
       subject_role: TrustRole | null;
+      reviewed_at: string | null;
       valid_until: string | null;
       state: TrustState | null;
       representative_status: TrustRepresentativeStatus | null;
@@ -255,7 +259,7 @@ export async function listPublicTrust(profileIds: string[]): Promise<Map<string,
       consent_expires_at: string | null;
     }[]
   >`
-    SELECT pt.profile_id, pt.status, pt.subject_role, pt.valid_until, pt.state,
+    SELECT pt.profile_id, pt.status, pt.subject_role, pt.reviewed_at, pt.valid_until, pt.state,
       pr.status AS representative_status, pr.consent_withdrawn_at, pr.revoked_at, pr.consent_expires_at
     FROM profile_trust pt LEFT JOIN profile_representatives pr ON pr.profile_id = pt.profile_id
     WHERE pt.profile_id IN ${s(profileIds)}`;
@@ -273,6 +277,15 @@ export async function listPublicTrust(profileIds: string[]): Promise<Map<string,
       status: publicStatusForState(state),
       role: row.subject_role,
       state,
+      // Dates are evidence only while the reviewed state remains effective.
+      reviewedAt:
+        state && state !== "pending_review" && state !== "blocked" && state !== "suspended"
+          ? row.reviewed_at
+          : null,
+      validUntil:
+        state && state !== "pending_review" && state !== "blocked" && state !== "suspended"
+          ? row.valid_until
+          : null,
     });
   }
   return result;

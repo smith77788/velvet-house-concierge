@@ -73,6 +73,20 @@ import { sendToGuest } from "@/server/guest-message";
 import { isAlreadyRefunded } from "./club";
 import { downloadTelegramFile } from "@/server/telegram-file";
 import { BRAND } from "@/lib/site";
+import {
+  EMPTY_CONTACTS,
+  VISIBILITY_HINT,
+  VISIBILITY_LABEL,
+  CONTACT_VISIBILITY,
+  contactLines,
+  hasContacts,
+  isVisibility,
+  normalizeTelegram,
+  parseContactsText,
+  type ContactVisibility,
+  type ProfileContacts,
+} from "@/lib/contacts";
+import { getContacts, saveContacts, setChatEnabled } from "@/server/model-chat";
 
 // Bot side of paid self-placement (see src/server/listings.ts for the rules).
 // A model or an agency fills a short form in the bot → the model confirms
@@ -93,6 +107,8 @@ type Step =
   | "languages"
   | "bio"
   | "photos"
+  | "contacts"
+  | "contacts_vis"
   | "preview"
   | "age_doc";
 
@@ -109,6 +125,12 @@ type Wizard = {
   languages: string[];
   bio: string;
   photos: Photo[];
+  /** Private contacts: never published in the profile text. */
+  contacts: ProfileContacts;
+  /** Who besides the agency sees the contacts. */
+  visibility: ContactVisibility;
+  /** Changing only the contacts of this profile (from /my): no re-moderation. */
+  contactsOnly: string | null;
   /** Saved profile waiting for the model's 18+ document. */
   profileId: string | null;
   /** Editing this existing profile instead of creating a new one. */
@@ -148,10 +170,13 @@ export const RULES_TEXT = [
   "2. Каждая модель сама даёт согласие на публикацию со своего Telegram. " +
     "Агентство получает для этого личную ссылку для модели.",
   "3. Только настоящие фото самой модели, без откровенных снимков.",
-  "4. Спокойное описание: без интим-услуг, цен и контактов.",
+  "4. Спокойное описание: без интим-услуг, цен и контактов. Контакты для связи " +
+    "указываются отдельным шагом и не публикуются: вы сами выбираете, кто их видит.",
   "5. Каждую анкету проверяет модератор. Платить нужно только после одобрения, " +
     "и только за показ анкеты в каталоге, а не за встречи или услуги.",
   "6. Модель может в любой момент снять или удалить анкету командой /my.",
+  "7. Клиенты пишут вам в анонимный чат прямо в этом боте: они не видят ваш Telegram, " +
+    "вы не видите их. Чат можно выключить, а любого собеседника заблокировать.",
   "",
   "Нажимая «Принимаю», вы соглашаетесь на обработку данных анкеты для её публикации " +
     "(152-ФЗ, GDPR). Данные удаляются по вашей просьбе.",
@@ -173,6 +198,9 @@ function fresh(): Wizard {
     languages: [],
     bio: "",
     photos: [],
+    contacts: { ...EMPTY_CONTACTS },
+    visibility: "chat",
+    contactsOnly: null,
     profileId: null,
     editId: null,
     keepPhotos: false,
@@ -230,7 +258,9 @@ const NEXT: Partial<Record<Step, Step>> = {
   height: "languages",
   languages: "bio",
   bio: "photos",
-  photos: "preview",
+  photos: "contacts",
+  contacts: "contacts_vis",
+  contacts_vis: "preview",
 };
 
 function currentValue(w: Wizard, step: Step): string | null {
@@ -249,6 +279,10 @@ function currentValue(w: Wizard, step: Step): string | null {
       return w.bio.length > 300 ? w.bio.slice(0, 299) + "…" : w.bio;
     case "photos":
       return `${w.oldPhotoCount} шт.`;
+    case "contacts":
+      return hasContacts(w.contacts) ? contactLines(w.contacts).join(", ") : "не указаны";
+    case "contacts_vis":
+      return VISIBILITY_LABEL[w.visibility];
     default:
       return null;
   }
@@ -256,7 +290,7 @@ function currentValue(w: Wizard, step: Step): string | null {
 
 /** While editing, every question offers to keep the current answer. */
 function kbFor(w: Wizard, kb: InlineKeyboard): InlineKeyboard {
-  if (!w.editId) return kb;
+  if (!w.editId && !w.contactsOnly) return kb;
   const k = new InlineKeyboard().text("↪ Оставить как было", "ls:keep");
   for (const row of kb.inline_keyboard) k.row(...row);
   return k;
@@ -265,7 +299,7 @@ function kbFor(w: Wizard, kb: InlineKeyboard): InlineKeyboard {
 async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
   w.step = step;
   w.touched = Date.now();
-  const cur = w.editId && NEXT[step] ? currentValue(w, step) : null;
+  const cur = (w.editId || w.contactsOnly) && NEXT[step] ? currentValue(w, step) : null;
   if (cur) await ctx.reply(`Сейчас: ${cur}`);
   switch (step) {
     case "kind": {
@@ -273,7 +307,8 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
       const prices = await listingPrices();
       const text = [
         `<b>Разместить анкету в каталоге ${BRAND.name}</b>`,
-        "Сайт, приложение в Telegram и канал агентства. Клиенты пишут консьержу, вы получаете заявки.",
+        "Сайт, приложение в Telegram и канал агентства. Клиенты пишут вам в анонимный чат " +
+          "прямо в этом боте, а консьерж передаёт заявки.",
         "",
         "<b>Стоимость</b>",
         ...LISTING_PRODUCTS.map((p) => `• ${PRODUCT_LABEL[p.id]}: ${prices[p.id]} ⭐`),
@@ -352,6 +387,49 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
         },
       );
       return;
+    case "contacts": {
+      const kb = new InlineKeyboard();
+      const own = ctx.from?.username ? normalizeTelegram(ctx.from.username) : null;
+      if (own) kb.text(`Мой Telegram @${own}`, "ls:ctme").row();
+      kb.text("✖ Отменить", "ls:cancel");
+      await ctx.reply(
+        [
+          "<b>Контакты для связи</b>",
+          w.kind === "agency"
+            ? "Телеграм, телефон или WhatsApp модели либо агентства."
+            : "Ваш Telegram, телефон или WhatsApp.",
+          "Пришлите одним сообщением, каждый с новой строки или через запятую. Например:",
+          "<code>@alina_m, +7 999 123-45-67, WhatsApp +971 50 123 4567</code>",
+          "",
+          "🔒 В анкете контакты не публикуются. Следующим шагом вы выберете, кто их видит.",
+        ].join("\n"),
+        { parse_mode: "HTML", reply_markup: kbFor(w, kb) },
+      );
+      return;
+    }
+    case "contacts_vis": {
+      const kb = new InlineKeyboard();
+      for (const v of CONTACT_VISIBILITY)
+        kb.text(
+          `${v === w.visibility && (w.editId || w.contactsOnly) ? "• " : ""}${VISIBILITY_LABEL[v]}`,
+          `ls:vis:${v}`,
+        ).row();
+      kb.text("✖ Отменить", "ls:cancel");
+      await ctx.reply(
+        [
+          "<b>Кто видит контакты?</b>",
+          "Агентство видит их всегда. Для клиентов:",
+          "",
+          ...CONTACT_VISIBILITY.map(
+            (v) => `• <b>${VISIBILITY_LABEL[v]}</b>: ${VISIBILITY_HINT[v]}`,
+          ),
+          "",
+          "Рекомендуем первый вариант. Изменить можно в любой момент: /my",
+        ].join("\n"),
+        { parse_mode: "HTML", reply_markup: kbFor(w, kb) },
+      );
+      return;
+    }
     case "preview": {
       const n = normalizeProfile(fields(w));
       const lines = [
@@ -360,6 +438,9 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
         renderProfileCard(n.profile, 600),
         "",
         `<i>Фото: ${w.keepPhotos ? `прежние (${w.oldPhotoCount})` : w.photos.length}</i>`,
+        "",
+        `🔒 <b>Контакты</b> (не публикуются): ${esc(contactLines(w.contacts).join(", ") || "не указаны")}`,
+        `Кто видит: ${VISIBILITY_LABEL[w.visibility]}`,
       ];
       if (w.editId) {
         lines.push(
@@ -497,6 +578,24 @@ async function onText(ctx: Context, w: Wizard, text: string): Promise<boolean> {
     case "photos":
       await ctx.reply("Пришлите фото или нажмите «Готово».");
       return true;
+    case "contacts": {
+      const { contacts, errors } = parseContactsText(t);
+      if (errors.length) {
+        await ctx.reply(`Проверьте контакты:\n${errors.map((e) => `• ${e}`).join("\n")}`);
+        return true;
+      }
+      if (!hasContacts(contacts)) {
+        await ctx.reply("Укажите хотя бы один контакт: Telegram, телефон или WhatsApp.");
+        return true;
+      }
+      w.contacts = contacts;
+      await ctx.reply(`Сохранено:\n${contactLines(contacts).join("\n")}`);
+      await ask(ctx, w, "contacts_vis");
+      return true;
+    }
+    case "contacts_vis":
+      await ctx.reply("Выберите вариант кнопкой выше.");
+      return true;
     case "age_doc":
       await ctx.reply("Пришлите именно фото документа.");
       return true;
@@ -578,6 +677,7 @@ async function submit(ctx: Context, w: Wizard): Promise<void> {
     status: "draft",
   });
   for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);
+  await saveContacts(id, w.contacts, w.visibility, from.id);
 
   if (w.kind === "model") {
     await patchListing(id, {
@@ -644,6 +744,31 @@ async function submitAgeDoc(ctx: Context, w: Wizard, photo: Photo): Promise<void
   await sendModerationCard(ctx, l.id);
 }
 
+/** Save contacts changed from /my; admins learn about it, nothing is re-moderated. */
+async function finishContacts(ctx: Context, w: Wizard): Promise<void> {
+  const uid = ctx.from!.id;
+  const id = w.contactsOnly!;
+  wizards.delete(uid);
+  const l = await getListing(id);
+  if (!l || (l.owner_tg_id !== uid && l.model_tg_id !== uid)) {
+    await ctx.reply("Анкета не найдена. Список: /my");
+    return;
+  }
+  await saveContacts(id, w.contacts, w.visibility, uid);
+  await ctx.reply(
+    [
+      "✅ Контакты сохранены.",
+      ...contactLines(w.contacts),
+      `Кто видит: ${VISIBILITY_LABEL[w.visibility]}`,
+    ].join("\n"),
+  );
+  await notifyAdminsText(
+    ctx,
+    `📇 Контакты анкеты <b>${esc(l.name)}</b> изменены (<code>${uid}</code>): ` +
+      `${esc(contactLines(w.contacts).join(", ") || "удалены")} · ${esc(VISIBILITY_LABEL[w.visibility])}`,
+  );
+}
+
 // ---------- editing ----------
 
 /**
@@ -676,6 +801,12 @@ async function startEdit(ctx: Context, id: string): Promise<void> {
     bio: prof.bio,
     oldPhotoCount: (await listPhotos(id)).length,
   };
+  const saved = await getContacts(id);
+  if (saved) {
+    const { visibility, ...c } = saved;
+    w.contacts = c;
+    w.visibility = visibility;
+  }
   wizards.set(uid, w);
   await ctx.reply(
     `✏️ <b>Изменение анкеты ${esc(prof.name)}</b>\nНа каждом шаге можно ввести новое значение или оставить как было.`,
@@ -722,6 +853,7 @@ async function submitEdit(ctx: Context, w: Wizard): Promise<void> {
     await deletePhotoFiles(await deletePhotosOf(id));
     for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);
   }
+  await saveContacts(id, w.contacts, w.visibility, uid);
   // New photos (or a rejection over age) need the document again; the doc
   // must match the photos the moderator is looking at.
   const needAge = files.length > 0 || l.moderation_note === "age";
@@ -782,10 +914,14 @@ async function sendModerationCard(ctx: Context, id: string, edited = false): Pro
   if (!l || !prof) return;
   const photos = await listPhotos(id);
   const base = webAppUrl();
+  const contacts = await getContacts(id);
   const card = [
     edited ? "✏️ <b>Изменённая анкета на модерацию</b>" : "🛂 <b>Новая анкета на модерацию</b>",
     await ownerLine(l),
     `Модель подтвердила согласие со своего Telegram: <code>${l.model_tg_id ?? "—"}</code>`,
+    contacts
+      ? `🔒 Контакты (${esc(VISIBILITY_LABEL[contacts.visibility].toLowerCase())}): ${esc(contactLines(contacts).join(", "))}`
+      : "🔒 Контакты не указаны",
     "",
     renderProfileCard(
       {
@@ -853,7 +989,7 @@ function listingLine(l: ListingRow): string {
   const parts = [
     `${live ? "🟢" : "⚪️"} <b>${esc(l.name)}</b>, ${l.age} · ${esc(cityRu(l.city_slug))}`,
     live
-      ? `В каталоге до ${fmt(l.listed_until)}`
+      ? `${l.private ? "🔒 В закрытом каталоге" : "В каталоге"} до ${fmt(l.listed_until)}`
       : `Статус: ${MODERATION_LABEL[l.moderation ?? ""] ?? "скрыта"}`,
   ];
   if (l.top_until && new Date(l.top_until) > new Date())
@@ -872,6 +1008,11 @@ async function listingKb(l: ListingRow, userId: number): Promise<InlineKeyboard>
     }
   }
   if (canEdit(l, userId)) kb.row().text("✏️ Изменить анкету", `ls:edit:${l.id}`);
+  if (isOwner || isModel) {
+    kb.row().text("📇 Контакты", `ls:ct:${l.id}`);
+    if (isOwner)
+      kb.text(l.chat_enabled === false ? "💬 Включить чат" : "🔕 Выключить чат", `ls:chat:${l.id}`);
+  }
   if (isModel && l.moderation === "awaiting_age")
     kb.row().text("📄 Отправить документ 18+", `ls:doc:${l.id}`);
   if (l.status === "published") kb.row().text("Снять с публикации", `ls:hide:${l.id}`);
@@ -893,6 +1034,18 @@ async function sendMyListings(ctx: Context): Promise<void> {
       const reach = reachLine(await profileReach(l.id));
       if (reach) lines.push(reach);
     }
+    const c = await getContacts(l.id);
+    lines.push(
+      c
+        ? `🔒 Контакты: ${esc(contactLines(c).join(", "))}\nКто видит: ${VISIBILITY_LABEL[c.visibility]}`
+        : "🔒 Контакты не указаны: добавьте их кнопкой «Контакты».",
+    );
+    if (l.owner_tg_id === uid)
+      lines.push(
+        l.chat_enabled === false
+          ? "🔕 Чат с клиентами выключен."
+          : "💬 Чат с клиентами включён: сообщения приходят сюда, в бот.",
+      );
     if (l.status === "published" && !(l.top_until && new Date(l.top_until) > new Date())) {
       lines.push("Хотите больше заявок? В топе анкету видят первой.");
     }
@@ -1043,7 +1196,7 @@ export function registerListings(bot: Bot, opts: Options): void {
   });
 
   bot.callbackQuery(
-    /^ls:(kind|terms|city|skip|keep|photos|submit|restart|cancel)(?::(.+))?$/,
+    /^ls:(kind|terms|city|skip|keep|photos|ctme|vis|submit|restart|cancel)(?::(.+))?$/,
     async (ctx) => {
       const [, action, arg] = ctx.match as RegExpMatchArray;
       const uid = ctx.from.id;
@@ -1081,7 +1234,11 @@ export function registerListings(bot: Bot, opts: Options): void {
         w.heightCm = null;
         return ask(ctx, w, "languages");
       }
-      if (action === "keep" && w.editId && NEXT[w.step]) {
+      if (action === "keep" && w.contactsOnly && w.step === "contacts_vis") {
+        await ctx.editMessageReplyMarkup().catch(() => {});
+        return finishContacts(ctx, w);
+      }
+      if (action === "keep" && (w.editId || w.contactsOnly) && NEXT[w.step]) {
         if (w.step === "photos") {
           w.keepPhotos = true;
           w.photos = [];
@@ -1096,9 +1253,23 @@ export function registerListings(bot: Bot, opts: Options): void {
         w.keepPhotos = false;
         if (w.photoTimer) clearTimeout(w.photoTimer);
         w.photoTimer = null;
-        if (w.kind === "model") {
-          await ctx.reply(CONSENT_TEXT);
-        }
+        await ctx.editMessageReplyMarkup().catch(() => {});
+        return ask(ctx, w, "contacts");
+      }
+      if (action === "ctme" && w.step === "contacts") {
+        const own = ctx.from.username ? normalizeTelegram(ctx.from.username) : null;
+        if (!own)
+          return ctx.reply("У вас нет имени пользователя в Telegram. Пришлите контакты текстом.");
+        w.contacts = { ...EMPTY_CONTACTS, telegram: own };
+        await ctx.editMessageReplyMarkup().catch(() => {});
+        await ctx.reply(`Сохранено: Telegram @${own}. Телефон можно добавить позже через /my.`);
+        return ask(ctx, w, "contacts_vis");
+      }
+      if (action === "vis" && w.step === "contacts_vis" && isVisibility(arg)) {
+        w.visibility = arg;
+        await ctx.editMessageReplyMarkup().catch(() => {});
+        if (w.contactsOnly) return finishContacts(ctx, w);
+        if (w.kind === "model" && !w.editId) await ctx.reply(CONSENT_TEXT);
         return ask(ctx, w, "preview");
       }
       if (action === "restart" && w.editId) {
@@ -1126,28 +1297,30 @@ export function registerListings(bot: Bot, opts: Options): void {
   );
 
   // No Stars at hand: the partner asks a manager to arrange payment.
-  bot.callbackQuery(/^ls:mgr:(place|top):([0-9a-f-]{36})$/, async (ctx) => {
+  bot.callbackQuery(/^ls:mgr:(place|vip|top):([0-9a-f-]{36})$/, async (ctx) => {
     const [, kind, id] = ctx.match as RegExpMatchArray;
     const l = await getListing(id);
     if (!l || l.owner_tg_id !== ctx.from.id || l.moderation !== "approved") {
       return ctx.answerCallbackQuery({ text: "Анкета сейчас недоступна для оплаты." });
     }
     const who = ctx.from.username ? "@" + esc(ctx.from.username) : esc(ctx.from.first_name);
-    const days = kind === "place" ? 30 : 7;
-    const kb = new InlineKeyboard()
-      .text(
-        `✅ Оплата получена: ${kind === "place" ? "размещение" : "топ"} ${days} дн.`,
-        `ls:grant:${kind}:${days}:${id}`,
-      )
-      .row()
-      .text(`✅ ${kind === "place" ? "Размещение" : "Топ"} 30 дн.`, `ls:grant:${kind}:30:${id}`);
+    const days = kind === "top" ? 7 : 30;
+    const what = { place: "размещение", vip: "закрытый каталог", top: "топ" }[kind]!;
+    const kb = new InlineKeyboard().text(
+      `✅ Оплата получена: ${what} ${days} дн.`,
+      `ls:grant:${kind}:${days}:${id}`,
+    );
+    if (kind === "top") kb.row().text("✅ Топ 30 дн.", `ls:grant:top:30:${id}`);
+    // Open placement requested: the manager can still agree the closed one.
+    if (kind === "place" && !l.private)
+      kb.row().text("🔒 Закрытый каталог 30 дн.", `ls:grant:vip:30:${id}`);
     if (ctx.from.username) kb.row().url("✉️ Написать автору", `https://t.me/${ctx.from.username}`);
     await notifyAdminsText(
       ctx,
       [
         "💬 <b>Оплата размещения через менеджера</b>",
         `Анкета: ${esc(l.name)}, ${l.age} · ${esc(cityRu(l.city_slug))}`,
-        `Что: ${kind === "place" ? "размещение в каталоге" : "место в топе"}`,
+        `Что: ${{ place: "размещение в каталоге", vip: "размещение в закрытом каталоге", top: "место в топе" }[kind]}`,
         `Автор: ${who} (<code>${ctx.from.id}</code>)`,
         "",
         "Свяжитесь с автором, примите оплату и нажмите кнопку: анкета включится сразу.",
@@ -1160,10 +1333,10 @@ export function registerListings(bot: Bot, opts: Options): void {
     });
   });
 
-  bot.callbackQuery(/^ls:grant:(place|top):(\d{1,3}):([0-9a-f-]{36})$/, async (ctx) => {
+  bot.callbackQuery(/^ls:grant:(place|vip|top):(\d{1,3}):([0-9a-f-]{36})$/, async (ctx) => {
     if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, kind, rawDays, id] = ctx.match as RegExpMatchArray;
-    const res = await grantListing(id, kind as "place" | "top", Number(rawDays));
+    const res = await grantListing(id, kind as "place" | "vip" | "top", Number(rawDays));
     await ctx.answerCallbackQuery({ text: res.message });
     if (res.ok) await markCard(ctx, res.message);
   });
@@ -1173,6 +1346,48 @@ export function registerListings(bot: Bot, opts: Options): void {
     const w = wizards.get(ctx.from.id);
     if (!w) return ctx.reply("Форма устарела. Начните заново: /join");
     await ask(ctx, w, w.step);
+  });
+
+  // Contacts only (no re-moderation: they are never published in the text).
+  bot.callbackQuery(/^ls:ct:([0-9a-f-]{36})$/, async (ctx) => {
+    const id = (ctx.match as RegExpMatchArray)[1];
+    const l = await getListing(id);
+    const uid = ctx.from.id;
+    await ctx.answerCallbackQuery();
+    if (!l || (l.owner_tg_id !== uid && l.model_tg_id !== uid)) {
+      return ctx.reply("Анкета не найдена. Список: /my");
+    }
+    const w: Wizard = { ...fresh(), kind: l.owner_kind ?? "model", contactsOnly: id };
+    const saved = await getContacts(id);
+    if (saved) {
+      const { visibility, ...c } = saved;
+      w.contacts = c;
+      w.visibility = visibility;
+    }
+    wizards.set(uid, w);
+    await ctx.reply(`📇 <b>Контакты анкеты ${esc(l.name)}</b>`, { parse_mode: "HTML" });
+    await ask(ctx, w, "contacts");
+  });
+
+  bot.callbackQuery(/^ls:chat:([0-9a-f-]{36})$/, async (ctx) => {
+    const id = (ctx.match as RegExpMatchArray)[1];
+    const l = await getListing(id);
+    if (!l || l.owner_tg_id !== ctx.from.id) {
+      return ctx.answerCallbackQuery({ text: "Анкета не найдена." });
+    }
+    const on = l.chat_enabled === false;
+    await setChatEnabled(id, on);
+    await ctx.answerCallbackQuery({
+      text: on
+        ? "Чат включён: клиенты снова могут вам писать."
+        : "Чат выключен: новые сообщения клиентов не принимаются.",
+      show_alert: true,
+    });
+    await ctx
+      .editMessageReplyMarkup({
+        reply_markup: await listingKb({ ...l, chat_enabled: on }, ctx.from.id),
+      })
+      .catch(() => {});
   });
 
   bot.callbackQuery(/^ls:edit:([0-9a-f-]{36})$/, async (ctx) => {
@@ -1390,10 +1605,13 @@ export function registerListings(bot: Bot, opts: Options): void {
         return;
       }
       // Posted to the info channel once, the first time it goes live.
-      if (isPlace) void announceProfile(payload.profileId);
+      // A closed-catalogue profile is never in the public channel: an earlier
+      // post is taken down when it moves there.
+      if (isPlace && l?.private) void retractOrAlert(payload.profileId, "closed");
+      else if (isPlace) void announceProfile(payload.profileId);
       await ctx.reply(
         isPlace
-          ? `✦ <b>Оплачено.</b> Анкета ${esc(l?.name ?? "")} в каталоге до <b>${fmt(until)}</b>.`
+          ? `✦ <b>Оплачено.</b> Анкета ${esc(l?.name ?? "")} ${l?.private ? "в закрытом каталоге" : "в каталоге"} до <b>${fmt(until)}</b>.`
           : `✦ <b>Оплачено.</b> Анкета ${esc(l?.name ?? "")} в топе до <b>${fmt(until)}</b>.`,
         {
           parse_mode: "HTML",

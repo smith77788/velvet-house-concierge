@@ -28,6 +28,7 @@ import {
   LockOpen,
   BarChart3,
   ShieldCheck,
+  MessageCircle,
 } from "lucide-react";
 import {
   checkAdmin,
@@ -86,12 +87,22 @@ import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
 import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
+import { ChatsPanel } from "@/components/admin/ChatsPanel";
+import { adminGetContacts, adminSaveContacts } from "@/lib/model-chat.server";
+import {
+  CONTACT_VISIBILITY,
+  VISIBILITY_HINT,
+  VISIBILITY_LABEL,
+  checkContacts,
+  type ContactVisibility,
+} from "@/lib/contacts";
 
 type Tab =
   | "clients"
   | "profiles"
   | "leads"
   | "placement"
+  | "chats"
   | "trust"
   | "stats"
   | "reviews"
@@ -134,13 +145,22 @@ async function resolveAccess(): Promise<AccessView> {
 
 function AdminPage() {
   const nav = useNavigate();
-  // Opened from the bot's "client card" button: /admin?client=<id>.
-  const [openClient] = useState(() =>
+  const [launchParams] = useState(() =>
     typeof window === "undefined"
-      ? null
-      : new URLSearchParams(window.location.search).get("client"),
+      ? new URLSearchParams()
+      : new URLSearchParams(window.location.search),
   );
-  const [tab, setTab] = useState<Tab>("clients");
+  // Opened from the bot's "client card" button: /admin?client=<id>.
+  const [openClient] = useState(() => launchParams.get("client"));
+  const [openProfile] = useState(() => launchParams.get("profile"));
+  // Bot links can open a specific workspace directly.
+  const [tab, setTab] = useState<Tab>(() =>
+    launchParams.get("tab") === "chats"
+      ? "chats"
+      : launchParams.get("tab") === "profiles" || launchParams.has("profile")
+        ? "profiles"
+        : "clients",
+  );
   useBackButton(() => nav({ to: "/" }));
 
   const {
@@ -214,9 +234,9 @@ function AdminPage() {
 
         {access.dbReady && <StatsRow />}
 
-        {/* Nine tabs (six for managers): rows of three on phones, one row from tablet width. */}
+        {/* Ten tabs (seven for managers): rows of three on phones, one row from tablet width. */}
         <div
-          className={`grid grid-cols-3 gap-1 my-6 ${owner ? "sm:grid-cols-9" : "sm:grid-cols-6"}`}
+          className={`grid grid-cols-3 gap-1 my-6 ${owner ? "sm:grid-cols-10" : "sm:grid-cols-7"}`}
           role="tablist"
         >
           <TabBtn
@@ -242,6 +262,12 @@ function AdminPage() {
             onClick={() => setTab("placement")}
             icon={BadgeCheck}
             label="Размещ."
+          />
+          <TabBtn
+            active={tab === "chats"}
+            onClick={() => setTab("chats")}
+            icon={MessageCircle}
+            label="Чаты"
           />
           <TabBtn
             active={tab === "trust"}
@@ -284,11 +310,13 @@ function AdminPage() {
         {tab === "clients" ? (
           <ClientsAdmin openId={openClient} />
         ) : tab === "profiles" ? (
-          <ProfilesAdmin />
+          <ProfilesAdmin initialProfileId={openProfile} />
         ) : tab === "leads" ? (
           <LeadsAdmin />
         ) : tab === "placement" ? (
           <PlacementPanel initData={initData} />
+        ) : tab === "chats" ? (
+          <ChatsPanel initData={initData} />
         ) : tab === "trust" ? (
           <TrustReviewPanel initData={initData} />
         ) : !owner ? (
@@ -482,13 +510,13 @@ function TabBtn({
   );
 }
 
-function ProfilesAdmin() {
+function ProfilesAdmin({ initialProfileId = null }: { initialProfileId?: string | null }) {
   const qc = useQueryClient();
   const { data: profiles, isLoading } = useQuery({
     queryKey: ["admin-profiles"],
     queryFn: () => adminListProfiles({ data: { initData: initData() } }),
   });
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(initialProfileId);
   const [creating, setCreating] = useState(false);
 
   const invalidate = () => {
@@ -1022,6 +1050,7 @@ function ProfileForm({
 
       {profile && <CalendarManager profileId={profile.id} />}
       {profile && <PhotoManager profileId={profile.id} />}
+      {profile && <ContactsManager profileId={profile.id} />}
     </div>
   );
 }
@@ -1093,6 +1122,147 @@ function CalendarManager({ profileId }: { profileId: string }) {
         видят только «свободна» или «занята», без подробностей. Прошедшие дни удаляются
         автоматически.
       </p>
+    </div>
+  );
+}
+
+/** Private contacts of a profile, who sees them, and the client chat switch. */
+function ContactsManager({ profileId }: { profileId: string }) {
+  const qc = useQueryClient();
+  const key = ["admin-contacts", profileId];
+  const { data, isLoading } = useQuery({
+    queryKey: key,
+    queryFn: () => adminGetContacts({ data: { initData: initData(), profileId } }),
+  });
+  const [f, setF] = useState<{
+    telegram: string;
+    phone: string;
+    whatsapp: string;
+    other: string;
+    visibility: ContactVisibility;
+    chatEnabled: boolean;
+  } | null>(null);
+  const form = f ?? {
+    telegram: data?.contacts?.telegram ? `@${data.contacts.telegram}` : "",
+    phone: data?.contacts?.phone ?? "",
+    whatsapp: data?.contacts?.whatsapp ?? "",
+    other: data?.contacts?.other ?? "",
+    visibility: data?.visibility ?? "chat",
+    chatEnabled: data?.chatEnabled ?? true,
+  };
+  const set = (patch: Partial<typeof form>) => setF({ ...form, ...patch });
+  const errors = checkContacts(form).errors;
+  const save = useMutation({
+    mutationFn: () =>
+      adminSaveContacts({
+        data: {
+          initData: initData(),
+          profileId,
+          ...form,
+          chatEnabled: data?.chatOwner ? form.chatEnabled : undefined,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Контакты сохранены");
+      setF(null);
+      qc.invalidateQueries({ queryKey: key });
+      qc.invalidateQueries({ queryKey: ["catalog"] });
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
+  });
+
+  return (
+    <div className="pt-3 mt-1 border-t border-gold/10 space-y-2.5">
+      <div className="flex items-baseline justify-between">
+        <div className="text-[10px] uppercase tracking-[0.25em] text-gold">
+          Контакты (не публикуются)
+        </div>
+        {isLoading && <div className="text-[10px] text-ivory/50">…</div>}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <input
+          className={FIELD}
+          value={form.telegram}
+          onChange={(e) => set({ telegram: e.target.value })}
+          placeholder="Telegram: @username"
+          autoComplete="off"
+        />
+        <input
+          className={FIELD}
+          value={form.phone}
+          onChange={(e) => set({ phone: e.target.value })}
+          placeholder="Телефон: +7…"
+          inputMode="tel"
+          autoComplete="off"
+        />
+        <input
+          className={FIELD}
+          value={form.whatsapp}
+          onChange={(e) => set({ whatsapp: e.target.value })}
+          placeholder="WhatsApp: +971…"
+          inputMode="tel"
+          autoComplete="off"
+        />
+        <input
+          className={FIELD}
+          value={form.other}
+          onChange={(e) => set({ other: e.target.value })}
+          placeholder="Другое (Signal, e-mail…)"
+          autoComplete="off"
+        />
+      </div>
+      <fieldset className="space-y-1.5">
+        <legend className="text-[11px] text-ivory/60 mb-1">Кто видит, кроме агентства</legend>
+        {CONTACT_VISIBILITY.map((v) => (
+          <label key={v} className="flex items-start gap-2 text-[12px] text-ivory/80">
+            <input
+              type="radio"
+              name={`vis-${profileId}`}
+              checked={form.visibility === v}
+              onChange={() => set({ visibility: v })}
+              className="mt-0.5"
+            />
+            <span>
+              {VISIBILITY_LABEL[v]}
+              <span className="block text-[11px] text-ivory/50">{VISIBILITY_HINT[v]}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {data?.chatOwner ? (
+        <label className="flex items-center gap-2 text-[12px] text-ivory/80">
+          <input
+            type="checkbox"
+            checked={form.chatEnabled}
+            onChange={(e) => set({ chatEnabled: e.target.checked })}
+          />
+          Клиенты могут писать в анонимный чат (сообщения получает аккаунт{" "}
+          <code>{data.chatOwner}</code>)
+        </label>
+      ) : (
+        <p className="text-[11px] text-ivory/50 leading-relaxed">
+          Анонимный чат доступен для анкет, размещённых самой моделью или агентством через бот. По
+          этой анкете клиенты пишут консьержу.
+        </p>
+      )}
+      {f && errors.length > 0 && (
+        <ul className="text-[11px] text-red-400 list-disc ps-4">
+          {errors.map((e) => (
+            <li key={e}>{e}</li>
+          ))}
+        </ul>
+      )}
+      <button
+        type="button"
+        disabled={!f || errors.length > 0 || save.isPending}
+        onClick={() => {
+          haptic.tap();
+          save.mutate();
+        }}
+        className="w-full py-2 border border-gold/40 text-gold text-[11px] uppercase tracking-[0.2em] disabled:opacity-40"
+      >
+        {save.isPending ? "Сохранение…" : "Сохранить контакты"}
+      </button>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { dbAvailable, purgeClosedLeads } from "./db";
 import { purgeOldEvents } from "./analytics";
 import { purgePastBusyDays } from "./calendar";
+import { purgeExpiredTrustReports } from "./trust";
+import { localizeClosedProfileLinkPhotos } from "./photo-url-migration";
 
 // Guests' contact details should not be kept longer than needed (152-FZ,
 // GDPR). Closed requests are deleted after LEAD_RETENTION_DAYS (default 180);
@@ -40,6 +42,19 @@ async function sweep(days: number): Promise<void> {
     await purgePastBusyDays(); // past days of the availability calendar
   } catch (e) {
     console.error("[retention] calendar cleanup failed:", e);
+  }
+  try {
+    // Trust reports carry an expiry (180 days by default); drop expired ones.
+    const removed = await purgeExpiredTrustReports();
+    if (removed) console.log(`[retention] deleted ${removed} expired trust report(s)`);
+  } catch (e) {
+    console.error("[retention] trust report cleanup failed:", e);
+  }
+  try {
+    // Closed profiles must not expose permanent external photo links.
+    await localizeClosedProfileLinkPhotos();
+  } catch (e) {
+    console.error("[retention] linked photo copy failed:", e);
   }
 }
 

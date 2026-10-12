@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { PLACEHOLDER_PROFILES, getProfile, similarProfiles } from "@/lib/profiles";
+import { getProfile, isPlaceholderProfile, similarProfiles } from "@/lib/profiles";
 import { catalogQuery, useSettings } from "@/lib/useCatalog";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { managerChatLink, priceRequestText } from "@/lib/site-content";
@@ -56,8 +56,9 @@ import { publicTrustLabel } from "@/lib/trust-policy";
 import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
 import { profileCitySlugs } from "@/lib/profile-locations";
 import { TrustNotes } from "@/components/site/TrustNotes";
+import { TrustPassport } from "@/components/site/TrustPassport";
+import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
 
-const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
 export const Route = createFileRoute("/profiles/$id")({
@@ -88,7 +89,7 @@ export const Route = createFileRoute("/profiles/$id")({
       locale,
       image: p.heroImageUrl ? absoluteImage(photoSrc(p.heroImageUrl, 960)) : undefined,
       // Demo profiles shown before the owner adds real ones are not for search.
-      noindex: PLACEHOLDER_IDS.has(p.id),
+      noindex: isPlaceholderProfile(p.id),
       jsonLd: [
         breadcrumbs(
           [
@@ -287,6 +288,12 @@ function ProfileDetail() {
     });
   };
   const firstFree = busyList ? nextFreeDay(busy, todayKey()) : null;
+  const bodyLabels =
+    locale === "en"
+      ? { weight: "Weight", bust: "Bust", measurements: "Measurements", kg: "kg" }
+      : locale === "ar"
+        ? { weight: "الوزن", bust: "الصدر", measurements: "المقاسات", kg: "كغ" }
+        : { weight: "Вес", bust: "Грудь", measurements: "Параметры", kg: "кг" };
 
   const details: { label: string; value: React.ReactNode }[] = [
     { label: t("common.city"), value: countryName ? `${cityName}, ${countryName}` : cityName },
@@ -301,6 +308,14 @@ function ProfileDetail() {
     ...(profile.heightCm
       ? [{ label: t("profile.height"), value: `${profile.heightCm} ${t("profile.cm")}` }]
       : []),
+    ...(profile.weightKg
+      ? [{ label: bodyLabels.weight, value: `${profile.weightKg} ${bodyLabels.kg}` }]
+      : []),
+    ...(profile.bust ? [{ label: bodyLabels.bust, value: profile.bust }] : []),
+    ...(profile.measurements
+      ? [{ label: bodyLabels.measurements, value: profile.measurements }]
+      : []),
+    ...(profile.details ?? []).map((detail) => ({ label: detail.label, value: detail.value })),
     ...(profile.travelAvailable
       ? [{ label: t("profile.travel"), value: t("profile.travelYes") }]
       : []),
@@ -395,6 +410,7 @@ function ProfileDetail() {
                     {publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
                   </p>
                 )}
+                <TrustPassport profile={profile} locale={locale} />
                 <div className="mt-5 flex items-center gap-3">
                   <FavoriteButton id={profile.id} />
                   <ShareButton id={profile.id} name={profile.name} />
@@ -427,6 +443,10 @@ function ProfileDetail() {
                   </button>
                 )}
                 <div className="profile-action-secondary">
+                  <ChatWithModelButton
+                    profile={profile}
+                    className="profile-action btn-secondary inline-flex items-center justify-center gap-2"
+                  />
                   <button
                     type="button"
                     onClick={goBook}
@@ -451,6 +471,8 @@ function ProfileDetail() {
                   )}
                 </div>
                 <p className="mt-3 text-[12px] text-ink-muted">{t("profile.priceNote")}</p>
+                <ChatNote profile={profile} />
+                <ProfileContactsBlock profile={profile} />
                 <TrustNotes className="mt-4" privacy={false} />
                 <ul className="mt-6 grid grid-cols-3 gap-3 border-t border-line pt-5 text-[11px] leading-snug text-ink-2">
                   {(

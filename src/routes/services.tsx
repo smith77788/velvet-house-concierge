@@ -31,10 +31,10 @@ function ServicesPage() {
 
   return (
     <>
-      <section className="container-page pt-8 md:pt-16 pb-14 md:pb-20">
+      <section className="container-page pt-6 md:pt-14 pb-6 md:pb-10">
         <SectionTitle
           as="h1"
-          size="xl"
+          size="lg"
           eyebrow={t("services.eyebrow")}
           title={t("services.title")}
           rule={false}
@@ -43,22 +43,24 @@ function ServicesPage() {
         </SectionTitle>
       </section>
 
-      {/* Formats — editorial index */}
+      {/* Formats: compact velvet cards */}
       <section className="container-page">
-        <ol className="grid md:grid-cols-2 gap-x-12 lg:gap-x-20 border-t border-line">
+        <ol className="grid md:grid-cols-2 gap-3 md:gap-4">
           {items.map((s, i) => (
             <Reveal
               as="li"
               key={s.title}
               delay={(i % 2) * 0.06}
-              className="border-b border-line py-8 md:py-12 grid grid-cols-[2.75rem_minmax(0,1fr)] md:grid-cols-[4rem_minmax(0,1fr)] gap-x-4"
+              className="svc-card grid grid-cols-[2.25rem_minmax(0,1fr)] md:grid-cols-[3rem_minmax(0,1fr)] gap-x-3"
             >
-              <span className="numeral text-[1.75rem] md:text-[2.25rem] leading-none">
+              <span className="numeral text-[1.375rem] md:text-[1.75rem] leading-none pt-0.5">
                 {pad(i + 1)}
               </span>
               <div>
-                <h2 className="display-sm text-ink">{t(s.title)}</h2>
-                <p className="mt-3 text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">
+                <h2 className="serif text-[1.1875rem] md:text-[1.375rem] leading-tight text-ink">
+                  {t(s.title)}
+                </h2>
+                <p className="mt-1.5 text-[0.875rem] leading-normal text-ink-2 max-w-md">
                   {t(s.desc)}
                 </p>
               </div>
@@ -68,20 +70,18 @@ function ServicesPage() {
       </section>
 
       {/* How it works */}
-      <section className="mt-20 md:mt-32 py-20 md:py-28 band-velvet">
+      <section className="mt-10 md:mt-16 py-10 md:py-16 band-velvet">
         <div className="container-page">
           <SectionTitle eyebrow={t("home.how.eyebrow")} title={t("services.how.title")} />
-          <ol className="mt-12 md:mt-16 grid md:grid-cols-3 gap-x-10 gap-y-10">
+          <ol className="mt-6 md:mt-10 grid md:grid-cols-3 gap-3 md:gap-4">
             {steps.map((s, i) => (
-              <Reveal as="li" key={s} delay={i * 0.08} className="border-t border-gold-line pt-6">
-                <span className="numeral text-gold-metal text-[3.5rem] md:text-[4.5rem] leading-none">
-                  {i + 1}
-                </span>
-                <p className="mt-5 text-[1.0625rem] leading-relaxed text-ink-2 max-w-xs">{t(s)}</p>
+              <Reveal as="li" key={s} delay={i * 0.08} className="svc-step flex items-center gap-4">
+                <span className="svc-step-num numeral text-gold-metal">{i + 1}</span>
+                <p className="text-[0.9375rem] leading-snug text-ink-2">{t(s)}</p>
               </Reveal>
             ))}
           </ol>
-          <div className="mt-14 flex flex-wrap gap-3">
+          <div className="mt-7 md:mt-10 flex flex-wrap gap-3">
             <Link to="/contact" onClick={() => haptic.tap()} className="btn-primary">
               {t("cta.inquiry")}
               <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />

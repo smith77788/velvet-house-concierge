@@ -35,7 +35,7 @@ const COPY = {
   ru: {
     eyebrow: "Моделям и агентствам",
     title: `Ваша анкета в каталоге ${BRAND.name}`,
-    lede: "Анкета появляется на сайте, в Telegram-приложении и в канале агентства. Клиенты пишут консьержу, вы получаете заявки, а не спам.",
+    lede: "Анкета появляется на сайте, в Telegram-приложении и в канале агентства. Клиенты пишут вам в анонимный чат прямо в боте или консьержу: вы получаете заявки, а не спам.",
     cta: "Разместить анкету в боте",
     ctaNote: "Заполнение занимает около 5 минут. Платить ничего не нужно, пока анкету не одобрят.",
     whyTitle: "Что вы получаете",
@@ -50,12 +50,20 @@ const COPY = {
       ],
       ["Место в топе", "Поднимите анкету на первые позиции каталога на 7 или 30 дней."],
       ["Полный контроль", "Изменить, снять или удалить анкету можно в любой момент командой /my."],
+      [
+        "Анонимный чат с клиентами",
+        "Клиенты пишут вам прямо в боте. Они не видят ваш Telegram, вы не видите их. Любого собеседника можно заблокировать, а чат выключить.",
+      ],
+      [
+        "Контакты под вашим контролем",
+        "Telegram, телефон и WhatsApp указываются отдельно и не публикуются. Вы выбираете, кто их видит: только те, с кем вы сами поделитесь в чате, участники закрытого клуба или только агентство.",
+      ],
     ],
     stepsTitle: "Как это работает",
     steps: [
       [
         "Заполните анкету",
-        "Имя, возраст, город, языки, описание и фото. Бот подскажет на каждом шаге.",
+        "Имя, возраст, город, языки, описание, фото и контакты для связи. Бот подскажет на каждом шаге.",
       ],
       [
         "Согласие и 18+",
@@ -69,15 +77,16 @@ const COPY = {
     ],
     pricesTitle: "Стоимость",
     place: (d: number) => `Размещение на ${d} дней`,
+    vip: (d: number) => `🔒 Закрытый каталог на ${d} дней`,
     top: (d: number) => `Место в топе на ${d} дней`,
     topNote:
-      "Топ можно купить для опубликованной анкеты. Оплаченные дни добавляются к текущему сроку.",
+      "Топ можно купить для опубликованной анкеты. Оплаченные дни добавляются к текущему сроку. Закрытый каталог — для тех, кто не хочет светиться в открытом: анкету видят только клиенты с платным доступом, её нет на сайте, в поиске и в канале.",
     rulesTitle: "Правила",
     rules: [
       "Только совершеннолетние (18+), возраст подтверждается документом.",
       "Каждая модель лично даёт согласие на публикацию. Агентство получает для неё отдельную ссылку.",
       "Только настоящие фото самой модели, без откровенных снимков.",
-      "Спокойное описание без интим-услуг, цен и контактов.",
+      "Спокойное описание без интим-услуг, цен и контактов: контакты указываются отдельным шагом и в тексте не публикуются.",
       "Оплачивается только показ анкеты, а не встречи или услуги.",
       "Любой посетитель может пожаловаться на анкету. Анкеты без согласия или с моделью младше 18 сразу скрываются.",
     ],
@@ -88,7 +97,7 @@ const COPY = {
   en: {
     eyebrow: "For models and agencies",
     title: `Your profile in the ${BRAND.name} catalogue`,
-    lede: "Your profile appears on the website, in the Telegram app and in the agency channel. Clients write to the concierge, so you get requests, not spam.",
+    lede: "Your profile appears on the website, in the Telegram app and in the agency channel. Clients message you in an anonymous chat right in the bot or write to the concierge: you get requests, not spam.",
     cta: "Place a profile in the bot",
     ctaNote: "It takes about 5 minutes. You pay nothing until the profile is approved.",
     whyTitle: "What you get",
@@ -103,12 +112,20 @@ const COPY = {
       ],
       ["A top spot", "Lift the profile to the first positions of the catalogue for 7 or 30 days."],
       ["Full control", "Edit, hide or delete the profile any time with /my."],
+      [
+        "Anonymous chat with clients",
+        "Clients message you right in the bot. They do not see your Telegram and you do not see theirs. Block anyone or switch the chat off.",
+      ],
+      [
+        "Contacts under your control",
+        "Telegram, phone and WhatsApp are given separately and never published. You choose who sees them: only those you share them with in the chat, private club members, or only the agency.",
+      ],
     ],
     stepsTitle: "How it works",
     steps: [
       [
         "Fill in the profile",
-        "Name, age, city, languages, description and photos. The bot guides every step.",
+        "Name, age, city, languages, description, photos and contacts. The bot guides every step.",
       ],
       [
         "Consent and 18+",
@@ -122,15 +139,16 @@ const COPY = {
     ],
     pricesTitle: "Pricing",
     place: (d: number) => `Placement for ${d} days`,
+    vip: (d: number) => `🔒 Private catalogue for ${d} days`,
     top: (d: number) => `Top spot for ${d} days`,
     topNote:
-      "A top spot is available for a published profile. Paid days add up to the current period.",
+      "A top spot is available for a published profile. Paid days add up to the current period. The private catalogue is for those who prefer not to appear in the open one: only clients with paid access see the profile, and it is not on the website, in search or in the channel.",
     rulesTitle: "Rules",
     rules: [
       "Adults only (18+), age is confirmed with an ID.",
       "Every model personally consents to publication. An agency gets a separate link for her.",
       "Only real photos of the model herself, nothing explicit.",
-      "A calm description without intimate services, prices or contacts.",
+      "A calm description without intimate services, prices or contacts: contacts are given in a separate step and never published in the text.",
       "You pay only for showing the profile, never for meetings or services.",
       "Any visitor can report a profile. Profiles without consent or with a model under 18 are hidden at once.",
     ],
@@ -141,7 +159,7 @@ const COPY = {
   ar: {
     eyebrow: "للعارضات والوكالات",
     title: `ملفك في كتالوج ${BRAND.name}`,
-    lede: "يظهر ملفك على الموقع وفي تطبيق Telegram وفي قناة الوكالة. يتواصل العملاء مع الكونسيرج، فتصلك طلبات حقيقية لا رسائل مزعجة.",
+    lede: "يظهر ملفك على الموقع وفي تطبيق Telegram وفي قناة الوكالة. يراسلك العملاء في محادثة مجهولة داخل البوت أو عبر الكونسيرج، فتصلك طلبات حقيقية لا رسائل مزعجة.",
     cta: "انشر ملفك عبر البوت",
     ctaNote: "يستغرق الأمر نحو 5 دقائق. لا تدفع شيئًا قبل الموافقة على الملف.",
     whyTitle: "ما الذي تحصل عليه",
@@ -150,18 +168,23 @@ const COPY = {
         "ثلاث واجهات معًا",
         "الموقع وتطبيق Telegram والقناة الإخبارية. يُنشر الملف في القناة تلقائيًا.",
       ],
-      [
-        "ملفات موثّقة فقط",
-        "يراجع المشرف كل ملف. يثق العملاء بكتالوج خالٍ من الملفات المزيّفة.",
-      ],
+      ["ملفات موثّقة فقط", "يراجع المشرف كل ملف. يثق العملاء بكتالوج خالٍ من الملفات المزيّفة."],
       ["مكان في الصدارة", "ارفع ملفك إلى أولى مراتب الكتالوج لمدة 7 أو 30 يومًا."],
       ["تحكّم كامل", "عدّل الملف أو أخفِه أو احذفه في أي وقت عبر الأمر ‎/my‎."],
+      [
+        "محادثة مجهولة مع العملاء",
+        "يراسلك العملاء مباشرة في البوت. لا يرون حسابك في Telegram ولا ترى حساباتهم. يمكنك حظر أي محاور أو إيقاف المحادثة.",
+      ],
+      [
+        "جهات اتصالك تحت سيطرتك",
+        "تُضاف جهات الاتصال (Telegram والهاتف وWhatsApp) بشكل منفصل ولا تُنشر. أنت تختار من يراها: من تشاركها معهم في المحادثة، أو أعضاء النادي الخاص، أو الوكالة فقط.",
+      ],
     ],
     stepsTitle: "كيف يعمل",
     steps: [
       [
         "املأ الملف",
-        "الاسم والعمر والمدينة واللغات والوصف والصور. يرشدك البوت في كل خطوة.",
+        "الاسم والعمر والمدينة واللغات والوصف والصور وجهات الاتصال. يرشدك البوت في كل خطوة.",
       ],
       [
         "الموافقة و‎18+‎",
@@ -175,6 +198,7 @@ const COPY = {
     ],
     pricesTitle: "الأسعار",
     place: (d: number) => `النشر لمدة ${d} يومًا`,
+    vip: (d: number) => `🔒 الكتالوج الخاص لمدة ${d} يومًا`,
     top: (d: number) => `الصدارة لمدة ${d} يومًا`,
     topNote: "تتوفر الصدارة للملفات المنشورة. تُضاف الأيام المدفوعة إلى المدة الحالية.",
     rulesTitle: "القواعد",
@@ -266,14 +290,14 @@ function PartnersPage() {
 
       <section className="container-page mt-20 md:mt-28">
         <SectionTitle index="03" title={c.pricesTitle} />
-        <ul className="mt-10 grid sm:grid-cols-3 gap-4">
+        <ul className="mt-10 grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {(data?.products ?? []).map((p) => (
             <li
               key={p.id}
               className={`rounded-2xl border p-6 ${p.kind === "top" ? "border-brand/60" : "border-line-strong"}`}
             >
               <p className="text-[0.9375rem] text-ink-2">
-                {p.kind === "place" ? c.place(p.days) : c.top(p.days)}
+                {p.private ? c.vip(p.days) : p.kind === "place" ? c.place(p.days) : c.top(p.days)}
               </p>
               <p className="mt-3 serif text-[2.25rem] leading-none text-ink">
                 {p.stars} <span aria-hidden="true">⭐</span>

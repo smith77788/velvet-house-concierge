@@ -1,3 +1,4 @@
+import { CHAT_TEXT } from "@/lib/chat-text";
 import { BRAND } from "@/lib/site";
 import { Link } from "@tanstack/react-router";
 import { LanguageSwitcher } from "./LanguageSwitcher";
@@ -31,6 +32,7 @@ export function MoreLinks() {
   ];
   const house = [
     { to: "/about", label: t("nav.about") },
+    { to: "/chats", label: CHAT_TEXT[locale].title },
     { to: "/faq", label: t("nav.faq") },
     { to: "/legal", label: t("nav.legal") },
     ...(adminClient ? [{ to: "/admin", label: t("footer.admin") }] : []),
@@ -40,7 +42,7 @@ export function MoreLinks() {
     "inline-flex items-center min-h-11 md:min-h-9 text-[0.9375rem] text-ink-2 hover:text-ink transition-colors";
 
   return (
-    <footer className="mt-20 md:mt-32 border-t border-line">
+    <footer className="mt-12 md:mt-24 border-t border-line">
       <div className="container-page pt-12 md:pt-16 pb-10">
         <div className="grid gap-12 md:grid-cols-12">
           <div className="md:col-span-5">

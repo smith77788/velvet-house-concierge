@@ -24,6 +24,8 @@ import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as WatchlistRouteImport } from './routes/watchlist'
 import { Route as BookProfileIdRouteImport } from './routes/book.$profileId'
+import { Route as ChatsIndexRouteImport } from './routes/chats.index'
+import { Route as ChatsIdRouteImport } from './routes/chats.$id'
 import { Route as CitiesIndexRouteImport } from './routes/cities.index'
 import { Route as CitiesSlugRouteImport } from './routes/cities.$slug'
 import { Route as ProfilesIndexRouteImport } from './routes/profiles.index'
@@ -104,6 +106,16 @@ const BookProfileIdRoute = BookProfileIdRouteImport.update({
   path: '/book/$profileId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ChatsIndexRoute = ChatsIndexRouteImport.update({
+  id: '/chats/',
+  path: '/chats/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatsIdRoute = ChatsIdRouteImport.update({
+  id: '/chats/$id',
+  path: '/chats/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CitiesIndexRoute = CitiesIndexRouteImport.update({
   id: '/cities/',
   path: '/cities/',
@@ -141,8 +153,10 @@ export interface FileRoutesByFullPath {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/watchlist': typeof WatchlistRoute
   '/book/$profileId': typeof BookProfileIdRoute
+  '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/chats/': typeof ChatsIndexRoute
   '/cities/': typeof CitiesIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
 }
@@ -162,8 +176,10 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/watchlist': typeof WatchlistRoute
   '/book/$profileId': typeof BookProfileIdRoute
+  '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/chats': typeof ChatsIndexRoute
   '/cities': typeof CitiesIndexRoute
   '/profiles': typeof ProfilesIndexRoute
 }
@@ -184,8 +200,10 @@ export interface FileRoutesById {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/watchlist': typeof WatchlistRoute
   '/book/$profileId': typeof BookProfileIdRoute
+  '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/chats/': typeof ChatsIndexRoute
   '/cities/': typeof CitiesIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
 }
@@ -207,8 +225,10 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/watchlist'
     | '/book/$profileId'
+    | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/chats/'
     | '/cities/'
     | '/profiles/'
   fileRoutesByTo: FileRoutesByTo
@@ -228,8 +248,10 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/watchlist'
     | '/book/$profileId'
+    | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/chats'
     | '/cities'
     | '/profiles'
   id:
@@ -249,8 +271,10 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/watchlist'
     | '/book/$profileId'
+    | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/chats/'
     | '/cities/'
     | '/profiles/'
   fileRoutesById: FileRoutesById
@@ -271,8 +295,10 @@ export interface RootRouteChildren {
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   WatchlistRoute: typeof WatchlistRoute
   BookProfileIdRoute: typeof BookProfileIdRoute
+  ChatsIdRoute: typeof ChatsIdRoute
   CitiesSlugRoute: typeof CitiesSlugRoute
   ProfilesIdRoute: typeof ProfilesIdRoute
+  ChatsIndexRoute: typeof ChatsIndexRoute
   CitiesIndexRoute: typeof CitiesIndexRoute
   ProfilesIndexRoute: typeof ProfilesIndexRoute
 }
@@ -384,6 +410,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BookProfileIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/chats/': {
+      id: '/chats/'
+      path: '/chats'
+      fullPath: '/chats/'
+      preLoaderRoute: typeof ChatsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chats/$id': {
+      id: '/chats/$id'
+      path: '/chats/$id'
+      fullPath: '/chats/$id'
+      preLoaderRoute: typeof ChatsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/cities/': {
       id: '/cities/'
       path: '/cities'
@@ -431,8 +471,10 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   WatchlistRoute: WatchlistRoute,
   BookProfileIdRoute: BookProfileIdRoute,
+  ChatsIdRoute: ChatsIdRoute,
   CitiesSlugRoute: CitiesSlugRoute,
   ProfilesIdRoute: ProfilesIdRoute,
+  ChatsIndexRoute: ChatsIndexRoute,
   CitiesIndexRoute: CitiesIndexRoute,
   ProfilesIndexRoute: ProfilesIndexRoute,
 }

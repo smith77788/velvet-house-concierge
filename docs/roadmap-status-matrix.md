@@ -31,7 +31,7 @@ This is the conservative execution view of [`PRODUCT-ROADMAP.md`](PRODUCT-ROADMA
 | Structured privacy-safe logs and Sentry/analytics allowlist | In progress | Reliability owner | Secret/PII redaction tests and allowlisted event review | Disable noisy integration; preserve local operational logs |
 | Personal concierge memory with view/delete | Planned | Operations/product | User-visible memory list, per-item deletion, retention and consent tests | Disable memory writes; delete affected records |
 | Smart availability graph | Planned | Catalogue/product | Multi-city/date/travel graph fixtures, explanation and no-stale-data checks | Disable graph; use manual calendar flow |
-| Trust passport | In progress | Trust/product | Public status, role, last-review date and explanation match reviewed state | Remove public signal and return to review |
+| Trust passport | Shipped | Trust/product | Public role, review date and 180-day validity; expired/withdrawn consent returns to pending with dates removed; component and DB assertions | Remove public signal and return to review |
 | Duplicate intelligence and private curated drops | Planned | Product/import owner | Similarity diff/merge audit and expiring collection entitlement tests | Keep collection/duplicate unpublished; owner approval required |
 
 ## Definition of done

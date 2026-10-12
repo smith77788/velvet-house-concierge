@@ -185,6 +185,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "contact.lede": "أرسل طلبًا وسيتواصل معك الكونسيرج عبر القناة التي تختارها. لا حاجة إلى التسجيل.",
   "contact.channels": "قنوات التواصل",
   "contact.hours": "ساعات العمل",
+  "form.choose": "اختر",
   "form.name": "الاسم",
   "form.city": "المدينة",
   "form.date": "التاريخ المفضل",

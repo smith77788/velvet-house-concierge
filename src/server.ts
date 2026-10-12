@@ -3,12 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { AsyncLocalStorage } from "node:async_hooks";
-import {
-  contentSecurityPolicy,
-  CSP_DEV_FALLBACK,
-  CSP_NONCE_STORE,
-  randomNonce,
-} from "./lib/csp";
+import { contentSecurityPolicy, CSP_DEV_FALLBACK, CSP_NONCE_STORE, randomNonce } from "./lib/csp";
 import { serveUpload } from "./server/uploads";
 import { startBot } from "./bot";
 import { getBotStatus } from "./bot/status";
@@ -18,6 +13,7 @@ import { startReminders } from "./server/reminders";
 import { maybeCompress } from "./server/compress";
 import { reportError } from "./server/alerts";
 import { CRYPTO_IPN_PATH, cryptoIpnResponse } from "./server/crypto-pay";
+import { probeDatabase } from "./server/db";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -81,6 +77,31 @@ function healthzResponse(): Response {
       "x-robots-tag": "noindex",
     },
   });
+}
+
+/** Dependency readiness is separate from process liveness for safe rollouts. */
+async function readyzResponse(): Promise<Response> {
+  const bot = getBotStatus();
+  const database = await probeDatabase();
+  const botReady = !bot.enabled || bot.polling;
+  const ok = database.ok && botReady;
+  return new Response(
+    JSON.stringify({
+      ok,
+      checks: {
+        database: { ok: database.ok, latencyMs: database.latencyMs },
+        bot: { ok: botReady, enabled: bot.enabled, polling: bot.polling },
+      },
+    }),
+    {
+      status: ok ? 200 : 503,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "x-robots-tag": "noindex",
+      },
+    },
+  );
 }
 
 function brandedErrorResponse(): Response {
@@ -202,6 +223,9 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
     }
     if (url.pathname === "/healthz" && (request.method === "GET" || request.method === "HEAD")) {
       return healthzResponse();
+    }
+    if (url.pathname === "/readyz" && (request.method === "GET" || request.method === "HEAD")) {
+      return await readyzResponse();
     }
     const handler = await getServerEntry();
     const response = await handler.fetch(request, env, ctx);

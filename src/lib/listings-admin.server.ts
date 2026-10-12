@@ -21,6 +21,8 @@ import {
   resolveReports,
 } from "@/server/listing-actions";
 import { uploadUrl } from "./catalog.server";
+import { getContacts } from "@/server/model-chat";
+import { contactLines, VISIBILITY_LABEL } from "./contacts";
 
 // Web admin panel for paid self-placement: the same moderation and report
 // decisions as the buttons on the bot's admin cards (src/server/listing-actions.ts).
@@ -40,6 +42,9 @@ export type PendingListing = {
   modelId: number | null;
   hasDoc: boolean;
   ageVerifiedAt: string | null;
+  /** Private contacts as readable lines, and who sees them. */
+  contacts: string[];
+  contactsVisibility: string | null;
 };
 
 export type PlacementOverview = {
@@ -86,6 +91,7 @@ export const adminPlacementOverview = createServerFn({ method: "POST" })
       const p = await getProfileById(l.id);
       if (!p) continue;
       const partner = l.owner_tg_id ? await getPartner(l.owner_tg_id) : null;
+      const contacts = await getContacts(l.id);
       pending.push({
         id: l.id,
         name: p.name,
@@ -101,6 +107,8 @@ export const adminPlacementOverview = createServerFn({ method: "POST" })
         modelId: l.model_tg_id,
         hasDoc: !!l.age_doc_file_id,
         ageVerifiedAt: l.age_verified_at ? new Date(l.age_verified_at).toISOString() : null,
+        contacts: contacts ? contactLines(contacts) : [],
+        contactsVisibility: contacts ? VISIBILITY_LABEL[contacts.visibility] : null,
       });
     }
     const { recent, ...counts } = stats;

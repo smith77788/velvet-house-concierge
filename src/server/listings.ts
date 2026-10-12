@@ -8,7 +8,8 @@ import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
 //  - every model confirms consent from HER OWN Telegram account (an agency
 //    gets a personal link for the model) and sends a document proving she is
 //    18+, which only the moderator sees and which is never stored on disk;
-//  - texts are non-explicit and carry no prices or contacts;
+//  - texts are non-explicit and carry no prices or contacts (contacts are
+//    given in a separate private step, see src/server/model-chat.ts);
 //  - any guest can report a profile; urgent reports enter a priority queue and
 //    only a quorum of independent reporters can auto-quarantine it. This keeps
 //    one malicious account from taking the catalogue down; the model can
@@ -27,7 +28,7 @@ export type Moderation =
   | "rejected"
   | "withdrawn"; // the model or the owner took it down
 
-export type ListingProductId = "place30" | "top7" | "top30";
+export type ListingProductId = "place30" | "vip30" | "top7" | "top30";
 
 export type ListingProduct = {
   id: ListingProductId;
@@ -35,6 +36,8 @@ export type ListingProduct = {
   days: number;
   defaultStars: number;
   title: string;
+  /** Placement in the closed (paid) catalogue instead of the open one. */
+  private?: boolean;
 };
 
 export const LISTING_PRODUCTS: readonly ListingProduct[] = [
@@ -44,6 +47,14 @@ export const LISTING_PRODUCTS: readonly ListingProduct[] = [
     days: 30,
     defaultStars: 1000,
     title: "Размещение анкеты · 30 дней",
+  },
+  {
+    id: "vip30",
+    kind: "place",
+    days: 30,
+    defaultStars: 2500,
+    title: "Закрытый каталог · 30 дней",
+    private: true,
   },
   { id: "top7", kind: "top", days: 7, defaultStars: 500, title: "Место в топе · 7 дней" },
   { id: "top30", kind: "top", days: 30, defaultStars: 1500, title: "Место в топе · 30 дней" },
@@ -136,7 +147,19 @@ const EXPLICIT_RE =
 export function contentProblem(text: string): string | null {
   if (EXPLICIT_RE.test(text)) return "откровенные слова (разрешены только нейтральные описания)";
   if (PRICE_RE.test(text)) return "цены (цены в анкетах не публикуются)";
-  if (CONTACT_RE.test(text)) return "контакты или ссылки (связь только через агентство)";
+  if (CONTACT_RE.test(text))
+    return "контакты или ссылки (их указывают отдельным шагом, в тексте анкеты они не публикуются)";
+  return null;
+}
+
+/**
+ * Why a chat message deserves a moderator's look (explicit words or prices),
+ * or null. Chat messages are never blocked for this: they are delivered and
+ * only flagged in the archive, where admins review them.
+ */
+export function chatFlag(text: string): string | null {
+  if (EXPLICIT_RE.test(text)) return "откровенное";
+  if (PRICE_RE.test(text)) return "цены";
   return null;
 }
 
@@ -183,6 +206,9 @@ export type ListingRow = {
   listed_until: Date | null;
   top_until: Date | null;
   moderation_note: string | null;
+  chat_enabled: boolean;
+  /** In the closed (paid) catalogue. */
+  private: boolean;
 };
 
 let _schema: Promise<void> | null = null;
@@ -207,6 +233,8 @@ export function ensureListingSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS place_reminded_for TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_reminded_for TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS pay_reminded_at TIMESTAMPTZ`;
+      // Clients may write to the owner in the anonymous chat (src/server/model-chat.ts).
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS chat_enabled BOOLEAN NOT NULL DEFAULT true`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_owner ON profiles(owner_tg_id)`;
       await s`CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_consent_token ON profiles(consent_token)`;
       await s`
@@ -284,6 +312,8 @@ const LISTING_COLS = [
   "listed_until",
   "top_until",
   "moderation_note",
+  "chat_enabled",
+  "private",
 ];
 
 // BIGINT comes back from postgres.js as a string: compare ids as numbers.
@@ -384,6 +414,7 @@ export type ListingPatch = Partial<{
   status: "draft" | "published";
   owner_tg_id: number | null;
   owner_kind: PartnerKind | null;
+  private: boolean;
 }>;
 
 export async function patchListing(id: string, patch: ListingPatch): Promise<void> {
@@ -436,7 +467,10 @@ export async function recordListingPayment(p: {
     if (product.kind === "place") {
       const until = extendUntil(cur.listed_until ? new Date(cur.listed_until) : null, product.days);
       const applied = await tx`
-        UPDATE profiles SET listed_until = ${until}, status = 'published', updated_at = now()
+        UPDATE profiles SET listed_until = ${until}, status = 'published',
+          -- A closed-catalogue placement moves the profile there; an open one
+          -- never pulls a closed profile back into the public catalogue.
+          private = private OR ${!!product.private}, updated_at = now()
         WHERE id = ${profileId} AND moderation = 'approved'
           AND moderation_note IS DISTINCT FROM 'reported'
         RETURNING id`;

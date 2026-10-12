@@ -66,7 +66,7 @@ bot.api.config.use(async (_prev, method, payload) => {
 });
 registerAdminMenu(bot, {
   isAdmin: (id) => id === 5,
-  webAppUrl: "",
+  webAppUrl: "https://app.example",
   statusText: async () => "<b>Состояние бота</b>",
 });
 registerProfileIntake(bot, { isAdmin: (id) => id === 5, webAppUrl: "" });
@@ -199,17 +199,63 @@ describe("admin menu", () => {
     expect(last("answerCallbackQuery").payload.text).toContain("укажите инфо-канал");
   });
 
-  test("edit text opens the shared edit card", async () => {
+  test("profile card exposes bot and app editors", async () => {
+    await press(`m:p:${P1}`);
+    const profileCard = last("editMessageText").payload;
+    expect(buttons(profileCard)).toContain("✏️ Редактировать анкету");
+    const appButton = profileCard.reply_markup.inline_keyboard
+      .flat()
+      .find((button: any) => button.text === "✏️ Изменить в приложении");
+    expect(appButton.web_app.url).toBe(`https://app.example/admin?tab=profiles&profile=${P1}`);
+
     await press(`m:pe:${P1}`);
     const card = last("sendMessage").payload;
     expect(card.text).toContain("Редактирование анкеты");
-    expect(buttons(card)).toContain("✅ Сохранить");
+    expect(buttons(card)).toContain("Город");
+    expect(buttons(card)).toContain("« Готово");
+  });
+
+  test("changing city in the bot replaces the saved catalogue location", async () => {
+    await press(`m:pe:${P1}`);
+    const edit = last("sendMessage").payload;
+    const cityButton = edit.reply_markup.inline_keyboard
+      .flat()
+      .find((button: any) => button.text === "Город");
+    await press(cityButton.callback_data);
+    const cityPicker = last("editMessageText").payload;
+    const dubaiButton = cityPicker.reply_markup.inline_keyboard
+      .flat()
+      .find((button: any) => button.text === "Дубай");
+    await press(dubaiButton.callback_data);
+    const updatedEdit = last("editMessageText").payload;
+    const doneButton = updatedEdit.reply_markup.inline_keyboard
+      .flat()
+      .find((button: any) => button.text === "« Готово");
+    await press(doneButton.callback_data);
+    const main = last("editMessageText").payload;
+    const saveButton = main.reply_markup.inline_keyboard
+      .flat()
+      .find((button: any) => button.text === "✅ Сохранить");
+    await press(saveButton.callback_data);
+    const confirm = last("editMessageText").payload;
+    const confirmButton = confirm.reply_markup.inline_keyboard
+      .flat()
+      .find((button: any) => button.text === "🚀 Подтвердить публикацию");
+    await press(confirmButton.callback_data);
+
+    expect(store.profiles[0].city_slug).toBe("dubai");
+    expect(store.profiles[0].locations).toEqual([{ citySlug: "dubai", primary: true, order: 0 }]);
   });
 
   test("editing a hidden profile says that saving shows it on the site", async () => {
     store.profiles[0].status = "draft";
     await press(`m:pe:${P1}`);
-    const card = last("sendMessage").payload;
+    const edit = last("sendMessage").payload;
+    const doneButton = edit.reply_markup.inline_keyboard
+      .flat()
+      .find((button: any) => button.text === "« Готово");
+    await press(doneButton.callback_data);
+    const card = last("editMessageText").payload;
     expect(buttons(card)).toContain("✅ Сохранить и показать");
     expect(buttons(card)).not.toContain("✅ Сохранить");
   });

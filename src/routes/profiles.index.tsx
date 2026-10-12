@@ -11,7 +11,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { filterProfiles } from "@/lib/profiles";
+import { filterProfiles, isPlaceholderProfile } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
 import { ProfileCard, ProfileCardSkeleton, type CardLayout } from "@/components/site/ProfileCard";
 import { SectionTitle } from "@/components/site/SectionTitle";
@@ -599,9 +599,11 @@ function ProfilesPage() {
           </span>
         </Link>
 
-        <p className="mt-14 max-w-xl text-[12px] leading-relaxed text-ink-muted">
-          {t("catalog.placeholder.note")}
-        </p>
+        {all.some((profile) => isPlaceholderProfile(profile.id)) && (
+          <p className="mt-14 max-w-xl text-[12px] leading-relaxed text-ink-muted">
+            {t("catalog.placeholder.note")}
+          </p>
+        )}
       </section>
 
       {/* Mobile filter sheet: its code loads on first use (or when idle on phones). */}
