@@ -20,6 +20,10 @@ export type DBProfile = {
   short_intro: string;
   bio: string;
   height_cm: number | null;
+  weight_kg: number | null;
+  bust: string;
+  measurements: string;
+  details: Array<{ label: string; value: string }>;
   availability: Availability;
   travel_available: boolean;
   featured: boolean;
@@ -198,6 +202,10 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_payload JSONB`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_received_at TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS import_idempotency_key TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS weight_kg INT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS bust TEXT NOT NULL DEFAULT ''`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS measurements TEXT NOT NULL DEFAULT ''`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_fingerprint ON profiles(canonical_fingerprint)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_import_key ON profiles(import_idempotency_key)`;
       await s`
@@ -345,6 +353,10 @@ export type NewProfile = {
   short_intro: string;
   bio: string;
   height_cm: number | null;
+  weight_kg?: number | null;
+  bust?: string;
+  measurements?: string;
+  details?: Array<{ label: string; value: string }>;
   availability: Availability;
   travel_available: boolean;
   featured: boolean;
@@ -508,6 +520,10 @@ export async function insertProfileResult(p: NewProfile): Promise<InsertProfileR
         short_intro: p.short_intro,
         bio: p.bio,
         height_cm: p.height_cm,
+        weight_kg: p.weight_kg ?? null,
+        bust: p.bust ?? "",
+        measurements: p.measurements ?? "",
+        details: JSON.stringify(p.details ?? []),
         availability: p.availability,
         travel_available: p.travel_available,
         featured: p.featured,
@@ -557,6 +573,10 @@ const EDITABLE = [
   "short_intro",
   "bio",
   "height_cm",
+  "weight_kg",
+  "bust",
+  "measurements",
+  "details",
   "availability",
   "travel_available",
   "featured",
@@ -581,6 +601,7 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
   await ensureSchema();
   const locations = patch.locations;
   const profilePatch = { ...patch } as Record<string, unknown>;
+  if (patch.details) profilePatch.details = JSON.stringify(patch.details);
   delete profilePatch.locations;
   delete profilePatch.provenance;
   delete profilePatch.idempotencyKey;

@@ -288,6 +288,12 @@ function ProfileDetail() {
     });
   };
   const firstFree = busyList ? nextFreeDay(busy, todayKey()) : null;
+  const bodyLabels =
+    locale === "en"
+      ? { weight: "Weight", bust: "Bust", measurements: "Measurements", kg: "kg" }
+      : locale === "ar"
+        ? { weight: "الوزن", bust: "الصدر", measurements: "المقاسات", kg: "كغ" }
+        : { weight: "Вес", bust: "Грудь", measurements: "Параметры", kg: "кг" };
 
   const details: { label: string; value: React.ReactNode }[] = [
     { label: t("common.city"), value: countryName ? `${cityName}, ${countryName}` : cityName },
@@ -302,6 +308,14 @@ function ProfileDetail() {
     ...(profile.heightCm
       ? [{ label: t("profile.height"), value: `${profile.heightCm} ${t("profile.cm")}` }]
       : []),
+    ...(profile.weightKg
+      ? [{ label: bodyLabels.weight, value: `${profile.weightKg} ${bodyLabels.kg}` }]
+      : []),
+    ...(profile.bust ? [{ label: bodyLabels.bust, value: profile.bust }] : []),
+    ...(profile.measurements
+      ? [{ label: bodyLabels.measurements, value: profile.measurements }]
+      : []),
+    ...(profile.details ?? []).map((detail) => ({ label: detail.label, value: detail.value })),
     ...(profile.travelAvailable
       ? [{ label: t("profile.travel"), value: t("profile.travelYes") }]
       : []),

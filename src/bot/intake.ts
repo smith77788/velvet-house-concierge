@@ -123,6 +123,10 @@ const FIELD_NAMES: Array<[keyof ProfileFields, string]> = [
   ["age", "возраст"],
   ["citySlug", "город"],
   ["heightCm", "рост"],
+  ["weightKg", "вес"],
+  ["bust", "грудь"],
+  ["measurements", "параметры"],
+  ["details", "доп. данные"],
   ["languages", "языки"],
   ["interests", "интересы"],
   ["shortIntro", "кратко"],
@@ -144,8 +148,6 @@ function auditInput(text: string, fields: ProfileFields, check: Normalized): Int
     sanitized.add("контакты/ссылки");
   if (/(?:₽|руб\.?|\$|usd|aed|€|eur|дирх|\b(?:цена|прайс|стоимость|час|ночь)\b)/iu.test(text))
     sanitized.add("цены");
-  if (/(?:\b(?:вес|грудь|размер|параметры|bust|weight)\b|\d{2,3}\s*[/x×]\s*\d{2,3})/iu.test(text))
-    sanitized.add("телесные параметры");
   return { recognized, missing, suspicious: check.warnings, sanitized: [...sanitized] };
 }
 
@@ -173,6 +175,12 @@ function scrubImportedFields(fields: ProfileFields): ProfileFields {
     shortIntro: scrubImportedText(fields.shortIntro),
     bio: scrubImportedText(fields.bio),
     interests: fields.interests.map(scrubImportedText).filter(Boolean),
+    details: (fields.details ?? [])
+      .map((detail) => ({
+        label: scrubImportedText(detail.label),
+        value: scrubImportedText(detail.value),
+      }))
+      .filter((detail) => detail.label && detail.value),
   };
 }
 
@@ -188,6 +196,10 @@ export function renderProfileCard(p: ProfileFields, bioLimit = Infinity): string
     p.shortIntro ? `<i>${esc(p.shortIntro)}</i>` : null,
     "",
     p.heightCm ? `Рост: ${p.heightCm} см` : null,
+    p.weightKg ? `Вес: ${p.weightKg} кг` : null,
+    p.bust ? `Грудь: ${esc(p.bust)}` : null,
+    p.measurements ? `Параметры: ${esc(p.measurements)}` : null,
+    ...(p.details ?? []).map((detail) => `${esc(detail.label)}: ${esc(detail.value)}`),
     `Языки: ${esc(p.languages.join(", ") || "—")}`,
     p.interests.length ? `Интересы: ${esc(p.interests.join(", "))}` : null,
     `Статус: ${AVAILABILITY_RU[p.availability]} · Поездки: ${p.travelAvailable ? "да" : "нет"}`,
@@ -587,6 +599,10 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     short_intro: p.shortIntro,
     bio: p.bio,
     height_cm: p.heightCm,
+    weight_kg: p.weightKg ?? null,
+    bust: p.bust ?? "",
+    measurements: p.measurements ?? "",
+    details: p.details ?? [],
     availability: p.availability,
     travel_available: p.travelAvailable,
     featured: p.featured,
@@ -742,6 +758,10 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
     languages: p.languages ?? [],
     interests: p.interests ?? [],
     heightCm: p.height_cm,
+    weightKg: p.weight_kg ?? null,
+    bust: p.bust ?? "",
+    measurements: p.measurements ?? "",
+    details: Array.isArray(p.details) ? p.details : [],
     availability: p.availability,
     travelAvailable: p.travel_available,
     featured: p.featured,

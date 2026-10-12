@@ -21,6 +21,10 @@ export type ProfileRow = {
   shortIntro: string;
   bio: string;
   heightCm: number | null;
+  weightKg?: number | null;
+  bust?: string;
+  measurements?: string;
+  details?: Array<{ label: string; value: string }>;
   availability: Availability;
   travelAvailable: boolean;
   featured: boolean;
@@ -47,6 +51,10 @@ const mk = (
   shortIntro: "",
   bio: "",
   heightCm: null,
+  weightKg: null,
+  bust: "",
+  measurements: "",
+  details: [],
   availability: "available",
   travelAvailable: true,
   featured: false,
