@@ -37,13 +37,24 @@ function isDate(value: string): boolean {
   return date.toISOString().slice(0, 10) === value;
 }
 
-function normalizeWindow(input: CityAvailabilityWindowInput): CityAvailabilityWindow | null {
-  const citySlug = input.citySlug.trim().toLowerCase();
-  const from = input.from.trim();
-  const to = input.to?.trim() || null;
-  if (!getCity(citySlug) || !STATUS.includes(input.status) || !isDate(from)) return null;
+function normalizeWindow(input: unknown): CityAvailabilityWindow | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const candidate = input as Partial<CityAvailabilityWindowInput>;
+  if (
+    typeof candidate.citySlug !== "string" ||
+    typeof candidate.from !== "string" ||
+    typeof candidate.status !== "string"
+  )
+    return null;
+  if (candidate.to !== undefined && candidate.to !== null && typeof candidate.to !== "string")
+    return null;
+  const citySlug = candidate.citySlug.trim().toLowerCase();
+  const from = candidate.from.trim();
+  const to = typeof candidate.to === "string" ? candidate.to.trim() || null : null;
+  if (!getCity(citySlug) || !STATUS.includes(candidate.status as Availability) || !isDate(from))
+    return null;
   if (to && (!isDate(to) || to < from)) return null;
-  return { citySlug, status: input.status, from, to };
+  return { citySlug, status: candidate.status as Availability, from, to };
 }
 
 /**
@@ -57,7 +68,8 @@ export function normalizeMultiCityAvailability(input: {
   windows?: CityAvailabilityWindowInput[] | null;
 }): MultiCityAvailability {
   const unique = new Map<string, CityAvailabilityWindow>();
-  for (const candidate of input.windows ?? []) {
+  const candidates = Array.isArray(input.windows) ? input.windows : [];
+  for (const candidate of candidates) {
     const window = normalizeWindow(candidate);
     if (!window) continue;
     unique.set(`${window.citySlug}:${window.from}:${window.to ?? "open"}`, window);

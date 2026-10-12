@@ -36,4 +36,29 @@ describe("multi-city availability contract", () => {
     expect(availabilityForCityOnDate(contract, "sochi", "2026-06-16")).toBe("limited");
     expect(availabilityForCityOnDate(contract, "unknown", "2026-06-16")).toBe("unavailable");
   });
+
+  it("discards malformed windows without throwing at the boundary", () => {
+    const contract = normalizeMultiCityAvailability({
+      defaultStatus: "available",
+      travelAvailable: true,
+      windows: [
+        null,
+        { citySlug: "moscow" },
+        { citySlug: "dubai", status: "available", from: "2026-06-01", to: 42 },
+      ] as never,
+    });
+
+    expect(contract.windows).toEqual([]);
+  });
+
+  it("treats a malformed windows container as empty", () => {
+    const contract = normalizeMultiCityAvailability({
+      defaultStatus: "limited",
+      travelAvailable: false,
+      windows: { citySlug: "moscow" } as never,
+    });
+
+    expect(contract.windows).toEqual([]);
+    expect(contract.defaultStatus).toBe("limited");
+  });
 });
