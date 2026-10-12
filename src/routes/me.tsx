@@ -3,7 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, LogOut, Trash2 } from "lucide-react";
+import { Check, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import {
   meDelete,
   meGet,
@@ -13,6 +13,7 @@ import {
   meUpdate,
   type MeState,
 } from "@/lib/me.server";
+import { rememberAdmin } from "@/lib/admin-hint";
 import { MyTrustClaims } from "@/components/site/MyTrustClaims";
 import { ShieldSettings } from "@/components/site/PrivacyShield";
 import { useI18n } from "@/lib/i18n";
@@ -277,7 +278,12 @@ function MePage() {
 
   const me = useQuery({
     queryKey: ["me"],
-    queryFn: async () => meGet({ data: { initData: await waitForInitData(8000) } }),
+    queryFn: async () => {
+      const res = await meGet({ data: { initData: await waitForInitData(8000) } });
+      // Keeps the footer's admin shortcut in step with the server's answer.
+      if (res.signedIn) rememberAdmin(!!res.staff);
+      return res;
+    },
     staleTime: 30_000,
     retry: 1,
   });
@@ -383,6 +389,32 @@ function SignIn({
       <div ref={box} />
       <p className="text-[13px] text-ink-muted">{T.widgetHint}</p>
     </div>
+  );
+}
+
+/** Owners and managers: the way into the admin from their own profile. */
+function AdminEntry({ owner }: { owner: boolean }) {
+  return (
+    <Link
+      to="/admin"
+      onClick={() => haptic.tap()}
+      className="mt-6 flex items-center justify-between gap-4 rounded-2xl border border-gold-line bg-brand-tint px-5 py-4 transition-colors hover:border-brand"
+    >
+      <span className="min-w-0">
+        <span className="flex items-center gap-2 text-ink font-medium">
+          <ShieldCheck className="h-4 w-4 text-brand-2" aria-hidden="true" />
+          Админка
+        </span>
+        <span className="mt-1 block text-[13px] text-ink-muted">
+          {owner
+            ? "Вы владелец: анкеты, заявки, менеджеры и настройки."
+            : "Вы менеджер: разделы по выданным правам."}
+        </span>
+      </span>
+      <span aria-hidden="true" className="text-ink-2">
+        →
+      </span>
+    </Link>
   );
 }
 
@@ -509,6 +541,8 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
           {T.since} {fmt(c.first_seen_at, locale)}
         </div>
       </div>
+
+      {data.staff && <AdminEntry owner={data.staff.owner} />}
 
       <Block title={T.activity}>
         {data.activity.length === 0 ? (

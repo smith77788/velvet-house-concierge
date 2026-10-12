@@ -4,8 +4,8 @@ This runbook describes the safe operator path through the current admin surfaces
 
 ## Access and preflight
 
-1. Open `/admin` from Telegram so the server can verify signed Mini App init data.
-2. Confirm the operator is listed in `ADMIN_IDS`; never share an admin account.
+1. Open `/admin` from Telegram (signed Mini App init data), from the «Админка» button in «Мой профиль», or on the website after signing in with Telegram on `/me`.
+2. Owners are listed in `ADMIN_IDS`. Managers are added by an owner in Админка → «Команда» (by Telegram ID or one-time link) or with `/staff` in the bot; each manager sees only the sections their permissions allow (leads, profiles, moderation, placement, texts, settings, stats). The team, profile deletion, exports, imports and backups stay owner-only. Never share an admin account.
 3. Check `/healthz` and `/status` before mutations. If the database is unavailable, use read-only diagnosis only.
 4. Record the incident/change ID before bulk, trust, payment, deletion, or import work.
 

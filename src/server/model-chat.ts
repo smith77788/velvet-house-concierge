@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { dbAvailable, sql } from "./db";
 import { ensureListingSchema } from "./listings";
+import { adminIds } from "./telegram-auth";
 import {
   EMPTY_CONTACTS,
   hasContacts,
@@ -19,7 +20,7 @@ import {
 // The chat goes through the bot. A client opens it from a profile (deep link
 // ?start=m_<profile id>), writes to the bot, and the bot passes each message to
 // whoever answers for the profile (the model for her own profile, the agency
-// for an agency's one) and back. Neither side sees the other's Telegram
+// for an agency's one, the agency team when nobody else does) and back. Neither side sees the other's Telegram
 // account. Every message is stored here for safety and complaint handling and
 // deleted CHAT_RETENTION_DAYS after the chat goes quiet.
 
@@ -76,6 +77,10 @@ export function ensureModelChatSchema(): Promise<void> {
     _schema = (async () => {
       await ensureListingSchema();
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS chat_enabled BOOLEAN NOT NULL DEFAULT true`;
+      // The model's own Telegram account answering for a profile the agency
+      // placed (linked by an invite link from the admin), and that link's token.
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS chat_tg_id BIGINT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS chat_invite_token TEXT`;
       await s`
         CREATE TABLE IF NOT EXISTS profile_contacts (
           profile_id UUID PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
@@ -226,7 +231,7 @@ export async function listChatFlags(ids: string[]): Promise<Map<string, PublicCh
     { id: string; chat: boolean; visibility: string | null; blocked: boolean | null }[]
   >`
     SELECT p.id,
-           (p.chat_enabled AND p.owner_tg_id IS NOT NULL) AS chat,
+           p.chat_enabled AS chat,
            c.visibility,
            pa.blocked
     FROM profiles p
@@ -248,6 +253,29 @@ export async function setChatEnabled(profileId: string, on: boolean): Promise<vo
 }
 
 // ---------- conversations ----------
+
+/**
+ * recipient_tg_id of a conversation nobody personally answers for (a profile
+ * the agency imported): every admin receives it and any of them may answer.
+ */
+export const TEAM = 0;
+
+/** Telegram accounts that receive the client's messages. */
+export function responders(chat: Pick<ModelChat, "recipient_tg_id" | "client_tg_id">): number[] {
+  if (chat.recipient_tg_id !== TEAM) return [chat.recipient_tg_id];
+  return adminIds().filter((id) => id !== chat.client_tg_id);
+}
+
+/** The side a person is on in a conversation, or null when not a participant. */
+export function roleOf(
+  chat: Pick<ModelChat, "recipient_tg_id" | "client_tg_id">,
+  userId: number,
+): "client" | "model" | null {
+  if (chat.client_tg_id === userId) return "client";
+  if (chat.recipient_tg_id === userId) return "model";
+  if (chat.recipient_tg_id === TEAM && adminIds().includes(userId)) return "model";
+  return null;
+}
 
 const chatCols = () => sql()`
   c.id, c.profile_id, p.name AS profile_name, c.client_tg_id, c.client_name,
@@ -284,7 +312,11 @@ export type ChatTarget = {
   published: boolean;
 };
 
-/** Who answers for a profile in the chat, or why nobody can. */
+/**
+ * Who answers for a profile in the chat, or why nobody can: the model linked
+ * by invite, else the profile's owner (the model or a partner agency), else
+ * the agency team.
+ */
 export async function chatTarget(
   profileId: string,
 ): Promise<{ ok: true; target: ChatTarget } | { ok: false; reason: "missing" | "off" }> {
@@ -295,23 +327,70 @@ export async function chatTarget(
       name: string;
       status: string;
       chat_enabled: boolean;
-      owner_tg_id: string | null;
+      responder: string | null;
       blocked: boolean | null;
     }[]
   >`
-    SELECT p.id, p.name, p.status, p.chat_enabled, p.owner_tg_id, pa.blocked
+    SELECT p.id, p.name, p.status, p.chat_enabled,
+           COALESCE(p.chat_tg_id, p.owner_tg_id) AS responder, pa.blocked
     FROM profiles p LEFT JOIN partners pa ON pa.tg_user_id = p.owner_tg_id
     WHERE p.id = ${profileId}`;
   if (!row || row.status !== "published") return { ok: false, reason: "missing" };
-  if (!row.chat_enabled || !row.owner_tg_id || row.blocked) return { ok: false, reason: "off" };
+  if (!row.chat_enabled || row.blocked) return { ok: false, reason: "off" };
   return {
     ok: true,
     target: {
       profileId: row.id,
       name: row.name,
-      recipient: Number(row.owner_tg_id),
+      recipient: row.responder ? Number(row.responder) : TEAM,
       published: true,
     },
+  };
+}
+
+/** A one-time link token that binds the model's Telegram account to a profile. */
+export async function createChatInvite(profileId: string): Promise<string> {
+  await ensureModelChatSchema();
+  const token = crypto.randomBytes(12).toString("base64url");
+  await sql()`UPDATE profiles SET chat_invite_token = ${token} WHERE id = ${profileId}`;
+  return token;
+}
+
+/** Use an invite: this account now answers the profile's chat. */
+export async function acceptChatInvite(
+  token: string,
+  userId: number,
+): Promise<{ id: string; name: string } | null> {
+  await ensureModelChatSchema();
+  const [row] = await sql()<{ id: string; name: string }[]>`
+    UPDATE profiles SET chat_tg_id = ${userId}, chat_invite_token = NULL
+    WHERE chat_invite_token = ${token} RETURNING id, name`;
+  if (!row) return null;
+  // Open conversations follow the new responder.
+  await sql()`UPDATE model_chats SET recipient_tg_id = ${userId} WHERE profile_id = ${row.id}`;
+  return row;
+}
+
+/** Unlink the model's account; the chat goes back to the owner or the team. */
+export async function unlinkChatResponder(profileId: string): Promise<void> {
+  await ensureModelChatSchema();
+  await sql()`UPDATE profiles SET chat_tg_id = NULL, chat_invite_token = NULL WHERE id = ${profileId}`;
+  await sql()`
+    UPDATE model_chats c SET recipient_tg_id = COALESCE(p.owner_tg_id, ${TEAM})
+    FROM profiles p WHERE p.id = c.profile_id AND c.profile_id = ${profileId}`;
+}
+
+export async function chatResponder(
+  profileId: string,
+): Promise<{ linked: number | null; owner: number | null; invite: string | null }> {
+  await ensureModelChatSchema();
+  const [r] = await sql()<
+    { chat_tg_id: string | null; owner_tg_id: string | null; chat_invite_token: string | null }[]
+  >`SELECT chat_tg_id, owner_tg_id, chat_invite_token FROM profiles WHERE id = ${profileId}`;
+  return {
+    linked: r?.chat_tg_id ? Number(r.chat_tg_id) : null,
+    owner: r?.owner_tg_id ? Number(r.owner_tg_id) : null,
+    invite: r?.chat_invite_token ?? null,
   };
 }
 
@@ -371,7 +450,7 @@ export async function activeChat(userId: number): Promise<ModelChat | null> {
     SELECT chat_id FROM model_chat_active WHERE tg_user_id = ${userId}`;
   if (!row) return null;
   const chat = await getChat(row.chat_id);
-  if (!chat || (chat.client_tg_id !== userId && chat.recipient_tg_id !== userId)) {
+  if (!chat || !roleOf(chat, userId)) {
     await clearActive(userId);
     return null;
   }
@@ -456,6 +535,7 @@ export async function chatsOf(userId: number, limit = 20): Promise<ModelChat[]> 
   const rows = await sql()<ModelChat[]>`
     SELECT ${chatCols()} FROM model_chats c JOIN profiles p ON p.id = c.profile_id
     WHERE c.client_tg_id = ${userId} OR c.recipient_tg_id = ${userId}
+      OR (c.recipient_tg_id = ${TEAM} AND ${adminIds().includes(userId)})
     ORDER BY c.last_at DESC LIMIT ${limit}`;
   return rows.map(normChat);
 }
@@ -503,6 +583,7 @@ export async function appChatList(userId: number, limit = 50): Promise<AppChatRo
       WHERE m.chat_id = c.id ORDER BY m.id DESC LIMIT 1
     ) lm ON true
     WHERE c.client_tg_id = ${userId} OR c.recipient_tg_id = ${userId}
+      OR (c.recipient_tg_id = ${TEAM} AND ${adminIds().includes(userId)})
     ORDER BY c.last_at DESC LIMIT ${limit}`;
   return rows.map((r) => {
     const role = Number(r.client_tg_id) === userId ? "client" : "model";

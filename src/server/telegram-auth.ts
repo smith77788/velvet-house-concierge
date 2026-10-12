@@ -1,4 +1,7 @@
 import crypto from "node:crypto";
+import { getCookie } from "@tanstack/react-start/server";
+import { readSession, SESSION_COOKIE } from "./client-session";
+import { DEFAULT_STAFF_PERMS, STAFF_PERMS, type StaffPerm } from "@/lib/staff-perms";
 
 // Server-side validation of Telegram Mini App initData.
 // Docs: https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
@@ -12,23 +15,48 @@ export type TgUser = {
 };
 
 /** Owners: the Telegram ids in ADMIN_IDS. They alone change settings, money and data. */
+// Tolerant of how the variable gets typed in Railway: quotes, brackets,
+// semicolons or spaces around the ids ("8025267710", [1; 2]) all still parse.
 function ownerIds(): number[] {
   return (process.env.ADMIN_IDS || "")
-    .split(/[,\s]+/)
-    .map((x) => Number(x.trim()))
-    .filter((n) => Number.isFinite(n) && n > 0);
+    .split(/[^0-9]+/)
+    .map((x) => Number(x))
+    .filter((n) => Number.isSafeInteger(n) && n > 0);
 }
 
 // Managers invited by an owner. src/server/staff.ts loads them from the
 // database into this process-wide list (globalThis, because the server is built
 // as more than one bundle and each has its own copy of this module).
-const staffHolder = globalThis as typeof globalThis & { __vhcStaffIds?: number[] };
+// Each manager carries the permissions the owner gave them.
+const staffHolder = globalThis as typeof globalThis & {
+  __vhcStaffIds?: number[];
+  __vhcStaffPerms?: Map<number, StaffPerm[]>;
+};
 
-export function setStaffIds(ids: number[]): void {
+/** Replace the cached managers. A manager missing from perms gets the default set. */
+export function setStaffIds(ids: number[], perms?: Map<number, StaffPerm[]>): void {
   staffHolder.__vhcStaffIds = ids;
+  staffHolder.__vhcStaffPerms = perms;
 }
 
 const staffIds = (): number[] => staffHolder.__vhcStaffIds ?? [];
+
+/** Permissions of a user: all for an owner, the granted ones for a manager, none otherwise. */
+export function permsOf(id?: number | null): StaffPerm[] {
+  if (!id) return [];
+  if (isOwnerId(id)) return [...STAFF_PERMS];
+  if (!staffIds().includes(id)) return [];
+  return staffHolder.__vhcStaffPerms?.get(id) ?? [...DEFAULT_STAFF_PERMS];
+}
+
+export function hasPerm(id: number | null | undefined, perm: StaffPerm): boolean {
+  return permsOf(id).includes(perm);
+}
+
+/** Admins (owners and managers) holding a permission, e.g. who gets new leads. */
+export function adminIdsWith(perm: StaffPerm): number[] {
+  return adminIds().filter((id) => hasPerm(id, perm));
+}
 
 /** Everyone who works the leads: owners and their managers. */
 function adminIds(): number[] {
@@ -176,6 +204,25 @@ export function isAdminUser(user: TgUser | null): boolean {
   return adminIds().includes(user.id);
 }
 
+/**
+ * The website signs admins in the same way as clients: the Telegram Login
+ * Widget session cookie (signed with BOT_TOKEN, SameSite=Lax). Outside a
+ * request (the bot, tests) there is no cookie.
+ */
+export function sessionUser(): TgUser | null {
+  try {
+    return readSession(getCookie(SESSION_COOKIE));
+  } catch {
+    return null;
+  }
+}
+
+/** Mini App initData when sent, otherwise the website session. */
+export function resolveUser(initData: string): TgUser | null {
+  if (initData) return verifyInitData(initData);
+  return sessionUser();
+}
+
 /** Validate initData and require an owner (not a manager). Throws on failure. */
 export function requireOwner(initData: string): TgUser {
   const user = requireAdmin(initData);
@@ -185,9 +232,16 @@ export function requireOwner(initData: string): TgUser {
 
 /** Validate initData and require the user to be an admin. Throws on failure. */
 export function requireAdmin(initData: string): TgUser {
-  const user = verifyInitData(initData);
+  const user = resolveUser(initData);
   if (!user) throw new Error("UNAUTHORIZED");
   if (!isAdminUser(user)) throw new Error("FORBIDDEN");
+  return user;
+}
+
+/** Require an admin holding at least one of the permissions. Throws on failure. */
+export function requirePerm(initData: string, ...perms: StaffPerm[]): TgUser {
+  const user = requireAdmin(initData);
+  if (!perms.some((p) => hasPerm(user.id, p))) throw new Error("FORBIDDEN");
   return user;
 }
 

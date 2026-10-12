@@ -1,7 +1,7 @@
 import { escapeHtml as esc } from "./inquiry";
 import { chatFlag } from "./listings";
 import { webAppUrl } from "./webapp-url";
-import { adminIds } from "./telegram-auth";
+import { adminIdsWith } from "./telegram-auth";
 import { contactLines, type ProfileContacts } from "@/lib/contacts";
 import {
   MAX_NEW_CHATS_PER_DAY,
@@ -16,6 +16,8 @@ import {
   rememberChatRelay,
   storeChatMessage,
   chatMessages,
+  responders,
+  TEAM,
   type ChatMessage,
   type ModelChat,
 } from "./model-chat";
@@ -83,6 +85,9 @@ export function relayHeader(chat: ModelChat, from: Side): string {
     (firstForModel
       ? "\n<i>Новый клиент из каталога. Ответьте Reply на это сообщение или кнопкой «Ответить». " +
         "Клиент не видит ваш Telegram.</i>"
+      : "") +
+    (firstForModel && chat.recipient_tg_id === TEAM
+      ? "\n<i>Анкета агентства: сообщение получили все админы, ответить может любой.</i>"
       : "")
   );
 }
@@ -144,15 +149,20 @@ export async function sendFromApp(
   if (!t) return { ok: false, error: "Пустое сообщение." };
   const blocker = await sendBlocker(chat, side);
   if (blocker) return { ok: false, error: blocker };
-  const to = side === "client" ? chat.recipient_tg_id : chat.client_tg_id;
-  const sent = await tgCall("sendMessage", {
-    chat_id: to,
-    text: `${relayHeader(chat, side)}\n\n${esc(t)}`,
-    parse_mode: "HTML",
-    link_preview_options: { is_disabled: true },
-    reply_markup: side === "client" ? modelKeyboard(chat.id) : clientKeyboard(chat, false),
-  });
-  if (sent?.message_id) await rememberChatRelay(to, sent.message_id, chat.id);
+  let delivered = false;
+  for (const to of side === "client" ? responders(chat) : [chat.client_tg_id]) {
+    const sent = await tgCall("sendMessage", {
+      chat_id: to,
+      text: `${relayHeader(chat, side)}\n\n${esc(t)}`,
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+      reply_markup: side === "client" ? modelKeyboard(chat.id) : clientKeyboard(chat, false),
+    });
+    if (sent?.message_id) {
+      delivered = true;
+      await rememberChatRelay(to, sent.message_id, chat.id);
+    }
+  }
   await storeChatMessage({
     chatId: chat.id,
     sender: side,
@@ -161,7 +171,7 @@ export async function sendFromApp(
     delivered: true,
     flagged: chatFlag(t),
   });
-  return { ok: true, delivered: !!sent };
+  return { ok: true, delivered };
 }
 
 /** The model's contacts as a system message in the conversation (+ the bot). */
@@ -248,7 +258,9 @@ export async function reportChatToAdmins(chat: ModelChat, side: Side): Promise<v
   const body = historyLines(msgs, chat, "model").join("\n").slice(-3000);
   const text = [
     `⚠️ <b>Жалоба на переписку</b> от ${side === "client" ? "клиента" : "владельца анкеты"}`,
-    `Анкета: <b>${esc(chat.profile_name)}</b> · владелец <code>${chat.recipient_tg_id}</code>`,
+    `Анкета: <b>${esc(chat.profile_name)}</b> · отвечает ${
+      chat.recipient_tg_id === TEAM ? "агентство" : `<code>${chat.recipient_tg_id}</code>`
+    }`,
     `Клиент: ${esc(chat.client_name || "без имени")} (${clientAlias(chat.id)}) <code>${chat.client_tg_id}</code>`,
     "",
     body || "Сообщений нет.",
@@ -262,7 +274,7 @@ export async function reportChatToAdmins(chat: ModelChat, side: Side): Promise<v
   const base = webAppUrl();
   if (base)
     rows.push([{ text: "Все переписки в админке", web_app: { url: `${base}/admin?tab=chats` } }]);
-  for (const id of adminIds()) {
+  for (const id of adminIdsWith("leads")) {
     await tgCall("sendMessage", {
       chat_id: id,
       text,

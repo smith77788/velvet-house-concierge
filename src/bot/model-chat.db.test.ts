@@ -11,6 +11,7 @@ type Call = { method: string; payload: Record<string, unknown>; id?: number };
 
 describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
   const ADMIN = 1;
+  const ADMIN2 = 2;
   const MODEL = 3000;
   const CLIENT = 4000;
   const calls: Call[] = [];
@@ -77,7 +78,7 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
 
   beforeAll(async () => {
     process.env.DATABASE_URL = await freshDatabase(DB!, "modelchat");
-    process.env.ADMIN_IDS = String(ADMIN);
+    process.env.ADMIN_IDS = `${ADMIN},${ADMIN2}`;
     process.env.BOT_TOKEN = "123:fake";
     vi.stubGlobal(
       "fetch",
@@ -309,6 +310,65 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
     expect(await shareContacts(opened.chat)).toEqual({ ok: true });
     expect(lastText(6000)).toMatch(/@anna_m/);
     expect((await chatMessages(opened.chat.id)).at(-1)?.text).toMatch(/@anna_m/);
+  });
+
+  it("a profile the agency imported is answered by the team, then by the invited model", async () => {
+    const GUEST = 7000;
+    const MODEL2 = 3100;
+    const { insertProfile } = await import("@/server/db");
+    const { listChatFlags, createChatInvite, chatsOf, TEAM } = await import("@/server/model-chat");
+    const agencyProfile = await insertProfile({
+      name: "Вера",
+      age: 24,
+      city_slug: "moscow",
+      languages: ["Русский"],
+      interests: [],
+      short_intro: "",
+      bio: "Профиль, добавленный агентством из канала.",
+      height_cm: null,
+      availability: "available",
+      travel_available: true,
+      featured: false,
+      status: "published",
+    });
+    // No owner: the button is still shown.
+    expect((await listChatFlags([agencyProfile])).get(agencyProfile)?.chat).toBe(true);
+
+    await text(GUEST, `/start m_${agencyProfile}`);
+    expect(lastText(GUEST)).toMatch(/Чат с Вера/);
+    await text(GUEST, "Здравствуйте, Вера");
+    // Every admin gets it and is told the agency answers.
+    for (const a of [ADMIN, ADMIN2]) {
+      expect(lastText(a)).toMatch(/Здравствуйте, Вера/);
+      expect(lastText(a)).toMatch(/Анкета агентства/);
+    }
+    const [c] = await chatsOf(GUEST);
+    expect(c.recipient_tg_id).toBe(TEAM);
+    // The second admin answers with Reply.
+    await text(ADMIN2, "Добрый день, слушаю вас", to(ADMIN2).at(-1)!.id);
+    expect(lastText(GUEST)).toMatch(/Вера/);
+    expect(lastText(GUEST)).toMatch(/слушаю вас/);
+    expect(lastText(GUEST)).not.toMatch(/u2\b/);
+    // The team sees the conversation in /chats and the app list.
+    expect((await chatsOf(ADMIN)).map((x) => x.id)).toContain(c.id);
+
+    // The model joins by the admin's invite link and answers from now on.
+    const token = await createChatInvite(agencyProfile);
+    await text(MODEL2, `/start mi_${token}`);
+    expect(lastText(MODEL2)).toMatch(/Вера.*теперь приходят вам/);
+    await text(MODEL2, `/start mi_${token}`);
+    expect(lastText(MODEL2)).toMatch(/уже использована/);
+    expect((await chatsOf(GUEST))[0].recipient_tg_id).toBe(MODEL2);
+    const adminCalls = to(ADMIN).length;
+    await text(GUEST, "Можно на субботу?");
+    expect(lastText(MODEL2)).toMatch(/на субботу/);
+    expect(to(ADMIN).length).toBe(adminCalls);
+
+    const { unlinkChatResponder } = await import("@/server/model-chat");
+    await unlinkChatResponder(agencyProfile);
+    expect((await chatsOf(GUEST))[0].recipient_tg_id).toBe(TEAM);
+    await text(GUEST, "/stop");
+    expect(await (await import("@/server/model-chat")).eraseClientChats(GUEST)).toBe(1);
   });
 
   it("/forget erases the client's conversations", async () => {

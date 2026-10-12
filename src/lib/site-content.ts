@@ -52,7 +52,6 @@ export function contentFromSettings(s: Record<string, string>): SiteContent {
   };
 }
 
-
 /** Former working names that can still exist in owner-edited text overrides. */
 const LEGACY_BRANDS = ["Velvet House", "RASPUTIN"] as const;
 
@@ -79,6 +78,9 @@ export const TEXT_SECTIONS: { id: string; label: string }[] = [
   { id: "contact", label: "Контакты" },
   { id: "inquiry", label: "Запрос и форма" },
   { id: "legal", label: "Правовая информация" },
+  { id: "app", label: "Приложение (Mini App)" },
+  { id: "premium", label: "Клуб и премиум" },
+  { id: "privacy", label: "Приватность" },
   { id: "nav", label: "Меню и кнопки" },
   { id: "footer", label: "Подвал сайта" },
   { id: "other", label: "Прочее" },
@@ -89,6 +91,14 @@ const SECTION_OF: Record<string, string> = {
   confirm: "inquiry",
   book: "inquiry",
   cta: "nav",
+  priv: "privacy",
+  shield: "privacy",
+  cal: "inquiry",
+  price: "profile",
+  fav: "catalog",
+  share: "profile",
+  reviews: "profile",
+  trust: "profile",
 };
 
 export function sectionOf(key: string): string {

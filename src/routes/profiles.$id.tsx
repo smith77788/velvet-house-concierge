@@ -344,12 +344,18 @@ function ProfileDetail() {
     ...(profile.travelAvailable
       ? [{ label: t("profile.travel"), value: t("profile.travelYes") }]
       : []),
-    { label: t("catalog.status"), value: <AvailabilityMark value={profile.availability} /> },
   ];
 
   const showStickyCta = tgClient === false;
   let n = 0;
   const num = () => String(++n).padStart(2, "0");
+  // The short intro and the bio are often the same text; show it once.
+  const introText = profileIntro(profile, locale);
+  const bioNorm = flatText(profile.bio ?? "");
+  const introNorm = flatText(introText);
+  const showIntro =
+    (profile.shortIntro || locale !== "ru") && !(introNorm && bioNorm.includes(introNorm));
+  const showBio = Boolean(profile.bio) && !(showIntro && introNorm === bioNorm);
 
   return (
     <>
@@ -444,9 +450,28 @@ function ProfileDetail() {
                 </div>
               </div>
 
-              {(profile.shortIntro || locale !== "ru") && (
+              <Reveal className="mt-8">
+                <h2 className="flex items-center gap-3 meta text-ink-muted mb-2">
+                  <span className="text-ink">{num()}</span>
+                  <span aria-hidden="true">—</span>
+                  {t("profile.details")}
+                </h2>
+                <dl className="border-t border-line">
+                  {details.map((d) => (
+                    <div
+                      key={d.label}
+                      className="flex items-baseline justify-between gap-6 py-4 border-b border-line"
+                    >
+                      <dt className="text-[13px] text-ink-muted shrink-0">{d.label}</dt>
+                      <dd className="text-[0.9375rem] text-ink text-end">{d.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </Reveal>
+
+              {showIntro && (
                 <p className="mt-8 serif italic font-light text-[1.5rem] md:text-[1.75rem] leading-[1.3] text-ink text-balance animate-fade-up delay-1">
-                  {profileIntro(profile, locale)}
+                  {introText}
                 </p>
               )}
 
@@ -464,7 +489,8 @@ function ProfileDetail() {
               {/* CTA hierarchy: rates in chat (primary, when a manager channel is
                   set) → request form → concierge */}
               <div className="profile-actions mt-9 animate-fade-up delay-2">
-                {canAskPrice && (
+                {/* In Telegram the native MainButton already asks for rates. */}
+                {canAskPrice && !tgClient && (
                   <button
                     type="button"
                     onClick={() => void askPrice()}
@@ -579,7 +605,7 @@ function ProfileDetail() {
                 <AvailabilityWatch profileId={profile.id} selectedDay={date} />
               </Reveal>
 
-              {profile.bio && (
+              {showBio && (
                 <Reveal className="mt-14">
                   <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
                     <span className="text-ink">{num()}</span>
@@ -597,25 +623,6 @@ function ProfileDetail() {
                   </p>
                 </Reveal>
               )}
-
-              <Reveal className="mt-14">
-                <h2 className="flex items-center gap-3 meta text-ink-muted mb-2">
-                  <span className="text-ink">{num()}</span>
-                  <span aria-hidden="true">—</span>
-                  {t("profile.details")}
-                </h2>
-                <dl className="border-t border-line">
-                  {details.map((d) => (
-                    <div
-                      key={d.label}
-                      className="flex items-baseline justify-between gap-6 py-4 border-b border-line"
-                    >
-                      <dt className="text-[13px] text-ink-muted shrink-0">{d.label}</dt>
-                      <dd className="text-[0.9375rem] text-ink text-end">{d.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </Reveal>
 
               {profile.interests.length > 0 && (
                 <Reveal className="mt-14">
@@ -749,3 +756,5 @@ function ProfileSkeleton() {
     </section>
   );
 }
+
+const flatText = (v: string) => v.replace(/\s+/g, " ").trim().toLowerCase();

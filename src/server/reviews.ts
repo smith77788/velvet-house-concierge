@@ -1,4 +1,4 @@
-import { adminIds } from "./telegram-auth";
+import { adminIdsWith } from "./telegram-auth";
 import { escapeHtml } from "./html";
 import { dbAvailable, ensureSchema, sql, type DBLead } from "./db";
 
@@ -183,7 +183,7 @@ async function botCall(method: string, body: Record<string, unknown>) {
 /** Send the moderation card to every admin. Best effort. */
 export async function notifyModerators(r: DBReview): Promise<void> {
   await Promise.allSettled(
-    adminIds().map((chatId) =>
+    adminIdsWith("moderation").map((chatId) =>
       botCall("sendMessage", {
         chat_id: chatId,
         text: moderationCard(r),

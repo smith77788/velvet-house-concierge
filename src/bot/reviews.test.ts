@@ -11,6 +11,11 @@ const store = vi.hoisted(() => ({
   moderated: [] as any[],
 }));
 
+vi.mock("@/server/intake-drafts", () => ({
+  saveIntakeDraft: async () => {},
+  loadIntakeDraft: async () => null,
+  deleteIntakeDraft: async () => {},
+}));
 vi.mock("@/server/db", () => ({
   dbAvailable: () => true,
   getLeadById: async (id: string) => (store.lead?.id === id ? store.lead : null),

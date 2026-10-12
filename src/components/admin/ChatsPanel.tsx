@@ -44,10 +44,12 @@ export function ChatsPanel({ initData }: { initData: () => string }) {
   return (
     <div className="space-y-4">
       <p className="text-[12px] text-ivory/60 leading-relaxed">
-        Анонимные переписки клиентов с моделями в боте. Клиент и модель не видят Telegram друг
-        друга; модель может сама отправить клиенту контакты. Сообщения с откровенными словами или
-        ценами помечаются ⚠️ и всё равно доставляются. Переписка удаляется, если в ней тихо дольше
-        срока хранения (переменная CHAT_RETENTION_DAYS, по умолчанию 180 дней).
+        Анонимные переписки клиентов с моделями в боте и в приложении. По анкетам без привязанного
+        аккаунта модели отвечает агентство: сообщения приходят всем админам. Клиент и модель не
+        видят Telegram друг друга; модель может сама отправить клиенту контакты. Сообщения с
+        откровенными словами или ценами помечаются ⚠️ и всё равно доставляются. Переписка удаляется,
+        если в ней тихо дольше срока хранения (переменная CHAT_RETENTION_DAYS, по умолчанию 180
+        дней).
       </p>
       <div className="grid grid-cols-2 rounded-xl border border-line" role="tablist">
         {(
@@ -135,8 +137,9 @@ function ChatRow({
       {expanded && (
         <div className="mt-3 border-t border-gold/10 pt-3 space-y-3">
           <p className="text-[11px] text-ivory/50">
-            Клиент: {c.clientName || "без имени"} · <code>{c.clientId}</code> · отвечает аккаунт{" "}
-            <code>{c.recipientId}</code> · начата {when(c.createdAt)}
+            Клиент: {c.clientName || "без имени"} · <code>{c.clientId}</code> · отвечает{" "}
+            {c.recipientId ? <code>{c.recipientId}</code> : "агентство (все админы)"} · начата{" "}
+            {when(c.createdAt)}
           </p>
           <Transcript
             chatId={c.id}
