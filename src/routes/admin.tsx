@@ -1695,7 +1695,7 @@ function SettingsAdmin() {
               className={inp}
               value={values[l.key] ?? ""}
               placeholder={l.placeholder}
-              onChange={(e) => setForm({ ...values, [l.key]: e.target.value })}
+              onChange={(e) => updateForm({ ...values, [l.key]: e.target.value })}
             />
           </div>
         ))}
