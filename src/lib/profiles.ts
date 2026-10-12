@@ -1,3 +1,4 @@
+import type { ContactVisibility } from "./contacts";
 import type { Availability } from "./cities";
 import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calendar";
 import { profileCitySlugs, profileMatchesCity, type ProfileLocation } from "./profile-locations";
@@ -32,6 +33,10 @@ export type ProfileRow = {
   /** Conservative public trust state; never inferred from Telegram login alone. */
   trustStatus: TrustStatus;
   trustRole: TrustRole | null;
+  /** A client can write to the model in the anonymous bot chat. */
+  chat?: boolean;
+  /** The profile has private contacts shown under this rule (never the data itself). */
+  contactsVisibility?: ContactVisibility | null;
 };
 
 const mk = (

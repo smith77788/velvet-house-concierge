@@ -232,6 +232,17 @@ function PendingCard({
         {l.heightCm ? ` · рост ${l.heightCm} см` : ""}
       </p>
       <p className="mt-2 text-[14px] leading-relaxed text-ivory/90 whitespace-pre-line">{l.bio}</p>
+      <p className="mt-3 text-[13px] text-ivory/70">
+        🔒 Контакты:{" "}
+        {l.contacts.length ? (
+          <>
+            {l.contacts.join(" · ")}{" "}
+            <span className="text-ivory/50">({l.contactsVisibility?.toLowerCase()})</span>
+          </>
+        ) : (
+          <span className="text-amber-300/90">не указаны</span>
+        )}
+      </p>
 
       <div className="mt-4 border-t border-gold/10 pt-3">
         {l.hasDoc ? (

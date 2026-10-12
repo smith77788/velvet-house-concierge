@@ -56,6 +56,7 @@ import { publicTrustLabel } from "@/lib/trust-policy";
 import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
 import { profileCitySlugs } from "@/lib/profile-locations";
 import { TrustNotes } from "@/components/site/TrustNotes";
+import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
 
 const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
@@ -427,6 +428,10 @@ function ProfileDetail() {
                   </button>
                 )}
                 <div className="profile-action-secondary">
+                  <ChatWithModelButton
+                    profile={profile}
+                    className="profile-action btn-secondary inline-flex items-center justify-center gap-2"
+                  />
                   <button
                     type="button"
                     onClick={goBook}
@@ -451,6 +456,8 @@ function ProfileDetail() {
                   )}
                 </div>
                 <p className="mt-3 text-[12px] text-ink-muted">{t("profile.priceNote")}</p>
+                <ChatNote profile={profile} />
+                <ProfileContactsBlock profile={profile} />
                 <TrustNotes className="mt-4" privacy={false} />
                 <ul className="mt-6 grid grid-cols-3 gap-3 border-t border-line pt-5 text-[11px] leading-snug text-ink-2">
                   {(

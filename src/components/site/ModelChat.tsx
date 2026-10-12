@@ -1,0 +1,164 @@
+import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { Lock, MessageCircle } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
+import { getInitData, haptic, isTelegram } from "@/lib/telegram";
+import { contactLinks, type ProfileContacts } from "@/lib/contacts";
+import { revealProfileContacts } from "@/lib/model-chat.server";
+import type { ProfileRow } from "@/lib/profiles";
+import { useBotLink } from "./PartnerLinks";
+
+// Profile page: the anonymous chat with the model (in the bot, see
+// src/bot/model-chat.ts) and the private contacts block when the profile shows
+// them to closed-club members.
+
+const TEXT = {
+  ru: {
+    write: "Написать модели",
+    chatNote:
+      "Анонимный чат в Telegram-боте: модель не видит ваш аккаунт, вы — её контакты, пока она сама ими не поделится.",
+    contacts: "Контакты",
+    show: "Показать контакты",
+    club: "Контакты модели открыты участникам закрытого клуба.",
+    join: "Вступить в клуб",
+    signin: "Откройте анкету в приложении в Telegram, чтобы увидеть контакты.",
+    hidden: "Контакты сейчас недоступны.",
+    loading: "Загрузка…",
+  },
+  en: {
+    write: "Message the model",
+    chatNote:
+      "An anonymous chat in the Telegram bot: the model does not see your account, and you see her contacts only if she shares them.",
+    contacts: "Contacts",
+    show: "Show contacts",
+    club: "The model's contacts are open to members of the private club.",
+    join: "Join the club",
+    signin: "Open this profile in the Telegram app to see the contacts.",
+    hidden: "Contacts are not available right now.",
+    loading: "Loading…",
+  },
+  ar: {
+    write: "راسل العارضة",
+    chatNote:
+      "محادثة مجهولة في بوت تيليجرام: لا ترى العارضة حسابك، ولا ترى جهات اتصالها إلا إذا شاركتها بنفسها.",
+    contacts: "جهات الاتصال",
+    show: "إظهار جهات الاتصال",
+    club: "جهات اتصال العارضة متاحة لأعضاء النادي الخاص.",
+    join: "انضم إلى النادي",
+    signin: "افتح هذا الملف في تطبيق تيليجرام لرؤية جهات الاتصال.",
+    hidden: "جهات الاتصال غير متاحة الآن.",
+    loading: "جارٍ التحميل…",
+  },
+} as const;
+
+export function ChatWithModelButton({
+  profile,
+  className = "",
+}: {
+  profile: Pick<ProfileRow, "id" | "chat">;
+  className?: string;
+}) {
+  const { locale } = useI18n();
+  const open = useBotLink();
+  if (!profile.chat) return null;
+  return (
+    <button type="button" onClick={() => open(`m_${profile.id}`)} className={className}>
+      <MessageCircle className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+      {TEXT[locale].write}
+    </button>
+  );
+}
+
+export function ChatNote({ profile }: { profile: Pick<ProfileRow, "chat"> }) {
+  const { locale } = useI18n();
+  if (!profile.chat) return null;
+  return <p className="mt-3 text-[12px] text-ink-muted">{TEXT[locale].chatNote}</p>;
+}
+
+/** Shown only for profiles whose contacts are open to club members. */
+export function ProfileContactsBlock({
+  profile,
+}: {
+  profile: Pick<ProfileRow, "id" | "contactsVisibility">;
+}) {
+  const { locale } = useI18n();
+  const t = TEXT[locale];
+  const [state, setState] = useState<
+    | { kind: "idle" }
+    | { kind: "loading" }
+    | { kind: "shown"; contacts: ProfileContacts }
+    | { kind: "denied"; reason: "signin" | "club" | "hidden" }
+  >({ kind: "idle" });
+  if (profile.contactsVisibility !== "club") return null;
+
+  const reveal = async () => {
+    haptic.tap();
+    setState({ kind: "loading" });
+    try {
+      const r = await revealProfileContacts({
+        data: { initData: isTelegram() ? getInitData() : "", profileId: profile.id },
+      });
+      setState(
+        r.ok ? { kind: "shown", contacts: r.contacts } : { kind: "denied", reason: r.reason },
+      );
+    } catch {
+      setState({ kind: "denied", reason: "hidden" });
+    }
+  };
+
+  return (
+    <div className="mt-6 border-t border-line pt-5">
+      <h3 className="meta text-ink-muted mb-3 flex items-center gap-2">
+        <Lock className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+        {t.contacts}
+      </h3>
+      {state.kind === "shown" ? (
+        <ul className="space-y-2 text-[14px]">
+          {contactLinks(state.contacts).map((c) => (
+            <li key={c.kind}>
+              {c.href ? (
+                <a
+                  href={c.href}
+                  target={c.href.startsWith("https://") ? "_blank" : undefined}
+                  rel="noopener noreferrer"
+                  className="text-ink underline underline-offset-4 decoration-line-strong hover:decoration-ink"
+                >
+                  {c.label}
+                </a>
+              ) : (
+                <span className="text-ink-2">{c.label}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : state.kind === "denied" ? (
+        <div className="text-[13px] text-ink-muted space-y-3">
+          <p>
+            {state.reason === "club" ? t.club : state.reason === "signin" ? t.signin : t.hidden}
+          </p>
+          {state.reason === "club" && (
+            <Link
+              to="/premium"
+              onClick={() => haptic.tap()}
+              className="profile-action btn-secondary"
+            >
+              {t.join}
+            </Link>
+          )}
+        </div>
+      ) : (
+        <>
+          <p className="text-[13px] text-ink-muted mb-3">{t.club}</p>
+          <button
+            type="button"
+            onClick={() => void reveal()}
+            disabled={state.kind === "loading"}
+            className="profile-action btn-secondary"
+          >
+            {state.kind === "loading" ? t.loading : t.show}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}

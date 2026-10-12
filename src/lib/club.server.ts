@@ -31,6 +31,7 @@ import {
 } from "@/server/club";
 import { CITIES } from "@/lib/cities";
 import { mapProfile } from "./catalog.server";
+import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { MANUAL_METHOD_LABEL, MANUAL_PAYMENT_METHODS } from "./payment-methods";
 import { listPublicTrust } from "@/server/trust";
 import { createCryptoInvoice, cryptoPrices } from "@/server/crypto-pay";
@@ -253,8 +254,14 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
       }
       const photos = open.length ? await listPhotosFor(open.map((p) => p.id)) : [];
       const trust = await listPublicTrust(open.map((p) => p.id));
+      const flags = await listChatFlags(open.map((p) => p.id)).catch((e) => {
+        console.error("[club] listChatFlags failed:", e);
+        return new Map<string, PublicChatFlags>();
+      });
       return {
-        profiles: open.map((p) => mapProfile(p, photos, signedUploadUrl, trust.get(p.id))),
+        profiles: open.map((p) =>
+          mapProfile(p, photos, signedUploadUrl, trust.get(p.id), flags.get(p.id)),
+        ),
         locked,
       };
     } catch (e) {

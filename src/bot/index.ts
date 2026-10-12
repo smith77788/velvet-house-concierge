@@ -11,6 +11,8 @@ import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
+import { registerModelChat } from "./model-chat";
+import { eraseClientChats } from "@/server/model-chat";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { adminIds, isOwnerId } from "@/server/telegram-auth";
@@ -123,6 +125,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
         : "Приложение сейчас недоступно. Попробуйте позже или напишите менеджеру.",
       "",
       "/premium — закрытый каталог",
+      "/chats — мои анонимные чаты с моделями, /stop — выйти из чата",
       "/join — разместить анкету (модели и агентства)",
       "/profile — мои заявки и настройки",
       "/paysupport — помощь с оплатой",
@@ -138,6 +141,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
       : "The app is temporarily unavailable. Please try again later or contact the manager.",
     "",
     "/premium — private catalogue",
+    "/chats — my anonymous chats with models, /stop — leave a chat",
     "/join — submit a profile (models and agencies)",
     "/profile — my requests and settings",
     "/paysupport — payment support",
@@ -326,6 +330,7 @@ export function startBot(): void {
     if (dbAvailable()) {
       const id = await findClientIdByTg(ctx.from.id);
       if (id) leads = await eraseClient(id);
+      await eraseClientChats(ctx.from.id);
       await audit(ctx.from, "client_self_erase", `tg ${ctx.from.id}, заявок удалено: ${leads}`);
     }
     await ctx.answerCallbackQuery();
@@ -353,6 +358,9 @@ export function startBot(): void {
   // @<bot> in any chat: send a friend a guest pass or a recommendation.
   registerInline(bot);
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+  // Anonymous client ⇄ model chat: its deep link (?start=m_<profile>), /chats,
+  // /stop, and messages of anyone with an open chat — before the concierge relay.
+  registerModelChat(bot, { isAdmin, webAppUrl: WEBAPP_URL });
 
   bot.command("start", async (ctx) => {
     // A manager invitation from the owner: t.me/<bot>?start=staff_<token>.
@@ -739,6 +747,8 @@ async function setCommandMenu(b: Bot): Promise<void> {
       { command: "start", description: `Открыть ${BRAND.name}` },
       { command: "help", description: "Что умеет бот" },
       { command: "premium", description: "Закрытый каталог" },
+      { command: "chats", description: "Мои чаты с моделями" },
+      { command: "stop", description: "Выйти из чата с моделью" },
       { command: "bonus", description: "Мой статус и приглашение для друга" },
       { command: "join", description: "Разместить анкету (модели и агентства)" },
       { command: "my", description: "Мои анкеты" },

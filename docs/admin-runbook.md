@@ -40,6 +40,22 @@ For leads, move new requests to in-progress, add the operational follow-up in th
 
 Treat reports alleging a minor or missing consent as urgent. They enter the urgent moderation queue; a published self-placement listing may be auto-quarantined immediately. The abuse guard permits at most 10 automatic quarantines per hour. The final urgent escalation uses a two-reporter quorum from independent reporters. Keep the listing hidden while the case is unresolved, inspect the evidence, and record the owner decision. If the hourly cap is reached, the report is retained for manual review and must not be treated as clearance.
 
+### Profile contacts and the client ⇄ model chat
+
+- Contacts (Telegram, phone, WhatsApp, other) are a separate, private step of `/join` and are never
+  part of the profile text. Admins see them on the moderation card, in **Размещ.** and in the
+  profile editor (**Анкеты → Изменить → Контакты**), where they can also be added for the agency's
+  own profiles. Visibility per profile: only shared by the model in the chat (default), shown to
+  closed-club members on the profile page, or agency only.
+- Clients press **Написать модели** on a profile (shown only for profiles placed through the bot
+  with the chat on) and write in the bot; the owner of the profile answers with Reply or
+  «Ответить». Neither side sees the other's Telegram account. Owners can share contacts, block a
+  client, switch the chat off in `/my`, or report a conversation.
+- **Чаты** in `/admin` lists every conversation; complaints and messages flagged for explicit words
+  or prices come first. A complaint also arrives in the bot with the transcript and
+  close/no-violation buttons. Conversations quiet for `CHAT_RETENTION_DAYS` (default 180) are
+  deleted; `/forget` erases a client's conversations.
+
 ## Settings and channels
 
 Use the bot admin menu for contacts, brand text, source channel, info channel, and paid-placement prices. A value of `-` disables a configured channel. The bot must have the required permissions in the source/info channel for channel workflows to work.

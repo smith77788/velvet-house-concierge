@@ -210,7 +210,14 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     await new Promise((r) => setTimeout(r, 1400));
     expect(lastText(AGENCY)).toMatch(/Фото: 2/);
     await press(AGENCY, "ls:photos");
+    expect(lastText(AGENCY)).toMatch(/Контакты для связи/);
+    await text(AGENCY, "@ab, 12345");
+    expect(lastText(AGENCY)).toMatch(/Проверьте контакты/);
+    await text(AGENCY, "@luna_agency, 8 999 123-45-67");
+    expect(buttons(AGENCY)).toContain("ls:vis:club");
+    await press(AGENCY, "ls:vis:club");
     expect(lastText(AGENCY)).toMatch(/Алина/);
+    expect(lastText(AGENCY)).toMatch(/@luna_agency/);
     await press(AGENCY, "ls:submit");
     const link = /start=c_([A-Za-z0-9_-]{16})/.exec(lastText(AGENCY));
     expect(link).not.toBeNull();
@@ -362,6 +369,8 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     await press(AGENCY, "ls:keep"); // languages
     await text(AGENCY, "Обожаю оперу, живопись и неспешные ужины с хорошим разговором.");
     await press(AGENCY, "ls:keep"); // photos
+    await press(AGENCY, "ls:keep"); // contacts
+    await press(AGENCY, "ls:keep"); // who sees them
     expect(lastText(AGENCY)).toMatch(/повторную модерацию/);
     await press(AGENCY, "ls:submit");
     let l = await getListing(profileId);
@@ -381,6 +390,8 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     for (let i = 0; i < 6; i++) await press(AGENCY, "ls:keep");
     await photo(AGENCY, "p3");
     await press(AGENCY, "ls:photos");
+    await press(AGENCY, "ls:keep"); // contacts
+    await press(AGENCY, "ls:keep"); // who sees them
     await press(AGENCY, "ls:submit");
     expect((await getListing(profileId))?.moderation).toBe("awaiting_age");
     expect(buttons(MODEL)).toContain(`ls:doc:${profileId}`);
@@ -436,6 +447,8 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     await text(MODEL, "Спокойная, люблю живопись, выставки и хорошую кухню.");
     await photo(MODEL, "v1");
     await press(MODEL, "ls:photos");
+    await press(MODEL, "ls:ctme");
+    await press(MODEL, "ls:vis:chat");
     await press(MODEL, "ls:submit");
     expect(lastText(MODEL)).toMatch(/18\+/);
     await photo(MODEL, "id-card");

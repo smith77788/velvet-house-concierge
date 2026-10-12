@@ -13,6 +13,7 @@ import {
   type DBPhoto,
 } from "@/server/db";
 import { listPublicTrust, type PublicTrust } from "@/server/trust";
+import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { normalizeProfileLocations } from "./profile-locations";
 
 // A stored photo is either a local file on the Railway volume (served at
@@ -25,6 +26,7 @@ export function mapProfile(
   photos: DBPhoto[],
   url: (fileName: string) => string = uploadUrl,
   trust: PublicTrust = { status: "unverified", role: null },
+  flags?: PublicChatFlags,
 ): ProfileRow {
   const gallery = photos
     .filter((ph) => ph.profile_id === p.id)
@@ -58,6 +60,8 @@ export function mapProfile(
     ...(p.private ? { closed: true } : {}),
     trustStatus: trust.status,
     trustRole: trust.role,
+    ...(flags?.chat ? { chat: true } : {}),
+    ...(flags?.contacts ? { contactsVisibility: flags.contacts } : {}),
   };
 }
 
@@ -70,7 +74,14 @@ export const fetchCatalog = createServerFn({ method: "GET" }).handler(
       if (profiles.length === 0) return PLACEHOLDER_PROFILES;
       const photos = await listPhotosFor(profiles.map((p) => p.id));
       const trust = await listPublicTrust(profiles.map((p) => p.id));
-      return profiles.map((p) => mapProfile(p, photos, uploadUrl, trust.get(p.id)));
+      // A failure only hides the chat button.
+      const flags = await listChatFlags(profiles.map((p) => p.id)).catch((e) => {
+        console.error("listChatFlags failed:", e);
+        return new Map<string, PublicChatFlags>();
+      });
+      return profiles.map((p) =>
+        mapProfile(p, photos, uploadUrl, trust.get(p.id), flags.get(p.id)),
+      );
     } catch (e) {
       // A live site whose database hiccups must not start offering the demo
       // profiles to real guests: show the honest empty state instead.

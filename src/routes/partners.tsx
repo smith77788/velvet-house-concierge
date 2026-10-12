@@ -35,7 +35,7 @@ const COPY = {
   ru: {
     eyebrow: "Моделям и агентствам",
     title: `Ваша анкета в каталоге ${BRAND.name}`,
-    lede: "Анкета появляется на сайте, в Telegram-приложении и в канале агентства. Клиенты пишут консьержу, вы получаете заявки, а не спам.",
+    lede: "Анкета появляется на сайте, в Telegram-приложении и в канале агентства. Клиенты пишут вам в анонимный чат прямо в боте или консьержу: вы получаете заявки, а не спам.",
     cta: "Разместить анкету в боте",
     ctaNote: "Заполнение занимает около 5 минут. Платить ничего не нужно, пока анкету не одобрят.",
     whyTitle: "Что вы получаете",
@@ -50,12 +50,20 @@ const COPY = {
       ],
       ["Место в топе", "Поднимите анкету на первые позиции каталога на 7 или 30 дней."],
       ["Полный контроль", "Изменить, снять или удалить анкету можно в любой момент командой /my."],
+      [
+        "Анонимный чат с клиентами",
+        "Клиенты пишут вам прямо в боте. Они не видят ваш Telegram, вы не видите их. Любого собеседника можно заблокировать, а чат выключить.",
+      ],
+      [
+        "Контакты под вашим контролем",
+        "Telegram, телефон и WhatsApp указываются отдельно и не публикуются. Вы выбираете, кто их видит: только те, с кем вы сами поделитесь в чате, участники закрытого клуба или только агентство.",
+      ],
     ],
     stepsTitle: "Как это работает",
     steps: [
       [
         "Заполните анкету",
-        "Имя, возраст, город, языки, описание и фото. Бот подскажет на каждом шаге.",
+        "Имя, возраст, город, языки, описание, фото и контакты для связи. Бот подскажет на каждом шаге.",
       ],
       [
         "Согласие и 18+",
@@ -77,7 +85,7 @@ const COPY = {
       "Только совершеннолетние (18+), возраст подтверждается документом.",
       "Каждая модель лично даёт согласие на публикацию. Агентство получает для неё отдельную ссылку.",
       "Только настоящие фото самой модели, без откровенных снимков.",
-      "Спокойное описание без интим-услуг, цен и контактов.",
+      "Спокойное описание без интим-услуг, цен и контактов: контакты указываются отдельным шагом и в тексте не публикуются.",
       "Оплачивается только показ анкеты, а не встречи или услуги.",
       "Любой посетитель может пожаловаться на анкету. Анкеты без согласия или с моделью младше 18 сразу скрываются.",
     ],
@@ -88,7 +96,7 @@ const COPY = {
   en: {
     eyebrow: "For models and agencies",
     title: `Your profile in the ${BRAND.name} catalogue`,
-    lede: "Your profile appears on the website, in the Telegram app and in the agency channel. Clients write to the concierge, so you get requests, not spam.",
+    lede: "Your profile appears on the website, in the Telegram app and in the agency channel. Clients message you in an anonymous chat right in the bot or write to the concierge: you get requests, not spam.",
     cta: "Place a profile in the bot",
     ctaNote: "It takes about 5 minutes. You pay nothing until the profile is approved.",
     whyTitle: "What you get",
@@ -103,12 +111,20 @@ const COPY = {
       ],
       ["A top spot", "Lift the profile to the first positions of the catalogue for 7 or 30 days."],
       ["Full control", "Edit, hide or delete the profile any time with /my."],
+      [
+        "Anonymous chat with clients",
+        "Clients message you right in the bot. They do not see your Telegram and you do not see theirs. Block anyone or switch the chat off.",
+      ],
+      [
+        "Contacts under your control",
+        "Telegram, phone and WhatsApp are given separately and never published. You choose who sees them: only those you share them with in the chat, private club members, or only the agency.",
+      ],
     ],
     stepsTitle: "How it works",
     steps: [
       [
         "Fill in the profile",
-        "Name, age, city, languages, description and photos. The bot guides every step.",
+        "Name, age, city, languages, description, photos and contacts. The bot guides every step.",
       ],
       [
         "Consent and 18+",
@@ -130,7 +146,7 @@ const COPY = {
       "Adults only (18+), age is confirmed with an ID.",
       "Every model personally consents to publication. An agency gets a separate link for her.",
       "Only real photos of the model herself, nothing explicit.",
-      "A calm description without intimate services, prices or contacts.",
+      "A calm description without intimate services, prices or contacts: contacts are given in a separate step and never published in the text.",
       "You pay only for showing the profile, never for meetings or services.",
       "Any visitor can report a profile. Profiles without consent or with a model under 18 are hidden at once.",
     ],
@@ -141,7 +157,7 @@ const COPY = {
   ar: {
     eyebrow: "للعارضات والوكالات",
     title: `ملفك في كتالوج ${BRAND.name}`,
-    lede: "يظهر ملفك على الموقع وفي تطبيق Telegram وفي قناة الوكالة. يتواصل العملاء مع الكونسيرج، فتصلك طلبات حقيقية لا رسائل مزعجة.",
+    lede: "يظهر ملفك على الموقع وفي تطبيق Telegram وفي قناة الوكالة. يراسلك العملاء في محادثة مجهولة داخل البوت أو عبر الكونسيرج، فتصلك طلبات حقيقية لا رسائل مزعجة.",
     cta: "انشر ملفك عبر البوت",
     ctaNote: "يستغرق الأمر نحو 5 دقائق. لا تدفع شيئًا قبل الموافقة على الملف.",
     whyTitle: "ما الذي تحصل عليه",
@@ -150,18 +166,23 @@ const COPY = {
         "ثلاث واجهات معًا",
         "الموقع وتطبيق Telegram والقناة الإخبارية. يُنشر الملف في القناة تلقائيًا.",
       ],
-      [
-        "ملفات موثّقة فقط",
-        "يراجع المشرف كل ملف. يثق العملاء بكتالوج خالٍ من الملفات المزيّفة.",
-      ],
+      ["ملفات موثّقة فقط", "يراجع المشرف كل ملف. يثق العملاء بكتالوج خالٍ من الملفات المزيّفة."],
       ["مكان في الصدارة", "ارفع ملفك إلى أولى مراتب الكتالوج لمدة 7 أو 30 يومًا."],
       ["تحكّم كامل", "عدّل الملف أو أخفِه أو احذفه في أي وقت عبر الأمر ‎/my‎."],
+      [
+        "محادثة مجهولة مع العملاء",
+        "يراسلك العملاء مباشرة في البوت. لا يرون حسابك في Telegram ولا ترى حساباتهم. يمكنك حظر أي محاور أو إيقاف المحادثة.",
+      ],
+      [
+        "جهات اتصالك تحت سيطرتك",
+        "تُضاف جهات الاتصال (Telegram والهاتف وWhatsApp) بشكل منفصل ولا تُنشر. أنت تختار من يراها: من تشاركها معهم في المحادثة، أو أعضاء النادي الخاص، أو الوكالة فقط.",
+      ],
     ],
     stepsTitle: "كيف يعمل",
     steps: [
       [
         "املأ الملف",
-        "الاسم والعمر والمدينة واللغات والوصف والصور. يرشدك البوت في كل خطوة.",
+        "الاسم والعمر والمدينة واللغات والوصف والصور وجهات الاتصال. يرشدك البوت في كل خطوة.",
       ],
       [
         "الموافقة و‎18+‎",
