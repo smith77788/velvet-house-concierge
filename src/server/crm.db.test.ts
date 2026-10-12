@@ -327,4 +327,17 @@ describe.skipIf(!url)("client base on Postgres", () => {
     expect(await plus.createDateTasks(3, now)).toBe(2);
     expect(await plus.createDateTasks(3, now)).toBe(0);
   });
+
+  it("relays an in-app message so a manager can answer with Reply", async () => {
+    process.env.ADMIN_IDS = "1";
+    process.env.BOT_TOKEN = "1:x";
+    const id = await crm.upsertTelegramClient({ id: 606, first_name: "Лиза" }, "приложение");
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response(JSON.stringify({ ok: true, result: { message_id: 4242 } })),
+    );
+    expect(await plus.relayToAdmins(id, "💬 Лиза", "Свободна ли Вера в пятницу?")).toBe(1);
+    vi.unstubAllGlobals();
+    expect((await dialogs.clientForRelay(1, 4242))?.id).toBe(id);
+  });
 });
