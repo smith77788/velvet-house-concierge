@@ -119,10 +119,7 @@ const FIELD_NAMES: Array<[keyof ProfileFields, string]> = [
 ];
 
 function auditInput(text: string, fields: ProfileFields, check: Normalized): IntakeAudit {
-  const recognized = FIELD_NAMES.filter(([key]) => {
-    const value = fields[key];
-    return Array.isArray(value) ? value.length > 0 : value !== "" && value !== null && value !== 0;
-  }).map(([, label]) => label);
+  const recognized = recognizedFields(fields);
   const missing = check.errors
     .filter((error) => /нет имени|нет возраста|город не распознан/.test(error))
     .map((error) => error.replace(/ —.*$/, ""));
@@ -134,6 +131,13 @@ function auditInput(text: string, fields: ProfileFields, check: Normalized): Int
   if (/(?:\b(?:вес|грудь|размер|параметры|bust|weight)\b|\d{2,3}\s*[/x×]\s*\d{2,3})/iu.test(text))
     sanitized.add("телесные параметры");
   return { recognized, missing, sanitized: [...sanitized] };
+}
+
+function recognizedFields(fields: ProfileFields): string[] {
+  return FIELD_NAMES.filter(([key]) => {
+    const value = fields[key];
+    return Array.isArray(value) ? value.length > 0 : value !== "" && value !== null && value !== 0;
+  }).map(([, label]) => label);
 }
 
 // ---------- rendering ----------
@@ -256,6 +260,7 @@ function recheck(d: Draft) {
   d.check = normalizeProfile({ ...d.fields, shortIntro: d.introManual ? d.fields.shortIntro : "" });
   // Keep stored fields canonical so repeated edits stay stable.
   d.fields = { ...d.check.profile, shortIntro: d.introManual ? d.check.profile.shortIntro : "" };
+  d.audit.recognized = recognizedFields(d.fields);
   d.audit.missing = d.check.errors
     .filter((error) => /нет имени|нет возраста|город не распознан/.test(error))
     .map((error) => error.replace(/ —.*$/, ""));
