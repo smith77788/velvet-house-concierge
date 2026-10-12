@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { describeError, resetAlertsForTest, shouldAlert } from "./alerts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describeError, reportError, resetAlertsForTest, shouldAlert } from "./alerts";
 
 describe("shouldAlert", () => {
   beforeEach(() => resetAlertsForTest());
@@ -28,5 +28,25 @@ describe("describeError", () => {
   it("always returns text for JSON values without a JSON representation", () => {
     expect(describeError(undefined)).toBe("undefined");
     expect(describeError(null)).toBe("null");
+  });
+});
+
+describe("reportError", () => {
+  it("redacts secrets before writing to process logs", () => {
+    const originalToken = process.env.BOT_TOKEN;
+    const token = "123456789:abcdefghijklmnopqrstuvwxyz";
+    process.env.BOT_TOKEN = token;
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      reportError("test", new Error(`Telegram rejected ${token}`));
+      const output = log.mock.calls.flat().join(" ");
+      expect(output).not.toContain(token);
+      expect(output).toContain("<BOT_TOKEN>");
+    } finally {
+      log.mockRestore();
+      if (originalToken === undefined) delete process.env.BOT_TOKEN;
+      else process.env.BOT_TOKEN = originalToken;
+    }
   });
 });

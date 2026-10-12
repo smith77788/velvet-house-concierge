@@ -23,6 +23,7 @@ import {
   listLeads,
   deleteLead,
   getStats,
+  getProfileById,
   setProfileTop,
   type DBProfile,
   type DBLead,
@@ -32,10 +33,19 @@ import { deletePhotoFile, deletePhotoFiles } from "@/server/uploads";
 import { changeLeadStatus } from "@/server/inquiry";
 import { publishBlocker } from "@/server/listings";
 import { announceProfile } from "@/server/channel";
+import { signedUploadUrl } from "@/server/club";
+import { actorName } from "@/server/crm";
 import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
+import { CITIES } from "@/lib/cities";
 
 export type AdminProfile = DBProfile & { photoCount: number; cover: string | null };
+
+/**
+ * Photos of closed-catalogue profiles are served only with a signature, so the
+ * admin panel needs signed links too, or their thumbnails come back as 404.
+ */
+const photoUrlFor = (isPrivate: boolean) => (isPrivate ? signedUploadUrl : uploadUrl);
 export type { LeadStatus } from "@/server/db";
 
 export const ADMIN_INIT_DATA_MAX_LENGTH = 16_384;
@@ -43,10 +53,29 @@ const ENTITY_ID = z.string().uuid();
 const PROFILE_LANGUAGES = z.array(z.string().max(64)).max(50);
 const PROFILE_INTERESTS = z.array(z.string().max(120)).max(50);
 const PROFILE_NAME = z.string().min(1).max(200);
-const PROFILE_CITY = z.string().max(64);
+const PROFILE_CITY = z
+  .string()
+  .max(64)
+  .refine((value) => CITIES.some((city) => city.slug === value), "unknown city");
+const PROFILE_LOCATIONS = z
+  .array(
+    z.object({
+      city_slug: PROFILE_CITY,
+      is_primary: z.boolean(),
+      sort_order: z.number().int().min(0).max(CITIES.length),
+    }),
+  )
+  .min(1)
+  .max(CITIES.length)
+  .superRefine((locations, ctx) => {
+    const cities = new Set(locations.map((location) => location.city_slug));
+    if (cities.size !== locations.length)
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "duplicate city" });
+    if (locations.filter((location) => location.is_primary).length !== 1)
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "one primary city required" });
+  });
 const PROFILE_SHORT_INTRO = z.string().max(1_000);
 const PROFILE_BIO = z.string().max(10_000);
-
 // Keep every admin entry point behind the same practical boundary as the
 // Telegram verifier. This prevents oversized signed data from reaching the
 // validator/handler stack and makes the limit auditable in one place.
@@ -125,7 +154,8 @@ export const adminListProfiles = createServerFn({ method: "POST" })
       const own = photos
         .filter((ph) => ph.profile_id === p.id)
         .sort((a, b) => a.sort_order - b.sort_order);
-      return { ...p, photoCount: own.length, cover: own[0] ? uploadUrl(own[0].file_name) : null };
+      const cover = own[0] ? photoUrlFor(p.private)(own[0].file_name) : null;
+      return { ...p, photoCount: own.length, cover };
     });
   });
 
@@ -145,6 +175,7 @@ export const adminProfilePatchSchema = adminAuthInput.extend({
     featured: z.boolean().optional(),
     private: z.boolean().optional(),
     status: z.enum(["draft", "published"]).optional(),
+    locations: PROFILE_LOCATIONS.optional(),
   }),
 });
 
@@ -156,7 +187,19 @@ export const adminUpdateProfile = createServerFn({ method: "POST" })
       const blocked = await publishBlocker(data.id);
       if (blocked) throw new Error(blocked);
     }
-    await updateProfile(data.id, data.patch);
+    const { locations, ...patch } = data.patch;
+    await updateProfile(data.id, {
+      ...patch,
+      ...(locations
+        ? {
+            locations: locations.map((location) => ({
+              citySlug: location.city_slug,
+              primary: location.is_primary,
+              order: location.sort_order,
+            })),
+          }
+        : {}),
+    });
     if (data.patch.status === "published" || data.patch.private === false)
       void announceProfile(data.id);
     return { ok: true as const };
@@ -182,6 +225,51 @@ const settingValues = z
   .refine((values) => Object.keys(values).length <= 400, "Слишком много настроек");
 
 export const adminSettingsInputSchema = adminAuthInput.extend({ values: settingValues });
+
+const SENSITIVE_SETTING_KEYS = new Set(["club_payment_rub_details", "club_payment_crypto_details"]);
+
+export type AdminSettingsPreviewChange = {
+  key: string;
+  before: string;
+  after: string;
+  sensitive: boolean;
+};
+
+export type AdminSettingsPreview = {
+  changes: AdminSettingsPreviewChange[];
+  changedCount: number;
+};
+
+const previewValue = (key: string, value: string | undefined): string => {
+  if (!value) return "—";
+  return SENSITIVE_SETTING_KEYS.has(key) ? `•••• (${value.length} симв.)` : value;
+};
+
+/** Pure, redacted diff used by the admin confirmation step. */
+export function previewAdminSettings(
+  current: Record<string, string>,
+  proposed: Record<string, string>,
+): AdminSettingsPreview {
+  const keys = Object.keys(proposed)
+    .filter((key) => (SETTING_KEYS as readonly string[]).includes(key) || isContentSettingKey(key))
+    .sort();
+  const changes = keys
+    .filter((key) => (current[key] ?? "") !== proposed[key])
+    .map((key) => ({
+      key,
+      before: previewValue(key, current[key]),
+      after: previewValue(key, proposed[key]),
+      sensitive: SENSITIVE_SETTING_KEYS.has(key),
+    }));
+  return { changes, changedCount: changes.length };
+}
+
+export const adminPreviewSettings = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminSettingsInputSchema.parse(d))
+  .handler(async ({ data }): Promise<AdminSettingsPreview> => {
+    requireAdmin(data.initData);
+    return previewAdminSettings(await getSettings(), data.values);
+  });
 
 export const adminSetSettings = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminSettingsInputSchema.parse(d))
@@ -245,7 +333,7 @@ export const adminCreateProfileSchema = adminAuthInput.extend({
   profile: z.object({
     name: PROFILE_NAME,
     age: z.number().int().min(18).max(99),
-    city_slug: PROFILE_CITY.min(1),
+    city_slug: PROFILE_CITY,
     languages: PROFILE_LANGUAGES.default([]),
     interests: PROFILE_INTERESTS.default([]),
     short_intro: PROFILE_SHORT_INTRO.default(""),
@@ -255,6 +343,7 @@ export const adminCreateProfileSchema = adminAuthInput.extend({
     travel_available: z.boolean().default(true),
     featured: z.boolean().default(false),
     status: z.enum(["draft", "published"]).default("draft"),
+    locations: PROFILE_LOCATIONS.optional(),
   }),
 });
 
@@ -262,7 +351,19 @@ export const adminCreateProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminCreateProfileSchema.parse(d))
   .handler(async ({ data }): Promise<{ id: string }> => {
     requireAdmin(data.initData);
-    const id = await insertProfile(data.profile);
+    const { locations, ...profile } = data.profile;
+    const id = await insertProfile({
+      ...profile,
+      ...(locations
+        ? {
+            locations: locations.map((location) => ({
+              citySlug: location.city_slug,
+              primary: location.is_primary,
+              order: location.sort_order,
+            })),
+          }
+        : {}),
+    });
     return { id };
   });
 
@@ -274,8 +375,12 @@ export const adminListPhotos = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.extend({ profileId: ENTITY_ID }).parse(d))
   .handler(async ({ data }): Promise<AdminPhoto[]> => {
     requireAdmin(data.initData);
-    const photos = await listPhotos(data.profileId);
-    return photos.map((p) => ({ id: p.id, url: uploadUrl(p.file_name), sort_order: p.sort_order }));
+    const [photos, profile] = await Promise.all([
+      listPhotos(data.profileId),
+      getProfileById(data.profileId),
+    ]);
+    const url = photoUrlFor(profile?.private ?? false);
+    return photos.map((p) => ({ id: p.id, url: url(p.file_name), sort_order: p.sort_order }));
   });
 
 export const adminAddPhotoUrl = createServerFn({ method: "POST" })
@@ -353,8 +458,8 @@ export const adminSetLeadStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
-    await changeLeadStatus(data.id, data.status as LeadStatus);
+    const admin = requireAdmin(data.initData);
+    await changeLeadStatus(data.id, data.status as LeadStatus, actorName(admin));
     return { ok: true as const };
   });
 

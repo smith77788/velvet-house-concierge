@@ -5,6 +5,7 @@ import {
   formatNewBotUser,
   formatInquiry,
   inquirySchema,
+  inquiryIdempotencyKey,
   leadKeyboard,
   clientChatUrl,
   MAX_TRACKED_SUBMISSION_KEYS,
@@ -112,6 +113,31 @@ describe("deliverInquiry", () => {
     expect(r).toEqual({ ok: true, stored: false, notified: 1 });
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body).toMatchObject({ chat_id: 10, parse_mode: "HTML" });
+  });
+
+  it("does not notify twice for the same idempotency key", async () => {
+    process.env.BOT_TOKEN = "1:abc";
+    process.env.ADMIN_IDS = "10";
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    const request = inquirySchema.parse({ ...base, idempotencyKey: "retry-key-1" });
+
+    const first = await deliverInquiry(request);
+    const second = await deliverInquiry(request);
+    expect(first).toMatchObject({ ok: true });
+    expect(first.duplicate).toBeUndefined();
+    expect(second).toMatchObject({ ok: true, duplicate: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("inquiryIdempotencyKey", () => {
+  it("is stable for a retry and changes when the request changes", () => {
+    const inquiry = inquirySchema.parse({ ...base });
+    expect(inquiryIdempotencyKey(inquiry, 42)).toBe(inquiryIdempotencyKey(inquiry, 42));
+    expect(inquiryIdempotencyKey(inquiry, 42)).not.toBe(
+      inquiryIdempotencyKey({ ...inquiry, city: "Дубай" }, 42),
+    );
+    expect(inquiryIdempotencyKey(inquiry, 42)).not.toContain(inquiry.contact);
   });
 });
 

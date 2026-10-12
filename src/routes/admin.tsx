@@ -37,6 +37,7 @@ import {
   adminSetTop,
   adminAnnounceProfile,
   adminGetSettings,
+  adminPreviewSettings,
   adminSetSettings,
   adminStats,
   adminListPhotos,
@@ -50,6 +51,7 @@ import {
   type AdminAccess,
   type AdminLead,
   type LeadStatus,
+  type AdminSettingsPreview,
 } from "@/lib/admin.server";
 import { CITIES } from "@/lib/cities";
 import { isTopNow } from "@/lib/profile-top";
@@ -478,8 +480,10 @@ function ProfilesAdmin() {
   const create = useMutation({
     mutationFn: (v: Record<string, unknown>) =>
       adminCreateProfile({ data: { initData: initData(), profile: v as never } }),
-    onSuccess: () => {
-      toast.success("Анкета создана (черновик)");
+    onSuccess: (_r, v) => {
+      toast.success(
+        v.status === "published" ? "Анкета создана и опубликована" : "Анкета создана (черновик)",
+      );
       setCreating(false);
       invalidate();
     },
@@ -533,10 +537,18 @@ function ProfilesAdmin() {
             submitLabel="Сохранить"
             busy={patch.isPending}
             onCancel={() => setEditing(null)}
-            onSave={(pt) => {
-              patch.mutate({ id: p.id, patch: pt });
-              setEditing(null);
-            }}
+            onSave={(pt) =>
+              // Close the form only once saved: on an error the edits stay.
+              patch.mutate(
+                { id: p.id, patch: pt },
+                {
+                  onSuccess: () => {
+                    toast.success("Сохранено");
+                    setEditing(null);
+                  },
+                },
+              )
+            }
           />
         ) : (
           <div key={p.id} className="flex gap-3 p-3 bg-card gold-border">
@@ -564,7 +576,10 @@ function ProfilesAdmin() {
                 )}
               </div>
               <div className="text-[11px] text-ivory/50 mt-0.5">
-                {p.city_slug} · фото: {p.photoCount} ·{" "}
+                {p.locations?.length
+                  ? p.locations.map((location) => location.city_slug).join(" · ")
+                  : p.city_slug}{" "}
+                · фото: {p.photoCount} ·{" "}
                 <span className={p.status === "published" ? "text-emerald-400" : "text-amber-400"}>
                   {p.status === "published" ? "виден" : "скрыт"}
                 </span>
@@ -617,7 +632,18 @@ function ProfilesAdmin() {
                 )}
                 <IconBtn
                   title={p.private ? "В открытый каталог" : "В закрытый (платный) каталог"}
-                  onClick={() => patch.mutate({ id: p.id, patch: { private: !p.private } })}
+                  onClick={() => {
+                    // Opening a paid profile to everyone (and announcing it in
+                    // the channel) is not undoable for those who saw it.
+                    if (
+                      p.private &&
+                      !confirm(
+                        `Перенести «${p.name}» в открытый каталог? Анкету увидят все гости сайта, а опубликованная — уйдёт и в инфо-канал.`,
+                      )
+                    )
+                      return;
+                    patch.mutate({ id: p.id, patch: { private: !p.private } });
+                  }}
                 >
                   {p.private ? (
                     <LockOpen className="w-3.5 h-3.5" />
@@ -678,20 +704,25 @@ function IconBtn({
   onClick,
   title,
   danger,
+  disabled,
 }: {
   children: React.ReactNode;
   onClick: () => void;
   title: string;
   danger?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <button
+      type="button"
       title={title}
+      aria-label={title}
+      disabled={disabled}
       onClick={() => {
         haptic.tap();
         onClick();
       }}
-      className={`w-8 h-8 grid place-items-center gold-border ${
+      className={`w-8 h-8 grid place-items-center gold-border disabled:opacity-40 ${
         danger ? "text-rose-400/80 hover:text-rose-400" : "text-ivory/70 hover:text-gold"
       }`}
     >
@@ -716,10 +747,16 @@ function ProfileForm({
   onSave: (data: Record<string, unknown>) => void;
   onCancel: () => void;
 }) {
+  const initialLocations = profile?.locations?.length
+    ? [...profile.locations]
+        .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order)
+        .map((location) => location.city_slug)
+    : [profile?.city_slug ?? CITIES[0]?.slug ?? ""];
   const [f, setF] = useState({
     name: profile?.name ?? "",
     age: profile?.age ?? ("" as number | ""),
     city_slug: profile?.city_slug ?? CITIES[0]?.slug ?? "",
+    locations: initialLocations,
     availability: profile?.availability ?? ("available" as AdminProfile["availability"]),
     short_intro: profile?.short_intro ?? "",
     bio: profile?.bio ?? "",
@@ -734,14 +771,21 @@ function ProfileForm({
 
   const submit = () => {
     if (f.name.trim().length < 1) return setErr("Укажите имя");
+    if (!f.city_slug) return setErr("Выберите город");
     const ageNum = Number(f.age);
     if (!Number.isFinite(ageNum) || ageNum < 18 || ageNum > 99)
       return setErr("Возраст: число 18–99");
+    if (f.locations.length === 0) return setErr("Выберите хотя бы один город");
     setErr(null);
     onSave({
       name: f.name.trim(),
       age: ageNum,
       city_slug: f.city_slug,
+      locations: f.locations.map((citySlug, order) => ({
+        city_slug: citySlug,
+        is_primary: citySlug === f.city_slug,
+        sort_order: order,
+      })),
       availability: f.availability,
       short_intro: f.short_intro.trim(),
       bio: f.bio.trim(),
@@ -789,14 +833,53 @@ function ProfileForm({
       <select
         className={FIELD}
         value={f.city_slug}
-        onChange={(e) => setF({ ...f, city_slug: e.target.value })}
+        onChange={(e) => {
+          const citySlug = e.target.value;
+          setF({
+            ...f,
+            city_slug: citySlug,
+            locations: [citySlug, ...f.locations.filter((value) => value !== citySlug)],
+          });
+        }}
       >
+        {/* Imported profiles may have no city (or one not in the list yet):
+            show that honestly instead of pretending the first city is set. */}
+        {!CITIES.some((c) => c.slug === f.city_slug) && (
+          <option value={f.city_slug}>{f.city_slug || "— город не выбран —"}</option>
+        )}
         {CITIES.map((c) => (
           <option key={c.slug} value={c.slug}>
             {c.ru}
           </option>
         ))}
       </select>
+      <fieldset className="space-y-2">
+        <legend className="text-xs uppercase tracking-[0.12em] text-ivory/65">Города анкеты</legend>
+        <div className="grid grid-cols-2 gap-2 rounded border border-line/60 p-2">
+          {CITIES.map((city) => (
+            <label key={city.slug} className="inline-flex items-center gap-2 text-xs text-ivory/85">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-gold"
+                checked={f.locations.includes(city.slug)}
+                onChange={(e) => {
+                  const locations = e.target.checked
+                    ? [...f.locations, city.slug]
+                    : f.locations.filter((value) => value !== city.slug);
+                  const primary = locations.includes(f.city_slug)
+                    ? f.city_slug
+                    : (locations[0] ?? "");
+                  setF({ ...f, locations, city_slug: primary });
+                }}
+              />
+              {city.ru}
+            </label>
+          ))}
+        </div>
+        <p className="text-[11px] text-ivory/55">
+          Модель отображается в каждом выбранном городе. Основной город задаётся селектором выше.
+        </p>
+      </fieldset>
       <div className="grid grid-cols-2 gap-2">
         <select
           className={FIELD}
@@ -1028,13 +1111,29 @@ function PhotoManager({ profileId }: { profileId: string }) {
                 )}
               </div>
               <div className="flex-1 min-w-0 text-[11px] text-ivory/40 truncate">{ph.url}</div>
-              <IconBtn title="Выше" onClick={() => move(i, -1)}>
+              <IconBtn
+                title="Выше"
+                disabled={i === 0 || reorder.isPending}
+                onClick={() => move(i, -1)}
+              >
                 <ArrowUp className="w-3.5 h-3.5" />
               </IconBtn>
-              <IconBtn title="Ниже" onClick={() => move(i, 1)}>
+              <IconBtn
+                title="Ниже"
+                disabled={i === photos.length - 1 || reorder.isPending}
+                onClick={() => move(i, 1)}
+              >
                 <ArrowDown className="w-3.5 h-3.5" />
               </IconBtn>
-              <IconBtn title="Удалить" danger onClick={() => del.mutate(ph.id)}>
+              <IconBtn
+                title="Удалить"
+                danger
+                disabled={del.isPending}
+                onClick={() => {
+                  if (confirm(i === 0 ? "Удалить обложку анкеты?" : "Удалить это фото?"))
+                    del.mutate(ph.id);
+                }}
+              >
                 <Trash2 className="w-3.5 h-3.5" />
               </IconBtn>
             </div>
@@ -1051,7 +1150,10 @@ function PhotoManager({ profileId }: { profileId: string }) {
         <button
           onClick={() => {
             const u = url.trim();
-            if (u) add.mutate(u);
+            if (!u) return;
+            if (!/^https:\/\/\S+$/i.test(u))
+              return void toast.error("Нужна ссылка, начинающаяся с https://");
+            add.mutate(u);
           }}
           disabled={add.isPending || !url.trim()}
           className="px-3 gold-border text-gold inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.15em] disabled:opacity-50"
@@ -1060,7 +1162,7 @@ function PhotoManager({ profileId }: { profileId: string }) {
         </button>
       </div>
       <p className="text-[10px] text-ivory/40">
-        Фото по ссылке (http/https). Загрузка файлов с телефона — пересылкой поста боту.
+        Фото по ссылке (только https://). Загрузка файлов с телефона — пересылкой поста боту.
       </p>
     </div>
   );
@@ -1233,6 +1335,7 @@ function SettingsAdmin() {
     queryFn: () => adminGetSettings({ data: { initData: initData() } }),
   });
   const [form, setForm] = useState<Record<string, string> | null>(null);
+  const [preview, setPreview] = useState<AdminSettingsPreview | null>(null);
   const values = form ?? {
     telegram: data?.telegram ?? "",
     whatsapp: data?.whatsapp ?? "",
@@ -1261,12 +1364,24 @@ function SettingsAdmin() {
     mutationFn: () => adminSetSettings({ data: { initData: initData(), values } }),
     onSuccess: () => {
       toast.success("Сохранено");
+      setPreview(null);
       qc.invalidateQueries({ queryKey: ["admin-settings"] });
       qc.invalidateQueries({ queryKey: ["settings"] });
       qc.invalidateQueries({ queryKey: ["site-content"] });
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
   });
+
+  const previewMutation = useMutation({
+    mutationFn: () => adminPreviewSettings({ data: { initData: initData(), values } }),
+    onSuccess: setPreview,
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Не удалось проверить"),
+  });
+
+  const updateForm = (next: Record<string, string>) => {
+    setForm(next);
+    setPreview(null);
+  };
 
   if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
   const inp =
@@ -1293,7 +1408,7 @@ function SettingsAdmin() {
             className={inp}
             value={values[fl.key] ?? ""}
             placeholder={fl.ph}
-            onChange={(e) => setForm({ ...values, [fl.key]: e.target.value })}
+            onChange={(e) => updateForm({ ...values, [fl.key]: e.target.value })}
           />
         </div>
       ))}
@@ -1327,7 +1442,7 @@ function SettingsAdmin() {
                 className={inp}
                 value={values[key] ?? ""}
                 placeholder={key.includes("crypto") ? "например 120 USDT" : "например 12 000 ₽"}
-                onChange={(e) => setForm({ ...values, [key]: e.target.value })}
+                onChange={(e) => updateForm({ ...values, [key]: e.target.value })}
               />
             </div>
           ))}
@@ -1354,7 +1469,7 @@ function SettingsAdmin() {
               className={`${inp} min-h-24 resize-y`}
               value={values[key] ?? ""}
               placeholder={placeholder}
-              onChange={(e) => setForm({ ...values, [key]: e.target.value })}
+              onChange={(e) => updateForm({ ...values, [key]: e.target.value })}
             />
           </div>
         ))}
@@ -1367,7 +1482,7 @@ function SettingsAdmin() {
         <select
           className={inp}
           value={values.auto_publish ?? "1"}
-          onChange={(e) => setForm({ ...values, auto_publish: e.target.value })}
+          onChange={(e) => updateForm({ ...values, auto_publish: e.target.value })}
         >
           <option value="1">Публиковать сразу</option>
           <option value="0">Сохранять черновиком (модерация)</option>
@@ -1381,7 +1496,7 @@ function SettingsAdmin() {
           className={inp}
           value={values.source_channel ?? ""}
           placeholder="@mychannel — принимать пересылки только отсюда"
-          onChange={(e) => setForm({ ...values, source_channel: e.target.value })}
+          onChange={(e) => updateForm({ ...values, source_channel: e.target.value })}
         />
       </div>
       <div>
@@ -1392,22 +1507,57 @@ function SettingsAdmin() {
           className={inp}
           value={values.info_channel ?? ""}
           placeholder="@mychannel — сюда уходят новые анкеты"
-          onChange={(e) => setForm({ ...values, info_channel: e.target.value })}
+          onChange={(e) => updateForm({ ...values, info_channel: e.target.value })}
         />
         <p className="mt-1.5 text-[11px] text-ivory/50">
           Бот должен быть администратором канала с правом публикации.
         </p>
       </div>
 
+      {preview && (
+        <div className="border border-gold/25 bg-gold/5 p-3 text-xs text-ivory/70" role="status">
+          <p className="text-gold font-medium">
+            Изменений: {preview.changedCount}. Проверьте diff перед сохранением.
+          </p>
+          {preview.changes.length > 0 ? (
+            <ul className="mt-2 space-y-1">
+              {preview.changes.map((change) => (
+                <li key={change.key} className="flex flex-wrap gap-x-2">
+                  <code className="text-ivory/90">{change.key}</code>
+                  <span>{change.before}</span>
+                  <span aria-hidden="true">→</span>
+                  <span>{change.after}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2">Новых изменений нет.</p>
+          )}
+        </div>
+      )}
+
       <button
+        type="button"
+        onClick={() => {
+          haptic.tap();
+          previewMutation.mutate();
+        }}
+        disabled={previewMutation.isPending || save.isPending}
+        className="w-full py-3 border border-gold/40 text-gold text-xs uppercase tracking-[0.2em] disabled:opacity-60"
+      >
+        {previewMutation.isPending ? "Проверка…" : "Проверить изменения"}
+      </button>
+
+      <button
+        type="button"
         onClick={() => {
           haptic.tap();
           save.mutate();
         }}
-        disabled={save.isPending}
+        disabled={save.isPending || !preview || preview.changedCount === 0}
         className="w-full py-3 bg-gold text-onyx text-xs uppercase tracking-[0.2em] disabled:opacity-60"
       >
-        {save.isPending ? "Сохранение…" : "Сохранить настройки"}
+        {save.isPending ? "Сохранение…" : "Подтвердить и сохранить"}
       </button>
     </div>
   );

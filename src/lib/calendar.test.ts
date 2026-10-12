@@ -7,6 +7,7 @@ import {
   monthGrid,
   monthStart,
   nextFreeDay,
+  profileAvailableOnDay,
   todayKey,
 } from "./calendar";
 
@@ -56,6 +57,13 @@ describe("calendar helpers", () => {
     const busy = new Set(["2026-10-11", "2026-10-12"]);
     expect(nextFreeDay(busy, "2026-10-11")).toBe("2026-10-13");
     expect(nextFreeDay(new Set(["2026-10-11"]), "2026-10-11", 1)).toBeNull();
+  });
+
+  it("filters only calendar-confirmed busy dates", () => {
+    const busy = new Map([["profile-1", new Set(["2026-10-14"])]]);
+    expect(profileAvailableOnDay("profile-1", "2026-10-14", busy)).toBe(false);
+    expect(profileAvailableOnDay("profile-1", "2026-10-15", busy)).toBe(true);
+    expect(profileAvailableOnDay("unknown", "2026-10-14", busy)).toBe(true);
   });
 
   it("formats days", () => {

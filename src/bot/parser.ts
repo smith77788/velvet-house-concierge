@@ -31,14 +31,20 @@ export type ParsedProfile = ProfileFields & {
 const KEY_ALIASES: Record<string, string> = {
   имя: "name",
   name: "name",
+  الاسم: "name",
+  اسم: "name",
   "имя модели": "name",
   модель: "name",
   возраст: "age",
   age: "age",
+  العمر: "age",
+  السن: "age",
   лет: "age",
   "сколько лет": "age",
   город: "city",
   city: "city",
+  المدينة: "city",
+  مدينة: "city",
   локация: "city",
   location: "city",
   место: "city",
@@ -48,10 +54,15 @@ const KEY_ALIASES: Record<string, string> = {
   "based in": "city",
   рост: "height",
   height: "height",
+  الطول: "height",
+  طول: "height",
   "рост см": "height",
   "height cm": "height",
   языки: "languages",
   язык: "languages",
+  اللغات: "languages",
+  اللغة: "languages",
+  لغة: "languages",
   languages: "languages",
   language: "languages",
   spoken: "languages",
@@ -59,13 +70,18 @@ const KEY_ALIASES: Record<string, string> = {
   "знание языков": "languages",
   интересы: "interests",
   хобби: "interests",
+  الاهتمامات: "interests",
+  الهوايات: "interests",
   interests: "interests",
   увлечения: "interests",
   статус: "availability",
   доступность: "availability",
+  التوفر: "availability",
+  الحالة: "availability",
   availability: "availability",
   поездки: "travel",
   travel: "travel",
+  السفر: "travel",
   traveling: "travel",
   путешествия: "travel",
   выезд: "travel",
@@ -81,6 +97,8 @@ const KEY_ALIASES: Record<string, string> = {
   кратко: "intro",
   описание: "bio",
   "о себе": "bio",
+  الوصف: "bio",
+  نبذة: "bio",
   bio: "bio",
   about: "bio",
   "описание модели": "bio",
@@ -107,6 +125,17 @@ const KEY_ALIASES: Record<string, string> = {
   bust: "_skip",
   weight: "_skip",
   bwh: "_skip",
+  الوزن: "_skip",
+  الصدر: "_skip",
+  المقاسات: "_skip",
+  "مقاسات الجسم": "_skip",
+  السعر: "_skip",
+  التكلفة: "_skip",
+  التواصل: "_skip",
+  اتصال: "_skip",
+  الهاتف: "_skip",
+  واتساب: "_skip",
+  تيليجرام: "_skip",
 };
 
 // Lowercase aliases → city slug. Checked as whole words.
@@ -132,6 +161,7 @@ const CITY_ALIASES: [RegExp, string][] = [
   [wordRe("питер"), "saint-petersburg"],
   [wordRe("петербург"), "saint-petersburg"],
   [wordRe("петербурге"), "saint-petersburg"],
+  [wordRe("питере"), "saint-petersburg"],
   [wordRe("санкт петербург"), "saint-petersburg"],
   [wordRe("санкт петербурге"), "saint-petersburg"],
   [wordRe("st petersburg"), "saint-petersburg"],
@@ -153,6 +183,7 @@ const CITY_ALIASES: [RegExp, string][] = [
   [wordRe("дубаи"), "dubai"],
   [wordRe("дубае"), "dubai"],
   [wordRe("abudhabi"), "abu-dhabi"],
+  [wordRe("أبو ظبي"), "abu-dhabi"],
   [wordRe("абу даби"), "abu-dhabi"],
 ];
 
@@ -166,19 +197,39 @@ function wordRe(word: string): RegExp {
 
 // Language stems → canonical name.
 const LANGUAGE_STEMS: [RegExp, (typeof LANGUAGES)[number]][] = [
-  [/(?<!\p{L})(русск|russian|rus|рус(?!\p{L})|ru(?!\p{L}))/iu, "Русский"],
-  [/(?<!\p{L})(английск|english|eng|англ(?!\p{L})|en(?!\p{L}))/iu, "Английский"],
-  [/(?<!\p{L})(арабск|arabic|arab|ara|араб(?!\p{L})|ar(?!\p{L}))/iu, "Арабский"],
-  [/(?<!\p{L})(французск|french|fra|fre|франц(?!\p{L})|fr(?!\p{L}))/iu, "Французский"],
-  [/(?<!\p{L})(итальянск|italian|ita|итал(?!\p{L})|it(?!\p{L}))/iu, "Итальянский"],
-  [/(?<!\p{L})(испанск|spanish|spa|исп(?!\p{L})|es(?!\p{L}))/iu, "Испанский"],
-  [/(?<!\p{L})(немецк|german|ger|deutsch|нем(?!\p{L})|de(?!\p{L}))/iu, "Немецкий"],
+  [
+    /(?<!\p{L})(русск|russian|rus|рус(?!\p{L})|ru(?!\p{L})|و?(?:الروس|الروسية|روسي|روسية))/iu,
+    "Русский",
+  ],
+  [
+    /(?<!\p{L})(английск|english|eng|англ(?!\p{L})|en(?!\p{L})|و?(?:الإنجليز|الانجليز|إنجليز|انجليز))/iu,
+    "Английский",
+  ],
+  [/(?<!\p{L})(арабск|arabic|arab|ara|араб(?!\p{L})|ar(?!\p{L})|و?(?:العرب|عرب))/iu, "Арабский"],
+  [
+    /(?<!\p{L})(французск|french|fra|fre|франц(?!\p{L})|fr(?!\p{L})|و?(?:الفرنس|فرنس))/iu,
+    "Французский",
+  ],
+  [
+    /(?<!\p{L})(итальянск|italian|ita|итал(?!\p{L})|it(?!\p{L})|و?(?:الإيطال|الايطال|إيطال|ايطال))/iu,
+    "Итальянский",
+  ],
+  [
+    /(?<!\p{L})(испанск|spanish|spa|исп(?!\p{L})|es(?!\p{L})|و?(?:الإسبان|الاسبان|إسبان|اسبان))/iu,
+    "Испанский",
+  ],
+  [
+    /(?<!\p{L})(немецк|german|ger|deutsch|нем(?!\p{L})|de(?!\p{L})|و?(?:الألمان|الالمان|ألمان|المان))/iu,
+    "Немецкий",
+  ],
 ];
 const LANGUAGE_ONLY_RE =
-  /^(?:русск(?:ий|ая|ом)?|russian|rus|рус|ru|английск(?:ий|ая|ом)?|english|eng|англ|en|арабск(?:ий|ая|ом)?|arabic|arab|араб|ara|ar|французск(?:ий|ая|ом)?|french|fra|fre|франц|fr|итальянск(?:ий|ая|ом)?|italian|ita|итал|it|испанск(?:ий|ая|ом)?|spanish|spa|исп|es|немецк(?:ий|ая|ом)?|german|ger|deutsch|нем|de)\s*[.!]?$/iu;
-const LANGUAGE_HINT_RE = /язык|languages?|spoken|speak|говорю|владею/i;
+  /^(?:русск(?:ий|ая|ом)?|russian|rus|рус|ru|английск(?:ий|ая|ом)?|english|eng|англ|en|арабск(?:ий|ая|ом)?|arabic|arab|араб|ara|ar|французск(?:ий|ая|ом)?|french|fra|fre|франц|fr|итальянск(?:ий|ая|ом)?|italian|ita|итал|it|испанск(?:ий|ая|ом)?|spanish|spa|исп|es|немецк(?:ий|ая|ом)?|german|ger|deutsch|нем|de|و?(?:الروس(?:ية)?|روسي(?:ة)?|الإنجليز(?:ية)?|الانجليز(?:ية)?|إنجليز(?:ية)?|انجليز(?:ية)?|العرب(?:ية)?|عرب(?:ية)?|الفرنس(?:ية)?|فرنس(?:ية)?|الإيطال(?:ية)?|الايطال(?:ية)?|إيطال(?:ية)?|ايطال(?:ية)?|الإسبان(?:ية)?|الاسبان(?:ية)?|إسبان(?:ية)?|اسبان(?:ية)?|الألمان(?:ية)?|الالمان(?:ية)?|ألمان(?:ية)?|المان(?:ية)?))\s*[.!]?$/iu;
+const LANGUAGE_HINT_RE =
+  /язык|languages?|spoken|speak|говорю|владею|لغة|لغات|يتحدث|تتحدث|أتحدث|اتحدث|أتكلم|اتكلم/i;
 
-const FALSE_RE = /^(нет|no|false|0|не(?!\p{L})|без(?!\p{L})|невозможн)/iu;
+const FALSE_RE =
+  /^(нет|no|false|0|не(?!\p{L})|без(?!\p{L})|невозможн|لا|كلا|غير\s+(?:متاح|متاحة|متوفر|متوفرة|ممكن|ممكنة)|ممنوع)/iu;
 const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возможен|available|open|vip|top)$/i;
 
 export function resolveCity(raw: string): string {
@@ -190,8 +241,13 @@ export function resolveCity(raw: string): string {
 
 function resolveAvailability(raw: string): Availability {
   const v = raw.trim().toLowerCase();
-  if (/огранич|запис|предзаказ|limited|appointment|part/.test(v)) return "limited";
-  if (/занят|busy|unavail|нет/.test(v)) return "unavailable";
+  if (/огранич|запис|предзаказ|limited|appointment|part|محدود|بحجز|موعد/.test(v)) return "limited";
+  if (
+    /занят|busy|unavail|нет|لا\s*يمكن|غير\s*(?:متاح|متاحة|متوفر|متوفرة|ممكن|ممكنة)|مشغول|مشغولة/.test(
+      v,
+    )
+  )
+    return "unavailable";
   return "available";
 }
 
@@ -225,11 +281,13 @@ function languageValue(raw: string): string {
       /^(?:язык[а-я]*|languages?|spoken(?:\s+languages?)?|speak(?:ing)?|говорю(?:\s+на)?|владею)\s*[:-]?\s*/iu,
       "",
     )
+    .replace(/^(?:(?:ال)?لغ(?:ة|ات)|[يتأا]حدث|[أا]تكلم)\s*[:-]?\s*/iu, "")
     .replace(
       /^.*?\b(?:spoken(?:\s+languages?)?|speak(?:ing)?|говорю(?:\s+на)?|владею)\s*[:-]?\s*/iu,
       "",
     )
     .replace(/\s+(?:язык[а-я]*|languages?)\s*[.!]?$/iu, "")
+    .replace(/\s+(?:ال)?لغ(?:ة|ات)\s*[.!]?$/iu, "")
     .trim();
 }
 
@@ -258,7 +316,7 @@ const PARAMS_RE =
 const CONTACT_RE =
   /(^|\s)(связь|контакт|запись|пиши(те)?|звони(те)?|бронь|бронирование|whatsapp|telegram|viber|тел\.?)(\s|$|:)/i;
 
-const AGE_MARKER = String.raw`(?:лет(?:него|няя|ний)?|год(?:а|ы)?|л\.?|г\.?|y(?:\s*[./]?\s*o\.?)?|years?(?:\s*[- ]?\s*old)?|yrs?)`;
+const AGE_MARKER = String.raw`(?:лет(?:него|няя|ний)?|год(?:а|ы)?|л\.?|г\.?|سنة|سنوات|عام(?:ا|ين)?|y(?:\s*[./]?\s*o\.?)?|years?(?:\s*[- ]?\s*old)?|yrs?)`;
 const NAME_AGE_RE = new RegExp(
   String.raw`^([\p{L}][\p{L}'’]*(?:[\s-]+[\p{L}][\p{L}'’]*){0,2})\s*[,|–—-]?\s*(\d{2})(?:\s*[-–—]?\s*${AGE_MARKER})?(?![\p{L}\d])`,
   "iu",
@@ -289,7 +347,7 @@ function parseSingleFieldLine(line: string): { key: string; value: string } | nu
   // Accept the common forms `Age: 24`, `Age — 24`, `Age = 24`, `Age | 24`
   // and the compact `Age 24`. The key is still checked against the allow-list,
   // so ordinary prose is never swallowed as a field by accident.
-  const match = line.match(/^([\p{L}\d][\p{L}\d _./()&+-]{1,48}?)\s*(?::|：|=|\||[-–—])\s*(.+)$/u);
+  const match = line.match(/^([\p{L}\d][\p{L}\d _./()&+-]{1,48}?)\s*(?::|：|=|\||[-–—])\s*(.*)$/u);
   const compact = match ?? line.match(/^([\p{L}][\p{L} ]{1,32}?)\s+(.+)$/u);
   if (!compact) return null;
   const key = keyForLabel(compact[1]);
@@ -474,8 +532,8 @@ export function parseProfileCaption(caption: string): ParsedProfile {
       fields.languages ||= languageValue(rest);
       continue;
     }
-    if (/выезд|поездк|путешеств|travel/i.test(rest) && isShort) {
-      fields.travel ||= /нет|не\s|без|no\b/i.test(rest) ? "нет" : "да";
+    if (/выезд|поездк|путешеств|travel|سفر|السفر|خروج/iu.test(rest) && isShort) {
+      fields.travel ||= /нет|не\s|без|no\b|لا|كلا|غير\s+(?:متاح|ممكن)/iu.test(rest) ? "нет" : "да";
       continue;
     }
     if (citySlug && isShort) continue; // a "📍 Москва, центр" line

@@ -1,4 +1,6 @@
 import { CITIES, type Availability } from "./cities";
+import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calendar";
+import { profileCitySlugs, profileMatchesCity, type ProfileLocation } from "./profile-locations";
 import type { TrustRole, TrustStatus } from "./trust-policy";
 
 // Client-facing profile shape. Data comes from the DB at runtime (mapped in
@@ -9,7 +11,10 @@ export type ProfileRow = {
   id: string;
   name: string;
   age: number;
+  /** Optional boundary status; legacy/placeholder rows are treated as public. */
+  status?: "draft" | "published";
   citySlug: string;
+  locations: ProfileLocation[];
   languages: string[];
   interests: string[];
   shortIntro: string;
@@ -43,6 +48,7 @@ const mk = (
   top: false,
   heroImageUrl: null,
   gallery: [],
+  locations: [{ citySlug: p.citySlug, primary: true, order: 0 }],
   trustStatus: "unverified",
   trustRole: null,
   ...p,
@@ -131,15 +137,24 @@ export type ProfileFilter = {
   search?: string;
   featuredOnly?: boolean;
   limit?: number;
+  /** Optional date-aware filter. Unknown calendars are kept visible. */
+  requestedDay?: string | null;
+  busyDaysByProfile?: BusyDaysByProfile;
 };
 
 /** Pure, client-side filtering over a supplied list. */
 export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): ProfileRow[] {
-  let out = [...list];
-  if (opts.city && opts.city !== "all") out = out.filter((p) => p.citySlug === opts.city);
+  // Keep unpublished rows out even if a stale cache or a non-catalogue caller
+  // hands them to the client. Rows without status are legacy/public fixtures.
+  let out = list.filter((profile) => profile.status !== "draft");
+  if (opts.city && opts.city !== "all") out = out.filter((p) => profileMatchesCity(p, opts.city!));
   if (opts.availability && opts.availability !== "all")
     out = out.filter((p) => p.availability === opts.availability);
   if (opts.travel) out = out.filter((p) => p.travelAvailable);
+  if (opts.requestedDay && isDayKey(opts.requestedDay) && opts.busyDaysByProfile)
+    out = out.filter((p) =>
+      profileAvailableOnDay(p.id, opts.requestedDay!, opts.busyDaysByProfile!),
+    );
   if (opts.featuredOnly) out = out.filter((p) => p.top || p.featured);
   if (opts.language && opts.language !== "all")
     out = out.filter((p) => p.languages.includes(opts.language!));
@@ -149,7 +164,7 @@ export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): Pr
   }
   // Stable sort: the server order (newest raise first) is kept within each group.
   out.sort((a, b) => Number(b.top) - Number(a.top) || Number(b.featured) - Number(a.featured));
-  if (opts.limit) out = out.slice(0, opts.limit);
+  if (opts.limit !== undefined) out = out.slice(0, Math.max(0, opts.limit));
   return out;
 }
 
@@ -157,13 +172,13 @@ export const getProfile = (list: ProfileRow[], id: string): ProfileRow | undefin
   list.find((p) => p.id === id);
 
 export const countByCity = (list: ProfileRow[], slug: string): number =>
-  list.filter((p) => p.citySlug === slug).length;
+  list.filter((p) => profileMatchesCity(p, slug)).length;
 
 export const cityOf = (p: ProfileRow) => CITIES.find((c) => c.slug === p.citySlug);
 
 /** Profiles marked as open to travel, based outside the given city. */
 export const travelReadyFrom = (list: ProfileRow[], excludeCitySlug: string): ProfileRow[] =>
-  list.filter((p) => p.travelAvailable && p.citySlug !== excludeCitySlug);
+  list.filter((p) => p.travelAvailable && !profileMatchesCity(p, excludeCitySlug));
 
 /**
  * "Similar" profiles for a detail page: same city first, then shared languages,
@@ -171,7 +186,7 @@ export const travelReadyFrom = (list: ProfileRow[], excludeCitySlug: string): Pr
  */
 export function similarProfiles(list: ProfileRow[], profile: ProfileRow, limit = 4): ProfileRow[] {
   const score = (p: ProfileRow) =>
-    (p.citySlug === profile.citySlug ? 10 : 0) +
+    (profileCitySlugs(p).some((city) => profileCitySlugs(profile).includes(city)) ? 10 : 0) +
     (p.travelAvailable ? 1 : 0) +
     (p.featured ? 1 : 0) +
     p.languages.filter((l) => profile.languages.includes(l)).length;

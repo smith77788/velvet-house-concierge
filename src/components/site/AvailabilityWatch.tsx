@@ -121,6 +121,7 @@ export function AvailabilityWatch({
             : "Сохраните анкету — консьерж сообщит о ближайшем свободном окне.",
           on: "Наблюдение включено",
           off: selectedDay ? "Следить за датой" : "Следить за доступностью",
+          pending: "Сохраняем…",
           list: "Мои наблюдения",
         }
       : {
@@ -130,11 +131,13 @@ export function AvailabilityWatch({
             : "Save this profile and the concierge will let you know about the next open window.",
           on: "Watch enabled",
           off: selectedDay ? "Watch this date" : "Watch availability",
+          pending: "Saving…",
           list: "My watches",
         };
+  const busy = save.isPending || cancel.isPending;
 
   return (
-    <div className="mt-5 border border-line p-4 md:p-5">
+    <div className="mt-5 border border-line p-4 md:p-5" aria-busy={busy || undefined}>
       <div className="flex items-start gap-3">
         <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-paper-2 text-brand">
           {active ? (
@@ -149,11 +152,11 @@ export function AvailabilityWatch({
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <button
               type="button"
-              disabled={save.isPending || cancel.isPending}
+              disabled={busy}
               onClick={() => (active ? cancel.mutate() : save.mutate())}
               className={active ? "btn-secondary btn-compact" : "btn-primary btn-compact"}
             >
-              {active ? labels.on : labels.off}
+              {busy ? labels.pending : active ? labels.on : labels.off}
             </button>
             {active && (
               <Link to="/watchlist" className="text-[12px] text-ink-muted hover:text-ink link-line">

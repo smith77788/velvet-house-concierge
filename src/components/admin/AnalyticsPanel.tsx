@@ -205,6 +205,30 @@ function Report({ a }: { a: Analytics }) {
         </p>
       </Section>
 
+      <Section title="Закрытый каталог">
+        {!a.catalogue.available ? (
+          <Empty />
+        ) : (
+          <dl className="grid grid-cols-2 gap-y-2 text-[12.5px]">
+            <dt className="text-ivory/60">Stars за период</dt>
+            <dd className="text-end tabular-nums text-gold">{nf.format(a.catalogue.stars)}</dd>
+            <dt className="text-ivory/60">Платных покупок</dt>
+            <dd className="text-end tabular-nums text-ivory">{a.catalogue.payments}</dd>
+            <dt className="text-ivory/60">Активных доступов</dt>
+            <dd className="text-end tabular-nums text-ivory">{a.catalogue.activeAccess}</dd>
+            <dt className="text-ivory/60">Ручные заявки в очереди</dt>
+            <dd
+              className={`text-end tabular-nums ${a.catalogue.pendingManualOrders ? "text-gold" : "text-ivory"}`}
+            >
+              {a.catalogue.pendingManualOrders}
+            </dd>
+          </dl>
+        )}
+        <p className="mt-3 text-[11px] text-ivory/45">
+          Stars считаются за выбранный период, активные доступы и очередь — на текущий момент.
+        </p>
+      </Section>
+
       <Section title="Откуда посетители">
         <dl className="grid grid-cols-2 gap-y-2 text-[12.5px]">
           <dt className="text-ivory/60">Через Telegram</dt>

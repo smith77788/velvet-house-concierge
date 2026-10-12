@@ -1,0 +1,329 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+// Closed-catalogue payments and manual access against a real Postgres, with
+// the Telegram API faked. Runs only when TEST_DATABASE_URL points at a scratch
+// server: it creates its own database "<name>_club" there, so other DB tests
+// that drop tables cannot interfere. TEST_DATABASE_URL=postgres://… bun run test
+
+const BASE = process.env.TEST_DATABASE_URL;
+const DAY = 86_400_000;
+
+type Call = { method: string; payload: Record<string, unknown> };
+
+describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
+  const ADMIN = 1;
+  const ADMIN2 = 2;
+  const GUEST = 5000;
+  const calls: Call[] = [];
+  const adminTexts: string[] = [];
+  let bot: import("grammy").Bot;
+  let club: typeof import("@/server/club");
+  let sql: typeof import("@/server/db").sql;
+  let upd = 1;
+  let msgId = 1;
+
+  const user = (id: number) => ({ id, is_bot: false, first_name: `u${id}`, username: `u${id}` });
+  const chat = (id: number) => ({ id, type: "private" as const, first_name: `u${id}` });
+
+  async function text(from: number, t: string) {
+    await bot.handleUpdate({
+      update_id: upd++,
+      message: {
+        message_id: msgId++,
+        date: 0,
+        chat: chat(from),
+        from: user(from),
+        text: t,
+        entities: [{ type: "bot_command", offset: 0, length: t.split(" ")[0].length }],
+      },
+    } as never);
+  }
+  async function press(from: number, data: string) {
+    await bot.handleUpdate({
+      update_id: upd++,
+      callback_query: {
+        id: String(upd),
+        from: user(from),
+        chat_instance: "x",
+        data,
+        message: { message_id: msgId++, date: 0, chat: chat(from), text: "request" },
+      },
+    } as never);
+  }
+  async function preCheckout(from: number, payload: string, amount: number, currency = "XTR") {
+    await bot.handleUpdate({
+      update_id: upd++,
+      pre_checkout_query: {
+        id: "q" + upd,
+        from: user(from),
+        currency,
+        total_amount: amount,
+        invoice_payload: payload,
+      },
+    } as never);
+    return calls.filter((c) => c.method === "answerPreCheckoutQuery").at(-1)!.payload;
+  }
+  async function serviceMessage(
+    from: number,
+    key: string,
+    payload: string,
+    amount: number,
+    charge: string,
+  ) {
+    await bot.handleUpdate({
+      update_id: upd++,
+      message: {
+        message_id: msgId++,
+        date: 0,
+        chat: chat(from),
+        from: user(from),
+        [key]: {
+          currency: "XTR",
+          total_amount: amount,
+          invoice_payload: payload,
+          telegram_payment_charge_id: charge,
+          provider_payment_charge_id: "",
+        },
+      },
+    } as never);
+  }
+  const paid = (from: number, payload: string, amount: number, charge: string) =>
+    serviceMessage(from, "successful_payment", payload, amount, charge);
+  const refunded = (from: number, payload: string, amount: number, charge: string) =>
+    serviceMessage(from, "refunded_payment", payload, amount, charge);
+
+  async function access(userId: number, scope: string): Promise<Date | null> {
+    const [row] = await sql()<{ expires_at: Date }[]>`
+      SELECT expires_at FROM club_access WHERE tg_user_id = ${userId} AND scope = ${scope}`;
+    return row ? new Date(row.expires_at) : null;
+  }
+  const daysLeft = async (userId: number, scope: string) => {
+    const d = await access(userId, scope);
+    return d ? (d.getTime() - Date.now()) / DAY : null;
+  };
+
+  beforeAll(async () => {
+    // A database of its own on the same server.
+    const url = new URL(BASE!);
+    const name = `${url.pathname.slice(1) || "postgres"}_club`;
+    const postgres = (await import("postgres")).default;
+    const admin = postgres(BASE!, { max: 1, onnotice: () => {} });
+    const [exists] = await admin`SELECT 1 FROM pg_database WHERE datname = ${name}`;
+    if (!exists) await admin.unsafe(`CREATE DATABASE "${name}"`);
+    await admin.end();
+    url.pathname = `/${name}`;
+
+    process.env.DATABASE_URL = url.toString();
+    process.env.ADMIN_IDS = `${ADMIN},${ADMIN2}`;
+    process.env.BOT_TOKEN = "123:fake";
+    // notifyAdmins talks to the Bot API with fetch: record instead of sending.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: { body?: string }) => {
+        const body = JSON.parse(init?.body ?? "{}") as { text?: string };
+        adminTexts.push(String(body.text ?? ""));
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), {
+          status: 200,
+        });
+      }),
+    );
+
+    ({ sql } = await import("@/server/db"));
+    await sql()`DROP TABLE IF EXISTS club_access_log, club_payments, club_access, settings CASCADE`;
+    club = await import("@/server/club");
+
+    const { Bot } = await import("grammy");
+    const { registerClub } = await import("./club");
+    bot = new Bot("123:fake", {
+      botInfo: {
+        id: 99,
+        is_bot: true,
+        first_name: "Bot",
+        username: "test_bot",
+        can_join_groups: false,
+        can_read_all_group_messages: false,
+        supports_inline_queries: false,
+        can_connect_to_business: false,
+        has_main_web_app: false,
+      } as never,
+    });
+    bot.api.config.use(async (_prev, method, payload) => {
+      calls.push({ method, payload: payload as Record<string, unknown> });
+      const result = method.startsWith("send")
+        ? { message_id: msgId++, date: 0, chat: { id: 0, type: "private" } }
+        : true;
+      return { ok: true, result } as never;
+    });
+    registerClub(bot, {
+      isAdmin: (id) => id === ADMIN || id === ADMIN2,
+      webAppUrl: "https://app.test",
+    });
+  });
+
+  afterAll(async () => {
+    await sql().end();
+    vi.unstubAllGlobals();
+  });
+
+  it("issues a Stars invoice priced on the server for the chosen city", async () => {
+    await press(GUEST, "club:buy:month:moscow");
+    const inv = calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload;
+    expect(inv.currency).toBe("XTR");
+    expect(inv.payload).toBe(`club:month:moscow:${GUEST}:900`);
+    expect(inv.prices).toEqual([{ label: expect.any(String), amount: 900 }]);
+  });
+
+  it("rejects forged, stale or mismatched checkouts", async () => {
+    // All cities at the one-city price.
+    expect((await preCheckout(GUEST, `club:month:all:${GUEST}:900`, 900)).ok).toBe(false);
+    // Amount differs from the invoice.
+    expect((await preCheckout(GUEST, `club:month:moscow:${GUEST}:900`, 1)).ok).toBe(false);
+    // Another currency.
+    expect((await preCheckout(GUEST, `club:month:moscow:${GUEST}:900`, 900, "USD")).ok).toBe(false);
+    // Invoice issued to another account.
+    expect((await preCheckout(GUEST + 1, `club:month:moscow:${GUEST}:900`, 900)).ok).toBe(false);
+    // Garbage and unknown cities.
+    expect((await preCheckout(GUEST, "club:month:atlantis:5000:900", 900)).ok).toBe(false);
+    expect((await preCheckout(GUEST, "nonsense", 900)).ok).toBe(false);
+    // Price changed after the invoice was issued.
+    const { setSetting } = await import("@/server/db");
+    await setSetting("club_price_city_month", "950");
+    expect((await preCheckout(GUEST, `club:month:moscow:${GUEST}:900`, 900)).ok).toBe(false);
+    await setSetting("club_price_city_month", "900");
+    expect((await preCheckout(GUEST, `club:month:moscow:${GUEST}:900`, 900)).ok).toBe(true);
+  });
+
+  it("opens the city once per charge and extends from the current expiry", async () => {
+    const payload = `club:month:moscow:${GUEST}:900`;
+    await paid(GUEST, payload, 900, "ch-1");
+    expect(await daysLeft(GUEST, "moscow")).toBeCloseTo(30, 1);
+    expect(await daysLeft(GUEST, "all")).toBeNull();
+
+    // Telegram re-delivers the same update: nothing changes, no second message.
+    const before = calls.length;
+    await paid(GUEST, payload, 900, "ch-1");
+    expect(await daysLeft(GUEST, "moscow")).toBeCloseTo(30, 1);
+    expect(calls.length).toBe(before);
+
+    await paid(GUEST, payload, 900, "ch-2");
+    expect(await daysLeft(GUEST, "moscow")).toBeCloseTo(60, 1);
+    const grants = await club.getAccess(GUEST);
+    expect(club.canView(grants, "moscow")).toBe(true);
+    expect(club.canView(grants, "dubai")).toBe(false);
+  });
+
+  it("does not lose a period when two first payments land at once", async () => {
+    const plan = club.getPlan("month")!;
+    const pay = (userId: number, chargeId: string) =>
+      club.recordPayment({ userId, plan, scope: "all", stars: 1500, chargeId });
+    const users = [7001, 7002];
+    // Hold the access table so every payment reaches the expiry read together.
+    const postgres = (await import("postgres")).default;
+    const other = postgres(process.env.DATABASE_URL!, { max: 1 });
+    let running: Promise<import("@/server/club").RecordedPayment[]> = Promise.resolve([]);
+    await other.begin(async (t) => {
+      await t`LOCK TABLE club_access IN EXCLUSIVE MODE`;
+      running = Promise.all(
+        users.flatMap((u) => [pay(u, `race-${u}-a`), pay(u, `race-${u}-b`), pay(u, `race-${u}-a`)]),
+      );
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    await other.end();
+    const res = await running;
+    expect(res.filter((r) => r.duplicate)).toHaveLength(users.length);
+    for (const u of users) expect(await daysLeft(u, "all")).toBeCloseTo(60, 1);
+  });
+
+  it("refunds once: /refund and Telegram's notice do not take days back twice", async () => {
+    adminTexts.length = 0;
+    await text(ADMIN, "/refund ch-2");
+    expect(calls.some((c) => c.method === "refundStarPayment")).toBe(true);
+    expect(await daysLeft(GUEST, "moscow")).toBeCloseTo(30, 1);
+
+    await refunded(GUEST, `club:month:moscow:${GUEST}:900`, 900, "ch-2");
+    expect(await daysLeft(GUEST, "moscow")).toBeCloseTo(30, 1);
+    expect(adminTexts.filter((t) => t.includes("возврат"))).toHaveLength(0);
+
+    // A refund Telegram made without /refund is applied too.
+    await refunded(GUEST, `club:month:moscow:${GUEST}:900`, 900, "ch-1");
+    expect(await daysLeft(GUEST, "moscow")).toBeLessThanOrEqual(0.01);
+    expect(adminTexts.some((t) => t.includes("возврат"))).toBe(true);
+    const [p] = await sql()<{ status: string }[]>`
+      SELECT status FROM club_payments WHERE charge_id = 'ch-1'`;
+    expect(p.status).toBe("refunded");
+    expect(await club.getAccess(GUEST)).toEqual([]);
+    // Refunded to nothing: no "your access ended, renew" message follows.
+    expect((await club.takeDueReminders()).filter((r) => r.userId === GUEST)).toEqual([]);
+  });
+
+  it("approves an access request once, even when two admins press the button", async () => {
+    const guest = 8000;
+    await press(ADMIN, `club:grant:${guest}:30:dubai`);
+    await press(ADMIN2, `club:grant:${guest}:30:dubai`);
+    await press(ADMIN, `club:grant:${guest}:30:dubai`);
+    expect(await daysLeft(guest, "dubai")).toBeCloseTo(30, 1);
+    const notified = calls.filter((c) => c.method === "sendMessage" && c.payload.chat_id === guest);
+    expect(notified).toHaveLength(1);
+    const second = calls.filter((c) => c.method === "answerCallbackQuery").at(-1)!.payload;
+    expect(String(second.text)).toMatch(/уже выдан.*@u1/);
+
+    // An explicit /grant still adds time, and is logged with who did it.
+    await text(ADMIN2, `/grant ${guest} 10 dubai`);
+    expect(await daysLeft(guest, "dubai")).toBeCloseTo(40, 1);
+    const log = await club.listAccessLog(guest);
+    expect(log.map((r) => [r.action, r.source, r.actor])).toEqual([
+      ["grant", "command", "@u2"],
+      ["grant", "request", "@u1"],
+    ]);
+  });
+
+  it("approves a manual order once and keeps a multi-city profile open", async () => {
+    const { setSetting } = await import("@/server/db");
+    await setSetting("club_price_rub_city_month", "12 000 ₽");
+    await setSetting("club_payment_rub_details", "СБП: test");
+    const guest = 8050;
+    const order = await club.createManualOrder({
+      userId: guest,
+      username: "manual",
+      plan: club.getPlan("month")!,
+      scope: "abu-dhabi",
+      method: "rub",
+    });
+    expect(order).not.toBeNull();
+
+    const first = await club.approveManualOrder(order!.id, ADMIN);
+    const second = await club.approveManualOrder(order!.id, ADMIN2);
+    expect(first.kind).toBe("approved");
+    expect(second.kind).toBe("already_done");
+    expect(await daysLeft(guest, "abu-dhabi")).toBeCloseTo(30, 1);
+    expect(club.canView(await club.getAccess(guest), ["dubai", "abu-dhabi"])).toBe(true);
+  });
+
+  it("revokes with an audit entry and sends no reminders to revoked users", async () => {
+    const guest = 9000;
+    await club.grantAccess(guest, "all", 2, null, user(ADMIN));
+    await text(ADMIN, `/revoke ${guest}`);
+    expect(await club.getAccess(guest)).toEqual([]);
+    const [last] = await club.listAccessLog(guest);
+    expect([last.action, last.actor]).toEqual(["revoke", "@u1"]);
+    expect((await club.takeDueReminders()).filter((r) => r.userId === guest)).toEqual([]);
+
+    // Non-admins cannot grant, revoke or refund.
+    await text(GUEST, `/grant ${GUEST} 365 all`);
+    await press(GUEST, `club:grant:${GUEST}:365:all`);
+    expect(await club.getAccess(GUEST)).toEqual([]);
+  });
+
+  it("reminds once before the end, and once after it", async () => {
+    const guest = 9100;
+    await club.grantAccess(guest, "sochi", 2);
+    const first = (await club.takeDueReminders()).filter((r) => r.userId === guest);
+    expect(first.map((r) => r.kind)).toEqual(["soon"]);
+    expect((await club.takeDueReminders()).filter((r) => r.userId === guest)).toEqual([]);
+    await sql()`UPDATE club_access SET expires_at = now() - interval '1 hour'
+      WHERE tg_user_id = ${guest}`;
+    const ended = (await club.takeDueReminders()).filter((r) => r.userId === guest);
+    expect(ended.map((r) => r.kind)).toEqual(["ended"]);
+    expect((await club.takeDueReminders()).filter((r) => r.userId === guest)).toEqual([]);
+  });
+});

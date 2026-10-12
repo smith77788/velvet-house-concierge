@@ -134,8 +134,8 @@
   --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Layout */
-  --topbar-h: 3.5rem;
-  --tabbar-h: 3.75rem;
+  --topbar-h: 4.4rem;
+  --tabbar-h: 4.55rem;
 
   /* shadcn mapping */
   --background: var(--paper);
@@ -189,7 +189,7 @@
     color-scheme: dark;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
-    scroll-padding-top: calc(var(--topbar-h) + 1rem);
+    scroll-padding-top: calc(var(--topbar-h) + env(safe-area-inset-top) + 1rem);
     background-color: var(--paper);
   }
   body {
@@ -277,11 +277,20 @@
 }
 
 .app-topbar-inner {
-  height: 4.4rem;
+  height: var(--topbar-h);
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 1rem;
+}
+
+/* Keep the shell viewport-sized after the top bar grows or a Telegram
+   safe-area inset appears. The tabbar spacer owns the mobile bottom reserve;
+   this class only prevents the content surface from ending underneath the
+   sticky header on short viewports. */
+.app-shell-main {
+  min-height: max(calc(100dvh - var(--topbar-h) - env(safe-area-inset-top)), 0px);
+  padding-bottom: 6rem;
 }
 
 .app-avatar,
@@ -382,6 +391,23 @@
 }
 .app-brand-wordmark span {
   font-weight: 400;
+}
+.app-brand-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  margin-top: 0.32rem;
+  color: var(--ink-muted);
+  font: 0.47rem/1 var(--font-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.app-brand-status i {
+  width: 0.34rem;
+  height: 0.34rem;
+  border-radius: 999px;
+  background: var(--signal-limited);
+  box-shadow: 0 0 0 0.18rem rgb(201 154 78 / 0.12);
 }
 .app-topbar-actions {
   justify-self: end;
@@ -1002,7 +1028,8 @@
   bottom: 0;
   left: 0;
   z-index: 40;
-  height: calc(4.55rem + env(safe-area-inset-bottom));
+  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   padding-bottom: env(safe-area-inset-bottom);
   border-top: 1px solid rgb(243 230 220 / 0.1);
   background: color-mix(in srgb, var(--paper) 92%, transparent);
@@ -1010,7 +1037,7 @@
 }
 .app-tabbar-list {
   width: min(100%, 35rem);
-  height: 4.55rem;
+  height: var(--tabbar-h);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   margin: 0 auto;
@@ -1213,6 +1240,26 @@
 }
 
 @media (max-width: 22rem) {
+  .app-topbar-inner {
+    gap: 0.5rem;
+  }
+  .app-topbar-actions {
+    gap: 0.25rem;
+  }
+  .app-avatar,
+  .app-icon-button {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+  .app-brand-kicker {
+    display: none;
+  }
+  .app-brand-wordmark {
+    font-size: 1.12rem;
+  }
+  .app-brand-status {
+    margin-top: 0.24rem;
+  }
   .app-page {
     padding-inline: 1rem;
   }
@@ -1402,6 +1449,38 @@
   &:active {
     background: var(--paper-2);
   }
+}
+
+/* Profile CTAs are deliberately a vertical stack. Long translated labels,
+   Telegram safe-area changes and narrow WebViews must never let one action
+   cover another. The explicit width/min-width rules also protect against
+   flex intrinsic sizing when a font or locale changes at runtime. */
+.profile-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+}
+.profile-action-secondary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+}
+.profile-actions .profile-action,
+.profile-action-secondary .profile-action {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  white-space: normal;
+  text-align: center;
+}
+.profile-sticky-action {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 48%;
+  white-space: normal;
+  text-align: center;
 }
 /* Compact button size (top bar, sticky bars). Combine with btn-primary/secondary. */
 @utility btn-compact {
@@ -1849,4 +1928,12 @@ html:lang(ar) :is(.display-xl, .display-lg, .display-md, .display-sm) {
 }
 html:lang(ar) body {
   line-height: 1.75;
+}
+
+/* While the on-screen keyboard is up (a text field has focus), the fixed tab
+   bar would ride on top of it and cover the field being typed in. Unlayered,
+   so it wins over the tab bar's own display rules. */
+body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="date"], [type="button"], [type="submit"])):focus)
+  [data-tabbar] {
+  display: none;
 }

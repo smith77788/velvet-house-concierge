@@ -31,4 +31,13 @@ describe("maybeCompress", () => {
     const pre = html(page, { "content-encoding": "br" });
     expect(maybeCompress(req(), pre)).toBe(pre);
   });
+
+  it("honours gzip q=0 and compresses bodies without a length header", async () => {
+    const refused = html(page);
+    expect(maybeCompress(req("gzip;q=0"), refused)).toBe(refused);
+
+    const compressed = maybeCompress(req("br, gzip;q=0.8"), html(page));
+    expect(compressed.headers.get("content-encoding")).toBe("gzip");
+    expect(compressed.headers.get("vary")).toBe("Accept-Encoding");
+  });
 });

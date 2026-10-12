@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { m } from "framer-motion";
 import { Check, ChevronDown, ShieldCheck } from "lucide-react";
@@ -7,6 +7,7 @@ import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import {
   sendInquiry,
+  inquiryPayloadKey,
   getInitData,
   haptic,
   useClosingConfirmation,
@@ -80,8 +81,10 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
 
   // Start from what we already know (last request on this device, Telegram
   // profile) — after mount, so the server-rendered form stays identical.
+  const [prefilled, setPrefilled] = useState({ name: "", contact: "" });
   useEffect(() => {
     const known = contactPrefill(loadSavedContact(), getTelegramUser());
+    setPrefilled({ name: known.name || "", contact: known.contact || "" });
     const profileCity = CITIES.find((c) => c.slug === citySlug);
     setForm((f) => ({
       ...f,
@@ -95,7 +98,14 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
       method: f.contact ? f.method : (known.method ?? f.method),
     }));
   }, [citySlug, locale]);
-  useClosingConfirmation(!sent && [form.name, form.contact, form.notes].some((v) => v.trim()));
+  // Ask before closing only once the guest has typed something themselves —
+  // not merely because their Telegram name and @username were pre-filled.
+  useClosingConfirmation(
+    !sent &&
+      (form.name.trim() !== prefilled.name.trim() ||
+        form.contact.trim() !== prefilled.contact.trim() ||
+        !!form.notes.trim()),
+  );
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -125,6 +135,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
       notes: form.notes.trim() || undefined,
       locale,
     };
+    payload.idempotencyKey = inquiryPayloadKey(payload);
     try {
       // Primary path: the server stores the lead and notifies the concierge.
       // Works on the website and in every Mini App launch mode.

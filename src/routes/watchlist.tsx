@@ -6,8 +6,17 @@ import { getMyAvailabilityWatches, cancelMyAvailabilityWatch } from "@/lib/watch
 import { waitForInitData } from "@/lib/telegram";
 import { useI18n } from "@/lib/i18n";
 import { formatDay } from "@/lib/calendar";
+import { BRAND } from "@/lib/site";
 
-export const Route = createFileRoute("/watchlist")({ component: WatchlistPage });
+export const Route = createFileRoute("/watchlist")({
+  head: () => ({
+    meta: [
+      { title: `Watchlist — ${BRAND.name}` },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+  }),
+  component: WatchlistPage,
+});
 
 function WatchlistPage() {
   const { locale } = useI18n();

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
+import { freshDatabase } from "@/test-utils/fresh-db";
 
 // End-to-end run of the self-placement flow against a real Postgres, with the
 // Telegram API faked. Runs only when TEST_DATABASE_URL points at a scratch DB
@@ -16,6 +17,7 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
   const AGENCY = 2000;
   const MODEL = 3000;
   const GUEST = 4000;
+  const SECOND_GUEST = 4001;
   const calls: Call[] = [];
   let bot: import("grammy").Bot;
   let upd = 1;
@@ -118,7 +120,7 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     String(calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload.payload);
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = DB;
+    process.env.DATABASE_URL = await freshDatabase(DB!, "listings");
     process.env.ADMIN_IDS = String(ADMIN);
     process.env.BOT_TOKEN = "123:fake";
     process.env.UPLOAD_DIR = await fs.mkdtemp(path.join(os.tmpdir(), "lst-"));
@@ -284,12 +286,21 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     expect(r.payload.ok).toBe(false);
   });
 
-  it("a report of no consent hides the profile at once, and payment cannot bring it back", async () => {
+  it("one urgent report cannot take down a profile, but an independent quorum can", async () => {
     await text(GUEST, `/start r_${profileId}`);
     await press(GUEST, `ls:rep:consent:${profileId}`);
     const { getListing } = await import("@/server/listings");
-    expect((await getListing(profileId))?.status).toBe("draft");
+    expect((await getListing(profileId))?.status).toBe("published");
     expect(lastText(ADMIN)).toMatch(/Жалоба/);
+
+    // Replaying the same callback is idempotent and cannot increase the
+    // independent-reporter count.
+    await press(GUEST, `ls:rep:consent:${profileId}`);
+    expect((await getListing(profileId))?.status).toBe("published");
+
+    await text(SECOND_GUEST, `/start r_${profileId}`);
+    await press(SECOND_GUEST, `ls:rep:consent:${profileId}`);
+    expect((await getListing(profileId))?.status).toBe("draft");
 
     await press(AGENCY, `ls:buy:place30:${profileId}`);
     const r = await pay(AGENCY, lastInvoicePayload(), 1000, "ch4");
@@ -297,6 +308,28 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
 
     await press(ADMIN, `ls:rback:${profileId}`);
     expect((await getListing(profileId))?.status).toBe("published");
+  });
+
+  it("does not apply a top receipt after a moderation gate changes", async () => {
+    const { getProduct, getListing, patchListing, recordListingPayment, findListingPayment } =
+      await import("@/server/listings");
+    const product = getProduct("top7")!;
+    const before = await getListing(profileId);
+    await patchListing(profileId, { status: "draft", moderation_note: "reported" });
+
+    const result = await recordListingPayment({
+      payload: { product, profileId, userId: AGENCY, stars: 500 },
+      username: "u2000",
+      stars: 500,
+      chargeId: "blocked-top",
+    });
+    expect(result.topUntil).toBeNull();
+    expect((await findListingPayment("blocked-top"))?.days).toBe(0);
+    expect((await getListing(profileId))?.top_until?.toISOString()).toBe(
+      before?.top_until?.toISOString(),
+    );
+
+    await patchListing(profileId, { status: "published", moderation_note: null });
   });
 
   it("an ended placement hides the profile", async () => {

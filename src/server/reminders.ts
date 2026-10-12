@@ -1,5 +1,6 @@
 import { dbAvailable, ensureSchema, sql, type DBLead } from "./db";
 import { clientChatUrl, escapeHtml, leadKeyboard, notifyAdmins, notifyClient } from "./inquiry";
+import { wantsStatusUpdates } from "./crm";
 import { addDays, CALENDAR_TZ, formatDay, todayKey } from "@/lib/calendar";
 
 // Reminders so no request is forgotten:
@@ -17,7 +18,7 @@ const TICK_MS = 5 * 60 * 1000;
 
 let _ready: Promise<void> | null = null;
 
-function ensureReminderSchema(): Promise<void> {
+export function ensureReminderSchema(): Promise<void> {
   _ready ??= (async () => {
     await ensureSchema();
     await sql()`
@@ -137,7 +138,9 @@ export async function runReminders(now = new Date()): Promise<number> {
     for (const l of due) {
       if (!(await claim(l.id, "eve"))) continue;
       await notifyAdmins(eveAdminText(l), keyboard(l));
-      if (l.tg_user_id) await notifyClient(Number(l.tg_user_id), eveGuestText(tomorrow, l.locale));
+      // Respect the guest's "tell me how my requests are going" choice (My profile).
+      if (l.tg_user_id && (await wantsStatusUpdates(Number(l.tg_user_id))))
+        await notifyClient(Number(l.tg_user_id), eveGuestText(tomorrow, l.locale));
       sent++;
     }
   }

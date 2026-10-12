@@ -67,6 +67,8 @@ export type TelegramWebApp = {
   openInvoice?: (url: string, cb?: (status: string) => void) => void;
   setHeaderColor: (c: string) => void;
   setBackgroundColor: (c: string) => void;
+  /** Bot API 7.10+: colour of the bottom bar that holds Main/SecondaryButton. */
+  setBottomBarColor?: (c: string) => void;
   enableClosingConfirmation?: () => void;
   disableClosingConfirmation?: () => void;
   CloudStorage?: {
@@ -94,17 +96,21 @@ export function tg(): TelegramWebApp | null {
  * WebApp.initData; as a fallback we read the launch params Telegram puts in
  * the URL hash (#tgWebAppData=…) or that telegram-web-app.js persists in
  * sessionStorage — this covers the SDK executing late or client-side routing
- * having dropped the hash before the SDK parsed it.
+ * having dropped the hash before the SDK parsed it. Query-string data is not
+ * accepted because it can leak through referrers and browser history.
  */
 export function getInitData(): string {
   if (typeof window === "undefined") return "";
-  const fromSdk = tg()?.initData;
+  const webApp = tg();
+  const fromSdk = webApp?.initData;
   if (fromSdk) return fromSdk;
+  // URL/sessionStorage fallbacks are launch plumbing, not a browser login
+  // mechanism. Only trust them when the SDK identifies a real Telegram client;
+  // otherwise a normal page could replay data injected into its URL/storage.
+  if (!webApp || !webApp.platform || webApp.platform === "unknown") return "";
   try {
-    // Telegram normally uses the hash, while some direct-link and embedded
-    // clients expose the same launch payload in the query string. Preserve
-    // the raw signed value from either location until the SDK is ready.
-    for (const source of [window.location.hash, window.location.search]) {
+    // Preserve the raw signed hash value until the SDK is ready.
+    for (const source of [window.location.hash]) {
       const params = source.replace(/^[#?]/, "");
       const v = params ? new URLSearchParams(params).get("tgWebAppData") : null;
       if (v) return v;
@@ -136,6 +142,12 @@ export function getInitData(): string {
  */
 export function waitForInitData(timeoutMs = 3000, stepMs = 100): Promise<string> {
   if (typeof window === "undefined") return Promise.resolve("");
+  // A normal browser cannot become authenticated later in this lifecycle.
+  // Do not make public pages wait several seconds for a Telegram SDK that is
+  // not present; only a real Telegram WebApp may be initialized lazily.
+  const webApp = tg();
+  if (!webApp || !webApp.platform || webApp.platform === "unknown")
+    return Promise.resolve("");
   const now = getInitData();
   if (now) return Promise.resolve(now);
   return new Promise((resolve) => {
@@ -169,6 +181,35 @@ export function isTelegram(): boolean {
 // Brand ground tone: matches the page so the Telegram header never flashes light.
 const PAPER = "#13070b";
 
+// Native MainButton in the site's primary-button colours (gold on burgundy-black),
+// not the guest's Telegram theme (often blue on white).
+const BUTTON_COLOR = "#d1a65e";
+const BUTTON_TEXT = "#13070b";
+
+/**
+ * Paint Telegram's native chrome (header, background, bottom bar) in the brand
+ * tone. Each call is guarded on its own: older clients reject some of them
+ * (hex colours need 6.1+, the bottom bar 7.10+), and one rejection must not
+ * skip the rest.
+ */
+export function applyBrandChrome() {
+  const w = tg();
+  if (!w) return;
+  const calls: [string, () => void][] = [
+    ["6.1", () => w.setHeaderColor(PAPER)],
+    ["6.1", () => w.setBackgroundColor(PAPER)],
+    ["7.10", () => w.setBottomBarColor?.(PAPER)],
+  ];
+  for (const [v, call] of calls) {
+    if (!w.isVersionAtLeast?.(v)) continue;
+    try {
+      call();
+    } catch {
+      /* older clients */
+    }
+  }
+}
+
 /** Initialise the WebApp: expand, brand colors. */
 export function initTelegram() {
   const w = tg();
@@ -176,11 +217,39 @@ export function initTelegram() {
   try {
     w.ready();
     w.expand();
-    w.setHeaderColor(PAPER);
-    w.setBackgroundColor(PAPER);
   } catch {
     /* ignore */
   }
+  applyBrandChrome();
+}
+
+/**
+ * Open a link the way the current client expects. Inside Telegram, t.me links
+ * go through openTelegramLink (stays in the app) and http(s) links through
+ * openLink; both throw on any other scheme, so mailto:/tel: are opened by
+ * navigation. In a plain browser (where telegram-web-app.js is loaded too but
+ * cannot open anything natively) web links open in a new tab.
+ */
+export function openExternal(url: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(url, window.location.href);
+  } catch {
+    return;
+  }
+  const web = parsed.protocol === "https:" || parsed.protocol === "http:";
+  const w = tg();
+  if (w && web && isTelegram()) {
+    try {
+      if (parsed.hostname === "t.me") w.openTelegramLink(parsed.href);
+      else w.openLink(parsed.href);
+      return;
+    } catch {
+      /* fall back to the browser below */
+    }
+  }
+  if (web) window.open(parsed.href, "_blank", "noopener");
+  else window.location.href = parsed.href;
 }
 
 export const haptic = {
@@ -216,6 +285,11 @@ export function useMainButton(
     if (!w) return;
     const mb = w.MainButton;
     const handler = () => cbRef.current();
+    try {
+      mb.setParams({ color: BUTTON_COLOR, text_color: BUTTON_TEXT });
+    } catch {
+      /* older clients keep the theme colour */
+    }
     mb.setText(text);
     mb.onClick(handler);
     if (visible) mb.show();
@@ -281,6 +355,8 @@ export function useBackButton(onClick: () => void) {
 
 export type InquiryPayload = {
   type: "inquiry";
+  /** Stable per-composer retry key; never shown to the guest or managers. */
+  idempotencyKey?: string;
   profileId?: string | null;
   profileName?: string | null;
   name: string;
@@ -293,6 +369,31 @@ export type InquiryPayload = {
   notes?: string;
   locale: string;
 };
+
+/** Small synchronous hash for a client retry token; no contact data is stored. */
+export function inquiryPayloadKey(payload: InquiryPayload): string {
+  const canonical = [
+    payload.profileId ?? "",
+    payload.profileName ?? "",
+    payload.name,
+    payload.city,
+    payload.date ?? "",
+    payload.duration ?? "",
+    payload.language ?? "",
+    payload.method,
+    payload.contact,
+    payload.notes ?? "",
+    payload.locale,
+  ]
+    .map((value) => value.trim().normalize("NFKC").toLocaleLowerCase("en-US"))
+    .join("\u001f");
+  let hash = 2166136261;
+  for (const byte of new TextEncoder().encode(canonical)) {
+    hash ^= byte;
+    hash = Math.imul(hash, 16777619);
+  }
+  return `composer:${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
 
 const TELEGRAM_SEND_DATA_LIMIT = 4096;
 

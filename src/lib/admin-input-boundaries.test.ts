@@ -5,6 +5,10 @@ import {
   adminSetBusyDaysInput,
   CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH,
 } from "./calendar.server";
+import {
+  adminListingAuthInput,
+  LISTINGS_ADMIN_INIT_DATA_MAX_LENGTH,
+} from "./listings-admin.server";
 
 const profileId = "00000000-0000-4000-8000-000000000001";
 
@@ -42,5 +46,11 @@ describe("admin server-function input boundaries", () => {
         free: ["2026-10-20"],
       }).success,
     ).toBe(false);
+  });
+
+  it("caps listings admin auth before any moderation handler runs", () => {
+    const oversized = "x".repeat(LISTINGS_ADMIN_INIT_DATA_MAX_LENGTH + 1);
+    expect(adminListingAuthInput.safeParse({ initData: oversized }).success).toBe(false);
+    expect(adminListingAuthInput.safeParse({ initData: "x" }).success).toBe(true);
   });
 });

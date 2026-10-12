@@ -4,6 +4,15 @@
 // images are already compressed.
 const COMPRESSIBLE = /^(text\/(html|plain|xml|css)|application\/(json|xml|javascript)|image\/svg)/i;
 
+function acceptsGzip(value: string): boolean {
+  return value.split(",").some((part) => {
+    const [encoding, ...params] = part.trim().toLowerCase().split(";");
+    if (encoding !== "gzip") return false;
+    const quality = params.find((param) => param.trim().startsWith("q="));
+    return !quality || Number(quality.trim().slice(2)) > 0;
+  });
+}
+
 export function maybeCompress(request: Request, response: Response): Response {
   const type = response.headers.get("content-type") ?? "";
   const length = Number(response.headers.get("content-length") ?? NaN);
@@ -14,8 +23,8 @@ export function maybeCompress(request: Request, response: Response): Response {
     response.status === 304 ||
     response.headers.has("content-encoding") ||
     !COMPRESSIBLE.test(type) ||
-    length < 1024 ||
-    !/\bgzip\b/i.test(request.headers.get("accept-encoding") ?? "") ||
+    (Number.isFinite(length) && length < 1024) ||
+    !acceptsGzip(request.headers.get("accept-encoding") ?? "") ||
     typeof CompressionStream === "undefined"
   ) {
     return response;
@@ -23,7 +32,8 @@ export function maybeCompress(request: Request, response: Response): Response {
   const headers = new Headers(response.headers);
   headers.set("content-encoding", "gzip");
   headers.delete("content-length");
-  headers.append("vary", "Accept-Encoding");
+  const vary = headers.get("vary");
+  headers.set("vary", vary ? `${vary}, Accept-Encoding` : "Accept-Encoding");
   return new Response(response.body.pipeThrough(new CompressionStream("gzip")), {
     status: response.status,
     statusText: response.statusText,

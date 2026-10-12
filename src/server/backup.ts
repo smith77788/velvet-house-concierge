@@ -23,11 +23,50 @@ const MAX_BYTES = 49 * 1024 * 1024;
 export const BACKUP_FORMAT = "trump-curves-backup" as const;
 
 export type Backup = {
-  format: typeof BACKUP_FORMAT;
+  format: (typeof BACKUP_FORMATS)[number];
   version: 1;
   createdAt: string;
   tables: { name: string; rows: Record<string, unknown>[] }[];
 };
+
+export const SUPPORTED_BACKUP_VERSIONS = [1] as const;
+export const BACKUP_FORMATS = [BACKUP_FORMAT, "rasputin-backup", "velvet-house-backup"] as const;
+
+/** Validate the uncompressed backup envelope before it reaches a database. */
+export function validateBackup(value: unknown): asserts value is Backup {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("backup payload must be an object");
+  }
+  const backup = value as Partial<Backup>;
+  if (!BACKUP_FORMATS.includes(backup.format as (typeof BACKUP_FORMATS)[number])) {
+    throw new Error("unsupported backup format");
+  }
+  if (!SUPPORTED_BACKUP_VERSIONS.includes(backup.version as 1)) {
+    throw new Error(`unsupported backup version: ${String(backup.version)}`);
+  }
+  if (typeof backup.createdAt !== "string" || Number.isNaN(Date.parse(backup.createdAt))) {
+    throw new Error("backup has an invalid createdAt");
+  }
+  if (!Array.isArray(backup.tables)) throw new Error("backup tables must be an array");
+  const seen = new Set<string>();
+  for (const table of backup.tables) {
+    if (!table || typeof table !== "object" || Array.isArray(table)) {
+      throw new Error("backup contains an invalid table entry");
+    }
+    const { name, rows } = table as { name?: unknown; rows?: unknown };
+    if (typeof name !== "string" || !/^[a-z_][a-z0-9_]*$/.test(name)) {
+      throw new Error("backup contains an invalid table name");
+    }
+    if (seen.has(name)) throw new Error(`backup contains duplicate table: ${name}`);
+    seen.add(name);
+    if (
+      !Array.isArray(rows) ||
+      rows.some((row) => !row || typeof row !== "object" || Array.isArray(row))
+    ) {
+      throw new Error(`backup table ${name} contains invalid rows`);
+    }
+  }
+}
 
 /**
  * Order tables so that every table comes after the tables it references
