@@ -137,7 +137,12 @@ type Pending = {
   label: string;
   back: { kind: "settings"; group: SettingGroup } | { kind: "text"; key: DictKey };
   promptId?: number;
+  /** When the prompt was shown: an abandoned prompt must not swallow later text. */
+  at?: number;
 };
+
+/** A prompt left unanswered this long no longer captures the admin's text. */
+export const PROMPT_TTL_MS = 15 * 60 * 1000;
 
 /** Admin id → value they are about to type. */
 const awaiting = new Map<number, Pending>();
@@ -365,7 +370,8 @@ async function settingsScreen(group: SettingGroup): Promise<Screen> {
   const keys = Object.keys(SETTING_KEYS).filter((k) => SETTING_KEYS[k].group === group);
   keys.forEach((k, i) => {
     const v = s[k]?.trim();
-    lines.push(`${SETTING_KEYS[k].label}: ${v ? `<b>${esc(v)}</b>` : "—"}`);
+    // Shortened: long perks texts must not push the screen past 4096 characters.
+    lines.push(`${SETTING_KEYS[k].label}: ${v ? `<b>${esc(short(v, 400))}</b>` : "—"}`);
     kb.text(`✏️ ${SETTING_KEYS[k].label}`, `m:se:${k}`);
     if (i % 2 === 1) kb.row();
   });
@@ -471,6 +477,7 @@ async function prompt(ctx: Context, p: Omit<Pending, "promptId"> & { text: strin
     label: p.label,
     back: p.back,
     promptId: msg.message_id,
+    at: Date.now(),
   });
 }
 
@@ -536,6 +543,12 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     const pending = awaiting.get(from);
     if (!pending || ctx.message.forward_origin) return next();
     awaiting.delete(from);
+    if (Date.now() - (pending.at ?? 0) > PROMPT_TTL_MS) {
+      // Abandoned long ago: this text is not the value (it may be a profile post).
+      if (pending.promptId)
+        await ctx.api.deleteMessage(ctx.chat.id, pending.promptId).catch(() => {});
+      return next();
+    }
     const raw = ctx.message.text.trim();
     const value = raw === "-" || raw === "—" ? "" : raw;
     try {
@@ -549,7 +562,9 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     if (pending.promptId)
       await ctx.api.deleteMessage(ctx.chat.id, pending.promptId).catch(() => {});
     await ctx.reply(
-      value ? `✅ ${pending.label}: ${esc(value)}` : `✅ ${pending.label}: вернул исходное`,
+      value
+        ? `✅ ${pending.label}: ${esc(short(value, 1000))}`
+        : `✅ ${pending.label}: вернул исходное`,
       { parse_mode: "HTML" },
     );
     const screen =
