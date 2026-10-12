@@ -224,7 +224,7 @@ function Report({ a }: { a: Analytics }) {
             </dd>
           </dl>
         )}
-        <p className="mt-3 text-[11px] text-ivory/45">
+        <p className="mt-3 text-[11px] text-ivory/60">
           Stars считаются за выбранный период, активные доступы и очередь — на текущий момент.
         </p>
       </Section>

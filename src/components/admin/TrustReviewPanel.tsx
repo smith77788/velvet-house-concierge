@@ -132,7 +132,7 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
                 pending
               </span>
             </div>
-            <div className="text-[11px] text-ivory/45">
+            <div className="text-[11px] text-ivory/60">
               Заявка: {new Date(item.requestedAt).toLocaleString("ru-RU")}
             </div>
             <select
@@ -208,7 +208,7 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
               </div>
               <CircleAlert className="h-4 w-4 shrink-0 text-amber-200" />
             </div>
-            <div className="text-[11px] text-ivory/45">
+            <div className="text-[11px] text-ivory/60">
               Получена: {new Date(report.createdAt).toLocaleString("ru-RU")}
             </div>
             <div className="grid grid-cols-3 gap-1.5">
