@@ -5,6 +5,7 @@ import { useI18n } from "@/lib/i18n";
 import { Wordmark } from "./Wordmark";
 import { BrandMark } from "./BrandMark";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { ShieldButton } from "./PrivacyShield";
 import type { DictKey } from "@/lib/locales/ru";
 import { applyBrandChrome, getTelegramUser, haptic, tg } from "@/lib/telegram";
 
@@ -100,6 +101,7 @@ export function TopBar() {
           <div className="app-desktop-only">
             <LanguageSwitcher />
           </div>
+          <ShieldButton />
           <Link
             to="/profiles"
             onClick={() => haptic.tap()}
