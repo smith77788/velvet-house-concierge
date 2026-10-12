@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { m } from "framer-motion";
 import { Check, ChevronDown, ShieldCheck } from "lucide-react";
 import { CITIES, LANGUAGES, cityName, getCity, languageLabel } from "@/lib/cities";
@@ -207,6 +208,15 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
         <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
           {t("confirm.lede")}
         </p>
+        {/* Not a dead end: the guest keeps browsing while the concierge replies. */}
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
+          <Link to="/profiles" className="btn-primary">
+            {t("confirm.catalog")}
+          </Link>
+          <Link to="/" className="btn-secondary">
+            {t("confirm.home")}
+          </Link>
+        </div>
       </m.div>
     );
   }
