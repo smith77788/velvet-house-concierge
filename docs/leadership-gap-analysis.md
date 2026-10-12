@@ -146,3 +146,14 @@ customers.
 - Bot: two weeks after a completed request, one discreet "book again" invitation with a Mini App
   button, only for guests who keep status messages on, at most once a month, never to a guest who
   already wrote again, during guest hours only. Covered by a real-database test.
+
+## Changes delivered in the friction pass
+
+- Request drafts survive leaving the page or closing the Mini App for a day (device-only, contact
+  details excluded) and are cleared on send.
+- Optional budget field in the request; it leads the notes the managers receive.
+- The booking form and the profile's sticky bar show the price guide; city pages show the lowest
+  guide in the city.
+- Profiles say when the agency last updated them (only within 30 days).
+- A Telegram guest whose request is still unanswered after 30 minutes gets one honest "not lost"
+  message (working hours mentioned at night, no promised time; opt-out respected).

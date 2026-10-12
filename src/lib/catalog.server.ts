@@ -58,6 +58,7 @@ export function mapProfile(
     measurements: p.measurements ?? "",
     details: Array.isArray(p.details) ? p.details : [],
     priceGuide: priceGuideOf(p.price_from, p.price_currency, p.price_unit),
+    updatedAt: p.updated_at ? new Date(p.updated_at).toISOString() : null,
     availability: p.availability,
     travelAvailable: p.travel_available,
     featured: p.featured,
