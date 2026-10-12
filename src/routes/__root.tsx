@@ -293,6 +293,8 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const navigate = useNavigate();
   useEffect(() => {
+    // From here on photos may wait invisible for their bytes and fade in.
+    document.documentElement.setAttribute("data-hydrated", "");
     initTelegram();
     trackActivity("app_open");
     // Opened from a shared link (t.me/<bot>/<app>?startapp=p_<id>): go to that profile.

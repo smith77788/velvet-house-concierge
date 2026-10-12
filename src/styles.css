@@ -1862,6 +1862,33 @@
     scroll-snap-align: start;
   }
 
+  /* Photos fade in once loaded instead of painting in line by line
+     (lib/image fadeIn). Gated on hydration so a page without JS shows them. */
+  :root[data-hydrated] img[data-fade]:not([data-loaded]) {
+    opacity: 0;
+  }
+  img[data-loaded="fade"] {
+    animation: vh-img-in 0.6s var(--ease-editorial) both;
+  }
+
+  /* Full-screen photo viewer (PhotoViewer). */
+  .photo-viewer {
+    animation: vh-viewer-in 0.28s var(--ease-editorial) both;
+    overscroll-behavior: contain;
+  }
+  .photo-viewer-bar {
+    padding-top: calc(0.75rem + var(--safe-top, 0px));
+    background: linear-gradient(to bottom, rgb(0 0 0 / 0.55), transparent);
+  }
+  .photo-viewer-dots {
+    padding-bottom: calc(1.25rem + var(--safe-bottom, 0px));
+  }
+
+  /* Saved-heart pop */
+  .heart-pop {
+    animation: vh-heart-pop 0.45s var(--ease-spring, ease-out);
+  }
+
   /* Quiet loading shimmer on the paper tone */
   .skeleton-luxe {
     background-color: var(--paper-2);
@@ -3095,5 +3122,42 @@ textarea.inq-input {
 @container (max-width: 8.5rem) {
   .placeholder-caption {
     display: none;
+  }
+}
+
+@keyframes vh-img-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  img[data-loaded="fade"],
+  .photo-viewer,
+  .heart-pop {
+    animation-duration: 0.01ms;
+  }
+}
+@keyframes vh-viewer-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes vh-heart-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1.1);
   }
 }

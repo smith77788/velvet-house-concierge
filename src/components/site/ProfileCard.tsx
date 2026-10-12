@@ -5,7 +5,7 @@ import type { ProfileRow } from "@/lib/profiles";
 import type { Availability } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
-import { photoSrc, photoSrcSet } from "@/lib/image";
+import { fadeIn, photoSrc, photoSrcSet } from "@/lib/image";
 import { Reveal } from "./Reveal";
 import { FavoriteButton } from "./ProfileActions";
 import { publicTrustLabel } from "@/lib/trust-policy";
@@ -180,6 +180,7 @@ export function ProfileCard({
         >
           {profile.heroImageUrl ? (
             <img
+              {...fadeIn}
               src={photoSrc(profile.heroImageUrl, large ? 960 : 480)}
               srcSet={photoSrcSet(profile.heroImageUrl)}
               alt=""

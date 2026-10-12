@@ -64,8 +64,13 @@ export function TabBar() {
               <li key={tab.to} className={tab.center ? "app-tab-center" : ""}>
                 <Link
                   to={tab.to}
-                  onClick={() => {
-                    if (!active) haptic.select();
+                  onClick={(e) => {
+                    haptic.select();
+                    if (!active) return;
+                    // Tapping the open tab again brings its screen back to the top.
+                    e.preventDefault();
+                    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+                    window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
                   }}
                   aria-current={active ? "page" : undefined}
                   className={`app-tab ${active ? "is-active" : ""} ${tab.center ? "is-center" : ""}`}
