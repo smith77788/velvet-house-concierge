@@ -288,7 +288,9 @@ export const CLIENT_TEXT = {
  * ("ar-SA", "en-US") and case, which Telegram's language_code may carry.
  */
 export function guestLocale(locale?: string | null): "ru" | "en" | "ar" {
-  const l = String(locale ?? "").trim().toLowerCase();
+  const l = String(locale ?? "")
+    .trim()
+    .toLowerCase();
   if (!l || l.startsWith("ru")) return "ru";
   return l.startsWith("ar") ? "ar" : "en";
 }
@@ -301,9 +303,13 @@ export function clientText(kind: keyof typeof CLIENT_TEXT, locale?: string | nul
  * Message the guest in the bot chat. Best effort: a guest who never started the
  * bot cannot be messaged, and that must never fail the request itself.
  */
-export async function notifyClient(chatId: number, text: string): Promise<boolean> {
+export async function notifyClient(
+  chatId: number,
+  text: string,
+  replyMarkup?: unknown,
+): Promise<boolean> {
   try {
-    await sendMessage(chatId, text);
+    await sendMessage(chatId, text, replyMarkup);
     await logBotMessage(chatId, text);
     return true;
   } catch (e) {
@@ -316,7 +322,7 @@ export async function notifyClient(chatId: number, text: string): Promise<boolea
       return false;
     }
     retryInBackground(
-      () => sendMessage(chatId, text).then(() => logBotMessage(chatId, text)),
+      () => sendMessage(chatId, text, replyMarkup).then(() => logBotMessage(chatId, text)),
       e,
       (retryError) => reportError("notify-client", retryError),
     );
@@ -341,8 +347,13 @@ export async function changeLeadStatus(
     await recordLeadStatus(id, status);
     await recordLeadStatusEvent(id, status, actor);
   }
-  if (before?.tg_user_id && before.status !== status && (await wantsStatusUpdates(Number(before.tg_user_id)))) {
-    const kind = status === "in_progress" ? "in_progress" : status === "closed" ? "closed" : "received";
+  if (
+    before?.tg_user_id &&
+    before.status !== status &&
+    (await wantsStatusUpdates(Number(before.tg_user_id)))
+  ) {
+    const kind =
+      status === "in_progress" ? "in_progress" : status === "closed" ? "closed" : "received";
     await notifyClient(Number(before.tg_user_id), clientText(kind, before.locale));
   }
   // A closed request: invite the guest to leave a (moderated) review, once.
@@ -388,7 +399,10 @@ export async function getInquiryTimeline(id: string): Promise<InquiryTimelineEnt
       WHERE lead_id = ${id}
       ORDER BY created_at ASC, id ASC`;
   } catch (e) {
-    console.error("[inquiry] status timeline unavailable:", e instanceof Error ? e.message : "unknown error");
+    console.error(
+      "[inquiry] status timeline unavailable:",
+      e instanceof Error ? e.message : "unknown error",
+    );
     return [];
   }
 }
@@ -487,7 +501,10 @@ export async function deliverInquiry(
       } catch (e) {
         // Deduplication must never turn a valid request into an error when a
         // legacy database or a transient read problem is present.
-        console.warn("[inquiry] duplicate check skipped:", e instanceof Error ? e.message : "unknown error");
+        console.warn(
+          "[inquiry] duplicate check skipped:",
+          e instanceof Error ? e.message : "unknown error",
+        );
       }
       if (duplicate) return { ok: true, stored: true, notified: 0, duplicate: true };
       try {
@@ -504,7 +521,10 @@ export async function deliverInquiry(
       // not change if the analytics table is temporarily unavailable.
       await recordLeadStatus(leadId, "new");
     } catch (e) {
-      console.error("[inquiry] insertLead failed:", e instanceof Error ? e.message : "unknown error");
+      console.error(
+        "[inquiry] insertLead failed:",
+        e instanceof Error ? e.message : "unknown error",
+      );
       // Requests now live only in the Telegram card: managers must know the
       // database is failing before the next guest's request is lost too.
       reportError("insert-lead", e);
@@ -515,8 +535,7 @@ export async function deliverInquiry(
 
   // Club members are handled first: flag them at the top of the admin card.
   const badge =
-    [await memberBadge(from?.id), await loyaltyBadge(from?.id)].filter(Boolean).join("\n") ||
-    null;
+    [await memberBadge(from?.id), await loyaltyBadge(from?.id)].filter(Boolean).join("\n") || null;
   const card = formatInquiry(d, from, source);
   const { sent: notified, queued } = await notifyAdminsQueued(
     badge ? `${badge}\n${card}` : card,

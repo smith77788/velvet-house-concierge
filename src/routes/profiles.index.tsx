@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { filterProfiles, isPlaceholderProfile } from "@/lib/profiles";
+import { sortByPriceGuide } from "@/lib/price-guide";
 import { useCatalog } from "@/lib/useCatalog";
 import { ProfileCard, ProfileCardSkeleton, type CardLayout } from "@/components/site/ProfileCard";
 import { SectionTitle } from "@/components/site/SectionTitle";
@@ -42,6 +43,12 @@ const FilterSheet = lazy(loadFilterSheet);
 
 /** Shareable catalogue state. Only the city lives in the URL (?city=moscow). */
 type CatalogSearch = { city?: string };
+
+const PRICE_SORT_LABEL: Record<string, string> = {
+  ru: "Сначала доступнее",
+  en: "Lowest guide price first",
+  ar: "الأقل سعراً أولاً",
+};
 
 export const Route = createFileRoute("/profiles/")({
   validateSearch: (search: Record<string, unknown>): CatalogSearch => {
@@ -170,6 +177,9 @@ function ProfilesPage() {
     [favoriteProfiles, locale, signedMember?.client, signedMember?.leads],
   );
   const canRecommend = hasRecommendationSignals(recommendationContext);
+  // Price guide sort, offered only when the agency has set guides.
+  const [priceSort, setPriceSort] = useState(false);
+  const hasPrices = useMemo(() => all.some((p) => p.priceGuide), [all]);
   const ranked = useMemo(() => {
     let list = filterProfiles(all, { search, city, language, availability, travel });
     if (freeOn) {
@@ -177,6 +187,8 @@ function ProfilesPage() {
       list = list.filter((p) => p.availability !== "unavailable" && !busy.has(p.id));
     }
     const visible = favOnly ? list.filter((p) => favorites.ids.includes(p.id)) : list;
+    if (priceSort)
+      return sortByPriceGuide(visible).map((profile) => ({ profile, explanation: undefined }));
     if (!canRecommend || sortMode !== "recommended")
       return visible.map((profile) => ({ profile, explanation: undefined }));
     return rankProfiles(visible, recommendationContext);
@@ -194,6 +206,7 @@ function ProfilesPage() {
     canRecommend,
     sortMode,
     recommendationContext,
+    priceSort,
   ]);
   const profiles = ranked.map((item) => item.profile);
   const recommendationExplanations = new Map(
@@ -434,6 +447,21 @@ function ProfilesPage() {
           )}
         </div>
 
+        {hasPrices && (
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={priceSort}
+              onClick={() => {
+                haptic.select();
+                setPriceSort((v) => !v);
+              }}
+              className="chip [--chip-h:2.5rem]"
+            >
+              {PRICE_SORT_LABEL[locale] ?? PRICE_SORT_LABEL.en}
+            </button>
+          </div>
+        )}
         {canRecommend && (
           <div
             className="mb-6 flex flex-wrap items-center gap-2"
