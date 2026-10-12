@@ -1,9 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { dbAvailable } from "@/server/db";
-import { requireAdmin, verifyInitData } from "@/server/telegram-auth";
+import { requireAdmin, verifyInitData, type TgUser } from "@/server/telegram-auth";
+import { readSession, SESSION_COOKIE } from "@/server/client-session";
 import {
   listMyTrustClaims,
+  listMyTrustProfiles,
   listTrustReports,
   listTrustQueue,
   reportTrust,
@@ -18,26 +21,37 @@ const auth = z.object({ initData: z.string().max(16_384).default("") });
 const profileId = z.string().uuid();
 const role = z.enum(["owner", "agency", "manager"]);
 
+// Same identity rule as "My profile" (me.server): signed initData in the Mini
+// App, or the Telegram Login Widget session cookie on the website.
+function currentUser(initData: string): TgUser | null {
+  return (initData ? verifyInitData(initData) : null) ?? readSession(getCookie(SESSION_COOKIE));
+}
+
 export const trustRequest = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ profileId, role }).parse(d))
+  .validator((d: unknown) => auth.extend({ profileId, role: role.optional() }).parse(d))
   .handler(async ({ data }) => {
-    const user = verifyInitData(data.initData);
+    const user = currentUser(data.initData);
     if (!user) return { ok: false as const, reason: "unauthorized" as const };
     return await requestTrustClaim(user, data.profileId, data.role);
   });
 
+/** The caller's claims plus their own placements that can still be claimed. */
 export const trustMyClaims = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.parse(d))
   .handler(async ({ data }) => {
-    const user = verifyInitData(data.initData);
+    const user = currentUser(data.initData);
     if (!user || !dbAvailable()) return { ok: false as const, reason: "unauthorized" as const };
-    return { ok: true as const, claims: await listMyTrustClaims(user.id) };
+    const [claims, profiles] = await Promise.all([
+      listMyTrustClaims(user.id),
+      listMyTrustProfiles(user.id),
+    ]);
+    return { ok: true as const, claims, profiles };
   });
 
 export const trustRevokeConsent = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.extend({ profileId }).parse(d))
   .handler(async ({ data }) => {
-    const user = verifyInitData(data.initData);
+    const user = currentUser(data.initData);
     if (!user || !dbAvailable()) return { ok: false as const, reason: "unauthorized" as const };
     return { ok: await revokeTrustConsent(user.id, data.profileId) };
   });
@@ -89,7 +103,7 @@ const reportReason = z.enum([
 export const trustReport = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.extend({ profileId, reason: reportReason }).parse(d))
   .handler(async ({ data }) => {
-    const user = verifyInitData(data.initData);
+    const user = currentUser(data.initData);
     if (!user) return { ok: false as const, reason: "unauthorized" as const };
     return await reportTrust(user.id, data.profileId, data.reason);
   });

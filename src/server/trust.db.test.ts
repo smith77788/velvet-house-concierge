@@ -1,0 +1,122 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { freshDatabase } from "@/test-utils/fresh-db";
+
+// Trust intake against a real Postgres: only the placement's own side may ask
+// for a review, and bot complaints reach the trust queue only for profiles that
+// carry a trust record. Runs only when TEST_DATABASE_URL is set.
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
+  let db: typeof import("./db");
+  let trust: typeof import("./trust");
+  let listings: typeof import("./listings");
+  const MODEL = 1001;
+  const AGENCY = 2002;
+  const STRANGER = 3003;
+  const GUEST = 4004;
+  let n = 0;
+
+  const profile = async (owner: number | null, kind: "model" | "agency" | null) => {
+    const id = await db.insertProfile({
+      name: `Profile ${++n}`,
+      age: 25,
+      city_slug: "moscow",
+      languages: [],
+      interests: [],
+      short_intro: "",
+      bio: "",
+      height_cm: null,
+      availability: "available",
+      travel_available: false,
+      featured: false,
+      status: "published",
+    });
+    await listings.ensureListingSchema();
+    await db.sql()`UPDATE profiles SET owner_tg_id = ${owner}, owner_kind = ${kind} WHERE id = ${id}`;
+    return id;
+  };
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = await freshDatabase(url!, "trust");
+    process.env.BOT_TOKEN = "123:fake";
+    db = await import("./db");
+    listings = await import("./listings");
+    trust = await import("./trust");
+    await db.ensureSchema();
+  });
+
+  it("refuses claims from accounts that did not place the profile", async () => {
+    const imported = await profile(null, null);
+    const placed = await profile(MODEL, "model");
+    expect(await trust.requestTrustClaim({ id: STRANGER }, imported)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await trust.requestTrustClaim({ id: STRANGER }, placed, "owner")).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    // A refused stranger leaves no row that could lock the real owner out.
+    expect(await trust.requestTrustClaim({ id: MODEL }, placed)).toEqual({
+      ok: true,
+      status: "pending",
+    });
+    const [claim] = await trust.listMyTrustClaims(MODEL);
+    expect(claim).toMatchObject({
+      profileId: placed,
+      role: "owner",
+      representativeStatus: "pending",
+    });
+  });
+
+  it("recognises the claimant's own row (BIGINT ids come back as strings)", async () => {
+    const id = await profile(MODEL, "model");
+    await trust.requestTrustClaim({ id: MODEL }, id);
+    expect(await trust.requestTrustClaim({ id: MODEL }, id)).toEqual({
+      ok: true,
+      status: "pending",
+    });
+    expect(await trust.revokeTrustConsent(MODEL, id)).toBe(true);
+    expect(await trust.requestTrustClaim({ id: MODEL }, id)).toEqual({
+      ok: false,
+      reason: "cooldown",
+    });
+  });
+
+  it("derives the role from the placement and rejects a mismatched one", async () => {
+    const id = await profile(AGENCY, "agency");
+    expect(await trust.requestTrustClaim({ id: AGENCY }, id, "owner")).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    const mine = await trust.listMyTrustProfiles(AGENCY);
+    expect(mine.find((p) => p.profileId === id)?.roles).toEqual(["agency", "manager"]);
+    expect(await trust.requestTrustClaim({ id: AGENCY }, id)).toEqual({
+      ok: true,
+      status: "pending",
+    });
+    expect((await trust.listTrustQueue()).find((q) => q.profileId === id)?.role).toBe("agency");
+  });
+
+  it("lets the consenting model claim an agency placement as its owner", async () => {
+    const id = await profile(AGENCY, "agency");
+    await db.sql()`UPDATE profiles SET model_tg_id = ${MODEL} WHERE id = ${id}`;
+    expect((await trust.listMyTrustProfiles(MODEL)).find((p) => p.profileId === id)?.roles).toEqual(
+      ["owner"],
+    );
+  });
+
+  it("copies only trust-relevant bot reports on profiles with a trust record", async () => {
+    const plain = await profile(MODEL, "model");
+    expect(await trust.mirrorReportToTrust(GUEST, plain, "consent")).toBe(false);
+    const claimed = await profile(MODEL, "model");
+    await trust.requestTrustClaim({ id: MODEL }, claimed);
+    expect(await trust.mirrorReportToTrust(GUEST, claimed, "explicit")).toBe(false);
+    expect(await trust.mirrorReportToTrust(GUEST, claimed, "consent")).toBe(true);
+    const reports = await trust.listTrustReports();
+    expect(reports.filter((r) => r.profileId === claimed).map((r) => r.reason)).toEqual([
+      "no_consent",
+    ]);
+    expect(reports.some((r) => r.profileId === plain)).toBe(false);
+  });
+});
