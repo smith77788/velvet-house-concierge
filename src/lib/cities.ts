@@ -1,7 +1,7 @@
-// Geography model — Russia + UAE, built to scale (add an entry to grow coverage).
+// Geography model — Russia, UAE and Thailand, built to scale (add an entry to grow coverage).
 // City copy is descriptive context only; no invented statistics or claims.
 
-export type Country = "RU" | "AE";
+export type Country = "RU" | "AE" | "TH";
 
 export type City = {
   slug: string;
@@ -21,6 +21,7 @@ export type City = {
 export const COUNTRIES: Record<Country, { ru: string; en: string; ar: string }> = {
   RU: { ru: "Россия", en: "Russia", ar: "روسيا" },
   AE: { ru: "ОАЭ", en: "UAE", ar: "الإمارات" },
+  TH: { ru: "Таиланд", en: "Thailand", ar: "تايلاند" },
 };
 
 export const CITIES: City[] = [
@@ -140,6 +141,21 @@ export const CITIES: City[] = [
       "The UAE capital of private luxury and culture — companionship in Abu Dhabi for the most discerning occasions.",
     introAr:
       "عاصمة الإمارات بفخامتها الهادئة وبرامجها الثقافية — مرافقة في أبوظبي لأكثر المناسبات تميّزًا.",
+  },
+  {
+    slug: "phuket",
+    ru: "Пхукет",
+    en: "Phuket",
+    ar: "بوكيت",
+    country: "TH",
+    ruIn: "на Пхукете",
+    timezone: "GMT+7",
+    introRu:
+      "Тропический остров с виллами, пляжными клубами и яхтенными маршрутами — сопровождение на Пхукете для приватного отдыха и ярких вечеров.",
+    introEn:
+      "A tropical island of private villas, beach clubs and yacht routes — companionship in Phuket for discreet escapes and memorable evenings.",
+    introAr:
+      "جزيرة استوائية تضم الفلل الخاصة والنوادي الشاطئية ورحلات اليخوت — مرافقة في بوكيت لإقامة خاصة وأمسيات لا تُنسى.",
   },
 ];
 

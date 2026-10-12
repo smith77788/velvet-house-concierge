@@ -31,6 +31,15 @@ describe("parseProfileCaption", () => {
     expect(profile.travelAvailable).toBe(true);
   });
 
+  test.each(["Пхукет", "на Пхукете", "Phuket", "HKT", "بوكيت"])(
+    "recognizes Phuket city alias: %s",
+    (city) => {
+      const { profile, errors } = parse(`Имя: Анна\nВозраст: 24\nГород: ${city}`);
+      expect(errors).toEqual([]);
+      expect(profile.citySlug).toBe("phuket");
+    },
+  );
+
   test("free-form channel post with emoji, contacts and prices", () => {
     const { profile, errors } = parse(
       [

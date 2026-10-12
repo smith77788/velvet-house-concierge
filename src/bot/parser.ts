@@ -196,6 +196,9 @@ const CITY_ALIASES: [RegExp, string][] = [
   [wordRe("abudhabi"), "abu-dhabi"],
   [wordRe("أبو ظبي"), "abu-dhabi"],
   [wordRe("абу даби"), "abu-dhabi"],
+  [wordRe("hkt"), "phuket"],
+  [wordRe("пхукете"), "phuket"],
+  [wordRe("пхукета"), "phuket"],
 ];
 
 function wordRe(word: string): RegExp {
