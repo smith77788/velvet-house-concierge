@@ -234,11 +234,12 @@ export function rankProfiles(
       if (profile.availability !== "unavailable") addReason(reasons, "availability");
 
       const requestedDay = context.requestedDay;
+      const validRequestedDay = requestedDay && isDayKey(requestedDay) ? requestedDay : null;
+      const hasValidRequestedDay = validRequestedDay !== null;
       const calendarBusy =
-        !!requestedDay &&
-        isDayKey(requestedDay) &&
+        hasValidRequestedDay &&
         !!context.busyDaysByProfile &&
-        !profileAvailableOnDay(profile.id, requestedDay, context.busyDaysByProfile);
+        !profileAvailableOnDay(profile.id, validRequestedDay, context.busyDaysByProfile);
       if (calendarBusy) {
         score -= 100;
         addReason(reasons, "availability");
@@ -254,7 +255,18 @@ export function rankProfiles(
       }
 
       if (!reasons.length) addReason(reasons, "catalogue");
-      const primaryReason = calendarBusy ? "availability" : (reasons[0] ?? "catalogue");
+      const travelFallback =
+        reasons.includes("travel") && !reasons.includes("city") && !reasons.includes("nearby");
+      // When a date was requested but no calendar data confirms it, explain
+      // the result conservatively as a current-status check. Likewise, a
+      // travel match should not be presented as a city match.
+      const primaryReason = calendarBusy
+        ? "availability"
+        : hasValidRequestedDay || travelFallback
+          ? hasValidRequestedDay
+            ? "availability"
+            : "travel"
+          : (reasons[0] ?? "catalogue");
       const explanation = calendarBusy
         ? context.locale === "ru"
           ? "Календарь отмечает занятость на выбранную дату"

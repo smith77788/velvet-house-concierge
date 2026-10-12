@@ -2,12 +2,20 @@ import { describe, expect, it } from "vitest";
 import { PLACEHOLDER_PROFILES, type ProfileRow } from "./profiles";
 import { hasRecommendationSignals, rankProfiles } from "./recommendations";
 
-const profile = (id: string, patch: Partial<ProfileRow>): ProfileRow => ({
-  ...PLACEHOLDER_PROFILES[0],
-  id,
-  name: id,
-  ...patch,
-});
+const profile = (id: string, patch: Partial<ProfileRow>): ProfileRow => {
+  const result = {
+    ...PLACEHOLDER_PROFILES[0],
+    id,
+    name: id,
+    ...patch,
+  };
+  // Keep the legacy citySlug and the normalized multi-city field aligned in
+  // fixtures unless a test explicitly supplies a multi-city location list.
+  if (!Object.prototype.hasOwnProperty.call(patch, "locations")) {
+    result.locations = [{ citySlug: result.citySlug, primary: true, order: 0 }];
+  }
+  return result;
+};
 
 describe("rankProfiles", () => {
   it("uses city and request history before the stable catalogue order", () => {

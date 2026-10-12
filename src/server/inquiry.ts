@@ -65,7 +65,7 @@ export function inquiryIdempotencyKey(
     inquiry.notes ?? "",
     inquiry.locale,
   ]
-    .map((value) => value.trim().normalize("NFKC").toLocaleLowerCase("en-US"))
+    .map((value) => String(value).trim().normalize("NFKC").toLocaleLowerCase("en-US"))
     .join("\u001f");
   return `inquiry:${createHash("sha256").update(canonical).digest("hex")}`;
 }

@@ -3,7 +3,6 @@ import { requestClientIp } from "@/server/client-ip";
 import { z } from "zod";
 import {
   EVENT_KINDS,
-  assertPrivacySafeEvent,
   getAnalytics,
   getPublicResponseTime,
   recordEvent,
@@ -23,18 +22,11 @@ const hits = new Map<string, { count: number; resetAt: number }>();
 // Keep dimensions deliberately narrower than the database column. This is an
 // allowlist, not merely a length limit: names, contacts and Telegram IDs must
 // never become analytics dimensions by accident.
+const SAFE_PROFILE_ID = /^(?:[0-9a-f]{8}-[0-9a-f-]{27,36}|p[0-9a-z_-]{1,31})$/i;
+const SAFE_CITY_SLUG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
 export function isSafeAnalyticsDimension(value: string, kind: "profile" | "city"): boolean {
-  try {
-    assertPrivacySafeEvent({
-      kind: "profile_view",
-      visit: "analytics01",
-      ...(kind === "profile" ? { profileId: value } : { citySlug: value }),
-      source: "web",
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  return kind === "profile" ? SAFE_PROFILE_ID.test(value) : SAFE_CITY_SLUG.test(value);
 }
 
 export function allowEvent(key: string, now = Date.now()): boolean {

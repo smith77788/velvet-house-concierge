@@ -133,8 +133,8 @@
   --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Layout */
-  --topbar-h: 3.5rem;
-  --tabbar-h: 3.75rem;
+  --topbar-h: 4.4rem;
+  --tabbar-h: 4.55rem;
 
   /* shadcn mapping */
   --background: var(--paper);
@@ -188,7 +188,7 @@
     color-scheme: dark;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
-    scroll-padding-top: calc(var(--topbar-h) + 1rem);
+    scroll-padding-top: calc(var(--topbar-h) + env(safe-area-inset-top) + 1rem);
     background-color: var(--paper);
   }
   body {
@@ -276,7 +276,7 @@
 }
 
 .app-topbar-inner {
-  height: 4.4rem;
+  height: var(--topbar-h);
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
@@ -979,7 +979,7 @@
   bottom: 0;
   left: 0;
   z-index: 40;
-  height: calc(4.55rem + env(safe-area-inset-bottom));
+  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   border-top: 1px solid rgb(243 230 220 / 0.1);
   background: color-mix(in srgb, var(--paper) 92%, transparent);
@@ -987,7 +987,7 @@
 }
 .app-tabbar-list {
   width: min(100%, 35rem);
-  height: 4.55rem;
+  height: var(--tabbar-h);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   margin: 0 auto;
