@@ -1619,7 +1619,7 @@ export type MyProfile = {
   client: DBClient;
   leads: Pick<
     DBLead,
-    "id" | "profile_name" | "city" | "date" | "duration" | "status" | "created_at"
+    "id" | "profile_id" | "profile_name" | "city" | "date" | "duration" | "status" | "created_at"
   >[];
   payments: ClientPayment[];
   memberUntil: string | null;
@@ -1704,7 +1704,7 @@ export async function getMyProfile(u: TgProfile): Promise<MyProfile> {
   const s = sql();
   const [client] = await s<DBClient[]>`SELECT * FROM clients WHERE id = ${id}`;
   const leads = await s<MyProfile["leads"]>`
-    SELECT id, profile_name, city, date, duration, status, created_at FROM leads
+    SELECT id, profile_id, profile_name, city, date, duration, status, created_at FROM leads
     WHERE client_id = ${id} OR tg_user_id = ${u.id}
     ORDER BY created_at DESC LIMIT 100`;
   const payments = await paymentsOf(u.id);

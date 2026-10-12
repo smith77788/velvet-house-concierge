@@ -1,3 +1,4 @@
+import type { PriceGuide } from "./price-guide";
 import type { ContactVisibility } from "./contacts";
 import type { Availability } from "./cities";
 import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calendar";
@@ -25,6 +26,8 @@ export type ProfileRow = {
   bust?: string;
   measurements?: string;
   details?: Array<{ label: string; value: string }>;
+  /** Agency price guide ("from 30 000 ₽ for 2 hours"); absent = on request. */
+  priceGuide?: PriceGuide | null;
   availability: Availability;
   travelAvailable: boolean;
   featured: boolean;

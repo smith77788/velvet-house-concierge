@@ -10,6 +10,7 @@ import { Reveal } from "./Reveal";
 import { FavoriteButton } from "./ProfileActions";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { profileCitySlugs } from "@/lib/profile-locations";
+import { priceGuideShort } from "@/lib/price-guide";
 
 /* -------------------------------------------------------------------------- */
 /* Placeholder imagery                                                         */
@@ -241,6 +242,11 @@ export function ProfileCard({
           )}
           <p className="mt-1.5 text-[12px] text-ink-2 flex flex-wrap items-center gap-x-3 gap-y-1">
             <AvailabilityMark value={profile.availability} />
+            {profile.priceGuide && (
+              <span className="text-ink tabular-nums [unicode-bidi:isolate]">
+                {priceGuideShort(profile.priceGuide, locale)}
+              </span>
+            )}
             {profile.travelAvailable && (
               <span className="text-ink-muted">{t("common.travels")}</span>
             )}
