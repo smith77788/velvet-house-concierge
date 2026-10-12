@@ -49,7 +49,7 @@ export function ChatsPanel({ initData }: { initData: () => string }) {
         ценами помечаются ⚠️ и всё равно доставляются. Переписка удаляется, если в ней тихо дольше
         срока хранения (переменная CHAT_RETENTION_DAYS, по умолчанию 180 дней).
       </p>
-      <div className="grid grid-cols-2 border border-gold/20" role="tablist">
+      <div className="grid grid-cols-2 rounded-xl border border-line" role="tablist">
         {(
           [
             ["all", `Все (${data.chats.length})`],
@@ -65,7 +65,7 @@ export function ChatsPanel({ initData }: { initData: () => string }) {
               haptic.select();
               setFilter(k);
             }}
-            className={`py-2 text-[11px] uppercase tracking-[0.12em] ${
+            className={`py-2 text-[0.75rem] font-medium ${
               filter === k ? "bg-gold/10 text-ivory" : "text-ivory/60"
             }`}
           >
@@ -150,7 +150,7 @@ function ChatRow({
                 type="button"
                 disabled={setStatus.isPending}
                 onClick={() => setStatus.mutate("open")}
-                className="px-3 py-2 text-[11px] uppercase tracking-[0.12em] border border-gold/30 text-ivory"
+                className="px-3 py-2 text-[0.75rem] font-medium rounded-xl border border-line text-ivory"
               >
                 Открыть снова
               </button>
@@ -163,7 +163,7 @@ function ChatRow({
                     "Закрыть переписку? Клиент и модель больше не смогут писать в ней, оба получат уведомление.",
                   ).then((ok) => ok && setStatus.mutate("closed"))
                 }
-                className="px-3 py-2 text-[11px] uppercase tracking-[0.12em] border border-red-400/50 text-red-300"
+                className="px-3 py-2 text-[0.75rem] font-medium border border-red-400/50 text-red-300"
               >
                 Закрыть переписку
               </button>
@@ -206,7 +206,7 @@ function Transcript({
                 : "pe-6 text-ivory"
           }`}
         >
-          <span className="text-[10px] uppercase tracking-[0.12em] text-gold/80 me-2">
+          <span className="text-[0.75rem] font-medium text-gold/80 me-2">
             {m.sender === "client" ? alias : m.sender === "model" ? model : "система"} ·{" "}
             {when(m.at)}
           </span>
