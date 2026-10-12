@@ -43,6 +43,7 @@ import {
 import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 import { PERKS_KEYS } from "@/lib/loyalty-levels";
+import { MANUAL_PAYMENT_METHODS } from "@/lib/payment-methods";
 import { signedUploadUrl } from "@/server/club";
 import { actorName } from "@/server/crm";
 import { CITIES } from "@/lib/cities";
@@ -236,7 +237,10 @@ const settingValues = z
 
 export const adminSettingsInputSchema = adminAuthInput.extend({ values: settingValues });
 
-const SENSITIVE_SETTING_KEYS = new Set(["club_payment_rub_details", "club_payment_crypto_details"]);
+// Payment details of every manual method (bank card, each wallet) stay masked.
+const SENSITIVE_SETTING_KEYS = new Set<string>(
+  MANUAL_PAYMENT_METHODS.map((m) => `club_payment_${m}_details`),
+);
 
 export type AdminSettingsPreviewChange = {
   key: string;

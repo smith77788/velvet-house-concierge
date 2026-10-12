@@ -12,12 +12,12 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useCatalog } from "@/lib/useCatalog";
 import { filterProfiles, type ProfileRow } from "@/lib/profiles";
 import { CITIES, cityName, countryName } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
-import { haptic, tg } from "@/lib/telegram";
+import { getTelegramUser, haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { FavoriteButton } from "@/components/site/ProfileActions";
@@ -77,6 +77,7 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
         <div className="mini-profile-copy">
           <div className="mini-profile-name-row">
             <strong>{profile.name}</strong>
+            <span className="sr-only">, </span>
             <span>{profile.age}</span>
           </div>
           <span className="mini-profile-meta">
@@ -99,7 +100,10 @@ function HomePage() {
   const { profiles, isLoading, isError, refetch } = useCatalog();
   const favorites = useFavorites();
   const member = useMemberProfile();
-  const user = tg()?.initDataUnsafe.user;
+  // Telegram user only after mount: SSR has none, and greeting by name in the
+  // first client render breaks hydration inside the Mini App.
+  const [user, setUser] = useState<ReturnType<typeof getTelegramUser>>();
+  useEffect(() => setUser(getTelegramUser()), []);
   const signedMember = member.data?.signedIn ? member.data : undefined;
   const favoriteProfiles = useMemo(
     () =>

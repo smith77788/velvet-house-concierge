@@ -1,9 +1,9 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Bell, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getMyAvailabilityWatches, cancelMyAvailabilityWatch } from "@/lib/watchlist.server";
-import { waitForInitData } from "@/lib/telegram";
+import { haptic, useBackButton, waitForInitData } from "@/lib/telegram";
 import { useI18n } from "@/lib/i18n";
 import { formatDay } from "@/lib/calendar";
 import { BRAND, localeFromSearch, type LocaleCode } from "@/lib/site";
@@ -54,10 +54,20 @@ const LABELS = {
 function WatchlistPage() {
   const { locale } = useI18n();
   const qc = useQueryClient();
+  const nav = useNavigate();
+  // Reached from a profile's availability panel: Telegram's native back.
+  useBackButton(() => nav({ to: "/profiles" }));
   const [initData, setInitData] = useState("");
+  // Until the launch data is read, show neither the "open from Telegram" hint
+  // nor the empty state: inside the Mini App both would flash before the list.
+  const [resolved, setResolved] = useState(false);
   useEffect(() => {
     let alive = true;
-    void waitForInitData(1500).then((value) => alive && setInitData(value));
+    void waitForInitData(1500).then((value) => {
+      if (!alive) return;
+      setInitData(value);
+      setResolved(true);
+    });
     return () => {
       alive = false;
     };
@@ -69,7 +79,11 @@ function WatchlistPage() {
   });
   const cancel = useMutation({
     mutationFn: (id: string) => cancelMyAvailabilityWatch({ data: { initData, id } }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["availability-watches"] }),
+    onSuccess: () => {
+      haptic.success();
+      void qc.invalidateQueries({ queryKey: ["availability-watches"] });
+    },
+    onError: () => haptic.error(),
   });
   const labels = LABELS[locale];
   const watches = query.data?.ok ? query.data.watches : [];
@@ -79,7 +93,12 @@ function WatchlistPage() {
       <p className="meta text-ink-muted">{labels.eyebrow}</p>
       <h1 className="mt-5 display-lg text-ink">{labels.title}</h1>
       <p className="mt-5 lede max-w-xl">{labels.lede}</p>
-      {!initData ? (
+      {!resolved || (initData && query.isPending) ? (
+        <div className="mt-10 space-y-3" role="status" aria-busy="true">
+          <div className="h-5 w-48 skeleton-luxe" aria-hidden="true" />
+          <div className="h-3 w-64 max-w-full skeleton-luxe" aria-hidden="true" />
+        </div>
+      ) : !initData ? (
         <p className="mt-10 border border-line p-5 text-[14px] leading-relaxed text-ink-muted">
           {labels.telegram}
         </p>

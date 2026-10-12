@@ -145,12 +145,6 @@ export const CITIES: City[] = [
 
 export const getCity = (slug: string): City | undefined => CITIES.find((c) => c.slug === slug);
 
-export const cityBySlug = (): Record<string, City> =>
-  Object.fromEntries(CITIES.map((c) => [c.slug, c]));
-
-/** Plain name list (Russian) for select inputs / filters. */
-export const CITY_NAMES = CITIES.map((c) => c.ru);
-
 export const LANGUAGES = [
   "Русский",
   "Английский",

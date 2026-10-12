@@ -67,7 +67,14 @@ import {
   textSettingKey,
   type EditableLocale,
 } from "@/lib/site-content";
-import { useBackButton, haptic, getInitData, waitForInitData, launchContext } from "@/lib/telegram";
+import {
+  useBackButton,
+  haptic,
+  getInitData,
+  waitForInitData,
+  launchContext,
+  confirmAction,
+} from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
 import { errorText } from "@/lib/error-text";
 import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
@@ -156,7 +163,12 @@ function AdminPage() {
   };
 
   if (isLoading) {
-    return <div className="pt-16 container-luxe text-center text-ivory/60">Проверка доступа…</div>;
+    return (
+      <div className="pt-16 container-luxe text-center text-ivory/60" role="status">
+        <h1 className="sr-only">Администрирование</h1>
+        Проверка доступа…
+      </div>
+    );
   }
 
   if (isError) {
@@ -401,7 +413,7 @@ function AccessDenied({
 }) {
   return (
     <div className="pt-16 pb-10 container-luxe text-center">
-      <div className="serif text-3xl text-ivory mb-4">{title}</div>
+      <h1 className="serif text-3xl text-ivory mb-4">{title}</h1>
       <div className="max-w-sm mx-auto space-y-3 text-sm text-ivory/60 leading-relaxed">
         {lines.map((l, i) => (
           <p key={i}>{l}</p>
@@ -658,14 +670,11 @@ function ProfilesAdmin() {
                   onClick={() => {
                     // Opening a paid profile to everyone (and announcing it in
                     // the channel) is not undoable for those who saw it.
-                    if (
-                      p.private &&
-                      !confirm(
-                        `Перенести «${p.name}» в открытый каталог? Анкету увидят все гости сайта, а опубликованная — уйдёт и в инфо-канал.`,
-                      )
-                    )
-                      return;
-                    patch.mutate({ id: p.id, patch: { private: !p.private } });
+                    const toggle = () => patch.mutate({ id: p.id, patch: { private: !p.private } });
+                    if (!p.private) return toggle();
+                    void confirmAction(
+                      `Перенести «${p.name}» в открытый каталог? Анкету увидят все гости сайта, а опубликованная — уйдёт и в инфо-канал.`,
+                    ).then((ok) => ok && toggle());
                   }}
                 >
                   {p.private ? (
@@ -696,7 +705,9 @@ function ProfilesAdmin() {
                   title="Удалить"
                   danger
                   onClick={() => {
-                    if (confirm(`Удалить анкету «${p.name}»?`)) del.mutate(p.id);
+                    void confirmAction(`Удалить анкету «${p.name}»?`).then(
+                      (ok) => ok && del.mutate(p.id),
+                    );
                   }}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -1153,8 +1164,9 @@ function PhotoManager({ profileId }: { profileId: string }) {
                 danger
                 disabled={del.isPending}
                 onClick={() => {
-                  if (confirm(i === 0 ? "Удалить обложку анкеты?" : "Удалить это фото?"))
-                    del.mutate(ph.id);
+                  void confirmAction(
+                    i === 0 ? "Удалить обложку анкеты?" : "Удалить это фото?",
+                  ).then((ok) => ok && del.mutate(ph.id));
                 }}
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -1236,8 +1248,8 @@ function ReviewsAdmin() {
   if (!reviews?.length)
     return (
       <div className="py-12 text-center text-sm text-ivory/60">
-        Отзывов пока нет. Когда вы закрываете заявку из Telegram, бот сам предлагает гостю
-        оценить встречу. Отзыв попадёт сюда и на сайт только после вашей проверки.
+        Отзывов пока нет. Когда вы закрываете заявку из Telegram, бот сам предлагает гостю оценить
+        встречу. Отзыв попадёт сюда и на сайт только после вашей проверки.
       </div>
     );
 
@@ -1285,7 +1297,7 @@ function ReviewsAdmin() {
                 title="Удалить"
                 danger
                 onClick={() => {
-                  if (confirm("Удалить отзыв?")) del.mutate(r.id);
+                  void confirmAction("Удалить отзыв?").then((ok) => ok && del.mutate(r.id));
                 }}
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -1341,7 +1353,7 @@ function LeadsAdmin() {
           lead={l}
           onStatus={(status) => setStatus.mutate({ id: l.id, status })}
           onDelete={() => {
-            if (confirm("Удалить заявку?")) del.mutate(l.id);
+            void confirmAction("Удалить заявку?").then((ok) => ok && del.mutate(l.id));
           }}
         />
       ))}
@@ -1558,8 +1570,8 @@ function SettingsAdmin() {
           <p className="text-[10px] uppercase tracking-[0.25em] text-gold">Ручная оплата</p>
           <p className="mt-1 text-[11px] leading-relaxed text-ivory/50">
             Заполните цены и реквизиты. Цена в USD действует для USDT и USDC один к одному, для
-            Bitcoin и Ethereum сумма считается по текущему курсу. Способ появится у клиента, когда
-            у него есть и цена, и кошелёк. Доступ откроется после подтверждения менеджером в боте.
+            Bitcoin и Ethereum сумма считается по текущему курсу. Способ появится у клиента, когда у
+            него есть и цена, и кошелёк. Доступ откроется после подтверждения менеджером в боте.
           </p>
           <p className="mt-1 text-[11px] leading-relaxed text-ivory/50">
             Автоматическая криптооплата (без менеджера): заведите кабинет NOWPayments и добавьте в
@@ -1670,8 +1682,8 @@ function SettingsAdmin() {
           Привилегии гостей
         </div>
         <p className="mb-3 text-[11px] text-ivory/50">
-          Статус растёт с выполненными заявками и рекомендациями друзей. Текст виден гостю в
-          боте (/bonus) и на странице «Привилегии». Пусто — стандартный текст.
+          Статус растёт с выполненными заявками и рекомендациями друзей. Текст виден гостю в боте
+          (/bonus) и на странице «Привилегии». Пусто — стандартный текст.
         </p>
         {PERKS.map((l) => (
           <div key={l.key} className="mb-3">

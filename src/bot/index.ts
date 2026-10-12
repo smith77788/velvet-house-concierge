@@ -677,9 +677,18 @@ export function startBot(): void {
     await handleWebAppData(ctx);
   });
 
+  // Any button no handler claimed (an old message after a deploy, a stale
+  // draft, crafted data) still gets an answer: no endless spinner.
+  bot.on("callback_query", async (ctx) => {
+    await ctx.answerCallbackQuery().catch(() => {});
+  });
+
   bot.catch((err) => {
     const e = err.error;
     recordBotError(e);
+    // A handler that failed before answering its button: stop the spinner.
+    // (Telegram rejects a second answer, which is harmless and ignored.)
+    if (err.ctx.callbackQuery) void err.ctx.answerCallbackQuery().catch(() => {});
     if (e instanceof GrammyError) {
       console.error(`[bot] API error (${e.error_code}):`, e.description);
       // 409 Conflict surfaces here (not as a bot.start() rejection) when the

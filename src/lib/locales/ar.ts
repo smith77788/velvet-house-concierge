@@ -377,6 +377,8 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.allCities": "كل المدن",
   "premium.oneCity": "مدينة واحدة",
   "premium.chooseScope": "ما الذي تريد فتحه",
+  "premium.renewAll": "تمديد وصولك إلى كل المدن",
+  "premium.renewAll.note": "تُضاف المدة الجديدة إلى مدتك الحالية — لن تضيع أي أيام مدفوعة.",
   "premium.chooseCity": "اختر مدينة",
   "premium.allCities.note": "كل الملفات الخاصة في كل المدن",
   "premium.oneCity.note": "الملفات الخاصة في المدينة المختارة فقط",

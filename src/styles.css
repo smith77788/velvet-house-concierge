@@ -136,6 +136,11 @@
   /* Layout */
   --topbar-h: 4.4rem;
   --tabbar-h: 4.55rem;
+  /* Safe areas. In Telegram fullscreen (Bot API 8.0) the device inset alone
+     leaves the header under Telegram's own close/menu controls; the SDK
+     publishes both insets as --tg-* variables (see html[data-tg-fullscreen]). */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 
   /* shadcn mapping */
   --background: var(--paper);
@@ -189,7 +194,7 @@
     color-scheme: dark;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
-    scroll-padding-top: calc(var(--topbar-h) + env(safe-area-inset-top) + 1rem);
+    scroll-padding-top: calc(var(--topbar-h) + var(--safe-top) + 1rem);
     background-color: var(--paper);
   }
   body {
@@ -289,7 +294,7 @@
    this class only prevents the content surface from ending underneath the
    sticky header on short viewports. */
 .app-shell-main {
-  min-height: max(calc(100dvh - var(--topbar-h) - env(safe-area-inset-top)), 0px);
+  min-height: max(calc(100dvh - var(--topbar-h) - var(--safe-top)), 0px);
   padding-bottom: 6rem;
 }
 
@@ -1065,9 +1070,9 @@
   bottom: 0;
   left: 0;
   z-index: 40;
-  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  height: calc(var(--tabbar-h) + var(--safe-bottom));
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--safe-bottom);
   border-top: 1px solid rgb(243 230 220 / 0.1);
   background: color-mix(in srgb, var(--paper) 92%, transparent);
   backdrop-filter: blur(20px);
@@ -1725,6 +1730,20 @@
 /* ---------------------------------------------------------------------------
    Safe areas & misc
    --------------------------------------------------------------------------- */
+/* Telegram fullscreen: the WebView spans the whole screen and Telegram draws
+   its close/menu controls over the top. telegram-web-app.js keeps these
+   variables current (rotation, fullscreenChanged); initTelegram() sets the
+   attribute only while WebApp.isFullscreen. */
+:root[data-tg-fullscreen] {
+  --safe-top: max(
+    env(safe-area-inset-top, 0px),
+    calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px))
+  );
+  --safe-bottom: max(
+    env(safe-area-inset-bottom, 0px),
+    calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px))
+  );
+}
 @layer utilities {
   .text-balance {
     text-wrap: balance;
@@ -1733,20 +1752,20 @@
     text-wrap: pretty;
   }
   .tab-safe {
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--safe-bottom);
   }
   .safe-top {
-    padding-top: env(safe-area-inset-top);
+    padding-top: var(--safe-top);
   }
   .cta-safe {
-    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(0.75rem + var(--safe-bottom));
   }
   .sheet-safe {
-    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(1rem + var(--safe-bottom));
   }
   /* Space reserved at the end of the document for the fixed mobile tab bar. */
   .tabbar-spacer {
-    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 0.5rem);
+    height: calc(var(--tabbar-h) + var(--safe-bottom) + 0.5rem);
   }
   .no-scrollbar {
     scrollbar-width: none;

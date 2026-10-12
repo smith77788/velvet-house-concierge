@@ -62,10 +62,6 @@ export {
   type ManualPaymentMethod,
 } from "@/lib/payment-methods";
 
-export function isCryptoMethod(method: ManualPaymentMethod): boolean {
-  return method !== "rub";
-}
-
 export type ManualClubOptions = {
   [method in ManualPaymentMethod]: Record<"all" | "city", Record<ClubPlanId, string | null>>;
 };
@@ -79,16 +75,6 @@ const manualPriceKey = (method: "rub" | "crypto" | "usd", plan: ClubPlan, scope:
   `club_price_${method}_${tier(scope)}_${plan.id}`;
 
 const manualDetailsKey = (method: ManualPaymentMethod) => `club_payment_${method}_details`;
-
-/** Every settings key the manual methods read, for the admin form and /set. */
-export const MANUAL_SETTING_KEYS: string[] = [
-  ...MANUAL_PAYMENT_METHODS.map(manualDetailsKey),
-  ...(["rub", "usd", "crypto"] as const).flatMap((m) =>
-    (["all", "city"] as const).flatMap((t) =>
-      (["month", "year"] as const).map((p) => `club_price_${m}_${t}_${p}`),
-    ),
-  ),
-];
 
 function validManualAmount(raw: string | undefined): string | null {
   const value = raw?.trim() ?? "";

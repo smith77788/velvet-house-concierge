@@ -15,7 +15,9 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
+import { cityName } from "@/lib/cities";
 import {
+  confirmAction,
   getInitData,
   haptic,
   isTelegram,
@@ -644,7 +646,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             <ul className="flex flex-wrap gap-2">
               {data.access.map((grant) => (
                 <li key={grant.scope} className="chip [--chip-h:2.25rem]">
-                  {grant.scope === "all" ? T.allCities : grant.scope} ·{" "}
+                  {grant.scope === "all" ? T.allCities : cityName(grant.scope, locale)} ·{" "}
                   {fmt(grant.expires_at, locale)}
                 </li>
               ))}
@@ -844,7 +846,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
           className="btn-secondary btn-compact text-[var(--destructive)]"
           disabled={erase.isPending}
           onClick={() => {
-            if (confirm(T.eraseConfirm)) erase.mutate();
+            void confirmAction(T.eraseConfirm).then((ok) => ok && erase.mutate());
           }}
         >
           <Trash2 className="w-4 h-4" /> {T.erase}

@@ -223,12 +223,6 @@ export async function requestReview(lead: DBLead): Promise<boolean> {
   }
 }
 
-export async function getReviewByLead(leadId: string): Promise<DBReview | null> {
-  await ensureReviewSchema();
-  const [row] = await sql()<DBReview[]>`SELECT * FROM reviews WHERE lead_id = ${leadId} LIMIT 1`;
-  return row ?? null;
-}
-
 export async function getReviewById(id: string): Promise<DBReview | null> {
   await ensureReviewSchema();
   const [row] = await sql()<DBReview[]>`SELECT * FROM reviews WHERE id = ${id} LIMIT 1`;

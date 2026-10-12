@@ -3,7 +3,7 @@ import { BrandLockup } from "./BrandMark";
 import { m, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
-import { haptic, isTelegram, tg } from "@/lib/telegram";
+import { haptic, isTelegram, setMainButtonBlocked, tg } from "@/lib/telegram";
 import { EASE } from "./Reveal";
 
 const AGE_KEY = "vh_age_ok";
@@ -45,6 +45,12 @@ export function AgeGate() {
     setPending(!ageOk);
     if (ageOk && !read(COOKIE_KEY)) setCookie(true);
   }, []);
+
+  // Telegram's native MainButton sits outside the page: hide it under the gate.
+  useEffect(() => {
+    setMainButtonBlocked(show);
+    return () => setMainButtonBlocked(false);
+  }, [show]);
 
   // Lock page scroll behind the gate, and make the page behind it inert so
   // Tab and screen readers stay inside the modal (aria-modal alone does not
@@ -138,7 +144,7 @@ export function AgeGate() {
                 </div>
               </m.div>
 
-              <div className="container-narrow pb-[calc(2rem+env(safe-area-inset-bottom))]">
+              <div className="container-narrow pb-[calc(2rem+var(--safe-bottom))]">
                 <Link
                   to="/legal"
                   onClick={() => haptic.tap()}
@@ -162,7 +168,7 @@ export function AgeGate() {
             transition={{ duration: 0.7, ease: EASE }}
             role="region"
             aria-label={t("cookie.title")}
-            className="fixed z-50 inset-x-3 md:inset-x-auto md:end-6 md:w-[24rem] bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom)+0.75rem)] md:bottom-6"
+            className="fixed z-50 inset-x-3 md:inset-x-auto md:end-6 md:w-[24rem] bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+0.75rem)] md:bottom-6"
           >
             <div className="bg-card border border-line shadow-[0_24px_60px_-28px_rgb(26_25_21/0.35)] p-5">
               <p className="meta text-ink">{t("cookie.title")}</p>

@@ -251,7 +251,7 @@ function ProfilesPage() {
       </section>
 
       {/* Toolbar — sticky under the top bar */}
-      <div className="sticky top-[calc(var(--topbar-h)+env(safe-area-inset-top))] z-30 surface-blur border-y border-line">
+      <div className="sticky top-[calc(var(--topbar-h)+var(--safe-top))] z-30 surface-blur border-y border-line">
         <div className="container-page">
           <div className="flex items-center gap-3 md:gap-6 h-14 md:h-16">
             <div className="relative flex-1 md:max-w-xs">

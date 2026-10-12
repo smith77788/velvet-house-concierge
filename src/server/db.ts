@@ -1,12 +1,13 @@
 import crypto from "node:crypto";
 import postgres from "postgres";
 import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/profile-locations";
+import type { Availability } from "@/lib/cities";
 
 // Postgres data layer (Railway Postgres). Lazy singleton connection.
 // When DATABASE_URL is unset (e.g. local dev without a DB) the app falls back
 // to placeholder profiles — see src/lib/profiles.data.ts consumers.
 
-export type Availability = "available" | "limited" | "unavailable";
+export type { Availability } from "@/lib/cities";
 export type ProfileStatus = "draft" | "published";
 
 export type DBProfile = {
@@ -105,6 +106,13 @@ export function sql() {
       ssl: /proxy\.rlwy\.net|\.railway\.app|sslmode=require/.test(DATABASE_URL)
         ? "require"
         : undefined,
+      // Every boot re-runs the idempotent DDL, and each `IF NOT EXISTS` that
+      // finds its table/column/index makes Postgres send a NOTICE ("… already
+      // exists, skipping"); the driver prints each one as a multi-line object,
+      // burying real boot errors under hundreds of log lines. Keep others.
+      onnotice: (n) => {
+        if (!/skipping$/.test(String(n.message ?? ""))) console.log("[db] notice:", n.message);
+      },
     });
   }
   return pool.__velvetHouseSql;

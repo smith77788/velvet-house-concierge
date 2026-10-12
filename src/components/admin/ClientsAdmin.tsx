@@ -57,7 +57,7 @@ import {
   type ClientCard,
 } from "@/lib/crm.server";
 import { adminSetLeadStatus } from "@/lib/admin.server";
-import { getInitData, haptic } from "@/lib/telegram";
+import { confirmAction, getInitData, haptic } from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
 import { getCity } from "@/lib/cities";
 import { errorText } from "@/lib/error-text";
@@ -618,8 +618,9 @@ function BulkBar({
           className={`${BTN} text-gold`}
           disabled={none || !msg.trim()}
           onClick={() => {
-            if (confirm(`Отправить сообщение ${ids.length} клиентам через бота?`))
-              run.mutate({ kind: "message", text: msg });
+            void confirmAction(`Отправить сообщение ${ids.length} клиентам через бота?`).then(
+              (ok) => ok && run.mutate({ kind: "message", text: msg }),
+            );
           }}
           aria-label="Отправить выбранным"
         >
@@ -1220,7 +1221,9 @@ function Overview({
             className={BTN}
             disabled={allow.isPending}
             onClick={() => {
-              if (confirm("Отправить клиенту ссылку на ваш личный Telegram?")) allow.mutate();
+              void confirmAction("Отправить клиенту ссылку на ваш личный Telegram?").then(
+                (ok) => ok && allow.mutate(),
+              );
             }}
           >
             Разрешить личный диалог
@@ -1235,12 +1238,9 @@ function Overview({
           className={`${BTN} w-full text-rose-400/90`}
           disabled={erase.isPending}
           onClick={() => {
-            if (
-              confirm(
-                "Удалить клиента полностью: карточку, переписку, историю и все его заявки? Это нельзя отменить. Используйте по запросу клиента.",
-              )
-            )
-              erase.mutate();
+            void confirmAction(
+              "Удалить клиента полностью: карточку, переписку, историю и все его заявки? Это нельзя отменить. Используйте по запросу клиента.",
+            ).then((ok) => ok && erase.mutate());
           }}
         >
           <Trash2 className="w-3.5 h-3.5" /> Удалить все данные клиента
@@ -1313,7 +1313,7 @@ function Tasks({ card, onChanged }: { card: ClientCard; onChanged: () => void })
             </div>
             <button
               onClick={() => {
-                if (confirm("Удалить задачу?")) del.mutate(t.id);
+                void confirmAction("Удалить задачу?").then((ok) => ok && del.mutate(t.id));
               }}
               className="text-ivory/60 p-0.5"
               aria-label="Удалить задачу"
@@ -1394,7 +1394,9 @@ function Duplicates({ card, onChanged }: { card: ClientCard; onChanged: () => vo
             className={BTN}
             disabled={merge.isPending}
             onClick={() => {
-              if (confirm("Перенести всё из той карточки в эту и удалить ту?")) merge.mutate(d.id);
+              void confirmAction("Перенести всё из той карточки в эту и удалить ту?").then(
+                (ok) => ok && merge.mutate(d.id),
+              );
             }}
           >
             Объединить
@@ -1719,7 +1721,7 @@ function Notes({ card, onChanged }: { card: ClientCard; onChanged: () => void })
             </span>
             <button
               onClick={() => {
-                if (confirm("Удалить заметку?")) del.mutate(n.id);
+                void confirmAction("Удалить заметку?").then((ok) => ok && del.mutate(n.id));
               }}
               className="text-rose-400/70 p-1"
               aria-label="Удалить заметку"

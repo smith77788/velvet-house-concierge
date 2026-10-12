@@ -6,7 +6,6 @@ import {
   effectiveTrustState,
   publicStatusForState,
   stateForReview,
-  TRUST_STATUSES,
   type TrustRole,
   type TrustState,
   type TrustStatus,
@@ -573,8 +572,4 @@ export async function purgeExpiredTrustReports(): Promise<number> {
   await ensureTrustSchema();
   const rows = await s`DELETE FROM trust_reports WHERE expires_at <= now() RETURNING id`;
   return rows.length;
-}
-
-export function isTrustStatus(value: string): value is TrustStatus {
-  return (TRUST_STATUSES as readonly string[]).includes(value);
 }

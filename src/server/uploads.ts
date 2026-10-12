@@ -85,11 +85,6 @@ function loadSharp(): Promise<Sharp | null> {
  * Normalise a photo for the web: apply EXIF orientation, drop all metadata
  * (camera, GPS), cap the size and encode as WebP. Null when it cannot be decoded.
  */
-export async function optimizePhoto(buffer: Buffer, declaredMime?: string): Promise<Buffer | null> {
-  const result = await optimizePhotoDetailed(buffer, declaredMime);
-  return result.ok ? result.buffer : null;
-}
-
 export async function optimizePhotoDetailed(
   buffer: Buffer,
   declaredMime?: string,

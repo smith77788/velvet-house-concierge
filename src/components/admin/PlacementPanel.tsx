@@ -9,7 +9,7 @@ import {
   type PendingListing,
 } from "@/lib/listings-admin.server";
 import { CITIES } from "@/lib/cities";
-import { haptic } from "@/lib/telegram";
+import { confirmAction, haptic } from "@/lib/telegram";
 
 // Paid self-placement in the web admin: profiles waiting for moderation (with
 // the 18+ document loaded on demand), open reports and recent payments. The
@@ -83,8 +83,10 @@ export function PlacementPanel({ initData }: { initData: () => string }) {
                 initData={initData}
                 onDecide={(action) => {
                   haptic.tap();
-                  if (action.startsWith("rej") && !confirm("Отклонить анкету?")) return;
-                  decide.mutate({ id: l.id, action });
+                  if (!action.startsWith("rej")) return decide.mutate({ id: l.id, action });
+                  void confirmAction("Отклонить анкету?").then(
+                    (ok) => ok && decide.mutate({ id: l.id, action }),
+                  );
                 }}
               />
             ))}
@@ -137,8 +139,9 @@ export function PlacementPanel({ initData }: { initData: () => string }) {
                     danger
                     disabled={busy}
                     onClick={() => {
-                      if (confirm("Удалить анкету и фото навсегда?"))
-                        report.mutate({ id: r.profileId, action: "delete" });
+                      void confirmAction("Удалить анкету и фото навсегда?").then(
+                        (ok) => ok && report.mutate({ id: r.profileId, action: "delete" }),
+                      );
                     }}
                   >
                     🗑 Удалить
