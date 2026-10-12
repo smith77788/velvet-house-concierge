@@ -12,6 +12,7 @@ import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { adminIds } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
+import { normalizeWebAppUrl } from "@/server/webapp-url";
 import {
   dbAvailable,
   listProfiles,
@@ -49,17 +50,6 @@ let bot: Bot | null = null;
 // Kept on globalThis like the status: the Nitro plugin and the SSR entry may
 // load this module separately, and shutdown must reach whichever one started.
 const liveBot = globalThis as typeof globalThis & { __velvetHouseBot?: Bot };
-
-// Telegram accepts Web App buttons ONLY with an https:// URL. If WEBAPP_URL is
-// set as a bare host (e.g. "x.up.railway.app"), every reply carrying the button
-// is rejected with 400 and the bot looks silent — so normalize it here.
-function normalizeWebAppUrl(raw?: string): string {
-  const v = (raw || "").trim().replace(/\/+$/, "");
-  if (!v) return "";
-  if (/^https:\/\//i.test(v)) return v;
-  if (/^http:\/\//i.test(v)) return v.replace(/^http:\/\//i, "https://");
-  return `https://${v}`;
-}
 
 const WEBAPP_URL = normalizeWebAppUrl(process.env.WEBAPP_URL);
 

@@ -15,6 +15,7 @@ import {
   getProfileById,
 } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
+import { webAppUrl } from "@/server/webapp-url";
 import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import {
   listingsToRemind,
@@ -778,7 +779,7 @@ async function sendModerationCard(ctx: Context, id: string, edited = false): Pro
   const prof = await getProfileById(id);
   if (!l || !prof) return;
   const photos = await listPhotos(id);
-  const base = process.env.WEBAPP_URL?.trim();
+  const base = webAppUrl();
   const card = [
     edited ? "✏️ <b>Изменённая анкета на модерацию</b>" : "🛂 <b>Новая анкета на модерацию</b>",
     await ownerLine(l),
@@ -816,7 +817,7 @@ async function sendModerationCard(ctx: Context, id: string, edited = false): Pro
           type: "photo",
           media: /^https?:\/\//i.test(ph.file_name)
             ? ph.file_name
-            : `${base.replace(/\/+$/, "").replace(/^(?!https?:\/\/)/, "https://")}/uploads/${ph.file_name}`,
+            : `${base}/uploads/${ph.file_name}`,
         }));
         await ctx.api.sendMediaGroup(admin, media).catch((e) => {
           console.warn("[listings] media group failed:", (e as Error).message);

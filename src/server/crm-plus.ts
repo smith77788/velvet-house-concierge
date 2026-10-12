@@ -2,6 +2,7 @@ import { dbAvailable, getSettings, sql } from "./db";
 import { addEvent, ensureCrmSchema, upsertTelegramClient, type TgProfile } from "./crm";
 import { storeMessage } from "./dialogs";
 import { adminIds } from "./telegram-auth";
+import { webAppUrl } from "./webapp-url";
 
 // The "smart" layer of the client base: what a client likes (from what they
 // viewed, saved and asked about), personal selections a manager sends through
@@ -201,12 +202,6 @@ export async function recommendFor(
 }
 
 // ---------- personal selections ----------
-
-function webAppUrl(): string {
-  const v = (process.env.WEBAPP_URL || "").trim().replace(/\/+$/, "");
-  if (!v) return "";
-  return /^https?:\/\//i.test(v) ? v.replace(/^http:\/\//i, "https://") : `https://${v}`;
-}
 
 async function botCall(
   method: string,
