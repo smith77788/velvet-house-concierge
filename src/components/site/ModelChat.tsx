@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { toast } from "sonner";
 import { Lock, MessageCircle } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { getInitData, haptic, isTelegram } from "@/lib/telegram";
+import { getInitData, haptic, isTelegram, waitForInitData } from "@/lib/telegram";
 import { contactLinks, type ProfileContacts } from "@/lib/contacts";
-import { revealProfileContacts } from "@/lib/model-chat.server";
+import { appChatOpen, revealProfileContacts } from "@/lib/model-chat.server";
 import type { ProfileRow } from "@/lib/profiles";
 import { useBotLink } from "./PartnerLinks";
 
@@ -16,7 +17,7 @@ const TEXT = {
   ru: {
     write: "Написать модели",
     chatNote:
-      "Анонимный чат в Telegram-боте: модель не видит ваш аккаунт, вы — её контакты, пока она сама ими не поделится.",
+      "Анонимный чат прямо в приложении и в Telegram-боте: модель не видит ваш аккаунт, вы — её контакты, пока она сама ими не поделится.",
     contacts: "Контакты",
     show: "Показать контакты",
     club: "Контакты модели открыты участникам закрытого клуба.",
@@ -28,7 +29,7 @@ const TEXT = {
   en: {
     write: "Message the model",
     chatNote:
-      "An anonymous chat in the Telegram bot: the model does not see your account, and you see her contacts only if she shares them.",
+      "An anonymous chat right in the app and in the Telegram bot: the model does not see your account, and you see her contacts only if she shares them.",
     contacts: "Contacts",
     show: "Show contacts",
     club: "The model's contacts are open to members of the private club.",
@@ -40,7 +41,7 @@ const TEXT = {
   ar: {
     write: "راسل العارضة",
     chatNote:
-      "محادثة مجهولة في بوت تيليجرام: لا ترى العارضة حسابك، ولا ترى جهات اتصالها إلا إذا شاركتها بنفسها.",
+      "محادثة مجهولة داخل التطبيق وفي بوت تيليجرام: لا ترى العارضة حسابك، ولا ترى جهات اتصالها إلا إذا شاركتها بنفسها.",
     contacts: "جهات الاتصال",
     show: "إظهار جهات الاتصال",
     club: "جهات اتصال العارضة متاحة لأعضاء النادي الخاص.",
@@ -51,6 +52,10 @@ const TEXT = {
   },
 } as const;
 
+/**
+ * Opens the conversation inside the app (Mini App, or the website after a
+ * Telegram sign-in); without a session it falls back to the chat in the bot.
+ */
 export function ChatWithModelButton({
   profile,
   className = "",
@@ -59,10 +64,28 @@ export function ChatWithModelButton({
   className?: string;
 }) {
   const { locale } = useI18n();
-  const open = useBotLink();
+  const openBot = useBotLink();
+  const nav = useNavigate();
+  const [busy, setBusy] = useState(false);
   if (!profile.chat) return null;
+  const open = async () => {
+    haptic.tap();
+    setBusy(true);
+    try {
+      const r = await appChatOpen({
+        data: { initData: isTelegram() ? await waitForInitData(1500) : "", profileId: profile.id },
+      });
+      if (r.ok) return void nav({ to: "/chats/$id", params: { id: r.chatId } });
+      if (r.reason === "signin" || r.reason === "unavailable") return openBot(`m_${profile.id}`);
+      toast.error(r.message);
+    } catch {
+      openBot(`m_${profile.id}`);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <button type="button" onClick={() => open(`m_${profile.id}`)} className={className}>
+    <button type="button" onClick={() => void open()} disabled={busy} className={className}>
       <MessageCircle className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
       {TEXT[locale].write}
     </button>

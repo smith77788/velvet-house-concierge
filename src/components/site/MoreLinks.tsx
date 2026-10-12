@@ -1,3 +1,4 @@
+import { CHAT_TEXT } from "@/lib/chat-text";
 import { BRAND } from "@/lib/site";
 import { Link } from "@tanstack/react-router";
 import { LanguageSwitcher } from "./LanguageSwitcher";
@@ -31,6 +32,7 @@ export function MoreLinks() {
   ];
   const house = [
     { to: "/about", label: t("nav.about") },
+    { to: "/chats", label: CHAT_TEXT[locale].title },
     { to: "/faq", label: t("nav.faq") },
     { to: "/legal", label: t("nav.legal") },
     ...(adminClient ? [{ to: "/admin", label: t("footer.admin") }] : []),

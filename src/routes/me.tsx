@@ -1,3 +1,4 @@
+import { CHAT_TEXT } from "@/lib/chat-text";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -616,6 +617,13 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         )}
         <Link to="/contact" className="btn-secondary btn-compact mt-4">
           {T.newRequest}
+        </Link>
+      </Block>
+
+      <Block title={CHAT_TEXT[locale].title}>
+        <p className="text-ink-muted">{CHAT_TEXT[locale].lede}</p>
+        <Link to="/chats" className="btn-secondary btn-compact mt-4">
+          {CHAT_TEXT[locale].title}
         </Link>
       </Block>
 

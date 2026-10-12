@@ -106,6 +106,9 @@ export function ensureModelChatSchema(): Promise<void> {
           UNIQUE (profile_id, client_tg_id)
         )
       `;
+      // Last message each side has seen in the app (unread badges).
+      await s`ALTER TABLE model_chats ADD COLUMN IF NOT EXISTS client_read_id BIGINT NOT NULL DEFAULT 0`;
+      await s`ALTER TABLE model_chats ADD COLUMN IF NOT EXISTS model_read_id BIGINT NOT NULL DEFAULT 0`;
       await s`CREATE INDEX IF NOT EXISTS idx_model_chats_recipient ON model_chats(recipient_tg_id, last_at DESC)`;
       await s`CREATE INDEX IF NOT EXISTS idx_model_chats_client ON model_chats(client_tg_id, last_at DESC)`;
       await s`
@@ -455,6 +458,87 @@ export async function chatsOf(userId: number, limit = 20): Promise<ModelChat[]> 
     WHERE c.client_tg_id = ${userId} OR c.recipient_tg_id = ${userId}
     ORDER BY c.last_at DESC LIMIT ${limit}`;
   return rows.map(normChat);
+}
+
+export type AppChatRow = {
+  id: string;
+  profileId: string;
+  role: "client" | "model";
+  title: string;
+  status: ChatStatus;
+  lastText: string;
+  lastSender: ChatSender | null;
+  lastAt: string;
+  unread: number;
+};
+
+/** Conversations of one person for the in-app list, with unread counts. */
+export async function appChatList(userId: number, limit = 50): Promise<AppChatRow[]> {
+  await ensureModelChatSchema();
+  const rows = await sql()<
+    {
+      id: string;
+      profile_id: string;
+      profile_name: string;
+      client_tg_id: string;
+      status: ChatStatus;
+      last_at: Date;
+      last_text: string | null;
+      last_media: string | null;
+      last_sender: ChatSender | null;
+      unread: number;
+    }[]
+  >`
+    SELECT c.id, c.profile_id, p.name AS profile_name, c.client_tg_id, c.status, c.last_at,
+      lm.text AS last_text, lm.media AS last_media, lm.sender AS last_sender,
+      (SELECT COUNT(*)::int FROM model_chat_messages m
+        WHERE m.chat_id = c.id
+          AND m.sender = CASE WHEN c.client_tg_id = ${userId} THEN 'model' ELSE 'client' END
+          AND m.id > CASE WHEN c.client_tg_id = ${userId} THEN c.client_read_id ELSE c.model_read_id END
+      ) AS unread
+    FROM model_chats c
+    JOIN profiles p ON p.id = c.profile_id
+    LEFT JOIN LATERAL (
+      SELECT text, media, sender FROM model_chat_messages m
+      WHERE m.chat_id = c.id ORDER BY m.id DESC LIMIT 1
+    ) lm ON true
+    WHERE c.client_tg_id = ${userId} OR c.recipient_tg_id = ${userId}
+    ORDER BY c.last_at DESC LIMIT ${limit}`;
+  return rows.map((r) => {
+    const role = Number(r.client_tg_id) === userId ? "client" : "model";
+    return {
+      id: r.id,
+      profileId: r.profile_id,
+      role,
+      title: role === "client" ? r.profile_name : `${clientAlias(r.id)} · ${r.profile_name}`,
+      status: r.status,
+      lastText: r.last_text || (r.last_media ? `[${r.last_media}]` : ""),
+      lastSender: r.last_sender,
+      lastAt: new Date(r.last_at).toISOString(),
+      unread: r.unread,
+    };
+  });
+}
+
+/** Mark everything up to the newest message as seen by this side. */
+export async function markChatRead(chatId: string, side: "client" | "model"): Promise<void> {
+  await ensureModelChatSchema();
+  const [m] = await sql()<{ id: string }[]>`
+    SELECT COALESCE(MAX(id), 0) AS id FROM model_chat_messages WHERE chat_id = ${chatId}`;
+  const last = Number(m?.id ?? 0);
+  if (side === "client")
+    await sql()`UPDATE model_chats SET client_read_id = GREATEST(client_read_id, ${last}) WHERE id = ${chatId}`;
+  else
+    await sql()`UPDATE model_chats SET model_read_id = GREATEST(model_read_id, ${last}) WHERE id = ${chatId}`;
+}
+
+/** Messages newer than `afterId` (the app polls with the last id it has). */
+export async function chatMessagesAfter(chatId: string, afterId: number): Promise<ChatMessage[]> {
+  await ensureModelChatSchema();
+  const rows = await sql()<ChatMessage[]>`
+    SELECT * FROM model_chat_messages WHERE chat_id = ${chatId} AND id > ${afterId}
+    ORDER BY id LIMIT 200`;
+  return rows.map((r) => ({ ...r, id: Number(r.id) }));
 }
 
 export async function recordChatReport(

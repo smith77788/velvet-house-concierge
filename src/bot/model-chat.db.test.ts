@@ -83,8 +83,11 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
       "fetch",
       vi.fn(async (url: string, init?: { body?: string }) => {
         const m = /\/bot[^/]+\/(\w+)$/.exec(String(url));
-        if (m && init?.body) calls.push({ method: m[1], payload: JSON.parse(init.body) });
-        return new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
+        const id = msgId++;
+        if (m && init?.body) calls.push({ method: m[1], payload: JSON.parse(init.body), id });
+        return new Response(JSON.stringify({ ok: true, result: { message_id: id } }), {
+          status: 200,
+        });
       }),
     );
 
@@ -269,9 +272,49 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
     });
   });
 
+  it("the in-app chat reaches the model's bot, and her Reply comes back to the app", async () => {
+    const APP = 6000;
+    const { openChatFor, sendFromApp } = await import("@/server/model-chat-delivery");
+    const { appChatList, markChatRead, chatMessages } = await import("@/server/model-chat");
+    const opened = await openChatFor({ id: APP, name: "App Guest" }, profileId);
+    if (!opened.ok) throw new Error(opened.reason);
+    const r = await sendFromApp(opened.chat, "client", "Пишу из приложения");
+    expect(r).toEqual({ ok: true, delivered: true });
+    const relayed = to(MODEL).at(-1)!;
+    expect(String(relayed.payload.text)).toMatch(/Пишу из приложения/);
+    // An "open in the app" button next to the bot actions.
+    expect(JSON.stringify(relayed.payload.reply_markup)).toMatch(/mc:act:/);
+
+    await text(MODEL, "Ответ из бота", relayed.id);
+    expect(lastText(APP)).toMatch(/Ответ из бота/);
+    const [row] = await appChatList(APP);
+    expect(row).toMatchObject({
+      role: "client",
+      title: "Анна",
+      unread: 1,
+      lastText: "Ответ из бота",
+    });
+    await markChatRead(opened.chat.id, "client");
+    expect((await appChatList(APP))[0].unread).toBe(0);
+    const modelView = (await appChatList(MODEL)).find((c) => c.id === opened.chat.id)!;
+    expect(modelView.title).toMatch(/^Гость [0-9A-F]{4} · Анна$/);
+    expect((await chatMessages(opened.chat.id)).map((m) => m.sender)).toEqual(["client", "model"]);
+  });
+
+  it("the model shares contacts from the app; they show up in the conversation", async () => {
+    const { openChatFor, shareContacts } = await import("@/server/model-chat-delivery");
+    const { chatMessages } = await import("@/server/model-chat");
+    const opened = await openChatFor({ id: 6000, name: "" }, profileId);
+    if (!opened.ok) throw new Error(opened.reason);
+    expect(await shareContacts(opened.chat)).toEqual({ ok: true });
+    expect(lastText(6000)).toMatch(/@anna_m/);
+    expect((await chatMessages(opened.chat.id)).at(-1)?.text).toMatch(/@anna_m/);
+  });
+
   it("/forget erases the client's conversations", async () => {
     const { eraseClientChats, chatsOf } = await import("@/server/model-chat");
     expect(await eraseClientChats(CLIENT)).toBe(1);
+    expect(await eraseClientChats(6000)).toBe(1);
     expect(await chatsOf(CLIENT)).toEqual([]);
   });
 });

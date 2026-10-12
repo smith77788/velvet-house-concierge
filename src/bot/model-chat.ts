@@ -1,12 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { InlineKeyboard, type Bot } from "grammy";
-import { adminIds } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
+import { webAppUrl } from "@/server/webapp-url";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { chatFlag } from "@/server/listings";
 import { contactLinks, contactLines } from "@/lib/contacts";
 import {
-  MAX_NEW_CHATS_PER_DAY,
   MAX_UNANSWERED,
   NUDGE_AFTER_HOURS,
   activeChat,
@@ -21,8 +20,6 @@ import {
   getChat,
   getContacts,
   markContactsShared,
-  newChatsToday,
-  openChat,
   purgeOldChats,
   recordChatReport,
   rememberChatRelay,
@@ -30,10 +27,21 @@ import {
   setChatStatus,
   storeChatMessage,
   takeChatsToNudge,
-  type ChatMessage,
   type ModelChat,
 } from "@/server/model-chat";
 import { describeMessage } from "./relay";
+import {
+  clientKeyboard,
+  modelKeyboard,
+  peerTitle,
+  relayHeader,
+  openChatFor,
+  appChatUrl,
+  OPEN_REFUSAL_TEXT,
+  historyLines,
+  reportChatToAdmins,
+  type InlineKb,
+} from "@/server/model-chat-delivery";
 import { recordBotError } from "./status";
 
 // Anonymous client ⇄ model chat through the bot (storage and rules in
@@ -61,44 +69,8 @@ function sideOf(chat: ModelChat, userId: number): Side | null {
   return null;
 }
 
-/** "Анна" for the client; "Гость A7F3 · анкета Анна" for the model. */
-function peerTitle(chat: ModelChat, forSide: Side): string {
-  return forSide === "client"
-    ? chat.profile_name
-    : `${clientAlias(chat.id)} · анкета ${chat.profile_name}`;
-}
-
-function modelKb(chat: ModelChat): InlineKeyboard {
-  return new InlineKeyboard()
-    .text("↩️ Ответить", `mc:act:${chat.id}`)
-    .text("📇 Мои контакты", `mc:share:${chat.id}`)
-    .row()
-    .text("🚫 Заблокировать", `mc:block:${chat.id}`)
-    .text("⚠️ Жалоба", `mc:rep:${chat.id}`);
-}
-
-function clientKb(chat: ModelChat, active: boolean): InlineKeyboard | undefined {
-  if (active) return undefined;
-  return new InlineKeyboard().text(
-    `↩️ Ответить: ${chat.profile_name}`.slice(0, 60),
-    `mc:act:${chat.id}`,
-  );
-}
-
-function historyLines(msgs: ChatMessage[], chat: ModelChat, forSide: Side): string[] {
-  return msgs.map((m) => {
-    const who =
-      m.sender === "system"
-        ? "ℹ️"
-        : m.sender === forSide
-          ? "Вы"
-          : forSide === "client"
-            ? esc(chat.profile_name)
-            : clientAlias(chat.id);
-    const body = m.text || `[${m.media ?? "сообщение"}]`;
-    return `<b>${who}:</b> ${esc(body.slice(0, 300))}`;
-  });
-}
+const modelKb = (chat: ModelChat) => modelKeyboard(chat.id);
+const clientKb = clientKeyboard;
 
 /** Pass one message to the other side, archive it and acknowledge it. */
 async function relay(ctx: any, chat: ModelChat, side: Side): Promise<void> {
@@ -140,13 +112,8 @@ async function relay(ctx: any, chat: ModelChat, side: Side): Promise<void> {
   const to = side === "client" ? chat.recipient_tg_id : chat.client_tg_id;
   const info = describeMessage(m);
   const firstForModel = side === "client" && !chat.last_model_at && chat.unanswered === 0;
-  const head =
-    `💬 <b>${esc(peerTitle(chat, side === "client" ? "model" : "client"))}</b>` +
-    (firstForModel
-      ? "\n<i>Новый клиент из каталога. Ответьте Reply на это сообщение или кнопкой «Ответить». " +
-        "Клиент не видит ваш Telegram.</i>"
-      : "");
-  let kb: InlineKeyboard | undefined;
+  const head = relayHeader(chat, side);
+  let kb: InlineKb | undefined;
   if (side === "client") kb = modelKb(chat);
   else {
     const peerActive = await activeChat(to).catch(() => null);
@@ -210,38 +177,19 @@ async function openFromProfile(ctx: any, profileId: string): Promise<void> {
     await ctx.reply("Чат временно недоступен. Напишите консьержу прямо сюда.");
     return;
   }
-  const t = await chatTarget(profileId);
-  if (!t.ok) {
-    await ctx.reply(
-      t.reason === "missing"
-        ? "Анкета не найдена или скрыта."
-        : "Эта модель не принимает сообщения в чате. Напишите консьержу прямо сюда: менеджер поможет.",
-    );
-    return;
-  }
-  if (t.target.recipient === uid) {
-    await ctx.reply("Это ваша анкета: писать самой себе нельзя. Ваши чаты: /chats");
-    return;
-  }
-  const existing = (await chatsOf(uid, 50)).find(
-    (c) => c.profile_id === profileId && c.client_tg_id === uid,
-  );
-  if (existing?.status === "blocked") {
-    await ctx.reply("Модель завершила переписку с вами. Можно написать консьержу прямо сюда.");
-    return;
-  }
-  if (existing?.status === "closed") {
-    await ctx.reply("Эта переписка закрыта модератором. Вопросы: напишите консьержу прямо сюда.");
-    return;
-  }
-  if (!existing && (await newChatsToday(uid)) >= MAX_NEW_CHATS_PER_DAY) {
-    await ctx.reply(
-      "Сегодня вы уже начали много новых чатов. Продолжите существующие (/chats) или попробуйте завтра.",
-    );
-    return;
-  }
   const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ");
-  const { chat } = await openChat(t.target, { id: uid, name });
+  const opened = await openChatFor({ id: uid, name }, profileId);
+  if (!opened.ok) {
+    const extra =
+      opened.reason === "own"
+        ? " Ваши чаты: /chats"
+        : opened.reason === "missing"
+          ? ""
+          : " Просто напишите сюда.";
+    await ctx.reply(OPEN_REFUSAL_TEXT[opened.reason] + extra);
+    return;
+  }
+  const chat = opened.chat;
   await setActive(uid, chat.id);
   const history = await chatMessages(chat.id, 6);
   const lines = [
@@ -260,7 +208,13 @@ async function openFromProfile(ctx: any, profileId: string): Promise<void> {
     parse_mode: "HTML",
     reply_markup: new InlineKeyboard()
       .text("🚪 Выйти из чата", "mc:exit")
-      .text("⚠️ Пожаловаться", `mc:rep:${chat.id}`),
+      .text("⚠️ Пожаловаться", `mc:rep:${chat.id}`)
+      .row()
+      .add(
+        ...(appChatUrl(chat.id)
+          ? [InlineKeyboard.webApp("💬 Открыть чат в приложении", appChatUrl(chat.id))]
+          : []),
+      ),
   });
 }
 
@@ -283,7 +237,9 @@ async function sendChatList(ctx: any): Promise<void> {
     ).row();
     return `${i + 1}. <b>${esc(title)}</b>${waiting}`;
   });
-  if (active) kb.text("🚪 Выйти из текущего чата", "mc:exit");
+  if (active) kb.text("🚪 Выйти из текущего чата", "mc:exit").row();
+  const app = webAppUrl();
+  if (app) kb.webApp("💬 Все чаты в приложении", `${app}/chats`);
   await ctx.reply(
     [
       "<b>Ваши чаты</b>",
@@ -296,25 +252,8 @@ async function sendChatList(ctx: any): Promise<void> {
 }
 
 /** Admin card for a complaint: the last messages and decision buttons. */
-async function reportToAdmins(ctx: any, chat: ModelChat, side: Side, webAppUrl: string) {
-  const msgs = await chatMessages(chat.id, 15);
-  const body = historyLines(msgs, chat, "model").join("\n").slice(-3000);
-  const text = [
-    `⚠️ <b>Жалоба на переписку</b> от ${side === "client" ? "клиента" : "владельца анкеты"}`,
-    `Анкета: <b>${esc(chat.profile_name)}</b> · владелец <code>${chat.recipient_tg_id}</code>`,
-    `Клиент: ${esc(chat.client_name || "без имени")} (${clientAlias(chat.id)}) <code>${chat.client_tg_id}</code>`,
-    "",
-    body || "Сообщений нет.",
-  ].join("\n");
-  const kb = new InlineKeyboard()
-    .text("🚫 Закрыть переписку", `mc:aclose:${chat.id}`)
-    .text("✓ Нарушений нет", `mc:aok:${chat.id}`);
-  if (webAppUrl) kb.row().webApp("Все переписки в админке", `${webAppUrl}/admin?tab=chats`);
-  for (const id of adminIds()) {
-    await ctx.api
-      .sendMessage(id, text, { parse_mode: "HTML", reply_markup: kb })
-      .catch((e: Error) => console.warn(`[model-chat] report to ${id} failed:`, e.message));
-  }
+async function reportToAdmins(_ctx: unknown, chat: ModelChat, side: Side, _url: string) {
+  await reportChatToAdmins(chat, side);
 }
 
 async function participant(ctx: any, id: string): Promise<{ chat: ModelChat; side: Side } | null> {
@@ -461,7 +400,7 @@ export function registerModelChat(bot: Bot, opts: Options): void {
     await storeChatMessage({
       chatId: p.chat.id,
       sender: "system",
-      text: "Модель отправила контакты",
+      text: ["Модель поделилась контактами:", ...contactLines(c)].join("\n"),
     });
     await ctx.answerCallbackQuery({ text: "Контакты отправлены." });
     await ctx.editMessageText("✅ Контакты отправлены клиенту.").catch(() => {});
