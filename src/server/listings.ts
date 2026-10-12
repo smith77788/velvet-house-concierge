@@ -822,3 +822,82 @@ export function reachLine(r: Reach, days = 30): string | null {
   if (!r.views && !r.interested && !r.requests) return null;
   return `За ${days} дней: 👁 ${r.views} просмотров · 💬 ${r.interested} интересовались · 📩 ${r.requests} запросов`;
 }
+
+export type PlacementReport = {
+  available: boolean;
+  /** Stars from placement and top bought in the period, refunds excluded. */
+  stars: number;
+  placePayments: number;
+  topPayments: number;
+  /** Profiles models and agencies started in the period. */
+  submitted: number;
+  /** Right now: waiting for a moderator. */
+  pending: number;
+  /** Right now: approved but never paid or expired, i.e. money not yet taken. */
+  awaitingPayment: number;
+  live: number;
+  inTop: number;
+  /** Requests guests sent for partner profiles in the period. */
+  requests: number;
+};
+
+export const EMPTY_PLACEMENT_REPORT: PlacementReport = {
+  available: false,
+  stars: 0,
+  placePayments: 0,
+  topPayments: 0,
+  submitted: 0,
+  pending: 0,
+  awaitingPayment: 0,
+  live: 0,
+  inTop: 0,
+  requests: 0,
+};
+
+/** Paid self-placement for the owner's «Отчёты» tab, same period as the rest. */
+export async function placementReport(days: number): Promise<PlacementReport> {
+  await ensureListingSchema();
+  const s = sql();
+  const tz = "Europe/Moscow";
+  const [{ since }] = await s<{ since: Date }[]>`
+    SELECT (((now() AT TIME ZONE ${tz})::date - (${days}::int - 1))::timestamp
+      AT TIME ZONE ${tz}) AS since`;
+  const [p] = await s<{ stars: number; place: number; top: number }[]>`
+    SELECT
+      COALESCE(SUM(stars), 0)::int AS stars,
+      COUNT(*) FILTER (WHERE product LIKE 'place%')::int AS place,
+      COUNT(*) FILTER (WHERE product LIKE 'top%')::int AS top
+    FROM listing_payments
+    WHERE status = 'paid' AND created_at >= ${since}`;
+  const [l] = await s<
+    Omit<PlacementReport, "available" | "stars" | "placePayments" | "topPayments" | "requests">[]
+  >`
+    SELECT
+      COUNT(*) FILTER (WHERE created_at >= ${since})::int AS submitted,
+      COUNT(*) FILTER (WHERE moderation = 'pending')::int AS pending,
+      COUNT(*) FILTER (WHERE moderation = 'approved' AND status <> 'published'
+        AND (listed_until IS NULL OR listed_until <= now())
+        AND moderation_note IS DISTINCT FROM 'reported')::int AS "awaitingPayment",
+      COUNT(*) FILTER (WHERE status = 'published')::int AS live,
+      COUNT(*) FILTER (WHERE status = 'published' AND top_until > now())::int AS "inTop"
+    FROM profiles
+    WHERE owner_tg_id IS NOT NULL`;
+  let requests = 0;
+  try {
+    const [r] = await s<{ n: number }[]>`
+      SELECT COUNT(*)::int AS n FROM leads
+      WHERE created_at >= ${since}
+        AND profile_id IN (SELECT id FROM profiles WHERE owner_tg_id IS NOT NULL)`;
+    requests = r?.n ?? 0;
+  } catch {
+    // No leads table yet.
+  }
+  return {
+    available: true,
+    stars: p?.stars ?? 0,
+    placePayments: p?.place ?? 0,
+    topPayments: p?.top ?? 0,
+    ...l,
+    requests,
+  };
+}

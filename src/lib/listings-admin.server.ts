@@ -9,7 +9,10 @@ import {
   getPartner,
   listOpenReports,
   listPendingListings,
+  placementReport,
+  EMPTY_PLACEMENT_REPORT,
   type ListingStats,
+  type PlacementReport,
 } from "@/server/listings";
 import {
   PRODUCT_LABEL,
@@ -182,4 +185,17 @@ export const adminAgeDocument = createServerFn({ method: "POST" })
         ? "image/webp"
         : "image/jpeg";
     return { dataUrl: `data:${type};base64,${buf.toString("base64")}` };
+  });
+
+/** Placement money and funnel for the «Отчёты» tab. */
+export const adminPlacementReport = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminListingAuthInput
+      .extend({ days: z.union([z.literal(7), z.literal(30), z.literal(90)]) })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<PlacementReport> => {
+    requireAdmin(data.initData);
+    if (!dbAvailable()) return EMPTY_PLACEMENT_REPORT;
+    return placementReport(data.days);
   });
