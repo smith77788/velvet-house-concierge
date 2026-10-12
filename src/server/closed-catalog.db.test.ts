@@ -149,9 +149,9 @@ describe.skipIf(!DB)("closed catalogue isolation (real DB)", () => {
       opts.loader({ context: { queryClient: new QueryClient() }, params: { id } });
     expect(await load(ids.open)).toMatchObject({ name: "Open Olga" });
     for (const id of closedIds()) {
-      const p = await load(id);
-      expect(p).toBeNull();
-      const head = opts.head({ params: { id }, match: { search: {} }, loaderData: p });
+      // On the server an unknown (or closed) profile is a real 404.
+      await expect(load(id)).rejects.toMatchObject({ isNotFound: true });
+      const head = opts.head({ params: { id }, match: { search: {} }, loaderData: null });
       const html = JSON.stringify(head);
       expect(html).not.toMatch(SECRET);
       expect(html).toContain("noindex");
