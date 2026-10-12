@@ -36,6 +36,7 @@ import {
 } from "@/server/gifts";
 import { acceptReferral, ensureMember } from "@/server/loyalty";
 import { recordBotError } from "./status";
+import { sendToGuest } from "@/server/guest-message";
 
 type GiftOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
 
@@ -189,7 +190,7 @@ async function thankGiver(ctx: Context, giverId: number, kind: GiftKind): Promis
     kind === "gift"
       ? "🎁 Ваш подарок открыт. Кому именно, мы не сообщаем: приватность одинакова для всех. Спасибо!"
       : "🎟 Ваш гостевой пропуск активирован. Если друг станет нашим гостем, ваш статус вырастет: /bonus";
-  await ctx.api.sendMessage(giverId, text).catch((e) => {
+  await sendToGuest(ctx.api, giverId, text).catch((e) => {
     console.warn("[gifts] giver not notified:", (e as Error).message);
   });
 }

@@ -3,6 +3,8 @@ import { escapeHtml as esc } from "./inquiry";
 import { deletePhotoFiles } from "./uploads";
 import { announceProfile, retractOrAlert } from "./channel";
 import { webAppUrl } from "./webapp-url";
+import { logBotMessage } from "./dialogs";
+import { htmlToPlain } from "./guest-message";
 import {
   LISTING_PRODUCTS,
   closeReports,
@@ -59,9 +61,12 @@ export async function botSend(chatId: number, text: string, kb?: InlineKb): Prom
       }),
       signal: AbortSignal.timeout(10_000),
     });
+    // Archived in the person's CRM conversation, delivered or not.
+    await logBotMessage(chatId, htmlToPlain(text), res.ok);
     return res.ok;
   } catch (e) {
     console.warn(`[listings] message to ${chatId} failed:`, (e as Error).message);
+    await logBotMessage(chatId, htmlToPlain(text), false);
     return false;
   }
 }

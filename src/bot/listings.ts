@@ -68,6 +68,7 @@ import {
 } from "@/server/listing-actions";
 import { renderProfileCard } from "./intake";
 import { recordBotError } from "./status";
+import { sendToGuest } from "@/server/guest-message";
 import { isAlreadyRefunded } from "./club";
 import { downloadTelegramFile } from "@/server/telegram-file";
 import { BRAND } from "@/lib/site";
@@ -633,12 +634,11 @@ async function submitAgeDoc(ctx: Context, w: Wizard, photo: Photo): Promise<void
   await patchListing(l.id, { age_doc_file_id: photo.fileId, moderation: "pending" });
   await ctx.reply("✅ Документ получен. Анкета ушла на модерацию, ответ придёт сюда. Статус: /my");
   if (l.owner_tg_id && l.owner_tg_id !== from.id) {
-    await ctx.api
-      .sendMessage(
-        Number(l.owner_tg_id),
-        `Модель ${l.name} подтвердила согласие и возраст. Анкета на модерации.`,
-      )
-      .catch(() => {});
+    await sendToGuest(
+      ctx.api,
+      Number(l.owner_tg_id),
+      `Модель ${l.name} подтвердила согласие и возраст. Анкета на модерации.`,
+    ).catch(() => {});
   }
   await sendModerationCard(ctx, l.id);
 }
@@ -1194,9 +1194,11 @@ export function registerListings(bot: Bot, opts: Options): void {
       await deletePhotoFiles(await deleteProfile(id));
       await ctx.reply("Понятно. Анкета и фото удалены, никто их не увидит.");
       if (l.owner_tg_id) {
-        await ctx.api
-          .sendMessage(Number(l.owner_tg_id), `Модель ${l.name} не дала согласия. Анкета удалена.`)
-          .catch(() => {});
+        await sendToGuest(
+          ctx.api,
+          Number(l.owner_tg_id),
+          `Модель ${l.name} не дала согласия. Анкета удалена.`,
+        ).catch(() => {});
       }
       return;
     }
@@ -1265,12 +1267,11 @@ export function registerListings(bot: Bot, opts: Options): void {
     }
     const other = [l.owner_tg_id, l.model_tg_id].filter((x) => x && x !== uid);
     for (const o of new Set(other)) {
-      await ctx.api
-        .sendMessage(
-          Number(o),
-          `Анкета ${l.name} ${action === "hide" ? "снята с публикации" : "удалена"}.`,
-        )
-        .catch(() => {});
+      await sendToGuest(
+        ctx.api,
+        Number(o),
+        `Анкета ${l.name} ${action === "hide" ? "снята с публикации" : "удалена"}.`,
+      ).catch(() => {});
     }
     await notifyAdminsText(
       ctx,
@@ -1585,19 +1586,18 @@ function startExpirySweep(bot: Bot): void {
         if (!l.owner_tg_id) continue;
         const prices = await listingPrices();
         const p = LISTING_PRODUCTS.find((x) => x.kind === "place")!;
-        await bot.api
-          .sendMessage(
-            Number(l.owner_tg_id),
-            `Срок размещения анкеты <b>${esc(l.name)}</b> закончился, она скрыта. Продлить:`,
-            {
-              parse_mode: "HTML",
-              reply_markup: new InlineKeyboard().text(
-                `${PRODUCT_LABEL[p.id]} · ${prices[p.id]} ⭐`,
-                `ls:buy:${p.id}:${l.id}`,
-              ),
-            },
-          )
-          .catch(() => {});
+        await sendToGuest(
+          bot.api,
+          Number(l.owner_tg_id),
+          `Срок размещения анкеты <b>${esc(l.name)}</b> закончился, она скрыта. Продлить:`,
+          {
+            parse_mode: "HTML",
+            reply_markup: new InlineKeyboard().text(
+              `${PRODUCT_LABEL[p.id]} · ${prices[p.id]} ⭐`,
+              `ls:buy:${p.id}:${l.id}`,
+            ),
+          },
+        ).catch(() => {});
       }
       const { place, top, unpaid } = await listingsToRemind();
       for (const l of unpaid) {

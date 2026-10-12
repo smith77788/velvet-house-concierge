@@ -14,6 +14,7 @@ import {
 } from "./club";
 import { escapeHtml, notifyAdmins } from "./inquiry";
 import { logClubHistory } from "./club-history";
+import { sendToGuest } from "./guest-message";
 
 // Automatic crypto payments for the closed catalogue through NOWPayments.
 // The guest pays an invoice on the provider's page in USDT, USDC, BTC, ETH or
@@ -323,9 +324,9 @@ async function guestMessage(userId: number, html: string, openButton = false): P
     openButton && origin
       ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${origin}/premium`)
       : undefined;
-  await new Api(token)
-    .sendMessage(userId, html, { parse_mode: "HTML", reply_markup: kb })
-    .catch((e) => console.warn("[crypto-pay] guest not notified:", (e as Error).message));
+  await sendToGuest(new Api(token), userId, html, { parse_mode: "HTML", reply_markup: kb }).catch(
+    (e) => console.warn("[crypto-pay] guest not notified:", (e as Error).message),
+  );
 }
 
 /** POST /api/pay/nowpayments */

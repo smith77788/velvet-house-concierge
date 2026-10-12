@@ -4,7 +4,7 @@ import { z } from "zod";
 import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
 import { dbAvailable, listPhotosFor, listPrivateProfiles } from "@/server/db";
 import { allowSubmission, escapeHtml, guestLocale, notifyAdmins } from "@/server/inquiry";
-import { sendToGuest } from "@/bot/club";
+import { sendToGuest } from "@/server/guest-message";
 import {
   ALL_CITIES,
   CLUB_PLANS,
