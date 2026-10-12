@@ -1,4 +1,5 @@
 import { dbAvailable, ensureSchema, getSettings, sql, type DBLead } from "./db";
+import { adminIds } from "./telegram-auth";
 
 // Client base (CRM). One card per person, keyed by their Telegram profile when
 // we have it, otherwise by the phone / e-mail / @username they left in a
@@ -55,6 +56,8 @@ export type DBClient = {
   bot_blocked_at: string | null;
   direct_allowed_at: string | null;
   direct_allowed_by: string | null;
+  manager_id: number | null;
+  birthday: string | null;
   app_opens: number;
   first_seen_at: string;
   last_seen_at: string;
@@ -350,6 +353,54 @@ export function ensureCrmSchema(): Promise<void> {
       await s`CREATE INDEX IF NOT EXISTS idx_client_tasks_due ON client_tasks(due_at) WHERE done_at IS NULL`;
       await s`ALTER TABLE clients ADD COLUMN IF NOT EXISTS direct_allowed_at TIMESTAMPTZ`;
       await s`ALTER TABLE clients ADD COLUMN IF NOT EXISTS direct_allowed_by TEXT`;
+      // Responsible manager (Telegram id of an admin), client's birthday and
+      // the last request a "time to get in touch" task was made for.
+      await s`ALTER TABLE clients ADD COLUMN IF NOT EXISTS manager_id BIGINT`;
+      await s`ALTER TABLE clients ADD COLUMN IF NOT EXISTS birthday DATE`;
+      await s`ALTER TABLE clients ADD COLUMN IF NOT EXISTS revisit_for TIMESTAMPTZ`;
+      await s`ALTER TABLE client_messages ADD COLUMN IF NOT EXISTS alerted_at TIMESTAMPTZ`;
+      await s`ALTER TABLE client_tasks ADD COLUMN IF NOT EXISTS auto TEXT`;
+      // Which profiles a client looked at, saved, asked about or was offered.
+      await s`
+        CREATE TABLE IF NOT EXISTS client_interest (
+          id BIGSERIAL PRIMARY KEY,
+          client_id UUID NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+          profile_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL,
+          via TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_client_interest_client ON client_interest(client_id)`;
+      await s`
+        CREATE TABLE IF NOT EXISTS client_selections (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          client_id UUID NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+          profile_ids UUID[] NOT NULL,
+          opened_ids UUID[] NOT NULL DEFAULT '{}',
+          note TEXT NOT NULL DEFAULT '',
+          author TEXT NOT NULL DEFAULT '',
+          delivered BOOLEAN NOT NULL DEFAULT true,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`
+        CREATE TABLE IF NOT EXISTS client_dates (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          client_id UUID NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+          label TEXT NOT NULL,
+          month INT NOT NULL,
+          day INT NOT NULL,
+          reminded_year INT
+        )
+      `;
+      await s`
+        CREATE TABLE IF NOT EXISTS crm_admins (
+          tg_id BIGINT PRIMARY KEY,
+          name TEXT NOT NULL DEFAULT '',
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
       await s`CREATE INDEX IF NOT EXISTS idx_client_messages_client ON client_messages(client_id, created_at DESC)`;
       await s`CREATE INDEX IF NOT EXISTS idx_client_messages_unread ON client_messages(client_id) WHERE direction = 'in' AND read_at IS NULL`;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS client_id UUID REFERENCES clients(id) ON DELETE SET NULL`;
@@ -482,7 +533,10 @@ async function upsertTg(u: TgProfile, source: string): Promise<{ id: string; ins
       display_name = CASE WHEN clients.display_name = '' THEN EXCLUDED.display_name ELSE clients.display_name END,
       last_seen_at = now()
     RETURNING id, (xmax = 0) AS inserted`;
-  if (row.inserted) await addEvent(row.id, "created", `Новый клиент · ${source}`);
+  if (row.inserted) {
+    await addEvent(row.id, "created", `Новый клиент · ${source}`);
+    await autoAssign(row.id);
+  }
   return row;
 }
 
@@ -615,6 +669,7 @@ async function attachLeadInner(lead: DBLead, opts: { from?: TgProfile } = {}): P
         })} RETURNING id`;
       clientId = row.id;
       await addEvent(clientId, "created", "Новый клиент · заявка с сайта");
+      await autoAssign(clientId);
     }
   }
   if (!clientId) throw new Error("Не удалось создать карточку клиента");
@@ -712,6 +767,8 @@ export type ClientFilter = {
   /** "paid" — paid at least once; "member" — catalogue access active now. */
   paid?: "paid" | "member" | "";
   source?: string;
+  /** Only clients this admin is responsible for. */
+  managerId?: number;
   /** Tasks due today or overdue. */
   tasksDue?: boolean;
   temperature?: "hot" | "warm" | "cold" | "";
@@ -762,6 +819,7 @@ async function selectClients(
   }
   if (f.status) conds.push(s`c.status = ${f.status}`);
   if (f.unread) conds.push(s`COALESCE(mm.unread, 0) > 0`);
+  if (f.managerId) conds.push(s`c.manager_id = ${f.managerId}`);
   // "Due today": up to the end of the current day on the agency's calendar,
   // not "within the next 24 hours" (which would pull in tomorrow's tasks).
   if (f.tasksDue)
@@ -1022,6 +1080,8 @@ export type ClientPatch = Partial<{
   about: string;
   notify_status: boolean;
   notify_news: boolean;
+  /** YYYY-MM-DD, or null to clear. */
+  birthday: string | null;
 }>;
 
 const PATCH_LABEL: Record<keyof ClientPatch, string> = {
@@ -1041,6 +1101,7 @@ const PATCH_LABEL: Record<keyof ClientPatch, string> = {
   about: "пожелания",
   notify_status: "уведомления о заявках",
   notify_news: "новости",
+  birthday: "день рождения",
 };
 
 export function cleanPatch(p: ClientPatch): ClientPatch {
@@ -1052,6 +1113,8 @@ export function cleanPatch(p: ClientPatch): ClientPatch {
     out.tg_username = out.tg_username
       ? (normUsername(out.tg_username) ?? out.tg_username.replace(/^@/, ""))
       : null;
+  if (out.birthday !== undefined)
+    out.birthday = out.birthday && /^\d{4}-\d{2}-\d{2}$/.test(out.birthday) ? out.birthday : null;
   return out;
 }
 
@@ -1164,6 +1227,7 @@ export const EXPORT_COLUMNS = [
   "Источник",
   "Способ связи",
   "Пожелания",
+  "День рождения",
   "Заявок всего",
   "Открытых заявок",
   "Последняя заявка",
@@ -1225,6 +1289,7 @@ export async function exportClients(
       c.source,
       c.preferred_contact,
       c.about,
+      c.birthday ? new Date(c.birthday).toISOString().slice(0, 10) : "",
       String(c.leads_total),
       String(c.leads_open),
       fmtDate(c.last_lead_at),
@@ -1261,6 +1326,7 @@ type ImportField =
   | "preferred_contact"
   | "about"
   | "consent_at"
+  | "birthday"
   | "note";
 
 const HEADER_ALIASES: Record<ImportField, string[]> = {
@@ -1289,6 +1355,7 @@ const HEADER_ALIASES: Record<ImportField, string[]> = {
   preferred_contact: ["способ связи", "preferred contact", "связь"],
   about: ["пожелания", "о себе", "about", "предпочтения"],
   consent_at: ["согласие на обработку", "согласие", "consent"],
+  birthday: ["день рождения", "дата рождения", "birthday", "date of birth", "др"],
   note: ["заметки менеджера", "заметка", "заметки", "комментарий", "note", "notes"],
 };
 
@@ -1328,8 +1395,23 @@ export type ImportRecord = {
   preferred_contact?: string;
   about?: string;
   consent_at?: string;
+  birthday?: string;
   note?: string;
 };
+
+/** "1990-05-31", "31.05.1990" or "31/05/1990" → "1990-05-31". */
+export function parseBirthday(v: string): string | null {
+  const t = v.trim();
+  let y: number, m: number, d: number;
+  let r = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t);
+  if (r) [y, m, d] = [Number(r[1]), Number(r[2]), Number(r[3])];
+  else if ((r = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(t)))
+    [d, m, y] = [Number(r[1]), Number(r[2]), Number(r[3])];
+  else return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d || y < 1900) return null;
+  return dt.toISOString().slice(0, 10);
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -1398,6 +1480,8 @@ export function parseImportRows(
       const d = new Date(consent.replace(" ", "T"));
       if (!Number.isNaN(d.getTime())) rec.consent_at = d.toISOString();
     }
+    const bday = parseBirthday(get("birthday"));
+    if (bday) rec.birthday = bday;
     const identifies =
       rec.id ||
       rec.tg_user_id ||
@@ -1493,6 +1577,7 @@ export async function importClients(
         "preferred_contact",
         "about",
         "consent_at",
+        "birthday",
       ] as const) {
         if (rec[f] !== undefined) set[f] = rec[f];
       }
@@ -1841,6 +1926,9 @@ export async function mergeClients(
       "client_messages",
       "client_tasks",
       "message_relay",
+      "client_interest",
+      "client_selections",
+      "client_dates",
     ]) {
       await tx`UPDATE ${tx(table)} SET client_id = ${targetId} WHERE client_id = ${sourceId}`;
     }
@@ -1854,6 +1942,8 @@ export async function mergeClients(
         city = CASE WHEN city = '' THEN ${src.city} ELSE city END,
         about = CASE WHEN about = '' THEN ${src.about} ELSE about END,
         manager = CASE WHEN manager = '' THEN ${src.manager} ELSE manager END,
+        manager_id = COALESCE(manager_id, ${src.manager_id}),
+        birthday = COALESCE(birthday, ${src.birthday}),
         phones = ARRAY(SELECT DISTINCT unnest(phones || ${src.phones}::text[])),
         emails = ARRAY(SELECT DISTINCT unnest(emails || ${src.emails}::text[])),
         tags = ARRAY(SELECT DISTINCT unnest(tags || ${src.tags}::text[])),
@@ -1931,3 +2021,21 @@ export const DEFAULT_TEMPLATES = [
   "Уточните, пожалуйста, удобную дату и город.",
   "Подтверждаем: всё согласовано. Хорошего вечера!",
 ];
+
+// ---------- responsible manager ----------
+
+/**
+ * Give a new client to the admin with the fewest clients (round robin).
+ * With one admin everyone goes to them; without ADMIN_IDS nobody is assigned.
+ */
+async function autoAssign(clientId: string): Promise<void> {
+  const ids = adminIds();
+  if (!ids.length) return;
+  const s = sql();
+  const counts = await s<{ manager_id: number; n: number }[]>`
+    SELECT manager_id, COUNT(*)::int AS n FROM clients
+    WHERE manager_id IN ${s(ids)} GROUP BY manager_id`;
+  const load = new Map(counts.map((c) => [Number(c.manager_id), c.n]));
+  const pick = [...ids].sort((a, b) => (load.get(a) ?? 0) - (load.get(b) ?? 0))[0];
+  await s`UPDATE clients SET manager_id = ${pick} WHERE id = ${clientId} AND manager_id IS NULL`;
+}

@@ -235,8 +235,8 @@ function ProfileDetail() {
 
   const viewedName = profile?.name;
   useEffect(() => {
-    if (viewedName) trackActivity("profile_view", viewedName);
-  }, [id, viewedName]);
+    if (viewedName && viewedId) trackActivity("profile_view", { id: viewedId, name: viewedName });
+  }, [id, viewedId, viewedName]);
 
   const similar = useMemo(
     () => (profile ? similarProfiles(profiles, profile, 4) : []),

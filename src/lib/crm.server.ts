@@ -30,6 +30,24 @@ import {
 } from "@/server/crm";
 import { parseTable, toCsv, toXlsx } from "@/server/sheets";
 import { allowDirect, markRead, sendToClient } from "@/server/dialogs";
+import {
+  addDate,
+  assignManager,
+  crmSettings,
+  datesOf,
+  deleteDate,
+  listAdmins,
+  recommendFor,
+  selectionsOf,
+  sendSelection,
+  touchAdmin,
+  CRM_SETTING_KEYS,
+  type ClientDate,
+  type CrmSettings,
+  type Recommendation,
+  type SelectionRow,
+  type Taste,
+} from "@/server/crm-plus";
 
 // Admin side of the client base. Every call checks the signed Telegram
 // initData against ADMIN_IDS; exports, imports and erasures are written to
@@ -54,6 +72,8 @@ const filterSchema = z.object({
   source: z.string().max(60).optional(),
   activeDays: z.number().int().min(0).max(3650).optional(),
   silentDays: z.number().int().min(0).max(3650).optional(),
+  /** Only clients the signed-in admin is responsible for. */
+  mine: z.boolean().optional(),
   createdDays: z.number().int().min(0).max(3650).optional(),
   priority: z.enum(["urgent", "high", "normal", "low", ""]).optional(),
   sla: z.enum(["overdue", "at_risk", "all", ""]).optional(),
@@ -74,9 +94,10 @@ function needDb() {
 export const crmList = createServerFn({ method: "POST" })
   .validator((d: unknown) => crmAuthInput.extend({ filter: filterSchema }).parse(d))
   .handler(async ({ data }): Promise<{ rows: ClientRow[]; total: number }> => {
-    requireAdmin(data.initData);
+    const admin = requireAdmin(data.initData);
     if (!dbAvailable()) return { rows: [], total: 0 };
-    return await listClients(data.filter);
+    const { mine, ...filter } = data.filter;
+    return await listClients(mine ? { ...filter, managerId: admin.id } : filter);
   });
 
 export type CrmOverview = Awaited<ReturnType<typeof clientStats>> & { retentionDays: number };
@@ -84,7 +105,7 @@ export type CrmOverview = Awaited<ReturnType<typeof clientStats>> & { retentionD
 export const crmOverview = createServerFn({ method: "POST" })
   .validator((d: unknown) => crmAuthInput.parse(d))
   .handler(async ({ data }): Promise<CrmOverview> => {
-    requireAdmin(data.initData);
+    const admin = requireAdmin(data.initData);
     if (!dbAvailable())
       return {
         total: 0,
@@ -96,6 +117,7 @@ export const crmOverview = createServerFn({ method: "POST" })
         sources: [],
         retentionDays: 0,
       };
+    void touchAdmin(admin);
     const [stats, settings] = await Promise.all([clientStats(), getSettings()]);
     return { ...stats, retentionDays: Math.floor(Number(settings[CLIENT_RETENTION_KEY] || 0)) };
   });
@@ -125,6 +147,7 @@ export const crmUpdate = createServerFn({ method: "POST" })
           source: z.string().trim().max(120).optional(),
           preferred_contact: z.string().trim().max(40).optional(),
           about: z.string().trim().max(2000).optional(),
+          birthday: z.string().max(10).nullable().optional(),
         }),
       })
       .parse(d),
@@ -472,5 +495,140 @@ export const crmSetTemplates = createServerFn({ method: "POST" })
     requireAdmin(data.initData);
     needDb();
     await setSetting(TEMPLATES_KEY, JSON.stringify(data.templates));
+    return { ok: true as const };
+  });
+
+// ---------- taste, selections, manager, dates, settings ----------
+
+export type { ClientDate, CrmSettings, Recommendation, SelectionRow, Taste };
+
+export const crmRecommend = createServerFn({ method: "POST" })
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
+  .handler(
+    async ({
+      data,
+    }): Promise<{ taste: Taste; items: Recommendation[]; selections: SelectionRow[] }> => {
+      requireAdmin(data.initData);
+      needDb();
+      const [rec, selections] = await Promise.all([
+        recommendFor(data.id, 16),
+        selectionsOf(data.id),
+      ]);
+      return { ...rec, selections };
+    },
+  );
+
+export const crmSendSelection = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    crmAuthInput
+      .extend({
+        id: z.string().uuid(),
+        profileIds: z.array(z.string().uuid()).min(1).max(10),
+        note: z.string().trim().max(1000),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    return await sendSelection(data.id, data.profileIds, data.note, actorName(admin));
+  });
+
+export const crmCardExtras = createServerFn({ method: "POST" })
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
+  .handler(
+    async ({
+      data,
+    }): Promise<{ dates: ClientDate[]; admins: { id: number; name: string }[]; me: number }> => {
+      const admin = requireAdmin(data.initData);
+      needDb();
+      const [dates, admins] = await Promise.all([datesOf(data.id), listAdmins()]);
+      return { dates, admins, me: admin.id };
+    },
+  );
+
+export const crmAdmins = createServerFn({ method: "POST" })
+  .validator((d: unknown) => crmAuthInput.parse(d))
+  .handler(async ({ data }): Promise<{ admins: { id: number; name: string }[]; me: number }> => {
+    const admin = requireAdmin(data.initData);
+    if (!dbAvailable()) return { admins: [], me: admin.id };
+    return { admins: await listAdmins(), me: admin.id };
+  });
+
+export const crmAssign = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    crmAuthInput
+      .extend({
+        ids: z.array(z.string().uuid()).min(1).max(500),
+        managerId: z.number().int().nullable(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    for (const id of data.ids) await assignManager(id, data.managerId, actorName(admin));
+    return { ok: true as const, done: data.ids.length };
+  });
+
+export const crmAddDate = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    crmAuthInput
+      .extend({
+        id: z.string().uuid(),
+        label: z.string().trim().min(1).max(120),
+        month: z.number().int().min(1).max(12),
+        day: z.number().int().min(1).max(31),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    await addDate(data.id, data.label, data.month, data.day, actorName(admin));
+    return { ok: true as const };
+  });
+
+export const crmDeleteDate = createServerFn({ method: "POST" })
+  .validator((d: unknown) => crmAuthInput.extend({ dateId: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    requireAdmin(data.initData);
+    needDb();
+    await deleteDate(data.dateId);
+    return { ok: true as const };
+  });
+
+export const crmGetSettings = createServerFn({ method: "POST" })
+  .validator((d: unknown) => crmAuthInput.parse(d))
+  .handler(async ({ data }): Promise<CrmSettings> => {
+    requireAdmin(data.initData);
+    return crmSettings(dbAvailable() ? await getSettings() : {});
+  });
+
+export const crmSaveSettings = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    crmAuthInput
+      .extend({
+        slaMinutes: z.number().int().min(0).max(1440),
+        hours: z
+          .string()
+          .trim()
+          .max(20)
+          .regex(/^$|^\d{1,2}(:\d{2})?\s*[-–]\s*\d{1,2}(:\d{2})?$/),
+        tzOffset: z.number().min(-12).max(14),
+        offText: z.string().trim().max(1000),
+        revisitDays: z.number().int().min(0).max(365),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requireAdmin(data.initData);
+    needDb();
+    await setSetting(CRM_SETTING_KEYS.sla, String(data.slaMinutes));
+    await setSetting(CRM_SETTING_KEYS.hours, data.hours);
+    await setSetting(CRM_SETTING_KEYS.tz, String(data.tzOffset));
+    await setSetting(CRM_SETTING_KEYS.offText, data.offText);
+    await setSetting(CRM_SETTING_KEYS.revisit, String(data.revisitDays));
+    await audit(admin, "crm_settings", JSON.stringify({ ...data, initData: undefined }));
     return { ok: true as const };
   });

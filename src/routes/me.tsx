@@ -77,6 +77,7 @@ const TXT = {
     phone: "Телефон",
     email: "E-mail",
     city: "Город",
+    birthday: "День рождения (по желанию)",
     contact: "Как удобнее связаться",
     about: "Пожелания для консьержа",
     save: "Сохранить",
@@ -140,6 +141,7 @@ const TXT = {
     phone: "Phone",
     email: "E-mail",
     city: "City",
+    birthday: "Birthday (optional)",
     contact: "Preferred contact",
     about: "Wishes for the concierge",
     save: "Save",
@@ -183,6 +185,7 @@ const TXT = {
     phone: "الهاتف",
     email: "البريد الإلكتروني",
     city: "المدينة",
+    birthday: "تاريخ الميلاد (اختياري)",
     contact: "طريقة التواصل المفضلة",
     about: "رغباتك للكونسيرج",
     save: "حفظ",
@@ -361,6 +364,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
     preferred_contact: (c.preferred_contact || "telegram") as
       "telegram" | "whatsapp" | "phone" | "email",
     about: c.about,
+    birthday: c.birthday ? new Date(c.birthday).toISOString().slice(0, 10) : "",
   });
 
   const update = useMutation({
@@ -662,6 +666,16 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
               />
             </label>
           ))}
+          <label className="block">
+            <span className="block text-[13px] text-ink-muted mb-2">{T.birthday}</span>
+            <input
+              type="date"
+              value={form.birthday}
+              max={new Date().toISOString().slice(0, 10)}
+              onChange={(e) => setForm({ ...form, birthday: e.target.value })}
+              className="field"
+            />
+          </label>
           <div className="sm:col-span-2">
             <span className="block text-[13px] text-ink-muted mb-3">{T.contact}</span>
             <div className="flex flex-wrap gap-2">
@@ -698,7 +712,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         <button
           className="btn-primary btn-compact mt-6"
           disabled={update.isPending}
-          onClick={() => update.mutate(form)}
+          onClick={() => update.mutate({ ...form, birthday: form.birthday || null })}
         >
           {T.save}
         </button>

@@ -693,6 +693,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       .setMyCommands(
         [
           { command: "menu", description: "Админ-меню" },
+          { command: "inbox", description: "Входящие: кто ждёт ответа" },
           { command: "start", description: `Открыть ${BRAND.name}` },
           { command: "status", description: "Состояние бота" },
           { command: "help", description: "Справка по админке" },

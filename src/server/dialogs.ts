@@ -151,6 +151,7 @@ export async function clientBrief(clientId: string): Promise<{
   leads: number;
   status: string;
   direct_allowed_at: string | null;
+  manager_id: number | null;
 } | null> {
   await ensureCrmSchema();
   const [r] = await sql()<
@@ -162,9 +163,11 @@ export async function clientBrief(clientId: string): Promise<{
       leads: number;
       status: string;
       direct_allowed_at: string | null;
+      manager_id: number | null;
     }[]
   >`
     SELECT c.id, c.tg_user_id, c.tg_username, c.display_name, c.status, c.direct_allowed_at,
+      c.manager_id,
       (SELECT COUNT(*)::int FROM leads WHERE client_id = c.id) AS leads
     FROM clients c WHERE c.id = ${clientId}`;
   return r ?? null;
