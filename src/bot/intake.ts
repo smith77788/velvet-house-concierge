@@ -124,7 +124,12 @@ function auditInput(text: string, fields: ProfileFields, check: Normalized): Int
     .filter((error) => /нет имени|нет возраста|город не распознан/.test(error))
     .map((error) => error.replace(/ —.*$/, ""));
   const sanitized = new Set<string>();
-  if (/(?:https?:\/\/|t\.me\/|@[\w\d_]{3,}|\b(?:связь|контакт|whatsapp|telegram)\b)/iu.test(text))
+  // Keep the audit conservative but do not miss short handles in forwarded
+  // posts. The catalogue never stores this content, so even a one-character
+  // handle is useful to surface to the admin before publication.
+  if (
+    /(?:https?:\/\/|t\.me\/|@[\p{L}\d_]{1,}|\b(?:связь|контакт|whatsapp|telegram)\b)/iu.test(text)
+  )
     sanitized.add("контакты/ссылки");
   if (/(?:₽|руб\.?|\$|usd|aed|€|eur|дирх|\b(?:цена|прайс|стоимость|час|ночь)\b)/iu.test(text))
     sanitized.add("цены");
@@ -138,6 +143,26 @@ function recognizedFields(fields: ProfileFields): string[] {
     const value = fields[key];
     return Array.isArray(value) ? value.length > 0 : value !== "" && value !== null && value !== 0;
   }).map(([, label]) => label);
+}
+
+/** Defense in depth for parser output: imported contact text must not reach the preview or DB. */
+function scrubImportedText(value: string): string {
+  return value
+    .replace(/https?:\/\/\S+|t\.me\/\S+/giu, " ")
+    .replace(/(^|\s)@[\p{L}\d_]{1,}/gu, "$1")
+    .replace(/(?:^|\s)(?:связь|контакт|whatsapp|telegram)\s*[:—-]?.*$/imu, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function scrubImportedFields(fields: ProfileFields): ProfileFields {
+  return {
+    ...fields,
+    shortIntro: scrubImportedText(fields.shortIntro),
+    bio: scrubImportedText(fields.bio),
+    interests: fields.interests.map(scrubImportedText).filter(Boolean),
+  };
 }
 
 // ---------- rendering ----------
@@ -429,7 +454,8 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
 
   sweepDrafts();
   const parsed = parseProfileCaption(text);
-  const { cityRaw, ...fields } = parsed;
+  const { cityRaw, ...parsedFields } = parsed;
+  const fields = scrubImportedFields(parsedFields);
   const initialCheck = normalizeProfile(fields);
   const d: Draft = {
     id: crypto.randomBytes(4).toString("hex"),
