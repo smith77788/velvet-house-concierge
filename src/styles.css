@@ -132,6 +132,18 @@
   --signal-off: #6f675b;
 
   --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  /* Depth: layered shadows tinted toward the burgundy ground (pure black
+     reads grey on this palette), plus the ivory top-edge highlight that makes
+     a surface look lit from above. */
+  --shadow-sm: 0 1px 2px rgb(8 2 4 / 0.5), 0 4px 12px -6px rgb(8 2 4 / 0.55);
+  --shadow-md: 0 2px 4px rgb(8 2 4 / 0.4), 0 14px 32px -14px rgb(8 2 4 / 0.75);
+  --shadow-lg: 0 4px 10px rgb(8 2 4 / 0.35), 0 30px 60px -24px rgb(8 2 4 / 0.85);
+  --shadow-glow-gold: 0 10px 34px -12px rgb(209 166 94 / 0.55);
+  --shadow-glow-crimson: 0 18px 50px -20px rgb(170 22 55 / 0.65);
+  --edge-light: inset 0 1px 0 rgb(255 240 225 / 0.09);
+  --edge-light-strong: inset 0 1px 0 rgb(255 240 225 / 0.18);
 
   /* Layout */
   --topbar-h: 4.4rem;
@@ -241,6 +253,14 @@
   i {
     font-style: italic;
   }
+  p {
+    text-wrap: pretty;
+  }
+  /* Thin burgundy scrollbars on desktop instead of the grey system ones. */
+  html {
+    scrollbar-color: rgb(209 166 94 / 0.28) transparent;
+    scrollbar-width: thin;
+  }
   ::selection {
     background: var(--brand);
     color: var(--paper);
@@ -250,6 +270,7 @@
     outline: 1.5px solid var(--brand);
     outline-offset: 3px;
     border-radius: 1px;
+    box-shadow: 0 0 0 6px rgb(209 166 94 / 0.12);
   }
   input,
   select,
@@ -1460,11 +1481,19 @@
       0 14px 36px -12px rgb(209 166 94 / 0.7);
   }
   &:active {
-    transform: scale(0.985);
+    transform: scale(0.975);
+    box-shadow:
+      inset 0 1px 0 rgb(255 245 220 / 0.3),
+      0 6px 18px -10px rgb(209 166 94 / 0.6);
+    transition-duration: 0.12s;
+  }
+  &:focus-visible {
+    outline-offset: 4px;
   }
   &:disabled {
     opacity: 0.55;
     pointer-events: none;
+    box-shadow: none;
   }
 }
 @utility btn-secondary {
@@ -1479,17 +1508,30 @@
   font-size: var(--btn-fs, 0.9375rem);
   font-weight: 500;
   border-radius: 999px;
+  background-color: rgb(255 255 255 / 0.015);
+  box-shadow: var(--edge-light);
   transition:
     border-color 0.4s var(--ease-editorial),
     background-color 0.4s var(--ease-editorial),
-    color 0.4s var(--ease-editorial);
+    color 0.4s var(--ease-editorial),
+    box-shadow 0.4s var(--ease-editorial),
+    transform 0.4s var(--ease-editorial);
   &:hover {
     border-color: var(--brand);
     color: var(--brand-2);
-    background: var(--brand-tint);
+    background-color: var(--brand-tint);
+    box-shadow:
+      var(--edge-light),
+      0 10px 28px -16px rgb(209 166 94 / 0.45);
   }
   &:active {
-    background: var(--paper-2);
+    background-color: var(--paper-2);
+    transform: scale(0.98);
+    transition-duration: 0.12s;
+  }
+  &:disabled {
+    opacity: 0.5;
+    pointer-events: none;
   }
 }
 
@@ -1546,8 +1588,6 @@
     color 0.3s var(--ease-editorial);
   &:hover {
     color: var(--brand-2);
-  }
-  &:hover {
     background-size: 0% 1px;
     background-position: 100% 100%;
   }
@@ -1568,17 +1608,27 @@
   transition:
     border-color 0.3s var(--ease-editorial),
     background-color 0.3s var(--ease-editorial),
-    color 0.3s var(--ease-editorial);
+    color 0.3s var(--ease-editorial),
+    box-shadow 0.3s var(--ease-editorial),
+    transform 0.25s var(--ease-editorial);
   &:hover {
     border-color: var(--gold-line);
     color: var(--ink);
+    background-color: rgb(255 255 255 / 0.03);
+  }
+  &:active {
+    transform: scale(0.97);
   }
   &[aria-checked="true"],
   &[aria-pressed="true"],
   &[data-active="true"] {
-    background: var(--brand);
-    border-color: var(--brand);
+    background: var(--gold-metal);
+    background-color: var(--brand);
+    border-color: transparent;
     color: var(--paper);
+    box-shadow:
+      inset 0 1px 0 rgb(255 245 220 / 0.35),
+      0 6px 18px -10px rgb(209 166 94 / 0.6);
   }
 }
 /* Underlined form field */
@@ -1596,7 +1646,12 @@
   border-radius: 0;
   color: var(--ink);
   font-size: 1rem;
-  transition: border-color 0.3s var(--ease-editorial);
+  transition:
+    border-color 0.3s var(--ease-editorial),
+    box-shadow 0.3s var(--ease-editorial);
+  &:hover {
+    border-bottom-color: var(--field-line-hover, rgb(243 230 220 / 0.36));
+  }
   &::placeholder {
     color: color-mix(in oklab, var(--ink-muted) 75%, transparent);
   }
@@ -1794,7 +1849,9 @@
     background-image: linear-gradient(
       90deg,
       transparent 0%,
-      rgb(243 230 220 / 0.06) 50%,
+      rgb(243 230 220 / 0.05) 40%,
+      rgb(209 166 94 / 0.06) 50%,
+      rgb(243 230 220 / 0.05) 60%,
       transparent 100%
     );
     background-size: 200% 100%;
@@ -1977,7 +2034,12 @@ html:lang(ar) body {
 /* While the on-screen keyboard is up (a text field has focus), the fixed tab
    bar would ride on top of it and cover the field being typed in. Unlayered,
    so it wins over the tab bar's own display rules. */
-body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="date"], [type="button"], [type="submit"])):focus)
+body:has(
+    :is(
+      textarea,
+      input:not([type="checkbox"], [type="radio"], [type="date"], [type="button"], [type="submit"])
+    ):focus
+  )
   [data-tabbar] {
   display: none;
 }
@@ -2102,4 +2164,497 @@ html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]):active {
 }
 .shield-cover-hint.is-gone {
   opacity: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Finish: depth, light and interaction states for the app shell and the
+   home page. Unlayered and last, so it refines the rules above without
+   changing their layout. Every hover is gated on (hover: hover) so touch
+   screens never get a stuck hover state; :active gives touch its feedback.
+   --------------------------------------------------------------------------- */
+
+/* Top bar: a hairline that glows faintly gold in the middle. */
+.app-topbar {
+  box-shadow:
+    0 1px 0 rgb(243 230 220 / 0.04),
+    0 18px 40px -30px rgb(8 2 4 / 0.9);
+}
+.app-topbar::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(209 166 94 / 0.22) 50%, transparent);
+}
+
+/* Round icon buttons and the avatar. */
+.app-avatar,
+.app-icon-button {
+  box-shadow: var(--edge-light), var(--shadow-sm);
+  transition:
+    color 0.25s var(--ease-editorial),
+    background-color 0.25s var(--ease-editorial),
+    border-color 0.25s var(--ease-editorial),
+    box-shadow 0.25s var(--ease-editorial),
+    transform 0.25s var(--ease-editorial);
+}
+.app-avatar {
+  box-shadow:
+    inset 0 1px 0 rgb(255 240 225 / 0.25),
+    0 0 0 3px rgb(209 166 94 / 0.08),
+    var(--shadow-sm);
+}
+@media (hover: hover) {
+  .app-icon-button:hover {
+    border-color: var(--gold-line);
+    color: var(--brand-2);
+  }
+  .app-avatar:hover {
+    box-shadow:
+      inset 0 1px 0 rgb(255 240 225 / 0.25),
+      0 0 0 3px rgb(209 166 94 / 0.2),
+      var(--shadow-sm);
+  }
+}
+.app-icon-button:active,
+.app-avatar:active {
+  transform: scale(0.94);
+  transition-duration: 0.1s;
+}
+.app-brand {
+  transition: opacity 0.3s var(--ease-editorial);
+}
+.app-brand:active {
+  opacity: 0.8;
+}
+.app-brand-status i {
+  animation: vh-pulse-dot 3.2s ease-in-out infinite;
+}
+@keyframes vh-pulse-dot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0.18rem rgb(201 154 78 / 0.12);
+  }
+  50% {
+    box-shadow: 0 0 0 0.3rem rgb(201 154 78 / 0.04);
+  }
+}
+
+/* Desktop nav: the gold underline draws out from the centre on hover. */
+@media (min-width: 1024px) {
+  .app-desktop-nav a::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0.15rem;
+    height: 1px;
+    background: var(--brand);
+    transform: scaleX(0);
+    transition: transform 0.45s var(--ease-editorial);
+  }
+  .app-desktop-nav a:hover::after,
+  .app-desktop-nav a.is-active::after {
+    transform: scaleX(1);
+  }
+}
+
+/* Welcome row: a touch more air and a calmer measure. */
+.app-welcome-row h1 {
+  text-wrap: balance;
+}
+.app-welcome-row p {
+  color: var(--ink-2);
+  opacity: 0.88;
+}
+.app-membership-pill {
+  box-shadow:
+    var(--edge-light),
+    0 8px 22px -14px rgb(209 166 94 / 0.5);
+}
+
+/* Hero card: lit from the top edge, crimson bloom underneath. */
+.app-hero-card {
+  border-color: rgb(243 230 220 / 0.14);
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgb(170 22 55 / 0.35), transparent 60%),
+    linear-gradient(135deg, #681729 0%, #3f1024 54%, #1f0a15 100%);
+  box-shadow: var(--edge-light-strong), var(--shadow-lg), var(--shadow-glow-crimson);
+}
+.app-hero-copy p {
+  text-shadow: 0 2px 18px rgb(19 7 11 / 0.45);
+}
+.app-hero-copy em {
+  background-image: var(--gold-metal);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  padding-inline-end: 0.08em;
+}
+html:lang(ar) .app-hero-copy em {
+  -webkit-text-fill-color: currentColor;
+  background: none;
+}
+.app-hero-cta {
+  transition: color 0.3s var(--ease-editorial);
+}
+.app-hero-cta svg {
+  transition: transform 0.4s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .app-hero-cta:hover {
+    color: var(--brand-2);
+  }
+  .app-hero-cta:hover svg {
+    transform: translate(2px, -2px);
+  }
+  [dir="rtl"] .app-hero-cta:hover svg {
+    transform: scaleX(-1) translate(2px, -2px);
+  }
+}
+
+/* Section headings: a quiet gold numeral chip and readable "see all" links. */
+.app-section-block {
+  margin-top: 2.5rem;
+}
+.app-section-heading > div > span {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.app-section-heading h2 {
+  font-size: 1.15rem;
+}
+.app-section-heading > a,
+.app-section-actions > a {
+  font-size: 0.6875rem;
+  letter-spacing: 0.01em;
+  transition: color 0.25s var(--ease-editorial);
+}
+.app-section-heading > a svg,
+.app-section-actions > a svg {
+  transition: transform 0.35s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .app-section-heading > a:hover,
+  .app-section-actions > a:hover {
+    color: var(--ink);
+  }
+  .app-section-heading > a:hover svg,
+  .app-section-actions > a:hover svg {
+    transform: translateX(3px);
+  }
+  [dir="rtl"] .app-section-heading > a:hover svg,
+  [dir="rtl"] .app-section-actions > a:hover svg {
+    transform: scaleX(-1) translateX(3px);
+  }
+}
+.mini-view-switch {
+  background: rgb(255 255 255 / 0.02);
+  box-shadow: var(--edge-light);
+}
+.mini-view-switch button {
+  transition:
+    color 0.3s ease,
+    background-color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+.mini-view-switch button[aria-pressed="true"] {
+  box-shadow:
+    inset 0 1px 0 rgb(255 245 220 / 0.4),
+    0 4px 12px -6px rgb(209 166 94 / 0.6);
+}
+@media (hover: hover) {
+  .mini-view-switch button[aria-pressed="false"]:hover {
+    color: var(--ink);
+  }
+}
+
+/* Quick-access tiles: jewel surfaces with a soft sheen, lift on hover. */
+.app-quick-grid {
+  gap: 0.65rem;
+}
+.app-quick-card {
+  isolation: isolate;
+  box-shadow: var(--edge-light-strong), var(--shadow-md);
+  transition:
+    transform 0.45s var(--ease-editorial),
+    box-shadow 0.45s var(--ease-editorial);
+}
+.app-quick-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(90% 70% at 15% 0%, rgb(255 250 240 / 0.28), transparent 60%),
+    linear-gradient(180deg, transparent 55%, rgb(19 7 11 / 0.14));
+  mix-blend-mode: soft-light;
+}
+.app-quick-card::after {
+  transition:
+    transform 0.7s var(--ease-editorial),
+    border-color 0.7s var(--ease-editorial);
+}
+.app-quick-gold {
+  background: linear-gradient(140deg, #e8cf9c 0%, #c9a46b 45%, #9c7542 100%);
+}
+.app-quick-rose {
+  background: linear-gradient(140deg, #dcb3b0 0%, #b98186 45%, #8a5160 100%);
+}
+.app-quick-plum {
+  background: linear-gradient(140deg, #a1849a 0%, #6f4865 50%, #46263f 100%);
+}
+.app-quick-ink {
+  background:
+    radial-gradient(80% 60% at 100% 100%, rgb(209 166 94 / 0.12), transparent 70%),
+    linear-gradient(140deg, #3b2230 0%, #241019 60%, #1a0a12 100%);
+  border-color: rgb(209 166 94 / 0.22);
+}
+.app-quick-ink .app-quick-icon {
+  color: var(--brand-2);
+}
+@media (hover: hover) {
+  .app-quick-card:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--edge-light-strong), var(--shadow-lg);
+  }
+  .app-quick-card:hover::after {
+    transform: scale(1.18);
+    border-color: rgb(255 255 255 / 0.45);
+  }
+}
+.app-quick-card:active {
+  transform: scale(0.97);
+  transition-duration: 0.12s;
+}
+
+/* Profile tiles: the image sits on a shadow, a gold hairline wakes on hover,
+   and a low vignette grounds the favourite button and the badge. */
+.mini-profile-image {
+  border-color: rgb(243 230 220 / 0.12);
+  box-shadow: var(--edge-light), var(--shadow-md);
+  transition:
+    border-color 0.5s var(--ease-editorial),
+    box-shadow 0.5s var(--ease-editorial),
+    transform 0.5s var(--ease-editorial);
+}
+.mini-profile-image::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgb(19 7 11 / 0.35), transparent 28%),
+    linear-gradient(0deg, rgb(19 7 11 / 0.4), transparent 35%);
+}
+.mini-profile-image img {
+  transition: transform 1.1s var(--ease-editorial);
+}
+.mini-profile-top {
+  z-index: 1;
+  background: var(--gold-metal);
+  background-color: var(--brand);
+  box-shadow: 0 4px 12px -4px rgb(8 2 4 / 0.6);
+}
+.mini-profile-favorite {
+  z-index: 2;
+  border-color: rgb(243 230 220 / 0.16) !important;
+}
+.mini-profile-name-row strong {
+  transition: color 0.3s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .mini-profile-card:hover .mini-profile-image {
+    border-color: var(--gold-line);
+    box-shadow: var(--edge-light), var(--shadow-lg);
+    transform: translateY(-3px);
+  }
+  .mini-profile-card:hover .mini-profile-image img {
+    transform: scale(1.05);
+  }
+  .mini-profile-card:hover .mini-profile-name-row strong {
+    color: var(--brand-2);
+  }
+}
+.mini-profile-link:active .mini-profile-image {
+  transform: scale(0.985);
+  transition-duration: 0.12s;
+}
+.mini-profile-link:focus-visible {
+  outline-offset: 4px;
+  border-radius: 0.95rem;
+}
+.mini-profile-status i.status-available {
+  box-shadow: 0 0 0 0.16rem rgb(162 194 118 / 0.14);
+}
+.mini-profile-skeleton {
+  background: var(--paper-2);
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(243 230 220 / 0.05) 45%,
+    rgb(209 166 94 / 0.06) 50%,
+    transparent 60%
+  );
+  background-size: 200% 100%;
+  animation: vh-shimmer 1.8s ease-in-out infinite;
+  box-shadow: var(--edge-light);
+}
+.app-rail-state {
+  background: rgb(255 255 255 / 0.015);
+}
+
+/* Concierge banner. */
+.app-event-card {
+  border-color: rgb(209 166 94 / 0.2);
+  background:
+    radial-gradient(70% 120% at 0% 50%, rgb(209 166 94 / 0.14), transparent 70%),
+    linear-gradient(115deg, rgb(107 20 38 / 0.32), rgb(255 255 255 / 0.02));
+  box-shadow: var(--edge-light), var(--shadow-md);
+}
+.app-event-icon {
+  border: 1px solid var(--gold-line);
+  box-shadow: inset 0 1px 0 rgb(255 240 225 / 0.12);
+}
+.app-event-card > a {
+  border-color: var(--gold-line);
+  transition:
+    background-color 0.35s var(--ease-editorial),
+    color 0.35s var(--ease-editorial),
+    transform 0.35s var(--ease-editorial),
+    box-shadow 0.35s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .app-event-card > a:hover {
+    background: var(--gold-metal);
+    color: var(--paper);
+    box-shadow: var(--shadow-glow-gold);
+  }
+}
+.app-event-card > a:active {
+  transform: scale(0.92);
+}
+
+/* City list: the row warms and the arrow nudges on hover. */
+.app-location-list > a {
+  position: relative;
+  transition: color 0.3s var(--ease-editorial);
+}
+.app-location-list > a::before {
+  content: "";
+  position: absolute;
+  inset: 0 -0.6rem;
+  z-index: -1;
+  border-radius: 0.6rem;
+  background: linear-gradient(90deg, rgb(209 166 94 / 0.07), transparent 80%);
+  opacity: 0;
+  transition: opacity 0.35s var(--ease-editorial);
+}
+.app-location-list > a > svg {
+  transition:
+    transform 0.4s var(--ease-editorial),
+    color 0.3s var(--ease-editorial);
+}
+.app-location-list strong {
+  transition: color 0.3s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .app-location-list > a:hover::before {
+    opacity: 1;
+  }
+  .app-location-list > a:hover strong {
+    color: var(--brand-2);
+  }
+  .app-location-list > a:hover > svg {
+    color: var(--brand);
+    transform: translate(2px, -2px);
+  }
+  [dir="rtl"] .app-location-list > a:hover > svg {
+    transform: scaleX(-1) translate(2px, -2px);
+  }
+}
+.app-location-list > a:active::before {
+  opacity: 1;
+}
+.app-location-list {
+  isolation: isolate;
+}
+
+/* Tab bar: a lit top edge, a gold glow on the active icon, a jewel centre key. */
+.app-tabbar {
+  border-top-color: rgb(243 230 220 / 0.08);
+  box-shadow:
+    inset 0 1px 0 rgb(255 240 225 / 0.04),
+    0 -18px 40px -24px rgb(8 2 4 / 0.9);
+}
+.app-tab {
+  transition:
+    color 0.25s var(--ease-editorial),
+    transform 0.2s var(--ease-editorial);
+}
+.app-tab-icon svg {
+  transition:
+    color 0.25s var(--ease-editorial),
+    filter 0.25s var(--ease-editorial);
+}
+.app-tab.is-active:not(.is-center) .app-tab-icon svg {
+  filter: drop-shadow(0 0 6px rgb(227 192 132 / 0.45));
+}
+.app-tab.is-active:not(.is-center) .app-tab-icon::after {
+  content: "";
+  position: absolute;
+  bottom: -0.32rem;
+  left: 50%;
+  width: 0.9rem;
+  height: 2px;
+  margin-left: -0.45rem;
+  border-radius: 2px;
+  background: var(--brand);
+  box-shadow: 0 0 8px rgb(209 166 94 / 0.6);
+}
+.app-tab.is-center .app-tab-icon {
+  background: var(--gold-metal);
+  background-color: var(--brand);
+  box-shadow:
+    inset 0 1px 0 rgb(255 245 220 / 0.45),
+    0 0.6rem 1.4rem -0.3rem rgb(209 166 94 / 0.35);
+  transition:
+    transform 0.3s var(--ease-spring),
+    box-shadow 0.3s var(--ease-editorial);
+}
+.app-tab.is-center:active .app-tab-icon {
+  transform: scale(0.92);
+}
+@media (hover: hover) {
+  .app-tab.is-center:hover .app-tab-icon {
+    transform: translateY(-2px);
+    box-shadow:
+      inset 0 1px 0 rgb(255 245 220 / 0.5),
+      0 0.8rem 1.8rem -0.3rem rgb(209 166 94 / 0.5);
+  }
+}
+@media (min-width: 768px) {
+  .app-tabbar {
+    border: 1px solid rgb(243 230 220 / 0.08);
+    border-bottom: 0;
+  }
+}
+
+/* Closing crest: a slow shine on the hairlines. */
+.app-home-crest > span {
+  max-width: 7rem;
+}
+
+/* Trust row icons: a soft gold halo instead of a bare stroke. */
+.app-trust-row svg {
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 6px rgb(209 166 94 / 0.25));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-brand-status i {
+    animation: none;
+  }
 }
