@@ -10,6 +10,7 @@ import { registerLoyalty, sendBonus } from "./loyalty";
 import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
+import { launchChecklist, launchText } from "@/server/launch";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
 import { registerModelChat } from "./model-chat";
@@ -196,6 +197,8 @@ async function buildStatusText(): Promise<string> {
     st.lastError
       ? `Последняя ошибка (${st.lastError.at}):\n<code>${esc(st.lastError.message)}</code>`
       : "Ошибок не зафиксировано.",
+    "",
+    "Что ещё нужно для запуска: /launch",
   ].join("\n");
 }
 
@@ -499,6 +502,12 @@ export function startBot(): void {
       return;
     }
     await ctx.reply(await buildStatusText(), { parse_mode: "HTML" });
+  });
+
+  // What still stops guests from finding us, writing and paying (owner checklist).
+  bot.command("launch", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return;
+    await ctx.reply(launchText(await launchChecklist(), esc), { parse_mode: "HTML" });
   });
 
   bot.command("list", async (ctx) => {
