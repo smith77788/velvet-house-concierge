@@ -3,6 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Lock, Star } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
+import { VerifyShield } from "@/components/site/VerifyShield";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { GiftPanel } from "@/components/site/GiftPanel";
 import { ProfileCard } from "@/components/site/ProfileCard";
@@ -563,6 +564,7 @@ function PremiumPage() {
               </p>
               <p className="mt-3 whitespace-pre-wrap leading-relaxed">{manualOrder.details}</p>
               <p className="mt-3 text-ink-muted">{t("premium.manual.sendProof")}</p>
+              <VerifyShield className="mt-3" />
               <button
                 type="button"
                 className="btn-secondary mt-4"

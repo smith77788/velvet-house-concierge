@@ -120,3 +120,17 @@ customers.
   180-day review expires; an expired record returns to pending review instead of retaining a badge.
 - Unit and database integration coverage assert both the visible passport and the expiry boundary.
 
+
+## Changes delivered in the anti-impostor pass
+
+- Impersonation was the largest unaddressed trust gap: nothing let a guest confirm that an
+  account, phone, site or payment detail given "in our name" was genuine. `/verify` and the bot's
+  `/check` now answer that against the agency's public contacts, bot, channel, site address and the
+  club payment details. Managers' personal accounts and models' contacts are never confirmed, so a
+  probe cannot out a person; checks are rate-limited.
+- A "we only write from verified contacts" line with a link to the check sits next to every request
+  form, the manual payment details and in the footer.
+- The hard-coded "reply within 5 minutes" promise is replaced with the measured median reply time
+  when it is under an hour, and a neutral promise otherwise.
+- The request confirmation explains the next three steps (personal availability check, terms and
+  price in the chosen channel, nothing booked or owed before the guest confirms).

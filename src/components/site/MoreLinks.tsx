@@ -9,6 +9,7 @@ import { useI18n } from "@/lib/i18n";
 import { CITIES, cityName } from "@/lib/cities";
 import { haptic, isTelegram } from "@/lib/telegram";
 import { seenAsAdmin } from "@/lib/admin-hint";
+import { VERIFY_TEXT } from "@/lib/verify-text";
 
 /**
  * Site footer (rendered at the end of each top-level page). Editorial:
@@ -34,6 +35,7 @@ export function MoreLinks() {
     { to: "/about", label: t("nav.about") },
     { to: "/chats", label: CHAT_TEXT[locale].title },
     { to: "/faq", label: t("nav.faq") },
+    { to: "/verify", label: (VERIFY_TEXT[locale] ?? VERIFY_TEXT.en).shieldLink },
     { to: "/legal", label: t("nav.legal") },
     ...(adminClient ? [{ to: "/admin", label: t("footer.admin") }] : []),
   ];
