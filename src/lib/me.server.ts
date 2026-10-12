@@ -23,7 +23,7 @@ import {
   SESSION_COOKIE,
   SESSION_DAYS,
 } from "@/server/client-session";
-import { recordInterest } from "@/server/crm-plus";
+import { recordInterest, relayToAdmins } from "@/server/crm-plus";
 import { escapeHtml, notifyAdmins } from "@/server/inquiry";
 import { storeClientMessage } from "@/server/dialogs";
 import { getBotStatus } from "@/bot/status";
@@ -157,12 +157,17 @@ export const meSendMessage = createServerFn({ method: "POST" })
     const id = await upsertTelegramClient(u, "приложение");
     const saved = await storeClientMessage(id, data.text, data.idempotencyKey);
     if (!saved.ok) return saved;
-    if (!saved.duplicate)
-      void notifyAdmins(
-        `💬 <b>Новое сообщение из приложения</b>\n` +
-          `От: ${escapeHtml(u.first_name || u.username || "клиент")} (<code>${u.id}</code>)\n\n` +
-          escapeHtml(data.text),
-      );
+    if (!saved.duplicate) {
+      const header =
+        `💬 <b>Сообщение из приложения</b> · ${escapeHtml(u.first_name || u.username || "клиент")}` +
+        (u.username ? ` @${escapeHtml(u.username)}` : "") +
+        ` · <code>${u.id}</code>`;
+      // Relayed like a bot message so a manager answers with a plain Reply;
+      // fall back to a plain notice if the relay could not reach anyone.
+      void relayToAdmins(id, header, data.text)
+        .then((n) => (n ? n : notifyAdmins(`${header}\n\n${escapeHtml(data.text)}`)))
+        .catch(() => notifyAdmins(`${header}\n\n${escapeHtml(data.text)}`));
+    }
     return saved;
   });
 
