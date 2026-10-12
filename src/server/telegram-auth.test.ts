@@ -93,7 +93,9 @@ describe("verifyInitDataDetailed", () => {
     const guard = createInitDataReplayGuard();
     const initData = sign({ auth_date: now(), user });
     expect(verifyInitDataDetailed(initData, 86400, guard).ok).toBe(true);
-    expect(verifyInitDataDetailed(initData, 86400, guard)).toMatchObject({
+    expect(
+      verifyInitDataDetailed(initData.split("&").reverse().join("&"), 86400, guard),
+    ).toMatchObject({
       ok: false,
       reason: "bad_signature",
     });

@@ -25,8 +25,8 @@ export type InitDataResult =
   | { ok: false; reason: InitDataFailure; authDate?: number };
 
 export type InitDataReplayGuard = {
-  /** Return true once for a signed initData value, and false on replay. */
-  consume: (initData: string, expiresAt: number) => boolean;
+  /** Return true once for a signed payload key, and false on replay. */
+  consume: (key: string, expiresAt: number) => boolean;
 };
 
 /**
@@ -130,7 +130,9 @@ export function verifyInitDataDetailed(
       (user.language_code !== undefined && typeof user.language_code !== "string")
     )
       return { ok: false, reason: "no_init_data", authDate };
-    if (replayGuard && !replayGuard.consume(initData, authDate + maxAgeSeconds)) {
+    // Key on Telegram's signed hash, not the raw query string. Equivalent
+    // parameter ordering/escaping must not create a replayable second key.
+    if (replayGuard && !replayGuard.consume(hash, authDate + maxAgeSeconds)) {
       return { ok: false, reason: "bad_signature", authDate };
     }
     return { ok: true, user, authDate };
