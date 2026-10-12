@@ -19,6 +19,10 @@ jobs:
         with:
           node-version: 20
       - run: bun install --frozen-lockfile || bun install
+      - name: Verify Railway release contract
+        run: |
+          node --test scripts/verify-release-config.test.mjs
+          node scripts/verify-release-config.mjs
       - run: bun run build
       - name: Start server
         run: |
