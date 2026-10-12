@@ -72,7 +72,7 @@ export function ProfileGallery({
 
   if (count === 0) {
     return (
-      <div className="frame aspect-[4/5]">
+      <div className="frame md:[--frame-r:1.1rem] aspect-[4/5]">
         <PortraitPlaceholder name={name} size="lg" caption={t("profile.noPhoto")} />
         {overlay}
       </div>
@@ -83,7 +83,7 @@ export function ProfileGallery({
 
   return (
     <div>
-      <div className="frame aspect-[4/5] group">
+      <div className="frame md:[--frame-r:1.1rem] aspect-[4/5] group">
         <div
           ref={scroller}
           className="snap-gallery no-scrollbar absolute inset-0"
@@ -208,7 +208,7 @@ export function ProfileGallery({
               }}
               aria-label={slideLabel(i)}
               aria-current={i === index ? "true" : undefined}
-              className={`relative shrink-0 w-16 aspect-[4/5] overflow-hidden bg-paper-2 transition-opacity duration-500 ${
+              className={`relative shrink-0 w-16 aspect-[4/5] overflow-hidden rounded-md bg-paper-2 transition-opacity duration-500 ${
                 i === index
                   ? "opacity-100 ring-1 ring-ink ring-offset-2 ring-offset-paper"
                   : "opacity-55 hover:opacity-100"

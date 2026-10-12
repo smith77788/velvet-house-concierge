@@ -1,7 +1,7 @@
 import { dbAvailable, getSettings, sql } from "./db";
 import { addEvent, ensureCrmSchema, upsertTelegramClient, type TgProfile } from "./crm";
 import { rememberRelay, storeMessage } from "./dialogs";
-import { adminIds } from "./telegram-auth";
+import { adminIdsWith } from "./telegram-auth";
 import { escapeHtml } from "./html";
 import { webAppUrl } from "./webapp-url";
 
@@ -330,7 +330,7 @@ async function alertSelectionOpened(clientId: string, profileName: string): Prom
   const name = c.display_name || (c.tg_username ? `@${c.tg_username}` : "Клиент");
   const esc = escapeHtml;
   const base = webAppUrl();
-  const to = c.manager_id ? [Number(c.manager_id)] : adminIds();
+  const to = c.manager_id ? [Number(c.manager_id)] : adminIdsWith("leads");
   for (const id of to)
     await botCall("sendMessage", {
       chat_id: id,
@@ -411,7 +411,7 @@ export async function listAdmins(): Promise<{ id: number; name: string }[]> {
   await ensureCrmSchema();
   const known = await sql()<{ tg_id: number; name: string }[]>`SELECT tg_id, name FROM crm_admins`;
   const names = new Map(known.map((k) => [Number(k.tg_id), k.name]));
-  return adminIds().map((id) => ({ id, name: names.get(id) || `ID ${id}` }));
+  return adminIdsWith("leads").map((id) => ({ id, name: names.get(id) || `ID ${id}` }));
 }
 
 export async function assignManager(
@@ -727,7 +727,7 @@ export async function relayToAdmins(
     "\n<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>\n\n" +
     escapeHtml(text);
   let sent = 0;
-  for (const id of adminIds()) {
+  for (const id of adminIdsWith("leads")) {
     const r = await botCall("sendMessage", {
       chat_id: id,
       text: body,

@@ -1,6 +1,10 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Bell, Search, UserRound } from "lucide-react";
+import { MessageCircle, Search, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { appChatList } from "@/lib/model-chat.server";
+import { useChatAuth } from "@/lib/use-chat-auth";
+import { CHAT_TEXT } from "@/lib/chat-text";
 import { useI18n } from "@/lib/i18n";
 import { Wordmark } from "./Wordmark";
 import { BrandMark } from "./BrandMark";
@@ -29,8 +33,22 @@ function useChromeColor() {
   }, []);
 }
 
+/** Unread messages across the person's chats with models (0 when signed out). */
+function useChatUnread(): number {
+  const { initData, ready } = useChatAuth();
+  const { data } = useQuery({
+    queryKey: ["app-chats"],
+    queryFn: () => appChatList({ data: { initData } }),
+    enabled: ready,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+  });
+  return data?.chats.reduce((n, c) => n + c.unread, 0) ?? 0;
+}
+
 export function TopBar() {
-  const { brand, t } = useI18n();
+  const { brand, t, locale } = useI18n();
+  const unread = useChatUnread();
   const path = useRouterState({ select: (s) => s.location.pathname });
   // Read Telegram user only after mount: the server renders without it, and
   // a different first client render breaks hydration.
@@ -106,17 +124,22 @@ export function TopBar() {
             to="/profiles"
             onClick={() => haptic.tap()}
             aria-label={t("catalog.search")}
-            className={`app-icon-button ${path === "/profiles" ? "is-active" : ""}`}
+            className={`app-icon-button app-search-button ${path === "/profiles" ? "is-active" : ""}`}
           >
             <Search aria-hidden="true" />
           </Link>
           <Link
-            to="/contact"
+            to="/chats"
             onClick={() => haptic.tap()}
-            aria-label={t("cta.concierge")}
-            className="app-icon-button app-notification-button"
+            aria-label={unread ? `${CHAT_TEXT[locale].title}: ${unread}` : CHAT_TEXT[locale].title}
+            className={`app-icon-button app-notification-button ${path.startsWith("/chats") ? "is-active" : ""}`}
           >
-            <Bell aria-hidden="true" />
+            <MessageCircle aria-hidden="true" />
+            {unread > 0 && (
+              <span className="app-chat-badge" aria-hidden="true">
+                {unread > 99 ? "99+" : unread}
+              </span>
+            )}
           </Link>
           <Link
             to="/contact"

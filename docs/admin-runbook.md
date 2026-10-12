@@ -52,10 +52,16 @@ Treat reports alleging a minor or missing consent as urgent. They enter the urge
   profile editor (**Анкеты → Изменить → Контакты**), where they can also be added for the agency's
   own profiles. Visibility per profile: only shared by the model in the chat (default), shown to
   closed-club members on the profile page, or agency only.
-- Clients press **Написать модели** on a profile (shown only for profiles placed through the bot
-  with the chat on) and write in the bot; the owner of the profile answers with Reply or
-  «Ответить». Neither side sees the other's Telegram account. Owners can share contacts, block a
-  client, switch the chat off in `/my`, or report a conversation.
+- Clients press **Написать модели** on any published profile with the chat on, and write in the
+  app (**Мои чаты**, the speech-bubble icon in the top bar, with an unread badge) or in the bot.
+  Who answers: the model's account linked by invite, else the account that placed the profile
+  through the bot, else the agency team (every admin gets the message in the bot and any of them
+  may answer with Reply, «Ответить» or in the app). Neither side sees the other's Telegram
+  account. Owners can share contacts, block a client, switch the chat off in `/my`, or report a
+  conversation.
+- To let a model answer an agency profile herself: **Анкеты → Изменить → Контакты → «Ссылка,
+  чтобы модель отвечала сама»**. The one-time link (`?start=mi_…`) binds her Telegram account;
+  open conversations move to her. **Отвязать** returns the chat to the agency.
 - **Чаты** in `/admin` lists every conversation; complaints and messages flagged for explicit words
   or prices come first. A complaint also arrives in the bot with the transcript and
   close/no-violation buttons. Conversations quiet for `CHAT_RETENTION_DAYS` (default 180) are

@@ -116,10 +116,10 @@ export function AvailabilityMark({
 export function ProfileCardSkeleton() {
   return (
     <div aria-hidden="true">
-      <div className="aspect-[3/4] skeleton-luxe" />
+      <div className="aspect-[3/4] skeleton-luxe rounded-[0.9rem]" />
       <div className="mt-3.5 space-y-2">
-        <span className="block h-4 w-1/2 skeleton-luxe" />
-        <span className="block h-2.5 w-2/3 skeleton-luxe" />
+        <span className="block h-4 w-1/2 skeleton-luxe rounded" />
+        <span className="block h-2.5 w-2/3 skeleton-luxe rounded" />
       </div>
     </div>
   );
@@ -176,7 +176,7 @@ export function ProfileCard({
         className={`group focus-visible:outline-offset-4 ${list ? "flex gap-4 sm:gap-6 py-4 sm:py-5 pe-12" : "block"}`}
       >
         <div
-          className={`frame ${large ? "aspect-[4/5]" : "aspect-[3/4]"} ${list ? "w-28 sm:w-40 shrink-0" : ""} ${profile.heroImageUrl ? `frame-inset frame-hover ${list ? "[--frame-inset:0.375rem]" : ""}` : ""}`}
+          className={`frame [--frame-r:0.9rem] shadow-[var(--edge-light),var(--shadow-md)] ${large ? "aspect-[4/5]" : "aspect-[3/4]"} ${list ? "w-28 sm:w-40 shrink-0" : ""} ${profile.heroImageUrl ? `frame-inset frame-hover ${list ? "[--frame-inset:0.375rem]" : ""}` : ""}`}
         >
           {profile.heroImageUrl ? (
             <img

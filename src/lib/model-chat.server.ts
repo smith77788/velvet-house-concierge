@@ -15,7 +15,7 @@ import {
   type OpenRefusal,
 } from "@/server/model-chat-delivery";
 import { z } from "zod";
-import { isAdminUser, requireAdmin, verifyInitData } from "@/server/telegram-auth";
+import { isAdminUser, verifyInitData, requirePerm } from "@/server/telegram-auth";
 import { dbAvailable, getProfileById } from "@/server/db";
 import { getAccess, canView } from "@/server/club";
 import {
@@ -27,8 +27,12 @@ import {
   recordChatReport,
   type AppChatRow,
   type ChatStatus,
+  chatResponder,
   clientAlias,
   closeChatReports,
+  createChatInvite,
+  roleOf,
+  unlinkChatResponder,
   getChat,
   getContacts,
   saveContacts,
@@ -46,6 +50,7 @@ import {
 import { getListing } from "@/server/listings";
 import { botSend } from "@/server/listing-actions";
 import { escapeHtml } from "@/server/inquiry";
+import { getBotStatus } from "@/bot/status";
 
 // Server functions for profile contacts and the client ⇄ model chat
 // (src/server/model-chat.ts): the guest-facing contacts reveal and the admin
@@ -89,22 +94,51 @@ export type AdminContacts = {
   contacts: ProfileContacts | null;
   visibility: ContactVisibility;
   chatEnabled: boolean;
-  /** Who receives the chat messages (null: the agency's own profile, no chat). */
+  /** The model's account linked by invite: it answers the chat. */
+  chatLinked: number | null;
+  /** The account that placed the profile (the model or a partner agency). */
   chatOwner: number | null;
+  /** An unused invite link for the model, if one was made. */
+  inviteUrl: string | null;
 };
+
+const inviteUrl = (bot: string | null, token: string | null): string | null =>
+  token && bot ? `https://t.me/${bot}?start=mi_${token}` : null;
 
 export const adminGetContacts = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ initData: INIT_DATA, profileId: ID }).parse(d))
   .handler(async ({ data }): Promise<AdminContacts> => {
-    requireAdmin(data.initData);
-    const [c, l] = await Promise.all([getContacts(data.profileId), getListing(data.profileId)]);
+    requirePerm(data.initData, "profiles");
+    const [c, l, r] = await Promise.all([
+      getContacts(data.profileId),
+      getListing(data.profileId),
+      chatResponder(data.profileId),
+    ]);
     const { visibility = "chat", ...contacts } = c ?? {};
     return {
       contacts: c ? (contacts as ProfileContacts) : null,
       visibility: visibility as ContactVisibility,
       chatEnabled: l?.chat_enabled !== false,
-      chatOwner: l?.owner_tg_id ?? null,
+      chatLinked: r.linked,
+      chatOwner: r.owner,
+      inviteUrl: inviteUrl(getBotStatus().username, r.invite),
     };
+  });
+
+/** A one-time link that lets the model answer this profile's chat herself. */
+export const adminChatInvite = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z.object({ initData: INIT_DATA, profileId: ID, unlink: z.boolean().default(false) }).parse(d),
+  )
+  .handler(async ({ data }): Promise<{ inviteUrl: string | null }> => {
+    requirePerm(data.initData, "profiles");
+    if (data.unlink) {
+      await unlinkChatResponder(data.profileId);
+      return { inviteUrl: null };
+    }
+    const url = inviteUrl(getBotStatus().username, await createChatInvite(data.profileId));
+    if (!url) throw new Error("Бот не запущен: ссылку сделать нельзя");
+    return { inviteUrl: url };
   });
 
 export const adminSaveContacts = createServerFn({ method: "POST" })
@@ -123,7 +157,7 @@ export const adminSaveContacts = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }): Promise<{ ok: true; contacts: ProfileContacts }> => {
-    const admin = requireAdmin(data.initData);
+    const admin = requirePerm(data.initData, "profiles");
     const { contacts, errors } = checkContacts(data);
     if (errors.length) throw new Error(errors.join("; "));
     await saveContacts(data.profileId, contacts, data.visibility as ContactVisibility, admin.id);
@@ -136,7 +170,7 @@ export type AdminChatsOverview = { dbReady: boolean; chats: AdminChatRow[] };
 export const adminListChats = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ initData: INIT_DATA }).parse(d))
   .handler(async ({ data }): Promise<AdminChatsOverview> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "leads");
     if (!dbAvailable()) return { dbReady: false, chats: [] };
     return { dbReady: true, chats: await adminChatList(150) };
   });
@@ -154,7 +188,7 @@ export type AdminChatMessage = {
 export const adminChatMessages = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ initData: INIT_DATA, chatId: ID }).parse(d))
   .handler(async ({ data }): Promise<{ alias: string; messages: AdminChatMessage[] }> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "leads");
     const msgs = await chatMessages(data.chatId, 300);
     return {
       alias: clientAlias(data.chatId),
@@ -175,7 +209,7 @@ export const adminSetChatStatus = createServerFn({ method: "POST" })
     z.object({ initData: INIT_DATA, chatId: ID, status: z.enum(["open", "closed"]) }).parse(d),
   )
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "leads");
     const chat = await getChat(data.chatId);
     if (!chat) throw new Error("Переписка не найдена");
     await setChatStatus(data.chatId, data.status);
@@ -193,10 +227,11 @@ export const adminSetChatStatus = createServerFn({ method: "POST" })
         chat.client_tg_id,
         `Переписка с ${escapeHtml(chat.profile_name)} закрыта модератором.`,
       );
-      await botSend(
-        chat.recipient_tg_id,
-        `Переписка «${clientAlias(chat.id)} · анкета ${escapeHtml(chat.profile_name)}» закрыта модератором.`,
-      );
+      if (chat.recipient_tg_id)
+        await botSend(
+          chat.recipient_tg_id,
+          `Переписка «${clientAlias(chat.id)} · анкета ${escapeHtml(chat.profile_name)}» закрыта модератором.`,
+        );
     }
     return { ok: true as const };
   });
@@ -280,8 +315,7 @@ export const appChatThread = createServerFn({ method: "POST" })
     if (!u) return { ok: false, reason: "signin" };
     if (!dbAvailable()) return { ok: false, reason: "missing" };
     const chat = await getChat(data.chatId);
-    const role =
-      chat?.client_tg_id === u.id ? "client" : chat?.recipient_tg_id === u.id ? "model" : null;
+    const role = chat ? roleOf(chat, u.id) : null;
     if (!chat || !role) return { ok: false, reason: "missing" };
     const msgs = data.after
       ? await chatMessagesAfter(chat.id, data.after)
@@ -320,8 +354,7 @@ export const appChatSend = createServerFn({ method: "POST" })
     if (!allowAppSend(`chat:${u.id}`))
       return { ok: false, error: "Слишком много сообщений. Подождите минуту." };
     const chat = await getChat(data.chatId);
-    const role =
-      chat?.client_tg_id === u.id ? "client" : chat?.recipient_tg_id === u.id ? "model" : null;
+    const role = chat ? roleOf(chat, u.id) : null;
     if (!chat || !role) return { ok: false, error: "Переписка не найдена." };
     const r = await sendFromApp(chat, role, data.text);
     if (!r.ok) return r;
@@ -339,8 +372,7 @@ export const appChatAction = createServerFn({ method: "POST" })
     const u = appUser(data.initData);
     if (!u || !dbAvailable()) return { ok: false, message: "Войдите через Telegram." };
     const chat = await getChat(data.chatId);
-    const role =
-      chat?.client_tg_id === u.id ? "client" : chat?.recipient_tg_id === u.id ? "model" : null;
+    const role = chat ? roleOf(chat, u.id) : null;
     if (!chat || !role) return { ok: false, message: "Переписка не найдена." };
     if (data.action === "report") {
       const fresh = await recordChatReport(chat.id, u.id, role);

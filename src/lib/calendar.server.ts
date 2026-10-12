@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getBusyDays, getBusyProfilesOn, setBusyDays } from "@/server/calendar";
-import { isAdminUser, requireAdmin, verifyInitData } from "@/server/telegram-auth";
+import { isAdminUser, verifyInitData, requirePerm } from "@/server/telegram-auth";
 import {
   adminBusyDaysInput,
   adminSetBusyDaysInput,
@@ -52,14 +52,14 @@ export const busyProfilesOn = createServerFn({ method: "GET" })
 export const adminBusyDays = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminBusyDaysInput.parse(d))
   .handler(async ({ data }): Promise<string[]> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     return await getBusyDays(data.profileId, false);
   });
 
 export const adminSetBusyDays = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminSetBusyDaysInput.parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     await setBusyDays(data.profileId, data.busy, data.free);
     return { ok: true as const };
   });

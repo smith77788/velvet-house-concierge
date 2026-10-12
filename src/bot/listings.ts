@@ -3,7 +3,7 @@ import { InlineKeyboard, type Bot, type Context } from "grammy";
 import type { InputMediaPhoto } from "grammy/types";
 import { CITIES } from "@/lib/cities";
 import { LIMITS, MIN_AGE, normalizeProfile, type ProfileFields } from "@/lib/profile-format";
-import { adminIds, isOwnerId } from "@/server/telegram-auth";
+import { adminIdsWith, isOwnerId } from "@/server/telegram-auth";
 import {
   addPhoto,
   dbAvailable,
@@ -948,7 +948,7 @@ async function sendModerationCard(ctx: Context, id: string, edited = false): Pro
   ]
     .filter((x) => x !== "")
     .join("\n");
-  for (const admin of adminIds()) {
+  for (const admin of adminIdsWith("placement")) {
     try {
       if (base && photos.length) {
         const media: InputMediaPhoto[] = photos.slice(0, 10).map((ph) => ({
@@ -1798,7 +1798,7 @@ async function markCard(ctx: Context, outcome: string): Promise<void> {
 }
 
 async function notifyAdminsText(ctx: Context, text: string, kb?: InlineKeyboard): Promise<void> {
-  for (const id of adminIds()) {
+  for (const id of adminIdsWith("placement")) {
     await ctx.api
       .sendMessage(id, text, { parse_mode: "HTML", reply_markup: kb })
       .catch((e) => console.warn(`[listings] admin ${id} not notified:`, (e as Error).message));

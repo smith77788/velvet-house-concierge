@@ -21,7 +21,7 @@ import { registerModelChat } from "./model-chat";
 import { eraseClientChats } from "@/server/model-chat";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
-import { adminIds, isOwnerId } from "@/server/telegram-auth";
+import { adminIds, hasPerm, isOwnerId } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
 import { normalizeWebAppUrl } from "@/server/webapp-url";
 import {
@@ -76,10 +76,9 @@ function isAdmin(id?: number): boolean {
 // inline button on the welcome message and the chat menu button. Admins keep a
 // reply keyboard, but only with the admin-menu text button; sending it also
 // replaces the old keyboard that carried the unsigned app button.
-function launchKeyboard(admin = false) {
+function launchKeyboard(admin: boolean, locale: BotLocale) {
   if (admin) return new Keyboard().text(MENU_BUTTON).resized().persistent(true);
-  if (!WEBAPP_URL) return undefined;
-  return new InlineKeyboard().webApp(`✦ Открыть ${BRAND.name}`, WEBAPP_URL);
+  return guestAppKeyboard(locale, WEBAPP_URL);
 }
 
 // Reply with a Web App button, falling back to a plain reply if Telegram
@@ -117,45 +116,107 @@ function localeOf(ctx: any): BotLocale {
 
 export function nonAdminHint(locale: BotLocale): string {
   return locale === "ru"
-    ? `Здравствуйте! Чтобы открыть ${BRAND.name}, отправьте /start и нажмите кнопку приложения.`
-    : `Hello! Send /start and tap the app button to open ${BRAND.name}.`;
+    ? `Здравствуйте! Каталог и частный запрос — в приложении ${BRAND.name}: кнопка ниже или /start. Что умеет бот: /help`
+    : `Hello! The catalogue and private requests are in the ${BRAND.name} app: tap the button below or send /start. What the bot can do: /help`;
 }
 
 export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
   if (locale === "ru") {
     return [
-      `<b>${BRAND.name} · помощь</b>`,
+      `<b>${BRAND.name} · что умеет бот</b>`,
       "",
       appAvailable
-        ? "Каталог и частный запрос открываются через кнопку приложения в /start."
-        : "Приложение сейчас недоступно. Попробуйте позже или напишите менеджеру.",
+        ? "Каталог, анкеты и частный запрос — в приложении, кнопки ниже. Вопрос консьержу можно просто написать сюда, в чат."
+        : "Приложение сейчас недоступно. Попробуйте позже или напишите менеджеру прямо сюда.",
       "",
+      "<b>Каталог</b>",
+      "/start — открыть приложение",
       "/premium — закрытый каталог",
-      "/chats — мои анонимные чаты с моделями, /stop — выйти из чата",
-      "/join — разместить анкету (модели и агентства)",
-      "/profile — мои заявки и настройки",
+      "",
+      "<b>Общение</b>",
+      "/chats — анонимные чаты с моделями",
+      "/stop — выйти из чата с моделью и вернуться к консьержу",
+      "",
+      "<b>Мой аккаунт</b>",
+      "/profile — заявки, доступ, оплаты и настройки",
+      "/bonus — мой статус и ссылка-приглашение для друга",
       "/paysupport — помощь с оплатой",
+      "/forget — удалить мои данные",
+      "",
+      "<b>Безопасность</b>",
       "/check — проверить, что аккаунт, сайт или реквизиты действительно наши",
       "",
-      "Для повторного открытия приложения отправьте /start.",
+      "<b>Моделям и агентствам</b>",
+      "/join — разместить анкету · /my — мои анкеты",
     ].join("\n");
   }
   return [
-    `<b>${BRAND.name} · help</b>`,
+    `<b>${BRAND.name} · what this bot can do</b>`,
     "",
     appAvailable
-      ? "Open the catalogue and send a private request with the app button in /start."
-      : "The app is temporarily unavailable. Please try again later or contact the manager.",
+      ? "The catalogue, profiles and private requests are in the app, buttons below. To ask the concierge anything, just write here."
+      : "The app is temporarily unavailable. Please try again later or write to the manager right here.",
     "",
+    "<b>Catalogue</b>",
+    "/start — open the app",
     "/premium — private catalogue",
-    "/chats — my anonymous chats with models, /stop — leave a chat",
-    "/join — submit a profile (models and agencies)",
-    "/profile — my requests and settings",
+    "",
+    "<b>Conversations</b>",
+    "/chats — anonymous chats with models",
+    "/stop — leave a model chat and return to the concierge",
+    "",
+    "<b>My account</b>",
+    "/profile — requests, access, payments and settings",
+    "/bonus — my status and an invitation link for a friend",
     "/paysupport — payment support",
+    "/forget — delete my data",
+    "",
+    "<b>Safety</b>",
     "/check — verify that an account, site or payment details are really ours",
     "",
-    "Send /start to open the app again.",
+    "<b>Models and agencies</b>",
+    "/join — submit a profile · /my — my profiles",
   ].join("\n");
+}
+
+/**
+ * Buttons under the guest's /start and /help: the app itself plus direct
+ * entries to the catalogue, the private catalogue and the guest's profile, so
+ * nobody has to look for them inside the app.
+ */
+export function guestAppKeyboard(locale: BotLocale, webAppUrl: string): InlineKeyboard | undefined {
+  if (!webAppUrl) return undefined;
+  const ru = locale === "ru";
+  return new InlineKeyboard()
+    .webApp(`✦ ${ru ? "Открыть" : "Open"} ${BRAND.name}`, webAppUrl)
+    .row()
+    .webApp(ru ? "Каталог" : "Catalogue", `${webAppUrl}/profiles`)
+    .webApp(ru ? "🔒 Закрытый каталог" : "🔒 Private catalogue", `${webAppUrl}/premium`)
+    .row()
+    .webApp(ru ? "Мой профиль и заявки" : "My profile & requests", `${webAppUrl}/me`);
+}
+
+/**
+ * A command nothing else answered. Guests used to get silence (e.g. /stop
+ * outside a model chat, a mistyped command); now they always hear back.
+ */
+export function unknownCommandText(locale: BotLocale, command: string, admin = false): string {
+  const cmd = command.replace(/@.*$/, "").toLowerCase();
+  const ru = locale === "ru";
+  if (cmd === "/stop") {
+    return ru
+      ? "Сейчас вы не в чате с моделью: всё, что вы пишете сюда, получает консьерж. Ваши чаты: /chats"
+      : "You are not in a model chat right now: everything you write here goes to the concierge. Your chats: /chats";
+  }
+  if (cmd === "/cancel") return ru ? "Сейчас нечего отменять." : "There is nothing to cancel.";
+  if (admin) {
+    return ru
+      ? `Команда ${cmd} не найдена. Всё управление — в /menu, справка — /help.`
+      : `Unknown command ${cmd}. Everything is in /menu, help is in /help.`;
+  }
+  return ru
+    ? `Не знаю команду ${cmd}. Список того, что умеет бот: /help. А вопрос консьержу можно просто написать сюда обычным сообщением.`
+    : `I don't know the command ${cmd}. See what the bot can do: /help. To ask the concierge, just write here as a normal message.`;
 }
 
 export function unavailableDeepLink(locale: BotLocale, kind: "profile" | "app"): string {
@@ -291,9 +352,8 @@ export function startBot(): void {
 
   // Personal data: any guest can see where to manage it and erase it.
   bot.command(["profile", "me"], async (ctx) => {
-    const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
     if (!WEBAPP_URL) {
-      await ctx.reply(ru ? "Приложение пока недоступно." : "The app is not available yet.");
+      await ctx.reply(unavailableDeepLink(localeOf(ctx), "app"));
       return;
     }
     await sendProfileButton(ctx);
@@ -333,7 +393,13 @@ export function startBot(): void {
     const ru = (ctx.from.language_code ?? "ru").startsWith("ru");
     if (ctx.match[1] === "no") {
       await ctx.answerCallbackQuery();
-      await ctx.editMessageText(ru ? "Ничего не удалено." : "Nothing was deleted.").catch(() => {});
+      await ctx
+        .editMessageText(
+          ru
+            ? "Хорошо, ничего не удаляем: ваши данные и заявки на месте."
+            : "Okay, nothing was deleted: your data and requests are kept.",
+        )
+        .catch(() => {});
       return;
     }
     let leads = 0;
@@ -347,8 +413,8 @@ export function startBot(): void {
     await ctx
       .editMessageText(
         ru
-          ? "Готово: ваш профиль, заявки и история удалены."
-          : "Done: your profile, requests and history have been deleted.",
+          ? "Готово: ваш профиль, заявки и история удалены. Если захотите вернуться, просто отправьте /start."
+          : "Done: your profile, requests and history have been deleted. To come back any time, send /start.",
       )
       .catch(() => {});
     await notifyAdmins(
@@ -401,23 +467,23 @@ export function startBot(): void {
         : "Privacy, taste and flawless organisation.",
       WEBAPP_URL
         ? locale === "ru"
-          ? "Каталог и частный запрос — в приложении, кнопка ниже."
-          : "Open the catalogue and send a private request with the button below."
+          ? "Каталог и частный запрос — в приложении, кнопки ниже. Вопрос консьержу можно просто написать сюда."
+          : "Open the catalogue and send a private request with the buttons below, or simply write to the concierge here."
         : unavailableDeepLink(locale, "app"),
       admin
         ? locale === "ru"
           ? `\n<b>Админ:</b> всё управление — кнопкой «${MENU_BUTTON}» внизу.`
           : `\n<b>Admin:</b> use the “${MENU_BUTTON}” button below.`
         : locale === "ru"
-          ? "\nВы модель или агентство? Разместить анкету: /join"
-          : "\nAre you a model or agency? Submit a profile: /join",
+          ? "\nЧто умеет бот: /help · Вы модель или агентство? Разместить анкету: /join"
+          : "\nWhat the bot can do: /help · Are you a model or agency? Submit a profile: /join",
     ]
       .filter(Boolean)
       .join("\n");
     // Falls back to a plain reply if the Web App button is rejected.
     await replyWithWebAppFallback(ctx, text, {
       parse_mode: "HTML",
-      reply_markup: launchKeyboard(admin),
+      reply_markup: launchKeyboard(admin, locale),
     });
     if (admin && WEBAPP_URL) {
       await replyWithWebAppFallback(ctx, locale === "ru" ? "Приложение:" : "App:", {
@@ -491,7 +557,11 @@ export function startBot(): void {
 
   bot.command("help", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) {
-      await ctx.reply(publicHelp(localeOf(ctx), !!WEBAPP_URL), { parse_mode: "HTML" });
+      const locale = localeOf(ctx);
+      await replyWithWebAppFallback(ctx, publicHelp(locale, !!WEBAPP_URL), {
+        parse_mode: "HTML",
+        reply_markup: guestAppKeyboard(locale, WEBAPP_URL),
+      });
       return;
     }
     await sendAdminMenu(ctx, menuOptions);
@@ -509,13 +579,13 @@ export function startBot(): void {
   });
 
   // What still stops guests from finding us, writing and paying (owner checklist).
-  bot.command("launch", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return;
+  bot.command("launch", async (ctx, next) => {
+    if (!isAdmin(ctx.from?.id)) return next();
     await ctx.reply(launchText(await launchChecklist(), esc), { parse_mode: "HTML" });
   });
 
-  bot.command("list", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return;
+  bot.command("list", async (ctx, next) => {
+    if (!isAdmin(ctx.from?.id)) return next();
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const all = await listProfiles();
     if (!all.length) return ctx.reply("Анкет пока нет. Перешлите пост из канала.");
@@ -530,8 +600,8 @@ export function startBot(): void {
   });
 
   const adminAction = (name: string, fn: (id: string, ctx: any) => Promise<string>) =>
-    bot!.command(name, async (ctx) => {
-      if (!isAdmin(ctx.from?.id)) return;
+    bot!.command(name, async (ctx, next) => {
+      if (!isAdmin(ctx.from?.id)) return next();
       if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
       const arg = ctx.match?.toString().trim();
       if (!arg) return ctx.reply(`Укажите id: /${name} <id>`);
@@ -563,8 +633,8 @@ export function startBot(): void {
     return "Опубликовано.";
   });
 
-  bot.command("settings", async (ctx) => {
-    if (!isOwnerId(ctx.from?.id)) return;
+  bot.command("settings", async (ctx, next) => {
+    if (!isOwnerId(ctx.from?.id)) return next();
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const s = await getSettings();
     const contact = ["telegram", "whatsapp", "email", "phone", "hours"];
@@ -586,8 +656,8 @@ export function startBot(): void {
     );
   });
 
-  bot.command("set", async (ctx) => {
-    if (!isOwnerId(ctx.from?.id)) return;
+  bot.command("set", async (ctx, next) => {
+    if (!isOwnerId(ctx.from?.id)) return next();
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const arg = ctx.match?.toString().trim() ?? "";
     const sp = arg.indexOf(" ");
@@ -633,7 +703,12 @@ export function startBot(): void {
   // Button menu first: its pending-input handler must see admin text before intake.
   registerAdminMenu(bot, menuOptions);
   // Forwarded channel posts / photos / albums → profile preview → publish.
-  registerProfileIntake(bot, { isAdmin, webAppUrl: WEBAPP_URL, onPrompt: cancelMenuPrompt });
+  // Adding profiles by forwarding a post: only admins allowed to manage profiles.
+  registerProfileIntake(bot, {
+    isAdmin: (id) => isAdmin(id) && hasPerm(id, "profiles"),
+    webAppUrl: WEBAPP_URL,
+    onPrompt: cancelMenuPrompt,
+  });
 
   // Paid private catalogue (Telegram Stars): /premium, invoices, payments, refunds.
   registerClub(bot, { isAdmin, webAppUrl: WEBAPP_URL });
@@ -646,7 +721,11 @@ export function startBot(): void {
   // gets a polite pointer to the Mini App instead of being relayed.
   bot.on("message:text", async (ctx, next) => {
     if (ctx.message.text?.startsWith("/")) return next();
-    if (!isAdmin(ctx.from?.id)) await ctx.reply(nonAdminHint(localeOf(ctx)));
+    if (isAdmin(ctx.from?.id)) return;
+    const locale = localeOf(ctx);
+    await replyWithWebAppFallback(ctx, nonAdminHint(locale), {
+      reply_markup: guestAppKeyboard(locale, WEBAPP_URL),
+    });
   });
 
   // Lead status buttons attached to every new-inquiry notification.
@@ -689,8 +768,8 @@ export function startBot(): void {
     }
   });
 
-  bot.command("leads", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return;
+  bot.command("leads", async (ctx, next) => {
+    if (!isAdmin(ctx.from?.id)) return next();
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const open = (await listLeads(100)).filter((l) => l.status !== "closed").slice(0, 20);
     if (!open.length) return ctx.reply("Открытых заявок нет. 🎉");
@@ -716,6 +795,15 @@ export function startBot(): void {
   // was silently dropped: this is the core "the site does nothing" bug.
   bot.on("message:web_app_data", async (ctx) => {
     await handleWebAppData(ctx);
+  });
+
+  // A command no handler claimed (a typo, /stop outside a model chat, /cancel
+  // with nothing to cancel): answer instead of staying silent.
+  bot.on("message:text", async (ctx) => {
+    const text = ctx.message.text ?? "";
+    if (ctx.chat.type !== "private" || !text.startsWith("/")) return;
+    const command = text.split(/\s/, 1)[0];
+    await ctx.reply(unknownCommandText(localeOf(ctx), command, isAdmin(ctx.from?.id)));
   });
 
   // Any button no handler claimed (an old message after a deploy, a stale
@@ -782,6 +870,24 @@ async function setCommandMenu(b: Bot): Promise<void> {
       { command: "profile", description: "Мой профиль" },
       { command: "forget", description: "Удалить мои данные" },
     ]);
+    // Guests with an English Telegram see the same menu in English.
+    await b.api.setMyCommands(
+      [
+        { command: "start", description: `Open ${BRAND.name}` },
+        { command: "help", description: "What this bot can do" },
+        { command: "premium", description: "Private catalogue" },
+        { command: "chats", description: "My chats with models" },
+        { command: "stop", description: "Leave a model chat" },
+        { command: "bonus", description: "My status and a friend invitation" },
+        { command: "join", description: "Submit a profile (models and agencies)" },
+        { command: "my", description: "My profiles" },
+        { command: "paysupport", description: "Payment support" },
+        { command: "check", description: "Verify it is really us" },
+        { command: "profile", description: "My profile" },
+        { command: "forget", description: "Delete my data" },
+      ],
+      { language_code: "en" },
+    );
   } catch (e) {
     console.warn("[bot] setMyCommands failed:", (e as Error).message);
   }
@@ -889,7 +995,11 @@ async function handleWebAppData(ctx: any): Promise<void> {
     json = JSON.parse(raw);
   } catch {
     console.error("[bot] web_app_data: invalid JSON payload");
-    await ctx.reply("Не удалось обработать заявку. Попробуйте ещё раз из приложения.");
+    await ctx.reply(
+      localeOf(ctx) === "ru"
+        ? "Не удалось обработать заявку. Откройте приложение и отправьте её ещё раз."
+        : "We couldn't process the request. Please open the app and send it again.",
+    );
     return;
   }
 
@@ -900,7 +1010,11 @@ async function handleWebAppData(ctx: any): Promise<void> {
 
   const parsed = inquirySchema.safeParse(json);
   if (!parsed.success) {
-    await ctx.reply("Заявка заполнена не полностью. Откройте приложение и отправьте её снова.");
+    await ctx.reply(
+      localeOf(ctx) === "ru"
+        ? "В заявке не хватает данных. Откройте приложение, проверьте поля и отправьте её снова."
+        : "The request is missing some details. Open the app, check the fields and send it again.",
+    );
     return;
   }
 
@@ -909,7 +1023,9 @@ async function handleWebAppData(ctx: any): Promise<void> {
     await ctx.reply(
       result.ok
         ? clientText("received", parsed.data.locale)
-        : "Не удалось передать заявку. Пожалуйста, попробуйте позже.",
+        : localeOf(ctx) === "ru"
+          ? "Не удалось передать заявку. Попробуйте через пару минут или просто напишите консьержу сюда, в чат."
+          : "We couldn't pass the request on. Please try again in a couple of minutes or simply write to the concierge here.",
     );
   } catch {
     /* the Mini App may already be closing — safe to ignore */

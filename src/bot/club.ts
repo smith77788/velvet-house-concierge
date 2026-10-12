@@ -1,5 +1,5 @@
 import { InlineKeyboard, type Api, type Bot, type Context } from "grammy";
-import { dbAvailable } from "@/server/db";
+import { dbAvailable, listPrivateProfiles } from "@/server/db";
 import { escapeHtml as esc, guestLocale, notifyAdmins } from "@/server/inquiry";
 import {
   ALL_CITIES,
@@ -12,6 +12,7 @@ import {
   formatDate,
   getAccess,
   getClubStats,
+  getClubFunnel,
   getPlan,
   grantAccess,
   grantRequestedAccess,
@@ -51,7 +52,7 @@ import {
 import { CITIES } from "@/lib/cities";
 import { isListingPayload, markListingRefunded } from "@/server/listings";
 import { guestHoursNow } from "@/server/reminders";
-import { adminIds, isOwnerId } from "@/server/telegram-auth";
+import { adminIdsWith, isOwnerId } from "@/server/telegram-auth";
 import { logClubHistory } from "@/server/club-history";
 import { createCryptoInvoice, cryptoPayEnabled, cryptoPrices } from "@/server/crypto-pay";
 import { htmlToPlain, sendToGuest } from "@/server/guest-message";
@@ -92,6 +93,31 @@ const TERMS_TEXT = [
   "5. Вопросы по оплате и возвратам: /paysupport.",
 ].join("\n");
 
+let countsCache: { at: number; total: number; byCity: Map<string, number> } | null = null;
+
+/** How many closed profiles there are, in all and per city (cached ten minutes). */
+async function closedCounts(): Promise<{ total: number; byCity: Map<string, number> }> {
+  if (countsCache && Date.now() - countsCache.at < 10 * 60_000) return countsCache;
+  const byCity = new Map<string, number>();
+  let total = 0;
+  if (dbAvailable()) {
+    try {
+      const all = await listPrivateProfiles();
+      total = all.length;
+      for (const p of all) {
+        const cities = new Set(
+          (p.locations?.map((l) => l.city_slug) ?? []).concat(p.city_slug ? [p.city_slug] : []),
+        );
+        for (const c of cities) byCity.set(c, (byCity.get(c) ?? 0) + 1);
+      }
+    } catch (e) {
+      console.warn("[club] closed counts unavailable:", (e as Error).message);
+    }
+  }
+  countsCache = { at: Date.now(), total, byCity };
+  return countsCache;
+}
+
 async function clubText(userId: number | undefined): Promise<string> {
   const prices = await clubPrices();
   const lines = [
@@ -101,6 +127,15 @@ async function clubText(userId: number | undefined): Promise<string> {
       "открытом каталоге. Анкеты видны только после оплаты доступа или по решению менеджера.",
     "",
   ];
+  const counts = await closedCounts();
+  if (counts.total > 0) {
+    const top = [...counts.byCity.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([c, n]) => `${esc(scopeLabel(c))} ${n}`)
+      .join(", ");
+    lines.push(`Сейчас в закрытом каталоге ${counts.total} анк.${top ? `: ${top}` : ""}.`, "");
+  }
   if (userId && dbAvailable()) {
     const grants = await getAccess(userId);
     if (grants.length) lines.push(`Ваш доступ: ${esc(describeGrants(grants))}.`, "");
@@ -169,9 +204,11 @@ async function cityKeyboard(slug: string): Promise<InlineKeyboard> {
   return kb.text("« Другой город", "club:cities");
 }
 
-function cityText(slug: string): string {
+async function cityText(slug: string): Promise<string> {
+  const n = (await closedCounts()).byCity.get(slug) ?? 0;
   return (
     `<b>🔒 Закрытый каталог · ${esc(scopeLabel(slug))}</b>\n` +
+    (n > 0 ? `Закрытых анкет в этом городе: ${n}.\n` : "") +
     "Доступ к закрытым анкетам только этого города. Открывается сразу после оплаты."
   );
 }
@@ -179,6 +216,15 @@ function cityText(slug: string): string {
 async function statsText(): Promise<string> {
   if (!dbAvailable()) return "БД не подключена: оплаты закрытого каталога не сохраняются.";
   const s = await getClubStats();
+  const f = await getClubFunnel();
+  const started = f.checkouts + f.manualOrders;
+  const funnel = [
+    "<b>Воронка за 30 дней</b> (люди)",
+    `Открыли оплату звёздами: ${f.checkouts} · запросили реквизиты: ${f.manualOrders}`,
+    `Оплатили: ${f.buyers} (звёзды ${f.paidStars}, крипта онлайн ${f.paidCrypto}, через менеджера ${f.paidManual})`,
+    started > 0 ? `Конверсия в оплату: ${Math.round((f.buyers / started) * 100)}%` : "",
+    f.abandonedNudged ? `Напомнили о брошенной оплате: ${f.abandonedNudged}` : "",
+  ].filter(Boolean);
   const recent = s.recent.map(
     (r) =>
       `${r.status === "refunded" ? "↩︎" : "✓"} ${formatDate(r.created_at)} · ` +
@@ -197,6 +243,8 @@ async function statsText(): Promise<string> {
     `С открытым доступом: ${s.activeMembers}`,
     `Оплат: ${s.payments}, получено: ${s.paidStars} ⭐`,
     `Ручных оплат подтверждено: ${s.manualPayments} · ожидают: ${s.manualPending}`,
+    "",
+    ...funnel,
     "",
     recent.length ? "<b>Последние оплаты</b>\n" + recent.join("\n") : "Оплат пока нет.",
     manualRecent.length ? "\n<b>Последние ручные оплаты</b>\n" + manualRecent.join("\n") : "",
@@ -240,7 +288,7 @@ export async function sendClubOffer(
   scope?: string,
 ): Promise<void> {
   if (scope && scope !== ALL_CITIES && isValidScope(scope)) {
-    await ctx.reply(cityText(scope), {
+    await ctx.reply(await cityText(scope), {
       parse_mode: "HTML",
       reply_markup: await cityKeyboard(scope),
     });
@@ -250,6 +298,16 @@ export async function sendClubOffer(
     parse_mode: "HTML",
     reply_markup: await clubKeyboard(webAppUrl),
   });
+}
+
+/** "Год выгоднее…" when the yearly plan really saves at least 10% over 12 months. */
+async function yearHint(scope: string): Promise<string> {
+  const prices = await clubPrices();
+  const tier = scope === ALL_CITIES ? prices.all : prices.city;
+  const pct = Math.round((1 - tier.year / (12 * tier.month)) * 100);
+  return pct >= 10
+    ? `\nГод выгоднее помесячной оплаты на ${pct}%: ${tier.year} ⭐ вместо ${12 * tier.month} ⭐.`
+    : "";
 }
 
 function renewKeyboard(scope: string, webAppUrl: string, stillOpen: boolean): InlineKeyboard {
@@ -273,7 +331,8 @@ async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<v
   const text =
     r.kind === "soon"
       ? `⏳ Доступ к закрытому каталогу (${where}) заканчивается <b>${formatDate(r.expiresAt)}</b>.\n` +
-        "Продлите сейчас: новый срок добавится к текущему."
+        "Продлите сейчас: новый срок добавится к текущему." +
+        (await yearHint(r.scope))
       : `🔒 Доступ к закрытому каталогу (${where}) закончился.\n` +
         "Продлите, чтобы снова видеть закрытые анкеты.";
   await sendToGuest(api, r.userId, text, {
@@ -527,7 +586,7 @@ export function registerClubReceipts(bot: Bot, opts: ClubOptions): void {
     ].join("\n");
     const kb = manualOrderKeyboard(order.id);
     let sent = 0;
-    for (const id of adminIds()) {
+    for (const id of adminIdsWith("placement")) {
       try {
         if (kind === "tx") {
           await ctx.api.sendMessage(id, esc(card), {
@@ -689,7 +748,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     if (!isValidScope(slug)) return ctx.answerCallbackQuery({ text: "Город не найден." });
     await ctx.answerCallbackQuery();
     await ctx
-      .editMessageText(cityText(slug), {
+      .editMessageText(await cityText(slug), {
         parse_mode: "HTML",
         reply_markup: await cityKeyboard(slug),
       })
@@ -717,6 +776,28 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       "XTR",
       [{ label: title, amount: stars }],
     );
+    // A second city: all cities may cost less than two cities bought apart.
+    if (scope !== ALL_CITIES) {
+      const prices = await clubPrices();
+      const others = (await getAccess(ctx.from.id)).filter(
+        (g) => g.scope !== scope && g.scope !== ALL_CITIES,
+      );
+      const all = prices.all[plan.id];
+      if (others.length > 0 && all < stars * (others.length + 1)) {
+        const names = others.map((g) => scopeLabel(g.scope)).join(", ");
+        await ctx.reply(
+          `У вас уже открыт ${esc(names)}. Доступ сразу ко всем городам на ${esc(plan.label)} ` +
+            `стоит ${all} ⭐, это выгоднее, чем покупать города по отдельности.`,
+          {
+            parse_mode: "HTML",
+            reply_markup: new InlineKeyboard().text(
+              `Все города · ${plan.label} · ${all} ⭐`,
+              `club:buy:${plan.id}:all`,
+            ),
+          },
+        );
+      }
+    }
   });
 
   // Automatic crypto payment: the guest picks a plan, then pays on the provider's page.

@@ -23,6 +23,7 @@ import {
 } from "@/server/db";
 import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import { recordBotError } from "./status";
+import { deleteIntakeDraft, loadIntakeDraft, saveIntakeDraft } from "@/server/intake-drafts";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { announceProfile, retractAnnouncement } from "@/server/channel";
 import { downloadTelegramFile } from "@/server/telegram-file";
@@ -438,6 +439,35 @@ function channelSource(messages: Message[]): Draft["source"] {
   };
 }
 
+/** Keep a draft in memory and mirror it to the DB so its card survives a restart. */
+function remember(d: Draft): void {
+  drafts.set(d.id, d);
+  saveIntakeDraft(d.id, { ...d, busy: false }).catch((e) => {
+    console.error("[intake] draft persist failed:", e);
+  });
+}
+
+function forget(id: string): void {
+  drafts.delete(id);
+  deleteIntakeDraft(id).catch((e) => console.error("[intake] draft delete failed:", e));
+}
+
+/** A draft from memory, or — after a deploy/restart — from the DB. */
+async function findDraft(id: string): Promise<Draft | null> {
+  const mem = drafts.get(id);
+  if (mem) return mem;
+  try {
+    const stored = await loadIntakeDraft<Draft>(id);
+    if (!stored) return null;
+    const d: Draft = { ...stored, busy: false };
+    drafts.set(d.id, d);
+    return d;
+  } catch (e) {
+    console.error("[intake] draft load failed:", e);
+    return null;
+  }
+}
+
 function sweepDrafts() {
   const now = Date.now();
   for (const [id, d] of drafts) if (now - d.createdAt > DRAFT_TTL_MS) drafts.delete(id);
@@ -563,6 +593,7 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
   }
   drafts.set(d.id, d);
   await sendPreview(ctx, d);
+  remember(d);
 }
 
 async function downloadFile(ctx: Context, fileId: string): Promise<Buffer | null> {
@@ -809,6 +840,7 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
   // A catalogue edit is already an explicit action. Open the fields directly
   // instead of forcing the operator through a second, ambiguous "edit" tap.
   await sendPreview(ctx, d, editKeyboard(d));
+  remember(d);
 }
 
 export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
@@ -832,7 +864,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
     }
     if (pending && msg.text && !msg.forward_origin) {
       awaiting.delete(from);
-      const d = drafts.get(pending.draftId);
+      const d = await findDraft(pending.draftId);
       if (!d) {
         await ctx.reply("Черновик устарел — перешлите пост ещё раз.");
         return;
@@ -853,6 +885,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
           .catch(() => {});
       }
       await sendPreview(ctx, d);
+      remember(d);
       return;
     }
 
@@ -888,7 +921,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
   bot.callbackQuery(/^pf:([0-9a-f]+):(.+)$/, async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery();
     const [, draftId, action] = ctx.match as RegExpMatchArray;
-    const d = drafts.get(draftId);
+    const d = await findDraft(draftId);
     if (!d) {
       await ctx.answerCallbackQuery({
         text: "Черновик устарел — перешлите пост ещё раз.",
@@ -924,13 +957,14 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
         d.publishArmed = true;
         await ctx.answerCallbackQuery({ text: "Проверьте карточку и подтвердите публикацию" });
         await refreshPreview(ctx, d, mainKeyboard(d));
+        remember(d);
         return;
       }
       d.busy = true;
       await ctx.answerCallbackQuery({ text: "Сохраняю…" });
       try {
         await publish(ctx, d, action === "confirm" ? "published" : "draft", opts);
-        drafts.delete(d.id);
+        forget(d.id);
         for (const [admin, p] of awaiting) if (p.draftId === d.id) awaiting.delete(admin);
       } catch (e) {
         console.error("[intake] publish failed:", e);
@@ -944,7 +978,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
     }
 
     if (action === "cancel") {
-      drafts.delete(d.id);
+      forget(d.id);
       await ctx.answerCallbackQuery({ text: "Отменено" });
       await closePreview(
         ctx,
@@ -1001,5 +1035,6 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       console.error("[intake] refreshPreview failed:", e);
       await sendPreview(ctx, d);
     }
+    remember(d);
   });
 }

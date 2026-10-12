@@ -345,14 +345,20 @@ function ProfileDetail() {
     ...(profile.travelAvailable
       ? [{ label: t("profile.travel"), value: t("profile.travelYes") }]
       : []),
-    { label: t("catalog.status"), value: <AvailabilityMark value={profile.availability} /> },
   ];
-  // Key facts shown right under the name: city and status are already there.
-  const params = details.slice(1, -1);
 
+  // Key facts under the name: the city is already in the eyebrow above it.
+  const params = details.slice(1);
   const showStickyCta = tgClient === false;
   let n = 0;
   const num = () => String(++n).padStart(2, "0");
+  // The short intro and the bio are often the same text; show it once.
+  const introText = profileIntro(profile, locale);
+  const bioNorm = flatText(profile.bio ?? "");
+  const introNorm = flatText(introText);
+  const showIntro =
+    (profile.shortIntro || locale !== "ru") && !(introNorm && bioNorm.includes(introNorm));
+  const showBio = Boolean(profile.bio) && !(showIntro && introNorm === bioNorm);
 
   return (
     <>
@@ -449,7 +455,7 @@ function ProfileDetail() {
                 </div>
               </div>
 
-              {/* Parameters first: what a guest decides on, before any calendar. */}
+              {/* Parameters first: a compact spec sheet, what a guest decides on. */}
               {params.length > 0 && (
                 <dl
                   aria-label={t("profile.details")}
@@ -477,9 +483,9 @@ function ProfileDetail() {
                 </ul>
               )}
 
-              {(profile.shortIntro || locale !== "ru") && (
+              {showIntro && (
                 <p className="mt-8 serif italic font-light text-[1.5rem] md:text-[1.75rem] leading-[1.3] text-ink text-balance animate-fade-up delay-1">
-                  {profileIntro(profile, locale)}
+                  {introText}
                 </p>
               )}
 
@@ -497,7 +503,8 @@ function ProfileDetail() {
               {/* CTA hierarchy: rates in chat (primary, when a manager channel is
                   set) → request form → concierge */}
               <div className="profile-actions mt-8 animate-fade-up delay-2">
-                {canAskPrice && (
+                {/* In Telegram the native MainButton already asks for rates. */}
+                {canAskPrice && !tgClient && (
                   <button
                     type="button"
                     onClick={() => void askPrice()}
@@ -564,7 +571,7 @@ function ProfileDetail() {
                 </ul>
               </div>
 
-              {profile.bio && (
+              {showBio && (
                 <Reveal className="mt-10">
                   <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
                     <span className="text-ink">{num()}</span>
@@ -759,3 +766,5 @@ function ProfileSkeleton() {
     </section>
   );
 }
+
+const flatText = (v: string) => v.replace(/\s+/g, " ").trim().toLowerCase();

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { z } from "zod";
-import { adminIds } from "./telegram-auth";
+import { adminIdsWith } from "./telegram-auth";
 import { escapeHtml } from "./html";
 import { requestReview } from "./reviews";
 import { retryInBackground, SendError } from "./send-retry";
@@ -21,6 +21,8 @@ import { linkNewLead, recordLeadStatusEvent, wantsStatusUpdates, type TgProfile 
 import { memberBadge } from "./club";
 import { recordLeadStatus } from "./analytics";
 import { formatDay, isDayKey } from "@/lib/calendar";
+import { cityName } from "@/lib/cities";
+import { webAppUrl } from "./webapp-url";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -236,7 +238,7 @@ export async function notifyAdminsQueued(
   text: string,
   replyMarkup?: unknown,
 ): Promise<{ sent: number; queued: number }> {
-  const ids = adminIds();
+  const ids = adminIdsWith("leads");
   if (!process.env.BOT_TOKEN?.trim() || ids.length === 0) return { sent: 0, queued: 0 };
   const results = await Promise.allSettled(
     ids.map((chatId) => sendMessage(chatId, text, replyMarkup)),
@@ -300,6 +302,31 @@ export function clientText(kind: keyof typeof CLIENT_TEXT, locale?: string | nul
 }
 
 /**
+ * A request status update for the guest: the status text, which request it is
+ * about (a guest may have several) and a button to all their requests.
+ */
+export function leadStatusMessage(
+  kind: keyof typeof CLIENT_TEXT,
+  lead: { profile_name?: string | null; city?: string | null; locale?: string | null },
+  appUrl = "",
+): { text: string; replyMarkup?: InlineKeyboardMarkup } {
+  const locale = guestLocale(lead.locale);
+  const about = [lead.profile_name?.trim(), lead.city?.trim() && cityName(lead.city.trim(), locale)]
+    .filter(Boolean)
+    .join(" · ");
+  const label = { ru: "Запрос", en: "Request", ar: "الطلب" }[locale];
+  const text = about
+    ? `${clientText(kind, locale)}\n\n<i>${label}: ${escapeHtml(about)}</i>`
+    : clientText(kind, locale);
+  if (!appUrl) return { text };
+  const button = { ru: "✦ Мои заявки", en: "✦ My requests", ar: "✦ طلباتي" }[locale];
+  return {
+    text,
+    replyMarkup: { inline_keyboard: [[{ text: button, web_app: { url: `${appUrl}/me` } }]] },
+  };
+}
+
+/**
  * Message the guest in the bot chat. Best effort: a guest who never started the
  * bot cannot be messaged, and that must never fail the request itself.
  */
@@ -354,7 +381,8 @@ export async function changeLeadStatus(
   ) {
     const kind =
       status === "in_progress" ? "in_progress" : status === "closed" ? "closed" : "received";
-    await notifyClient(Number(before.tg_user_id), clientText(kind, before.locale));
+    const msg = leadStatusMessage(kind, before, webAppUrl());
+    await notifyClient(Number(before.tg_user_id), msg.text, msg.replyMarkup);
   }
   // A closed request: invite the guest to leave a (moderated) review, once.
   if (before && before.status !== "closed" && status === "closed") {

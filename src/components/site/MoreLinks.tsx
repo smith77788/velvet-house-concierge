@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { BrandLockup } from "./BrandMark";
 import { useI18n } from "@/lib/i18n";
 import { CITIES, cityName } from "@/lib/cities";
-import { haptic, isTelegram } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
 import { seenAsAdmin } from "@/lib/admin-hint";
 import { VERIFY_TEXT } from "@/lib/verify-text";
 
@@ -17,11 +17,11 @@ import { VERIFY_TEXT } from "@/lib/verify-text";
  */
 export function MoreLinks() {
   const { t, locale, brand } = useI18n();
-  // The admin shortcut only for a Telegram user the server has confirmed as an
-  // admin on this device (client-only to avoid a hydration mismatch). Everyone
-  // else never sees it; /admin stays reachable by URL and from the bot.
+  // The admin shortcut only for a user the server has confirmed as an admin on
+  // this device, in "My profile" or /admin (client-only to avoid a hydration
+  // mismatch). Everyone else never sees it.
   const [adminClient, setAdminClient] = useState(false);
-  useEffect(() => setAdminClient(isTelegram() && seenAsAdmin()), []);
+  useEffect(() => setAdminClient(seenAsAdmin()), []);
 
   const explore = [
     { to: "/profiles", label: t("nav.catalog") },

@@ -1,5 +1,5 @@
 import { dbAvailable, ensureSchema, getSettings, sql, type DBLead } from "./db";
-import { adminIds } from "./telegram-auth";
+import { adminIdsWith } from "./telegram-auth";
 
 // Client base (CRM). One card per person, keyed by their Telegram profile when
 // we have it, otherwise by the phone / e-mail / @username they left in a
@@ -2029,7 +2029,7 @@ export const DEFAULT_TEMPLATES = [
  * With one admin everyone goes to them; without ADMIN_IDS nobody is assigned.
  */
 async function autoAssign(clientId: string): Promise<void> {
-  const ids = adminIds();
+  const ids = adminIdsWith("leads");
   if (!ids.length) return;
   const s = sql();
   const counts = await s<{ manager_id: number; n: number }[]>`

@@ -444,6 +444,20 @@
 .app-notification-button {
   position: relative;
 }
+.app-chat-badge {
+  position: absolute;
+  top: -0.2rem;
+  inset-inline-end: -0.2rem;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.3rem;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--gold, #c8a96a);
+  color: #0b0a09;
+  font: 600 0.625rem/1 var(--font-sans);
+}
 
 .app-page {
   width: min(100%, 35rem);
@@ -1686,6 +1700,9 @@
   overflow: hidden;
   background-color: var(--paper-2);
   isolation: isolate;
+  /* Corner radius is opt-in per frame (--frame-r) so full-bleed images stay
+     square; the inset hairline follows the same curve. */
+  border-radius: var(--frame-r, 0px);
 }
 /* Film grain overlay for tonal placeholders. */
 @utility grain {
@@ -1734,6 +1751,7 @@
     position: absolute;
     inset: var(--frame-inset, 0.625rem);
     border: 1px solid var(--gold-line);
+    border-radius: max(0px, calc(var(--frame-r, 0px) - var(--frame-inset, 0.625rem) * 0.6));
     pointer-events: none;
     z-index: 2;
     transition:
@@ -1757,8 +1775,9 @@
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  padding: 0.3125rem 0.625rem;
+  padding: 0.3125rem 0.7rem;
   border: 1px solid var(--gold-line);
+  border-radius: 999px;
   background: color-mix(in oklab, var(--paper) 72%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -2093,10 +2112,10 @@ html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]):active {
     filter: none;
   }
 }
-/* Phones: the shield takes the bell's place; the bell only repeated the
-   tab bar's "Request" tab (both open /contact). */
+/* Phones: the shield takes the search button's place; it only repeated the
+   tab bar's "Catalog" tab (both open /profiles). The chats button stays. */
 @media (max-width: 420px) {
-  .app-notification-button {
+  .app-search-button {
     display: none;
   }
 }

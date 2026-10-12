@@ -32,7 +32,10 @@ import {
   ShieldCheck,
   MessageCircle,
   MapPin,
+  UserCog,
 } from "lucide-react";
+import { TeamPanel } from "@/components/admin/TeamPanel";
+import type { StaffPerm } from "@/lib/staff-perms";
 import {
   checkAdmin,
   adminListProfiles,
@@ -93,7 +96,12 @@ import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 import { ChatsPanel } from "@/components/admin/ChatsPanel";
 import { CityForm, GeographyPanel, useAdminGeography } from "@/components/admin/GeographyPanel";
 import { Badge, CARD, Field, INPUT } from "@/components/admin/ui";
-import { adminGetContacts, adminSaveContacts } from "@/lib/model-chat.server";
+import {
+  adminChatInvite,
+  adminGetContacts,
+  adminSaveContacts,
+  type AdminContacts,
+} from "@/lib/model-chat.server";
 import {
   CONTACT_VISIBILITY,
   VISIBILITY_HINT,
@@ -113,6 +121,7 @@ type Tab =
   | "reviews"
   | "settings"
   | "texts"
+  | "team"
   | "geo";
 
 export const Route = createFileRoute("/admin")({
@@ -132,17 +141,9 @@ type AccessView = AdminAccess & { launch?: LaunchCtx };
  * telegram-web-app.js never produces a false "access denied".
  */
 async function resolveAccess(): Promise<AccessView> {
+  // Without initData (the website) the server checks the Telegram sign-in
+  // cookie set on "My profile".
   const data = await waitForInitData(3000);
-  if (!data) {
-    // Never sent to the server: nothing to verify. Explain locally.
-    return {
-      admin: false,
-      dbReady: false,
-      reason: "no_init_data",
-      adminsConfigured: true,
-      launch: launchContext(),
-    };
-  }
   const res = await checkAdmin({ data: { initData: data } });
   // Only a definite answer changes the footer shortcut.
   if (res.admin || res.reason === "not_admin") rememberAdmin(res.admin);
@@ -218,11 +219,12 @@ function AdminPage() {
     );
   }
 
-  // Managers (invited by the owner) work leads, clients and profiles only.
+  // Managers see only the sections the owner gave them permissions for.
   const owner = access.owner !== false;
+  const perms = new Set<StaffPerm>(access.perms ?? []);
 
-  const tabs = TABS.filter((t) => owner || !t.ownerOnly);
-  const current = tabs.some((t) => t.id === tab) ? tab : "clients";
+  const tabs = TABS.filter((t) => (t.ownerOnly ? owner : t.perm ? perms.has(t.perm) : true));
+  const current = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id;
   const go = (next: Tab) => {
     haptic.tap();
     setTab(next);
@@ -287,7 +289,12 @@ function AdminPage() {
           </div>
         )}
 
-        {current === "clients" ? (
+        {!current ? (
+          <p className={`${CARD} px-4 py-6 text-center text-ink-muted`}>
+            Владелец пока не выдал вам ни одного права. Попросите его включить нужные разделы в
+            «Команде».
+          </p>
+        ) : current === "clients" ? (
           <ClientsAdmin openId={openClient} />
         ) : current === "profiles" ? (
           <ProfilesAdmin initialProfileId={openProfile} />
@@ -307,6 +314,8 @@ function AdminPage() {
           <ReviewsAdmin />
         ) : current === "texts" ? (
           <TextsAdmin />
+        ) : current === "team" ? (
+          <TeamPanel initData={initData} />
         ) : (
           <SettingsAdmin />
         )}
@@ -320,22 +329,25 @@ type TabDef = {
   label: string;
   icon: typeof Users;
   group: "work" | "catalog" | "manage";
+  /** Permission a manager needs to see the tab. */
+  perm?: StaffPerm;
   ownerOnly?: boolean;
 };
 
 // Grouped by what the owner does: daily work, the catalogue, running the business.
 const TABS: TabDef[] = [
-  { id: "clients", label: "Клиенты", icon: Contact, group: "work" },
-  { id: "leads", label: "Заявки", icon: Inbox, group: "work" },
-  { id: "chats", label: "Чаты", icon: MessageCircle, group: "work" },
-  { id: "profiles", label: "Анкеты", icon: Users, group: "catalog" },
-  { id: "geo", label: "Города", icon: MapPin, group: "catalog" },
-  { id: "placement", label: "Размещение", icon: BadgeCheck, group: "catalog" },
-  { id: "trust", label: "Доверие", icon: ShieldCheck, group: "catalog" },
-  { id: "reviews", label: "Отзывы", icon: Star, group: "catalog" },
-  { id: "stats", label: "Отчёты", icon: BarChart3, group: "manage", ownerOnly: true },
-  { id: "settings", label: "Настройки", icon: Settings2, group: "manage", ownerOnly: true },
-  { id: "texts", label: "Тексты", icon: Type, group: "manage", ownerOnly: true },
+  { id: "clients", label: "Клиенты", icon: Contact, group: "work", perm: "leads" },
+  { id: "leads", label: "Заявки", icon: Inbox, group: "work", perm: "leads" },
+  { id: "chats", label: "Чаты", icon: MessageCircle, group: "work", perm: "leads" },
+  { id: "profiles", label: "Анкеты", icon: Users, group: "catalog", perm: "profiles" },
+  { id: "geo", label: "Города", icon: MapPin, group: "catalog", perm: "profiles" },
+  { id: "placement", label: "Размещение", icon: BadgeCheck, group: "catalog", perm: "placement" },
+  { id: "trust", label: "Доверие", icon: ShieldCheck, group: "catalog", perm: "moderation" },
+  { id: "reviews", label: "Отзывы", icon: Star, group: "catalog", perm: "moderation" },
+  { id: "stats", label: "Отчёты", icon: BarChart3, group: "manage", perm: "stats" },
+  { id: "settings", label: "Настройки", icon: Settings2, group: "manage", perm: "settings" },
+  { id: "texts", label: "Тексты", icon: Type, group: "manage", perm: "texts" },
+  { id: "team", label: "Команда", icon: UserCog, group: "manage", ownerOnly: true },
 ];
 
 const TAB_IDS = new Set<string>(TABS.map((t) => t.id));
@@ -416,6 +428,21 @@ function describeDenial(a: AccessView | undefined): { lines: React.ReactNode[]; 
           : a.launch === "browser"
             ? "Страница открыта в обычном браузере, а не внутри Telegram."
             : "Telegram не передал данные авторизации. Так бывает, если приложение открыто по ссылке или кнопкой клавиатуры под полем ввода.";
+      if (a.launch !== "telegram")
+        return {
+          code: "no_init_data",
+          lines: [
+            "Вы не вошли на сайте.",
+            <>
+              Откройте{" "}
+              <a href="/me" className="text-gold underline">
+                «Мой профиль»
+              </a>
+              , войдите через Telegram под аккаунтом администратора и нажмите «Админка». Или
+              откройте админку в боте: {openViaBot}
+            </>,
+          ],
+        };
       return {
         code: "no_init_data",
         lines: [where, <>Откройте админку через кнопку бота, а не по ссылке. {openViaBot}</>],
@@ -1329,7 +1356,6 @@ function ContactsManager({ profileId }: { profileId: string }) {
           initData: initData(),
           profileId,
           ...form,
-          chatEnabled: data?.chatOwner ? form.chatEnabled : undefined,
         },
       }),
     onSuccess: () => {
@@ -1397,22 +1423,15 @@ function ContactsManager({ profileId }: { profileId: string }) {
           </label>
         ))}
       </fieldset>
-      {data?.chatOwner ? (
-        <label className="flex items-center gap-2 text-[12px] text-ivory/80">
-          <input
-            type="checkbox"
-            checked={form.chatEnabled}
-            onChange={(e) => set({ chatEnabled: e.target.checked })}
-          />
-          Клиенты могут писать в анонимный чат (сообщения получает аккаунт{" "}
-          <code>{data.chatOwner}</code>)
-        </label>
-      ) : (
-        <p className="text-[11px] text-ivory/50 leading-relaxed">
-          Анонимный чат доступен для анкет, размещённых самой моделью или агентством через бот. По
-          этой анкете клиенты пишут консьержу.
-        </p>
-      )}
+      <label className="flex items-center gap-2 text-[12px] text-ivory/80">
+        <input
+          type="checkbox"
+          checked={form.chatEnabled}
+          onChange={(e) => set({ chatEnabled: e.target.checked })}
+        />
+        Кнопка «Написать модели» на анкете (анонимный чат)
+      </label>
+      {data && <ChatResponder profileId={profileId} data={data} />}
       {f && errors.length > 0 && (
         <ul className="text-[11px] text-red-400 list-disc ps-4">
           {errors.map((e) => (
@@ -1431,6 +1450,62 @@ function ContactsManager({ profileId }: { profileId: string }) {
       >
         {save.isPending ? "Сохранение…" : "Сохранить контакты"}
       </button>
+    </div>
+  );
+}
+
+/** Who answers the profile's chat, and the invite link that lets the model answer herself. */
+function ChatResponder({ profileId, data }: { profileId: string; data: AdminContacts }) {
+  const qc = useQueryClient();
+  const invite = useMutation({
+    mutationFn: (unlink: boolean) =>
+      adminChatInvite({ data: { initData: initData(), profileId, unlink } }),
+    onSuccess: (r) => {
+      if (r.inviteUrl) {
+        void navigator.clipboard?.writeText(r.inviteUrl).catch(() => {});
+        toast.success("Ссылка скопирована: отправьте её модели");
+      } else toast.success("Аккаунт отвязан");
+      qc.invalidateQueries({ queryKey: ["admin-contacts", profileId] });
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
+  });
+  const who = data.chatLinked
+    ? `аккаунт модели ${data.chatLinked}`
+    : data.chatOwner
+      ? `аккаунт, разместивший анкету (${data.chatOwner})`
+      : "агентство: сообщения приходят всем админам в бот, ответить может любой";
+  return (
+    <div className="text-[11px] text-ivory/60 leading-relaxed space-y-1.5">
+      <p>Сообщения клиентов получает {who}.</p>
+      {data.inviteUrl && (
+        <p className="break-all">
+          Ссылка для модели (одноразовая): <code>{data.inviteUrl}</code>
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={invite.isPending}
+          onClick={() => invite.mutate(false)}
+          className="px-3 py-1.5 rounded-full border border-line text-ivory text-[11px]"
+        >
+          {data.chatLinked ? "Новая ссылка для модели" : "Ссылка, чтобы модель отвечала сама"}
+        </button>
+        {data.chatLinked && (
+          <button
+            type="button"
+            disabled={invite.isPending}
+            onClick={() =>
+              void confirmAction("Отвязать аккаунт модели? Чат снова будет у агентства.").then(
+                (ok) => ok && invite.mutate(true),
+              )
+            }
+            className="px-3 py-1.5 rounded-full border border-red-400/50 text-red-300 text-[11px]"
+          >
+            Отвязать
+          </button>
+        )}
+      </div>
     </div>
   );
 }

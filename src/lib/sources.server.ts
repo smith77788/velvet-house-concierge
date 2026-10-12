@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireAdmin } from "@/server/telegram-auth";
+import { requirePerm } from "@/server/telegram-auth";
 import { sourceReport, type SourceRow } from "@/server/sources";
 
 /** Admin reports: where new people in the bot came from, for the dashboard period. */
@@ -14,6 +14,6 @@ export const adminSourceReport = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }): Promise<SourceRow[]> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "stats");
     return sourceReport(data.days);
   });

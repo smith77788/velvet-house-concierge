@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { dbAvailable } from "@/server/db";
-import { requireAdmin, verifyInitData, type TgUser } from "@/server/telegram-auth";
+import { verifyInitData, type TgUser, requirePerm } from "@/server/telegram-auth";
 import { readSession, SESSION_COOKIE } from "@/server/client-session";
 import {
   listMyTrustClaims,
@@ -59,7 +59,7 @@ export const trustRevokeConsent = createServerFn({ method: "POST" })
 export const adminTrustQueue = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "moderation");
     return { items: await listTrustQueue() };
   });
 
@@ -83,7 +83,7 @@ export const adminReviewTrust = createServerFn({ method: "POST" })
     auth.extend({ profileId, decision: reviewDecision, decisionCode }).parse(d),
   )
   .handler(async ({ data }) => {
-    const admin = requireAdmin(data.initData);
+    const admin = requirePerm(data.initData, "moderation");
     return await reviewTrustClaim(
       admin.id,
       data.profileId,
@@ -111,7 +111,7 @@ export const trustReport = createServerFn({ method: "POST" })
 export const adminTrustReports = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "moderation");
     return { reports: await listTrustReports() };
   });
 
@@ -122,7 +122,7 @@ export const adminResolveTrustReport = createServerFn({ method: "POST" })
     auth.extend({ reportId: z.string().uuid(), moderation, decisionCode }).parse(d),
   )
   .handler(async ({ data }) => {
-    const admin = requireAdmin(data.initData);
+    const admin = requirePerm(data.initData, "moderation");
     return await resolveTrustReport(
       admin.id,
       data.reportId,

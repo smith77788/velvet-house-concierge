@@ -1,7 +1,7 @@
 import { Api } from "grammy";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireAdmin, verifyInitData } from "@/server/telegram-auth";
+import { verifyInitData, requirePerm } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import {
   ALL_CITIES,
@@ -138,6 +138,6 @@ export const createGuestPass = createServerFn({ method: "POST" })
 export const adminGiftStats = createServerFn({ method: "POST" })
   .validator((d: unknown) => authInput.extend({ days: z.number().int().min(1).max(366) }).parse(d))
   .handler(async ({ data }): Promise<GiftStats> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "placement");
     return giftStats(data.days);
   });

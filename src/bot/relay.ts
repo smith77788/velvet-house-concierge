@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { InlineKeyboard, type Bot } from "grammy";
-import { adminIds } from "@/server/telegram-auth";
+import { adminIdsWith } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
 import {
@@ -147,7 +147,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         .setMessageReaction(ctx.chat.id, ctx.message.message_id, [{ type: "emoji", emoji: "👍" }])
         .catch(() => ctx.reply("✅ Отправлено клиенту."));
       // Other admins see that someone answered.
-      for (const id of adminIds()) {
+      for (const id of adminIdsWith("leads")) {
         if (id === from.id) continue;
         await ctx.api
           .sendMessage(
@@ -200,7 +200,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       "\n<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>";
     const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief?.direct_allowed_at);
 
-    for (const adminId of adminIds()) {
+    for (const adminId of adminIdsWith("leads")) {
       try {
         // A long text would push the card past Telegram's limit: then the
         // header goes first and the guest's message is copied as is.
@@ -385,7 +385,7 @@ export function startTaskReminders(bot: Bot, webAppUrl: string): void {
       // Out of working hours nobody is expected to answer within minutes.
       if (!isOffHours(settings.hours, settings.tzOffset)) {
         for (const c of await takeOverdueConversations(settings.slaMinutes)) {
-          const to = c.manager_id ? [Number(c.manager_id)] : adminIds();
+          const to = c.manager_id ? [Number(c.manager_id)] : adminIdsWith("leads");
           const name = c.display_name || (c.tg_username ? `@${c.tg_username}` : "клиент");
           const text =
             `🔴 <b>Клиент ждёт ответа</b> · ${esc(name)} · ${ago(c.waiting_since)}\n` +
@@ -406,7 +406,10 @@ export function startTaskReminders(bot: Bot, webAppUrl: string): void {
     }
     try {
       for (const t of await takeDueTasks()) {
-        const to = taskReminderRecipients(t.assignee_id ? Number(t.assignee_id) : null, adminIds());
+        const to = taskReminderRecipients(
+          t.assignee_id ? Number(t.assignee_id) : null,
+          adminIdsWith("leads"),
+        );
         const kb = webAppUrl
           ? new InlineKeyboard().webApp(
               "Карточка клиента",

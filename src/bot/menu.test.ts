@@ -10,6 +10,11 @@ const store = vi.hoisted(() => ({
   photosDeleted: [] as string[],
 }));
 
+vi.mock("@/server/intake-drafts", () => ({
+  saveIntakeDraft: async () => {},
+  loadIntakeDraft: async () => null,
+  deleteIntakeDraft: async () => {},
+}));
 vi.mock("@/server/db", () => ({
   dbAvailable: () => true,
   listProfiles: async () => store.profiles,
