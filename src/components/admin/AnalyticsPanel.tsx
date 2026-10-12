@@ -62,7 +62,7 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
               haptic.select();
               setDays(d);
             }}
-            className={`flex-1 py-2 text-[11px] uppercase tracking-[0.12em] border transition-colors ${
+            className={`flex-1 py-2 text-[0.75rem] font-medium border transition-colors ${
               days === d ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"
             }`}
           >
@@ -113,13 +113,11 @@ function Report({
     <>
       <div className="grid grid-cols-2 gap-2.5">
         {tiles.map((c) => (
-          <div key={c.label} className="bg-card gold-border p-3">
+          <div key={c.label} className="rounded-2xl border border-line bg-card p-3">
             <div className={`serif text-2xl tabular-nums ${c.accent ? "text-gold" : "text-ivory"}`}>
               {c.value}
             </div>
-            <div className="text-[10px] uppercase tracking-[0.16em] text-ivory/50 mt-1">
-              {c.label}
-            </div>
+            <div className="text-[0.75rem] font-medium text-ivory/50 mt-1">{c.label}</div>
           </div>
         ))}
       </div>
@@ -172,7 +170,7 @@ function Report({
         ) : (
           <table className="w-full text-[12.5px]">
             <thead>
-              <tr className="text-[10px] uppercase tracking-[0.14em] text-ivory/60">
+              <tr className="text-[0.75rem] font-medium text-ivory/60">
                 <th className="text-start font-normal pb-2">Анкета</th>
                 <th className="text-end font-normal pb-2">Просм.</th>
                 <th className="text-end font-normal pb-2">Цена</th>
@@ -370,8 +368,8 @@ function Report({
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="bg-card gold-border p-4">
-      <h3 className="text-[10.5px] uppercase tracking-[0.18em] text-ivory/55 mb-4">{title}</h3>
+    <section className="rounded-2xl border border-line bg-card p-4">
+      <h3 className="text-[0.75rem] font-medium text-ivory/55 mb-4">{title}</h3>
       {children}
     </section>
   );

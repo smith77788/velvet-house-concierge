@@ -20,7 +20,7 @@ describe.skipIf(!BASE)("unpaid order reminders (real DB)", () => {
     url.pathname = `/${name}`;
     process.env.DATABASE_URL = url.toString();
     ({ sql } = await import("./db"));
-    await sql()`DROP TABLE IF EXISTS club_manual_orders, club_access CASCADE`;
+    await sql()`DROP TABLE IF EXISTS club_manual_orders, club_access, club_checkout_intents CASCADE`;
     club = await import("./club");
     await club.ensureClubSchema();
   });
@@ -54,5 +54,23 @@ describe.skipIf(!BASE)("unpaid order reminders (real DB)", () => {
     const due = await club.takeUnpaidOrders();
     expect(due.map((o) => o.userId)).toEqual([1]);
     expect(await club.takeUnpaidOrders()).toEqual([]);
+  });
+
+  it("follows up once on an invoice left unpaid, not on one that was paid", async () => {
+    const intent = (user: number, ageHours: number) =>
+      sql()`
+        INSERT INTO club_checkout_intents (tg_user_id, plan, scope, created_at)
+        VALUES (${user}, 'year', 'all', ${new Date(Date.now() - ageHours * 3_600_000)})`;
+    await intent(11, 2); // abandoned
+    await intent(11, 3); // older intent of the same guest: one nudge only
+    await intent(12, 0.5); // too fresh
+    await intent(13, 2); // paid afterwards
+    await sql()`
+      INSERT INTO club_payments (tg_user_id, plan, days, stars, charge_id, scope)
+      VALUES (13, 'year', 365, 1, 'c13', 'all')`;
+    const due = await club.takeAbandonedCheckouts();
+    expect(due.map((c) => [c.userId, c.plan.id, c.scope])).toEqual([[11, "year", "all"]]);
+    await intent(11, 1.5);
+    expect(await club.takeAbandonedCheckouts()).toEqual([]);
   });
 });

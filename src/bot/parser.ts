@@ -149,13 +149,15 @@ const KEY_ALIASES: Record<string, string> = {
   تيليجرام: "_skip",
 };
 
-// Lowercase aliases → city slug. Checked as whole words.
-const CITY_ALIASES: [RegExp, string][] = [
-  ...CITIES.flatMap((c): [RegExp, string][] => [
+// Lowercase aliases → city slug. Checked as whole words. City names are read
+// on every call: the owner can add cities from the admin panel at runtime.
+const cityNameAliases = (): [RegExp, string][] =>
+  CITIES.flatMap((c): [RegExp, string][] => [
     [wordRe(c.ru), c.slug],
     [wordRe(c.en), c.slug],
-    [wordRe(c.ar), c.slug],
-  ]),
+    ...(c.ar ? ([[wordRe(c.ar), c.slug]] as [RegExp, string][]) : []),
+  ]);
+const CITY_SHORTHANDS: [RegExp, string][] = [
   [wordRe("мск"), "moscow"],
   [wordRe("mow"), "moscow"],
   [wordRe("svo"), "moscow"],
@@ -249,7 +251,7 @@ const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возм
 export function resolveCity(raw: string): string {
   const v = raw.trim();
   if (!v) return "";
-  for (const [re, slug] of CITY_ALIASES) if (re.test(v)) return slug;
+  for (const [re, slug] of [...cityNameAliases(), ...CITY_SHORTHANDS]) if (re.test(v)) return slug;
   return "";
 }
 

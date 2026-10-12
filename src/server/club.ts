@@ -354,6 +354,18 @@ export function ensureClubSchema(): Promise<void> {
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_file_id TEXT`;
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_kind TEXT`;
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_at TIMESTAMPTZ`;
+      // A guest opened a Stars invoice; used to follow up once when it went unpaid.
+      await s`
+        CREATE TABLE IF NOT EXISTS club_checkout_intents (
+          id BIGSERIAL PRIMARY KEY,
+          tg_user_id BIGINT NOT NULL,
+          plan TEXT NOT NULL,
+          scope TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          nudged_at TIMESTAMPTZ
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_checkout_intents_user ON club_checkout_intents(tg_user_id, created_at DESC)`;
       // One reminder to a guest who asked for details but sent no receipt.
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
@@ -592,6 +604,65 @@ export async function pendingOrderFor(userId: number): Promise<ClubManualOrder |
     WHERE tg_user_id = ${userId} AND status = 'pending' AND expires_at > now()
     ORDER BY created_at DESC LIMIT 1`;
   return row ? mapManualOrder(row) : null;
+}
+
+/** Remember that a guest opened a Stars invoice (best effort). */
+export async function noteCheckout(
+  userId: number,
+  plan: ClubPlan,
+  scope: AccessScope,
+): Promise<void> {
+  if (!dbAvailable()) return;
+  try {
+    await ensureClubSchema();
+    await sql()`
+      INSERT INTO club_checkout_intents (tg_user_id, plan, scope)
+      VALUES (${userId}, ${plan.id}, ${scope})`;
+  } catch (e) {
+    console.warn("[club] checkout intent not saved:", (e as Error).message);
+  }
+}
+
+export type AbandonedCheckout = { userId: number; plan: ClubPlan; scope: AccessScope };
+
+/**
+ * Guests who opened an invoice over an hour ago (but within two days) and paid
+ * nothing since: each returned once, at most once a week per guest. Anyone who
+ * has since paid, got access or placed a manual order is left alone.
+ */
+export async function takeAbandonedCheckouts(limit = 50): Promise<AbandonedCheckout[]> {
+  await ensureClubSchema();
+  const rows = await sql()<{ tg_user_id: string; plan: string; scope: string }[]>`
+    WITH latest AS (
+      SELECT DISTINCT ON (tg_user_id) id, tg_user_id, plan, scope, created_at
+      FROM club_checkout_intents
+      WHERE created_at < now() - interval '1 hour' AND created_at > now() - interval '2 days'
+      ORDER BY tg_user_id, created_at DESC
+    ), due AS (
+      SELECT l.* FROM latest l
+      WHERE NOT EXISTS (
+          SELECT 1 FROM club_checkout_intents n
+          WHERE n.tg_user_id = l.tg_user_id AND n.nudged_at > now() - interval '7 days')
+        AND NOT EXISTS (
+          SELECT 1 FROM club_payments p
+          WHERE p.tg_user_id = l.tg_user_id AND p.created_at > l.created_at - interval '1 hour')
+        AND NOT EXISTS (
+          SELECT 1 FROM club_access a
+          WHERE a.tg_user_id = l.tg_user_id AND a.updated_at > l.created_at - interval '1 hour')
+        AND NOT EXISTS (
+          SELECT 1 FROM club_manual_orders m
+          WHERE m.tg_user_id = l.tg_user_id AND m.created_at > l.created_at - interval '1 hour')
+      ORDER BY l.created_at LIMIT ${limit}
+    )
+    UPDATE club_checkout_intents c SET nudged_at = now()
+    FROM due WHERE c.id = due.id
+    RETURNING c.tg_user_id, c.plan, c.scope`;
+  return rows.flatMap((r) => {
+    const plan = getPlan(r.plan);
+    return plan && isValidScope(r.scope)
+      ? [{ userId: Number(r.tg_user_id), plan, scope: r.scope }]
+      : [];
+  });
 }
 
 /** Hours after which an unpaid order with no receipt gets its one reminder. */

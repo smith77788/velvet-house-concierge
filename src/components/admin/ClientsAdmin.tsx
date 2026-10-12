@@ -60,6 +60,7 @@ import { adminSetLeadStatus } from "@/lib/admin.server";
 import { confirmAction, getInitData, haptic } from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
 import { getCity } from "@/lib/cities";
+import { INPUT } from "./ui";
 import { errorText } from "@/lib/error-text";
 
 // Client base in the admin: one searchable list with quick filters, and a card
@@ -120,11 +121,11 @@ const SORTS: { value: NonNullable<CrmFilter["sort"]>; label: string }[] = [
   { value: "name", label: "По имени" },
 ];
 
-const FIELD =
-  "w-full px-3 py-2 bg-onyx gold-border text-ivory text-sm focus:outline-none focus:border-gold";
-const CHIP = "shrink-0 px-3 py-1.5 text-[11px] border transition-colors whitespace-nowrap";
+const FIELD = INPUT;
+const CHIP =
+  "shrink-0 px-3.5 h-9 inline-flex items-center rounded-full text-[0.8125rem] border transition-colors whitespace-nowrap";
 const BTN =
-  "inline-flex items-center justify-center gap-1.5 px-3 py-2 gold-border text-[11px] uppercase tracking-[0.12em] text-ivory/80 hover:text-gold disabled:opacity-40";
+  "inline-flex items-center justify-center gap-1.5 px-3.5 min-h-10 rounded-full border border-line-strong text-[0.8125rem] font-medium text-ink-2 hover:text-brand-2 hover:border-gold-line transition-colors disabled:opacity-40";
 
 function ago(v: string | null | undefined): string {
   if (!v) return "—";
@@ -244,14 +245,14 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
               haptic.tap();
               setQuick(c.key);
             }}
-            className="bg-card gold-border p-2.5 text-center"
+            className="rounded-2xl border border-line bg-card p-2.5 text-center"
           >
             <div
               className={`serif text-xl ${c.accent && (c.value ?? 0) > 0 ? "text-gold" : "text-ivory"}`}
             >
               {c.value ?? "—"}
             </div>
-            <div className="text-[9.5px] uppercase tracking-[0.14em] text-ivory/50 mt-0.5 leading-tight">
+            <div className="text-[0.75rem] font-medium text-ivory/50 mt-0.5 leading-tight">
               {c.label}
             </div>
           </button>
@@ -300,7 +301,7 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
       </div>
 
       {more && (
-        <div className="grid grid-cols-2 gap-2 p-3 bg-card gold-border">
+        <div className="grid grid-cols-2 gap-2 p-3 rounded-2xl border border-line bg-card">
           <select
             value={status}
             onChange={(e) => setStatus(e.target.value as Status | "")}
@@ -448,23 +449,21 @@ function ClientListItem({
         haptic.tap();
         onOpen();
       }}
-      className={`w-full text-left p-3 bg-card gold-border hover:border-gold/60 transition-colors ${selected ? "border-gold bg-gold/5" : ""}`}
+      className={`w-full text-left p-3 rounded-2xl border border-line bg-card hover:border-gold/60 transition-colors ${selected ? "border-gold bg-gold/5" : ""}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             {selecting && (
               <span
-                className={`shrink-0 w-4 h-4 border grid place-items-center ${selected ? "border-gold bg-gold text-onyx" : "border-gold/40"}`}
+                className={`shrink-0 w-4 h-4 border grid place-items-center ${selected ? "border-gold rounded-full bg-brand text-paper font-medium" : "border-gold/40"}`}
               >
                 {selected && <Check className="w-3 h-3" />}
               </span>
             )}
             <span className={`shrink-0 w-2 h-2 rounded-full ${temp.cls}`} title={temp.label} />
             <span className="serif text-[17px] text-ivory truncate">{clientName(c)}</span>
-            <span
-              className={`shrink-0 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] border ${st.cls}`}
-            >
+            <span className={`shrink-0 px-1.5 py-0.5 text-[0.75rem] font-medium border ${st.cls}`}>
               {st.label}
             </span>
           </div>
@@ -475,7 +474,7 @@ function ClientListItem({
           </div>
         </div>
         {c.unread > 0 && (
-          <span className="shrink-0 min-w-5 h-5 px-1.5 grid place-items-center rounded-full bg-gold text-onyx text-[11px] font-medium">
+          <span className="shrink-0 min-w-5 h-5 px-1.5 grid place-items-center rounded-full rounded-full bg-brand text-paper font-medium text-[11px] font-medium">
             {c.unread}
           </span>
         )}
@@ -511,7 +510,7 @@ function ClientListItem({
           </span>
         )}
         {c.tags.slice(0, 4).map((t) => (
-          <span key={t} className="px-1.5 border border-gold/20 text-ivory/70">
+          <span key={t} className="px-1.5 rounded-xl border border-line text-ivory/70">
             {t}
           </span>
         ))}
@@ -557,7 +556,7 @@ function BulkBar({
   });
   const none = ids.length === 0 || run.isPending;
   return (
-    <div className="p-3 bg-card gold-border space-y-2 sticky top-[calc(var(--topbar-h,3.5rem)+4px)] z-10">
+    <div className="p-3 rounded-2xl border border-line bg-card space-y-2 sticky top-[calc(var(--topbar-h,3.5rem)+4px)] z-10">
       <div className="flex items-center justify-between text-[12px] text-ivory/80">
         <span>
           Выбрано: <b>{ids.length}</b>
@@ -671,7 +670,7 @@ function ExportPanel({ filter, count }: { filter: CrmFilter; count: number }) {
     onError: onErr,
   });
   return (
-    <div className="p-3 bg-card gold-border space-y-2.5">
+    <div className="p-3 rounded-2xl border border-line bg-card space-y-2.5">
       <div className="text-[12px] text-ivory/70">
         Выгрузятся клиенты по текущему поиску и фильтрам: <b className="text-ivory">{count}</b>. Все
         поля карточки, заявки, оплаты и заметки. Каждая выгрузка записывается в журнал.
@@ -737,7 +736,7 @@ function ImportPanel() {
   };
 
   return (
-    <div className="p-3 bg-card gold-border space-y-2.5">
+    <div className="p-3 rounded-2xl border border-line bg-card space-y-2.5">
       <div className="text-[12px] text-ivory/70">
         Загрузите Excel (.xlsx) или CSV. Проще всего взять шапку из экспорта. Клиент находится по
         Telegram ID, ID карточки, @username, телефону или e-mail; заполненные ячейки обновляют
@@ -823,7 +822,7 @@ function AuditPanel({ retentionDays }: { retentionDays: number }) {
     onError: onErr,
   });
   return (
-    <div className="p-3 bg-card gold-border space-y-3">
+    <div className="p-3 rounded-2xl border border-line bg-card space-y-3">
       <CrmSettingsBlock />
       <div className="space-y-1.5 pt-3 border-t border-gold/10">
         <div className="text-[12px] text-ivory/80">Срок хранения неактивных клиентов</div>
@@ -931,7 +930,7 @@ function ClientCardView({ id, onClose }: { id: string; onClose: () => void }) {
           </div>
           <button
             onClick={onClose}
-            className="w-9 h-9 grid place-items-center gold-border text-ivory/70"
+            className="w-9 h-9 grid place-items-center rounded-xl border border-line-strong text-ivory/70"
             aria-label="Закрыть"
           >
             <X className="w-4 h-4" />
@@ -946,14 +945,14 @@ function ClientCardView({ id, onClose }: { id: string; onClose: () => void }) {
                 haptic.tap();
                 setTab(t.key);
               }}
-              className={`relative flex flex-col items-center gap-1 py-2 text-[9.5px] uppercase tracking-[0.08em] border ${
+              className={`relative flex flex-col items-center gap-1 py-2 text-[0.75rem] font-medium border ${
                 tab === t.key ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"
               }`}
             >
               <t.icon className="w-4 h-4" strokeWidth={1.5} />
               <span className="truncate max-w-full px-0.5">{t.label}</span>
               {!!t.badge && (
-                <span className="absolute -top-1.5 -right-1 min-w-4 h-4 px-1 grid place-items-center rounded-full bg-gold text-onyx text-[9px]">
+                <span className="absolute -top-1.5 -right-1 min-w-4 h-4 px-1 grid place-items-center rounded-full rounded-full bg-brand text-paper font-medium text-[9px]">
                   {t.badge}
                 </span>
               )}
@@ -1051,7 +1050,7 @@ function Overview({
   return (
     <div className="space-y-4">
       <div>
-        <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50 mb-1.5">Статус</div>
+        <div className="text-[0.75rem] font-medium text-ivory/50 mb-1.5">Статус</div>
         <div className="flex flex-wrap gap-1.5">
           {STATUSES.map((s) => (
             <button
@@ -1077,15 +1076,15 @@ function Overview({
           { label: "Сообщений", value: c.messages_total },
           { label: "Звёзд", value: c.stars_total },
         ].map((x) => (
-          <div key={x.label} className="bg-card gold-border p-2 text-center">
+          <div key={x.label} className="rounded-2xl border border-line bg-card p-2 text-center">
             <div className="serif text-lg text-ivory">{x.value}</div>
-            <div className="text-[9px] uppercase tracking-[0.14em] text-ivory/50">{x.label}</div>
+            <div className="text-[0.75rem] font-medium text-ivory/50">{x.label}</div>
           </div>
         ))}
       </div>
 
       {!edit ? (
-        <div className="bg-card gold-border p-3">
+        <div className="rounded-2xl border border-line bg-card p-3">
           <Row label="Как обращаться">{c.display_name || "—"}</Row>
           <Row label="Telegram">
             {c.tg_username ? (
@@ -1145,7 +1144,7 @@ function Overview({
           </Row>
         </div>
       ) : (
-        <div className="bg-card gold-border p-3 space-y-2">
+        <div className="rounded-2xl border border-line bg-card p-3 space-y-2">
           {(
             [
               ["display_name", "Как обращаться"],
@@ -1160,7 +1159,7 @@ function Overview({
             ] as const
           ).map(([k, label]) => (
             <label key={k} className="block">
-              <span className="text-[10px] uppercase tracking-[0.16em] text-ivory/50">{label}</span>
+              <span className="text-[0.75rem] font-medium text-ivory/50">{label}</span>
               <input
                 value={form[k]}
                 onChange={(e) => setForm({ ...form, [k]: e.target.value })}
@@ -1169,9 +1168,7 @@ function Overview({
             </label>
           ))}
           <label className="block">
-            <span className="text-[10px] uppercase tracking-[0.16em] text-ivory/50">
-              Пожелания клиента
-            </span>
+            <span className="text-[0.75rem] font-medium text-ivory/50">Пожелания клиента</span>
             <textarea
               value={form.about}
               onChange={(e) => setForm({ ...form, about: e.target.value })}
@@ -1288,17 +1285,15 @@ function Tasks({ card, onChanged }: { card: ClientCard; onChanged: () => void })
   });
   const quick = (hours: number) => setDue(localInput(new Date(Date.now() + hours * 3600_000)));
   return (
-    <div className="bg-card gold-border p-3 space-y-2">
-      <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50">
-        Задачи и напоминания
-      </div>
+    <div className="rounded-2xl border border-line bg-card p-3 space-y-2">
+      <div className="text-[0.75rem] font-medium text-ivory/50">Задачи и напоминания</div>
       {card.tasks.map((t) => {
         const overdue = !t.done_at && new Date(t.due_at) < new Date();
         return (
           <div key={t.id} className="flex items-start gap-2 text-[12.5px]">
             <button
               onClick={() => done.mutate({ taskId: t.id, done: !t.done_at })}
-              className={`mt-0.5 shrink-0 w-4 h-4 border grid place-items-center ${t.done_at ? "border-gold bg-gold text-onyx" : "border-gold/40"}`}
+              className={`mt-0.5 shrink-0 w-4 h-4 border grid place-items-center ${t.done_at ? "border-gold rounded-full bg-brand text-paper font-medium" : "border-gold/40"}`}
               aria-label={t.done_at ? "Вернуть задачу" : "Выполнено"}
             >
               {t.done_at && <Check className="w-3 h-3" />}
@@ -1378,10 +1373,8 @@ function Duplicates({ card, onChanged }: { card: ClientCard; onChanged: () => vo
     onError: onErr,
   });
   return (
-    <div className="bg-card gold-border p-3 space-y-2">
-      <div className="text-[10px] uppercase tracking-[0.2em] text-amber-300/80">
-        Похоже на дубли
-      </div>
+    <div className="rounded-2xl border border-line bg-card p-3 space-y-2">
+      <div className="text-[0.75rem] font-medium text-amber-300/80">Похоже на дубли</div>
       {card.duplicates.map((d) => (
         <div key={d.id} className="flex items-center justify-between gap-2 text-[12.5px]">
           <div className="min-w-0">
@@ -1509,7 +1502,9 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
           >
             <div
               className={`max-w-[85%] px-3 py-2 text-[13px] whitespace-pre-wrap break-words ${
-                m.direction === "out" ? "bg-gold/10 border border-gold/30" : "bg-card gold-border"
+                m.direction === "out"
+                  ? "bg-gold/10 rounded-xl border border-line"
+                  : "rounded-2xl border border-line bg-card"
               }`}
             >
               {m.media && <div className="text-[11px] text-ivory/50 mb-0.5">[{m.media}]</div>}
@@ -1579,7 +1574,7 @@ function Leads({ card, onChanged }: { card: ClientCard; onChanged: () => void })
       {card.leads.map((l) => (
         <div
           key={l.id}
-          className={`p-3 bg-card gold-border space-y-1.5 ${l.status === "closed" ? "opacity-60" : ""}`}
+          className={`p-3 rounded-2xl border border-line bg-card space-y-1.5 ${l.status === "closed" ? "opacity-60" : ""}`}
         >
           <div className="flex justify-between gap-2 text-[12px]">
             <span className="text-ivory">
@@ -1603,7 +1598,7 @@ function Leads({ card, onChanged }: { card: ClientCard; onChanged: () => void })
               <button
                 key={s.value}
                 onClick={() => set.mutate({ id: l.id, status: s.value })}
-                className={`flex-1 py-1.5 text-[10px] uppercase tracking-[0.12em] border ${
+                className={`flex-1 py-1.5 text-[0.75rem] font-medium border ${
                   l.status === s.value
                     ? "border-gold text-gold bg-gold/5"
                     : "border-gold/20 text-ivory/50"
@@ -1713,7 +1708,7 @@ function Notes({ card, onChanged }: { card: ClientCard; onChanged: () => void })
         <div className="text-center text-sm text-ivory/55 py-4">Заметок нет.</div>
       )}
       {card.notes.map((n) => (
-        <div key={n.id} className="p-3 bg-card gold-border">
+        <div key={n.id} className="p-3 rounded-2xl border border-line bg-card">
           <div className="text-[13px] text-ivory whitespace-pre-wrap break-words">{n.text}</div>
           <div className="flex justify-between items-center mt-1.5">
             <span className="text-[10.5px] text-ivory/60">
@@ -1805,11 +1800,9 @@ function Keeper({ card, onChanged }: { card: ClientCard; onChanged: () => void }
   const bday = c.birthday ? new Date(c.birthday).toISOString().slice(0, 10) : "";
 
   return (
-    <div className="bg-card gold-border p-3 space-y-3">
+    <div className="rounded-2xl border border-line bg-card p-3 space-y-3">
       <div>
-        <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50 mb-1.5">
-          Ответственный
-        </div>
+        <div className="text-[0.75rem] font-medium text-ivory/50 mb-1.5">Ответственный</div>
         <div className="flex flex-wrap gap-1.5">
           {admins.map((a) => (
             <button
@@ -1834,7 +1827,7 @@ function Keeper({ card, onChanged }: { card: ClientCard; onChanged: () => void }
       </div>
 
       <label className="block">
-        <span className="text-[10px] uppercase tracking-[0.2em] text-ivory/50">День рождения</span>
+        <span className="text-[0.75rem] font-medium text-ivory/50">День рождения</span>
         <input
           type="date"
           defaultValue={bday}
@@ -1847,9 +1840,7 @@ function Keeper({ card, onChanged }: { card: ClientCard; onChanged: () => void }
       </label>
 
       <div>
-        <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50 mb-1.5">
-          Важные даты
-        </div>
+        <div className="text-[0.75rem] font-medium text-ivory/50 mb-1.5">Важные даты</div>
         {extras.data?.dates.map((d) => (
           <div
             key={d.id}
@@ -1940,10 +1931,8 @@ function Pick({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
 
   return (
     <div className="space-y-4">
-      <div className="bg-card gold-border p-3">
-        <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50 mb-2">
-          Вкус клиента
-        </div>
+      <div className="rounded-2xl border border-line bg-card p-3">
+        <div className="text-[0.75rem] font-medium text-ivory/50 mb-2">Вкус клиента</div>
         {taste.signals === 0 ? (
           <div className="text-[12px] text-ivory/60">
             Пока мало данных: клиент ещё не смотрел и не сохранял анкеты в приложении. Ниже — лучшие
@@ -1990,9 +1979,7 @@ function Pick({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
 
       <div>
         <div className="flex items-baseline justify-between mb-1.5">
-          <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50">
-            Подходят и ещё не видел
-          </div>
+          <div className="text-[0.75rem] font-medium text-ivory/50">Подходят и ещё не видел</div>
           <div className="text-[10.5px] text-ivory/60">выбрано {chosen.length} из 10</div>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -2028,7 +2015,7 @@ function Pick({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
                   </div>
                 </div>
                 {on && (
-                  <span className="absolute top-1.5 right-1.5 w-6 h-6 grid place-items-center rounded-full bg-gold text-onyx">
+                  <span className="absolute top-1.5 right-1.5 w-6 h-6 grid place-items-center rounded-full rounded-full bg-brand text-paper font-medium">
                     <Check className="w-3.5 h-3.5" />
                   </span>
                 )}
@@ -2041,7 +2028,7 @@ function Pick({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
         )}
       </div>
 
-      <div className="bg-card gold-border p-3 space-y-2">
+      <div className="rounded-2xl border border-line bg-card p-3 space-y-2">
         <textarea
           value={note}
           onChange={(e) => setNote(e.target.value)}
@@ -2066,14 +2053,17 @@ function Pick({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
 
       {selections.length > 0 && (
         <div>
-          <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50 mb-1.5">
+          <div className="text-[0.75rem] font-medium text-ivory/50 mb-1.5">
             Отправленные подборки
           </div>
           <div className="space-y-2">
             {selections.map((sel) => {
               const opened = sel.items.filter((i) => i.opened).length;
               return (
-                <div key={sel.id} className="bg-card gold-border p-2.5 text-[12px]">
+                <div
+                  key={sel.id}
+                  className="rounded-2xl border border-line bg-card p-2.5 text-[12px]"
+                >
                   <div className="flex justify-between gap-2 text-ivory/50 text-[10.5px]">
                     <span>
                       {when(sel.created_at)} · {sel.author}

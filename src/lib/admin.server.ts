@@ -60,6 +60,8 @@ const ENTITY_ID = z.string().uuid();
 const PROFILE_LANGUAGES = z.array(z.string().max(64)).max(50);
 const PROFILE_INTERESTS = z.array(z.string().max(120)).max(50);
 const PROFILE_NAME = z.string().min(1).max(200);
+// The owner adds cities at runtime, so the bound is a constant, not CITIES.length.
+const MAX_PROFILE_CITIES = 200;
 const PROFILE_CITY = z
   .string()
   .max(64)
@@ -69,11 +71,11 @@ const PROFILE_LOCATIONS = z
     z.object({
       city_slug: PROFILE_CITY,
       is_primary: z.boolean(),
-      sort_order: z.number().int().min(0).max(CITIES.length),
+      sort_order: z.number().int().min(0).max(MAX_PROFILE_CITIES),
     }),
   )
   .min(1)
-  .max(CITIES.length)
+  .max(MAX_PROFILE_CITIES)
   .superRefine((locations, ctx) => {
     const cities = new Set(locations.map((location) => location.city_slug));
     if (cities.size !== locations.length)
