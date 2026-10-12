@@ -22,6 +22,7 @@ import { useActiveLocale, useTranslate } from "@/lib/i18n";
 import { loadLocale } from "@/lib/locales/load";
 import { I18nProvider } from "@/lib/i18n-provider";
 import { initTelegram, tg } from "@/lib/telegram";
+import { INTRO_SPLASH_SCRIPT } from "@/lib/intro-splash";
 import { trackActivity } from "@/lib/activity";
 import {
   BRAND,
@@ -283,6 +284,9 @@ function RootShell({ children }: { children: React.ReactNode }) {
         </noscript>
       </head>
       <body className="bg-paper text-ink">
+        {/* Launch intro (src/lib/intro-splash.ts): first in <body> so it paints
+            before the page content and runs before the bundle loads. */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: INTRO_SPLASH_SCRIPT }} />
         {children}
         <Scripts />
       </body>
