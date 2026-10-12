@@ -21,6 +21,9 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
   let sql: typeof import("@/server/db").sql;
   let upd = 1;
   let msgId = 1;
+  // When set, refundStarPayment fails the way Telegram does for a charge
+  // that was already refunded (e.g. through Telegram support).
+  let alreadyRefunded = false;
 
   const user = (id: number) => ({ id, is_bot: false, first_name: `u${id}`, username: `u${id}` });
   const chat = (id: number) => ({ id, type: "private" as const, first_name: `u${id}` });
@@ -149,6 +152,13 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     });
     bot.api.config.use(async (_prev, method, payload) => {
       calls.push({ method, payload: payload as Record<string, unknown> });
+      if (method === "refundStarPayment" && alreadyRefunded) {
+        return {
+          ok: false,
+          error_code: 400,
+          description: "Bad Request: CHARGE_ALREADY_REFUNDED",
+        } as never;
+      }
       const result = method.startsWith("send")
         ? { message_id: msgId++, date: 0, chat: { id: 0, type: "private" } }
         : true;
@@ -254,6 +264,24 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     expect(await club.getAccess(GUEST)).toEqual([]);
     // Refunded to nothing: no "your access ended, renew" message follows.
     expect((await club.takeDueReminders()).filter((r) => r.userId === GUEST)).toEqual([]);
+  });
+
+  it("/refund still takes the days back when Telegram says the charge was already refunded", async () => {
+    const guest = 5100;
+    await paid(guest, `club:month:moscow:${guest}:900`, 900, "ch-ar");
+    expect(await daysLeft(guest, "moscow")).toBeCloseTo(30, 1);
+    alreadyRefunded = true;
+    try {
+      await text(ADMIN, "/refund ch-ar");
+    } finally {
+      alreadyRefunded = false;
+    }
+    const [p] = await sql()<{ status: string }[]>`
+      SELECT status FROM club_payments WHERE charge_id = 'ch-ar'`;
+    expect(p.status).toBe("refunded");
+    expect(await daysLeft(guest, "moscow")).toBeLessThanOrEqual(0.01);
+    const replies = calls.filter((c) => c.method === "sendMessage" && c.payload.chat_id === ADMIN);
+    expect(String(replies.at(-1)?.payload.text)).toContain("Возвращено");
   });
 
   it("approves an access request once, even when two admins press the button", async () => {

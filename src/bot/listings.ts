@@ -68,6 +68,7 @@ import {
 } from "@/server/listing-actions";
 import { renderProfileCard } from "./intake";
 import { recordBotError } from "./status";
+import { isAlreadyRefunded } from "./club";
 import { downloadTelegramFile } from "@/server/telegram-file";
 import { BRAND } from "@/lib/site";
 
@@ -1024,8 +1025,14 @@ export function registerListings(bot: Bot, opts: Options): void {
       return next();
     }
     const text = ctx.message.text;
-    // Commands, payments and Mini App data are never form answers.
-    if (text?.startsWith("/") || ctx.message.successful_payment || ctx.message.web_app_data) {
+    // Commands, payments, refunds and Mini App data are never form answers
+    // (the refund notice must reach the refund handler in ./club).
+    if (
+      text?.startsWith("/") ||
+      ctx.message.successful_payment ||
+      ctx.message.refunded_payment ||
+      ctx.message.web_app_data
+    ) {
       return next();
     }
     const photo = photoOf(ctx);
@@ -1432,7 +1439,10 @@ export function registerListings(bot: Bot, opts: Options): void {
     try {
       await ctx.api.refundStarPayment(Number(pay.tg_user_id), chargeId!);
     } catch (e) {
-      return ctx.reply(`Telegram отклонил возврат: ${(e as Error).message}`);
+      // Already refunded in Telegram: still take the paid days back.
+      if (!isAlreadyRefunded(e)) {
+        return ctx.reply(`Telegram отклонил возврат: ${(e as Error).message}`);
+      }
     }
     await markListingRefunded(chargeId!);
     await ctx.reply(`↩︎ Возвращено ${pay.stars} ⭐, срок уменьшен на ${pay.days} дн.`);
