@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requestClientIp } from "@/server/client-ip";
-import { fixedWindowLimiter } from "@/server/rate-limit";
+import { fixedWindowLimiter } from "./rate-limit";
 import {
   getAnalytics,
   getPublicResponseTime,

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { adminIds } from "./telegram-auth";
 import { requestReview } from "./reviews";
 import { retryInBackground, SendError } from "./send-retry";
-import { fixedWindowLimiter } from "./rate-limit";
+import { fixedWindowLimiter } from "@/lib/rate-limit";
 import { reportError } from "./alerts";
 import { countFulfilled, loyaltyBadge, referralText } from "./loyalty";
 import {
