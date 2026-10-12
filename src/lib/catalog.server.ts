@@ -72,8 +72,10 @@ export const fetchCatalog = createServerFn({ method: "GET" }).handler(
       const trust = await listPublicTrust(profiles.map((p) => p.id));
       return profiles.map((p) => mapProfile(p, photos, uploadUrl, trust.get(p.id)));
     } catch (e) {
+      // A live site whose database hiccups must not start offering the demo
+      // profiles to real guests: show the honest empty state instead.
       console.error("fetchCatalog failed:", e);
-      return PLACEHOLDER_PROFILES;
+      return [];
     }
   },
 );
