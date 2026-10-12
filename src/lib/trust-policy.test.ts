@@ -6,6 +6,7 @@ import {
   effectiveTrustState,
   publicStatusForState,
   publicTrustLabel,
+  stateForReview,
 } from "./trust-policy";
 import * as trustApi from "./trust.server";
 
@@ -21,6 +22,10 @@ describe("trust policy", () => {
   it("keeps agency representation separate from the individual", () => {
     expect(publicTrustLabel("verified", "agency", "en")).toContain("Agency");
     expect(publicTrustLabel("verified", "agency", "en")).not.toContain("identity");
+    expect(publicTrustLabel("verified", "manager", "en")).toContain("manager");
+    expect(stateForReview("owner", "verified")).toBe("individual_model");
+    expect(stateForReview("agency", "verified")).toBe("verified_agency");
+    expect(stateForReview("manager", "verified")).toBe("agency_manager");
     expect(publicTrustLabel("pending", "owner", "ru")).toBe("Заявка на проверке");
     expect(publicTrustLabel("rejected", "owner", "en")).toBe("Not verified");
   });
