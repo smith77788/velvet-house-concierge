@@ -176,7 +176,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         },
         { title },
         { name: "description", content: desc },
-        { name: "theme-color", content: "#13070b" },
+        { name: "theme-color", content: "#090807" },
         { name: "format-detection", content: "telephone=no" },
         // Open Graph / social defaults — overridden per route by seo().
         { property: "og:type", content: "website" },
