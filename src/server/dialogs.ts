@@ -59,10 +59,26 @@ export async function storeIncoming(
 
 /** Store a message composed in the signed-in Mini App. A small server-side
  * limit keeps the concierge inbox useful even if a client retries rapidly. */
+export type StoreClientMessageResult =
+  | { ok: true; duplicate?: boolean }
+  | { ok: false; reason: "RATE_LIMIT" };
+
+const recentClientMessageKeys = new Map<string, number>();
+const CLIENT_MESSAGE_KEY_TTL_MS = 10 * 60 * 1000;
+
 export async function storeClientMessage(
   clientId: string,
   text: string,
-): Promise<{ ok: true } | { ok: false; reason: "RATE_LIMIT" }> {
+  idempotencyKey?: string,
+): Promise<StoreClientMessageResult> {
+  if (idempotencyKey) {
+    const now = Date.now();
+    for (const [key, expiresAt] of recentClientMessageKeys) {
+      if (expiresAt <= now) recentClientMessageKeys.delete(key);
+    }
+    const key = `${clientId}:${idempotencyKey}`;
+    if (recentClientMessageKeys.has(key)) return { ok: true, duplicate: true };
+  }
   await ensureCrmSchema();
   const s = sql();
   const [recent] = await s<{ count: number }[]>`
@@ -71,6 +87,11 @@ export async function storeClientMessage(
       AND created_at > now() - interval '1 minute'`;
   if ((recent?.count ?? 0) >= 5) return { ok: false, reason: "RATE_LIMIT" };
   await storeMessage({ clientId, direction: "in", text });
+  if (idempotencyKey)
+    recentClientMessageKeys.set(
+      `${clientId}:${idempotencyKey}`,
+      Date.now() + CLIENT_MESSAGE_KEY_TTL_MS,
+    );
   return { ok: true };
 }
 

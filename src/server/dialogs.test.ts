@@ -1,0 +1,32 @@
+import { describe, expect, it, vi } from "vitest";
+
+const query = vi.fn(async (strings: TemplateStringsArray) => {
+  const sqlText = strings.join(" ");
+  if (sqlText.includes("COUNT(*)")) return [{ count: 0 }];
+  return [{ id: "message-1" }];
+});
+
+vi.mock("./db", () => ({
+  dbAvailable: () => false,
+  sql: () => query,
+}));
+vi.mock("./crm", () => ({
+  addEvent: vi.fn(),
+  ensureCrmSchema: vi.fn(async () => {}),
+  upsertTelegramClient: vi.fn(),
+}));
+
+const { storeClientMessage } = await import("./dialogs");
+
+describe("storeClientMessage", () => {
+  it("accepts a retry key once and suppresses the duplicate", async () => {
+    const first = await storeClientMessage("client-1", "Hello", "retry-1");
+    const callsAfterFirst = query.mock.calls.length;
+    const second = await storeClientMessage("client-1", "Hello", "retry-1");
+
+    expect(first).toEqual({ ok: true });
+    expect(second).toEqual({ ok: true, duplicate: true });
+    expect(callsAfterFirst).toBeGreaterThan(0);
+    expect(query).toHaveBeenCalledTimes(callsAfterFirst);
+  });
+});

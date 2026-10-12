@@ -350,6 +350,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const { ids: localFav } = useFavorites();
   const c = data.client;
   const [message, setMessage] = useState("");
+  const messageRetryKey = useRef<string | null>(null);
   const favIds = [...new Set([...localFav, ...c.favorites])];
   const favProfiles = favIds.map((id) => profiles.find((p) => p.id === id)).filter(Boolean);
   const [form, setForm] = useState({
@@ -389,7 +390,11 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const sendMessage = useMutation({
     mutationFn: async (text: string) =>
       meSendMessage({
-        data: { initData: getInitData() || (await waitForInitData(5000)), text },
+        data: {
+          initData: getInitData() || (await waitForInitData(5000)),
+          text,
+          idempotencyKey: (messageRetryKey.current ??= crypto.randomUUID()),
+        },
       }),
     onSuccess: (result) => {
       if (!result.ok) {
@@ -397,6 +402,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         return;
       }
       setMessage("");
+      messageRetryKey.current = null;
       toast.success(T.messageSent);
       qc.invalidateQueries({ queryKey: ["me"] });
     },
