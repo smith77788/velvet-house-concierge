@@ -5,6 +5,7 @@ import {
   createRootRouteWithContext,
   useRouter,
   useNavigate,
+  useRouterState,
   HeadContent,
   Scripts,
   retainSearchParams,
@@ -36,7 +37,8 @@ import {
   type LocaleCode,
 } from "@/lib/site";
 import { catalogQuery } from "@/lib/useCatalog";
-import { CITIES, COUNTRIES } from "@/lib/cities";
+import { CITIES, COUNTRIES, applyGeography, type GeographyExtra } from "@/lib/cities";
+import { fetchGeography } from "@/lib/geography.server";
 import { SEO_COPY } from "@/lib/locales/seo";
 
 // Off the critical path: the motion engine and the toast UI load in their own
@@ -215,7 +217,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   },
   beforeLoad: loadUrlLocale,
   // Catalogue for every page's SSR; cached on the client by React Query.
-  loader: ({ context }) => context.queryClient.ensureQueryData(catalogQuery),
+  // Plus the countries and cities the owner added in the admin panel: merged
+  // into CITIES before any page renders (and again on hydration, below).
+  loader: async ({ context }) => {
+    const [catalog, geography] = await Promise.all([
+      context.queryClient.ensureQueryData(catalogQuery),
+      fetchGeography().catch(() => null),
+    ]);
+    if (geography) applyGeography(geography);
+    return { catalog, geography };
+  },
   shellComponent: RootShell,
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
@@ -232,6 +243,13 @@ const TELEGRAM_SDK = "https://telegram.org/js/telegram-web-app.js";
 const TELEGRAM_SDK_LOADER = `(function(){var s="${TELEGRAM_SDK}",t=/tgWebApp/.test(location.hash+location.search)||!!window.TelegramWebviewProxy||window.parent!==window;if(!t)try{t=!!sessionStorage.getItem("__telegram__initParams")}catch(e){}if(t){document.write('<script src="'+s+'"><\\/script>')}else{var e=document.createElement("script");e.src=s;e.async=true;document.head.appendChild(e)}})()`;
 
 function RootShell({ children }: { children: React.ReactNode }) {
+  // Hydration reuses the server's loader data without re-running the loader:
+  // apply the owner's cities before any child renders. Idempotent.
+  const geography = useRouterState({
+    select: (st) =>
+      (st.matches[0]?.loaderData as { geography?: GeographyExtra } | undefined)?.geography,
+  });
+  if (geography) applyGeography(geography);
   const meta = LOCALE_REGISTRY[useActiveLocale()];
   const verify = siteVerification();
   // CSP nonce of this response (src/lib/csp.ts): inline scripts run only with it.

@@ -105,7 +105,7 @@ export function PlacementPanel({ initData }: { initData: () => string }) {
         ) : (
           <div className="space-y-3">
             {data.reports.map((r) => (
-              <div key={r.profileId} className="border border-gold/20 p-4">
+              <div key={r.profileId} className="rounded-xl border border-line p-4">
                 <p className="text-ivory">
                   {r.name}, {r.age}{" "}
                   <span className="text-[12px] text-ivory/50">
@@ -206,7 +206,7 @@ function PendingCard({
     }
   };
   return (
-    <div className="border border-gold/30 p-4">
+    <div className="rounded-xl border border-line p-4">
       <p className="text-ivory text-lg">
         {l.name}, {l.age} · {cityRu(l.city)}
       </p>
@@ -221,7 +221,7 @@ function PendingCard({
               key={src}
               src={src}
               alt=""
-              className="h-40 w-auto object-cover border border-gold/20"
+              className="h-40 w-auto object-cover rounded-xl border border-line"
               loading="lazy"
             />
           ))}
@@ -295,7 +295,7 @@ function Stat({ label, value, accent }: { label: string; value: number; accent?:
   return (
     <div className={`border p-3 ${accent ? "border-gold" : "border-gold/20"}`}>
       <div className={`serif text-2xl ${accent ? "text-gold" : "text-ivory"}`}>{value}</div>
-      <div className="text-[10px] uppercase tracking-[0.04em] text-ivory/50 mt-1">{label}</div>
+      <div className="text-[0.75rem] font-medium text-ivory/50 mt-1">{label}</div>
     </div>
   );
 }

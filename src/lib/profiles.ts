@@ -28,6 +28,8 @@ export type ProfileRow = {
   details?: Array<{ label: string; value: string }>;
   /** Agency price guide ("from 30 000 ₽ for 2 hours"); absent = on request. */
   priceGuide?: PriceGuide | null;
+  /** Last change by the agency (ISO), for the "updated N days ago" line. */
+  updatedAt?: string | null;
   availability: Availability;
   travelAvailable: boolean;
   featured: boolean;

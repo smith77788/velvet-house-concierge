@@ -21,6 +21,8 @@ import { normalizeContact } from "@/lib/contact";
 import { submitInquiry } from "@/lib/inquiry.server";
 import { EASE } from "./Reveal";
 import { VerifyShield } from "./VerifyShield";
+import { priceGuideLabel, type PriceGuide } from "@/lib/price-guide";
+import { clearDraft, loadDraft, notesWithBudget, saveDraft } from "@/lib/inquiry-draft";
 import { profileBusyDays } from "@/lib/calendar.server";
 import { todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
@@ -31,6 +33,8 @@ type Props = {
   /** City of the profile being booked: the form starts with it selected. */
   citySlug?: string;
   initialDate?: string;
+  /** The booked profile's price guide, shown above the form. */
+  priceGuide?: PriceGuide | null;
 };
 
 const DURATIONS = ["2h", "3h", "evening", "dinner", "24h", "weekend", "travel"] as const;
@@ -59,6 +63,30 @@ const METHODS: { value: string; label?: string; key?: DictKey }[] = [
   { value: "email", label: "Email" },
 ];
 
+const FORM_COPY: Record<
+  string,
+  { guide: string; restored: string; budget: string; budgetPh: string }
+> = {
+  ru: {
+    guide: "Ориентир",
+    restored: "Мы сохранили то, что вы начали заполнять.",
+    budget: "Бюджет",
+    budgetPh: "Например, до 50 000 ₽ — так консьерж сразу предложит подходящее",
+  },
+  en: {
+    guide: "Guide price",
+    restored: "We kept what you had started to fill in.",
+    budget: "Budget",
+    budgetPh: "E.g. up to $700, so the concierge suggests the right match at once",
+  },
+  ar: {
+    guide: "سعر استرشادي",
+    restored: "احتفظنا بما بدأت في تعبئته.",
+    budget: "الميزانية",
+    budgetPh: "مثلاً حتى 2500 درهم، ليقترح الكونسيرج الأنسب فوراً",
+  },
+};
+
 /** After a request: what the concierge does next (with or without a chosen profile). */
 const NEXT_STEPS: Record<string, (withProfile: boolean) => string[]> = {
   ru: (p) => [
@@ -84,7 +112,7 @@ const NEXT_STEPS: Record<string, (withProfile: boolean) => string[]> = {
   ],
 };
 
-export function InquiryForm({ profileId, profileName, citySlug, initialDate }: Props) {
+export function InquiryForm({ profileId, profileName, citySlug, initialDate, priceGuide }: Props) {
   const { t, locale } = useI18n();
   const replyPromise = useReplyPromise();
   const [form, setForm] = useState({
@@ -97,6 +125,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
     method: "telegram",
     contact: "",
     notes: "",
+    budget: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
@@ -131,14 +160,42 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
     setPrefilled({ name: known.name || "", contact: known.contact || "" });
     // The booked profile's city wins; it can arrive after mount (closed catalogue).
     const profileCity = citySlug ? getCity(citySlug)?.slug : undefined;
+    const draft = loadDraft(profileId, todayKey());
+    if (draft) setRestored(true);
     setForm((f) => ({
       ...f,
+      ...(draft
+        ? {
+            date: f.date || draft.date,
+            duration: f.duration || draft.duration,
+            language: f.language || draft.language,
+            notes: f.notes || draft.notes,
+            budget: f.budget || draft.budget,
+          }
+        : {}),
       name: f.name || known.name || "",
       city: f.city || profileCity || known.city || "",
       contact: f.contact || known.contact || "",
       method: f.contact ? f.method : (known.method ?? f.method),
     }));
-  }, [citySlug]);
+  }, [citySlug, profileId]);
+  const [restored, setRestored] = useState(false);
+  // Keep what the guest typed if they leave before sending.
+  useEffect(() => {
+    if (sent) return;
+    const id = window.setTimeout(
+      () =>
+        saveDraft(profileId, {
+          date: form.date,
+          duration: form.duration,
+          language: form.language,
+          notes: form.notes,
+          budget: form.budget,
+        }),
+      400,
+    );
+    return () => window.clearTimeout(id);
+  }, [form.date, form.duration, form.language, form.notes, form.budget, profileId, sent]);
   // Ask before closing only once the guest has typed something themselves —
   // not merely because their Telegram name and @username were pre-filled.
   useClosingConfirmation(
@@ -182,7 +239,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
       language: form.language || undefined,
       method: form.method,
       contact,
-      notes: form.notes.trim() || undefined,
+      notes: notesWithBudget(form.notes, form.budget, locale) || undefined,
       locale,
     };
     payload.idempotencyKey = inquiryPayloadKey(payload);
@@ -199,6 +256,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
           method: payload.method,
           contact: payload.contact,
         });
+        clearDraft(profileId);
         setSent(true);
       } else {
         haptic.error();
@@ -209,6 +267,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
       // bot stores the lead and closes the Mini App); otherwise ask to retry.
       if (sendInquiry(payload)) {
         haptic.success();
+        clearDraft(profileId);
         setSent(true);
       } else {
         haptic.error();
@@ -282,6 +341,19 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
           <Clock3 aria-hidden="true" />
           {replyPromise}
         </span>
+        {priceGuide && (
+          <p className="mt-3 text-[13px] text-ink-2">
+            {(FORM_COPY[locale] ?? FORM_COPY.en).guide}:{" "}
+            <span className="text-ink tabular-nums [unicode-bidi:isolate]">
+              {priceGuideLabel(priceGuide, locale)}
+            </span>
+          </p>
+        )}
+        {restored && (
+          <p className="mt-2 text-[12px] text-ink-muted">
+            {(FORM_COPY[locale] ?? FORM_COPY.en).restored}
+          </p>
+        )}
       </div>
       <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
         <label>
@@ -431,6 +503,21 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate }: P
               aria-invalid={!!errors.contact}
               aria-describedby={describedBy}
               className={inp(errors.contact)}
+            />
+          )}
+        </Field>
+      </div>
+      <div className="sm:col-span-2">
+        <Field label={`${(FORM_COPY[locale] ?? FORM_COPY.en).budget} · ${t("common.optional")}`}>
+          {(id) => (
+            <input
+              id={id}
+              value={form.budget}
+              onChange={(e) => set("budget", e.target.value)}
+              maxLength={60}
+              autoComplete="off"
+              placeholder={(FORM_COPY[locale] ?? FORM_COPY.en).budgetPh}
+              className={inp()}
             />
           )}
         </Field>
