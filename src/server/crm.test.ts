@@ -7,6 +7,7 @@ import {
   normUsername,
   parseImportRows,
   isOverdue,
+  priorityForClient,
   slaDeadline,
   statusFromText,
 } from "./crm";
@@ -74,6 +75,15 @@ describe("crm helpers", () => {
     expect(slaDeadline(created, "high").toISOString()).toBe("2026-01-01T14:00:00.000Z");
     expect(isOverdue("2026-01-01T09:59:59.000Z", created)).toBe(true);
     expect(isOverdue("2026-01-01T10:00:00.000Z", created)).toBe(false);
+    expect(priorityForClient({ unread: 1 })).toBe("urgent");
+    expect(priorityForClient({ openLeads: 1 })).toBe("high");
+    expect(
+      priorityForClient({
+        lastSeenAt: "2026-01-02T10:00:00.000Z",
+        now: new Date("2026-01-02T12:00:00.000Z"),
+      }),
+    ).toBe("normal");
+    expect(priorityForClient({ lastSeenAt: "2025-12-01T10:00:00.000Z", now: created })).toBe("low");
   });
 
   it("maps headers and reports bad rows", () => {

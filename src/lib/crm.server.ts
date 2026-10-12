@@ -55,7 +55,11 @@ const filterSchema = z.object({
   activeDays: z.number().int().min(0).max(3650).optional(),
   silentDays: z.number().int().min(0).max(3650).optional(),
   createdDays: z.number().int().min(0).max(3650).optional(),
-  sort: z.enum(["activity", "tasks", "messages", "created", "leads", "paid", "name"]).optional(),
+  priority: z.enum(["urgent", "high", "normal", "low", ""]).optional(),
+  sla: z.enum(["overdue", "at_risk", "all", ""]).optional(),
+  sort: z
+    .enum(["activity", "priority", "tasks", "messages", "created", "leads", "paid", "name"])
+    .optional(),
   limit: z.number().int().min(1).max(200).optional(),
   offset: z.number().int().min(0).optional(),
 });

@@ -75,6 +75,9 @@ export type ClientRow = DBClient & {
   tasks_open: number;
   next_task_at: string | null;
   temperature: "hot" | "warm" | "cold";
+  priority: CrmPriority;
+  sla_due_at: string | null;
+  sla_overdue: boolean;
 };
 
 export type ClientEvent = {
@@ -135,6 +138,20 @@ export function slaDeadline(createdAt: Date | string, priority: CrmPriority = "n
 
 export function isOverdue(dueAt: Date | string, now = new Date()): boolean {
   return new Date(dueAt).getTime() < now.getTime();
+}
+
+export function priorityForClient(input: {
+  unread?: number;
+  openLeads?: number;
+  lastSeenAt?: Date | string;
+  now?: Date;
+}): CrmPriority {
+  if ((input.unread ?? 0) > 0) return "urgent";
+  if ((input.openLeads ?? 0) > 0) return "high";
+  const lastSeen = input.lastSeenAt ? new Date(input.lastSeenAt).getTime() : 0;
+  const now = (input.now ?? new Date()).getTime();
+  if (lastSeen > now - 3 * 24 * 60 * 60 * 1000) return "normal";
+  return "low";
 }
 
 export type DuplicateHint = {
@@ -683,7 +700,8 @@ export async function wantsStatusUpdates(tgUserId: number): Promise<boolean> {
 
 // ---------- admin: list / search ----------
 
-export type ClientSort = "activity" | "tasks" | "messages" | "created" | "leads" | "paid" | "name";
+export type ClientSort =
+  "activity" | "priority" | "tasks" | "messages" | "created" | "leads" | "paid" | "name";
 
 export type ClientFilter = {
   q?: string;
@@ -697,6 +715,8 @@ export type ClientFilter = {
   /** Tasks due today or overdue. */
   tasksDue?: boolean;
   temperature?: "hot" | "warm" | "cold" | "";
+  priority?: CrmPriority | "";
+  sla?: "overdue" | "at_risk" | "all" | "";
   /** Only clients with unread messages. */
   unread?: boolean;
   /** Active within the last N days. */
@@ -760,6 +780,35 @@ async function selectClients(
     conds.push(
       s`COALESCE(l.open, 0) = 0 AND COALESCE(mm.unread, 0) = 0 AND c.last_seen_at <= now() - interval '30 days'`,
     );
+  const prioritySql = s`CASE
+    WHEN COALESCE(mm.unread, 0) > 0 THEN 'urgent'
+    WHEN COALESCE(l.open, 0) > 0 THEN 'high'
+    WHEN c.last_seen_at > now() - interval '3 days' THEN 'normal'
+    ELSE 'low'
+  END`;
+  if (f.priority) conds.push(s`${prioritySql} = ${f.priority}`);
+  if (f.sla === "overdue")
+    conds.push(s`(
+    (COALESCE(l.open, 0) > 0 OR COALESCE(mm.unread, 0) > 0)
+    AND COALESCE(l.first_open_at, mm.last_at, c.last_seen_at)
+      + CASE ${prioritySql}
+          WHEN 'urgent' THEN interval '1 hour'
+          WHEN 'high' THEN interval '4 hours'
+          WHEN 'normal' THEN interval '24 hours'
+          ELSE interval '72 hours'
+        END < now()
+  )`);
+  if (f.sla === "at_risk")
+    conds.push(s`(
+    (COALESCE(l.open, 0) > 0 OR COALESCE(mm.unread, 0) > 0)
+    AND COALESCE(l.first_open_at, mm.last_at, c.last_seen_at)
+      + CASE ${prioritySql}
+          WHEN 'urgent' THEN interval '1 hour'
+          WHEN 'high' THEN interval '4 hours'
+          WHEN 'normal' THEN interval '24 hours'
+          ELSE interval '72 hours'
+        END BETWEEN now() AND now() + interval '1 hour'
+  )`);
   if (f.tag?.trim()) conds.push(s`${f.tag.trim()} = ANY(c.tags)`);
   if (f.source?.trim()) conds.push(s`c.source = ${f.source.trim()}`);
   if (f.leads === "open") conds.push(s`COALESCE(l.open, 0) > 0`);
@@ -777,19 +826,22 @@ async function selectClients(
   const where = conds.reduce((acc, c) => s`${acc} AND ${c}`);
 
   const order =
-    f.sort === "tasks"
-      ? s`tk.next_due ASC NULLS LAST, c.last_seen_at DESC`
-      : f.sort === "messages"
-        ? s`mm.last_at DESC NULLS LAST, c.last_seen_at DESC`
-        : f.sort === "created"
-          ? s`c.created_at DESC`
-          : f.sort === "leads"
-            ? s`COALESCE(l.total, 0) DESC, c.last_seen_at DESC`
-            : f.sort === "paid" && club
-              ? s`COALESCE(p.stars, 0) DESC, c.last_seen_at DESC`
-              : f.sort === "name"
-                ? s`lower(c.display_name) ASC`
-                : s`c.last_seen_at DESC`;
+    f.sort === "priority"
+      ? s`CASE ${prioritySql} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
+          COALESCE(l.first_open_at, mm.last_at, c.last_seen_at) ASC`
+      : f.sort === "tasks"
+        ? s`tk.next_due ASC NULLS LAST, c.last_seen_at DESC`
+        : f.sort === "messages"
+          ? s`mm.last_at DESC NULLS LAST, c.last_seen_at DESC`
+          : f.sort === "created"
+            ? s`c.created_at DESC`
+            : f.sort === "leads"
+              ? s`COALESCE(l.total, 0) DESC, c.last_seen_at DESC`
+              : f.sort === "paid" && club
+                ? s`COALESCE(p.stars, 0) DESC, c.last_seen_at DESC`
+                : f.sort === "name"
+                  ? s`lower(c.display_name) ASC`
+                  : s`c.last_seen_at DESC`;
 
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 20000);
   const offset = Math.max(f.offset ?? 0, 0);
@@ -813,11 +865,31 @@ async function selectClients(
         WHEN c.last_seen_at > now() - interval '30 days' THEN 'warm'
         ELSE 'cold'
       END AS temperature,
+      ${prioritySql} AS priority,
+      CASE WHEN (COALESCE(l.open, 0) > 0 OR COALESCE(mm.unread, 0) > 0)
+        THEN COALESCE(l.first_open_at, mm.last_at, c.last_seen_at)
+          + CASE ${prioritySql}
+              WHEN 'urgent' THEN interval '1 hour'
+              WHEN 'high' THEN interval '4 hours'
+              WHEN 'normal' THEN interval '24 hours'
+              ELSE interval '72 hours'
+            END
+        ELSE NULL::timestamptz END AS sla_due_at,
+      CASE WHEN (COALESCE(l.open, 0) > 0 OR COALESCE(mm.unread, 0) > 0)
+        THEN COALESCE(l.first_open_at, mm.last_at, c.last_seen_at)
+          + CASE ${prioritySql}
+              WHEN 'urgent' THEN interval '1 hour'
+              WHEN 'high' THEN interval '4 hours'
+              WHEN 'normal' THEN interval '24 hours'
+              ELSE interval '72 hours'
+            END < now()
+        ELSE false END AS sla_overdue,
       COUNT(*) OVER()::int AS total_count
     FROM clients c
     LEFT JOIN LATERAL (
       SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status <> 'closed') AS open,
-             MAX(created_at) AS last_at
+             MAX(created_at) AS last_at,
+             MIN(created_at) FILTER (WHERE status <> 'closed') AS first_open_at
       FROM leads WHERE client_id = c.id
     ) l ON true
     LEFT JOIN LATERAL (
@@ -1016,7 +1088,9 @@ export async function updateClient(
 export async function addNote(clientId: string, text: string, author: string): Promise<void> {
   await ensureCrmSchema();
   await sql().begin(async (tx) => {
-    const [client] = await tx<{ id: string }[]>`SELECT id FROM clients WHERE id = ${clientId} FOR UPDATE`;
+    const [client] = await tx<
+      { id: string }[]
+    >`SELECT id FROM clients WHERE id = ${clientId} FOR UPDATE`;
     if (!client) throw new Error("Клиент не найден");
     const note = text.slice(0, 5000);
     await tx`INSERT INTO client_notes ${tx({ client_id: clientId, text: note, author })}`;
@@ -1652,7 +1726,9 @@ export async function addTask(
 ): Promise<string | null> {
   await ensureCrmSchema();
   return await sql().begin(async (tx) => {
-    const [client] = await tx<{ id: string }[]>`SELECT id FROM clients WHERE id = ${clientId} FOR UPDATE`;
+    const [client] = await tx<
+      { id: string }[]
+    >`SELECT id FROM clients WHERE id = ${clientId} FOR UPDATE`;
     if (!client) throw new Error("Клиент не найден");
     const [task] = await tx<{ id: string }[]>`
       INSERT INTO client_tasks ${tx({
