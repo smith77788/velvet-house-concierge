@@ -445,7 +445,11 @@ function ProfilesPage() {
         )}
 
         {(canSaveSearch || savedSearches.length > 0) && (
-          <div className="mb-8 flex flex-wrap items-center gap-2" aria-label="Saved searches">
+          <div
+            className="mb-8 flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label={t("catalog.savedSearches")}
+          >
             {savedSearches.map((saved) => (
               <span
                 key={saved.id}
@@ -460,7 +464,7 @@ function ProfilesPage() {
                 </button>
                 <button
                   type="button"
-                  aria-label={locale === "ru" ? "Удалить сохранённый поиск" : "Remove saved search"}
+                  aria-label={`${t("catalog.removeSavedSearch")}: ${saved.label}`}
                   onClick={() => removeSearch(saved.id)}
                   className="ms-1 text-ink-muted hover:text-ink"
                 >

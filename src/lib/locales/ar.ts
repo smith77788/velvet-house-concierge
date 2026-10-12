@@ -100,6 +100,8 @@ export const ar: Partial<Record<DictKey, string>> = {
   "catalog.title": "كتالوج الملفات",
   "catalog.lede": "ملفات المرافقة الحالية. استخدم البحث والفلاتر لتجد ما يناسب مدينتك ومناسبتك.",
   "catalog.search": "ابحث بالاسم…",
+  "catalog.savedSearches": "عمليات البحث المحفوظة",
+  "catalog.removeSavedSearch": "حذف البحث المحفوظ",
   "catalog.filter.city": "كل المدن",
   "catalog.filter.lang": "أي لغة",
   "catalog.filter.avail": "أي حالة",
