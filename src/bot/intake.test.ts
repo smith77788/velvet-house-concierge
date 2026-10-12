@@ -68,6 +68,8 @@ describe("profile intake", () => {
     expect(p.caption).toContain("<b>Алина</b>, 23");
     expect(p.caption).toContain("Фото: 2");
     expect(p.caption).toContain("пропущены: 1");
+    expect(p.caption).toContain("Распознано:");
+    expect(p.caption).toContain("контакты/ссылки");
     expect(p.caption).toContain("город не распознан");
     expect(p.caption).not.toContain("@m");
     const draftId = p.reply_markup.inline_keyboard[0][0].callback_data.split(":")[1];

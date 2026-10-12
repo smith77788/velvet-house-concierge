@@ -48,15 +48,24 @@ type Draft = {
   check: Normalized;
   media: MediaItem[];
   skippedMedia: number;
+  audit: IntakeAudit;
   source: { chatId: number; messageId: number; title: string } | null;
   existing: { id: string; name: string } | null;
   /** Goes to the closed (paid) catalogue, never the public one. */
   private: boolean;
   preview: { messageId: number; withPhoto: boolean } | null;
   busy: boolean;
+  /** Set immediately after INSERT so a retry updates instead of duplicating. */
+  persistedId?: string;
   /** Opened from the admin menu to edit a catalogue profile (not a forward). */
   fromCatalog: boolean;
   createdAt: number;
+};
+
+type IntakeAudit = {
+  recognized: string[];
+  missing: string[];
+  sanitized: string[];
 };
 
 export type IntakeOptions = {
@@ -98,6 +107,35 @@ const FIELD_HINT: Partial<Record<EditableField, string>> = {
   city: CITIES.map((c) => c.ru).join(", "),
 };
 
+const FIELD_NAMES: Array<[keyof ProfileFields, string]> = [
+  ["name", "имя"],
+  ["age", "возраст"],
+  ["citySlug", "город"],
+  ["heightCm", "рост"],
+  ["languages", "языки"],
+  ["interests", "интересы"],
+  ["shortIntro", "кратко"],
+  ["bio", "описание"],
+];
+
+function auditInput(text: string, fields: ProfileFields, check: Normalized): IntakeAudit {
+  const recognized = FIELD_NAMES.filter(([key]) => {
+    const value = fields[key];
+    return Array.isArray(value) ? value.length > 0 : value !== "" && value !== null && value !== 0;
+  }).map(([, label]) => label);
+  const missing = check.errors
+    .filter((error) => /нет имени|нет возраста|город не распознан/.test(error))
+    .map((error) => error.replace(/ —.*$/, ""));
+  const sanitized = new Set<string>();
+  if (/(?:https?:\/\/|t\.me\/|@[\w\d_]{3,}|\b(?:связь|контакт|whatsapp|telegram)\b)/iu.test(text))
+    sanitized.add("контакты/ссылки");
+  if (/(?:₽|руб\.?|\$|usd|aed|€|eur|дирх|\b(?:цена|прайс|стоимость|час|ночь)\b)/iu.test(text))
+    sanitized.add("цены");
+  if (/(?:\b(?:вес|грудь|размер|параметры|bust|weight)\b|\d{2,3}\s*[/x×]\s*\d{2,3})/iu.test(text))
+    sanitized.add("телесные параметры");
+  return { recognized, missing, sanitized: [...sanitized] };
+}
+
 // ---------- rendering ----------
 
 /** The canonical profile card, identical for every profile. */
@@ -135,7 +173,12 @@ function previewText(d: Draft, limit: number): string {
   ];
   if (d.skippedMedia) media.push(`видео и файлы пропущены: ${d.skippedMedia}`);
   if (d.private) media.push("🔒 закрытый каталог");
-  const foot = ["", `<i>${media.join(" · ")}</i>`];
+  const audit = [
+    d.audit.recognized.length ? `✅ Распознано: ${d.audit.recognized.join(", ")}` : null,
+    d.audit.missing.length ? `⛔ Не хватает: ${d.audit.missing.join(", ")}` : null,
+    d.audit.sanitized.length ? `🧹 Не попадёт в каталог: ${d.audit.sanitized.join(", ")}` : null,
+  ].filter((line): line is string => !!line);
+  const foot = ["", `<i>${media.join(" · ")}</i>`, ...audit];
   if (d.check.profile.citySlug === "" && d.cityRaw) foot.push(`Город в посте: «${esc(d.cityRaw)}»`);
   if (errors.length) foot.push(`⛔ Исправьте: ${esc(errors.join("; "))}`);
   if (warnings.length) foot.push(`⚠️ ${esc(warnings.join("; "))}`);
@@ -213,6 +256,9 @@ function recheck(d: Draft) {
   d.check = normalizeProfile({ ...d.fields, shortIntro: d.introManual ? d.fields.shortIntro : "" });
   // Keep stored fields canonical so repeated edits stay stable.
   d.fields = { ...d.check.profile, shortIntro: d.introManual ? d.check.profile.shortIntro : "" };
+  d.audit.missing = d.check.errors
+    .filter((error) => /нет имени|нет возраста|город не распознан/.test(error))
+    .map((error) => error.replace(/ —.*$/, ""));
 }
 
 async function sendPreview(ctx: Context, d: Draft): Promise<void> {
@@ -379,15 +425,17 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
   sweepDrafts();
   const parsed = parseProfileCaption(text);
   const { cityRaw, ...fields } = parsed;
+  const initialCheck = normalizeProfile(fields);
   const d: Draft = {
     id: crypto.randomBytes(4).toString("hex"),
     chatId,
     fields,
     introManual: !!fields.shortIntro.trim(),
     cityRaw,
-    check: normalizeProfile(fields),
+    check: initialCheck,
     media: media.slice(0, 10),
     skippedMedia,
+    audit: auditInput(text, fields, initialCheck),
     source,
     existing,
     private: closed,
@@ -472,9 +520,10 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     if (name) files.push(name);
   }
 
+  const wasExisting = !!d.existing || !!d.persistedId;
   let id: string;
-  if (d.existing) {
-    id = d.existing.id;
+  if (d.existing || d.persistedId) {
+    id = d.existing?.id ?? d.persistedId!;
     await updateProfile(id, row);
     if (files.length) {
       const old = await deletePhotosOf(id);
@@ -486,12 +535,13 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
       source_message_id: d.source?.messageId ?? null,
       source_chat_id: d.source?.chatId ?? null,
     });
+    d.persistedId = id;
   }
   for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);
   // Announce a newly published profile in the info channel (once, best effort).
   if (status === "published") void announceProfile(id);
 
-  const verb = d.existing
+  const verb = wasExisting
     ? "обновлена"
     : status === "published"
       ? "опубликована"
@@ -605,6 +655,11 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
     check: normalizeProfile(fields),
     media: [],
     skippedMedia: 0,
+    audit: {
+      recognized: ["имя", "возраст", "город", "языки", "описание"],
+      missing: [],
+      sanitized: [],
+    },
     source: null,
     existing: { id: p.id, name: p.name },
     private: p.private,
