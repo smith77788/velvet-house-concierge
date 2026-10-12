@@ -35,3 +35,11 @@ describe("release workflow server lifecycle", () => {
     });
   }
 });
+
+describe("release workflow dependency installation", () => {
+  it("keeps preview installs lockfile-reproducible", () => {
+    const source = readWorkflow(".github/workflows/preview.yml");
+    assert.match(source, /run: bun install --frozen-lockfile/);
+    assert.doesNotMatch(source, /bun install --frozen-lockfile \|\| bun install/);
+  });
+});
