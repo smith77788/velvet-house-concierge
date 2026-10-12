@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { groupSources, sourceLabel, sourceLink, sourceName } from "./sources";
+
+describe("sources", () => {
+  it("turns what the owner types into a safe link name", () => {
+    expect(sourceName("@Lux_Moscow ")).toBe("lux_moscow");
+    expect(sourceName("https://t.me/LuxMoscow")).toBe("luxmoscow");
+    expect(sourceName("канал")).toBeNull();
+    expect(sourceLink("tc_bot", "lux")).toBe("https://t.me/tc_bot?start=src_lux");
+    // Fits Telegram's 64-character start parameter.
+    expect(`src_${sourceName("x".repeat(100))}`.length).toBeLessThanOrEqual(64);
+  });
+
+  it("labels built-in links by kind and the owner's links by name", () => {
+    expect(sourceLabel(null)).toMatch(/без метки/);
+    expect(sourceLabel("src_Lux")).toBe("lux");
+    expect(sourceLabel("ref_abcdefgh")).toBe("приглашения гостей");
+    expect(sourceLabel("g_abcdefghjk")).toBe("подарки и пропуска");
+    expect(sourceLabel("premium_moscow")).toBe("ссылка на закрытый каталог");
+  });
+
+  it("merges rows with the same label, most people first", () => {
+    const rows = groupSources([
+      { start_param: "ref_aaaaaaaa", people: 1, requested: 1, paid: 0 },
+      { start_param: "src_lux", people: 5, requested: 2, paid: 1 },
+      { start_param: "ref_bbbbbbbb", people: 2, requested: 0, paid: 1 },
+    ]);
+    expect(rows).toEqual([
+      { label: "lux", own: true, people: 5, requested: 2, paid: 1 },
+      { label: "приглашения гостей", own: false, people: 3, requested: 1, paid: 1 },
+    ]);
+  });
+});

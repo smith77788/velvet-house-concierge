@@ -11,6 +11,7 @@ import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerWelcome, startWelcomeSeries } from "./welcome";
+import { registerSources } from "./sources";
 import { WELCOME_SETTING } from "@/server/welcome";
 import { PASSES_SETTING } from "@/server/gifts";
 import { launchChecklist, launchText } from "@/server/launch";
@@ -638,6 +639,7 @@ export function startBot(): void {
   registerClub(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   // Three useful messages over three days for people who haven't written yet.
   registerWelcome(bot, { webAppUrl: WEBAPP_URL, isAdmin });
+  registerSources(bot, { isAdmin });
   startWelcomeSeries(bot.api, WEBAPP_URL);
 
   // Without a database there is no dialog archive: plain text from non-admins
@@ -795,6 +797,8 @@ async function setCommandMenu(b: Bot): Promise<void> {
           { command: "premium", description: "Закрытый каталог: оплаты" },
           { command: "members", description: "Закрытый каталог: у кого доступ" },
           { command: "listings", description: "Размещение анкет: модерация и оплаты" },
+          { command: "sources", description: "Откуда пришли люди и ссылки для рекламы" },
+          { command: "launch", description: "Готовность к запуску" },
         ],
         { scope: { type: "chat", chat_id: id } },
       )

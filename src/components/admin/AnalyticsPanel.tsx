@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { adminAnalytics } from "@/lib/analytics.server";
 import { adminGiftStats } from "@/lib/gifts.server";
 import type { GiftStats } from "@/server/gifts";
+import { adminSourceReport } from "@/lib/sources.server";
+import type { SourceRow } from "@/server/sources";
 import { adminPlacementReport } from "@/lib/listings-admin.server";
 import type { PlacementReport } from "@/server/listings";
 import type { Analytics, DayRow } from "@/server/analytics";
@@ -37,6 +39,11 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
     queryFn: () => adminGiftStats({ data: { initData: initData(), days } }),
     staleTime: 60_000,
   });
+  const { data: sources } = useQuery({
+    queryKey: ["admin-source-report", days],
+    queryFn: () => adminSourceReport({ data: { initData: initData(), days } }),
+    staleTime: 60_000,
+  });
   const { data: placement } = useQuery({
     queryKey: ["admin-placement-report", days],
     queryFn: () => adminPlacementReport({ data: { initData: initData(), days } }),
@@ -69,7 +76,7 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
       ) : isLoading || !data ? (
         <p className="text-[13px] text-ivory/50">Загрузка…</p>
       ) : (
-        <Report a={data} gifts={gifts} placement={placement} />
+        <Report a={data} gifts={gifts} placement={placement} sources={sources} />
       )}
     </div>
   );
@@ -79,10 +86,12 @@ function Report({
   a,
   gifts,
   placement: pl,
+  sources,
 }: {
   a: Analytics;
   gifts?: GiftStats;
   placement?: PlacementReport;
+  sources?: SourceRow[];
 }) {
   const t = a.totals;
   const tiles = [
@@ -327,6 +336,28 @@ function Report({
             {a.sources.web} ({pct(a.sources.web, a.sources.tg + a.sources.web)})
           </dd>
         </dl>
+      </Section>
+
+      <Section title="Откуда пришли люди в бот">
+        {!sources?.length ? (
+          <Empty />
+        ) : (
+          <div className="space-y-2 text-[12.5px]">
+            {sources.slice(0, 15).map((r) => (
+              <div key={r.label} className="flex justify-between gap-3">
+                <span className={r.own ? "text-gold" : "text-ivory/60"}>{r.label}</span>
+                <span className="tabular-nums text-ivory text-end">
+                  {r.people} чел. · заявки {r.requested} ({pct(r.requested, r.people)}) · оплатили{" "}
+                  {r.paid}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Золотым отмечены ваши рекламные ссылки. Новую ссылку для канала или рекламы выдаёт бот
+          командой /sources new название. Платите повторно только тем, кто приводит заявки.
+        </p>
       </Section>
 
       <p className="text-[11px] text-ivory/60 leading-relaxed">
