@@ -21,6 +21,7 @@ import { haptic, tg } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { FavoriteButton } from "@/components/site/ProfileActions";
+import { LanguageSwitcher } from "@/components/site/LanguageSwitcher";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 import { useFavorites } from "@/lib/favorites";
@@ -357,6 +358,10 @@ function HomePage() {
           <span>{t("app.trust.telegram")}</span>
         </div>
       </section>
+
+      <div className="app-home-lang">
+        <LanguageSwitcher />
+      </div>
     </div>
   );
 }

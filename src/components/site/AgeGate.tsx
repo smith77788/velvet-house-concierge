@@ -102,10 +102,10 @@ export function AgeGate() {
                 className="flex-1 container-narrow flex flex-col justify-center py-10"
               >
                 <div className="max-w-md">
-                  <div className="numeral text-[5.5rem] md:text-[7rem] leading-none text-ink">
+                  <div className="numeral text-gold-metal text-[5.5rem] md:text-[7rem] leading-none">
                     {t("age.badge")}
                   </div>
-                  <div className="mt-8 h-px w-12 bg-ink" aria-hidden="true" />
+                  <div className="mt-8 h-px w-12 bg-brand" aria-hidden="true" />
                   <h2 id="age-title" className="mt-8 display-sm text-ink">
                     {t("age.title")}
                   </h2>

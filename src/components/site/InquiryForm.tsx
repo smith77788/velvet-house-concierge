@@ -178,7 +178,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
         className="py-14 md:py-20 border-y border-line text-center"
         role="status"
       >
-        <div className="w-14 h-14 mx-auto grid place-items-center rounded-full border border-ink/25 text-ink mb-7">
+        <div className="w-14 h-14 mx-auto grid place-items-center rounded-full border border-gold-line text-brand mb-7">
           <Check className="w-5 h-5" strokeWidth={1.25} aria-hidden="true" />
         </div>
         <h2 className="display-sm text-ink">{t("confirm.title")}</h2>
