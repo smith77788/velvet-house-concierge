@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requestClientIp } from "@/server/client-ip";
-import { fixedWindowLimiter } from "@/server/rate-limit";
+import { allowEvent } from "@/server/analytics-limit";
 import {
   getAnalytics,
   getPublicResponseTime,
@@ -18,13 +18,6 @@ export {
 } from "./analytics.schemas";
 
 // ---- public: anonymous product events (see src/server/analytics.ts) ----
-
-export const MAX_TRACKED_EVENT_KEYS = 10_000;
-export const allowEvent = fixedWindowLimiter({
-  windowMs: 10 * 60 * 1000,
-  max: 120,
-  maxKeys: MAX_TRACKED_EVENT_KEYS,
-});
 
 export const trackEvent = createServerFn({ method: "POST" })
   .validator((d: unknown) => eventInput.parse(d))
