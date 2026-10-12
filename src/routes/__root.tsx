@@ -225,6 +225,8 @@ const TELEGRAM_SDK_LOADER = `(function(){var s="${TELEGRAM_SDK}",t=/tgWebApp/.te
 function RootShell({ children }: { children: React.ReactNode }) {
   const meta = LOCALE_REGISTRY[useUrlLocale()];
   const verify = siteVerification();
+  // CSP nonce of this response (src/lib/csp.ts): inline scripts run only with it.
+  const nonce = useRouter().options.ssr?.nonce;
   return (
     <html lang={meta.htmlLang} dir={meta.dir} className="dark" suppressHydrationWarning>
       <head>
@@ -235,9 +237,10 @@ function RootShell({ children }: { children: React.ReactNode }) {
             Inside Telegram it loads blocking, as before, so pages can rely on
             window.Telegram at once. In a plain browser it loads async: a slow or
             blocked telegram.org must never hold the page on a blank screen. */}
-        <script dangerouslySetInnerHTML={{ __html: TELEGRAM_SDK_LOADER }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: TELEGRAM_SDK_LOADER }} />
         {/* The site address the server used for canonical links; the client reuses it. */}
         <script
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: `window.__SITE_URL__=${JSON.stringify(siteUrl()).replace(/</g, "\\u003c")};window.__SITE_VERIFY__=${JSON.stringify(verify).replace(/</g, "\\u003c")}`,
           }}

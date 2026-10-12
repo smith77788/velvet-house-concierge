@@ -54,7 +54,7 @@ import {
   type PartnerKind,
   type ReportReason,
 } from "@/server/listings";
-import { announceProfile } from "@/server/channel";
+import { announceProfile, retractOrAlert } from "@/server/channel";
 import {
   PRODUCT_LABEL,
   approveListing,
@@ -1190,6 +1190,7 @@ export function registerListings(bot: Bot, opts: Options): void {
     }
     if (action === "refuse") {
       // Without consent nothing of hers stays with us.
+      await retractOrAlert(id, "deleted");
       await deletePhotoFiles(await deleteProfile(id));
       await ctx.reply("Понятно. Анкета и фото удалены, никто их не увидит.");
       if (l.owner_tg_id) {
@@ -1258,6 +1259,7 @@ export function registerListings(bot: Bot, opts: Options): void {
         "Анкета снята с публикации. Вернуть её можно только через новую модерацию: /join",
       );
     } else {
+      await retractOrAlert(id, "deleted");
       await deletePhotoFiles(await deleteProfile(id));
       await ctx.reply("Анкета и все фото удалены.");
     }

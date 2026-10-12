@@ -33,7 +33,12 @@ import {
   type EditableLocale,
 } from "@/lib/site-content";
 import { recordBotError } from "./status";
-import { announceProfile, channelChatId, retractAnnouncement } from "@/server/channel";
+import {
+  announceProfile,
+  channelChatId,
+  retractAnnouncement,
+  retractOrAlert,
+} from "@/server/channel";
 import { isTopNow } from "@/lib/profile-top";
 import { LISTING_PRODUCTS, publishBlocker } from "@/server/listings";
 import { PRODUCT_LABEL } from "@/server/listing-actions";
@@ -691,8 +696,14 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
       }
       if ((m = action.match(new RegExp(`^pdy:(${UUID})$`)))) {
         if (!dbAvailable()) return ctx.answerCallbackQuery({ text: NO_DB, show_alert: true });
+        const retracted = await retractOrAlert(m[1], "deleted");
         await deletePhotoFiles(await deleteProfile(m[1]));
-        await ctx.answerCallbackQuery({ text: "🗑 Удалено" });
+        await ctx.answerCallbackQuery({
+          text: retracted
+            ? "🗑 Удалено"
+            : "🗑 Удалено. ⚠️ Пост в канале удалить не удалось — удалите его вручную (ссылка в сообщении).",
+          show_alert: !retracted,
+        });
         return show(ctx, await profileListScreen(0), true);
       }
       if (action === "ll" || action === "lla") {

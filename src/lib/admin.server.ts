@@ -33,13 +33,8 @@ import { deletePhotoFile, deletePhotoFiles, savePhotoDetailed } from "@/server/u
 import { downloadRemotePhoto } from "@/server/remote-photo";
 import { changeLeadStatus } from "@/server/inquiry";
 import { publishBlocker } from "@/server/listings";
-import { announceProfile, retractAnnouncement } from "@/server/channel";
-import {
-  deleteReview,
-  listReviews,
-  setReviewStatus,
-  type DBReview,
-} from "@/server/reviews";
+import { announceProfile, retractOrAlert } from "@/server/channel";
+import { deleteReview, listReviews, setReviewStatus, type DBReview } from "@/server/reviews";
 import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 import { PERKS_KEYS } from "@/lib/loyalty-levels";
@@ -212,7 +207,7 @@ export const adminUpdateProfile = createServerFn({ method: "POST" })
     if (data.patch.status === "published" || data.patch.private === false)
       void announceProfile(data.id);
     // A profile moved into the closed catalogue leaves the public channel.
-    if (data.patch.private === true) void retractAnnouncement(data.id);
+    if (data.patch.private === true) void retractOrAlert(data.id, "closed");
     return { ok: true as const };
   });
 
@@ -220,6 +215,7 @@ export const adminDeleteProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.extend({ id: ENTITY_ID }).parse(d))
   .handler(async ({ data }) => {
     requireAdmin(data.initData);
+    await retractOrAlert(data.id, "deleted");
     await deletePhotoFiles(await deleteProfile(data.id));
     return { ok: true as const };
   });

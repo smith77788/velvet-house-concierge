@@ -2,6 +2,13 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { AsyncLocalStorage } from "node:async_hooks";
+import {
+  contentSecurityPolicy,
+  CSP_DEV_FALLBACK,
+  CSP_NONCE_STORE,
+  randomNonce,
+} from "./lib/csp";
 import { serveUpload } from "./server/uploads";
 import { startBot } from "./bot";
 import { getBotStatus } from "./bot/status";
@@ -132,27 +139,41 @@ const SECURITY_HEADERS: Record<string, string> = {
   "referrer-policy": "strict-origin-when-cross-origin",
   "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
   "strict-transport-security": "max-age=31536000; includeSubDomains",
-  "content-security-policy":
-    "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org; " +
-    "default-src 'self'; " +
-    "base-uri 'self'; object-src 'none'; form-action 'self'; " +
-    "script-src 'self' 'unsafe-inline' https://telegram.org; " +
-    "connect-src 'self' https://api.telegram.org; " +
-    "img-src 'self' data: blob: https:; " +
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-    "font-src 'self' https://fonts.gstatic.com data:",
 };
 
-function withSecurityHeaders(response: Response): Response {
+// Per-request CSP nonce (see src/lib/csp.ts). Production only: Vite's dev
+// server injects inline scripts without a nonce.
+const PRODUCTION = process.env.NODE_ENV === "production";
+const nonceStore = new AsyncLocalStorage<string>();
+if (PRODUCTION) {
+  (globalThis as { [CSP_NONCE_STORE]?: AsyncLocalStorage<string> })[CSP_NONCE_STORE] = nonceStore;
+}
+
+/**
+ * HTML rendered in this request carries `nonce` on every inline script, so
+ * the policy allows exactly that nonce. Other responses (JSON, images, the
+ * static error page) get the same policy with no inline script allowed.
+ */
+function cspHeaderFor(response: Response, nonce: string | undefined): string {
+  if (!PRODUCTION) return CSP_DEV_FALLBACK;
+  const html = (response.headers.get("content-type") ?? "").includes("text/html");
+  return contentSecurityPolicy(html ? nonce : undefined);
+}
+
+function withSecurityHeaders(response: Response, nonce?: string): Response {
+  const headers: Record<string, string> = {
+    ...SECURITY_HEADERS,
+    "content-security-policy": cspHeaderFor(response, nonce),
+  };
   let res = response;
   try {
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    for (const [k, v] of Object.entries(headers)) {
       if (!res.headers.has(k)) res.headers.set(k, v);
     }
   } catch {
     // Immutable headers (e.g. a fetched Response): copy into a new Response.
     res = new Response(response.body, response);
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    for (const [k, v] of Object.entries(headers)) {
       if (!res.headers.has(k)) res.headers.set(k, v);
     }
   }
@@ -161,7 +182,11 @@ function withSecurityHeaders(response: Response): Response {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    return maybeCompress(request, withSecurityHeaders(await handle(request, env, ctx)));
+    const nonce = PRODUCTION ? randomNonce() : undefined;
+    const response = nonce
+      ? await nonceStore.run(nonce, () => handle(request, env, ctx))
+      : await handle(request, env, ctx);
+    return maybeCompress(request, withSecurityHeaders(response, nonce));
   },
 };
 
