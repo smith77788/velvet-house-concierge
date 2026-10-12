@@ -55,6 +55,8 @@ export const MENU_BUTTON = "⚙️ Админ-меню";
 
 export type MenuOptions = {
   isAdmin: (id?: number) => boolean;
+  /** Owners (ADMIN_IDS) see settings, texts and payments; managers do not. */
+  isOwner?: (id?: number) => boolean;
   webAppUrl: string;
   statusText: () => Promise<string>;
 };
@@ -163,7 +165,7 @@ const back = (to = "m:home", label = "« Меню") => new InlineKeyboard().text
 
 type Screen = { text: string; kb: InlineKeyboard };
 
-async function homeScreen(opts: MenuOptions): Promise<Screen> {
+async function homeScreen(opts: MenuOptions, owner = true): Promise<Screen> {
   const lines = ["<b>Админ-меню</b>"];
   let profilesLabel = "📋 Анкеты";
   let leadsLabel = "📩 Заявки";
@@ -184,11 +186,16 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
   }
   lines.push("", "Чтобы добавить анкету, просто перешлите сюда пост из канала.");
 
-  const kb = new InlineKeyboard()
-    .text(profilesLabel, "m:pl:0")
-    .text(leadsLabel, "m:ll")
-    .row()
-    .text("☎️ Контакты", "m:st:c")
+  const kb = new InlineKeyboard().text(profilesLabel, "m:pl:0").text(leadsLabel, "m:ll").row();
+  if (!owner) {
+    kb.text("📊 Состояние бота", "m:status")
+      .text("❓ Как добавить анкету", "m:howto")
+      .row()
+      .text("💫 Размещение анкет", "ls:menu");
+    if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
+    return { text: lines.join("\n"), kb };
+  }
+  kb.text("☎️ Контакты", "m:st:c")
     .text("🏷 Бренд", "m:st:b")
     .row()
     .text("📝 Тексты сайта", "m:tx")
@@ -202,7 +209,9 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
     .text("🎖 Привилегии гостей", "m:st:l")
     .row()
     .text("💫 Размещение анкет", "ls:menu")
-    .text("💲 Цены размещения", "m:st:p");
+    .text("💲 Цены размещения", "m:st:p")
+    .row()
+    .text("👥 Менеджеры", "sf:list");
   if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
   return { text: lines.join("\n"), kb };
 }
@@ -514,8 +523,15 @@ async function show(ctx: Context, screen: Screen, edit: boolean): Promise<void> 
   }
 }
 
+// Settings, site texts and deleting profiles are the owner's; managers work the
+// leads and profiles.
+const OWNER_ACTIONS = /^(st|se|tx|ts|tk|te|pd|pdy)(:|$)/;
+
+const isOwnerView = (opts: MenuOptions, ctx: Context) =>
+  opts.isOwner ? opts.isOwner(ctx.from?.id) : true;
+
 export async function sendAdminMenu(ctx: Context, opts: MenuOptions): Promise<void> {
-  await show(ctx, await homeScreen(opts), false);
+  await show(ctx, await homeScreen(opts, isOwnerView(opts, ctx)), false);
 }
 
 // ---------- wiring ----------
@@ -585,11 +601,15 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
       return;
     }
     const action = (ctx.match as RegExpMatchArray)[1];
+    if (OWNER_ACTIONS.test(action) && !isOwnerView(opts, ctx)) {
+      await ctx.answerCallbackQuery({ text: "Это может только владелец.", show_alert: true });
+      return;
+    }
     let m: RegExpMatchArray | null;
     try {
       if (action === "home") {
         await ctx.answerCallbackQuery();
-        return show(ctx, await homeScreen(opts), true);
+        return show(ctx, await homeScreen(opts, isOwnerView(opts, ctx)), true);
       }
       if ((m = action.match(/^pl:(\d+)$/))) {
         await ctx.answerCallbackQuery();

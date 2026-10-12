@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireAdmin } from "@/server/telegram-auth";
+import { requireAdmin, requireOwner } from "@/server/telegram-auth";
 import { dbAvailable, getSettings, setSetting } from "@/server/db";
 import {
   actorName,
@@ -184,7 +184,7 @@ export const crmDeleteNote = createServerFn({ method: "POST" })
 export const crmErase = createServerFn({ method: "POST" })
   .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
-    const admin = requireAdmin(data.initData);
+    const admin = requireOwner(data.initData);
     needDb();
     const leads = await eraseClient(data.id);
     await audit(admin, "erase", `клиент ${data.id}, заявок удалено: ${leads}`);
@@ -235,7 +235,7 @@ export const crmExport = createServerFn({ method: "POST" })
     async ({
       data,
     }): Promise<{ fileName: string; mime: string; base64: string | null; count: number }> => {
-      const admin = requireAdmin(data.initData);
+      const admin = requireOwner(data.initData);
       needDb();
       const table = await exportClients(data.filter);
       const stamp = new Date().toISOString().slice(0, 10);
@@ -283,7 +283,7 @@ export const crmImport = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    const admin = requireAdmin(data.initData);
+    const admin = requireOwner(data.initData);
     needDb();
     let table;
     try {
@@ -309,7 +309,7 @@ export const crmImport = createServerFn({ method: "POST" })
 export const crmAudit = createServerFn({ method: "POST" })
   .validator((d: unknown) => crmAuthInput.parse(d))
   .handler(async ({ data }): Promise<AuditRow[]> => {
-    requireAdmin(data.initData);
+    requireOwner(data.initData);
     if (!dbAvailable()) return [];
     return await listAudit(100);
   });
@@ -319,7 +319,7 @@ export const crmSetRetention = createServerFn({ method: "POST" })
     crmAuthInput.extend({ days: z.number().int().min(0).max(3650) }).parse(d),
   )
   .handler(async ({ data }) => {
-    const admin = requireAdmin(data.initData);
+    const admin = requireOwner(data.initData);
     needDb();
     await setSetting(CLIENT_RETENTION_KEY, String(data.days));
     await audit(
@@ -420,7 +420,7 @@ export const crmMerge = createServerFn({ method: "POST" })
     crmAuthInput.extend({ targetId: z.string().uuid(), sourceId: z.string().uuid() }).parse(d),
   )
   .handler(async ({ data }) => {
-    const admin = requireAdmin(data.initData);
+    const admin = requireOwner(data.initData);
     needDb();
     await mergeClients(data.targetId, data.sourceId, actorName(admin));
     await audit(admin, "merge", `${data.sourceId} → ${data.targetId}`);

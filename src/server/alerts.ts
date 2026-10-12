@@ -1,5 +1,5 @@
 import { redact } from "@/bot/status";
-import { adminIds } from "./telegram-auth";
+import { ownerIds } from "./telegram-auth";
 import { escapeHtml } from "./html";
 
 // Error alerts to the owner in Telegram. The site has no external monitoring,
@@ -62,7 +62,7 @@ export function reportError(where: string, error: unknown): void {
   const text = redact(describeError(error));
   console.error(`[${where}]`, text);
   const token = process.env.BOT_TOKEN?.trim();
-  const ids = adminIds();
+  const ids = ownerIds();
   if (!token || ids.length === 0 || process.env.ERROR_ALERTS === "0") return;
   const alertText = text.slice(0, 1500);
   if (!shouldAlert(`${where}|${alertText}`)) return;

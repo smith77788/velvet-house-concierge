@@ -3,7 +3,7 @@ import { InlineKeyboard, type Bot, type Context } from "grammy";
 import type { InputMediaPhoto } from "grammy/types";
 import { CITIES } from "@/lib/cities";
 import { LIMITS, MIN_AGE, normalizeProfile, type ProfileFields } from "@/lib/profile-format";
-import { adminIds } from "@/server/telegram-auth";
+import { adminIds, isOwnerId } from "@/server/telegram-auth";
 import {
   addPhoto,
   dbAvailable,
@@ -1435,7 +1435,7 @@ export function registerListings(bot: Bot, opts: Options): void {
 
   // /refund for listing payments; club payments go on to the club handler.
   bot.command("refund", async (ctx, next) => {
-    if (!opts.isAdmin(ctx.from?.id) || !dbAvailable()) return next();
+    if (!isOwnerId(ctx.from?.id) || !dbAvailable()) return next();
     const chargeId = ctx.match?.toString().trim();
     const pay = chargeId ? await findListingPayment(chargeId) : null;
     if (!pay) return next();

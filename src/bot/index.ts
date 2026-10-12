@@ -3,6 +3,8 @@ import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
 import { manualOrderStartText, registerClub, registerClubReceipts, sendClubOffer } from "./club";
 import { registerReviews } from "./reviews";
+import { handleStaffStart, registerStaff } from "./staff";
+import { startStaffSync } from "@/server/staff";
 import { registerLoyalty, sendBonus } from "./loyalty";
 import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { registerGifts } from "./gifts";
@@ -11,7 +13,7 @@ import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
-import { adminIds } from "@/server/telegram-auth";
+import { adminIds, isOwnerId } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
 import { normalizeWebAppUrl } from "@/server/webapp-url";
 import {
@@ -190,7 +192,12 @@ async function buildStatusText(): Promise<string> {
   ].join("\n");
 }
 
-const menuOptions = { isAdmin, webAppUrl: WEBAPP_URL, statusText: buildStatusText };
+const menuOptions = {
+  isAdmin,
+  isOwner: isOwnerId,
+  webAppUrl: WEBAPP_URL,
+  statusText: buildStatusText,
+};
 
 export function startBot(): void {
   // Also check the shared (globalThis) status: if this module were ever
@@ -207,6 +214,8 @@ export function startBot(): void {
         "stored in the DB. Set ADMIN_IDS to your Telegram user id.",
     );
   }
+  // Managers invited by the owner join the admins once loaded from the DB.
+  startStaffSync();
   // A graceful shutdown is reversible in tests and in a long-lived host;
   // don't let the previous stop request suppress a later explicit start.
   stopping = false;
@@ -346,6 +355,11 @@ export function startBot(): void {
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
 
   bot.command("start", async (ctx) => {
+    // A manager invitation from the owner: t.me/<bot>?start=staff_<token>.
+    if (await handleStaffStart(ctx)) {
+      if (isAdmin(ctx.from?.id)) await sendAdminMenu(ctx, menuOptions);
+      return;
+    }
     const admin = isAdmin(ctx.from?.id);
     const locale = localeOf(ctx);
     const manualOrder = /^manual_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
@@ -523,7 +537,7 @@ export function startBot(): void {
   });
 
   bot.command("settings", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return;
+    if (!isOwnerId(ctx.from?.id)) return;
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const s = await getSettings();
     const contact = ["telegram", "whatsapp", "email", "phone", "hours"];
@@ -546,7 +560,7 @@ export function startBot(): void {
   });
 
   bot.command("set", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return;
+    if (!isOwnerId(ctx.from?.id)) return;
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const arg = ctx.match?.toString().trim() ?? "";
     const sp = arg.indexOf(" ");
@@ -570,6 +584,9 @@ export function startBot(): void {
     // Plain text (no parse_mode): escaping here would show "&amp;" literally.
     await ctx.reply(`✅ ${key} = ${value}`);
   });
+
+  // Managers: /staff (owner), invitation links handled in /start above.
+  registerStaff(bot);
 
   // Loyalty status and personal invitation link: /bonus.
   registerLoyalty(bot, { webAppUrl: WEBAPP_URL });

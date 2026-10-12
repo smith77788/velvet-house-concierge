@@ -8,7 +8,7 @@ import {
   recordEvent,
   type Analytics,
 } from "@/server/analytics";
-import { requireAdmin } from "@/server/telegram-auth";
+import { requireAdmin, requireOwner } from "@/server/telegram-auth";
 import { adminAnalyticsInput, eventInput } from "./analytics.schemas";
 
 export {
@@ -49,7 +49,7 @@ export const trackEvent = createServerFn({ method: "POST" })
 export const adminAnalytics = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAnalyticsInput.parse(d))
   .handler(async ({ data }): Promise<Analytics> => {
-    requireAdmin(data.initData);
+    requireOwner(data.initData);
     return getAnalytics(data.days);
   });
 
