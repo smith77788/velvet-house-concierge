@@ -367,6 +367,10 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.badge": "Private catalogue",
   "premium.terms":
     "18+ only. Payment in Stars or by RUB/crypto transfer unlocks viewing of private catalogue profiles for the chosen period and is not payment for meetings or any model services. A manager manually verifies transfers. Meeting terms are agreed with the concierge separately. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
+  "premium.crypto.pay": "Crypto",
+  "premium.crypto.note": "USDT, USDC, BTC, ETH and other coins. Access opens by itself once the network confirms the payment.",
+  "premium.crypto.opened": "The invoice is open. After you pay, access opens by itself, usually within minutes, and the bot sends a message.",
+  "premium.crypto.error": "Could not open the crypto invoice. Please try again or pay through a manager.",
   "premium.manual.title": "Pay through a manager",
   "premium.manual.rub": "Roubles",
   "premium.manual.crypto": "Crypto",

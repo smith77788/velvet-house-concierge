@@ -10,6 +10,7 @@ import { startLeadRetention } from "./server/retention";
 import { startReminders } from "./server/reminders";
 import { maybeCompress } from "./server/compress";
 import { reportError } from "./server/alerts";
+import { CRYPTO_IPN_PATH, cryptoIpnResponse } from "./server/crypto-pay";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -169,6 +170,10 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
     const url = new URL(request.url);
     if (url.pathname.startsWith("/uploads/")) {
       return await serveUpload(url.pathname, url.search);
+    }
+    // Crypto payment provider confirms a paid invoice (signed; see crypto-pay.ts).
+    if (url.pathname === CRYPTO_IPN_PATH && request.method === "POST") {
+      return await cryptoIpnResponse(request);
     }
     if (url.pathname === "/healthz" && (request.method === "GET" || request.method === "HEAD")) {
       return healthzResponse();

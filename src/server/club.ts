@@ -106,7 +106,16 @@ function usdNumber(raw: string | undefined): number | null {
   return Number.isFinite(n) && n > 0 && n < 10_000_000 ? n : null;
 }
 
-function fmtUsd(n: number): string {
+/** The dollar price of a plan from admin settings; null when it is not set. */
+export function usdPrice(
+  plan: ClubPlan,
+  scope: AccessScope,
+  settings: Record<string, string> = {},
+): number | null {
+  return usdNumber(settings[manualPriceKey("usd", plan, scope)]);
+}
+
+export function fmtUsd(n: number): string {
   return Number.isInteger(n) ? n.toLocaleString("en-US") : n.toFixed(2);
 }
 
@@ -361,6 +370,10 @@ export function ensureClubSchema(): Promise<void> {
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_before_expires_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_after_expires_at TIMESTAMPTZ`;
+      // "stars" (Telegram) or "nowpayments" (crypto, confirmed by the provider).
+      await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'stars'`;
+      // What was paid outside Stars, e.g. "120 $ · USDTTRC20".
+      await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS amount TEXT`;
       await s`CREATE INDEX IF NOT EXISTS idx_club_payments_user ON club_payments(tg_user_id)`;
       // 0 = nothing sent, 1 = "ends soon" sent, 2 = "ended" sent. Reset on extension.
       await s`ALTER TABLE club_access ADD COLUMN IF NOT EXISTS reminder_stage INT NOT NULL DEFAULT 0`;
@@ -819,6 +832,8 @@ export async function recordPayment(p: {
   scope: AccessScope;
   stars: number;
   chargeId: string;
+  provider?: "stars" | "nowpayments";
+  amount?: string | null;
 }): Promise<RecordedPayment> {
   await ensureClubSchema();
   return await sql().begin(async (tx) => {
@@ -835,6 +850,8 @@ export async function recordPayment(p: {
         days: p.plan.days,
         stars: p.stars,
         charge_id: p.chargeId,
+        provider: p.provider ?? "stars",
+        amount: p.amount ?? null,
         access_before_expires_at: cur?.expires_at ?? null,
       })}
       ON CONFLICT (charge_id) DO NOTHING
@@ -950,6 +967,8 @@ export type ClubPaymentRow = {
   stars: number;
   charge_id: string;
   status: "paid" | "refunded";
+  provider: string;
+  amount: string | null;
   created_at: Date;
 };
 
