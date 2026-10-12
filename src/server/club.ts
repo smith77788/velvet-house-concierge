@@ -1233,6 +1233,43 @@ export async function markRefunded(chargeId: string, actor: Actor = null): Promi
   });
 }
 
+/** The last 30 days, from first interest to money: distinct guests at each step. */
+export type ClubFunnel = {
+  checkouts: number;
+  manualOrders: number;
+  paidStars: number;
+  paidCrypto: number;
+  paidManual: number;
+  buyers: number;
+  abandonedNudged: number;
+};
+
+export async function getClubFunnel(): Promise<ClubFunnel> {
+  await ensureClubSchema();
+  const [f] = await sql()<ClubFunnel[]>`
+    SELECT
+      (SELECT COUNT(DISTINCT tg_user_id) FROM club_checkout_intents
+        WHERE created_at > now() - interval '30 days')::int AS "checkouts",
+      (SELECT COUNT(DISTINCT tg_user_id) FROM club_manual_orders
+        WHERE created_at > now() - interval '30 days')::int AS "manualOrders",
+      (SELECT COUNT(DISTINCT tg_user_id) FROM club_payments
+        WHERE provider = 'stars' AND status = 'paid'
+          AND created_at > now() - interval '30 days')::int AS "paidStars",
+      (SELECT COUNT(DISTINCT tg_user_id) FROM club_payments
+        WHERE provider <> 'stars' AND status = 'paid'
+          AND created_at > now() - interval '30 days')::int AS "paidCrypto",
+      (SELECT COUNT(DISTINCT tg_user_id) FROM club_manual_orders
+        WHERE status = 'paid' AND updated_at > now() - interval '30 days')::int AS "paidManual",
+      (SELECT COUNT(DISTINCT u) FROM (
+        SELECT tg_user_id AS u FROM club_payments
+          WHERE status = 'paid' AND created_at > now() - interval '30 days'
+        UNION SELECT tg_user_id FROM club_manual_orders
+          WHERE status = 'paid' AND updated_at > now() - interval '30 days') x)::int AS "buyers",
+      (SELECT COUNT(*) FROM club_checkout_intents
+        WHERE nudged_at > now() - interval '30 days')::int AS "abandonedNudged"`;
+  return f;
+}
+
 export type ClubStats = {
   activeMembers: number;
   paidStars: number;

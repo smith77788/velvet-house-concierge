@@ -20,7 +20,7 @@ describe.skipIf(!BASE)("unpaid order reminders (real DB)", () => {
     url.pathname = `/${name}`;
     process.env.DATABASE_URL = url.toString();
     ({ sql } = await import("./db"));
-    await sql()`DROP TABLE IF EXISTS club_manual_orders, club_access, club_checkout_intents CASCADE`;
+    await sql()`DROP TABLE IF EXISTS club_manual_orders, club_access, club_checkout_intents, club_payments CASCADE`;
     club = await import("./club");
     await club.ensureClubSchema();
   });
@@ -72,5 +72,14 @@ describe.skipIf(!BASE)("unpaid order reminders (real DB)", () => {
     expect(due.map((c) => [c.userId, c.plan.id, c.scope])).toEqual([[11, "year", "all"]]);
     await intent(11, 1.5);
     expect(await club.takeAbandonedCheckouts()).toEqual([]);
+  });
+
+  it("counts the 30-day funnel by people", async () => {
+    const f = await club.getClubFunnel();
+    expect(f.checkouts).toBe(3);
+    expect(f.paidStars).toBe(1);
+    expect(f.paidManual).toBe(1); // the paid order from the first test
+    expect(f.buyers).toBe(2);
+    expect(f.abandonedNudged).toBe(1);
   });
 });

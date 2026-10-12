@@ -12,6 +12,7 @@ import {
   formatDate,
   getAccess,
   getClubStats,
+  getClubFunnel,
   getPlan,
   grantAccess,
   grantRequestedAccess,
@@ -179,6 +180,15 @@ function cityText(slug: string): string {
 async function statsText(): Promise<string> {
   if (!dbAvailable()) return "БД не подключена: оплаты закрытого каталога не сохраняются.";
   const s = await getClubStats();
+  const f = await getClubFunnel();
+  const started = f.checkouts + f.manualOrders;
+  const funnel = [
+    "<b>Воронка за 30 дней</b> (люди)",
+    `Открыли оплату звёздами: ${f.checkouts} · запросили реквизиты: ${f.manualOrders}`,
+    `Оплатили: ${f.buyers} (звёзды ${f.paidStars}, крипта онлайн ${f.paidCrypto}, через менеджера ${f.paidManual})`,
+    started > 0 ? `Конверсия в оплату: ${Math.round((f.buyers / started) * 100)}%` : "",
+    f.abandonedNudged ? `Напомнили о брошенной оплате: ${f.abandonedNudged}` : "",
+  ].filter(Boolean);
   const recent = s.recent.map(
     (r) =>
       `${r.status === "refunded" ? "↩︎" : "✓"} ${formatDate(r.created_at)} · ` +
@@ -197,6 +207,8 @@ async function statsText(): Promise<string> {
     `С открытым доступом: ${s.activeMembers}`,
     `Оплат: ${s.payments}, получено: ${s.paidStars} ⭐`,
     `Ручных оплат подтверждено: ${s.manualPayments} · ожидают: ${s.manualPending}`,
+    "",
+    ...funnel,
     "",
     recent.length ? "<b>Последние оплаты</b>\n" + recent.join("\n") : "Оплат пока нет.",
     manualRecent.length ? "\n<b>Последние ручные оплаты</b>\n" + manualRecent.join("\n") : "",
@@ -252,6 +264,16 @@ export async function sendClubOffer(
   });
 }
 
+/** "Год выгоднее…" when the yearly plan really saves at least 10% over 12 months. */
+async function yearHint(scope: string): Promise<string> {
+  const prices = await clubPrices();
+  const tier = scope === ALL_CITIES ? prices.all : prices.city;
+  const pct = Math.round((1 - tier.year / (12 * tier.month)) * 100);
+  return pct >= 10
+    ? `\nГод выгоднее помесячной оплаты на ${pct}%: ${tier.year} ⭐ вместо ${12 * tier.month} ⭐.`
+    : "";
+}
+
 function renewKeyboard(scope: string, webAppUrl: string, stillOpen: boolean): InlineKeyboard {
   const kb = new InlineKeyboard();
   for (const p of CLUB_PLANS) kb.text(`Продлить · ${p.label}`, `club:buy:${p.id}:${scope}`).row();
@@ -273,7 +295,8 @@ async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<v
   const text =
     r.kind === "soon"
       ? `⏳ Доступ к закрытому каталогу (${where}) заканчивается <b>${formatDate(r.expiresAt)}</b>.\n` +
-        "Продлите сейчас: новый срок добавится к текущему."
+        "Продлите сейчас: новый срок добавится к текущему." +
+        (await yearHint(r.scope))
       : `🔒 Доступ к закрытому каталогу (${where}) закончился.\n` +
         "Продлите, чтобы снова видеть закрытые анкеты.";
   await sendToGuest(api, r.userId, text, {
@@ -717,6 +740,28 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       "XTR",
       [{ label: title, amount: stars }],
     );
+    // A second city: all cities may cost less than two cities bought apart.
+    if (scope !== ALL_CITIES) {
+      const prices = await clubPrices();
+      const others = (await getAccess(ctx.from.id)).filter(
+        (g) => g.scope !== scope && g.scope !== ALL_CITIES,
+      );
+      const all = prices.all[plan.id];
+      if (others.length > 0 && all < stars * (others.length + 1)) {
+        const names = others.map((g) => scopeLabel(g.scope)).join(", ");
+        await ctx.reply(
+          `У вас уже открыт ${esc(names)}. Доступ сразу ко всем городам на ${esc(plan.label)} ` +
+            `стоит ${all} ⭐, это выгоднее, чем покупать города по отдельности.`,
+          {
+            parse_mode: "HTML",
+            reply_markup: new InlineKeyboard().text(
+              `Все города · ${plan.label} · ${all} ⭐`,
+              `club:buy:${plan.id}:all`,
+            ),
+          },
+        );
+      }
+    }
   });
 
   // Automatic crypto payment: the guest picks a plan, then pays on the provider's page.
