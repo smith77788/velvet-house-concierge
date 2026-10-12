@@ -125,6 +125,17 @@ const KEY_ALIASES: Record<string, string> = {
   bust: "_skip",
   weight: "_skip",
   bwh: "_skip",
+  الوزن: "_skip",
+  الصدر: "_skip",
+  المقاسات: "_skip",
+  "مقاسات الجسم": "_skip",
+  السعر: "_skip",
+  التكلفة: "_skip",
+  التواصل: "_skip",
+  اتصال: "_skip",
+  الهاتف: "_skip",
+  واتساب: "_skip",
+  تيليجرام: "_skip",
 };
 
 // Lowercase aliases → city slug. Checked as whole words.
@@ -336,7 +347,7 @@ function parseSingleFieldLine(line: string): { key: string; value: string } | nu
   // Accept the common forms `Age: 24`, `Age — 24`, `Age = 24`, `Age | 24`
   // and the compact `Age 24`. The key is still checked against the allow-list,
   // so ordinary prose is never swallowed as a field by accident.
-  const match = line.match(/^([\p{L}\d][\p{L}\d _./()&+-]{1,48}?)\s*(?::|：|=|\||[-–—])\s*(.+)$/u);
+  const match = line.match(/^([\p{L}\d][\p{L}\d _./()&+-]{1,48}?)\s*(?::|：|=|\||[-–—])\s*(.*)$/u);
   const compact = match ?? line.match(/^([\p{L}][\p{L} ]{1,32}?)\s+(.+)$/u);
   if (!compact) return null;
   const key = keyForLabel(compact[1]);

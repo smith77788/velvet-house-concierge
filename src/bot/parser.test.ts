@@ -218,6 +218,24 @@ describe("parseProfileCaption", () => {
     expect(profile.heightCm).toBe(175);
   });
 
+  test("does not leak Arabic body and contact fields into the bio", () => {
+    const parsed = parseProfileCaption(
+      [
+        "الاسم: Alina",
+        "العمر: ٢٤",
+        "المدينة: دبي",
+        "الوزن: ٥٠",
+        "المقاسات: 90-60-90",
+        "التواصل: @manager",
+        "أحب الموسيقى.",
+      ].join("\n"),
+    );
+    expect(parsed.bio).toBe("أحب الموسيقى.");
+    expect(parsed.bio).not.toContain("الوزن");
+    expect(parsed.bio).not.toContain("المقاسات");
+    expect(parsed.bio).not.toContain("التواصل");
+  });
+
   test.each([
     ["175 см / 90-60-90", 175],
     ["1,75 м · 90×60×90", 175],
