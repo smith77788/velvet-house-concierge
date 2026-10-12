@@ -8,8 +8,35 @@ import {
   inquiryIdempotencyKey,
   leadKeyboard,
   clientChatUrl,
+  clientText,
+  guestLocale,
+  CLIENT_TEXT,
   MAX_TRACKED_SUBMISSION_KEYS,
 } from "./inquiry";
+import { referralText, REFERRAL_TEXT } from "./loyalty";
+
+describe("guest-facing bot texts", () => {
+  it("picks ru / en / ar from request locales and Telegram language codes", () => {
+    expect(guestLocale(undefined)).toBe("ru");
+    expect(guestLocale("ru-RU")).toBe("ru");
+    expect(guestLocale("ar")).toBe("ar");
+    expect(guestLocale("ar-AE")).toBe("ar");
+    expect(guestLocale("en-US")).toBe("en");
+    expect(guestLocale("de")).toBe("en");
+  });
+
+  it("answers Arabic guests in Arabic for every status text", () => {
+    for (const kind of Object.keys(CLIENT_TEXT) as (keyof typeof CLIENT_TEXT)[]) {
+      expect(clientText(kind, "ar")).toBe(CLIENT_TEXT[kind].ar);
+      expect(clientText(kind, "ar-SA")).toBe(CLIENT_TEXT[kind].ar);
+      expect(clientText(kind, "en")).toBe(CLIENT_TEXT[kind].en);
+      expect(clientText(kind, null)).toBe(CLIENT_TEXT[kind].ru);
+    }
+    expect(referralText("thanks", "ar")).toBe(REFERRAL_TEXT.thanks.ar);
+    expect(referralText("linked", "en-GB")).toBe(REFERRAL_TEXT.linked.en);
+    expect(referralText("linked", "ru")).toBe(REFERRAL_TEXT.linked.ru);
+  });
+});
 
 const cb = (b: object) => ("callback_data" in b ? String(b.callback_data) : "");
 

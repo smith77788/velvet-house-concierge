@@ -436,4 +436,33 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     expect(pending).toHaveLength(1);
     expect(pending[0]).toMatchObject({ owner_tg_id: MODEL, model_tg_id: MODEL });
   });
+
+  it("a refund notice mid-form passes on to the refund handler", async () => {
+    const seen: string[] = [];
+    bot.on("message:refunded_payment", (ctx) => {
+      seen.push(ctx.message.refunded_payment.telegram_payment_charge_id);
+    });
+    const who = 6000;
+    await text(who, "/join");
+    await press(who, "ls:kind:model");
+    await press(who, "ls:terms");
+    const before = sent(who).length;
+    await bot.handleUpdate({
+      update_id: upd++,
+      message: {
+        message_id: msgId++,
+        date: 0,
+        chat: chat(who),
+        from: user(who),
+        refunded_payment: {
+          currency: "XTR",
+          total_amount: 100,
+          invoice_payload: "x",
+          telegram_payment_charge_id: "ch-refund",
+        },
+      },
+    } as never);
+    expect(seen).toEqual(["ch-refund"]);
+    expect(sent(who).slice(before).join("\n")).not.toMatch(/Пришлите текст/);
+  });
 });

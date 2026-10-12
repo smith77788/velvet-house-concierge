@@ -4,6 +4,7 @@ import { z } from "zod";
 import { adminIds } from "./telegram-auth";
 import { requestReview } from "./reviews";
 import { retryInBackground, SendError } from "./send-retry";
+import { fixedWindowLimiter } from "./rate-limit";
 import { reportError } from "./alerts";
 import { countFulfilled, loyaltyBadge, referralText } from "./loyalty";
 import {
@@ -272,9 +273,19 @@ export const CLIENT_TEXT = {
   },
 } as const;
 
+/**
+ * The language of a guest-facing bot message: Russian by default, Arabic and
+ * English when the request (or Telegram) says so. Tolerates region tags
+ * ("ar-SA", "en-US") and case, which Telegram's language_code may carry.
+ */
+export function guestLocale(locale?: string | null): "ru" | "en" | "ar" {
+  const l = String(locale ?? "").trim().toLowerCase();
+  if (!l || l.startsWith("ru")) return "ru";
+  return l.startsWith("ar") ? "ar" : "en";
+}
+
 export function clientText(kind: keyof typeof CLIENT_TEXT, locale?: string | null): string {
-  if (locale === "ru" || !locale) return CLIENT_TEXT[kind].ru;
-  return locale === "ar" ? CLIENT_TEXT[kind].ar : CLIENT_TEXT[kind].en;
+  return CLIENT_TEXT[kind][guestLocale(locale)];
 }
 
 /**
@@ -504,28 +515,11 @@ export async function deliverInquiry(
 
 // ---- rate limiting (per process, fixed window) ----
 
-const WINDOW_MS = 10 * 60 * 1000;
-const MAX_PER_WINDOW = 5;
 export const MAX_TRACKED_SUBMISSION_KEYS = 5_000;
-const hits = new Map<string, { count: number; resetAt: number }>();
 
-/** Returns false when `key` exceeded MAX_PER_WINDOW submissions in the window. */
-export function allowSubmission(key: string, now = Date.now()): boolean {
-  if (!hits.has(key) && hits.size >= MAX_TRACKED_SUBMISSION_KEYS) {
-    for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
-    // A bot can keep every entry alive by rotating source addresses. Keep the
-    // limiter bounded so that this public endpoint cannot grow the process
-    // indefinitely; the oldest active key is the least useful one to retain.
-    if (hits.size >= MAX_TRACKED_SUBMISSION_KEYS) {
-      const oldest = hits.keys().next().value;
-      if (oldest !== undefined) hits.delete(oldest);
-    }
-  }
-  const h = hits.get(key);
-  if (!h || h.resetAt <= now) {
-    hits.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return true;
-  }
-  h.count++;
-  return h.count <= MAX_PER_WINDOW;
-}
+/** Returns false when `key` exceeded 5 submissions in a 10-minute window. */
+export const allowSubmission = fixedWindowLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 5,
+  maxKeys: MAX_TRACKED_SUBMISSION_KEYS,
+});

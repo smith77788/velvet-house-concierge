@@ -5,12 +5,14 @@ import { registerClub, registerClubReceipts, sendClubOffer } from "./club";
 import { registerReviews } from "./reviews";
 import { registerLoyalty, sendBonus } from "./loyalty";
 import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
+import { registerGifts } from "./gifts";
 import { CLUB_PRICE_KEYS } from "@/server/club";
 import { registerListings } from "./listings";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { adminIds } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
+import { normalizeWebAppUrl } from "@/server/webapp-url";
 import {
   dbAvailable,
   listProfiles,
@@ -48,17 +50,6 @@ let bot: Bot | null = null;
 // Kept on globalThis like the status: the Nitro plugin and the SSR entry may
 // load this module separately, and shutdown must reach whichever one started.
 const liveBot = globalThis as typeof globalThis & { __velvetHouseBot?: Bot };
-
-// Telegram accepts Web App buttons ONLY with an https:// URL. If WEBAPP_URL is
-// set as a bare host (e.g. "x.up.railway.app"), every reply carrying the button
-// is rejected with 400 and the bot looks silent — so normalize it here.
-function normalizeWebAppUrl(raw?: string): string {
-  const v = (raw || "").trim().replace(/\/+$/, "");
-  if (!v) return "";
-  if (/^https:\/\//i.test(v)) return v;
-  if (/^http:\/\//i.test(v)) return v.replace(/^http:\/\//i, "https://");
-  return `https://${v}`;
-}
 
 const WEBAPP_URL = normalizeWebAppUrl(process.env.WEBAPP_URL);
 
@@ -346,6 +337,9 @@ export function startBot(): void {
   // Receipts for closed-catalogue RUB/crypto orders: only guests with an unpaid
   // order are intercepted, before any upload or chat handler sees the file.
   registerClubReceipts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+  // Anonymous gifts and guest passes: their deep link (?start=g_<code>) and
+  // invoices are handled here; club and listing payments pass through.
+  registerGifts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
 
   bot.command("start", async (ctx) => {
@@ -418,10 +412,7 @@ export function startBot(): void {
         console.error("[loyalty] referral failed:", e);
         return null;
       });
-      if (outcome === "linked") {
-        const locale = ctx.from.language_code?.startsWith("ru") ? "ru" : "en";
-        await ctx.reply(referralText("linked", locale));
-      }
+      if (outcome === "linked") await ctx.reply(referralText("linked", ctx.from.language_code));
     }
     if (ctx.match === "bonus") await sendBonus(ctx, WEBAPP_URL);
 
@@ -551,14 +542,13 @@ export function startBot(): void {
         ...contact.map((k) => `${k}: ${esc(s[k] || "—")}`),
         "",
         "<b>Настройки</b>",
-        `auto_publish: ${s.auto_publish === "0" ? "0 (черновик)" : "1 (сразу публиковать)"}`,
         `source_channel: ${esc(s.source_channel || "— (любой источник)")}`,
         `info_channel: ${esc(s.info_channel || "— (не публиковать)")}`,
         ...CLUB_PRICE_KEYS.map((k) => `${k}: ${esc(s[k] || "— (по умолчанию)")}`),
         ...LISTING_PRICE_KEYS.map((k) => `${k}: ${esc(s[k] || "— (по умолчанию)")}`),
         "",
         "Изменить: /set &lt;ключ&gt; &lt;значение&gt;",
-        "Напр.: /set auto_publish 0 · /set source_channel @mychannel",
+        "Напр.: /set source_channel @mychannel",
       ].join("\n"),
       { parse_mode: "HTML" },
     );
@@ -578,7 +568,6 @@ export function startBot(): void {
       "email",
       "phone",
       "hours",
-      "auto_publish",
       "source_channel",
       "info_channel",
       ...CLUB_PRICE_KEYS,
@@ -587,7 +576,8 @@ export function startBot(): void {
     if (!allowed.includes(key))
       return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
     await setSetting(key, value);
-    await ctx.reply(`✅ ${key} = ${esc(value)}`);
+    // Plain text (no parse_mode): escaping here would show "&amp;" literally.
+    await ctx.reply(`✅ ${key} = ${value}`);
   });
 
   // Loyalty status and personal invitation link: /bonus.

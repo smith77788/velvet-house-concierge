@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requestClientIp } from "@/server/client-ip";
+import { fixedWindowLimiter } from "@/server/rate-limit";
 import {
   getAnalytics,
   getPublicResponseTime,
@@ -18,28 +19,12 @@ export {
 
 // ---- public: anonymous product events (see src/server/analytics.ts) ----
 
-const WINDOW_MS = 10 * 60 * 1000;
-const MAX_PER_WINDOW = 120;
 export const MAX_TRACKED_EVENT_KEYS = 10_000;
-const hits = new Map<string, { count: number; resetAt: number }>();
-
-export function allowEvent(key: string, now = Date.now()): boolean {
-  if (!hits.has(key) && hits.size >= MAX_TRACKED_EVENT_KEYS) {
-    for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
-    // Rotating spoofed addresses can keep every entry active. Evict the
-    // oldest key so anonymous event tracking cannot grow the process forever.
-    if (hits.size >= MAX_TRACKED_EVENT_KEYS) {
-      const oldest = hits.keys().next().value;
-      if (oldest !== undefined) hits.delete(oldest);
-    }
-  }
-  const h = hits.get(key);
-  if (!h || h.resetAt <= now) {
-    hits.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return true;
-  }
-  return ++h.count <= MAX_PER_WINDOW;
-}
+export const allowEvent = fixedWindowLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 120,
+  maxKeys: MAX_TRACKED_EVENT_KEYS,
+});
 
 export const trackEvent = createServerFn({ method: "POST" })
   .validator((d: unknown) => eventInput.parse(d))

@@ -54,6 +54,17 @@ import { recordBotError } from "./status";
 
 type ClubOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
 
+/**
+ * Telegram refuses refundStarPayment with CHARGE_ALREADY_REFUNDED when the
+ * Stars were already returned (e.g. through Telegram support, or a previous
+ * /refund whose DB update failed). The money is back with the guest, so the
+ * paid days must still be taken back.
+ */
+export function isAlreadyRefunded(e: unknown): boolean {
+  const err = e as { description?: unknown; message?: unknown } | null;
+  return /CHARGE_ALREADY_REFUNDED/i.test(String(err?.description ?? err?.message ?? ""));
+}
+
 const PLAN_LABEL: Record<string, string> = { month: "30 дней", year: "12 месяцев" };
 
 const PAYSUPPORT_TEXT = [
@@ -123,6 +134,7 @@ async function clubKeyboard(webAppUrl: string): Promise<InlineKeyboard> {
   if (cryptoPayEnabled()) kb.text(CRYPTO_BUTTON, "club:cry:all").row();
   kb.text("🏙 Выбрать один город", "club:cities").row();
   kb.text("🔑 Получить доступ через менеджера", "club:ask:all").row();
+  kb.text("🎁 Подарить доступ другу, анонимно", "gift:home").row();
   if (webAppUrl) kb.webApp("Открыть закрытый каталог", `${webAppUrl}/premium`);
   return kb;
 }
@@ -1058,8 +1070,11 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     try {
       await ctx.api.refundStarPayment(Number(pay.tg_user_id), chargeId);
     } catch (e) {
-      console.error("[club] refundStarPayment failed:", e);
-      return ctx.reply(`Telegram отклонил возврат: ${(e as Error).message}`);
+      if (!isAlreadyRefunded(e)) {
+        console.error("[club] refundStarPayment failed:", e);
+        return ctx.reply(`Telegram отклонил возврат: ${(e as Error).message}`);
+      }
+      console.warn("[club] charge already refunded in Telegram; syncing access:", chargeId);
     }
     await markRefunded(chargeId, ctx.from);
     await ctx.reply(`↩︎ Возвращено ${pay.stars} ⭐, срок доступа уменьшен на ${pay.days} дн.`);

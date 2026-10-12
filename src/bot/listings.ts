@@ -15,6 +15,7 @@ import {
   getProfileById,
 } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
+import { webAppUrl } from "@/server/webapp-url";
 import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import {
   listingsToRemind,
@@ -67,6 +68,7 @@ import {
 } from "@/server/listing-actions";
 import { renderProfileCard } from "./intake";
 import { recordBotError } from "./status";
+import { isAlreadyRefunded } from "./club";
 import { downloadTelegramFile } from "@/server/telegram-file";
 import { BRAND } from "@/lib/site";
 
@@ -778,7 +780,7 @@ async function sendModerationCard(ctx: Context, id: string, edited = false): Pro
   const prof = await getProfileById(id);
   if (!l || !prof) return;
   const photos = await listPhotos(id);
-  const base = process.env.WEBAPP_URL?.trim();
+  const base = webAppUrl();
   const card = [
     edited ? "✏️ <b>Изменённая анкета на модерацию</b>" : "🛂 <b>Новая анкета на модерацию</b>",
     await ownerLine(l),
@@ -816,7 +818,7 @@ async function sendModerationCard(ctx: Context, id: string, edited = false): Pro
           type: "photo",
           media: /^https?:\/\//i.test(ph.file_name)
             ? ph.file_name
-            : `${base.replace(/\/+$/, "").replace(/^(?!https?:\/\/)/, "https://")}/uploads/${ph.file_name}`,
+            : `${base}/uploads/${ph.file_name}`,
         }));
         await ctx.api.sendMediaGroup(admin, media).catch((e) => {
           console.warn("[listings] media group failed:", (e as Error).message);
@@ -1023,8 +1025,14 @@ export function registerListings(bot: Bot, opts: Options): void {
       return next();
     }
     const text = ctx.message.text;
-    // Commands, payments and Mini App data are never form answers.
-    if (text?.startsWith("/") || ctx.message.successful_payment || ctx.message.web_app_data) {
+    // Commands, payments, refunds and Mini App data are never form answers
+    // (the refund notice must reach the refund handler in ./club).
+    if (
+      text?.startsWith("/") ||
+      ctx.message.successful_payment ||
+      ctx.message.refunded_payment ||
+      ctx.message.web_app_data
+    ) {
       return next();
     }
     const photo = photoOf(ctx);
@@ -1431,7 +1439,10 @@ export function registerListings(bot: Bot, opts: Options): void {
     try {
       await ctx.api.refundStarPayment(Number(pay.tg_user_id), chargeId!);
     } catch (e) {
-      return ctx.reply(`Telegram отклонил возврат: ${(e as Error).message}`);
+      // Already refunded in Telegram: still take the paid days back.
+      if (!isAlreadyRefunded(e)) {
+        return ctx.reply(`Telegram отклонил возврат: ${(e as Error).message}`);
+      }
     }
     await markListingRefunded(chargeId!);
     await ctx.reply(`↩︎ Возвращено ${pay.stars} ⭐, срок уменьшен на ${pay.days} дн.`);

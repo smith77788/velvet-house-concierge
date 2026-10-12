@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, Lock, Star } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
+import { GiftPanel } from "@/components/site/GiftPanel";
 import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
@@ -604,6 +605,8 @@ function PremiumPage() {
           </p>
         </div>
       </section>
+
+      <GiftPanel />
 
       <MoreLinks />
     </>

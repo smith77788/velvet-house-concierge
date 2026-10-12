@@ -29,7 +29,8 @@ import {
   type DBLead,
   type LeadStatus,
 } from "@/server/db";
-import { deletePhotoFile, deletePhotoFiles } from "@/server/uploads";
+import { deletePhotoFile, deletePhotoFiles, savePhotoDetailed } from "@/server/uploads";
+import { downloadRemotePhoto } from "@/server/remote-photo";
 import { changeLeadStatus } from "@/server/inquiry";
 import { publishBlocker } from "@/server/listings";
 import { announceProfile, retractAnnouncement } from "@/server/channel";
@@ -442,8 +443,21 @@ export const adminAddPhotoUrl = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<{ id: string }> => {
     requireAdmin(data.initData);
-    const id = await appendPhoto(data.profileId, data.url.trim());
-    return { id };
+    // Never store the external URL itself: it would be served as a permanent
+    // public link even for closed-catalogue profiles. Download it (SSRF-safe),
+    // strip metadata and re-encode like an upload, so it goes through the
+    // signed /uploads route.
+    const fetched = await downloadRemotePhoto(data.url.trim());
+    if (!fetched.ok) throw new Error(`Не удалось загрузить фото по ссылке (${fetched.reason})`);
+    const saved = await savePhotoDetailed(fetched.buffer);
+    if (!saved.ok) throw new Error(`Файл по ссылке не принят как фото (${saved.reason})`);
+    try {
+      const id = await appendPhoto(data.profileId, saved.name);
+      return { id };
+    } catch (e) {
+      await deletePhotoFile(saved.name);
+      throw e;
+    }
   });
 
 export const adminDeletePhoto = createServerFn({ method: "POST" })
@@ -519,7 +533,6 @@ export const SETTING_KEYS = [
   "email",
   "phone",
   "hours",
-  "auto_publish", // "1" publish forwarded profiles immediately, "0" save as draft
   "source_channel", // if set, bot accepts profile forwards only from this channel
   "info_channel", // public channel where newly published profiles are announced
   // Manager-confirmed payment methods for the paid private catalogue.

@@ -2,6 +2,7 @@ import { deleteProfile } from "./db";
 import { escapeHtml as esc } from "./inquiry";
 import { deletePhotoFiles } from "./uploads";
 import { announceProfile } from "./channel";
+import { webAppUrl } from "./webapp-url";
 import {
   LISTING_PRODUCTS,
   closeReports,
@@ -39,12 +40,6 @@ export function fmtDate(d: Date | string | null): string {
     year: "numeric",
     timeZone: "Europe/Moscow",
   });
-}
-
-function webAppUrl(): string {
-  const v = (process.env.WEBAPP_URL || "").trim().replace(/\/+$/, "");
-  if (!v) return "";
-  return /^https?:\/\//i.test(v) ? v.replace(/^http:\/\//i, "https://") : `https://${v}`;
 }
 
 /** One HTML message through the Bot API. Best effort: false when it fails. */

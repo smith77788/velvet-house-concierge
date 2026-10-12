@@ -1,0 +1,143 @@
+import { Api } from "grammy";
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireAdmin, verifyInitData } from "@/server/telegram-auth";
+import { dbAvailable } from "@/server/db";
+import {
+  ALL_CITIES,
+  CLUB_PLANS,
+  clubPrices,
+  getPlan,
+  priceFor,
+  type ClubPlanId,
+} from "@/server/club";
+import {
+  GIFT_LINK_DAYS,
+  PASS_DAYS,
+  PASS_LINK_DAYS,
+  createPass,
+  encodeGiftPayload,
+  giftLink,
+  giftShareUrl,
+  giftStats,
+  passQuota,
+  type GiftStats,
+} from "@/server/gifts";
+import { getBotStatus } from "@/bot/status";
+
+// Mini App side of anonymous gifts and guest passes (see src/server/gifts.ts).
+
+export type GiftState = {
+  /** False when payments can't be taken (no DB or no bot token on the server). */
+  available: boolean;
+  /** Gift prices in Stars (a gift always opens every city). */
+  prices: Record<ClubPlanId, number>;
+  /** The signed-in guest's pass quota; null without access or outside Telegram. */
+  passes: { left: number; total: number; scope: string } | null;
+  passDays: number;
+  linkDays: { gift: number; pass: number };
+};
+
+const authInput = z.object({ initData: z.string().max(8192).default("") });
+
+function configured(): boolean {
+  return dbAvailable() && !!process.env.BOT_TOKEN?.trim();
+}
+
+export const getGiftState = createServerFn({ method: "POST" })
+  .validator((d: unknown) => authInput.parse(d))
+  .handler(async ({ data }): Promise<GiftState> => {
+    const all = await clubPrices();
+    const prices = Object.fromEntries(
+      CLUB_PLANS.map((p) => [p.id, priceFor(all, p, ALL_CITIES)]),
+    ) as Record<ClubPlanId, number>;
+    let passes: GiftState["passes"] = null;
+    const user = data.initData ? verifyInitData(data.initData) : null;
+    if (user && dbAvailable()) {
+      try {
+        const q = await passQuota(user.id);
+        if (q.scope) passes = { left: q.left, total: q.total, scope: q.scope };
+      } catch (e) {
+        console.error("[gifts] passQuota failed:", e);
+      }
+    }
+    return {
+      available: configured(),
+      prices,
+      passes,
+      passDays: PASS_DAYS,
+      linkDays: { gift: GIFT_LINK_DAYS, pass: PASS_LINK_DAYS },
+    };
+  });
+
+export type GiftInvoiceResult =
+  | { ok: true; link: string }
+  | { ok: false; reason: "unauthorized" | "unavailable" | "bad_plan" | "failed" };
+
+export const createGiftInvoice = createServerFn({ method: "POST" })
+  .validator((d: unknown) => authInput.extend({ plan: z.string().max(16) }).parse(d))
+  .handler(async ({ data }): Promise<GiftInvoiceResult> => {
+    const user = verifyInitData(data.initData);
+    if (!user) return { ok: false, reason: "unauthorized" };
+    if (!configured()) return { ok: false, reason: "unavailable" };
+    const plan = getPlan(data.plan);
+    if (!plan) return { ok: false, reason: "bad_plan" };
+    try {
+      const stars = priceFor(await clubPrices(), plan, ALL_CITIES);
+      const title = `Подарок · все города · ${plan.id === "month" ? "мес" : "год"}`;
+      // Stars invoices must omit provider_token: use the raw method (see createClubInvoiceLink).
+      const link = await new Api(process.env.BOT_TOKEN!.trim()).raw.createInvoiceLink({
+        title,
+        description:
+          "Подарочный доступ к закрытому каталогу Trump Curves для другого человека. Ссылка-подарок " +
+          "придёт в чат с ботом, имя дарителя не раскрывается. Только просмотр анкет, 18+.",
+        payload: encodeGiftPayload(plan, user.id, stars),
+        currency: "XTR",
+        prices: [{ label: title, amount: stars }],
+      });
+      return { ok: true, link };
+    } catch (e) {
+      console.error("[gifts] createInvoiceLink failed:", e);
+      return { ok: false, reason: "failed" };
+    }
+  });
+
+export type GuestPassResult =
+  | { ok: true; link: string | null; share: string | null; left: number }
+  | { ok: false; reason: "unauthorized" | "unavailable" | "no_access" | "limit" | "failed" };
+
+export const createGuestPass = createServerFn({ method: "POST" })
+  .validator((d: unknown) => authInput.parse(d))
+  .handler(async ({ data }): Promise<GuestPassResult> => {
+    const user = verifyInitData(data.initData);
+    if (!user) return { ok: false, reason: "unauthorized" };
+    if (!configured()) return { ok: false, reason: "unavailable" };
+    try {
+      const res = await createPass(user.id);
+      if (!res.ok) return res;
+      const bot = getBotStatus().username;
+      const link = bot ? giftLink(bot, res.code) : null;
+      // The same link in the bot chat, so it isn't lost when the app is closed.
+      if (link) {
+        await new Api(process.env.BOT_TOKEN!.trim())
+          .sendMessage(
+            user.id,
+            `🎟 Гостевой пропуск на ${PASS_DAYS * 24} часов. Перешлите ссылку другу, она срабатывает один раз:\n${link}`,
+            { link_preview_options: { is_disabled: true } },
+          )
+          .catch((e) => console.warn("[gifts] pass link not sent:", (e as Error).message));
+      }
+      return { ok: true, link, share: link ? giftShareUrl(link, "pass") : null, left: res.left };
+    } catch (e) {
+      console.error("[gifts] createPass failed:", e);
+      return { ok: false, reason: "failed" };
+    }
+  });
+
+/** Admin reports: gifts and passes for the same period as the dashboard. */
+export const adminGiftStats = createServerFn({ method: "POST" })
+  .validator((d: unknown) => authInput.extend({ days: z.number().int().min(1).max(366) }).parse(d))
+  .handler(async ({ data }): Promise<GiftStats> => {
+    requireAdmin(data.initData);
+    return giftStats(data.days);
+  });

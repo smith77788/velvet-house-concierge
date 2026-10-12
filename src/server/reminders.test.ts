@@ -30,4 +30,15 @@ describe("reminders", () => {
     expect(eveGuestText("2026-10-17", "ru")).toContain("на завтра, сб, 17 октября");
     expect(eveGuestText("2026-10-17", "en")).toContain("tomorrow, Sat 17 October");
   });
+
+  it("reminds Arabic-speaking guests in Arabic, not English", () => {
+    for (const locale of ["ar", "ar-SA", "AR"]) {
+      const t = eveGuestText("2026-10-17", locale);
+      expect(t).toContain("تذكير");
+      expect(t).toContain("17");
+      expect(t).not.toContain("tomorrow");
+    }
+    expect(eveGuestText("2026-10-17", "ru-RU")).toContain("на завтра");
+    expect(eveGuestText("2026-10-17", null)).toContain("на завтра");
+  });
 });

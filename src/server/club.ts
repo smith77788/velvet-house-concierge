@@ -683,7 +683,7 @@ async function lockScope(tx: TransactionSql, userId: number, scope: AccessScope)
   await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`club:${userId}:${scope}`}, 0))`;
 }
 
-async function extendAccess(
+export async function extendAccess(
   tx: TransactionSql,
   userId: number,
   scope: AccessScope,
@@ -718,7 +718,7 @@ export function actorLabel(a: Actor): string {
   return a.username ? `@${a.username}` : a.first_name || String(a.id ?? "админ");
 }
 
-async function logAccess(
+export async function logAccess(
   tx: TransactionSql,
   e: {
     userId: number;
