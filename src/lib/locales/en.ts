@@ -341,6 +341,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.plan.month": "30 days",
   "premium.plan.year": "12 months",
   "premium.plan.yearNote": "Better value than paying monthly",
+  "premium.promo": "Promo code {code}: −{pct}%",
   "premium.plan.save": "≈ {perMonth} ⭐ a month · save {pct}%",
   "premium.trust.private":
     "Anonymous: models and other guests never see who views the private catalogue.",

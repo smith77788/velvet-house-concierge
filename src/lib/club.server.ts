@@ -36,7 +36,7 @@ import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { MANUAL_METHOD_LABEL, MANUAL_PAYMENT_METHODS } from "./payment-methods";
 import { listPublicTrust } from "@/server/trust";
 import { createCryptoInvoice, cryptoPrices } from "@/server/crypto-pay";
-import { priceForGuest } from "@/server/club-promo";
+import { activeDiscount, priceForGuest } from "@/server/club-promo";
 import type { ProfileRow } from "./profiles";
 
 function dbProfileCitySlugs(profile: { city_slug: string; locations?: { city_slug: string }[] }) {
@@ -54,6 +54,8 @@ export type ClubState = {
   crypto: Record<"all" | "city", Record<string, number>>;
   /** False when payments can't be taken (no DB or no bot token on the server). */
   available: boolean;
+  /** The verified user's activated promo code; Stars invoices are discounted by it. */
+  promo: { code: string; pct: number } | null;
   /** The verified Telegram user's active access ("all" or city slugs). */
   access: AccessGrant[];
 };
@@ -81,8 +83,10 @@ export const getClubState = createServerFn({ method: "POST" })
     };
     const user = data.initData ? verifyInitData(data.initData) : null;
     let access: AccessGrant[] = [];
+    let promo: ClubState["promo"] = null;
     if (user && dbAvailable()) {
       try {
+        promo = await activeDiscount(user.id);
         access = await getAccess(user.id);
       } catch (e) {
         console.error("[club] getAccess failed:", e);
@@ -93,6 +97,7 @@ export const getClubState = createServerFn({ method: "POST" })
       prices,
       manual,
       crypto,
+      promo,
       available: paymentsConfigured(),
       access,
     };

@@ -119,6 +119,10 @@ function PremiumPage() {
 
   const priceOf = (plan: "month" | "year") =>
     data ? data.prices[scope === ALL ? "all" : "city"][plan] : null;
+  // The guest's activated promo code: the Stars invoice is discounted by it.
+  const promo = data?.promo ?? null;
+  const withPromo = (stars: number) =>
+    promo ? Math.max(1, Math.round((stars * (100 - promo.pct)) / 100)) : stars;
 
   // Outside Telegram the buttons open the bot on the same offer instead of a dead end.
   const { data: botName } = useQuery({
@@ -479,8 +483,20 @@ function PremiumPage() {
                       </p>
                     )}
                   </div>
+                  {promo && stars ? (
+                    <p className="text-[13px] text-brand-2">
+                      {t("premium.promo")
+                        .replace("{code}", promo.code)
+                        .replace("{pct}", String(promo.pct))}{" "}
+                      <s className="text-ink-muted tabular-nums">
+                        {stars.toLocaleString(LOCALE_REGISTRY[locale].dateLocale)} ⭐
+                      </s>
+                    </p>
+                  ) : null}
                   <p className="numeral text-[2.25rem] leading-none tabular-nums inline-flex items-center gap-2.5">
-                    {stars?.toLocaleString(LOCALE_REGISTRY[locale].dateLocale)}
+                    {stars != null
+                      ? withPromo(stars).toLocaleString(LOCALE_REGISTRY[locale].dateLocale)
+                      : null}
                     <Star
                       className="w-[0.6em] h-[0.6em] text-brand fill-current"
                       strokeWidth={0}

@@ -46,6 +46,7 @@ import {
   takeDueReminders,
   takeUnpaidOrders,
   takeUncheckedReceipts,
+  takeLapsedOrders,
   RECEIPT_WAIT_MIN,
   takeAbandonedCheckouts,
   noteCheckout,
@@ -424,6 +425,24 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
             "бот",
           );
         }
+      }
+      // An unpaid order lapsed: tell the guest once, with a way to start again.
+      for (const order of await takeLapsedOrders()) {
+        await sendToGuest(
+          api,
+          order.userId,
+          `Заявка ${orderCode(order.id)} на закрытый каталог (${esc(scopeLabel(order.scope))}, ` +
+            `${esc(order.plan.label)}) закрылась: оплата по ней не поступила.\n` +
+            "Если вы уже перевели деньги, пришлите квитанцию сюда или напишите /paysupport, " +
+            "менеджер проверит. Оформить доступ заново можно кнопкой ниже.",
+          {
+            parse_mode: "HTML",
+            reply_markup: new InlineKeyboard()
+              .text("⭐ Оплатить звёздами", `club:buy:${order.plan.id}:${order.scope}`)
+              .row()
+              .text("🔑 Через менеджера", `club:ask:${order.scope}`),
+          },
+        ).catch((e) => console.warn("[club] lapse notice not delivered:", (e as Error).message));
       }
       // An invoice opened and left unpaid: once, offer the other ways to pay.
       for (const c of await takeAbandonedCheckouts()) {

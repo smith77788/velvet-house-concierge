@@ -92,4 +92,14 @@ describe.skipIf(!BASE)("unpaid order reminders (real DB)", () => {
     expect(due.map((o) => o.userId)).toEqual([21]);
     expect(await club.takeUncheckedReceipts()).toEqual([]);
   });
+
+  it("tells the guest once that an unpaid order lapsed", async () => {
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
+    await order(31, 30, { expires_at: hoursAgo(5) }); // lapsed
+    await order(32, 30, { expires_at: hoursAgo(5), receipt_at: hoursAgo(6) }); // had a receipt
+    await order(33, 80, { expires_at: hoursAgo(60) }); // lapsed too long ago
+    const due = await club.takeLapsedOrders();
+    expect(due.map((o) => o.userId)).toEqual([31]);
+    expect(await club.takeLapsedOrders()).toEqual([]);
+  });
 });

@@ -370,6 +370,8 @@ export function ensureClubSchema(): Promise<void> {
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ`;
       // Managers are reminded once about a receipt left unchecked.
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_nudged_at TIMESTAMPTZ`;
+      // The guest was told once that an unpaid order lapsed.
+      await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS lapse_notified_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_before_expires_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_after_expires_at TIMESTAMPTZ`;
@@ -665,6 +667,33 @@ export async function takeAbandonedCheckouts(limit = 50): Promise<AbandonedCheck
       ? [{ userId: Number(r.tg_user_id), plan, scope: r.scope }]
       : [];
   });
+}
+
+/**
+ * Orders that lapsed in the last two days without a receipt or a decision,
+ * each returned once, unless the guest has since got access another way.
+ */
+export async function takeLapsedOrders(limit = 50): Promise<ClubManualOrder[]> {
+  await ensureClubSchema();
+  const rows = await sql()<(ManualOrderRow & { paid_otherwise: boolean })[]>`
+    UPDATE club_manual_orders o SET lapse_notified_at = now()
+    WHERE o.id IN (
+      SELECT id FROM club_manual_orders
+      WHERE status = 'pending' AND receipt_at IS NULL AND lapse_notified_at IS NULL
+        AND expires_at < now() AND expires_at > now() - interval '2 days'
+      ORDER BY expires_at LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED)
+    RETURNING o.id, o.tg_user_id, o.tg_username, o.plan, o.scope, o.method, o.amount,
+      o.details, o.status, o.created_at, o.expires_at,
+      EXISTS (
+        SELECT 1 FROM club_access a
+        WHERE a.tg_user_id = o.tg_user_id AND a.scope IN (o.scope, 'all')
+          AND a.expires_at > now() AND a.updated_at > o.created_at
+      ) AS paid_otherwise`;
+  return rows
+    .filter((r) => !r.paid_otherwise)
+    .map((r) => mapManualOrder(r))
+    .filter((o): o is ClubManualOrder => !!o);
 }
 
 /** Minutes a guest's receipt may wait for a manager before managers are reminded. */
