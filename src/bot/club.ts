@@ -51,7 +51,7 @@ import {
   noteCheckout,
   type Reminder,
 } from "@/server/club";
-import { CITIES } from "@/lib/cities";
+import { CITIES, cityName } from "@/lib/cities";
 import { isListingPayload, markListingRefunded } from "@/server/listings";
 import { guestHoursNow } from "@/server/reminders";
 import { adminIdsWith, isOwnerId } from "@/server/telegram-auth";
@@ -173,102 +173,201 @@ async function closedCounts(): Promise<{ total: number; byCity: Map<string, numb
   return countsCache;
 }
 
-async function clubText(userId: number | undefined): Promise<string> {
-  const prices = await clubPrices();
-  const lines = [
-    "<b>🔒 Закрытый каталог TRUMP CURVES</b>",
-    "",
-    "ТОП-модели, медийные личности, блогеры и другие известные люди, которых нет в " +
+type Lang = "ru" | "en" | "ar";
+
+// The offer screens in the guest's language. Everything after the purchase
+// (invoices, receipts, managers' cards) is unchanged.
+const OFFER = {
+  ru: {
+    title: "<b>🔒 Закрытый каталог TRUMP CURVES</b>",
+    about:
+      "ТОП-модели, медийные личности, блогеры и другие известные люди, которых нет в " +
       "открытом каталоге. Анкеты видны только после оплаты доступа или по решению менеджера.",
-    "",
-  ];
+    promo: (code: string, pct: number) => `🎟 Ваш промокод ${code}: −${pct}% на оплату звёздами.`,
+    now: (n: number, top: string) =>
+      `Сейчас в закрытом каталоге ${n} анк.${top ? `: ${top}` : ""}.`,
+    yours: (g: string) => `Ваш доступ: ${g}.`,
+    all: "Все города",
+    one: "Один город на выбор",
+    payCrypto:
+      "Оплата в Telegram Stars, криптовалютой онлайн (доступ откроется сам) или переводом через менеджера. Условия: /terms",
+    pay: "Оплата в Telegram Stars или переводом через менеджера. Условия: /terms",
+    crypto: "₿ Криптой: USDT, USDC, BTC, ETH",
+    pickCity: "🏙 Выбрать один город",
+    viaManager: "🔑 Получить доступ через менеджера",
+    viaManagerShort: "🔑 Доступ через менеджера",
+    gift: "🎁 Подарить доступ другу, анонимно",
+    open: "Открыть закрытый каталог",
+    back: "« Все города",
+    otherCity: "« Другой город",
+    citiesTitle: "<b>🏙 Закрытый каталог одного города</b>\nВыберите город:",
+    cityCount: (n: number) => `Закрытых анкет в этом городе: ${n}.`,
+    cityAbout: "Доступ к закрытым анкетам только этого города. Открывается сразу после оплаты.",
+    allCities: "все города",
+  },
+  en: {
+    title: "<b>🔒 TRUMP CURVES private catalogue</b>",
+    about:
+      "Top models, public figures, bloggers and other well-known people who are not in the " +
+      "open catalogue. Their profiles are visible only after paying for access or by a manager's decision.",
+    promo: (code: string, pct: number) =>
+      `🎟 Your promo code ${code}: −${pct}% when paying with Stars.`,
+    now: (n: number, top: string) =>
+      `The private catalogue now has ${n} profiles${top ? `: ${top}` : ""}.`,
+    yours: (g: string) => `Your access: ${g}.`,
+    all: "All cities",
+    one: "One city of your choice",
+    payCrypto:
+      "Pay with Telegram Stars, crypto online (access opens by itself) or a transfer through a manager. Terms: /terms",
+    pay: "Pay with Telegram Stars or a transfer through a manager. Terms: /terms",
+    crypto: "₿ Crypto: USDT, USDC, BTC, ETH",
+    pickCity: "🏙 Choose one city",
+    viaManager: "🔑 Get access through a manager",
+    viaManagerShort: "🔑 Access through a manager",
+    gift: "🎁 Give access to a friend, anonymously",
+    open: "Open the private catalogue",
+    back: "« All cities",
+    otherCity: "« Another city",
+    citiesTitle: "<b>🏙 Private catalogue for one city</b>\nChoose a city:",
+    cityCount: (n: number) => `Private profiles in this city: ${n}.`,
+    cityAbout: "Access to this city's private profiles only. Opens right after payment.",
+    allCities: "all cities",
+  },
+  ar: {
+    title: "<b>🔒 الكتالوج الخاص لدى TRUMP CURVES</b>",
+    about:
+      "عارضات بارزات وشخصيات عامة ومدوّنات ومشاهير آخرون غير موجودين في الكتالوج المفتوح. " +
+      "لا تظهر ملفاتهم إلا بعد دفع رسوم الوصول أو بقرار من المدير.",
+    promo: (code: string, pct: number) =>
+      `🎟 رمز الخصم الخاص بك ${code}: ‎−${pct}%‎ عند الدفع بالنجوم.`,
+    now: (n: number, top: string) => `في الكتالوج الخاص الآن ${n} ملفًا${top ? `: ${top}` : ""}.`,
+    yours: (g: string) => `وصولك: ${g}.`,
+    all: "كل المدن",
+    one: "مدينة واحدة من اختيارك",
+    payCrypto:
+      "الدفع بنجوم Telegram أو بالعملات المشفرة عبر الإنترنت (يُفتح الوصول تلقائيًا) أو بتحويل عبر المدير. الشروط: /terms",
+    pay: "الدفع بنجوم Telegram أو بتحويل عبر المدير. الشروط: /terms",
+    crypto: "₿ بالعملات المشفرة: USDT وUSDC وBTC وETH",
+    pickCity: "🏙 اختر مدينة واحدة",
+    viaManager: "🔑 احصل على الوصول عبر المدير",
+    viaManagerShort: "🔑 الوصول عبر المدير",
+    gift: "🎁 أهدِ الوصول لصديق دون ذكر اسمك",
+    open: "افتح الكتالوج الخاص",
+    back: "« كل المدن",
+    otherCity: "« مدينة أخرى",
+    citiesTitle: "<b>🏙 الكتالوج الخاص لمدينة واحدة</b>\nاختر مدينة:",
+    cityCount: (n: number) => `الملفات الخاصة في هذه المدينة: ${n}.`,
+    cityAbout: "وصول إلى الملفات الخاصة لهذه المدينة فقط. يُفتح فور الدفع.",
+    allCities: "كل المدن",
+  },
+};
+
+const PLAN_LABEL_I18N: Record<Lang, Record<string, string>> = {
+  ru: {},
+  en: { month: "30 days", year: "12 months" },
+  ar: { month: "30 يومًا", year: "12 شهرًا" },
+};
+const planLabel = (p: { id: string; label: string }, lang: Lang) =>
+  PLAN_LABEL_I18N[lang][p.id] ?? p.label;
+const placeLabel = (scope: string, lang: Lang) =>
+  lang === "ru"
+    ? scopeLabel(scope)
+    : scope === ALL_CITIES
+      ? OFFER[lang].allCities
+      : cityName(scope, lang);
+
+async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<string> {
+  const o = OFFER[lang];
+  const prices = await clubPrices();
+  const lines = [o.title, "", o.about, ""];
   const promo = userId ? await activeDiscount(userId) : null;
   if (promo) {
-    lines.push(`🎟 Ваш промокод ${esc(promo.code)}: −${promo.pct}% на оплату звёздами.`, "");
+    lines.push(o.promo(esc(promo.code), promo.pct), "");
   }
   const counts = await closedCounts();
   if (counts.total > 0) {
     const top = [...counts.byCity.entries()]
       .sort((a, b) => b[1] - a[1])
       .slice(0, 4)
-      .map(([c, n]) => `${esc(scopeLabel(c))} ${n}`)
+      .map(([c, n]) => `${esc(placeLabel(c, lang))} ${n}`)
       .join(", ");
-    lines.push(`Сейчас в закрытом каталоге ${counts.total} анк.${top ? `: ${top}` : ""}.`, "");
+    lines.push(o.now(counts.total, top), "");
   }
   if (userId && dbAvailable()) {
     const grants = await getAccess(userId);
-    if (grants.length) lines.push(`Ваш доступ: ${esc(describeGrants(grants))}.`, "");
+    if (grants.length) lines.push(o.yours(esc(describeGrants(grants))), "");
   }
-  lines.push("<b>Все города</b>");
-  for (const p of CLUB_PLANS) lines.push(`${p.label} — ${prices.all[p.id]} ⭐`);
-  lines.push("", "<b>Один город на выбор</b>");
-  for (const p of CLUB_PLANS) lines.push(`${p.label} — ${prices.city[p.id]} ⭐`);
-  lines.push(
-    "",
-    cryptoPayEnabled()
-      ? "Оплата в Telegram Stars, криптовалютой онлайн (доступ откроется сам) или переводом через менеджера. Условия: /terms"
-      : "Оплата в Telegram Stars или переводом через менеджера. Условия: /terms",
-  );
+  lines.push(`<b>${o.all}</b>`);
+  for (const p of CLUB_PLANS) lines.push(`${planLabel(p, lang)} — ${prices.all[p.id]} ⭐`);
+  lines.push("", `<b>${o.one}</b>`);
+  for (const p of CLUB_PLANS) lines.push(`${planLabel(p, lang)} — ${prices.city[p.id]} ⭐`);
+  lines.push("", cryptoPayEnabled() ? o.payCrypto : o.pay);
   return lines.join("\n");
 }
 
 const CRYPTO_BUTTON = "₿ Криптой: USDT, USDC, BTC, ETH";
 
 /** Plans with dollar prices for automatic crypto payment; null when it is off or unpriced. */
-async function cryptoKeyboard(scope: string): Promise<InlineKeyboard | null> {
+async function cryptoKeyboard(scope: string, lang: Lang = "ru"): Promise<InlineKeyboard | null> {
   const prices = await cryptoPrices(scope);
   const plans = CLUB_PLANS.filter((p) => prices[p.id]);
   if (!plans.length) return null;
   const kb = new InlineKeyboard();
   for (const p of plans) {
     kb.text(
-      `${p.label} · ${prices[p.id].toLocaleString("en-US")} $`,
+      `${planLabel(p, lang)} · ${prices[p.id].toLocaleString("en-US")} $`,
       `club:crypay:${p.id}:${scope}`,
     ).row();
   }
   return kb;
 }
 
-async function clubKeyboard(webAppUrl: string): Promise<InlineKeyboard> {
+async function clubKeyboard(webAppUrl: string, lang: Lang = "ru"): Promise<InlineKeyboard> {
+  const o = OFFER[lang];
   const prices = await clubPrices();
   const kb = new InlineKeyboard();
   for (const p of CLUB_PLANS) {
-    kb.text(`Все города · ${p.label} · ${prices.all[p.id]} ⭐`, `club:buy:${p.id}:all`).row();
+    kb.text(
+      `${o.all} · ${planLabel(p, lang)} · ${prices.all[p.id]} ⭐`,
+      `club:buy:${p.id}:all`,
+    ).row();
   }
-  if (cryptoPayEnabled()) kb.text(CRYPTO_BUTTON, "club:cry:all").row();
-  kb.text("🏙 Выбрать один город", "club:cities").row();
-  kb.text("🔑 Получить доступ через менеджера", "club:ask:all").row();
-  kb.text("🎁 Подарить доступ другу, анонимно", "gift:home").row();
-  if (webAppUrl) kb.webApp("Открыть закрытый каталог", `${webAppUrl}/premium`);
+  if (cryptoPayEnabled()) kb.text(o.crypto, "club:cry:all").row();
+  kb.text(o.pickCity, "club:cities").row();
+  kb.text(o.viaManager, "club:ask:all").row();
+  kb.text(o.gift, "gift:home").row();
+  if (webAppUrl) kb.webApp(o.open, `${webAppUrl}/premium${lang === "ru" ? "" : `?lang=${lang}`}`);
   return kb;
 }
 
-function citiesKeyboard(): InlineKeyboard {
+function citiesKeyboard(lang: Lang = "ru"): InlineKeyboard {
   const kb = new InlineKeyboard();
   CITIES.forEach((c, i) => {
-    kb.text(c.ru, `club:city:${c.slug}`);
+    kb.text(cityName(c.slug, lang), `club:city:${c.slug}`);
     if (i % 2 === 1) kb.row();
   });
-  return kb.row().text("« Все города", "club:home");
+  return kb.row().text(OFFER[lang].back, "club:home");
 }
 
-async function cityKeyboard(slug: string): Promise<InlineKeyboard> {
+async function cityKeyboard(slug: string, lang: Lang = "ru"): Promise<InlineKeyboard> {
+  const o = OFFER[lang];
   const prices = await clubPrices();
   const kb = new InlineKeyboard();
   for (const p of CLUB_PLANS) {
-    kb.text(`${p.label} · ${prices.city[p.id]} ⭐`, `club:buy:${p.id}:${slug}`).row();
+    kb.text(`${planLabel(p, lang)} · ${prices.city[p.id]} ⭐`, `club:buy:${p.id}:${slug}`).row();
   }
-  if (cryptoPayEnabled()) kb.text(CRYPTO_BUTTON, `club:cry:${slug}`).row();
-  kb.text("🔑 Доступ через менеджера", `club:ask:${slug}`).row();
-  return kb.text("« Другой город", "club:cities");
+  if (cryptoPayEnabled()) kb.text(o.crypto, `club:cry:${slug}`).row();
+  kb.text(o.viaManagerShort, `club:ask:${slug}`).row();
+  return kb.text(o.otherCity, "club:cities");
 }
 
-async function cityText(slug: string): Promise<string> {
+async function cityText(slug: string, lang: Lang = "ru"): Promise<string> {
+  const o = OFFER[lang];
   const n = (await closedCounts()).byCity.get(slug) ?? 0;
   return (
-    `<b>🔒 Закрытый каталог · ${esc(scopeLabel(slug))}</b>\n` +
-    (n > 0 ? `Закрытых анкет в этом городе: ${n}.\n` : "") +
-    "Доступ к закрытым анкетам только этого города. Открывается сразу после оплаты."
+    `${o.title.replace("</b>", ` · ${esc(placeLabel(slug, lang))}</b>`)}\n` +
+    (n > 0 ? `${o.cityCount(n)}\n` : "") +
+    o.cityAbout
   );
 }
 
@@ -346,16 +445,17 @@ export async function sendClubOffer(
   webAppUrl: string,
   scope?: string,
 ): Promise<void> {
+  const lang = guestLocale(ctx.from?.language_code);
   if (scope && scope !== ALL_CITIES && isValidScope(scope)) {
-    await ctx.reply(await cityText(scope), {
+    await ctx.reply(await cityText(scope, lang), {
       parse_mode: "HTML",
-      reply_markup: await cityKeyboard(scope),
+      reply_markup: await cityKeyboard(scope, lang),
     });
     return;
   }
-  await ctx.reply(await clubText(ctx.from?.id), {
+  await ctx.reply(await clubText(ctx.from?.id, lang), {
     parse_mode: "HTML",
-    reply_markup: await clubKeyboard(webAppUrl),
+    reply_markup: await clubKeyboard(webAppUrl, lang),
   });
 }
 
@@ -891,9 +991,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   bot.callbackQuery("club:home", async (ctx) => {
     await ctx.answerCallbackQuery();
     await ctx
-      .editMessageText(await clubText(ctx.from.id), {
+      .editMessageText(await clubText(ctx.from.id, guestLocale(ctx.from.language_code)), {
         parse_mode: "HTML",
-        reply_markup: await clubKeyboard(opts.webAppUrl),
+        reply_markup: await clubKeyboard(opts.webAppUrl, guestLocale(ctx.from.language_code)),
       })
       .catch(() => {});
   });
@@ -901,9 +1001,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   bot.callbackQuery("club:cities", async (ctx) => {
     await ctx.answerCallbackQuery();
     await ctx
-      .editMessageText("<b>🏙 Закрытый каталог одного города</b>\nВыберите город:", {
+      .editMessageText(OFFER[guestLocale(ctx.from.language_code)].citiesTitle, {
         parse_mode: "HTML",
-        reply_markup: citiesKeyboard(),
+        reply_markup: citiesKeyboard(guestLocale(ctx.from.language_code)),
       })
       .catch(() => {});
   });
@@ -913,9 +1013,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     if (!isValidScope(slug)) return ctx.answerCallbackQuery({ text: "Город не найден." });
     await ctx.answerCallbackQuery();
     await ctx
-      .editMessageText(await cityText(slug), {
+      .editMessageText(await cityText(slug, guestLocale(ctx.from.language_code)), {
         parse_mode: "HTML",
-        reply_markup: await cityKeyboard(slug),
+        reply_markup: await cityKeyboard(slug, guestLocale(ctx.from.language_code)),
       })
       .catch(() => {});
   });
