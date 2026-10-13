@@ -113,4 +113,16 @@ describe.skipIf(!BASE)("unpaid order reminders (real DB)", () => {
     expect(due.map((r) => r.userId)).toEqual([41]);
     expect((await club.takeDueReminders()).filter((r) => r.kind === "winback")).toEqual([]);
   });
+
+  it("lists pending orders for the web admin, receipts first, hashes shown", async () => {
+    await order(51, 1, { receipt_at: new Date(), receipt_kind: "tx", receipt_file_id: "tx:abc" });
+    const rows = await club.listPendingOrdersForAdmin();
+    const mine = rows.find((r) => r.userId === 51)!;
+    expect(mine).toMatchObject({ receiptKind: "tx", receiptRef: "abc" });
+    // Orders with a receipt come before those without.
+    const firstWithout = rows.findIndex((r) => !r.receiptAt);
+    expect(rows.slice(firstWithout).every((r) => !r.receiptAt)).toBe(true);
+    expect(rows.every((r) => r.status === "pending")).toBe(true);
+    expect(await club.receiptFileId(mine.id)).toBeNull();
+  });
 });

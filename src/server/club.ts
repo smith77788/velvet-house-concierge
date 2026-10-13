@@ -599,6 +599,56 @@ export async function listManualOrders(
   return rows.map(mapManualOrder).filter((order): order is ClubManualOrder => !!order);
 }
 
+export type AdminOrderRow = ClubManualOrder & {
+  createdAt: string;
+  receiptKind: string | null;
+  receiptRef: string | null;
+  receiptAt: string | null;
+};
+
+/** Pending, unexpired orders for the web admin, those with a receipt first. */
+export async function listPendingOrdersForAdmin(limit = 50): Promise<AdminOrderRow[]> {
+  await ensureClubSchema();
+  const rows = await sql()<
+    (ManualOrderRow & {
+      receipt_kind: string | null;
+      receipt_file_id: string | null;
+      receipt_at: Date | null;
+    })[]
+  >`
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status,
+      created_at, expires_at, receipt_kind, receipt_file_id, receipt_at
+    FROM club_manual_orders
+    WHERE status = 'pending' AND expires_at > now()
+    ORDER BY (receipt_at IS NULL), receipt_at, created_at LIMIT ${limit}`;
+  return rows.flatMap((r) => {
+    const o = mapManualOrder(r);
+    return o
+      ? [
+          {
+            ...o,
+            createdAt: new Date(r.created_at).toISOString(),
+            receiptKind: r.receipt_kind,
+            // A transaction hash is shown; a Telegram file id stays on the server.
+            receiptRef: r.receipt_file_id?.startsWith("tx:") ? r.receipt_file_id.slice(3) : null,
+            receiptAt: r.receipt_at ? new Date(r.receipt_at).toISOString() : null,
+          },
+        ]
+      : [];
+  });
+}
+
+/** The Telegram file id of an order's receipt photo or PDF, for the admin's screen. */
+export async function receiptFileId(
+  orderId: string,
+): Promise<{ fileId: string; kind: string } | null> {
+  await ensureClubSchema();
+  const [r] = await sql()<{ receipt_file_id: string | null; receipt_kind: string | null }[]>`
+    SELECT receipt_file_id, receipt_kind FROM club_manual_orders WHERE id = ${orderId}`;
+  if (!r?.receipt_file_id || !r.receipt_kind || r.receipt_kind === "tx") return null;
+  return { fileId: r.receipt_file_id, kind: r.receipt_kind };
+}
+
 /** The guest's newest unpaid, unexpired order: a photo or PDF they send is its receipt. */
 export async function pendingOrderFor(userId: number): Promise<ClubManualOrder | null> {
   await ensureClubSchema();
