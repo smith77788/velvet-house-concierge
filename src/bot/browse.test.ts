@@ -21,8 +21,15 @@ vi.mock("./model-chat", () => ({
   },
 }));
 
-const { buildDeck, cardCaption, cityCounts, photoUrl, registerBrowse, resetBrowseCache } =
-  await import("./browse");
+const {
+  buildDeck,
+  cardCaption,
+  cityCounts,
+  photoUrl,
+  registerBrowse,
+  resetBrowseCache,
+  sendProfileCard,
+} = await import("./browse");
 
 const APP = "https://app.example";
 const profile = (id: string, over: Record<string, unknown> = {}) => ({
@@ -197,5 +204,39 @@ describe("browse in the bot", () => {
 
     await press("gc:11111111-2222-3333-4444-555555555555");
     expect(chats.opened).toEqual(["11111111-2222-3333-4444-555555555555"]);
+  });
+
+  it("shows a shared profile as a card, and leaves closed ones to the app", async () => {
+    const results: boolean[] = [];
+    bot.command("card", async (ctx) => {
+      results.push(
+        await sendProfileCard(ctx, APP, String(ctx.match), "С вами поделились анкетой."),
+      );
+    });
+    const cmd = (arg: string) =>
+      bot.handleUpdate({
+        update_id: upd++,
+        message: {
+          message_id: 1,
+          date: 0,
+          chat,
+          from,
+          text: `/card ${arg}`,
+          entities: [{ type: "bot_command", offset: 0, length: 5 }],
+        },
+      } as any);
+    await cmd("b");
+    const card = last("sendPhoto");
+    expect(card.caption.startsWith("<i>С вами поделились анкетой.</i>")).toBe(true);
+    expect(card.caption).toContain("Name b");
+    expect(card.caption).not.toContain("/ 2");
+    expect(card.protect_content).toBe(true);
+    // Leaf on through Moscow starting from this profile.
+    expect(callbacks(card.reply_markup)).toEqual(["gb:moscow:1:n"]);
+    expect(JSON.stringify(card.reply_markup)).toContain("Другие анкеты · Москва");
+
+    await cmd("closed");
+    await cmd("nophoto");
+    expect(results).toEqual([true, false, false]);
   });
 });
