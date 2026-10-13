@@ -15,6 +15,9 @@ const USAGE: Record<"ru" | "en" | "ar", string> = {
   ar: "أرسل /check متبوعاً بما تريد التحقق منه، مثلاً:\n/check @username\n/check example.com",
 };
 
+/** How to use /check, for the guest menu's "verify it's us" button. */
+export const checkUsage = (lang: "ru" | "en" | "ar"): string => USAGE[lang];
+
 export function checkReply(
   result: ReturnType<typeof checkOfficial>,
   lang: "ru" | "en" | "ar",

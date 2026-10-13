@@ -137,6 +137,8 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
       return { ok: true, result } as never;
     });
     const opts = { isAdmin: (id?: number) => id === ADMIN, webAppUrl: "https://app.test" };
+    const { registerGuestMenu } = await import("./guest-menu");
+    registerGuestMenu(bot, { ...opts, askForget: async () => {} });
     registerGifts(bot, opts);
     registerClub(bot, opts);
   });
@@ -231,6 +233,17 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
 
     const q = await gifts.passQuota(PAYER);
     expect(q.left).toBe(0);
+  });
+
+  it("shows the guest's access and offers the gift menu in the bot menu", async () => {
+    await text(PAYER, "☰ Меню");
+    const menu = sent(PAYER).at(-1)!.payload;
+    expect(String(menu.text)).toContain("открыт до");
+    expect(String(menu.text)).toContain("все города");
+    await text(6100, "/menu");
+    expect(lastText(6100)).toContain("не подключён");
+    await press(PAYER, "gm:gift");
+    expect(lastText(PAYER)).toContain("Гостевые пропуска");
   });
 
   it("doesn't let access from a gift or a pass be handed on", async () => {

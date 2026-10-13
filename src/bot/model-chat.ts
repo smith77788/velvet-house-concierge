@@ -230,7 +230,7 @@ async function openFromProfile(ctx: any, profileId: string): Promise<void> {
   });
 }
 
-async function sendChatList(ctx: any): Promise<void> {
+export async function sendChatList(ctx: any): Promise<void> {
   const uid = ctx.from.id as number;
   const rows = (await chatsOf(uid, 20)).filter((c) => c.status === "open");
   const active = await activeChat(uid);

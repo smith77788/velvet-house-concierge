@@ -1020,7 +1020,7 @@ async function listingKb(l: ListingRow, userId: number): Promise<InlineKeyboard>
   return kb;
 }
 
-async function sendMyListings(ctx: Context): Promise<void> {
+export async function sendMyListings(ctx: Context): Promise<void> {
   const uid = ctx.from!.id;
   const rows = await listOwnListings(uid);
   if (!rows.length) {
@@ -1079,23 +1079,24 @@ function reportAdminKb(id: string, hidden: boolean): InlineKeyboard {
 
 // ---------- registration ----------
 
-export function registerListings(bot: Bot, opts: Options): void {
-  const startJoin = async (ctx: Context) => {
-    if (!ctx.from) return;
-    if (!dbAvailable()) {
-      await ctx.reply("Размещение анкет временно недоступно.");
-      return;
-    }
-    const partner = await getPartner(ctx.from.id);
-    if (partner?.blocked) {
-      await ctx.reply("Размещение анкет для вас закрыто. Вопросы: напишите агентству.");
-      return;
-    }
-    const w = fresh();
-    wizards.set(ctx.from.id, w);
-    await ask(ctx, w, "kind");
-  };
+/** Start the placement form (/join, ?start=join, the guest menu). */
+export async function startJoin(ctx: Context): Promise<void> {
+  if (!ctx.from) return;
+  if (!dbAvailable()) {
+    await ctx.reply("Размещение анкет временно недоступно.");
+    return;
+  }
+  const partner = await getPartner(ctx.from.id);
+  if (partner?.blocked) {
+    await ctx.reply("Размещение анкет для вас закрыто. Вопросы: напишите агентству.");
+    return;
+  }
+  const w = fresh();
+  wizards.set(ctx.from.id, w);
+  await ask(ctx, w, "kind");
+}
 
+export function registerListings(bot: Bot, opts: Options): void {
   const startConsent = async (ctx: Context, token: string) => {
     const l = dbAvailable() ? await getListingByToken(token) : null;
     if (!l || l.moderation !== "awaiting_consent") {
