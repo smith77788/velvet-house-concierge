@@ -1,4 +1,5 @@
 import { CHAT_TEXT } from "@/lib/chat-text";
+import { plainText, readableDetail } from "@/lib/plain-text";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -98,6 +99,10 @@ const TXT = {
     paid: "подтверждена",
     rejected: "отклонена",
     expired: "истекла",
+    leadNew: "принята",
+    leadWork: "в работе",
+    leadDone: "завершена",
+    leadLost: "не состоялась",
     replyHint: "Менеджер увидит ваше сообщение и ответит в Telegram.",
     data: "Мои данные",
     name: "Как к вам обращаться",
@@ -167,6 +172,10 @@ const TXT = {
     paid: "confirmed",
     rejected: "rejected",
     expired: "expired",
+    leadNew: "received",
+    leadWork: "in progress",
+    leadDone: "completed",
+    leadLost: "did not take place",
     replyHint: "The manager will see your message and reply in Telegram.",
     data: "My details",
     name: "How to address you",
@@ -257,6 +266,10 @@ const TXT = {
     paid: "مؤكد",
     rejected: "مرفوض",
     expired: "منتهي",
+    leadNew: "مستلم",
+    leadWork: "قيد التنفيذ",
+    leadDone: "مكتمل",
+    leadLost: "لم يتم",
     replyHint: "سيرى المدير رسالتك ويرد عليك في تيليجرام.",
     since: "معنا منذ",
     error: "حدث خطأ. يُرجى المحاولة مرة أخرى.",
@@ -515,6 +528,8 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
   if (erased) return <p className="mt-6 text-ink-2">{T.erased}</p>;
 
+  // Requests and payments; messages have their own block, not repeated here.
+  const events = data.activity.filter((item) => item.kind !== "message");
   const memberActive = data.memberUntil && new Date(data.memberUntil) > new Date();
   const name = c.display_name || [c.first_name, c.last_name].filter(Boolean).join(" ");
 
@@ -529,16 +544,18 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
           ? T.starsEvent
           : T.manualEvent;
 
-  const statusLabel = (status: string | null) =>
-    status === "pending"
-      ? T.pending
-      : status === "paid"
-        ? T.paid
-        : status === "rejected"
-          ? T.rejected
-          : status === "expired"
-            ? T.expired
-            : status;
+  // Readable words only: technical values ("out", "closed") are never shown.
+  const STATUS: Record<string, string> = {
+    pending: T.pending,
+    paid: T.paid,
+    rejected: T.rejected,
+    expired: T.expired,
+    new: T.leadNew,
+    in_progress: T.leadWork,
+    closed: T.leadDone,
+    lost: T.leadLost,
+  };
+  const statusLabel = (status: string | null) => (status && STATUS[status]) || null;
 
   return (
     <div>
@@ -563,35 +580,71 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         </Link>
       </Block>
 
-      <Block title={T.activity}>
-        {data.activity.length === 0 ? (
-          <p className="text-ink-muted">{T.noRequests}</p>
-        ) : (
-          <ol className="relative ml-2 border-l border-line">
-            {data.activity.slice(0, 8).map((item) => (
-              <li key={item.id} className="relative pl-5 pb-5 last:pb-0">
-                <span className="absolute -left-[5px] top-1.5 h-2 w-2 rounded-full bg-ink" />
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <span className="text-[13px] uppercase tracking-[0.1em] text-ink-muted">
-                    {activityTitle(item.kind, item.status)}
+      <Block title={T.access}>
+        <p className="text-ink-2">
+          {data.memberUntil
+            ? memberActive
+              ? `${T.accessActive} ${fmt(data.memberUntil, locale)}`
+              : T.accessExpired
+            : T.accessNone}
+        </p>
+        {data.access.length > 0 && (
+          <div className="mt-4">
+            <div className="text-[13px] text-ink-muted mb-2">{T.accessScopes}</div>
+            <ul className="flex flex-wrap gap-2">
+              {data.access.map((grant) => (
+                <li key={grant.scope} className="chip [--chip-h:2.25rem]">
+                  {grant.scope === "all" ? T.allCities : cityName(grant.scope, locale)} ·{" "}
+                  {fmt(grant.expires_at, locale)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {!memberActive && (
+          <Link to="/premium" className="btn-secondary btn-compact mt-4">
+            {T.access}
+          </Link>
+        )}
+        {data.payments.length > 0 && (
+          <div className="mt-4">
+            <div className="text-[13px] text-ink-muted mb-2">{T.payments}</div>
+            <ul className="divide-y divide-line">
+              {data.payments.map((p, i) => (
+                <li key={i} className="py-2 flex justify-between text-[14px] text-ink-2">
+                  <span>
+                    {fmt(p.created_at, locale)} · {p.days} {T.days}
                   </span>
-                  <time className="text-[12px] text-ink-muted" dateTime={item.created_at}>
-                    {fmtDateTime(item.created_at, locale)}
-                  </time>
-                </div>
-                {item.label !== activityTitle(item.kind, item.status) && (
-                  <div className="mt-1 text-ink">{item.label}</div>
-                )}
-                {(item.detail || statusLabel(item.status)) && (
-                  <div className="mt-1 text-[13px] text-ink-2 leading-relaxed">
-                    {[item.detail, statusLabel(item.status)].filter(Boolean).join(" · ")}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
+                  <span>
+                    {p.stars} {T.stars}
+                    {p.status === "refunded" ? " ↩︎" : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {data.manualOrders.length > 0 && (
+          <div className="mt-4">
+            <div className="text-[13px] text-ink-muted mb-2">{T.manualEvent}</div>
+            <ul className="divide-y divide-line">
+              {data.manualOrders.slice(0, 5).map((order) => (
+                <li
+                  key={order.id}
+                  className="py-2 flex justify-between gap-3 text-[14px] text-ink-2"
+                >
+                  <span>
+                    {order.method.toUpperCase()} · {order.amount}
+                  </span>
+                  <span className="text-ink-muted">{statusLabel(order.status)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </Block>
+
+      <MyTrustClaims />
 
       <Block title={T.messages}>
         {data.messages.length === 0 ? (
@@ -612,7 +665,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
                     </time>
                   </div>
                   <p className="mt-1 text-[14px] text-ink-2 whitespace-pre-wrap break-words">
-                    {message.text || (message.media ? "Media" : "—")}
+                    {plainText(message.text) || (message.media ? "Media" : "—")}
                   </p>
                 </li>
               ))}
@@ -682,72 +735,44 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         )}
       </Block>
 
-      <Block title={T.access}>
-        <p className="text-ink-2">
-          {data.memberUntil
-            ? memberActive
-              ? `${T.accessActive} ${fmt(data.memberUntil, locale)}`
-              : T.accessExpired
-            : T.accessNone}
-        </p>
-        {data.access.length > 0 && (
-          <div className="mt-4">
-            <div className="text-[13px] text-ink-muted mb-2">{T.accessScopes}</div>
-            <ul className="flex flex-wrap gap-2">
-              {data.access.map((grant) => (
-                <li key={grant.scope} className="chip [--chip-h:2.25rem]">
-                  {grant.scope === "all" ? T.allCities : cityName(grant.scope, locale)} ·{" "}
-                  {fmt(grant.expires_at, locale)}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {!memberActive && (
-          <Link to="/premium" className="btn-secondary btn-compact mt-4">
-            {T.access}
-          </Link>
-        )}
-        {data.payments.length > 0 && (
-          <div className="mt-4">
-            <div className="text-[13px] text-ink-muted mb-2">{T.payments}</div>
-            <ul className="divide-y divide-line">
-              {data.payments.map((p, i) => (
-                <li key={i} className="py-2 flex justify-between text-[14px] text-ink-2">
-                  <span>
-                    {fmt(p.created_at, locale)} · {p.days} {T.days}
-                  </span>
-                  <span>
-                    {p.stars} {T.stars}
-                    {p.status === "refunded" ? " ↩︎" : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {data.manualOrders.length > 0 && (
-          <div className="mt-4">
-            <div className="text-[13px] text-ink-muted mb-2">{T.manualEvent}</div>
-            <ul className="divide-y divide-line">
-              {data.manualOrders.slice(0, 5).map((order) => (
-                <li
-                  key={order.id}
-                  className="py-2 flex justify-between gap-3 text-[14px] text-ink-2"
-                >
-                  <span>
-                    {order.method.toUpperCase()} · {order.amount}
-                  </span>
-                  <span className="text-ink-muted">{statusLabel(order.status)}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </Block>
-
-      <MyTrustClaims />
-
+      {events.length > 0 && (
+        <>
+          <Block title={T.activity}>
+            {events.length === 0 ? (
+              <p className="text-ink-muted">{T.noRequests}</p>
+            ) : (
+              <ol className="relative ml-2 border-l border-line">
+                {events.slice(0, 8).map((item) => (
+                  <li key={item.id} className="relative pl-5 pb-5 last:pb-0">
+                    <span className="absolute -left-[5px] top-1.5 h-2 w-2 rounded-full bg-ink" />
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <span className="text-[13px] uppercase tracking-[0.1em] text-ink-muted">
+                        {activityTitle(item.kind, item.status)}
+                      </span>
+                      <time className="text-[12px] text-ink-muted" dateTime={item.created_at}>
+                        {fmtDateTime(item.created_at, locale)}
+                      </time>
+                    </div>
+                    {item.label !== activityTitle(item.kind, item.status) && (
+                      <div className="mt-1 text-ink">{plainText(item.label)}</div>
+                    )}
+                    {(item.detail || statusLabel(item.status)) && (
+                      <div className="mt-1 text-[13px] text-ink-2 leading-relaxed">
+                        {[
+                          item.detail && readableDetail(item.detail, locale),
+                          statusLabel(item.status),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Block>
+        </>
+      )}
       <Block title={T.data}>
         <div className="grid sm:grid-cols-2 gap-x-8 gap-y-6">
           {(
