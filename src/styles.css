@@ -3346,3 +3346,48 @@ textarea.inq-input {
     transition-duration: 0s !important;
   }
 }
+
+/* Home "Recommended" heading on phones: title, view switch and catalogue link
+   on one line. The link becomes a small round arrow (its label stays for
+   screen readers); the catalogue is also one tap away in the tab bar. */
+@media (max-width: 639.98px) {
+  .app-featured-block .app-section-heading {
+    flex-wrap: nowrap;
+  }
+  .app-featured-block .app-section-heading h2 {
+    font-size: min(1.15rem, 4.8vw);
+  }
+  .app-featured-block .app-section-heading > .app-section-actions {
+    flex-grow: 0;
+    gap: 0.45rem;
+  }
+  .app-featured-block .mini-view-switch button {
+    width: 2rem;
+    height: 2rem;
+  }
+  .app-featured-block .app-section-actions > a {
+    width: 2.75rem;
+    justify-content: center;
+    position: relative;
+  }
+  .app-featured-block .app-section-actions > a::before {
+    content: "";
+    position: absolute;
+    inset: 0.375rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+  }
+  @media (max-width: 374.98px) {
+    .app-featured-block .app-section-heading > div > span {
+      display: none;
+    }
+  }
+  .app-featured-block .app-section-actions > a .app-link-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
