@@ -15,7 +15,7 @@ export const SEO_COPY = {
     },
     description: {
       ru: "Премиальное светское сопровождение и lifestyle-консьерж для приёмов, деловых и культурных событий, поездок. Москва, Санкт-Петербург, города России, Дубай и Абу-Даби.",
-      en: "Premium social companionship and lifestyle concierge for receptions, business and cultural events and travel. Moscow, Saint Petersburg, other Russian cities, Dubai and Abu Dhabi.",
+      en: "Premium social companionship and lifestyle concierge for receptions, business events and travel. Moscow, Saint Petersburg, other Russian cities, Dubai, Abu Dhabi.",
       ar: "مرافقة اجتماعية راقية وخدمة كونسيرج لأسلوب الحياة للحفلات والفعاليات التجارية والثقافية والسفر. موسكو وسانت بطرسبرغ ومدن روسية أخرى ودبي وأبوظبي.",
     },
   },
@@ -31,7 +31,7 @@ export const SEO_COPY = {
     title: { ru: "Города присутствия", en: "Cities", ar: "المدن" },
     description: {
       ru: "География TRUMP CURVES: Москва, Санкт-Петербург, Сочи, Екатеринбург, Казань, Новосибирск, Дубай и Абу-Даби. Выберите город, чтобы узнать формат сопровождения.",
-      en: "Where TRUMP CURVES works: Moscow, Saint Petersburg, Sochi, Ekaterinburg, Kazan, Novosibirsk, Dubai and Abu Dhabi. Choose a city to see how companionship is arranged there.",
+      en: "TRUMP CURVES cities: Moscow, Saint Petersburg, Sochi, Ekaterinburg, Kazan, Novosibirsk, Dubai and Abu Dhabi. Choose a city to see how it works there.",
       ar: "أين تعمل TRUMP CURVES: موسكو وسانت بطرسبرغ وسوتشي ويكاترينبورغ وقازان ونوفوسيبيرسك ودبي وأبوظبي. اختر مدينة لتتعرف على طريقة تنظيم المرافقة فيها.",
     },
   },
@@ -50,16 +50,16 @@ export const SEO_COPY = {
   premium: {
     title: { ru: "Закрытый каталог", en: "Private catalogue", ar: "الكتالوج الخاص" },
     description: {
-      ru: "Платный раздел TRUMP CURVES: анкеты ТОП-моделей, медийных личностей и блогеров, которых нет в открытом каталоге. Доступ к одному городу или ко всем сразу, после оплаты в приложении или через менеджера. 18+.",
-      en: "TRUMP CURVES' paid section: profiles of top models, public figures and bloggers that are not in the open catalogue. Access to one city or all of them, after payment in the app or through a manager. 18+.",
-      ar: "القسم المدفوع في TRUMP CURVES: ملفات عارضات بارزات وشخصيات عامة ومدوّنات غير موجودة في الكتالوج المفتوح. الوصول إلى مدينة واحدة أو إلى كل المدن، بعد الدفع داخل التطبيق أو عبر المدير. للبالغين فقط ‎18+‎.",
+      ru: "ТОП-модели, медийные личности и блогеры, которых нет в открытом каталоге TRUMP CURVES. Доступ к одному городу или ко всем, оплата за минуту. 18+.",
+      en: "Top models, public figures and bloggers not shown in the open TRUMP CURVES catalogue. Access to one city or all of them, paid in a minute. 18+.",
+      ar: "عارضات بارزات وشخصيات عامة ومدوّنات غير موجودات في كتالوج TRUMP CURVES المفتوح. وصول إلى مدينة واحدة أو إلى كل المدن، والدفع خلال دقيقة. ‎18+‎.",
     },
   },
   privileges: {
     title: { ru: "Привилегии гостей", en: "Guest privileges", ar: "امتيازات الضيوف" },
     description: {
       ru: "Статусы Silver, Gold и Black для постоянных гостей TRUMP CURVES: приоритет, личный менеджер и особые условия. Статус растёт с каждым запросом и рекомендацией.",
-      en: "Silver, Gold and Black statuses for TRUMP CURVES' regular guests: priority, a dedicated manager and special terms. Your status grows with every request and recommendation.",
+      en: "Silver, Gold and Black statuses for TRUMP CURVES regulars: priority, a dedicated manager and special terms. Status grows with every request and referral.",
       ar: "مستويات Silver وGold وBlack لضيوف TRUMP CURVES الدائمين: أولوية ومدير مخصص وشروط خاصة. يرتفع مستواك مع كل طلب وتوصية.",
     },
   },
@@ -102,9 +102,9 @@ export const SEO_COPY = {
   profile: {
     title: { ru: "Анкета сопровождения", en: "Companion profile", ar: "ملف المرافقة" },
     description: {
-      ru: "Анкета сопровождения TRUMP CURVES. Условия и стоимость — по запросу у консьержа. Сервис доступен только совершеннолетним (18+).",
-      en: "TRUMP CURVES companion profile. Terms and pricing on request from the concierge. Adults only (18+).",
-      ar: "ملف مرافقة لدى TRUMP CURVES. الشروط والأسعار عند الطلب من الكونسيرج. للبالغين فقط (‎18+‎).",
+      ru: "TRUMP CURVES: стоимость — по бесплатному запросу у консьержа. Только 18+.",
+      en: "TRUMP CURVES: rates on a free request to the concierge. Adults only (18+).",
+      ar: "TRUMP CURVES: الأسعار عند طلب مجاني من الكونسيرج. للبالغين فقط (‎18+‎).",
     },
   },
   book: {

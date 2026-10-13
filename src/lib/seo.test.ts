@@ -112,3 +112,13 @@ describe("profile intro for foreign visitors", () => {
     expect(isForeignText("Hello", "en")).toBe(false);
   });
 });
+
+describe("search snippet length", () => {
+  it("keeps every page description short enough to show whole in results", () => {
+    for (const [page, copy] of Object.entries(SEO_COPY)) {
+      for (const [locale, text] of Object.entries(copy.description)) {
+        expect(text.length, `${page}/${locale}`).toBeLessThanOrEqual(170);
+      }
+    }
+  });
+});
