@@ -1,23 +1,27 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ConciergeBell, Heart, House, LayoutGrid, UserRound } from "lucide-react";
+import { ConciergeBell, House, LayoutGrid, MessageCircle, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
+import { useChatUnread } from "@/lib/use-chat-unread";
 
 const TABS: {
-  to: "/" | "/profiles" | "/contact" | "/services" | "/me";
+  to: "/" | "/profiles" | "/contact" | "/chats" | "/me";
   icon: LucideIcon;
-  key: "home" | "catalog" | "request" | "services" | "profile";
+  key: "home" | "catalog" | "request" | "chats" | "profile";
   center?: boolean;
 }[] = [
   { to: "/", icon: House, key: "home" },
   { to: "/profiles", icon: LayoutGrid, key: "catalog" },
   { to: "/contact", icon: ConciergeBell, key: "request", center: true },
-  { to: "/services", icon: Heart, key: "services" },
+  // Chats with models used to hide behind an unlabelled top-bar icon; the
+  // services stay one tap away on the home screen and in the footer.
+  { to: "/chats", icon: MessageCircle, key: "chats" },
   { to: "/me", icon: UserRound, key: "profile" },
 ] as const;
 
-const TOP_LEVEL: ReadonlySet<string> = new Set(TABS.map((tab) => tab.to));
+// The tab bar also stays on the services page, now reached from the home screen.
+const TOP_LEVEL: ReadonlySet<string> = new Set([...TABS.map((tab) => tab.to), "/services"]);
 
 function label(key: (typeof TABS)[number]["key"], locale: string) {
   if (locale === "en") {
@@ -25,7 +29,7 @@ function label(key: (typeof TABS)[number]["key"], locale: string) {
       home: "Home",
       catalog: "Catalog",
       request: "Request",
-      services: "Services",
+      chats: "Chats",
       profile: "Profile",
     }[key];
   }
@@ -34,7 +38,7 @@ function label(key: (typeof TABS)[number]["key"], locale: string) {
       home: "الرئيسية",
       catalog: "الكتالوج",
       request: "طلب",
-      services: "الخدمات",
+      chats: "المحادثات",
       profile: "الملف",
     }[key];
   }
@@ -42,7 +46,7 @@ function label(key: (typeof TABS)[number]["key"], locale: string) {
     home: "Главная",
     catalog: "Каталог",
     request: "Запрос",
-    services: "Услуги",
+    chats: "Чаты",
     profile: "Профиль",
   }[key];
 }
@@ -50,6 +54,7 @@ function label(key: (typeof TABS)[number]["key"], locale: string) {
 export function TabBar() {
   const { locale, t } = useI18n();
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const unread = useChatUnread();
   if (!TOP_LEVEL.has(path)) return null;
 
   return (
@@ -73,12 +78,22 @@ export function TabBar() {
                     window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
                   }}
                   aria-current={active ? "page" : undefined}
+                  aria-label={
+                    tab.key === "chats" && unread > 0
+                      ? `${label(tab.key, locale)}: ${unread}`
+                      : undefined
+                  }
                   className={`app-tab ${active ? "is-active" : ""} ${tab.center ? "is-center" : ""}`}
                 >
                   <span className="app-tab-icon">
                     <Icon aria-hidden="true" />
                     {tab.key === "profile" && (
                       <span className="app-tab-status" aria-hidden="true" />
+                    )}
+                    {tab.key === "chats" && unread > 0 && (
+                      <span className="app-chat-badge app-tab-badge" aria-hidden="true">
+                        {unread > 99 ? "99+" : unread}
+                      </span>
                     )}
                   </span>
                   <span>{label(tab.key, locale)}</span>

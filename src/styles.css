@@ -1156,6 +1156,10 @@
   width: 1.4rem;
   height: 1.4rem;
 }
+.app-tab-badge {
+  top: -0.45rem;
+  inset-inline-end: -0.7rem;
+}
 .app-tab-icon svg {
   width: 1.12rem;
   height: 1.12rem;
@@ -2542,6 +2546,39 @@ html:lang(ar) .app-hero-copy em {
 .mini-profile-link:focus-visible {
   outline-offset: 4px;
   border-radius: 0.95rem;
+}
+
+/* Profile sections: each one its own card, so sections never run together. */
+.me-card {
+  margin-top: 1rem;
+  padding: 1.15rem 1.15rem 1.3rem;
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  background:
+    linear-gradient(180deg, rgb(238 233 225 / 0.035), rgb(238 233 225 / 0.01)), var(--paper-2);
+  box-shadow: 0 18px 40px -30px rgb(0 0 0 / 0.9);
+  scroll-margin-top: 6rem;
+}
+.me-card.is-accent {
+  border-color: var(--gold-line);
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgb(196 165 107 / 0.12), transparent 60%), var(--paper-2);
+}
+.me-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.9rem;
+  color: var(--brand-2);
+}
+.me-card-title svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex-shrink: 0;
+  color: var(--brand);
+}
+.app-chat-badge.static {
+  position: static;
 }
 
 /* Recently viewed: round portraits, one tap back to a profile seen before. */

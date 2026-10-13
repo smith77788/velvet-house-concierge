@@ -194,8 +194,11 @@ export function ShieldSettings() {
     ["blurPhotos", "shield.blurPhotos"],
   ];
   return (
-    <div className="pt-8 mt-8 border-t border-line">
-      <h2 className="meta text-ink-muted mb-4">{t("shield.settings")}</h2>
+    <section className="me-card">
+      <h2 className="me-card-title meta">
+        <ShieldCheck aria-hidden="true" strokeWidth={1.5} />
+        {t("shield.settings")}
+      </h2>
       <p className="text-[14px] text-ink-2 leading-relaxed mb-4">{t("shield.howto")}</p>
       <div className="space-y-4">
         {rows.map(([k, label]) => (
@@ -229,6 +232,6 @@ export function ShieldSettings() {
           <ShieldCheck className="w-4 h-4" aria-hidden="true" /> {t("shield.try")}
         </button>
       </div>
-    </div>
+    </section>
   );
 }
