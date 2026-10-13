@@ -32,6 +32,22 @@ describe("weekly digest", () => {
     expect(t).toContain("Больше всего заявок: Москва");
   });
 
+  it("shows where new people came from and flags ads that bring no requests", () => {
+    const t = digestText({
+      from: "2026-10-05",
+      to: "2026-10-11",
+      cur: week(),
+      prev: { visits: 0, leads: 0 },
+      sources: [
+        { label: "lux", own: true, people: 14, requested: 0, paid: 0 },
+        { label: "наш канал", own: false, people: 6, requested: 2, paid: 1 },
+      ],
+    });
+    expect(t).toContain("Откуда пришли новые люди в бот");
+    expect(t).toContain("наш канал: 6 чел. · заявки 2 · оплатили 1");
+    expect(t).toContain("Ссылка «lux» привела 14 чел., но ни одной заявки");
+  });
+
   it("points at the biggest leak", () => {
     expect(
       digestHint(
