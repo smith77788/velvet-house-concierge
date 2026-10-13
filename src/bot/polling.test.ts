@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isConflict, pollingRetryDelay } from "./polling";
+import { isConflict, OUTAGE_ALERT_MS, pollingOutage, pollingRetryDelay } from "./polling";
 
 describe("pollingRetryDelay", () => {
   it("gives up on a rejected token", () => {
@@ -17,5 +17,20 @@ describe("pollingRetryDelay", () => {
   it("retries network failures too", () => {
     expect(pollingRetryDelay(new Error("ECONNRESET"), 0)).toBe(3_000);
     expect(isConflict(new Error("x"))).toBe(false);
+  });
+});
+
+describe("pollingOutage", () => {
+  it("stays quiet through a redeploy overlap and alerts on a lasting failure", () => {
+    const o = pollingOutage();
+    expect(o.failed(0)).toBe(false);
+    expect(o.failed(30_000)).toBe(false);
+    expect(o.failed(OUTAGE_ALERT_MS)).toBe(true);
+  });
+
+  it("starts a new outage after a long quiet gap", () => {
+    const o = pollingOutage();
+    o.failed(0);
+    expect(o.failed(60 * 60_000)).toBe(false);
   });
 });
