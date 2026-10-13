@@ -66,6 +66,8 @@ import {
 import { createCryptoInvoice, cryptoPayEnabled, cryptoPrices } from "@/server/crypto-pay";
 import { htmlToPlain, sendToGuest } from "@/server/guest-message";
 import { recordBotError } from "./status";
+import { reportError } from "@/server/alerts";
+import { asSendError, retryInBackground } from "@/server/send-retry";
 
 type ClubOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
 
@@ -619,23 +621,37 @@ export function registerClubReceipts(bot: Bot, opts: ClubOptions): void {
       "Проверьте поступление. «Подтвердить» сразу откроет доступ.",
     ].join("\n");
     const kb = manualOrderKeyboard(order.id);
-    let sent = 0;
-    for (const id of adminIdsWith("placement")) {
+    const api = ctx.api;
+    const deliver = async (id: number) => {
       try {
         if (kind === "tx") {
-          await ctx.api.sendMessage(id, esc(card), {
+          await api.sendMessage(id, esc(card), {
             parse_mode: "HTML",
             reply_markup: kb,
             link_preview_options: { is_disabled: true },
           });
         } else if (kind === "photo") {
-          await ctx.api.sendPhoto(id, fileId!, { caption: card, reply_markup: kb });
+          await api.sendPhoto(id, fileId!, { caption: card, reply_markup: kb });
         } else {
-          await ctx.api.sendDocument(id, fileId!, { caption: card, reply_markup: kb });
+          await api.sendDocument(id, fileId!, { caption: card, reply_markup: kb });
         }
+      } catch (e) {
+        throw asSendError(e);
+      }
+    };
+    let sent = 0;
+    for (const id of adminIdsWith("placement")) {
+      try {
+        await deliver(id);
         sent++;
       } catch (e) {
+        // A paid guest waits on this card: a Telegram hiccup must not drop it.
         console.warn("[club] receipt not delivered to admin:", (e as Error).message);
+        retryInBackground(
+          () => deliver(id),
+          e,
+          (last) => reportError("club-receipt", last),
+        );
       }
     }
     await logClubHistory(
