@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { noteInquiryOpen } from "@/lib/form-followup.server";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { m } from "framer-motion";
@@ -208,6 +209,14 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
     }));
   }, [citySlug, profileId]);
   const [restored, setRestored] = useState(false);
+  // Signed-in Telegram guests: if they leave without sending, the bot follows
+  // up once (src/server/form-followup.ts).
+  useEffect(() => {
+    const initData = getInitData();
+    if (initData) {
+      void noteInquiryOpen({ data: { initData, profileId: profileId ?? null } }).catch(() => {});
+    }
+  }, [profileId]);
   // Keep what the guest typed if they leave before sending.
   useEffect(() => {
     if (sent) return;

@@ -34,7 +34,7 @@ import { CITIES } from "@/lib/cities";
 import { mapProfile } from "./catalog.server";
 import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { MANUAL_METHOD_LABEL, MANUAL_PAYMENT_METHODS } from "./payment-methods";
-import { listPublicTrust } from "@/server/trust";
+import { listPublicTrust, type PublicTrust } from "@/server/trust";
 import { createCryptoInvoice, cryptoPrices } from "@/server/crypto-pay";
 import { activeDiscount, priceForGuest } from "@/server/club-promo";
 import type { ProfileRow } from "./profiles";
@@ -264,7 +264,12 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
         }
       }
       const photos = open.length ? await listPhotosFor(open.map((p) => p.id)) : [];
-      const trust = await listPublicTrust(open.map((p) => p.id));
+      // A failing trust table shows badges as unverified, never an empty
+      // closed catalogue to a guest who has paid for it.
+      const trust = await listPublicTrust(open.map((p) => p.id)).catch((e) => {
+        console.error("[club] listPublicTrust failed:", e);
+        return new Map<string, PublicTrust>();
+      });
       const flags = await listChatFlags(open.map((p) => p.id)).catch((e) => {
         console.error("[club] listChatFlags failed:", e);
         return new Map<string, PublicChatFlags>();
