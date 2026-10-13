@@ -19,3 +19,26 @@ export function pollingRetryDelay(error: unknown, attempt: number): number | nul
 }
 
 export const isConflict = (error: unknown) => errorCode(error) === 409;
+
+/** Failures closer together than this belong to one outage. */
+const OUTAGE_GAP_MS = 10 * 60_000;
+/** A redeploy overlap lasts seconds; failing this long is a real problem. */
+export const OUTAGE_ALERT_MS = 3 * 60_000;
+
+/**
+ * Tracks how long polling has kept failing. A lasting 409 means another
+ * process (an old deploy, a preview or a local copy) polls the same token and
+ * Telegram splits guests' messages between the two, so the owner must know.
+ */
+export function pollingOutage() {
+  let since: number | null = null;
+  let last = 0;
+  return {
+    /** Record a failure; true once the outage has lasted OUTAGE_ALERT_MS. */
+    failed(now = Date.now()): boolean {
+      if (since === null || now - last > OUTAGE_GAP_MS) since = now;
+      last = now;
+      return now - since >= OUTAGE_ALERT_MS;
+    },
+  };
+}
