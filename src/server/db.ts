@@ -135,6 +135,11 @@ export function sql() {
     pool.__velvetHouseSql = postgres(DATABASE_URL, {
       max: 5,
       idle_timeout: 20,
+      // With only 5 connections, one query stuck on a lock or a Postgres
+      // restart would leave every page and request spinning. Fail fast
+      // instead, so callers fall back and the next request gets a connection.
+      connect_timeout: 10,
+      connection: { statement_timeout: 30_000 },
       // Railway internal Postgres requires no SSL; external needs it. Auto: on
       // when the host looks external.
       ssl: /proxy\.rlwy\.net|\.railway\.app|sslmode=require/.test(DATABASE_URL)
