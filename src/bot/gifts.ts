@@ -19,6 +19,7 @@ import {
   encodeGiftPayload,
   getGift,
   giftBlocker,
+  passGiverActive,
   giftLink,
   giftShareUrl,
   giftStats,
@@ -157,6 +158,7 @@ const BLOCKER_TEXT: Record<Exclude<RedeemResult, { ok: true }>["reason"], string
   not_new:
     "Гостевой пропуск только для тех, кто ещё не пользовался закрытым каталогом. " +
     "Продлить доступ можно здесь: /premium",
+  revoked: "Это приглашение больше не действует. Открыть закрытый каталог: /premium",
 };
 
 /** Someone opened t.me/<bot>?start=g_<code>: show what it is and ask for 18+ first. */
@@ -167,7 +169,9 @@ async function sendGiftOffer(ctx: Context, code: string): Promise<void> {
     return;
   }
   const g = await getGift(code);
-  const blocker = giftBlocker(g, ctx.from.id);
+  const blocker =
+    giftBlocker(g, ctx.from.id) ??
+    (g?.kind === "pass" && !(await passGiverActive(g.giver_id)) ? "revoked" : null);
   if (blocker || !g) {
     await ctx.reply(BLOCKER_TEXT[blocker ?? "unknown"]);
     return;
