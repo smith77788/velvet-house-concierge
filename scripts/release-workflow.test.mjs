@@ -66,6 +66,19 @@ describe("preview release smoke coverage", () => {
   });
 });
 
+describe("release browser dependency installation", () => {
+  for (const path of [".github/workflows/ci.yml", ".github/workflows/preview.yml"]) {
+    it(`does not run third-party install scripts in ${path}`, () => {
+      const source = readWorkflow(path);
+      assert.match(
+        source,
+        /npm i --no-save --ignore-scripts playwright@1\.48\.2/,
+        `${path}: Playwright install must ignore package scripts`,
+      );
+    });
+  }
+});
+
 describe("CI smoke diagnostics", () => {
   it("uploads logs and screenshots even when smoke fails", () => {
     const source = readWorkflow(".github/workflows/ci.yml");
