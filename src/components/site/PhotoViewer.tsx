@@ -169,7 +169,7 @@ export function PhotoViewer({
               <img
                 {...fadeIn}
                 src={photoSrc(src, 960)}
-                srcSet={photoSrcSet(src)}
+                srcSet={photoSrcSet(src, 1440)}
                 sizes="100vw"
                 alt={`${name} — ${t("profile.photo")} ${i + 1} ${t("profile.of")} ${count}`}
                 loading={Math.abs(i - start) <= 1 ? "eager" : "lazy"}

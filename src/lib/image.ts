@@ -30,10 +30,16 @@ export function photoSrc(url: string, width: ImageWidth): string {
   return isLocal(url) ? withWidth(url, width) : url;
 }
 
-/** `srcset` for a local upload, or undefined so the browser uses `src`. */
-export function photoSrcSet(url: string): string | undefined {
+/**
+ * `srcset` for a local upload, or undefined so the browser uses `src`. Up to
+ * 960 px by default: on a 3x phone a full-width card would otherwise pick the
+ * much heavier 1440 copy. The full-screen viewer asks for 1440.
+ */
+export function photoSrcSet(url: string, max: ImageWidth = 960): string | undefined {
   return isLocal(url)
-    ? IMAGE_WIDTHS.map((w) => `${withWidth(url, w)} ${w}w`).join(", ")
+    ? IMAGE_WIDTHS.filter((w) => w <= max)
+        .map((w) => `${withWidth(url, w)} ${w}w`)
+        .join(", ")
     : undefined;
 }
 

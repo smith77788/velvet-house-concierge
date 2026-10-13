@@ -2,7 +2,16 @@ import { promises as fs } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { dbAvailable, ensureSchema, sql } from "./db";
-import { MAX_INPUT_PIXELS, ORIGINALS_DIR, UPLOAD_DIR, originalOf, variantFiles } from "./uploads";
+import {
+  MAX_INPUT_PIXELS,
+  ORIGINALS_DIR,
+  UPLOAD_DIR,
+  hasAllVariants,
+  lastPhotoRequestAt,
+  originalOf,
+  variantFiles,
+  warmVariants,
+} from "./uploads";
 
 // Neural upscaling of profile photos (Real-ESRGAN, realesr-general-x4v3).
 //
@@ -13,11 +22,13 @@ import { MAX_INPUT_PIXELS, ORIGINALS_DIR, UPLOAD_DIR, originalOf, variantFiles }
 // "weak denoise" variants 50/50 (Real-ESRGAN's own default), which keeps skin
 // texture natural instead of plastic; it restores clarity, not features.
 //
-// A background worker goes through the photos one at a time, so the site
-// stays responsive. The enhanced copy gets a new name (<name>-hd.webp) and the
-// photo row points to it; the original moves to .originals/, which is never
-// served, so a closed-catalogue original can't be opened without a signature.
-// Deleting the photo deletes both. PHOTO_ENHANCE=0 turns the worker off.
+// A background worker goes through the photos one at a time, in one thread,
+// and pauses whenever guests are loading photos, so the site stays fast.
+// Before that it makes the missing resized copies of every photo. The
+// enhanced copy gets a new name (<name>-hd.webp) and the photo row points to
+// it; the original moves to .originals/, which is never served, so a
+// closed-catalogue original can't be opened without a signature. Deleting the
+// photo deletes both. PHOTO_ENHANCE=0 turns the upscaling off.
 
 /** Photos this large already look sharp: left as they are. */
 export const ENHANCE_BELOW = 2000;
@@ -82,7 +93,7 @@ function loadModel(): Promise<{ ort: Ort; session: Session } | null> {
       // Loaded from node_modules at run time, not bundled: the package finds
       // its native binary by a path relative to its own files.
       const ort = createRequire(path.join(process.cwd(), "index.js"))("onnxruntime-node") as Ort;
-      const threads = Math.max(1, Number(process.env.PHOTO_ENHANCE_THREADS) || 2);
+      const threads = Math.max(1, Number(process.env.PHOTO_ENHANCE_THREADS) || 1);
       const session = await ort.InferenceSession.create(modelPath(), {
         intraOpNumThreads: threads,
         interOpNumThreads: 1,
@@ -99,6 +110,17 @@ function loadModel(): Promise<{ ort: Ort; session: Session } | null> {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Wait while guests are loading photos (and a few seconds after), so the
+ * network never competes with them for the CPU. PHOTO_ENHANCE_QUIET_MS sets
+ * the quiet period (tests use 0).
+ */
+async function stepAside(): Promise<void> {
+  const quiet = Number(process.env.PHOTO_ENHANCE_QUIET_MS ?? 5000);
+  while (quiet > 0 && Date.now() - lastPhotoRequestAt() < quiet) await sleep(500);
+  await sleep(0);
+}
 
 /**
  * Upscale one photo. Returns the enhanced WebP, or null when the photo is
@@ -150,8 +172,8 @@ export async function enhancePhoto(input: Buffer): Promise<Buffer | null> {
         }
       }
     }
-    // Let the web requests in between tiles.
-    await sleep(0);
+    // Guests first: pause while they are looking at photos.
+    await stepAside();
   }
   const size = targetSize(width, height);
   return await sharp(out, { raw: { width: W, height: H, channels: 3 } })
@@ -239,6 +261,8 @@ export async function enhanceStoredPhoto(row: { id: string; file_name: string })
   await fs.mkdir(ORIGINALS_DIR, { recursive: true });
   await fs.rename(path.join(UPLOAD_DIR, name), originalOf(hd)!);
   await Promise.all(variantFiles(name).map((f) => fs.unlink(f).catch(() => {})));
+  // The new copy's resized versions are ready before any guest asks.
+  await warmVariants(hd);
   await logResult(name, "done", hd);
   return "done";
 }
@@ -274,16 +298,40 @@ export async function enhanceStatusLine(): Promise<string> {
   }
 }
 
+/**
+ * Make the missing resized copies of every stored photo (one photo at a time,
+ * pausing while guests browse), so no guest waits for a resize.
+ */
+export async function warmAllVariants(): Promise<number> {
+  const rows = await sql()<{ file_name: string }[]>`
+    SELECT DISTINCT file_name FROM photos WHERE file_name NOT LIKE 'http%'`;
+  let made = 0;
+  for (const { file_name } of rows) {
+    if (stopped) break;
+    if (await hasAllVariants(file_name)) continue;
+    await stepAside();
+    await warmVariants(file_name);
+    // A missing or unreadable file gets no copies: not counted.
+    if (await hasAllVariants(file_name)) made++;
+  }
+  if (made) console.log(`[enhance] resized copies made for ${made} photo(s)`);
+  return made;
+}
+
 let started = false;
 let stopped = false;
 
 /** Work through unenhanced photos, then check for new ones every few minutes. */
 export function startPhotoEnhancer(): void {
-  if (started || process.env.PHOTO_ENHANCE === "0" || !dbAvailable()) return;
+  if (started || !dbAvailable()) return;
   started = true;
+  const enhance = process.env.PHOTO_ENHANCE !== "0";
   const loop = async () => {
     // Let the app settle after a deploy first.
-    await sleep(3 * 60_000);
+    await sleep(60_000);
+    // Resized copies of every photo first: they make the catalogue fast.
+    await warmAllVariants().catch((e) => console.error("[enhance] warm-up failed:", e));
+    if (!enhance) return;
     while (!stopped) {
       try {
         if (!(await loadModel())) return;

@@ -163,6 +163,9 @@ export async function savePhotoDetailed(
     await fs.mkdir(UPLOAD_DIR, { recursive: true });
     const name = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.webp`;
     await fs.writeFile(path.join(UPLOAD_DIR, name), optimized.buffer, { flag: "wx" });
+    // Resized copies right away, in the background: the catalogue never
+    // waits for a resize on a new photo.
+    void warmVariants(name).catch(() => {});
     return { ok: true, name };
   } catch (e) {
     console.error("[uploads] could not persist photo:", e);
@@ -178,8 +181,52 @@ export function variantFiles(name: string): string[] {
   return IMAGE_WIDTHS.map((w) => path.join(VARIANT_DIR, variantName(name, w)));
 }
 
+// Guests are looking at photos right now: background work (neural upscaling)
+// waits. On globalThis: the server is built as more than one bundle.
+const activity = globalThis as typeof globalThis & { __photoActivityAt?: number };
+
+/** When a photo was last requested (ms), for background jobs to step aside. */
+export function lastPhotoRequestAt(): number {
+  return activity.__photoActivityAt ?? 0;
+}
+
+// One resize per copy at a time: a gallery asks for several photos at once,
+// and two guests opening a new profile must not both resize the same file.
+const inFlight = new Map<string, Promise<Buffer | null>>();
+
 /** Resized WebP copy of an upload, created once and then read from disk. */
-async function readVariant(name: string, width: number): Promise<Buffer | null> {
+function readVariant(name: string, width: number): Promise<Buffer | null> {
+  const key = variantName(name, width);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const job = makeVariant(name, width).finally(() => inFlight.delete(key));
+  inFlight.set(key, job);
+  return job;
+}
+
+/**
+ * Make every resized copy now, so the first guest to open the photo gets it
+ * from disk instead of waiting for a resize. Best effort.
+ */
+export async function warmVariants(name: string): Promise<void> {
+  if (!safeStoredName(name)) return;
+  for (const w of IMAGE_WIDTHS) await readVariant(name, w);
+}
+
+/** Whether every resized copy of a photo is already on disk. */
+export async function hasAllVariants(name: string): Promise<boolean> {
+  const checks = await Promise.all(
+    variantFiles(name).map((f) =>
+      fs.access(f).then(
+        () => true,
+        () => false,
+      ),
+    ),
+  );
+  return checks.every(Boolean);
+}
+
+async function makeVariant(name: string, width: number): Promise<Buffer | null> {
   const file = path.join(VARIANT_DIR, variantName(name, width));
   try {
     return await fs.readFile(file);
@@ -271,6 +318,7 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
     return new Response("Not found", { status: 404 });
   }
   const params = new URLSearchParams(search);
+  activity.__photoActivityAt = Date.now();
   // Closed-catalogue photos need a valid signature (see signedUploadUrl).
   const isPrivate = await privatePhoto(name);
   // If the privacy lookup failed while a DB is configured, fail closed. Serving

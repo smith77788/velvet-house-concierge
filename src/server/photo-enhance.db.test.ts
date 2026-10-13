@@ -19,6 +19,7 @@ describe.skipIf(!BASE)("photo enhancement of stored photos (real DB)", () => {
   beforeAll(async () => {
     vi.stubEnv("UPLOAD_DIR", dir);
     vi.stubEnv("PHOTO_ENHANCE_THREADS", "1");
+    vi.stubEnv("PHOTO_ENHANCE_QUIET_MS", "0");
     process.env.DATABASE_URL = await freshDatabase(BASE!, "photo_enhance");
     const db = await import("@/server/db");
     sql = db.sql;
@@ -61,6 +62,9 @@ describe.skipIf(!BASE)("photo enhancement of stored photos (real DB)", () => {
     expect(existsSync(path.join(dir, "1-small.webp"))).toBe(false);
     expect(existsSync(path.join(dir, ".originals", "1-small"))).toBe(true);
     expect(existsSync(path.join(dir, ".variants", "1-small.w480.webp"))).toBe(false);
+    // The new copy's resized versions are made at once.
+    for (const w of [480, 720, 960, 1440])
+      expect(existsSync(path.join(dir, ".variants", `1-small-hd.w${w}.webp`))).toBe(true);
 
     // The new copy of a closed-catalogue photo still needs a signature.
     expect((await uploads.serveUpload("/uploads/1-small-hd.webp")).status).toBe(404);
@@ -79,5 +83,9 @@ describe.skipIf(!BASE)("photo enhancement of stored photos (real DB)", () => {
     expect(row.file_name).toBe("2-large.webp");
     expect(await enh.enhanceStats()).toEqual({ done: 1, skipped: 1, failed: 0, left: 0 });
     expect(await enh.enhanceStatusLine()).toContain("готово 1, в очереди 0");
+    // The warm-up makes the missing resized copies of every stored photo.
+    expect(await enh.warmAllVariants()).toBe(1);
+    expect(existsSync(path.join(dir, ".variants", "2-large.w1440.webp"))).toBe(true);
+    expect(await enh.warmAllVariants()).toBe(0);
   }, 60_000);
 });
