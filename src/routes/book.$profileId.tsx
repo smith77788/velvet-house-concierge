@@ -42,21 +42,21 @@ function BookPage() {
   }, [profileId]);
 
   return (
-    <section className="container-page pt-8 md:pt-16 pb-20">
-      <div className="grid lg:grid-cols-12 gap-x-16 gap-y-10">
+    <section className="container-page pt-6 md:pt-16 pb-20">
+      <div className="grid lg:grid-cols-12 gap-x-16 gap-y-6 lg:gap-y-10">
         <header className="lg:col-span-5">
           <div className="lg:sticky lg:top-[calc(var(--topbar-h)+2rem)]">
             <p className="meta text-ink-muted animate-fade-up">{t("inquiry.step")}</p>
-            <h1 className="mt-5 display-lg text-ink animate-fade-up delay-1">
+            <h1 className="mt-3 lg:mt-5 display-lg max-lg:text-[2rem] max-lg:leading-[1.1] text-ink animate-fade-up delay-1">
               {t("inquiry.title")}
             </h1>
-            <p className="mt-5 lede animate-fade-up delay-2">{t("inquiry.lede")}</p>
+            <p className="mt-5 lede max-lg:hidden animate-fade-up delay-2">{t("inquiry.lede")}</p>
 
             {profile && (
               <Link
                 to="/profiles/$id"
                 params={{ id: profile.id }}
-                className="mt-8 flex items-center gap-4 py-4 border-y border-line animate-fade-up delay-3"
+                className="mt-5 lg:mt-8 flex items-center gap-4 py-3 lg:py-4 border-y border-line animate-fade-up delay-3"
               >
                 <span className="frame w-14 aspect-[3/4] shrink-0">
                   {profile.heroImageUrl ? (
@@ -82,7 +82,7 @@ function BookPage() {
                 </span>
               </Link>
             )}
-            <TrustNotes className="mt-6 animate-fade-up delay-3" />
+            <TrustNotes className="mt-6 max-lg:hidden animate-fade-up delay-3" />
           </div>
         </header>
 
@@ -94,6 +94,9 @@ function BookPage() {
             initialDate={date}
             priceGuide={profile?.priceGuide}
           />
+          {/* Phones: the reassurance sits under the form, by the send button,
+              so the first field is on screen without scrolling. */}
+          <TrustNotes className="mt-6 lg:hidden" />
         </div>
       </div>
     </section>
