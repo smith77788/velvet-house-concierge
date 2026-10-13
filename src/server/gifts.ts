@@ -17,9 +17,10 @@ import {
 //   one-time link (t.me/<bot>?start=g_<code>) to forward anywhere. Neither side
 //   learns the other's name from us: the buyer is told only that the gift was
 //   opened, the recipient only that someone gave it.
-// • A guest pass is free: every guest with active access may invite a few new
-//   people a month for 48 hours, so a friend sees the closed catalogue before
-//   paying. When the pass ends, the regular "access ended" reminder offers to
+// • A guest pass is free: every guest with active access of their own may
+//   invite a few new people a month for 48 hours, so a friend sees the closed
+//   catalogue before paying. Access opened from a gift or a pass can't issue
+//   passes, so invitations don't chain on without anyone paying. When the pass ends, the regular "access ended" reminder offers to
 //   continue.
 // Both live in one table and share one activation path.
 
@@ -188,7 +189,38 @@ export async function recordGiftPurchase(p: {
   throw new Error("could not allocate a gift code");
 }
 
-export type PassQuota = { total: number; used: number; left: number; scope: AccessScope | null };
+export type PassQuota = {
+  total: number;
+  used: number;
+  left: number;
+  scope: AccessScope | null;
+  /** Access that came only as a gift or a pass can't be handed on. */
+  blocked?: "not_paid";
+};
+
+/**
+ * Whether this person's access is only handed down: they opened a gift or a
+ * guest pass and never paid or got access from a manager themselves. Such
+ * access can't be passed on, or one purchase would turn into an endless
+ * chain of free invitations. People with no record either way (access from
+ * before the logs) are not held back.
+ */
+export async function accessIsHandedDown(userId: number): Promise<boolean> {
+  await ensureGiftSchema();
+  const s = sql();
+  const [row] = await s<{ handed: boolean; own: boolean }[]>`
+    SELECT
+      EXISTS (SELECT 1 FROM club_gifts WHERE redeemed_by = ${userId}) AS handed,
+      EXISTS (SELECT 1 FROM club_payments WHERE tg_user_id = ${userId} AND status = 'paid')
+        OR EXISTS (SELECT 1 FROM club_manual_orders WHERE tg_user_id = ${userId} AND status = 'paid')
+        OR EXISTS (SELECT 1 FROM club_access_log WHERE tg_user_id = ${userId}
+                     AND action = 'grant' AND source IN ('command', 'request')) AS own`;
+  if (!row?.handed || row.own) return false;
+  const [legacy] = await s<{ t: string | null }[]>`SELECT to_regclass('club_members')::text AS t`;
+  if (!legacy?.t) return true;
+  const [member] = await s`SELECT 1 FROM club_members WHERE tg_user_id = ${userId} LIMIT 1`;
+  return !member;
+}
 
 /**
  * Passes in use over the last 30 days: activated ones, and links still open.
@@ -198,26 +230,37 @@ export async function passQuota(userId: number): Promise<PassQuota> {
   await ensureGiftSchema();
   const settings = await getSettings().catch(() => ({}) as Record<string, string>);
   const total = passesPerMonth(settings);
-  const scope = passScope(await getAccess(userId));
+  const [access, handedDown] = await Promise.all([getAccess(userId), accessIsHandedDown(userId)]);
+  const scope = handedDown ? null : passScope(access);
   const [row] = await sql()<{ used: number }[]>`
     SELECT COUNT(*)::int AS used FROM club_gifts
     WHERE giver_id = ${userId} AND kind = 'pass' AND created_at > now() - interval '30 days'
       AND (status = 'redeemed' OR (status = 'open' AND link_expires_at > now()))`;
   const used = row?.used ?? 0;
-  return { total, used, left: scope ? Math.max(0, total - used) : 0, scope };
+  return {
+    total,
+    used,
+    left: scope ? Math.max(0, total - used) : 0,
+    scope,
+    ...(handedDown && passScope(access) ? { blocked: "not_paid" as const } : {}),
+  };
 }
 
 export type PassResult =
   | { ok: true; code: string; scope: AccessScope; left: number }
-  | { ok: false; reason: "no_access" | "limit" };
+  | { ok: false; reason: "no_access" | "not_paid" | "limit" };
 
-/** Issue a guest pass link, if the guest has access and passes left this month. */
+/**
+ * Issue a guest pass link, if the guest has access of their own (not a gift or
+ * another pass) and passes left this month.
+ */
 export async function createPass(userId: number): Promise<PassResult> {
   await ensureGiftSchema();
   const settings = await getSettings().catch(() => ({}) as Record<string, string>);
   const total = passesPerMonth(settings);
   const scope = passScope(await getAccess(userId));
   if (!scope) return { ok: false, reason: "no_access" };
+  if (await accessIsHandedDown(userId)) return { ok: false, reason: "not_paid" };
   return await sql().begin(async (tx): Promise<PassResult> => {
     // Two quick taps must not both pass the quota check.
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`gift-pass:${userId}`}, 0))`;
