@@ -88,35 +88,46 @@ export const fetchCatalog = createServerFn({ method: "GET" }).handler(
   async (): Promise<ProfileRow[]> => {
     if (!dbAvailable()) return demoCatalogEnabled() ? PLACEHOLDER_PROFILES : [];
     try {
-      const profiles = await listProfiles({ onlyPublished: true });
-      // An empty production catalogue is an honest operational state. Never
-      // replace it with fictional people once a real database is configured.
-      if (profiles.length === 0) return [];
-      const ids = profiles.map((p) => p.id);
-      const [photos, trust, flags] = await Promise.all([
-        listPhotosFor(ids),
-        // Trust badges and the chat button are extras: a failing table must
-        // show profiles as unverified / without chat, not empty the catalogue.
-        listPublicTrust(ids).catch((e) => {
-          console.error("listPublicTrust failed:", e);
-          return new Map<string, PublicTrust>();
-        }),
-        listChatFlags(ids).catch((e) => {
-          console.error("listChatFlags failed:", e);
-          return new Map<string, PublicChatFlags>();
-        }),
-      ]);
-      return profiles.map((p) =>
-        mapProfile(p, photos, uploadUrl, trust.get(p.id), flags.get(p.id)),
-      );
-    } catch (e) {
-      // A live site whose database hiccups must not start offering the demo
-      // profiles to real guests: show the honest empty state instead.
-      console.error("fetchCatalog failed:", e);
-      return [];
+      return await loadCatalog();
+    } catch (first) {
+      // One quick retry: after a Postgres restart or a dropped connection the
+      // first query fails and the next succeeds. Without it a shared profile
+      // link answers 404 and the catalogue shows "no profiles".
+      console.warn("fetchCatalog failed, retrying:", first);
+      await new Promise((r) => setTimeout(r, 300));
+      try {
+        return await loadCatalog();
+      } catch (e) {
+        // A live site whose database hiccups must not start offering the demo
+        // profiles to real guests: show the honest empty state instead.
+        console.error("fetchCatalog failed:", e);
+        return [];
+      }
     }
   },
 );
+
+async function loadCatalog(): Promise<ProfileRow[]> {
+  const profiles = await listProfiles({ onlyPublished: true });
+  // An empty production catalogue is an honest operational state. Never
+  // replace it with fictional people once a real database is configured.
+  if (profiles.length === 0) return [];
+  const ids = profiles.map((p) => p.id);
+  const [photos, trust, flags] = await Promise.all([
+    listPhotosFor(ids),
+    // Trust badges and the chat button are extras: a failing table must
+    // show profiles as unverified / without chat, not empty the catalogue.
+    listPublicTrust(ids).catch((e) => {
+      console.error("listPublicTrust failed:", e);
+      return new Map<string, PublicTrust>();
+    }),
+    listChatFlags(ids).catch((e) => {
+      console.error("listChatFlags failed:", e);
+      return new Map<string, PublicChatFlags>();
+    }),
+  ]);
+  return profiles.map((p) => mapProfile(p, photos, uploadUrl, trust.get(p.id), flags.get(p.id)));
+}
 
 /**
  * Published public profiles for sitemap.xml with their real last-change time
