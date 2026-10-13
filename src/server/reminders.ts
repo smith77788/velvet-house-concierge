@@ -304,6 +304,7 @@ export async function runReminders(now = new Date()): Promise<number> {
       SELECT l.*, p.id AS live_profile FROM leads l
       LEFT JOIN profiles p ON p.id = l.profile_id AND p.status = 'published'
       WHERE l.status = 'closed' AND l.tg_user_id IS NOT NULL
+        AND COALESCE(l.outcome, 'done') = 'done'
         AND (CASE WHEN l.date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN l.date::date ELSE l.created_at::date END)
           BETWEEN ${addDays(today, -REBOOK_AFTER_DAYS - 7)}::date AND ${addDays(today, -REBOOK_AFTER_DAYS)}::date
         AND NOT EXISTS (

@@ -50,3 +50,25 @@ describe("payment terms in the guest's language", () => {
     expect(paysupportText(undefined)).toContain("Поддержка");
   });
 });
+
+describe("private catalogue offer in the guest's language", () => {
+  it("shows the /premium offer in English and Arabic", async () => {
+    const { sendClubOffer } = await import("./club");
+    const sent: Array<{ text: string; markup: unknown }> = [];
+    const ctx = (code: string) =>
+      ({
+        from: { id: 0, language_code: code },
+        reply: async (text: string, o: { reply_markup: unknown }) => {
+          sent.push({ text, markup: o.reply_markup });
+        },
+      }) as never;
+    await sendClubOffer(ctx("en"), "https://example.com");
+    await sendClubOffer(ctx("ar"), "https://example.com");
+    await sendClubOffer(ctx("ru"), "https://example.com");
+    expect(sent[0].text).toContain("private catalogue");
+    expect(sent[0].text).toContain("30 days");
+    expect(sent[1].text).toMatch(ARABIC);
+    expect(JSON.stringify(sent[1].markup)).toContain("premium?lang=ar");
+    expect(sent[2].text).toContain("Закрытый каталог");
+  });
+});

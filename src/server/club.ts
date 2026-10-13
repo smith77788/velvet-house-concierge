@@ -354,6 +354,9 @@ export function ensureClubSchema(): Promise<void> {
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_file_id TEXT`;
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_kind TEXT`;
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_at TIMESTAMPTZ`;
+      // The same file or transaction across orders (Telegram's file_unique_id, or tx:<hash>).
+      await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_unique TEXT`;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_manual_orders_receipt ON club_manual_orders(receipt_unique)`;
       // A guest opened a Stars invoice; used to follow up once when it went unpaid.
       await s`
         CREATE TABLE IF NOT EXISTS club_checkout_intents (
@@ -702,15 +705,49 @@ export async function attachReceipt(
   orderId: string,
   fileId: string,
   kind: string,
+  unique: string | null = null,
 ): Promise<boolean> {
   await ensureClubSchema();
   const rows = await sql()`
     UPDATE club_manual_orders
     SET receipt_file_id = ${fileId}, receipt_kind = ${kind}, receipt_at = now(),
+        receipt_unique = ${unique},
         expires_at = GREATEST(expires_at, now() + interval '24 hours'), updated_at = now()
     WHERE id = ${orderId} AND status = 'pending'
     RETURNING id`;
   return rows.length > 0;
+}
+
+export type ReceiptReuse = { orderId: string; userId: number; status: ManualOrderStatus };
+
+/**
+ * Other orders that carry the very same receipt file or transaction hash. A
+ * screenshot of one real transfer forwarded by a friend, or one hash sent
+ * from two accounts, would otherwise open access twice for one payment.
+ */
+export async function findReceiptReuse(orderId: string, unique: string): Promise<ReceiptReuse[]> {
+  await ensureClubSchema();
+  const rows = await sql()<{ id: string; tg_user_id: string; status: ManualOrderStatus }[]>`
+    SELECT id, tg_user_id, status FROM club_manual_orders
+    WHERE receipt_unique = ${unique} AND id <> ${orderId}
+    ORDER BY (status = 'paid') DESC, created_at DESC
+    LIMIT 3`;
+  return rows.map((r) => ({ orderId: r.id, userId: Number(r.tg_user_id), status: r.status }));
+}
+
+/** Manager-facing warning for a reused receipt, or null when it is new. */
+export function receiptReuseWarning(reuse: ReceiptReuse[], kind: "tx" | "file"): string | null {
+  if (!reuse.length) return null;
+  const what = kind === "tx" ? "Этот хеш транзакции" : "Эта же квитанция (тот же файл)";
+  const list = reuse
+    .map(
+      (r) =>
+        `${orderCode(r.orderId)} от ${r.userId} (${
+          r.status === "paid" ? "уже подтверждён" : r.status === "pending" ? "ждёт" : "закрыт"
+        })`,
+    )
+    .join(", ");
+  return `⚠️ ${what} уже приходил(а) к другому заказу: ${list}. Одна оплата не открывает доступ дважды: сверьте поступление по сумме и времени.`;
 }
 
 /** Short code for the transfer comment, e.g. RP-3F9A1C. */
