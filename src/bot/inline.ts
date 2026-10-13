@@ -97,7 +97,10 @@ export function registerInline(bot: Bot): void {
       const res = await createPass(giverId);
       if (!res.ok) {
         return ctx.answerCallbackQuery({
-          text: "У отправителя закончились пропуска на этот месяц.",
+          text:
+            res.reason === "limit"
+              ? "У отправителя закончились пропуска на этот месяц."
+              : "Приглашение больше не действует.",
           show_alert: true,
         });
       }

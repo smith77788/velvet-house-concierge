@@ -10,8 +10,17 @@ import { telegramUrl, whatsappUrl } from "@/lib/site-content";
 import { openExternal, haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
+import { isDayKey } from "@/lib/calendar";
+
+/** A date and city can arrive from the catalogue ("everyone is booked that day"). */
+type ContactSearch = { lang?: string; date?: string; city?: string };
 
 export const Route = createFileRoute("/contact")({
+  validateSearch: (s: Record<string, unknown>): ContactSearch => ({
+    ...(typeof s.lang === "string" ? { lang: s.lang } : {}),
+    ...(typeof s.date === "string" && isDayKey(s.date) ? { date: s.date } : {}),
+    ...(typeof s.city === "string" ? { city: s.city } : {}),
+  }),
   head: ({ match }) =>
     seo({ ...SEO_COPY.contact, path: "/contact", locale: localeFromSearch(match.search) }),
   component: ContactPage,
@@ -20,6 +29,7 @@ export const Route = createFileRoute("/contact")({
 function ContactPage() {
   const { t } = useI18n();
   const settings = useSettings();
+  const { date, city } = Route.useSearch();
 
   // Owner-editable settings (DB) take precedence over static config.
   const c = {
@@ -68,7 +78,7 @@ function ContactPage() {
 
       <section className="container-page grid lg:grid-cols-12 gap-x-12 gap-y-10">
         <div className="lg:col-span-7 lg:order-2">
-          <InquiryForm />
+          <InquiryForm initialDate={date} citySlug={city} />
         </div>
 
         {(channels.length > 0 || hours) && (

@@ -106,6 +106,12 @@ export const ar: Partial<Record<DictKey, string>> = {
   "catalog.filter.lang": "أي لغة",
   "catalog.filter.avail": "أي حالة",
   "catalog.freeOn": "متاحة في",
+  "catalog.dateEmpty.title": "الجميع محجوز في {date}",
+  "catalog.dateEmpty.lede":
+    "اترك طلبًا لهذا التاريخ: سيتحقق الكونسيرج ممن يستطيع ويرد عليك شخصيًا. الطلب مجاني وغير ملزم.",
+  "catalog.dateEmpty.ask": "طلب لهذا التاريخ",
+  "catalog.dateEmpty.next": "عرض {date}",
+  "catalog.dateEmpty.any": "أي تاريخ",
   "catalog.filters": "الفلاتر",
   "catalog.sort.label": "الترتيب",
   "catalog.sort.recommended": "مقترح لك",

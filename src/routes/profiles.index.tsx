@@ -653,6 +653,52 @@ function ProfilesPage() {
               {t("error.retry")}
             </button>
           </div>
+        ) : profiles.length === 0 && freeOn && !favOnly ? (
+          // Everyone matching is booked that day: offer the next day, any date,
+          // or a free request for that very date instead of a dead end.
+          <div className="py-16 md:py-24 border-y border-line text-center">
+            <h2 className="display-sm text-ink">
+              {t("catalog.dateEmpty.title").replace("{date}", formatDay(freeOn, locale))}
+            </h2>
+            <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
+              {t("catalog.dateEmpty.lede")}
+            </p>
+            <div className="mt-8 flex flex-col sm:flex-row flex-wrap gap-3 justify-center">
+              <Link
+                to="/contact"
+                search={{ date: freeOn, ...(city !== "all" ? { city } : {}) }}
+                onClick={() => haptic.tap()}
+                className="btn-primary"
+              >
+                {t("catalog.dateEmpty.ask")}
+              </Link>
+              {addDays(freeOn, 1) < addDays(today, CALENDAR_HORIZON_DAYS) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.select();
+                    setFreeOn(addDays(freeOn, 1));
+                  }}
+                  className="btn-secondary"
+                >
+                  {t("catalog.dateEmpty.next").replace(
+                    "{date}",
+                    formatDay(addDays(freeOn, 1), locale),
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.select();
+                  setFreeOn("");
+                }}
+                className="btn-secondary"
+              >
+                {t("catalog.dateEmpty.any")}
+              </button>
+            </div>
+          </div>
         ) : profiles.length === 0 ? (
           <div className="py-16 md:py-24 border-y border-line text-center">
             <h2 className="display-sm text-ink">
