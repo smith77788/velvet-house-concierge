@@ -9,6 +9,11 @@ import { adminPlacementReport } from "@/lib/listings-admin.server";
 import type { PlacementReport } from "@/server/listings";
 import type { Analytics, DayRow } from "@/server/analytics";
 import { haptic } from "@/lib/telegram";
+import { adminDateDemand } from "@/lib/calendar.server";
+import { formatDay } from "@/lib/calendar";
+import type { DateDemandRow } from "@/server/calendar";
+
+type DateDemandData = { profiles: number; rows: DateDemandRow[] };
 
 // Owner dashboard: how guests move from a profile to a request, which profiles
 // and cities bring requests, and how fast managers pick them up. All numbers
@@ -44,6 +49,11 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
     queryFn: () => adminSourceReport({ data: { initData: initData(), days } }),
     staleTime: 60_000,
   });
+  const { data: demand } = useQuery({
+    queryKey: ["admin-date-demand"],
+    queryFn: () => adminDateDemand({ data: { initData: initData() } }),
+    staleTime: 60_000,
+  });
   const { data: placement } = useQuery({
     queryKey: ["admin-placement-report", days],
     queryFn: () => adminPlacementReport({ data: { initData: initData(), days } }),
@@ -76,7 +86,7 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
       ) : isLoading || !data ? (
         <p className="text-[13px] text-ivory/50">Загрузка…</p>
       ) : (
-        <Report a={data} gifts={gifts} placement={placement} sources={sources} />
+        <Report a={data} gifts={gifts} placement={placement} sources={sources} demand={demand} />
       )}
     </div>
   );
@@ -87,11 +97,13 @@ function Report({
   gifts,
   placement: pl,
   sources,
+  demand,
 }: {
   a: Analytics;
   gifts?: GiftStats;
   placement?: PlacementReport;
   sources?: SourceRow[];
+  demand?: DateDemandData;
 }) {
   const t = a.totals;
   const tiles = [
@@ -216,6 +228,10 @@ function Report({
             ))}
           </ul>
         )}
+      </Section>
+
+      <Section title="Спрос на ближайшие 2 недели">
+        {demand ? <DateDemand data={demand} /> : <Empty />}
       </Section>
 
       <Section title="Скорость менеджеров">
@@ -412,6 +428,48 @@ function PriceSplitTable({ split }: { split: Analytics["priceSplit"] }) {
         </tbody>
       </table>
       <p className="mt-3 text-[11px] text-ivory/60 leading-relaxed">{verdict}</p>
+    </>
+  );
+}
+
+/** Requests per upcoming date against how many public profiles are booked. */
+function DateDemand({ data }: { data: DateDemandData }) {
+  const { profiles, rows } = data;
+  const max = Math.max(1, ...rows.map((r) => r.requests));
+  // Tight: guests asked for the day and at most one public profile is still free.
+  const tight = rows.filter((r) => r.requests > 0 && profiles - r.busy <= Math.max(1, r.requests));
+  return (
+    <>
+      <ul className="space-y-2">
+        {rows.map((r) => {
+          const free = Math.max(0, profiles - r.busy);
+          const hot = tight.includes(r);
+          return (
+            <li key={r.day} className="grid grid-cols-[6.5rem_1fr_auto] items-center gap-3">
+              <span className={`text-[12.5px] ${hot ? "text-gold" : "text-ivory/80"}`}>
+                {formatDay(r.day, "ru", true)}
+              </span>
+              <div className="h-1.5 bg-ivory/5" aria-hidden="true">
+                {r.requests > 0 && (
+                  <div
+                    className="h-full bg-gold rounded-e-[3px]"
+                    style={{ width: `${(r.requests / max) * 100}%` }}
+                  />
+                )}
+              </div>
+              <span className="text-[12px] tabular-nums text-ivory/70 whitespace-nowrap">
+                {r.requests} заяв. · свободно {free}
+                {profiles > 0 ? ` из ${profiles}` : ""}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 text-[11px] text-ivory/60">
+        {tight.length > 0
+          ? `Мало свободных анкет на ${tight.map((r) => formatDay(r.day, "ru")).join(", ")}: на эти дни есть заявки. Проверьте календари или подключите ещё анкеты.`
+          : "Заявки с датой и сколько открытых анкет свободно в этот день по календарям."}
+      </p>
     </>
   );
 }
