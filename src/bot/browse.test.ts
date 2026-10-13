@@ -10,6 +10,17 @@ vi.mock("@/server/db", () => ({
   listPhotosFor: async (ids: string[]) => store.photos.filter((p) => ids.includes(p.profile_id)),
 }));
 
+const chats = vi.hoisted(() => ({ opened: [] as string[] }));
+vi.mock("@/server/model-chat", () => ({
+  listChatFlags: async (ids: string[]) =>
+    new Map(ids.map((id) => [id, { chat: id === "a", contacts: null }])),
+}));
+vi.mock("./model-chat", () => ({
+  openFromProfile: async (_ctx: unknown, id: string) => {
+    chats.opened.push(id);
+  },
+}));
+
 const { buildDeck, cardCaption, cityCounts, photoUrl, registerBrowse, resetBrowseCache } =
   await import("./browse");
 
@@ -33,7 +44,12 @@ const profile = (id: string, over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   store.profiles = [
     profile("a", { top_until: new Date(Date.now() + 864e5).toISOString() }),
-    profile("b", { price_from: 30000, price_currency: "RUB", price_unit: "hour" }),
+    profile("b", {
+      price_from: 30000,
+      price_currency: "RUB",
+      price_unit: "hour",
+      availability: "limited",
+    }),
     profile("c", { city_slug: "dubai" }),
     profile("nophoto"),
     profile("closed", { private: true }),
@@ -72,7 +88,7 @@ describe("browse deck", () => {
     expect(ca).toContain("Тёплая и внимательная");
     expect(ca).toContain("Свободна");
     expect(ca).toContain("1 / 2");
-    expect(cardCaption(b, "en", 1, 2)).toContain("from 30,000 ₽");
+    expect(cardCaption(b, "en", 1, 2)).toContain("By appointment · from 30,000 ₽");
     // Owner text is Russian: not shown to English guests.
     expect(cardCaption(b, "en", 1, 2)).not.toContain("Тёплая");
   });
@@ -136,6 +152,8 @@ describe("browse in the bot", () => {
       "gb:moscow:1",
       "gb:moscow:0",
       "gb:moscow:1",
+      "gc:a",
+      "gb:moscow:0:f",
       "gb:home",
     ]);
     const apps = card.reply_markup.inline_keyboard
@@ -162,5 +180,22 @@ describe("browse in the bot", () => {
     resetBrowseCache();
     await press("gb:dubai:0");
     expect(last("sendMessage").text).toContain("нет");
+  });
+
+  it("filters to available profiles and opens the anonymous chat", async () => {
+    await press("gb:moscow:0:f");
+    const filtered = last("editMessageMedia");
+    expect(filtered.media.caption).toContain("1 / 1");
+    expect(callbacks(filtered.reply_markup)).toEqual(["gc:a", "gb:moscow:0", "gb:home"]);
+
+    // Nobody available in the city: offer to show everyone.
+    store.profiles = store.profiles.map((p) => ({ ...p, availability: "limited" }));
+    resetBrowseCache();
+    await press("gb:moscow:0:f");
+    expect(last("sendMessage").text).toContain("Свободных сейчас нет");
+    expect(callbacks(last("sendMessage").reply_markup)).toEqual(["gb:moscow:0:n"]);
+
+    await press("gc:11111111-2222-3333-4444-555555555555");
+    expect(chats.opened).toEqual(["11111111-2222-3333-4444-555555555555"]);
   });
 });
