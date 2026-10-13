@@ -15,6 +15,24 @@ export class SendError extends Error {
   }
 }
 
+/**
+ * Map a grammY API error (or any thrown value) to a SendError so the retry
+ * policy can tell a 429/5xx from a final 400/403. Network errors stay as is
+ * and count as transient.
+ */
+export function asSendError(error: unknown): unknown {
+  const e = error as { error_code?: unknown; parameters?: { retry_after?: unknown } } | null;
+  if (e && typeof e === "object" && typeof e.error_code === "number") {
+    const retryAfter = e.parameters?.retry_after;
+    return new SendError(
+      (error as Error).message ?? `Telegram ${e.error_code}`,
+      e.error_code,
+      typeof retryAfter === "number" ? retryAfter : undefined,
+    );
+  }
+  return error;
+}
+
 /** Background retry delays, ms: ~10 s, 1 min, 5 min, 20 min. */
 export const RETRY_DELAYS_MS = [10_000, 60_000, 5 * 60_000, 20 * 60_000];
 /** Bound outstanding timers during a prolonged Telegram outage. */

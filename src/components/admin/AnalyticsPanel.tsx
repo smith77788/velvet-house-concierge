@@ -191,6 +191,10 @@ function Report({
         )}
       </Section>
 
+      <Section title="Анкеты с ценой и без">
+        <PriceSplitTable split={a.priceSplit} />
+      </Section>
+
       <Section title="Города в заявках">
         {a.cities.length === 0 ? (
           <Empty />
@@ -362,6 +366,52 @@ function Report({
         Статистика анонимна: не хранятся IP-адреса, имена и Telegram ID посетителей. Посещение
         определяется случайным номером, который живёт в браузере до закрытия вкладки.
       </p>
+    </>
+  );
+}
+
+function PriceSplitTable({ split }: { split: Analytics["priceSplit"] }) {
+  const rows = [
+    { label: "С ценой", side: split.priced },
+    { label: "Без цены", side: split.unpriced },
+  ];
+  if (rows.every((r) => r.side.profiles === 0)) return <Empty />;
+  const rate = (s: Analytics["priceSplit"]["priced"]) => (s.views > 0 ? s.leads / s.views : null);
+  const priced = rate(split.priced);
+  const unpriced = rate(split.unpriced);
+  const verdict =
+    priced == null || unpriced == null || split.priced.views < 20 || split.unpriced.views < 20
+      ? "Сравнение станет надёжным, когда у каждой группы наберётся хотя бы 20 просмотров."
+      : priced > unpriced
+        ? `Анкеты с ценой приводят к заявке в ${(priced / Math.max(unpriced, 0.0001)).toFixed(1)} раза чаще. Заполните «Ориентир цены» в остальных анкетах.`
+        : "Пока анкеты без цены приводят к заявкам не хуже. Следите за цифрами дальше.";
+  return (
+    <>
+      <table className="w-full text-[12.5px]">
+        <thead>
+          <tr className="text-[0.75rem] font-medium text-ivory/60">
+            <th className="text-start font-normal pb-2">Группа</th>
+            <th className="text-end font-normal pb-2">Анкет</th>
+            <th className="text-end font-normal pb-2">Просм.</th>
+            <th className="text-end font-normal pb-2">Заявки</th>
+            <th className="text-end font-normal pb-2">Конв.</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.label} className="border-t border-gold/10">
+              <td className="py-2 pe-2 text-ivory">{r.label}</td>
+              <td className="py-2 text-end tabular-nums text-ivory/70">{r.side.profiles}</td>
+              <td className="py-2 text-end tabular-nums text-ivory/70">{r.side.views}</td>
+              <td className="py-2 text-end tabular-nums text-gold">{r.side.leads}</td>
+              <td className="py-2 text-end tabular-nums text-ivory">
+                {pct(r.side.leads, r.side.views)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-3 text-[11px] text-ivory/60 leading-relaxed">{verdict}</p>
     </>
   );
 }
