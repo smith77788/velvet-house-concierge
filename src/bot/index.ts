@@ -32,6 +32,7 @@ import { eraseClientChats } from "@/server/model-chat";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { guestMenuReplyKeyboard, registerGuestMenu, sendGuestMenu } from "./guest-menu";
+import { registerBrowse } from "./browse";
 import { adminIds, hasPerm, isOwnerId } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
 import { normalizeWebAppUrl } from "@/server/webapp-url";
@@ -142,6 +143,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
       "",
       "<b>Каталог</b>",
       "/menu — меню бота: все разделы кнопками",
+      "/browse — анкеты с фото прямо в чате",
       "/start — открыть приложение",
       "/premium — закрытый каталог",
       "",
@@ -171,6 +173,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
     "",
     "<b>Catalogue</b>",
     "/menu — the bot menu: every section as a button",
+    "/browse — profiles with photos right in the chat",
     "/start — open the app",
     "/premium — private catalogue",
     "",
@@ -495,6 +498,8 @@ export function startBot(): void {
   // field). Before model chats and the relay, so the button text is never
   // forwarded to a model or the concierge.
   registerGuestMenu(bot, { isAdmin, webAppUrl: WEBAPP_URL, askForget });
+  // Public profiles as photo cards right in the chat (/browse, the menu).
+  registerBrowse(bot, { webAppUrl: WEBAPP_URL });
 
   // Paid self-placement by models and agencies. First, so its deep links
   // (?start=join / c_ / r_) and form answers win over the generic handlers;
@@ -941,6 +946,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
     await b.api.setMyCommands([
       { command: "start", description: `Открыть ${BRAND.name}` },
       { command: "menu", description: "Меню" },
+      { command: "browse", description: "Анкеты с фото прямо в чате" },
       { command: "help", description: "Что умеет бот" },
       { command: "premium", description: "Закрытый каталог" },
       { command: "chats", description: "Мои чаты с моделями" },
@@ -959,6 +965,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       [
         { command: "start", description: `Open ${BRAND.name}` },
         { command: "menu", description: "Menu" },
+        { command: "browse", description: "Profiles with photos right in the chat" },
         { command: "help", description: "What this bot can do" },
         { command: "premium", description: "Private catalogue" },
         { command: "chats", description: "My chats with models" },

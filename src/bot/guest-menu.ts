@@ -8,6 +8,7 @@ import { loyaltyState } from "@/server/loyalty";
 import { alertsOn } from "@/server/profile-alerts";
 import { paysupportText, sendClubOffer } from "./club";
 import { sendGiftMenu } from "./gifts";
+import { sendBrowseCities } from "./browse";
 import { sendChatList } from "./model-chat";
 import { sendBonus } from "./loyalty";
 import { startJoin, sendMyListings } from "./listings";
@@ -46,6 +47,7 @@ const T = {
       "Моделям и агентствам: разместить анкету и управлять своими.",
     open: `✦ Открыть ${BRAND.name}`,
     catalogue: "Каталог",
+    browse: "📸 Листать анкеты здесь, в чате",
     club: "🔒 Закрытый каталог",
     chats: "💬 Мои чаты",
     bonus: "✦ Статус и бонусы",
@@ -76,6 +78,7 @@ const T = {
       "Models and agencies: submit a profile and manage yours.",
     open: `✦ Open ${BRAND.name}`,
     catalogue: "Catalogue",
+    browse: "📸 Browse profiles right here",
     club: "🔒 Private catalogue",
     chats: "💬 My chats",
     bonus: "✦ Status & perks",
@@ -106,6 +109,7 @@ const T = {
       "للعارضات والوكالات: أضف ملفًا وأدِر ملفاتك.",
     open: `✦ افتح ${BRAND.name}`,
     catalogue: "الكتالوج",
+    browse: "📸 تصفّح الملفات هنا في المحادثة",
     club: "🔒 الكتالوج الخاص",
     chats: "💬 محادثاتي",
     bonus: "✦ المستوى والمزايا",
@@ -169,6 +173,7 @@ export function guestMenuKeyboard(lang: Lang, webAppUrl: string, s: GuestMenuSta
     kb.webApp(t.catalogue, `${app}/profiles`);
   }
   kb.text(t.club, "gm:club").row();
+  kb.text(t.browse, "gm:browse").row();
   kb.text(t.chats, "gm:chats").text(t.bonus, "gm:bonus").row();
   kb.text(t.gift, "gm:gift")
     .text(s.news ? t.newsOn : t.newsOff, "gm:news")
@@ -239,7 +244,19 @@ export type GuestMenuOptions = {
   askForget: (ctx: Context) => Promise<void>;
 };
 
-const ACTIONS = ["club", "chats", "bonus", "gift", "news", "check", "pay", "join", "my", "forget"];
+const ACTIONS = [
+  "browse",
+  "club",
+  "chats",
+  "bonus",
+  "gift",
+  "news",
+  "check",
+  "pay",
+  "join",
+  "my",
+  "forget",
+];
 
 export function registerGuestMenu(bot: Bot, opts: GuestMenuOptions): void {
   const { webAppUrl } = opts;
@@ -278,6 +295,8 @@ export function registerGuestMenu(bot: Bot, opts: GuestMenuOptions): void {
     const lang = guestLocale(ctx.from.language_code);
     try {
       switch (ctx.match[1]) {
+        case "browse":
+          return await sendBrowseCities(ctx, webAppUrl);
         case "club":
           return await sendClubOffer(ctx, webAppUrl);
         case "chats":
