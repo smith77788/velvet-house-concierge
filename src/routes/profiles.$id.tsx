@@ -1,4 +1,5 @@
 import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tanstack/react-router";
+import { addRecent } from "@/lib/recent";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -280,6 +281,12 @@ function ProfileDetail() {
   useEffect(() => {
     if (viewedName && viewedId) trackActivity("profile_view", { id: viewedId, name: viewedName });
   }, [id, viewedId, viewedName]);
+
+  // "Recently viewed" on the home screen: public profiles only, this device only.
+  const viewedClosed = profile?.closed;
+  useEffect(() => {
+    if (viewedId && !viewedClosed) addRecent(viewedId);
+  }, [viewedId, viewedClosed]);
 
   const similar = useMemo(
     () => (profile ? similarProfiles(profiles, profile, 4) : []),
