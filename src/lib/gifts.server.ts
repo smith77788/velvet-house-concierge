@@ -34,6 +34,8 @@ export type GiftState = {
   prices: Record<ClubPlanId, number>;
   /** The signed-in guest's pass quota; null without access or outside Telegram. */
   passes: { left: number; total: number; scope: string } | null;
+  /** The guest has access, but only from a gift or a pass: it can't be handed on. */
+  passesBlocked: boolean;
   passDays: number;
   linkDays: { gift: number; pass: number };
 };
@@ -52,11 +54,13 @@ export const getGiftState = createServerFn({ method: "POST" })
       CLUB_PLANS.map((p) => [p.id, priceFor(all, p, ALL_CITIES)]),
     ) as Record<ClubPlanId, number>;
     let passes: GiftState["passes"] = null;
+    let passesBlocked = false;
     const user = data.initData ? verifyInitData(data.initData) : null;
     if (user && dbAvailable()) {
       try {
         const q = await passQuota(user.id);
         if (q.scope) passes = { left: q.left, total: q.total, scope: q.scope };
+        passesBlocked = q.blocked === "not_paid";
       } catch (e) {
         console.error("[gifts] passQuota failed:", e);
       }
@@ -65,6 +69,7 @@ export const getGiftState = createServerFn({ method: "POST" })
       available: configured(),
       prices,
       passes,
+      passesBlocked,
       passDays: PASS_DAYS,
       linkDays: { gift: GIFT_LINK_DAYS, pass: PASS_LINK_DAYS },
     };
@@ -104,7 +109,10 @@ export const createGiftInvoice = createServerFn({ method: "POST" })
 
 export type GuestPassResult =
   | { ok: true; link: string | null; share: string | null; left: number }
-  | { ok: false; reason: "unauthorized" | "unavailable" | "no_access" | "limit" | "failed" };
+  | {
+      ok: false;
+      reason: "unauthorized" | "unavailable" | "no_access" | "not_paid" | "limit" | "failed";
+    };
 
 export const createGuestPass = createServerFn({ method: "POST" })
   .validator((d: unknown) => authInput.parse(d))
