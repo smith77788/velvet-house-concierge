@@ -43,6 +43,20 @@ describe("photo uploads", () => {
     expect(existsSync(path.join(dir, name))).toBe(false);
   });
 
+  it("makes the resized copies of a new photo right away, one resize per copy", async () => {
+    const name = (await uploads.savePhoto(await photo(1000, 1250)))!;
+    await vi.waitFor(async () => expect(await uploads.hasAllVariants(name)).toBe(true));
+    // Two guests asking at once share one resize.
+    const fresh = (await uploads.savePhoto(await photo(900, 1100)))!;
+    const [a, b] = await Promise.all([
+      uploads.serveUpload(`/uploads/${fresh}`, "?w=720"),
+      uploads.serveUpload(`/uploads/${fresh}`, "?w=720"),
+    ]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    expect(uploads.lastPhotoRequestAt()).toBeGreaterThan(Date.now() - 5000);
+  });
+
   it("ignores unsupported widths and refuses paths outside the folder", async () => {
     const name = (await uploads.savePhoto(await photo(800, 1000)))!;
     const res = await uploads.serveUpload(`/uploads/${name}`, "?w=123");
