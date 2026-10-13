@@ -11,7 +11,7 @@ import { startClientRetention } from "./server/crm";
 import { startLeadRetention } from "./server/retention";
 import { startReminders } from "./server/reminders";
 import { maybeCompress } from "./server/compress";
-import { reportError } from "./server/alerts";
+import { isClientDisconnect, reportError } from "./server/alerts";
 import { CRYPTO_IPN_PATH, cryptoIpnResponse } from "./server/crypto-pay";
 import { probeDatabase } from "./server/db";
 import { startGeographySync } from "./server/geography";
@@ -141,7 +141,10 @@ function isCatastrophicSsrErrorBody(body: string, responseStatus: number): boole
 
 // h3 swallows in-handler throws into a normal 500 Response with body
 // {"unhandled":true,"message":"HTTPError"} — try/catch alone never fires for those.
-async function normalizeCatastrophicSsrResponse(response: Response): Promise<Response> {
+async function normalizeCatastrophicSsrResponse(
+  response: Response,
+  signal?: AbortSignal,
+): Promise<Response> {
   if (response.status < 500) return response;
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) return response;
@@ -151,7 +154,13 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
     return response;
   }
 
-  reportError("ssr", consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
+  const captured = consumeLastCapturedError();
+  // A render cut short because the visitor left is not a server fault.
+  if (isClientDisconnect(captured, signal)) {
+    console.warn("[ssr] client disconnected mid-render");
+    return brandedErrorResponse();
+  }
+  reportError("ssr", captured ?? new Error(`h3 swallowed SSR error: ${body}`));
   return brandedErrorResponse();
 }
 
@@ -232,8 +241,12 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
     }
     const handler = await getServerEntry();
     const response = await handler.fetch(request, env, ctx);
-    return await normalizeCatastrophicSsrResponse(response);
+    return await normalizeCatastrophicSsrResponse(response, request.signal);
   } catch (error) {
+    if (isClientDisconnect(error, request.signal)) {
+      console.warn("[web] client disconnected mid-request");
+      return brandedErrorResponse();
+    }
     reportError("web", error);
     return brandedErrorResponse();
   }
