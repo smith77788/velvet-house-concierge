@@ -79,6 +79,8 @@ export async function giftMenuText(userId: number, bot?: string): Promise<string
         `Быстрее всего прямо в переписке: в любом чате наберите @${esc(bot)} и выберите пропуск.`,
       );
     }
+  } else if (quota?.blocked === "not_paid") {
+    lines.push("", "<b>🎟 Гостевые пропуска</b>", NOT_PAID_TEXT);
   }
   return lines.join("\n");
 }
@@ -240,6 +242,10 @@ async function redeem(ctx: Context, code: string, webAppUrl: string): Promise<vo
   ).catch(() => 0);
 }
 
+const NOT_PAID_TEXT =
+  "Доступ, полученный в подарок или по гостевому пропуску, нельзя передать дальше. " +
+  "Пропуска для друзей появятся, когда вы оформите доступ сами: /premium";
+
 async function issuePass(ctx: Context): Promise<void> {
   if (!ctx.from) return;
   if (!dbAvailable()) {
@@ -251,7 +257,9 @@ async function issuePass(ctx: Context): Promise<void> {
     await ctx.reply(
       res.reason === "no_access"
         ? "Гостевые пропуска есть у гостей с открытым закрытым каталогом. Открыть доступ: /premium"
-        : "Пропуска на этот месяц закончились. Неоткрытые ссылки возвращаются через " +
+        : res.reason === "not_paid"
+          ? NOT_PAID_TEXT
+          : "Пропуска на этот месяц закончились. Неоткрытые ссылки возвращаются через " +
             `${PASS_LINK_DAYS} дней. А подарить доступ можно всегда: /gift`,
     );
     return;
