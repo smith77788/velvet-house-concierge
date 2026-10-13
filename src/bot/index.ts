@@ -17,6 +17,7 @@ import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerWelcome, startWelcomeSeries } from "./welcome";
+import { registerAlternatives } from "./alternatives";
 import { registerSources } from "./sources";
 import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
 import { WELCOME_SETTING } from "@/server/welcome";
@@ -763,6 +764,7 @@ export function startBot(): void {
   // Three useful messages over three days for people who haven't written yet.
   registerWelcome(bot, { webAppUrl: WEBAPP_URL, isAdmin });
   registerSources(bot, { isAdmin });
+  registerAlternatives(bot, { isAdmin });
   registerProfileAlerts(bot);
   startProfileAlerts(bot.api, WEBAPP_URL);
   startWelcomeSeries(bot.api, WEBAPP_URL);
