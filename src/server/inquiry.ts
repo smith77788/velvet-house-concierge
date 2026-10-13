@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type { InlineKeyboardMarkup } from "grammy/types";
-import { z } from "zod";
 import { adminIdsWith } from "./telegram-auth";
 import { escapeHtml } from "./html";
 import { requestReview } from "./reviews";
@@ -18,6 +17,7 @@ import {
   type LeadStatus,
 } from "./db";
 import { logBotMessage } from "./dialogs";
+import { inquirySchema, type Inquiry } from "@/lib/inquiry.schemas";
 import { linkNewLead, recordLeadStatusEvent, wantsStatusUpdates, type TgProfile } from "./crm";
 import { memberBadge } from "./club";
 import { recordLeadStatus } from "./analytics";
@@ -31,27 +31,7 @@ import { formatAlternatives, offerRow, requestedProfileState } from "./alternati
 // handler. One place validates, stores and notifies, so a lead is never lost
 // because of how the Mini App happened to be opened.
 
-const str = (max: number) => z.string().trim().max(max);
-
-export const inquirySchema = z.object({
-  profileId: z.string().trim().max(64).nullish(),
-  profileName: str(120).nullish(),
-  name: str(120).min(2),
-  city: str(120).min(2),
-  date: str(40).nullish(),
-  duration: str(60).nullish(),
-  language: str(40).nullish(),
-  method: z.enum(["telegram", "whatsapp", "phone", "email"]).catch("telegram"),
-  contact: str(200).min(3),
-  notes: str(2000).nullish(),
-  locale: str(8).catch("ru"),
-  // Accepted by server callers that can generate a retry token. The value is
-  // never persisted or sent to managers; the request fields remain the source
-  // of truth for legacy callers that do not send one.
-  idempotencyKey: str(128).nullish(),
-});
-
-export type Inquiry = z.infer<typeof inquirySchema>;
+export { inquirySchema, type Inquiry };
 
 /** Stable retry identity for a composer submission. Contact data is hashed and
  * never used as an idempotency key in logs or Telegram messages. */

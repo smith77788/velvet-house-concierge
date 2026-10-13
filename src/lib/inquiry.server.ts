@@ -8,11 +8,11 @@ import {
   clientText,
   deliverInquiry,
   getInquiryTimelineForUser,
-  inquirySchema,
   notifyClient,
   escapeHtml,
 } from "@/server/inquiry";
 import { getProfileById } from "@/server/db";
+import { inquirySchema } from "./inquiry.schemas";
 import { priceGuideLabel, priceGuideOf } from "./price-guide";
 
 export type SubmitInquiryResult =
