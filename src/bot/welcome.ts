@@ -6,6 +6,8 @@ import { guestHoursNow } from "@/server/reminders";
 import { stopWelcome, takeDueWelcome, welcomeStats, type WelcomeDue } from "@/server/welcome";
 import { isNewToClub } from "@/server/gifts";
 import { recordBotError } from "./status";
+import { ALERTS_ON, alertButtonText } from "./profile-alerts";
+import { alertStats } from "@/server/profile-alerts";
 
 // Bot side of the welcome series (see src/server/welcome.ts).
 
@@ -53,7 +55,7 @@ export async function welcomeMessage(
           ? "Понравилась анкета? Нажмите «Узнать стоимость»: запрос бесплатный и ни к чему не обязывает."
           : "Like a profile? Tap “Ask for rates”: the request is free and commits you to nothing.",
       ].join("\n"),
-      kb: kb.text(STOP[lang], "welcome:stop"),
+      kb: kb.text(alertButtonText(lang), ALERTS_ON).row().text(STOP[lang], "welcome:stop"),
     };
   }
 
@@ -150,12 +152,14 @@ export function registerWelcome(
   bot.command("welcome", async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id) || !dbAvailable()) return;
     const s = await welcomeStats(30);
+    const a = await alertStats();
     await ctx.reply(
       [
         "<b>👋 Приветственная серия, 30 дней</b>",
         `Новых людей в боте: ${s.started}`,
         `Получили подборку: ${s.reached[0]} · «как это работает»: ${s.reached[1]} · про закрытый каталог: ${s.reached[2]}`,
         `Потом оставили заявку: ${s.requested}`,
+        `Подписаны на новые анкеты (/news): ${a.subscribed} · получили за 30 дней: ${a.sent30}`,
         "",
         "Выключить серию: /set welcome_series 0 · включить: /set welcome_series 1",
       ].join("\n"),
