@@ -16,8 +16,22 @@ export const UPLOAD_DIR =
 // kept here, so cards in the catalog never download the full-size photo.
 const VARIANT_DIR = path.join(UPLOAD_DIR, ".variants");
 
+/**
+ * Originals of photos replaced by their neural-upscaled copy (see
+ * photo-enhance.ts). A dot folder: serveUpload never serves it, so the
+ * original of a closed-catalogue photo can't be opened without a signature.
+ */
+export const ORIGINALS_DIR = path.join(UPLOAD_DIR, ".originals");
+
+/** Where the original of an enhanced "<base>-hd.webp" photo is kept, or null. */
+export function originalOf(name: string): string | null {
+  const base = path.basename(name, path.extname(name));
+  if (!base.endsWith("-hd")) return null;
+  return path.join(ORIGINALS_DIR, base.slice(0, -3));
+}
+
 /** Longest side of a stored photo; larger uploads are scaled down. */
-export const MAX_PHOTO_SIDE = 1600;
+export const MAX_PHOTO_SIDE = 2560;
 
 /** Reject oversized request bodies before passing them to a native decoder. */
 export const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
@@ -116,7 +130,8 @@ export async function optimizePhotoDetailed(
     const output = await input
       .rotate()
       .resize(MAX_PHOTO_SIDE, MAX_PHOTO_SIDE, { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 82 })
+      // The stored copy is the source of every resized one: little loss here.
+      .webp({ quality: 90, smartSubsample: true, effort: 5 })
       .toBuffer();
     return output.length <= MAX_PHOTO_BYTES
       ? { ok: true, buffer: output }
@@ -158,6 +173,11 @@ export async function savePhotoDetailed(
 const variantName = (name: string, width: number) =>
   `${path.basename(name, path.extname(name))}.w${width}.webp`;
 
+/** Paths of every resized copy of a stored photo. */
+export function variantFiles(name: string): string[] {
+  return IMAGE_WIDTHS.map((w) => path.join(VARIANT_DIR, variantName(name, w)));
+}
+
 /** Resized WebP copy of an upload, created once and then read from disk. */
 async function readVariant(name: string, width: number): Promise<Buffer | null> {
   const file = path.join(VARIANT_DIR, variantName(name, width));
@@ -178,7 +198,7 @@ async function readVariant(name: string, width: number): Promise<Buffer | null> 
     const out = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS })
       .rotate()
       .resize(Math.min(width, MAX_PHOTO_SIDE), undefined, { withoutEnlargement: true })
-      .webp({ quality: 78 })
+      .webp({ quality: 84, smartSubsample: true })
       .toBuffer();
     if (out.length > MAX_PHOTO_BYTES) return null;
     await fs.mkdir(VARIANT_DIR, { recursive: true });
@@ -301,7 +321,9 @@ export async function deletePhotoFile(name: string): Promise<void> {
   await Promise.all(
     [
       path.join(UPLOAD_DIR, base),
-      ...IMAGE_WIDTHS.map((w) => path.join(VARIANT_DIR, variantName(base, w))),
+      ...variantFiles(base),
+      // The original an enhanced photo replaced goes too.
+      ...[originalOf(base)].filter((f): f is string => !!f),
     ].map((f) =>
       fs.unlink(f).catch(() => {
         /* already gone */
