@@ -127,21 +127,72 @@ export function backupFileName(day: string): string {
   return `${BACKUP_FORMAT}-${day}.vhb`;
 }
 
-async function sendToAdmins(file: Buffer, fileName: string, caption: string): Promise<void> {
+/** Telegram's limit for a document caption. */
+export const CAPTION_MAX = 1024;
+
+/**
+ * The file's caption: a short summary, always under Telegram's limit. (Row
+ * counts of every table used to go here; with 50+ tables the caption grew
+ * past 1024 characters and Telegram rejected the file with HTTP 400.)
+ */
+export function backupCaption(day: string, tables: Backup["tables"]): string {
+  const rows = (name: string) => tables.find((t) => t.name === name)?.rows.length;
+  const total = tables.reduce((n, t) => n + t.rows.length, 0);
+  const key = (
+    [
+      ["анкет", rows("profiles")],
+      ["заявок", rows("leads")],
+      ["клиентов", rows("clients")],
+    ] as const
+  )
+    .filter(([, n]) => n !== undefined)
+    .map(([label, n]) => `${label}: ${n}`)
+    .join(" · ");
+  return [
+    `Резервная копия базы за ${day}, зашифрована паролем BACKUP_PASSWORD. Сохраните файл.`,
+    `Таблиц: ${tables.length}, записей: ${total}.`,
+    key,
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, CAPTION_MAX);
+}
+
+/** Send the file to every owner; returns how many got it and why the rest did not. */
+export async function sendToAdmins(
+  file: Buffer,
+  fileName: string,
+  caption: string,
+): Promise<{ sent: number; failed: string[] }> {
   const token = process.env.BOT_TOKEN?.trim();
-  if (!token) return;
+  const out = { sent: 0, failed: [] as string[] };
+  if (!token) return out;
   for (const chatId of ownerIds()) {
-    const form = new FormData();
-    form.append("chat_id", String(chatId));
-    form.append("caption", caption);
-    form.append("document", new Blob([new Uint8Array(file)]), fileName);
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
-      method: "POST",
-      body: form,
-      signal: AbortSignal.timeout(120_000),
-    });
-    if (!res.ok) throw new Error(`sendDocument to ${chatId} failed: HTTP ${res.status}`);
+    try {
+      const form = new FormData();
+      form.append("chat_id", String(chatId));
+      form.append("caption", caption);
+      form.append("document", new Blob([new Uint8Array(file)]), fileName);
+      const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
+        method: "POST",
+        body: form,
+        signal: AbortSignal.timeout(120_000),
+      });
+      if (res.ok) {
+        out.sent++;
+        continue;
+      }
+      // Telegram says why (e.g. "chat not found"): keep it for the alert.
+      const why = await res
+        .json()
+        .then((j: { description?: string }) => j?.description)
+        .catch(() => undefined);
+      out.failed.push(`${chatId}: HTTP ${res.status}${why ? ` (${why})` : ""}`);
+    } catch (e) {
+      out.failed.push(`${chatId}: ${(e as Error).message}`);
+    }
   }
+  return out;
 }
 
 /** Make a backup now and send it to the admins. */
@@ -151,18 +202,21 @@ export async function runBackup(): Promise<void> {
   if (!password) throw new Error("BACKUP_PASSWORD is not set");
   const file = encryptBackup(gzipSync(JSON.stringify(backup)), password);
   const day = backup.createdAt.slice(0, 10);
-  const counts = backup.tables.map((t) => `${t.name}: ${t.rows.length}`).join(", ");
   if (file.length > MAX_BYTES) {
     throw new Error(`backup is ${Math.round(file.length / 1048576)} MB, over Telegram's limit`);
   }
-  await sendToAdmins(
+  const { sent, failed } = await sendToAdmins(
     file,
     backupFileName(day),
-    `Резервная копия базы за ${day} (зашифрована паролем BACKUP_PASSWORD). Сохраните файл. Записей — ${counts}.`,
+    backupCaption(day, backup.tables),
   );
+  // Nobody got it: try again next hour (the alert says why).
+  if (sent === 0) throw new Error(`backup not delivered: ${failed.join("; ") || "no owners"}`);
   await sql()`
     INSERT INTO backup_log (created_at, bytes) VALUES (now(), ${file.length})`;
-  console.log(`[backup] sent ${file.length} bytes to ${ownerIds().length} owner(s)`);
+  console.log(`[backup] sent ${file.length} bytes to ${sent} owner(s)`);
+  // Some owners got it: the copy is safe; tell about the others once.
+  if (failed.length) reportError("backup", new Error(`not delivered to ${failed.join("; ")}`));
 }
 
 async function lastBackupAt(): Promise<number> {
