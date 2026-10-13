@@ -355,16 +355,11 @@ function ProfilesPage() {
 
   return (
     <>
-      <section className="container-page pt-8 md:pt-16 pb-8 md:pb-12">
-        <SectionTitle
-          as="h1"
-          size="xl"
-          eyebrow={t("catalog.eyebrow")}
-          title={t("catalog.title")}
-          rule={false}
-        >
-          {t("catalog.lede")}
-        </SectionTitle>
+      {/* On a phone the profiles start right under a short header: the
+          eyebrow and lede only on wider screens. */}
+      <section className="container-page pt-4 md:pt-16 pb-4 md:pb-12">
+        <SectionTitle as="h1" size="xl" title={t("catalog.title")} rule={false} />
+        <p className="max-md:hidden mt-6 lede max-w-[38rem]">{t("catalog.lede")}</p>
       </section>
 
       {/* Toolbar — sticky under the top bar */}
@@ -467,7 +462,7 @@ function ProfilesPage() {
 
       <section className="container-page pt-5 md:pt-6">
         {/* Result count + active chips */}
-        <div className="flex flex-wrap items-center gap-2 min-h-11 mb-6 md:mb-10">
+        <div className="flex flex-wrap items-center gap-2 min-h-11 mb-3 md:mb-10">
           <span
             className="lg:hidden meta text-ink-muted me-2"
             aria-live="polite"
@@ -530,54 +525,59 @@ function ProfilesPage() {
           )}
         </div>
 
-        {hasPrices && (
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-pressed={priceSort}
-              onClick={() => {
-                haptic.select();
-                setPriceSort((v) => !v);
-              }}
-              className="chip [--chip-h:2.5rem]"
-            >
-              {PRICE_SORT_LABEL[locale] ?? PRICE_SORT_LABEL.en}
-            </button>
-          </div>
-        )}
-        {canRecommend && (
+        {(hasPrices || canRecommend) && (
+          // Price order and the sort mode share one row: the profiles start higher.
           <div
-            className="mb-6 flex flex-wrap items-center gap-2"
+            className="mb-4 md:mb-6 flex flex-wrap items-center gap-2"
             role="group"
             aria-label={t("catalog.sort.label")}
           >
-            <span className="meta text-ink-muted me-1">{t("catalog.sort.label")}</span>
-            <button
-              type="button"
-              aria-pressed={sortMode === "recommended"}
-              onClick={() => {
-                haptic.select();
-                setSortMode("recommended");
-              }}
-              className="chip [--chip-h:2.5rem]"
-            >
-              {t("catalog.sort.recommended")}
-            </button>
-            <button
-              type="button"
-              aria-pressed={sortMode === "catalog"}
-              onClick={() => {
-                haptic.select();
-                setSortMode("catalog");
-              }}
-              className="chip [--chip-h:2.5rem]"
-            >
-              {t("catalog.sort.catalog")}
-            </button>
+            {canRecommend && (
+              <>
+                <span className="meta text-ink-muted me-1 max-md:sr-only">
+                  {t("catalog.sort.label")}
+                </span>
+                <button
+                  type="button"
+                  aria-pressed={sortMode === "recommended"}
+                  onClick={() => {
+                    haptic.select();
+                    setSortMode("recommended");
+                  }}
+                  className="chip [--chip-h:2.25rem] md:[--chip-h:2.5rem]"
+                >
+                  {t("catalog.sort.recommended")}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={sortMode === "catalog"}
+                  onClick={() => {
+                    haptic.select();
+                    setSortMode("catalog");
+                  }}
+                  className="chip [--chip-h:2.25rem] md:[--chip-h:2.5rem]"
+                >
+                  {t("catalog.sort.catalog")}
+                </button>
+              </>
+            )}
+            {hasPrices && (
+              <button
+                type="button"
+                aria-pressed={priceSort}
+                onClick={() => {
+                  haptic.select();
+                  setPriceSort((v) => !v);
+                }}
+                className="chip [--chip-h:2.25rem] md:[--chip-h:2.5rem]"
+              >
+                {PRICE_SORT_LABEL[locale] ?? PRICE_SORT_LABEL.en}
+              </button>
+            )}
           </div>
         )}
         {canRecommend && sortMode === "recommended" && (
-          <p className="mb-8 max-w-2xl text-[13px] leading-relaxed text-ink-muted">
+          <p className="mb-5 md:mb-8 max-w-2xl text-[12px] md:text-[13px] leading-relaxed text-ink-muted">
             {t("catalog.sort.note")}
           </p>
         )}

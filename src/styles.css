@@ -214,6 +214,9 @@
     /* Own stacking context so the glow layer (z-index -1) paints above the
        body background. */
     isolation: isolate;
+    /* Nothing may widen the page: in the Telegram WebView a wider page
+       stretches the fixed tab bar and splash past the screen edge. */
+    overflow-x: clip;
     min-height: 100vh;
     color: var(--ink);
     font-family: var(--font-sans);
@@ -297,7 +300,9 @@
   position: sticky;
   top: 0;
   z-index: 40;
-  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  /* Nearly opaque (see surface-blur): the blur is often off in the WebView. */
+  background: rgb(9 8 7 / 0.96);
+  background: color-mix(in srgb, var(--paper) 96%, transparent);
   border-bottom: 1px solid transparent;
   backdrop-filter: blur(18px);
 }
@@ -1681,7 +1686,11 @@
 
 /* Frosted paper surface for fixed bars */
 @utility surface-blur {
-  background: color-mix(in oklab, var(--paper) 78%, transparent);
+  /* Nearly opaque: Telegram's Android WebView often skips backdrop-filter,
+     and at 78% the content scrolling underneath read straight through. The
+     rgb() line is for WebViews without color-mix(). */
+  background: rgb(9 8 7 / 0.94);
+  background: color-mix(in oklab, var(--paper) 94%, transparent);
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
@@ -2571,6 +2580,9 @@ html:lang(ar) .app-hero-copy em {
   scroll-snap-align: start;
 }
 .recent-chip {
+  /* Contains the visually hidden ", " (position: absolute): without it the
+     span escaped the scrolling rail and widened the whole page. */
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
