@@ -3,6 +3,7 @@ import { escapeHtml } from "./html";
 import { notifyAdmins } from "./inquiry";
 import { getAnalytics, type Analytics } from "./analytics";
 import { addDays, formatDay, todayKey } from "@/lib/calendar";
+import { getDateDemand, type DateDemandRow } from "./calendar";
 
 // Monday morning summary for the owner in the bot: how the past week went
 // (visitors, requests, conversion, manager speed, paid access, best profiles)
@@ -42,7 +43,17 @@ export type WeekCompare = {
   to: string;
   cur: Analytics;
   prev: { visits: number; leads: number };
+  /** The coming week: requests per date against free public profiles. */
+  demand?: { profiles: number; rows: DateDemandRow[] };
 };
+
+/** Days of the coming week with requests and at most one free public profile. */
+export function tightDays(d: WeekCompare["demand"]): string[] {
+  if (!d || d.profiles === 0) return [];
+  return d.rows
+    .filter((r) => r.requests > 0 && d.profiles - r.busy <= Math.max(1, r.requests))
+    .map((r) => r.day);
+}
 
 const nf = new Intl.NumberFormat("ru-RU");
 const pct = (part: number, whole: number) =>
@@ -94,6 +105,12 @@ export function digestText(w: WeekCompare): string {
     );
   }
   if (a.cities[0]) lines.push("", `Больше всего заявок: ${escapeHtml(a.cities[0].city)}`);
+  const tight = tightDays(w.demand);
+  if (tight.length)
+    lines.push(
+      "",
+      `📅 На этой неделе почти не осталось свободных анкет на ${tight.map((d) => formatDay(d, "ru", true)).join(", ")}, а заявки на эти дни уже есть. Проверьте календари или подключите ещё анкеты.`,
+    );
   const hint = digestHint(a);
   if (hint) lines.push("", `💡 ${hint}`);
   lines.push("", "Подробно: админка → «Отчёты».");
@@ -114,7 +131,11 @@ export async function maybeSendWeeklyDigest(now = new Date(), hour: number): Pro
     INSERT INTO owner_digests (week) VALUES (${from}) ON CONFLICT DO NOTHING RETURNING week`;
   if (!claimed.length) return false;
   // getAnalytics counts back from now; Monday 10:00 is close enough to the week's edge.
-  const [cur, two] = await Promise.all([getAnalytics(7), getAnalytics(14)]);
+  const [cur, two, demand] = await Promise.all([
+    getAnalytics(7),
+    getAnalytics(14),
+    getDateDemand(7).catch(() => undefined),
+  ]);
   const text = digestText({
     from,
     to: addDays(today, -1),
@@ -123,6 +144,7 @@ export async function maybeSendWeeklyDigest(now = new Date(), hour: number): Pro
       visits: Math.max(0, two.totals.visits - cur.totals.visits),
       leads: Math.max(0, two.totals.leads - cur.totals.leads),
     },
+    demand,
   });
   await notifyAdmins(text);
   return true;

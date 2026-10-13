@@ -155,3 +155,47 @@ export async function getBusyProfilesOn(day: string, viewer?: CalendarViewer): P
     viewer && !viewer.admin && rows.some((r) => r.private) ? await getAccess(viewer.userId) : [];
   return rows.filter((r) => canViewCalendarForProfile(r, viewer, grants)).map((r) => r.id);
 }
+
+export type DateDemandRow = {
+  day: string;
+  /** Requests that named this date. */
+  requests: number;
+  /** Public profiles marked busy that day. */
+  busy: number;
+};
+
+/**
+ * Upcoming days with what guests ask for and how booked the catalogue is,
+ * so managers can line up more profiles where demand outruns availability.
+ */
+export async function getDateDemand(
+  days = 14,
+): Promise<{ profiles: number; rows: DateDemandRow[] }> {
+  const today = todayKey();
+  const keys = Array.from({ length: days }, (_, i) => addDays(today, i));
+  if (!dbAvailable())
+    return { profiles: 0, rows: keys.map((day) => ({ day, requests: 0, busy: 0 })) };
+  await ensureCalendarSchema();
+  const s = sql();
+  const end = addDays(today, days);
+  const [leads, busy, [count]] = await Promise.all([
+    s<{ day: string; n: number }[]>`
+      SELECT date AS day, count(*)::int AS n FROM leads
+      WHERE date >= ${today} AND date < ${end}
+      GROUP BY date`,
+    s<{ day: string; n: number }[]>`
+      SELECT to_char(b.day, 'YYYY-MM-DD') AS day, count(*)::int AS n
+      FROM profile_busy_days b JOIN profiles p ON p.id = b.profile_id
+      WHERE p.status = 'published' AND NOT p.private
+        AND b.day >= ${today}::date AND b.day < ${end}::date
+      GROUP BY b.day`,
+    s<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM profiles WHERE status = 'published' AND NOT private`,
+  ]);
+  const req = new Map(leads.map((r) => [r.day, r.n]));
+  const bus = new Map(busy.map((r) => [r.day, r.n]));
+  return {
+    profiles: count?.n ?? 0,
+    rows: keys.map((day) => ({ day, requests: req.get(day) ?? 0, busy: bus.get(day) ?? 0 })),
+  };
+}

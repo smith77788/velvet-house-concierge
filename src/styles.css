@@ -3391,3 +3391,16 @@ textarea.inq-input {
     white-space: nowrap;
   }
 }
+
+/* About: principle cards and the closing request panel breathe on wider screens. */
+.about-cta {
+  padding: 1.25rem;
+}
+@media (min-width: 768px) {
+  .about-card {
+    padding: 1.5rem;
+  }
+  .about-cta {
+    padding: 2.5rem;
+  }
+}
