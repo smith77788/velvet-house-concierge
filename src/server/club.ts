@@ -368,6 +368,8 @@ export function ensureClubSchema(): Promise<void> {
       await s`CREATE INDEX IF NOT EXISTS idx_club_checkout_intents_user ON club_checkout_intents(tg_user_id, created_at DESC)`;
       // One reminder to a guest who asked for details but sent no receipt.
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ`;
+      // Managers are reminded once about a receipt left unchecked.
+      await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_nudged_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_before_expires_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_after_expires_at TIMESTAMPTZ`;
@@ -663,6 +665,26 @@ export async function takeAbandonedCheckouts(limit = 50): Promise<AbandonedCheck
       ? [{ userId: Number(r.tg_user_id), plan, scope: r.scope }]
       : [];
   });
+}
+
+/** Minutes a guest's receipt may wait for a manager before managers are reminded. */
+export const RECEIPT_WAIT_MIN = 30;
+
+/** Orders whose receipt has waited RECEIPT_WAIT_MIN with no decision; each returned once. */
+export async function takeUncheckedReceipts(limit = 20): Promise<ClubManualOrder[]> {
+  await ensureClubSchema();
+  const rows = await sql()<ManualOrderRow[]>`
+    UPDATE club_manual_orders SET receipt_nudged_at = now()
+    WHERE id IN (
+      SELECT id FROM club_manual_orders
+      WHERE status = 'pending' AND receipt_at IS NOT NULL AND receipt_nudged_at IS NULL
+        AND receipt_at < now() - make_interval(mins => ${RECEIPT_WAIT_MIN})
+        AND expires_at > now()
+      ORDER BY receipt_at LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED)
+    RETURNING id, tg_user_id, tg_username, plan, scope, method, amount, details, status,
+      created_at, expires_at`;
+  return rows.map((r) => mapManualOrder(r)).filter((o): o is ClubManualOrder => !!o);
 }
 
 /** Hours after which an unpaid order with no receipt gets its one reminder. */

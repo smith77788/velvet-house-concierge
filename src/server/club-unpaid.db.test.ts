@@ -82,4 +82,14 @@ describe.skipIf(!BASE)("unpaid order reminders (real DB)", () => {
     expect(f.buyers).toBe(2);
     expect(f.abandonedNudged).toBe(1);
   });
+
+  it("reminds managers once about a receipt nobody checked", async () => {
+    const at = (min: number) => new Date(Date.now() - min * 60_000);
+    await order(21, 5, { receipt_at: at(45) }); // waiting too long
+    await order(22, 5, { receipt_at: at(10) }); // still fresh
+    await order(23, 5, { receipt_at: at(45), status: "paid" }); // already decided
+    const due = await club.takeUncheckedReceipts();
+    expect(due.map((o) => o.userId)).toEqual([21]);
+    expect(await club.takeUncheckedReceipts()).toEqual([]);
+  });
 });

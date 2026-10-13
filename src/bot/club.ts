@@ -45,6 +45,8 @@ import {
   type ManualPaymentMethod,
   takeDueReminders,
   takeUnpaidOrders,
+  takeUncheckedReceipts,
+  RECEIPT_WAIT_MIN,
   takeAbandonedCheckouts,
   noteCheckout,
   type Reminder,
@@ -437,6 +439,28 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
   setTimeout(sweep, 60_000).unref?.();
   reminderTimer = setInterval(sweep, 60 * 60_000);
   reminderTimer.unref?.();
+  // A guest who paid and sent a receipt is waiting: managers hear about it again
+  // after RECEIPT_WAIT_MIN, at any hour, with the approve/decline buttons.
+  const receipts = async () => {
+    try {
+      for (const order of await takeUncheckedReceipts()) {
+        await notifyAdmins(
+          [
+            `⏰ <b>Квитанция ждёт проверки больше ${RECEIPT_WAIT_MIN} минут</b>`,
+            `От: ${order.username ? "@" + esc(order.username) : "гость"} (<code>${order.userId}</code>)`,
+            `${esc(MANUAL_METHOD_LABEL[order.method])} · ${esc(order.amount)} · ` +
+              `${esc(scopeLabel(order.scope))} · ${esc(order.plan.label)} (${orderCode(order.id)})`,
+            "",
+            "Клиент уже оплатил и ждёт доступ. Проверьте перевод и нажмите кнопку.",
+          ].join("\n"),
+          manualOrderKeyboard(order.id),
+        );
+      }
+    } catch (e) {
+      console.error("[club] receipt reminder sweep failed:", e);
+    }
+  };
+  setInterval(receipts, 10 * 60_000).unref?.();
 }
 
 function who(from: { username?: string; first_name?: string; id: number }): string {
