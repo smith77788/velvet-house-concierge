@@ -4,7 +4,9 @@ import { ensureClubSchema } from "./club";
 // Promo codes for the closed catalogue: a manager creates a code with a
 // percentage off Stars prices, the guest activates it (/promo CODE or the
 // link t.me/<bot>?start=promo_CODE) and the next invoice is cheaper. One
-// active code per guest; it is used up by the first paid invoice.
+// active code per guest; it is used up by the first paid invoice, and the same
+// guest can't activate that code again (otherwise a "first month" discount
+// would quietly become a permanent one).
 
 export const PROMO_CODE_RE = /^[A-Z0-9]{3,20}$/;
 /** Days an activated code stays on the guest before it lapses unused. */
@@ -34,6 +36,15 @@ function ensurePromoSchema(): Promise<void> {
           tg_user_id BIGINT PRIMARY KEY,
           code TEXT NOT NULL,
           claimed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      // Who already paid with which code: each guest gets a code's discount once.
+      await s`
+        CREATE TABLE IF NOT EXISTS club_promo_uses (
+          code TEXT NOT NULL,
+          tg_user_id BIGINT NOT NULL,
+          used_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (code, tg_user_id)
         )
       `;
     })().catch((e) => {
@@ -101,7 +112,7 @@ export async function listPromos(): Promise<PromoRow[]> {
 }
 
 export type ClaimResult =
-  { ok: true; pct: number } | { ok: false; reason: "unknown" | "expired" | "exhausted" };
+  { ok: true; pct: number } | { ok: false; reason: "unknown" | "expired" | "exhausted" | "used" };
 
 /** Put a code on the guest (replacing any earlier one). */
 export async function claimPromo(userId: number, raw: string): Promise<ClaimResult> {
@@ -116,6 +127,9 @@ export async function claimPromo(userId: number, raw: string): Promise<ClaimResu
     return { ok: false, reason: "expired" };
   }
   if (p.max_uses !== null && p.used >= p.max_uses) return { ok: false, reason: "exhausted" };
+  const [used] = await sql()`
+    SELECT 1 FROM club_promo_uses WHERE code = ${code} AND tg_user_id = ${userId}`;
+  if (used) return { ok: false, reason: "used" };
   await sql()`
     INSERT INTO club_promo_claims (tg_user_id, code) VALUES (${userId}, ${code})
     ON CONFLICT (tg_user_id) DO UPDATE SET code = EXCLUDED.code, claimed_at = now()`;
@@ -135,7 +149,9 @@ export async function activeDiscount(
       WHERE c.tg_user_id = ${userId} AND p.active
         AND c.claimed_at > now() - make_interval(days => ${PROMO_CLAIM_DAYS})
         AND (p.expires_at IS NULL OR p.expires_at > now())
-        AND (p.max_uses IS NULL OR p.used < p.max_uses)`;
+        AND (p.max_uses IS NULL OR p.used < p.max_uses)
+        AND NOT EXISTS (SELECT 1 FROM club_promo_uses u
+          WHERE u.code = c.code AND u.tg_user_id = c.tg_user_id)`;
     return row ?? null;
   } catch (e) {
     console.warn("[promo] discount lookup failed:", (e as Error).message);
@@ -154,13 +170,17 @@ export async function priceForGuest(
     : { stars: base, code: null, pct: 0 };
 }
 
-/** After a paid invoice: count the use and take the code off the guest. */
+/** After a paid invoice: count the use, remember it, and take the code off the guest. */
 export async function consumePromo(userId: number): Promise<void> {
   if (!dbAvailable()) return;
   await ensurePromoSchema();
   await sql().begin(async (tx) => {
     const [c] = await tx<{ code: string }[]>`
       DELETE FROM club_promo_claims WHERE tg_user_id = ${userId} RETURNING code`;
-    if (c) await tx`UPDATE club_promo_codes SET used = used + 1 WHERE code = ${c.code}`;
+    if (!c) return;
+    await tx`UPDATE club_promo_codes SET used = used + 1 WHERE code = ${c.code}`;
+    await tx`
+      INSERT INTO club_promo_uses (code, tg_user_id) VALUES (${c.code}, ${userId})
+      ON CONFLICT DO NOTHING`;
   });
 }

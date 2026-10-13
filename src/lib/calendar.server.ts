@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getBusyDays, getBusyProfilesOn, setBusyDays } from "@/server/calendar";
+import { getBusyDays, getBusyProfilesOn, getDateDemand, setBusyDays } from "@/server/calendar";
 import { isAdminUser, verifyInitData, requirePerm } from "@/server/telegram-auth";
 import {
   adminBusyDaysInput,
@@ -62,4 +62,12 @@ export const adminSetBusyDays = createServerFn({ method: "POST" })
     requirePerm(data.initData, "profiles");
     await setBusyDays(data.profileId, data.busy, data.free);
     return { ok: true as const };
+  });
+
+/** Owner reports: requests per upcoming date against booked profiles. */
+export const adminDateDemand = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminBusyDaysInput.pick({ initData: true }).parse(d))
+  .handler(async ({ data }) => {
+    requirePerm(data.initData, "stats");
+    return await getDateDemand(14);
   });
