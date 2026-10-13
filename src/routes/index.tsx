@@ -31,6 +31,7 @@ import { Reviews } from "@/components/site/Reviews";
 import { BrandLockup, BrandMark } from "@/components/site/BrandMark";
 import { fadeIn, photoSrc, photoSrcSet } from "@/lib/image";
 import { useFavorites } from "@/lib/favorites";
+import { clearRecent, useRecent } from "@/lib/recent";
 import {
   hasRecommendationSignals,
   rankProfiles,
@@ -100,11 +101,56 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
   );
 }
 
+/** A small round portrait with the name: one step back to a profile seen before. */
+function RecentChip({ profile }: { profile: ProfileRow }) {
+  return (
+    <li>
+      <Link
+        to="/profiles/$id"
+        params={{ id: profile.id }}
+        onClick={() => haptic.tap()}
+        className="recent-chip"
+      >
+        <span className="recent-chip-photo">
+          {profile.heroImageUrl ? (
+            <img
+              src={photoSrc(profile.heroImageUrl, 480)}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              width={120}
+              height={120}
+              {...fadeIn}
+            />
+          ) : (
+            <PortraitPlaceholder name={profile.name} size="sm" />
+          )}
+          <i className={`status-${profile.availability}`} aria-hidden="true" />
+        </span>
+        <span className="recent-chip-name">
+          {profile.name}
+          <span className="sr-only">, </span>
+          <span className="recent-chip-age">{profile.age}</span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
 function HomePage() {
   const { t, locale, brand } = useI18n();
   const replyPromise = useReplyPromise();
   const { profiles, isLoading, isError, refetch } = useCatalog();
   const favorites = useFavorites();
+  const recentIds = useRecent();
+  const recent = useMemo(
+    () =>
+      recentIds
+        .map((id) => profiles.find((p) => p.id === id))
+        .filter((p): p is ProfileRow => !!p)
+        .slice(0, 10),
+    [recentIds, profiles],
+  );
   const member = useMemberProfile();
   // Telegram user only after mount: SSR has none, and greeting by name in the
   // first client render breaks hydration inside the Mini App.
@@ -271,6 +317,33 @@ function HomePage() {
           )}
         </div>
       </section>
+
+      {recent.length > 0 && (
+        <section className="app-section-block app-recent-block" aria-labelledby="recent-title">
+          <div className="app-section-heading">
+            <div>
+              <Clock3 className="app-recent-icon" aria-hidden="true" />
+              <h2 id="recent-title">{t("home.recent.title")}</h2>
+            </div>
+            <button
+              type="button"
+              className="app-recent-clear"
+              aria-label={t("home.recent.clearLabel")}
+              onClick={() => {
+                haptic.select();
+                clearRecent();
+              }}
+            >
+              {t("home.recent.clear")}
+            </button>
+          </div>
+          <ul className="recent-rail">
+            {recent.map((profile) => (
+              <RecentChip key={profile.id} profile={profile} />
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="app-section-block">
         <div className="app-section-heading">
