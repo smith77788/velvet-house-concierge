@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  asSendError,
   MAX_PENDING_RETRIES,
   resetRetryStateForTest,
   retryDelay,
@@ -75,5 +76,25 @@ describe("retryInBackground", () => {
     expect(send).not.toHaveBeenCalled();
     expect(giveUp).toHaveBeenCalledOnce();
     expect(giveUp.mock.calls[0]?.[0]).toEqual(new Error("background retry queue is full"));
+  });
+});
+
+describe("asSendError", () => {
+  it("keeps Telegram's status and retry_after so 403 is final and 429 waits", () => {
+    const blocked = asSendError(Object.assign(new Error("Forbidden"), { error_code: 403 }));
+    expect(retryDelay(blocked, 0)).toBeNull();
+    const flood = asSendError(
+      Object.assign(new Error("Too Many Requests"), {
+        error_code: 429,
+        parameters: { retry_after: 120 },
+      }),
+    );
+    expect(retryDelay(flood, 0)).toBe(120_000);
+  });
+
+  it("leaves network errors transient", () => {
+    const net = new Error("socket hang up");
+    expect(asSendError(net)).toBe(net);
+    expect(retryDelay(net, 0)).not.toBeNull();
   });
 });

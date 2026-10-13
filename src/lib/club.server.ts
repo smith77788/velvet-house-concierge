@@ -36,6 +36,7 @@ import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { MANUAL_METHOD_LABEL, MANUAL_PAYMENT_METHODS } from "./payment-methods";
 import { listPublicTrust } from "@/server/trust";
 import { createCryptoInvoice, cryptoPrices } from "@/server/crypto-pay";
+import { priceForGuest } from "@/server/club-promo";
 import type { ProfileRow } from "./profiles";
 
 function dbProfileCitySlugs(profile: { city_slug: string; locations?: { city_slug: string }[] }) {
@@ -114,7 +115,10 @@ export const createClubInvoice = createServerFn({ method: "POST" })
     const plan = getPlan(data.plan);
     if (!plan) return { ok: false, reason: "bad_plan" };
     try {
-      const stars = priceFor(await clubPrices(), plan, data.scope);
+      const { stars } = await priceForGuest(
+        user.id,
+        priceFor(await clubPrices(), plan, data.scope),
+      );
       await noteCheckout(user.id, plan, data.scope);
       return { ok: true, link: await createClubInvoiceLink(plan, data.scope, user.id, stars) };
     } catch (e) {
