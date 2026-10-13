@@ -38,3 +38,15 @@ describe("bot in Arabic", () => {
     expect(reviewText("thanks", "en")).not.toMatch(ARABIC);
   });
 });
+
+describe("payment terms in the guest's language", () => {
+  it("answers /terms and /paysupport in Russian, English and Arabic", async () => {
+    const { termsText, paysupportText } = await import("./club");
+    expect(termsText("ru")).toContain("18+");
+    expect(termsText("en")).toContain("Adults only (18+)");
+    expect(termsText("ar")).toMatch(ARABIC);
+    expect(paysupportText("en")).toContain("Payment support");
+    expect(paysupportText("ar-AE")).toMatch(ARABIC);
+    expect(paysupportText(undefined)).toContain("Поддержка");
+  });
+});
