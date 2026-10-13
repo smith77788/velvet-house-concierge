@@ -23,6 +23,7 @@ import { recordLeadStatus } from "./analytics";
 import { formatDay, isDayKey, todayKey, urgencyOf } from "@/lib/calendar";
 import { cityName } from "@/lib/cities";
 import { webAppUrl } from "./webapp-url";
+import { formatAlternatives, requestedProfileState } from "./alternatives";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -568,9 +569,21 @@ export async function deliverInquiry(
   // Club members are handled first: flag them at the top of the admin card.
   const badge =
     [await memberBadge(from?.id), await loyaltyBadge(from?.id)].filter(Boolean).join("\n") || null;
-  const card = formatInquiry(d, from, source);
+  // The model is booked that day or away: free alternatives in the same city
+  // go into the card so the manager offers one in the first reply.
+  const state = await requestedProfileState(d.profileId, d.date).catch((e) => {
+    console.error("[inquiry] alternatives failed:", e instanceof Error ? e.message : e);
+    return null;
+  });
+  const card = [
+    badge,
+    formatInquiry(d, from, source),
+    state ? `\n${formatAlternatives(state)}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
   const { sent: notified, queued } = await notifyAdminsQueued(
-    badge ? `${badge}\n${card}` : card,
+    card,
     leadId
       ? leadKeyboard(
           leadId,
