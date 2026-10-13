@@ -18,6 +18,7 @@ import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerWelcome, startWelcomeSeries } from "./welcome";
 import { registerSources } from "./sources";
+import { ensureBotProfileTexts } from "./profile-text";
 import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
 import { WELCOME_SETTING } from "@/server/welcome";
 import { PASSES_SETTING } from "@/server/gifts";
@@ -852,6 +853,7 @@ export function startBot(): void {
   // here. Run the pre-flight + launch in the background and surface any
   // startup rejection loudly — otherwise a failed start is silently swallowed.
   void setCommandMenu(bot);
+  void ensureBotProfileTexts(bot.api);
   void launchPolling(bot);
 }
 
