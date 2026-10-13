@@ -22,8 +22,12 @@ const langOf = (locale: string | null | undefined): Lang =>
 export const ALERTS_ON = "alerts:on";
 export const ALERTS_OFF = "alerts:off";
 
-export const alertButtonText = (lang: Lang) =>
-  lang === "ru" ? "🔔 Сообщать о новых анкетах" : "🔔 Tell me about new profiles";
+export const alertButtonText = (lang: Lang | "ar") =>
+  lang === "ru"
+    ? "🔔 Сообщать о новых анкетах"
+    : lang === "ar"
+      ? "🔔 أخبروني بالملفات الجديدة"
+      : "🔔 Tell me about new profiles";
 
 export function alertMessage(
   d: DueAlert,
