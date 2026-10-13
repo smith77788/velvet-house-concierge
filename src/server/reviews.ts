@@ -104,24 +104,32 @@ export const REVIEW_TEXT = {
   invite: {
     ru: "✦ Спасибо, что выбрали нас.\nКак всё прошло? Оцените, пожалуйста: отзыв появится на сайте только после проверки, без ваших контактов.",
     en: "✦ Thank you for choosing us.\nHow was everything? Please rate it: the review appears on the site only after moderation, without your contact details.",
+    ar: "✦ شكرًا لاختيارك لنا.\nكيف كانت التجربة؟ قيّمها من فضلك: يظهر التقييم على الموقع بعد المراجعة فقط ومن دون بيانات التواصل الخاصة بك.",
   },
-  later: { ru: "Не сейчас", en: "Not now" },
+  later: { ru: "Не сейчас", en: "Not now", ar: "ليس الآن" },
   skipped: {
     ru: "Хорошо, не будем беспокоить. Спасибо!",
     en: "Of course, we won't bother you. Thank you!",
+    ar: "حسنًا، لن نزعجك. شكرًا لك!",
   },
   askText: {
     ru: "Спасибо за оценку! Если хотите, напишите пару слов ответом на это сообщение.",
     en: "Thank you for the rating! If you like, reply to this message with a few words.",
+    ar: "شكرًا على التقييم! إن أردت، اكتب بضع كلمات ردًا على هذه الرسالة.",
   },
   thanks: {
     ru: "Спасибо! Отзыв появится на сайте после проверки.",
     en: "Thank you! Your review will appear on the site after moderation.",
+    ar: "شكرًا لك! سيظهر تقييمك على الموقع بعد المراجعة.",
   },
 } as const;
 
 export const reviewText = (k: keyof typeof REVIEW_TEXT, locale?: string | null) =>
-  locale === "ru" || !locale ? REVIEW_TEXT[k].ru : REVIEW_TEXT[k].en;
+  locale === "ru" || !locale
+    ? REVIEW_TEXT[k].ru
+    : locale.startsWith("ar")
+      ? REVIEW_TEXT[k].ar
+      : REVIEW_TEXT[k].en;
 
 export function inviteKeyboard(leadId: string, locale?: string | null) {
   return {

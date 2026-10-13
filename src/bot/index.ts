@@ -2,7 +2,13 @@
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
 import { registerVerify } from "./verify";
-import { manualOrderStartText, registerClub, registerClubReceipts, sendClubOffer } from "./club";
+import {
+  applyPromo,
+  manualOrderStartText,
+  registerClub,
+  registerClubReceipts,
+  sendClubOffer,
+} from "./club";
 import { registerReviews } from "./reviews";
 import { handleStaffStart, registerStaff } from "./staff";
 import { startStaffSync } from "@/server/staff";
@@ -12,6 +18,7 @@ import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerWelcome, startWelcomeSeries } from "./welcome";
 import { registerSources } from "./sources";
+import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
 import { WELCOME_SETTING } from "@/server/welcome";
 import { PASSES_SETTING } from "@/server/gifts";
 import { launchChecklist, launchText } from "@/server/launch";
@@ -104,17 +111,17 @@ async function replyWithWebAppFallback(
   }
 }
 
-type BotLocale = "ru" | "en";
+type BotLocale = "ru" | "en" | "ar";
 
 function localeOf(ctx: any): BotLocale {
-  return String(ctx.from?.language_code ?? "ru")
-    .toLowerCase()
-    .startsWith("ru")
-    ? "ru"
-    : "en";
+  const code = String(ctx.from?.language_code ?? "ru").toLowerCase();
+  return code.startsWith("ru") ? "ru" : code.startsWith("ar") ? "ar" : "en";
 }
 
 export function nonAdminHint(locale: BotLocale): string {
+  if (locale === "ar") {
+    return `مرحبًا! الكتالوج والطلب الخاص في تطبيق ${BRAND.name}: الزر أدناه أو /start. ما يستطيعه البوت: /help`;
+  }
   return locale === "ru"
     ? `Здравствуйте! Каталог и частный запрос — в приложении ${BRAND.name}: кнопка ниже или /start. Что умеет бот: /help`
     : `Hello! The catalogue and private requests are in the ${BRAND.name} app: tap the button below or send /start. What the bot can do: /help`;
@@ -179,6 +186,50 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
   ].join("\n");
 }
 
+const GUEST_KB = {
+  ru: {
+    open: "Открыть",
+    catalogue: "Каталог",
+    premium: "🔒 Закрытый каталог",
+    me: "Мой профиль и заявки",
+  },
+  en: {
+    open: "Open",
+    catalogue: "Catalogue",
+    premium: "🔒 Private catalogue",
+    me: "My profile & requests",
+  },
+  ar: { open: "افتح", catalogue: "الكتالوج", premium: "🔒 الكتالوج الخاص", me: "ملفي وطلباتي" },
+} satisfies Record<BotLocale, Record<string, string>>;
+
+/** First lines of the guest's /start, per language. */
+const START_TEXT = {
+  ru: {
+    tagline: "<i>Частное международное агентство сопровождения.</i>",
+    promise: "Приватность, вкус и безупречная организация.",
+    how: "Каталог и частный запрос — в приложении, кнопки ниже. Вопрос консьержу можно просто написать сюда.",
+    more: "\nЧто умеет бот: /help · Вы модель или агентство? Разместить анкету: /join",
+    shared: "С вами поделились анкетой.",
+    openProfile: "✦ Открыть анкету",
+  },
+  en: {
+    tagline: "<i>Private international concierge agency.</i>",
+    promise: "Privacy, taste and flawless organisation.",
+    how: "Open the catalogue and send a private request with the buttons below, or simply write to the concierge here.",
+    more: "\nWhat the bot can do: /help · Are you a model or agency? Submit a profile: /join",
+    shared: "Someone shared a profile with you.",
+    openProfile: "✦ Open the profile",
+  },
+  ar: {
+    tagline: "<i>وكالة دولية خاصة لخدمات المرافقة.</i>",
+    promise: "خصوصية وذوق رفيع وتنظيم لا تشوبه شائبة.",
+    how: "افتح الكتالوج وأرسل طلبًا خاصًا بالأزرار أدناه، أو اكتب إلى الكونسيرج هنا مباشرة.",
+    more: "\nما يستطيعه البوت: /help · هل أنتِ عارضة أو وكالة؟ لإضافة ملف: /join",
+    shared: "شارك أحدهم ملفًا معك.",
+    openProfile: "✦ افتح الملف",
+  },
+} satisfies Record<BotLocale, Record<string, string>>;
+
 /**
  * Buttons under the guest's /start and /help: the app itself plus direct
  * entries to the catalogue, the private catalogue and the guest's profile, so
@@ -186,14 +237,14 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
  */
 export function guestAppKeyboard(locale: BotLocale, webAppUrl: string): InlineKeyboard | undefined {
   if (!webAppUrl) return undefined;
-  const ru = locale === "ru";
+  const l = GUEST_KB[locale];
   return new InlineKeyboard()
-    .webApp(`✦ ${ru ? "Открыть" : "Open"} ${BRAND.name}`, webAppUrl)
+    .webApp(`✦ ${l.open} ${BRAND.name}`, webAppUrl)
     .row()
-    .webApp(ru ? "Каталог" : "Catalogue", `${webAppUrl}/profiles`)
-    .webApp(ru ? "🔒 Закрытый каталог" : "🔒 Private catalogue", `${webAppUrl}/premium`)
+    .webApp(l.catalogue, `${webAppUrl}/profiles`)
+    .webApp(l.premium, `${webAppUrl}/premium`)
     .row()
-    .webApp(ru ? "Мой профиль и заявки" : "My profile & requests", `${webAppUrl}/me`);
+    .webApp(l.me, `${webAppUrl}/me`);
 }
 
 /**
@@ -214,12 +265,20 @@ export function unknownCommandText(locale: BotLocale, command: string, admin = f
       ? `Команда ${cmd} не найдена. Всё управление — в /menu, справка — /help.`
       : `Unknown command ${cmd}. Everything is in /menu, help is in /help.`;
   }
+  if (locale === "ar") {
+    return `لا أعرف الأمر ${cmd}. ما يستطيعه البوت: /help. ولسؤال الكونسيرج اكتب هنا رسالة عادية.`;
+  }
   return ru
     ? `Не знаю команду ${cmd}. Список того, что умеет бот: /help. А вопрос консьержу можно просто написать сюда обычным сообщением.`
     : `I don't know the command ${cmd}. See what the bot can do: /help. To ask the concierge, just write here as a normal message.`;
 }
 
 export function unavailableDeepLink(locale: BotLocale, kind: "profile" | "app"): string {
+  if (locale === "ar") {
+    return kind === "profile"
+      ? "رابط هذا الملف غير متاح مؤقتًا لأن التطبيق غير متصل. أرسل /help أو حاول لاحقًا."
+      : "التطبيق غير متاح مؤقتًا. أرسل /help أو حاول لاحقًا.";
+  }
   if (locale === "ru") {
     return kind === "profile"
       ? "Эта ссылка на анкету временно недоступна: приложение не подключено. Отправьте /help или попробуйте позже."
@@ -458,25 +517,15 @@ export function startBot(): void {
     }
     const text = [
       `<b>${BRAND.name}</b>`,
-      locale === "ru"
-        ? "<i>Частное международное агентство сопровождения.</i>"
-        : "<i>Private international concierge agency.</i>",
+      START_TEXT[locale].tagline,
       "",
-      locale === "ru"
-        ? "Приватность, вкус и безупречная организация."
-        : "Privacy, taste and flawless organisation.",
-      WEBAPP_URL
-        ? locale === "ru"
-          ? "Каталог и частный запрос — в приложении, кнопки ниже. Вопрос консьержу можно просто написать сюда."
-          : "Open the catalogue and send a private request with the buttons below, or simply write to the concierge here."
-        : unavailableDeepLink(locale, "app"),
+      START_TEXT[locale].promise,
+      WEBAPP_URL ? START_TEXT[locale].how : unavailableDeepLink(locale, "app"),
       admin
         ? locale === "ru"
           ? `\n<b>Админ:</b> всё управление — кнопкой «${MENU_BUTTON}» внизу.`
           : `\n<b>Admin:</b> use the “${MENU_BUTTON}” button below.`
-        : locale === "ru"
-          ? "\nЧто умеет бот: /help · Вы модель или агентство? Разместить анкету: /join"
-          : "\nWhat the bot can do: /help · Are you a model or agency? Submit a profile: /join",
+        : START_TEXT[locale].more,
     ]
       .filter(Boolean)
       .join("\n");
@@ -509,21 +558,20 @@ export function startBot(): void {
     if (shared && !WEBAPP_URL) {
       await ctx.reply(unavailableDeepLink(locale, "profile"));
     } else if (shared && WEBAPP_URL) {
-      await replyWithWebAppFallback(
-        ctx,
-        locale === "ru" ? "С вами поделились анкетой." : "Someone shared a profile with you.",
-        {
-          reply_markup: new InlineKeyboard().webApp(
-            "✦ Открыть анкету",
-            `${WEBAPP_URL}/profiles/${shared[1].toLowerCase()}`,
-          ),
-        },
-      );
+      await replyWithWebAppFallback(ctx, START_TEXT[locale].shared, {
+        reply_markup: new InlineKeyboard().webApp(
+          START_TEXT[locale].openProfile,
+          `${WEBAPP_URL}/profiles/${shared[1].toLowerCase()}`,
+        ),
+      });
     }
     // Closed catalogue offer: t.me/<bot>?start=premium;
     // ?start=premium_<city slug> opens that city's prices.
     const premium = /^premium(?:_([a-z][a-z-]{0,40}))?$/.exec(String(ctx.match ?? ""));
     if (premium) await sendClubOffer(ctx, WEBAPP_URL, premium[1]);
+    // Promo link: t.me/<bot>?start=promo_<CODE> activates a closed-catalogue discount.
+    const promo = /^promo_([A-Za-z0-9]{3,20})$/.exec(String(ctx.match ?? ""));
+    if (promo) await applyPromo(ctx, WEBAPP_URL, promo[1]);
   });
 
   // Admin panel: an INLINE Web App button. Mini Apps opened from a reply-keyboard
@@ -715,6 +763,8 @@ export function startBot(): void {
   // Three useful messages over three days for people who haven't written yet.
   registerWelcome(bot, { webAppUrl: WEBAPP_URL, isAdmin });
   registerSources(bot, { isAdmin });
+  registerProfileAlerts(bot);
+  startProfileAlerts(bot.api, WEBAPP_URL);
   startWelcomeSeries(bot.api, WEBAPP_URL);
 
   // Without a database there is no dialog archive: plain text from non-admins
@@ -868,6 +918,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       { command: "paysupport", description: "Поддержка по оплате" },
       { command: "check", description: "Проверить, что это действительно мы" },
       { command: "profile", description: "Мой профиль" },
+      { command: "news", description: "Сообщать о новых анкетах" },
       { command: "forget", description: "Удалить мои данные" },
     ]);
     // Guests with an English Telegram see the same menu in English.
@@ -901,6 +952,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
           { command: "status", description: "Состояние бота" },
           { command: "help", description: "Справка по админке" },
           { command: "premium", description: "Закрытый каталог: оплаты" },
+          { command: "promo", description: "Промокоды на закрытый каталог" },
           { command: "members", description: "Закрытый каталог: у кого доступ" },
           { command: "listings", description: "Размещение анкет: модерация и оплаты" },
           { command: "sources", description: "Откуда пришли люди и ссылки для рекламы" },

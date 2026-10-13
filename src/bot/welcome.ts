@@ -6,13 +6,34 @@ import { guestHoursNow } from "@/server/reminders";
 import { stopWelcome, takeDueWelcome, welcomeStats, type WelcomeDue } from "@/server/welcome";
 import { isNewToClub } from "@/server/gifts";
 import { recordBotError } from "./status";
+import { ALERTS_ON, alertButtonText } from "./profile-alerts";
+import { alertStats } from "@/server/profile-alerts";
 
 // Bot side of the welcome series (see src/server/welcome.ts).
 
-type Lang = "ru" | "en";
-const langOf = (locale: string | null): Lang => (!locale || locale.startsWith("ru") ? "ru" : "en");
+type Lang = "ru" | "en" | "ar";
+export const langOf = (locale: string | null): Lang =>
+  !locale || locale.startsWith("ru") ? "ru" : locale.startsWith("ar") ? "ar" : "en";
 
-const STOP = { ru: "Не присылать такие сообщения", en: "Don't send these messages" };
+const STOP = {
+  ru: "Не присылать такие сообщения",
+  en: "Don't send these messages",
+  ar: "لا ترسلوا مثل هذه الرسائل",
+};
+
+/** Short button and line texts of the series, per language. */
+const W = {
+  catalogue: { ru: "Весь каталог", en: "Full catalogue", ar: "الكتالوج كاملًا" },
+  picked: { ru: "<b>Подобрали для вас</b>", en: "<b>Picked for you</b>", ar: "<b>اخترنا لك</b>" },
+  likeIt: {
+    ru: "Понравилась анкета? Нажмите «Узнать стоимость»: запрос бесплатный и ни к чему не обязывает.",
+    en: "Like a profile? Tap “Ask for rates”: the request is free and commits you to nothing.",
+    ar: "أعجبك ملف؟ اضغط «الاستفسار عن الأسعار»: الطلب مجاني ولا يُلزمك بشيء.",
+  },
+  choose: { ru: "Выбрать анкету", en: "Choose a profile", ar: "اختر ملفًا" },
+  access: { ru: "Открыть доступ", en: "Get access", ar: "احصل على الوصول" },
+  stopped: { ru: "Больше не пришлём.", en: "We won't send these again.", ar: "لن نرسلها مجددًا." },
+};
 
 /** Up to three published profiles with photos: the guest's city first, top and featured first. */
 async function picksFor(city: string) {
@@ -31,7 +52,6 @@ export async function welcomeMessage(
   webAppUrl: string,
 ): Promise<{ text: string; kb: InlineKeyboard } | null> {
   const lang = langOf(d.locale);
-  const ru = lang === "ru";
   const kb = new InlineKeyboard();
   const app = webAppUrl.startsWith("https://") ? webAppUrl : "";
 
@@ -42,44 +62,45 @@ export async function welcomeMessage(
       (p) => `✦ <b>${esc(p.name)}</b>, ${p.age} · ${esc(cityName(p.city_slug, lang))}`,
     );
     for (const p of picks) kb.webApp(`✦ ${p.name}`, `${app}/profiles/${p.id}`).row();
-    kb.webApp(ru ? "Весь каталог" : "Full catalogue", `${app}/profiles`).row();
+    kb.webApp(W.catalogue[lang], `${app}/profiles`).row();
     return {
-      text: [
-        ru ? "<b>Подобрали для вас</b>" : "<b>Picked for you</b>",
-        "",
-        ...lines,
-        "",
-        ru
-          ? "Понравилась анкета? Нажмите «Узнать стоимость»: запрос бесплатный и ни к чему не обязывает."
-          : "Like a profile? Tap “Ask for rates”: the request is free and commits you to nothing.",
-      ].join("\n"),
-      kb: kb.text(STOP[lang], "welcome:stop"),
+      text: [W.picked[lang], "", ...lines, "", W.likeIt[lang]].join("\n"),
+      kb: kb.text(alertButtonText(lang), ALERTS_ON).row().text(STOP[lang], "welcome:stop"),
     };
   }
 
   if (d.step === 2) {
-    if (app) kb.webApp(ru ? "Выбрать анкету" : "Choose a profile", `${app}/profiles`).row();
+    if (app) kb.webApp(W.choose[lang], `${app}/profiles`).row();
     return {
-      text: (ru
-        ? [
-            "<b>Как это работает</b>",
-            "",
-            "1. Выбираете анкету в приложении.",
-            "2. Нажимаете «Узнать стоимость». Менеджер отвечает здесь, в Telegram, и согласует детали.",
-            "3. Всё конфиденциально: ваши данные видят только менеджеры, а удалить их можно в любой момент командой /forget.",
-            "",
-            "Только 18+. Модели работают по собственному согласию.",
-          ]
-        : [
-            "<b>How it works</b>",
-            "",
-            "1. Choose a profile in the app.",
-            "2. Tap “Ask for rates”. A manager replies here in Telegram and arranges the details.",
-            "3. Everything is confidential: only our managers see your data, and /forget deletes it at any time.",
-            "",
-            "Adults only (18+). Models work of their own free consent.",
-          ]
-      ).join("\n"),
+      text: {
+        ru: [
+          "<b>Как это работает</b>",
+          "",
+          "1. Выбираете анкету в приложении.",
+          "2. Нажимаете «Узнать стоимость». Менеджер отвечает здесь, в Telegram, и согласует детали.",
+          "3. Всё конфиденциально: ваши данные видят только менеджеры, а удалить их можно в любой момент командой /forget.",
+          "",
+          "Только 18+. Модели работают по собственному согласию.",
+        ],
+        en: [
+          "<b>How it works</b>",
+          "",
+          "1. Choose a profile in the app.",
+          "2. Tap “Ask for rates”. A manager replies here in Telegram and arranges the details.",
+          "3. Everything is confidential: only our managers see your data, and /forget deletes it at any time.",
+          "",
+          "Adults only (18+). Models work of their own free consent.",
+        ],
+        ar: [
+          "<b>كيف تعمل الخدمة</b>",
+          "",
+          "1. تختار ملفًا في التطبيق.",
+          "2. تضغط «الاستفسار عن الأسعار». يرد المدير هنا في Telegram ويتفق معك على التفاصيل.",
+          "3. كل شيء سري: لا يرى بياناتك إلا مديرونا، ويمكنك حذفها في أي وقت بالأمر /forget.",
+          "",
+          "للبالغين فقط (‎18+‎). تعمل العارضات بموافقتهن الحرة.",
+        ],
+      }[lang].join("\n"),
       kb: kb.text(STOP[lang], "welcome:stop"),
     };
   }
@@ -89,26 +110,34 @@ export async function welcomeMessage(
   if (!(await isNewToClub(d.userId))) return null;
   const closed = (await listPrivateProfiles()).length;
   if (!closed || !app) return null;
-  kb.webApp(ru ? "Открыть доступ" : "Get access", `${app}/premium`).row();
+  kb.webApp(W.access[lang], `${app}/premium`).row();
   return {
-    text: (ru
-      ? [
-          "<b>Закрытый каталог</b>",
-          "",
-          `Ещё ${closed} анкет, которых нет в открытом каталоге: ТОП-модели, медийные личности и блогеры. ` +
-            "Их видят только гости с доступом, поэтому вы не встретите их на других сайтах.",
-          "",
-          "Доступ оформляется за минуту, удобным способом оплаты. Всё конфиденциально.",
-        ]
-      : [
-          "<b>The private catalogue</b>",
-          "",
-          `${closed} more profiles that are not in the open catalogue: top models, public figures and bloggers. ` +
-            "Only guests with access see them, so you won't find them elsewhere.",
-          "",
-          "Access takes a minute, with the payment method you prefer. Fully confidential.",
-        ]
-    ).join("\n"),
+    text: {
+      ru: [
+        "<b>Закрытый каталог</b>",
+        "",
+        `Ещё ${closed} анкет, которых нет в открытом каталоге: ТОП-модели, медийные личности и блогеры. ` +
+          "Их видят только гости с доступом, поэтому вы не встретите их на других сайтах.",
+        "",
+        "Доступ оформляется за минуту, удобным способом оплаты. Всё конфиденциально.",
+      ],
+      en: [
+        "<b>The private catalogue</b>",
+        "",
+        `${closed} more profiles that are not in the open catalogue: top models, public figures and bloggers. ` +
+          "Only guests with access see them, so you won't find them elsewhere.",
+        "",
+        "Access takes a minute, with the payment method you prefer. Fully confidential.",
+      ],
+      ar: [
+        "<b>الكتالوج الخاص</b>",
+        "",
+        `${closed} ملفًا إضافيًا غير موجود في الكتالوج المفتوح: عارضات بارزات وشخصيات عامة ومدوّنات. ` +
+          "لا يراها إلا الضيوف الذين لديهم وصول، لذلك لن تجدها في مكان آخر.",
+        "",
+        "يتم الوصول خلال دقيقة وبطريقة الدفع التي تفضّلها. بسرية تامة.",
+      ],
+    }[lang].join("\n"),
     kb: kb.text(STOP[lang], "welcome:stop"),
   };
 }
@@ -150,12 +179,14 @@ export function registerWelcome(
   bot.command("welcome", async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id) || !dbAvailable()) return;
     const s = await welcomeStats(30);
+    const a = await alertStats();
     await ctx.reply(
       [
         "<b>👋 Приветственная серия, 30 дней</b>",
         `Новых людей в боте: ${s.started}`,
         `Получили подборку: ${s.reached[0]} · «как это работает»: ${s.reached[1]} · про закрытый каталог: ${s.reached[2]}`,
         `Потом оставили заявку: ${s.requested}`,
+        `Подписаны на новые анкеты (/news): ${a.subscribed} · получили за 30 дней: ${a.sent30}`,
         "",
         "Выключить серию: /set welcome_series 0 · включить: /set welcome_series 1",
       ].join("\n"),
@@ -165,9 +196,8 @@ export function registerWelcome(
 
   bot.callbackQuery("welcome:stop", async (ctx) => {
     await stopWelcome(ctx.from.id).catch((e) => recordBotError(e));
-    const ru = langOf(ctx.from.language_code ?? null) === "ru";
     await ctx.answerCallbackQuery({
-      text: ru ? "Больше не пришлём." : "We won't send these again.",
+      text: W.stopped[langOf(ctx.from.language_code ?? null)],
     });
     await ctx.editMessageReplyMarkup().catch(() => undefined);
   });

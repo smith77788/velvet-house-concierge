@@ -41,12 +41,15 @@ export function MoreLinks() {
   ];
 
   const linkCls =
-    "inline-flex items-center min-h-11 md:min-h-9 text-[0.9375rem] text-ink-2 hover:text-ink transition-colors";
+    "inline-flex items-center min-h-10 md:min-h-9 text-[0.875rem] md:text-[0.9375rem] text-ink-2 hover:text-ink transition-colors";
+  // On phones the cities flow as one quiet line instead of a tall column.
+  const cityCls =
+    "inline-flex items-center min-h-9 text-[13px] md:text-[0.9375rem] text-ink-2 hover:text-ink transition-colors";
 
   return (
-    <footer className="mt-12 md:mt-24 border-t border-line">
-      <div className="container-page pt-12 md:pt-16 pb-10">
-        <div className="grid gap-12 md:grid-cols-12">
+    <footer className="mt-10 md:mt-24 border-t border-line">
+      <div className="container-page pt-9 md:pt-16 pb-8 md:pb-10">
+        <div className="grid gap-9 md:gap-12 md:grid-cols-12">
           <div className="md:col-span-5">
             <Link
               to="/"
@@ -54,9 +57,9 @@ export function MoreLinks() {
               className="inline-block"
               aria-label={brand.name}
             >
-              <BrandLockup className="w-[11.5rem] md:w-[13.5rem]" />
+              <BrandLockup className="w-[9rem] md:w-[13.5rem]" />
             </Link>
-            <p className="mt-5 max-w-sm text-[0.9375rem] leading-relaxed text-ink-muted">
+            <p className="mt-4 md:mt-5 max-w-sm text-[13px] md:text-[0.9375rem] leading-relaxed text-ink-muted">
               {locale === "ru"
                 ? brand.taglineRu
                 : locale === "ar"
@@ -66,7 +69,7 @@ export function MoreLinks() {
             <Link
               to="/contact"
               onClick={() => haptic.tap()}
-              className="mt-7 link-line text-[0.9375rem] text-ink"
+              className="mt-7 link-line text-[0.9375rem] text-ink max-md:hidden"
             >
               {t("cta.inquiry")} <span aria-hidden="true">→</span>
             </Link>
@@ -74,7 +77,7 @@ export function MoreLinks() {
 
           <nav
             aria-label={t("footer.nav")}
-            className="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-10"
+            className="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-7 md:gap-y-10"
           >
             <FooterCol title={t("footer.explore")}>
               {explore.map((l) => (
@@ -100,7 +103,7 @@ export function MoreLinks() {
             <FooterCol
               title={t("nav.cities")}
               className="col-span-2 sm:col-span-1"
-              listClassName="grid grid-cols-2 gap-x-6 sm:grid-cols-1"
+              listClassName="flex flex-wrap gap-x-4 sm:grid sm:grid-cols-1"
             >
               {CITIES.map((c) => (
                 <li key={c.slug}>
@@ -108,7 +111,7 @@ export function MoreLinks() {
                     to="/cities/$slug"
                     params={{ slug: c.slug }}
                     onClick={() => haptic.tap()}
-                    className={linkCls}
+                    className={cityCls}
                   >
                     {cityName(c.slug, locale)}
                   </Link>
@@ -118,7 +121,7 @@ export function MoreLinks() {
           </nav>
         </div>
 
-        <div className="mt-14 pt-6 border-t border-line flex flex-col md:flex-row md:items-start md:justify-between gap-3">
+        <div className="mt-9 md:mt-14 pt-6 border-t border-line flex flex-col md:flex-row md:items-start md:justify-between gap-3">
           <p className="max-w-xl text-[12px] leading-relaxed text-ink-muted">
             {t("footer.disclaimer")}
           </p>
@@ -147,7 +150,7 @@ function FooterCol({
 }) {
   return (
     <div className={className}>
-      <h2 className="meta text-ink-muted mb-3 font-sans">{title}</h2>
+      <h2 className="meta text-ink-muted mb-2 md:mb-3 font-sans">{title}</h2>
       <ul className={listClassName}>{children}</ul>
     </div>
   );
