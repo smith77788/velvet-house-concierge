@@ -4,6 +4,8 @@ import { priceGuideLabel, priceGuideOf } from "@/lib/price-guide";
 import { isTopNow } from "@/lib/profile-top";
 import { dbAvailable, listPhotosFor, listProfiles, type DBProfile } from "@/server/db";
 import { escapeHtml as esc, guestLocale } from "@/server/inquiry";
+import { listChatFlags } from "@/server/model-chat";
+import { openFromProfile } from "./model-chat";
 import { recordBotError } from "./status";
 
 // Profiles right in the chat: a guest picks a city and leafs through photo
@@ -25,6 +27,10 @@ const T = {
     open: "✦ Открыть анкету",
     ask: "Узнать стоимость",
     other: "🏙 Другой город",
+    chat: "💬 Написать модели",
+    onlyFree: "🟢 Только свободные",
+    showAll: "Показать всех",
+    noneFree: "Свободных сейчас нет. Покажем всех?",
     top: "ТОП",
     empty: "Пока нет анкет с фото. Загляните позже или откройте каталог в приложении.",
     gone: "Анкет в этом городе сейчас нет. Выберите другой город.",
@@ -37,6 +43,10 @@ const T = {
     open: "✦ Open the profile",
     ask: "Ask for rates",
     other: "🏙 Another city",
+    chat: "💬 Message the model",
+    onlyFree: "🟢 Available only",
+    showAll: "Show everyone",
+    noneFree: "Nobody is available right now. Show everyone?",
     top: "TOP",
     empty: "No profiles with photos yet. Come back later or open the catalogue in the app.",
     gone: "No profiles in this city right now. Choose another city.",
@@ -49,6 +59,10 @@ const T = {
     open: "✦ افتح الملف",
     ask: "الاستفسار عن الأسعار",
     other: "🏙 مدينة أخرى",
+    chat: "💬 راسل العارضة",
+    onlyFree: "🟢 المتاحات فقط",
+    showAll: "عرض الجميع",
+    noneFree: "لا توجد متاحات الآن. هل نعرض الجميع؟",
     top: "مميّزة",
     empty: "لا توجد ملفات بصور بعد. عُد لاحقًا أو افتح الكتالوج في التطبيق.",
     gone: "لا توجد ملفات في هذه المدينة الآن. اختر مدينة أخرى.",
@@ -57,7 +71,12 @@ const T = {
   },
 } satisfies Record<Lang, Record<string, unknown>>;
 
-export type BrowseCard = { profile: DBProfile; cover: string };
+export type BrowseCard = {
+  profile: DBProfile;
+  cover: string;
+  /** The guest can write to the model in the anonymous bot chat. */
+  chat?: boolean;
+};
 
 /** Every city a profile works in (primary first). */
 export function citiesOf(p: Pick<DBProfile, "city_slug" | "locations">): string[] {
@@ -81,8 +100,12 @@ export function buildDeck(
     .map((profile) => ({ profile, cover: cover.get(profile.id)!.file }));
 }
 
-export function cardsIn(deck: BrowseCard[], city: string): BrowseCard[] {
-  return city === ALL ? deck : deck.filter((c) => citiesOf(c.profile).includes(city));
+export function cardsIn(deck: BrowseCard[], city: string, freeOnly = false): BrowseCard[] {
+  return deck.filter(
+    (c) =>
+      (city === ALL || citiesOf(c.profile).includes(city)) &&
+      (!freeOnly || c.profile.availability === "available"),
+  );
 }
 
 /** Cities with at least one card, busiest first, ties in the site's order. */
@@ -133,16 +156,19 @@ export function cardKeyboard(
   city: string,
   i: number,
   total: number,
-  profileId: string,
+  card: Pick<BrowseCard, "chat"> & { profile: Pick<DBProfile, "id"> },
+  freeOnly = false,
 ): InlineKeyboard {
   const t = T[lang];
+  const f = freeOnly ? ":f" : "";
+  const profileId = card.profile.id;
   const kb = new InlineKeyboard();
   if (total > 1) {
     const prev = (i - 1 + total) % total;
     const next = (i + 1) % total;
-    kb.text("◀", `gb:${city}:${prev}`)
-      .text(`${i + 1} / ${total}`, `gb:${city}:${i}`)
-      .text("▶", `gb:${city}:${next}`)
+    kb.text("◀", `gb:${city}:${prev}${f}`)
+      .text(`${i + 1} / ${total}`, `gb:${city}:${i}${f}`)
+      .text("▶", `gb:${city}:${next}${f}`)
       .row();
   }
   if (app) {
@@ -150,7 +176,10 @@ export function cardKeyboard(
       .webApp(t.ask, `${app}/book/${profileId}`)
       .row();
   }
-  return kb.text(t.other, "gb:home");
+  if (card.chat) kb.text(t.chat, `gc:${profileId}`).row();
+  return kb
+    .text(freeOnly ? t.showAll : t.onlyFree, freeOnly ? `gb:${city}:0` : `gb:${city}:0:f`)
+    .text(t.other, "gb:home");
 }
 
 export function cityKeyboard(lang: Lang, counts: { slug: string; count: number }[], total: number) {
@@ -173,6 +202,8 @@ async function loadDeck(): Promise<BrowseCard[]> {
   const profiles = await listProfiles({ onlyPublished: true });
   const photos = profiles.length ? await listPhotosFor(profiles.map((p) => p.id)) : [];
   const deck = buildDeck(profiles, photos);
+  const flags = await listChatFlags(deck.map((c) => c.profile.id)).catch(() => null);
+  for (const c of deck) c.chat = !!flags?.get(c.profile.id)?.chat;
   cache = { at: Date.now(), deck };
   return deck;
 }
@@ -208,10 +239,18 @@ async function showCard(
   city: string,
   index: number,
   fresh: boolean,
+  freeOnly = false,
 ): Promise<void> {
   const lang = guestLocale(ctx.from?.language_code);
   const app = appOf(webAppUrl);
-  const cards = cardsIn(await loadDeck(), city);
+  const deck = await loadDeck();
+  const cards = cardsIn(deck, city, freeOnly);
+  if (freeOnly && !cards.length && cardsIn(deck, city).length) {
+    await ctx.reply(T[lang].noneFree, {
+      reply_markup: new InlineKeyboard().text(T[lang].showAll, `gb:${city}:0:n`),
+    });
+    return;
+  }
   if (!cards.length || !app) {
     await ctx.reply(app ? T[lang].gone : T[lang].unavailable);
     return;
@@ -224,7 +263,7 @@ async function showCard(
     return;
   }
   const caption = cardCaption(card, lang, i, cards.length);
-  const reply_markup = cardKeyboard(lang, app, city, i, cards.length, card.profile.id);
+  const reply_markup = cardKeyboard(lang, app, city, i, cards.length, card, freeOnly);
   if (!fresh) {
     try {
       await ctx.editMessageMedia(
@@ -248,6 +287,12 @@ async function showCard(
 }
 
 export function registerBrowse(bot: Bot, opts: { webAppUrl: string }): void {
+  // "Message the model" on a card: the same anonymous chat as the profile's deep link.
+  bot.callbackQuery(/^gc:([0-9a-f-]{36})$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await openFromProfile(ctx, ctx.match[1]);
+  });
+
   bot.command("browse", (ctx) => sendBrowseCities(ctx, opts.webAppUrl));
 
   bot.callbackQuery("gb:home", async (ctx) => {
@@ -255,11 +300,11 @@ export function registerBrowse(bot: Bot, opts: { webAppUrl: string }): void {
     await sendBrowseCities(ctx, opts.webAppUrl);
   });
 
-  bot.callbackQuery(/^gb:([a-z][a-z-]{0,40}):(\d{1,4})(:n)?$/, async (ctx) => {
+  bot.callbackQuery(/^gb:([a-z][a-z-]{0,40}):(\d{1,4})(:f)?(:n)?$/, async (ctx) => {
     await ctx.answerCallbackQuery();
-    const [, city, index, fresh] = ctx.match;
+    const [, city, index, free, fresh] = ctx.match;
     try {
-      await showCard(ctx, opts.webAppUrl, city, Number(index), !!fresh);
+      await showCard(ctx, opts.webAppUrl, city, Number(index), !!fresh, !!free);
     } catch (e) {
       console.error("[browse] card failed:", e);
       recordBotError(e);
