@@ -92,13 +92,20 @@ export const fetchCatalog = createServerFn({ method: "GET" }).handler(
       // An empty production catalogue is an honest operational state. Never
       // replace it with fictional people once a real database is configured.
       if (profiles.length === 0) return [];
-      const photos = await listPhotosFor(profiles.map((p) => p.id));
-      const trust = await listPublicTrust(profiles.map((p) => p.id));
-      // A failure only hides the chat button.
-      const flags = await listChatFlags(profiles.map((p) => p.id)).catch((e) => {
-        console.error("listChatFlags failed:", e);
-        return new Map<string, PublicChatFlags>();
-      });
+      const ids = profiles.map((p) => p.id);
+      const [photos, trust, flags] = await Promise.all([
+        listPhotosFor(ids),
+        // Trust badges and the chat button are extras: a failing table must
+        // show profiles as unverified / without chat, not empty the catalogue.
+        listPublicTrust(ids).catch((e) => {
+          console.error("listPublicTrust failed:", e);
+          return new Map<string, PublicTrust>();
+        }),
+        listChatFlags(ids).catch((e) => {
+          console.error("listChatFlags failed:", e);
+          return new Map<string, PublicChatFlags>();
+        }),
+      ]);
       return profiles.map((p) =>
         mapProfile(p, photos, uploadUrl, trust.get(p.id), flags.get(p.id)),
       );
