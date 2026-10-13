@@ -22,6 +22,14 @@ const nitro = {
   // Pre-compress JS/CSS at build time (.br and .gz next to each file); the
   // server picks the one the browser accepts. ~600 KB of JS becomes ~150 KB.
   compressPublicAssets: { gzip: true, brotli: true },
+  // Logos and icons have fixed names (not hashed like /assets), so without a
+  // header every Mini App launch re-checks them, including the 144 KB splash
+  // logo. A day is long enough to skip that, short enough for a logo change.
+  routeRules: {
+    "/brand/**": {
+      headers: { "cache-control": "public, max-age=86400, stale-while-revalidate=604800" },
+    },
+  },
 };
 
 export default defineConfig({

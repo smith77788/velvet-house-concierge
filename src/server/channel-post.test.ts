@@ -58,7 +58,7 @@ describe("announceProfile", () => {
     const form = init.body as FormData;
     expect(form.get("chat_id")).toBe("@rasputin_club");
     expect(JSON.parse(String(form.get("reply_markup"))).inline_keyboard[0][0].url).toBe(
-      "https://t.me/rasputin_bot?start=p_p1",
+      "https://t.me/rasputin_bot?start=c_p1",
     );
     expect(store.posted).toEqual([["p1", 42]]);
   });
