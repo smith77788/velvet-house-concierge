@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { describeError, reportError, resetAlertsForTest, shouldAlert } from "./alerts";
+import {
+  describeError,
+  isClientDisconnect,
+  reportError,
+  resetAlertsForTest,
+  shouldAlert,
+} from "./alerts";
 
 describe("shouldAlert", () => {
   beforeEach(() => resetAlertsForTest());
@@ -48,5 +54,30 @@ describe("reportError", () => {
       if (originalToken === undefined) delete process.env.BOT_TOKEN;
       else process.env.BOT_TOKEN = originalToken;
     }
+  });
+});
+
+describe("isClientDisconnect", () => {
+  it("recognises Node's aborted-request error (visitor closed the connection)", () => {
+    const err = Object.assign(new Error("aborted"), { code: "ECONNRESET" });
+    expect(isClientDisconnect(err)).toBe(true);
+  });
+
+  it("treats any error as a disconnect once the request signal is aborted", () => {
+    const ac = new AbortController();
+    ac.abort();
+    expect(
+      isClientDisconnect(new DOMException("This operation was aborted", "AbortError"), ac.signal),
+    ).toBe(true);
+    expect(isClientDisconnect(undefined, ac.signal)).toBe(true);
+  });
+
+  it("keeps real server errors alerting", () => {
+    expect(isClientDisconnect(new TypeError("x is undefined"))).toBe(false);
+    expect(isClientDisconnect(new Error("aborted"))).toBe(false); // no ECONNRESET
+    expect(isClientDisconnect(new DOMException("This operation was aborted", "AbortError"))).toBe(
+      false,
+    );
+    expect(isClientDisconnect(new Error("boom"), new AbortController().signal)).toBe(false);
   });
 });

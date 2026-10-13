@@ -29,6 +29,22 @@ export function describeError(error: unknown): string {
   }
 }
 
+/**
+ * True when the visitor dropped the connection mid-request: the Mini App was
+ * closed or reopened, the signal was lost, or Railway's proxy cut connections
+ * during a redeploy. Node reports that as `Error("aborted")` (ECONNRESET) and
+ * aborts the request's signal; it is not a server fault, so callers log it
+ * quietly instead of alerting the owner.
+ */
+export function isClientDisconnect(error: unknown, signal?: AbortSignal | null): boolean {
+  if (signal?.aborted) return true;
+  return (
+    error instanceof Error &&
+    error.message === "aborted" &&
+    (error as { code?: unknown }).code === "ECONNRESET"
+  );
+}
+
 /** Whether an alert with this text may go out now (and records that it did). */
 export function shouldAlert(text: string, now = Date.now()): boolean {
   const key = text.slice(0, 200);
