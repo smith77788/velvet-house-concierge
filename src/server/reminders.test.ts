@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { agencyHour, eveAdminText, eveGuestText, guestHoursNow, nudgeText } from "./reminders";
+import {
+  agencyHour,
+  eveAdminText,
+  eveGuestText,
+  guestHoursNow,
+  nudgeText,
+  soonText,
+} from "./reminders";
 
 const lead = {
   name: "Иван <b>",
@@ -23,6 +30,14 @@ describe("reminders", () => {
     expect(t).toContain("Иван &lt;b&gt; (@ivan_guest)");
     expect(t).not.toContain("<b>Иван");
     expect(nudgeText(lead, 60)).toContain("ждёт ответа 1 ч");
+  });
+
+  it("raises the alarm for an untaken request for today or tomorrow", () => {
+    expect(soonText(lead, "2026-10-17")).toContain("Заявка на сегодня всё ещё не взята");
+    const t = soonText(lead, "2026-10-16");
+    expect(t).toContain("Заявка на завтра всё ещё не взята");
+    expect(t).toContain("сб, 17 октября");
+    expect(t).toContain("Иван &lt;b&gt;");
   });
 
   it("reminds about tomorrow with the weekday", () => {

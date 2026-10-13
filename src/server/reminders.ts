@@ -106,6 +106,34 @@ export function eveGuestText(date: string, locale?: string | null): string {
   return `✦ A reminder: your request is for tomorrow, ${formatDay(date, "en", true)}.\nIf anything needs to change, just message the concierge.`;
 }
 
+/**
+ * A request for today or tomorrow that nobody took after the regular nudges
+ * is about to be lost for good: one louder reminder to the managers.
+ */
+export function soonText(
+  l: Pick<DBLead, "name" | "tg_username" | "profile_name" | "city" | "date">,
+  today: string,
+): string {
+  const when = l.date === today ? "сегодня" : "завтра";
+  return [
+    `🔥 <b>Заявка на ${when} всё ещё не взята</b>`,
+    "",
+    `Дата: ${formatDay(l.date ?? "", "ru", true)}`,
+    l.profile_name ? `Анкета: <b>${escapeHtml(l.profile_name)}</b>` : null,
+    `Гость: ${who(l)}`,
+    l.city ? `Город: ${escapeHtml(l.city)}` : null,
+    "",
+    "Времени мало: ответьте гостю сейчас или предложите другую анкету.",
+  ]
+    .filter((x) => x !== null)
+    .join("\n");
+}
+
+/** Managers get the today/tomorrow alarm only while someone is likely awake. */
+export const SOON_HOURS = { from: 9, to: 23 } as const;
+/** Minutes after the request before the today/tomorrow alarm (after the last nudge). */
+export const SOON_AFTER_MINUTES = 90;
+
 /** Minutes a new request may stay unanswered before the guest hears from us. */
 export const GUEST_WAIT_MINUTES = 30;
 
@@ -209,6 +237,25 @@ export async function runReminders(now = new Date()): Promise<number> {
     }
   }
 
+  // Untaken requests for today or tomorrow: one last, louder reminder.
+  {
+    const h = agencyHour(now);
+    if (h >= SOON_HOURS.from && h < SOON_HOURS.to) {
+      const today = todayKey(now);
+      const due = await s<DBLead[]>`
+        SELECT l.* FROM leads l
+        WHERE l.status = 'new' AND l.date IN (${today}, ${addDays(today, 1)})
+          AND l.created_at <= ${now}::timestamptz - make_interval(mins => ${SOON_AFTER_MINUTES}::int)
+          AND l.created_at > ${now}::timestamptz - interval '3 days'
+          AND NOT EXISTS (SELECT 1 FROM lead_reminders r WHERE r.lead_id = l.id AND r.kind = 'soon')
+        ORDER BY l.date, l.created_at LIMIT 50`;
+      for (const l of due) {
+        if (!(await claim(l.id, "soon"))) continue;
+        if ((await notifyAdmins(soonText(l, today), keyboard(l))) > 0) sent++;
+      }
+    }
+  }
+
   // A guest still waiting after 30 minutes is told the request is not lost.
   {
     const waiting = await s<DBLead[]>`
@@ -257,6 +304,7 @@ export async function runReminders(now = new Date()): Promise<number> {
       SELECT l.*, p.id AS live_profile FROM leads l
       LEFT JOIN profiles p ON p.id = l.profile_id AND p.status = 'published'
       WHERE l.status = 'closed' AND l.tg_user_id IS NOT NULL
+        AND COALESCE(l.outcome, 'done') = 'done'
         AND (CASE WHEN l.date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN l.date::date ELSE l.created_at::date END)
           BETWEEN ${addDays(today, -REBOOK_AFTER_DAYS - 7)}::date AND ${addDays(today, -REBOOK_AFTER_DAYS)}::date
         AND NOT EXISTS (

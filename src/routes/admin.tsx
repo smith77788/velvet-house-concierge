@@ -1634,11 +1634,16 @@ function PhotoManager({ profileId }: { profileId: string }) {
   );
 }
 
-const LEAD_STATUS: { value: LeadStatus; label: string; cls: string }[] = [
+/** "lost" is a closed request that fell through: no review or "book again" for it. */
+type LeadChoice = LeadStatus | "lost";
+const LEAD_STATUS: { value: LeadChoice; label: string; cls: string }[] = [
   { value: "new", label: "Новая", cls: "text-gold" },
   { value: "in_progress", label: "В работе", cls: "text-sky-400" },
-  { value: "closed", label: "Закрыта", cls: "text-ivory/60" },
+  { value: "closed", label: "Состоялась", cls: "text-ivory/60" },
+  { value: "lost", label: "Не вышло", cls: "text-ivory/60" },
 ];
+const leadChoice = (l: { status: LeadStatus; outcome?: string | null }): LeadChoice =>
+  l.status === "closed" && l.outcome === "lost" ? "lost" : l.status;
 
 const REVIEW_STATUS: Record<string, { label: string; cls: string }> = {
   pending: { label: "ждёт проверки", cls: "text-amber-400" },
@@ -1754,7 +1759,7 @@ function LeadsAdmin() {
   const onErr = (e: unknown) => toast.error(errorText(e));
 
   const setStatus = useMutation({
-    mutationFn: (v: { id: string; status: LeadStatus }) =>
+    mutationFn: (v: { id: string; status: LeadChoice }) =>
       adminSetLeadStatus({ data: { initData: initData(), id: v.id, status: v.status } }),
     onSuccess: invalidate,
     onError: onErr,
@@ -1865,7 +1870,7 @@ function LeadCard({
   onDelete,
 }: {
   lead: AdminLead;
-  onStatus: (status: LeadStatus) => void;
+  onStatus: (status: LeadChoice) => void;
   onDelete: () => void;
 }) {
   const when = new Date(lead.created_at).toLocaleString("ru-RU", {
@@ -1967,7 +1972,7 @@ function LeadCard({
       )}
 
       <div
-        className="grid grid-cols-3 p-0.5 rounded-full border border-line"
+        className="grid grid-cols-4 p-0.5 rounded-full border border-line"
         role="radiogroup"
         aria-label="Статус заявки"
       >
@@ -1976,14 +1981,16 @@ function LeadCard({
             key={st.value}
             type="button"
             role="radio"
-            aria-checked={lead.status === st.value}
+            aria-checked={leadChoice(lead) === st.value}
             onClick={() => {
-              if (lead.status === st.value) return;
+              if (leadChoice(lead) === st.value) return;
               haptic.select();
               onStatus(st.value);
             }}
             className={`h-8 rounded-full text-[0.75rem] transition-colors ${
-              lead.status === st.value ? "bg-brand-tint text-ink" : "text-ink-muted hover:text-ink"
+              leadChoice(lead) === st.value
+                ? "bg-brand-tint text-ink"
+                : "text-ink-muted hover:text-ink"
             }`}
           >
             {st.label}

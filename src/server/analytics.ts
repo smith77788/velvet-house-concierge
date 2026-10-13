@@ -232,6 +232,8 @@ export type Analytics = {
   profiles: ProfileRowStat[];
   cities: CityRowStat[];
   response: { taken: number; medianMinutes: number | null; within1h: number };
+  /** Closed requests of the period and how many of them fell through. */
+  outcomes: { closed: number; lost: number };
   sources: { web: number; tg: number };
   /** Distinct anonymous visits reaching each paid-catalogue funnel stage. */
   funnel: FunnelMetrics;
@@ -247,6 +249,7 @@ export const EMPTY_ANALYTICS = (days: number): Analytics => ({
   profiles: [],
   cities: [],
   response: { taken: 0, medianMinutes: null, within1h: 0 },
+  outcomes: { closed: 0, lost: 0 },
   sources: { web: 0, tg: 0 },
   funnel: { ...EMPTY_FUNNEL },
   health: getAnalyticsHealth(false),
@@ -300,8 +303,10 @@ export async function getAnalytics(days: number): Promise<Analytics> {
       COUNT(DISTINCT visit) FILTER (WHERE kind = 'catalogue_view')::int AS catalogue_views
     FROM events WHERE created_at >= ${since}`;
 
-  const [leadTotals] = await s<{ leads: number; tg: number }[]>`
-    SELECT COUNT(*)::int AS leads, COUNT(*) FILTER (WHERE tg_user_id IS NOT NULL)::int AS tg
+  const [leadTotals] = await s<{ leads: number; tg: number; closed: number; lost: number }[]>`
+    SELECT COUNT(*)::int AS leads, COUNT(*) FILTER (WHERE tg_user_id IS NOT NULL)::int AS tg,
+      COUNT(*) FILTER (WHERE status = 'closed')::int AS closed,
+      COUNT(*) FILTER (WHERE status = 'closed' AND outcome = 'lost')::int AS lost
     FROM leads WHERE created_at >= ${since}`;
 
   const daily = await s<{ day: string; views: number; price_clicks: number; leads: number }[]>`
@@ -465,6 +470,7 @@ export async function getAnalytics(days: number): Promise<Analytics> {
       medianMinutes: resp?.median == null ? null : Math.round(resp.median),
       within1h: resp?.within1h ?? 0,
     },
+    outcomes: { closed: leadTotals?.closed ?? 0, lost: leadTotals?.lost ?? 0 },
     sources: { web: totals?.web ?? 0, tg: totals?.tg ?? 0 },
     funnel: {
       paywall_view: totals?.paywall_views ?? 0,

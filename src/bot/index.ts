@@ -793,7 +793,7 @@ export function startBot(): void {
   });
 
   // Lead status buttons attached to every new-inquiry notification.
-  bot.callbackQuery(/^lead:(new|in_progress|closed):([0-9a-f-]{36})$/, async (ctx) => {
+  bot.callbackQuery(/^lead:(new|in_progress|closed|lost):([0-9a-f-]{36})$/, async (ctx) => {
     if (!isAdmin(ctx.from?.id)) {
       await ctx.answerCallbackQuery({ text: "Недостаточно прав." });
       return;
@@ -809,7 +809,13 @@ export function startBot(): void {
       return;
     }
     const who = ctx.from.username ? "@" + ctx.from.username : ctx.from.first_name;
-    await changeLeadStatus(id, status as LeadStatus, who);
+    // "lost" is a closed request that fell through.
+    await changeLeadStatus(
+      id,
+      (status === "lost" ? "closed" : status) as LeadStatus,
+      who,
+      status === "lost" ? "lost" : "done",
+    );
     await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[status]}` });
     const msg = ctx.callbackQuery.message;
     const base = (msg && "text" in msg ? msg.text : "") || "";

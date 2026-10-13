@@ -554,13 +554,19 @@ export const adminSetLeadStatus = createServerFn({ method: "POST" })
       .object({
         initData: z.string().max(ADMIN_INIT_DATA_MAX_LENGTH),
         id: ENTITY_ID,
-        status: z.enum(["new", "in_progress", "closed"]),
+        // "lost": closed, the request fell through.
+        status: z.enum(["new", "in_progress", "closed", "lost"]),
       })
       .parse(d),
   )
   .handler(async ({ data }) => {
     const admin = requirePerm(data.initData, "leads");
-    await changeLeadStatus(data.id, data.status as LeadStatus, actorName(admin));
+    await changeLeadStatus(
+      data.id,
+      (data.status === "lost" ? "closed" : data.status) as LeadStatus,
+      actorName(admin),
+      data.status === "lost" ? "lost" : "done",
+    );
     return { ok: true as const };
   });
 

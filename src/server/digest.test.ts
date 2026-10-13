@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_ANALYTICS, type Analytics } from "./analytics";
-import { digestHint, digestText, weekday } from "./digest";
+import { digestHint, digestText, tightDays, weekday } from "./digest";
 
 const week = (over: Partial<Analytics> = {}): Analytics => ({ ...EMPTY_ANALYTICS(7), ...over });
 
@@ -46,6 +46,28 @@ describe("weekly digest", () => {
     expect(t).toContain("Откуда пришли новые люди в бот");
     expect(t).toContain("наш канал: 6 чел. · заявки 2 · оплатили 1");
     expect(t).toContain("Ссылка «lux» привела 14 чел., но ни одной заявки");
+  });
+
+  it("warns about coming days with requests and almost no free profiles", () => {
+    const demand = {
+      profiles: 3,
+      rows: [
+        { day: "2026-10-13", requests: 1, busy: 2 },
+        { day: "2026-10-14", requests: 0, busy: 3 },
+        { day: "2026-10-15", requests: 2, busy: 0 },
+        { day: "2026-10-16", requests: 2, busy: 1 },
+      ],
+    };
+    expect(tightDays(demand)).toEqual(["2026-10-13", "2026-10-16"]);
+    expect(tightDays({ profiles: 0, rows: demand.rows })).toEqual([]);
+    const t = digestText({
+      from: "2026-10-05",
+      to: "2026-10-11",
+      cur: week({}),
+      prev: { visits: 0, leads: 0 },
+      demand,
+    });
+    expect(t).toContain("почти не осталось свободных анкет на вт, 13 октября, пт, 16 октября");
   });
 
   it("points at the biggest leak", () => {

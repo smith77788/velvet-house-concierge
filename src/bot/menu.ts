@@ -386,7 +386,10 @@ async function leadScreen(id: string): Promise<Screen> {
   if (!l) return { text: "Заявка не найдена (удалена?).", kb: back("m:ll", "« К заявкам") };
   const kb = new InlineKeyboard();
   if (l.status === "new") kb.text("🟡 В работу", `m:ls:in_progress:${id}`);
-  if (l.status !== "closed") kb.text("✅ Закрыть", `m:ls:closed:${id}`);
+  if (l.status !== "closed")
+    kb.row()
+      .text("✅ Состоялась", `m:ls:closed:${id}`)
+      .text("✖ Не договорились", `m:ls:lost:${id}`);
   else kb.text("↩︎ Вернуть в новые", `m:ls:new:${id}`);
   if (l.tg_username) kb.row().url("✉️ Написать в Telegram", `https://t.me/${l.tg_username}`);
   kb.row().text("« К заявкам", "m:ll");
@@ -774,12 +777,13 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         await ctx.answerCallbackQuery();
         return show(ctx, await leadScreen(m[1]), true);
       }
-      if ((m = action.match(new RegExp(`^ls:(new|in_progress|closed):(${UUID})$`)))) {
+      if ((m = action.match(new RegExp(`^ls:(new|in_progress|closed|lost):(${UUID})$`)))) {
         if (!dbAvailable()) return ctx.answerCallbackQuery({ text: NO_DB, show_alert: true });
         await changeLeadStatus(
           m[2],
-          m[1] as LeadStatus,
+          (m[1] === "lost" ? "closed" : m[1]) as LeadStatus,
           ctx.from?.username ? `@${ctx.from.username}` : ctx.from?.first_name,
+          m[1] === "lost" ? "lost" : "done",
         );
         await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[m[1]]}` });
         return show(ctx, await leadScreen(m[2]), true);
