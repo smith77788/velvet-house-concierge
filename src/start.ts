@@ -3,14 +3,19 @@ import { setResponseStatus } from "@tanstack/react-start/server";
 import { ZodError } from "zod";
 
 import { renderErrorPage } from "./lib/error-page";
-import { reportError } from "./server/alerts";
+import { isClientDisconnect, reportError } from "./server/alerts";
 
-const errorMiddleware = createMiddleware().server(async ({ next }) => {
+const errorMiddleware = createMiddleware().server(async ({ next, request }) => {
   try {
     return await next();
   } catch (error) {
     if (error != null && typeof error === "object" && "statusCode" in error) {
       throw error;
+    }
+    // The visitor left mid-request: nobody reads the response, nothing broke.
+    if (isClientDisconnect(error, request.signal)) {
+      console.warn("[page] client disconnected mid-request");
+      return new Response(null, { status: 499 });
     }
     reportError("page", error);
     return new Response(renderErrorPage(), {
