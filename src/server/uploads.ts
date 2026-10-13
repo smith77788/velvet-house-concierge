@@ -208,6 +208,8 @@ const UNKNOWN_CACHE = "no-store";
 
 // Short cache so a profile moved into the closed catalogue is locked quickly.
 const privacyCache = new Map<string, { value: boolean; at: number }>();
+/** How old a cached answer may be when the live lookup fails. */
+const STALE_PRIVACY_MS = 10 * 60_000;
 
 /** true/false, or null when the lookup failed. */
 async function privatePhoto(name: string): Promise<boolean | null> {
@@ -226,6 +228,9 @@ async function privatePhoto(name: string): Promise<boolean | null> {
     // Public photos must keep working when the DB blips. File names are random,
     // so an unsigned private photo is still not discoverable.
     console.error("[uploads] privacy lookup failed:", e);
+    // An answer from the last few minutes beats a 503: without it a short DB
+    // blip blanks every photo in the catalogue. Older than that, fail closed.
+    if (hit && Date.now() - hit.at < STALE_PRIVACY_MS) return hit.value;
     return null;
   }
 }
