@@ -358,6 +358,21 @@ function renewKeyboard(scope: string, webAppUrl: string, stillOpen: boolean): In
   return kb;
 }
 
+/** Closed profiles published in this scope after `since`. */
+async function newClosedSince(scope: string, since: Date): Promise<number> {
+  try {
+    const all = await listPrivateProfiles();
+    return all.filter((p) => {
+      if (new Date(p.created_at).getTime() <= since.getTime()) return false;
+      if (scope === ALL_CITIES) return true;
+      const cities = (p.locations?.map((l) => l.city_slug) ?? []).concat(p.city_slug ?? []);
+      return cities.includes(scope);
+    }).length;
+  } catch {
+    return 0;
+  }
+}
+
 async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<void> {
   // A user who also holds a longer grant that covers this scope needs no nudge.
   const covered = (await getAccess(r.userId)).some(
@@ -367,6 +382,19 @@ async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<v
   );
   if (covered) return;
   const where = esc(scopeLabel(r.scope));
+  if (r.kind === "winback") {
+    // Only with a real reason to come back: closed profiles added since the access ended.
+    const fresh = await newClosedSince(r.scope, r.expiresAt);
+    if (fresh === 0) return;
+    await sendToGuest(
+      api,
+      r.userId,
+      `✨ С тех пор как закончился ваш доступ (${where}), в закрытом каталоге ` +
+        `появилось новых анкет: <b>${fresh}</b>.\nПродлите доступ, чтобы их увидеть.`,
+      { parse_mode: "HTML", reply_markup: renewKeyboard(r.scope, webAppUrl, false) },
+    );
+    return;
+  }
   const text =
     r.kind === "soon"
       ? `⏳ Доступ к закрытому каталогу (${where}) заканчивается <b>${formatDate(r.expiresAt)}</b>.\n` +

@@ -102,4 +102,15 @@ describe.skipIf(!BASE)("unpaid order reminders (real DB)", () => {
     expect(due.map((o) => o.userId)).toEqual([31]);
     expect(await club.takeLapsedOrders()).toEqual([]);
   });
+
+  it("sends one win-back note a week after access ended", async () => {
+    await sql()`
+      INSERT INTO club_access (tg_user_id, scope, expires_at, reminder_stage)
+      VALUES (41, 'all', now() - interval '8 days', 2),
+             (42, 'all', now() - interval '3 days', 2),
+             (43, 'all', now() - interval '20 days', 2)`;
+    const due = (await club.takeDueReminders()).filter((r) => r.kind === "winback");
+    expect(due.map((r) => r.userId)).toEqual([41]);
+    expect((await club.takeDueReminders()).filter((r) => r.kind === "winback")).toEqual([]);
+  });
 });

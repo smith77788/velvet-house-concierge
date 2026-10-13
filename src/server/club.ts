@@ -1020,7 +1020,7 @@ export async function listActiveGrants(limit = 30): Promise<ActiveGrantRow[]> {
 }
 
 export type Reminder = {
-  kind: "soon" | "ended";
+  kind: "soon" | "ended" | "winback";
   userId: number;
   scope: AccessScope;
   expiresAt: Date;
@@ -1053,7 +1053,13 @@ export async function takeDueReminders(): Promise<Reminder[]> {
       scope: r.scope,
       expiresAt: new Date(r.expires_at),
     });
-  return [...soon.map(map("soon")), ...ended.map(map("ended"))];
+  // A week after the end, one more note (stage 3), only when nothing renewed it.
+  const winback = await s<{ tg_user_id: number; scope: string; expires_at: Date }[]>`
+    UPDATE club_access SET reminder_stage = 3
+    WHERE reminder_stage = 2 AND expires_at <= now() - interval '7 days'
+      AND expires_at > now() - interval '14 days'
+    RETURNING tg_user_id, scope, expires_at`;
+  return [...soon.map(map("soon")), ...ended.map(map("ended")), ...winback.map(map("winback"))];
 }
 
 export type RecordedPayment = { duplicate: boolean; expiresAt: Date | null };
