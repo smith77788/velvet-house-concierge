@@ -20,7 +20,7 @@ import { logBotMessage } from "./dialogs";
 import { linkNewLead, recordLeadStatusEvent, wantsStatusUpdates, type TgProfile } from "./crm";
 import { memberBadge } from "./club";
 import { recordLeadStatus } from "./analytics";
-import { formatDay, isDayKey } from "@/lib/calendar";
+import { formatDay, isDayKey, todayKey, urgencyOf } from "@/lib/calendar";
 import { cityName } from "@/lib/cities";
 import { webAppUrl } from "./webapp-url";
 
@@ -119,7 +119,11 @@ export function formatNewBotUser(
 export function formatInquiry(d: Inquiry, from?: InquirySender, source?: string): string {
   const esc = escapeHtml;
   return [
-    "📩 <b>Новая заявка</b>",
+    urgencyOf(d.date, todayKey()) === "today"
+      ? "📩 <b>Новая заявка · ⚡ на сегодня</b>"
+      : urgencyOf(d.date, todayKey()) === "tomorrow"
+        ? "📩 <b>Новая заявка · на завтра</b>"
+        : "📩 <b>Новая заявка</b>",
     "",
     d.profileName ? `Анкета: <b>${esc(d.profileName)}</b>` : null,
     `Имя: <b>${esc(d.name || "—")}</b>`,

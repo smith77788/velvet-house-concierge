@@ -24,7 +24,7 @@ import { VerifyShield } from "./VerifyShield";
 import { priceGuideLabel, type PriceGuide } from "@/lib/price-guide";
 import { clearDraft, loadDraft, notesWithBudget, saveDraft } from "@/lib/inquiry-draft";
 import { profileBusyDays } from "@/lib/calendar.server";
-import { formatDay, nextFreeDay, todayKey } from "@/lib/calendar";
+import { addDays, formatDay, nextFreeDay, nextSaturday, todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
 
 type Props = {
@@ -98,6 +98,12 @@ const FORM_COPY: Record<
     budget: "الميزانية",
     budgetPh: "مثلاً حتى 2500 درهم، ليقترح الكونسيرج الأنسب فوراً",
   },
+};
+
+const QUICK_DAY: Record<string, Record<"today" | "tomorrow" | "weekend", string>> = {
+  ru: { today: "Сегодня", tomorrow: "Завтра", weekend: "В субботу" },
+  en: { today: "Tonight", tomorrow: "Tomorrow", weekend: "Saturday" },
+  ar: { today: "اليوم", tomorrow: "غداً", weekend: "السبت" },
 };
 
 /** After a request: what the concierge does next (with or without a chosen profile). */
@@ -444,6 +450,29 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
               aria-describedby={dateBusy ? `${id}-busy` : undefined}
               className={inp()}
             />
+            {/* Most guests mean "tonight" or "this weekend": one tap instead of a calendar. */}
+            <div className="mt-2 flex flex-wrap gap-2">
+              {(
+                [
+                  ["today", today],
+                  ["tomorrow", addDays(today, 1)],
+                  ["weekend", nextSaturday(addDays(today, 1))],
+                ] as const
+              ).map(([key, day]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={form.date === day}
+                  onClick={() => {
+                    haptic.select();
+                    set("date", day);
+                  }}
+                  className="chip inq-chip [--chip-h:2.25rem] text-[12.5px]"
+                >
+                  {(QUICK_DAY[locale] ?? QUICK_DAY.en)[key]}
+                </button>
+              ))}
+            </div>
             {dateBusy && (
               <p id={`${id}-busy`} className="text-[12px] text-ink-2 mt-1.5">
                 {t("cal.busyWarn")}

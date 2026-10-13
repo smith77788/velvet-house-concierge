@@ -102,3 +102,20 @@ export function formatDay(day: string, locale: string, weekday = false): string 
     timeZone: "UTC",
   });
 }
+
+/** The nearest Saturday from `day` (the day itself when it is a Saturday). */
+export function nextSaturday(day: string): string {
+  const wd = new Date(`${day}T00:00:00Z`).getUTCDay(); // 0 = Sunday … 6 = Saturday
+  return addDays(day, (6 - wd + 7) % 7);
+}
+
+/** How soon a requested day is: "today", "tomorrow" or null. */
+export function urgencyOf(
+  day: string | null | undefined,
+  today: string,
+): "today" | "tomorrow" | null {
+  if (!day || !isDayKey(day)) return null;
+  if (day === today) return "today";
+  if (day === addDays(today, 1)) return "tomorrow";
+  return null;
+}
