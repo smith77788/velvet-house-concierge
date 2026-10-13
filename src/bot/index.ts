@@ -31,6 +31,7 @@ import { registerModelChat } from "./model-chat";
 import { eraseClientChats } from "@/server/model-chat";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
+import { guestMenuReplyKeyboard, registerGuestMenu, sendGuestMenu } from "./guest-menu";
 import { adminIds, hasPerm, isOwnerId } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
 import { normalizeWebAppUrl } from "@/server/webapp-url";
@@ -82,13 +83,13 @@ function isAdmin(id?: number): boolean {
 
 // Mini Apps opened from a reply-keyboard button get NO signed initData, so the
 // guest arrived anonymous: profile, payments and the closed catalogue showed
-// "sign in". The app is therefore opened only from signed launch points: an
-// inline button on the welcome message and the chat menu button. Admins keep a
-// reply keyboard, but only with the admin-menu text button; sending it also
-// replaces the old keyboard that carried the unsigned app button.
+// "sign in". The app is therefore opened only from signed launch points: inline
+// buttons (the guest menu) and the chat menu button. The reply keyboard holds
+// only a text button: the admin menu for admins, the guest menu for guests;
+// sending it also replaces the old keyboard that carried the unsigned app button.
 function launchKeyboard(admin: boolean, locale: BotLocale) {
   if (admin) return new Keyboard().text(MENU_BUTTON).resized().persistent(true);
-  return guestAppKeyboard(locale, WEBAPP_URL);
+  return guestMenuReplyKeyboard(locale);
 }
 
 // Reply with a Web App button, falling back to a plain reply if Telegram
@@ -140,6 +141,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
         : "Приложение сейчас недоступно. Попробуйте позже или напишите менеджеру прямо сюда.",
       "",
       "<b>Каталог</b>",
+      "/menu — меню бота: все разделы кнопками",
       "/start — открыть приложение",
       "/premium — закрытый каталог",
       "",
@@ -168,6 +170,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
       : "The app is temporarily unavailable. Please try again later or write to the manager right here.",
     "",
     "<b>Catalogue</b>",
+    "/menu — the bot menu: every section as a button",
     "/start — open the app",
     "/premium — private catalogue",
     "",
@@ -440,7 +443,7 @@ export function startBot(): void {
     );
   }
 
-  bot.command("forget", async (ctx) => {
+  async function askForget(ctx: any) {
     const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
     await ctx.reply(
       ru
@@ -452,7 +455,8 @@ export function startBot(): void {
           .text(ru ? "Отмена" : "Cancel", "forget:no"),
       },
     );
-  });
+  }
+  bot.command("forget", (ctx) => askForget(ctx));
 
   bot.callbackQuery(/^forget:(yes|no)$/, async (ctx) => {
     const ru = (ctx.from.language_code ?? "ru").startsWith("ru");
@@ -486,6 +490,11 @@ export function startBot(): void {
       `🗑 Клиент удалил свои данные по запросу (Telegram ID <code>${ctx.from.id}</code>, заявок: ${leads}).`,
     );
   });
+
+  // The guest's button menu (/menu and the "☰ Menu" button under the message
+  // field). Before model chats and the relay, so the button text is never
+  // forwarded to a model or the concierge.
+  registerGuestMenu(bot, { isAdmin, webAppUrl: WEBAPP_URL, askForget });
 
   // Paid self-placement by models and agencies. First, so its deep links
   // (?start=join / c_ / r_) and form answers win over the generic handlers;
@@ -546,6 +555,8 @@ export function startBot(): void {
       });
     }
     if (admin) await sendAdminMenu(ctx, menuOptions);
+    // A plain /start opens the guest menu; a deep link shows its own message instead.
+    if (!admin && !ctx.match) await sendGuestMenu(ctx, WEBAPP_URL);
     if (ctx.match === "profile" && WEBAPP_URL) await sendProfileButton(ctx);
 
     // Personal invitation link of another guest: t.me/<bot>?start=ref_<code>.
@@ -929,6 +940,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
   try {
     await b.api.setMyCommands([
       { command: "start", description: `Открыть ${BRAND.name}` },
+      { command: "menu", description: "Меню" },
       { command: "help", description: "Что умеет бот" },
       { command: "premium", description: "Закрытый каталог" },
       { command: "chats", description: "Мои чаты с моделями" },
@@ -946,6 +958,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
     await b.api.setMyCommands(
       [
         { command: "start", description: `Open ${BRAND.name}` },
+        { command: "menu", description: "Menu" },
         { command: "help", description: "What this bot can do" },
         { command: "premium", description: "Private catalogue" },
         { command: "chats", description: "My chats with models" },
@@ -956,6 +969,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
         { command: "paysupport", description: "Payment support" },
         { command: "check", description: "Verify it is really us" },
         { command: "profile", description: "My profile" },
+        { command: "news", description: "Alert me about new profiles" },
         { command: "forget", description: "Delete my data" },
       ],
       { language_code: "en" },
