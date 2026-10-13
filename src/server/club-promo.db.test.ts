@@ -19,7 +19,7 @@ describe.skipIf(!BASE)("closed catalogue promo codes (real DB)", () => {
     url.pathname = `/${name}`;
     process.env.DATABASE_URL = url.toString();
     ({ sql } = await import("./db"));
-    await sql()`DROP TABLE IF EXISTS club_promo_codes, club_promo_claims CASCADE`;
+    await sql()`DROP TABLE IF EXISTS club_promo_codes, club_promo_claims, club_promo_uses CASCADE`;
     promo = await import("./club-promo");
   });
 
@@ -42,6 +42,17 @@ describe.skipIf(!BASE)("closed catalogue promo codes (real DB)", () => {
     expect((await promo.priceForGuest(1, 1500)).stars).toBe(1500);
     // The single use is spent: nobody else can activate it.
     expect(await promo.claimPromo(2, "vip20")).toEqual({ ok: false, reason: "exhausted" });
+  });
+
+  it("gives each guest a code's discount only once", async () => {
+    await promo.createPromo({ code: "WELCOME", pct: 30 });
+    expect(await promo.claimPromo(5, "WELCOME")).toEqual({ ok: true, pct: 30 });
+    await promo.consumePromo(5);
+    // Paid once with it: the same guest can't put it back on for the next month.
+    expect(await promo.claimPromo(5, "welcome")).toEqual({ ok: false, reason: "used" });
+    expect((await promo.priceForGuest(5, 1000)).stars).toBe(1000);
+    // Someone else still can.
+    expect(await promo.claimPromo(6, "WELCOME")).toEqual({ ok: true, pct: 30 });
   });
 
   it("stops working once switched off or expired", async () => {
