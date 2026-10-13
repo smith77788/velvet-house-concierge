@@ -195,8 +195,13 @@ export async function sendToAdmins(
   return out;
 }
 
-/** Make a backup now and send it to the admins. */
-export async function runBackup(): Promise<void> {
+export type BackupDelivery = { sent: number; failed: string[]; bytes: number };
+
+/**
+ * Make a backup and send it to the owners. A copy at least one owner got is
+ * logged as done. Throws when it can't be made (no password, too large).
+ */
+export async function makeAndSendBackup(): Promise<BackupDelivery> {
   const backup = await createBackup();
   const password = backupPassword();
   if (!password) throw new Error("BACKUP_PASSWORD is not set");
@@ -210,13 +215,28 @@ export async function runBackup(): Promise<void> {
     backupFileName(day),
     backupCaption(day, backup.tables),
   );
+  if (sent > 0) {
+    await lastBackupAt(); // makes sure backup_log exists
+    await sql()`
+      INSERT INTO backup_log (created_at, bytes) VALUES (now(), ${file.length})`;
+    console.log(`[backup] sent ${file.length} bytes to ${sent} owner(s)`);
+  }
+  return { sent, failed, bytes: file.length };
+}
+
+/** Make a backup now and send it to the admins (the daily run). */
+export async function runBackup(): Promise<void> {
+  const { sent, failed } = await makeAndSendBackup();
   // Nobody got it: try again next hour (the alert says why).
   if (sent === 0) throw new Error(`backup not delivered: ${failed.join("; ") || "no owners"}`);
-  await sql()`
-    INSERT INTO backup_log (created_at, bytes) VALUES (now(), ${file.length})`;
-  console.log(`[backup] sent ${file.length} bytes to ${sent} owner(s)`);
   // Some owners got it: the copy is safe; tell about the others once.
   if (failed.length) reportError("backup", new Error(`not delivered to ${failed.join("; ")}`));
+}
+
+/** When the last copy reached an owner, or null if never. */
+export async function lastBackupDate(): Promise<Date | null> {
+  const at = await lastBackupAt();
+  return at ? new Date(at) : null;
 }
 
 async function lastBackupAt(): Promise<number> {
