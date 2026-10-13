@@ -85,7 +85,10 @@ export const Route = createFileRoute("/profiles/$id")({
           .join(", ")}`
       : "";
     const line = profileIntro(p, locale);
-    const intro = line ? `${line.replace(/[.!?…]$/, "")}. ` : "";
+    // Search snippets show ~160 characters: a long owner-written line is cut
+    // at a word so the price and 18+ note after it stay visible.
+    const short = line.length > 100 ? `${line.slice(0, 100).replace(/\s+\S*$/, "")}…` : line;
+    const intro = short ? `${short.replace(/[.!?]$/, "")}${short.endsWith("…") ? " " : ". "}` : "";
     return seo({
       title: `${p.name}, ${p.age}${where}`,
       description: `${intro}${pick(SEO_COPY.profile.description, locale)}`,
