@@ -95,7 +95,8 @@ import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
 import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 import { ChatsPanel } from "@/components/admin/ChatsPanel";
 import { CityForm, GeographyPanel, useAdminGeography } from "@/components/admin/GeographyPanel";
-import { Badge, CARD, Field, INPUT } from "@/components/admin/ui";
+import { Badge, CARD, Empty, Field, INPUT } from "@/components/admin/ui";
+import { isUrgent, leadContactLinks, waitingFor } from "@/lib/lead-contact";
 import {
   adminChatInvite,
   adminGetContacts,
@@ -1767,29 +1768,96 @@ function LeadsAdmin() {
     onError: onErr,
   });
 
-  if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
+  const [filter, setFilter] = useState<LeadFilter>("open");
+  const [q, setQ] = useState("");
+
+  if (isLoading) return <div className={`${CARD} h-40 animate-pulse`} />;
   if (!leads?.length)
-    return (
-      <div className="py-12 text-center text-sm text-ivory/60">
-        Заявок пока нет. Они появятся здесь, как только клиент отправит форму из приложения.
-      </div>
-    );
+    return <Empty>Заявок пока нет. Они появятся здесь, как только клиент отправит форму.</Empty>;
+
+  const count = (f: LeadFilter) => leads.filter((l) => LEAD_FILTERS[f].test(l.status)).length;
+  const needle = q.trim().toLowerCase();
+  const shown = leads
+    .filter((l) => LEAD_FILTERS[filter].test(l.status))
+    .filter(
+      (l) =>
+        !needle ||
+        [l.name, l.contact, l.city, l.profile_name, l.tg_username, l.notes]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(needle)),
+    )
+    // Unanswered first, oldest first: whoever waits longest is answered next.
+    .sort((x, y) => {
+      const tx = new Date(x.created_at).getTime();
+      const ty = new Date(y.created_at).getTime();
+      const nx = x.status === "new";
+      const ny = y.status === "new";
+      if (nx && ny) return tx - ty;
+      return Number(ny) - Number(nx) || ty - tx;
+    });
 
   return (
     <div className="space-y-3">
-      {leads.map((l) => (
-        <LeadCard
-          key={l.id}
-          lead={l}
-          onStatus={(status) => setStatus.mutate({ id: l.id, status })}
-          onDelete={() => {
-            void confirmAction("Удалить заявку?").then((ok) => ok && del.mutate(l.id));
-          }}
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+        {(Object.keys(LEAD_FILTERS) as LeadFilter[]).map((f) => (
+          <button
+            key={f}
+            type="button"
+            onClick={() => {
+              haptic.select();
+              setFilter(f);
+            }}
+            className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[0.8125rem] transition-colors ${
+              filter === f
+                ? "border-gold-line bg-brand-tint text-brand-2"
+                : "border-line text-ink-muted hover:text-ink"
+            }`}
+          >
+            {LEAD_FILTERS[f].label}
+            <span className="tabular-nums opacity-70">{count(f)}</span>
+          </button>
+        ))}
+      </div>
+      {leads.length > 5 && (
+        <input
+          className={INPUT}
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Поиск: имя, контакт, город, анкета"
+          aria-label="Поиск по заявкам"
         />
-      ))}
+      )}
+      {shown.length === 0 ? (
+        <Empty>
+          {filter === "open" && !needle
+            ? "Все заявки отработаны. Новые появятся здесь первыми."
+            : "Ничего не найдено."}
+        </Empty>
+      ) : (
+        shown.map((l) => (
+          <LeadCard
+            key={l.id}
+            lead={l}
+            onStatus={(status) => setStatus.mutate({ id: l.id, status })}
+            onDelete={() => {
+              void confirmAction("Удалить заявку?").then((ok) => ok && del.mutate(l.id));
+            }}
+          />
+        ))
+      )}
     </div>
   );
 }
+
+type LeadFilter = "open" | "new" | "in_progress" | "closed" | "all";
+const LEAD_FILTERS: Record<LeadFilter, { label: string; test: (s: LeadStatus) => boolean }> = {
+  open: { label: "Ждут ответа", test: (s) => s !== "closed" },
+  new: { label: "Новые", test: (s) => s === "new" },
+  in_progress: { label: "В работе", test: (s) => s === "in_progress" },
+  closed: { label: "Закрытые", test: (s) => s === "closed" },
+  all: { label: "Все", test: () => true },
+};
 
 function LeadCard({
   lead,
@@ -1806,20 +1874,43 @@ function LeadCard({
     hour: "2-digit",
     minute: "2-digit",
   });
-  const cur = LEAD_STATUS.find((s) => s.value === lead.status) ?? LEAD_STATUS[0];
+  const urgent = lead.status === "new" && isUrgent(lead.created_at);
+  const links = leadContactLinks(lead);
+  const details = [
+    lead.city && (getCity(lead.city)?.ru ?? lead.city),
+    lead.date && `дата: ${lead.date}`,
+    lead.duration && `формат: ${lead.duration}`,
+    lead.language && `язык: ${lead.language}`,
+  ].filter(Boolean);
+  const copy = () => {
+    void navigator.clipboard?.writeText(lead.contact).then(
+      () => toast.success("Контакт скопирован"),
+      () => toast.error("Не удалось скопировать"),
+    );
+  };
   return (
-    <div
-      className={`p-3 rounded-2xl border border-line bg-card space-y-2 ${lead.status === "closed" ? "opacity-60" : ""}`}
+    <article
+      className={`${CARD} p-4 space-y-3 ${lead.status === "closed" ? "opacity-60" : ""} ${
+        urgent ? "border-amber-400/40" : lead.status === "new" ? "border-gold-line" : ""
+      }`}
     >
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="serif text-lg text-ivory truncate">{lead.name || "—"}</span>
-            <span className={`text-[0.75rem] font-medium ${cur.cls}`}>{cur.label}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-serif text-lg text-ink truncate">{lead.name || "Без имени"}</span>
+            {lead.status === "new" ? (
+              <Badge tone={urgent ? "warn" : "brand"}>
+                {urgent ? "Ждёт " : "Новая · "}
+                {waitingFor(lead.created_at)}
+              </Badge>
+            ) : (
+              <Badge tone={lead.status === "in_progress" ? "ok" : "muted"}>
+                {lead.status === "in_progress" ? "В работе" : "Закрыта"}
+              </Badge>
+            )}
           </div>
-          <div className="text-[11px] text-ivory/50 mt-0.5 inline-flex items-center gap-1.5">
-            <Clock3 className="w-3 h-3" /> {when}
-            {lead.city ? ` · ${lead.city}` : ""}
+          <div className="mt-1 text-[0.75rem] text-ink-muted inline-flex items-center gap-1.5">
+            <Clock3 className="w-3 h-3" aria-hidden="true" /> {when}
           </div>
         </div>
         <IconBtn title="Удалить" danger onClick={onDelete}>
@@ -1828,59 +1919,78 @@ function LeadCard({
       </div>
 
       {lead.profile_name && (
-        <div className="text-xs text-ivory/70">
-          Анкета: <span className="text-gold">{lead.profile_name}</span>
+        <div className="text-[0.875rem] text-ink-2">
+          Анкета: <span className="text-brand-2">{lead.profile_name}</span>
         </div>
       )}
-      <div className="text-sm text-ivory inline-flex items-center gap-2">
-        <Phone className="w-3.5 h-3.5 text-gold" />
-        <span className="text-ivory/60">{methodLabel(lead.method)}:</span>
-        <span className="select-all font-medium">{lead.contact || "—"}</span>
-      </div>
-      {(lead.date || lead.duration || lead.language) && (
-        <div className="text-[12px] text-ivory/55">
-          {[
-            lead.date && `Дата: ${lead.date}`,
-            lead.duration && `Формат: ${lead.duration}`,
-            lead.language && `Язык: ${lead.language}`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </div>
+      {details.length > 0 && (
+        <div className="text-[0.8125rem] text-ink-muted">{details.join(" · ")}</div>
       )}
       {lead.notes && (
-        <div className="text-[12px] text-ivory/70 whitespace-pre-wrap">{lead.notes}</div>
-      )}
-      {lead.tg_username && (
-        <a
-          href={`https://t.me/${lead.tg_username}`}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-block text-[11px] text-sky-400 gold-underline"
-        >
-          @{lead.tg_username}
-        </a>
+        <p className="text-[0.875rem] text-ink-2 whitespace-pre-wrap rounded-xl bg-paper-2 px-3 py-2">
+          {lead.notes}
+        </p>
       )}
 
-      <div className="flex gap-1.5 pt-1">
-        {LEAD_STATUS.map((s) => (
+      <div className="flex flex-wrap items-center gap-2">
+        <Phone className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+        <span className="text-[0.8125rem] text-ink-muted">{methodLabel(lead.method)}:</span>
+        <button
+          type="button"
+          onClick={copy}
+          className="text-[0.9375rem] font-medium text-ink select-all hover:text-brand-2"
+          title="Скопировать контакт"
+        >
+          {lead.contact || "—"}
+        </button>
+      </div>
+
+      {links.length > 0 && lead.status !== "closed" && (
+        <div className="flex flex-wrap gap-2">
+          {links.map((link, i) => (
+            <a
+              key={link.href}
+              href={link.href}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => {
+                haptic.tap();
+                // Answering the client takes the request into work.
+                if (lead.status === "new") onStatus("in_progress");
+              }}
+              className={`${i === 0 ? "btn-primary" : "btn-secondary"} btn-compact`}
+            >
+              {link.label}
+            </a>
+          ))}
+        </div>
+      )}
+
+      <div
+        className="grid grid-cols-3 p-0.5 rounded-full border border-line"
+        role="radiogroup"
+        aria-label="Статус заявки"
+      >
+        {LEAD_STATUS.map((st) => (
           <button
-            key={s.value}
+            key={st.value}
+            type="button"
+            role="radio"
+            aria-checked={lead.status === st.value}
             onClick={() => {
-              haptic.tap();
-              onStatus(s.value);
+              if (lead.status === st.value) return;
+              haptic.select();
+              onStatus(st.value);
             }}
-            className={`flex-1 py-1.5 text-[0.75rem] font-medium border ${
-              lead.status === s.value
-                ? "border-gold text-gold bg-gold/5"
-                : "border-gold/20 text-ivory/50"
+            className={`h-8 rounded-full text-[0.75rem] transition-colors ${
+              lead.status === st.value ? "bg-brand-tint text-ink" : "text-ink-muted hover:text-ink"
             }`}
           >
-            {s.label}
+            {st.label}
           </button>
         ))}
       </div>
-    </div>
+    </article>
   );
 }
 

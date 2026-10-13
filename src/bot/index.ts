@@ -18,6 +18,7 @@ import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerWelcome, startWelcomeSeries } from "./welcome";
 import { registerSources } from "./sources";
+import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
 import { WELCOME_SETTING } from "@/server/welcome";
 import { PASSES_SETTING } from "@/server/gifts";
 import { launchChecklist, launchText } from "@/server/launch";
@@ -762,6 +763,8 @@ export function startBot(): void {
   // Three useful messages over three days for people who haven't written yet.
   registerWelcome(bot, { webAppUrl: WEBAPP_URL, isAdmin });
   registerSources(bot, { isAdmin });
+  registerProfileAlerts(bot);
+  startProfileAlerts(bot.api, WEBAPP_URL);
   startWelcomeSeries(bot.api, WEBAPP_URL);
 
   // Without a database there is no dialog archive: plain text from non-admins
@@ -915,6 +918,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       { command: "paysupport", description: "Поддержка по оплате" },
       { command: "check", description: "Проверить, что это действительно мы" },
       { command: "profile", description: "Мой профиль" },
+      { command: "news", description: "Сообщать о новых анкетах" },
       { command: "forget", description: "Удалить мои данные" },
     ]);
     // Guests with an English Telegram see the same menu in English.

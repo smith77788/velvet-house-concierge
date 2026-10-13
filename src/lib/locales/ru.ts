@@ -118,6 +118,12 @@ export const ru = {
   "catalog.filter.lang": "Любой язык",
   "catalog.filter.avail": "Любой статус",
   "catalog.freeOn": "Свободна",
+  "catalog.dateEmpty.title": "На {date} все заняты",
+  "catalog.dateEmpty.lede":
+    "Оставьте запрос на эту дату: консьерж проверит, кто сможет, и ответит лично. Это бесплатно и ни к чему не обязывает.",
+  "catalog.dateEmpty.ask": "Запрос на эту дату",
+  "catalog.dateEmpty.next": "Посмотреть {date}",
+  "catalog.dateEmpty.any": "Любая дата",
   "catalog.filters": "Фильтры",
   "catalog.sort.label": "Порядок",
   "catalog.sort.recommended": "Для вас",
