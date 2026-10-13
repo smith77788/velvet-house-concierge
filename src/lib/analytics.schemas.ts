@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EVENT_KINDS } from "@/server/analytics";
+import { EVENT_KINDS } from "./analytics-kinds";
 
 // Input schemas of the analytics server functions. In their own module so the
 // client bundle drops them (and zod) along with the stripped validators.

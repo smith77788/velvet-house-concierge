@@ -1,3 +1,4 @@
+import { EVENT_KINDS, type EventKind } from "@/lib/analytics-kinds";
 import { dbAvailable, ensureSchema, sql } from "./db";
 
 // Owner analytics: a small first-party event log plus the leads table.
@@ -5,20 +6,7 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 // only by a random id the browser keeps for the tab session, so the owner sees
 // how guests move from a profile to a request without tracking anyone.
 
-export const EVENT_KINDS = [
-  "profile_view",
-  "price_click",
-  "book_open",
-  "share",
-  "favorite",
-  // Paid catalogue funnel. These events intentionally carry no user payload.
-  "paywall_view",
-  "access_request",
-  "payment_started",
-  "payment_approved",
-  "catalogue_view",
-] as const;
-export type EventKind = (typeof EVENT_KINDS)[number];
+export { EVENT_KINDS, type EventKind };
 
 export const FUNNEL_EVENT_KINDS = [
   "paywall_view",

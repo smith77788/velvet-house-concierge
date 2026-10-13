@@ -56,6 +56,7 @@ describe("guest menu screens", () => {
     const kb = guestMenuKeyboard("ru", APP, { access: [], level: null, news: false });
     expect(callbacks(kb)).toEqual([
       "gm:club",
+      "gm:browse",
       "gm:chats",
       "gm:bonus",
       "gm:gift",
