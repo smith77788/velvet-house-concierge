@@ -79,6 +79,15 @@ describe("release browser dependency installation", () => {
   }
 });
 
+describe("Docker build context", () => {
+  it("keeps environment files out of the production image context", () => {
+    const source = readFileSync(new URL("../.dockerignore", import.meta.url), "utf8");
+    assert.match(source, /^\.env$/m);
+    assert.match(source, /^\.env\.\*$/m);
+    assert.match(source, /^!\.env\.example$/m);
+  });
+});
+
 describe("CI smoke diagnostics", () => {
   it("uploads logs and screenshots even when smoke fails", () => {
     const source = readWorkflow(".github/workflows/ci.yml");
