@@ -86,23 +86,65 @@ export function isAlreadyRefunded(e: unknown): boolean {
 
 const PLAN_LABEL: Record<string, string> = { month: "30 дней", year: "12 месяцев" };
 
-const PAYSUPPORT_TEXT = [
-  "<b>Поддержка по оплате</b>",
-  "Если с оплатой доступа что-то пошло не так, напишите сюда одним сообщением, " +
-    "что случилось, и менеджер ответит лично.",
-  "Возврат звёзд возможен, если закрытым каталогом ещё не пользовались.",
-].join("\n");
+// /paysupport and /terms in the guest's language: Telegram requires both for
+// Stars payments, and a guest who can't read the terms doesn't pay.
+const PAYSUPPORT_TEXT = {
+  ru: [
+    "<b>Поддержка по оплате</b>",
+    "Если с оплатой доступа что-то пошло не так, напишите сюда одним сообщением, " +
+      "что случилось, и менеджер ответит лично.",
+    "Возврат звёзд возможен, если закрытым каталогом ещё не пользовались.",
+  ],
+  en: [
+    "<b>Payment support</b>",
+    "If something went wrong with paying for access, describe it here in one message " +
+      "and a manager will answer you personally.",
+    "Stars can be refunded if the private catalogue has not been used yet.",
+  ],
+  ar: [
+    "<b>دعم الدفع</b>",
+    "إذا حدثت مشكلة في دفع رسوم الوصول، اكتب ما حدث هنا في رسالة واحدة وسيرد عليك المدير شخصيًا.",
+    "يمكن استرداد النجوم إذا لم يُستخدم الكتالوج الخاص بعد.",
+  ],
+};
 
-const TERMS_TEXT = [
-  "<b>Условия закрытого каталога</b>",
-  "1. Только для совершеннолетних (18+).",
-  "2. Оплата открывает просмотр анкет закрытого каталога на выбранный срок. Это не " +
-    "оплата встреч или каких-либо услуг моделей и не гарантия согласия модели на встречу. " +
-    "Условия встречи согласовываются с консьержем отдельно.",
-  "3. Оплата возможна в Telegram Stars или переводом в рублях/криптовалюте через менеджера. Срок доступа продлевается с даты окончания текущего.",
-  "4. При переводе менеджер проверяет оплату и вручную подтверждает доступ.",
-  "5. Вопросы по оплате и возвратам: /paysupport.",
-].join("\n");
+const TERMS_TEXT = {
+  ru: [
+    "<b>Условия закрытого каталога</b>",
+    "1. Только для совершеннолетних (18+).",
+    "2. Оплата открывает просмотр анкет закрытого каталога на выбранный срок. Это не " +
+      "оплата встреч или каких-либо услуг моделей и не гарантия согласия модели на встречу. " +
+      "Условия встречи согласовываются с консьержем отдельно.",
+    "3. Оплата возможна в Telegram Stars или переводом в рублях/криптовалюте через менеджера. Срок доступа продлевается с даты окончания текущего.",
+    "4. При переводе менеджер проверяет оплату и вручную подтверждает доступ.",
+    "5. Вопросы по оплате и возвратам: /paysupport.",
+  ],
+  en: [
+    "<b>Private catalogue terms</b>",
+    "1. Adults only (18+).",
+    "2. Payment opens the private catalogue profiles for the chosen period. It is not " +
+      "payment for meetings or any services of the models, and not a guarantee that a model agrees to meet. " +
+      "Meeting terms are agreed with the concierge separately.",
+    "3. You can pay with Telegram Stars or by a rouble/crypto transfer through a manager. Access is extended from the end date of the current one.",
+    "4. For transfers, a manager checks the payment and confirms access manually.",
+    "5. Payment and refund questions: /paysupport.",
+  ],
+  ar: [
+    "<b>شروط الكتالوج الخاص</b>",
+    "1. للبالغين فقط (‎18+‎).",
+    "2. يفتح الدفع ملفات الكتالوج الخاص للمدة المختارة. وهو ليس دفعًا مقابل لقاءات أو أي خدمات " +
+      "من العارضات، ولا يضمن موافقة العارضة على اللقاء. " +
+      "تُتفق شروط اللقاء مع الكونسيرج بشكل منفصل.",
+    "3. يمكن الدفع بنجوم Telegram أو بتحويل بالروبل أو بالعملات المشفرة عبر المدير. يُمدَّد الوصول من تاريخ انتهاء الوصول الحالي.",
+    "4. عند التحويل يتحقق المدير من الدفع ويؤكد الوصول يدويًا.",
+    "5. أسئلة الدفع والاسترداد: /paysupport.",
+  ],
+};
+
+export const paysupportText = (languageCode?: string | null) =>
+  PAYSUPPORT_TEXT[guestLocale(languageCode)].join("\n");
+export const termsText = (languageCode?: string | null) =>
+  TERMS_TEXT[guestLocale(languageCode)].join("\n");
 
 let countsCache: { at: number; total: number; byCity: Map<string, number> } | null = null;
 
@@ -826,8 +868,12 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   });
 
   // Telegram requires bots that take payments to answer /paysupport and /terms.
-  bot.command("paysupport", (ctx) => ctx.reply(PAYSUPPORT_TEXT, { parse_mode: "HTML" }));
-  bot.command("terms", (ctx) => ctx.reply(TERMS_TEXT, { parse_mode: "HTML" }));
+  bot.command("paysupport", (ctx) =>
+    ctx.reply(paysupportText(ctx.from?.language_code), { parse_mode: "HTML" }),
+  );
+  bot.command("terms", (ctx) =>
+    ctx.reply(termsText(ctx.from?.language_code), { parse_mode: "HTML" }),
+  );
 
   bot.callbackQuery("club:home", async (ctx) => {
     await ctx.answerCallbackQuery();
