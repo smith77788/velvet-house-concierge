@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { X } from "lucide-react";
+import { ArrowRight, Heart, X } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
@@ -120,8 +120,51 @@ function ComparePage() {
           <SectionTitle as="h1" size="lg" eyebrow={T.eyebrow} title={T.title} rule={false}>
             {T.empty}
           </SectionTitle>
-          <Link to="/profiles" className="btn-primary mt-8 inline-flex">
+          {/* Two card slots fill as hearts are added: shows how close the guest is. */}
+          <div className="mt-8 svc-card max-w-md p-5">
+            <div className="grid grid-cols-2 gap-3" aria-hidden="true">
+              {[0, 1].map((i) => {
+                const p = picked[i];
+                return (
+                  <div
+                    key={i}
+                    className={`relative aspect-[4/5] rounded-xl border overflow-hidden grid place-items-center ${
+                      p ? "border-gold-line" : "border-dashed border-line"
+                    }`}
+                  >
+                    {p?.heroImageUrl ? (
+                      <img
+                        src={photoSrc(p.heroImageUrl, 480)}
+                        alt=""
+                        className="absolute inset-0 h-full w-full object-cover object-[50%_28%]"
+                      />
+                    ) : p ? (
+                      <span className="serif text-[2.5rem] text-brand/70">
+                        {p.name.slice(0, 1)}
+                      </span>
+                    ) : (
+                      <Heart className="h-5 w-5 text-ink-muted" strokeWidth={1.25} />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <p className="mt-4 flex items-center justify-center gap-2 text-[13px] text-ink-2 tabular-nums">
+              <Heart
+                className="h-3.5 w-3.5 text-brand fill-current"
+                strokeWidth={0}
+                aria-hidden="true"
+              />
+              {picked.length} / 2
+            </p>
+          </div>
+          <Link
+            to="/profiles"
+            onClick={() => haptic.tap()}
+            className="btn-primary mt-6 w-full max-w-md md:w-auto"
+          >
             {T.toCatalog}
+            <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
           </Link>
         </section>
         <MoreLinks />
