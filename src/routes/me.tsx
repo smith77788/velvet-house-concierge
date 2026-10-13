@@ -4,7 +4,22 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, LogOut, ShieldCheck, Trash2 } from "lucide-react";
+import {
+  Check,
+  ClipboardList,
+  Heart,
+  History,
+  KeyRound,
+  LogOut,
+  MessageCircle,
+  MessagesSquare,
+  Settings,
+  ShieldCheck,
+  Trash2,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
+import { useChatUnread } from "@/lib/use-chat-unread";
 import {
   meDelete,
   meGet,
@@ -103,6 +118,7 @@ const TXT = {
     leadWork: "в работе",
     leadDone: "завершена",
     leadLost: "не состоялась",
+    unreadChats: "непрочитанных сообщений",
     replyHint: "Менеджер увидит ваше сообщение и ответит в Telegram.",
     data: "Мои данные",
     name: "Как к вам обращаться",
@@ -176,6 +192,7 @@ const TXT = {
     leadWork: "in progress",
     leadDone: "completed",
     leadLost: "did not take place",
+    unreadChats: "unread messages",
     replyHint: "The manager will see your message and reply in Telegram.",
     data: "My details",
     name: "How to address you",
@@ -270,6 +287,7 @@ const TXT = {
     leadWork: "قيد التنفيذ",
     leadDone: "مكتمل",
     leadLost: "لم يتم",
+    unreadChats: "رسائل غير مقروءة",
     replyHint: "سيرى المدير رسالتك ويرد عليك في تيليجرام.",
     since: "معنا منذ",
     error: "حدث خطأ. يُرجى المحاولة مرة أخرى.",
@@ -336,7 +354,8 @@ function MePage() {
         <SignIn state={me.data} T={T} onDone={() => void me.refetch()} />
       )}
       {me.data?.signedIn && <Profile data={me.data} T={T} />}
-      <ShieldSettings />
+      {/* Signed in, it sits inside the profile, above the danger zone. */}
+      {!me.data?.signedIn && <ShieldSettings />}
     </section>
   );
 }
@@ -432,12 +451,29 @@ function AdminEntry({ owner }: { owner: boolean }) {
   );
 }
 
-function Block({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
+/** A section of the profile: its own card, so sections never run together. */
+function Block({
+  title,
+  id,
+  icon: Icon,
+  accent = false,
+  children,
+}: {
+  title: string;
+  id?: string;
+  icon?: LucideIcon;
+  /** Gold frame for what the guest should notice first. */
+  accent?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <div id={id} className="pt-8 mt-8 border-t border-line scroll-mt-24">
-      <h2 className="meta text-ink-muted mb-4">{title}</h2>
+    <section id={id} className={`me-card ${accent ? "is-accent" : ""}`}>
+      <h2 className="me-card-title meta">
+        {Icon && <Icon aria-hidden="true" strokeWidth={1.5} />}
+        {title}
+      </h2>
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -453,6 +489,7 @@ const fmtDateTime = (v: string, locale: LocaleCode) =>
   });
 
 function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
+  const unread = useChatUnread();
   const qc = useQueryClient();
   const { locale, setLocale } = useI18n();
   const { profiles } = useCatalog();
@@ -569,7 +606,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
       {data.staff && <AdminEntry owner={data.staff.owner} />}
 
-      <Block title={T.requests} id="requests">
+      <Block title={T.requests} id="requests" icon={ClipboardList}>
         {data.leads.length === 0 ? (
           <p className="text-ink-muted">{T.noRequests}</p>
         ) : (
@@ -580,7 +617,23 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         </Link>
       </Block>
 
-      <Block title={T.access}>
+      <Block title={CHAT_TEXT[locale].title} icon={MessageCircle} accent={unread > 0}>
+        <p className="text-ink-2">{CHAT_TEXT[locale].lede}</p>
+        {unread > 0 && (
+          <p className="mt-3 inline-flex items-center gap-2 text-[14px] text-brand-2">
+            <span className="app-chat-badge static" aria-hidden="true">
+              {unread > 99 ? "99+" : unread}
+            </span>
+            {T.unreadChats}
+          </p>
+        )}
+        <Link to="/chats" className="btn-primary btn-compact mt-4 inline-flex items-center gap-2">
+          <MessageCircle className="h-4 w-4" aria-hidden="true" strokeWidth={1.5} />
+          {CHAT_TEXT[locale].title}
+        </Link>
+      </Block>
+
+      <Block title={T.access} icon={KeyRound}>
         <p className="text-ink-2">
           {data.memberUntil
             ? memberActive
@@ -646,7 +699,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
       <MyTrustClaims />
 
-      <Block title={T.messages}>
+      <Block title={T.messages} icon={MessagesSquare}>
         {data.messages.length === 0 ? (
           <p className="text-ink-muted">{T.noMessages}</p>
         ) : (
@@ -707,14 +760,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         </form>
       </Block>
 
-      <Block title={CHAT_TEXT[locale].title}>
-        <p className="text-ink-muted">{CHAT_TEXT[locale].lede}</p>
-        <Link to="/chats" className="btn-secondary btn-compact mt-4">
-          {CHAT_TEXT[locale].title}
-        </Link>
-      </Block>
-
-      <Block title={T.saved}>
+      <Block title={T.saved} icon={Heart}>
         {favProfiles.length === 0 ? (
           <p className="text-ink-muted">{T.noSaved}</p>
         ) : (
@@ -737,7 +783,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
       {events.length > 0 && (
         <>
-          <Block title={T.activity}>
+          <Block title={T.activity} icon={History}>
             {events.length === 0 ? (
               <p className="text-ink-muted">{T.noRequests}</p>
             ) : (
@@ -773,8 +819,8 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
           </Block>
         </>
       )}
-      <Block title={T.data}>
-        <div className="grid sm:grid-cols-2 gap-x-8 gap-y-6">
+      <Block title={T.data} icon={UserRound}>
+        <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
           {(
             [
               ["display_name", T.name],
@@ -784,23 +830,23 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             ] as const
           ).map(([k, label]) => (
             <label key={k} className="block">
-              <span className="block text-[13px] text-ink-muted mb-2">{label}</span>
+              <span className="block text-[13px] text-ink-muted mb-1">{label}</span>
               <input
                 value={form[k]}
                 onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-                className="field"
+                className="field min-h-11 py-2"
                 inputMode={k === "phone" ? "tel" : k === "email" ? "email" : undefined}
               />
             </label>
           ))}
           <label className="block">
-            <span className="block text-[13px] text-ink-muted mb-2">{T.birthday}</span>
+            <span className="block text-[13px] text-ink-muted mb-1">{T.birthday}</span>
             <input
               type="date"
               value={form.birthday}
               max={new Date().toISOString().slice(0, 10)}
               onChange={(e) => setForm({ ...form, birthday: e.target.value })}
-              className="field"
+              className="field min-h-11 py-2"
             />
           </label>
           <div className="sm:col-span-2">
@@ -839,7 +885,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             </div>
           </div>
           <label className="block sm:col-span-2">
-            <span className="block text-[13px] text-ink-muted mb-2">{T.about}</span>
+            <span className="block text-[13px] text-ink-muted mb-1">{T.about}</span>
             <textarea
               value={form.about}
               onChange={(e) => setForm({ ...form, about: e.target.value })}
@@ -857,7 +903,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         </button>
       </Block>
 
-      <Block title={T.settings}>
+      <Block title={T.settings} icon={Settings}>
         <div className="space-y-4">
           <div
             className="flex items-center gap-3"
@@ -913,7 +959,9 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         </div>
       </Block>
 
-      <div className="pt-8 mt-8 border-t border-line flex flex-wrap gap-3">
+      <ShieldSettings />
+
+      <div className="mt-6 flex flex-wrap gap-3">
         {!isTelegram() && (
           <button className="btn-secondary btn-compact" onClick={() => logout.mutate()}>
             <LogOut className="w-4 h-4" /> {T.logout}

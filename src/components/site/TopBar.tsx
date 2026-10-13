@@ -1,9 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { MessageCircle, Search, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { appChatList } from "@/lib/model-chat.server";
-import { useChatAuth } from "@/lib/use-chat-auth";
+import { useChatUnread } from "@/lib/use-chat-unread";
 import { CHAT_TEXT } from "@/lib/chat-text";
 import { useI18n } from "@/lib/i18n";
 import { Wordmark } from "./Wordmark";
@@ -31,19 +29,6 @@ function useChromeColor() {
     }, 0);
     return () => window.clearTimeout(id);
   }, []);
-}
-
-/** Unread messages across the person's chats with models (0 when signed out). */
-function useChatUnread(): number {
-  const { initData, ready } = useChatAuth();
-  const { data } = useQuery({
-    queryKey: ["app-chats"],
-    queryFn: () => appChatList({ data: { initData } }),
-    enabled: ready,
-    refetchInterval: 30_000,
-    refetchIntervalInBackground: false,
-  });
-  return data?.chats.reduce((n, c) => n + c.unread, 0) ?? 0;
 }
 
 export function TopBar() {
