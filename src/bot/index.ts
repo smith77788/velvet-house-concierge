@@ -32,7 +32,7 @@ import { eraseClientChats } from "@/server/model-chat";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { guestMenuReplyKeyboard, registerGuestMenu, sendGuestMenu } from "./guest-menu";
-import { registerBrowse } from "./browse";
+import { registerBrowse, sendProfileCard } from "./browse";
 import { backupStatusLine, registerBackup } from "./backup";
 import { adminIds, hasPerm, isOwnerId } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
@@ -582,18 +582,24 @@ export function startBot(): void {
     if (shared && !WEBAPP_URL) {
       await ctx.reply(unavailableDeepLink(locale, "profile"));
     } else if (shared && WEBAPP_URL) {
-      await replyWithWebAppFallback(
-        ctx,
+      const intro =
         shared[0][0].toLowerCase() === "c"
           ? START_TEXT[locale].fromChannel
-          : START_TEXT[locale].shared,
-        {
+          : START_TEXT[locale].shared;
+      // A public profile with a photo: its card right in the chat.
+      const shown = await sendProfileCard(ctx, WEBAPP_URL, shared[1].toLowerCase(), intro).catch(
+        (e) => {
+          console.error("[bot] profile card failed:", e);
+          return false;
+        },
+      );
+      if (!shown)
+        await replyWithWebAppFallback(ctx, intro, {
           reply_markup: new InlineKeyboard().webApp(
             START_TEXT[locale].openProfile,
             `${WEBAPP_URL}/profiles/${shared[1].toLowerCase()}`,
           ),
-        },
-      );
+        });
     }
     // Closed catalogue offer: t.me/<bot>?start=premium;
     // ?start=premium_<city slug> opens that city's prices.

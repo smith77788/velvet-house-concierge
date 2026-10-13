@@ -28,6 +28,7 @@ const T = {
     ask: "Узнать стоимость",
     other: "🏙 Другой город",
     chat: "💬 Написать модели",
+    more: (city: string) => `📸 Другие анкеты · ${city}`,
     onlyFree: "🟢 Только свободные",
     showAll: "Показать всех",
     noneFree: "Свободных сейчас нет. Покажем всех?",
@@ -44,6 +45,7 @@ const T = {
     ask: "Ask for rates",
     other: "🏙 Another city",
     chat: "💬 Message the model",
+    more: (city: string) => `📸 More profiles · ${city}`,
     onlyFree: "🟢 Available only",
     showAll: "Show everyone",
     noneFree: "Nobody is available right now. Show everyone?",
@@ -60,6 +62,7 @@ const T = {
     ask: "الاستفسار عن الأسعار",
     other: "🏙 مدينة أخرى",
     chat: "💬 راسل العارضة",
+    more: (city: string) => `📸 ملفات أخرى · ${city}`,
     onlyFree: "🟢 المتاحات فقط",
     showAll: "عرض الجميع",
     noneFree: "لا توجد متاحات الآن. هل نعرض الجميع؟",
@@ -129,22 +132,30 @@ export function photoUrl(file: string, app: string): string | null {
   return `${app}/uploads/${encodeURIComponent(file)}?w=960`;
 }
 
-export function cardCaption(c: BrowseCard, lang: Lang, i: number, total: number): string {
+/** `total` 0 leaves out the "2 / 14" position (a single shared card); `intro` goes on top. */
+export function cardCaption(
+  c: BrowseCard,
+  lang: Lang,
+  i: number,
+  total: number,
+  intro = "",
+): string {
   const t = T[lang];
   const p = c.profile;
   const where = citiesOf(p)
     .map((s) => cityName(s, lang))
     .join(", ");
   const price = priceGuideOf(p.price_from, p.price_currency, p.price_unit);
-  const intro = lang === "ru" ? p.short_intro.trim() : "";
+  const about = lang === "ru" ? p.short_intro.trim() : "";
   return [
+    ...(intro ? [`<i>${esc(intro)}</i>`, ""] : []),
     `<b>${esc(p.name)}</b>, ${p.age} · ${esc(where)}${isTopNow(p) ? ` · ✦ ${t.top}` : ""}`,
-    ...(intro ? [`<i>${esc(intro.length > 280 ? `${intro.slice(0, 277)}…` : intro)}</i>`] : []),
+    ...(about ? [`<i>${esc(about.length > 280 ? `${about.slice(0, 277)}…` : about)}</i>`] : []),
     "",
     [t.avail[p.availability] ?? "", price ? priceGuideLabel(price, lang) : ""]
       .filter(Boolean)
       .join(" · "),
-    `${i + 1} / ${total}`,
+    total ? `${i + 1} / ${total}` : "",
   ]
     .filter((line, n, all) => line || (n > 0 && all[n - 1]))
     .join("\n");
@@ -214,6 +225,43 @@ export function resetBrowseCache(): void {
 }
 
 const appOf = (webAppUrl: string) => (webAppUrl.startsWith("https://") ? webAppUrl : "");
+
+/**
+ * One profile as a photo card: a shared profile link (?start=p_<id>) or a
+ * channel post (?start=c_<id>). From it the guest can leaf through the city's
+ * other profiles. False when there is no public card to show (closed, no
+ * photo, unknown): the caller falls back to its plain message.
+ */
+export async function sendProfileCard(
+  ctx: Context,
+  webAppUrl: string,
+  profileId: string,
+  intro = "",
+): Promise<boolean> {
+  const app = appOf(webAppUrl);
+  if (!dbAvailable() || !app) return false;
+  const lang = guestLocale(ctx.from?.language_code);
+  const deck = await loadDeck();
+  const card = deck.find((c) => c.profile.id === profileId);
+  const url = card && photoUrl(card.cover, app);
+  if (!card || !url) return false;
+  const city = citiesOf(card.profile)[0] ?? ALL;
+  const inCity = cardsIn(deck, city);
+  const at = Math.max(0, inCity.indexOf(card));
+  const kb = new InlineKeyboard()
+    .webApp(T[lang].open, `${app}/profiles/${profileId}`)
+    .webApp(T[lang].ask, `${app}/book/${profileId}`)
+    .row();
+  if (card.chat) kb.text(T[lang].chat, `gc:${profileId}`).row();
+  if (inCity.length > 1) kb.text(T[lang].more(cityName(city, lang)), `gb:${city}:${at}:n`);
+  await ctx.replyWithPhoto(url, {
+    caption: cardCaption(card, lang, 0, 0, intro),
+    parse_mode: "HTML",
+    reply_markup: kb,
+    protect_content: true,
+  });
+  return true;
+}
 
 /** The city picker (/browse, the guest menu). */
 export async function sendBrowseCities(ctx: Context, webAppUrl: string): Promise<void> {
