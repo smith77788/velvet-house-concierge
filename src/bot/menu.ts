@@ -224,7 +224,8 @@ async function homeScreen(
     .text("💫 Размещение анкет", "ls:menu")
     .text("💲 Цены размещения", "m:st:p")
     .row()
-    .text("👥 Менеджеры", "sf:list");
+    .text("👥 Менеджеры", "sf:list")
+    .text("💾 Резервная копия", "bk:now");
   if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
   return { text: lines.join("\n"), kb };
 }

@@ -33,6 +33,7 @@ import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { guestMenuReplyKeyboard, registerGuestMenu, sendGuestMenu } from "./guest-menu";
 import { registerBrowse } from "./browse";
+import { backupStatusLine, registerBackup } from "./backup";
 import { adminIds, hasPerm, isOwnerId } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
 import { normalizeWebAppUrl } from "@/server/webapp-url";
@@ -330,6 +331,7 @@ async function buildStatusText(): Promise<string> {
     `WEBAPP_URL: ${WEBAPP_URL ? esc(WEBAPP_URL) : "не задан"}`,
     `БД: ${st.dbAvailable ? "подключена" : "не подключена"}`,
     profilesLine,
+    await backupStatusLine(),
     st.lastError
       ? `Последняя ошибка (${st.lastError.at}):\n<code>${esc(st.lastError.message)}</code>`
       : "Ошибок не зафиксировано.",
@@ -778,6 +780,8 @@ export function startBot(): void {
   startTaskReminders(bot, WEBAPP_URL);
   // Button menu first: its pending-input handler must see admin text before intake.
   registerAdminMenu(bot, menuOptions);
+  // Owners: /backup and the admin-menu button make the database copy now.
+  registerBackup(bot);
   // Forwarded channel posts / photos / albums → profile preview → publish.
   // Adding profiles by forwarding a post: only admins allowed to manage profiles.
   registerProfileIntake(bot, {
@@ -999,6 +1003,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
           { command: "listings", description: "Размещение анкет: модерация и оплаты" },
           { command: "sources", description: "Откуда пришли люди и ссылки для рекламы" },
           { command: "launch", description: "Готовность к запуску" },
+          { command: "backup", description: "Резервная копия базы сейчас" },
         ],
         { scope: { type: "chat", chat_id: id } },
       )
