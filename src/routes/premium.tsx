@@ -471,7 +471,19 @@ function PremiumPage() {
             {(data?.plans ?? []).map((p) => {
               const stars = priceOf(p.id);
               return (
-                <li key={p.id} className="border border-line p-6 flex flex-col gap-4">
+                <li
+                  key={p.id}
+                  className={`relative border p-6 flex flex-col gap-4 ${
+                    p.id === "year"
+                      ? "border-gold-line bg-brand-tint shadow-[var(--shadow-glow-gold)]"
+                      : "border-line"
+                  }`}
+                >
+                  {p.id === "year" && (
+                    <span className="absolute -top-2.5 end-5 px-2.5 py-1 rounded-full [background:var(--gold-metal)] text-paper text-[10px] font-medium uppercase tracking-[0.12em] leading-none">
+                      {t("premium.plan.best")}
+                    </span>
+                  )}
                   <div>
                     <p className="meta text-ink-muted">{scopeName(scope)}</p>
                     <p className="mt-1 serif text-[1.75rem] leading-tight text-ink">

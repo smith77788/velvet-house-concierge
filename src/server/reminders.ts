@@ -292,10 +292,6 @@ export function startReminders(): void {
   if (timer || !dbAvailable()) return;
   const tick = () => {
     void runReminders().catch((e) => console.error("[reminders] pass failed:", e));
-    // Returning guests hear about new profiles in their city (weekly at most).
-    void import("./new-in-city")
-      .then((m) => m.runNewInCity())
-      .catch((e) => console.error("[new-in-city] pass failed:", e));
     // Monday-morning summary for the owner (sent once per week).
     void maybeSendWeeklyDigest(new Date(), agencyHour()).catch((e) =>
       console.error("[digest] weekly summary failed:", e),

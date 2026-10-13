@@ -18,6 +18,7 @@ import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerWelcome, startWelcomeSeries } from "./welcome";
 import { registerSources } from "./sources";
+import { ensureBotProfileTexts } from "./profile-text";
 import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
 import { WELCOME_SETTING } from "@/server/welcome";
 import { PASSES_SETTING } from "@/server/gifts";
@@ -59,7 +60,7 @@ import { getBotStatus, markStatus, recordBotError } from "./status";
 import { eraseClient, findClientIdByTg, trackTelegram, audit } from "@/server/crm";
 import { notifyAdmins } from "@/server/inquiry";
 import { registerRelay, startTaskReminders } from "./relay";
-import { isConflict, pollingRetryDelay } from "./polling";
+import { isConflict, pollingOutage, pollingRetryDelay } from "./polling";
 import { reportError } from "@/server/alerts";
 
 let started = false;
@@ -890,6 +891,7 @@ export function startBot(): void {
   // here. Run the pre-flight + launch in the background and surface any
   // startup rejection loudly — otherwise a failed start is silently swallowed.
   void setCommandMenu(bot);
+  void ensureBotProfileTexts(bot.api);
   void launchPolling(bot);
 }
 
@@ -981,6 +983,7 @@ async function launchPolling(b: Bot): Promise<void> {
     recordBotError(e);
   }
 
+  const outage = pollingOutage();
   for (let attempt = 0; !stopping; attempt++) {
     try {
       await b.start({
@@ -1002,6 +1005,18 @@ async function launchPolling(b: Bot): Promise<void> {
       markStatus({ polling: false });
       recordBotError(e);
       const delay = pollingRetryDelay(e, attempt);
+      if (delay !== null && !stopping && outage.failed()) {
+        // reportError rate-limits itself; sendMessage works during a 409.
+        reportError(
+          "bot-polling",
+          isConflict(e)
+            ? new Error(
+                "409 Conflict for 3+ min: another process polls this BOT_TOKEN " +
+                  "(old deploy, preview or local copy), so some guests' messages go there.",
+              )
+            : e,
+        );
+      }
       if (delay === null || stopping) {
         console.error("[bot] FAILED to start long polling (BOT_TOKEN rejected?):", e);
         return;
