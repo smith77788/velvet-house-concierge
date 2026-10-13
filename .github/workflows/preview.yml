@@ -5,6 +5,10 @@ on:
     branches-ignore: [main]
   workflow_dispatch:
 
+concurrency:
+  group: preview-ci-preview
+  cancel-in-progress: true
+
 permissions:
   contents: write
 

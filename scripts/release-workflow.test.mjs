@@ -59,4 +59,9 @@ describe("preview release smoke coverage", () => {
     assert.ok(smokeIndex >= 0, "preview must run the HTTP smoke contract");
     assert.ok(smokeIndex < screenshotsIndex, "HTTP smoke must pass before screenshots");
   });
+
+  it("serializes publication to the shared preview branch", () => {
+    const source = readWorkflow(".github/workflows/preview.yml");
+    assert.match(source, /concurrency:\s+group: preview-ci-preview\s+cancel-in-progress: true/);
+  });
 });
