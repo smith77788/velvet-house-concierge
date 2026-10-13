@@ -113,6 +113,8 @@ export async function createBackup(): Promise<Backup> {
   };
   // One snapshot for all tables, so rows that reference each other match.
   await s.begin("isolation level repeatable read read only", async (tx) => {
+    // A full-table read may outlast the pool's 30 s per-query limit.
+    await tx`SET LOCAL statement_timeout = '10min'`;
     for (const name of order) {
       const rows = await tx<Record<string, unknown>[]>`SELECT * FROM ${tx(name)}`;
       out.tables.push({ name, rows: [...rows] });
