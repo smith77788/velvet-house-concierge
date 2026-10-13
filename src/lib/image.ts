@@ -9,7 +9,7 @@
  * No larger step: a full-screen photo on a phone would jump to it and load
  * far slower on mobile data for little visible gain.
  */
-export const IMAGE_WIDTHS = [480, 720, 960] as const;
+export const IMAGE_WIDTHS = [480, 720, 960, 1440] as const;
 export type ImageWidth = (typeof IMAGE_WIDTHS)[number];
 
 const isLocal = (url: string) => {

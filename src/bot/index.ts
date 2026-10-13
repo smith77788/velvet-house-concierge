@@ -34,6 +34,7 @@ import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from 
 import { guestMenuReplyKeyboard, registerGuestMenu, sendGuestMenu } from "./guest-menu";
 import { registerBrowse, sendProfileCard } from "./browse";
 import { backupStatusLine, registerBackup } from "./backup";
+import { enhanceStatusLine } from "@/server/photo-enhance";
 import { adminIds, hasPerm, isOwnerId } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
 import { normalizeWebAppUrl } from "@/server/webapp-url";
@@ -332,6 +333,7 @@ async function buildStatusText(): Promise<string> {
     `БД: ${st.dbAvailable ? "подключена" : "не подключена"}`,
     profilesLine,
     await backupStatusLine(),
+    await enhanceStatusLine(),
     st.lastError
       ? `Последняя ошибка (${st.lastError.at}):\n<code>${esc(st.lastError.message)}</code>`
       : "Ошибок не зафиксировано.",

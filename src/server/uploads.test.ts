@@ -21,11 +21,11 @@ const photo = (width: number, height: number) =>
 
 describe("photo uploads", () => {
   it("stores a downscaled WebP without metadata", async () => {
-    const name = (await uploads.savePhoto(await photo(2400, 3200)))!;
+    const name = (await uploads.savePhoto(await photo(3000, 4000)))!;
     expect(name).toMatch(/\.webp$/);
     const meta = await sharp(path.join(dir, name)).metadata();
     expect(meta.format).toBe("webp");
-    expect(Math.max(meta.width!, meta.height!)).toBe(1600);
+    expect(Math.max(meta.width!, meta.height!)).toBe(2560);
     expect(meta.exif).toBeUndefined();
   });
 
@@ -49,6 +49,7 @@ describe("photo uploads", () => {
     expect((await sharp(Buffer.from(await res.arrayBuffer())).metadata()).width).toBe(800);
     expect((await uploads.serveUpload("/uploads/..%2Fsecret")).status).toBe(404);
     expect((await uploads.serveUpload("/uploads/.variants")).status).toBe(404);
+    expect((await uploads.serveUpload("/uploads/.originals%2Fx.webp")).status).toBe(404);
   });
 });
 
