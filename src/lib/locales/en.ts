@@ -114,6 +114,12 @@ export const en: Partial<Record<DictKey, string>> = {
   "catalog.filter.lang": "Any language",
   "catalog.filter.avail": "Any status",
   "catalog.freeOn": "Free on",
+  "catalog.dateEmpty.title": "Everyone is booked on {date}",
+  "catalog.dateEmpty.lede":
+    "Leave a request for this date: the concierge will check who can make it and reply personally. It is free and non-binding.",
+  "catalog.dateEmpty.ask": "Request this date",
+  "catalog.dateEmpty.next": "See {date}",
+  "catalog.dateEmpty.any": "Any date",
   "catalog.filters": "Filters",
   "catalog.sort.label": "Sort",
   "catalog.sort.recommended": "For you",

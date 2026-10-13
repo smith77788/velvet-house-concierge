@@ -13,6 +13,7 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
   const ADMIN = 1;
   const GIVER = 6000;
   const FRIEND = 6001;
+  const PAYER = 6002;
   const calls: Call[] = [];
   let bot: import("grammy").Bot;
   let sql: typeof import("@/server/db").sql;
@@ -196,15 +197,18 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     await text(NOBODY, "/pass");
     expect(lastText(NOBODY)).toContain("/premium");
 
-    // FRIEND now has access (from the gift) and may invite.
+    // PAYER buys access and may invite.
+    expect((await preCheckout(PAYER, `club:month:all:${PAYER}:1500`, 1500)).ok).toBe(true);
+    await service(PAYER, "successful_payment", `club:month:all:${PAYER}:1500`, 1500, "c-payer");
+    expect(await daysLeft(PAYER)).toBeCloseTo(30, 1);
     const codes: string[] = [];
     for (let i = 0; i < 3; i++) {
-      await text(FRIEND, "/pass");
-      codes.push(codeIn(lastText(FRIEND))!);
+      await text(PAYER, "/pass");
+      codes.push(codeIn(lastText(PAYER))!);
     }
     expect(codes.every(Boolean)).toBe(true);
-    await text(FRIEND, "/pass");
-    expect(lastText(FRIEND)).toContain("закончились");
+    await text(PAYER, "/pass");
+    expect(lastText(PAYER)).toContain("закончились");
 
     // A new person gets 48 hours; the "ends soon" reminder is skipped.
     const NEW = 6200;
@@ -225,15 +229,45 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     await press(GIVER, `gift:open:${codes[2]}`);
     expect(lastText(GIVER)).toContain("только для тех");
 
-    const q = await gifts.passQuota(FRIEND);
+    const q = await gifts.passQuota(PAYER);
     expect(q.left).toBe(0);
+  });
+
+  it("doesn't let access from a gift or a pass be handed on", async () => {
+    // FRIEND opened a gift, NEW and GIVER opened passes: none of them paid.
+    for (const id of [FRIEND, 6200, GIVER]) {
+      await text(id, "/pass");
+      expect(lastText(id)).toContain("нельзя передать дальше");
+      const q = await gifts.passQuota(id);
+      expect(q).toMatchObject({ scope: null, left: 0, blocked: "not_paid" });
+    }
+    expect(await gifts.createPass(FRIEND)).toEqual({ ok: false, reason: "not_paid" });
+    const before = await sql()<{ n: number }[]>`
+      SELECT COUNT(*)::int AS n FROM club_gifts WHERE giver_id = ${FRIEND} AND kind = 'pass'`;
+    expect(before[0].n).toBe(0);
+
+    // The gift menu explains instead of offering a pass button.
+    await text(FRIEND, "/gift");
+    const menu = sent(FRIEND).at(-1)!.payload;
+    expect(String(menu.text)).toContain("нельзя передать дальше");
+    expect(JSON.stringify(menu.reply_markup)).not.toContain("gift:pass");
+
+    // Gifts are still for everyone: they are paid for.
+    expect((await preCheckout(FRIEND, `gift:month:${FRIEND}:1500`, 1500)).ok).toBe(true);
+
+    // Once FRIEND gets access of their own (here from a manager), passes open.
+    await club.grantAccess(FRIEND, "all", 30);
+    const q = await gifts.passQuota(FRIEND);
+    expect(q.scope).toBe("all");
+    expect(q.blocked).toBeUndefined();
+    expect(q.left).toBe(3);
   });
 
   it("returns an unopened pass to the pool once its link expires", async () => {
     await sql()`
       UPDATE club_gifts SET link_expires_at = now() - interval '1 minute'
-      WHERE giver_id = ${FRIEND} AND kind = 'pass' AND status = 'open'`;
-    expect((await gifts.passQuota(FRIEND)).left).toBe(1);
+      WHERE giver_id = ${PAYER} AND kind = 'pass' AND status = 'open'`;
+    expect((await gifts.passQuota(PAYER)).left).toBe(1);
   });
 
   it("cancels an unopened gift on refund and leaves club payments to the club", async () => {

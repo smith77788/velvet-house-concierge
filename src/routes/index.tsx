@@ -227,7 +227,8 @@ function HomePage() {
               ))}
             </div>
             <Link to="/profiles" onClick={() => haptic.tap()}>
-              {t("app.allProfiles")} <ArrowRight aria-hidden="true" />
+              <span className="app-link-text">{t("app.allProfiles")}</span>{" "}
+              <ArrowRight aria-hidden="true" />
             </Link>
           </div>
         </div>

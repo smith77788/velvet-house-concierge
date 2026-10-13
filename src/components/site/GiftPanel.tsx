@@ -32,6 +32,8 @@ const COPY = {
     passBtn: "Пригласить друга",
     passNone: "Пропуска на этот месяц закончились. Неоткрытые ссылки возвращаются через неделю.",
     passReady: "Пропуск готов. Ссылка срабатывает один раз, она же есть в чате с ботом.",
+    passBlocked:
+      "Доступ, полученный в подарок или по гостевому пропуску, нельзя передать дальше. Пропуска для друзей появятся, когда вы оформите доступ сами.",
     share: "Отправить другу",
     copy: "Скопировать ссылку",
     copied: "Скопировано",
@@ -58,6 +60,8 @@ const COPY = {
     passBtn: "Invite a friend",
     passNone: "No passes left this month. Unopened links come back after a week.",
     passReady: "Your pass is ready. The link works once; it's also in your chat with the bot.",
+    passBlocked:
+      "Access received as a gift or a guest pass can't be passed on. Guest passes for friends appear once you get access yourself.",
     share: "Send to a friend",
     copy: "Copy link",
     copied: "Copied",
@@ -83,6 +87,8 @@ const COPY = {
     passBtn: "ادعُ صديقاً",
     passNone: "نفدت تذاكر هذا الشهر. الروابط غير المفتوحة تعود بعد أسبوع.",
     passReady: "التذكرة جاهزة. الرابط يعمل مرة واحدة، وهو أيضاً في محادثتك مع البوت.",
+    passBlocked:
+      "لا يمكن نقل الوصول الذي حصلت عليه كهدية أو بتذكرة ضيف إلى شخص آخر. ستظهر تذاكر الأصدقاء عندما تشترك بنفسك.",
     share: "أرسل إلى صديق",
     copy: "انسخ الرابط",
     copied: "تم النسخ",
@@ -181,7 +187,9 @@ export function GiftPanel() {
       const res = await createGuestPass({ data: { initData } });
       if (!res.ok) {
         haptic.error();
-        setNotice(res.reason === "limit" ? c.passNone : c.error);
+        setNotice(
+          res.reason === "limit" ? c.passNone : res.reason === "not_paid" ? c.passBlocked : c.error,
+        );
         return;
       }
       haptic.success();
@@ -320,6 +328,16 @@ export function GiftPanel() {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {!passes && data?.passesBlocked && (
+          <div className="mt-6 border border-line p-5">
+            <p className="flex items-center gap-2 text-ink font-medium">
+              <Ticket className="w-4 h-4 text-ink-muted" strokeWidth={1.5} aria-hidden="true" />
+              {c.passTitle}
+            </p>
+            <p className="mt-2 text-[0.9375rem] text-ink-2">{c.passBlocked}</p>
           </div>
         )}
 
