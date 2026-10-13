@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { freshDatabase } from "@/test-utils/fresh-db";
 import { addDays, todayKey } from "@/lib/calendar";
 
@@ -12,14 +12,26 @@ describe.skipIf(!BASE)("alternatives for a booked profile (real DB)", () => {
   let alt: typeof import("./alternatives");
   const day = addDays(todayKey(), 3);
 
+  const sent: Array<{ chat_id: number; text: string; reply_markup?: unknown }> = [];
+
   beforeAll(async () => {
     process.env.DATABASE_URL = await freshDatabase(BASE!, "alternatives");
+    process.env.BOT_TOKEN = "123:test";
+    process.env.WEBAPP_URL = "https://app.example.com";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: { body?: string }) => {
+        if (init?.body) sent.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+      }),
+    );
     ({ sql } = await import("./db"));
     alt = await import("./alternatives");
     await (await import("./calendar")).ensureCalendarSchema();
   });
 
   afterAll(async () => {
+    vi.unstubAllGlobals();
     await sql().end();
   });
 
@@ -64,5 +76,30 @@ describe.skipIf(!BASE)("alternatives for a booked profile (real DB)", () => {
     expect(state).toMatchObject({ reason: "unavailable", alternatives: [] });
     expect(alt.formatAlternatives(state!)).toContain("предложите гостю другую дату");
     expect(await alt.requestedProfileState("not-a-uuid", day)).toBeNull();
+  });
+
+  it("sends the guest the free alternatives once, in their language", async () => {
+    const wanted = await profile("Кира", { city_slug: "kazan" });
+    await busy(wanted);
+    const free = await profile("Лана", { city_slug: "kazan" });
+    const [lead] = await sql()<{ id: string }[]>`
+      INSERT INTO leads ${sql()({ profile_id: wanted, profile_name: "Кира", name: "Гость", date: day, tg_user_id: 77, locale: "ru" })}
+      RETURNING id`;
+    const [noTg] = await sql()<{ id: string }[]>`
+      INSERT INTO leads ${sql()({ profile_id: wanted, profile_name: "Кира", name: "Гость", date: day })}
+      RETURNING id`;
+
+    sent.length = 0;
+    expect(await alt.offerAlternatives(lead.id)).toBe("sent");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].chat_id).toBe(77);
+    expect(sent[0].text).toContain("Кира занята");
+    const kb = JSON.stringify(sent[0].reply_markup);
+    expect(kb).toContain(`/profiles/${free}`);
+    expect(kb).toContain(`/book/${wanted}`);
+
+    expect(await alt.offerAlternatives(lead.id)).toBe("already");
+    expect(await alt.offerAlternatives(noTg.id)).toBe("no_guest");
+    expect(sent).toHaveLength(1);
   });
 });

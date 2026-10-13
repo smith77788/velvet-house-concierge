@@ -102,3 +102,80 @@ export function formatAlternatives(state: RequestedProfileState, appUrl = webApp
   });
   return `${head}\nМожно сразу предложить свободных в этом городе:\n${items.join("\n")}`;
 }
+
+// ---- one tap: send the free alternatives to the guest ----
+
+export const OFFER_CALLBACK = "alt";
+
+const langOf = (locale?: string | null): "ru" | "en" | "ar" => {
+  const l = (locale ?? "").trim().toLowerCase();
+  return !l || l.startsWith("ru") ? "ru" : l.startsWith("ar") ? "ar" : "en";
+};
+
+/** Extra row under the manager's card when the guest can be written to in the bot. */
+export function offerRow(leadId: string) {
+  return [{ text: "↪ Предложить гостю замену", callback_data: `${OFFER_CALLBACK}:${leadId}` }];
+}
+
+export function offerText(
+  state: RequestedProfileState,
+  profileName: string | null,
+  locale?: string | null,
+): string {
+  const lang = langOf(locale);
+  const name = profileName ? escapeHtml(profileName) : null;
+  const day = state.reason === "busy" && state.day ? formatDay(state.day, lang, true) : null;
+  if (lang === "ru")
+    return `✦ ${name ?? "Выбранная модель"} ${day ? `занята ${day}` : "сейчас недоступна"}.\nКонсьерж предлагает тех, кто свободен${day ? " в этот день" : ""} в вашем городе. Если хотите именно ${name ? "её" : "эту модель"}, нажмите «Другая дата».`;
+  if (lang === "ar")
+    return `✦ ${name ?? "العارضة المختارة"} ${day ? `مشغولة في ${day}` : "غير متاحة حالياً"}.\nيقترح الكونسيرج من هن متاحات${day ? " في ذلك اليوم" : ""} في مدينتك. إذا كنت تريدها هي بالذات فاضغط «تاريخ آخر».`;
+  return `✦ ${name ?? "The model you chose"} is ${day ? `booked on ${day}` : "unavailable at the moment"}.\nThe concierge suggests who is free${day ? " that day" : ""} in your city. If you want her in particular, tap “Another date”.`;
+}
+
+export function offerKeyboard(
+  base: string,
+  state: RequestedProfileState,
+  profileId: string,
+  locale?: string | null,
+) {
+  const lang = langOf(locale);
+  const other = lang === "ru" ? "Другая дата" : lang === "ar" ? "تاريخ آخر" : "Another date";
+  return {
+    inline_keyboard: [
+      ...state.alternatives.map((a) => [
+        {
+          text: `✦ ${a.name}, ${a.age}`.slice(0, 64),
+          web_app: { url: `${base}/profiles/${a.id}` },
+        },
+      ]),
+      [{ text: other, web_app: { url: `${base}/book/${profileId}` } }],
+    ],
+  };
+}
+
+export type OfferResult = "sent" | "already" | "no_guest" | "none" | "failed";
+
+/** Send the guest of a lead the free alternatives, once. */
+export async function offerAlternatives(leadId: string): Promise<OfferResult> {
+  const { getLeadById } = await import("./db");
+  const lead = await getLeadById(leadId);
+  const base = webAppUrl();
+  if (!lead?.tg_user_id || !lead.profile_id || !base) return "no_guest";
+  const state = await requestedProfileState(lead.profile_id, lead.date);
+  if (!state || state.alternatives.length === 0) return "none";
+  const { ensureReminderSchema } = await import("./reminders");
+  await ensureReminderSchema();
+  const claimed = await sql()`
+    INSERT INTO lead_reminders (lead_id, kind) VALUES (${leadId}, 'alt')
+    ON CONFLICT DO NOTHING RETURNING lead_id`;
+  if (claimed.length === 0) return "already";
+  const { notifyClient } = await import("./inquiry");
+  const ok = await notifyClient(
+    Number(lead.tg_user_id),
+    offerText(state, lead.profile_name, lead.locale),
+    offerKeyboard(base, state, lead.profile_id, lead.locale),
+  );
+  // Not delivered now may still be retried in the background: keep the claim
+  // so a second tap never sends the guest the same offer twice.
+  return ok ? "sent" : "failed";
+}
