@@ -14,6 +14,7 @@ import {
   getLeadById,
   insertLead,
   updateLeadStatus,
+  type LeadOutcome,
   type LeadStatus,
 } from "./db";
 import { logBotMessage } from "./dialogs";
@@ -147,6 +148,7 @@ export const LEAD_STATUS_LABEL: Record<string, string> = {
   new: "🆕 новая",
   in_progress: "🟡 в работе",
   closed: "✅ закрыта",
+  lost: "✖ не договорились",
 };
 
 const TG_USERNAME = /^[a-z][a-z0-9_]{4,31}$/i;
@@ -189,16 +191,19 @@ export function leadKeyboard(
   chatUrl?: string | null,
 ): InlineKeyboardMarkup {
   const btn = (text: string, to: string) => ({ text, callback_data: `lead:${to}:${leadId}` });
-  const row =
-    status === "closed"
-      ? [btn("↩︎ Вернуть", "new")]
+  // Closing asks how it ended: a request that fell through must not get a
+  // review invitation, a loyalty point or a "book again" message later.
+  const close = [btn("✅ Состоялась", "closed"), btn("✖ Не договорились", "lost")];
+  const rows =
+    status === "closed" || status === "lost"
+      ? [[btn("↩︎ Вернуть", "new")]]
       : status === "in_progress"
-        ? [btn("✅ Закрыть", "closed")]
-        : [btn("🟡 В работу", "in_progress"), btn("✅ Закрыть", "closed")];
+        ? [close]
+        : [[btn("🟡 В работу", "in_progress")], close];
   const label = chatUrl?.startsWith("https://wa.me/")
     ? "💬 Написать в WhatsApp"
     : "💬 Написать клиенту";
-  return { inline_keyboard: chatUrl ? [[{ text: label, url: chatUrl }], row] : [row] };
+  return { inline_keyboard: chatUrl ? [[{ text: label, url: chatUrl }], ...rows] : rows };
 }
 
 /** Send one HTML message via the Bot API; throws when Telegram refuses it. */
@@ -372,9 +377,10 @@ export async function changeLeadStatus(
   id: string,
   status: LeadStatus,
   actor?: string,
+  outcome: LeadOutcome = "done",
 ): Promise<void> {
   const before = await getLeadById(id);
-  await updateLeadStatus(id, status);
+  await updateLeadStatus(id, status, outcome);
   if (before && before.status !== status) {
     await recordLeadStatus(id, status);
     await recordLeadStatusEvent(id, status, actor);
@@ -390,7 +396,7 @@ export async function changeLeadStatus(
     await notifyClient(Number(before.tg_user_id), msg.text, msg.replyMarkup);
   }
   // A closed request: invite the guest to leave a (moderated) review, once.
-  if (before && before.status !== "closed" && status === "closed") {
+  if (before && before.status !== "closed" && status === "closed" && outcome === "done") {
     await requestReview(before);
     // Loyalty: one more fulfilled request; thank the friend who recommended us.
     try {
