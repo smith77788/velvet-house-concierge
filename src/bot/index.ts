@@ -213,6 +213,7 @@ const START_TEXT = {
     how: "Каталог и частный запрос — в приложении, кнопки ниже. Вопрос консьержу можно просто написать сюда.",
     more: "\nЧто умеет бот: /help · Вы модель или агентство? Разместить анкету: /join",
     shared: "С вами поделились анкетой.",
+    fromChannel: "Анкета из нашего канала.",
     openProfile: "✦ Открыть анкету",
   },
   en: {
@@ -221,6 +222,7 @@ const START_TEXT = {
     how: "Open the catalogue and send a private request with the buttons below, or simply write to the concierge here.",
     more: "\nWhat the bot can do: /help · Are you a model or agency? Submit a profile: /join",
     shared: "Someone shared a profile with you.",
+    fromChannel: "A profile from our channel.",
     openProfile: "✦ Open the profile",
   },
   ar: {
@@ -229,6 +231,7 @@ const START_TEXT = {
     how: "افتح الكتالوج وأرسل طلبًا خاصًا بالأزرار أدناه، أو اكتب إلى الكونسيرج هنا مباشرة.",
     more: "\nما يستطيعه البوت: /help · هل أنتِ عارضة أو وكالة؟ لإضافة ملف: /join",
     shared: "شارك أحدهم ملفًا معك.",
+    fromChannel: "ملف من قناتنا.",
     openProfile: "✦ افتح الملف",
   },
 } satisfies Record<BotLocale, Record<string, string>>;
@@ -556,17 +559,23 @@ export function startBot(): void {
     }
     if (ctx.match === "bonus") await sendBonus(ctx, WEBAPP_URL);
 
-    // Shared profile link: t.me/<bot>?start=p_<profile id>.
-    const shared = /^p_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
+    // Shared profile link: t.me/<bot>?start=p_<profile id> (c_ from our channel).
+    const shared = /^[pc]_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
     if (shared && !WEBAPP_URL) {
       await ctx.reply(unavailableDeepLink(locale, "profile"));
     } else if (shared && WEBAPP_URL) {
-      await replyWithWebAppFallback(ctx, START_TEXT[locale].shared, {
-        reply_markup: new InlineKeyboard().webApp(
-          START_TEXT[locale].openProfile,
-          `${WEBAPP_URL}/profiles/${shared[1].toLowerCase()}`,
-        ),
-      });
+      await replyWithWebAppFallback(
+        ctx,
+        shared[0][0].toLowerCase() === "c"
+          ? START_TEXT[locale].fromChannel
+          : START_TEXT[locale].shared,
+        {
+          reply_markup: new InlineKeyboard().webApp(
+            START_TEXT[locale].openProfile,
+            `${WEBAPP_URL}/profiles/${shared[1].toLowerCase()}`,
+          ),
+        },
+      );
     }
     // Closed catalogue offer: t.me/<bot>?start=premium;
     // ?start=premium_<city slug> opens that city's prices.
