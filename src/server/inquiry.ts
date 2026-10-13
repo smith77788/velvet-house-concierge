@@ -23,7 +23,7 @@ import { recordLeadStatus } from "./analytics";
 import { formatDay, isDayKey, todayKey, urgencyOf } from "@/lib/calendar";
 import { cityName } from "@/lib/cities";
 import { webAppUrl } from "./webapp-url";
-import { formatAlternatives, requestedProfileState } from "./alternatives";
+import { formatAlternatives, offerRow, requestedProfileState } from "./alternatives";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -575,6 +575,17 @@ export async function deliverInquiry(
     console.error("[inquiry] alternatives failed:", e instanceof Error ? e.message : e);
     return null;
   });
+  const cardKeyboard = (id: string) => {
+    const kb = leadKeyboard(
+      id,
+      "new",
+      clientChatUrl({ tg_username: from?.username, method: d.method, contact: d.contact }),
+    );
+    // The guest wrote from Telegram: the manager sends them the alternatives in one tap.
+    return state?.alternatives.length && from?.id
+      ? { inline_keyboard: [...kb.inline_keyboard, offerRow(id)] }
+      : kb;
+  };
   const card = [
     badge,
     formatInquiry(d, from, source),
@@ -584,13 +595,7 @@ export async function deliverInquiry(
     .join("\n");
   const { sent: notified, queued } = await notifyAdminsQueued(
     card,
-    leadId
-      ? leadKeyboard(
-          leadId,
-          "new",
-          clientChatUrl({ tg_username: from?.username, method: d.method, contact: d.contact }),
-        )
-      : undefined,
+    leadId ? cardKeyboard(leadId) : undefined,
   );
   // A copy queued for a background retry will reach the managers: telling the
   // guest "failed" would make them resend and the managers get duplicates.
