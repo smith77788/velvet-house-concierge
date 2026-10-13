@@ -54,6 +54,15 @@ import { isListingPayload, markListingRefunded } from "@/server/listings";
 import { guestHoursNow } from "@/server/reminders";
 import { adminIdsWith, isOwnerId } from "@/server/telegram-auth";
 import { logClubHistory } from "@/server/club-history";
+import {
+  claimPromo,
+  consumePromo,
+  createPromo,
+  disablePromo,
+  listPromos,
+  priceForGuest,
+  activeDiscount,
+} from "@/server/club-promo";
 import { createCryptoInvoice, cryptoPayEnabled, cryptoPrices } from "@/server/crypto-pay";
 import { htmlToPlain, sendToGuest } from "@/server/guest-message";
 import { recordBotError } from "./status";
@@ -127,6 +136,10 @@ async function clubText(userId: number | undefined): Promise<string> {
       "открытом каталоге. Анкеты видны только после оплаты доступа или по решению менеджера.",
     "",
   ];
+  const promo = userId ? await activeDiscount(userId) : null;
+  if (promo) {
+    lines.push(`🎟 Ваш промокод ${esc(promo.code)}: −${promo.pct}% на оплату звёздами.`, "");
+  }
   const counts = await closedCounts();
   if (counts.total > 0) {
     const top = [...counts.byCity.entries()]
@@ -308,6 +321,27 @@ async function yearHint(scope: string): Promise<string> {
   return pct >= 10
     ? `\nГод выгоднее помесячной оплаты на ${pct}%: ${tier.year} ⭐ вместо ${12 * tier.month} ⭐.`
     : "";
+}
+
+/** Activate a guest's code and show the closed catalogue offer with the new prices. */
+export async function applyPromo(ctx: Context, webAppUrl: string, code: string): Promise<void> {
+  if (!ctx.from) return;
+  const res = await claimPromo(ctx.from.id, code);
+  if (!res.ok) {
+    await ctx.reply(
+      res.reason === "expired"
+        ? "Срок действия этого промокода закончился."
+        : res.reason === "exhausted"
+          ? "Этот промокод уже использован максимальное число раз."
+          : "Такого промокода нет. Проверьте написание.",
+    );
+    return;
+  }
+  await ctx.reply(
+    `🎟 Промокод активирован: −${res.pct}% на оплату доступа звёздами. ` +
+      "Скидка применится к следующей оплате в течение недели.",
+  );
+  await sendClubOffer(ctx, webAppUrl);
 }
 
 function renewKeyboard(scope: string, webAppUrl: string, stillOpen: boolean): InlineKeyboard {
@@ -619,6 +653,60 @@ export function registerClubReceipts(bot: Bot, opts: ClubOptions): void {
 }
 
 export function registerClub(bot: Bot, opts: ClubOptions): void {
+  // Promo codes. Guests: /promo CODE. Admins: /promo, /promo new CODE PCT [uses] [days], /promo off CODE.
+  bot.command("promo", async (ctx) => {
+    if (!dbAvailable()) return ctx.reply("Промокоды сейчас недоступны.");
+    const args = (ctx.match?.toString() ?? "").trim().split(/\s+/).filter(Boolean);
+    const admin = opts.isAdmin(ctx.from?.id);
+    if (admin && (args.length === 0 || args[0] === "new" || args[0] === "off")) {
+      if (args[0] === "new") {
+        const [, code, pct, uses, days] = args;
+        const ok =
+          !!code &&
+          (await createPromo({
+            code,
+            pct: Number(pct),
+            maxUses: uses && uses !== "0" ? Number(uses) || null : null,
+            days: days ? Number(days) || null : null,
+            by: ctx.from ? who(ctx.from) : null,
+          }));
+        if (!ok) {
+          return ctx.reply(
+            "Формат: /promo new КОД ПРОЦЕНТ [сколько раз, 0 = без лимита] [дней действует]\n" +
+              "Код: 3–20 латинских букв или цифр, скидка 5–90%. Пример: /promo new VIP20 20 50 30",
+          );
+        }
+        const c = code.toUpperCase();
+        return ctx.reply(
+          `🎟 Промокод ${c} создан: −${Number(pct)}%.\n` +
+            `Гость вводит /promo ${c} или открывает ссылку t.me/${ctx.me.username}?start=promo_${c}`,
+        );
+      }
+      if (args[0] === "off") {
+        return ctx.reply(
+          args[1] && (await disablePromo(args[1])) ? "Промокод выключен." : "Промокод не найден.",
+        );
+      }
+      const rows = await listPromos();
+      return ctx.reply(
+        rows.length
+          ? "🎟 Промокоды\n" +
+              rows
+                .map(
+                  (r) =>
+                    `${r.active ? "✓" : "✖"} ${r.code} −${r.pct}% · использован ${r.used}` +
+                    (r.max_uses !== null ? `/${r.max_uses}` : "") +
+                    (r.expires_at ? ` · до ${formatDate(r.expires_at)}` : ""),
+                )
+                .join("\n") +
+              "\n\nНовый: /promo new КОД ПРОЦЕНТ [раз] [дней] · выключить: /promo off КОД"
+          : "Промокодов пока нет. Новый: /promo new КОД ПРОЦЕНТ [раз] [дней]",
+      );
+    }
+    if (!ctx.from || !args[0]) return ctx.reply("Отправьте промокод так: /promo КОД");
+    await applyPromo(ctx, opts.webAppUrl, args[0]);
+  });
+
   bot.command(["premium", "club"], async (ctx) => {
     if (opts.isAdmin(ctx.from?.id)) {
       await ctx.reply(await statsText(), { parse_mode: "HTML" });
@@ -766,9 +854,13 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       return ctx.answerCallbackQuery({ text: "Оплата временно недоступна.", show_alert: true });
     }
     await ctx.answerCallbackQuery();
-    const stars = priceFor(await clubPrices(), plan, scope);
+    const base = priceFor(await clubPrices(), plan, scope);
+    const { stars, pct } = await priceForGuest(ctx.from.id, base);
     const title = invoiceTitle(plan, scope);
     await noteCheckout(ctx.from.id, plan, scope);
+    if (pct > 0) {
+      await ctx.reply(`🎟 Промокод применён: −${pct}%, ${stars} ⭐ вместо ${base} ⭐.`);
+    }
     await ctx.replyWithInvoice(
       title,
       CLUB_DESCRIPTION,
@@ -1114,7 +1206,13 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     else if (!dbAvailable()) error = "Оплата временно недоступна. Попробуйте позже.";
     else if (q.currency !== "XTR" || q.total_amount !== payload.stars) error = "Неверная сумма.";
     else if (payload.userId !== q.from.id) error = "Этот счёт выписан на другой аккаунт.";
-    else if (priceFor(await clubPrices(), payload.plan, payload.scope) !== payload.stars) {
+    else if (
+      ![
+        priceFor(await clubPrices(), payload.plan, payload.scope),
+        (await priceForGuest(q.from.id, priceFor(await clubPrices(), payload.plan, payload.scope)))
+          .stars,
+      ].includes(payload.stars)
+    ) {
       error = "Цена изменилась. Откройте закрытый каталог заново, чтобы увидеть новую.";
     }
     try {
@@ -1154,6 +1252,13 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         stars: sp.total_amount,
         chargeId: sp.telegram_payment_charge_id,
       });
+      // Paid below the list price: the guest's promo code is now used up.
+      if (
+        !res.duplicate &&
+        sp.total_amount < priceFor(await clubPrices(), payload.plan, payload.scope)
+      ) {
+        await consumePromo(from.id).catch((e) => console.warn("[promo] not consumed:", e));
+      }
     } catch (e) {
       // The money is taken: never stay silent. Admins get the charge id to fix it by hand.
       console.error("[club] recordPayment failed:", e);
