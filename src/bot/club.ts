@@ -33,6 +33,8 @@ import {
   listManualOrders,
   manualOrderKeyboard,
   attachReceipt,
+  findReceiptReuse,
+  receiptReuseWarning,
   createManualOrder,
   manualClubOptions,
   manualOrderClientText,
@@ -749,7 +751,17 @@ export function registerClubReceipts(bot: Bot, opts: ClubOptions): void {
     if (!order || (hash && order.method === "rub")) return next();
     const kind = hash ? "tx" : photo ? "photo" : "document";
     const ref = hash ? `tx:${hash}` : fileId!;
-    if (!(await attachReceipt(order.id, ref, kind).catch(() => false))) return next();
+    const unique = hash
+      ? `tx:${hash.toLowerCase()}`
+      : (photo?.file_unique_id ?? ctx.message.document?.file_unique_id ?? null);
+    if (!(await attachReceipt(order.id, ref, kind, unique).catch(() => false))) return next();
+    const reuse = unique
+      ? await findReceiptReuse(order.id, unique).catch((e) => {
+          console.warn("[club] receipt reuse check failed:", (e as Error).message);
+          return [];
+        })
+      : [];
+    const reuseWarning = receiptReuseWarning(reuse, hash ? "tx" : "file");
 
     const from = ctx.from;
     const what = `${scopeLabel(order.scope)} · ${order.plan.label}, ${order.amount}`;
@@ -761,6 +773,7 @@ export function registerClubReceipts(bot: Bot, opts: ClubOptions): void {
       `Доступ: ${scopeLabel(order.scope)} · ${order.plan.label}`,
       `Код: ${orderCode(order.id)}`,
       ...(hash ? ["", `Хеш: ${hash}`, ...(link ? [link] : [])] : []),
+      ...(reuseWarning ? ["", reuseWarning] : []),
       "",
       "Проверьте поступление. «Подтвердить» сразу откроет доступ.",
     ].join("\n");

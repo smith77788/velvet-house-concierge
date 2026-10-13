@@ -65,7 +65,9 @@ function truncateEscaped(value: string, maxLength: number): string {
 
 /** Link that opens the bot, which answers with a button to the profile in the Mini App. */
 export function profileStartLink(botUsername: string, profileId: string): string {
-  return `https://t.me/${botUsername}?start=p_${profileId}`;
+  // "c_" opens the profile like a shared "p_" link, but tells /sources the
+  // guest came from our channel rather than from a friend's share.
+  return `https://t.me/${botUsername}?start=c_${profileId}`;
 }
 
 /** Channel caption for a profile (Telegram HTML, ≤ 1024 characters). */

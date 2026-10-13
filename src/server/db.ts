@@ -86,8 +86,13 @@ export type DBLead = {
   tg_user_id: number | null;
   tg_username: string | null;
   status: LeadStatus;
+  /** How a closed request ended: "done" (or null, older rows) or "lost". */
+  outcome?: LeadOutcome | null;
   created_at: string;
 };
+
+/** A closed request either took place or fell through ("не договорились"). */
+export type LeadOutcome = "done" | "lost";
 
 const DATABASE_URL = process.env.DATABASE_URL;
 
@@ -242,6 +247,7 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS measurements TEXT NOT NULL DEFAULT ''`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_from INT`;
+      await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS outcome TEXT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_currency TEXT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_unit TEXT`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_fingerprint ON profiles(canonical_fingerprint)`;
@@ -1013,10 +1019,15 @@ export async function listLeads(limit = 200): Promise<DBLead[]> {
   return await s<DBLead[]>`SELECT * FROM leads ORDER BY created_at DESC LIMIT ${limit}`;
 }
 
-export async function updateLeadStatus(id: string, status: LeadStatus): Promise<void> {
+export async function updateLeadStatus(
+  id: string,
+  status: LeadStatus,
+  outcome: LeadOutcome = "done",
+): Promise<void> {
   const s = sql();
   await ensureSchema();
-  await s`UPDATE leads SET status = ${status} WHERE id = ${id}`;
+  const o = status === "closed" ? outcome : null;
+  await s`UPDATE leads SET status = ${status}, outcome = ${o} WHERE id = ${id}`;
 }
 
 export async function getLeadById(id: string): Promise<DBLead | null> {

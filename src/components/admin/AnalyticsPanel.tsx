@@ -248,6 +248,15 @@ function Report({
           <dd className="text-end tabular-nums text-ivory">
             {minutesLabel(a.response.medianMinutes)}
           </dd>
+          <dt className="text-ivory/60">Закрыли: состоялись</dt>
+          <dd className="text-end tabular-nums text-ivory">
+            {a.outcomes.closed - a.outcomes.lost}
+          </dd>
+          <dt className="text-ivory/60">Закрыли: не договорились</dt>
+          <dd className="text-end tabular-nums text-ivory">
+            {a.outcomes.lost}
+            <span className="ms-2 text-ivory/60">{pct(a.outcomes.lost, a.outcomes.closed)}</span>
+          </dd>
         </dl>
         <p className="mt-3 text-[11px] text-ivory/60">
           Время от заявки до первой смены статуса. Считается для заявок с момента обновления.

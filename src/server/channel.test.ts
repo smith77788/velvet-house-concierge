@@ -64,7 +64,7 @@ describe("channel post", () => {
   });
 
   it("opens the profile through the bot", () => {
-    expect(profileStartLink("rasputin_bot", "abc")).toBe("https://t.me/rasputin_bot?start=p_abc");
+    expect(profileStartLink("rasputin_bot", "abc")).toBe("https://t.me/rasputin_bot?start=c_abc");
   });
 
   it("keeps escaped captions within Telegram's 1024-character limit", () => {
