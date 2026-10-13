@@ -83,7 +83,7 @@ export function introSplash(): void {
   let W = 0;
   let H = 0;
   let dpr = 1;
-  const LOGO_RATIO = 472 / 640; // trump-curves-lockup.webp
+  const LOGO_RATIO = 472 / 640; // trump-curves-lockup(-hq).webp
   let lw = 0;
   let lh = 0;
   let lx = 0;
@@ -91,9 +91,13 @@ export function introSplash(): void {
   const layout = () => {
     W = innerWidth;
     H = innerHeight;
-    dpr = Math.min(devicePixelRatio || 1, 2);
+    // Full device resolution (up to 3×): a 2× cap left modern phones blurry.
+    dpr = Math.min(devicePixelRatio || 1, 3);
     cv.width = Math.round(W * dpr);
     cv.height = Math.round(H * dpr);
+    // Resizing a canvas resets its state, so restore high-quality resampling.
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     lw = Math.min(W * 0.84, 460, (H * 0.62) / LOGO_RATIO);
     lh = lw * LOGO_RATIO;
     lx = (W - lw) / 2;
@@ -250,7 +254,8 @@ export function introSplash(): void {
   const img = new Image();
   img.decoding = "async";
   img.fetchPriority = "high";
-  img.src = "/brand/trump-curves-lockup.webp";
+  // 1200 px Real-ESRGAN upscale of the lockup: sharp at 3× pixel density.
+  img.src = "/brand/trump-curves-lockup-hq.webp";
   let logoReady = false;
   let t0 = 0; // when the assembly began
   let preSpin = 0; // drift accumulated while waiting for the logo
@@ -292,10 +297,17 @@ export function introSplash(): void {
 
     // Glow: the logo shrunk to 1/10 and scaled back up is a cheap, portable
     // blur (ctx.filter is missing on older iOS).
+    // A real blur where the engine has ctx.filter (smooth halo, no blocky
+    // ghosting); older iOS falls back to the tiny-canvas trick.
     glow = d.createElement("canvas");
-    glow.width = 64;
-    glow.height = Math.round(64 * LOGO_RATIO);
-    glow.getContext("2d")!.drawImage(img, 0, 0, glow.width, glow.height);
+    const gx = glow.getContext("2d")!;
+    const canBlur = "filter" in gx;
+    const gw = canBlur ? 240 : 64;
+    glow.width = gw;
+    glow.height = Math.round(gw * LOGO_RATIO);
+    gx.imageSmoothingQuality = "high";
+    if (canBlur) gx.filter = "blur(5px)";
+    gx.drawImage(img, 0, 0, glow.width, glow.height);
     shine = d.createElement("canvas");
   };
 
@@ -347,7 +359,7 @@ export function introSplash(): void {
   d.addEventListener("visibilitychange", () => d.hidden && finish(true));
   setTimeout(() => finish(), HARD_CAP);
   // The logo should be cached or tiny; if it isn't here soon, get out of the way.
-  setTimeout(() => !logoReady && finish(true), 1800);
+  setTimeout(() => !logoReady && finish(true), 2600);
 
   const ease = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
   const clamp = (p: number) => (p < 0 ? 0 : p > 1 ? 1 : p);
