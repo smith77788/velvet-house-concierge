@@ -93,3 +93,13 @@ jobs:
             kill "$(cat "$RUNNER_TEMP/vhc-server.pid")" 2>/dev/null || true
             rm -f "$RUNNER_TEMP/vhc-server.pid"
           fi
+      - name: Upload CI smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-smoke-artifacts
+          path: |
+            server.log
+            shots/
+          if-no-files-found: ignore
+          retention-days: 7
