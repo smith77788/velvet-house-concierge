@@ -211,6 +211,14 @@ export type CatalogueRevenue = {
   pendingManualOrders: number;
 };
 
+/** Published profiles with and without a price guide: does showing a price bring requests? */
+export type PriceSplitSide = { profiles: number; views: number; leads: number };
+export type PriceSplit = { priced: PriceSplitSide; unpriced: PriceSplitSide };
+const EMPTY_PRICE_SPLIT: PriceSplit = {
+  priced: { profiles: 0, views: 0, leads: 0 },
+  unpriced: { profiles: 0, views: 0, leads: 0 },
+};
+
 export type Analytics = {
   days: number;
   totals: {
@@ -229,6 +237,7 @@ export type Analytics = {
   funnel: FunnelMetrics;
   health: AnalyticsHealth;
   catalogue: CatalogueRevenue;
+  priceSplit: PriceSplit;
 };
 
 export const EMPTY_ANALYTICS = (days: number): Analytics => ({
@@ -248,6 +257,7 @@ export const EMPTY_ANALYTICS = (days: number): Analytics => ({
     activeAccess: 0,
     pendingManualOrders: 0,
   },
+  priceSplit: EMPTY_PRICE_SPLIT,
 });
 
 /** Everything the dashboard shows, for the last `days` days (Moscow calendar days). */
@@ -341,6 +351,34 @@ export async function getAnalytics(days: number): Promise<Analytics> {
     LEFT JOIN profiles p ON p.id::text = COALESCE(v.profile_id, l.profile_id)
     ORDER BY leads DESC, price_clicks DESC, views DESC
     LIMIT 10`;
+
+  // Split by the profile's current price guide (not the one at view time):
+  // good enough to see whether priced profiles convert better.
+  const split = await s<{ priced: boolean; profiles: number; views: number; leads: number }[]>`
+    WITH v AS (
+      SELECT profile_id, COUNT(DISTINCT visit)::int AS views
+      FROM events WHERE created_at >= ${since} AND kind = 'profile_view'
+        AND profile_id IS NOT NULL GROUP BY 1
+    ),
+    l AS (
+      SELECT profile_id::text AS profile_id, COUNT(*)::int AS leads
+      FROM leads WHERE created_at >= ${since} AND profile_id IS NOT NULL GROUP BY 1
+    )
+    SELECT COALESCE(p.price_from, 0) > 0 AS priced,
+      COUNT(*)::int AS profiles,
+      COALESCE(SUM(v.views), 0)::int AS views,
+      COALESCE(SUM(l.leads), 0)::int AS leads
+    FROM profiles p
+    LEFT JOIN v ON v.profile_id = p.id::text
+    LEFT JOIN l ON l.profile_id = p.id::text
+    WHERE p.status = 'published' AND NOT p.private
+    GROUP BY 1`;
+  const sideOf = (priced: boolean): PriceSplitSide => {
+    const r = split.find((x) => x.priced === priced);
+    return r
+      ? { profiles: r.profiles, views: r.views, leads: r.leads }
+      : { profiles: 0, views: 0, leads: 0 };
+  };
 
   const cities = await s<{ city: string; leads: number }[]>`
     SELECT city, COUNT(*)::int AS leads FROM leads
@@ -437,6 +475,7 @@ export async function getAnalytics(days: number): Promise<Analytics> {
     },
     health: getAnalyticsHealth(true),
     catalogue,
+    priceSplit: { priced: sideOf(true), unpriced: sideOf(false) },
   };
 }
 
