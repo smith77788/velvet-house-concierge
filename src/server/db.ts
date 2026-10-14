@@ -2,7 +2,6 @@ import crypto from "node:crypto";
 import postgres from "postgres";
 import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/profile-locations";
 import type { Availability } from "@/lib/cities";
-import { fingerprintDistance, photoFingerprintForFile } from "./photo-fingerprint";
 
 // Postgres data layer (Railway Postgres). Lazy singleton connection.
 // When DATABASE_URL is unset (e.g. local dev without a DB) the app falls back
@@ -67,7 +66,6 @@ export type DBPhoto = {
   profile_id: string;
   file_name: string;
   sort_order: number;
-  fingerprint: string | null;
 };
 
 export type LeadStatus = "new" | "in_progress" | "closed";
@@ -204,7 +202,6 @@ export function ensureSchema(): Promise<void> {
           profile_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
           file_name TEXT NOT NULL,
           sort_order INT NOT NULL DEFAULT 0,
-          fingerprint TEXT,
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
@@ -253,8 +250,6 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS outcome TEXT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_currency TEXT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_unit TEXT`;
-      await s`ALTER TABLE photos ADD COLUMN IF NOT EXISTS fingerprint TEXT`;
-      await s`CREATE INDEX IF NOT EXISTS idx_photos_fingerprint ON photos(fingerprint)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_fingerprint ON profiles(canonical_fingerprint)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_import_key ON profiles(import_idempotency_key)`;
       await s`
@@ -839,8 +834,7 @@ export async function addPhoto(
 ): Promise<void> {
   const s = sql();
   await ensureSchema();
-  const fingerprint = await photoFingerprintForFile(fileName);
-  await s`INSERT INTO photos ${s({ profile_id: profileId, file_name: fileName, sort_order: sortOrder, fingerprint })}`;
+  await s`INSERT INTO photos ${s({ profile_id: profileId, file_name: fileName, sort_order: sortOrder })}`;
 }
 
 /** Remove all photo rows of a profile; returns the stored file names. */
@@ -900,7 +894,6 @@ export async function reorderPhotos(profileId: string, orderedIds: string[]): Pr
 export async function appendPhoto(profileId: string, fileName: string): Promise<string> {
   const s = sql();
   await ensureSchema();
-  const fingerprint = await photoFingerprintForFile(fileName);
   return await s.begin(async (tx) => {
     // MAX()+1 is not safe across concurrent admin requests. PostgreSQL's
     // transaction advisory lock gives every writer for this profile the same
@@ -910,59 +903,12 @@ export async function appendPhoto(profileId: string, fileName: string): Promise<
     const [{ next }] = await tx<{ next: number }[]>`
       SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM photos WHERE profile_id = ${profileId}`;
     const [row] = await tx<{ id: string }[]>`
-      INSERT INTO photos ${tx({ profile_id: profileId, file_name: fileName, sort_order: next, fingerprint })}
+      INSERT INTO photos ${tx({ profile_id: profileId, file_name: fileName, sort_order: next })}
       RETURNING id`;
     return row.id;
   });
 }
 
-export type SimilarPhoto = {
-  photoId: string;
-  profileId: string;
-  fileName: string;
-  distance: number;
-};
-
-/** Compute fingerprints for older local uploads when an operator opens photos. */
-export async function backfillPhotoFingerprints(limit = 200): Promise<void> {
-  await ensureSchema();
-  const s = sql();
-  const rows = await s<{ id: string; file_name: string }[]>`
-    SELECT id, file_name FROM photos
-    WHERE fingerprint IS NULL AND file_name NOT LIKE 'http%'
-    ORDER BY created_at ASC LIMIT ${limit}`;
-  for (const row of rows) {
-    const fingerprint = await photoFingerprintForFile(row.file_name);
-    if (fingerprint) await s`UPDATE photos SET fingerprint = ${fingerprint} WHERE id = ${row.id}`;
-  }
-}
-
-/** Similar photos are a review warning; no profile is merged automatically. */
-export async function findSimilarPhotos(
-  fingerprint: string | null,
-  excludeProfileId?: string,
-  threshold = 10,
-): Promise<SimilarPhoto[]> {
-  if (!fingerprint) return [];
-  await ensureSchema();
-  const s = sql();
-  const rows = await s<{ id: string; profile_id: string; file_name: string; fingerprint: string }[]>`
-    SELECT id, profile_id, file_name, fingerprint FROM photos
-    WHERE fingerprint IS NOT NULL
-      ${excludeProfileId ? s`AND profile_id <> ${excludeProfileId}` : s``}
-    LIMIT 5000`;
-  return rows
-    .map((row) => ({ ...row, distance: fingerprintDistance(fingerprint, row.fingerprint) }))
-    .filter((row) => row.distance <= threshold)
-    .sort((a, b) => a.distance - b.distance)
-    .slice(0, 5)
-    .map(({ id, profile_id, file_name, distance }) => ({
-      photoId: id,
-      profileId: profile_id,
-      fileName: file_name,
-      distance,
-    }));
-}
 
 // ---------- Settings ----------
 
