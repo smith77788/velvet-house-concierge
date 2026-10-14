@@ -25,7 +25,10 @@ import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
 import { WELCOME_SETTING } from "@/server/welcome";
 import { PASSES_SETTING } from "@/server/gifts";
 import { launchChecklist, launchText } from "@/server/launch";
-import { CLUB_PRICE_KEYS } from "@/server/club";
+import { CLUB_PRICE_KEYS, STARS_INVOICE_MAX, STARS_PRICE_MAX, splitStars } from "@/server/club";
+import { fmtParts } from "@/lib/club-price-sync";
+import { registerVideoCheck } from "./video-check";
+import { alignPricesToStars } from "@/server/club-prices";
 import { registerListings } from "./listings";
 import { registerModelChat } from "./model-chat";
 import { eraseClientChats } from "@/server/model-chat";
@@ -504,6 +507,9 @@ export function startBot(): void {
   registerGuestMenu(bot, { isAdmin, webAppUrl: WEBAPP_URL, askForget });
   // Public profiles as photo cards right in the chat (/browse, the menu).
   registerBrowse(bot, { webAppUrl: WEBAPP_URL });
+  // Video verification of a profile by its model: /videocheck, ?start=vc_<id>
+  // and the recorded video (only while a code is waiting).
+  registerVideoCheck(bot);
 
   // Paid self-placement by models and agencies. First, so its deep links
   // (?start=join / c_ / r_) and form answers win over the generic handlers;
@@ -765,9 +771,33 @@ export function startBot(): void {
     ];
     if (!allowed.includes(key))
       return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
+    const stars = Number(value);
+    if (
+      (CLUB_PRICE_KEYS as readonly string[]).includes(key) &&
+      !(Number.isInteger(stars) && stars > 0 && stars <= STARS_PRICE_MAX)
+    )
+      return ctx.reply("Цена в звёздах — целое число от 1 до 10 000 000.");
     await setSetting(key, value);
+    // A Stars price brings the same plan's USDT and rouble prices along.
+    const aligned = (CLUB_PRICE_KEYS as readonly string[]).includes(key)
+      ? await alignPricesToStars(key, stars).catch((e) => {
+          console.error("[bot] price alignment failed:", e);
+          return null;
+        })
+      : null;
     // Plain text (no parse_mode): escaping here would show "&amp;" literally.
-    await ctx.reply(`✅ ${key} = ${value}`);
+    // Above one invoice's limit guests pay this plan in several Stars payments.
+    const parts = aligned ? splitStars(stars).length : 1;
+    await ctx.reply(
+      (aligned
+        ? `✅ ${key} = ${value} ⭐\nUSDT/USDC: ${aligned.usd} $` +
+          (aligned.rub ? ` · рубли: ${aligned.rub}` : " · рубли не изменены (нет курса)")
+        : `✅ ${key} = ${value}`) +
+        (parts > 1
+          ? `\nЗвёздами гость заплатит в ${fmtParts(parts)}: Telegram принимает до ` +
+            `${STARS_INVOICE_MAX} ⭐ за один счёт.`
+          : ""),
+    );
   });
 
   // Managers: /staff (owner), invitation links handled in /start above.

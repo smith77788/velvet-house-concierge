@@ -9,6 +9,15 @@ import type { TrustRole, TrustStatus } from "./trust-policy";
 // catalog.server.ts); when no DB is configured the placeholders below are used
 // so the app still renders in local dev.
 
+export type ProfileChecks = {
+  /** Latest approved video check (ISO), or null. */
+  videoAt: string | null;
+  /** A manager confirmed the age (18+) by a document. */
+  age: boolean;
+  /** Every photo passed the uniqueness check (no copy in another profile). */
+  photosUnique: boolean;
+};
+
 export type ProfileRow = {
   id: string;
   name: string;
@@ -44,6 +53,8 @@ export type ProfileRow = {
   trustRole: TrustRole | null;
   trustReviewedAt?: string | null;
   trustValidUntil?: string | null;
+  /** Checks a guest can see: video check date, age confirmed, unique photos. */
+  checks?: ProfileChecks;
   /** A client can write to the model in the anonymous bot chat. */
   chat?: boolean;
   /** The profile has private contacts shown under this rule (never the data itself). */

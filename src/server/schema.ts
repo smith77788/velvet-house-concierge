@@ -8,6 +8,12 @@ import { ensureLoyaltySchema } from "./loyalty";
 import { ensureReminderSchema } from "./reminders";
 import { ensureReviewSchema } from "./reviews";
 import { ensureEnhanceSchema } from "./photo-enhance";
+import { ensurePhotoHashSchema } from "./photo-hash";
+import { ensureComplianceSchema } from "./compliance";
+import { ensureVideoCheckSchema } from "./video-check";
+import { ensureStudioSchema } from "./studio";
+import { ensurePrivacySchema } from "./privacy";
+import { ensureTrustSchema } from "./trust";
 import { reportError } from "./alerts";
 
 // Every module creates its own tables lazily, on first use. At boot they are
@@ -28,6 +34,12 @@ const STEPS: [string, () => Promise<void>][] = [
   ["reviews", ensureReviewSchema],
   ["loyalty", ensureLoyaltySchema],
   ["photo-enhance", ensureEnhanceSchema],
+  ["trust", ensureTrustSchema],
+  ["photo-hash", ensurePhotoHashSchema],
+  ["compliance", ensureComplianceSchema],
+  ["video-check", ensureVideoCheckSchema],
+  ["studio", ensureStudioSchema],
+  ["privacy", ensurePrivacySchema],
 ];
 
 /** Create every table and column the app uses. Steps run one at a time. */

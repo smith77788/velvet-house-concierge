@@ -1,4 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
+import { usdRubRate } from "@/server/fx";
+import { DEFAULT_STAR_USD, parsePrice } from "./club-price-sync";
 import { z } from "zod";
 import { PRICE_CURRENCIES, PRICE_MAX, PRICE_UNITS } from "./price-guide";
 import {
@@ -48,7 +50,7 @@ import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 import { PERKS_KEYS } from "@/lib/loyalty-levels";
 import { MANUAL_PAYMENT_METHODS } from "@/lib/payment-methods";
-import { signedUploadUrl } from "@/server/club";
+import { STARS_INVOICE_MAX, STARS_PRICE_MAX, signedUploadUrl } from "@/server/club";
 import { actorName } from "@/server/crm";
 import { CITIES } from "@/lib/cities";
 
@@ -322,12 +324,52 @@ export const adminPreviewSettings = createServerFn({ method: "POST" })
     return previewAdminSettings(await getSettings(), data.values);
   });
 
+const STAR_PRICE_KEYS = [
+  "club_price_month",
+  "club_price_year",
+  "club_price_city_month",
+  "club_price_city_year",
+] as const;
+
+export type AdminClubRates = {
+  /** Dollars per Star used for the price conversion. */
+  starUsd: number;
+  /** Roubles per dollar used for the conversion; null when unknown. */
+  usdRub: number | null;
+  /** The Central Bank rate and its date, for reference; null when unreachable. */
+  cbr: { value: number; date: string } | null;
+  /** Telegram's limit for one Stars invoice: a dearer plan is paid in several. */
+  starsMax: number;
+};
+
+/** Rates for keeping the closed-catalogue prices in Stars, USDT and roubles in step. */
+export const adminClubRates = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.parse(d))
+  .handler(async ({ data }): Promise<AdminClubRates> => {
+    requirePerm(data.initData, "settings");
+    const settings = await getSettings();
+    const cbr = await usdRubRate();
+    return {
+      starUsd: parsePrice(settings.club_star_usd) ?? DEFAULT_STAR_USD,
+      usdRub: parsePrice(settings.club_usd_rub) ?? cbr?.value ?? null,
+      cbr,
+      starsMax: STARS_INVOICE_MAX,
+    };
+  });
+
 export const adminSetSettings = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminSettingsInputSchema.parse(d))
   .handler(async ({ data }) => {
     const user = requirePerm(data.initData, "settings", "texts");
     const settings = hasPerm(user.id, "settings");
     const texts = hasPerm(user.id, "texts");
+    // A Stars price the bot can't use would silently fall back to the default
+    // and stop matching USDT and roubles: refuse it instead.
+    for (const k of STAR_PRICE_KEYS) {
+      const v = data.values[k]?.trim();
+      if (v && !(/^\d{1,8}$/.test(v) && Number(v) > 0 && Number(v) <= STARS_PRICE_MAX))
+        throw new Error("Цена в звёздах — целое число от 1 до 10 000 000");
+    }
     for (const [k, v] of Object.entries(data.values)) {
       if (
         ((SETTING_KEYS as readonly string[]).includes(k) && settings) ||
@@ -615,6 +657,15 @@ export const SETTING_KEYS = [
   "club_price_crypto_all_year",
   "club_price_crypto_city_month",
   "club_price_crypto_city_year",
+  // Stars prices (also /set in the bot) and the rates that keep Stars, USDT
+  // and roubles in step in the admin: dollars per Star, roubles per dollar
+  // (empty = the Central Bank rate).
+  "club_price_month",
+  "club_price_year",
+  "club_price_city_month",
+  "club_price_city_year",
+  "club_star_usd",
+  "club_usd_rub",
   // USDT/USDC are billed in dollars 1:1; BTC/ETH by the live rate from the same price.
   "club_price_usd_all_month",
   "club_price_usd_all_year",

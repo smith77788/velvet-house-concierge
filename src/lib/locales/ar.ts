@@ -329,12 +329,14 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.plan.year": "12 شهرًا",
   "premium.plan.yearNote": "أوفر من الدفع الشهري",
   "premium.plan.best": "الأفضل قيمة",
-  "premium.plan.save": "≈ {perMonth} ⭐ شهريًا · توفير {pct}%",
+  "premium.plan.save": "≈ {perMonth} شهريًا · توفير {pct}%",
   "premium.trust.private":
     "بسرية تامة: لا ترى العارضات ولا الضيوف الآخرون من يتصفح الكتالوج الخاص.",
-  "premium.trust.stars": "الدفع عبر Telegram Stars: بيانات بطاقتك لا تصل إلى الموقع.",
-  "premium.trust.instant": "يُفتح الوصول فور الدفع دون انتظار المدير.",
-  "premium.trust.refund": "يمكن استرداد النجوم إذا لم يُستخدم الوصول بعد: /paysupport.",
+  "premium.trust.stars":
+    "العملات المشفرة أو الروبل أو نجوم Telegram: بيانات بطاقتك لا تصل إلى الموقع.",
+  "premium.trust.instant":
+    "بالعملات المشفرة عبر الإنترنت أو بالنجوم يُفتح الوصول فورًا، وبالتحويل بالروبل بعد تحقق المدير.",
+  "premium.trust.refund": "أسئلة الدفع والاسترداد: /paysupport.",
   "premium.buy": "ادفع مقابل الوصول",
   "premium.extend": "تمديد الوصول",
   "premium.ask": "احصل على الوصول عبر المدير",
@@ -347,6 +349,13 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.failed": "لم تتم عملية الدفع. يرجى المحاولة مرة أخرى.",
   "premium.error": "تعذّر إنشاء الفاتورة. يرجى المحاولة لاحقًا.",
   "premium.unavailable": "الدفع غير متاح مؤقتًا. يمكنك الحصول على الوصول عبر المدير.",
+  "premium.parts":
+    "بالنجوم على {parts} دفعات بنحو {each} ⭐، إذ يقبل Telegram حتى {max} ⭐ في المرة الواحدة. يُفتح الوصول بعد الدفعة الأخيرة.",
+  "premium.partsContinue": "متابعة الدفع: الدفعة {k} من {n}",
+  "premium.payStars": "ادفع بالنجوم",
+  "premium.starsFallback": "أو بنجوم Telegram داخل التطبيق مباشرة:",
+  "premium.partPaid":
+    "تم استلام الدفعة. اضغط الزر مرة أخرى لدفع التالية: يُفتح الوصول بعد الأخيرة.",
   "premium.onlyTelegram": "يتم الدفع داخل تيليجرام: يفتح الزر البوت الخاص بنا لتدفع بخطوة واحدة.",
   "premium.cta": "عارضات بارزات وشخصيات إعلامية ومدوّنات. الوصول بعد الدفع.",
   "premium.badge": "الكتالوج الخاص",

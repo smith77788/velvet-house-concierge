@@ -92,8 +92,11 @@ import { PlacementPanel } from "@/components/admin/PlacementPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
+import { TrustToolsPanel } from "@/components/admin/TrustToolsPanel";
 import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 import { ChatsPanel } from "@/components/admin/ChatsPanel";
+import { ClubPricesEditor } from "@/components/admin/ClubPricesEditor";
+import { CLUB_PRICE_EDITOR_KEYS } from "@/lib/club-price-sync";
 import { CityForm, GeographyPanel, useAdminGeography } from "@/components/admin/GeographyPanel";
 import { Badge, CARD, Empty, Field, INPUT } from "@/components/admin/ui";
 import { isUrgent, leadContactLinks, waitingFor } from "@/lib/lead-contact";
@@ -308,7 +311,10 @@ function AdminPage() {
         ) : current === "chats" ? (
           <ChatsPanel initData={initData} />
         ) : current === "trust" ? (
-          <TrustReviewPanel initData={initData} />
+          <div className="space-y-4">
+            <TrustToolsPanel initData={initData} />
+            <TrustReviewPanel initData={initData} />
+          </div>
         ) : current === "stats" ? (
           <AnalyticsPanel initData={initData} />
         ) : current === "reviews" ? (
@@ -2062,6 +2068,7 @@ function SettingsAdmin() {
     club_payment_usdc_details: data?.club_payment_usdc_details ?? "",
     club_payment_btc_details: data?.club_payment_btc_details ?? "",
     club_payment_eth_details: data?.club_payment_eth_details ?? "",
+    ...Object.fromEntries(CLUB_PRICE_EDITOR_KEYS.map((k) => [k, data?.[k] ?? ""])),
     ...Object.fromEntries(PERKS.map((l) => [l.key, data?.[l.key] ?? ""])),
   };
 
@@ -2116,13 +2123,20 @@ function SettingsAdmin() {
         </div>
       ))}
 
+      <ClubPricesEditor
+        initData={initData}
+        values={values}
+        onChange={updateForm}
+        inputClass={inp}
+      />
+
       <div className="pt-4 border-t border-gold/10 space-y-3">
         <div>
           <p className="text-[0.75rem] font-medium text-gold">Ручная оплата</p>
           <p className="mt-1 text-[11px] leading-relaxed text-ivory/50">
-            Заполните цены и реквизиты. Цена в USD действует для USDT и USDC один к одному, для
-            Bitcoin и Ethereum сумма считается по текущему курсу. Способ появится у клиента, когда у
-            него есть и цена, и кошелёк. Доступ откроется после подтверждения менеджером в боте.
+            Цены в рублях и USD задаются выше, в «Ценах закрытого каталога». Здесь реквизиты: способ
+            появится у клиента, когда для него есть и цена, и кошелёк. Доступ откроется после
+            подтверждения менеджером в боте.
           </p>
           <p className="mt-1 text-[11px] leading-relaxed text-ivory/50">
             Автоматическая криптооплата (без менеджера): заведите кабинет NOWPayments и добавьте в
@@ -2133,14 +2147,6 @@ function SettingsAdmin() {
         <div className="grid sm:grid-cols-2 gap-3">
           {(
             [
-              ["club_price_rub_all_month", "RUB · все города · 30 дней"],
-              ["club_price_rub_all_year", "RUB · все города · 12 месяцев"],
-              ["club_price_rub_city_month", "RUB · один город · 30 дней"],
-              ["club_price_rub_city_year", "RUB · один город · 12 месяцев"],
-              ["club_price_usd_all_month", "USD (USDT/USDC/BTC/ETH) · все города · 30 дней"],
-              ["club_price_usd_all_year", "USD (USDT/USDC/BTC/ETH) · все города · 12 месяцев"],
-              ["club_price_usd_city_month", "USD (USDT/USDC/BTC/ETH) · один город · 30 дней"],
-              ["club_price_usd_city_year", "USD (USDT/USDC/BTC/ETH) · один город · 12 месяцев"],
               ["club_price_crypto_all_month", "Crypto · все города · 30 дней"],
               ["club_price_crypto_all_year", "Crypto · все города · 12 месяцев"],
               ["club_price_crypto_city_month", "Crypto · один город · 30 дней"],

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Lock } from "lucide-react";
+import { Lock, Video } from "lucide-react";
 import { AVAILABILITY_TONE, cityName as cityLabel, languageLabel } from "@/lib/cities";
 import type { ProfileRow } from "@/lib/profiles";
 import type { Availability } from "@/lib/cities";
@@ -11,6 +11,7 @@ import { FavoriteButton } from "./ProfileActions";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { profileCitySlugs } from "@/lib/profile-locations";
 import { priceGuideShort } from "@/lib/price-guide";
+import { checksCopy, videoFresh } from "@/lib/profile-checks";
 
 /* -------------------------------------------------------------------------- */
 /* Placeholder imagery                                                         */
@@ -250,6 +251,12 @@ export function ProfileCard({
             )}
             {profile.travelAvailable && (
               <span className="text-ink-muted">{t("common.travels")}</span>
+            )}
+            {videoFresh(profile.checks?.videoAt) && (
+              <span className="inline-flex items-center gap-1 text-brand">
+                <Video className="w-3 h-3" strokeWidth={1.8} aria-hidden="true" />
+                {checksCopy(locale).card}
+              </span>
             )}
           </p>
           {recommendationReason && (

@@ -45,7 +45,11 @@ describe("photo uploads", () => {
 
   it("makes the resized copies of a new photo right away, one resize per copy", async () => {
     const name = (await uploads.savePhoto(await photo(1000, 1250)))!;
-    await vi.waitFor(async () => expect(await uploads.hasAllVariants(name)).toBe(true));
+    // Generous: under a full parallel test run the four resizes can take a while.
+    await vi.waitFor(async () => expect(await uploads.hasAllVariants(name)).toBe(true), {
+      timeout: 15_000,
+      interval: 100,
+    });
     // Two guests asking at once share one resize.
     const fresh = (await uploads.savePhoto(await photo(900, 1100)))!;
     const [a, b] = await Promise.all([

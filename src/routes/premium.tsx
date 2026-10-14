@@ -36,6 +36,7 @@ import {
 } from "@/lib/payment-methods";
 import { fetchBotUsername } from "@/lib/catalog.server";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
+import { fmtParts, parsePrice, splitStarsBy } from "@/lib/club-price-sync";
 
 export const Route = createFileRoute("/premium")({
   head: ({ match }) =>
@@ -119,6 +120,19 @@ function PremiumPage() {
 
   const priceOf = (plan: "month" | "year") =>
     data ? data.prices[scope === ALL ? "all" : "city"][plan] : null;
+  const num = (n: number) => n.toLocaleString(LOCALE_REGISTRY[locale].dateLocale);
+  // Above Telegram's limit for one Stars payment a plan is paid in several.
+  const partsNote = (stars: number | null) => {
+    const max = data?.starsMax;
+    if (!stars || !max || stars <= max) return null;
+    const amounts = splitStarsBy(stars, max);
+    return t("premium.parts")
+      .replace("{parts}", locale === "ru" ? fmtParts(amounts.length) : String(amounts.length))
+      .replace("{each}", num(amounts[0]))
+      .replace("{max}", num(max));
+  };
+  const openSet = (plan: string) =>
+    data?.partSets?.find((s) => s.plan === plan && s.scope === scope) ?? null;
 
   // Outside Telegram the buttons open the bot on the same offer instead of a dead end.
   const { data: botName } = useQuery({
@@ -142,15 +156,24 @@ function PremiumPage() {
     return true;
   };
 
-  // "≈ 1 000 ⭐ a month · save 33%" under the yearly plan, from the live prices.
+  // "≈ 25 000 ₽ a month · save 33%" under the yearly plan, in the currency the
+  // card leads with: roubles, then dollars, then Stars.
   const yearSaving = (() => {
-    const m = priceOf("month");
-    const y = priceOf("year");
+    const tierKey = scope === ALL ? "all" : "city";
+    const rub = (plan: "month" | "year") => parsePrice(data?.manual?.rub?.[tierKey]?.[plan]);
+    const usd = (plan: "month" | "year") => data?.crypto?.[tierKey]?.[plan] ?? null;
+    const [m, y, unit] =
+      rub("month") && rub("year")
+        ? [rub("month")!, rub("year")!, "₽"]
+        : usd("month") && usd("year")
+          ? [usd("month")!, usd("year")!, "$"]
+          : [priceOf("month"), priceOf("year"), "⭐"];
     if (!m || !y) return null;
     const pct = Math.round((1 - y / (12 * m)) * 100);
     if (pct < 5) return null;
+    const perMonth = unit === "₽" ? Math.round(y / 12 / 10) * 10 : Math.round(y / 12);
     return t("premium.plan.save")
-      .replace("{perMonth}", Math.round(y / 12).toLocaleString(LOCALE_REGISTRY[locale].dateLocale))
+      .replace("{perMonth}", `${num(perMonth)} ${unit}`)
       .replace("{pct}", String(pct));
   })();
 
@@ -210,10 +233,12 @@ function PremiumPage() {
         });
         return;
       }
+      const more = !!res.part && !!res.parts && res.part < res.parts;
       w.openInvoice(res.link, (status) => {
         if (status === "paid") {
           haptic.success();
-          setNotice({ tone: "ok", key: "premium.paid" });
+          // One of several payments: the button now continues with the next.
+          setNotice({ tone: "ok", key: more ? "premium.partPaid" : "premium.paid" });
           // The bot records the payment a moment after Telegram confirms it
           // (successful_payment reaches it asynchronously): look again a few times.
           for (const ms of [1500, 4000, 9000, 20000]) window.setTimeout(refresh, ms);
@@ -491,77 +516,127 @@ function PremiumPage() {
                       </p>
                     )}
                   </div>
-                  <p className="numeral text-[2.25rem] leading-none tabular-nums inline-flex items-center gap-2.5">
-                    {stars?.toLocaleString(LOCALE_REGISTRY[locale].dateLocale)}
-                    <Star
-                      className="w-[0.6em] h-[0.6em] text-brand fill-current"
-                      strokeWidth={0}
-                      aria-hidden="true"
-                    />
-                    <span className="sr-only">Telegram Stars</span>
-                  </p>
-                  <button
-                    type="button"
-                    className="btn-primary mt-auto"
-                    disabled={!canBuy || busy !== null}
-                    onClick={() => void buy(p.id)}
-                  >
-                    {busy === p.id
-                      ? t("common.loading")
-                      : t(currentGrant ? "premium.extend" : "premium.buy")}
-                  </button>
                   {(() => {
-                    const usd = data?.crypto?.[scope === ALL ? "all" : "city"]?.[p.id];
-                    if (!usd) return null;
+                    // Crypto and roubles first; Telegram Stars is the fallback.
+                    const tierKey = scope === ALL ? "all" : "city";
+                    const usd = data?.crypto?.[tierKey]?.[p.id];
+                    const manual = MANUAL_PAYMENT_METHODS.flatMap((method) => {
+                      const amount = data?.manual?.[method]?.[tierKey]?.[p.id];
+                      return amount ? [{ method, amount }] : [];
+                    });
+                    const rub = manual.find((m) => m.method === "rub")?.amount;
+                    const fallback = !!usd || manual.length > 0;
+                    const set = openSet(p.id);
+                    const starsLabel = set
+                      ? t("premium.partsContinue")
+                          .replace("{k}", String(Math.min(set.paid + 1, set.parts)))
+                          .replace("{n}", String(set.parts))
+                      : fallback
+                        ? `${t("premium.payStars")} · ${stars ? num(stars) : ""} ⭐`
+                        : t(currentGrant ? "premium.extend" : "premium.buy");
+                    const others = [
+                      rub && usd ? `${usd.toLocaleString("en-US")} $` : null,
+                      stars ? `${num(stars)} ⭐` : null,
+                    ].filter(Boolean);
                     return (
-                      <div>
-                        <button
-                          type="button"
-                          className="btn-secondary w-full"
-                          disabled={busy !== null}
-                          onClick={() => void payCrypto(p.id)}
-                        >
-                          {busy === `crypto:${p.id}`
-                            ? t("common.loading")
-                            : `${t("premium.crypto.pay")} · ${usd.toLocaleString("en-US")} $`}
-                        </button>
-                        <p className="mt-2 text-[12px] text-ink-muted">
-                          {t("premium.crypto.note")}
-                        </p>
-                      </div>
+                      <>
+                        <div>
+                          <p className="numeral text-[2.25rem] leading-none tabular-nums inline-flex items-center gap-2.5">
+                            {rub ?? (usd ? `${usd.toLocaleString("en-US")} $` : null)}
+                            {!rub && !usd && (
+                              <>
+                                {stars ? num(stars) : null}
+                                <Star
+                                  className="w-[0.6em] h-[0.6em] text-brand fill-current"
+                                  strokeWidth={0}
+                                  aria-hidden="true"
+                                />
+                                <span className="sr-only">Telegram Stars</span>
+                              </>
+                            )}
+                          </p>
+                          {fallback && others.length > 0 && (
+                            <p className="mt-2 text-[13px] text-ink-muted tabular-nums">
+                              {others.join(" · ")}
+                            </p>
+                          )}
+                        </div>
+                        <div className="mt-auto flex flex-col gap-3">
+                          {usd && (
+                            <div>
+                              <button
+                                type="button"
+                                className="btn-primary w-full"
+                                disabled={busy !== null}
+                                onClick={() => void payCrypto(p.id)}
+                              >
+                                {busy === `crypto:${p.id}`
+                                  ? t("common.loading")
+                                  : `${t("premium.crypto.pay")} · ${usd.toLocaleString("en-US")} $`}
+                              </button>
+                              <p className="mt-2 text-[12px] text-ink-muted">
+                                {t("premium.crypto.note")}
+                              </p>
+                            </div>
+                          )}
+                          {manual.length > 0 && (
+                            <div className={usd ? "border-t border-line pt-3" : ""}>
+                              <p className="text-[12px] text-ink-muted">
+                                {t("premium.manual.title")}
+                              </p>
+                              <p className="text-[12px] text-ink-muted mb-2">
+                                {t("premium.manual.note")}
+                              </p>
+                              <div className="flex flex-col gap-2">
+                                {manual.map(({ method, amount }) => {
+                                  const key = `${method}:${p.id}`;
+                                  // Roubles lead when there's no online crypto payment.
+                                  const lead = !usd && method === manual[0].method;
+                                  return (
+                                    <button
+                                      key={method}
+                                      type="button"
+                                      className={
+                                        lead
+                                          ? "btn-primary w-full"
+                                          : "btn-secondary w-full text-[13px]"
+                                      }
+                                      disabled={manualBusy !== null}
+                                      onClick={() => void requestManual(p.id, method)}
+                                    >
+                                      {manualBusy === key
+                                        ? t("common.loading")
+                                        : `${method === "rub" ? t("premium.manual.rub") : method === "crypto" ? t("premium.manual.crypto") : MANUAL_METHOD_LABEL[method]} · ${amount}`}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                          <div className={fallback ? "border-t border-line pt-3" : ""}>
+                            {fallback && (
+                              <p className="text-[12px] text-ink-muted mb-2">
+                                {t("premium.starsFallback")}
+                              </p>
+                            )}
+                            <button
+                              type="button"
+                              className={fallback ? "btn-secondary w-full" : "btn-primary w-full"}
+                              disabled={!canBuy || busy !== null}
+                              onClick={() => void buy(p.id)}
+                            >
+                              {busy === p.id ? t("common.loading") : starsLabel}
+                            </button>
+                            {partsNote(stars) && (
+                              <p className="mt-2 text-[12px] leading-snug text-ink-muted">
+                                {partsNote(stars)}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </>
                     );
                   })()}
-                  {/* Only when the owner has set a price and details for some method:
-                      otherwise the heading would stand alone with nothing under it. */}
-                  {MANUAL_PAYMENT_METHODS.some(
-                    (method) => data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id],
-                  ) && (
-                    <div className="mt-1 border-t border-line pt-4">
-                      <p className="text-[12px] text-ink-muted">{t("premium.manual.title")}</p>
-                      <p className="text-[12px] text-ink-muted mb-2">{t("premium.manual.note")}</p>
-                      <div className="flex flex-wrap gap-2">
-                        {MANUAL_PAYMENT_METHODS.map((method) => {
-                          const amount =
-                            data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id];
-                          if (!amount) return null;
-                          const key = `${method}:${p.id}`;
-                          return (
-                            <button
-                              key={method}
-                              type="button"
-                              className="btn-secondary text-[12px] px-3 py-2"
-                              disabled={manualBusy !== null}
-                              onClick={() => void requestManual(p.id, method)}
-                            >
-                              {manualBusy === key
-                                ? t("common.loading")
-                                : `${method === "rub" ? t("premium.manual.rub") : method === "crypto" ? t("premium.manual.crypto") : MANUAL_METHOD_LABEL[method]} · ${amount}`}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
                 </li>
               );
             })}

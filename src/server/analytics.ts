@@ -141,6 +141,8 @@ export function ensureAnalyticsSchema(): Promise<void> {
       )
     `;
     await s`CREATE INDEX IF NOT EXISTS idx_lead_status_log_lead ON lead_status_log(lead_id)`;
+    // Who changed the status (the manager's name): reply time per manager.
+    await s`ALTER TABLE lead_status_log ADD COLUMN IF NOT EXISTS actor TEXT`;
   })().catch((e) => {
     _ready = null;
     throw e;
@@ -165,11 +167,17 @@ export async function recordEvent(e: TrackedEvent): Promise<void> {
   }
 }
 
-export async function recordLeadStatus(leadId: string, status: string): Promise<void> {
+export async function recordLeadStatus(
+  leadId: string,
+  status: string,
+  actor?: string | null,
+): Promise<void> {
   if (!dbAvailable()) return;
   try {
     await ensureAnalyticsSchema();
-    await sql()`INSERT INTO lead_status_log (lead_id, status) VALUES (${leadId}, ${status})`;
+    await sql()`
+      INSERT INTO lead_status_log (lead_id, status, actor)
+      VALUES (${leadId}, ${status}, ${actor?.slice(0, 120) || null})`;
   } catch (e) {
     console.error("[analytics] status log failed:", e);
   }

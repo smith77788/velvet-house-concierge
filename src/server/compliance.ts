@@ -1,0 +1,152 @@
+import { dbAvailable, ensureSchema, sql } from "./db";
+
+// Age and consent records. Every published person must be an adult who agreed
+// to be published: a manager checks a document and the consent, and the app
+// keeps who checked, when and what kind of document — never the document
+// itself. Guests see only "18+ confirmed".
+
+export const AGE_DOCS = ["passport", "foreign_passport", "id_card", "driver_license"] as const;
+export type AgeDoc = (typeof AGE_DOCS)[number];
+
+export const AGE_DOC_LABEL: Record<AgeDoc, string> = {
+  passport: "Паспорт",
+  foreign_passport: "Загранпаспорт",
+  id_card: "ID-карта",
+  driver_license: "Водительские права",
+};
+
+export type ComplianceRecord = {
+  ageCheckedAt: string | null;
+  ageCheckedBy: string | null;
+  ageDoc: AgeDoc | null;
+  consentAt: string | null;
+  consentBy: string | null;
+};
+
+export const EMPTY_COMPLIANCE: ComplianceRecord = {
+  ageCheckedAt: null,
+  ageCheckedBy: null,
+  ageDoc: null,
+  consentAt: null,
+  consentBy: null,
+};
+
+let _schema: Promise<void> | null = null;
+
+export function ensureComplianceSchema(): Promise<void> {
+  if (!_schema) {
+    const s = sql();
+    _schema = (async () => {
+      await ensureSchema();
+      await s`
+        CREATE TABLE IF NOT EXISTS profile_compliance (
+          profile_id UUID PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+          age_checked_at TIMESTAMPTZ,
+          age_checked_by TEXT,
+          age_doc TEXT,
+          consent_at TIMESTAMPTZ,
+          consent_by TEXT,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+    })().catch((e) => {
+      _schema = null;
+      throw e;
+    });
+  }
+  return _schema;
+}
+
+type Row = {
+  profile_id: string;
+  age_checked_at: Date | null;
+  age_checked_by: string | null;
+  age_doc: string | null;
+  consent_at: Date | null;
+  consent_by: string | null;
+};
+
+const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
+
+function mapRow(r: Row): ComplianceRecord {
+  return {
+    ageCheckedAt: iso(r.age_checked_at),
+    ageCheckedBy: r.age_checked_by,
+    ageDoc: (AGE_DOCS as readonly string[]).includes(r.age_doc ?? "")
+      ? (r.age_doc as AgeDoc)
+      : null,
+    consentAt: iso(r.consent_at),
+    consentBy: r.consent_by,
+  };
+}
+
+export async function complianceFor(profileIds: string[]): Promise<Map<string, ComplianceRecord>> {
+  const out = new Map<string, ComplianceRecord>();
+  if (!profileIds.length || !dbAvailable()) return out;
+  await ensureComplianceSchema();
+  const rows = await sql()<Row[]>`
+    SELECT * FROM profile_compliance WHERE profile_id IN ${sql()(profileIds)}`;
+  for (const r of rows) out.set(r.profile_id, mapRow(r));
+  return out;
+}
+
+/** Record (doc set) or clear (doc null) that a manager checked the age by a document. */
+export async function setAgeCheck(profileId: string, doc: AgeDoc | null, by: string): Promise<void> {
+  await ensureComplianceSchema();
+  await sql()`
+    INSERT INTO profile_compliance ${sql()({
+      profile_id: profileId,
+      age_checked_at: doc ? new Date() : null,
+      age_checked_by: doc ? by : null,
+      age_doc: doc,
+    })}
+    ON CONFLICT (profile_id) DO UPDATE SET
+      age_checked_at = EXCLUDED.age_checked_at, age_checked_by = EXCLUDED.age_checked_by,
+      age_doc = EXCLUDED.age_doc, updated_at = now()`;
+}
+
+/** Record or clear the person's consent to be published. */
+export async function setConsent(profileId: string, on: boolean, by: string): Promise<void> {
+  await ensureComplianceSchema();
+  await sql()`
+    INSERT INTO profile_compliance ${sql()({
+      profile_id: profileId,
+      consent_at: on ? new Date() : null,
+      consent_by: on ? by : null,
+    })}
+    ON CONFLICT (profile_id) DO UPDATE SET
+      consent_at = EXCLUDED.consent_at, consent_by = EXCLUDED.consent_by, updated_at = now()`;
+}
+
+export type ComplianceOverviewRow = ComplianceRecord & {
+  profileId: string;
+  name: string;
+  city: string;
+  status: string;
+  lastVideoAt: string | null;
+};
+
+/** Every profile with its records, unchecked published ones first. */
+export async function complianceOverview(): Promise<ComplianceOverviewRow[]> {
+  if (!dbAvailable()) return [];
+  await ensureComplianceSchema();
+  const { ensureVideoCheckSchema } = await import("./video-check");
+  await ensureVideoCheckSchema();
+  const rows = await sql()<
+    (Row & { id: string; name: string; city_slug: string; status: string; last_video: Date | null })[]
+  >`
+    SELECT p.id, p.name, p.city_slug, p.status, c.*,
+      (SELECT max(v.reviewed_at) FROM profile_video_checks v
+        WHERE v.profile_id = p.id AND v.status = 'approved') AS last_video
+    FROM profiles p LEFT JOIN profile_compliance c ON c.profile_id = p.id
+    ORDER BY (p.status = 'published') DESC,
+      (c.age_checked_at IS NOT NULL AND c.consent_at IS NOT NULL) ASC, p.name`;
+  return rows.map((r) => ({
+    ...(r.profile_id ? mapRow(r) : EMPTY_COMPLIANCE),
+    profileId: r.id,
+    name: r.name,
+    city: r.city_slug,
+    status: r.status,
+    lastVideoAt: iso(r.last_video),
+  }));
+}

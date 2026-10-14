@@ -1,0 +1,320 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import {
+  adminCompliance,
+  adminPhotoMatchOk,
+  adminPhotoMatches,
+  adminPhotoSubmissions,
+  adminReviewPhotoSubmission,
+  adminSetAgeCheck,
+  adminSetConsent,
+  adminVideoChecks,
+} from "@/lib/trust-tools.server";
+import { Badge, Empty, INPUT, Section } from "./ui";
+
+// Trust tools for managers: the same photo in two profiles, photos models sent
+// from their cabinet, video checks waiting for a decision, and who confirmed
+// each person's age and consent.
+
+const DOCS = [
+  ["passport", "Паспорт"],
+  ["foreign_passport", "Загранпаспорт"],
+  ["id_card", "ID-карта"],
+  ["driver_license", "Водительские права"],
+] as const;
+
+const dateFmt = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }) : "";
+
+const thumb = (url: string) => `${url}${url.includes("?") ? "&" : "?"}w=240`;
+
+export function TrustToolsPanel({ initData }: { initData: () => string }) {
+  return (
+    <div className="space-y-4">
+      <PhotoMatches initData={initData} />
+      <PhotoSubmissions initData={initData} />
+      <VideoChecks initData={initData} />
+      <Compliance initData={initData} />
+    </div>
+  );
+}
+
+function PhotoMatches({ initData }: { initData: () => string }) {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["admin-photo-matches"],
+    queryFn: () => adminPhotoMatches({ data: { initData: initData() } }),
+    staleTime: 60_000,
+  });
+  const ok = useMutation({
+    mutationFn: (key: string) => adminPhotoMatchOk({ data: { initData: initData(), key } }),
+    onSuccess: () => {
+      toast.success("Пара отмечена как нормальная");
+      void qc.invalidateQueries({ queryKey: ["admin-photo-matches"] });
+    },
+    onError: () => toast.error("Не удалось сохранить"),
+  });
+  const items = q.data?.matches ?? [];
+  return (
+    <Section
+      title="Совпадения фото"
+      hint="Одно и то же фото в разных анкетах: признак чужих снимков или двойной анкеты. Отпечатки считаются для каждого нового фото в фоне, несколько минут после загрузки."
+    >
+      {q.isLoading ? (
+        <p className="text-sm text-ink-muted">Загрузка…</p>
+      ) : !items.length ? (
+        <Empty>Совпадений нет: фото во всех анкетах уникальны.</Empty>
+      ) : (
+        <ul className="space-y-3">
+          {items.map((m) => (
+            <li key={m.key} className="rounded-xl border border-line p-3">
+              <div className="grid grid-cols-2 gap-3">
+                {[m.a, m.b].map((p) => (
+                  <a
+                    key={p.photoId}
+                    href={`/admin?tab=profiles&profile=${p.profileId}`}
+                    className="block min-w-0"
+                  >
+                    <img
+                      src={thumb(p.url)}
+                      alt=""
+                      loading="lazy"
+                      className="aspect-[3/4] w-full rounded-lg object-cover"
+                    />
+                    <span className="mt-1 block truncate text-[13px] text-ink">
+                      {p.profileName}
+                    </span>
+                  </a>
+                ))}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <Badge tone={m.distance === 0 ? "warn" : "muted"}>
+                  {m.distance === 0 ? "Одно и то же фото" : `Отличие ${m.distance} из 64`}
+                </Badge>
+                <button
+                  type="button"
+                  className="btn-secondary btn-compact"
+                  disabled={ok.isPending}
+                  onClick={() => ok.mutate(m.key)}
+                >
+                  Это нормально (одна модель)
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function PhotoSubmissions({ initData }: { initData: () => string }) {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["admin-photo-submissions"],
+    queryFn: () => adminPhotoSubmissions({ data: { initData: initData() } }),
+    staleTime: 30_000,
+  });
+  const review = useMutation({
+    mutationFn: (v: { id: string; approve: boolean }) =>
+      adminReviewPhotoSubmission({ data: { initData: initData(), ...v } }),
+    onSuccess: (r, v) => {
+      if (!r.ok) toast.error("Уже решено другим менеджером");
+      else toast.success(v.approve ? "Фото добавлено в анкету" : "Фото отклонено");
+      void qc.invalidateQueries({ queryKey: ["admin-photo-submissions"] });
+      void qc.invalidateQueries({ queryKey: ["admin-photo-matches"] });
+    },
+    onError: () => toast.error("Не удалось сохранить решение"),
+  });
+  const items = q.data?.items ?? [];
+  return (
+    <Section
+      title="Фото от моделей"
+      hint="Новые фото, которые модели прислали из своего кабинета. Одобренное фото встаёт в конец галереи и не сбрасывает проверку анкеты."
+    >
+      {q.isLoading ? (
+        <p className="text-sm text-ink-muted">Загрузка…</p>
+      ) : !items.length ? (
+        <Empty>Новых фото нет.</Empty>
+      ) : (
+        <ul className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {items.map((i) => (
+            <li key={i.id} className="rounded-xl border border-line p-2">
+              <img
+                src={thumb(i.url)}
+                alt=""
+                loading="lazy"
+                className="aspect-[3/4] w-full rounded-lg object-cover"
+              />
+              <p className="mt-1 truncate text-[13px] text-ink">{i.profileName}</p>
+              <p className="text-[11px] text-ink-muted">{dateFmt(i.createdAt)}</p>
+              <div className="mt-2 grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  className="btn-primary btn-compact"
+                  disabled={review.isPending}
+                  onClick={() => review.mutate({ id: i.id, approve: true })}
+                >
+                  Добавить
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-compact"
+                  disabled={review.isPending}
+                  onClick={() => review.mutate({ id: i.id, approve: false })}
+                >
+                  Отклонить
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function VideoChecks({ initData }: { initData: () => string }) {
+  const q = useQuery({
+    queryKey: ["admin-video-checks"],
+    queryFn: () => adminVideoChecks({ data: { initData: initData() } }),
+    staleTime: 30_000,
+  });
+  const items = q.data?.checks ?? [];
+  return (
+    <Section
+      title="Видеопроверки"
+      hint="Модель пишет боту /videocheck, получает код и присылает кружок или видео с ним. Видео приходит вам в бот с кнопками «Подтвердить» и «Отклонить»: на сайте Telegram-файлы не показываются."
+    >
+      {!items.length ? (
+        <Empty>Ожидающих решения нет.</Empty>
+      ) : (
+        <ul className="space-y-2">
+          {items.map((c) => (
+            <li
+              key={c.id}
+              className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2"
+            >
+              <span className="min-w-0 truncate text-[14px] text-ink">{c.profileName}</span>
+              <span className="shrink-0 text-[12px] text-ink-muted">
+                код {c.code} · {dateFmt(c.submittedAt)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function Compliance({ initData }: { initData: () => string }) {
+  const qc = useQueryClient();
+  const [onlyMissing, setOnlyMissing] = useState(true);
+  const q = useQuery({
+    queryKey: ["admin-compliance"],
+    queryFn: () => adminCompliance({ data: { initData: initData() } }),
+    staleTime: 30_000,
+  });
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["admin-compliance"] });
+  const age = useMutation({
+    mutationFn: (v: { profileId: string; doc: (typeof DOCS)[number][0] | null }) =>
+      adminSetAgeCheck({ data: { initData: initData(), ...v } }),
+    onSuccess: refresh,
+    onError: () => toast.error("Не удалось сохранить"),
+  });
+  const consent = useMutation({
+    mutationFn: (v: { profileId: string; on: boolean }) =>
+      adminSetConsent({ data: { initData: initData(), ...v } }),
+    onSuccess: refresh,
+    onError: () => toast.error("Не удалось сохранить"),
+  });
+  const rows = (q.data?.rows ?? []).filter(
+    (r) => !onlyMissing || (r.status === "published" && (!r.ageCheckedAt || !r.consentAt)),
+  );
+  const missing = (q.data?.rows ?? []).filter(
+    (r) => r.status === "published" && (!r.ageCheckedAt || !r.consentAt),
+  ).length;
+  return (
+    <Section
+      title="Возраст и согласие"
+      hint="Отметьте, что видели документ (18+) и согласие человека на публикацию. Сам документ не загружается и не хранится: только кто проверил, когда и какой документ. Гости видят лишь «Возраст 18+ подтверждён»."
+      actions={
+        <label className="flex items-center gap-2 text-[13px] text-ink-2">
+          <input
+            type="checkbox"
+            checked={onlyMissing}
+            onChange={(e) => setOnlyMissing(e.target.checked)}
+          />
+          Только без отметок ({missing})
+        </label>
+      }
+    >
+      {q.isLoading ? (
+        <p className="text-sm text-ink-muted">Загрузка…</p>
+      ) : !rows.length ? (
+        <Empty>{onlyMissing ? "У всех опубликованных анкет есть отметки." : "Анкет нет."}</Empty>
+      ) : (
+        <ul className="space-y-2">
+          {rows.map((r) => (
+            <li key={r.profileId} className="rounded-xl border border-line p-3 space-y-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="truncate font-serif text-[1.0625rem] text-ink">{r.name}</span>
+                <span className="shrink-0 text-[11px] text-ink-muted">
+                  {r.status === "published" ? "опубликована" : r.status}
+                  {r.lastVideoAt ? ` · видео ${dateFmt(r.lastVideoAt)}` : ""}
+                </span>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-2">
+                <div>
+                  <select
+                    className={INPUT}
+                    value={r.ageDoc ?? ""}
+                    disabled={age.isPending}
+                    aria-label="Возраст подтверждён по документу"
+                    onChange={(e) =>
+                      age.mutate({
+                        profileId: r.profileId,
+                        doc: (e.target.value || null) as (typeof DOCS)[number][0] | null,
+                      })
+                    }
+                  >
+                    <option value="">Возраст не подтверждён</option>
+                    {DOCS.map(([v, l]) => (
+                      <option key={v} value={v}>
+                        18+ по документу: {l}
+                      </option>
+                    ))}
+                  </select>
+                  {r.ageCheckedAt && (
+                    <p className="mt-1 text-[11px] text-ink-muted">
+                      {r.ageCheckedBy} · {dateFmt(r.ageCheckedAt)}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label className="flex min-h-11 items-center gap-2 rounded-xl border border-line-strong px-3 text-[14px] text-ink">
+                    <input
+                      type="checkbox"
+                      checked={!!r.consentAt}
+                      disabled={consent.isPending}
+                      onChange={(e) =>
+                        consent.mutate({ profileId: r.profileId, on: e.target.checked })
+                      }
+                    />
+                    Согласие на публикацию получено
+                  </label>
+                  {r.consentAt && (
+                    <p className="mt-1 text-[11px] text-ink-muted">
+                      {r.consentBy} · {dateFmt(r.consentAt)}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}

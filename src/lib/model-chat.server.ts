@@ -1,4 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getChatTtl } from "@/server/privacy";
+import { verifiedGuests } from "@/server/studio";
 import { getCookie } from "@tanstack/react-start/server";
 import { readSession, SESSION_COOKIE } from "@/server/client-session";
 import type { TgProfile } from "@/server/crm";
@@ -294,6 +296,10 @@ export type AppChatView = {
   blocker: string | null;
   /** Newest message the other side has opened in the app ("seen" marks). */
   peerReadId: number;
+  /** Days the guest's messages live before they disappear (0: kept). */
+  ttlDays: number;
+  /** Model side: the guest is known to the agency (paid or completed a request). */
+  verifiedGuest: boolean;
 };
 
 export type AppChatMessage = {
@@ -336,6 +342,12 @@ export const appChatThread = createServerFn({ method: "POST" })
         canShare: role === "model" && !!(await getContacts(chat.profile_id)),
         blocker: await sendBlocker(chat, role),
         peerReadId: await chatReadId(chat.id, role === "client" ? "model" : "client"),
+        ttlDays: await getChatTtl(chat.client_tg_id).catch(() => 0),
+        verifiedGuest:
+          role === "model" &&
+          (await verifiedGuests([chat.client_tg_id]).catch(() => new Set<number>())).has(
+            chat.client_tg_id,
+          ),
       },
       messages: msgs.map((m) => ({
         id: m.id,

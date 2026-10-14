@@ -351,12 +351,14 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.plan.year": "12 months",
   "premium.plan.yearNote": "Better value than paying monthly",
   "premium.plan.best": "Best value",
-  "premium.plan.save": "≈ {perMonth} ⭐ a month · save {pct}%",
+  "premium.plan.save": "≈ {perMonth} a month · save {pct}%",
   "premium.trust.private":
     "Anonymous: models and other guests never see who views the private catalogue.",
-  "premium.trust.stars": "Paid in Telegram Stars: your card details never reach the site.",
-  "premium.trust.refund": "Stars can be refunded if the access has not been used yet: /paysupport.",
-  "premium.trust.instant": "Access opens right after payment, no waiting for a manager.",
+  "premium.trust.stars":
+    "Crypto, roubles or Telegram Stars: your card details never reach the site.",
+  "premium.trust.refund": "Payment questions and refunds: /paysupport.",
+  "premium.trust.instant":
+    "With crypto online or Stars access opens at once; a rouble transfer opens after a manager checks it.",
   "premium.buy": "Pay for access",
   "premium.extend": "Extend access",
   "premium.ask": "Get access via a manager",
@@ -369,6 +371,13 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.failed": "Payment didn't go through. Please try again.",
   "premium.error": "Couldn't create the invoice. Please try later.",
   "premium.unavailable": "Payment is temporarily unavailable. You can get access via a manager.",
+  "premium.parts":
+    "In Stars: {parts} payments of ~{each} ⭐, as Telegram takes up to {max} ⭐ at a time. Access opens after the last one.",
+  "premium.partsContinue": "Continue: payment {k} of {n}",
+  "premium.payStars": "Pay with Stars",
+  "premium.starsFallback": "Or with Telegram Stars, right in the app:",
+  "premium.partPaid":
+    "Payment received. Tap the button again to pay the next one: access opens after the last.",
   "premium.onlyTelegram":
     "Payment happens in Telegram: the button opens our bot, where you pay in one step.",
   "premium.cta": "Top models, media personalities and bloggers. Access after payment.",
@@ -386,7 +395,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.profilesShort": "prof.",
   "premium.badge": "Private catalogue",
   "premium.terms":
-    "18+ only. Payment in Stars or by RUB/crypto transfer unlocks viewing of private catalogue profiles for the chosen period and is not payment for meetings or any model services. A manager manually verifies transfers. Meeting terms are agreed with the concierge separately. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
+    "18+ only. Payment in crypto, by rouble transfer or in Stars unlocks viewing of private catalogue profiles for the chosen period and is not payment for meetings or any model services. A manager manually verifies transfers. Meeting terms are agreed with the concierge separately. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
   "premium.crypto.pay": "Crypto",
   "premium.crypto.note": "USDT, USDC, BTC, ETH and other coins. Access opens by itself once the network confirms the payment.",
   "premium.crypto.opened": "The invoice is open. After you pay, access opens by itself, usually within minutes, and the bot sends a message.",

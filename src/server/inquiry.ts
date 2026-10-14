@@ -362,7 +362,7 @@ export async function changeLeadStatus(
   const before = await getLeadById(id);
   await updateLeadStatus(id, status, outcome);
   if (before && before.status !== status) {
-    await recordLeadStatus(id, status);
+    await recordLeadStatus(id, status, actor);
     await recordLeadStatusEvent(id, status, actor);
   }
   if (
