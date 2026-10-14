@@ -78,8 +78,18 @@ export function tiles(width: number, height: number, tile = TILE, pad = PAD) {
   return out;
 }
 
-type Ort = typeof import("onnxruntime-node");
-type Session = import("onnxruntime-node").InferenceSession;
+// `onnxruntime-node` re-exports the common runtime types differently across
+// its CJS/ESM builds. Keep the worker's small runtime contract local so the
+// server typecheck does not depend on the package's module-resolution mode.
+type Session = {
+  run(feeds: Record<string, unknown>): Promise<{ output: { data: Float32Array } }>;
+};
+type Ort = {
+  InferenceSession: {
+    create(model: string, options: Record<string, unknown>): Promise<Session>;
+  };
+  Tensor: new (type: string, data: Float32Array, dims: number[]) => unknown;
+};
 let sessionPromise: Promise<{ ort: Ort; session: Session } | null> | undefined;
 
 function modelPath(): string {

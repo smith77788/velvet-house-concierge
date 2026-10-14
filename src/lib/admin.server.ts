@@ -38,6 +38,7 @@ import {
   type LeadStatus,
 } from "@/server/db";
 import { deletePhotoFile, deletePhotoFiles, savePhotoDetailed } from "@/server/uploads";
+import { backfillPhotoFingerprints, findSimilarPhotos } from "@/server/db";
 import { downloadRemotePhoto } from "@/server/remote-photo";
 import { changeLeadStatus } from "@/server/inquiry";
 import { publishBlocker } from "@/server/listings";
@@ -457,18 +458,34 @@ export const adminCreateProfile = createServerFn({ method: "POST" })
 
 // ---------- Photo management ----------
 
-export type AdminPhoto = { id: string; url: string; sort_order: number };
+export type AdminPhoto = {
+  id: string;
+  url: string;
+  sort_order: number;
+  similar: { profileId: string; distance: number }[];
+};
 
 export const adminListPhotos = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.extend({ profileId: ENTITY_ID }).parse(d))
   .handler(async ({ data }): Promise<AdminPhoto[]> => {
     requirePerm(data.initData, "profiles");
+    await backfillPhotoFingerprints();
     const [photos, profile] = await Promise.all([
       listPhotos(data.profileId),
       getProfileById(data.profileId),
     ]);
     const url = photoUrlFor(profile?.private ?? false);
-    return photos.map((p) => ({ id: p.id, url: url(p.file_name), sort_order: p.sort_order }));
+    return await Promise.all(
+      photos.map(async (p) => ({
+        id: p.id,
+        url: url(p.file_name),
+        sort_order: p.sort_order,
+        similar: (await findSimilarPhotos(p.fingerprint, p.profile_id)).map((match) => ({
+          profileId: match.profileId,
+          distance: match.distance,
+        })),
+      })),
+    );
   });
 
 export const adminAddPhotoUrl = createServerFn({ method: "POST" })

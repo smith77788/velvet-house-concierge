@@ -1575,6 +1575,12 @@ function PhotoManager({ profileId }: { profileId: string }) {
                   </span>
                 )}
               </div>
+              {ph.similar.length > 0 && (
+                <div className="max-w-[13rem] text-[10px] leading-snug text-red-300">
+                  ⚠ Похожее фото уже есть в {ph.similar.length} другой анкете
+                  {ph.similar.length === 1 ? "" : "ах"}. Сверьте права и источник до публикации.
+                </div>
+              )}
               <div className="flex-1 min-w-0 text-[11px] text-ivory/60 truncate">{ph.url}</div>
               <IconBtn
                 title="Выше"
