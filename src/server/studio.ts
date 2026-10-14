@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { ensureModelChatSchema, clientAlias } from "./model-chat";
 import { ensureTrustSchema } from "./trust";
@@ -82,10 +83,16 @@ export function studioAvailabilityKey(
   profileId: string,
   input: StudioAvailabilityInput,
 ): string {
-  return `legacy:${profileId}:${[...new Set(input.busy)].sort().join(",")}:${[...new Set(input.free)].sort().join(",")}`;
+  const canonical = JSON.stringify({
+    profileId,
+    busy: [...new Set(input.busy)].sort(),
+    free: [...new Set(input.free)].sort(),
+  });
+  return `legacy:${crypto.createHash("sha256").update(canonical).digest("hex")}`;
 }
 
 const IDEMPOTENCY_KEY_MAX = 128;
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
 
 function availabilityPayloadMatches(
   row: { profile_id: string; busy_days: string[]; free_days: string[] },
@@ -110,7 +117,7 @@ export async function updateStudioAvailability(
   idempotencyKey: string,
 ): Promise<StudioAvailability> {
   if (!dbAvailable()) throw new Error("DATABASE_UNAVAILABLE");
-  if (!idempotencyKey || idempotencyKey.length > IDEMPOTENCY_KEY_MAX) {
+  if (!IDEMPOTENCY_KEY_RE.test(idempotencyKey) || idempotencyKey.length > IDEMPOTENCY_KEY_MAX) {
     throw new Error("INVALID_IDEMPOTENCY_KEY");
   }
   if (!(await canManageProfile(userId, profileId))) throw new Error("FORBIDDEN");

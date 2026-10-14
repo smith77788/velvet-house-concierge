@@ -28,8 +28,6 @@ describe("studio availability mutations", () => {
         busy: ["2026-10-20", "2026-10-19"],
         free: ["2026-10-21"],
       }),
-    ).toBe(
-      `legacy:${profileId}:2026-10-19,2026-10-20:2026-10-21`,
-    );
+    ).toMatch(/^legacy:[a-f0-9]{64}$/);
   });
 });
