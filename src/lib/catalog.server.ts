@@ -1,6 +1,7 @@
 import { priceGuideOf } from "./price-guide";
 import { createServerFn } from "@tanstack/react-start";
-import { PLACEHOLDER_PROFILES, type ProfileRow } from "./profiles";
+import { PLACEHOLDER_PROFILES, type ProfileChecks, type ProfileRow } from "./profiles";
+import { loadProfileChecks } from "@/server/profile-checks";
 import { getBotStatus } from "@/bot/status";
 import { channelUrl } from "@/server/channel";
 import { isTopNow } from "./profile-top";
@@ -37,6 +38,7 @@ export function mapProfile(
   url: (fileName: string) => string = uploadUrl,
   trust: PublicTrust = { status: "unverified", role: null },
   flags?: PublicChatFlags,
+  checks?: ProfileChecks,
 ): ProfileRow {
   const gallery = photos
     .filter((ph) => ph.profile_id === p.id)
@@ -78,6 +80,7 @@ export function mapProfile(
     trustRole: trust.role,
     trustReviewedAt: trust.reviewedAt ?? null,
     trustValidUntil: trust.validUntil ?? null,
+    ...(checks ? { checks } : {}),
     ...(flags?.chat ? { chat: true } : {}),
     ...(flags?.contacts ? { contactsVisibility: flags.contacts } : {}),
   };
@@ -113,7 +116,7 @@ async function loadCatalog(): Promise<ProfileRow[]> {
   // replace it with fictional people once a real database is configured.
   if (profiles.length === 0) return [];
   const ids = profiles.map((p) => p.id);
-  const [photos, trust, flags] = await Promise.all([
+  const [photos, trust, flags, checks] = await Promise.all([
     listPhotosFor(ids),
     // Trust badges and the chat button are extras: a failing table must
     // show profiles as unverified / without chat, not empty the catalogue.
@@ -125,8 +128,11 @@ async function loadCatalog(): Promise<ProfileRow[]> {
       console.error("listChatFlags failed:", e);
       return new Map<string, PublicChatFlags>();
     }),
+    loadProfileChecks(ids),
   ]);
-  return profiles.map((p) => mapProfile(p, photos, uploadUrl, trust.get(p.id), flags.get(p.id)));
+  return profiles.map((p) =>
+    mapProfile(p, photos, uploadUrl, trust.get(p.id), flags.get(p.id), checks.get(p.id)),
+  );
 }
 
 /**

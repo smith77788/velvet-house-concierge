@@ -62,6 +62,7 @@ import { priceGuideLabel, priceGuideShort } from "@/lib/price-guide";
 import { freshnessLabel } from "@/lib/freshness";
 import { cameFromCatalog, lastCatalogSearch } from "@/lib/catalog-return";
 import { TrustPassport } from "@/components/site/TrustPassport";
+import { ProfileChecks } from "@/components/site/ProfileChecks";
 import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
 
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
@@ -471,6 +472,7 @@ function ProfileDetail() {
                   </p>
                 )}
                 <TrustPassport profile={profile} locale={locale} />
+                <ProfileChecks checks={profile.checks} locale={locale} />
                 {freshness && <p className="mt-2 text-[12px] text-ink-muted">{freshness}</p>}
                 <div className="mt-5 flex items-center gap-3">
                   <FavoriteButton id={profile.id} />

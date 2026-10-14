@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { adminAnalytics } from "@/lib/analytics.server";
+import { adminInsights } from "@/lib/trust-tools.server";
+import type { Insights } from "@/server/insights";
 import { adminGiftStats } from "@/lib/gifts.server";
 import type { GiftStats } from "@/server/gifts";
 import { adminSourceReport } from "@/lib/sources.server";
@@ -80,6 +82,8 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
           </button>
         ))}
       </div>
+
+      <InsightsBlock initData={initData} days={days} />
 
       {error ? (
         <p className="text-[13px] text-red-400">Не удалось загрузить аналитику.</p>
@@ -554,6 +558,210 @@ function DayBars({
           <span>{shortDay(rows[rows.length - 1].day)}</span>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * The owner's view of the whole business: from a profile view to money, reply
+ * time per manager, returning guests, which profiles convert, how guests pay
+ * and how much of the catalogue is verified.
+ */
+function InsightsBlock({ initData, days }: { initData: () => string; days: number }) {
+  const { data } = useQuery({
+    queryKey: ["admin-insights", days],
+    queryFn: () => adminInsights({ data: { initData: initData(), days } }),
+    staleTime: 60_000,
+  });
+  if (!data) return null;
+  return <InsightsView i={data} />;
+}
+
+function InsightsView({ i }: { i: Insights }) {
+  const steps = [
+    { label: "Смотрели анкеты", value: i.funnel.visitors },
+    { label: "Оставили заявку", value: i.funnel.leads },
+    { label: "Менеджер ответил", value: i.funnel.answered },
+    { label: "Заявка выполнена", value: i.funnel.done },
+    { label: "Оплатили закрытый каталог", value: i.funnel.paid },
+  ];
+  const max = Math.max(1, ...steps.map((s) => s.value));
+  const tr = i.trust;
+  const share = (n: number) => pct(n, tr.published);
+  return (
+    <>
+      <Section title="Путь гостя: от просмотра до оплаты">
+        <ol className="space-y-3">
+          {steps.map((s, idx) => (
+            <li key={s.label}>
+              <div className="flex items-baseline justify-between gap-3 text-[12.5px]">
+                <span className="text-ivory/80">{s.label}</span>
+                <span className="tabular-nums text-ivory">
+                  {nf.format(s.value)}
+                  {idx > 0 && idx < 4 && (
+                    <span className="ms-2 text-ivory/60">{pct(s.value, steps[idx - 1].value)}</span>
+                  )}
+                </span>
+              </div>
+              <div className="mt-1.5 h-2 bg-ivory/5" aria-hidden="true">
+                <div
+                  className="h-full bg-gold rounded-e-[3px]"
+                  style={{ width: `${(s.value / max) * 100}%` }}
+                />
+              </div>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Оплаты считаются отдельно от заявок: закрытый каталог покупают и без заявки.
+        </p>
+      </Section>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <Tile label="Гостей с заявками" value={nf.format(i.guests.withRequests)} />
+        <Tile
+          label="Вернулись снова"
+          value={`${nf.format(i.guests.returning)} · ${pct(i.guests.returning, i.guests.withRequests)}`}
+          accent={i.guests.returning > 0}
+        />
+        <Tile
+          label="Оплат звёздами"
+          value={`${nf.format(i.payments.stars)}${i.payments.starsSum ? ` · ${nf.format(i.payments.starsSum)} ⭐` : ""}`}
+        />
+        <Tile
+          label="Криптой онлайн / переводом"
+          value={`${nf.format(i.payments.crypto)} / ${nf.format(i.payments.manual)}`}
+        />
+      </div>
+
+      <Section title="Скорость ответа по менеджерам">
+        {i.managers.length === 0 ? (
+          <Empty />
+        ) : (
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="text-[0.75rem] font-medium text-ivory/60">
+                <th className="text-start font-normal pb-2">Менеджер</th>
+                <th className="text-end font-normal pb-2">Заявок</th>
+                <th className="text-end font-normal pb-2">Медиана ответа</th>
+              </tr>
+            </thead>
+            <tbody>
+              {i.managers.map((m) => (
+                <tr key={m.actor} className="border-t border-gold/10">
+                  <td className="py-2 pe-2 text-ivory truncate max-w-[10rem]">{m.actor}</td>
+                  <td className="py-2 text-end tabular-nums text-ivory/70">{m.taken}</td>
+                  <td className="py-2 text-end tabular-nums text-gold">
+                    {minutesLabel(m.medianMinutes)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Время от заявки до первой смены статуса. Имя менеджера записывается с этого обновления.
+        </p>
+      </Section>
+
+      <Section title="Конверсия анкет">
+        {i.converting.length === 0 && i.stuck.length === 0 ? (
+          <Empty />
+        ) : (
+          <div className="space-y-4">
+            {i.converting.length > 0 && (
+              <ProfileList
+                title="Лучше всего превращают просмотры в заявки"
+                rows={i.converting}
+                tone="text-gold"
+              />
+            )}
+            {i.stuck.length > 0 && (
+              <ProfileList
+                title="Много просмотров, ни одной заявки: стоит обновить фото, описание или цену"
+                rows={i.stuck}
+                tone="text-amber-300"
+              />
+            )}
+          </div>
+        )}
+      </Section>
+
+      <Section title="Доверие к каталогу">
+        <ul className="space-y-2 text-[12.5px]">
+          <TrustRow
+            label="Возраст 18+ подтверждён"
+            value={`${tr.ageChecked} из ${tr.published} · ${share(tr.ageChecked)}`}
+            warn={tr.ageChecked < tr.published}
+          />
+          <TrustRow
+            label="Согласие на публикацию"
+            value={`${tr.consent} из ${tr.published} · ${share(tr.consent)}`}
+            warn={tr.consent < tr.published}
+          />
+          <TrustRow
+            label="Свежая видеопроверка (30 дней)"
+            value={`${tr.videoFresh} из ${tr.published} · ${share(tr.videoFresh)}`}
+          />
+          <TrustRow
+            label="Совпадения фото между анкетами"
+            value={nf.format(tr.photoMatches)}
+            warn={tr.photoMatches > 0}
+          />
+          <TrustRow
+            label="Ждут решения: видео / фото от моделей"
+            value={`${tr.pendingVideo} / ${tr.pendingPhotos}`}
+            warn={tr.pendingVideo + tr.pendingPhotos > 0}
+          />
+        </ul>
+        <p className="mt-3 text-[11px] text-ivory/60">Разобрать: вкладка «Доверие».</p>
+      </Section>
+    </>
+  );
+}
+
+function Tile({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
+  return (
+    <div className="rounded-2xl border border-line bg-card p-3">
+      <div className={`serif text-xl tabular-nums ${accent ? "text-gold" : "text-ivory"}`}>
+        {value}
+      </div>
+      <div className="text-[0.75rem] font-medium text-ivory/50 mt-1">{label}</div>
+    </div>
+  );
+}
+
+function TrustRow({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+  return (
+    <li className="flex items-baseline justify-between gap-3">
+      <span className="text-ivory/80">{label}</span>
+      <span className={`tabular-nums ${warn ? "text-amber-300" : "text-ivory"}`}>{value}</span>
+    </li>
+  );
+}
+
+function ProfileList({
+  title,
+  rows,
+  tone,
+}: {
+  title: string;
+  rows: Insights["converting"];
+  tone: string;
+}) {
+  return (
+    <div>
+      <p className="text-[12px] text-ivory/70 mb-2">{title}</p>
+      <ul className="space-y-1.5 text-[12.5px]">
+        {rows.map((r) => (
+          <li key={r.profileId} className="flex items-baseline justify-between gap-3">
+            <span className="truncate text-ivory">{r.name}</span>
+            <span className={`shrink-0 tabular-nums ${tone}`}>
+              {r.leads} из {r.views} · {pct(r.leads, r.views)}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -27,6 +27,7 @@ import { PASSES_SETTING } from "@/server/gifts";
 import { launchChecklist, launchText } from "@/server/launch";
 import { CLUB_PRICE_KEYS, STARS_INVOICE_MAX, STARS_PRICE_MAX, splitStars } from "@/server/club";
 import { fmtParts } from "@/lib/club-price-sync";
+import { registerVideoCheck } from "./video-check";
 import { alignPricesToStars } from "@/server/club-prices";
 import { registerListings } from "./listings";
 import { registerModelChat } from "./model-chat";
@@ -506,6 +507,9 @@ export function startBot(): void {
   registerGuestMenu(bot, { isAdmin, webAppUrl: WEBAPP_URL, askForget });
   // Public profiles as photo cards right in the chat (/browse, the menu).
   registerBrowse(bot, { webAppUrl: WEBAPP_URL });
+  // Video verification of a profile by its model: /videocheck, ?start=vc_<id>
+  // and the recorded video (only while a code is waiting).
+  registerVideoCheck(bot);
 
   // Paid self-placement by models and agencies. First, so its deep links
   // (?start=join / c_ / r_) and form answers win over the generic handlers;

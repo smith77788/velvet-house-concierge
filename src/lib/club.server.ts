@@ -1,5 +1,6 @@
 import { Api } from "grammy";
 import { placeManualOrder } from "@/server/manual-order";
+import { loadProfileChecks } from "@/server/profile-checks";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
@@ -281,9 +282,10 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
         console.error("[club] listChatFlags failed:", e);
         return new Map<string, PublicChatFlags>();
       });
+      const checks = await loadProfileChecks(open.map((p) => p.id));
       return {
         profiles: open.map((p) =>
-          mapProfile(p, photos, signedUploadUrl, trust.get(p.id), flags.get(p.id)),
+          mapProfile(p, photos, signedUploadUrl, trust.get(p.id), flags.get(p.id), checks.get(p.id)),
         ),
         locked,
       };

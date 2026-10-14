@@ -92,6 +92,7 @@ import { PlacementPanel } from "@/components/admin/PlacementPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
+import { TrustToolsPanel } from "@/components/admin/TrustToolsPanel";
 import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 import { ChatsPanel } from "@/components/admin/ChatsPanel";
 import { ClubPricesEditor } from "@/components/admin/ClubPricesEditor";
@@ -310,7 +311,10 @@ function AdminPage() {
         ) : current === "chats" ? (
           <ChatsPanel initData={initData} />
         ) : current === "trust" ? (
-          <TrustReviewPanel initData={initData} />
+          <div className="space-y-4">
+            <TrustToolsPanel initData={initData} />
+            <TrustReviewPanel initData={initData} />
+          </div>
         ) : current === "stats" ? (
           <AnalyticsPanel initData={initData} />
         ) : current === "reviews" ? (
