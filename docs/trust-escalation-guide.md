@@ -40,6 +40,13 @@ Escalate to the owner and keep the profile unverified or hidden when:
 
 Material profile and photo changes automatically move an existing reviewed claim to `pending_review`, revoke the active representative, clear the validity window, and create a system audit event with decision code `profile_changed`. The profile must pass review again before its public trust signal returns.
 
+Photo-match notifications are delivered in bounded batches. Only pairs actually
+sent to managers are recorded as `notified`; if a sweep finds more than one
+batch, the remaining pairs stay in the queue for the next sweep. A manager may
+mark a pair as `ok` when the same model is intentionally listed in multiple
+cities, which removes that pair from future review notifications without
+declaring the photos globally unique.
+
 For a consent or minor report on a self-placement listing, the implemented bot workflow places the case in the urgent moderation queue. A single urgent report can auto-quarantine a published listing, subject to a cap of 10 auto-quarantines per hour. Keep a quarantined listing hidden until resolved. Do not restore visibility merely because the submitter paid.
 
 The urgent queue uses a two-reporter quorum for the final moderation escalation: two independent reporters must support the urgent case before it is treated as corroborated. The hourly auto-quarantine cap is an abuse-control guard; when the cap is reached, preserve the report for admin review rather than assuming the listing is safe.

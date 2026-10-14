@@ -139,6 +139,22 @@ type HashedPhoto = {
 
 export type PhotoMatch = { key: string; a: HashedPhoto; b: HashedPhoto; distance: number };
 
+/**
+ * Select the next matches that have not been announced yet.
+ *
+ * Keep the batch limit before writing review rows: marking more rows than we
+ * actually send would permanently hide the remainder from the notification
+ * queue. The helper is pure so the batching rule stays easy to verify.
+ */
+export function nextUnannouncedMatches(
+  matches: PhotoMatch[],
+  reviewedKeys: ReadonlySet<string>,
+  limit = 10,
+): PhotoMatch[] {
+  if (limit <= 0) return [];
+  return matches.filter((match) => !reviewedKeys.has(match.key)).slice(0, limit);
+}
+
 /** Pairs of near-identical photos in different profiles, closest first. */
 export function matchPairs(photos: HashedPhoto[], max = MATCH_DISTANCE): PhotoMatch[] {
   const out: PhotoMatch[] = [];
@@ -242,13 +258,21 @@ export function resetUniqueCache(): void {
 export async function announceNewMatches(webAppUrl = ""): Promise<number> {
   const matches = await findPhotoMatches(500);
   if (!matches.length) return 0;
+  const reviewed = await sql()<{ pair_key: string }[]>`
+    SELECT pair_key FROM photo_match_reviews
+    WHERE pair_key IN ${sql()(matches.map((m) => m.key))}`;
+  const candidates = nextUnannouncedMatches(
+    matches,
+    new Set(reviewed.map((row) => row.pair_key)),
+  );
+  if (!candidates.length) return 0;
   const fresh = await sql()<{ pair_key: string }[]>`
     INSERT INTO photo_match_reviews (pair_key)
-    SELECT unnest(${sql().array(matches.map((m) => m.key))}::text[])
+    SELECT unnest(${sql().array(candidates.map((m) => m.key))}::text[])
     ON CONFLICT (pair_key) DO NOTHING
     RETURNING pair_key`;
   const keys = new Set(fresh.map((r) => r.pair_key));
-  const list = matches.filter((m) => keys.has(m.key)).slice(0, 10);
+  const list = candidates.filter((m) => keys.has(m.key));
   if (!list.length) return 0;
   const lines = list.map(
     (m) =>
