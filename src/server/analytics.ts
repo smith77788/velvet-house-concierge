@@ -203,9 +203,48 @@ export type CatalogueRevenue = {
   available: boolean;
   stars: number;
   payments: number;
+  /** Payments in the selected cohort that are currently refunded. */
+  refunds: number;
+  /** Stars attached to refunded payments in the selected payment cohort. */
+  refundedStars: number;
   activeAccess: number;
   pendingManualOrders: number;
 };
+
+export type CataloguePaymentRow = {
+  status: string;
+  stars: number | null;
+};
+
+/**
+ * Aggregate only payment status and amount. The caller deliberately passes no
+ * guest or charge identifiers, keeping refund reporting privacy-safe.
+ *
+ * The payments table has no refund timestamp, so refunds are measured against
+ * the payment cohort (`created_at`) rather than pretending to be refund-date
+ * events. The dashboard documentation calls out this limitation explicitly.
+ */
+export function summarizeCataloguePayments(rows: readonly CataloguePaymentRow[]): {
+  stars: number;
+  payments: number;
+  refunds: number;
+  refundedStars: number;
+} {
+  return rows.reduce(
+    (out, row) => {
+      const stars = Math.max(0, Number(row.stars ?? 0));
+      if (row.status === "paid") {
+        out.payments++;
+        out.stars += stars;
+      } else if (row.status === "refunded") {
+        out.refunds++;
+        out.refundedStars += stars;
+      }
+      return out;
+    },
+    { stars: 0, payments: 0, refunds: 0, refundedStars: 0 },
+  );
+}
 
 /** Published profiles with and without a price guide: does showing a price bring requests? */
 export type PriceSplitSide = { profiles: number; views: number; leads: number };
@@ -253,6 +292,8 @@ export const EMPTY_ANALYTICS = (days: number): Analytics => ({
     available: false,
     stars: 0,
     payments: 0,
+    refunds: 0,
+    refundedStars: 0,
     activeAccess: 0,
     pendingManualOrders: 0,
   },
@@ -410,17 +451,28 @@ export async function getAnalytics(days: number): Promise<Analytics> {
     available: false,
     stars: 0,
     payments: 0,
+    refunds: 0,
+    refundedStars: 0,
     activeAccess: 0,
     pendingManualOrders: 0,
   };
   if (catalogueTables?.payments) {
-    const [paid] = await s<{ stars: number; payments: number }[]>`
-      SELECT COALESCE(SUM(stars), 0)::float8 AS stars,
-        COUNT(*)::int AS payments
+    const [paid] = await s<{
+      stars: number;
+      payments: number;
+      refunds: number;
+      refunded_stars: number;
+    }[]>`
+      SELECT COALESCE(SUM(stars) FILTER (WHERE status = 'paid'), 0)::float8 AS stars,
+        COUNT(*) FILTER (WHERE status = 'paid')::int AS payments,
+        COUNT(*) FILTER (WHERE status = 'refunded')::int AS refunds,
+        COALESCE(SUM(stars) FILTER (WHERE status = 'refunded'), 0)::float8 AS refunded_stars
       FROM club_payments
-      WHERE status = 'paid' AND created_at >= ${since}`;
+      WHERE status IN ('paid', 'refunded') AND created_at >= ${since}`;
     catalogue.stars = paid?.stars ?? 0;
     catalogue.payments = paid?.payments ?? 0;
+    catalogue.refunds = paid?.refunds ?? 0;
+    catalogue.refundedStars = paid?.refunded_stars ?? 0;
     catalogue.available = true;
   }
   if (catalogueTables?.access) {
