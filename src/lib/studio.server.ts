@@ -12,12 +12,14 @@ import {
   studioChats,
   studioStats,
   submitPhoto,
+  studioAvailabilityKey,
+  updateStudioAvailability,
   type PhotoSubmission,
   type StudioChat,
   type StudioProfile,
   type StudioStats,
 } from "@/server/studio";
-import { getBusyDays, setBusyDays } from "@/server/calendar";
+import { getBusyDays } from "@/server/calendar";
 import { latestVideoCheck, VIDEO_FRESH_DAYS } from "@/server/video-check";
 import { complianceFor } from "@/server/compliance";
 import { escapeHtml, notifyAdmins } from "@/server/inquiry";
@@ -96,6 +98,10 @@ export const studioGet = createServerFn({ method: "POST" })
   });
 
 const dayKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const idempotencyKey = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/);
 
 export const studioSetBusy = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
@@ -104,14 +110,28 @@ export const studioSetBusy = createServerFn({ method: "POST" })
         profileId: uuid,
         busy: z.array(dayKey).max(100).default([]),
         free: z.array(dayKey).max(100).default([]),
+        idempotencyKey: idempotencyKey.optional(),
       })
       .parse(d),
   )
   .handler(async ({ data }) => {
     const u = currentUser(data.initData);
     if (!u || !(await canManageProfile(u.id, data.profileId))) throw new Error("FORBIDDEN");
-    await setBusyDays(data.profileId, data.busy, data.free);
-    return { ok: true as const };
+    if (data.idempotencyKey) {
+      return await updateStudioAvailability(
+        u.id,
+        data.profileId,
+        { busy: data.busy, free: data.free },
+        data.idempotencyKey,
+      );
+    }
+    const key = studioAvailabilityKey(data.profileId, { busy: data.busy, free: data.free });
+    return await updateStudioAvailability(
+      u.id,
+      data.profileId,
+      { busy: data.busy, free: data.free },
+      key,
+    );
   });
 
 /** Six photos a minute per person: plenty for a real update, nothing for a flood. */

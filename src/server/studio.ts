@@ -2,6 +2,8 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 import { ensureModelChatSchema, clientAlias } from "./model-chat";
 import { ensureTrustSchema } from "./trust";
 import { deletePhotoFile, savePhotoDetailed, type PhotoRejectReason } from "./uploads";
+import { ensureCalendarSchema } from "./calendar";
+import { inHorizon, todayKey } from "@/lib/calendar";
 
 // The model's cabinet: the person behind a profile — the model's own Telegram
 // account linked for chats, or a representative the managers verified — sees
@@ -44,6 +46,124 @@ export async function managedProfiles(userId: number): Promise<StudioProfile[]> 
 
 export async function canManageProfile(userId: number, profileId: string): Promise<boolean> {
   return (await managedProfiles(userId)).some((p) => p.id === profileId);
+}
+
+export type StudioAvailabilityInput = {
+  busy: string[];
+  free: string[];
+};
+
+export type StudioAvailability = StudioAvailabilityInput & {
+  ok: true;
+  profileId: string;
+  replayed: boolean;
+};
+
+/**
+ * Availability mutations are deliberately normalised before they reach SQL.
+ * A day sent in both lists is free, matching the historical setBusyDays
+ * behaviour. Out-of-horizon days are ignored rather than stored as stale data.
+ */
+export function normalizeStudioAvailability(
+  profileId: string,
+  input: StudioAvailabilityInput,
+  today = todayKey(),
+): Omit<StudioAvailability, "ok" | "replayed"> {
+  const free = [...new Set(input.free)].filter((day) => inHorizon(day, today));
+  const freeSet = new Set(free);
+  const busy = [...new Set(input.busy)].filter(
+    (day) => inHorizon(day, today) && !freeSet.has(day),
+  );
+  return { profileId, busy, free };
+}
+
+/** A stable fallback makes retries idempotent for older callers too. */
+export function studioAvailabilityKey(
+  profileId: string,
+  input: StudioAvailabilityInput,
+): string {
+  return `legacy:${profileId}:${[...new Set(input.busy)].sort().join(",")}:${[...new Set(input.free)].sort().join(",")}`;
+}
+
+const IDEMPOTENCY_KEY_MAX = 128;
+
+function availabilityPayloadMatches(
+  row: { profile_id: string; busy_days: string[]; free_days: string[] },
+  expected: Omit<StudioAvailability, "ok" | "replayed">,
+): boolean {
+  return (
+    row.profile_id === expected.profileId &&
+    JSON.stringify(row.busy_days) === JSON.stringify(expected.busy) &&
+    JSON.stringify(row.free_days) === JSON.stringify(expected.free)
+  );
+}
+
+/**
+ * Atomically update availability after rechecking the manager/model link.
+ * The idempotency record and calendar writes share one transaction, so a
+ * retry cannot observe a recorded mutation whose calendar write rolled back.
+ */
+export async function updateStudioAvailability(
+  userId: number,
+  profileId: string,
+  input: StudioAvailabilityInput,
+  idempotencyKey: string,
+): Promise<StudioAvailability> {
+  if (!dbAvailable()) throw new Error("DATABASE_UNAVAILABLE");
+  if (!idempotencyKey || idempotencyKey.length > IDEMPOTENCY_KEY_MAX) {
+    throw new Error("INVALID_IDEMPOTENCY_KEY");
+  }
+  if (!(await canManageProfile(userId, profileId))) throw new Error("FORBIDDEN");
+
+  const normalized = normalizeStudioAvailability(profileId, input);
+  await ensureStudioSchema();
+  await ensureCalendarSchema();
+  const s = sql();
+
+  return s.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}:${idempotencyKey}`}, 0))`;
+    const [previous] = await tx<
+      { profile_id: string; busy_days: string[]; free_days: string[] }[]
+    >`
+      SELECT profile_id, busy_days, free_days
+      FROM studio_availability_mutations
+      WHERE user_id = ${userId} AND idempotency_key = ${idempotencyKey}
+      FOR UPDATE`;
+    if (previous) {
+      if (!availabilityPayloadMatches(previous, normalized)) throw new Error("IDEMPOTENCY_CONFLICT");
+      return { ok: true as const, ...normalized, replayed: true };
+    }
+
+    const [managed] = await tx<{ id: string }[]>`
+      SELECT p.id
+      FROM profiles p
+      LEFT JOIN profile_representatives r
+        ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
+      WHERE p.id = ${profileId}
+        AND (p.chat_tg_id = ${userId} OR r.profile_id IS NOT NULL)
+      LIMIT 1`;
+    if (!managed) throw new Error("FORBIDDEN");
+
+    if (normalized.busy.length) {
+      await tx`
+        INSERT INTO profile_busy_days (profile_id, day)
+        SELECT ${profileId}::uuid, d::date
+        FROM unnest(${normalized.busy}::text[]) AS d
+        ON CONFLICT DO NOTHING`;
+    }
+    if (normalized.free.length) {
+      await tx`
+        DELETE FROM profile_busy_days
+        WHERE profile_id = ${profileId}::uuid AND day = ANY(${normalized.free}::date[])`;
+    }
+    await tx`
+      INSERT INTO studio_availability_mutations
+        (user_id, profile_id, idempotency_key, busy_days, free_days)
+      VALUES
+        (${userId}, ${profileId}::uuid, ${idempotencyKey},
+         ${normalized.busy}::text[], ${normalized.free}::text[])`;
+    return { ok: true as const, ...normalized, replayed: false };
+  });
 }
 
 // ---------- statistics ----------
@@ -206,6 +326,18 @@ export function ensureStudioSchema(): Promise<void> {
         )
       `;
       await s`CREATE INDEX IF NOT EXISTS idx_photo_submissions_status ON photo_submissions(status, created_at)`;
+      await s`
+        CREATE TABLE IF NOT EXISTS studio_availability_mutations (
+          user_id BIGINT NOT NULL,
+          profile_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          idempotency_key TEXT NOT NULL,
+          busy_days TEXT[] NOT NULL DEFAULT '{}',
+          free_days TEXT[] NOT NULL DEFAULT '{}',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (user_id, idempotency_key)
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_studio_availability_mutations_profile ON studio_availability_mutations(profile_id, created_at)`;
     })().catch((e) => {
       _schema = null;
       throw e;
