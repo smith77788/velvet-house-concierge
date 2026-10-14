@@ -8,6 +8,51 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 export const CHAT_TTL_CHOICES = [0, 1, 7, 30] as const;
 export type ChatTtl = (typeof CHAT_TTL_CHOICES)[number];
 
+export type ChatRetentionPolicy = {
+  days: ChatTtl;
+  label: string;
+  description: string;
+  deletes: readonly ["messages"] | readonly [];
+};
+
+/**
+ * The retention contract shown to a user before they opt in.
+ *
+ * `0` is deliberately an explicit policy: messages are kept until the user
+ * deletes their account or explicitly clears the history. Nothing is deleted
+ * merely because this policy is read.
+ */
+export const CHAT_RETENTION_POLICIES: Readonly<Record<ChatTtl, ChatRetentionPolicy>> = {
+  0: {
+    days: 0,
+    label: "Хранить до ручного удаления",
+    description: "Сообщения не удаляются автоматически.",
+    deletes: [],
+  },
+  1: {
+    days: 1,
+    label: "Удалять через 1 день",
+    description: "Сообщения старше 1 дня удаляются во время плановой очистки.",
+    deletes: ["messages"],
+  },
+  7: {
+    days: 7,
+    label: "Удалять через 7 дней",
+    description: "Сообщения старше 7 дней удаляются во время плановой очистки.",
+    deletes: ["messages"],
+  },
+  30: {
+    days: 30,
+    label: "Удалять через 30 дней",
+    description: "Сообщения старше 30 дней удаляются во время плановой очистки.",
+    deletes: ["messages"],
+  },
+};
+
+export function chatRetentionPolicy(days: number): ChatRetentionPolicy {
+  return isChatTtl(days) ? CHAT_RETENTION_POLICIES[days] : CHAT_RETENTION_POLICIES[0];
+}
+
 export const isChatTtl = (n: number): n is ChatTtl =>
   (CHAT_TTL_CHOICES as readonly number[]).includes(n);
 
@@ -95,6 +140,54 @@ export async function purgeDisappearingMessages(onlyUser?: number): Promise<numb
     n += r.count;
   }
   return n;
+}
+
+export type ErasedChatHistory = {
+  modelChatMessages: number;
+  conciergeMessages: number;
+  total: number;
+};
+
+/**
+ * Explicitly erase a guest's chat history without touching the guest account.
+ *
+ * This is intentionally separate from the scheduled TTL sweep: callers must
+ * invoke it directly, and it only targets rows owned by the supplied Telegram
+ * user. Repeating the call is safe and returns zero for already erased rows.
+ */
+export async function eraseMyChatHistory(userId: number): Promise<ErasedChatHistory> {
+  const empty: ErasedChatHistory = { modelChatMessages: 0, conciergeMessages: 0, total: 0 };
+  if (!dbAvailable()) return empty;
+  await ensurePrivacySchema();
+  const has = await tablesPresent([
+    "model_chat_messages",
+    "model_chats",
+    "client_messages",
+    "clients",
+  ]);
+  const s = sql();
+
+  const erased = await s.begin(async (tx) => {
+    let modelChatMessages = 0;
+    let conciergeMessages = 0;
+    if (has.has("model_chat_messages") && has.has("model_chats")) {
+      const result = await tx`
+        DELETE FROM model_chat_messages m
+        USING model_chats c
+        WHERE m.chat_id = c.id AND c.client_tg_id = ${userId}`;
+      modelChatMessages = result.count;
+    }
+    if (has.has("client_messages") && has.has("clients")) {
+      const result = await tx`
+        DELETE FROM client_messages m
+        USING clients c
+        WHERE m.client_id = c.id AND c.tg_user_id = ${userId}`;
+      conciergeMessages = result.count;
+    }
+    return { modelChatMessages, conciergeMessages };
+  });
+
+  return { ...erased, total: erased.modelChatMessages + erased.conciergeMessages };
 }
 
 export type MyDataSummary = {

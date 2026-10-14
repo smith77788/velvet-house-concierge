@@ -4,7 +4,14 @@ import { z } from "zod";
 import { verifyInitData, type TgUser } from "@/server/telegram-auth";
 import { readSession, SESSION_COOKIE } from "@/server/client-session";
 import { dbAvailable } from "@/server/db";
-import { CHAT_TTL_CHOICES, myDataSummary, setChatTtl, type ChatTtl } from "@/server/privacy";
+import {
+  CHAT_TTL_CHOICES,
+  chatRetentionPolicy,
+  eraseMyChatHistory,
+  myDataSummary,
+  setChatTtl,
+  type ChatTtl,
+} from "@/server/privacy";
 
 // "What you keep about me" and disappearing conversations, for the guest's
 // own profile page (see src/server/privacy.ts).
@@ -20,7 +27,12 @@ export const privacyGet = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const u = currentUser(data.initData);
     if (!u || !dbAvailable()) return { ok: false as const };
-    return { ok: true as const, summary: await myDataSummary(u.id) };
+    const summary = await myDataSummary(u.id);
+    return {
+      ok: true as const,
+      summary,
+      retentionPolicy: chatRetentionPolicy(summary.chatTtlDays),
+    };
   });
 
 export const privacySetTtl = createServerFn({ method: "POST" })
@@ -38,5 +50,19 @@ export const privacySetTtl = createServerFn({ method: "POST" })
     const u = currentUser(data.initData);
     if (!u || !dbAvailable()) return { ok: false as const };
     await setChatTtl(u.id, data.days as ChatTtl);
-    return { ok: true as const };
+    return { ok: true as const, retentionPolicy: chatRetentionPolicy(data.days) };
+  });
+
+/**
+ * Delete only the signed-in guest's conversation history. The confirmation is
+ * deliberately required in the request so a UI cannot trigger this by
+ * accident; account, payment, request and audit data are not in this scope.
+ */
+export const privacyEraseChatHistory = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ confirm: z.literal(true) }).parse(d))
+  .handler(async ({ data }) => {
+    const u = currentUser(data.initData);
+    if (!u || !dbAvailable()) return { ok: false as const };
+    const erased = await eraseMyChatHistory(u.id);
+    return { ok: true as const, erased };
   });
