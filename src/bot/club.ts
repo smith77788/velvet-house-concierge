@@ -65,6 +65,7 @@ import {
   SPLIT_CHARGE_PREFIX,
   type ClubPartPayload,
   type ClubPlan,
+  type ClubPlanId,
   type AccessScope,
 } from "@/server/club";
 import { fmtParts, fmtThousands } from "@/lib/club-price-sync";
@@ -85,6 +86,7 @@ import {
 import { createCryptoInvoice, cryptoPayEnabled, cryptoPrices } from "@/server/crypto-pay";
 import { htmlToPlain, sendToGuest } from "@/server/guest-message";
 import { recordBotError } from "./status";
+import { placeManualOrder } from "@/server/manual-order";
 import { reportError } from "@/server/alerts";
 import { asSendError, retryInBackground } from "@/server/send-retry";
 
@@ -207,8 +209,18 @@ const OFFER = {
     all: "Все города",
     one: "Один город на выбор",
     payCrypto:
-      "Оплата в Telegram Stars, криптовалютой онлайн (доступ откроется сам) или переводом через менеджера. Условия: /terms",
+      "Оплата криптовалютой онлайн (доступ откроется сам), рублями переводом или звёздами Telegram. Условия: /terms",
+    payManual:
+      "Оплата переводом в рублях или криптовалюте (менеджер подтвердит и откроет доступ) или звёздами Telegram. Условия: /terms",
     pay: "Оплата в Telegram Stars или переводом через менеджера. Условия: /terms",
+    rub: "💳 Рублями, переводом",
+    stars: "⭐ Звёздами Telegram",
+    rubTitle: "💳 Оплата рублями",
+    cryptoTitle: "₿ Оплата криптовалютой",
+    starsTitle: "⭐ Оплата звёздами Telegram",
+    manualPick:
+      "Выберите срок: пришлём реквизиты и сумму. После перевода отправьте сюда квитанцию, менеджер проверит и откроет доступ.",
+    starsPick: "Выберите срок. Счёт придёт сюда, доступ откроется сразу после оплаты.",
     inParts: (n: number) => `звёздами в ${fmtParts(n)}`,
     crypto: "₿ Криптой: USDT, USDC, BTC, ETH",
     pickCity: "🏙 Выбрать один город",
@@ -236,8 +248,18 @@ const OFFER = {
     all: "All cities",
     one: "One city of your choice",
     payCrypto:
-      "Pay with Telegram Stars, crypto online (access opens by itself) or a transfer through a manager. Terms: /terms",
+      "Pay with crypto online (access opens by itself), a rouble transfer or Telegram Stars. Terms: /terms",
+    payManual:
+      "Pay by a rouble or crypto transfer (a manager confirms and opens access) or with Telegram Stars. Terms: /terms",
     pay: "Pay with Telegram Stars or a transfer through a manager. Terms: /terms",
+    rub: "💳 Roubles, by transfer",
+    stars: "⭐ Telegram Stars",
+    rubTitle: "💳 Pay in roubles",
+    cryptoTitle: "₿ Pay with crypto",
+    starsTitle: "⭐ Pay with Telegram Stars",
+    manualPick:
+      "Choose the term: we'll send the details and amount. After the transfer, send the receipt here; a manager checks it and opens access.",
+    starsPick: "Choose the term. The invoice comes here; access opens right after payment.",
     inParts: (n: number) => `in Stars: ${n} payments`,
     crypto: "₿ Crypto: USDT, USDC, BTC, ETH",
     pickCity: "🏙 Choose one city",
@@ -264,8 +286,18 @@ const OFFER = {
     all: "كل المدن",
     one: "مدينة واحدة من اختيارك",
     payCrypto:
-      "الدفع بنجوم Telegram أو بالعملات المشفرة عبر الإنترنت (يُفتح الوصول تلقائيًا) أو بتحويل عبر المدير. الشروط: /terms",
+      "الدفع بالعملات المشفرة عبر الإنترنت (يُفتح الوصول تلقائيًا) أو بتحويل بالروبل أو بنجوم Telegram. الشروط: /terms",
+    payManual:
+      "الدفع بتحويل بالروبل أو بالعملات المشفرة (يؤكده المدير ويفتح الوصول) أو بنجوم Telegram. الشروط: /terms",
     pay: "الدفع بنجوم Telegram أو بتحويل عبر المدير. الشروط: /terms",
+    rub: "💳 بالروبل، بتحويل",
+    stars: "⭐ بنجوم Telegram",
+    rubTitle: "💳 الدفع بالروبل",
+    cryptoTitle: "₿ الدفع بالعملات المشفرة",
+    starsTitle: "⭐ الدفع بنجوم Telegram",
+    manualPick:
+      "اختر المدة: سنرسل بيانات التحويل والمبلغ. بعد التحويل أرسل الإيصال هنا، وسيتحقق المدير ويفتح الوصول.",
+    starsPick: "اختر المدة. ستصلك الفاتورة هنا، ويُفتح الوصول فور الدفع.",
     inParts: (n: number) => `بالنجوم على ${n} دفعات`,
     crypto: "₿ بالعملات المشفرة: USDT وUSDC وBTC وETH",
     pickCity: "🏙 اختر مدينة واحدة",
@@ -317,20 +349,97 @@ async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<
     const grants = await getAccess(userId);
     if (grants.length) lines.push(o.yours(esc(describeGrants(grants))), "");
   }
+  const firstCity = CITIES[0]?.slug ?? ALL_CITIES;
+  const all = await payOptions(ALL_CITIES);
+  const city = await payOptions(firstCity);
   lines.push(`<b>${o.all}</b>`);
-  // Above one invoice's limit the price is paid in several Stars payments.
-  const priceLine = (label: string, stars: number) =>
-    `${label} — ${stars} ⭐${starsPayable(stars) ? "" : ` (${o.inParts(splitStars(stars).length)})`}`;
-  for (const p of CLUB_PLANS) lines.push(priceLine(planLabel(p, lang), prices.all[p.id]));
+  for (const p of CLUB_PLANS) lines.push(esc(priceLine(p, all, prices.all[p.id], lang)));
   lines.push("", `<b>${o.one}</b>`);
-  for (const p of CLUB_PLANS) lines.push(priceLine(planLabel(p, lang), prices.city[p.id]));
-  lines.push("", cryptoPayEnabled() ? o.payCrypto : o.pay);
+  for (const p of CLUB_PLANS) lines.push(esc(priceLine(p, city, prices.city[p.id], lang)));
+  lines.push("", payNote(all, lang));
   return lines.join("\n");
 }
 
 const CRYPTO_BUTTON = "₿ Криптой: USDT, USDC, BTC, ETH";
 
 /** Plans with dollar prices for automatic crypto payment; null when it is off or unpriced. */
+/** Coins a manager can take by transfer; "crypto" is the older catch-all. */
+const MANUAL_COINS: ManualPaymentMethod[] = ["usdt", "usdc", "btc", "eth", "crypto"];
+
+/**
+ * How a guest can pay for a scope. Crypto and roubles come first; Telegram
+ * Stars is the fallback, always there.
+ */
+type PayOptions = {
+  scope: AccessScope;
+  /** Dollar prices for automatic crypto payment (the provider's page), per plan. */
+  cryptoUsd: Record<string, number>;
+  /** Transfer amounts per method and plan, only where details and a price are set. */
+  manual: Partial<Record<ManualPaymentMethod, Partial<Record<ClubPlanId, string>>>>;
+};
+
+async function payOptions(scope: AccessScope): Promise<PayOptions> {
+  const tierKey = scope === ALL_CITIES ? "all" : "city";
+  const options = await manualClubOptions();
+  const manual: PayOptions["manual"] = {};
+  for (const m of MANUAL_PAYMENT_METHODS) {
+    for (const p of CLUB_PLANS) {
+      const amount = options[m]?.[tierKey]?.[p.id];
+      if (amount) (manual[m] ??= {})[p.id] = amount;
+    }
+  }
+  const cryptoUsd = cryptoPayEnabled() ? await cryptoPrices(scope).catch(() => ({})) : {};
+  return { scope, cryptoUsd, manual };
+}
+
+const hasAutoCrypto = (o: PayOptions) => Object.keys(o.cryptoUsd).length > 0;
+const manualCoins = (o: PayOptions) => MANUAL_COINS.filter((m) => o.manual[m]);
+const hasCrypto = (o: PayOptions) => hasAutoCrypto(o) || manualCoins(o).length > 0;
+const hasRub = (o: PayOptions) => !!o.manual.rub;
+
+/** "30 дней — 1 191 $ · 100 000 ₽ · 91 630 ⭐": crypto and roubles first, Stars last. */
+function priceLine(plan: ClubPlan, opts: PayOptions, stars: number, lang: Lang): string {
+  const o = OFFER[lang];
+  const usd = opts.cryptoUsd[plan.id];
+  const coin = manualCoins(opts)
+    .map((m) => opts.manual[m]?.[plan.id])
+    .find(Boolean);
+  const parts = [
+    usd ? `${usd.toLocaleString("ru-RU")} $` : coin,
+    opts.manual.rub?.[plan.id],
+    // Above one invoice's limit the price is paid in several Stars payments.
+    `${stars} ⭐${starsPayable(stars) ? "" : ` (${o.inParts(splitStars(stars).length)})`}`,
+  ].filter(Boolean);
+  return `${planLabel(plan, lang)} — ${parts.join(" · ")}`;
+}
+
+function payNote(opts: PayOptions, lang: Lang): string {
+  const o = OFFER[lang];
+  if (hasAutoCrypto(opts)) return o.payCrypto;
+  return hasCrypto(opts) || hasRub(opts) ? o.payManual : o.pay;
+}
+
+/** Ways to pay for a scope, crypto and roubles first; Stars buttons directly when they're all there is. */
+async function addPayButtons(
+  kb: InlineKeyboard,
+  scope: AccessScope,
+  lang: Lang,
+  label: (plan: ClubPlan, stars: number) => string,
+): Promise<void> {
+  const o = OFFER[lang];
+  const opts = await payOptions(scope);
+  if (hasAutoCrypto(opts)) kb.text(o.crypto, `club:cry:${scope}`).row();
+  else if (manualCoins(opts).length) kb.text(o.crypto, `club:man:coin:${scope}`).row();
+  if (hasRub(opts)) kb.text(o.rub, `club:man:rub:${scope}`).row();
+  if (hasCrypto(opts) || hasRub(opts)) {
+    kb.text(o.stars, `club:stars:${scope}`).row();
+    return;
+  }
+  const prices = await clubPrices();
+  for (const p of CLUB_PLANS)
+    kb.text(label(p, priceFor(prices, p, scope)), `club:buy:${p.id}:${scope}`).row();
+}
+
 async function cryptoKeyboard(scope: string, lang: Lang = "ru"): Promise<InlineKeyboard | null> {
   const prices = await cryptoPrices(scope);
   const plans = CLUB_PLANS.filter((p) => prices[p.id]);
@@ -347,15 +456,13 @@ async function cryptoKeyboard(scope: string, lang: Lang = "ru"): Promise<InlineK
 
 async function clubKeyboard(webAppUrl: string, lang: Lang = "ru"): Promise<InlineKeyboard> {
   const o = OFFER[lang];
-  const prices = await clubPrices();
   const kb = new InlineKeyboard();
-  for (const p of CLUB_PLANS) {
-    kb.text(
-      `${o.all} · ${planLabel(p, lang)} · ${prices.all[p.id]} ⭐`,
-      `club:buy:${p.id}:all`,
-    ).row();
-  }
-  if (cryptoPayEnabled()) kb.text(o.crypto, "club:cry:all").row();
+  await addPayButtons(
+    kb,
+    ALL_CITIES,
+    lang,
+    (p, stars) => `${o.all} · ${planLabel(p, lang)} · ${stars} ⭐`,
+  );
   kb.text(o.pickCity, "club:cities").row();
   kb.text(o.viaManager, "club:ask:all").row();
   kb.text(o.gift, "gift:home").row();
@@ -374,12 +481,8 @@ function citiesKeyboard(lang: Lang = "ru"): InlineKeyboard {
 
 async function cityKeyboard(slug: string, lang: Lang = "ru"): Promise<InlineKeyboard> {
   const o = OFFER[lang];
-  const prices = await clubPrices();
   const kb = new InlineKeyboard();
-  for (const p of CLUB_PLANS) {
-    kb.text(`${planLabel(p, lang)} · ${prices.city[p.id]} ⭐`, `club:buy:${p.id}:${slug}`).row();
-  }
-  if (cryptoPayEnabled()) kb.text(o.crypto, `club:cry:${slug}`).row();
+  await addPayButtons(kb, slug, lang, (p, stars) => `${planLabel(p, lang)} · ${stars} ⭐`);
   kb.text(o.viaManagerShort, `club:ask:${slug}`).row();
   return kb.text(o.otherCity, "club:cities");
 }
@@ -387,10 +490,14 @@ async function cityKeyboard(slug: string, lang: Lang = "ru"): Promise<InlineKeyb
 async function cityText(slug: string, lang: Lang = "ru"): Promise<string> {
   const o = OFFER[lang];
   const n = (await closedCounts()).byCity.get(slug) ?? 0;
+  const prices = await clubPrices();
+  const opts = await payOptions(slug);
   return (
     `${o.title.replace("</b>", ` · ${esc(placeLabel(slug, lang))}</b>`)}\n` +
     (n > 0 ? `${o.cityCount(n)}\n` : "") +
-    o.cityAbout
+    `${o.cityAbout}\n\n` +
+    CLUB_PLANS.map((p) => esc(priceLine(p, opts, prices.city[p.id], lang))).join("\n") +
+    `\n\n${payNote(opts, lang)}`
   );
 }
 
@@ -515,10 +622,13 @@ export async function applyPromo(ctx: Context, webAppUrl: string, code: string):
   await sendClubOffer(ctx, webAppUrl);
 }
 
-function renewKeyboard(scope: string, webAppUrl: string, stillOpen: boolean): InlineKeyboard {
+async function renewKeyboard(
+  scope: string,
+  webAppUrl: string,
+  stillOpen: boolean,
+): Promise<InlineKeyboard> {
   const kb = new InlineKeyboard();
-  for (const p of CLUB_PLANS) kb.text(`Продлить · ${p.label}`, `club:buy:${p.id}:${scope}`).row();
-  if (cryptoPayEnabled()) kb.text("₿ Продлить криптой", `club:cry:${scope}`).row();
+  await addPayButtons(kb, scope, "ru", (p, stars) => `Продлить · ${p.label} · ${stars} ⭐`);
   if (scope !== ALL_CITIES) kb.text("Все города сразу", "club:home").row();
   if (webAppUrl && stillOpen) kb.webApp("Открыть закрытый каталог", `${webAppUrl}/premium`);
   return kb;
@@ -542,7 +652,7 @@ async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<v
         "Продлите, чтобы снова видеть закрытые анкеты.";
   await sendToGuest(api, r.userId, text, {
     parse_mode: "HTML",
-    reply_markup: renewKeyboard(r.scope, webAppUrl, r.kind === "soon"),
+    reply_markup: await renewKeyboard(r.scope, webAppUrl, r.kind === "soon"),
   });
 }
 
@@ -554,9 +664,14 @@ function abandonedText(scope: string): string {
   );
 }
 
-function abandonedKeyboard(planId: string, scope: string): InlineKeyboard {
-  const kb = new InlineKeyboard().text("⭐ Оплатить звёздами", `club:buy:${planId}:${scope}`).row();
-  if (cryptoPayEnabled()) kb.text(CRYPTO_BUTTON, `club:cry:${scope}`).row();
+/** Crypto and roubles first, then this plan in Stars again, then a manager. */
+async function abandonedKeyboard(planId: string, scope: string): Promise<InlineKeyboard> {
+  const opts = await payOptions(scope);
+  const kb = new InlineKeyboard();
+  if (hasAutoCrypto(opts)) kb.text(CRYPTO_BUTTON, `club:cry:${scope}`).row();
+  else if (manualCoins(opts).length) kb.text(CRYPTO_BUTTON, `club:man:coin:${scope}`).row();
+  if (hasRub(opts)) kb.text(OFFER.ru.rub, `club:man:rub:${scope}`).row();
+  kb.text("⭐ Оплатить звёздами", `club:buy:${planId}:${scope}`).row();
   return kb.text("🔑 Через менеджера", `club:ask:${scope}`);
 }
 
@@ -596,7 +711,7 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
       for (const c of await takeAbandonedCheckouts()) {
         await sendToGuest(api, c.userId, abandonedText(c.scope), {
           parse_mode: "HTML",
-          reply_markup: abandonedKeyboard(c.plan.id, c.scope),
+          reply_markup: await abandonedKeyboard(c.plan.id, c.scope),
         }).catch((e) => console.warn("[club] checkout nudge not delivered:", (e as Error).message));
       }
     } catch (e) {
@@ -1164,6 +1279,88 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         );
       }
     }
+  });
+
+  // A transfer in roubles or crypto: the guest picks a term, gets the details,
+  // and a manager confirms the receipt.
+  bot.callbackQuery(/^club:man:(rub|coin):([a-z][a-z-]{0,40})$/, async (ctx) => {
+    const [, kind, scope] = ctx.match as RegExpMatchArray;
+    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Город не найден." });
+    const lang = guestLocale(ctx.from.language_code);
+    const o = OFFER[lang];
+    const opts = await payOptions(scope);
+    const methods: ManualPaymentMethod[] = kind === "rub" ? ["rub"] : manualCoins(opts);
+    const kb = new InlineKeyboard();
+    for (const m of methods) {
+      for (const p of CLUB_PLANS) {
+        const amount = opts.manual[m]?.[p.id];
+        if (!amount) continue;
+        const coin = m === "crypto" ? `${MANUAL_METHOD_LABEL.crypto} · ` : "";
+        kb.text(`${coin}${planLabel(p, lang)} · ${amount}`, `club:mo:${m}:${p.id}:${scope}`).row();
+      }
+    }
+    if (!kb.inline_keyboard.length) {
+      return ctx.answerCallbackQuery({
+        text: "Этот способ сейчас недоступен. Оплатите звёздами или через менеджера.",
+        show_alert: true,
+      });
+    }
+    kb.text(o.stars, `club:stars:${scope}`);
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      `<b>${kind === "rub" ? o.rubTitle : o.cryptoTitle} · ${esc(placeLabel(scope, lang))}</b>\n${o.manualPick}`,
+      { parse_mode: "HTML", reply_markup: kb },
+    );
+  });
+
+  bot.callbackQuery(/^club:mo:([a-z]{3,6}):([a-z]+):([a-z][a-z-]{0,40})$/, async (ctx) => {
+    const [, m, planId, scope] = ctx.match as RegExpMatchArray;
+    const plan = getPlan(planId);
+    const method = (MANUAL_PAYMENT_METHODS as readonly string[]).includes(m)
+      ? (m as ManualPaymentMethod)
+      : null;
+    if (!plan || !method || !isValidScope(scope)) {
+      return ctx.answerCallbackQuery({ text: "Тариф не найден." });
+    }
+    if (!dbAvailable()) {
+      return ctx.answerCallbackQuery({ text: "Оплата временно недоступна.", show_alert: true });
+    }
+    const placed = await placeManualOrder(ctx.from, plan, scope, method, "бот");
+    if (!placed) {
+      return ctx.answerCallbackQuery({
+        text: "Этот способ сейчас недоступен. Оплатите звёздами или через менеджера.",
+        show_alert: true,
+      });
+    }
+    await ctx.answerCallbackQuery();
+    await logClubHistory(
+      ctx.from,
+      "club_bill",
+      `Заявка на оплату переводом: ${scopeLabel(scope)} · ${plan.label}, ` +
+        `${placed.order.amount} (${orderCode(placed.order.id)})`,
+      "бот",
+    ).catch(() => undefined);
+    await sendOrderToGuest(ctx.api, placed.order);
+  });
+
+  // Telegram Stars: the fallback, one tap further.
+  bot.callbackQuery(/^club:stars:([a-z][a-z-]{0,40})$/, async (ctx) => {
+    const [, scope] = ctx.match as RegExpMatchArray;
+    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Город не найден." });
+    const lang = guestLocale(ctx.from.language_code);
+    const o = OFFER[lang];
+    const prices = await clubPrices();
+    const kb = new InlineKeyboard();
+    for (const p of CLUB_PLANS) {
+      const stars = priceFor(prices, p, scope);
+      const parts = starsPayable(stars) ? "" : ` (${o.inParts(splitStars(stars).length)})`;
+      kb.text(`${planLabel(p, lang)} · ${stars} ⭐${parts}`, `club:buy:${p.id}:${scope}`).row();
+    }
+    await ctx.answerCallbackQuery();
+    await ctx.reply(`<b>${o.starsTitle} · ${esc(placeLabel(scope, lang))}</b>\n${o.starsPick}`, {
+      parse_mode: "HTML",
+      reply_markup: kb,
+    });
   });
 
   // Automatic crypto payment: the guest picks a plan, then pays on the provider's page.

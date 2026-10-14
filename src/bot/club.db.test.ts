@@ -433,6 +433,45 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     expect(other).toContain("Manual payment request");
   });
 
+  it("offers crypto and roubles before Stars, and takes a rouble order from the bot", async () => {
+    // Rouble price and details for all cities were set by the test above.
+    const guest = 8070;
+    const toGuest = () =>
+      calls.filter((c) => c.method === "sendMessage" && c.payload.chat_id === guest).at(-1)!
+        .payload as {
+        text: string;
+        reply_markup: { inline_keyboard: { callback_data?: string }[][] };
+      };
+    const cbs = () =>
+      toGuest()
+        .reply_markup.inline_keyboard.flat()
+        .map((b) => b.callback_data)
+        .filter(Boolean) as string[];
+
+    await text(guest, "/premium");
+    expect(toGuest().text).toContain("20 000 ₽");
+    expect(cbs().indexOf("club:man:rub:all")).toBeGreaterThanOrEqual(0);
+    expect(cbs().indexOf("club:man:rub:all")).toBeLessThan(cbs().indexOf("club:stars:all"));
+    // Stars sit one tap further, not on the first screen.
+    expect(cbs().some((c) => c.startsWith("club:buy:"))).toBe(false);
+
+    await press(guest, "club:man:rub:all");
+    expect(cbs()).toEqual(["club:mo:rub:month:all", "club:stars:all"]);
+
+    adminTexts.length = 0;
+    await press(guest, "club:mo:rub:month:all");
+    expect(toGuest().text).toContain("20 000 ₽");
+    expect(toGuest().text).toContain("СБП: +7 900 000-00-00");
+    expect(cbs()).toContain("club:buy:month:all"); // Stars as the fallback under the details
+    expect(adminTexts.some((t) => t.includes("Новая заявка на ручную оплату"))).toBe(true);
+    const [order] = await sql()<{ method: string; status: string }[]>`
+      SELECT method, status FROM club_manual_orders WHERE tg_user_id = ${guest}`;
+    expect(order).toEqual({ method: "rub", status: "pending" });
+
+    await press(guest, "club:stars:all");
+    expect(cbs()).toEqual(["club:buy:month:all", "club:buy:year:all"]);
+  });
+
   it("revokes with an audit entry and sends no reminders to revoked users", async () => {
     const guest = 9000;
     await club.grantAccess(guest, "all", 2, null, user(ADMIN));
