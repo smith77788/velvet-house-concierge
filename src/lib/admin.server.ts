@@ -49,7 +49,7 @@ import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 import { PERKS_KEYS } from "@/lib/loyalty-levels";
 import { MANUAL_PAYMENT_METHODS } from "@/lib/payment-methods";
-import { signedUploadUrl } from "@/server/club";
+import { STARS_INVOICE_MAX, STARS_PRICE_MAX, signedUploadUrl } from "@/server/club";
 import { actorName } from "@/server/crm";
 import { CITIES } from "@/lib/cities";
 
@@ -337,6 +337,8 @@ export type AdminClubRates = {
   usdRub: number | null;
   /** The Central Bank rate and its date, for reference; null when unreachable. */
   cbr: { value: number; date: string } | null;
+  /** Telegram's limit for one Stars invoice: a dearer plan is paid in several. */
+  starsMax: number;
 };
 
 /** Rates for keeping the closed-catalogue prices in Stars, USDT and roubles in step. */
@@ -350,6 +352,7 @@ export const adminClubRates = createServerFn({ method: "POST" })
       starUsd: parsePrice(settings.club_star_usd) ?? DEFAULT_STAR_USD,
       usdRub: parsePrice(settings.club_usd_rub) ?? cbr?.value ?? null,
       cbr,
+      starsMax: STARS_INVOICE_MAX,
     };
   });
 
@@ -363,8 +366,8 @@ export const adminSetSettings = createServerFn({ method: "POST" })
     // and stop matching USDT and roubles: refuse it instead.
     for (const k of STAR_PRICE_KEYS) {
       const v = data.values[k]?.trim();
-      if (v && !(/^\d{1,6}$/.test(v) && Number(v) > 0 && Number(v) <= 100_000))
-        throw new Error("Цена в звёздах — целое число от 1 до 100 000");
+      if (v && !(/^\d{1,8}$/.test(v) && Number(v) > 0 && Number(v) <= STARS_PRICE_MAX))
+        throw new Error("Цена в звёздах — целое число от 1 до 10 000 000");
     }
     for (const [k, v] of Object.entries(data.values)) {
       if (

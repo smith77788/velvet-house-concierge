@@ -74,3 +74,36 @@ export const CLUB_PRICE_EDITOR_KEYS = [
   "club_star_usd",
   "club_usd_rub",
 ];
+
+// ---- prices above one Stars invoice ----
+
+/**
+ * A Stars price as invoice amounts of at most `max` each: one when it fits,
+ * otherwise as few nearly equal parts as possible (the first ones a star larger).
+ */
+export function splitStarsBy(total: number, max: number): number[] {
+  if (!Number.isInteger(total) || total <= 0 || !(max > 0)) return [];
+  const n = Math.ceil(total / max);
+  const base = Math.floor(total / n);
+  const extra = total - base * n;
+  return Array.from({ length: n }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+/** "2 платежа", "5 платежей", "21 платёж". */
+export function fmtParts(n: number): string {
+  const d = n % 10;
+  const h = n % 100;
+  const word =
+    d === 1 && h !== 11
+      ? "платёж"
+      : d >= 2 && d <= 4 && (h < 12 || h > 14)
+        ? "платежа"
+        : "платежей";
+  return `${n} ${word}`;
+}
+
+/** "100 000": thousands apart with a no-break space. */
+export const fmtThousands = (n: number): string =>
+  Math.round(n)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, " ");

@@ -10,6 +10,13 @@ import {
   CLUB_PLANS,
   canView,
   clubPrices,
+  STARS_INVOICE_MAX,
+  starsPayable,
+  splitStars,
+  nextPart,
+  openPartSet,
+  openPartSets,
+  createClubPartInvoiceLink,
   createManualOrder,
   createClubInvoiceLink,
   noteCheckout,
@@ -26,6 +33,7 @@ import {
   accessRequestText,
   type AccessGrant,
   type ClubPlanId,
+  type AccessScope,
   type ClubPrices,
   type ManualClubOptions,
   type ManualPaymentMethod,
@@ -48,6 +56,10 @@ export type ClubState = {
   plans: { id: ClubPlanId; days: number }[];
   /** Stars per plan: for all cities, and for any single city. */
   prices: ClubPrices;
+  /** Telegram's limit for one Stars payment: a dearer plan is paid in several. */
+  starsMax: number;
+  /** Plans this guest started paying in parts and hasn't finished. */
+  partSets: { plan: ClubPlanId; scope: AccessScope; total: number; parts: number; paid: number }[];
   /** Manager-confirmed payment prices for RUB and crypto. */
   manual: ManualClubOptions;
   /** Dollar prices for automatic crypto payment, per scope tier and plan; empty when off. */
@@ -81,9 +93,17 @@ export const getClubState = createServerFn({ method: "POST" })
     };
     const user = data.initData ? verifyInitData(data.initData) : null;
     let access: AccessGrant[] = [];
+    let partSets: ClubState["partSets"] = [];
     if (user && dbAvailable()) {
       try {
         access = await getAccess(user.id);
+        partSets = (await openPartSets(user.id)).map((s) => ({
+          plan: s.plan.id,
+          scope: s.scope,
+          total: s.total,
+          parts: s.parts,
+          paid: s.paid.length,
+        }));
       } catch (e) {
         console.error("[club] getAccess failed:", e);
       }
@@ -91,6 +111,8 @@ export const getClubState = createServerFn({ method: "POST" })
     return {
       plans: CLUB_PLANS.map((p) => ({ id: p.id, days: p.days })),
       prices,
+      starsMax: STARS_INVOICE_MAX,
+      partSets,
       manual,
       crypto,
       available: paymentsConfigured(),
@@ -99,7 +121,8 @@ export const getClubState = createServerFn({ method: "POST" })
   });
 
 export type ClubInvoiceResult =
-  | { ok: true; link: string }
+  /** part/parts: this invoice is one of several (the price is above one invoice's limit). */
+  | { ok: true; link: string; part?: number; parts?: number }
   | { ok: false; reason: "unauthorized" | "unavailable" | "bad_plan" | "failed" };
 
 export const createClubInvoice = createServerFn({ method: "POST" })
@@ -119,6 +142,16 @@ export const createClubInvoice = createServerFn({ method: "POST" })
         user.id,
         priceFor(await clubPrices(), plan, data.scope),
       );
+      if (!starsPayable(stars)) {
+        // Several invoices: go on with an unfinished set, or start one at today's price.
+        const open = await openPartSet(user.id, plan, data.scope);
+        const set = open && splitStars(open.total).length === open.parts ? open : null;
+        if (!set) await noteCheckout(user.id, plan, data.scope);
+        const total = set?.total ?? stars;
+        const part = set ? nextPart(set) : 1;
+        const link = await createClubPartInvoiceLink(plan, data.scope, user.id, total, part);
+        return { ok: true, link, part, parts: splitStars(total).length };
+      }
       await noteCheckout(user.id, plan, data.scope);
       return { ok: true, link: await createClubInvoiceLink(plan, data.scope, user.id, stars) };
     } catch (e) {
