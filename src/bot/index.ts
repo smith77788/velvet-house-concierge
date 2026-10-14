@@ -26,6 +26,7 @@ import { WELCOME_SETTING } from "@/server/welcome";
 import { PASSES_SETTING } from "@/server/gifts";
 import { launchChecklist, launchText } from "@/server/launch";
 import { CLUB_PRICE_KEYS } from "@/server/club";
+import { alignPricesToStars } from "@/server/club-prices";
 import { registerListings } from "./listings";
 import { registerModelChat } from "./model-chat";
 import { eraseClientChats } from "@/server/model-chat";
@@ -765,9 +766,27 @@ export function startBot(): void {
     ];
     if (!allowed.includes(key))
       return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
+    const stars = Number(value);
+    if (
+      (CLUB_PRICE_KEYS as readonly string[]).includes(key) &&
+      !(Number.isInteger(stars) && stars > 0 && stars <= 100_000)
+    )
+      return ctx.reply("Цена в звёздах — целое число от 1 до 100 000.");
     await setSetting(key, value);
+    // A Stars price brings the same plan's USDT and rouble prices along.
+    const aligned = (CLUB_PRICE_KEYS as readonly string[]).includes(key)
+      ? await alignPricesToStars(key, stars).catch((e) => {
+          console.error("[bot] price alignment failed:", e);
+          return null;
+        })
+      : null;
     // Plain text (no parse_mode): escaping here would show "&amp;" literally.
-    await ctx.reply(`✅ ${key} = ${value}`);
+    await ctx.reply(
+      aligned
+        ? `✅ ${key} = ${value} ⭐\nUSDT/USDC: ${aligned.usd} $` +
+            (aligned.rub ? ` · рубли: ${aligned.rub}` : " · рубли не изменены (нет курса)")
+        : `✅ ${key} = ${value}`,
+    );
   });
 
   // Managers: /staff (owner), invitation links handled in /start above.
