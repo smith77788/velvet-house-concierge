@@ -198,6 +198,12 @@ export function ensureTrustSchema(): Promise<void> {
       CREATE OR REPLACE FUNCTION trust_reverify_photo_change()
         RETURNS TRIGGER LANGUAGE plpgsql AS $$
         BEGIN
+          -- A photo a manager approved from the model's cabinet was reviewed
+          -- just now: it keeps the verification (see studio.ts).
+          IF COALESCE(current_setting('trust.skip_reverify', true), '') = 'on' THEN
+            IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+            RETURN NEW;
+          END IF;
           PERFORM trust_apply_reverification(CASE WHEN TG_OP = 'DELETE' THEN OLD.profile_id ELSE NEW.profile_id END, 'profile_changed');
           IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
           RETURN NEW;
