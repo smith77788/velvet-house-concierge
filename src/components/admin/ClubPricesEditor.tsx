@@ -4,9 +4,12 @@ import {
   CLUB_PRICE_PLANS,
   DEFAULT_STAR_USD,
   clubPriceKeys,
+  fmtParts,
   fmtRubPrice,
+  fmtThousands,
   fmtUsdPrice,
   parsePrice,
+  splitStarsBy,
   syncPrices,
   type PriceRates,
   type PriceTriple,
@@ -37,6 +40,18 @@ export function ClubPricesEditor({
     staleTime: 10 * 60_000,
   });
   const cbr = rates.data?.cbr ?? null;
+  const starsMax = rates.data?.starsMax ?? 100_000;
+
+  /** Above one Stars invoice's limit guests pay in several: say how. */
+  const partsNote = (tier: Tier, plan: Plan): string | null => {
+    const stars = parsePrice(triple(tier, plan).stars);
+    if (!stars || stars <= starsMax) return null;
+    const amounts = splitStarsBy(Math.round(stars), starsMax);
+    return (
+      `Больше лимита Telegram (${fmtThousands(starsMax)} ⭐ за счёт): звёздами гость заплатит ` +
+      `в ${fmtParts(amounts.length)} по ~${fmtThousands(amounts[0])} ⭐, доступ откроется после последнего.`
+    );
+  };
   const effective: PriceRates = {
     starUsd: parsePrice(values.club_star_usd) ?? rates.data?.starUsd ?? DEFAULT_STAR_USD,
     usdRub: parsePrice(values.club_usd_rub) ?? cbr?.value ?? null,
@@ -149,6 +164,11 @@ export function ClubPricesEditor({
                   : "₽",
               )}
             </div>
+            {partsNote(r.tier, r.plan) && (
+              <p className="mt-2 text-[11px] leading-snug text-gold/80">
+                {partsNote(r.tier, r.plan)}
+              </p>
+            )}
           </div>
         ))}
       </div>

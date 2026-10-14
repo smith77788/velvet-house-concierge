@@ -369,6 +369,11 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.failed": "Payment didn't go through. Please try again.",
   "premium.error": "Couldn't create the invoice. Please try later.",
   "premium.unavailable": "Payment is temporarily unavailable. You can get access via a manager.",
+  "premium.parts":
+    "In Stars: {parts} payments of ~{each} ⭐, as Telegram takes up to {max} ⭐ at a time. Access opens after the last one.",
+  "premium.partsContinue": "Continue: payment {k} of {n}",
+  "premium.partPaid":
+    "Payment received. Tap the button again to pay the next one: access opens after the last.",
   "premium.onlyTelegram":
     "Payment happens in Telegram: the button opens our bot, where you pay in one step.",
   "premium.cta": "Top models, media personalities and bloggers. Access after payment.",

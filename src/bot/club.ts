@@ -50,7 +50,24 @@ import {
   takeAbandonedCheckouts,
   noteCheckout,
   type Reminder,
+  STARS_INVOICE_MAX,
+  starsPayable,
+  splitStars,
+  nextPart,
+  openPartSet,
+  partAmount,
+  parsePartPayload,
+  recordPaymentPart,
+  clubPartInvoicePayload,
+  findPaymentPart,
+  partsOfPayment,
+  markPartRefunded,
+  SPLIT_CHARGE_PREFIX,
+  type ClubPartPayload,
+  type ClubPlan,
+  type AccessScope,
 } from "@/server/club";
+import { fmtParts, fmtThousands } from "@/lib/club-price-sync";
 import { CITIES, cityName } from "@/lib/cities";
 import { isListingPayload, markListingRefunded } from "@/server/listings";
 import { guestHoursNow } from "@/server/reminders";
@@ -192,6 +209,7 @@ const OFFER = {
     payCrypto:
       "Оплата в Telegram Stars, криптовалютой онлайн (доступ откроется сам) или переводом через менеджера. Условия: /terms",
     pay: "Оплата в Telegram Stars или переводом через менеджера. Условия: /terms",
+    inParts: (n: number) => `звёздами в ${fmtParts(n)}`,
     crypto: "₿ Криптой: USDT, USDC, BTC, ETH",
     pickCity: "🏙 Выбрать один город",
     viaManager: "🔑 Получить доступ через менеджера",
@@ -220,6 +238,7 @@ const OFFER = {
     payCrypto:
       "Pay with Telegram Stars, crypto online (access opens by itself) or a transfer through a manager. Terms: /terms",
     pay: "Pay with Telegram Stars or a transfer through a manager. Terms: /terms",
+    inParts: (n: number) => `in Stars: ${n} payments`,
     crypto: "₿ Crypto: USDT, USDC, BTC, ETH",
     pickCity: "🏙 Choose one city",
     viaManager: "🔑 Get access through a manager",
@@ -247,6 +266,7 @@ const OFFER = {
     payCrypto:
       "الدفع بنجوم Telegram أو بالعملات المشفرة عبر الإنترنت (يُفتح الوصول تلقائيًا) أو بتحويل عبر المدير. الشروط: /terms",
     pay: "الدفع بنجوم Telegram أو بتحويل عبر المدير. الشروط: /terms",
+    inParts: (n: number) => `بالنجوم على ${n} دفعات`,
     crypto: "₿ بالعملات المشفرة: USDT وUSDC وBTC وETH",
     pickCity: "🏙 اختر مدينة واحدة",
     viaManager: "🔑 احصل على الوصول عبر المدير",
@@ -298,9 +318,12 @@ async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<
     if (grants.length) lines.push(o.yours(esc(describeGrants(grants))), "");
   }
   lines.push(`<b>${o.all}</b>`);
-  for (const p of CLUB_PLANS) lines.push(`${planLabel(p, lang)} — ${prices.all[p.id]} ⭐`);
+  // Above one invoice's limit the price is paid in several Stars payments.
+  const priceLine = (label: string, stars: number) =>
+    `${label} — ${stars} ⭐${starsPayable(stars) ? "" : ` (${o.inParts(splitStars(stars).length)})`}`;
+  for (const p of CLUB_PLANS) lines.push(priceLine(planLabel(p, lang), prices.all[p.id]));
   lines.push("", `<b>${o.one}</b>`);
-  for (const p of CLUB_PLANS) lines.push(`${planLabel(p, lang)} — ${prices.city[p.id]} ⭐`);
+  for (const p of CLUB_PLANS) lines.push(priceLine(planLabel(p, lang), prices.city[p.id]));
   lines.push("", cryptoPayEnabled() ? o.payCrypto : o.pay);
   return lines.join("\n");
 }
@@ -825,6 +848,75 @@ export function registerClubReceipts(bot: Bot, opts: ClubOptions): void {
   });
 }
 
+/** "33 334 + 33 333 + 33 333 ⭐", or "10 × ~100 000 ⭐" for a long set. */
+function partsSum(amounts: number[]): string {
+  return amounts.length <= 4
+    ? `${amounts.map(fmtThousands).join(" + ")} ⭐`
+    : `${amounts.length} × ~${fmtThousands(amounts[0])} ⭐`;
+}
+
+/**
+ * Invoice for the next unpaid part of a price above the Stars limit. A guest
+ * who already paid some parts goes on with the same set, even if the price
+ * changed since; a new set starts at today's price for this guest.
+ */
+async function sendNextPart(
+  ctx: Context,
+  plan: ClubPlan,
+  scope: AccessScope,
+  stars: number,
+  base: number,
+  pct: number,
+): Promise<void> {
+  const userId = ctx.from!.id;
+  const open = await openPartSet(userId, plan, scope);
+  const set = open && splitStars(open.total).length === open.parts ? open : null;
+  const total = set?.total ?? stars;
+  const amounts = splitStars(total);
+  const part = set ? nextPart(set) : 1;
+  const what = `${scopeLabel(scope)} · ${plan.label}`;
+  if (set) {
+    await ctx.reply(
+      `Продолжаем оплату «${what}»: оплачено ${set.paid.length} из ${set.parts}. ` +
+        `Следующий платёж: ${fmtThousands(amounts[part - 1])} ⭐.`,
+    );
+  } else {
+    await noteCheckout(userId, plan, scope);
+    if (pct > 0) {
+      await ctx.reply(`🎟 Промокод применён: −${pct}%, ${stars} ⭐ вместо ${base} ⭐.`);
+    }
+    await ctx.reply(
+      `Тариф «${what}» стоит ${fmtThousands(total)} ⭐. Telegram принимает звёздами до ` +
+        `${fmtThousands(STARS_INVOICE_MAX)} ⭐ за один платёж, поэтому оплата пройдёт в ` +
+        `${fmtParts(amounts.length)}: ${partsSum(amounts)}.\n` +
+        "Доступ откроется сразу после последнего, следующий счёт бот пришлёт сам. " +
+        "Если остановитесь на полпути, оплаченное вернём: /paysupport",
+    );
+  }
+  const inv = clubPartInvoicePayload(plan, scope, userId, total, part);
+  await ctx.replyWithInvoice(inv.title, inv.description, inv.payload, "XTR", inv.prices);
+}
+
+/** Why a part's invoice can't be paid now, or null when it can. */
+async function partCheckoutError(
+  q: { from: { id: number }; currency: string; total_amount: number },
+  p: ClubPartPayload,
+): Promise<string | null> {
+  if (!dbAvailable()) return "Оплата временно недоступна. Попробуйте позже.";
+  if (q.currency !== "XTR" || q.total_amount !== partAmount(p)) return "Неверная сумма.";
+  if (p.userId !== q.from.id) return "Этот счёт выписан на другой аккаунт.";
+  const open = await openPartSet(p.userId, p.plan, p.scope);
+  if (open && open.total === p.stars && open.parts === p.parts) {
+    return open.paid.includes(p.part) ? "Этот платёж уже получен. Оплатите следующий счёт." : null;
+  }
+  // A new set: only at the current price (or this guest's promo price).
+  const base = priceFor(await clubPrices(), p.plan, p.scope);
+  const promo = (await priceForGuest(q.from.id, base)).stars;
+  return [base, promo].includes(p.stars)
+    ? null
+    : "Цена изменилась. Откройте закрытый каталог заново, чтобы увидеть новую.";
+}
+
 export function registerClub(bot: Bot, opts: ClubOptions): void {
   // Promo codes. Guests: /promo CODE. Admins: /promo, /promo new CODE PCT [uses] [days], /promo off CODE.
   bot.command("promo", async (ctx) => {
@@ -1033,6 +1125,11 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     await ctx.answerCallbackQuery();
     const base = priceFor(await clubPrices(), plan, scope);
     const { stars, pct } = await priceForGuest(ctx.from.id, base);
+    if (!starsPayable(stars)) {
+      // Above Telegram's limit for one Stars payment: the price goes in parts.
+      await sendNextPart(ctx, plan, scope, stars, base, pct);
+      return;
+    }
     const title = invoiceTitle(plan, scope);
     await noteCheckout(ctx.from.id, plan, scope);
     if (pct > 0) {
@@ -1378,8 +1475,10 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   bot.on("pre_checkout_query", async (ctx) => {
     const q = ctx.preCheckoutQuery;
     const payload = parsePayload(q.invoice_payload);
+    const part = payload ? null : parsePartPayload(q.invoice_payload);
     let error: string | null = null;
-    if (!payload) error = "Этот счёт устарел. Откройте закрытый каталог заново.";
+    if (part) error = await partCheckoutError(q, part);
+    else if (!payload) error = "Этот счёт устарел. Откройте закрытый каталог заново.";
     else if (!dbAvailable()) error = "Оплата временно недоступна. Попробуйте позже.";
     else if (q.currency !== "XTR" || q.total_amount !== payload.stars) error = "Неверная сумма.";
     else if (payload.userId !== q.from.id) error = "Этот счёт выписан на другой аккаунт.";
@@ -1404,6 +1503,8 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   bot.on("message:successful_payment", async (ctx) => {
     const sp = ctx.message.successful_payment;
+    const part = parsePartPayload(sp.invoice_payload);
+    if (part) return void (await partPaid(ctx, part));
     const payload = parsePayload(sp.invoice_payload);
     const from = ctx.from;
     if (
@@ -1450,11 +1551,33 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     }
 
     if (res.duplicate) return;
-    const until = res.expiresAt ? formatDate(res.expiresAt) : "—";
+    await announcePaid(ctx, {
+      scope: payload.scope,
+      plan: payload.plan,
+      stars: sp.total_amount,
+      expiresAt: res.expiresAt,
+      chargeId: sp.telegram_payment_charge_id,
+    });
+  });
+
+  /** The guest's confirmation and the managers' notice of a paid access. */
+  async function announcePaid(
+    ctx: Context,
+    p: {
+      scope: AccessScope;
+      plan: ClubPlan;
+      stars: number;
+      expiresAt: Date | null;
+      chargeId: string;
+      note?: string;
+    },
+  ): Promise<void> {
+    const from = ctx.from!;
+    const until = p.expiresAt ? formatDate(p.expiresAt) : "—";
     try {
       await ctx.reply(
         [
-          `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(scopeLabel(payload.scope))}).`,
+          `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(scopeLabel(p.scope))}).`,
           `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
         ].join("\n"),
         {
@@ -1469,7 +1592,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       recordBotError(e);
       await notifyAdmins(
         `⚠️ Оплата сохранена, но подтверждение не доставлено пользователю <code>${from.id}</code>. ` +
-          `Код оплаты: <code>${esc(sp.telegram_payment_charge_id)}</code>.`,
+          `Код оплаты: <code>${esc(p.chargeId)}</code>.`,
       );
     }
 
@@ -1478,16 +1601,93 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         [
           "🔒 <b>Новая оплата закрытого каталога</b>",
           `От: ${from.username ? "@" + esc(from.username) : esc(from.first_name)} (<code>${from.id}</code>)`,
-          `Доступ: ${esc(scopeLabel(payload.scope))} · ${PLAN_LABEL[payload.plan.id]} · ${sp.total_amount} ⭐`,
+          `Доступ: ${esc(scopeLabel(p.scope))} · ${PLAN_LABEL[p.plan.id]} · ${p.stars} ⭐${p.note ? ` (${esc(p.note)})` : ""}`,
           `Доступ до: ${until}`,
-          `Код оплаты: <code>${esc(sp.telegram_payment_charge_id)}</code>`,
+          `Код оплаты: <code>${esc(p.chargeId)}</code>`,
         ].join("\n"),
       );
     } catch (e) {
       console.error("[club] payment admin notification failed:", e);
       recordBotError(e);
     }
-  });
+  }
+
+  /** One part of a price above the Stars limit: wait for the rest, or open access with the last. */
+  async function partPaid(ctx: Context, p: ClubPartPayload): Promise<void> {
+    const sp = ctx.message!.successful_payment!;
+    const from = ctx.from!;
+    const who = from.username ? "@" + esc(from.username) : esc(from.first_name);
+    const code = sp.telegram_payment_charge_id;
+    if (sp.currency !== "XTR" || sp.total_amount !== partAmount(p) || p.userId !== from.id) {
+      console.error("[club] successful_payment with unknown payload:", sp.invoice_payload);
+      await notifyAdmins(
+        `⚠️ Оплата с неизвестным счётом от <code>${from.id}</code>: ${sp.total_amount} ` +
+          `${esc(sp.currency)}\n<code>${esc(code)}</code>`,
+      );
+      return;
+    }
+    let res: Awaited<ReturnType<typeof recordPaymentPart>>;
+    try {
+      res = await recordPaymentPart({
+        userId: from.id,
+        username: from.username ?? null,
+        plan: p.plan,
+        scope: p.scope,
+        total: p.stars,
+        part: p.part,
+        parts: p.parts,
+        stars: sp.total_amount,
+        chargeId: code,
+      });
+    } catch (e) {
+      console.error("[club] recordPaymentPart failed:", e);
+      recordBotError(e);
+      await notifyAdmins(
+        `❗️ Часть оплаты закрытого каталога получена, но НЕ сохранена. Пользователь ` +
+          `<code>${from.id}</code>, платёж ${p.part} из ${p.parts}, ${sp.total_amount} ⭐, код ` +
+          `<code>${esc(code)}</code>. Проверьте БД; при необходимости верните командой /refund.`,
+      );
+      await ctx.reply("Платёж получен. Менеджер свяжется с вами в ближайшее время.");
+      return;
+    }
+    if (res.kind === "duplicate") return;
+    if (res.kind === "extra") {
+      await notifyAdmins(
+        `⚠️ ${who} (<code>${from.id}</code>) оплатил платёж ${p.part} из ${p.parts} второй раз ` +
+          `(${sp.total_amount} ⭐). Верните лишнее: <code>/refund ${esc(code)}</code>`,
+      );
+      await ctx.reply(
+        `Платёж ${p.part} из ${p.parts} уже был оплачен раньше, лишние ${sp.total_amount} ⭐ вернём.`,
+      );
+      return;
+    }
+    if (res.kind === "partial") {
+      const left = p.parts - res.paid.length;
+      await ctx.reply(
+        `✓ Платёж ${p.part} из ${p.parts} получен. Осталось ${fmtParts(left)}: ` +
+          "следующий счёт ниже, доступ откроется после последнего.",
+      );
+      const inv = clubPartInvoicePayload(p.plan, p.scope, from.id, p.stars, res.next);
+      await ctx.replyWithInvoice(inv.title, inv.description, inv.payload, "XTR", inv.prices);
+      await notifyAdmins(
+        `🔒 ${who} (<code>${from.id}</code>) оплатил ${p.part}-й платёж из ${p.parts} за ` +
+          `${esc(scopeLabel(p.scope))} · ${PLAN_LABEL[p.plan.id]}: ${sp.total_amount} ⭐ из ` +
+          `${p.stars} ⭐. Код: <code>${esc(code)}</code>`,
+      ).catch(() => undefined);
+      return;
+    }
+    if (p.stars < priceFor(await clubPrices(), p.plan, p.scope)) {
+      await consumePromo(from.id).catch((e) => console.warn("[promo] not consumed:", e));
+    }
+    await announcePaid(ctx, {
+      scope: p.scope,
+      plan: p.plan,
+      stars: p.stars,
+      expiresAt: res.expiresAt,
+      chargeId: res.chargeId,
+      note: fmtParts(p.parts),
+    });
+  }
 
   // Telegram reports every refund of a Stars payment, including ones not made
   // through /refund: take the paid days back once and tell the managers.
@@ -1500,6 +1700,20 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       const changed = listing
         ? await markListingRefunded(chargeId)
         : await markRefunded(chargeId, { first_name: "Telegram" });
+      if (!changed && !listing) {
+        // One part of a price paid in several invoices.
+        const part = await findPaymentPart(chargeId);
+        if (!part || !(await markPartRefunded(chargeId))) return;
+        const whole = part.payment_charge;
+        const taken = whole ? await markRefunded(whole, { first_name: "Telegram" }) : false;
+        await notifyAdmins(
+          `↩︎ Telegram сообщил о возврате ${rp.total_amount} ⭐ от <code>${part.tg_user_id}</code> ` +
+            `(закрытый каталог, платёж ${part.part} из ${part.parts}).` +
+            (taken ? " Доступ по этой оплате снят." : "") +
+            (whole ? `\nВернуть остальные платежи: <code>/refund ${esc(whole)}</code>` : ""),
+        );
+        return;
+      }
       if (!changed) return;
       await notifyAdmins(
         `↩︎ Telegram сообщил о возврате ${rp.total_amount} ⭐ от <code>${ctx.from?.id ?? "?"}</code> ` +
@@ -1516,10 +1730,60 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     // Money goes back only by the owner's decision, never a manager's.
     if (!isOwnerId(ctx.from?.id)) return;
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
-    const chargeId = ctx.match?.toString().trim();
+    let chargeId = ctx.match?.toString().trim();
     if (!chargeId) return ctx.reply("Формат: /refund <код оплаты> (код есть в /premium).");
-    const pay = await findPayment(chargeId);
+    let pay = await findPayment(chargeId);
+    if (!pay) {
+      // A code of one part: a finished set goes back whole, otherwise just this part.
+      const part = await findPaymentPart(chargeId);
+      if (part?.payment_charge) {
+        chargeId = part.payment_charge;
+        pay = await findPayment(chargeId);
+      } else if (part) {
+        if (part.status === "refunded") return ctx.reply("Этот платёж уже возвращён.");
+        try {
+          await ctx.api.refundStarPayment(part.tg_user_id, part.charge_id);
+        } catch (e) {
+          if (!isAlreadyRefunded(e)) {
+            console.error("[club] refundStarPayment failed:", e);
+            return ctx.reply(`Telegram отклонил возврат: ${(e as Error).message}`);
+          }
+        }
+        await markPartRefunded(part.charge_id);
+        return ctx.reply(
+          `↩︎ Возвращено ${part.stars} ⭐ (платёж ${part.part} из ${part.parts}). ` +
+            "Доступ по нему не открывался.",
+        );
+      }
+    }
     if (!pay) return ctx.reply("Оплата с таким кодом не найдена.");
+    if (chargeId.startsWith(SPLIT_CHARGE_PREFIX)) {
+      // Paid in several invoices: each goes back on its own charge id.
+      const parts = (await partsOfPayment(chargeId)).filter((x) => x.status !== "refunded");
+      if (!parts.length && pay.status === "refunded") {
+        return ctx.reply("Эта оплата уже возвращена.");
+      }
+      let back = 0;
+      for (const x of parts) {
+        try {
+          await ctx.api.refundStarPayment(x.tg_user_id, x.charge_id);
+        } catch (e) {
+          if (!isAlreadyRefunded(e)) {
+            console.error("[club] refundStarPayment failed:", e);
+            return ctx.reply(
+              `Telegram отклонил возврат платежа ${x.part} из ${x.parts}: ${(e as Error).message}. ` +
+                `Возвращено до этого: ${back} ⭐. Повторите /refund ${chargeId}.`,
+            );
+          }
+        }
+        await markPartRefunded(x.charge_id);
+        back += x.stars;
+      }
+      if (pay.status !== "refunded") await markRefunded(chargeId, ctx.from);
+      return ctx.reply(
+        `↩︎ Возвращено ${back} ⭐ (${fmtParts(parts.length)}), срок доступа уменьшен на ${pay.days} дн.`,
+      );
+    }
     if (pay.status === "refunded") return ctx.reply("Эта оплата уже возвращена.");
     if (pay.provider === "nowpayments") {
       // Crypto cannot be sent back through Telegram: the manager returns it from

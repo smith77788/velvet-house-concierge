@@ -36,6 +36,7 @@ import {
 import { telegramUserCacheKey, useClosedCatalog } from "@/lib/useClosedCatalog";
 import { fetchBotUsername } from "@/lib/catalog.server";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
+import { fmtParts, splitStarsBy } from "@/lib/club-price-sync";
 
 export const Route = createFileRoute("/premium")({
   head: ({ match }) =>
@@ -119,6 +120,19 @@ function PremiumPage() {
 
   const priceOf = (plan: "month" | "year") =>
     data ? data.prices[scope === ALL ? "all" : "city"][plan] : null;
+  const num = (n: number) => n.toLocaleString(LOCALE_REGISTRY[locale].dateLocale);
+  // Above Telegram's limit for one Stars payment a plan is paid in several.
+  const partsNote = (stars: number | null) => {
+    const max = data?.starsMax;
+    if (!stars || !max || stars <= max) return null;
+    const amounts = splitStarsBy(stars, max);
+    return t("premium.parts")
+      .replace("{parts}", locale === "ru" ? fmtParts(amounts.length) : String(amounts.length))
+      .replace("{each}", num(amounts[0]))
+      .replace("{max}", num(max));
+  };
+  const openSet = (plan: string) =>
+    data?.partSets?.find((s) => s.plan === plan && s.scope === scope) ?? null;
 
   // Outside Telegram the buttons open the bot on the same offer instead of a dead end.
   const { data: botName } = useQuery({
@@ -210,10 +224,12 @@ function PremiumPage() {
         });
         return;
       }
+      const more = !!res.part && !!res.parts && res.part < res.parts;
       w.openInvoice(res.link, (status) => {
         if (status === "paid") {
           haptic.success();
-          setNotice({ tone: "ok", key: "premium.paid" });
+          // One of several payments: the button now continues with the next.
+          setNotice({ tone: "ok", key: more ? "premium.partPaid" : "premium.paid" });
           // The bot records the payment a moment after Telegram confirms it
           // (successful_payment reaches it asynchronously): look again a few times.
           for (const ms of [1500, 4000, 9000, 20000]) window.setTimeout(refresh, ms);
@@ -508,8 +524,20 @@ function PremiumPage() {
                   >
                     {busy === p.id
                       ? t("common.loading")
-                      : t(currentGrant ? "premium.extend" : "premium.buy")}
+                      : (() => {
+                          const set = openSet(p.id);
+                          return set
+                            ? t("premium.partsContinue")
+                                .replace("{k}", String(Math.min(set.paid + 1, set.parts)))
+                                .replace("{n}", String(set.parts))
+                            : t(currentGrant ? "premium.extend" : "premium.buy");
+                        })()}
                   </button>
+                  {partsNote(stars) && (
+                    <p className="-mt-2 text-[12px] leading-snug text-ink-muted">
+                      {partsNote(stars)}
+                    </p>
+                  )}
                   {(() => {
                     const usd = data?.crypto?.[scope === ALL ? "all" : "city"]?.[p.id];
                     if (!usd) return null;
