@@ -1,4 +1,5 @@
 import { Api } from "grammy";
+import { placeManualOrder } from "@/server/manual-order";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
@@ -17,7 +18,6 @@ import {
   openPartSet,
   openPartSets,
   createClubPartInvoiceLink,
-  createManualOrder,
   createClubInvoiceLink,
   noteCheckout,
   getAccess,
@@ -25,10 +25,8 @@ import {
   isValidScope,
   priceFor,
   manualClubOptions,
-  manualOrderKeyboard,
   manualOrderClientText,
   signedUploadUrl,
-  scopeLabel,
   accessRequestKeyboard,
   accessRequestText,
   type AccessGrant,
@@ -215,14 +213,9 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
     const plan = getPlan(data.plan);
     if (!plan) return { ok: false, reason: "bad_plan" };
     try {
-      const order = await createManualOrder({
-        userId: user.id,
-        username: user.username ?? null,
-        plan,
-        scope: data.scope,
-        method: data.method,
-      });
-      if (!order) return { ok: false, reason: "not_configured" };
+      const placed = await placeManualOrder(user, plan, data.scope, data.method, "Mini App");
+      if (!placed) return { ok: false, reason: "not_configured" };
+      const { order, notified: sent } = placed;
       // The same details in the bot chat, so the guest can answer with the receipt there.
       await sendToGuest(
         new Api(process.env.BOT_TOKEN!.trim()),
@@ -230,21 +223,7 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
         manualOrderClientText(order, escapeHtml, guestLocale(user.language_code)),
         { parse_mode: "HTML" },
       ).catch((e) => console.warn("[club] order details not sent to guest:", (e as Error).message));
-      const methodLabel = MANUAL_METHOD_LABEL[data.method];
-      const sent = await notifyAdmins(
-        [
-          "💳 <b>Новая заявка на ручную оплату</b>",
-          `От: ${user.username ? "@" + escapeHtml(user.username) : escapeHtml(user.first_name || "гость")} (<code>${user.id}</code>)`,
-          `Способ: <b>${methodLabel}</b> · ${escapeHtml(order.amount)}`,
-          `Доступ: ${escapeHtml(scopeLabel(order.scope))} · ${escapeHtml(order.plan.label)}`,
-          `Заявка: <code>${escapeHtml(order.id)}</code>`,
-          "",
-          "Клиент пришлёт квитанцию в бот, она придёт вам отдельно. После проверки перевода " +
-            "нажмите «Подтвердить оплату». Кнопка выдаёт доступ один раз.",
-        ].join("\n"),
-        manualOrderKeyboard(order.id),
-      );
-      return sent > 0
+      return sent
         ? {
             ok: true,
             orderId: order.id,
