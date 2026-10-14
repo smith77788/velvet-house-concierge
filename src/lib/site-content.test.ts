@@ -43,6 +43,9 @@ describe("site content", () => {
     expect(applyBrand("Почему Velvet House", "Golden Dolls")).toBe("Почему Golden Dolls");
     expect(applyBrand("Почему Velvet House", "")).toBe("Почему TRUMP CURVES");
     expect(applyBrand("About RASPUTIN", "Golden Dolls")).toBe("About Golden Dolls");
+    expect(applyBrand("О TRUMP CURVES и Trump Curves", "Golden Dolls")).toBe(
+      "О Golden Dolls и Golden Dolls",
+    );
   });
 
   it("turns contact shorthands into links", () => {

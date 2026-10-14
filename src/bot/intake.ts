@@ -23,8 +23,9 @@ import {
 } from "@/server/db";
 import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import { recordBotError } from "./status";
+import { deleteIntakeDraft, loadIntakeDraft, saveIntakeDraft } from "@/server/intake-drafts";
 import { escapeHtml as esc } from "@/server/inquiry";
-import { announceProfile } from "@/server/channel";
+import { announceProfile, retractAnnouncement } from "@/server/channel";
 import { downloadTelegramFile } from "@/server/telegram-file";
 
 // Profile intake: an admin forwards a post from the channel (text, a photo, or
@@ -50,7 +51,8 @@ type Draft = {
   skippedMedia: number;
   audit: IntakeAudit;
   source: { chatId: number; messageId: number; title: string } | null;
-  existing: { id: string; name: string } | null;
+  /** The profile this draft overwrites; `hidden` when it is not on the site now. */
+  existing: { id: string; name: string; hidden?: boolean } | null;
   /** Goes to the closed (paid) catalogue, never the public one. */
   private: boolean;
   /** Telegram operator who reviewed and confirmed this draft. */
@@ -66,6 +68,8 @@ type Draft = {
   publishArmed: boolean;
   /** Opened from the admin menu to edit a catalogue profile (not a forward). */
   fromCatalog: boolean;
+  /** A city chosen in the editor replaces the catalogue location list on save. */
+  cityChanged: boolean;
   createdAt: number;
 };
 
@@ -90,7 +94,9 @@ const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 
 const drafts = new Map<string, Draft>();
 /** Admin id → field they are about to type a new value for. */
-const awaiting = new Map<number, { draftId: string; field: EditableField }>();
+const awaiting = new Map<number, { draftId: string; field: EditableField; at: number }>();
+/** An edit prompt left unanswered this long no longer captures the admin's text. */
+const PROMPT_TTL_MS = 15 * 60 * 1000;
 const groups = new Map<
   string,
   { messages: Message[]; ctx: Context; timer: ReturnType<typeof setTimeout> }
@@ -120,6 +126,10 @@ const FIELD_NAMES: Array<[keyof ProfileFields, string]> = [
   ["age", "возраст"],
   ["citySlug", "город"],
   ["heightCm", "рост"],
+  ["weightKg", "вес"],
+  ["bust", "грудь"],
+  ["measurements", "параметры"],
+  ["details", "доп. данные"],
   ["languages", "языки"],
   ["interests", "интересы"],
   ["shortIntro", "кратко"],
@@ -141,8 +151,6 @@ function auditInput(text: string, fields: ProfileFields, check: Normalized): Int
     sanitized.add("контакты/ссылки");
   if (/(?:₽|руб\.?|\$|usd|aed|€|eur|дирх|\b(?:цена|прайс|стоимость|час|ночь)\b)/iu.test(text))
     sanitized.add("цены");
-  if (/(?:\b(?:вес|грудь|размер|параметры|bust|weight)\b|\d{2,3}\s*[/x×]\s*\d{2,3})/iu.test(text))
-    sanitized.add("телесные параметры");
   return { recognized, missing, suspicious: check.warnings, sanitized: [...sanitized] };
 }
 
@@ -170,6 +178,12 @@ function scrubImportedFields(fields: ProfileFields): ProfileFields {
     shortIntro: scrubImportedText(fields.shortIntro),
     bio: scrubImportedText(fields.bio),
     interests: fields.interests.map(scrubImportedText).filter(Boolean),
+    details: (fields.details ?? [])
+      .map((detail) => ({
+        label: scrubImportedText(detail.label),
+        value: scrubImportedText(detail.value),
+      }))
+      .filter((detail) => detail.label && detail.value),
   };
 }
 
@@ -185,6 +199,10 @@ export function renderProfileCard(p: ProfileFields, bioLimit = Infinity): string
     p.shortIntro ? `<i>${esc(p.shortIntro)}</i>` : null,
     "",
     p.heightCm ? `Рост: ${p.heightCm} см` : null,
+    p.weightKg ? `Вес: ${p.weightKg} кг` : null,
+    p.bust ? `Грудь: ${esc(p.bust)}` : null,
+    p.measurements ? `Параметры: ${esc(p.measurements)}` : null,
+    ...(p.details ?? []).map((detail) => `${esc(detail.label)}: ${esc(detail.value)}`),
     `Языки: ${esc(p.languages.join(", ") || "—")}`,
     p.interests.length ? `Интересы: ${esc(p.interests.join(", "))}` : null,
     `Статус: ${AVAILABILITY_RU[p.availability]} · Поездки: ${p.travelAvailable ? "да" : "нет"}`,
@@ -238,16 +256,19 @@ function previewText(d: Draft, limit: number): string {
   return text.slice(0, limit);
 }
 
+/** Label of the button that saves the draft as published. */
+function publishLabel(d: Draft): string {
+  if (!d.existing) return "✅ Опубликовать";
+  // Saving a hidden profile also puts it on the site: say so on the button.
+  if (d.existing.hidden)
+    return d.fromCatalog ? "✅ Сохранить и показать" : "✅ Обновить и показать";
+  return d.fromCatalog ? "✅ Сохранить" : "✅ Обновить";
+}
+
 function mainKeyboard(d: Draft): InlineKeyboard {
   const kb = new InlineKeyboard()
     .text(
-      d.publishArmed
-        ? "🚀 Подтвердить публикацию"
-        : d.fromCatalog
-          ? "✅ Сохранить"
-          : d.existing
-            ? "✅ Обновить"
-            : "✅ Опубликовать",
+      d.publishArmed ? "🚀 Подтвердить публикацию" : publishLabel(d),
       d.publishArmed ? `pf:${d.id}:confirm` : `pf:${d.id}:pub`,
     )
     .text("📝 В черновики", `pf:${d.id}:draft`)
@@ -314,14 +335,18 @@ function recheck(d: Draft) {
   d.audit.suspicious = d.check.warnings;
 }
 
-async function sendPreview(ctx: Context, d: Draft): Promise<void> {
+async function sendPreview(
+  ctx: Context,
+  d: Draft,
+  kb: InlineKeyboard = mainKeyboard(d),
+): Promise<void> {
   const cover = d.media[0];
   if (cover) {
     try {
       const m = await ctx.api.sendPhoto(d.chatId, cover.fileId, {
         caption: previewText(d, CAPTION_LIMIT),
         parse_mode: "HTML",
-        reply_markup: mainKeyboard(d),
+        reply_markup: kb,
       });
       d.preview = { messageId: m.message_id, withPhoto: true };
       return;
@@ -332,7 +357,7 @@ async function sendPreview(ctx: Context, d: Draft): Promise<void> {
   }
   const m = await ctx.api.sendMessage(d.chatId, previewText(d, 4096), {
     parse_mode: "HTML",
-    reply_markup: mainKeyboard(d),
+    reply_markup: kb,
   });
   d.preview = { messageId: m.message_id, withPhoto: false };
 }
@@ -414,6 +439,35 @@ function channelSource(messages: Message[]): Draft["source"] {
   };
 }
 
+/** Keep a draft in memory and mirror it to the DB so its card survives a restart. */
+function remember(d: Draft): void {
+  drafts.set(d.id, d);
+  saveIntakeDraft(d.id, { ...d, busy: false }).catch((e) => {
+    console.error("[intake] draft persist failed:", e);
+  });
+}
+
+function forget(id: string): void {
+  drafts.delete(id);
+  deleteIntakeDraft(id).catch((e) => console.error("[intake] draft delete failed:", e));
+}
+
+/** A draft from memory, or — after a deploy/restart — from the DB. */
+async function findDraft(id: string): Promise<Draft | null> {
+  const mem = drafts.get(id);
+  if (mem) return mem;
+  try {
+    const stored = await loadIntakeDraft<Draft>(id);
+    if (!stored) return null;
+    const d: Draft = { ...stored, busy: false };
+    drafts.set(d.id, d);
+    return d;
+  } catch (e) {
+    console.error("[intake] draft load failed:", e);
+    return null;
+  }
+}
+
 function sweepDrafts() {
   const now = Date.now();
   for (const [id, d] of drafts) if (now - d.createdAt > DRAFT_TTL_MS) drafts.delete(id);
@@ -468,7 +522,7 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
         }
       }
       if (found) {
-        existing = { id: found.id, name: found.name };
+        existing = { id: found.id, name: found.name, hidden: found.status !== "published" };
         closed = found.private;
       }
     } catch (e) {
@@ -505,6 +559,7 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
     preview: null,
     busy: false,
     fromCatalog: false,
+    cityChanged: false,
     createdAt: Date.now(),
   };
   recheck(d);
@@ -538,6 +593,7 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
   }
   drafts.set(d.id, d);
   await sendPreview(ctx, d);
+  remember(d);
 }
 
 async function downloadFile(ctx: Context, fileId: string): Promise<Buffer | null> {
@@ -581,6 +637,10 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     short_intro: p.shortIntro,
     bio: p.bio,
     height_cm: p.heightCm,
+    weight_kg: p.weightKg ?? null,
+    bust: p.bust ?? "",
+    measurements: p.measurements ?? "",
+    details: p.details ?? [],
     availability: p.availability,
     travel_available: p.travelAvailable,
     featured: p.featured,
@@ -594,6 +654,7 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
       : {}),
     ...(provenance ? { provenance } : {}),
     auditActor: `telegram:${d.operatorId}`,
+    ...(d.cityChanged ? { locations: [{ citySlug: p.citySlug, primary: true, order: 0 }] } : {}),
   };
 
   // Download first, so a failed download never leaves a profile without photos.
@@ -631,6 +692,9 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
   for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);
   // Announce a newly published profile in the info channel (once, best effort).
   if (status === "published") void announceProfile(id);
+  // A closed-catalogue profile never keeps a post in the public channel
+  // (no-op when there is none, e.g. a new profile).
+  if (d.private) void retractAnnouncement(id);
 
   const verb = wasExisting
     ? "обновлена"
@@ -639,7 +703,9 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
       : "сохранена в черновики";
   const lines = [
     `✅ Анкета ${verb}: <b>${esc(p.name)}</b>, ${p.age} · ${esc(CITIES.find((c) => c.slug === p.citySlug)?.ru ?? "")}`,
-    `Фото: ${files.length}${files.length < d.media.length ? ` из ${d.media.length} (часть не скачалась)` : ""}`,
+    d.existing && d.media.length === 0
+      ? "Фото: без изменений"
+      : `Фото: ${files.length}${files.length < d.media.length ? ` из ${d.media.length} (часть не скачалась)` : ""}`,
     status === "published"
       ? d.private
         ? "🔒 Видна только в закрытом каталоге."
@@ -731,6 +797,10 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
     languages: p.languages ?? [],
     interests: p.interests ?? [],
     heightCm: p.height_cm,
+    weightKg: p.weight_kg ?? null,
+    bust: p.bust ?? "",
+    measurements: p.measurements ?? "",
+    details: Array.isArray(p.details) ? p.details : [],
     availability: p.availability,
     travelAvailable: p.travel_available,
     featured: p.featured,
@@ -753,7 +823,7 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
       sanitized: [],
     },
     source: null,
-    existing: { id: p.id, name: p.name },
+    existing: { id: p.id, name: p.name, hidden: p.status !== "published" },
     private: p.private,
     operatorId: ctx.from?.id ?? chatId,
     sourceText: "",
@@ -762,11 +832,15 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
     preview: null,
     busy: false,
     fromCatalog: true,
+    cityChanged: false,
     createdAt: Date.now(),
   };
   recheck(d);
   drafts.set(d.id, d);
-  await sendPreview(ctx, d);
+  // A catalogue edit is already an explicit action. Open the fields directly
+  // instead of forcing the operator through a second, ambiguous "edit" tap.
+  await sendPreview(ctx, d, editKeyboard(d));
+  remember(d);
 }
 
 export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
@@ -783,17 +857,21 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
     if (msg.text?.startsWith("/")) return next();
 
     // A typed value for a field the admin chose to edit.
-    const pending = awaiting.get(from);
+    let pending = awaiting.get(from);
+    if (pending && Date.now() - pending.at > PROMPT_TTL_MS) {
+      awaiting.delete(from);
+      pending = undefined;
+    }
     if (pending && msg.text && !msg.forward_origin) {
       awaiting.delete(from);
-      const d = drafts.get(pending.draftId);
+      const d = await findDraft(pending.draftId);
       if (!d) {
         await ctx.reply("Черновик устарел — перешлите пост ещё раз.");
         return;
       }
       const err = applyValue(d, pending.field, msg.text);
       if (err) {
-        awaiting.set(from, pending);
+        awaiting.set(from, { ...pending, at: Date.now() });
         await ctx.reply(err, { reply_markup: promptCancel(pending.draftId) });
         return;
       }
@@ -807,6 +885,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
           .catch(() => {});
       }
       await sendPreview(ctx, d);
+      remember(d);
       return;
     }
 
@@ -842,7 +921,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
   bot.callbackQuery(/^pf:([0-9a-f]+):(.+)$/, async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery();
     const [, draftId, action] = ctx.match as RegExpMatchArray;
-    const d = drafts.get(draftId);
+    const d = await findDraft(draftId);
     if (!d) {
       await ctx.answerCallbackQuery({
         text: "Черновик устарел — перешлите пост ещё раз.",
@@ -878,13 +957,14 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
         d.publishArmed = true;
         await ctx.answerCallbackQuery({ text: "Проверьте карточку и подтвердите публикацию" });
         await refreshPreview(ctx, d, mainKeyboard(d));
+        remember(d);
         return;
       }
       d.busy = true;
       await ctx.answerCallbackQuery({ text: "Сохраняю…" });
       try {
         await publish(ctx, d, action === "confirm" ? "published" : "draft", opts);
-        drafts.delete(d.id);
+        forget(d.id);
         for (const [admin, p] of awaiting) if (p.draftId === d.id) awaiting.delete(admin);
       } catch (e) {
         console.error("[intake] publish failed:", e);
@@ -898,7 +978,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
     }
 
     if (action === "cancel") {
-      drafts.delete(d.id);
+      forget(d.id);
       await ctx.answerCallbackQuery({ text: "Отменено" });
       await closePreview(
         ctx,
@@ -917,7 +997,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       if (!EDITABLE.includes(field)) return ctx.answerCallbackQuery();
       if (field === "city") kb = cityKeyboard(d);
       else {
-        awaiting.set(ctx.from.id, { draftId: d.id, field });
+        awaiting.set(ctx.from.id, { draftId: d.id, field, at: Date.now() });
         opts.onPrompt?.(ctx.from.id);
         await ctx.answerCallbackQuery();
         const hint = FIELD_HINT[field] ? ` (${FIELD_HINT[field]})` : "";
@@ -928,7 +1008,10 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       }
     } else if (action.startsWith("c:")) {
       const slug = action.slice(2);
-      if (CITIES.some((c) => c.slug === slug)) d.fields.citySlug = slug;
+      if (CITIES.some((c) => c.slug === slug)) {
+        d.fields.citySlug = slug;
+        d.cityChanged = true;
+      }
       recheck(d);
       kb = editKeyboard(d);
     } else if (action.startsWith("a:")) {
@@ -952,5 +1035,6 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       console.error("[intake] refreshPreview failed:", e);
       await sendPreview(ctx, d);
     }
+    remember(d);
   });
 }

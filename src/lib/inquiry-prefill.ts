@@ -4,10 +4,20 @@
 // Telegram, their name and @username. Nothing here is sent anywhere until the
 // guest submits the form.
 
+import { CITIES } from "./cities";
+
+/** `city` is a city slug ("moscow"): the value of the form's city select. */
 export type ContactPrefill = { name: string; city: string; method: string; contact: string };
 
 const KEY = "vh_contact";
 const METHODS = ["telegram", "whatsapp", "phone", "email"];
+
+/** A city slug, or its name in any language (older saved requests kept names). */
+export function citySlugOf(v: string): string | undefined {
+  const q = v.trim().toLowerCase();
+  if (!q) return undefined;
+  return CITIES.find((c) => [c.slug, c.ru, c.en, c.ar].some((x) => x.toLowerCase() === q))?.slug;
+}
 
 type TgUser = { first_name?: string; last_name?: string; username?: string };
 
@@ -16,9 +26,11 @@ export function contactPrefill(saved: unknown, tgUser?: TgUser): Partial<Contact
   const out: Partial<ContactPrefill> = {};
   if (saved && typeof saved === "object") {
     const s = saved as Record<string, unknown>;
-    for (const k of ["name", "city", "contact"] as const) {
+    for (const k of ["name", "contact"] as const) {
       if (typeof s[k] === "string" && s[k].trim()) out[k] = s[k].trim().slice(0, 200);
     }
+    const city = typeof s.city === "string" ? citySlugOf(s.city) : undefined;
+    if (city) out.city = city;
     if (typeof s.method === "string" && METHODS.includes(s.method)) out.method = s.method;
   }
   if (tgUser) {

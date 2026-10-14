@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { agencyHour, eveAdminText, eveGuestText, guestHoursNow, nudgeText } from "./reminders";
+import {
+  agencyHour,
+  eveAdminText,
+  eveGuestText,
+  guestHoursNow,
+  nudgeText,
+  soonText,
+} from "./reminders";
 
 const lead = {
   name: "Иван <b>",
@@ -25,9 +32,28 @@ describe("reminders", () => {
     expect(nudgeText(lead, 60)).toContain("ждёт ответа 1 ч");
   });
 
+  it("raises the alarm for an untaken request for today or tomorrow", () => {
+    expect(soonText(lead, "2026-10-17")).toContain("Заявка на сегодня всё ещё не взята");
+    const t = soonText(lead, "2026-10-16");
+    expect(t).toContain("Заявка на завтра всё ещё не взята");
+    expect(t).toContain("сб, 17 октября");
+    expect(t).toContain("Иван &lt;b&gt;");
+  });
+
   it("reminds about tomorrow with the weekday", () => {
     expect(eveAdminText(lead)).toContain("Завтра, сб, 17 октября");
     expect(eveGuestText("2026-10-17", "ru")).toContain("на завтра, сб, 17 октября");
     expect(eveGuestText("2026-10-17", "en")).toContain("tomorrow, Sat 17 October");
+  });
+
+  it("reminds Arabic-speaking guests in Arabic, not English", () => {
+    for (const locale of ["ar", "ar-SA", "AR"]) {
+      const t = eveGuestText("2026-10-17", locale);
+      expect(t).toContain("تذكير");
+      expect(t).toContain("17");
+      expect(t).not.toContain("tomorrow");
+    }
+    expect(eveGuestText("2026-10-17", "ru-RU")).toContain("на завтра");
+    expect(eveGuestText("2026-10-17", null)).toContain("на завтра");
   });
 });

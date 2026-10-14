@@ -12,17 +12,22 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as CompareRouteImport } from './routes/compare'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as LegalRouteImport } from './routes/legal'
 import { Route as MeRouteImport } from './routes/me'
 import { Route as PartnersRouteImport } from './routes/partners'
 import { Route as PremiumRouteImport } from './routes/premium'
+import { Route as PrivilegesRouteImport } from './routes/privileges'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as VerifyRouteImport } from './routes/verify'
 import { Route as WatchlistRouteImport } from './routes/watchlist'
 import { Route as BookProfileIdRouteImport } from './routes/book.$profileId'
+import { Route as ChatsIndexRouteImport } from './routes/chats.index'
+import { Route as ChatsIdRouteImport } from './routes/chats.$id'
 import { Route as CitiesIndexRouteImport } from './routes/cities.index'
 import { Route as CitiesSlugRouteImport } from './routes/cities.$slug'
 import { Route as ProfilesIndexRouteImport } from './routes/profiles.index'
@@ -41,6 +46,11 @@ const AboutRoute = AboutRouteImport.update({
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareRoute = CompareRouteImport.update({
+  id: '/compare',
+  path: '/compare',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ContactRoute = ContactRouteImport.update({
@@ -73,6 +83,11 @@ const PremiumRoute = PremiumRouteImport.update({
   path: '/premium',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivilegesRoute = PrivilegesRouteImport.update({
+  id: '/privileges',
+  path: '/privileges',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
   id: '/robots.txt',
   path: '/robots.txt',
@@ -88,6 +103,11 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VerifyRoute = VerifyRouteImport.update({
+  id: '/verify',
+  path: '/verify',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WatchlistRoute = WatchlistRouteImport.update({
   id: '/watchlist',
   path: '/watchlist',
@@ -96,6 +116,16 @@ const WatchlistRoute = WatchlistRouteImport.update({
 const BookProfileIdRoute = BookProfileIdRouteImport.update({
   id: '/book/$profileId',
   path: '/book/$profileId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatsIndexRoute = ChatsIndexRouteImport.update({
+  id: '/chats/',
+  path: '/chats/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatsIdRoute = ChatsIdRouteImport.update({
+  id: '/chats/$id',
+  path: '/chats/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CitiesIndexRoute = CitiesIndexRouteImport.update({
@@ -123,19 +153,24 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
+  '/compare': typeof CompareRoute
   '/contact': typeof ContactRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
   '/me': typeof MeRoute
   '/partners': typeof PartnersRoute
   '/premium': typeof PremiumRoute
+  '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/verify': typeof VerifyRoute
   '/watchlist': typeof WatchlistRoute
   '/book/$profileId': typeof BookProfileIdRoute
+  '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/chats/': typeof ChatsIndexRoute
   '/cities/': typeof CitiesIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
 }
@@ -143,19 +178,24 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
+  '/compare': typeof CompareRoute
   '/contact': typeof ContactRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
   '/me': typeof MeRoute
   '/partners': typeof PartnersRoute
   '/premium': typeof PremiumRoute
+  '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/verify': typeof VerifyRoute
   '/watchlist': typeof WatchlistRoute
   '/book/$profileId': typeof BookProfileIdRoute
+  '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/chats': typeof ChatsIndexRoute
   '/cities': typeof CitiesIndexRoute
   '/profiles': typeof ProfilesIndexRoute
 }
@@ -164,19 +204,24 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
+  '/compare': typeof CompareRoute
   '/contact': typeof ContactRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
   '/me': typeof MeRoute
   '/partners': typeof PartnersRoute
   '/premium': typeof PremiumRoute
+  '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/verify': typeof VerifyRoute
   '/watchlist': typeof WatchlistRoute
   '/book/$profileId': typeof BookProfileIdRoute
+  '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/chats/': typeof ChatsIndexRoute
   '/cities/': typeof CitiesIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
 }
@@ -186,19 +231,24 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
+    | '/compare'
     | '/contact'
     | '/faq'
     | '/legal'
     | '/me'
     | '/partners'
     | '/premium'
+    | '/privileges'
     | '/robots.txt'
     | '/services'
     | '/sitemap.xml'
+    | '/verify'
     | '/watchlist'
     | '/book/$profileId'
+    | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/chats/'
     | '/cities/'
     | '/profiles/'
   fileRoutesByTo: FileRoutesByTo
@@ -206,19 +256,24 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
+    | '/compare'
     | '/contact'
     | '/faq'
     | '/legal'
     | '/me'
     | '/partners'
     | '/premium'
+    | '/privileges'
     | '/robots.txt'
     | '/services'
     | '/sitemap.xml'
+    | '/verify'
     | '/watchlist'
     | '/book/$profileId'
+    | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/chats'
     | '/cities'
     | '/profiles'
   id:
@@ -226,19 +281,24 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
+    | '/compare'
     | '/contact'
     | '/faq'
     | '/legal'
     | '/me'
     | '/partners'
     | '/premium'
+    | '/privileges'
     | '/robots.txt'
     | '/services'
     | '/sitemap.xml'
+    | '/verify'
     | '/watchlist'
     | '/book/$profileId'
+    | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/chats/'
     | '/cities/'
     | '/profiles/'
   fileRoutesById: FileRoutesById
@@ -247,19 +307,24 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
   AdminRoute: typeof AdminRoute
+  CompareRoute: typeof CompareRoute
   ContactRoute: typeof ContactRoute
   FaqRoute: typeof FaqRoute
   LegalRoute: typeof LegalRoute
   MeRoute: typeof MeRoute
   PartnersRoute: typeof PartnersRoute
   PremiumRoute: typeof PremiumRoute
+  PrivilegesRoute: typeof PrivilegesRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   ServicesRoute: typeof ServicesRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  VerifyRoute: typeof VerifyRoute
   WatchlistRoute: typeof WatchlistRoute
   BookProfileIdRoute: typeof BookProfileIdRoute
+  ChatsIdRoute: typeof ChatsIdRoute
   CitiesSlugRoute: typeof CitiesSlugRoute
   ProfilesIdRoute: typeof ProfilesIdRoute
+  ChatsIndexRoute: typeof ChatsIndexRoute
   CitiesIndexRoute: typeof CitiesIndexRoute
   ProfilesIndexRoute: typeof ProfilesIndexRoute
 }
@@ -285,6 +350,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare': {
+      id: '/compare'
+      path: '/compare'
+      fullPath: '/compare'
+      preLoaderRoute: typeof CompareRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/contact': {
@@ -329,6 +401,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PremiumRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privileges': {
+      id: '/privileges'
+      path: '/privileges'
+      fullPath: '/privileges'
+      preLoaderRoute: typeof PrivilegesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/robots.txt': {
       id: '/robots.txt'
       path: '/robots.txt'
@@ -350,6 +429,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/verify': {
+      id: '/verify'
+      path: '/verify'
+      fullPath: '/verify'
+      preLoaderRoute: typeof VerifyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/watchlist': {
       id: '/watchlist'
       path: '/watchlist'
@@ -362,6 +448,20 @@ declare module '@tanstack/react-router' {
       path: '/book/$profileId'
       fullPath: '/book/$profileId'
       preLoaderRoute: typeof BookProfileIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chats/': {
+      id: '/chats/'
+      path: '/chats'
+      fullPath: '/chats/'
+      preLoaderRoute: typeof ChatsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chats/$id': {
+      id: '/chats/$id'
+      path: '/chats/$id'
+      fullPath: '/chats/$id'
+      preLoaderRoute: typeof ChatsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cities/': {
@@ -399,19 +499,24 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
   AdminRoute: AdminRoute,
+  CompareRoute: CompareRoute,
   ContactRoute: ContactRoute,
   FaqRoute: FaqRoute,
   LegalRoute: LegalRoute,
   MeRoute: MeRoute,
   PartnersRoute: PartnersRoute,
   PremiumRoute: PremiumRoute,
+  PrivilegesRoute: PrivilegesRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   ServicesRoute: ServicesRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  VerifyRoute: VerifyRoute,
   WatchlistRoute: WatchlistRoute,
   BookProfileIdRoute: BookProfileIdRoute,
+  ChatsIdRoute: ChatsIdRoute,
   CitiesSlugRoute: CitiesSlugRoute,
   ProfilesIdRoute: ProfilesIdRoute,
+  ChatsIndexRoute: ChatsIndexRoute,
   CitiesIndexRoute: CitiesIndexRoute,
   ProfilesIndexRoute: ProfilesIndexRoute,
 }

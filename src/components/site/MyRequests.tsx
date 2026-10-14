@@ -1,0 +1,345 @@
+import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useMutation } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Star } from "lucide-react";
+import { meReview } from "@/lib/me.server";
+import { getInitData, haptic, waitForInitData } from "@/lib/telegram";
+import { formatDay, isDayKey } from "@/lib/calendar";
+import { LOCALE_REGISTRY, type LocaleCode } from "@/lib/site";
+import type { MyRequestDetails, MyRequestReview } from "@/server/my-requests";
+
+// "My requests" in the member centre: where each request stands (received →
+// in progress → completed, with the time of every step), what happens next,
+// and, once it is completed, a rating left right here.
+
+type Lead = {
+  id: string;
+  profile_id: string | null;
+  profile_name: string | null;
+  city: string;
+  date: string | null;
+  duration: string | null;
+  status: string;
+  created_at: string;
+};
+
+const STEPS = ["new", "in_progress", "closed"] as const;
+
+const TEXT = {
+  ru: {
+    steps: { new: "Принята", in_progress: "В работе", closed: "Завершена" },
+    meeting: "Встреча",
+    sent: "Отправлена",
+    next: {
+      new: "Менеджер уже видит заявку и напишет вам в выбранный канал.",
+      in_progress:
+        "Менеджер уточняет детали и условия. Если хотите что-то добавить, напишите в переписку с менеджером выше.",
+    },
+    again: "Повторить",
+    rate: "Оценить встречу",
+    yourRating: "Ваша оценка",
+    review: { pending: "на проверке", approved: "опубликована", rejected: "не опубликована" },
+    textPh: "Пара слов о встрече (по желанию). Без имён и контактов.",
+    send: "Отправить отзыв",
+    sending: "Отправка…",
+    cancel: "Не сейчас",
+    thanks: "Спасибо! Отзыв появится на сайте после проверки.",
+    exists: "Отзыв на эту заявку уже есть.",
+    error: "Не удалось отправить. Попробуйте ещё раз.",
+    stars: "Оценка",
+  },
+  en: {
+    steps: { new: "Received", in_progress: "In progress", closed: "Completed" },
+    meeting: "Meeting",
+    sent: "Sent",
+    next: {
+      new: "A manager already sees your request and will write to you on the channel you chose.",
+      in_progress:
+        "A manager is confirming the details and terms. To add something, write in the conversation with the manager above.",
+    },
+    again: "Book again",
+    rate: "Rate the meeting",
+    yourRating: "Your rating",
+    review: { pending: "under review", approved: "published", rejected: "not published" },
+    textPh: "A few words about the meeting (optional). No names or contacts.",
+    send: "Send review",
+    sending: "Sending…",
+    cancel: "Not now",
+    thanks: "Thank you! Your review will appear on the site after moderation.",
+    exists: "This request already has a review.",
+    error: "Could not send. Please try again.",
+    stars: "Rating",
+  },
+  ar: {
+    steps: { new: "تم الاستلام", in_progress: "قيد التنفيذ", closed: "مكتمل" },
+    meeting: "الموعد",
+    sent: "أُرسل",
+    next: {
+      new: "يرى المدير طلبك الآن وسيكتب إليك عبر القناة التي اخترتها.",
+      in_progress:
+        "يتحقق المدير من التفاصيل والشروط. لإضافة شيء، اكتب في المحادثة مع المدير أعلاه.",
+    },
+    again: "احجز مجدداً",
+    rate: "قيّم اللقاء",
+    yourRating: "تقييمك",
+    review: { pending: "قيد المراجعة", approved: "منشور", rejected: "غير منشور" },
+    textPh: "بضع كلمات عن اللقاء (اختياري). بدون أسماء أو جهات اتصال.",
+    send: "إرسال التقييم",
+    sending: "جارٍ الإرسال…",
+    cancel: "ليس الآن",
+    thanks: "شكراً! سيظهر تقييمك على الموقع بعد المراجعة.",
+    exists: "يوجد تقييم لهذا الطلب بالفعل.",
+    error: "تعذّر الإرسال. حاول مرة أخرى.",
+    stars: "التقييم",
+  },
+} satisfies Record<LocaleCode, unknown>;
+
+const stepTime = (iso: string, locale: LocaleCode) =>
+  iso
+    ? new Date(iso).toLocaleString(LOCALE_REGISTRY[locale].dateLocale, {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
+
+export function MyRequests({
+  leads,
+  details,
+  locale,
+}: {
+  leads: Lead[];
+  details: Record<string, MyRequestDetails> | undefined;
+  locale: LocaleCode;
+}) {
+  return (
+    <ul className="divide-y divide-line">
+      {leads.map((l) => (
+        <RequestItem key={l.id} lead={l} detail={details?.[l.id]} locale={locale} />
+      ))}
+    </ul>
+  );
+}
+
+function RequestItem({
+  lead: l,
+  detail,
+  locale,
+}: {
+  lead: Lead;
+  detail: MyRequestDetails | undefined;
+  locale: LocaleCode;
+}) {
+  const T = TEXT[locale];
+  const [review, setReview] = useState<MyRequestReview | null>(detail?.review ?? null);
+  const status = (STEPS as readonly string[]).includes(l.status)
+    ? (l.status as (typeof STEPS)[number])
+    : "new";
+  const current = STEPS.indexOf(status);
+  const reached = new Map((detail?.steps ?? []).map((s) => [s.status, s.at]));
+  const meeting = l.date ? (isDayKey(l.date) ? formatDay(l.date, locale, true) : l.date) : "";
+  const title = l.profile_name || l.city;
+
+  return (
+    <li className="py-4">
+      <div className="flex items-baseline justify-between gap-4">
+        <div className="min-w-0 text-ink truncate">
+          {l.profile_id && l.profile_name ? (
+            <Link to="/profiles/$id" params={{ id: l.profile_id }} className="hover:underline">
+              {title}
+            </Link>
+          ) : (
+            title
+          )}
+        </div>
+        <span
+          className={`shrink-0 text-[12px] uppercase tracking-[0.12em] ${status === "closed" ? "text-ink-muted" : "text-brand"}`}
+        >
+          {T.steps[status]}
+        </span>
+      </div>
+      <div className="mt-1 text-[13px] text-ink-muted">
+        {[
+          meeting ? `${T.meeting}: ${meeting}` : "",
+          l.duration ?? "",
+          l.profile_name && l.city ? l.city : "",
+        ]
+          .filter(Boolean)
+          .join(" · ") || `${T.sent} ${stepTime(l.created_at, locale)}`}
+      </div>
+
+      {/* Progress: every step with the time it was reached. */}
+      <ol className="mt-4 grid grid-cols-3 gap-2" aria-label={T.steps[status]}>
+        {STEPS.map((step, i) => {
+          const done = i <= current;
+          const at = reached.get(step) ?? (i === 0 ? l.created_at : "");
+          return (
+            <li key={step} className="min-w-0" aria-current={i === current ? "step" : undefined}>
+              <span
+                className={`block h-[3px] rounded-full ${done ? "bg-brand" : "bg-line"}`}
+                aria-hidden="true"
+              />
+              <span
+                className={`mt-2 block text-[12px] leading-tight ${done ? "text-ink" : "text-ink-muted"}`}
+              >
+                {T.steps[step]}
+              </span>
+              {done && at && (
+                <span className="block text-[11px] text-ink-muted tabular-nums">
+                  {stepTime(at, locale)}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+
+      {status !== "closed" && (
+        <p className="mt-3 text-[13px] leading-relaxed text-ink-2">{T.next[status]}</p>
+      )}
+
+      {status === "closed" && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          {review ? (
+            <span className="text-[13px] text-ink-2">
+              {T.yourRating}:{" "}
+              <span className="text-brand tracking-[0.1em]" aria-hidden="true">
+                {"★".repeat(review.rating)}
+                <span className="text-ink/20">{"★".repeat(5 - review.rating)}</span>
+              </span>
+              <span className="sr-only">{review.rating} / 5</span>
+              <span className="text-ink-muted"> · {T.review[review.status]}</span>
+            </span>
+          ) : (
+            <ReviewForm leadId={l.id} locale={locale} onDone={setReview} />
+          )}
+          <Link
+            to={l.profile_id ? "/book/$profileId" : "/contact"}
+            params={l.profile_id ? { profileId: l.profile_id } : undefined}
+            onClick={() => haptic.tap()}
+            className="link-line text-[13px] text-ink"
+          >
+            {T.again}
+          </Link>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function ReviewForm({
+  leadId,
+  locale,
+  onDone,
+}: {
+  leadId: string;
+  locale: LocaleCode;
+  onDone: (r: MyRequestReview) => void;
+}) {
+  const T = TEXT[locale];
+  const [open, setOpen] = useState(false);
+  const [rating, setRating] = useState(0);
+  const [text, setText] = useState("");
+  const send = useMutation({
+    mutationFn: async () =>
+      meReview({
+        data: {
+          initData: getInitData() || (await waitForInitData(5000)),
+          leadId,
+          rating,
+          text: text.trim(),
+        },
+      }),
+    onSuccess: (r) => {
+      if (r.ok) {
+        haptic.success();
+        toast.success(T.thanks);
+        onDone(r.review);
+      } else if (r.reason === "exists") {
+        toast.message(T.exists);
+      } else {
+        haptic.error();
+        toast.error(T.error);
+      }
+    },
+    onError: () => {
+      haptic.error();
+      toast.error(T.error);
+    },
+  });
+
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          haptic.tap();
+          setOpen(true);
+        }}
+        className="chip [--chip-h:2.25rem] inline-flex items-center gap-1.5"
+      >
+        <Star className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+        {T.rate}
+      </button>
+    );
+
+  return (
+    <form
+      className="w-full mt-1 space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (rating && !send.isPending) send.mutate();
+      }}
+    >
+      <div role="radiogroup" aria-label={T.stars} className="flex gap-1">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button
+            key={n}
+            type="button"
+            role="radio"
+            aria-checked={rating === n}
+            aria-label={`${n} / 5`}
+            onClick={() => {
+              haptic.select();
+              setRating(n);
+            }}
+            className="h-11 w-11 grid place-items-center"
+          >
+            <Star
+              className={`w-6 h-6 ${n <= rating ? "fill-brand text-brand" : "text-ink-muted"}`}
+              strokeWidth={1.25}
+              aria-hidden="true"
+            />
+          </button>
+        ))}
+      </div>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={2}
+        maxLength={800}
+        placeholder={T.textPh}
+        aria-label={T.textPh}
+        className="field resize-none leading-relaxed"
+      />
+      <div className="flex flex-wrap gap-3">
+        <button
+          type="submit"
+          disabled={!rating || send.isPending}
+          className="btn-secondary btn-compact"
+        >
+          {send.isPending ? T.sending : T.send}
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="text-[13px] text-ink-muted hover:text-ink"
+        >
+          {T.cancel}
+        </button>
+      </div>
+    </form>
+  );
+}

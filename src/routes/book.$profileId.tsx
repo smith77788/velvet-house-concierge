@@ -66,7 +66,7 @@ function BookPage() {
                       width={112}
                       height={150}
                       decoding="async"
-                      className="absolute inset-0 w-full h-full object-cover"
+                      className="absolute inset-0 w-full h-full object-cover object-[50%_28%]"
                     />
                   ) : (
                     <PortraitPlaceholder name={profile.name} size="sm" />
@@ -90,8 +90,9 @@ function BookPage() {
           <InquiryForm
             profileId={profileId}
             profileName={profile?.name}
-            initialDate={date}
             citySlug={profile?.citySlug}
+            initialDate={date}
+            priceGuide={profile?.priceGuide}
           />
         </div>
       </div>

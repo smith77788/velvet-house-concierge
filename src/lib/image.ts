@@ -9,7 +9,7 @@
  * No larger step: a full-screen photo on a phone would jump to it and load
  * far slower on mobile data for little visible gain.
  */
-export const IMAGE_WIDTHS = [480, 720, 960] as const;
+export const IMAGE_WIDTHS = [480, 720, 960, 1440] as const;
 export type ImageWidth = (typeof IMAGE_WIDTHS)[number];
 
 const isLocal = (url: string) => {
@@ -30,9 +30,33 @@ export function photoSrc(url: string, width: ImageWidth): string {
   return isLocal(url) ? withWidth(url, width) : url;
 }
 
-/** `srcset` for a local upload, or undefined so the browser uses `src`. */
-export function photoSrcSet(url: string): string | undefined {
+/**
+ * `srcset` for a local upload, or undefined so the browser uses `src`. Up to
+ * 960 px by default: on a 3x phone a full-width card would otherwise pick the
+ * much heavier 1440 copy. The full-screen viewer asks for 1440.
+ */
+export function photoSrcSet(url: string, max: ImageWidth = 960): string | undefined {
   return isLocal(url)
-    ? IMAGE_WIDTHS.map((w) => `${withWidth(url, w)} ${w}w`).join(", ")
+    ? IMAGE_WIDTHS.filter((w) => w <= max)
+        .map((w) => `${withWidth(url, w)} ${w}w`)
+        .join(", ")
     : undefined;
 }
+
+const markLoaded = (el: HTMLImageElement, how: "fade" | "instant") => {
+  if (!el.dataset.loaded) el.dataset.loaded = how;
+};
+
+/**
+ * Spread onto an <img> to fade it in once its bytes arrive instead of popping
+ * in line by line (styles: img[data-fade]). A photo already decoded when React
+ * attaches (server-rendered, cached) is shown at once, without the fade.
+ */
+export const fadeIn = {
+  "data-fade": "",
+  ref: (el: HTMLImageElement | null) => {
+    if (el?.complete) markLoaded(el, "instant");
+  },
+  onLoad: (e: { currentTarget: HTMLImageElement }) => markLoaded(e.currentTarget, "fade"),
+  onError: (e: { currentTarget: HTMLImageElement }) => markLoaded(e.currentTarget, "instant"),
+};

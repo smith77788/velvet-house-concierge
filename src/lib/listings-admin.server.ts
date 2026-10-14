@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireAdmin } from "@/server/telegram-auth";
+import { requirePerm } from "@/server/telegram-auth";
 import { dbAvailable, getProfileById, listPhotos } from "@/server/db";
 import {
   REPORT_REASONS,
@@ -9,7 +9,10 @@ import {
   getPartner,
   listOpenReports,
   listPendingListings,
+  placementReport,
+  EMPTY_PLACEMENT_REPORT,
   type ListingStats,
+  type PlacementReport,
 } from "@/server/listings";
 import {
   PRODUCT_LABEL,
@@ -18,6 +21,8 @@ import {
   resolveReports,
 } from "@/server/listing-actions";
 import { uploadUrl } from "./catalog.server";
+import { getContacts } from "@/server/model-chat";
+import { contactLines, VISIBILITY_LABEL } from "./contacts";
 
 // Web admin panel for paid self-placement: the same moderation and report
 // decisions as the buttons on the bot's admin cards (src/server/listing-actions.ts).
@@ -37,6 +42,9 @@ export type PendingListing = {
   modelId: number | null;
   hasDoc: boolean;
   ageVerifiedAt: string | null;
+  /** Private contacts as readable lines, and who sees them. */
+  contacts: string[];
+  contactsVisibility: string | null;
 };
 
 export type PlacementOverview = {
@@ -70,7 +78,7 @@ export const adminListingAuthInput = z.object({
 export const adminPlacementOverview = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminListingAuthInput.parse(d))
   .handler(async ({ data }): Promise<PlacementOverview> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "placement");
     if (!dbAvailable())
       return { dbReady: false, stats: null, pending: [], reports: [], payments: [] };
     const [stats, pendingRows, reports] = await Promise.all([
@@ -83,6 +91,7 @@ export const adminPlacementOverview = createServerFn({ method: "POST" })
       const p = await getProfileById(l.id);
       if (!p) continue;
       const partner = l.owner_tg_id ? await getPartner(l.owner_tg_id) : null;
+      const contacts = await getContacts(l.id);
       pending.push({
         id: l.id,
         name: p.name,
@@ -98,6 +107,8 @@ export const adminPlacementOverview = createServerFn({ method: "POST" })
         modelId: l.model_tg_id,
         hasDoc: !!l.age_doc_file_id,
         ageVerifiedAt: l.age_verified_at ? new Date(l.age_verified_at).toISOString() : null,
+        contacts: contacts ? contactLines(contacts) : [],
+        contactsVisibility: contacts ? VISIBILITY_LABEL[contacts.visibility] : null,
       });
     }
     const { recent, ...counts } = stats;
@@ -134,7 +145,7 @@ const decideInput = z.object({
 export const adminPlacementDecide = createServerFn({ method: "POST" })
   .validator((d: unknown) => decideInput.parse(d))
   .handler(async ({ data }) => {
-    const admin = requireAdmin(data.initData);
+    const admin = requirePerm(data.initData, "placement");
     if (data.action === "ok" || data.action === "free") {
       return approveListing(data.id, admin.id, data.action === "free");
     }
@@ -150,7 +161,7 @@ const reportInput = z.object({
 export const adminReportDecide = createServerFn({ method: "POST" })
   .validator((d: unknown) => reportInput.parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "placement");
     return resolveReports(data.id, data.action);
   });
 
@@ -161,7 +172,7 @@ export const adminReportDecide = createServerFn({ method: "POST" })
 export const adminAgeDocument = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminListingAuthInput.extend({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data }): Promise<{ dataUrl: string | null }> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "placement");
     const l = await getListing(data.id);
     const token = process.env.BOT_TOKEN?.trim();
     if (!l?.age_doc_file_id || l.moderation !== "pending" || !token) return { dataUrl: null };
@@ -182,4 +193,17 @@ export const adminAgeDocument = createServerFn({ method: "POST" })
         ? "image/webp"
         : "image/jpeg";
     return { dataUrl: `data:${type};base64,${buf.toString("base64")}` };
+  });
+
+/** Placement money and funnel for the «Отчёты» tab. */
+export const adminPlacementReport = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminListingAuthInput
+      .extend({ days: z.union([z.literal(7), z.literal(30), z.literal(90)]) })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<PlacementReport> => {
+    requirePerm(data.initData, "placement");
+    if (!dbAvailable()) return EMPTY_PLACEMENT_REPORT;
+    return placementReport(data.days);
   });

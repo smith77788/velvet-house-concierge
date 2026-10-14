@@ -5,25 +5,33 @@ import {
   CalendarDays,
   ChevronRight,
   Clock3,
+  Gem,
   GalleryHorizontal,
+  KeyRound,
+  Layers,
   LayoutGrid,
   MapPin,
   MessageCircle,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useCatalog } from "@/lib/useCatalog";
 import { filterProfiles, type ProfileRow } from "@/lib/profiles";
 import { CITIES, cityName, countryName } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
-import { haptic, tg } from "@/lib/telegram";
+import { useReplyPromise } from "@/lib/useReplyPromise";
+import { getTelegramUser, haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { FavoriteButton } from "@/components/site/ProfileActions";
+import { LanguageSwitcher } from "@/components/site/LanguageSwitcher";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
-import { photoSrc, photoSrcSet } from "@/lib/image";
+import { Reviews } from "@/components/site/Reviews";
+import { BrandLockup, BrandMark } from "@/components/site/BrandMark";
+import { fadeIn, photoSrc, photoSrcSet } from "@/lib/image";
 import { useFavorites } from "@/lib/favorites";
+import { clearRecent, useRecent } from "@/lib/recent";
 import {
   hasRecommendationSignals,
   rankProfiles,
@@ -62,18 +70,20 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
               loading={index === 0 ? "eager" : "lazy"}
               fetchPriority={index === 0 ? "high" : "auto"}
               decoding="async"
-              sizes="156px"
+              sizes="(min-width: 1024px) 280px, (min-width: 640px) 33vw, 50vw"
               width={360}
               height={480}
+              {...fadeIn}
             />
           ) : (
             <PortraitPlaceholder name={profile.name} size="sm" />
           )}
-          {profile.top && <span className="mini-profile-top">TOP</span>}
+          {profile.top && <span className="mini-profile-top">{t("home.featured.eyebrow")}</span>}
         </div>
         <div className="mini-profile-copy">
           <div className="mini-profile-name-row">
             <strong>{profile.name}</strong>
+            <span className="sr-only">, </span>
             <span>{profile.age}</span>
           </div>
           <span className="mini-profile-meta">
@@ -91,12 +101,61 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
   );
 }
 
+/** A small round portrait with the name: one step back to a profile seen before. */
+function RecentChip({ profile }: { profile: ProfileRow }) {
+  return (
+    <li>
+      <Link
+        to="/profiles/$id"
+        params={{ id: profile.id }}
+        onClick={() => haptic.tap()}
+        className="recent-chip"
+      >
+        <span className="recent-chip-photo">
+          {profile.heroImageUrl ? (
+            <img
+              src={photoSrc(profile.heroImageUrl, 480)}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              width={120}
+              height={120}
+              {...fadeIn}
+            />
+          ) : (
+            <PortraitPlaceholder name={profile.name} size="sm" />
+          )}
+          <i className={`status-${profile.availability}`} aria-hidden="true" />
+        </span>
+        <span className="recent-chip-name">
+          {profile.name}
+          <span className="sr-only">, </span>
+          <span className="recent-chip-age">{profile.age}</span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
 function HomePage() {
   const { t, locale, brand } = useI18n();
+  const replyPromise = useReplyPromise();
   const { profiles, isLoading, isError, refetch } = useCatalog();
   const favorites = useFavorites();
+  const recentIds = useRecent();
+  const recent = useMemo(
+    () =>
+      recentIds
+        .map((id) => profiles.find((p) => p.id === id))
+        .filter((p): p is ProfileRow => !!p)
+        .slice(0, 10),
+    [recentIds, profiles],
+  );
   const member = useMemberProfile();
-  const user = tg()?.initDataUnsafe.user;
+  // Telegram user only after mount: SSR has none, and greeting by name in the
+  // first client render breaks hydration inside the Mini App.
+  const [user, setUser] = useState<ReturnType<typeof getTelegramUser>>();
+  useEffect(() => setUser(getTelegramUser()), []);
   const signedMember = member.data?.signedIn ? member.data : undefined;
   const favoriteProfiles = useMemo(
     () =>
@@ -152,7 +211,9 @@ function HomePage() {
               ? `${t("app.greeting")}, ${user.first_name}.`
               : `${t("app.greeting")}.`}
           </h1>
-          <p>{t("home.lede")}</p>
+          {/* Owner-edited copy can be blanked to a stray mark; show it only
+              when it carries actual words. */}
+          {/\p{L}/u.test(t("home.lede")) && <p>{t("home.lede")}</p>}
         </div>
         <div className="app-membership-pill">
           <Sparkles aria-hidden="true" />
@@ -179,56 +240,13 @@ function HomePage() {
           {t("app.hero.cta")} <ArrowUpRight aria-hidden="true" />
         </Link>
         <span className="app-hero-glow" aria-hidden="true" />
-        <span className="app-hero-ring app-hero-ring-a" aria-hidden="true" />
-        <span className="app-hero-ring app-hero-ring-b" aria-hidden="true" />
-      </section>
-
-      <section className="app-section-block">
-        <div className="app-section-heading">
-          <div>
-            <span>01</span>
-            <h2>{t("app.quick.title")}</h2>
-          </div>
-          <Link to="/services" onClick={() => haptic.tap()}>
-            {t("app.quick.all")} <ArrowRight aria-hidden="true" />
-          </Link>
-        </div>
-        <div className="app-quick-grid">
-          <Link
-            to="/profiles"
-            onClick={() => haptic.tap()}
-            className="app-quick-card app-quick-gold"
-          >
-            <span className="app-quick-icon">✦</span>
-            <strong>{t("app.quick.catalog")}</strong>
-            <small>{t("app.quick.catalogNote")}</small>
-          </Link>
-          <Link to="/cities" onClick={() => haptic.tap()} className="app-quick-card app-quick-rose">
-            <span className="app-quick-icon">⌖</span>
-            <strong>{t("app.quick.cities")}</strong>
-            <small>{t("app.quick.citiesNote")}</small>
-          </Link>
-          <Link
-            to="/services"
-            onClick={() => haptic.tap()}
-            className="app-quick-card app-quick-plum"
-          >
-            <span className="app-quick-icon">◌</span>
-            <strong>{t("app.quick.formats")}</strong>
-            <small>{t("app.quick.formatsNote")}</small>
-          </Link>
-          <Link to="/premium" onClick={() => haptic.tap()} className="app-quick-card app-quick-ink">
-            <span className="app-quick-icon">♢</span>
-            <strong>{t("app.quick.private")}</strong>
-            <small>{t("app.quick.privateNote")}</small>
-          </Link>
-        </div>
+        <BrandMark className="app-hero-crest" size={208} />
       </section>
 
       <section className="app-section-block app-featured-block">
         <div className="app-section-heading">
           <div>
-            <span>02</span>
+            <span>01</span>
             <h2>{t("app.recommended")}</h2>
           </div>
           <div className="app-section-actions">
@@ -255,7 +273,8 @@ function HomePage() {
               ))}
             </div>
             <Link to="/profiles" onClick={() => haptic.tap()}>
-              {t("app.allProfiles")} <ArrowRight aria-hidden="true" />
+              <span className="app-link-text">{t("app.allProfiles")}</span>{" "}
+              <ArrowRight aria-hidden="true" />
             </Link>
           </div>
         </div>
@@ -299,6 +318,83 @@ function HomePage() {
         </div>
       </section>
 
+      {recent.length > 0 && (
+        <section className="app-section-block app-recent-block" aria-labelledby="recent-title">
+          <div className="app-section-heading">
+            <div>
+              <Clock3 className="app-recent-icon" aria-hidden="true" />
+              <h2 id="recent-title">{t("home.recent.title")}</h2>
+            </div>
+            <button
+              type="button"
+              className="app-recent-clear"
+              aria-label={t("home.recent.clearLabel")}
+              onClick={() => {
+                haptic.select();
+                clearRecent();
+              }}
+            >
+              {t("home.recent.clear")}
+            </button>
+          </div>
+          <ul className="recent-rail">
+            {recent.map((profile) => (
+              <RecentChip key={profile.id} profile={profile} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="app-section-block">
+        <div className="app-section-heading">
+          <div>
+            <span>02</span>
+            <h2>{t("app.quick.title")}</h2>
+          </div>
+          <Link to="/services" onClick={() => haptic.tap()}>
+            {t("app.quick.all")} <ArrowRight aria-hidden="true" />
+          </Link>
+        </div>
+        <div className="app-quick-grid">
+          <Link
+            to="/profiles"
+            onClick={() => haptic.tap()}
+            className="app-quick-card app-quick-gold"
+          >
+            <span className="app-quick-icon" aria-hidden="true">
+              <Gem />
+            </span>
+            <strong>{t("app.quick.catalog")}</strong>
+            <small>{t("app.quick.catalogNote")}</small>
+          </Link>
+          <Link to="/cities" onClick={() => haptic.tap()} className="app-quick-card app-quick-rose">
+            <span className="app-quick-icon" aria-hidden="true">
+              <MapPin />
+            </span>
+            <strong>{t("app.quick.cities")}</strong>
+            <small>{t("app.quick.citiesNote")}</small>
+          </Link>
+          <Link
+            to="/services"
+            onClick={() => haptic.tap()}
+            className="app-quick-card app-quick-plum"
+          >
+            <span className="app-quick-icon" aria-hidden="true">
+              <Layers />
+            </span>
+            <strong>{t("app.quick.formats")}</strong>
+            <small>{t("app.quick.formatsNote")}</small>
+          </Link>
+          <Link to="/premium" onClick={() => haptic.tap()} className="app-quick-card app-quick-ink">
+            <span className="app-quick-icon" aria-hidden="true">
+              <KeyRound />
+            </span>
+            <strong>{t("app.quick.private")}</strong>
+            <small>{t("app.quick.privateNote")}</small>
+          </Link>
+        </div>
+      </section>
+
       <section className="app-event-card">
         <div className="app-event-icon">
           <CalendarDays aria-hidden="true" />
@@ -308,7 +404,7 @@ function HomePage() {
           <strong>{t("app.event.title")}</strong>
           <div>
             <Clock3 aria-hidden="true" />
-            {t("app.event.response")}
+            {replyPromise}
           </div>
         </div>
         <Link to="/contact" onClick={() => haptic.tap()} aria-label={t("cta.inquiry")}>
@@ -347,6 +443,8 @@ function HomePage() {
         </div>
       </section>
 
+      <Reviews withProfile />
+
       <section className="app-trust-row">
         <div>
           <ShieldCheck aria-hidden="true" />
@@ -357,6 +455,16 @@ function HomePage() {
           <span>{t("app.trust.telegram")}</span>
         </div>
       </section>
+
+      <div className="app-home-crest">
+        <span aria-hidden="true" />
+        <BrandLockup className="w-[10.5rem]" />
+        <span aria-hidden="true" />
+      </div>
+
+      <div className="app-home-lang">
+        <LanguageSwitcher />
+      </div>
     </div>
   );
 }

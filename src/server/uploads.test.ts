@@ -21,11 +21,11 @@ const photo = (width: number, height: number) =>
 
 describe("photo uploads", () => {
   it("stores a downscaled WebP without metadata", async () => {
-    const name = (await uploads.savePhoto(await photo(2400, 3200)))!;
+    const name = (await uploads.savePhoto(await photo(3000, 4000)))!;
     expect(name).toMatch(/\.webp$/);
     const meta = await sharp(path.join(dir, name)).metadata();
     expect(meta.format).toBe("webp");
-    expect(Math.max(meta.width!, meta.height!)).toBe(1600);
+    expect(Math.max(meta.width!, meta.height!)).toBe(2560);
     expect(meta.exif).toBeUndefined();
   });
 
@@ -43,12 +43,27 @@ describe("photo uploads", () => {
     expect(existsSync(path.join(dir, name))).toBe(false);
   });
 
+  it("makes the resized copies of a new photo right away, one resize per copy", async () => {
+    const name = (await uploads.savePhoto(await photo(1000, 1250)))!;
+    await vi.waitFor(async () => expect(await uploads.hasAllVariants(name)).toBe(true));
+    // Two guests asking at once share one resize.
+    const fresh = (await uploads.savePhoto(await photo(900, 1100)))!;
+    const [a, b] = await Promise.all([
+      uploads.serveUpload(`/uploads/${fresh}`, "?w=720"),
+      uploads.serveUpload(`/uploads/${fresh}`, "?w=720"),
+    ]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    expect(uploads.lastPhotoRequestAt()).toBeGreaterThan(Date.now() - 5000);
+  });
+
   it("ignores unsupported widths and refuses paths outside the folder", async () => {
     const name = (await uploads.savePhoto(await photo(800, 1000)))!;
     const res = await uploads.serveUpload(`/uploads/${name}`, "?w=123");
     expect((await sharp(Buffer.from(await res.arrayBuffer())).metadata()).width).toBe(800);
     expect((await uploads.serveUpload("/uploads/..%2Fsecret")).status).toBe(404);
     expect((await uploads.serveUpload("/uploads/.variants")).status).toBe(404);
+    expect((await uploads.serveUpload("/uploads/.originals%2Fx.webp")).status).toBe(404);
   });
 });
 

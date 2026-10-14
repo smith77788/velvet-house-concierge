@@ -4,6 +4,7 @@ import { ArrowRight, ArrowUpRight, Plus } from "lucide-react";
 import { getCity, CITIES, cityIntro, cityName, countryName } from "@/lib/cities";
 import { filterProfiles, travelReadyFrom } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
+import { priceGuideShort, sortByPriceGuide } from "@/lib/price-guide";
 import { ProfileCard, ProfileCardSkeleton } from "@/components/site/ProfileCard";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
@@ -21,6 +22,12 @@ import {
 } from "@/lib/site";
 import { CITY_TITLE, CRUMB, SEO_COPY } from "@/lib/locales/seo";
 import { CITY_FAQ_TITLE, cityFaq } from "@/lib/locales/city-faq";
+
+const CITY_PRICE_LABEL: Record<string, string> = {
+  ru: "Стоимость",
+  en: "Prices",
+  ar: "الأسعار",
+};
 
 export const Route = createFileRoute("/cities/$slug")({
   // Unknown city: a real 404 (not a 200 "soft 404") for search engines.
@@ -126,6 +133,7 @@ function CityPage() {
   const intro = cityIntro(city, locale);
   const heading = locale === "ru" ? `${t("cities.h1")} ${city.ruIn}` : `${t("cities.h1")} ${name}`;
 
+  const cheapest = sortByPriceGuide(profiles)[0];
   const facts: { label: string; value: string }[] = [
     { label: t("cities.country"), value: country },
     { label: t("cities.timezone"), value: city.timezone },
@@ -133,6 +141,15 @@ function CityPage() {
       label: t("cities.profilesCount"),
       value: loading || (isError && all.length === 0) ? "—" : String(profiles.length),
     },
+    // The lowest guide price in the city, once the agency has set guides.
+    ...(cheapest?.priceGuide
+      ? [
+          {
+            label: CITY_PRICE_LABEL[locale] ?? CITY_PRICE_LABEL.en,
+            value: priceGuideShort(cheapest.priceGuide, locale),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -294,8 +311,9 @@ function CityPage() {
           index={travellers.length > 0 && !loading ? "03" : "02"}
           eyebrow={t("nav.faq")}
           title={CITY_FAQ_TITLE[locale]}
+          id="city-faq"
         />
-        <div className="mt-10 border-t border-line max-w-3xl" id="city-faq">
+        <div className="mt-10 border-t border-line max-w-3xl">
           {cityFaq(city, locale).map(({ q, a }) => (
             <details key={q} className="group border-b border-line">
               <summary className="flex cursor-pointer list-none items-baseline justify-between gap-6 py-5 [&::-webkit-details-marker]:hidden">

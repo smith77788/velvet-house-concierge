@@ -1,5 +1,4 @@
 import { ru, type DictKey } from "./locales/ru";
-import { en } from "./locales/en";
 import { BRAND } from "./site";
 
 // Owner-editable site content, stored in the `settings` table next to the
@@ -53,20 +52,18 @@ export function contentFromSettings(s: Record<string, string>): SiteContent {
   };
 }
 
-/** Default (code) text for a key, before any override. */
-export function defaultText(locale: EditableLocale, key: DictKey): string {
-  return (locale === "en" ? (en as Partial<Record<DictKey, string>>)[key] : undefined) ?? ru[key];
-}
-
 /** Former working names that can still exist in owner-edited text overrides. */
 const LEGACY_BRANDS = ["Velvet House", "RASPUTIN"] as const;
+
+const DEFAULT_BRAND_RE = new RegExp(BRAND.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
 
 /** Replace current and former brand names inside editable interface text. */
 export function applyBrand(text: string, brandName: string): string {
   const replacement = brandName.trim() || BRAND.name;
   let out = text;
   for (const legacy of LEGACY_BRANDS) out = out.split(legacy).join(replacement);
-  return replacement === BRAND.name ? out : out.split(BRAND.name).join(replacement);
+  // Case-insensitive: an owner override may spell the default brand "Trump Curves".
+  return replacement === BRAND.name ? out : out.replace(DEFAULT_BRAND_RE, () => replacement);
 }
 
 // Sections for browsing texts in the admin (by key prefix).
@@ -81,6 +78,9 @@ export const TEXT_SECTIONS: { id: string; label: string }[] = [
   { id: "contact", label: "Контакты" },
   { id: "inquiry", label: "Запрос и форма" },
   { id: "legal", label: "Правовая информация" },
+  { id: "app", label: "Приложение (Mini App)" },
+  { id: "premium", label: "Клуб и премиум" },
+  { id: "privacy", label: "Приватность" },
   { id: "nav", label: "Меню и кнопки" },
   { id: "footer", label: "Подвал сайта" },
   { id: "other", label: "Прочее" },
@@ -91,6 +91,14 @@ const SECTION_OF: Record<string, string> = {
   confirm: "inquiry",
   book: "inquiry",
   cta: "nav",
+  priv: "privacy",
+  shield: "privacy",
+  cal: "inquiry",
+  price: "profile",
+  fav: "catalog",
+  share: "profile",
+  reviews: "profile",
+  trust: "profile",
 };
 
 export function sectionOf(key: string): string {

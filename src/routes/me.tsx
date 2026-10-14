@@ -1,8 +1,25 @@
+import { CHAT_TEXT } from "@/lib/chat-text";
+import { plainText, readableDetail } from "@/lib/plain-text";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, LogOut, Trash2 } from "lucide-react";
+import {
+  Check,
+  ClipboardList,
+  Heart,
+  History,
+  KeyRound,
+  LogOut,
+  MessageCircle,
+  MessagesSquare,
+  Settings,
+  ShieldCheck,
+  Trash2,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
+import { useChatUnread } from "@/lib/use-chat-unread";
 import {
   meDelete,
   meGet,
@@ -12,15 +29,37 @@ import {
   meUpdate,
   type MeState,
 } from "@/lib/me.server";
+import { rememberAdmin } from "@/lib/admin-hint";
+import { MyTrustClaims } from "@/components/site/MyTrustClaims";
+import { MyRequests } from "@/components/site/MyRequests";
+import { ShieldSettings } from "@/components/site/PrivacyShield";
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
-import { getInitData, haptic, isTelegram, useBackButton, waitForInitData } from "@/lib/telegram";
+import { cityName } from "@/lib/cities";
+import {
+  confirmAction,
+  getInitData,
+  haptic,
+  isTelegram,
+  launchContext,
+  openExternal,
+  tg,
+  useBackButton,
+  waitForInitData,
+} from "@/lib/telegram";
 import { BRAND, LOCALE_REGISTRY, localeFromSearch, type LocaleCode } from "@/lib/site";
+import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 
 // "My profile": the client's own view of what we keep about them. In the Mini
 // App identity comes from Telegram automatically; on the website the client
 // signs in with the Telegram Login Widget.
+
+const COMPARE_ME: Record<string, string> = {
+  ru: "Сравнить",
+  en: "Compare",
+  ar: "قارن",
+};
 
 export const Route = createFileRoute("/me")({
   head: ({ match }) => ({
@@ -36,6 +75,10 @@ const TXT = {
   ru: {
     title: "Мой профиль",
     signIn: "Войдите через Telegram, чтобы увидеть свои заявки, сохранённые анкеты и настройки.",
+    tgNoData:
+      "Эта кнопка открыла приложение без ваших данных Telegram, поэтому профиль не виден. Откройте его одним нажатием ниже: бот пришлёт кнопку «Мой профиль».",
+    tgOpen: "Открыть мой профиль",
+    tgMenuHint: "Дальше открывайте приложение кнопкой «Открыть» слева от поля ввода в чате бота.",
     widgetHint:
       "Если кнопка входа не появилась, откройте профиль в приложении Telegram: команда /profile в боте.",
     noDb: "Профиль временно недоступен. Попробуйте позже.",
@@ -71,12 +114,18 @@ const TXT = {
     paid: "подтверждена",
     rejected: "отклонена",
     expired: "истекла",
+    leadNew: "принята",
+    leadWork: "в работе",
+    leadDone: "завершена",
+    leadLost: "не состоялась",
+    unreadChats: "непрочитанных сообщений",
     replyHint: "Менеджер увидит ваше сообщение и ответит в Telegram.",
     data: "Мои данные",
     name: "Как к вам обращаться",
     phone: "Телефон",
     email: "E-mail",
     city: "Город",
+    birthday: "День рождения (по желанию)",
     contact: "Как удобнее связаться",
     about: "Пожелания для консьержа",
     save: "Сохранить",
@@ -99,6 +148,11 @@ const TXT = {
   en: {
     title: "My profile",
     signIn: "Sign in with Telegram to see your requests, saved profiles and settings.",
+    tgNoData:
+      "This button opened the app without your Telegram details, so your profile is hidden. Open it with one tap below: the bot will send a “My profile” button.",
+    tgOpen: "Open my profile",
+    tgMenuHint:
+      "Next time, open the app with the “Open” button left of the message field in the bot chat.",
     widgetHint:
       "If the sign-in button does not appear, open your profile in the Telegram app: the /profile command in the bot.",
     noDb: "Your profile is temporarily unavailable. Please try again later.",
@@ -134,12 +188,18 @@ const TXT = {
     paid: "confirmed",
     rejected: "rejected",
     expired: "expired",
+    leadNew: "received",
+    leadWork: "in progress",
+    leadDone: "completed",
+    leadLost: "did not take place",
+    unreadChats: "unread messages",
     replyHint: "The manager will see your message and reply in Telegram.",
     data: "My details",
     name: "How to address you",
     phone: "Phone",
     email: "E-mail",
     city: "City",
+    birthday: "Birthday (optional)",
     contact: "Preferred contact",
     about: "Wishes for the concierge",
     save: "Save",
@@ -162,6 +222,10 @@ const TXT = {
   ar: {
     title: "ملفي",
     signIn: "سجّل الدخول عبر تيليجرام لترى طلباتك والملفات المحفوظة والإعدادات.",
+    tgNoData:
+      "فتح هذا الزر التطبيق دون بيانات تيليجرام الخاصة بك، لذلك ملفك غير ظاهر. افتحه بنقرة واحدة أدناه: سيرسل البوت زر «ملفي».",
+    tgOpen: "افتح ملفي",
+    tgMenuHint: "في المرة القادمة افتح التطبيق بزر «فتح» بجانب حقل الرسالة في محادثة البوت.",
     widgetHint:
       "إذا لم يظهر زر تسجيل الدخول، افتح ملفك في تطبيق تيليجرام: الأمر ‎/profile‎ في البوت.",
     noDb: "ملفك غير متاح مؤقتًا. يرجى المحاولة لاحقًا.",
@@ -183,6 +247,7 @@ const TXT = {
     phone: "الهاتف",
     email: "البريد الإلكتروني",
     city: "المدينة",
+    birthday: "تاريخ الميلاد (اختياري)",
     contact: "طريقة التواصل المفضلة",
     about: "رغباتك للكونسيرج",
     save: "حفظ",
@@ -218,6 +283,11 @@ const TXT = {
     paid: "مؤكد",
     rejected: "مرفوض",
     expired: "منتهي",
+    leadNew: "مستلم",
+    leadWork: "قيد التنفيذ",
+    leadDone: "مكتمل",
+    leadLost: "لم يتم",
+    unreadChats: "رسائل غير مقروءة",
     replyHint: "سيرى المدير رسالتك ويرد عليك في تيليجرام.",
     since: "معنا منذ",
     error: "حدث خطأ. يُرجى المحاولة مرة أخرى.",
@@ -240,7 +310,12 @@ function MePage() {
 
   const me = useQuery({
     queryKey: ["me"],
-    queryFn: async () => meGet({ data: { initData: await waitForInitData(8000) } }),
+    queryFn: async () => {
+      const res = await meGet({ data: { initData: await waitForInitData(8000) } });
+      // Keeps the footer's admin shortcut in step with the server's answer.
+      if (res.signedIn) rememberAdmin(!!res.staff);
+      return res;
+    },
     staleTime: 30_000,
     retry: 1,
   });
@@ -279,6 +354,8 @@ function MePage() {
         <SignIn state={me.data} T={T} onDone={() => void me.refetch()} />
       )}
       {me.data?.signedIn && <Profile data={me.data} T={T} />}
+      {/* Signed in, it sits inside the profile, above the danger zone. */}
+      {!me.data?.signedIn && <ShieldSettings />}
     </section>
   );
 }
@@ -314,6 +391,31 @@ function SignIn({
   }, [state.botUsername, onDone]);
 
   if (!state.dbReady) return <p className="mt-6 text-ink-2">{T.noDb}</p>;
+  // Inside Telegram but launched from a button that carries no signed data
+  // (an old reply-keyboard button): the login widget cannot work here, so send
+  // the guest to the bot, which answers with a signed "My profile" button.
+  if (launchContext() === "telegram") {
+    const bot = state.botUsername;
+    return (
+      <div className="mt-6 space-y-5">
+        <p className="text-ink-2 leading-relaxed">{T.tgNoData}</p>
+        {bot && (
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              haptic.tap();
+              openExternal(`https://t.me/${bot}?start=profile`);
+              window.setTimeout(() => tg()?.close(), 300);
+            }}
+          >
+            {T.tgOpen}
+          </button>
+        )}
+        <p className="text-[13px] text-ink-muted">{T.tgMenuHint}</p>
+      </div>
+    );
+  }
   return (
     <div className="mt-6 space-y-5">
       <p className="text-ink-2 leading-relaxed">{T.signIn}</p>
@@ -323,12 +425,55 @@ function SignIn({
   );
 }
 
-function Block({ title, children }: { title: string; children: React.ReactNode }) {
+/** Owners and managers: the way into the admin from their own profile. */
+function AdminEntry({ owner }: { owner: boolean }) {
   return (
-    <div className="pt-8 mt-8 border-t border-line">
-      <h2 className="meta text-ink-muted mb-4">{title}</h2>
+    <Link
+      to="/admin"
+      onClick={() => haptic.tap()}
+      className="mt-6 flex items-center justify-between gap-4 rounded-2xl border border-gold-line bg-brand-tint px-5 py-4 transition-colors hover:border-brand"
+    >
+      <span className="min-w-0">
+        <span className="flex items-center gap-2 text-ink font-medium">
+          <ShieldCheck className="h-4 w-4 text-brand-2" aria-hidden="true" />
+          Админка
+        </span>
+        <span className="mt-1 block text-[13px] text-ink-muted">
+          {owner
+            ? "Вы владелец: анкеты, заявки, менеджеры и настройки."
+            : "Вы менеджер: разделы по выданным правам."}
+        </span>
+      </span>
+      <span aria-hidden="true" className="text-ink-2">
+        →
+      </span>
+    </Link>
+  );
+}
+
+/** A section of the profile: its own card, so sections never run together. */
+function Block({
+  title,
+  id,
+  icon: Icon,
+  accent = false,
+  children,
+}: {
+  title: string;
+  id?: string;
+  icon?: LucideIcon;
+  /** Gold frame for what the guest should notice first. */
+  accent?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <section id={id} className={`me-card ${accent ? "is-accent" : ""}`}>
+      <h2 className="me-card-title meta">
+        {Icon && <Icon aria-hidden="true" strokeWidth={1.5} />}
+        {title}
+      </h2>
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -344,6 +489,7 @@ const fmtDateTime = (v: string, locale: LocaleCode) =>
   });
 
 function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
+  const unread = useChatUnread();
   const qc = useQueryClient();
   const { locale, setLocale } = useI18n();
   const { profiles } = useCatalog();
@@ -361,6 +507,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
     preferred_contact: (c.preferred_contact || "telegram") as
       "telegram" | "whatsapp" | "phone" | "email",
     about: c.about,
+    birthday: c.birthday ? new Date(c.birthday).toISOString().slice(0, 10) : "",
   });
 
   const update = useMutation({
@@ -409,8 +556,17 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
     onError: () => toast.error(T.error),
   });
 
+  // "Track my request" after sending one lands here: the profile loads after
+  // the page, so the browser's own jump to #requests would miss it.
+  useEffect(() => {
+    if (window.location.hash === "#requests")
+      document.getElementById("requests")?.scrollIntoView({ block: "start" });
+  }, []);
+
   if (erased) return <p className="mt-6 text-ink-2">{T.erased}</p>;
 
+  // Requests and payments; messages have their own block, not repeated here.
+  const events = data.activity.filter((item) => item.kind !== "message");
   const memberActive = data.memberUntil && new Date(data.memberUntil) > new Date();
   const name = c.display_name || [c.first_name, c.last_name].filter(Boolean).join(" ");
 
@@ -425,16 +581,18 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
           ? T.starsEvent
           : T.manualEvent;
 
-  const statusLabel = (status: string | null) =>
-    status === "pending"
-      ? T.pending
-      : status === "paid"
-        ? T.paid
-        : status === "rejected"
-          ? T.rejected
-          : status === "expired"
-            ? T.expired
-            : status;
+  // Readable words only: technical values ("out", "closed") are never shown.
+  const STATUS: Record<string, string> = {
+    pending: T.pending,
+    paid: T.paid,
+    rejected: T.rejected,
+    expired: T.expired,
+    new: T.leadNew,
+    in_progress: T.leadWork,
+    closed: T.leadDone,
+    lost: T.leadLost,
+  };
+  const statusLabel = (status: string | null) => (status && STATUS[status]) || null;
 
   return (
     <div>
@@ -446,139 +604,36 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         </div>
       </div>
 
-      <Block title={T.activity}>
-        {data.activity.length === 0 ? (
-          <p className="text-ink-muted">{T.noRequests}</p>
-        ) : (
-          <ol className="relative ml-2 border-l border-line">
-            {data.activity.slice(0, 8).map((item) => (
-              <li key={item.id} className="relative pl-5 pb-5 last:pb-0">
-                <span className="absolute -left-[5px] top-1.5 h-2 w-2 rounded-full bg-ink" />
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <span className="text-[13px] uppercase tracking-[0.1em] text-ink-muted">
-                    {activityTitle(item.kind, item.status)}
-                  </span>
-                  <time className="text-[12px] text-ink-muted" dateTime={item.created_at}>
-                    {fmtDateTime(item.created_at, locale)}
-                  </time>
-                </div>
-                <div className="mt-1 text-ink">{item.label}</div>
-                {(item.detail || item.status) && (
-                  <div className="mt-1 text-[13px] text-ink-muted">
-                    {[item.detail, statusLabel(item.status)].filter(Boolean).join(" · ")}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
-        )}
-      </Block>
+      {data.staff && <AdminEntry owner={data.staff.owner} />}
 
-      <Block title={T.messages}>
-        {data.messages.length === 0 ? (
-          <p className="text-ink-muted">{T.noMessages}</p>
-        ) : (
-          <ul className="divide-y divide-line">
-            {data.messages
-              .slice(-6)
-              .reverse()
-              .map((message) => (
-                <li key={message.id} className="py-3 first:pt-0">
-                  <div className="flex justify-between gap-3">
-                    <span className="text-[13px] text-ink-muted">
-                      {message.direction === "out" ? T.managerMessage : T.yourMessage}
-                    </span>
-                    <time className="text-[12px] text-ink-muted" dateTime={message.created_at}>
-                      {fmtDateTime(message.created_at, locale)}
-                    </time>
-                  </div>
-                  <p className="mt-1 text-[14px] text-ink-2 whitespace-pre-wrap break-words">
-                    {message.text || (message.media ? "Media" : "—")}
-                  </p>
-                </li>
-              ))}
-          </ul>
-        )}
-        <p className="mt-3 text-[13px] text-ink-muted">
-          {data.pendingReplies > 0 ? `${data.pendingReplies} ${T.pendingReplies}` : T.replyHint}
-        </p>
-        <form
-          className="mt-5 border-t border-line pt-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const text = message.trim();
-            if (text && !sendMessage.isPending) sendMessage.mutate(text);
-          }}
-        >
-          <textarea
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-            placeholder={T.messagePlaceholder}
-            maxLength={2000}
-            rows={3}
-            className="field resize-none leading-relaxed"
-            aria-label={T.messagePlaceholder}
-            aria-busy={sendMessage.isPending}
-          />
-          {sendMessage.isError && (
-            <p role="alert" className="mt-2 text-[13px] text-rose-700">
-              {T.error}
-            </p>
-          )}
-          <button
-            type="submit"
-            className="btn-secondary btn-compact mt-3"
-            disabled={!message.trim() || sendMessage.isPending}
-          >
-            {sendMessage.isPending ? `${T.sendMessage}…` : T.sendMessage}
-          </button>
-        </form>
-      </Block>
-
-      <Block title={T.requests}>
+      <Block title={T.requests} id="requests" icon={ClipboardList}>
         {data.leads.length === 0 ? (
           <p className="text-ink-muted">{T.noRequests}</p>
         ) : (
-          <ul className="divide-y divide-line">
-            {data.leads.map((l) => (
-              <li key={l.id} className="py-3 flex justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="text-ink truncate">{l.profile_name || l.city}</div>
-                  <div className="text-[13px] text-ink-muted">
-                    {[fmt(l.created_at, locale), l.date, l.duration].filter(Boolean).join(" · ")}
-                  </div>
-                </div>
-                <span
-                  className={`shrink-0 text-[12px] uppercase tracking-[0.12em] ${l.status === "closed" ? "text-ink-muted" : "text-ink"}`}
-                >
-                  {T.status[l.status] ?? l.status}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <MyRequests leads={data.leads} details={data.requestDetails} locale={locale} />
         )}
         <Link to="/contact" className="btn-secondary btn-compact mt-4">
           {T.newRequest}
         </Link>
       </Block>
 
-      <Block title={T.saved}>
-        {favProfiles.length === 0 ? (
-          <p className="text-ink-muted">{T.noSaved}</p>
-        ) : (
-          <ul className="flex flex-wrap gap-2">
-            {favProfiles.map((p) => (
-              <li key={p!.id}>
-                <Link to="/profiles/$id" params={{ id: p!.id }} className="chip [--chip-h:2.5rem]">
-                  {p!.name}
-                </Link>
-              </li>
-            ))}
-          </ul>
+      <Block title={CHAT_TEXT[locale].title} icon={MessageCircle} accent={unread > 0}>
+        <p className="text-ink-2">{CHAT_TEXT[locale].lede}</p>
+        {unread > 0 && (
+          <p className="mt-3 inline-flex items-center gap-2 text-[14px] text-brand-2">
+            <span className="app-chat-badge static" aria-hidden="true">
+              {unread > 99 ? "99+" : unread}
+            </span>
+            {T.unreadChats}
+          </p>
         )}
+        <Link to="/chats" className="btn-primary btn-compact mt-4 inline-flex items-center gap-2">
+          <MessageCircle className="h-4 w-4" aria-hidden="true" strokeWidth={1.5} />
+          {CHAT_TEXT[locale].title}
+        </Link>
       </Block>
 
-      <Block title={T.access}>
+      <Block title={T.access} icon={KeyRound}>
         <p className="text-ink-2">
           {data.memberUntil
             ? memberActive
@@ -592,7 +647,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             <ul className="flex flex-wrap gap-2">
               {data.access.map((grant) => (
                 <li key={grant.scope} className="chip [--chip-h:2.25rem]">
-                  {grant.scope === "all" ? T.allCities : grant.scope} ·{" "}
+                  {grant.scope === "all" ? T.allCities : cityName(grant.scope, locale)} ·{" "}
                   {fmt(grant.expires_at, locale)}
                 </li>
               ))}
@@ -642,8 +697,130 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         )}
       </Block>
 
-      <Block title={T.data}>
-        <div className="grid sm:grid-cols-2 gap-x-8 gap-y-6">
+      <MyTrustClaims />
+
+      <Block title={T.messages} icon={MessagesSquare}>
+        {data.messages.length === 0 ? (
+          <p className="text-ink-muted">{T.noMessages}</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {data.messages
+              .slice(-6)
+              .reverse()
+              .map((message) => (
+                <li key={message.id} className="py-3 first:pt-0">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[13px] text-ink-muted">
+                      {message.direction === "out" ? T.managerMessage : T.yourMessage}
+                    </span>
+                    <time className="text-[12px] text-ink-muted" dateTime={message.created_at}>
+                      {fmtDateTime(message.created_at, locale)}
+                    </time>
+                  </div>
+                  <p className="mt-1 text-[14px] text-ink-2 whitespace-pre-wrap break-words">
+                    {plainText(message.text) || (message.media ? "Media" : "—")}
+                  </p>
+                </li>
+              ))}
+          </ul>
+        )}
+        <p className="mt-3 text-[13px] text-ink-muted">
+          {data.pendingReplies > 0 ? `${data.pendingReplies} ${T.pendingReplies}` : T.replyHint}
+        </p>
+        <form
+          className="mt-5 border-t border-line pt-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const text = message.trim();
+            if (text && !sendMessage.isPending) sendMessage.mutate(text);
+          }}
+        >
+          <textarea
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            placeholder={T.messagePlaceholder}
+            maxLength={2000}
+            rows={3}
+            className="field resize-none leading-relaxed"
+            aria-label={T.messagePlaceholder}
+            aria-busy={sendMessage.isPending}
+          />
+          {sendMessage.isError && (
+            <p role="alert" className="mt-2 text-[13px] text-rose-700">
+              {T.error}
+            </p>
+          )}
+          <button
+            type="submit"
+            className="btn-secondary btn-compact mt-3"
+            disabled={!message.trim() || sendMessage.isPending}
+          >
+            {sendMessage.isPending ? `${T.sendMessage}…` : T.sendMessage}
+          </button>
+        </form>
+      </Block>
+
+      <Block title={T.saved} icon={Heart}>
+        {favProfiles.length === 0 ? (
+          <p className="text-ink-muted">{T.noSaved}</p>
+        ) : (
+          <ul className="flex flex-wrap gap-2">
+            {favProfiles.map((p) => (
+              <li key={p!.id}>
+                <Link to="/profiles/$id" params={{ id: p!.id }} className="chip [--chip-h:2.5rem]">
+                  {p!.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        {favProfiles.length >= 2 && (
+          <Link to="/compare" className="btn-secondary btn-compact mt-4">
+            {COMPARE_ME[locale] ?? COMPARE_ME.en}
+          </Link>
+        )}
+      </Block>
+
+      {events.length > 0 && (
+        <>
+          <Block title={T.activity} icon={History}>
+            {events.length === 0 ? (
+              <p className="text-ink-muted">{T.noRequests}</p>
+            ) : (
+              <ol className="relative ml-2 border-l border-line">
+                {events.slice(0, 8).map((item) => (
+                  <li key={item.id} className="relative pl-5 pb-5 last:pb-0">
+                    <span className="absolute -left-[5px] top-1.5 h-2 w-2 rounded-full bg-ink" />
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <span className="text-[13px] uppercase tracking-[0.1em] text-ink-muted">
+                        {activityTitle(item.kind, item.status)}
+                      </span>
+                      <time className="text-[12px] text-ink-muted" dateTime={item.created_at}>
+                        {fmtDateTime(item.created_at, locale)}
+                      </time>
+                    </div>
+                    {item.label !== activityTitle(item.kind, item.status) && (
+                      <div className="mt-1 text-ink">{plainText(item.label)}</div>
+                    )}
+                    {(item.detail || statusLabel(item.status)) && (
+                      <div className="mt-1 text-[13px] text-ink-2 leading-relaxed">
+                        {[
+                          item.detail && readableDetail(item.detail, locale),
+                          statusLabel(item.status),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Block>
+        </>
+      )}
+      <Block title={T.data} icon={UserRound}>
+        <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
           {(
             [
               ["display_name", T.name],
@@ -653,24 +830,46 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             ] as const
           ).map(([k, label]) => (
             <label key={k} className="block">
-              <span className="block text-[13px] text-ink-muted mb-2">{label}</span>
+              <span className="block text-[13px] text-ink-muted mb-1">{label}</span>
               <input
                 value={form[k]}
                 onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-                className="field"
+                className="field min-h-11 py-2"
                 inputMode={k === "phone" ? "tel" : k === "email" ? "email" : undefined}
               />
             </label>
           ))}
+          <label className="block">
+            <span className="block text-[13px] text-ink-muted mb-1">{T.birthday}</span>
+            <input
+              type="date"
+              value={form.birthday}
+              max={new Date().toISOString().slice(0, 10)}
+              onChange={(e) => setForm({ ...form, birthday: e.target.value })}
+              className="field min-h-11 py-2"
+            />
+          </label>
           <div className="sm:col-span-2">
-            <span className="block text-[13px] text-ink-muted mb-3">{T.contact}</span>
-            <div className="flex flex-wrap gap-2">
-              {(["telegram", "whatsapp", "phone", "email"] as const).map((m) => (
+            <span id="me-contact-label" className="block text-[13px] text-ink-muted mb-3">
+              {T.contact}
+            </span>
+            <div
+              className="flex flex-wrap gap-2"
+              role="radiogroup"
+              aria-labelledby="me-contact-label"
+              onKeyDown={onRadioGroupKeyDown}
+            >
+              {(["telegram", "whatsapp", "phone", "email"] as const).map((m, i, all) => (
                 <button
                   key={m}
                   type="button"
                   role="radio"
                   aria-checked={form.preferred_contact === m}
+                  tabIndex={radioTabIndex(
+                    form.preferred_contact === m,
+                    i,
+                    all.some((x) => x === form.preferred_contact),
+                  )}
                   onClick={() => setForm({ ...form, preferred_contact: m })}
                   className="chip [--chip-h:2.5rem]"
                 >
@@ -686,7 +885,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             </div>
           </div>
           <label className="block sm:col-span-2">
-            <span className="block text-[13px] text-ink-muted mb-2">{T.about}</span>
+            <span className="block text-[13px] text-ink-muted mb-1">{T.about}</span>
             <textarea
               value={form.about}
               onChange={(e) => setForm({ ...form, about: e.target.value })}
@@ -698,21 +897,34 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         <button
           className="btn-primary btn-compact mt-6"
           disabled={update.isPending}
-          onClick={() => update.mutate(form)}
+          onClick={() => update.mutate({ ...form, birthday: form.birthday || null })}
         >
           {T.save}
         </button>
       </Block>
 
-      <Block title={T.settings}>
+      <Block title={T.settings} icon={Settings}>
         <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <span className="text-[14px] text-ink-2 w-24">{T.language}</span>
-            {(["ru", "en", "ar"] as const).map((l) => (
+          <div
+            className="flex items-center gap-3"
+            role="radiogroup"
+            aria-labelledby="me-lang-label"
+            onKeyDown={onRadioGroupKeyDown}
+          >
+            <span id="me-lang-label" className="text-[14px] text-ink-2 w-24">
+              {T.language}
+            </span>
+            {(["ru", "en", "ar"] as const).map((l, i, all) => (
               <button
                 key={l}
+                type="button"
                 role="radio"
                 aria-checked={locale === l}
+                tabIndex={radioTabIndex(
+                  locale === l,
+                  i,
+                  all.includes(locale as (typeof all)[number]),
+                )}
                 className="chip [--chip-h:2.25rem]"
                 onClick={() => {
                   setLocale(l);
@@ -732,12 +944,12 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             <button
               key={k}
               onClick={() => update.mutate({ [k]: !c[k] })}
-              className="flex items-center gap-3 text-left text-[14px] text-ink-2"
+              className="flex items-center gap-3 text-start text-[14px] text-ink-2"
               role="switch"
               aria-checked={c[k]}
             >
               <span
-                className={`w-5 h-5 shrink-0 border grid place-items-center ${c[k] ? "border-ink bg-ink text-paper" : "border-line-strong"}`}
+                className={`w-5 h-5 shrink-0 border grid place-items-center ${c[k] ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
               >
                 {c[k] && <Check className="w-3.5 h-3.5" />}
               </span>
@@ -747,7 +959,9 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         </div>
       </Block>
 
-      <div className="pt-8 mt-8 border-t border-line flex flex-wrap gap-3">
+      <ShieldSettings />
+
+      <div className="mt-6 flex flex-wrap gap-3">
         {!isTelegram() && (
           <button className="btn-secondary btn-compact" onClick={() => logout.mutate()}>
             <LogOut className="w-4 h-4" /> {T.logout}
@@ -757,7 +971,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
           className="btn-secondary btn-compact text-[var(--destructive)]"
           disabled={erase.isPending}
           onClick={() => {
-            if (confirm(T.eraseConfirm)) erase.mutate();
+            void confirmAction(T.eraseConfirm).then((ok) => ok && erase.mutate());
           }}
         >
           <Trash2 className="w-4 h-4" /> {T.erase}

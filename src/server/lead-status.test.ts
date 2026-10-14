@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const leads = new Map<string, { status: string; tg_user_id: number | null; locale: string }>();
+const leads = new Map<
+  string,
+  {
+    status: string;
+    tg_user_id: number | null;
+    locale: string;
+    profile_name?: string;
+    city?: string;
+  }
+>();
 vi.mock("./db", () => ({
   dbAvailable: () => true,
   insertLead: async () => "id",
@@ -23,7 +32,7 @@ vi.mock("./analytics", () => ({
   },
 }));
 
-const { changeLeadStatus, clientText } = await import("./inquiry");
+const { changeLeadStatus, clientText, leadStatusMessage } = await import("./inquiry");
 
 describe("changeLeadStatus", () => {
   const fetchMock = vi.fn();
@@ -66,5 +75,54 @@ describe("changeLeadStatus", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     await changeLeadStatus("b", "in_progress");
     expect(leads.get("b")!.status).toBe("in_progress");
+  });
+
+  it("does not alert the owner when a guest has blocked the bot", async () => {
+    process.env.ADMIN_IDS = "1";
+    try {
+      leads.set("c", { status: "new", tg_user_id: 8, locale: "ru" });
+      fetchMock.mockResolvedValue(new Response("{}", { status: 403 }));
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await changeLeadStatus("c", "in_progress");
+      await new Promise((r) => setTimeout(r, 0));
+      // Only the guest message itself: no retry and no "server error" alert.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      delete process.env.ADMIN_IDS;
+    }
+  });
+
+  it("names the request and links to all requests when the app is configured", async () => {
+    process.env.WEBAPP_URL = "app.example.com";
+    try {
+      const lead = {
+        status: "new",
+        tg_user_id: 5,
+        locale: "ru",
+        profile_name: "Анна",
+        city: "dubai",
+      };
+      leads.set("d", lead);
+      await changeLeadStatus("d", "in_progress");
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.text).toContain(clientText("in_progress", "ru"));
+      expect(body.text).toContain("Запрос: Анна");
+      expect(body.reply_markup.inline_keyboard[0][0]).toEqual({
+        text: "✦ Мои заявки",
+        web_app: { url: "https://app.example.com/me" },
+      });
+    } finally {
+      delete process.env.WEBAPP_URL;
+    }
+  });
+});
+
+describe("leadStatusMessage", () => {
+  it("escapes the request details and works without the app", () => {
+    const m = leadStatusMessage("closed", { profile_name: "<b>X</b>", city: null, locale: "en" });
+    expect(m.text).toContain("Request: &lt;b&gt;X&lt;/b&gt;");
+    expect(m.replyMarkup).toBeUndefined();
+    expect(leadStatusMessage("closed", { locale: "en" }).text).toBe(clientText("closed", "en"));
   });
 });

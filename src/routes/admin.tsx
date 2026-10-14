@@ -1,6 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { LaunchPanel } from "@/components/admin/LaunchPanel";
+import { rememberAdmin } from "@/lib/admin-hint";
+import { PRICE_CURRENCIES, PRICE_MAX, PRICE_UNITS, PRICE_UNIT_ADMIN } from "@/lib/price-guide";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
 import {
   Star,
@@ -27,7 +30,12 @@ import {
   LockOpen,
   BarChart3,
   ShieldCheck,
+  MessageCircle,
+  MapPin,
+  UserCog,
 } from "lucide-react";
+import { TeamPanel } from "@/components/admin/TeamPanel";
+import type { StaffPerm } from "@/lib/staff-perms";
 import {
   checkAdmin,
   adminListProfiles,
@@ -45,6 +53,10 @@ import {
   adminDeletePhoto,
   adminReorderPhotos,
   adminListLeads,
+  adminListReviews,
+  adminSetReviewStatus,
+  adminDeleteReview,
+  type AdminReview,
   adminSetLeadStatus,
   adminDeleteLead,
   type AdminProfile,
@@ -53,18 +65,26 @@ import {
   type LeadStatus,
   type AdminSettingsPreview,
 } from "@/lib/admin.server";
-import { CITIES } from "@/lib/cities";
+import { CITIES, getCity } from "@/lib/cities";
 import { isTopNow } from "@/lib/profile-top";
 import { BRAND } from "@/lib/site";
 import {
   TEXT_SECTIONS,
-  defaultText,
   keysInSection,
   textSettingKey,
   type EditableLocale,
 } from "@/lib/site-content";
-import { useBackButton, haptic, getInitData, waitForInitData, launchContext } from "@/lib/telegram";
+import { defaultText } from "@/lib/site-content-defaults";
+import {
+  useBackButton,
+  haptic,
+  getInitData,
+  waitForInitData,
+  launchContext,
+  confirmAction,
+} from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
+import { errorText } from "@/lib/error-text";
 import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
 import { Contact } from "lucide-react";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
@@ -72,9 +92,38 @@ import { PlacementPanel } from "@/components/admin/PlacementPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
+import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
+import { ChatsPanel } from "@/components/admin/ChatsPanel";
+import { CityForm, GeographyPanel, useAdminGeography } from "@/components/admin/GeographyPanel";
+import { Badge, CARD, Empty, Field, INPUT } from "@/components/admin/ui";
+import { isUrgent, leadContactLinks, waitingFor } from "@/lib/lead-contact";
+import {
+  adminChatInvite,
+  adminGetContacts,
+  adminSaveContacts,
+  type AdminContacts,
+} from "@/lib/model-chat.server";
+import {
+  CONTACT_VISIBILITY,
+  VISIBILITY_HINT,
+  VISIBILITY_LABEL,
+  checkContacts,
+  type ContactVisibility,
+} from "@/lib/contacts";
 
 type Tab =
-  "clients" | "profiles" | "leads" | "placement" | "trust" | "stats" | "settings" | "texts";
+  | "clients"
+  | "profiles"
+  | "leads"
+  | "placement"
+  | "chats"
+  | "trust"
+  | "stats"
+  | "reviews"
+  | "settings"
+  | "texts"
+  | "team"
+  | "geo";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -93,30 +142,27 @@ type AccessView = AdminAccess & { launch?: LaunchCtx };
  * telegram-web-app.js never produces a false "access denied".
  */
 async function resolveAccess(): Promise<AccessView> {
+  // Without initData (the website) the server checks the Telegram sign-in
+  // cookie set on "My profile".
   const data = await waitForInitData(3000);
-  if (!data) {
-    // Never sent to the server: nothing to verify. Explain locally.
-    return {
-      admin: false,
-      dbReady: false,
-      reason: "no_init_data",
-      adminsConfigured: true,
-      launch: launchContext(),
-    };
-  }
   const res = await checkAdmin({ data: { initData: data } });
+  // Only a definite answer changes the footer shortcut.
+  if (res.admin || res.reason === "not_admin") rememberAdmin(res.admin);
   return { ...res, launch: launchContext() };
 }
 
 function AdminPage() {
   const nav = useNavigate();
-  // Opened from the bot's "client card" button: /admin?client=<id>.
-  const [openClient] = useState(() =>
+  const [launchParams] = useState(() =>
     typeof window === "undefined"
-      ? null
-      : new URLSearchParams(window.location.search).get("client"),
+      ? new URLSearchParams()
+      : new URLSearchParams(window.location.search),
   );
-  const [tab, setTab] = useState<Tab>("clients");
+  // Opened from the bot's "client card" button: /admin?client=<id>.
+  const [openClient] = useState(() => launchParams.get("client"));
+  const [openProfile] = useState(() => launchParams.get("profile"));
+  // Bot links can open a specific workspace directly.
+  const [tab, setTab] = useState<Tab>(() => initialTab(launchParams));
   useBackButton(() => nav({ to: "/" }));
 
   const {
@@ -142,7 +188,12 @@ function AdminPage() {
   };
 
   if (isLoading) {
-    return <div className="pt-16 container-luxe text-center text-ivory/60">Проверка доступа…</div>;
+    return (
+      <div className="pt-16 container-luxe text-center text-ivory/60" role="status">
+        <h1 className="sr-only">Администрирование</h1>
+        Проверка доступа…
+      </div>
+    );
   }
 
   if (isError) {
@@ -169,84 +220,103 @@ function AdminPage() {
     );
   }
 
+  // Managers see only the sections the owner gave them permissions for.
+  const owner = access.owner !== false;
+  const perms = new Set<StaffPerm>(access.perms ?? []);
+
+  const tabs = TABS.filter((t) => (t.ownerOnly ? owner : t.perm ? perms.has(t.perm) : true));
+  const current = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id;
+  const go = (next: Tab) => {
+    haptic.tap();
+    setTab(next);
+    rememberTab(next);
+  };
+
   return (
-    <section className="pt-6 pb-10">
+    <section className="pt-5 pb-12">
       <div className="container-luxe">
-        <h1 className="serif text-3xl text-ivory mb-5">Администрирование</h1>
+        <header className="flex items-end justify-between gap-3 mb-5">
+          <div className="min-w-0">
+            <p className="meta text-brand">{BRAND.name}</p>
+            <h1 className="font-serif text-[1.875rem] leading-tight text-ink mt-1">
+              {owner ? "Кабинет владельца" : "Кабинет менеджера"}
+            </h1>
+          </div>
+          <Badge tone={access.dbReady ? "ok" : "warn"}>
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${access.dbReady ? "bg-emerald-400" : "bg-amber-400"}`}
+              aria-hidden="true"
+            />
+            {access.dbReady ? "Онлайн" : "Без базы"}
+          </Badge>
+        </header>
         {!access.dbReady && (
-          <p className="text-[12px] text-amber-400/90 mb-4">
-            БД не подключена: задайте <code>DATABASE_URL</code> в Railway, иначе изменения не
-            сохранятся.
+          <p className="text-[0.8125rem] rounded-xl border border-amber-400/30 bg-amber-400/10 text-amber-200 px-3.5 py-2.5 mb-4">
+            База данных не подключена: задайте <code>DATABASE_URL</code> в Railway, иначе изменения
+            не сохранятся.
           </p>
         )}
 
-        {access.dbReady && <StatsRow />}
+        {access.dbReady && <StatsRow onOpen={go} />}
+        <nav
+          className="sticky z-30 -mx-5 md:-mx-8 px-5 md:px-8 py-2.5 mt-5 mb-5 surface-blur border-b border-line"
+          style={{ top: "calc(var(--topbar-h) + var(--safe-top))" }}
+          aria-label="Разделы админки"
+        >
+          <div
+            className="flex gap-1.5 overflow-x-auto no-scrollbar lg:flex-wrap lg:overflow-visible"
+            role="tablist"
+          >
+            {tabs.map((t, i) => (
+              <Fragment key={t.id}>
+                {i > 0 && tabs[i - 1].group !== t.group && (
+                  <span className="shrink-0 w-px my-2 bg-line-strong" aria-hidden="true" />
+                )}
+                <TabBtn
+                  active={current === t.id}
+                  onClick={() => go(t.id)}
+                  icon={t.icon}
+                  label={t.label}
+                />
+              </Fragment>
+            ))}
+          </div>
+        </nav>
 
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-1 my-6" role="tablist">
-          <TabBtn
-            active={tab === "clients"}
-            onClick={() => setTab("clients")}
-            icon={Contact}
-            label="Клиенты"
-          />
-          <TabBtn
-            active={tab === "profiles"}
-            onClick={() => setTab("profiles")}
-            icon={Users}
-            label="Анкеты"
-          />
-          <TabBtn
-            active={tab === "leads"}
-            onClick={() => setTab("leads")}
-            icon={Inbox}
-            label="Заявки"
-          />
-          <TabBtn
-            active={tab === "placement"}
-            onClick={() => setTab("placement")}
-            icon={BadgeCheck}
-            label="Размещ."
-          />
-          <TabBtn
-            active={tab === "trust"}
-            onClick={() => setTab("trust")}
-            icon={ShieldCheck}
-            label="Доверие"
-          />
-          <TabBtn
-            active={tab === "stats"}
-            onClick={() => setTab("stats")}
-            icon={BarChart3}
-            label="Отчёты"
-          />
-          <TabBtn
-            active={tab === "settings"}
-            onClick={() => setTab("settings")}
-            icon={Settings2}
-            label="Настройки"
-          />
-          <TabBtn
-            active={tab === "texts"}
-            onClick={() => setTab("texts")}
-            icon={Type}
-            label="Тексты"
-          />
-        </div>
+        {/* The launch checklist is long: shown on the start tab only, above the work. */}
+        {owner && current === "clients" && (
+          <div className="mb-5">
+            <LaunchPanel initData={initData} />
+          </div>
+        )}
 
-        {tab === "clients" ? (
+        {!current ? (
+          <p className={`${CARD} px-4 py-6 text-center text-ink-muted`}>
+            Владелец пока не выдал вам ни одного права. Попросите его включить нужные разделы в
+            «Команде».
+          </p>
+        ) : current === "clients" ? (
           <ClientsAdmin openId={openClient} />
-        ) : tab === "profiles" ? (
-          <ProfilesAdmin />
-        ) : tab === "leads" ? (
+        ) : current === "profiles" ? (
+          <ProfilesAdmin initialProfileId={openProfile} />
+        ) : current === "leads" ? (
           <LeadsAdmin />
-        ) : tab === "placement" ? (
+        ) : current === "geo" ? (
+          <GeographyPanel owner={owner} />
+        ) : current === "placement" ? (
           <PlacementPanel initData={initData} />
-        ) : tab === "trust" ? (
+        ) : current === "chats" ? (
+          <ChatsPanel initData={initData} />
+        ) : current === "trust" ? (
           <TrustReviewPanel initData={initData} />
-        ) : tab === "stats" ? (
+        ) : current === "stats" ? (
           <AnalyticsPanel initData={initData} />
-        ) : tab === "texts" ? (
+        ) : current === "reviews" ? (
+          <ReviewsAdmin />
+        ) : current === "texts" ? (
           <TextsAdmin />
+        ) : current === "team" ? (
+          <TeamPanel initData={initData} />
         ) : (
           <SettingsAdmin />
         )}
@@ -255,27 +325,89 @@ function AdminPage() {
   );
 }
 
-function StatsRow() {
+type TabDef = {
+  id: Tab;
+  label: string;
+  icon: typeof Users;
+  group: "work" | "catalog" | "manage";
+  /** Permission a manager needs to see the tab. */
+  perm?: StaffPerm;
+  ownerOnly?: boolean;
+};
+
+// Grouped by what the owner does: daily work, the catalogue, running the business.
+const TABS: TabDef[] = [
+  { id: "clients", label: "Клиенты", icon: Contact, group: "work", perm: "leads" },
+  { id: "leads", label: "Заявки", icon: Inbox, group: "work", perm: "leads" },
+  { id: "chats", label: "Чаты", icon: MessageCircle, group: "work", perm: "leads" },
+  { id: "profiles", label: "Анкеты", icon: Users, group: "catalog", perm: "profiles" },
+  { id: "geo", label: "Города", icon: MapPin, group: "catalog", perm: "profiles" },
+  { id: "placement", label: "Размещение", icon: BadgeCheck, group: "catalog", perm: "placement" },
+  { id: "trust", label: "Доверие", icon: ShieldCheck, group: "catalog", perm: "moderation" },
+  { id: "reviews", label: "Отзывы", icon: Star, group: "catalog", perm: "moderation" },
+  { id: "stats", label: "Отчёты", icon: BarChart3, group: "manage", perm: "stats" },
+  { id: "settings", label: "Настройки", icon: Settings2, group: "manage", perm: "settings" },
+  { id: "texts", label: "Тексты", icon: Type, group: "manage", perm: "texts" },
+  { id: "team", label: "Команда", icon: UserCog, group: "manage", ownerOnly: true },
+];
+
+const TAB_IDS = new Set<string>(TABS.map((t) => t.id));
+const TAB_KEY = "tc:admin-tab";
+
+/** Tab to open: a bot link (?tab=, ?profile=) first, then the last one used. */
+function initialTab(params: URLSearchParams): Tab {
+  const fromUrl = params.get("tab");
+  if (fromUrl && TAB_IDS.has(fromUrl)) return fromUrl as Tab;
+  if (params.has("profile")) return "profiles";
+  if (params.has("client")) return "clients";
+  try {
+    const saved = localStorage.getItem(TAB_KEY);
+    if (saved && TAB_IDS.has(saved)) return saved as Tab;
+  } catch {
+    /* storage blocked */
+  }
+  return "clients";
+}
+
+function rememberTab(tab: Tab) {
+  try {
+    localStorage.setItem(TAB_KEY, tab);
+  } catch {
+    /* storage blocked */
+  }
+}
+
+function StatsRow({ onOpen }: { onOpen: (tab: Tab) => void }) {
   const { data } = useQuery({
     queryKey: ["admin-stats"],
     queryFn: () => adminStats({ data: { initData: initData() } }),
     staleTime: 30_000,
   });
-  const cells = [
-    { label: "Анкет", value: data?.profilesTotal ?? "—" },
-    { label: "Опубликовано", value: data?.profilesPublished ?? "—" },
-    { label: "Скрыто", value: data?.profilesDrafts ?? "—" },
-    { label: "Новых заявок", value: data?.leadsNew ?? "—", accent: (data?.leadsNew ?? 0) > 0 },
+  const newLeads = data?.leadsNew ?? 0;
+  const cells: { label: string; value: number | string; tab: Tab; accent?: boolean }[] = [
+    { label: "Новые заявки", value: data?.leadsNew ?? "—", tab: "leads", accent: newLeads > 0 },
+    { label: "Анкет на сайте", value: data?.profilesPublished ?? "—", tab: "profiles" },
+    { label: "Скрытых анкет", value: data?.profilesDrafts ?? "—", tab: "profiles" },
+    { label: "Всего анкет", value: data?.profilesTotal ?? "—", tab: "profiles" },
   ];
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-2">
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
       {cells.map((c) => (
-        <div key={c.label} className="bg-card gold-border p-3 text-center">
-          <div className={`serif text-2xl ${c.accent ? "text-gold" : "text-ivory"}`}>{c.value}</div>
-          <div className="text-[10px] uppercase tracking-[0.2em] text-ivory/50 mt-0.5">
-            {c.label}
+        <button
+          key={c.label}
+          type="button"
+          onClick={() => onOpen(c.tab)}
+          className={`${CARD} text-start px-4 py-3.5 transition-colors hover:border-gold-line ${
+            c.accent ? "border-gold-line bg-brand-tint" : ""
+          }`}
+        >
+          <div
+            className={`font-serif text-[1.75rem] leading-none tabular-nums ${c.accent ? "text-brand-2" : "text-ink"}`}
+          >
+            {c.value}
           </div>
-        </div>
+          <div className="mt-1.5 text-[0.75rem] text-ink-muted">{c.label}</div>
+        </button>
       ))}
     </div>
   );
@@ -297,6 +429,21 @@ function describeDenial(a: AccessView | undefined): { lines: React.ReactNode[]; 
           : a.launch === "browser"
             ? "Страница открыта в обычном браузере, а не внутри Telegram."
             : "Telegram не передал данные авторизации. Так бывает, если приложение открыто по ссылке или кнопкой клавиатуры под полем ввода.";
+      if (a.launch !== "telegram")
+        return {
+          code: "no_init_data",
+          lines: [
+            "Вы не вошли на сайте.",
+            <>
+              Откройте{" "}
+              <a href="/me" className="text-gold underline">
+                «Мой профиль»
+              </a>
+              , войдите через Telegram под аккаунтом администратора и нажмите «Админка». Или
+              откройте админку в боте: {openViaBot}
+            </>,
+          ],
+        };
       return {
         code: "no_init_data",
         lines: [where, <>Откройте админку через кнопку бота, а не по ссылке. {openViaBot}</>],
@@ -378,7 +525,7 @@ function AccessDenied({
 }) {
   return (
     <div className="pt-16 pb-10 container-luxe text-center">
-      <div className="serif text-3xl text-ivory mb-4">{title}</div>
+      <h1 className="serif text-3xl text-ivory mb-4">{title}</h1>
       <div className="max-w-sm mx-auto space-y-3 text-sm text-ivory/60 leading-relaxed">
         {lines.map((l, i) => (
           <p key={i}>{l}</p>
@@ -387,15 +534,11 @@ function AccessDenied({
       <button
         onClick={onRetry}
         disabled={busy}
-        className="mt-6 px-6 py-2.5 gold-border text-gold text-xs uppercase tracking-[0.2em] disabled:opacity-60"
+        className="mt-6 px-6 py-2.5 rounded-xl border border-line-strong text-gold text-[0.8125rem] font-medium disabled:opacity-60"
       >
         {busy ? "Проверка…" : "Повторить"}
       </button>
-      {code && (
-        <div className="mt-4 text-[10px] uppercase tracking-[0.25em] text-ivory/30">
-          Код: {code}
-        </div>
-      )}
+      {code && <div className="mt-4 text-[0.75rem] font-medium text-ivory/60">Код: {code}</div>}
     </div>
   );
 }
@@ -416,27 +559,26 @@ function TabBtn({
       type="button"
       role="tab"
       aria-selected={active}
-      onClick={() => {
-        haptic.tap();
-        onClick();
-      }}
-      className={`min-w-0 flex flex-col items-center justify-center gap-1.5 py-3 px-1 text-[9px] uppercase tracking-[0.02em] border transition-colors duration-300 ${
-        active ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60 hover:text-ivory"
+      onClick={onClick}
+      className={`shrink-0 inline-flex items-center gap-2 h-10 px-3.5 rounded-full border text-[0.8125rem] font-medium transition-colors duration-300 ${
+        active
+          ? "border-gold-line bg-brand-tint text-brand-2"
+          : "border-transparent text-ink-muted hover:text-ink hover:bg-paper-2"
       }`}
     >
-      <Icon className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-      <span className="truncate max-w-full">{label}</span>
+      <Icon className="w-4 h-4" strokeWidth={1.6} aria-hidden="true" />
+      {label}
     </button>
   );
 }
 
-function ProfilesAdmin() {
+function ProfilesAdmin({ initialProfileId = null }: { initialProfileId?: string | null }) {
   const qc = useQueryClient();
   const { data: profiles, isLoading } = useQuery({
     queryKey: ["admin-profiles"],
     queryFn: () => adminListProfiles({ data: { initData: initData() } }),
   });
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(initialProfileId);
   const [creating, setCreating] = useState(false);
 
   const invalidate = () => {
@@ -451,7 +593,7 @@ function ProfilesAdmin() {
     onSuccess: () => {
       invalidate();
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   const top = useMutation({
@@ -461,7 +603,7 @@ function ProfilesAdmin() {
       toast.success(v.days ? `В топе на ${v.days} дней` : "Убрана из топа");
       invalidate();
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   const announce = useMutation({
@@ -474,7 +616,7 @@ function ProfilesAdmin() {
         );
       invalidate();
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   const create = useMutation({
@@ -487,7 +629,7 @@ function ProfilesAdmin() {
       setCreating(false);
       invalidate();
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   const del = useMutation({
@@ -496,7 +638,7 @@ function ProfilesAdmin() {
       toast.success("Удалено");
       invalidate();
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
@@ -512,14 +654,15 @@ function ProfilesAdmin() {
         />
       ) : (
         <button
+          type="button"
           onClick={() => {
             haptic.tap();
             setCreating(true);
             setEditing(null);
           }}
-          className="w-full py-3 gold-border text-gold inline-flex items-center justify-center gap-2 text-xs uppercase tracking-[0.2em] hover:bg-gold/5"
+          className="btn-primary btn-compact w-full sm:w-auto"
         >
-          <Plus className="w-4 h-4" /> Новая анкета
+          <Plus className="w-4 h-4" aria-hidden="true" /> Новая анкета
         </button>
       )}
 
@@ -551,8 +694,8 @@ function ProfilesAdmin() {
             }
           />
         ) : (
-          <div key={p.id} className="flex gap-3 p-3 bg-card gold-border">
-            <div className="w-16 h-20 shrink-0 bg-onyx overflow-hidden">
+          <div key={p.id} className={`${CARD} flex gap-3.5 p-3.5`}>
+            <div className="w-[4.5rem] h-24 shrink-0 rounded-xl bg-paper-2 overflow-hidden">
               {p.cover ? (
                 <img src={photoSrc(p.cover, 480)} alt="" className="w-full h-full object-cover" />
               ) : (
@@ -563,29 +706,32 @@ function ProfilesAdmin() {
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
-                <span className="serif text-lg text-ivory truncate">{p.name}</span>
+                <span className="font-serif text-lg text-ink truncate">{p.name}</span>
                 <span className="text-ivory/50 text-sm">{p.age}</span>
                 {p.featured && <Star className="w-3.5 h-3.5 text-gold" fill="currentColor" />}
                 {p.private && (
                   <Lock className="w-3.5 h-3.5 text-gold" aria-label="Закрытый каталог" />
                 )}
                 {inTop(p) && (
-                  <span className="text-[10px] uppercase tracking-[0.15em] text-gold">
+                  <span className="text-[0.75rem] font-medium text-gold">
                     топ до {topDay(p.top_until!)}
                   </span>
                 )}
               </div>
               <div className="text-[11px] text-ivory/50 mt-0.5">
-                {p.locations?.length
-                  ? p.locations.map((location) => location.city_slug).join(" · ")
-                  : p.city_slug}{" "}
+                {(p.locations?.length
+                  ? p.locations.map((location) => location.city_slug)
+                  : [p.city_slug]
+                )
+                  .map((slug) => getCity(slug)?.ru ?? slug)
+                  .join(" · ")}{" "}
                 · фото: {p.photoCount} ·{" "}
-                <span className={p.status === "published" ? "text-emerald-400" : "text-amber-400"}>
-                  {p.status === "published" ? "виден" : "скрыт"}
+                <span className={p.status === "published" ? "text-emerald-300" : "text-amber-300"}>
+                  {p.status === "published" ? "на сайте" : "скрыта"}
                 </span>
               </div>
               <div
-                className="grid grid-cols-3 mt-2 border border-gold/20"
+                className="grid grid-cols-3 mt-2.5 p-0.5 rounded-full border border-line"
                 role="radiogroup"
                 aria-label="Статус для гостей"
               >
@@ -602,8 +748,8 @@ function ProfilesAdmin() {
                         haptic.select();
                         patch.mutate({ id: p.id, patch: { availability: o.value } });
                       }}
-                      className={`py-1.5 text-[10px] uppercase tracking-[0.08em] inline-flex items-center justify-center gap-1.5 transition-colors ${
-                        on ? "bg-gold/10 text-ivory" : "text-ivory/45"
+                      className={`py-1.5 text-[0.75rem] font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        on ? "bg-gold/10 text-ivory" : "text-ivory/60"
                       }`}
                     >
                       <span className={`w-1.5 h-1.5 rounded-full ${o.dot}`} aria-hidden="true" />
@@ -635,14 +781,11 @@ function ProfilesAdmin() {
                   onClick={() => {
                     // Opening a paid profile to everyone (and announcing it in
                     // the channel) is not undoable for those who saw it.
-                    if (
-                      p.private &&
-                      !confirm(
-                        `Перенести «${p.name}» в открытый каталог? Анкету увидят все гости сайта, а опубликованная — уйдёт и в инфо-канал.`,
-                      )
-                    )
-                      return;
-                    patch.mutate({ id: p.id, patch: { private: !p.private } });
+                    const toggle = () => patch.mutate({ id: p.id, patch: { private: !p.private } });
+                    if (!p.private) return toggle();
+                    void confirmAction(
+                      `Перенести «${p.name}» в открытый каталог? Анкету увидят все гости сайта, а опубликованная — уйдёт и в инфо-канал.`,
+                    ).then((ok) => ok && toggle());
                   }}
                 >
                   {p.private ? (
@@ -673,7 +816,9 @@ function ProfilesAdmin() {
                   title="Удалить"
                   danger
                   onClick={() => {
-                    if (confirm(`Удалить анкету «${p.name}»?`)) del.mutate(p.id);
+                    void confirmAction(`Удалить анкету «${p.name}»?`).then(
+                      (ok) => ok && del.mutate(p.id),
+                    );
                   }}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -722,8 +867,10 @@ function IconBtn({
         haptic.tap();
         onClick();
       }}
-      className={`w-8 h-8 grid place-items-center gold-border disabled:opacity-40 ${
-        danger ? "text-rose-400/80 hover:text-rose-400" : "text-ivory/70 hover:text-gold"
+      className={`w-9 h-9 grid place-items-center rounded-full border border-line transition-colors disabled:opacity-40 ${
+        danger
+          ? "text-ink-muted hover:text-rose-300 hover:border-rose-300/40"
+          : "text-ink-muted hover:text-brand hover:border-gold-line"
       }`}
     >
       {children}
@@ -731,8 +878,7 @@ function IconBtn({
   );
 }
 
-const FIELD =
-  "w-full px-3 py-2 bg-onyx gold-border text-ivory text-sm focus:outline-none focus:border-gold";
+const FIELD = INPUT;
 
 function ProfileForm({
   profile,
@@ -763,6 +909,9 @@ function ProfileForm({
     languages: (profile?.languages ?? []).join(", "),
     interests: (profile?.interests ?? []).join(", "),
     height_cm: profile?.height_cm ?? ("" as number | ""),
+    price_from: profile?.price_from ?? ("" as number | ""),
+    price_currency: profile?.price_currency || "RUB",
+    price_unit: profile?.price_unit || "2h",
     travel_available: profile?.travel_available ?? true,
     featured: profile?.featured ?? false,
     status: profile?.status ?? ("draft" as AdminProfile["status"]),
@@ -776,6 +925,9 @@ function ProfileForm({
     if (!Number.isFinite(ageNum) || ageNum < 18 || ageNum > 99)
       return setErr("Возраст: число 18–99");
     if (f.locations.length === 0) return setErr("Выберите хотя бы один город");
+    const price = f.price_from === "" ? null : Number(f.price_from);
+    if (price !== null && (!Number.isInteger(price) || price <= 0 || price > PRICE_MAX))
+      return setErr("Цена «от»: целое число больше нуля или пусто");
     setErr(null);
     onSave({
       name: f.name.trim(),
@@ -798,179 +950,305 @@ function ProfileForm({
         .map((x) => x.trim())
         .filter(Boolean),
       height_cm: f.height_cm === "" ? null : Number(f.height_cm),
+      price_from: price,
+      price_currency: f.price_currency,
+      price_unit: f.price_unit,
       travel_available: f.travel_available,
       featured: f.featured,
       status: f.status,
     });
   };
 
+  // Cities may be added right here; the query keeps CITIES current.
+  useAdminGeography();
+  const [addingCity, setAddingCity] = useState(false);
+
   return (
-    <div className="p-3 bg-card gold-border space-y-2.5">
-      <input
-        className={FIELD}
-        value={f.name}
-        onChange={(e) => setF({ ...f, name: e.target.value })}
-        placeholder="Имя"
-      />
-      <div className="grid grid-cols-2 gap-2">
-        <input
-          className={FIELD}
-          type="number"
-          value={f.age}
-          onChange={(e) => setF({ ...f, age: e.target.value === "" ? "" : Number(e.target.value) })}
-          placeholder="Возраст"
-        />
-        <input
-          className={FIELD}
-          type="number"
-          value={f.height_cm}
-          onChange={(e) =>
-            setF({ ...f, height_cm: e.target.value === "" ? "" : Number(e.target.value) })
-          }
-          placeholder="Рост, см"
-        />
+    <div className={`${CARD} p-4 sm:p-5 space-y-4`}>
+      <h3 className="font-serif text-xl text-ink">{profile ? profile.name : "Новая анкета"}</h3>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="Имя" className="sm:col-span-1">
+          <input
+            className={FIELD}
+            value={f.name}
+            onChange={(e) => setF({ ...f, name: e.target.value })}
+            placeholder="Имя модели"
+          />
+        </Field>
+        <Field label="Возраст">
+          <input
+            className={FIELD}
+            type="number"
+            inputMode="numeric"
+            value={f.age}
+            onChange={(e) =>
+              setF({ ...f, age: e.target.value === "" ? "" : Number(e.target.value) })
+            }
+            placeholder="18+"
+          />
+        </Field>
+        <Field label="Рост, см">
+          <input
+            className={FIELD}
+            type="number"
+            inputMode="numeric"
+            value={f.height_cm}
+            onChange={(e) =>
+              setF({ ...f, height_cm: e.target.value === "" ? "" : Number(e.target.value) })
+            }
+            placeholder="170"
+          />
+        </Field>
       </div>
-      <select
-        className={FIELD}
-        value={f.city_slug}
-        onChange={(e) => {
-          const citySlug = e.target.value;
-          setF({
-            ...f,
-            city_slug: citySlug,
-            locations: [citySlug, ...f.locations.filter((value) => value !== citySlug)],
-          });
-        }}
-      >
-        {/* Imported profiles may have no city (or one not in the list yet):
-            show that honestly instead of pretending the first city is set. */}
-        {!CITIES.some((c) => c.slug === f.city_slug) && (
-          <option value={f.city_slug}>{f.city_slug || "— город не выбран —"}</option>
-        )}
-        {CITIES.map((c) => (
-          <option key={c.slug} value={c.slug}>
-            {c.ru}
-          </option>
-        ))}
-      </select>
-      <fieldset className="space-y-2">
-        <legend className="text-xs uppercase tracking-[0.12em] text-ivory/65">Города анкеты</legend>
-        <div className="grid grid-cols-2 gap-2 rounded border border-line/60 p-2">
-          {CITIES.map((city) => (
-            <label key={city.slug} className="inline-flex items-center gap-2 text-xs text-ivory/85">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-gold"
-                checked={f.locations.includes(city.slug)}
-                onChange={(e) => {
-                  const locations = e.target.checked
-                    ? [...f.locations, city.slug]
-                    : f.locations.filter((value) => value !== city.slug);
-                  const primary = locations.includes(f.city_slug)
-                    ? f.city_slug
-                    : (locations[0] ?? "");
-                  setF({ ...f, locations, city_slug: primary });
-                }}
-              />
-              {city.ru}
-            </label>
-          ))}
+
+      <div className="rounded-xl border border-line p-3 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Основной город" className="flex-1 min-w-[12rem]">
+            <select
+              className={FIELD}
+              value={f.city_slug}
+              onChange={(e) => {
+                const citySlug = e.target.value;
+                setF({
+                  ...f,
+                  city_slug: citySlug,
+                  locations: [citySlug, ...f.locations.filter((value) => value !== citySlug)],
+                });
+              }}
+            >
+              {/* Imported profiles may have no city (or one not in the list yet):
+                  show that honestly instead of pretending the first city is set. */}
+              {!CITIES.some((c) => c.slug === f.city_slug) && (
+                <option value={f.city_slug}>{f.city_slug || "— город не выбран —"}</option>
+              )}
+              {CITIES.map((c) => (
+                <option key={c.slug} value={c.slug}>
+                  {c.ru}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {!addingCity && (
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={() => setAddingCity(true)}
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" /> Новый город
+            </button>
+          )}
         </div>
-        <p className="text-[11px] text-ivory/55">
-          Модель отображается в каждом выбранном городе. Основной город задаётся селектором выше.
+        {addingCity && (
+          <div className="rounded-xl border border-gold-line bg-brand-tint p-3">
+            <CityForm
+              compact
+              onCancel={() => setAddingCity(false)}
+              onDone={(slug) => {
+                setAddingCity(false);
+                setF((x) => ({
+                  ...x,
+                  city_slug: slug,
+                  locations: [slug, ...x.locations.filter((value) => value !== slug)],
+                }));
+              }}
+            />
+          </div>
+        )}
+        <fieldset>
+          <legend className="mb-2 text-[0.8125rem] font-medium text-ink-2">Где ещё работает</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {CITIES.map((city) => {
+              const on = f.locations.includes(city.slug);
+              return (
+                <label
+                  key={city.slug}
+                  className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-full border text-[0.8125rem] cursor-pointer transition-colors ${
+                    on
+                      ? "border-gold-line bg-brand-tint text-brand-2"
+                      : "border-line text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    className="sr-only"
+                    checked={on}
+                    onChange={(e) => {
+                      const locations = e.target.checked
+                        ? [...f.locations, city.slug]
+                        : f.locations.filter((value) => value !== city.slug);
+                      const primary = locations.includes(f.city_slug)
+                        ? f.city_slug
+                        : (locations[0] ?? "");
+                      setF({ ...f, locations, city_slug: primary });
+                    }}
+                  />
+                  {city.ru}
+                  {city.slug === f.city_slug && (
+                    <span className="text-[0.6875rem] text-ink-muted">· основной</span>
+                  )}
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Статус для гостей">
+          <select
+            className={FIELD}
+            value={f.availability}
+            onChange={(e) =>
+              setF({ ...f, availability: e.target.value as AdminProfile["availability"] })
+            }
+          >
+            <option value="available">Свободна</option>
+            <option value="limited">По записи</option>
+            <option value="unavailable">Занята</option>
+          </select>
+        </Field>
+        <Field label="Видимость">
+          <select
+            className={FIELD}
+            value={f.status}
+            onChange={(e) => setF({ ...f, status: e.target.value as AdminProfile["status"] })}
+          >
+            <option value="draft">Черновик (скрыта)</option>
+            <option value="published">Опубликована</option>
+          </select>
+        </Field>
+        <Field label="Языки" hint="Через запятую">
+          <input
+            className={FIELD}
+            value={f.languages}
+            onChange={(e) => setF({ ...f, languages: e.target.value })}
+            placeholder="Русский, Английский"
+          />
+        </Field>
+        <Field label="Интересы" hint="Через запятую">
+          <input
+            className={FIELD}
+            value={f.interests}
+            onChange={(e) => setF({ ...f, interests: e.target.value })}
+            placeholder="Театр, путешествия"
+          />
+        </Field>
+        <Field label="Слоган" className="sm:col-span-2">
+          <input
+            className={FIELD}
+            value={f.short_intro}
+            onChange={(e) => setF({ ...f, short_intro: e.target.value })}
+            placeholder="Одна фраза под именем"
+          />
+        </Field>
+        <Field label="Описание" className="sm:col-span-2">
+          <textarea
+            className={FIELD}
+            rows={4}
+            value={f.bio}
+            onChange={(e) => setF({ ...f, bio: e.target.value })}
+            placeholder="Пара абзацев о модели"
+          />
+        </Field>
+      </div>
+
+      <fieldset className="space-y-2 rounded-xl border border-line p-3 sm:p-4">
+        <legend className="text-[0.8125rem] font-medium text-ink-2">
+          Ориентир цены (время сопровождения)
+        </legend>
+        <div className="grid grid-cols-[1fr_auto_auto] gap-2">
+          <input
+            className={FIELD}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            value={f.price_from}
+            onChange={(e) =>
+              setF({ ...f, price_from: e.target.value === "" ? "" : Number(e.target.value) })
+            }
+            placeholder="От, сумма"
+          />
+          <select
+            className={FIELD}
+            value={f.price_currency}
+            onChange={(e) => setF({ ...f, price_currency: e.target.value })}
+            aria-label="Валюта"
+          >
+            {PRICE_CURRENCIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <select
+            className={FIELD}
+            value={f.price_unit}
+            onChange={(e) => setF({ ...f, price_unit: e.target.value })}
+            aria-label="За что"
+          >
+            {PRICE_UNITS.map((u) => (
+              <option key={u} value={u}>
+                {PRICE_UNIT_ADMIN[u]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="text-[0.75rem] text-ink-muted">
+          Клиент увидит «от … за …» на анкете и в каталоге. Пусто — «стоимость по запросу». Только
+          время сопровождения, без цен на услуги.
         </p>
       </fieldset>
-      <div className="grid grid-cols-2 gap-2">
-        <select
-          className={FIELD}
-          value={f.availability}
-          onChange={(e) =>
-            setF({ ...f, availability: e.target.value as AdminProfile["availability"] })
-          }
-        >
-          <option value="available">Свободна</option>
-          <option value="limited">По записи</option>
-          <option value="unavailable">Занята</option>
-        </select>
-        <select
-          className={FIELD}
-          value={f.status}
-          onChange={(e) => setF({ ...f, status: e.target.value as AdminProfile["status"] })}
-        >
-          <option value="draft">Черновик (скрыта)</option>
-          <option value="published">Опубликована</option>
-        </select>
-      </div>
-      <input
-        className={FIELD}
-        value={f.languages}
-        onChange={(e) => setF({ ...f, languages: e.target.value })}
-        placeholder="Языки через запятую"
-      />
-      <input
-        className={FIELD}
-        value={f.interests}
-        onChange={(e) => setF({ ...f, interests: e.target.value })}
-        placeholder="Интересы через запятую"
-      />
-      <input
-        className={FIELD}
-        value={f.short_intro}
-        onChange={(e) => setF({ ...f, short_intro: e.target.value })}
-        placeholder="Слоган"
-      />
-      <textarea
-        className={FIELD}
-        rows={3}
-        value={f.bio}
-        onChange={(e) => setF({ ...f, bio: e.target.value })}
-        placeholder="Описание"
-      />
 
-      <div className="flex gap-4 text-xs text-ivory/80 py-1">
-        <label className="inline-flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            className="w-4 h-4 accent-gold"
-            checked={f.featured}
-            onChange={(e) => setF({ ...f, featured: e.target.checked })}
-          />
-          В избранном
-        </label>
-        <label className="inline-flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            className="w-4 h-4 accent-gold"
-            checked={f.travel_available}
-            onChange={(e) => setF({ ...f, travel_available: e.target.checked })}
-          />
-          Поездки
-        </label>
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ["featured", "В избранном"],
+            ["travel_available", "Готова к поездкам"],
+          ] as const
+        ).map(([key, label]) => (
+          <label
+            key={key}
+            className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-full border text-[0.8125rem] cursor-pointer transition-colors ${
+              f[key] ? "border-gold-line bg-brand-tint text-brand-2" : "border-line text-ink-muted"
+            }`}
+          >
+            <input
+              type="checkbox"
+              className="w-4 h-4 accent-gold"
+              checked={f[key]}
+              onChange={(e) => setF({ ...f, [key]: e.target.checked })}
+            />
+            {label}
+          </label>
+        ))}
       </div>
 
-      {err && <p className="text-[12px] text-rose-400">{err}</p>}
+      {err && (
+        <p className="text-[0.8125rem] text-rose-300" role="alert">
+          {err}
+        </p>
+      )}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
+          type="button"
           onClick={() => {
             haptic.tap();
             submit();
           }}
           disabled={busy}
-          className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 bg-gold text-onyx text-xs uppercase tracking-[0.2em] disabled:opacity-60"
+          className="btn-primary btn-compact flex-1 sm:flex-none"
         >
-          <Save className="w-4 h-4" /> {busy ? "…" : submitLabel}
+          <Save className="w-4 h-4" aria-hidden="true" /> {busy ? "Сохраняю…" : submitLabel}
         </button>
-        <button
-          onClick={onCancel}
-          className="px-4 gold-border text-ivory/70 inline-flex items-center gap-2 text-xs uppercase tracking-[0.2em]"
-        >
-          <X className="w-4 h-4" /> Отмена
+        <button type="button" onClick={onCancel} className="btn-secondary btn-compact">
+          <X className="w-4 h-4" aria-hidden="true" /> Отмена
         </button>
       </div>
 
       {profile && <CalendarManager profileId={profile.id} />}
       {profile && <PhotoManager profileId={profile.id} />}
+      {profile && <ContactsManager profileId={profile.id} />}
     </div>
   );
 }
@@ -1004,7 +1282,7 @@ function CalendarManager({ profileId }: { profileId: string }) {
     },
     onError: (e: unknown, _v, ctx) => {
       if (ctx) qc.setQueryData(key, ctx.prev);
-      toast.error(e instanceof Error ? e.message : "Ошибка");
+      toast.error(errorText(e));
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: key });
@@ -1016,7 +1294,7 @@ function CalendarManager({ profileId }: { profileId: string }) {
   return (
     <div className="pt-3 mt-1 border-t border-gold/10 space-y-2.5">
       <div className="flex items-baseline justify-between">
-        <div className="text-[10px] uppercase tracking-[0.25em] text-gold">Календарь занятости</div>
+        <div className="text-[0.75rem] font-medium text-gold">Календарь занятости</div>
         <div className="text-[10px] text-ivory/50 tabular-nums">
           {isLoading ? "…" : `занято дней: ${busy.size}`}
         </div>
@@ -1037,11 +1315,198 @@ function CalendarManager({ profileId }: { profileId: string }) {
           busy: "занята",
         }}
       />
-      <p className="text-[10px] text-ivory/40 leading-relaxed">
+      <p className="text-[10px] text-ivory/60 leading-relaxed">
         Нажмите на день, чтобы отметить его занятым (золотой), повторное нажатие освобождает. Гости
         видят только «свободна» или «занята», без подробностей. Прошедшие дни удаляются
         автоматически.
       </p>
+    </div>
+  );
+}
+
+/** Private contacts of a profile, who sees them, and the client chat switch. */
+function ContactsManager({ profileId }: { profileId: string }) {
+  const qc = useQueryClient();
+  const key = ["admin-contacts", profileId];
+  const { data, isLoading } = useQuery({
+    queryKey: key,
+    queryFn: () => adminGetContacts({ data: { initData: initData(), profileId } }),
+  });
+  const [f, setF] = useState<{
+    telegram: string;
+    phone: string;
+    whatsapp: string;
+    other: string;
+    visibility: ContactVisibility;
+    chatEnabled: boolean;
+  } | null>(null);
+  const form = f ?? {
+    telegram: data?.contacts?.telegram ? `@${data.contacts.telegram}` : "",
+    phone: data?.contacts?.phone ?? "",
+    whatsapp: data?.contacts?.whatsapp ?? "",
+    other: data?.contacts?.other ?? "",
+    visibility: data?.visibility ?? "chat",
+    chatEnabled: data?.chatEnabled ?? true,
+  };
+  const set = (patch: Partial<typeof form>) => setF({ ...form, ...patch });
+  const errors = checkContacts(form).errors;
+  const save = useMutation({
+    mutationFn: () =>
+      adminSaveContacts({
+        data: {
+          initData: initData(),
+          profileId,
+          ...form,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Контакты сохранены");
+      setF(null);
+      qc.invalidateQueries({ queryKey: key });
+      qc.invalidateQueries({ queryKey: ["catalog"] });
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
+  });
+
+  return (
+    <div className="pt-3 mt-1 border-t border-gold/10 space-y-2.5">
+      <div className="flex items-baseline justify-between">
+        <div className="text-[0.75rem] font-medium text-gold">Контакты (не публикуются)</div>
+        {isLoading && <div className="text-[10px] text-ivory/50">…</div>}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <input
+          className={FIELD}
+          value={form.telegram}
+          onChange={(e) => set({ telegram: e.target.value })}
+          placeholder="Telegram: @username"
+          autoComplete="off"
+        />
+        <input
+          className={FIELD}
+          value={form.phone}
+          onChange={(e) => set({ phone: e.target.value })}
+          placeholder="Телефон: +7…"
+          inputMode="tel"
+          autoComplete="off"
+        />
+        <input
+          className={FIELD}
+          value={form.whatsapp}
+          onChange={(e) => set({ whatsapp: e.target.value })}
+          placeholder="WhatsApp: +971…"
+          inputMode="tel"
+          autoComplete="off"
+        />
+        <input
+          className={FIELD}
+          value={form.other}
+          onChange={(e) => set({ other: e.target.value })}
+          placeholder="Другое (Signal, e-mail…)"
+          autoComplete="off"
+        />
+      </div>
+      <fieldset className="space-y-1.5">
+        <legend className="text-[11px] text-ivory/60 mb-1">Кто видит, кроме агентства</legend>
+        {CONTACT_VISIBILITY.map((v) => (
+          <label key={v} className="flex items-start gap-2 text-[12px] text-ivory/80">
+            <input
+              type="radio"
+              name={`vis-${profileId}`}
+              checked={form.visibility === v}
+              onChange={() => set({ visibility: v })}
+              className="mt-0.5"
+            />
+            <span>
+              {VISIBILITY_LABEL[v]}
+              <span className="block text-[11px] text-ivory/50">{VISIBILITY_HINT[v]}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <label className="flex items-center gap-2 text-[12px] text-ivory/80">
+        <input
+          type="checkbox"
+          checked={form.chatEnabled}
+          onChange={(e) => set({ chatEnabled: e.target.checked })}
+        />
+        Кнопка «Написать модели» на анкете (анонимный чат)
+      </label>
+      {data && <ChatResponder profileId={profileId} data={data} />}
+      {f && errors.length > 0 && (
+        <ul className="text-[11px] text-red-400 list-disc ps-4">
+          {errors.map((e) => (
+            <li key={e}>{e}</li>
+          ))}
+        </ul>
+      )}
+      <button
+        type="button"
+        disabled={!f || errors.length > 0 || save.isPending}
+        onClick={() => {
+          haptic.tap();
+          save.mutate();
+        }}
+        className="w-full py-2 rounded-full border border-gold-line text-gold text-[0.75rem] font-medium disabled:opacity-40"
+      >
+        {save.isPending ? "Сохранение…" : "Сохранить контакты"}
+      </button>
+    </div>
+  );
+}
+
+/** Who answers the profile's chat, and the invite link that lets the model answer herself. */
+function ChatResponder({ profileId, data }: { profileId: string; data: AdminContacts }) {
+  const qc = useQueryClient();
+  const invite = useMutation({
+    mutationFn: (unlink: boolean) =>
+      adminChatInvite({ data: { initData: initData(), profileId, unlink } }),
+    onSuccess: (r) => {
+      if (r.inviteUrl) {
+        void navigator.clipboard?.writeText(r.inviteUrl).catch(() => {});
+        toast.success("Ссылка скопирована: отправьте её модели");
+      } else toast.success("Аккаунт отвязан");
+      qc.invalidateQueries({ queryKey: ["admin-contacts", profileId] });
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
+  });
+  const who = data.chatLinked
+    ? `аккаунт модели ${data.chatLinked}`
+    : data.chatOwner
+      ? `аккаунт, разместивший анкету (${data.chatOwner})`
+      : "агентство: сообщения приходят всем админам в бот, ответить может любой";
+  return (
+    <div className="text-[11px] text-ivory/60 leading-relaxed space-y-1.5">
+      <p>Сообщения клиентов получает {who}.</p>
+      {data.inviteUrl && (
+        <p className="break-all">
+          Ссылка для модели (одноразовая): <code>{data.inviteUrl}</code>
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={invite.isPending}
+          onClick={() => invite.mutate(false)}
+          className="px-3 py-1.5 rounded-full border border-line text-ivory text-[11px]"
+        >
+          {data.chatLinked ? "Новая ссылка для модели" : "Ссылка, чтобы модель отвечала сама"}
+        </button>
+        {data.chatLinked && (
+          <button
+            type="button"
+            disabled={invite.isPending}
+            onClick={() =>
+              void confirmAction("Отвязать аккаунт модели? Чат снова будет у агентства.").then(
+                (ok) => ok && invite.mutate(true),
+              )
+            }
+            className="px-3 py-1.5 rounded-full border border-red-400/50 text-red-300 text-[11px]"
+          >
+            Отвязать
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -1059,7 +1524,7 @@ function PhotoManager({ profileId }: { profileId: string }) {
     qc.invalidateQueries({ queryKey: ["admin-profiles"] });
     qc.invalidateQueries({ queryKey: ["catalog"] });
   };
-  const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+  const onErr = (e: unknown) => toast.error(errorText(e));
 
   const add = useMutation({
     mutationFn: (u: string) =>
@@ -1093,7 +1558,7 @@ function PhotoManager({ profileId }: { profileId: string }) {
 
   return (
     <div className="pt-3 mt-1 border-t border-gold/10 space-y-2.5">
-      <div className="text-[10px] uppercase tracking-[0.25em] text-gold">Фотографии</div>
+      <div className="text-[0.75rem] font-medium text-gold">Фотографии</div>
       {isLoading ? (
         <div className="text-ivory/50 text-xs">Загрузка фото…</div>
       ) : !photos?.length ? (
@@ -1102,15 +1567,15 @@ function PhotoManager({ profileId }: { profileId: string }) {
         <div className="space-y-2">
           {photos.map((ph, i) => (
             <div key={ph.id} className="flex items-center gap-2">
-              <div className="w-12 h-16 shrink-0 bg-onyx overflow-hidden gold-border relative">
+              <div className="w-12 h-16 shrink-0 bg-onyx overflow-hidden rounded-xl border border-line-strong relative">
                 <img src={photoSrc(ph.url, 480)} alt="" className="w-full h-full object-cover" />
                 {i === 0 && (
-                  <span className="absolute bottom-0 inset-x-0 bg-gold/90 text-onyx text-[8px] text-center uppercase tracking-wider">
+                  <span className="absolute bottom-0 inset-x-0 bg-brand/90 text-paper text-[8px] text-center uppercase tracking-wider">
                     обложка
                   </span>
                 )}
               </div>
-              <div className="flex-1 min-w-0 text-[11px] text-ivory/40 truncate">{ph.url}</div>
+              <div className="flex-1 min-w-0 text-[11px] text-ivory/60 truncate">{ph.url}</div>
               <IconBtn
                 title="Выше"
                 disabled={i === 0 || reorder.isPending}
@@ -1130,8 +1595,9 @@ function PhotoManager({ profileId }: { profileId: string }) {
                 danger
                 disabled={del.isPending}
                 onClick={() => {
-                  if (confirm(i === 0 ? "Удалить обложку анкеты?" : "Удалить это фото?"))
-                    del.mutate(ph.id);
+                  void confirmAction(
+                    i === 0 ? "Удалить обложку анкеты?" : "Удалить это фото?",
+                  ).then((ok) => ok && del.mutate(ph.id));
                 }}
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -1156,23 +1622,129 @@ function PhotoManager({ profileId }: { profileId: string }) {
             add.mutate(u);
           }}
           disabled={add.isPending || !url.trim()}
-          className="px-3 gold-border text-gold inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.15em] disabled:opacity-50"
+          className="px-3 rounded-xl border border-line-strong text-gold inline-flex items-center gap-1.5 text-[0.8125rem] font-medium disabled:opacity-50"
         >
           <ImagePlus className="w-4 h-4" />
         </button>
       </div>
-      <p className="text-[10px] text-ivory/40">
+      <p className="text-[10px] text-ivory/60">
         Фото по ссылке (только https://). Загрузка файлов с телефона — пересылкой поста боту.
       </p>
     </div>
   );
 }
 
-const LEAD_STATUS: { value: LeadStatus; label: string; cls: string }[] = [
+/** "lost" is a closed request that fell through: no review or "book again" for it. */
+type LeadChoice = LeadStatus | "lost";
+const LEAD_STATUS: { value: LeadChoice; label: string; cls: string }[] = [
   { value: "new", label: "Новая", cls: "text-gold" },
   { value: "in_progress", label: "В работе", cls: "text-sky-400" },
-  { value: "closed", label: "Закрыта", cls: "text-ivory/40" },
+  { value: "closed", label: "Состоялась", cls: "text-ivory/60" },
+  { value: "lost", label: "Не вышло", cls: "text-ivory/60" },
 ];
+const leadChoice = (l: { status: LeadStatus; outcome?: string | null }): LeadChoice =>
+  l.status === "closed" && l.outcome === "lost" ? "lost" : l.status;
+
+const REVIEW_STATUS: Record<string, { label: string; cls: string }> = {
+  pending: { label: "ждёт проверки", cls: "text-amber-400" },
+  approved: { label: "на сайте", cls: "text-emerald-400" },
+  rejected: { label: "отклонён", cls: "text-ivory/60" },
+};
+
+function ReviewsAdmin() {
+  const qc = useQueryClient();
+  const { data: reviews, isLoading } = useQuery({
+    queryKey: ["admin-reviews"],
+    queryFn: () => adminListReviews({ data: { initData: initData() } }),
+  });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["admin-reviews"] });
+    qc.invalidateQueries({ queryKey: ["reviews"] });
+  };
+  const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+  const setStatus = useMutation({
+    mutationFn: (v: { id: string; status: "approved" | "rejected" }) =>
+      adminSetReviewStatus({ data: { initData: initData(), ...v } }),
+    onSuccess: (_r, v) => {
+      toast.success(v.status === "approved" ? "Опубликован на сайте" : "Скрыт");
+      invalidate();
+    },
+    onError: onErr,
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => adminDeleteReview({ data: { initData: initData(), id } }),
+    onSuccess: () => {
+      toast.success("Удалено");
+      invalidate();
+    },
+    onError: onErr,
+  });
+
+  if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
+  if (!reviews?.length)
+    return (
+      <div className="py-12 text-center text-sm text-ivory/60">
+        Отзывов пока нет. Когда вы закрываете заявку из Telegram, бот сам предлагает гостю оценить
+        встречу. Отзыв попадёт сюда и на сайт только после вашей проверки.
+      </div>
+    );
+
+  return (
+    <div className="space-y-3">
+      {reviews.map((r: AdminReview) => {
+        const st = REVIEW_STATUS[r.status] ?? REVIEW_STATUS.pending;
+        return (
+          <div key={r.id} className="p-3 rounded-2xl border border-line bg-card space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-gold tracking-[0.15em]">
+                {"★".repeat(r.rating)}
+                <span className="text-ivory/20">{"★".repeat(5 - r.rating)}</span>
+              </span>
+              <span className={`text-[0.75rem] font-medium ${st.cls}`}>{st.label}</span>
+            </div>
+            {r.text ? (
+              <p className="text-sm text-ivory/90 whitespace-pre-line">{r.text}</p>
+            ) : (
+              <p className="text-sm text-ivory/60 italic">без текста</p>
+            )}
+            <div className="text-[11px] text-ivory/50">
+              {r.author}
+              {r.profile_name ? ` · ${r.profile_name}` : ""} ·{" "}
+              {new Date(r.created_at).toLocaleDateString("ru-RU")}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {r.status !== "approved" && (
+                <IconBtn
+                  title="Опубликовать"
+                  onClick={() => setStatus.mutate({ id: r.id, status: "approved" })}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                </IconBtn>
+              )}
+              {r.status !== "rejected" && (
+                <IconBtn
+                  title={r.status === "approved" ? "Снять с сайта" : "Отклонить"}
+                  onClick={() => setStatus.mutate({ id: r.id, status: "rejected" })}
+                >
+                  <EyeOff className="w-3.5 h-3.5" />
+                </IconBtn>
+              )}
+              <IconBtn
+                title="Удалить"
+                danger
+                onClick={() => {
+                  void confirmAction("Удалить отзыв?").then((ok) => ok && del.mutate(r.id));
+                }}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </IconBtn>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 function LeadsAdmin() {
   const qc = useQueryClient();
@@ -1184,10 +1756,10 @@ function LeadsAdmin() {
     qc.invalidateQueries({ queryKey: ["admin-leads"] });
     qc.invalidateQueries({ queryKey: ["admin-stats"] });
   };
-  const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+  const onErr = (e: unknown) => toast.error(errorText(e));
 
   const setStatus = useMutation({
-    mutationFn: (v: { id: string; status: LeadStatus }) =>
+    mutationFn: (v: { id: string; status: LeadChoice }) =>
       adminSetLeadStatus({ data: { initData: initData(), id: v.id, status: v.status } }),
     onSuccess: invalidate,
     onError: onErr,
@@ -1201,29 +1773,96 @@ function LeadsAdmin() {
     onError: onErr,
   });
 
-  if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
+  const [filter, setFilter] = useState<LeadFilter>("open");
+  const [q, setQ] = useState("");
+
+  if (isLoading) return <div className={`${CARD} h-40 animate-pulse`} />;
   if (!leads?.length)
-    return (
-      <div className="py-12 text-center text-sm text-ivory/60">
-        Заявок пока нет. Они появятся здесь, как только клиент отправит форму из приложения.
-      </div>
-    );
+    return <Empty>Заявок пока нет. Они появятся здесь, как только клиент отправит форму.</Empty>;
+
+  const count = (f: LeadFilter) => leads.filter((l) => LEAD_FILTERS[f].test(l.status)).length;
+  const needle = q.trim().toLowerCase();
+  const shown = leads
+    .filter((l) => LEAD_FILTERS[filter].test(l.status))
+    .filter(
+      (l) =>
+        !needle ||
+        [l.name, l.contact, l.city, l.profile_name, l.tg_username, l.notes]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(needle)),
+    )
+    // Unanswered first, oldest first: whoever waits longest is answered next.
+    .sort((x, y) => {
+      const tx = new Date(x.created_at).getTime();
+      const ty = new Date(y.created_at).getTime();
+      const nx = x.status === "new";
+      const ny = y.status === "new";
+      if (nx && ny) return tx - ty;
+      return Number(ny) - Number(nx) || ty - tx;
+    });
 
   return (
     <div className="space-y-3">
-      {leads.map((l) => (
-        <LeadCard
-          key={l.id}
-          lead={l}
-          onStatus={(status) => setStatus.mutate({ id: l.id, status })}
-          onDelete={() => {
-            if (confirm("Удалить заявку?")) del.mutate(l.id);
-          }}
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+        {(Object.keys(LEAD_FILTERS) as LeadFilter[]).map((f) => (
+          <button
+            key={f}
+            type="button"
+            onClick={() => {
+              haptic.select();
+              setFilter(f);
+            }}
+            className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[0.8125rem] transition-colors ${
+              filter === f
+                ? "border-gold-line bg-brand-tint text-brand-2"
+                : "border-line text-ink-muted hover:text-ink"
+            }`}
+          >
+            {LEAD_FILTERS[f].label}
+            <span className="tabular-nums opacity-70">{count(f)}</span>
+          </button>
+        ))}
+      </div>
+      {leads.length > 5 && (
+        <input
+          className={INPUT}
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Поиск: имя, контакт, город, анкета"
+          aria-label="Поиск по заявкам"
         />
-      ))}
+      )}
+      {shown.length === 0 ? (
+        <Empty>
+          {filter === "open" && !needle
+            ? "Все заявки отработаны. Новые появятся здесь первыми."
+            : "Ничего не найдено."}
+        </Empty>
+      ) : (
+        shown.map((l) => (
+          <LeadCard
+            key={l.id}
+            lead={l}
+            onStatus={(status) => setStatus.mutate({ id: l.id, status })}
+            onDelete={() => {
+              void confirmAction("Удалить заявку?").then((ok) => ok && del.mutate(l.id));
+            }}
+          />
+        ))
+      )}
     </div>
   );
 }
+
+type LeadFilter = "open" | "new" | "in_progress" | "closed" | "all";
+const LEAD_FILTERS: Record<LeadFilter, { label: string; test: (s: LeadStatus) => boolean }> = {
+  open: { label: "Ждут ответа", test: (s) => s !== "closed" },
+  new: { label: "Новые", test: (s) => s === "new" },
+  in_progress: { label: "В работе", test: (s) => s === "in_progress" },
+  closed: { label: "Закрытые", test: (s) => s === "closed" },
+  all: { label: "Все", test: () => true },
+};
 
 function LeadCard({
   lead,
@@ -1231,7 +1870,7 @@ function LeadCard({
   onDelete,
 }: {
   lead: AdminLead;
-  onStatus: (status: LeadStatus) => void;
+  onStatus: (status: LeadChoice) => void;
   onDelete: () => void;
 }) {
   const when = new Date(lead.created_at).toLocaleString("ru-RU", {
@@ -1240,20 +1879,43 @@ function LeadCard({
     hour: "2-digit",
     minute: "2-digit",
   });
-  const cur = LEAD_STATUS.find((s) => s.value === lead.status) ?? LEAD_STATUS[0];
+  const urgent = lead.status === "new" && isUrgent(lead.created_at);
+  const links = leadContactLinks(lead);
+  const details = [
+    lead.city && (getCity(lead.city)?.ru ?? lead.city),
+    lead.date && `дата: ${lead.date}`,
+    lead.duration && `формат: ${lead.duration}`,
+    lead.language && `язык: ${lead.language}`,
+  ].filter(Boolean);
+  const copy = () => {
+    void navigator.clipboard?.writeText(lead.contact).then(
+      () => toast.success("Контакт скопирован"),
+      () => toast.error("Не удалось скопировать"),
+    );
+  };
   return (
-    <div
-      className={`p-3 bg-card gold-border space-y-2 ${lead.status === "closed" ? "opacity-60" : ""}`}
+    <article
+      className={`${CARD} p-4 space-y-3 ${lead.status === "closed" ? "opacity-60" : ""} ${
+        urgent ? "border-amber-400/40" : lead.status === "new" ? "border-gold-line" : ""
+      }`}
     >
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="serif text-lg text-ivory truncate">{lead.name || "—"}</span>
-            <span className={`text-[10px] uppercase tracking-[0.2em] ${cur.cls}`}>{cur.label}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-serif text-lg text-ink truncate">{lead.name || "Без имени"}</span>
+            {lead.status === "new" ? (
+              <Badge tone={urgent ? "warn" : "brand"}>
+                {urgent ? "Ждёт " : "Новая · "}
+                {waitingFor(lead.created_at)}
+              </Badge>
+            ) : (
+              <Badge tone={lead.status === "in_progress" ? "ok" : "muted"}>
+                {lead.status === "in_progress" ? "В работе" : "Закрыта"}
+              </Badge>
+            )}
           </div>
-          <div className="text-[11px] text-ivory/50 mt-0.5 inline-flex items-center gap-1.5">
-            <Clock3 className="w-3 h-3" /> {when}
-            {lead.city ? ` · ${lead.city}` : ""}
+          <div className="mt-1 text-[0.75rem] text-ink-muted inline-flex items-center gap-1.5">
+            <Clock3 className="w-3 h-3" aria-hidden="true" /> {when}
           </div>
         </div>
         <IconBtn title="Удалить" danger onClick={onDelete}>
@@ -1262,59 +1924,80 @@ function LeadCard({
       </div>
 
       {lead.profile_name && (
-        <div className="text-xs text-ivory/70">
-          Анкета: <span className="text-gold">{lead.profile_name}</span>
+        <div className="text-[0.875rem] text-ink-2">
+          Анкета: <span className="text-brand-2">{lead.profile_name}</span>
         </div>
       )}
-      <div className="text-sm text-ivory inline-flex items-center gap-2">
-        <Phone className="w-3.5 h-3.5 text-gold" />
-        <span className="text-ivory/60">{methodLabel(lead.method)}:</span>
-        <span className="select-all font-medium">{lead.contact || "—"}</span>
-      </div>
-      {(lead.date || lead.duration || lead.language) && (
-        <div className="text-[12px] text-ivory/55">
-          {[
-            lead.date && `Дата: ${lead.date}`,
-            lead.duration && `Формат: ${lead.duration}`,
-            lead.language && `Язык: ${lead.language}`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </div>
+      {details.length > 0 && (
+        <div className="text-[0.8125rem] text-ink-muted">{details.join(" · ")}</div>
       )}
       {lead.notes && (
-        <div className="text-[12px] text-ivory/70 whitespace-pre-wrap">{lead.notes}</div>
-      )}
-      {lead.tg_username && (
-        <a
-          href={`https://t.me/${lead.tg_username}`}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-block text-[11px] text-sky-400 gold-underline"
-        >
-          @{lead.tg_username}
-        </a>
+        <p className="text-[0.875rem] text-ink-2 whitespace-pre-wrap rounded-xl bg-paper-2 px-3 py-2">
+          {lead.notes}
+        </p>
       )}
 
-      <div className="flex gap-1.5 pt-1">
-        {LEAD_STATUS.map((s) => (
+      <div className="flex flex-wrap items-center gap-2">
+        <Phone className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+        <span className="text-[0.8125rem] text-ink-muted">{methodLabel(lead.method)}:</span>
+        <button
+          type="button"
+          onClick={copy}
+          className="text-[0.9375rem] font-medium text-ink select-all hover:text-brand-2"
+          title="Скопировать контакт"
+        >
+          {lead.contact || "—"}
+        </button>
+      </div>
+
+      {links.length > 0 && lead.status !== "closed" && (
+        <div className="flex flex-wrap gap-2">
+          {links.map((link, i) => (
+            <a
+              key={link.href}
+              href={link.href}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => {
+                haptic.tap();
+                // Answering the client takes the request into work.
+                if (lead.status === "new") onStatus("in_progress");
+              }}
+              className={`${i === 0 ? "btn-primary" : "btn-secondary"} btn-compact`}
+            >
+              {link.label}
+            </a>
+          ))}
+        </div>
+      )}
+
+      <div
+        className="grid grid-cols-4 p-0.5 rounded-full border border-line"
+        role="radiogroup"
+        aria-label="Статус заявки"
+      >
+        {LEAD_STATUS.map((st) => (
           <button
-            key={s.value}
+            key={st.value}
+            type="button"
+            role="radio"
+            aria-checked={leadChoice(lead) === st.value}
             onClick={() => {
-              haptic.tap();
-              onStatus(s.value);
+              if (leadChoice(lead) === st.value) return;
+              haptic.select();
+              onStatus(st.value);
             }}
-            className={`flex-1 py-1.5 text-[10px] uppercase tracking-[0.15em] border ${
-              lead.status === s.value
-                ? "border-gold text-gold bg-gold/5"
-                : "border-gold/20 text-ivory/50"
+            className={`h-8 rounded-full text-[0.75rem] transition-colors ${
+              leadChoice(lead) === st.value
+                ? "bg-brand-tint text-ink"
+                : "text-ink-muted hover:text-ink"
             }`}
           >
-            {s.label}
+            {st.label}
           </button>
         ))}
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -1327,6 +2010,14 @@ function methodLabel(m: string): string {
   };
   return map[m] || m || "Связь";
 }
+
+/** Guest statuses whose perks the owner can rewrite (Russian). */
+const PERKS = LEVELS.map((l) => ({
+  key: perksKey(l.id),
+  name: l.name,
+  min: l.min,
+  placeholder: DEFAULT_PERKS[l.id].ru,
+}));
 
 function SettingsAdmin() {
   const qc = useQueryClient();
@@ -1342,7 +2033,6 @@ function SettingsAdmin() {
     email: data?.email ?? "",
     phone: data?.phone ?? "",
     hours: data?.hours ?? "",
-    auto_publish: data?.auto_publish ?? "1",
     brand_name: data?.brand_name ?? "",
     brand_tagline_ru: data?.brand_tagline_ru ?? "",
     brand_tagline_en: data?.brand_tagline_en ?? "",
@@ -1366,6 +2056,7 @@ function SettingsAdmin() {
     club_payment_usdc_details: data?.club_payment_usdc_details ?? "",
     club_payment_btc_details: data?.club_payment_btc_details ?? "",
     club_payment_eth_details: data?.club_payment_eth_details ?? "",
+    ...Object.fromEntries(PERKS.map((l) => [l.key, data?.[l.key] ?? ""])),
   };
 
   const save = useMutation({
@@ -1377,7 +2068,7 @@ function SettingsAdmin() {
       qc.invalidateQueries({ queryKey: ["settings"] });
       qc.invalidateQueries({ queryKey: ["site-content"] });
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   const previewMutation = useMutation({
@@ -1393,7 +2084,7 @@ function SettingsAdmin() {
 
   if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
   const inp =
-    "w-full px-3 py-2.5 bg-card gold-border text-ivory text-sm focus:outline-none focus:border-gold";
+    "w-full px-3 py-2.5 rounded-2xl border border-line bg-card text-ivory text-sm focus:outline-none focus:border-gold";
   const fields: { key: string; label: string; ph: string; multiline?: boolean }[] = [
     { key: "telegram", label: "Telegram", ph: "https://t.me/username" },
     { key: "whatsapp", label: "WhatsApp", ph: "https://wa.me/000…" },
@@ -1409,9 +2100,7 @@ function SettingsAdmin() {
     <div className="space-y-3">
       {fields.map((fl) => (
         <div key={fl.key}>
-          <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">
-            {fl.label}
-          </label>
+          <label className="block text-[0.75rem] font-medium text-gold mb-1.5">{fl.label}</label>
           <input
             className={inp}
             value={values[fl.key] ?? ""}
@@ -1423,11 +2112,16 @@ function SettingsAdmin() {
 
       <div className="pt-4 border-t border-gold/10 space-y-3">
         <div>
-          <p className="text-[10px] uppercase tracking-[0.25em] text-gold">Ручная оплата</p>
+          <p className="text-[0.75rem] font-medium text-gold">Ручная оплата</p>
           <p className="mt-1 text-[11px] leading-relaxed text-ivory/50">
             Заполните цены и реквизиты. Цена в USD действует для USDT и USDC один к одному, для
-            Bitcoin и Ethereum сумма считается по текущему курсу. Способ появится у клиента, когда
-            у него есть и цена, и кошелёк. Доступ откроется после подтверждения менеджером в боте.
+            Bitcoin и Ethereum сумма считается по текущему курсу. Способ появится у клиента, когда у
+            него есть и цена, и кошелёк. Доступ откроется после подтверждения менеджером в боте.
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-ivory/50">
+            Автоматическая криптооплата (без менеджера): заведите кабинет NOWPayments и добавьте в
+            Railway переменные NOWPAYMENTS_API_KEY и NOWPAYMENTS_IPN_SECRET. Цены берутся из полей
+            USD ниже, доступ открывается сам после подтверждения сети.
           </p>
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
@@ -1448,9 +2142,7 @@ function SettingsAdmin() {
             ] as const
           ).map(([key, label]) => (
             <div key={key}>
-              <label className="block text-[10px] uppercase tracking-[0.18em] text-gold mb-1.5">
-                {label}
-              </label>
+              <label className="block text-[0.75rem] font-medium text-gold mb-1.5">{label}</label>
               <input
                 className={inp}
                 value={values[key] ?? ""}
@@ -1489,9 +2181,7 @@ function SettingsAdmin() {
           ] as const
         ).map(([key, label, placeholder]) => (
           <div key={key}>
-            <label className="block text-[10px] uppercase tracking-[0.18em] text-gold mb-1.5">
-              {label}
-            </label>
+            <label className="block text-[0.75rem] font-medium text-gold mb-1.5">{label}</label>
             <textarea
               className={`${inp} min-h-24 resize-y`}
               value={values[key] ?? ""}
@@ -1503,20 +2193,7 @@ function SettingsAdmin() {
       </div>
 
       <div className="pt-2 border-t border-gold/10">
-        <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">
-          Публикация анкет из бота
-        </label>
-        <select
-          className={inp}
-          value={values.auto_publish ?? "1"}
-          onChange={(e) => updateForm({ ...values, auto_publish: e.target.value })}
-        >
-          <option value="1">Публиковать сразу</option>
-          <option value="0">Сохранять черновиком (модерация)</option>
-        </select>
-      </div>
-      <div>
-        <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">
+        <label className="block text-[0.75rem] font-medium text-gold mb-1.5">
           Канал-источник (необязательно)
         </label>
         <input
@@ -1527,7 +2204,7 @@ function SettingsAdmin() {
         />
       </div>
       <div>
-        <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1.5">
+        <label className="block text-[0.75rem] font-medium text-gold mb-1.5">
           Информационный канал (необязательно)
         </label>
         <input
@@ -1541,6 +2218,27 @@ function SettingsAdmin() {
         </p>
       </div>
 
+      <div className="pt-2 border-t border-gold/10">
+        <div className="text-[0.75rem] font-medium text-gold mb-1">Привилегии гостей</div>
+        <p className="mb-3 text-[11px] text-ivory/50">
+          Статус растёт с выполненными заявками и рекомендациями друзей. Текст виден гостю в боте
+          (/bonus) и на странице «Привилегии». Пусто — стандартный текст.
+        </p>
+        {PERKS.map((l) => (
+          <div key={l.key} className="mb-3">
+            <label className="block text-[0.75rem] font-medium text-gold mb-1.5">
+              {l.name} · с {l.min}
+            </label>
+            <textarea
+              rows={2}
+              className={inp}
+              value={values[l.key] ?? ""}
+              placeholder={l.placeholder}
+              onChange={(e) => updateForm({ ...values, [l.key]: e.target.value })}
+            />
+          </div>
+        ))}
+      </div>
       {preview && (
         <div className="border border-gold/25 bg-gold/5 p-3 text-xs text-ivory/70" role="status">
           <p className="text-gold font-medium">
@@ -1570,7 +2268,7 @@ function SettingsAdmin() {
           previewMutation.mutate();
         }}
         disabled={previewMutation.isPending || save.isPending}
-        className="w-full py-3 border border-gold/40 text-gold text-xs uppercase tracking-[0.2em] disabled:opacity-60"
+        className="w-full py-3 rounded-full border border-gold-line text-gold text-[0.8125rem] font-medium disabled:opacity-60"
       >
         {previewMutation.isPending ? "Проверка…" : "Проверить изменения"}
       </button>
@@ -1582,7 +2280,7 @@ function SettingsAdmin() {
           save.mutate();
         }}
         disabled={save.isPending || !preview || preview.changedCount === 0}
-        className="w-full py-3 bg-gold text-onyx text-xs uppercase tracking-[0.2em] disabled:opacity-60"
+        className="w-full py-3 rounded-full bg-brand text-paper font-medium text-[0.8125rem] font-medium disabled:opacity-60"
       >
         {save.isPending ? "Сохранение…" : "Подтвердить и сохранить"}
       </button>
@@ -1617,7 +2315,7 @@ function TextsAdmin() {
       qc.invalidateQueries({ queryKey: ["admin-settings"] });
       qc.invalidateQueries({ queryKey: ["site-content"] });
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
@@ -1630,7 +2328,7 @@ function TextsAdmin() {
       )
     : keysInSection(section);
   const inp =
-    "w-full px-3 py-2 bg-card gold-border text-ivory text-sm focus:outline-none focus:border-gold";
+    "w-full px-3 py-2 rounded-2xl border border-line bg-card text-ivory text-sm focus:outline-none focus:border-gold";
 
   return (
     <div className="space-y-4">
@@ -1667,7 +2365,7 @@ function TextsAdmin() {
           <div key={k} className="pt-3 border-t border-gold/10 space-y-2">
             {fields.map((f) => (
               <div key={f.sk}>
-                <label className="block text-[10px] uppercase tracking-[0.25em] text-gold mb-1">
+                <label className="block text-[0.75rem] font-medium text-gold mb-1">
                   {f.l.toUpperCase()}
                 </label>
                 <textarea
@@ -1686,7 +2384,7 @@ function TextsAdmin() {
                     save.mutate(Object.fromEntries(changed.map((f) => [f.sk, f.value])))
                   }
                   disabled={save.isPending}
-                  className="px-3 py-1.5 bg-gold text-onyx text-[11px] uppercase tracking-[0.15em]"
+                  className="px-3 py-1.5 rounded-full bg-brand text-paper font-medium text-[0.75rem] font-medium"
                 >
                   Сохранить
                 </button>
@@ -1695,7 +2393,7 @@ function TextsAdmin() {
                 <button
                   onClick={() => save.mutate(Object.fromEntries(fields.map((f) => [f.sk, ""])))}
                   disabled={save.isPending}
-                  className="px-3 py-1.5 border border-gold/30 text-ivory/70 text-[11px]"
+                  className="px-3 py-1.5 rounded-xl border border-line text-ivory/70 text-[11px]"
                 >
                   Вернуть исходный текст
                 </button>

@@ -1,7 +1,9 @@
-import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tanstack/react-router";
+import { addRecent } from "@/lib/recent";
 import {
   ArrowRight,
   ArrowUpRight,
+  ChevronDown,
   ConciergeBell,
   Lock,
   ShieldCheck,
@@ -9,8 +11,8 @@ import {
   X,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
-import { PLACEHOLDER_PROFILES, getProfile, similarProfiles } from "@/lib/profiles";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { getProfile, isPlaceholderProfile, similarProfiles } from "@/lib/profiles";
 import { catalogQuery, useSettings } from "@/lib/useCatalog";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { managerChatLink, priceRequestText } from "@/lib/site-content";
@@ -39,6 +41,7 @@ import { requestPrice } from "@/lib/inquiry.server";
 import { toast } from "sonner";
 import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from "@/lib/site";
 import { CRUMB, SEO_COPY } from "@/lib/locales/seo";
+import { Reviews } from "@/components/site/Reviews";
 import { photoSrc } from "@/lib/image";
 import {
   WRITTEN_IN_RUSSIAN,
@@ -55,8 +58,12 @@ import { publicTrustLabel } from "@/lib/trust-policy";
 import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
 import { profileCitySlugs } from "@/lib/profile-locations";
 import { TrustNotes } from "@/components/site/TrustNotes";
+import { priceGuideLabel, priceGuideShort } from "@/lib/price-guide";
+import { freshnessLabel } from "@/lib/freshness";
+import { cameFromCatalog, lastCatalogSearch } from "@/lib/catalog-return";
+import { TrustPassport } from "@/components/site/TrustPassport";
+import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
 
-const PLACEHOLDER_IDS = new Set(PLACEHOLDER_PROFILES.map((p) => p.id));
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
 export const Route = createFileRoute("/profiles/$id")({
@@ -79,7 +86,10 @@ export const Route = createFileRoute("/profiles/$id")({
           .join(", ")}`
       : "";
     const line = profileIntro(p, locale);
-    const intro = line ? `${line.replace(/[.!?…]$/, "")}. ` : "";
+    // Search snippets show ~160 characters: a long owner-written line is cut
+    // at a word so the price and 18+ note after it stay visible.
+    const short = line.length > 100 ? `${line.slice(0, 100).replace(/\s+\S*$/, "")}…` : line;
+    const intro = short ? `${short.replace(/[.!?]$/, "")}${short.endsWith("…") ? " " : ". "}` : "";
     return seo({
       title: `${p.name}, ${p.age}${where}`,
       description: `${intro}${pick(SEO_COPY.profile.description, locale)}`,
@@ -87,7 +97,7 @@ export const Route = createFileRoute("/profiles/$id")({
       locale,
       image: p.heroImageUrl ? absoluteImage(photoSrc(p.heroImageUrl, 960)) : undefined,
       // Demo profiles shown before the owner adds real ones are not for search.
-      noindex: PLACEHOLDER_IDS.has(p.id),
+      noindex: isPlaceholderProfile(p.id),
       jsonLd: [
         breadcrumbs(
           [
@@ -103,9 +113,28 @@ export const Route = createFileRoute("/profiles/$id")({
   component: ProfileDetail,
 });
 
+/** Price guide copy: the guide is a floor; the concierge names the exact terms. */
+const PRICE_COPY: Record<string, { guide: string; exact: string }> = {
+  ru: {
+    guide: "Ориентир",
+    exact:
+      "Это нижняя граница за время сопровождения. Точную стоимость под ваш формат назовёт консьерж, запрос бесплатный.",
+  },
+  en: {
+    guide: "Guide price",
+    exact:
+      "This is the starting rate for the companion's time. The concierge confirms the exact price for your plans; asking is free.",
+  },
+  ar: {
+    guide: "سعر استرشادي",
+    exact: "هذا هو الحد الأدنى لوقت المرافقة. يؤكد الكونسيرج السعر الدقيق حسب خطتك، والسؤال مجاني.",
+  },
+};
+
 function ProfileDetail() {
   const { id } = Route.useParams();
   const nav = useNavigate();
+  const router = useRouter();
   const { t, locale } = useI18n();
   const { profiles, isLoading } = useCatalogWithClosed();
   const profile = getProfile(profiles, id);
@@ -206,6 +235,11 @@ function ProfileDetail() {
   };
   const canAskPrice = hasChat || tgClient === true;
 
+  // Computed after mount: a relative date must not differ between SSR and client.
+  const [freshness, setFreshness] = useState<string | null>(null);
+  const updatedAt = profile?.updatedAt;
+  useEffect(() => setFreshness(freshnessLabel(updatedAt, locale)), [updatedAt, locale]);
+
   const viewedId = profile?.id;
   const viewedCity = profile?.citySlug;
   useEffect(() => {
@@ -217,7 +251,17 @@ function ProfileDetail() {
       });
   }, [viewedId, viewedCity]);
 
-  useBackButton(() => nav({ to: profile?.closed ? "/premium" : "/profiles" }));
+  // Straight from the catalogue: a history step keeps its filters and scroll.
+  // Read after mount: the catalogue records its exit as it unmounts.
+  const fromCatalog = useRef(false);
+  useEffect(() => {
+    fromCatalog.current = cameFromCatalog();
+  }, []);
+  useBackButton(() => {
+    if (profile?.closed) return void nav({ to: "/premium" });
+    if (fromCatalog.current) return router.history.back();
+    nav({ to: "/profiles", search: lastCatalogSearch() as never });
+  });
   useMainButton(
     canAskPrice ? t("cta.askPrice") : t("cta.invite"),
     () => {
@@ -235,8 +279,14 @@ function ProfileDetail() {
 
   const viewedName = profile?.name;
   useEffect(() => {
-    if (viewedName) trackActivity("profile_view", viewedName);
-  }, [id, viewedName]);
+    if (viewedName && viewedId) trackActivity("profile_view", { id: viewedId, name: viewedName });
+  }, [id, viewedId, viewedName]);
+
+  // "Recently viewed" on the home screen: public profiles only, this device only.
+  const viewedClosed = profile?.closed;
+  useEffect(() => {
+    if (viewedId && !viewedClosed) addRecent(viewedId);
+  }, [viewedId, viewedClosed]);
 
   const similar = useMemo(
     () => (profile ? similarProfiles(profiles, profile, 4) : []),
@@ -286,6 +336,12 @@ function ProfileDetail() {
     });
   };
   const firstFree = busyList ? nextFreeDay(busy, todayKey()) : null;
+  const bodyLabels =
+    locale === "en"
+      ? { weight: "Weight", bust: "Bust", measurements: "Measurements", kg: "kg" }
+      : locale === "ar"
+        ? { weight: "الوزن", bust: "الصدر", measurements: "المقاسات", kg: "كغ" }
+        : { weight: "Вес", bust: "Грудь", measurements: "Параметры", kg: "кг" };
 
   const details: { label: string; value: React.ReactNode }[] = [
     { label: t("common.city"), value: countryName ? `${cityName}, ${countryName}` : cityName },
@@ -300,19 +356,37 @@ function ProfileDetail() {
     ...(profile.heightCm
       ? [{ label: t("profile.height"), value: `${profile.heightCm} ${t("profile.cm")}` }]
       : []),
+    ...(profile.weightKg
+      ? [{ label: bodyLabels.weight, value: `${profile.weightKg} ${bodyLabels.kg}` }]
+      : []),
+    ...(profile.bust ? [{ label: bodyLabels.bust, value: profile.bust }] : []),
+    ...(profile.measurements
+      ? [{ label: bodyLabels.measurements, value: profile.measurements }]
+      : []),
+    ...(profile.details ?? []).map((detail) => ({ label: detail.label, value: detail.value })),
     ...(profile.travelAvailable
       ? [{ label: t("profile.travel"), value: t("profile.travelYes") }]
       : []),
-    { label: t("catalog.status"), value: <AvailabilityMark value={profile.availability} /> },
   ];
 
+  // Key facts under the name: the city is already in the eyebrow above it.
+  const params = details.slice(1);
   const showStickyCta = tgClient === false;
   let n = 0;
   const num = () => String(++n).padStart(2, "0");
+  // The short intro and the bio are often the same text; show it once.
+  const introText = profileIntro(profile, locale);
+  const bioNorm = flatText(profile.bio ?? "");
+  const introNorm = flatText(introText);
+  const showIntro =
+    (profile.shortIntro || locale !== "ru") && !(introNorm && bioNorm.includes(introNorm));
+  const showBio = Boolean(profile.bio) && !(showIntro && introNorm === bioNorm);
 
   return (
     <>
-      <section className={`pt-2 md:pt-6 pb-16 md:pb-24 ${showStickyCta ? "max-lg:pb-32" : ""}`}>
+      <section
+        className={`pt-2 md:pt-6 pb-12 md:pb-24 ${showStickyCta && similar.length === 0 ? "max-lg:pb-32" : ""}`}
+      >
         <div className="container-page">
           {/* Breadcrumbs — also the web back-navigation outside Telegram */}
           <nav aria-label={t("profile.breadcrumbs")} className="mb-2 md:mb-6">
@@ -320,6 +394,7 @@ function ProfileDetail() {
               <li>
                 <Link
                   to="/profiles"
+                  search={lastCatalogSearch() as never}
                   className="inline-flex items-center min-h-11 hover:text-ink transition-colors"
                 >
                   {t("nav.catalog")}
@@ -346,11 +421,12 @@ function ProfileDetail() {
             </ol>
           </nav>
 
-          <div className="lg:grid lg:grid-cols-12 lg:gap-x-12 xl:gap-x-20 lg:items-start">
+          <div className="lg:flex lg:justify-center lg:gap-x-16 xl:gap-x-20 lg:items-start">
             {/* Gallery — full-bleed on phones. On desktop it stays in view while
-                the details scroll, so it is capped to fit the screen height
-                (4:5 photo + thumbnail row ≈ 6rem). */}
-            <div className="-mx-5 md:mx-0 lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] lg:max-w-[calc((100svh-var(--topbar-h)-9rem)*0.8)] animate-fade-in">
+                the details scroll, so it is sized to fit the screen height
+                (4:5 photo + thumbnail row ≈ 6rem) and the details sit right
+                beside it instead of across an empty gutter. */}
+            <div className="-mx-5 md:mx-0 lg:shrink-0 lg:w-[min(calc((100svh-var(--topbar-h)-9rem)*0.8),52%)] lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] animate-fade-in">
               <ProfileGallery
                 images={images}
                 name={profile.name}
@@ -365,7 +441,7 @@ function ProfileDetail() {
             </div>
 
             {/* Info */}
-            <div className="mt-8 lg:mt-0 lg:col-span-5">
+            <div className="mt-8 lg:mt-0 lg:flex-1 lg:min-w-0 lg:max-w-[34rem]">
               <div className="animate-fade-up">
                 <p className="meta text-ink-muted">
                   {countryName ? `${cityName} · ${countryName}` : cityName}
@@ -378,7 +454,8 @@ function ProfileDetail() {
                 )}
                 <h1 className="mt-4 display-lg text-ink">
                   {profile.name}
-                  <span className="ms-3 font-sans text-[1.125rem] md:text-xl font-normal tracking-normal text-ink-muted tabular-nums align-[0.35em]">
+                  <span className="sr-only">, </span>
+                  <span className="ms-3 font-sans text-[1.125rem] md:text-xl font-normal tracking-normal text-ink-muted tabular-nums align-[0.35em] [unicode-bidi:isolate]">
                     {profile.age}
                   </span>
                 </h1>
@@ -393,6 +470,8 @@ function ProfileDetail() {
                     {publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
                   </p>
                 )}
+                <TrustPassport profile={profile} locale={locale} />
+                {freshness && <p className="mt-2 text-[12px] text-ink-muted">{freshness}</p>}
                 <div className="mt-5 flex items-center gap-3">
                   <FavoriteButton id={profile.id} />
                   <ShareButton id={profile.id} name={profile.name} />
@@ -400,16 +479,56 @@ function ProfileDetail() {
                 </div>
               </div>
 
-              {(profile.shortIntro || locale !== "ru") && (
+              {/* Parameters first: a compact spec sheet, what a guest decides on. */}
+              {params.length > 0 && (
+                <dl
+                  aria-label={t("profile.details")}
+                  className="profile-params mt-7 animate-fade-up delay-1"
+                >
+                  {params.map((d) => (
+                    <div key={d.label}>
+                      <dt>{d.label}</dt>
+                      <dd>{d.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {profile.interests.length > 0 && (
+                <ul className="mt-4 flex flex-wrap gap-1.5" aria-label={t("profile.interests")}>
+                  {profile.interests.map((l) => (
+                    <li
+                      key={l}
+                      {...ownerTextAttrs(l, locale)}
+                      className="chip pointer-events-none [--chip-h:2rem] text-[12px]"
+                    >
+                      {l}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {showIntro && (
                 <p className="mt-8 serif italic font-light text-[1.5rem] md:text-[1.75rem] leading-[1.3] text-ink text-balance animate-fade-up delay-1">
-                  {profileIntro(profile, locale)}
+                  {introText}
+                </p>
+              )}
+
+              {profile.priceGuide && (
+                <p className="mt-7 flex flex-wrap items-baseline gap-x-3 gap-y-1 animate-fade-up delay-1">
+                  <span className="meta text-ink-muted">
+                    {PRICE_COPY[locale]?.guide ?? PRICE_COPY.en.guide}
+                  </span>
+                  <span className="serif text-[1.375rem] leading-tight text-ink tabular-nums [unicode-bidi:isolate]">
+                    {priceGuideLabel(profile.priceGuide, locale)}
+                  </span>
                 </p>
               )}
 
               {/* CTA hierarchy: rates in chat (primary, when a manager channel is
                   set) → request form → concierge */}
-              <div className="profile-actions mt-9 animate-fade-up delay-2">
-                {canAskPrice && (
+              <div className="profile-actions mt-8 animate-fade-up delay-2">
+                {/* In Telegram the native MainButton already asks for rates. */}
+                {canAskPrice && !tgClient && (
                   <button
                     type="button"
                     onClick={() => void askPrice()}
@@ -425,6 +544,10 @@ function ProfileDetail() {
                   </button>
                 )}
                 <div className="profile-action-secondary">
+                  <ChatWithModelButton
+                    profile={profile}
+                    className="profile-action btn-secondary inline-flex items-center justify-center gap-2"
+                  />
                   <button
                     type="button"
                     onClick={goBook}
@@ -448,7 +571,13 @@ function ProfileDetail() {
                     </Link>
                   )}
                 </div>
-                <p className="mt-3 text-[12px] text-ink-muted">{t("profile.priceNote")}</p>
+                <p className="mt-3 text-[12px] text-ink-muted">
+                  {profile.priceGuide
+                    ? (PRICE_COPY[locale]?.exact ?? PRICE_COPY.en.exact)
+                    : t("profile.priceNote")}
+                </p>
+                <ChatNote profile={profile} />
+                <ProfileContactsBlock profile={profile} />
                 <TrustNotes className="mt-4" privacy={false} />
                 <ul className="mt-6 grid grid-cols-3 gap-3 border-t border-line pt-5 text-[11px] leading-snug text-ink-2">
                   {(
@@ -466,56 +595,8 @@ function ProfileDetail() {
                 </ul>
               </div>
 
-              <Reveal className="mt-14">
-                <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
-                  <span className="text-ink">{num()}</span>
-                  <span aria-hidden="true">—</span>
-                  {t("cal.title")}
-                </h2>
-                <p className="text-[13px] leading-relaxed text-ink-muted mb-5">{t("cal.lede")}</p>
-                <AvailabilityCalendar
-                  busy={busy}
-                  mode="pick"
-                  selected={date}
-                  locale={locale}
-                  onDay={(d) => {
-                    haptic.select();
-                    setDate((cur) => (cur === d ? null : d));
-                  }}
-                  labels={{
-                    prev: t("cal.prev"),
-                    next: t("cal.next"),
-                    free: t("cal.free"),
-                    busy: t("cal.busy"),
-                  }}
-                />
-                <div className="mt-4 min-h-11 flex items-center justify-between gap-4 border-t border-line pt-3 text-[13px]">
-                  {date ? (
-                    <>
-                      <span className="text-ink-muted">
-                        {t("cal.chosen")}: <span className="text-ink">{dateLabel}</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setDate(null)}
-                        aria-label={t("cal.clear")}
-                        className="w-11 h-11 -me-3 grid place-items-center text-ink-muted hover:text-ink"
-                      >
-                        <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-                      </button>
-                    </>
-                  ) : firstFree ? (
-                    <span className="text-ink-muted">
-                      {t("cal.nextFree")}:{" "}
-                      <span className="text-ink">{formatDay(firstFree, locale, true)}</span>
-                    </span>
-                  ) : null}
-                </div>
-                <AvailabilityWatch profileId={profile.id} selectedDay={date} />
-              </Reveal>
-
-              {profile.bio && (
-                <Reveal className="mt-14">
+              {showBio && (
+                <Reveal className="mt-10">
                   <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
                     <span className="text-ink">{num()}</span>
                     <span aria-hidden="true">—</span>
@@ -533,48 +614,73 @@ function ProfileDetail() {
                 </Reveal>
               )}
 
-              <Reveal className="mt-14">
-                <h2 className="flex items-center gap-3 meta text-ink-muted mb-2">
-                  <span className="text-ink">{num()}</span>
-                  <span aria-hidden="true">—</span>
-                  {t("profile.details")}
-                </h2>
-                <dl className="border-t border-line">
-                  {details.map((d) => (
-                    <div
-                      key={d.label}
-                      className="flex items-baseline justify-between gap-6 py-4 border-b border-line"
-                    >
-                      <dt className="text-[13px] text-ink-muted shrink-0">{d.label}</dt>
-                      <dd className="text-[0.9375rem] text-ink text-end">{d.value}</dd>
+              {/* Dates fold away: one line with the next free day, the full
+                  calendar on demand. */}
+              <Reveal className="mt-10">
+                <details className="profile-dates group" open={!!date}>
+                  <summary className="flex items-center justify-between gap-4 py-4 border-y border-line cursor-pointer list-none">
+                    <span className="min-w-0">
+                      <span className="block meta text-ink-muted">{t("cal.title")}</span>
+                      <span className="mt-1 block text-[0.9375rem] text-ink truncate">
+                        {date
+                          ? dateLabel
+                          : firstFree
+                            ? `${t("cal.nextFree")}: ${formatDay(firstFree, locale, true)}`
+                            : t("cal.lede")}
+                      </span>
+                    </span>
+                    <ChevronDown
+                      className="w-5 h-5 shrink-0 text-ink-muted transition-transform duration-300 group-open:rotate-180"
+                      strokeWidth={1.25}
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <div className="pt-5">
+                    <AvailabilityCalendar
+                      busy={busy}
+                      mode="pick"
+                      selected={date}
+                      locale={locale}
+                      onDay={(d) => {
+                        haptic.select();
+                        setDate((cur) => (cur === d ? null : d));
+                      }}
+                      labels={{
+                        prev: t("cal.prev"),
+                        next: t("cal.next"),
+                        free: t("cal.free"),
+                        busy: t("cal.busy"),
+                      }}
+                    />
+                    <div className="mt-4 min-h-11 flex items-center justify-between gap-4 border-t border-line pt-3 text-[13px]">
+                      {date ? (
+                        <>
+                          <span className="text-ink-muted">
+                            {t("cal.chosen")}: <span className="text-ink">{dateLabel}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDate(null)}
+                            aria-label={t("cal.clear")}
+                            className="w-11 h-11 -me-3 grid place-items-center text-ink-muted hover:text-ink"
+                          >
+                            <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                          </button>
+                        </>
+                      ) : firstFree ? (
+                        <span className="text-ink-muted">
+                          {t("cal.nextFree")}:{" "}
+                          <span className="text-ink">{formatDay(firstFree, locale, true)}</span>
+                        </span>
+                      ) : null}
                     </div>
-                  ))}
-                </dl>
+                    <AvailabilityWatch profileId={profile.id} selectedDay={date} />
+                  </div>
+                </details>
               </Reveal>
 
-              {profile.interests.length > 0 && (
-                <Reveal className="mt-14">
-                  <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
-                    <span className="text-ink">{num()}</span>
-                    <span aria-hidden="true">—</span>
-                    {t("profile.interests")}
-                  </h2>
-                  <ul className="flex flex-wrap gap-2">
-                    {profile.interests.map((l) => (
-                      <li
-                        key={l}
-                        {...ownerTextAttrs(l, locale)}
-                        className="chip pointer-events-none"
-                      >
-                        {l}
-                      </li>
-                    ))}
-                  </ul>
-                </Reveal>
-              )}
-
               {city && (
-                <Reveal className="mt-14">
+                <Reveal className="mt-10">
                   <Link
                     to="/cities/$slug"
                     params={{ slug: city.slug }}
@@ -600,9 +706,11 @@ function ProfileDetail() {
         </div>
       </section>
 
+      <Reviews profileId={profile.id} />
+
       {similar.length > 0 && (
         <section
-          className={`pt-16 md:pt-24 border-t border-line ${showStickyCta ? "max-lg:pb-28" : ""}`}
+          className={`pt-12 md:pt-24 border-t border-line ${showStickyCta ? "max-lg:pb-28" : ""}`}
           aria-labelledby="similar-title"
         >
           <div className="container-page">
@@ -628,17 +736,26 @@ function ProfileDetail() {
 
       {/* Sticky mobile CTA (web only — Telegram shows its native MainButton) */}
       {showStickyCta && (
-        <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 surface-solid border-t border-line cta-safe animate-fade-in">
+        <div
+          data-bottom-bar
+          className="lg:hidden fixed inset-x-0 bottom-0 z-40 surface-solid border-t border-line cta-safe animate-fade-in"
+        >
           <div className="container-page pt-3 flex items-center gap-4">
             <div className="min-w-0 flex-1">
               <div className="serif text-[1.25rem] text-ink leading-tight truncate">
                 {profile.name}
-                <span className="ms-2 font-sans text-[0.8125rem] text-ink-muted tabular-nums">
+                <span className="sr-only">, </span>
+                <span className="ms-2 font-sans text-[0.8125rem] text-ink-muted tabular-nums [unicode-bidi:isolate]">
                   {profile.age}
                 </span>
               </div>
-              <div className="mt-0.5 text-[12px] text-ink-muted truncate">
+              <div className="mt-0.5 flex items-center gap-x-3 text-[12px] text-ink-muted truncate">
                 <AvailabilityMark value={profile.availability} />
+                {profile.priceGuide && (
+                  <span className="text-ink tabular-nums [unicode-bidi:isolate]">
+                    {priceGuideShort(profile.priceGuide, locale)}
+                  </span>
+                )}
               </div>
             </div>
             <button
@@ -663,9 +780,9 @@ function ProfileSkeleton() {
         <div className="h-11 md:mb-6 flex items-center">
           <span className="h-2 w-40 skeleton-luxe" />
         </div>
-        <div className="lg:grid lg:grid-cols-12 lg:gap-x-12 xl:gap-x-20">
-          <div className="-mx-5 md:mx-0 lg:col-span-7 aspect-[4/5] skeleton-luxe" />
-          <div className="mt-8 lg:mt-0 lg:col-span-5 space-y-4">
+        <div className="lg:flex lg:justify-center lg:gap-x-16 xl:gap-x-20">
+          <div className="-mx-5 md:mx-0 lg:shrink-0 lg:w-[min(calc((100svh-var(--topbar-h)-9rem)*0.8),52%)] aspect-[4/5] skeleton-luxe" />
+          <div className="mt-8 lg:mt-0 lg:flex-1 lg:max-w-[34rem] space-y-4">
             <div className="h-2.5 w-28 skeleton-luxe" />
             <div className="h-12 w-2/3 skeleton-luxe" />
             <div className="h-3 w-1/2 skeleton-luxe" />
@@ -676,3 +793,5 @@ function ProfileSkeleton() {
     </section>
   );
 }
+
+const flatText = (v: string) => v.replace(/\s+/g, " ").trim().toLowerCase();

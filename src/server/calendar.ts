@@ -131,3 +131,71 @@ export async function purgePastBusyDays(): Promise<void> {
   await ensureCalendarSchema();
   await sql()`DELETE FROM profile_busy_days WHERE day < ${todayKey()}::date`;
 }
+
+/**
+ * Profiles booked on one day, for the catalogue's "free on a date" filter.
+ * Same visibility as the profile calendar: published profiles, and closed
+ * ones only for admins or guests whose paid access covers them.
+ */
+export async function getBusyProfilesOn(day: string, viewer?: CalendarViewer): Promise<string[]> {
+  if (!dbAvailable() || !inHorizon(day, todayKey())) return [];
+  await ensureCalendarSchema();
+  const rows = await sql()<(CalendarProfile & { id: string })[]>`
+    SELECT p.id, p.status, p.private, p.city_slug,
+      COALESCE(
+        array_agg(pl.city_slug) FILTER (WHERE pl.city_slug IS NOT NULL),
+        ARRAY[p.city_slug]
+      ) AS city_slugs
+    FROM profile_busy_days b
+    JOIN profiles p ON p.id = b.profile_id
+    LEFT JOIN profile_locations pl ON pl.profile_id = p.id
+    WHERE b.day = ${day}::date AND p.status = 'published'
+    GROUP BY p.id`;
+  const grants: AccessGrant[] =
+    viewer && !viewer.admin && rows.some((r) => r.private) ? await getAccess(viewer.userId) : [];
+  return rows.filter((r) => canViewCalendarForProfile(r, viewer, grants)).map((r) => r.id);
+}
+
+export type DateDemandRow = {
+  day: string;
+  /** Requests that named this date. */
+  requests: number;
+  /** Public profiles marked busy that day. */
+  busy: number;
+};
+
+/**
+ * Upcoming days with what guests ask for and how booked the catalogue is,
+ * so managers can line up more profiles where demand outruns availability.
+ */
+export async function getDateDemand(
+  days = 14,
+): Promise<{ profiles: number; rows: DateDemandRow[] }> {
+  const today = todayKey();
+  const keys = Array.from({ length: days }, (_, i) => addDays(today, i));
+  if (!dbAvailable())
+    return { profiles: 0, rows: keys.map((day) => ({ day, requests: 0, busy: 0 })) };
+  await ensureCalendarSchema();
+  const s = sql();
+  const end = addDays(today, days);
+  const [leads, busy, [count]] = await Promise.all([
+    s<{ day: string; n: number }[]>`
+      SELECT date AS day, count(*)::int AS n FROM leads
+      WHERE date >= ${today} AND date < ${end}
+      GROUP BY date`,
+    s<{ day: string; n: number }[]>`
+      SELECT to_char(b.day, 'YYYY-MM-DD') AS day, count(*)::int AS n
+      FROM profile_busy_days b JOIN profiles p ON p.id = b.profile_id
+      WHERE p.status = 'published' AND NOT p.private
+        AND b.day >= ${today}::date AND b.day < ${end}::date
+      GROUP BY b.day`,
+    s<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM profiles WHERE status = 'published' AND NOT private`,
+  ]);
+  const req = new Map(leads.map((r) => [r.day, r.n]));
+  const bus = new Map(busy.map((r) => [r.day, r.n]));
+  return {
+    profiles: count?.n ?? 0,
+    rows: keys.map((day) => ({ day, requests: req.get(day) ?? 0, busy: bus.get(day) ?? 0 })),
+  };
+}

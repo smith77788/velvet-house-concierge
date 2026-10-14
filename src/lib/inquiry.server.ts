@@ -8,9 +8,12 @@ import {
   clientText,
   deliverInquiry,
   getInquiryTimelineForUser,
-  inquirySchema,
   notifyClient,
+  escapeHtml,
 } from "@/server/inquiry";
+import { getProfileById } from "@/server/db";
+import { inquirySchema } from "./inquiry.schemas";
+import { priceGuideLabel, priceGuideOf } from "./price-guide";
 
 export type SubmitInquiryResult =
   { ok: true } | { ok: false; reason: "rate_limited" | "undeliverable" };
@@ -81,6 +84,20 @@ const priceInput = z.object({
  * `reachable` is false when the guest has no @username, i.e. a manager cannot
  * write first; the client then also opens the chat with a draft.
  */
+/** "\nGuide price: from 30 000 ₽ for 2 hours" for a profile with a guide, else "". */
+async function priceGuideLine(profileId: string, locale: string): Promise<string> {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(profileId)) return "";
+    const p = await getProfileById(profileId);
+    const guide = p && priceGuideOf(p.price_from, p.price_currency, p.price_unit);
+    if (!guide) return "";
+    const label = locale === "ru" ? "Ориентир" : locale === "ar" ? "سعر استرشادي" : "Guide price";
+    return `\n${label}: ${escapeHtml(priceGuideLabel(guide, locale))}`;
+  } catch {
+    return "";
+  }
+}
+
 export const requestPrice = createServerFn({ method: "POST" })
   .validator((d: unknown) => priceInput.parse(d))
   .handler(async ({ data }): Promise<RequestPriceResult> => {
@@ -102,6 +119,11 @@ export const requestPrice = createServerFn({ method: "POST" })
     });
     const result = await deliverInquiry(inquiry, user, "Mini App · Узнать стоимость");
     if (!result.ok) return { ok: false, reason: "undeliverable" };
-    if (!result.duplicate) await notifyClient(user.id, clientText("price_requested", data.locale));
+    if (!result.duplicate)
+      await notifyClient(
+        user.id,
+        clientText("price_requested", data.locale) +
+          (await priceGuideLine(data.profileId, data.locale)),
+      );
     return { ok: true, reachable: Boolean(user.username) };
   });

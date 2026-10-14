@@ -3,7 +3,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
 import { dbAvailable, listPhotosFor, listPrivateProfiles } from "@/server/db";
-import { allowSubmission, escapeHtml, notifyAdmins } from "@/server/inquiry";
+import { allowSubmission, escapeHtml, guestLocale, notifyAdmins } from "@/server/inquiry";
+import { sendToGuest } from "@/server/guest-message";
 import {
   ALL_CITIES,
   CLUB_PLANS,
@@ -11,6 +12,7 @@ import {
   clubPrices,
   createManualOrder,
   createClubInvoiceLink,
+  noteCheckout,
   getAccess,
   getPlan,
   isValidScope,
@@ -28,9 +30,14 @@ import {
   type ManualClubOptions,
   type ManualPaymentMethod,
 } from "@/server/club";
+import { CITIES } from "@/lib/cities";
 import { mapProfile } from "./catalog.server";
 import { MANUAL_METHOD_LABEL, MANUAL_PAYMENT_METHODS } from "./payment-methods";
 import { listPublicTrust } from "@/server/trust";
+import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
+import { listPublicTrust, type PublicTrust } from "@/server/trust";
+import { createCryptoInvoice, cryptoPrices } from "@/server/crypto-pay";
+import { priceForGuest } from "@/server/club-promo";
 import type { ProfileRow } from "./profiles";
 
 function dbProfileCitySlugs(profile: { city_slug: string; locations?: { city_slug: string }[] }) {
@@ -44,6 +51,8 @@ export type ClubState = {
   prices: ClubPrices;
   /** Manager-confirmed payment prices for RUB and crypto. */
   manual: ManualClubOptions;
+  /** Dollar prices for automatic crypto payment, per scope tier and plan; empty when off. */
+  crypto: Record<"all" | "city", Record<string, number>>;
   /** False when payments can't be taken (no DB or no bot token on the server). */
   available: boolean;
   /** The verified Telegram user's active access ("all" or city slugs). */
@@ -66,6 +75,11 @@ export const getClubState = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<ClubState> => {
     const prices = await clubPrices();
     const manual = await manualClubOptions();
+    const firstCity = CITIES[0]?.slug;
+    const crypto = {
+      all: await cryptoPrices(ALL_CITIES).catch(() => ({})),
+      city: firstCity ? await cryptoPrices(firstCity).catch(() => ({})) : {},
+    };
     const user = data.initData ? verifyInitData(data.initData) : null;
     let access: AccessGrant[] = [];
     if (user && dbAvailable()) {
@@ -79,6 +93,7 @@ export const getClubState = createServerFn({ method: "POST" })
       plans: CLUB_PLANS.map((p) => ({ id: p.id, days: p.days })),
       prices,
       manual,
+      crypto,
       available: paymentsConfigured(),
       access,
     };
@@ -101,10 +116,44 @@ export const createClubInvoice = createServerFn({ method: "POST" })
     const plan = getPlan(data.plan);
     if (!plan) return { ok: false, reason: "bad_plan" };
     try {
-      const stars = priceFor(await clubPrices(), plan, data.scope);
+      const { stars } = await priceForGuest(
+        user.id,
+        priceFor(await clubPrices(), plan, data.scope),
+      );
+      await noteCheckout(user.id, plan, data.scope);
       return { ok: true, link: await createClubInvoiceLink(plan, data.scope, user.id, stars) };
     } catch (e) {
       console.error("[club] createInvoiceLink failed:", e);
+      return { ok: false, reason: "failed" };
+    }
+  });
+
+export type CryptoClubInvoiceResult =
+  | { ok: true; url: string }
+  | { ok: false; reason: "unauthorized" | "unavailable" | "bad_plan" | "failed" };
+
+/** An invoice on the crypto provider's page; access opens by itself once it is paid. */
+export const createCryptoClubInvoice = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    authInput.extend({ plan: z.string().max(16), scope: scopeField }).parse(d),
+  )
+  .handler(async ({ data }): Promise<CryptoClubInvoiceResult> => {
+    const user = verifyInitData(data.initData);
+    if (!user) return { ok: false, reason: "unauthorized" };
+    const plan = getPlan(data.plan);
+    if (!plan) return { ok: false, reason: "bad_plan" };
+    if (!allowSubmission(`crypto:${user.id}`)) return { ok: false, reason: "failed" };
+    try {
+      const res = await createCryptoInvoice({
+        userId: user.id,
+        username: user.username ?? null,
+        plan,
+        scope: data.scope,
+      });
+      if (res.ok) return { ok: true, url: res.url };
+      return { ok: false, reason: res.reason === "failed" ? "failed" : "unavailable" };
+    } catch (e) {
+      console.error("[club] crypto invoice failed:", e);
       return { ok: false, reason: "failed" };
     }
   });
@@ -120,7 +169,11 @@ export type ManualClubOrderResult =
 export const requestManualClubPayment = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     authInput
-      .extend({ plan: z.string().max(16), scope: scopeField, method: z.enum(MANUAL_PAYMENT_METHODS) })
+      .extend({
+        plan: z.string().max(16),
+        scope: scopeField,
+        method: z.enum(MANUAL_PAYMENT_METHODS),
+      })
       .parse(d),
   )
   .handler(async ({ data }): Promise<ManualClubOrderResult> => {
@@ -139,9 +192,12 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
       });
       if (!order) return { ok: false, reason: "not_configured" };
       // The same details in the bot chat, so the guest can answer with the receipt there.
-      await new Api(process.env.BOT_TOKEN!.trim())
-        .sendMessage(user.id, manualOrderClientText(order, escapeHtml), { parse_mode: "HTML" })
-        .catch((e) => console.warn("[club] order details not sent to guest:", (e as Error).message));
+      await sendToGuest(
+        new Api(process.env.BOT_TOKEN!.trim()),
+        user.id,
+        manualOrderClientText(order, escapeHtml, guestLocale(user.language_code)),
+        { parse_mode: "HTML" },
+      ).catch((e) => console.warn("[club] order details not sent to guest:", (e as Error).message));
       const methodLabel = MANUAL_METHOD_LABEL[data.method];
       const sent = await notifyAdmins(
         [
@@ -204,9 +260,20 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
         }
       }
       const photos = open.length ? await listPhotosFor(open.map((p) => p.id)) : [];
-      const trust = await listPublicTrust(open.map((p) => p.id));
+      // A failing trust table shows badges as unverified, never an empty
+      // closed catalogue to a guest who has paid for it.
+      const trust = await listPublicTrust(open.map((p) => p.id)).catch((e) => {
+        console.error("[club] listPublicTrust failed:", e);
+        return new Map<string, PublicTrust>();
+      });
+      const flags = await listChatFlags(open.map((p) => p.id)).catch((e) => {
+        console.error("[club] listChatFlags failed:", e);
+        return new Map<string, PublicChatFlags>();
+      });
       return {
-        profiles: open.map((p) => mapProfile(p, photos, signedUploadUrl, trust.get(p.id))),
+        profiles: open.map((p) =>
+          mapProfile(p, photos, signedUploadUrl, trust.get(p.id), flags.get(p.id)),
+        ),
         locked,
       };
     } catch (e) {

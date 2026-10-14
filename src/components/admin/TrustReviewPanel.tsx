@@ -88,9 +88,14 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
 
   return (
     <div className="space-y-3">
-      <div className="bg-card gold-border p-3 text-[12px] text-ivory/65 leading-relaxed">
+      <div className="rounded-2xl border border-line bg-card p-3 text-[12px] text-ivory/65 leading-relaxed">
         Здесь отображаются только заявки на связь с конкретной анкетой. Telegram-вход сам по себе не
         означает проверку личности; документы, селфи и биометрия в системе не хранятся.
+        <br />
+        Заявки отправляют сами разместившие анкету (модель или агентство) в «Моём профиле». Жалобы
+        гостей приходят через бота и разбираются во вкладке «Размещ.»; если у анкеты есть заявка или
+        отметка проверки, жалоба (возраст, согласие, чужие фото) копируется и сюда — здесь снимается
+        только отметка, скрыть или удалить анкету можно в «Размещ.».
       </div>
       <div className="flex items-center justify-between gap-3 text-[12px] text-ivory/60">
         <span>
@@ -106,16 +111,19 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
         </button>
       </div>
       {queue.isError ? (
-        <div className="bg-card gold-border p-4 text-sm text-rose-300">
+        <div className="rounded-2xl border border-line bg-card p-4 text-sm text-rose-300">
           Не удалось загрузить очередь.
         </div>
       ) : queue.data?.items.length === 0 ? (
-        <div className="bg-card gold-border p-6 text-center text-sm text-ivory/50">
+        <div className="rounded-2xl border border-line bg-card p-6 text-center text-sm text-ivory/50">
           Новых заявок нет.
         </div>
       ) : (
         queue.data?.items.map((item) => (
-          <article key={item.profileId} className="bg-card gold-border p-3 space-y-3">
+          <article
+            key={item.profileId}
+            className="rounded-2xl border border-line bg-card p-3 space-y-3"
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="serif text-lg text-ivory truncate">{item.profileName}</div>
@@ -128,17 +136,15 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
                   · TG ID {item.representativeTgUserId}
                 </div>
               </div>
-              <span className="shrink-0 text-[10px] uppercase tracking-[0.16em] text-gold">
-                pending
-              </span>
+              <span className="shrink-0 text-[0.75rem] font-medium text-gold">pending</span>
             </div>
-            <div className="text-[11px] text-ivory/45">
+            <div className="text-[11px] text-ivory/60">
               Заявка: {new Date(item.requestedAt).toLocaleString("ru-RU")}
             </div>
             <select
               value={decisionCode}
               onChange={(event) => setDecisionCode(event.target.value as DecisionCode)}
-              className="w-full bg-onyx border border-gold/25 px-2.5 py-2 text-[12px] text-ivory"
+              className="w-full rounded-xl bg-paper-2 border border-line-strong px-3 py-2.5 text-[0.875rem] text-ink focus:outline-none focus:border-brand"
             >
               {DECISIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -193,12 +199,12 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
         </button>
       </div>
       {reports.isError ? (
-        <div className="bg-card gold-border p-4 text-sm text-rose-300">
+        <div className="rounded-2xl border border-line bg-card p-4 text-sm text-rose-300">
           Не удалось загрузить жалобы.
         </div>
       ) : reports.data?.reports.length ? (
         reports.data.reports.map((report) => (
-          <article key={report.id} className="bg-card gold-border p-3 space-y-3">
+          <article key={report.id} className="rounded-2xl border border-line bg-card p-3 space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="serif text-lg text-ivory truncate">{report.profileName}</div>
@@ -208,7 +214,7 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
               </div>
               <CircleAlert className="h-4 w-4 shrink-0 text-amber-200" />
             </div>
-            <div className="text-[11px] text-ivory/45">
+            <div className="text-[11px] text-ivory/60">
               Получена: {new Date(report.createdAt).toLocaleString("ru-RU")}
             </div>
             <div className="grid grid-cols-3 gap-1.5">
@@ -244,7 +250,7 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
           </article>
         ))
       ) : (
-        <div className="bg-card gold-border p-6 text-center text-sm text-ivory/50">
+        <div className="rounded-2xl border border-line bg-card p-6 text-center text-sm text-ivory/50">
           Открытых жалоб нет.
         </div>
       )}

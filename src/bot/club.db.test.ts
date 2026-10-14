@@ -21,6 +21,9 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
   let sql: typeof import("@/server/db").sql;
   let upd = 1;
   let msgId = 1;
+  // When set, refundStarPayment fails the way Telegram does for a charge
+  // that was already refunded (e.g. through Telegram support).
+  let alreadyRefunded = false;
 
   const user = (id: number) => ({ id, is_bot: false, first_name: `u${id}`, username: `u${id}` });
   const chat = (id: number) => ({ id, type: "private" as const, first_name: `u${id}` });
@@ -149,6 +152,13 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     });
     bot.api.config.use(async (_prev, method, payload) => {
       calls.push({ method, payload: payload as Record<string, unknown> });
+      if (method === "refundStarPayment" && alreadyRefunded) {
+        return {
+          ok: false,
+          error_code: 400,
+          description: "Bad Request: CHARGE_ALREADY_REFUNDED",
+        } as never;
+      }
       const result = method.startsWith("send")
         ? { message_id: msgId++, date: 0, chat: { id: 0, type: "private" } }
         : true;
@@ -256,6 +266,24 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     expect((await club.takeDueReminders()).filter((r) => r.userId === GUEST)).toEqual([]);
   });
 
+  it("/refund still takes the days back when Telegram says the charge was already refunded", async () => {
+    const guest = 5100;
+    await paid(guest, `club:month:moscow:${guest}:900`, 900, "ch-ar");
+    expect(await daysLeft(guest, "moscow")).toBeCloseTo(30, 1);
+    alreadyRefunded = true;
+    try {
+      await text(ADMIN, "/refund ch-ar");
+    } finally {
+      alreadyRefunded = false;
+    }
+    const [p] = await sql()<{ status: string }[]>`
+      SELECT status FROM club_payments WHERE charge_id = 'ch-ar'`;
+    expect(p.status).toBe("refunded");
+    expect(await daysLeft(guest, "moscow")).toBeLessThanOrEqual(0.01);
+    const replies = calls.filter((c) => c.method === "sendMessage" && c.payload.chat_id === ADMIN);
+    expect(String(replies.at(-1)?.payload.text)).toContain("Возвращено");
+  });
+
   it("approves an access request once, even when two admins press the button", async () => {
     const guest = 8000;
     await press(ADMIN, `club:grant:${guest}:30:dubai`);
@@ -297,6 +325,31 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     expect(second.kind).toBe("already_done");
     expect(await daysLeft(guest, "abu-dhabi")).toBeCloseTo(30, 1);
     expect(club.canView(await club.getAccess(guest), ["dubai", "abu-dhabi"])).toBe(true);
+  });
+
+  it("repeats the amount and details when the guest follows the receipt link", async () => {
+    const { setSetting } = await import("@/server/db");
+    const { manualOrderStartText } = await import("./club");
+    await setSetting("club_price_rub_all_month", "20 000 ₽");
+    await setSetting("club_payment_rub_details", "СБП: +7 900 000-00-00");
+    const guest = 8060;
+    const order = await club.createManualOrder({
+      userId: guest,
+      plan: club.getPlan("month")!,
+      scope: "all",
+      method: "rub",
+    });
+    const ru = await manualOrderStartText(order!.id, guest, "ru");
+    expect(ru).toContain(order!.id);
+    expect(ru).toContain("20 000 ₽");
+    expect(ru).toContain("СБП: +7 900 000-00-00");
+    const ar = await manualOrderStartText(order!.id, guest, "ar-SA");
+    expect(ar).toContain("المبلغ");
+    expect(ar).toContain("20 000 ₽");
+    // Another user's order id reveals nothing.
+    const other = await manualOrderStartText(order!.id, guest + 1, "en");
+    expect(other).not.toContain("20 000");
+    expect(other).toContain("Manual payment request");
   });
 
   it("revokes with an audit entry and sends no reminders to revoked users", async () => {

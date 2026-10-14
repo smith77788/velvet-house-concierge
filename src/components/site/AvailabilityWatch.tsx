@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
+import type { LocaleCode } from "@/lib/site";
 import {
   cancelMyAvailabilityWatch,
   getMyAvailabilityWatches,
@@ -82,17 +83,17 @@ export function AvailabilityWatch({
         writeLocal(key, true);
         setLocalSaved(true);
         void qc.invalidateQueries({ queryKey: ["availability-watches"] });
-        toast.success(locale === "ru" ? "Доступность сохранена" : "Availability watch saved");
+        toast.success(WATCH_TXT[locale].saved);
       } else {
         writeLocal(key, true);
         setLocalSaved(true);
-        toast(locale === "ru" ? "Сохранено на этом устройстве" : "Saved on this device");
+        toast(WATCH_TXT[locale].savedLocal);
       }
     },
     onError: () => {
       writeLocal(key, true);
       setLocalSaved(true);
-      toast(locale === "ru" ? "Сохранено на этом устройстве" : "Saved on this device");
+      toast(WATCH_TXT[locale].savedLocal);
     },
   });
 
@@ -105,35 +106,21 @@ export function AvailabilityWatch({
       writeLocal(key, false);
       setLocalSaved(false);
       void qc.invalidateQueries({ queryKey: ["availability-watches"] });
-      toast(locale === "ru" ? "Наблюдение отключено" : "Availability watch removed");
+      toast(WATCH_TXT[locale].removed);
     },
-    onError: () =>
-      toast(locale === "ru" ? "Не удалось отключить наблюдение" : "Could not remove watch"),
+    onError: () => toast(WATCH_TXT[locale].removeFailed),
   });
 
   const dateLabel = selectedDay ? formatDay(selectedDay, locale, true) : null;
-  const labels =
-    locale === "ru"
-      ? {
-          title: selectedDay ? `Следить за ${dateLabel}` : "Следить за доступностью",
-          body: selectedDay
-            ? "Консьерж сообщит, если это окно откроется. Запрос остаётся приватным."
-            : "Сохраните анкету — консьерж сообщит о ближайшем свободном окне.",
-          on: "Наблюдение включено",
-          off: selectedDay ? "Следить за датой" : "Следить за доступностью",
-          pending: "Сохраняем…",
-          list: "Мои наблюдения",
-        }
-      : {
-          title: selectedDay ? `Watch ${dateLabel}` : "Watch availability",
-          body: selectedDay
-            ? "The concierge will let you know if this window opens. Your request stays private."
-            : "Save this profile and the concierge will let you know about the next open window.",
-          on: "Watch enabled",
-          off: selectedDay ? "Watch this date" : "Watch availability",
-          pending: "Saving…",
-          list: "My watches",
-        };
+  const tx = WATCH_TXT[locale];
+  const labels = {
+    title: selectedDay ? tx.titleDay(dateLabel ?? "") : tx.title,
+    body: selectedDay ? tx.bodyDay : tx.body,
+    on: tx.on,
+    off: selectedDay ? tx.offDay : tx.title,
+    pending: tx.pending,
+    list: tx.list,
+  };
   const busy = save.isPending || cancel.isPending;
 
   return (
@@ -165,14 +152,58 @@ export function AvailabilityWatch({
             )}
           </div>
           {!initData && (
-            <p className="mt-2 text-[11px] text-ink-muted">
-              {locale === "ru"
-                ? "В Telegram наблюдение увидит консьерж."
-                : "In Telegram, the concierge will receive your watch."}
-            </p>
+            <p className="mt-2 text-[11px] text-ink-muted">{WATCH_TXT[locale].telegramNote}</p>
           )}
         </div>
       </div>
     </div>
   );
 }
+
+const WATCH_TXT = {
+  ru: {
+    saved: "Доступность сохранена",
+    savedLocal: "Сохранено на этом устройстве",
+    removed: "Наблюдение отключено",
+    removeFailed: "Не удалось отключить наблюдение",
+    title: "Следить за доступностью",
+    titleDay: (d: string) => `Следить за ${d}`,
+    body: "Сохраните анкету — консьерж сообщит о ближайшем свободном окне.",
+    bodyDay: "Консьерж сообщит, если это окно откроется. Запрос остаётся приватным.",
+    on: "Наблюдение включено",
+    offDay: "Следить за датой",
+    pending: "Сохраняем…",
+    list: "Мои наблюдения",
+    telegramNote: "В Telegram наблюдение увидит консьерж.",
+  },
+  en: {
+    saved: "Availability watch saved",
+    savedLocal: "Saved on this device",
+    removed: "Availability watch removed",
+    removeFailed: "Could not remove watch",
+    title: "Watch availability",
+    titleDay: (d: string) => `Watch ${d}`,
+    body: "Save this profile and the concierge will let you know about the next open window.",
+    bodyDay: "The concierge will let you know if this window opens. Your request stays private.",
+    on: "Watch enabled",
+    offDay: "Watch this date",
+    pending: "Saving…",
+    list: "My watches",
+    telegramNote: "In Telegram, the concierge will receive your watch.",
+  },
+  ar: {
+    saved: "تم حفظ متابعة التوفّر",
+    savedLocal: "تم الحفظ على هذا الجهاز",
+    removed: "تم إيقاف المتابعة",
+    removeFailed: "تعذّر إيقاف المتابعة",
+    title: "متابعة التوفّر",
+    titleDay: (d: string) => `متابعة ${d}`,
+    body: "احفظ هذا الملف وسيُبلغك الكونسيرج بأقرب موعد متاح.",
+    bodyDay: "سيُبلغك الكونسيرج إذا أصبح هذا الموعد متاحًا. يبقى طلبك خاصًا.",
+    on: "المتابعة مفعّلة",
+    offDay: "متابعة هذا التاريخ",
+    pending: "جارٍ الحفظ…",
+    list: "متابعاتي",
+    telegramNote: "في Telegram ستصل متابعتك إلى الكونسيرج.",
+  },
+} satisfies Record<LocaleCode, unknown>;

@@ -12,6 +12,10 @@ Trust status is a reviewed relationship signal, not an absolute identity guarant
 
 The implementation distinguishes `owner` (`individual_model`), `agency` (`verified_agency`), and `manager` (`agency_manager`) roles. A manager is never presented as the individual model. A Telegram login alone never changes a profile to verified.
 
+Claims are requested from "My profile" (`/me`, Mini App or Telegram login on the site) and only by the placement's own side: the model who placed the profile or consented to an agency placement (role `owner`), or the placing agency (`agency`/`manager`). Imported catalogue profiles without a placement owner cannot be claimed. The same block lets the claimant withdraw consent.
+
+Guest complaints have one entry point, the profile's report button, which opens the bot. They are moderated in the `Размещ.` tab; when the profile has a pending or reviewed trust record, age, consent and stolen-photo complaints are also copied to the `Доверие` report queue, where only the trust signal is suspended or blocked.
+
 Trust intake is adult-only: a profile must have a stored age of at least 18, and an existing claimant cannot be replaced by another Telegram account. A request records the representation scope and consent version; an active representative row is required before the public catalogue can expose a reviewed relationship.
 
 ## Normal review

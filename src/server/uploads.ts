@@ -16,8 +16,22 @@ export const UPLOAD_DIR =
 // kept here, so cards in the catalog never download the full-size photo.
 const VARIANT_DIR = path.join(UPLOAD_DIR, ".variants");
 
+/**
+ * Originals of photos replaced by their neural-upscaled copy (see
+ * photo-enhance.ts). A dot folder: serveUpload never serves it, so the
+ * original of a closed-catalogue photo can't be opened without a signature.
+ */
+export const ORIGINALS_DIR = path.join(UPLOAD_DIR, ".originals");
+
+/** Where the original of an enhanced "<base>-hd.webp" photo is kept, or null. */
+export function originalOf(name: string): string | null {
+  const base = path.basename(name, path.extname(name));
+  if (!base.endsWith("-hd")) return null;
+  return path.join(ORIGINALS_DIR, base.slice(0, -3));
+}
+
 /** Longest side of a stored photo; larger uploads are scaled down. */
-export const MAX_PHOTO_SIDE = 1600;
+export const MAX_PHOTO_SIDE = 2560;
 
 /** Reject oversized request bodies before passing them to a native decoder. */
 export const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
@@ -85,11 +99,6 @@ function loadSharp(): Promise<Sharp | null> {
  * Normalise a photo for the web: apply EXIF orientation, drop all metadata
  * (camera, GPS), cap the size and encode as WebP. Null when it cannot be decoded.
  */
-export async function optimizePhoto(buffer: Buffer, declaredMime?: string): Promise<Buffer | null> {
-  const result = await optimizePhotoDetailed(buffer, declaredMime);
-  return result.ok ? result.buffer : null;
-}
-
 export async function optimizePhotoDetailed(
   buffer: Buffer,
   declaredMime?: string,
@@ -121,7 +130,8 @@ export async function optimizePhotoDetailed(
     const output = await input
       .rotate()
       .resize(MAX_PHOTO_SIDE, MAX_PHOTO_SIDE, { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 82 })
+      // The stored copy is the source of every resized one: little loss here.
+      .webp({ quality: 90, smartSubsample: true, effort: 5 })
       .toBuffer();
     return output.length <= MAX_PHOTO_BYTES
       ? { ok: true, buffer: output }
@@ -153,6 +163,9 @@ export async function savePhotoDetailed(
     await fs.mkdir(UPLOAD_DIR, { recursive: true });
     const name = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.webp`;
     await fs.writeFile(path.join(UPLOAD_DIR, name), optimized.buffer, { flag: "wx" });
+    // Resized copies right away, in the background: the catalogue never
+    // waits for a resize on a new photo.
+    void warmVariants(name).catch(() => {});
     return { ok: true, name };
   } catch (e) {
     console.error("[uploads] could not persist photo:", e);
@@ -163,8 +176,57 @@ export async function savePhotoDetailed(
 const variantName = (name: string, width: number) =>
   `${path.basename(name, path.extname(name))}.w${width}.webp`;
 
+/** Paths of every resized copy of a stored photo. */
+export function variantFiles(name: string): string[] {
+  return IMAGE_WIDTHS.map((w) => path.join(VARIANT_DIR, variantName(name, w)));
+}
+
+// Guests are looking at photos right now: background work (neural upscaling)
+// waits. On globalThis: the server is built as more than one bundle.
+const activity = globalThis as typeof globalThis & { __photoActivityAt?: number };
+
+/** When a photo was last requested (ms), for background jobs to step aside. */
+export function lastPhotoRequestAt(): number {
+  return activity.__photoActivityAt ?? 0;
+}
+
+// One resize per copy at a time: a gallery asks for several photos at once,
+// and two guests opening a new profile must not both resize the same file.
+const inFlight = new Map<string, Promise<Buffer | null>>();
+
 /** Resized WebP copy of an upload, created once and then read from disk. */
-async function readVariant(name: string, width: number): Promise<Buffer | null> {
+function readVariant(name: string, width: number): Promise<Buffer | null> {
+  const key = variantName(name, width);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const job = makeVariant(name, width).finally(() => inFlight.delete(key));
+  inFlight.set(key, job);
+  return job;
+}
+
+/**
+ * Make every resized copy now, so the first guest to open the photo gets it
+ * from disk instead of waiting for a resize. Best effort.
+ */
+export async function warmVariants(name: string): Promise<void> {
+  if (!safeStoredName(name)) return;
+  for (const w of IMAGE_WIDTHS) await readVariant(name, w);
+}
+
+/** Whether every resized copy of a photo is already on disk. */
+export async function hasAllVariants(name: string): Promise<boolean> {
+  const checks = await Promise.all(
+    variantFiles(name).map((f) =>
+      fs.access(f).then(
+        () => true,
+        () => false,
+      ),
+    ),
+  );
+  return checks.every(Boolean);
+}
+
+async function makeVariant(name: string, width: number): Promise<Buffer | null> {
   const file = path.join(VARIANT_DIR, variantName(name, width));
   try {
     return await fs.readFile(file);
@@ -183,7 +245,7 @@ async function readVariant(name: string, width: number): Promise<Buffer | null> 
     const out = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS })
       .rotate()
       .resize(Math.min(width, MAX_PHOTO_SIDE), undefined, { withoutEnlargement: true })
-      .webp({ quality: 78 })
+      .webp({ quality: 84, smartSubsample: true })
       .toBuffer();
     if (out.length > MAX_PHOTO_BYTES) return null;
     await fs.mkdir(VARIANT_DIR, { recursive: true });
@@ -213,6 +275,8 @@ const UNKNOWN_CACHE = "no-store";
 
 // Short cache so a profile moved into the closed catalogue is locked quickly.
 const privacyCache = new Map<string, { value: boolean; at: number }>();
+/** How old a cached answer may be when the live lookup fails. */
+const STALE_PRIVACY_MS = 10 * 60_000;
 
 /** true/false, or null when the lookup failed. */
 async function privatePhoto(name: string): Promise<boolean | null> {
@@ -231,6 +295,9 @@ async function privatePhoto(name: string): Promise<boolean | null> {
     // Public photos must keep working when the DB blips. File names are random,
     // so an unsigned private photo is still not discoverable.
     console.error("[uploads] privacy lookup failed:", e);
+    // An answer from the last few minutes beats a 503: without it a short DB
+    // blip blanks every photo in the catalogue. Older than that, fail closed.
+    if (hit && Date.now() - hit.at < STALE_PRIVACY_MS) return hit.value;
     return null;
   }
 }
@@ -251,6 +318,7 @@ export async function serveUpload(pathname: string, search = ""): Promise<Respon
     return new Response("Not found", { status: 404 });
   }
   const params = new URLSearchParams(search);
+  activity.__photoActivityAt = Date.now();
   // Closed-catalogue photos need a valid signature (see signedUploadUrl).
   const isPrivate = await privatePhoto(name);
   // If the privacy lookup failed while a DB is configured, fail closed. Serving
@@ -301,7 +369,9 @@ export async function deletePhotoFile(name: string): Promise<void> {
   await Promise.all(
     [
       path.join(UPLOAD_DIR, base),
-      ...IMAGE_WIDTHS.map((w) => path.join(VARIANT_DIR, variantName(base, w))),
+      ...variantFiles(base),
+      // The original an enhanced photo replaced goes too.
+      ...[originalOf(base)].filter((f): f is string => !!f),
     ].map((f) =>
       fs.unlink(f).catch(() => {
         /* already gone */

@@ -25,19 +25,27 @@ import {
   EDITABLE_LOCALES,
   TEXT_SECTIONS,
   contentFromSettings,
-  defaultText,
   isDictKey,
   keysInSection,
   sectionOf,
   textSettingKey,
   type EditableLocale,
 } from "@/lib/site-content";
+import { defaultText } from "@/lib/site-content-defaults";
 import { recordBotError } from "./status";
-import { announceProfile, channelChatId } from "@/server/channel";
+import { permsOf } from "@/server/telegram-auth";
+import { STAFF_PERMS, type StaffPerm } from "@/lib/staff-perms";
+import {
+  announceProfile,
+  channelChatId,
+  retractAnnouncement,
+  retractOrAlert,
+} from "@/server/channel";
 import { isTopNow } from "@/lib/profile-top";
 import { LISTING_PRODUCTS, publishBlocker } from "@/server/listings";
 import { PRODUCT_LABEL } from "@/server/listing-actions";
 import { AVAILABILITY_RU } from "@/lib/profile-format";
+import { LEVELS, perksKey } from "@/lib/loyalty-levels";
 
 // Button-driven admin menu: everything an admin does in the bot (profiles,
 // leads, contacts, status) is reachable by tapping, without typing commands.
@@ -49,6 +57,8 @@ export const MENU_BUTTON = "⚙️ Админ-меню";
 
 export type MenuOptions = {
   isAdmin: (id?: number) => boolean;
+  /** Owners (ADMIN_IDS) see settings, texts and payments; managers do not. */
+  isOwner?: (id?: number) => boolean;
   webAppUrl: string;
   statusText: () => Promise<string>;
 };
@@ -64,6 +74,13 @@ const SETTING_GROUPS = {
     note:
       "Откуда бот принимает пересланные анкеты и куда публикует новые. " +
       "Для публикации добавьте бота администратором информационного канала.",
+  },
+  l: {
+    title: "Привилегии гостей",
+    note:
+      "Что получает гость каждого статуса. Статус растёт с выполненными запросами и " +
+      "рекомендациями друзей (/bonus в боте, страница «Привилегии» на сайте). " +
+      "Пусто — стандартный текст.",
   },
   p: {
     title: "Цены размещения анкет",
@@ -102,6 +119,16 @@ const SETTING_KEYS: Record<string, { label: string; hint: string; group: Setting
     group: "o",
   },
   ...Object.fromEntries(
+    LEVELS.map((l) => [
+      perksKey(l.id),
+      {
+        label: l.name,
+        hint: `привилегии статуса ${l.name} одной-двумя фразами (с ${l.min} выполненных запросов или рекомендаций); «-» — стандартный текст`,
+        group: "l" as const,
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
     LISTING_PRODUCTS.map((p) => [
       `listing_price_${p.id}`,
       {
@@ -119,7 +146,12 @@ type Pending = {
   label: string;
   back: { kind: "settings"; group: SettingGroup } | { kind: "text"; key: DictKey };
   promptId?: number;
+  /** When the prompt was shown: an abandoned prompt must not swallow later text. */
+  at?: number;
 };
+
+/** A prompt left unanswered this long no longer captures the admin's text. */
+export const PROMPT_TTL_MS = 15 * 60 * 1000;
 
 /** Admin id → value they are about to type. */
 const awaiting = new Map<number, Pending>();
@@ -135,7 +167,11 @@ const back = (to = "m:home", label = "« Меню") => new InlineKeyboard().text
 
 type Screen = { text: string; kb: InlineKeyboard };
 
-async function homeScreen(opts: MenuOptions): Promise<Screen> {
+async function homeScreen(
+  opts: MenuOptions,
+  owner = true,
+  perms: readonly StaffPerm[] = STAFF_PERMS,
+): Promise<Screen> {
   const lines = ["<b>Админ-меню</b>"];
   let profilesLabel = "📋 Анкеты";
   let leadsLabel = "📩 Заявки";
@@ -156,11 +192,23 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
   }
   lines.push("", "Чтобы добавить анкету, просто перешлите сюда пост из канала.");
 
-  const kb = new InlineKeyboard()
-    .text(profilesLabel, "m:pl:0")
-    .text(leadsLabel, "m:ll")
-    .row()
-    .text("☎️ Контакты", "m:st:c")
+  if (!owner) {
+    // A manager sees only what the owner gave them.
+    const can = (p: StaffPerm) => perms.includes(p);
+    const kb = new InlineKeyboard();
+    if (can("profiles")) kb.text(profilesLabel, "m:pl:0");
+    if (can("leads")) kb.text(leadsLabel, "m:ll");
+    kb.row();
+    if (can("texts")) kb.text("📝 Тексты сайта", "m:tx");
+    if (can("settings")) kb.text("☎️ Контакты", "m:st:c");
+    kb.row().text("📊 Состояние бота", "m:status");
+    if (can("profiles")) kb.text("❓ Как добавить анкету", "m:howto");
+    if (can("placement")) kb.row().text("💫 Размещение анкет", "ls:menu");
+    if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
+    return { text: lines.join("\n"), kb };
+  }
+  const kb = new InlineKeyboard().text(profilesLabel, "m:pl:0").text(leadsLabel, "m:ll").row();
+  kb.text("☎️ Контакты", "m:st:c")
     .text("🏷 Бренд", "m:st:b")
     .row()
     .text("📝 Тексты сайта", "m:tx")
@@ -171,8 +219,13 @@ async function homeScreen(opts: MenuOptions): Promise<Screen> {
     .row()
     .text("🔒 Закрытый каталог: оплаты", "club:stats")
     .row()
+    .text("🎖 Привилегии гостей", "m:st:l")
+    .row()
     .text("💫 Размещение анкет", "ls:menu")
-    .text("💲 Цены размещения", "m:st:p");
+    .text("💲 Цены размещения", "m:st:p")
+    .row()
+    .text("👥 Менеджеры", "sf:list")
+    .text("💾 Резервная копия", "bk:now");
   if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
   return { text: lines.join("\n"), kb };
 }
@@ -248,9 +301,14 @@ async function profileScreen(id: string, opts: MenuOptions): Promise<Screen> {
   kb.row();
   if (visible && !p.private && !p.channel_message_id)
     kb.text("📣 Опубликовать в канале", `m:pa:${id}`).row();
-  kb.text("✏️ Изменить текст", `m:pe:${id}`).text("🗑 Удалить", `m:pd:${id}`).row();
-  if (opts.webAppUrl)
-    kb.webApp("🔗 Открыть в приложении", `${opts.webAppUrl}/profiles/${id}`).row();
+  kb.text("✏️ Редактировать анкету", `m:pe:${id}`).text("🗑 Удалить", `m:pd:${id}`).row();
+  if (opts.webAppUrl) {
+    kb.webApp(
+      "✏️ Изменить в приложении",
+      `${opts.webAppUrl}/admin?tab=profiles&profile=${encodeURIComponent(id)}`,
+    ).row();
+    kb.webApp("👁 Открыть анкету", `${opts.webAppUrl}/profiles/${id}`).row();
+  }
   kb.text("« К списку", "m:pl:0");
   return { text, kb };
 }
@@ -329,7 +387,10 @@ async function leadScreen(id: string): Promise<Screen> {
   if (!l) return { text: "Заявка не найдена (удалена?).", kb: back("m:ll", "« К заявкам") };
   const kb = new InlineKeyboard();
   if (l.status === "new") kb.text("🟡 В работу", `m:ls:in_progress:${id}`);
-  if (l.status !== "closed") kb.text("✅ Закрыть", `m:ls:closed:${id}`);
+  if (l.status !== "closed")
+    kb.row()
+      .text("✅ Состоялась", `m:ls:closed:${id}`)
+      .text("✖ Не договорились", `m:ls:lost:${id}`);
   else kb.text("↩︎ Вернуть в новые", `m:ls:new:${id}`);
   if (l.tg_username) kb.row().url("✉️ Написать в Telegram", `https://t.me/${l.tg_username}`);
   kb.row().text("« К заявкам", "m:ll");
@@ -345,7 +406,8 @@ async function settingsScreen(group: SettingGroup): Promise<Screen> {
   const keys = Object.keys(SETTING_KEYS).filter((k) => SETTING_KEYS[k].group === group);
   keys.forEach((k, i) => {
     const v = s[k]?.trim();
-    lines.push(`${SETTING_KEYS[k].label}: ${v ? `<b>${esc(v)}</b>` : "—"}`);
+    // Shortened: long perks texts must not push the screen past 4096 characters.
+    lines.push(`${SETTING_KEYS[k].label}: ${v ? `<b>${esc(short(v, 400))}</b>` : "—"}`);
     kb.text(`✏️ ${SETTING_KEYS[k].label}`, `m:se:${k}`);
     if (i % 2 === 1) kb.row();
   });
@@ -451,6 +513,7 @@ async function prompt(ctx: Context, p: Omit<Pending, "promptId"> & { text: strin
     label: p.label,
     back: p.back,
     promptId: msg.message_id,
+    at: Date.now(),
   });
 }
 
@@ -482,8 +545,25 @@ async function show(ctx: Context, screen: Screen, edit: boolean): Promise<void> 
   }
 }
 
+// Deleting profiles is the owner's; everything else needs the matching
+// permission (owners hold them all).
+const OWNER_ACTIONS = /^(pd|pdy)(:|$)/;
+const ACTION_PERMS: [RegExp, StaffPerm][] = [
+  [/^(st|se)(:|$)/, "settings"],
+  [/^(tx|ts|tk|te|tr)(:|$)/, "texts"],
+  [/^(pl|p[vfcstae]?)(:|$)/, "profiles"],
+  [/^(ll|lla|l|ls)(:|$)/, "leads"],
+];
+
+const isOwnerView = (opts: MenuOptions, ctx: Context) =>
+  opts.isOwner ? opts.isOwner(ctx.from?.id) : true;
+
+/** Permissions behind the menu: all of them unless this is a manager. */
+const menuPerms = (opts: MenuOptions, ctx: Context): readonly StaffPerm[] =>
+  isOwnerView(opts, ctx) ? STAFF_PERMS : permsOf(ctx.from?.id);
+
 export async function sendAdminMenu(ctx: Context, opts: MenuOptions): Promise<void> {
-  await show(ctx, await homeScreen(opts), false);
+  await show(ctx, await homeScreen(opts, isOwnerView(opts, ctx), menuPerms(opts, ctx)), false);
 }
 
 // ---------- wiring ----------
@@ -516,6 +596,12 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     const pending = awaiting.get(from);
     if (!pending || ctx.message.forward_origin) return next();
     awaiting.delete(from);
+    if (Date.now() - (pending.at ?? 0) > PROMPT_TTL_MS) {
+      // Abandoned long ago: this text is not the value (it may be a profile post).
+      if (pending.promptId)
+        await ctx.api.deleteMessage(ctx.chat.id, pending.promptId).catch(() => {});
+      return next();
+    }
     const raw = ctx.message.text.trim();
     const value = raw === "-" || raw === "—" ? "" : raw;
     try {
@@ -529,7 +615,9 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     if (pending.promptId)
       await ctx.api.deleteMessage(ctx.chat.id, pending.promptId).catch(() => {});
     await ctx.reply(
-      value ? `✅ ${pending.label}: ${esc(value)}` : `✅ ${pending.label}: вернул исходное`,
+      value
+        ? `✅ ${pending.label}: ${esc(short(value, 1000))}`
+        : `✅ ${pending.label}: вернул исходное`,
       { parse_mode: "HTML" },
     );
     const screen =
@@ -545,11 +633,27 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
       return;
     }
     const action = (ctx.match as RegExpMatchArray)[1];
+    if (OWNER_ACTIONS.test(action) && !isOwnerView(opts, ctx)) {
+      await ctx.answerCallbackQuery({ text: "Это может только владелец.", show_alert: true });
+      return;
+    }
+    const need = ACTION_PERMS.find(([re]) => re.test(action))?.[1];
+    if (need && !menuPerms(opts, ctx).includes(need)) {
+      await ctx.answerCallbackQuery({
+        text: "Владелец не выдал вам права на этот раздел.",
+        show_alert: true,
+      });
+      return;
+    }
     let m: RegExpMatchArray | null;
     try {
       if (action === "home") {
         await ctx.answerCallbackQuery();
-        return show(ctx, await homeScreen(opts), true);
+        return show(
+          ctx,
+          await homeScreen(opts, isOwnerView(opts, ctx), menuPerms(opts, ctx)),
+          true,
+        );
       }
       if ((m = action.match(/^pl:(\d+)$/))) {
         await ctx.answerCallbackQuery();
@@ -575,10 +679,14 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
           await updateProfile(p.id, { private: !p.private });
           // Back in the open catalogue: announce it like a new publication.
           if (p.private && p.status === "published") void announceProfile(p.id);
+          // Into the closed catalogue: its post must leave the public channel.
+          const retracted = p.private || (await retractAnnouncement(p.id));
           await ctx.answerCallbackQuery({
             text: p.private
               ? "🔓 Анкета снова в открытом каталоге"
-              : "🔒 Анкета в закрытом каталоге: видна только после оплаты доступа",
+              : "🔒 Анкета в закрытом каталоге: видна только после оплаты доступа" +
+                (retracted ? "" : ". ⚠️ Пост в канале удалить не удалось — удалите его вручную."),
+            show_alert: !retracted,
           });
         } else {
           await updateProfile(p.id, { featured: !p.featured });
@@ -652,8 +760,14 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
       }
       if ((m = action.match(new RegExp(`^pdy:(${UUID})$`)))) {
         if (!dbAvailable()) return ctx.answerCallbackQuery({ text: NO_DB, show_alert: true });
+        const retracted = await retractOrAlert(m[1], "deleted");
         await deletePhotoFiles(await deleteProfile(m[1]));
-        await ctx.answerCallbackQuery({ text: "🗑 Удалено" });
+        await ctx.answerCallbackQuery({
+          text: retracted
+            ? "🗑 Удалено"
+            : "🗑 Удалено. ⚠️ Пост в канале удалить не удалось — удалите его вручную (ссылка в сообщении).",
+          show_alert: !retracted,
+        });
         return show(ctx, await profileListScreen(0), true);
       }
       if (action === "ll" || action === "lla") {
@@ -664,17 +778,18 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         await ctx.answerCallbackQuery();
         return show(ctx, await leadScreen(m[1]), true);
       }
-      if ((m = action.match(new RegExp(`^ls:(new|in_progress|closed):(${UUID})$`)))) {
+      if ((m = action.match(new RegExp(`^ls:(new|in_progress|closed|lost):(${UUID})$`)))) {
         if (!dbAvailable()) return ctx.answerCallbackQuery({ text: NO_DB, show_alert: true });
         await changeLeadStatus(
           m[2],
-          m[1] as LeadStatus,
+          (m[1] === "lost" ? "closed" : m[1]) as LeadStatus,
           ctx.from?.username ? `@${ctx.from.username}` : ctx.from?.first_name,
+          m[1] === "lost" ? "lost" : "done",
         );
         await ctx.answerCallbackQuery({ text: `Статус: ${LEAD_STATUS_LABEL[m[1]]}` });
         return show(ctx, await leadScreen(m[2]), true);
       }
-      if ((m = action.match(/^st(?::([cbop]))?$/))) {
+      if ((m = action.match(/^st(?::([cbolp]))?$/))) {
         await ctx.answerCallbackQuery();
         return show(ctx, await settingsScreen((m[1] as SettingGroup) ?? "c"), true);
       }

@@ -1,12 +1,13 @@
 import crypto from "node:crypto";
 import postgres from "postgres";
 import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/profile-locations";
+import type { Availability } from "@/lib/cities";
 
 // Postgres data layer (Railway Postgres). Lazy singleton connection.
 // When DATABASE_URL is unset (e.g. local dev without a DB) the app falls back
 // to placeholder profiles — see src/lib/profiles.data.ts consumers.
 
-export type Availability = "available" | "limited" | "unavailable";
+export type { Availability } from "@/lib/cities";
 export type ProfileStatus = "draft" | "published";
 
 export type DBProfile = {
@@ -19,6 +20,14 @@ export type DBProfile = {
   short_intro: string;
   bio: string;
   height_cm: number | null;
+  weight_kg: number | null;
+  bust: string;
+  measurements: string;
+  details: Array<{ label: string; value: string }>;
+  /** Agency price guide for the companion's time ("from …"); null = on request. */
+  price_from?: number | null;
+  price_currency?: string | null;
+  price_unit?: string | null;
   availability: Availability;
   travel_available: boolean;
   featured: boolean;
@@ -77,8 +86,13 @@ export type DBLead = {
   tg_user_id: number | null;
   tg_username: string | null;
   status: LeadStatus;
+  /** How a closed request ended: "done" (or null, older rows) or "lost". */
+  outcome?: LeadOutcome | null;
   created_at: string;
 };
+
+/** A closed request either took place or fell through ("не договорились"). */
+export type LeadOutcome = "done" | "lost";
 
 const DATABASE_URL = process.env.DATABASE_URL;
 
@@ -94,17 +108,55 @@ export function dbAvailable(): boolean {
   return !!DATABASE_URL;
 }
 
+/** Lightweight readiness probe. Error details stay in server logs, never in the response. */
+export async function probeDatabase(
+  timeoutMs = 2_000,
+): Promise<{ ok: boolean; latencyMs: number }> {
+  const started = Date.now();
+  if (!DATABASE_URL) return { ok: false, latencyMs: 0 };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      sql()`SELECT 1`,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("database readiness timeout")), timeoutMs);
+      }),
+    ]);
+    return { ok: true, latencyMs: Date.now() - started };
+  } catch (error) {
+    console.error(
+      "[readyz] database probe failed:",
+      error instanceof Error ? error.message : error,
+    );
+    return { ok: false, latencyMs: Date.now() - started };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function sql() {
   if (!DATABASE_URL) throw new Error("DATABASE_URL is not set");
   if (!pool.__velvetHouseSql) {
     pool.__velvetHouseSql = postgres(DATABASE_URL, {
       max: 5,
       idle_timeout: 20,
+      // With only 5 connections, one query stuck on a lock or a Postgres
+      // restart would leave every page and request spinning. Fail fast
+      // instead, so callers fall back and the next request gets a connection.
+      connect_timeout: 10,
+      connection: { statement_timeout: 30_000 },
       // Railway internal Postgres requires no SSL; external needs it. Auto: on
       // when the host looks external.
       ssl: /proxy\.rlwy\.net|\.railway\.app|sslmode=require/.test(DATABASE_URL)
         ? "require"
         : undefined,
+      // Every boot re-runs the idempotent DDL, and each `IF NOT EXISTS` that
+      // finds its table/column/index makes Postgres send a NOTICE ("… already
+      // exists, skipping"); the driver prints each one as a multi-line object,
+      // burying real boot errors under hundreds of log lines. Keep others.
+      onnotice: (n) => {
+        if (!/skipping$/.test(String(n.message ?? ""))) console.log("[db] notice:", n.message);
+      },
     });
   }
   return pool.__velvetHouseSql;
@@ -190,6 +242,14 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_payload JSONB`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_received_at TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS import_idempotency_key TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS weight_kg INT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS bust TEXT NOT NULL DEFAULT ''`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS measurements TEXT NOT NULL DEFAULT ''`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '[]'::jsonb`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_from INT`;
+      await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS outcome TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_currency TEXT`;
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_unit TEXT`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_fingerprint ON profiles(canonical_fingerprint)`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_import_key ON profiles(import_idempotency_key)`;
       await s`
@@ -337,6 +397,13 @@ export type NewProfile = {
   short_intro: string;
   bio: string;
   height_cm: number | null;
+  weight_kg?: number | null;
+  bust?: string;
+  measurements?: string;
+  details?: Array<{ label: string; value: string }>;
+  price_from?: number | null;
+  price_currency?: string | null;
+  price_unit?: string | null;
   availability: Availability;
   travel_available: boolean;
   featured: boolean;
@@ -500,6 +567,10 @@ export async function insertProfileResult(p: NewProfile): Promise<InsertProfileR
         short_intro: p.short_intro,
         bio: p.bio,
         height_cm: p.height_cm,
+        weight_kg: p.weight_kg ?? null,
+        bust: p.bust ?? "",
+        measurements: p.measurements ?? "",
+        details: JSON.stringify(p.details ?? []),
         availability: p.availability,
         travel_available: p.travel_available,
         featured: p.featured,
@@ -549,6 +620,13 @@ const EDITABLE = [
   "short_intro",
   "bio",
   "height_cm",
+  "weight_kg",
+  "bust",
+  "measurements",
+  "details",
+  "price_from",
+  "price_currency",
+  "price_unit",
   "availability",
   "travel_available",
   "featured",
@@ -573,6 +651,7 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
   await ensureSchema();
   const locations = patch.locations;
   const profilePatch = { ...patch } as Record<string, unknown>;
+  if (patch.details) profilePatch.details = JSON.stringify(patch.details);
   delete profilePatch.locations;
   delete profilePatch.provenance;
   delete profilePatch.idempotencyKey;
@@ -620,7 +699,7 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
     await s`
       UPDATE profiles
       SET source_kind = ${source?.kind ?? null},
-          source_payload = ${source ? JSON.stringify(source) : null},
+          source_payload = ${source ? s.json(source as never) : null},
           source_received_at = ${source?.receivedAt ?? null},
           import_idempotency_key = COALESCE(${idempotencyKey}, import_idempotency_key),
           updated_at = now()
@@ -678,8 +757,8 @@ export async function setProfileTop(id: string, days: number): Promise<void> {
   }
 }
 
-/** Remember the channel post announcing a profile, so it is never posted twice. */
-export async function setChannelMessage(id: string, messageId: number): Promise<void> {
+/** Remember the channel post announcing a profile (never posted twice); null forgets it. */
+export async function setChannelMessage(id: string, messageId: number | null): Promise<void> {
   const s = sql();
   await ensureSchema();
   await s`UPDATE profiles SET channel_message_id = ${messageId} WHERE id = ${id}`;
@@ -940,10 +1019,15 @@ export async function listLeads(limit = 200): Promise<DBLead[]> {
   return await s<DBLead[]>`SELECT * FROM leads ORDER BY created_at DESC LIMIT ${limit}`;
 }
 
-export async function updateLeadStatus(id: string, status: LeadStatus): Promise<void> {
+export async function updateLeadStatus(
+  id: string,
+  status: LeadStatus,
+  outcome: LeadOutcome = "done",
+): Promise<void> {
   const s = sql();
   await ensureSchema();
-  await s`UPDATE leads SET status = ${status} WHERE id = ${id}`;
+  const o = status === "closed" ? outcome : null;
+  await s`UPDATE leads SET status = ${status}, outcome = ${o} WHERE id = ${id}`;
 }
 
 export async function getLeadById(id: string): Promise<DBLead | null> {

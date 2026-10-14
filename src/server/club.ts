@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { Api } from "grammy";
 import type { TransactionSql } from "postgres";
 import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
+import { escapeHtml } from "./html";
 import { CITIES, getCity } from "@/lib/cities";
 import {
   MANUAL_PAYMENT_METHODS,
@@ -60,7 +61,6 @@ export {
   MANUAL_METHOD_LABEL,
   type ManualPaymentMethod,
 } from "@/lib/payment-methods";
-
 export function isCryptoMethod(method: ManualPaymentMethod): boolean {
   return method !== "rub";
 }
@@ -106,7 +106,16 @@ function usdNumber(raw: string | undefined): number | null {
   return Number.isFinite(n) && n > 0 && n < 10_000_000 ? n : null;
 }
 
-function fmtUsd(n: number): string {
+/** The dollar price of a plan from admin settings; null when it is not set. */
+export function usdPrice(
+  plan: ClubPlan,
+  scope: AccessScope,
+  settings: Record<string, string> = {},
+): number | null {
+  return usdNumber(settings[manualPriceKey("usd", plan, scope)]);
+}
+
+export function fmtUsd(n: number): string {
   return Number.isInteger(n) ? n.toLocaleString("en-US") : n.toFixed(2);
 }
 
@@ -180,7 +189,7 @@ const priceKey = (plan: ClubPlan, scope: AccessScope) =>
   scope === ALL_CITIES ? `club_price_${plan.id}` : `club_price_city_${plan.id}`;
 
 export const CLUB_DESCRIPTION =
-  "Доступ к закрытому каталогу Trump Curves: ТОП-модели, медийные личности и блогеры, " +
+  "Доступ к закрытому каталогу TRUMP CURVES: ТОП-модели, медийные личности и блогеры, " +
   "которых нет в открытом каталоге. Оплачивается только просмотр анкет, не встречи " +
   "и не услуги моделей. 18+.";
 
@@ -358,9 +367,30 @@ export function ensureClubSchema(): Promise<void> {
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_file_id TEXT`;
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_kind TEXT`;
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_at TIMESTAMPTZ`;
+      // The same file or transaction across orders (Telegram's file_unique_id, or tx:<hash>).
+      await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_unique TEXT`;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_manual_orders_receipt ON club_manual_orders(receipt_unique)`;
+      // A guest opened a Stars invoice; used to follow up once when it went unpaid.
+      await s`
+        CREATE TABLE IF NOT EXISTS club_checkout_intents (
+          id BIGSERIAL PRIMARY KEY,
+          tg_user_id BIGINT NOT NULL,
+          plan TEXT NOT NULL,
+          scope TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          nudged_at TIMESTAMPTZ
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_checkout_intents_user ON club_checkout_intents(tg_user_id, created_at DESC)`;
+      // One reminder to a guest who asked for details but sent no receipt.
+      await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_before_expires_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_after_expires_at TIMESTAMPTZ`;
+      // "stars" (Telegram) or "nowpayments" (crypto, confirmed by the provider).
+      await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'stars'`;
+      // What was paid outside Stars, e.g. "120 $ · USDTTRC20".
+      await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS amount TEXT`;
       await s`CREATE INDEX IF NOT EXISTS idx_club_payments_user ON club_payments(tg_user_id)`;
       // 0 = nothing sent, 1 = "ends soon" sent, 2 = "ended" sent. Reset on extension.
       await s`ALTER TABLE club_access ADD COLUMN IF NOT EXISTS reminder_stage INT NOT NULL DEFAULT 0`;
@@ -592,20 +622,145 @@ export async function pendingOrderFor(userId: number): Promise<ClubManualOrder |
   return row ? mapManualOrder(row) : null;
 }
 
+/** Remember that a guest opened a Stars invoice (best effort). */
+export async function noteCheckout(
+  userId: number,
+  plan: ClubPlan,
+  scope: AccessScope,
+): Promise<void> {
+  if (!dbAvailable()) return;
+  try {
+    await ensureClubSchema();
+    await sql()`
+      INSERT INTO club_checkout_intents (tg_user_id, plan, scope)
+      VALUES (${userId}, ${plan.id}, ${scope})`;
+  } catch (e) {
+    console.warn("[club] checkout intent not saved:", (e as Error).message);
+  }
+}
+
+export type AbandonedCheckout = { userId: number; plan: ClubPlan; scope: AccessScope };
+
+/**
+ * Guests who opened an invoice over an hour ago (but within two days) and paid
+ * nothing since: each returned once, at most once a week per guest. Anyone who
+ * has since paid, got access or placed a manual order is left alone.
+ */
+export async function takeAbandonedCheckouts(limit = 50): Promise<AbandonedCheckout[]> {
+  await ensureClubSchema();
+  const rows = await sql()<{ tg_user_id: string; plan: string; scope: string }[]>`
+    WITH latest AS (
+      SELECT DISTINCT ON (tg_user_id) id, tg_user_id, plan, scope, created_at
+      FROM club_checkout_intents
+      WHERE created_at < now() - interval '1 hour' AND created_at > now() - interval '2 days'
+      ORDER BY tg_user_id, created_at DESC
+    ), due AS (
+      SELECT l.* FROM latest l
+      WHERE NOT EXISTS (
+          SELECT 1 FROM club_checkout_intents n
+          WHERE n.tg_user_id = l.tg_user_id AND n.nudged_at > now() - interval '7 days')
+        AND NOT EXISTS (
+          SELECT 1 FROM club_payments p
+          WHERE p.tg_user_id = l.tg_user_id AND p.created_at > l.created_at - interval '1 hour')
+        AND NOT EXISTS (
+          SELECT 1 FROM club_access a
+          WHERE a.tg_user_id = l.tg_user_id AND a.updated_at > l.created_at - interval '1 hour')
+        AND NOT EXISTS (
+          SELECT 1 FROM club_manual_orders m
+          WHERE m.tg_user_id = l.tg_user_id AND m.created_at > l.created_at - interval '1 hour')
+      ORDER BY l.created_at LIMIT ${limit}
+    )
+    UPDATE club_checkout_intents c SET nudged_at = now()
+    FROM due WHERE c.id = due.id
+    RETURNING c.tg_user_id, c.plan, c.scope`;
+  return rows.flatMap((r) => {
+    const plan = getPlan(r.plan);
+    return plan && isValidScope(r.scope)
+      ? [{ userId: Number(r.tg_user_id), plan, scope: r.scope }]
+      : [];
+  });
+}
+
+/** Hours after which an unpaid order with no receipt gets its one reminder. */
+export const UNPAID_NUDGE_HOURS = 2;
+
+/**
+ * Pending orders with no receipt, older than UNPAID_NUDGE_HOURS and still
+ * valid, each returned once (marked as reminded in the same statement). An
+ * order whose scope the guest has since paid for another way is skipped.
+ */
+export async function takeUnpaidOrders(limit = 50): Promise<ClubManualOrder[]> {
+  await ensureClubSchema();
+  const rows = await sql()<(ManualOrderRow & { paid_otherwise: boolean })[]>`
+    UPDATE club_manual_orders o SET nudged_at = now()
+    WHERE o.id IN (
+      SELECT id FROM club_manual_orders
+      WHERE status = 'pending' AND receipt_at IS NULL AND nudged_at IS NULL
+        AND created_at < now() - make_interval(hours => ${UNPAID_NUDGE_HOURS})
+        AND expires_at > now() + interval '1 hour'
+      ORDER BY created_at LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED)
+    RETURNING o.id, o.tg_user_id, o.tg_username, o.plan, o.scope, o.method, o.amount,
+      o.details, o.status, o.created_at, o.expires_at,
+      EXISTS (
+        SELECT 1 FROM club_access a
+        WHERE a.tg_user_id = o.tg_user_id AND a.scope IN (o.scope, 'all')
+          AND a.expires_at > now() AND a.updated_at > o.created_at
+      ) AS paid_otherwise`;
+  return rows
+    .filter((r) => !r.paid_otherwise)
+    .map((r) => mapManualOrder(r))
+    .filter((o): o is ClubManualOrder => !!o);
+}
+
 /** Keep the latest receipt on the order; returns false when it is no longer pending. */
 export async function attachReceipt(
   orderId: string,
   fileId: string,
   kind: string,
+  unique: string | null = null,
 ): Promise<boolean> {
   await ensureClubSchema();
   const rows = await sql()`
     UPDATE club_manual_orders
     SET receipt_file_id = ${fileId}, receipt_kind = ${kind}, receipt_at = now(),
+        receipt_unique = ${unique},
         expires_at = GREATEST(expires_at, now() + interval '24 hours'), updated_at = now()
     WHERE id = ${orderId} AND status = 'pending'
     RETURNING id`;
   return rows.length > 0;
+}
+
+export type ReceiptReuse = { orderId: string; userId: number; status: ManualOrderStatus };
+
+/**
+ * Other orders that carry the very same receipt file or transaction hash. A
+ * screenshot of one real transfer forwarded by a friend, or one hash sent
+ * from two accounts, would otherwise open access twice for one payment.
+ */
+export async function findReceiptReuse(orderId: string, unique: string): Promise<ReceiptReuse[]> {
+  await ensureClubSchema();
+  const rows = await sql()<{ id: string; tg_user_id: string; status: ManualOrderStatus }[]>`
+    SELECT id, tg_user_id, status FROM club_manual_orders
+    WHERE receipt_unique = ${unique} AND id <> ${orderId}
+    ORDER BY (status = 'paid') DESC, created_at DESC
+    LIMIT 3`;
+  return rows.map((r) => ({ orderId: r.id, userId: Number(r.tg_user_id), status: r.status }));
+}
+
+/** Manager-facing warning for a reused receipt, or null when it is new. */
+export function receiptReuseWarning(reuse: ReceiptReuse[], kind: "tx" | "file"): string | null {
+  if (!reuse.length) return null;
+  const what = kind === "tx" ? "Этот хеш транзакции" : "Эта же квитанция (тот же файл)";
+  const list = reuse
+    .map(
+      (r) =>
+        `${orderCode(r.orderId)} от ${r.userId} (${
+          r.status === "paid" ? "уже подтверждён" : r.status === "pending" ? "ждёт" : "закрыт"
+        })`,
+    )
+    .join(", ");
+  return `⚠️ ${what} уже приходил(а) к другому заказу: ${list}. Одна оплата не открывает доступ дважды: сверьте поступление по сумме и времени.`;
 }
 
 /** Short code for the transfer comment, e.g. RP-3F9A1C. */
@@ -613,27 +768,121 @@ export function orderCode(orderId: string): string {
   return "RP-" + orderId.replace(/-/g, "").slice(0, 6).toUpperCase();
 }
 
-/** What the guest is sent after an order is created: amount, details, code, receipt hint. */
-export function manualOrderClientText(order: ClubManualOrder, esc: (s: string) => string): string {
+/** A pending order of this guest by id (from the app's "send the receipt" link). */
+export async function getGuestManualOrder(
+  orderId: string,
+  userId: number,
+): Promise<ClubManualOrder | null> {
+  await ensureClubSchema();
+  const [row] = await sql()<ManualOrderRow[]>`
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status, created_at, expires_at
+    FROM club_manual_orders
+    WHERE id = ${orderId} AND tg_user_id = ${userId}
+    LIMIT 1`;
+  return row ? mapManualOrder(row) : null;
+}
+
+type OrderLocale = "ru" | "en" | "ar";
+
+const ORDER_TEXT = {
+  ru: {
+    title: "💳 Оплата доступа в закрытый каталог",
+    access: "Доступ",
+    method: "Способ",
+    amount: "Сумма",
+    order: "Заявка",
+    bank: "Реквизиты",
+    wallet: "Адрес кошелька",
+    rubCode: (c: string) => `В комментарии к переводу укажите код <code>${c}</code>.`,
+    cryptoCode: (c: string) =>
+      `Код заявки: <code>${c}</code>. Переводите точную сумму в указанной сети.`,
+    rubProof: "После оплаты пришлите сюда <b>фото или PDF квитанции</b> одним сообщением. ",
+    cryptoProof: "После оплаты пришлите сюда <b>хеш транзакции</b> или скриншот перевода. ",
+    check: "Менеджер проверит поступление и откроет доступ.",
+    note: "Оплата открывает только просмотр анкет закрытого каталога (18+), не встречи и не услуги.",
+    all: "все города",
+    plans: { month: "30 дней", year: "12 месяцев" },
+    rub: "Рубли",
+    crypto: "Криптовалюта",
+  },
+  en: {
+    title: "💳 Payment for the private catalogue",
+    access: "Access",
+    method: "Method",
+    amount: "Amount",
+    order: "Order",
+    bank: "Payment details",
+    wallet: "Wallet address",
+    rubCode: (c: string) => `Put the code <code>${c}</code> in the transfer comment.`,
+    cryptoCode: (c: string) =>
+      `Order code: <code>${c}</code>. Send the exact amount on the network shown.`,
+    rubProof: "After paying, send a <b>photo or PDF of the receipt</b> here in one message. ",
+    cryptoProof:
+      "After paying, send the <b>transaction hash</b> or a screenshot of the transfer here. ",
+    check: "A manager will check the payment and open access.",
+    note: "Payment opens viewing of private catalogue profiles only (18+), not meetings or services.",
+    all: "all cities",
+    plans: { month: "30 days", year: "12 months" },
+    rub: "Roubles",
+    crypto: "Cryptocurrency",
+  },
+  ar: {
+    title: "💳 الدفع مقابل الوصول إلى الكتالوج الخاص",
+    access: "الوصول",
+    method: "طريقة الدفع",
+    amount: "المبلغ",
+    order: "الطلب",
+    bank: "بيانات التحويل",
+    wallet: "عنوان المحفظة",
+    rubCode: (c: string) => `اكتب الرمز <code>${c}</code> في تعليق التحويل.`,
+    cryptoCode: (c: string) =>
+      `رمز الطلب: <code>${c}</code>. حوّل المبلغ بالضبط على الشبكة المحددة.`,
+    rubProof: "بعد الدفع أرسل هنا <b>صورة أو ملف PDF للإيصال</b> في رسالة واحدة. ",
+    cryptoProof: "بعد الدفع أرسل هنا <b>رمز المعاملة (hash)</b> أو لقطة شاشة للتحويل. ",
+    check: "سيتحقق المدير من وصول الدفعة ويفتح الوصول.",
+    note: "الدفع يفتح مشاهدة ملفات الكتالوج الخاص فقط (18+)، وليس لقاءات أو خدمات.",
+    all: "جميع المدن",
+    plans: { month: "30 يومًا", year: "12 شهرًا" },
+    rub: "روبل",
+    crypto: "عملة مشفرة",
+  },
+} as const;
+
+/**
+ * What the guest is sent for an order: access, amount, payment details, code
+ * and receipt hint. The guest is the payer, so the details are shown in full,
+ * exactly as the app shows them.
+ */
+export function manualOrderClientText(
+  order: ClubManualOrder,
+  esc: (s: string) => string,
+  locale: OrderLocale = "ru",
+): string {
+  const t = ORDER_TEXT[locale] ?? ORDER_TEXT.ru;
+  const scope =
+    order.scope === ALL_CITIES ? t.all : (getCity(order.scope)?.[locale] ?? order.scope);
+  const method =
+    order.method === "rub"
+      ? t.rub
+      : order.method === "crypto"
+        ? t.crypto
+        : MANUAL_METHOD_LABEL[order.method];
+  const code = orderCode(order.id);
   return [
-    "<b>💳 Оплата доступа в закрытый каталог</b>",
+    `<b>${t.title}</b>`,
     "",
-    `Доступ: <b>${esc(scopeLabel(order.scope))} · ${esc(order.plan.label)}</b>`,
-    `Способ: <b>${esc(MANUAL_METHOD_LABEL[order.method])}</b>`,
-    `Сумма: <b>${esc(order.amount)}</b>`,
+    `${t.access}: <b>${esc(scope)} · ${esc(t.plans[order.plan.id] ?? order.plan.label)}</b>`,
+    `${t.method}: <b>${esc(method)}</b>`,
+    `${t.amount}: <b>${esc(order.amount)}</b>`,
+    `${t.order}: <code>${esc(order.id)}</code>`,
     "",
-    `<b>${order.method === "rub" ? "Реквизиты" : "Адрес кошелька"}</b>`,
+    `<b>${order.method === "rub" ? t.bank : t.wallet}</b>`,
     esc(order.details),
     "",
-    order.method === "rub"
-      ? `В комментарии к переводу укажите код <code>${orderCode(order.id)}</code>.`
-      : `Код заявки: <code>${orderCode(order.id)}</code>. Переводите точную сумму в указанной сети.`,
-    (order.method === "rub"
-      ? "После оплаты пришлите сюда <b>фото или PDF квитанции</b> одним сообщением. "
-      : "После оплаты пришлите сюда <b>хеш транзакции</b> или скриншот перевода. ") +
-      "Менеджер проверит поступление и откроет доступ.",
+    order.method === "rub" ? t.rubCode(code) : t.cryptoCode(code),
+    (order.method === "rub" ? t.rubProof : t.cryptoProof) + t.check,
     "",
-    "Оплата открывает только просмотр анкет закрытого каталога (18+), не встречи и не услуги.",
+    t.note,
   ].join("\n");
 }
 
@@ -670,7 +919,7 @@ async function lockScope(tx: TransactionSql, userId: number, scope: AccessScope)
   await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`club:${userId}:${scope}`}, 0))`;
 }
 
-async function extendAccess(
+export async function extendAccess(
   tx: TransactionSql,
   userId: number,
   scope: AccessScope,
@@ -705,7 +954,7 @@ export function actorLabel(a: Actor): string {
   return a.username ? `@${a.username}` : a.first_name || String(a.id ?? "админ");
 }
 
-async function logAccess(
+export async function logAccess(
   tx: TransactionSql,
   e: {
     userId: number;
@@ -819,6 +1068,8 @@ export async function recordPayment(p: {
   scope: AccessScope;
   stars: number;
   chargeId: string;
+  provider?: "stars" | "nowpayments";
+  amount?: string | null;
 }): Promise<RecordedPayment> {
   await ensureClubSchema();
   return await sql().begin(async (tx) => {
@@ -835,6 +1086,8 @@ export async function recordPayment(p: {
         days: p.plan.days,
         stars: p.stars,
         charge_id: p.chargeId,
+        provider: p.provider ?? "stars",
+        amount: p.amount ?? null,
         access_before_expires_at: cur?.expires_at ?? null,
       })}
       ON CONFLICT (charge_id) DO NOTHING
@@ -950,6 +1203,8 @@ export type ClubPaymentRow = {
   stars: number;
   charge_id: string;
   status: "paid" | "refunded";
+  provider: string;
+  amount: string | null;
   created_at: Date;
 };
 
@@ -1026,6 +1281,43 @@ export async function markRefunded(chargeId: string, actor: Actor = null): Promi
     });
     return true;
   });
+}
+
+/** The last 30 days, from first interest to money: distinct guests at each step. */
+export type ClubFunnel = {
+  checkouts: number;
+  manualOrders: number;
+  paidStars: number;
+  paidCrypto: number;
+  paidManual: number;
+  buyers: number;
+  abandonedNudged: number;
+};
+
+export async function getClubFunnel(): Promise<ClubFunnel> {
+  await ensureClubSchema();
+  const [f] = await sql()<ClubFunnel[]>`
+    SELECT
+      (SELECT COUNT(DISTINCT tg_user_id) FROM club_checkout_intents
+        WHERE created_at > now() - interval '30 days')::int AS "checkouts",
+      (SELECT COUNT(DISTINCT tg_user_id) FROM club_manual_orders
+        WHERE created_at > now() - interval '30 days')::int AS "manualOrders",
+      (SELECT COUNT(DISTINCT tg_user_id) FROM club_payments
+        WHERE provider = 'stars' AND status = 'paid'
+          AND created_at > now() - interval '30 days')::int AS "paidStars",
+      (SELECT COUNT(DISTINCT tg_user_id) FROM club_payments
+        WHERE provider <> 'stars' AND status = 'paid'
+          AND created_at > now() - interval '30 days')::int AS "paidCrypto",
+      (SELECT COUNT(DISTINCT tg_user_id) FROM club_manual_orders
+        WHERE status = 'paid' AND updated_at > now() - interval '30 days')::int AS "paidManual",
+      (SELECT COUNT(DISTINCT u) FROM (
+        SELECT tg_user_id AS u FROM club_payments
+          WHERE status = 'paid' AND created_at > now() - interval '30 days'
+        UNION SELECT tg_user_id FROM club_manual_orders
+          WHERE status = 'paid' AND updated_at > now() - interval '30 days') x)::int AS "buyers",
+      (SELECT COUNT(*) FROM club_checkout_intents
+        WHERE nudged_at > now() - interval '30 days')::int AS "abandonedNudged"`;
+  return f;
 }
 
 export type ClubStats = {
@@ -1187,8 +1479,7 @@ export function accessRequestText(
   source: string,
   scope: AccessScope = ALL_CITIES,
 ): string {
-  const esc = (v = "") =>
-    v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const esc = escapeHtml;
   const who = user.username ? "@" + esc(user.username) : esc(user.first_name || "гость");
   return [
     "🔑 <b>Запрос доступа в закрытый каталог</b>",

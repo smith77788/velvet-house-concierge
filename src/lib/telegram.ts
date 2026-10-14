@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 // Minimal typing of the Telegram WebApp API surface we use.
 // Full API: https://core.telegram.org/bots/webapps
@@ -45,6 +45,8 @@ export type TelegramWebApp = {
   colorScheme: "light" | "dark";
   themeParams: ThemeParams;
   isExpanded: boolean;
+  /** Bot API 8.0+: the Mini App covers the whole screen. */
+  isFullscreen?: boolean;
   viewportHeight: number;
   viewportStableHeight: number;
   headerColor: string;
@@ -69,11 +71,20 @@ export type TelegramWebApp = {
   setBackgroundColor: (c: string) => void;
   /** Bot API 7.10+: colour of the bottom bar that holds Main/SecondaryButton. */
   setBottomBarColor?: (c: string) => void;
+  /** Bot API 6.2+: native confirm popup; the callback gets true on "OK". */
+  showConfirm?: (message: string, cb?: (ok: boolean) => void) => void;
+  /** Bot API 7.7+: stop the swipe-down gesture from minimising the Mini App. */
+  disableVerticalSwipes?: () => void;
+  enableVerticalSwipes?: () => void;
   enableClosingConfirmation?: () => void;
   disableClosingConfirmation?: () => void;
   CloudStorage?: {
     getItem: (key: string, cb: (err: unknown, value?: string) => void) => void;
     setItem: (key: string, value: string, cb?: (err: unknown, ok?: boolean) => void) => void;
+    getItems?: (
+      keys: string[],
+      cb: (err: unknown, values?: Record<string, string>) => void,
+    ) => void;
   };
   isVersionAtLeast?: (v: string) => boolean;
   onEvent: (e: string, cb: () => void) => void;
@@ -146,10 +157,14 @@ export function waitForInitData(timeoutMs = 3000, stepMs = 100): Promise<string>
   // Do not make public pages wait several seconds for a Telegram SDK that is
   // not present; only a real Telegram WebApp may be initialized lazily.
   const webApp = tg();
-  if (!webApp || !webApp.platform || webApp.platform === "unknown")
-    return Promise.resolve("");
+  if (!webApp || !webApp.platform || webApp.platform === "unknown") return Promise.resolve("");
   const now = getInitData();
   if (now) return Promise.resolve(now);
+  // The SDK fills initData while it constructs WebApp, so once it exists an
+  // empty value means this launch carries no signed data (e.g. a reply-keyboard
+  // button). Re-check briefly for the URL/session fallback instead of making
+  // the guest stare at a skeleton for the whole timeout.
+  timeoutMs = Math.min(timeoutMs, 600);
   return new Promise((resolve) => {
     const started = Date.now();
     const timer = window.setInterval(() => {
@@ -179,12 +194,12 @@ export function isTelegram(): boolean {
 }
 
 // Brand ground tone: matches the page so the Telegram header never flashes light.
-const PAPER = "#13070b";
+const PAPER = "#090807";
 
-// Native MainButton in the site's primary-button colours (gold on burgundy-black),
+// Native MainButton in the site's primary-button colours (champagne on onyx),
 // not the guest's Telegram theme (often blue on white).
-const BUTTON_COLOR = "#d1a65e";
-const BUTTON_TEXT = "#13070b";
+const BUTTON_COLOR = "#c4a56b";
+const BUTTON_TEXT = "#090807";
 
 /**
  * Paint Telegram's native chrome (header, background, bottom bar) in the brand
@@ -210,6 +225,26 @@ export function applyBrandChrome() {
   }
 }
 
+let fullscreenSync: (() => void) | null = null;
+
+/**
+ * Mark <html data-tg-fullscreen> while the Mini App runs fullscreen (launched
+ * so from BotFather or a ?mode=fullscreen link): styles.css then reserves room
+ * for Telegram's overlaid controls from the SDK's --tg-*-safe-area-inset-*
+ * variables. Registered once; the attribute follows fullscreenChanged.
+ */
+function trackFullscreen(w: TelegramWebApp) {
+  if (fullscreenSync) return;
+  fullscreenSync = () =>
+    document.documentElement.toggleAttribute("data-tg-fullscreen", w.isFullscreen === true);
+  fullscreenSync();
+  try {
+    w.onEvent("fullscreenChanged", fullscreenSync);
+  } catch {
+    /* older clients never go fullscreen */
+  }
+}
+
 /** Initialise the WebApp: expand, brand colors. */
 export function initTelegram() {
   const w = tg();
@@ -221,6 +256,7 @@ export function initTelegram() {
     /* ignore */
   }
   applyBrandChrome();
+  trackFullscreen(w);
 }
 
 /**
@@ -252,6 +288,28 @@ export function openExternal(url: string) {
   else window.location.href = parsed.href;
 }
 
+/**
+ * Ask a yes/no question. Inside the Telegram client the native popup is used
+ * (window.confirm is blocked or looks foreign in some clients); everywhere
+ * else, or if the popup cannot open, it falls back to window.confirm.
+ */
+export function confirmAction(message: string): Promise<boolean> {
+  const w = tg();
+  if (typeof window === "undefined") return Promise.resolve(false);
+  const show = w?.showConfirm;
+  if (show && isTelegram() && w.isVersionAtLeast?.("6.2")) {
+    return new Promise((resolve) => {
+      try {
+        show.call(w, message, (ok) => resolve(!!ok));
+      } catch {
+        // Another popup is open or the client refused: use the browser dialog.
+        resolve(window.confirm(message));
+      }
+    });
+  }
+  return Promise.resolve(window.confirm(message));
+}
+
 export const haptic = {
   tap() {
     tg()?.HapticFeedback?.impactOccurred("light");
@@ -267,6 +325,35 @@ export const haptic = {
   },
 };
 
+// A full-screen overlay (the 18+ gate, the privacy cover) hides the native
+// MainButton: it lives outside the DOM, so `inert` on the page cannot stop it,
+// and a first-time guest opening a shared profile must not send a request past
+// the gate. Each overlay blocks under its own reason, so one closing does not
+// bring the button back over another.
+const mainButtonBlocks = new Set<string>();
+let mainButtonBlocked = false;
+const mainButtonBlockListeners = new Set<() => void>();
+
+export function setMainButtonBlocked(blocked: boolean, reason = "gate") {
+  if (blocked) mainButtonBlocks.add(reason);
+  else mainButtonBlocks.delete(reason);
+  const next = mainButtonBlocks.size > 0;
+  if (next === mainButtonBlocked) return;
+  mainButtonBlocked = next;
+  for (const listener of mainButtonBlockListeners) listener();
+}
+
+function useMainButtonBlocked(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      mainButtonBlockListeners.add(listener);
+      return () => mainButtonBlockListeners.delete(listener);
+    },
+    () => mainButtonBlocked,
+    () => false,
+  );
+}
+
 /**
  * Drive the native Telegram MainButton. Renders nothing; controls the button
  * for the lifetime of the calling component.
@@ -276,7 +363,9 @@ export function useMainButton(
   onClick: () => void,
   opts: { visible?: boolean; active?: boolean; progress?: boolean } = {},
 ) {
-  const { visible = true, active = true, progress = false } = opts;
+  const { active = true, progress = false } = opts;
+  const blocked = useMainButtonBlocked();
+  const visible = (opts.visible ?? true) && !blocked;
   const cbRef = useRef(onClick);
   cbRef.current = onClick;
 
@@ -333,24 +422,71 @@ export function useClosingConfirmation(active: boolean) {
   }, [active]);
 }
 
-/** Drive the native Telegram BackButton; hidden automatically on unmount. */
-export function useBackButton(onClick: () => void) {
+// Screens and overlays stack their back handlers: a photo viewer opened over a
+// profile takes Telegram's BackButton while it is open, and closing it hands
+// the button back to the profile instead of hiding it.
+const backStack: { current: () => void }[] = [];
+let backNative: (() => void) | null = null;
+
+function syncBackButton() {
+  const w = tg();
+  if (!w) return;
+  if (backStack.length > 0 && !backNative) {
+    backNative = () => {
+      const top = backStack[backStack.length - 1];
+      if (!top) return;
+      haptic.tap();
+      top.current();
+    };
+    w.BackButton.onClick(backNative);
+    w.BackButton.show();
+  } else if (backStack.length === 0 && backNative) {
+    w.BackButton.offClick(backNative);
+    backNative = null;
+    w.BackButton.hide();
+  }
+}
+
+/**
+ * Drive the native Telegram BackButton while `active`; the most recently
+ * mounted caller wins and the button hides once nobody needs it.
+ */
+export function useBackButton(onClick: () => void, active = true) {
   const cbRef = useRef(onClick);
   cbRef.current = onClick;
   useEffect(() => {
-    const w = tg();
-    if (!w) return;
-    const handler = () => {
-      haptic.tap();
-      cbRef.current();
+    if (!active || !tg()) return;
+    const entry = {
+      current: () => cbRef.current(),
     };
-    w.BackButton.onClick(handler);
-    w.BackButton.show();
+    backStack.push(entry);
+    syncBackButton();
     return () => {
-      w.BackButton.offClick(handler);
-      w.BackButton.hide();
+      const i = backStack.indexOf(entry);
+      if (i >= 0) backStack.splice(i, 1);
+      syncBackButton();
     };
-  }, []);
+  }, [active]);
+}
+
+/** Keep Telegram's swipe-to-minimise off while `active` (own swipe gestures). */
+export function useVerticalSwipesLock(active: boolean) {
+  useEffect(() => {
+    const w = tg();
+    if (!w || !active || !w.isVersionAtLeast?.("7.7")) return;
+    try {
+      w.disableVerticalSwipes?.();
+    } catch {
+      return;
+    }
+    return () => {
+      try {
+        w.enableVerticalSwipes?.();
+      } catch {
+        /* older clients */
+      }
+    };
+  }, [active]);
 }
 
 export type InquiryPayload = {
@@ -441,6 +577,9 @@ export function serializeInquiry(payload: InquiryPayload): string | null {
 export function sendInquiry(payload: InquiryPayload): boolean {
   const w = tg();
   if (!w || typeof w.sendData !== "function") return false;
+  // Signed initData means an inline/menu-button launch, where Telegram drops
+  // sendData silently: claiming success there would lose the lead.
+  if (w.initData) return false;
   try {
     const json = serializeInquiry(payload);
     if (!json) return false;

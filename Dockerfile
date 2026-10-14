@@ -6,7 +6,10 @@ RUN npm install -g bun@1
 
 # Install dependencies (cached layer)
 COPY package.json bun.lock bunfig.toml ./
-RUN bun install --frozen-lockfile
+# onnxruntime-node (photo upscaling) ships binaries for every OS (~250 MB):
+# keep the Linux ones only.
+RUN bun install --frozen-lockfile \
+  && rm -rf node_modules/onnxruntime-node/bin/napi-v*/darwin node_modules/onnxruntime-node/bin/napi-v*/win32
 
 # Build the app (client assets + Nitro node-server bundle in dist/)
 COPY . .

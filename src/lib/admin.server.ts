@@ -1,11 +1,19 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { PRICE_CURRENCIES, PRICE_MAX, PRICE_UNITS } from "./price-guide";
 import {
   requireAdmin,
+  requireOwner,
+  requirePerm,
+  hasPerm,
+  permsOf,
+  isOwnerId,
+  sessionUser,
   verifyInitDataDetailed,
   isAdminUser,
   adminIds,
 } from "@/server/telegram-auth";
+import type { StaffPerm } from "./staff-perms";
 import {
   listProfiles,
   listPhotos,
@@ -29,14 +37,18 @@ import {
   type DBLead,
   type LeadStatus,
 } from "@/server/db";
-import { deletePhotoFile, deletePhotoFiles } from "@/server/uploads";
+import { deletePhotoFile, deletePhotoFiles, savePhotoDetailed } from "@/server/uploads";
+import { downloadRemotePhoto } from "@/server/remote-photo";
 import { changeLeadStatus } from "@/server/inquiry";
 import { publishBlocker } from "@/server/listings";
-import { announceProfile } from "@/server/channel";
-import { signedUploadUrl } from "@/server/club";
-import { actorName } from "@/server/crm";
+import { announceProfile, retractOrAlert } from "@/server/channel";
+import { deleteReview, listReviews, setReviewStatus, type DBReview } from "@/server/reviews";
 import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
+import { PERKS_KEYS } from "@/lib/loyalty-levels";
+import { MANUAL_PAYMENT_METHODS } from "@/lib/payment-methods";
+import { signedUploadUrl } from "@/server/club";
+import { actorName } from "@/server/crm";
 import { CITIES } from "@/lib/cities";
 
 export type AdminProfile = DBProfile & { photoCount: number; cover: string | null };
@@ -53,6 +65,8 @@ const ENTITY_ID = z.string().uuid();
 const PROFILE_LANGUAGES = z.array(z.string().max(64)).max(50);
 const PROFILE_INTERESTS = z.array(z.string().max(120)).max(50);
 const PROFILE_NAME = z.string().min(1).max(200);
+// The owner adds cities at runtime, so the bound is a constant, not CITIES.length.
+const MAX_PROFILE_CITIES = 200;
 const PROFILE_CITY = z
   .string()
   .max(64)
@@ -62,11 +76,11 @@ const PROFILE_LOCATIONS = z
     z.object({
       city_slug: PROFILE_CITY,
       is_primary: z.boolean(),
-      sort_order: z.number().int().min(0).max(CITIES.length),
+      sort_order: z.number().int().min(0).max(MAX_PROFILE_CITIES),
     }),
   )
   .min(1)
-  .max(CITIES.length)
+  .max(MAX_PROFILE_CITIES)
   .superRefine((locations, ctx) => {
     const cities = new Set(locations.map((location) => location.city_slug));
     if (cities.size !== locations.length)
@@ -87,7 +101,16 @@ export type AdminDenyReason =
   "no_init_data" | "bad_signature" | "expired" | "not_admin" | "no_bot_token";
 
 export type AdminAccess =
-  | { admin: true; dbReady: boolean }
+  | {
+      admin: true;
+      dbReady: boolean;
+      /** True for owners (ADMIN_IDS): the team, deletions and exports are theirs. */
+      owner: boolean;
+      /** What this admin may do (every permission for an owner). */
+      perms: StaffPerm[];
+      /** Signed in through the website session rather than the Mini App. */
+      via: "mini_app" | "website";
+    }
   | {
       admin: false;
       dbReady: boolean;
@@ -109,7 +132,11 @@ export const checkAdmin = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<AdminAccess> => {
     const dbReady = dbAvailable();
     const adminsConfigured = adminIds().length > 0;
-    const r = verifyInitDataDetailed(data.initData);
+    // The website has no initData: the Telegram Login session cookie is used.
+    const site = data.initData ? null : sessionUser();
+    const r: ReturnType<typeof verifyInitDataDetailed> = site
+      ? { ok: true, user: site, authDate: 0 }
+      : verifyInitDataDetailed(data.initData);
 
     if (!r.ok) {
       const ageHours =
@@ -141,13 +168,19 @@ export const checkAdmin = createServerFn({ method: "POST" })
     }
 
     console.log(`[admin] access granted: userId=${r.user.id}`);
-    return { admin: true, dbReady };
+    return {
+      admin: true,
+      dbReady,
+      owner: isOwnerId(r.user.id),
+      perms: permsOf(r.user.id),
+      via: site ? "website" : "mini_app",
+    };
   });
 
 export const adminListProfiles = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.parse(d))
   .handler(async ({ data }): Promise<AdminProfile[]> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     const profiles = await listProfiles();
     const photos = await listPhotosFor(profiles.map((p) => p.id));
     return profiles.map((p) => {
@@ -158,6 +191,13 @@ export const adminListProfiles = createServerFn({ method: "POST" })
       return { ...p, photoCount: own.length, cover };
     });
   });
+
+/** Agency price guide for the companion's time; null clears it ("on request"). */
+const PRICE_FIELDS_OPTIONAL = {
+  price_from: z.number().int().positive().max(PRICE_MAX).nullable().optional(),
+  price_currency: z.enum(PRICE_CURRENCIES).optional(),
+  price_unit: z.enum(PRICE_UNITS).optional(),
+};
 
 export const adminProfilePatchSchema = adminAuthInput.extend({
   id: ENTITY_ID,
@@ -170,6 +210,7 @@ export const adminProfilePatchSchema = adminAuthInput.extend({
     short_intro: PROFILE_SHORT_INTRO.optional(),
     bio: PROFILE_BIO.optional(),
     height_cm: z.number().int().nullable().optional(),
+    ...PRICE_FIELDS_OPTIONAL,
     availability: z.enum(["available", "limited", "unavailable"]).optional(),
     travel_available: z.boolean().optional(),
     featured: z.boolean().optional(),
@@ -182,7 +223,7 @@ export const adminProfilePatchSchema = adminAuthInput.extend({
 export const adminUpdateProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminProfilePatchSchema.parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     if (data.patch.status === "published") {
       const blocked = await publishBlocker(data.id);
       if (blocked) throw new Error(blocked);
@@ -202,13 +243,16 @@ export const adminUpdateProfile = createServerFn({ method: "POST" })
     });
     if (data.patch.status === "published" || data.patch.private === false)
       void announceProfile(data.id);
+    // A profile moved into the closed catalogue leaves the public channel.
+    if (data.patch.private === true) void retractOrAlert(data.id, "closed");
     return { ok: true as const };
   });
 
 export const adminDeleteProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.extend({ id: ENTITY_ID }).parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requireOwner(data.initData);
+    await retractOrAlert(data.id, "deleted");
     await deletePhotoFiles(await deleteProfile(data.id));
     return { ok: true as const };
   });
@@ -216,8 +260,11 @@ export const adminDeleteProfile = createServerFn({ method: "POST" })
 export const adminGetSettings = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.parse(d))
   .handler(async ({ data }): Promise<Record<string, string>> => {
-    requireAdmin(data.initData);
-    return await getSettings();
+    const user = requirePerm(data.initData, "settings", "texts");
+    const all = await getSettings();
+    if (hasPerm(user.id, "settings")) return all;
+    // Texts only: never hand out prices, contacts or payment details.
+    return Object.fromEntries(Object.entries(all).filter(([k]) => isContentSettingKey(k)));
   });
 
 const settingValues = z
@@ -226,7 +273,10 @@ const settingValues = z
 
 export const adminSettingsInputSchema = adminAuthInput.extend({ values: settingValues });
 
-const SENSITIVE_SETTING_KEYS = new Set(["club_payment_rub_details", "club_payment_crypto_details"]);
+// Payment details of every manual method (bank card, each wallet) stay masked.
+const SENSITIVE_SETTING_KEYS = new Set<string>(
+  MANUAL_PAYMENT_METHODS.map((m) => `club_payment_${m}_details`),
+);
 
 export type AdminSettingsPreviewChange = {
   key: string;
@@ -267,16 +317,21 @@ export function previewAdminSettings(
 export const adminPreviewSettings = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminSettingsInputSchema.parse(d))
   .handler(async ({ data }): Promise<AdminSettingsPreview> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "settings", "texts");
     return previewAdminSettings(await getSettings(), data.values);
   });
 
 export const adminSetSettings = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminSettingsInputSchema.parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    const user = requirePerm(data.initData, "settings", "texts");
+    const settings = hasPerm(user.id, "settings");
+    const texts = hasPerm(user.id, "texts");
     for (const [k, v] of Object.entries(data.values)) {
-      if ((SETTING_KEYS as readonly string[]).includes(k) || isContentSettingKey(k))
+      if (
+        ((SETTING_KEYS as readonly string[]).includes(k) && settings) ||
+        (isContentSettingKey(k) && texts)
+      )
         await setSetting(k, v);
     }
     return { ok: true as const };
@@ -289,7 +344,7 @@ export const adminSetTop = createServerFn({ method: "POST" })
     adminAuthInput.extend({ id: ENTITY_ID, days: z.number().int().min(0).max(90) }).parse(d),
   )
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     await setProfileTop(data.id, data.days);
     return { ok: true as const };
   });
@@ -297,8 +352,40 @@ export const adminSetTop = createServerFn({ method: "POST" })
 export const adminAnnounceProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.extend({ id: ENTITY_ID }).parse(d))
   .handler(async ({ data }): Promise<{ ok: boolean }> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     return { ok: await announceProfile(data.id) };
+  });
+
+// ---------- Guest reviews ----------
+
+export type AdminReview = DBReview;
+
+export const adminListReviews = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.parse(d))
+  .handler(async ({ data }): Promise<AdminReview[]> => {
+    requirePerm(data.initData, "moderation");
+    if (!dbAvailable()) return [];
+    return await listReviews();
+  });
+
+export const adminSetReviewStatus = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput
+      .extend({ id: ENTITY_ID, status: z.enum(["pending", "approved", "rejected"]) })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    requirePerm(data.initData, "moderation");
+    await setReviewStatus(data.id, data.status);
+    return { ok: true as const };
+  });
+
+export const adminDeleteReview = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.extend({ id: ENTITY_ID }).parse(d))
+  .handler(async ({ data }) => {
+    requirePerm(data.initData, "moderation");
+    await deleteReview(data.id);
+    return { ok: true as const };
   });
 
 // ---------- Dashboard ----------
@@ -339,6 +426,7 @@ export const adminCreateProfileSchema = adminAuthInput.extend({
     short_intro: PROFILE_SHORT_INTRO.default(""),
     bio: PROFILE_BIO.default(""),
     height_cm: z.number().int().nullable().default(null),
+    ...PRICE_FIELDS_OPTIONAL,
     availability: z.enum(["available", "limited", "unavailable"]).default("available"),
     travel_available: z.boolean().default(true),
     featured: z.boolean().default(false),
@@ -350,7 +438,7 @@ export const adminCreateProfileSchema = adminAuthInput.extend({
 export const adminCreateProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminCreateProfileSchema.parse(d))
   .handler(async ({ data }): Promise<{ id: string }> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     const { locations, ...profile } = data.profile;
     const id = await insertProfile({
       ...profile,
@@ -374,7 +462,7 @@ export type AdminPhoto = { id: string; url: string; sort_order: number };
 export const adminListPhotos = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.extend({ profileId: ENTITY_ID }).parse(d))
   .handler(async ({ data }): Promise<AdminPhoto[]> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     const [photos, profile] = await Promise.all([
       listPhotos(data.profileId),
       getProfileById(data.profileId),
@@ -400,15 +488,28 @@ export const adminAddPhotoUrl = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }): Promise<{ id: string }> => {
-    requireAdmin(data.initData);
-    const id = await appendPhoto(data.profileId, data.url.trim());
-    return { id };
+    requirePerm(data.initData, "profiles");
+    // Never store the external URL itself: it would be served as a permanent
+    // public link even for closed-catalogue profiles. Download it (SSRF-safe),
+    // strip metadata and re-encode like an upload, so it goes through the
+    // signed /uploads route.
+    const fetched = await downloadRemotePhoto(data.url.trim());
+    if (!fetched.ok) throw new Error(`Не удалось загрузить фото по ссылке (${fetched.reason})`);
+    const saved = await savePhotoDetailed(fetched.buffer);
+    if (!saved.ok) throw new Error(`Файл по ссылке не принят как фото (${saved.reason})`);
+    try {
+      const id = await appendPhoto(data.profileId, saved.name);
+      return { id };
+    } catch (e) {
+      await deletePhotoFile(saved.name);
+      throw e;
+    }
   });
 
 export const adminDeletePhoto = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.extend({ photoId: ENTITY_ID }).parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     const photo = await getPhotoById(data.photoId);
     await deletePhoto(data.photoId);
     // Remove the file from disk only for locally-stored uploads (not URLs).
@@ -430,7 +531,7 @@ export const adminReorderPhotosSchema = adminAuthInput.extend({
 export const adminReorderPhotos = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminReorderPhotosSchema.parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "profiles");
     await reorderPhotos(data.profileId, data.orderedIds);
     return { ok: true as const };
   });
@@ -442,7 +543,7 @@ export type AdminLead = DBLead;
 export const adminListLeads = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.parse(d))
   .handler(async ({ data }): Promise<AdminLead[]> => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "leads");
     if (!dbAvailable()) return [];
     return await listLeads();
   });
@@ -453,20 +554,26 @@ export const adminSetLeadStatus = createServerFn({ method: "POST" })
       .object({
         initData: z.string().max(ADMIN_INIT_DATA_MAX_LENGTH),
         id: ENTITY_ID,
-        status: z.enum(["new", "in_progress", "closed"]),
+        // "lost": closed, the request fell through.
+        status: z.enum(["new", "in_progress", "closed", "lost"]),
       })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    const admin = requireAdmin(data.initData);
-    await changeLeadStatus(data.id, data.status as LeadStatus, actorName(admin));
+    const admin = requirePerm(data.initData, "leads");
+    await changeLeadStatus(
+      data.id,
+      (data.status === "lost" ? "closed" : data.status) as LeadStatus,
+      actorName(admin),
+      data.status === "lost" ? "lost" : "done",
+    );
     return { ok: true as const };
   });
 
 export const adminDeleteLead = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.extend({ id: ENTITY_ID }).parse(d))
   .handler(async ({ data }) => {
-    requireAdmin(data.initData);
+    requirePerm(data.initData, "leads");
     await deleteLead(data.id);
     return { ok: true as const };
   });
@@ -478,7 +585,6 @@ export const SETTING_KEYS = [
   "email",
   "phone",
   "hours",
-  "auto_publish", // "1" publish forwarded profiles immediately, "0" save as draft
   "source_channel", // if set, bot accepts profile forwards only from this channel
   "info_channel", // public channel where newly published profiles are announced
   // Manager-confirmed payment methods for the paid private catalogue.
@@ -502,4 +608,5 @@ export const SETTING_KEYS = [
   "club_payment_btc_details",
   "club_payment_eth_details",
   ...BRAND_KEYS, // brand name and taglines shown across the site
+  ...PERKS_KEYS, // perks of each guest status (Russian; other languages keep defaults)
 ] as const;

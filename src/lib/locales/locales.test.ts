@@ -97,9 +97,22 @@ describe("makeTranslator", () => {
   it("prefers owner edits, then the locale, then its fallback, then Russian", async () => {
     const { makeTranslator } = await import("../i18n");
     const { DEFAULT_CONTENT } = await import("../site-content");
+    const { loadLocale } = await import("./load");
+    await loadLocale("ar");
     const content = { ...DEFAULT_CONTENT, texts: { ru: {}, en: { "nav.home": "Start" } } };
     expect(makeTranslator("en", content)("nav.home")).toBe("Start");
     expect(makeTranslator("ar", content)("nav.home")).toBe(ar["nav.home"]);
     expect(makeTranslator("ru", content)("nav.home")).toBe(ru["nav.home"]);
+  });
+});
+
+describe("locale chunks", () => {
+  it("loads a locale with its fallback chain; Russian is always there", async () => {
+    const { isLocaleLoaded, loadLocale, loadedDict } = await import("./load");
+    expect(isLocaleLoaded("ru")).toBe(true);
+    await loadLocale("ar");
+    expect(loadedDict("ar")).toBe(ar);
+    expect(loadedDict("en")).toBe(en);
+    expect(isLocaleLoaded("ar")).toBe(true);
   });
 });

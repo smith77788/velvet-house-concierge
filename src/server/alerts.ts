@@ -1,5 +1,6 @@
 import { redact } from "@/bot/status";
-import { adminIds } from "./telegram-auth";
+import { ownerIds } from "./telegram-auth";
+import { escapeHtml } from "./html";
 
 // Error alerts to the owner in Telegram. The site has no external monitoring,
 // so a crash on a page or in the bot would otherwise be seen only in Railway
@@ -28,6 +29,22 @@ export function describeError(error: unknown): string {
   }
 }
 
+/**
+ * True when the visitor dropped the connection mid-request: the Mini App was
+ * closed or reopened, the signal was lost, or Railway's proxy cut connections
+ * during a redeploy. Node reports that as `Error("aborted")` (ECONNRESET) and
+ * aborts the request's signal; it is not a server fault, so callers log it
+ * quietly instead of alerting the owner.
+ */
+export function isClientDisconnect(error: unknown, signal?: AbortSignal | null): boolean {
+  if (signal?.aborted) return true;
+  return (
+    error instanceof Error &&
+    error.message === "aborted" &&
+    (error as { code?: unknown }).code === "ECONNRESET"
+  );
+}
+
 /** Whether an alert with this text may go out now (and records that it did). */
 export function shouldAlert(text: string, now = Date.now()): boolean {
   const key = text.slice(0, 200);
@@ -50,9 +67,6 @@ export function resetAlertsForTest(): void {
   sentInWindow = 0;
 }
 
-const escapeHtml = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
 /**
  * Log an error and, when possible, tell the admins in Telegram. Never throws
  * and never awaits the network on the caller's path.
@@ -64,7 +78,7 @@ export function reportError(where: string, error: unknown): void {
   const text = redact(describeError(error));
   console.error(`[${where}]`, text);
   const token = process.env.BOT_TOKEN?.trim();
-  const ids = adminIds();
+  const ids = ownerIds();
   if (!token || ids.length === 0 || process.env.ERROR_ALERTS === "0") return;
   const alertText = text.slice(0, 1500);
   if (!shouldAlert(`${where}|${alertText}`)) return;

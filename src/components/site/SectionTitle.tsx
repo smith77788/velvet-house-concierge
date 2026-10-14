@@ -16,6 +16,7 @@ export function SectionTitle({
   as = "h2",
   size = "md",
   rule = true,
+  id,
   children,
 }: {
   eyebrow?: string;
@@ -27,6 +28,8 @@ export function SectionTitle({
   size?: "xl" | "lg" | "md";
   /** Draw the hairline after the eyebrow. */
   rule?: boolean;
+  /** Heading id, for a section's aria-labelledby. */
+  id?: string;
   children?: React.ReactNode;
 }) {
   const Heading = as;
@@ -43,7 +46,7 @@ export function SectionTitle({
     <div
       className={`flex items-center gap-3 meta text-ink-muted mb-5 md:mb-7 ${centered ? "justify-center" : ""}`}
     >
-      {index && <span className="text-ink">{index}</span>}
+      {index && <span className="text-brand">{index}</span>}
       {index && eyebrow && <span aria-hidden="true">—</span>}
       {eyebrow && <span>{eyebrow}</span>}
       {rule && !centered && <span className="h-px flex-1 bg-line" aria-hidden="true" />}
@@ -52,7 +55,9 @@ export function SectionTitle({
 
   const body = (
     <>
-      <Heading className={`${titleClass} text-ink`}>{title}</Heading>
+      <Heading id={id} className={`${titleClass} text-ink`}>
+        {title}
+      </Heading>
       {children && (
         <div className={`mt-5 md:mt-6 lede max-w-[38rem] ${centered ? "mx-auto" : ""}`}>
           {children}

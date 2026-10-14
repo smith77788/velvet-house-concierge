@@ -1,49 +1,37 @@
 import { createHash } from "node:crypto";
 import type { InlineKeyboardMarkup } from "grammy/types";
-import { z } from "zod";
-import { adminIds } from "./telegram-auth";
+import { adminIdsWith } from "./telegram-auth";
+import { escapeHtml } from "./html";
+import { requestReview } from "./reviews";
 import { retryInBackground, SendError } from "./send-retry";
+import { fixedWindowLimiter } from "@/lib/rate-limit";
 import { reportError } from "./alerts";
+import { countFulfilled, loyaltyBadge, referralText } from "./loyalty";
 import {
   dbAvailable,
   findRecentDuplicateLead,
   getLeadById,
   insertLead,
   updateLeadStatus,
+  type LeadOutcome,
   type LeadStatus,
 } from "./db";
 import { logBotMessage } from "./dialogs";
+import { inquirySchema, type Inquiry } from "@/lib/inquiry.schemas";
 import { linkNewLead, recordLeadStatusEvent, wantsStatusUpdates, type TgProfile } from "./crm";
 import { memberBadge } from "./club";
 import { recordLeadStatus } from "./analytics";
-import { formatDay, isDayKey } from "@/lib/calendar";
+import { formatDay, isDayKey, todayKey, urgencyOf } from "@/lib/calendar";
+import { cityName } from "@/lib/cities";
+import { webAppUrl } from "./webapp-url";
+import { formatAlternatives, offerRow, requestedProfileState } from "./alternatives";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
 // handler. One place validates, stores and notifies, so a lead is never lost
 // because of how the Mini App happened to be opened.
 
-const str = (max: number) => z.string().trim().max(max);
-
-export const inquirySchema = z.object({
-  profileId: z.string().trim().max(64).nullish(),
-  profileName: str(120).nullish(),
-  name: str(120).min(2),
-  city: str(120).min(2),
-  date: str(40).nullish(),
-  duration: str(60).nullish(),
-  language: str(40).nullish(),
-  method: z.enum(["telegram", "whatsapp", "phone", "email"]).catch("telegram"),
-  contact: str(200).min(3),
-  notes: str(2000).nullish(),
-  locale: str(8).catch("ru"),
-  // Accepted by server callers that can generate a retry token. The value is
-  // never persisted or sent to managers; the request fields remain the source
-  // of truth for legacy callers that do not send one.
-  idempotencyKey: str(128).nullish(),
-});
-
-export type Inquiry = z.infer<typeof inquirySchema>;
+export { inquirySchema, type Inquiry };
 
 /** Stable retry identity for a composer submission. Contact data is hashed and
  * never used as an idempotency key in logs or Telegram messages. */
@@ -88,9 +76,7 @@ const METHOD_LABEL: Record<string, string> = {
   email: "Email",
 };
 
-export function escapeHtml(s = ""): string {
-  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
+export { escapeHtml };
 
 /** Admin notification for the first private chat opened by a Telegram user. */
 export function formatNewBotUser(
@@ -115,7 +101,11 @@ export function formatNewBotUser(
 export function formatInquiry(d: Inquiry, from?: InquirySender, source?: string): string {
   const esc = escapeHtml;
   return [
-    "📩 <b>Новая заявка</b>",
+    urgencyOf(d.date, todayKey()) === "today"
+      ? "📩 <b>Новая заявка · ⚡ на сегодня</b>"
+      : urgencyOf(d.date, todayKey()) === "tomorrow"
+        ? "📩 <b>Новая заявка · на завтра</b>"
+        : "📩 <b>Новая заявка</b>",
     "",
     d.profileName ? `Анкета: <b>${esc(d.profileName)}</b>` : null,
     `Имя: <b>${esc(d.name || "—")}</b>`,
@@ -138,6 +128,7 @@ export const LEAD_STATUS_LABEL: Record<string, string> = {
   new: "🆕 новая",
   in_progress: "🟡 в работе",
   closed: "✅ закрыта",
+  lost: "✖ не договорились",
 };
 
 const TG_USERNAME = /^[a-z][a-z0-9_]{4,31}$/i;
@@ -180,16 +171,19 @@ export function leadKeyboard(
   chatUrl?: string | null,
 ): InlineKeyboardMarkup {
   const btn = (text: string, to: string) => ({ text, callback_data: `lead:${to}:${leadId}` });
-  const row =
-    status === "closed"
-      ? [btn("↩︎ Вернуть", "new")]
+  // Closing asks how it ended: a request that fell through must not get a
+  // review invitation, a loyalty point or a "book again" message later.
+  const close = [btn("✅ Состоялась", "closed"), btn("✖ Не договорились", "lost")];
+  const rows =
+    status === "closed" || status === "lost"
+      ? [[btn("↩︎ Вернуть", "new")]]
       : status === "in_progress"
-        ? [btn("✅ Закрыть", "closed")]
-        : [btn("🟡 В работу", "in_progress"), btn("✅ Закрыть", "closed")];
+        ? [close]
+        : [[btn("🟡 В работу", "in_progress")], close];
   const label = chatUrl?.startsWith("https://wa.me/")
     ? "💬 Написать в WhatsApp"
     : "💬 Написать клиенту";
-  return { inline_keyboard: chatUrl ? [[{ text: label, url: chatUrl }], row] : [row] };
+  return { inline_keyboard: chatUrl ? [[{ text: label, url: chatUrl }], ...rows] : rows };
 }
 
 /** Send one HTML message via the Bot API; throws when Telegram refuses it. */
@@ -226,22 +220,32 @@ async function sendMessage(chatId: number, text: string, replyMarkup?: unknown):
  * background so a request is never lost to a Telegram hiccup.
  */
 export async function notifyAdmins(text: string, replyMarkup?: unknown): Promise<number> {
-  const ids = adminIds();
-  if (!process.env.BOT_TOKEN?.trim() || ids.length === 0) return 0;
+  return (await notifyAdminsQueued(text, replyMarkup)).sent;
+}
+
+/** Like notifyAdmins, also counting managers whose copy is queued for a retry. */
+export async function notifyAdminsQueued(
+  text: string,
+  replyMarkup?: unknown,
+): Promise<{ sent: number; queued: number }> {
+  const ids = adminIdsWith("leads");
+  if (!process.env.BOT_TOKEN?.trim() || ids.length === 0) return { sent: 0, queued: 0 };
   const results = await Promise.allSettled(
     ids.map((chatId) => sendMessage(chatId, text, replyMarkup)),
   );
+  let queued = 0;
   results.forEach((r, i) => {
     if (r.status === "fulfilled") return;
     const chatId = ids[i];
     console.error("[inquiry]", (r.reason as Error).message);
-    retryInBackground(
+    const scheduled = retryInBackground(
       () => sendMessage(chatId, text, replyMarkup),
       r.reason,
       (e) => reportError("notify-admin", e),
     );
+    if (scheduled) queued++;
   });
-  return results.filter((r) => r.status === "fulfilled").length;
+  return { sent: results.filter((r) => r.status === "fulfilled").length, queued };
 }
 
 // ---- messages to the guest ----
@@ -270,24 +274,72 @@ export const CLIENT_TEXT = {
   },
 } as const;
 
+/**
+ * The language of a guest-facing bot message: Russian by default, Arabic and
+ * English when the request (or Telegram) says so. Tolerates region tags
+ * ("ar-SA", "en-US") and case, which Telegram's language_code may carry.
+ */
+export function guestLocale(locale?: string | null): "ru" | "en" | "ar" {
+  const l = String(locale ?? "")
+    .trim()
+    .toLowerCase();
+  if (!l || l.startsWith("ru")) return "ru";
+  return l.startsWith("ar") ? "ar" : "en";
+}
+
 export function clientText(kind: keyof typeof CLIENT_TEXT, locale?: string | null): string {
-  if (locale === "ru" || !locale) return CLIENT_TEXT[kind].ru;
-  return locale === "ar" ? CLIENT_TEXT[kind].ar : CLIENT_TEXT[kind].en;
+  return CLIENT_TEXT[kind][guestLocale(locale)];
+}
+
+/**
+ * A request status update for the guest: the status text, which request it is
+ * about (a guest may have several) and a button to all their requests.
+ */
+export function leadStatusMessage(
+  kind: keyof typeof CLIENT_TEXT,
+  lead: { profile_name?: string | null; city?: string | null; locale?: string | null },
+  appUrl = "",
+): { text: string; replyMarkup?: InlineKeyboardMarkup } {
+  const locale = guestLocale(lead.locale);
+  const about = [lead.profile_name?.trim(), lead.city?.trim() && cityName(lead.city.trim(), locale)]
+    .filter(Boolean)
+    .join(" · ");
+  const label = { ru: "Запрос", en: "Request", ar: "الطلب" }[locale];
+  const text = about
+    ? `${clientText(kind, locale)}\n\n<i>${label}: ${escapeHtml(about)}</i>`
+    : clientText(kind, locale);
+  if (!appUrl) return { text };
+  const button = { ru: "✦ Мои заявки", en: "✦ My requests", ar: "✦ طلباتي" }[locale];
+  return {
+    text,
+    replyMarkup: { inline_keyboard: [[{ text: button, web_app: { url: `${appUrl}/me` } }]] },
+  };
 }
 
 /**
  * Message the guest in the bot chat. Best effort: a guest who never started the
  * bot cannot be messaged, and that must never fail the request itself.
  */
-export async function notifyClient(chatId: number, text: string): Promise<boolean> {
+export async function notifyClient(
+  chatId: number,
+  text: string,
+  replyMarkup?: unknown,
+): Promise<boolean> {
   try {
-    await sendMessage(chatId, text);
+    await sendMessage(chatId, text, replyMarkup);
     await logBotMessage(chatId, text);
     return true;
   } catch (e) {
     console.warn("[inquiry] guest notification skipped:", (e as Error).message);
+    // 403 (the guest stopped the bot) and 400 (never started it) are the
+    // guest's choice, not a server error: no retries and no owner alert.
+    const status = e instanceof SendError ? e.status : undefined;
+    if (status === 403 || status === 400) {
+      await logBotMessage(chatId, text, false);
+      return false;
+    }
     retryInBackground(
-      () => sendMessage(chatId, text).then(() => logBotMessage(chatId, text)),
+      () => sendMessage(chatId, text, replyMarkup).then(() => logBotMessage(chatId, text)),
       e,
       (retryError) => reportError("notify-client", retryError),
     );
@@ -305,20 +357,45 @@ export async function changeLeadStatus(
   id: string,
   status: LeadStatus,
   actor?: string,
+  outcome: LeadOutcome = "done",
 ): Promise<void> {
   const before = await getLeadById(id);
-  await updateLeadStatus(id, status);
+  await updateLeadStatus(id, status, outcome);
   if (before && before.status !== status) {
     await recordLeadStatus(id, status);
     await recordLeadStatusEvent(id, status, actor);
   }
-  if (before?.tg_user_id && before.status !== status && (await wantsStatusUpdates(Number(before.tg_user_id)))) {
-    const kind = status === "in_progress" ? "in_progress" : status === "closed" ? "closed" : "received";
-    await notifyClient(Number(before.tg_user_id), clientText(kind, before.locale));
+  if (
+    before?.tg_user_id &&
+    before.status !== status &&
+    (await wantsStatusUpdates(Number(before.tg_user_id)))
+  ) {
+    const kind =
+      status === "in_progress" ? "in_progress" : status === "closed" ? "closed" : "received";
+    const msg = leadStatusMessage(kind, before, webAppUrl());
+    await notifyClient(Number(before.tg_user_id), msg.text, msg.replyMarkup);
+  }
+  // A closed request: invite the guest to leave a (moderated) review, once.
+  if (before && before.status !== "closed" && status === "closed" && outcome === "done") {
+    await requestReview(before);
+    // Loyalty: one more fulfilled request; thank the friend who recommended us.
+    try {
+      const { referrer } = await countFulfilled(before);
+      if (referrer) await notifyClient(referrer, referralText("thanks", before.locale));
+    } catch (e) {
+      console.error("[loyalty] could not count the request:", e);
+    }
   }
 }
 
-export type DeliveryResult = { ok: boolean; stored: boolean; notified: number; duplicate?: boolean };
+export type DeliveryResult = {
+  ok: boolean;
+  stored: boolean;
+  notified: number;
+  duplicate?: boolean;
+  /** Managers whose copy failed now but is queued for a background retry. */
+  queued?: number;
+};
 
 const recentIdempotency = new Map<string, number>();
 const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
@@ -341,7 +418,10 @@ export async function getInquiryTimeline(id: string): Promise<InquiryTimelineEnt
       WHERE lead_id = ${id}
       ORDER BY created_at ASC, id ASC`;
   } catch (e) {
-    console.error("[inquiry] status timeline unavailable:", e instanceof Error ? e.message : "unknown error");
+    console.error(
+      "[inquiry] status timeline unavailable:",
+      e instanceof Error ? e.message : "unknown error",
+    );
     return [];
   }
 }
@@ -440,7 +520,10 @@ export async function deliverInquiry(
       } catch (e) {
         // Deduplication must never turn a valid request into an error when a
         // legacy database or a transient read problem is present.
-        console.warn("[inquiry] duplicate check skipped:", e instanceof Error ? e.message : "unknown error");
+        console.warn(
+          "[inquiry] duplicate check skipped:",
+          e instanceof Error ? e.message : "unknown error",
+        );
       }
       if (duplicate) return { ok: true, stored: true, notified: 0, duplicate: true };
       try {
@@ -457,60 +540,70 @@ export async function deliverInquiry(
       // not change if the analytics table is temporarily unavailable.
       await recordLeadStatus(leadId, "new");
     } catch (e) {
-      console.error("[inquiry] insertLead failed:", e instanceof Error ? e.message : "unknown error");
+      console.error(
+        "[inquiry] insertLead failed:",
+        e instanceof Error ? e.message : "unknown error",
+      );
+      // Requests now live only in the Telegram card: managers must know the
+      // database is failing before the next guest's request is lost too.
+      reportError("insert-lead", e);
     }
     // Client base: attach the request to the guest's card (best effort).
     if (leadId) await linkNewLead(leadId, from?.id ? (from as TgProfile) : undefined);
   }
 
   // Club members are handled first: flag them at the top of the admin card.
-  const badge = await memberBadge(from?.id);
-  const card = formatInquiry(d, from, source);
-  const notified = await notifyAdmins(
-    badge ? `${badge}\n${card}` : card,
-    leadId
-      ? leadKeyboard(
-          leadId,
-          "new",
-          clientChatUrl({ tg_username: from?.username, method: d.method, contact: d.contact }),
-        )
-      : undefined,
+  const badge =
+    [await memberBadge(from?.id), await loyaltyBadge(from?.id)].filter(Boolean).join("\n") || null;
+  // The model is booked that day or away: free alternatives in the same city
+  // go into the card so the manager offers one in the first reply.
+  const state = await requestedProfileState(d.profileId, d.date).catch((e) => {
+    console.error("[inquiry] alternatives failed:", e instanceof Error ? e.message : e);
+    return null;
+  });
+  const cardKeyboard = (id: string) => {
+    const kb = leadKeyboard(
+      id,
+      "new",
+      clientChatUrl({ tg_username: from?.username, method: d.method, contact: d.contact }),
+    );
+    // The guest wrote from Telegram: the manager sends them the alternatives in one tap.
+    return state?.alternatives.length && from?.id
+      ? { inline_keyboard: [...kb.inline_keyboard, offerRow(id)] }
+      : kb;
+  };
+  const card = [
+    badge,
+    formatInquiry(d, from, source),
+    state ? `\n${formatAlternatives(state)}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const { sent: notified, queued } = await notifyAdminsQueued(
+    card,
+    leadId ? cardKeyboard(leadId) : undefined,
   );
-  if (!stored && notified === 0) {
+  // A copy queued for a background retry will reach the managers: telling the
+  // guest "failed" would make them resend and the managers get duplicates.
+  const accepted = stored || notified > 0 || queued > 0;
+  if (!accepted) {
     console.error(
       "[inquiry] lead was NOT delivered: no DATABASE_URL/insert failed and no admin " +
         "notified (check BOT_TOKEN and ADMIN_IDS).",
     );
   }
-  if (d.idempotencyKey && (stored || notified > 0))
+  if (d.idempotencyKey && accepted)
     recentIdempotency.set(d.idempotencyKey, Date.now() + IDEMPOTENCY_TTL_MS);
-  return { ok: stored || notified > 0, stored, notified };
+  return { ok: accepted, stored, notified, ...(queued ? { queued } : {}) };
 }
 
 // ---- rate limiting (per process, fixed window) ----
 
-const WINDOW_MS = 10 * 60 * 1000;
-const MAX_PER_WINDOW = 5;
 export const MAX_TRACKED_SUBMISSION_KEYS = 5_000;
-const hits = new Map<string, { count: number; resetAt: number }>();
 
-/** Returns false when `key` exceeded MAX_PER_WINDOW submissions in the window. */
-export function allowSubmission(key: string, now = Date.now()): boolean {
-  if (!hits.has(key) && hits.size >= MAX_TRACKED_SUBMISSION_KEYS) {
-    for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
-    // A bot can keep every entry alive by rotating source addresses. Keep the
-    // limiter bounded so that this public endpoint cannot grow the process
-    // indefinitely; the oldest active key is the least useful one to retain.
-    if (hits.size >= MAX_TRACKED_SUBMISSION_KEYS) {
-      const oldest = hits.keys().next().value;
-      if (oldest !== undefined) hits.delete(oldest);
-    }
-  }
-  const h = hits.get(key);
-  if (!h || h.resetAt <= now) {
-    hits.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return true;
-  }
-  h.count++;
-  return h.count <= MAX_PER_WINDOW;
-}
+/** Returns false when `key` exceeded 5 submissions in a 10-minute window. */
+export const allowSubmission = fixedWindowLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 5,
+  maxKeys: MAX_TRACKED_SUBMISSION_KEYS,
+});

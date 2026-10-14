@@ -5,9 +5,9 @@
 /*
  * Trump Curves — design system
  * ---------------------------------------------------------------------------
- * Dark, intimate, private — a members' lounge after midnight. Burgundy-black
- * ground lit by low crimson and plum glows, ivory type, gold for accents and
- * interaction, crimson velvet for feature surfaces.
+ * Dark, quiet, private — a jeweller's salon after hours. Warm onyx ground
+ * lit by a low umber glow, ivory type, champagne gold for accents and
+ * interaction, smoked velvet for feature surfaces.
  *
  * Type: Noto Serif Display (high-contrast display serif, full Cyrillic) +
  * Inter Tight (compact modern grotesk, full Cyrillic). Loaded in __root.tsx.
@@ -47,6 +47,7 @@
   --color-brand-2: var(--brand-2);
   --color-brand-tint: var(--brand-tint);
   --color-wine: var(--wine);
+  --color-gold-line: var(--gold-line);
   --color-plum: var(--plum);
   --color-signal-limited: var(--signal-limited);
   --color-signal-off: var(--signal-off);
@@ -95,53 +96,70 @@
   --radius: 2px;
 
   /* Ground & type */
-  --paper: #13070b; /* burgundy-black */
-  --paper-2: #1d0a10; /* raised / image ground */
-  --paper-3: #2b0f19; /* deeper tone for placeholders */
-  --ink: #f3e6dc; /* warm ivory */
-  --ink-2: #d6c2b8; /* body copy */
-  --ink-muted: #bfa59c; /* metadata — 8.5:1 on ground, 5.2:1 on crimson (AA) */
-  --line: rgb(243 230 220 / 0.12);
-  --line-strong: rgb(243 230 220 / 0.24);
+  --paper: #090807; /* warm onyx */
+  --paper-2: #0d0c0b; /* raised / image ground */
+  --paper-3: #141210; /* deeper tone for placeholders */
+  --ink: #eee9e1; /* warm ivory */
+  --ink-2: #d3cbbb; /* body copy */
+  --ink-muted: #b7afa4; /* metadata — 8.5:1 on ground, AA on raised surfaces */
+  --line: rgb(238 233 225 / 0.12);
+  --line-strong: rgb(238 233 225 / 0.24);
 
   /* Accent: gold */
-  --brand: #d1a65e;
-  --brand-2: #e3c084;
-  --brand-tint: rgb(209 166 94 / 0.12);
+  --brand: #c4a56b;
+  --brand-2: #d9bf8e;
+  --brand-tint: rgb(196 165 107 / 0.12);
   /* Polished gold: a soft highlight band across warm metal. Used sparingly —
      the hero accent, primary buttons, a few hairlines. */
   --gold-metal: linear-gradient(
     105deg,
-    #a87a3c 0%,
-    #d1a65e 22%,
-    #f3dfb0 46%,
-    #e3c084 58%,
-    #c0914c 80%,
-    #9c6f35 100%
+    #9c7f48 0%,
+    #c4a56b 22%,
+    #e4d5bf 46%,
+    #d9bf8e 58%,
+    #b39459 80%,
+    #917540 100%
   );
-  --gold-line: rgb(209 166 94 / 0.38);
+  --gold-line: rgb(196 165 107 / 0.38);
   /* Velvet — feature surfaces and ambient glow */
-  --wine: #6b1426; /* crimson */
-  --plum: #4a1238;
-  --glow-crimson: rgb(170 22 55 / 0.45);
-  --glow-plum: rgb(120 28 130 / 0.36);
+  --wine: #2d2721; /* velvet umber */
+  --plum: #201d19;
+  --glow-crimson: rgb(70 60 49 / 0.45);
+  --glow-plum: rgb(56 49 42 / 0.36);
 
   /* Availability signals — quiet, never neon */
-  --signal-limited: #c99a4e;
-  --signal-off: #6f675b;
+  --signal-limited: #bb9a5c;
+  --signal-off: #6d675d;
 
   --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  /* Depth: layered shadows tinted toward the onyx ground (pure black
+     reads grey on this palette), plus the ivory top-edge highlight that makes
+     a surface look lit from above. */
+  --shadow-sm: 0 1px 2px rgb(4 3 3 / 0.5), 0 4px 12px -6px rgb(4 3 3 / 0.55);
+  --shadow-md: 0 2px 4px rgb(4 3 3 / 0.4), 0 14px 32px -14px rgb(4 3 3 / 0.75);
+  --shadow-lg: 0 4px 10px rgb(4 3 3 / 0.35), 0 30px 60px -24px rgb(4 3 3 / 0.85);
+  --shadow-glow-gold: 0 10px 26px -16px rgb(196 165 107 / 0.5);
+  --shadow-glow-crimson: 0 18px 50px -20px rgb(70 60 49 / 0.65);
+  --edge-light: inset 0 1px 0 rgb(248 242 232 / 0.09);
+  --edge-light-strong: inset 0 1px 0 rgb(248 242 232 / 0.18);
 
   /* Layout */
   --topbar-h: 4.4rem;
   --tabbar-h: 4.55rem;
+  /* Safe areas. In Telegram fullscreen (Bot API 8.0) the device inset alone
+     leaves the header under Telegram's own close/menu controls; the SDK
+     publishes both insets as --tg-* variables (see html[data-tg-fullscreen]). */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 
   /* shadcn mapping */
   --background: var(--paper);
   --foreground: var(--ink);
-  --card: #1a090e;
+  --card: #0c0b0a;
   --card-foreground: var(--ink);
-  --popover: #220c13;
+  --popover: #100e0d;
   --popover-foreground: var(--ink);
   --primary: var(--ink);
   --primary-foreground: var(--paper);
@@ -151,7 +169,7 @@
   --muted-foreground: var(--ink-muted);
   --accent: var(--paper-2);
   --accent-foreground: var(--ink);
-  --destructive: #d0675b;
+  --destructive: #a29689;
   --destructive-foreground: var(--paper);
   --border: var(--line);
   --input: var(--line-strong);
@@ -188,7 +206,7 @@
     color-scheme: dark;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
-    scroll-padding-top: calc(var(--topbar-h) + env(safe-area-inset-top) + 1rem);
+    scroll-padding-top: calc(var(--topbar-h) + var(--safe-top) + 1rem);
     background-color: var(--paper);
   }
   body {
@@ -196,6 +214,9 @@
     /* Own stacking context so the glow layer (z-index -1) paints above the
        body background. */
     isolation: isolate;
+    /* Nothing may widen the page: in the Telegram WebView a wider page
+       stretches the fixed tab bar and splash past the screen edge. */
+    overflow-x: clip;
     min-height: 100vh;
     color: var(--ink);
     font-family: var(--font-sans);
@@ -208,7 +229,7 @@
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-x: none;
   }
-  /* Low lounge light: a crimson glow from the top, plum from below. A fixed
+  /* Low lounge light: a warm umber glow from the top, smoke from below. A fixed
      layer rather than background-attachment: fixed, which iOS Safari and the
      Telegram webview ignore (the glow would stretch over the whole page). */
   body::before {
@@ -235,6 +256,14 @@
   i {
     font-style: italic;
   }
+  p {
+    text-wrap: pretty;
+  }
+  /* Thin onyx scrollbars on desktop instead of the grey system ones. */
+  html {
+    scrollbar-color: rgb(196 165 107 / 0.28) transparent;
+    scrollbar-width: thin;
+  }
   ::selection {
     background: var(--brand);
     color: var(--paper);
@@ -244,6 +273,7 @@
     outline: 1.5px solid var(--brand);
     outline-offset: 3px;
     border-radius: 1px;
+    box-shadow: 0 0 0 6px rgb(196 165 107 / 0.12);
   }
   input,
   select,
@@ -270,7 +300,9 @@
   position: sticky;
   top: 0;
   z-index: 40;
-  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  /* Nearly opaque (see surface-blur): the blur is often off in the WebView. */
+  background: rgb(9 8 7 / 0.96);
+  background: color-mix(in srgb, var(--paper) 96%, transparent);
   border-bottom: 1px solid transparent;
   backdrop-filter: blur(18px);
 }
@@ -288,7 +320,7 @@
    this class only prevents the content surface from ending underneath the
    sticky header on short viewports. */
 .app-shell-main {
-  min-height: max(calc(100dvh - var(--topbar-h) - env(safe-area-inset-top)), 0px);
+  min-height: max(calc(100dvh - var(--topbar-h) - var(--safe-top)), 0px);
   padding-bottom: 6rem;
 }
 
@@ -308,8 +340,8 @@
 .app-avatar {
   justify-self: start;
   overflow: hidden;
-  background: linear-gradient(145deg, #b08c67, #5a2730);
-  border-color: rgb(243 230 220 / 0.2);
+  background: linear-gradient(145deg, #a8946f, #2b2825);
+  border-color: rgb(238 233 225 / 0.2);
   color: var(--ink);
   font-family: var(--font-serif);
   font-size: 1rem;
@@ -346,25 +378,48 @@
 }
 .app-brand-emblem img {
   display: block;
+  filter: drop-shadow(0 0 0.35rem rgb(218 192 143 / 0.35));
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 .app-brand-copy {
   display: block;
-  text-align: left;
+  text-align: start;
 }
 .app-brand-kicker {
   display: block;
   margin-bottom: 0.28rem;
   color: var(--ink-muted);
-  font: 0.47rem/1 var(--font-sans);
+  font: 0.5625rem/1 var(--font-sans);
   letter-spacing: 0.24em;
 }
 .app-brand-wordmark {
   display: block;
   font: 1.24rem/1 var(--font-serif);
   letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .app-topbar-inner {
+    gap: 0.5rem;
+  }
+  .app-topbar-actions {
+    gap: 0.375rem;
+  }
+  .app-avatar,
+  .app-icon-button {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+  .app-brand-wordmark {
+    font-size: 1.02rem;
+  }
+}
+@media (max-width: 350px) {
+  .app-brand-emblem {
+    display: none;
+  }
 }
 .app-brand-wordmark span {
   font-weight: 400;
@@ -375,7 +430,7 @@
   gap: 0.28rem;
   margin-top: 0.32rem;
   color: var(--ink-muted);
-  font: 0.47rem/1 var(--font-sans);
+  font: 0.5625rem/1 var(--font-sans);
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -384,7 +439,7 @@
   height: 0.34rem;
   border-radius: 999px;
   background: var(--signal-limited);
-  box-shadow: 0 0 0 0.18rem rgb(201 154 78 / 0.12);
+  box-shadow: 0 0 0 0.18rem rgb(187 154 92 / 0.12);
 }
 .app-topbar-actions {
   justify-self: end;
@@ -393,6 +448,20 @@
 }
 .app-notification-button {
   position: relative;
+}
+.app-chat-badge {
+  position: absolute;
+  top: -0.2rem;
+  inset-inline-end: -0.2rem;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.3rem;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--gold, #c8a96a);
+  color: #0b0a09;
+  font: 600 0.625rem/1 var(--font-sans);
 }
 
 .app-page {
@@ -411,7 +480,7 @@
 .app-eyebrow {
   display: block;
   color: var(--ink-muted);
-  font: 0.57rem/1.25 var(--font-sans);
+  font: 0.625rem/1.25 var(--font-sans);
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -419,14 +488,14 @@
   max-width: 18rem;
   margin-top: 0.65rem;
   color: var(--ink);
-  font: 400 clamp(2rem, 9vw, 2.75rem)/0.98 var(--font-serif);
+  font: 400 clamp(1.75rem, 8vw, 2.5rem)/0.98 var(--font-serif);
   letter-spacing: -0.045em;
 }
 .app-welcome-row p {
-  max-width: 15rem;
+  max-width: 17rem;
   margin-top: 0.7rem;
   color: var(--ink-muted);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 .app-membership-pill {
@@ -439,7 +508,7 @@
   border-radius: 0.7rem;
   background: var(--brand-tint);
   color: var(--brand-2);
-  font: 0.48rem/1.3 var(--font-sans);
+  font: 0.5625rem/1.3 var(--font-sans);
   letter-spacing: 0.12em;
 }
 .app-membership-pill svg {
@@ -454,12 +523,14 @@
 
 .app-hero-card {
   min-height: 14.2rem;
+  display: flex;
+  flex-direction: column;
   position: relative;
   overflow: hidden;
   padding: 1.25rem;
-  border: 1px solid rgb(243 230 220 / 0.17);
+  border: 1px solid rgb(238 233 225 / 0.17);
   border-radius: 1.3rem;
-  background: linear-gradient(135deg, #641627 0%, #3d1023 54%, #210b17 100%);
+  background: linear-gradient(135deg, #2b2621 0%, #1b1815 54%, #0f0e0c 100%);
   box-shadow: 0 1.2rem 2.5rem rgb(0 0 0 / 0.2);
 }
 .app-hero-card::after {
@@ -467,7 +538,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(90deg, rgb(19 7 11 / 0.1), transparent 70%), var(--grain);
+  background: linear-gradient(90deg, rgb(9 8 7 / 0.1), transparent 70%), var(--grain);
   opacity: 0.12;
   mix-blend-mode: screen;
 }
@@ -477,21 +548,27 @@
   display: flex;
   justify-content: space-between;
   color: var(--brand-2);
-  font: 0.52rem var(--font-sans);
+  font: 0.5625rem var(--font-sans);
   letter-spacing: 0.16em;
 }
 .app-live-mark {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  color: var(--ink-muted);
+  /* Sits on the bright gold orb: a dark pill keeps it readable. */
+  padding: 0.3rem 0.55rem;
+  border-radius: 999px;
+  background: rgb(9 8 7 / 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: var(--ink-2);
 }
 .app-live-mark i {
   width: 0.34rem;
   height: 0.34rem;
   border-radius: 50%;
-  background: #b3d27c;
-  box-shadow: 0 0 0 0.2rem rgb(179 210 124 / 0.12);
+  background: #a7b79b;
+  box-shadow: 0 0 0 0.2rem rgb(167 183 155 / 0.12);
 }
 .app-hero-copy {
   position: relative;
@@ -500,7 +577,7 @@
 }
 .app-hero-copy p {
   color: var(--ink);
-  font: 400 2.35rem/0.88 var(--font-serif);
+  font: 400 2.05rem/0.9 var(--font-serif);
   letter-spacing: -0.055em;
 }
 .app-hero-copy em {
@@ -510,19 +587,22 @@
   display: block;
   margin-top: 1rem;
   color: var(--ink-muted);
-  font-size: 0.7rem;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 .app-hero-cta {
-  position: absolute;
+  /* In flow (not pinned to the bottom) so a longer description or a larger
+     text size can never run underneath it. */
+  position: relative;
   z-index: 3;
-  bottom: 1.2rem;
-  left: 1.25rem;
+  align-self: flex-start;
+  margin-top: auto;
+  padding-top: 1.1rem;
   display: inline-flex;
   align-items: center;
   gap: 0.42rem;
   color: var(--ink);
-  font-size: 0.68rem;
+  font-size: 0.8125rem;
 }
 .app-hero-cta svg {
   width: 0.88rem;
@@ -533,36 +613,61 @@
   position: absolute;
   width: 15rem;
   height: 15rem;
-  right: -5.3rem;
+  inset-inline-end: -5.3rem;
   top: -2.9rem;
   border-radius: 50%;
   background: radial-gradient(
     circle at 35% 35%,
-    rgb(229 192 132 / 0.9) 0%,
-    rgb(168 76 100 / 0.4) 27%,
+    rgb(218 192 143 / 0.9) 0%,
+    rgb(82 76 69 / 0.4) 27%,
     transparent 67%
   );
   filter: blur(0.1rem);
 }
-.app-hero-ring {
+/* The gold spade as a foil emboss on the card: screen-blended so it glows on
+   the ground, faded toward the copy so it never competes with the text. */
+.app-hero-crest {
   position: absolute;
   z-index: 1;
-  border: 1px solid rgb(227 192 132 / 0.28);
-  border-radius: 50%;
-  transform: rotate(-22deg);
+  width: 12.5rem;
+  height: auto;
+  inset-inline-end: -2.6rem;
+  top: 0.9rem;
+  opacity: 0.5;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  transform: rotate(-8deg);
+  -webkit-mask-image: radial-gradient(circle at 62% 38%, #000 38%, transparent 74%);
+  mask-image: radial-gradient(circle at 62% 38%, #000 38%, transparent 74%);
+  filter: drop-shadow(0 0 1.2rem rgb(218 192 143 / 0.35));
+  animation: crest-breathe 9s ease-in-out infinite;
 }
-.app-hero-ring-a {
-  width: 16rem;
-  height: 22rem;
-  right: -1rem;
-  top: -5rem;
+[dir="rtl"] .app-hero-crest {
+  transform: rotate(8deg);
 }
-.app-hero-ring-b {
-  width: 12rem;
-  height: 18rem;
-  right: 2rem;
-  top: -2.2rem;
-  border-color: rgb(243 230 220 / 0.18);
+@keyframes crest-breathe {
+  0%,
+  100% {
+    opacity: 0.44;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-hero-crest {
+    animation: none;
+  }
+}
+@media (min-width: 768px) {
+  .app-hero-crest {
+    width: 15rem;
+    inset-inline-end: -1.5rem;
+  }
+}
+/* Directional icons on the home page point the reading way in Arabic. */
+[dir="rtl"] .app-page :is(.lucide-arrow-right, .lucide-arrow-up-right, .lucide-chevron-right) {
+  transform: scaleX(-1);
 }
 
 .app-section-block {
@@ -583,7 +688,7 @@
 }
 .app-section-heading > div > span {
   color: var(--brand);
-  font: 0.55rem var(--font-sans);
+  font: 0.625rem var(--font-sans);
   letter-spacing: 0.1em;
 }
 .app-section-heading h2 {
@@ -602,7 +707,7 @@
   gap: 0.28rem;
   flex-shrink: 0;
   color: var(--ink-muted);
-  font-size: 0.6rem;
+  font-size: 0.625rem;
 }
 .app-section-heading > a svg,
 .app-section-actions > a svg {
@@ -686,7 +791,7 @@
 .app-quick-card::after {
   content: "";
   position: absolute;
-  right: -1.8rem;
+  inset-inline-end: -1.8rem;
   bottom: -2.6rem;
   width: 6rem;
   height: 6rem;
@@ -702,8 +807,8 @@
 .app-quick-card small {
   position: relative;
   z-index: 1;
-  font-size: 0.58rem;
-  opacity: 0.68;
+  font-size: 0.6875rem;
+  opacity: 0.8;
 }
 .app-quick-icon {
   position: relative;
@@ -711,19 +816,19 @@
   font: 1.45rem/1 var(--font-serif);
 }
 .app-quick-gold {
-  background: linear-gradient(135deg, #dec28e, #ab8755);
+  background: linear-gradient(135deg, #d5bf97, #a28a5e);
 }
 .app-quick-rose {
-  background: linear-gradient(135deg, #d4a9a7, #93636d);
+  background: linear-gradient(135deg, #cac0b1, #504c49);
 }
 .app-quick-plum {
-  background: linear-gradient(135deg, #957889, #503149);
+  background: linear-gradient(135deg, #8a8683, #2a2826);
   color: var(--ink);
 }
 .app-quick-ink {
-  background: linear-gradient(135deg, #37202b, #1f0c16);
+  background: linear-gradient(135deg, #1d1b19, #0f0d0c);
   color: var(--ink);
-  border: 1px solid rgb(243 230 220 / 0.12);
+  border: 1px solid rgb(238 233 225 / 0.12);
 }
 
 .mini-profile-rail {
@@ -750,7 +855,7 @@
   height: 12.2rem;
   position: relative;
   overflow: hidden;
-  border: 1px solid rgb(243 230 220 / 0.15);
+  border: 1px solid rgb(238 233 225 / 0.15);
   border-radius: 0.9rem;
   background: var(--paper-3);
 }
@@ -766,13 +871,14 @@
 .mini-profile-top {
   position: absolute;
   top: 0.55rem;
-  left: 0.55rem;
+  inset-inline-start: 0.55rem;
   padding: 0.25rem 0.36rem;
   border-radius: 0.25rem;
   background: var(--brand);
   color: var(--paper);
-  font: 0.47rem var(--font-sans);
+  font: 0.5625rem var(--font-sans);
   letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 .mini-profile-copy {
   padding: 0.58rem 0.2rem 0;
@@ -790,7 +896,7 @@
 }
 .mini-profile-name-row span {
   color: var(--ink-muted);
-  font-size: 0.67rem;
+  font-size: 0.75rem;
 }
 .mini-profile-meta,
 .mini-profile-status {
@@ -799,7 +905,7 @@
   gap: 0.24rem;
   margin-top: 0.35rem;
   color: var(--ink-muted);
-  font-size: 0.58rem;
+  font-size: 0.6875rem;
 }
 .mini-profile-meta svg {
   width: 0.66rem;
@@ -817,7 +923,7 @@
   background: var(--signal-off);
 }
 .mini-profile-status i.status-available {
-  background: #a2c276;
+  background: #a7b79b;
 }
 .mini-profile-status i.status-limited {
   background: var(--brand);
@@ -827,8 +933,8 @@
   height: 2.75rem !important;
   position: absolute;
   top: 0.25rem;
-  right: 0.15rem;
-  background: rgb(19 7 11 / 0.58) !important;
+  inset-inline-end: 0.15rem;
+  background: rgb(9 8 7 / 0.58) !important;
   backdrop-filter: blur(6px);
 }
 .mini-profile-favorite svg {
@@ -890,9 +996,9 @@
   gap: 0.85rem;
   margin-top: 1.5rem;
   padding: 1rem;
-  border: 1px solid rgb(243 230 220 / 0.12);
+  border: 1px solid rgb(238 233 225 / 0.12);
   border-radius: 1rem;
-  background: linear-gradient(115deg, rgb(209 166 94 / 0.12), rgb(255 255 255 / 0.025));
+  background: linear-gradient(115deg, rgb(196 165 107 / 0.12), rgb(255 255 255 / 0.025));
 }
 .app-event-icon {
   width: 2.35rem;
@@ -920,7 +1026,7 @@
   gap: 0.3rem;
   margin-top: 0.55rem;
   color: var(--ink-muted);
-  font-size: 0.56rem;
+  font-size: 0.6875rem;
 }
 .app-event-copy > div svg {
   width: 0.7rem;
@@ -956,7 +1062,7 @@
 }
 .app-location-index {
   color: var(--brand);
-  font: 0.57rem var(--font-sans);
+  font: 0.625rem var(--font-sans);
 }
 .app-location-list strong {
   display: block;
@@ -966,7 +1072,7 @@
   display: block;
   margin-top: 0.22rem;
   color: var(--ink-muted);
-  font-size: 0.58rem;
+  font-size: 0.6875rem;
 }
 .app-location-list > a > svg {
   width: 0.82rem;
@@ -985,7 +1091,7 @@
   align-items: center;
   gap: 0.5rem;
   color: var(--ink-muted);
-  font-size: 0.57rem;
+  font-size: 0.6875rem;
   line-height: 1.35;
 }
 .app-trust-row svg {
@@ -1005,10 +1111,10 @@
   bottom: 0;
   left: 0;
   z-index: 40;
-  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  height: calc(var(--tabbar-h) + var(--safe-bottom));
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
-  padding-bottom: env(safe-area-inset-bottom);
-  border-top: 1px solid rgb(243 230 220 / 0.1);
+  padding-bottom: var(--safe-bottom);
+  border-top: 1px solid rgb(238 233 225 / 0.1);
   background: color-mix(in srgb, var(--paper) 92%, transparent);
   backdrop-filter: blur(20px);
 }
@@ -1032,7 +1138,8 @@
   justify-content: center;
   gap: 0.26rem;
   color: var(--ink-muted);
-  font-size: 0.53rem;
+  font-size: 0.625rem;
+  letter-spacing: 0.01em;
   transition: color 180ms ease;
 }
 .app-tab:hover,
@@ -1049,6 +1156,10 @@
   width: 1.4rem;
   height: 1.4rem;
 }
+.app-tab-badge {
+  top: -0.45rem;
+  inset-inline-end: -0.7rem;
+}
 .app-tab-icon svg {
   width: 1.12rem;
   height: 1.12rem;
@@ -1061,7 +1172,7 @@
 .app-tab-status {
   position: absolute;
   top: 0;
-  right: -0.02rem;
+  inset-inline-end: -0.02rem;
   width: 0.3rem;
   height: 0.3rem;
   border: 2px solid var(--paper);
@@ -1079,7 +1190,7 @@
   border-radius: 1rem;
   background: linear-gradient(145deg, var(--brand-2), var(--brand));
   color: var(--paper);
-  box-shadow: 0 0.5rem 1.2rem rgb(209 166 94 / 0.18);
+  box-shadow: 0 0.5rem 1.2rem rgb(196 165 107 / 0.18);
 }
 .app-tab.is-center .app-tab-icon svg {
   width: 1.25rem;
@@ -1112,6 +1223,109 @@
   }
 }
 
+/* Desktop: the app shell opens up into a full site. Top navigation replaces
+   the tab bar; the home page lays out in two columns. */
+.app-desktop-nav,
+.app-desktop-only {
+  display: none;
+}
+.app-home-lang {
+  display: flex;
+  justify-content: center;
+  margin-top: 1.5rem;
+}
+@media (min-width: 1024px) {
+  .app-topbar-inner {
+    max-width: 1320px;
+    grid-template-columns: auto 1fr auto auto;
+    gap: 2rem;
+  }
+  .app-brand {
+    order: 1;
+    justify-self: start;
+  }
+  .app-desktop-nav {
+    order: 2;
+    display: flex;
+    justify-content: center;
+    gap: clamp(1.25rem, 2.2vw, 2rem);
+  }
+  .app-desktop-nav a {
+    position: relative;
+    padding-block: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--ink-muted);
+    transition: color 0.3s var(--ease-editorial);
+  }
+  .app-desktop-nav a:hover,
+  .app-desktop-nav a.is-active {
+    color: var(--ink);
+  }
+  .app-desktop-nav a.is-active::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0.15rem;
+    height: 1px;
+    background: var(--brand);
+  }
+  .app-topbar-actions {
+    order: 3;
+  }
+  .app-avatar {
+    order: 4;
+  }
+  .app-desktop-only {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .app-tabbar {
+    display: none;
+  }
+  .app-page {
+    width: min(100%, 72rem);
+    padding-inline: 2rem;
+    padding-top: 2.5rem;
+  }
+  .app-home-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    column-gap: 3rem;
+    align-items: center;
+  }
+  .app-home-page > * {
+    grid-column: 1 / -1;
+  }
+  .app-home-page > .app-welcome-row {
+    grid-column: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.5rem;
+  }
+  .app-home-page > .app-welcome-row h1 {
+    max-width: none;
+    font-size: clamp(2.75rem, 4.2vw, 4rem);
+  }
+  .app-home-page > .app-welcome-row p {
+    max-width: 26rem;
+    font-size: 1rem;
+  }
+  .app-home-page > .app-hero-card {
+    grid-column: 2;
+    min-height: 20rem;
+  }
+  .app-home-page .app-quick-grid,
+  .app-home-page .mini-profile-rail.is-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .app-home-page .app-location-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 3rem;
+  }
+}
+
 @media (max-width: 22rem) {
   .app-topbar-inner {
     gap: 0.5rem;
@@ -1136,7 +1350,8 @@
   .app-page {
     padding-inline: 1rem;
   }
-  .mini-profile-rail {
+  .mini-profile-rail,
+  .recent-rail {
     margin-inline: -1rem;
     padding-inline: 1rem;
   }
@@ -1161,7 +1376,7 @@
      Russian word ("международное", ~8.2em) always fits its column instead of
      breaking mid-word. Without a container ancestor cqi falls back to the
      viewport. */
-  font-size: clamp(2rem, min(10.5vw, 11.6cqi), 7rem);
+  font-size: clamp(1.875rem, min(9.6vw, 10.6cqi), 7rem);
   line-height: 0.96;
   letter-spacing: -0.03em;
   text-wrap: balance;
@@ -1170,7 +1385,7 @@
 @utility display-lg {
   font-family: var(--font-serif);
   font-weight: 300;
-  font-size: clamp(2.375rem, 7vw, 4.75rem);
+  font-size: clamp(1.875rem, 6.2vw, 4.75rem);
   line-height: 1;
   letter-spacing: -0.025em;
   text-wrap: balance;
@@ -1179,7 +1394,7 @@
 @utility display-md {
   font-family: var(--font-serif);
   font-weight: 400;
-  font-size: clamp(1.875rem, 4.6vw, 3rem);
+  font-size: clamp(1.5rem, 4.4vw, 3rem);
   line-height: 1.05;
   letter-spacing: -0.02em;
   text-wrap: balance;
@@ -1188,7 +1403,7 @@
 @utility display-sm {
   font-family: var(--font-serif);
   font-weight: 400;
-  font-size: clamp(1.375rem, 2.6vw, 1.75rem);
+  font-size: clamp(1.1875rem, 2.4vw, 1.75rem);
   line-height: 1.15;
   letter-spacing: -0.012em;
 }
@@ -1212,7 +1427,7 @@
   font-variant-numeric: tabular-nums;
 }
 @utility lede {
-  font-size: 1.0625rem;
+  font-size: 0.96875rem;
   line-height: 1.6;
   color: var(--ink-2);
   text-wrap: pretty;
@@ -1221,6 +1436,7 @@
   }
 }
 @utility numeral {
+  color: var(--brand);
   font-family: var(--font-serif);
   font-style: italic;
   font-weight: 300;
@@ -1277,8 +1493,8 @@
   letter-spacing: 0.005em;
   border-radius: 999px;
   box-shadow:
-    inset 0 1px 0 rgb(255 245 220 / 0.35),
-    0 10px 30px -14px rgb(209 166 94 / 0.55);
+    inset 0 1px 0 rgb(247 239 228 / 0.35),
+    0 10px 30px -14px rgb(196 165 107 / 0.55);
   transition:
     background-position 0.9s var(--ease-editorial),
     box-shadow 0.6s var(--ease-editorial),
@@ -1286,15 +1502,23 @@
   &:hover {
     background-position: 0% 0;
     box-shadow:
-      inset 0 1px 0 rgb(255 245 220 / 0.45),
-      0 14px 36px -12px rgb(209 166 94 / 0.7);
+      inset 0 1px 0 rgb(247 239 228 / 0.45),
+      0 14px 36px -12px rgb(196 165 107 / 0.7);
   }
   &:active {
-    transform: scale(0.985);
+    transform: scale(0.975);
+    box-shadow:
+      inset 0 1px 0 rgb(247 239 228 / 0.3),
+      0 6px 18px -10px rgb(196 165 107 / 0.6);
+    transition-duration: 0.12s;
+  }
+  &:focus-visible {
+    outline-offset: 4px;
   }
   &:disabled {
     opacity: 0.55;
     pointer-events: none;
+    box-shadow: none;
   }
 }
 @utility btn-secondary {
@@ -1304,20 +1528,35 @@
   gap: 0.625rem;
   min-height: var(--btn-h, 3rem);
   padding-inline: var(--btn-px, 1.5rem);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--gold-line);
   color: var(--ink);
   font-size: var(--btn-fs, 0.9375rem);
   font-weight: 500;
   border-radius: 999px;
+  background-color: rgb(255 255 255 / 0.015);
+  box-shadow: var(--edge-light);
   transition:
     border-color 0.4s var(--ease-editorial),
-    background-color 0.4s var(--ease-editorial);
+    background-color 0.4s var(--ease-editorial),
+    color 0.4s var(--ease-editorial),
+    box-shadow 0.4s var(--ease-editorial),
+    transform 0.4s var(--ease-editorial);
   &:hover {
     border-color: var(--brand);
     color: var(--brand-2);
+    background-color: var(--brand-tint);
+    box-shadow:
+      var(--edge-light),
+      0 10px 28px -16px rgb(196 165 107 / 0.45);
   }
   &:active {
-    background: var(--paper-2);
+    background-color: var(--paper-2);
+    transform: scale(0.98);
+    transition-duration: 0.12s;
+  }
+  &:disabled {
+    opacity: 0.5;
+    pointer-events: none;
   }
 }
 
@@ -1364,13 +1603,16 @@
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  background-image: linear-gradient(currentColor, currentColor);
+  background-image: linear-gradient(var(--brand), var(--brand));
   background-size: 100% 1px;
   background-position: 0 100%;
   background-repeat: no-repeat;
   padding-bottom: 2px;
-  transition: background-size 0.5s var(--ease-editorial);
+  transition:
+    background-size 0.5s var(--ease-editorial),
+    color 0.3s var(--ease-editorial);
   &:hover {
+    color: var(--brand-2);
     background-size: 0% 1px;
     background-position: 100% 100%;
   }
@@ -1391,17 +1633,27 @@
   transition:
     border-color 0.3s var(--ease-editorial),
     background-color 0.3s var(--ease-editorial),
-    color 0.3s var(--ease-editorial);
+    color 0.3s var(--ease-editorial),
+    box-shadow 0.3s var(--ease-editorial),
+    transform 0.25s var(--ease-editorial);
   &:hover {
-    border-color: var(--ink);
+    border-color: var(--gold-line);
     color: var(--ink);
+    background-color: rgb(255 255 255 / 0.03);
+  }
+  &:active {
+    transform: scale(0.97);
   }
   &[aria-checked="true"],
   &[aria-pressed="true"],
   &[data-active="true"] {
-    background: var(--ink);
-    border-color: var(--ink);
+    background: var(--gold-metal);
+    background-color: var(--brand);
+    border-color: transparent;
     color: var(--paper);
+    box-shadow:
+      inset 0 1px 0 rgb(247 239 228 / 0.35),
+      0 6px 18px -10px rgb(196 165 107 / 0.6);
   }
 }
 /* Underlined form field */
@@ -1419,19 +1671,30 @@
   border-radius: 0;
   color: var(--ink);
   font-size: 1rem;
-  transition: border-color 0.3s var(--ease-editorial);
+  transition:
+    border-color 0.3s var(--ease-editorial),
+    box-shadow 0.3s var(--ease-editorial);
+  &:hover {
+    border-bottom-color: var(--field-line-hover, rgb(238 233 225 / 0.36));
+  }
   &::placeholder {
     color: color-mix(in oklab, var(--ink-muted) 75%, transparent);
   }
   &:focus {
     outline: none;
-    border-bottom-color: var(--ink);
+    border-bottom-color: var(--brand);
+    /* Thicken the underline on focus so the change is easy to see. */
+    box-shadow: 0 1px 0 var(--brand);
   }
 }
 
 /* Frosted paper surface for fixed bars */
 @utility surface-blur {
-  background: color-mix(in oklab, var(--paper) 78%, transparent);
+  /* Nearly opaque: Telegram's Android WebView often skips backdrop-filter,
+     and at 78% the content scrolling underneath read straight through. The
+     rgb() line is for WebViews without color-mix(). */
+  background: rgb(9 8 7 / 0.94);
+  background: color-mix(in oklab, var(--paper) 94%, transparent);
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
@@ -1451,6 +1714,9 @@
   overflow: hidden;
   background-color: var(--paper-2);
   isolation: isolate;
+  /* Corner radius is opt-in per frame (--frame-r) so full-bleed images stay
+     square; the inset hairline follows the same curve. */
+  border-radius: var(--frame-r, 0px);
 }
 /* Film grain overlay for tonal placeholders. */
 @utility grain {
@@ -1481,6 +1747,17 @@
   padding-inline-end: 0.08em;
   margin-inline-end: -0.08em;
 }
+/* Soft velvet band: a raised section that fades in and out of the ground
+   instead of starting with a hard edge (keeps the ambient glow continuous). */
+@utility band-velvet {
+  background-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    color-mix(in oklab, var(--paper-2) 92%, transparent) 14%,
+    color-mix(in oklab, var(--paper-2) 92%, transparent) 86%,
+    transparent 100%
+  );
+}
 /* Jeweller's hairline: a thin gold frame set inside an image or panel. */
 @utility frame-inset {
   &::before {
@@ -1488,6 +1765,7 @@
     position: absolute;
     inset: var(--frame-inset, 0.625rem);
     border: 1px solid var(--gold-line);
+    border-radius: max(0px, calc(var(--frame-r, 0px) - var(--frame-inset, 0.625rem) * 0.6));
     pointer-events: none;
     z-index: 2;
     transition:
@@ -1511,8 +1789,9 @@
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  padding: 0.3125rem 0.625rem;
+  padding: 0.3125rem 0.7rem;
   border: 1px solid var(--gold-line);
+  border-radius: 999px;
   background: color-mix(in oklab, var(--paper) 72%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -1524,19 +1803,24 @@
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
-/* Slow ticker band (city names). Two copies of the track, shifted by half. */
-@utility marquee-track {
-  display: flex;
-  width: max-content;
-  animation: vh-marquee 60s linear infinite;
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
-}
 
 /* ---------------------------------------------------------------------------
    Safe areas & misc
    --------------------------------------------------------------------------- */
+/* Telegram fullscreen: the WebView spans the whole screen and Telegram draws
+   its close/menu controls over the top. telegram-web-app.js keeps these
+   variables current (rotation, fullscreenChanged); initTelegram() sets the
+   attribute only while WebApp.isFullscreen. */
+:root[data-tg-fullscreen] {
+  --safe-top: max(
+    env(safe-area-inset-top, 0px),
+    calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px))
+  );
+  --safe-bottom: max(
+    env(safe-area-inset-bottom, 0px),
+    calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px))
+  );
+}
 @layer utilities {
   .text-balance {
     text-wrap: balance;
@@ -1545,20 +1829,20 @@
     text-wrap: pretty;
   }
   .tab-safe {
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--safe-bottom);
   }
   .safe-top {
-    padding-top: env(safe-area-inset-top);
+    padding-top: var(--safe-top);
   }
   .cta-safe {
-    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(0.75rem + var(--safe-bottom));
   }
   .sheet-safe {
-    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(1rem + var(--safe-bottom));
   }
   /* Space reserved at the end of the document for the fixed mobile tab bar. */
   .tabbar-spacer {
-    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 0.5rem);
+    height: calc(var(--tabbar-h) + var(--safe-bottom) + 0.5rem);
   }
   .no-scrollbar {
     scrollbar-width: none;
@@ -1593,13 +1877,42 @@
     scroll-snap-align: start;
   }
 
+  /* Photos fade in once loaded instead of painting in line by line
+     (lib/image fadeIn). Gated on hydration so a page without JS shows them. */
+  :root[data-hydrated] img[data-fade]:not([data-loaded]) {
+    opacity: 0;
+  }
+  img[data-loaded="fade"] {
+    animation: vh-img-in 0.6s var(--ease-editorial) both;
+  }
+
+  /* Full-screen photo viewer (PhotoViewer). */
+  .photo-viewer {
+    animation: vh-viewer-in 0.28s var(--ease-editorial) both;
+    overscroll-behavior: contain;
+  }
+  .photo-viewer-bar {
+    padding-top: calc(0.75rem + var(--safe-top, 0px));
+    background: linear-gradient(to bottom, rgb(0 0 0 / 0.55), transparent);
+  }
+  .photo-viewer-dots {
+    padding-bottom: calc(1.25rem + var(--safe-bottom, 0px));
+  }
+
+  /* Saved-heart pop */
+  .heart-pop {
+    animation: vh-heart-pop 0.45s var(--ease-spring, ease-out);
+  }
+
   /* Quiet loading shimmer on the paper tone */
   .skeleton-luxe {
     background-color: var(--paper-2);
     background-image: linear-gradient(
       90deg,
       transparent 0%,
-      rgb(243 230 220 / 0.06) 50%,
+      rgb(238 233 225 / 0.05) 40%,
+      rgb(196 165 107 / 0.06) 50%,
+      rgb(238 233 225 / 0.05) 60%,
       transparent 100%
     );
     background-size: 200% 100%;
@@ -1748,11 +2061,6 @@
     opacity: 1;
   }
 }
-@keyframes vh-marquee {
-  to {
-    transform: translateX(-50%);
-  }
-}
 @keyframes vh-shimmer {
   0% {
     background-position: -200% 0;
@@ -1787,7 +2095,1470 @@ html:lang(ar) body {
 /* While the on-screen keyboard is up (a text field has focus), the fixed tab
    bar would ride on top of it and cover the field being typed in. Unlayered,
    so it wins over the tab bar's own display rules. */
-body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="date"], [type="button"], [type="submit"])):focus)
+body:has(
+    :is(
+      textarea,
+      input:not([type="checkbox"], [type="radio"], [type="date"], [type="button"], [type="submit"])
+    ):focus
+  )
   [data-tabbar] {
   display: none;
+}
+
+.app-avatar-icon {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.brand-lockup {
+  display: block;
+  height: auto;
+}
+
+/* Closing signature on the home page: the logo between two gold hairlines. */
+.app-home-crest {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 3rem;
+}
+.app-home-crest > span {
+  flex: 1;
+  max-width: 5.5rem;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold-line));
+}
+.app-home-crest > span:last-child {
+  background: linear-gradient(270deg, transparent, var(--gold-line));
+}
+
+/* Privacy shield (src/components/site/PrivacyShield.tsx). */
+html.shield-veiled body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  background: var(--paper, #090807);
+}
+html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]) {
+  filter: blur(18px) saturate(0.6);
+  transition: filter 200ms ease;
+}
+html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]):active {
+  filter: none;
+}
+@media (hover: hover) {
+  html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]):hover {
+    filter: none;
+  }
+}
+/* Phones: the shield takes the search button's place; it only repeated the
+   tab bar's "Catalog" tab (both open /profiles). The chats button stays. */
+@media (max-width: 420px) {
+  .app-search-button {
+    display: none;
+  }
+}
+.shield-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  background: #f2f2f7;
+  color: #1c1c1e;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  direction: inherit;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  outline: none;
+  overflow: hidden;
+}
+.shield-cover-inner {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 3.5rem) 1rem 2rem;
+}
+.shield-cover-title {
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.shield-cover-search {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.6rem;
+  background: #e3e3e8;
+  color: #8e8e93;
+  font-size: 1rem;
+}
+.shield-cover-list {
+  margin-top: 1.25rem;
+  border-radius: 0.75rem;
+  background: #fff;
+  overflow: hidden;
+}
+.shield-cover-list li {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #e5e5ea;
+}
+.shield-cover-list li:last-child {
+  border-bottom: 0;
+}
+.shield-cover-list strong {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.shield-cover-list span {
+  font-size: 0.875rem;
+  color: #8e8e93;
+}
+.shield-cover-hint {
+  margin-top: 2rem;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: #8e8e93;
+  transition: opacity 600ms ease;
+}
+.shield-cover-hint.is-gone {
+  opacity: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Finish: depth, light and interaction states for the app shell and the
+   home page. Unlayered and last, so it refines the rules above without
+   changing their layout. Every hover is gated on (hover: hover) so touch
+   screens never get a stuck hover state; :active gives touch its feedback.
+   --------------------------------------------------------------------------- */
+
+/* Top bar: a hairline that glows faintly gold in the middle. */
+.app-topbar {
+  box-shadow:
+    0 1px 0 rgb(238 233 225 / 0.04),
+    0 18px 40px -30px rgb(4 3 3 / 0.9);
+}
+.app-topbar::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(196 165 107 / 0.22) 50%, transparent);
+}
+
+/* Round icon buttons and the avatar. */
+.app-avatar,
+.app-icon-button {
+  box-shadow: var(--edge-light), var(--shadow-sm);
+  transition:
+    color 0.25s var(--ease-editorial),
+    background-color 0.25s var(--ease-editorial),
+    border-color 0.25s var(--ease-editorial),
+    box-shadow 0.25s var(--ease-editorial),
+    transform 0.25s var(--ease-editorial);
+}
+.app-avatar {
+  box-shadow:
+    inset 0 1px 0 rgb(248 242 232 / 0.25),
+    0 0 0 3px rgb(196 165 107 / 0.08),
+    var(--shadow-sm);
+}
+@media (hover: hover) {
+  .app-icon-button:hover {
+    border-color: var(--gold-line);
+    color: var(--brand-2);
+  }
+  .app-avatar:hover {
+    box-shadow:
+      inset 0 1px 0 rgb(248 242 232 / 0.25),
+      0 0 0 3px rgb(196 165 107 / 0.2),
+      var(--shadow-sm);
+  }
+}
+.app-icon-button:active,
+.app-avatar:active {
+  transform: scale(0.94);
+  transition-duration: 0.1s;
+}
+.app-brand {
+  transition: opacity 0.3s var(--ease-editorial);
+}
+.app-brand:active {
+  opacity: 0.8;
+}
+.app-brand-status i {
+  animation: vh-pulse-dot 3.2s ease-in-out infinite;
+}
+@keyframes vh-pulse-dot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0.18rem rgb(187 154 92 / 0.12);
+  }
+  50% {
+    box-shadow: 0 0 0 0.3rem rgb(187 154 92 / 0.04);
+  }
+}
+
+/* Desktop nav: the gold underline draws out from the centre on hover. */
+@media (min-width: 1024px) {
+  .app-desktop-nav a::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0.15rem;
+    height: 1px;
+    background: var(--brand);
+    transform: scaleX(0);
+    transition: transform 0.45s var(--ease-editorial);
+  }
+  .app-desktop-nav a:hover::after,
+  .app-desktop-nav a.is-active::after {
+    transform: scaleX(1);
+  }
+}
+
+/* Welcome row: a touch more air and a calmer measure. */
+.app-welcome-row h1 {
+  text-wrap: balance;
+}
+.app-welcome-row p {
+  color: var(--ink-2);
+  opacity: 0.88;
+}
+.app-membership-pill {
+  box-shadow:
+    var(--edge-light),
+    0 8px 22px -14px rgb(196 165 107 / 0.5);
+}
+
+/* Hero card: lit from the top edge, warm bloom underneath. */
+.app-hero-card {
+  border-color: rgb(238 233 225 / 0.14);
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgb(70 60 49 / 0.35), transparent 60%),
+    linear-gradient(135deg, #2d2722 0%, #1c1815 54%, #0e0d0b 100%);
+  box-shadow: var(--edge-light-strong), var(--shadow-lg), var(--shadow-glow-crimson);
+}
+.app-hero-copy p {
+  text-shadow: 0 2px 18px rgb(9 8 7 / 0.45);
+}
+.app-hero-copy em {
+  background-image: var(--gold-metal);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  padding-inline-end: 0.08em;
+}
+html:lang(ar) .app-hero-copy em {
+  -webkit-text-fill-color: currentColor;
+  background: none;
+}
+.app-hero-cta {
+  transition: color 0.3s var(--ease-editorial);
+}
+.app-hero-cta svg {
+  transition: transform 0.4s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .app-hero-cta:hover {
+    color: var(--brand-2);
+  }
+  .app-hero-cta:hover svg {
+    transform: translate(2px, -2px);
+  }
+  [dir="rtl"] .app-hero-cta:hover svg {
+    transform: scaleX(-1) translate(2px, -2px);
+  }
+}
+
+/* Section headings: a quiet gold numeral chip and readable "see all" links. */
+.app-section-block {
+  margin-top: 2.5rem;
+}
+.app-section-heading > div > span {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.app-section-heading h2 {
+  font-size: 1.15rem;
+}
+.app-section-heading > a,
+.app-section-actions > a {
+  font-size: 0.6875rem;
+  letter-spacing: 0.01em;
+  transition: color 0.25s var(--ease-editorial);
+}
+.app-section-heading > a svg,
+.app-section-actions > a svg {
+  transition: transform 0.35s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .app-section-heading > a:hover,
+  .app-section-actions > a:hover {
+    color: var(--ink);
+  }
+  .app-section-heading > a:hover svg,
+  .app-section-actions > a:hover svg {
+    transform: translateX(3px);
+  }
+  [dir="rtl"] .app-section-heading > a:hover svg,
+  [dir="rtl"] .app-section-actions > a:hover svg {
+    transform: scaleX(-1) translateX(3px);
+  }
+}
+.mini-view-switch {
+  background: rgb(255 255 255 / 0.02);
+  box-shadow: var(--edge-light);
+}
+.mini-view-switch button {
+  transition:
+    color 0.3s ease,
+    background-color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+.mini-view-switch button[aria-pressed="true"] {
+  box-shadow:
+    inset 0 1px 0 rgb(247 239 228 / 0.4),
+    0 4px 12px -6px rgb(196 165 107 / 0.6);
+}
+@media (hover: hover) {
+  .mini-view-switch button[aria-pressed="false"]:hover {
+    color: var(--ink);
+  }
+}
+
+/* Quick-access tiles: jewel surfaces with a soft sheen, lift on hover. */
+.app-quick-grid {
+  gap: 0.65rem;
+}
+.app-quick-card {
+  isolation: isolate;
+  box-shadow: var(--edge-light-strong), var(--shadow-md);
+  transition:
+    transform 0.45s var(--ease-editorial),
+    box-shadow 0.45s var(--ease-editorial);
+}
+.app-quick-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(90% 70% at 15% 0%, rgb(252 248 243 / 0.28), transparent 60%),
+    linear-gradient(180deg, transparent 55%, rgb(9 8 7 / 0.14));
+  mix-blend-mode: soft-light;
+}
+.app-quick-card::after {
+  transition:
+    transform 0.7s var(--ease-editorial),
+    border-color 0.7s var(--ease-editorial);
+}
+.app-quick-gold {
+  background: linear-gradient(140deg, #e0cba4 0%, #bfa575 45%, #927a4c 100%);
+}
+.app-quick-rose {
+  background: linear-gradient(140deg, #d2c8ba 0%, #a39d97 45%, #484440 100%);
+}
+.app-quick-plum {
+  background: linear-gradient(140deg, #96928f 0%, #3b3936 50%, #24211f 100%);
+}
+.app-quick-ink {
+  background:
+    radial-gradient(80% 60% at 100% 100%, rgb(196 165 107 / 0.12), transparent 70%),
+    linear-gradient(140deg, #1f1d1b 0%, #11100f 60%, #0c0b0a 100%);
+  border-color: rgb(196 165 107 / 0.22);
+}
+.app-quick-ink .app-quick-icon {
+  color: var(--brand-2);
+}
+@media (hover: hover) {
+  .app-quick-card:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--edge-light-strong), var(--shadow-lg);
+  }
+  .app-quick-card:hover::after {
+    transform: scale(1.18);
+    border-color: rgb(255 255 255 / 0.45);
+  }
+}
+.app-quick-card:active {
+  transform: scale(0.97);
+  transition-duration: 0.12s;
+}
+
+/* Profile tiles: the image sits on a shadow, a gold hairline wakes on hover,
+   and a low vignette grounds the favourite button and the badge. */
+.mini-profile-image {
+  border-color: rgb(238 233 225 / 0.12);
+  box-shadow: var(--edge-light), var(--shadow-md);
+  transition:
+    border-color 0.5s var(--ease-editorial),
+    box-shadow 0.5s var(--ease-editorial),
+    transform 0.5s var(--ease-editorial);
+}
+.mini-profile-image::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgb(9 8 7 / 0.35), transparent 28%),
+    linear-gradient(0deg, rgb(9 8 7 / 0.4), transparent 35%);
+}
+.mini-profile-image img {
+  transition: transform 1.1s var(--ease-editorial);
+}
+.mini-profile-top {
+  z-index: 1;
+  background: var(--gold-metal);
+  background-color: var(--brand);
+  box-shadow: 0 4px 12px -4px rgb(4 3 3 / 0.6);
+}
+.mini-profile-favorite {
+  z-index: 2;
+  border-color: rgb(238 233 225 / 0.16) !important;
+}
+.mini-profile-name-row strong {
+  transition: color 0.3s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .mini-profile-card:hover .mini-profile-image {
+    border-color: var(--gold-line);
+    box-shadow: var(--edge-light), var(--shadow-lg);
+    transform: translateY(-3px);
+  }
+  .mini-profile-card:hover .mini-profile-image img {
+    transform: scale(1.05);
+  }
+  .mini-profile-card:hover .mini-profile-name-row strong {
+    color: var(--brand-2);
+  }
+}
+.mini-profile-link:active .mini-profile-image {
+  transform: scale(0.985);
+  transition-duration: 0.12s;
+}
+.mini-profile-link:focus-visible {
+  outline-offset: 4px;
+  border-radius: 0.95rem;
+}
+
+/* Profile sections: each one its own card, so sections never run together. */
+.me-card {
+  margin-top: 1rem;
+  padding: 1.15rem 1.15rem 1.3rem;
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  background:
+    linear-gradient(180deg, rgb(238 233 225 / 0.035), rgb(238 233 225 / 0.01)), var(--paper-2);
+  box-shadow: 0 18px 40px -30px rgb(0 0 0 / 0.9);
+  scroll-margin-top: 6rem;
+}
+.me-card.is-accent {
+  border-color: var(--gold-line);
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgb(196 165 107 / 0.12), transparent 60%), var(--paper-2);
+}
+.me-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.9rem;
+  color: var(--brand-2);
+}
+.me-card-title svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex-shrink: 0;
+  color: var(--brand);
+}
+.app-chat-badge.static {
+  position: static;
+}
+
+/* Recently viewed: round portraits, one tap back to a profile seen before. */
+.app-recent-icon {
+  width: 0.8rem;
+  height: 0.8rem;
+  flex-shrink: 0;
+  color: var(--brand);
+}
+.app-recent-clear {
+  min-height: 2.75rem;
+  padding-inline: 0.25rem;
+  color: var(--ink-muted);
+  font-size: 0.625rem;
+  letter-spacing: 0.04em;
+  transition: color 0.15s;
+}
+.app-recent-clear:hover,
+.app-recent-clear:focus-visible {
+  color: var(--ink);
+}
+.recent-rail {
+  display: flex;
+  gap: 0.9rem;
+  overflow-x: auto;
+  margin-inline: -1.25rem;
+  padding: 0.15rem 1.25rem 0.4rem;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+.recent-rail::-webkit-scrollbar {
+  display: none;
+}
+.recent-rail > li {
+  flex: 0 0 4.4rem;
+  scroll-snap-align: start;
+}
+.recent-chip {
+  /* Contains the visually hidden ", " (position: absolute): without it the
+     span escaped the scrolling rail and widened the whole page. */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ink);
+}
+.recent-chip-photo {
+  width: 4.1rem;
+  height: 4.1rem;
+  position: relative;
+  border-radius: 50%;
+  padding: 2px;
+  background: linear-gradient(150deg, rgb(196 165 107 / 0.85), rgb(196 165 107 / 0.15) 60%);
+  transition: transform 0.18s ease;
+}
+.recent-chip-photo > img,
+.recent-chip-photo > .portrait-placeholder {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  inset: auto;
+  border-radius: 50%;
+  border: 2px solid var(--paper);
+}
+.recent-chip-photo > img {
+  display: block;
+  object-fit: cover;
+}
+.recent-chip-photo > .portrait-placeholder > span {
+  font-size: 1.6rem;
+}
+.recent-chip-photo > i {
+  width: 0.62rem;
+  height: 0.62rem;
+  position: absolute;
+  bottom: 0.18rem;
+  inset-inline-end: 0.18rem;
+  border-radius: 50%;
+  border: 2px solid var(--paper);
+  background: var(--signal-off);
+}
+.recent-chip-photo > i.status-available {
+  background: #a7b79b;
+}
+.recent-chip-photo > i.status-limited {
+  background: var(--brand);
+}
+.recent-chip:active .recent-chip-photo {
+  transform: scale(0.95);
+}
+.recent-chip:focus-visible {
+  outline-offset: 3px;
+  border-radius: 0.6rem;
+}
+.recent-chip-name {
+  max-width: 100%;
+  overflow: hidden;
+  font: 400 0.78rem/1.1 var(--font-serif);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.recent-chip-age {
+  margin-inline-start: 0.2rem;
+  color: var(--ink-muted);
+  font: 0.62rem var(--font-sans);
+}
+@media (prefers-reduced-motion: reduce) {
+  .recent-chip-photo {
+    transition: none;
+  }
+}
+.mini-profile-status i.status-available {
+  box-shadow: 0 0 0 0.16rem rgb(167 183 155 / 0.14);
+}
+.mini-profile-skeleton {
+  background: var(--paper-2);
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(238 233 225 / 0.05) 45%,
+    rgb(196 165 107 / 0.06) 50%,
+    transparent 60%
+  );
+  background-size: 200% 100%;
+  animation: vh-shimmer 1.8s ease-in-out infinite;
+  box-shadow: var(--edge-light);
+}
+.app-rail-state {
+  background: rgb(255 255 255 / 0.015);
+}
+
+/* Concierge banner. */
+.app-event-card {
+  border-color: rgb(196 165 107 / 0.2);
+  background:
+    radial-gradient(70% 120% at 0% 50%, rgb(196 165 107 / 0.14), transparent 70%),
+    linear-gradient(115deg, rgb(45 39 33 / 0.32), rgb(255 255 255 / 0.02));
+  box-shadow: var(--edge-light), var(--shadow-md);
+}
+.app-event-icon {
+  border: 1px solid var(--gold-line);
+  box-shadow: inset 0 1px 0 rgb(248 242 232 / 0.12);
+}
+.app-event-card > a {
+  border-color: var(--gold-line);
+  transition:
+    background-color 0.35s var(--ease-editorial),
+    color 0.35s var(--ease-editorial),
+    transform 0.35s var(--ease-editorial),
+    box-shadow 0.35s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .app-event-card > a:hover {
+    background: var(--gold-metal);
+    color: var(--paper);
+    box-shadow: var(--shadow-glow-gold);
+  }
+}
+.app-event-card > a:active {
+  transform: scale(0.92);
+}
+
+/* City list: the row warms and the arrow nudges on hover. */
+.app-location-list > a {
+  position: relative;
+  transition: color 0.3s var(--ease-editorial);
+}
+.app-location-list > a::before {
+  content: "";
+  position: absolute;
+  inset: 0 -0.6rem;
+  z-index: -1;
+  border-radius: 0.6rem;
+  background: linear-gradient(90deg, rgb(196 165 107 / 0.07), transparent 80%);
+  opacity: 0;
+  transition: opacity 0.35s var(--ease-editorial);
+}
+.app-location-list > a > svg {
+  transition:
+    transform 0.4s var(--ease-editorial),
+    color 0.3s var(--ease-editorial);
+}
+.app-location-list strong {
+  transition: color 0.3s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .app-location-list > a:hover::before {
+    opacity: 1;
+  }
+  .app-location-list > a:hover strong {
+    color: var(--brand-2);
+  }
+  .app-location-list > a:hover > svg {
+    color: var(--brand);
+    transform: translate(2px, -2px);
+  }
+  [dir="rtl"] .app-location-list > a:hover > svg {
+    transform: scaleX(-1) translate(2px, -2px);
+  }
+}
+.app-location-list > a:active::before {
+  opacity: 1;
+}
+.app-location-list {
+  isolation: isolate;
+}
+
+/* Tab bar: a lit top edge, a gold glow on the active icon, a jewel centre key. */
+.app-tabbar {
+  border-top-color: rgb(238 233 225 / 0.08);
+  box-shadow:
+    inset 0 1px 0 rgb(248 242 232 / 0.04),
+    0 -18px 40px -24px rgb(4 3 3 / 0.9);
+}
+.app-tab {
+  transition:
+    color 0.25s var(--ease-editorial),
+    transform 0.2s var(--ease-editorial);
+}
+.app-tab-icon svg {
+  transition:
+    color 0.25s var(--ease-editorial),
+    filter 0.25s var(--ease-editorial);
+}
+.app-tab.is-active:not(.is-center) .app-tab-icon svg {
+  filter: drop-shadow(0 0 6px rgb(217 191 142 / 0.45));
+}
+.app-tab.is-active:not(.is-center) .app-tab-icon::after {
+  content: "";
+  position: absolute;
+  bottom: -0.32rem;
+  left: 50%;
+  width: 0.9rem;
+  height: 2px;
+  margin-left: -0.45rem;
+  border-radius: 2px;
+  background: var(--brand);
+  box-shadow: 0 0 8px rgb(196 165 107 / 0.6);
+}
+.app-tab.is-center .app-tab-icon {
+  background: var(--gold-metal);
+  background-color: var(--brand);
+  box-shadow:
+    inset 0 1px 0 rgb(247 239 228 / 0.45),
+    0 0.6rem 1.4rem -0.3rem rgb(196 165 107 / 0.35);
+  transition:
+    transform 0.3s var(--ease-spring),
+    box-shadow 0.3s var(--ease-editorial);
+}
+.app-tab.is-center:active .app-tab-icon {
+  transform: scale(0.92);
+}
+@media (hover: hover) {
+  .app-tab.is-center:hover .app-tab-icon {
+    transform: translateY(-2px);
+    box-shadow:
+      inset 0 1px 0 rgb(247 239 228 / 0.5),
+      0 0.8rem 1.8rem -0.3rem rgb(196 165 107 / 0.5);
+  }
+}
+@media (min-width: 768px) {
+  .app-tabbar {
+    border: 1px solid rgb(238 233 225 / 0.08);
+    border-bottom: 0;
+  }
+}
+
+/* Closing crest: a slow shine on the hairlines. */
+.app-home-crest > span {
+  max-width: 7rem;
+}
+
+/* Trust row icons: a soft gold halo instead of a bare stroke. */
+.app-trust-row svg {
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 6px rgb(196 165 107 / 0.25));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-brand-status i {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Home, round two: a compact concierge banner (it used to take half the
+   phone screen) and dark velvet quick tiles with gold marks instead of the
+   pastel blocks.
+   --------------------------------------------------------------------------- */
+.app-welcome-row {
+  padding-bottom: 1rem;
+}
+.app-welcome-row h1 {
+  font-size: clamp(1.75rem, 7.4vw, 2.4rem);
+  line-height: 1.02;
+}
+
+.app-hero-card {
+  min-height: 0;
+  padding: 1rem 1.1rem 1.05rem;
+  border-radius: 1.1rem;
+}
+.app-hero-top {
+  align-items: center;
+  font-size: 0.5625rem;
+}
+.app-hero-copy {
+  margin-top: 0.7rem;
+  max-width: 70%;
+}
+.app-hero-copy p {
+  font-size: 1.6rem;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+.app-hero-copy br {
+  display: none;
+}
+.app-hero-copy em {
+  margin-inline-start: 0.22em;
+}
+.app-hero-copy > span {
+  margin-top: 0.45rem;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--ink-2);
+  opacity: 0.85;
+}
+.app-hero-cta {
+  margin-top: 0.85rem;
+  padding: 0 1rem;
+  min-height: 2.5rem;
+  border-radius: 999px;
+  background: var(--gold-metal);
+  background-color: var(--brand);
+  background-size: 220% 100%;
+  background-position: 100% 0;
+  color: var(--paper);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  box-shadow:
+    inset 0 1px 0 rgb(247 239 228 / 0.4),
+    var(--shadow-glow-gold);
+  transition:
+    background-position 0.9s var(--ease-editorial),
+    transform 0.3s var(--ease-editorial);
+}
+.app-hero-cta svg {
+  color: var(--paper);
+}
+.app-hero-cta:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) {
+  .app-hero-cta:hover {
+    color: var(--paper);
+    background-position: 0% 0;
+  }
+}
+.app-hero-glow {
+  width: 10rem;
+  height: 10rem;
+  inset-inline-end: -3.5rem;
+  top: -2.5rem;
+  opacity: 0.8;
+}
+.app-hero-crest {
+  width: 8.5rem;
+  inset-inline-end: -1.4rem;
+  top: 1.6rem;
+}
+@media (min-width: 768px) {
+  .app-hero-crest {
+    width: 10rem;
+    inset-inline-end: -0.5rem;
+  }
+}
+@media (min-width: 1024px) {
+  .app-home-page > .app-hero-card {
+    min-height: 15rem;
+    padding: 1.5rem 1.6rem;
+  }
+  .app-home-page .app-hero-copy p {
+    font-size: 2.4rem;
+  }
+  .app-home-page .app-hero-copy br {
+    display: inline;
+  }
+  .app-home-page .app-hero-copy em {
+    margin-inline-start: 0;
+  }
+  .app-home-page .app-hero-crest {
+    width: 13rem;
+    top: 1rem;
+  }
+}
+
+/* Quick tiles: one velvet surface, each tinted by its own low glow, the
+   mark set in a gold ring. */
+.app-quick-card {
+  min-height: 6.4rem;
+  padding: 0.85rem 0.9rem;
+  color: var(--ink);
+  border: 1px solid rgb(238 233 225 / 0.1);
+  background-color: #0e0d0c;
+}
+.app-quick-card::before {
+  mix-blend-mode: normal;
+  background: linear-gradient(180deg, rgb(248 242 232 / 0.04), transparent 40%);
+}
+.app-quick-card::after {
+  inset-inline-end: -2.2rem;
+  bottom: -2.2rem;
+  width: 6.5rem;
+  height: 6.5rem;
+  border: 0;
+  background: radial-gradient(circle, var(--tile-glow), transparent 68%);
+}
+.app-quick-gold {
+  --tile-glow: rgb(196 165 107 / 0.42);
+  background: linear-gradient(150deg, #191816 0%, #0e0d0c 70%);
+  border-color: rgb(196 165 107 / 0.3);
+}
+.app-quick-rose {
+  --tile-glow: rgb(145 130 115 / 0.45);
+  background: linear-gradient(150deg, #1b1815 0%, #0e0d0c 70%);
+}
+.app-quick-plum {
+  --tile-glow: rgb(70 64 57 / 0.45);
+  background: linear-gradient(150deg, #171513 0%, #0c0b0a 70%);
+  color: var(--ink);
+}
+.app-quick-ink {
+  --tile-glow: rgb(196 165 107 / 0.22);
+  background: linear-gradient(150deg, #131110 0%, #0a0908 70%);
+  border-color: rgb(238 233 225 / 0.1);
+}
+.app-quick-icon,
+.app-quick-ink .app-quick-icon {
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--gold-line);
+  border-radius: 50%;
+  background: rgb(196 165 107 / 0.08);
+  color: var(--brand-2);
+  font-size: 0.95rem;
+  box-shadow: inset 0 1px 0 rgb(248 242 232 / 0.12);
+}
+.app-quick-card strong {
+  margin-top: 0.7rem;
+  font: 400 1.05rem/1.05 var(--font-serif);
+  letter-spacing: -0.015em;
+}
+.app-quick-card small {
+  margin-top: 0.2rem;
+  color: var(--ink-muted);
+  opacity: 1;
+}
+@media (hover: hover) {
+  .app-quick-card:hover {
+    border-color: var(--gold-line);
+  }
+  .app-quick-card:hover::after {
+    transform: scale(1.35);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Private request form: a lit velvet panel with filled fields instead of
+   bare underlines on the ground.
+   --------------------------------------------------------------------------- */
+.inq-panel {
+  position: relative;
+  padding: 1.25rem 1.1rem 1.35rem;
+  border: 1px solid rgb(196 165 107 / 0.22);
+  border-radius: 1.25rem;
+  background:
+    radial-gradient(90% 60% at 100% 0%, rgb(70 60 49 / 0.22), transparent 70%),
+    radial-gradient(80% 50% at 0% 100%, rgb(56 49 42 / 0.16), transparent 70%),
+    linear-gradient(180deg, #100e0d, #0b0a09);
+  box-shadow: var(--edge-light-strong), var(--shadow-lg);
+}
+@media (min-width: 768px) {
+  .inq-panel {
+    padding: 1.75rem 1.75rem 1.9rem;
+  }
+}
+.inq-panel-head {
+  display: flex;
+  margin-bottom: -0.25rem;
+}
+.inq-panel-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--gold-line);
+  border-radius: 999px;
+  background: var(--brand-tint);
+  color: var(--brand-2);
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+.inq-panel-badge svg {
+  width: 0.85rem;
+  height: 0.85rem;
+  flex-shrink: 0;
+}
+.inq-label {
+  display: block;
+  margin-bottom: 0.45rem;
+  padding-inline-start: 0.2rem;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+html:lang(ar) .inq-label {
+  text-transform: none;
+  font-size: 0.8125rem;
+}
+.inq-input {
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid rgb(238 233 225 / 0.12);
+  border-radius: 0.85rem;
+  background: rgb(255 255 255 / 0.04);
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.4;
+  color-scheme: dark;
+  box-shadow: inset 0 1px 2px rgb(4 3 3 / 0.35);
+  transition:
+    border-color 0.25s var(--ease-editorial),
+    background-color 0.25s var(--ease-editorial),
+    box-shadow 0.25s var(--ease-editorial);
+}
+.inq-input::placeholder {
+  color: color-mix(in oklab, var(--ink-muted) 70%, transparent);
+}
+@media (hover: hover) {
+  .inq-input:hover {
+    border-color: rgb(238 233 225 / 0.22);
+  }
+}
+.inq-input:focus,
+.inq-input:focus-visible {
+  outline: none;
+  border-color: var(--brand);
+  background: rgb(255 255 255 / 0.06);
+  box-shadow:
+    inset 0 1px 2px rgb(4 3 3 / 0.35),
+    0 0 0 4px rgb(196 165 107 / 0.14);
+}
+.inq-input.is-invalid {
+  border-color: var(--destructive);
+}
+.inq-select {
+  padding-inline-end: 2.75rem;
+}
+.inq-select option {
+  background: #100e0d;
+  color: var(--ink);
+}
+.inq-input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: start;
+}
+.inq-input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(76%) sepia(32%) saturate(560%) hue-rotate(353deg) brightness(92%);
+  cursor: pointer;
+}
+textarea.inq-input {
+  min-height: 6.5rem;
+}
+.inq-chip:not([aria-checked="true"]) {
+  background: rgb(255 255 255 / 0.03);
+  border-color: rgb(238 233 225 / 0.14);
+}
+.inq-submit {
+  --btn-h: 3.4rem;
+  font-size: 1rem;
+}
+.inq-sent {
+  padding-block: 3rem;
+}
+.inq-aside > ul {
+  overflow: hidden;
+  border: 1px solid rgb(238 233 225 / 0.1);
+  border-radius: 1.1rem;
+  background: rgb(255 255 255 / 0.02);
+  box-shadow: var(--edge-light);
+}
+.inq-aside > ul > li {
+  padding-inline: 1rem;
+}
+.inq-aside > ul > li:last-child {
+  border-bottom: 0;
+}
+/* An unchosen select reads as a placeholder, not as an answer. */
+.inq-select:has(option[value=""]:checked) {
+  color: color-mix(in oklab, var(--ink-muted) 80%, transparent);
+}
+
+/* Services: formats and steps as compact velvet cards instead of tall
+   hairline rows (the page ran over several screens on a phone). */
+.svc-card,
+.svc-step {
+  padding: 1rem 1rem 1.05rem;
+  border: 1px solid rgb(238 233 225 / 0.1);
+  border-radius: 1rem;
+  background: linear-gradient(150deg, rgb(45 39 33 / 0.22), rgb(255 255 255 / 0.015) 70%);
+  box-shadow: var(--edge-light), var(--shadow-sm);
+  transition:
+    border-color 0.35s var(--ease-editorial),
+    transform 0.35s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .svc-card:hover {
+    border-color: var(--gold-line);
+    transform: translateY(-2px);
+  }
+}
+.svc-step {
+  padding-block: 0.85rem;
+  border-color: rgb(196 165 107 / 0.2);
+}
+.svc-step-num {
+  width: 2.75rem;
+  height: 2.75rem;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--gold-line);
+  border-radius: 50%;
+  font-size: 1.5rem;
+  line-height: 1;
+  padding: 0;
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Finish pass: no clipped headings, no stray glows, one quiet status colour.
+   --------------------------------------------------------------------------- */
+/* A section title never ends in "…": the actions drop below it instead. */
+.app-section-heading {
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
+.app-section-heading > div {
+  flex: 1 1 auto;
+  min-width: max-content;
+}
+.app-section-heading h2 {
+  overflow: visible;
+  text-overflow: clip;
+}
+.app-section-heading > a {
+  margin-inline-start: auto;
+}
+.app-section-heading > .app-section-actions {
+  display: flex;
+  align-items: center;
+  flex-grow: 1;
+  justify-content: flex-end;
+}
+/* Quick tiles: drop the coloured corner blobs, keep the velvet and the ring. */
+.app-quick-card::after {
+  display: none;
+}
+.app-quick-icon svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  stroke-width: 1.25;
+}
+/* The portrait caption is one line or nothing: narrow cards hide it rather
+   than wrapping it into the frame. */
+.portrait-placeholder {
+  container-type: inline-size;
+}
+.placeholder-caption {
+  font-size: clamp(0.5625rem, 5cqi, 0.6875rem);
+}
+@container (max-width: 12.5rem) {
+  .placeholder-caption {
+    inset-inline: 0.75rem;
+    justify-content: center;
+    letter-spacing: 0.08em;
+  }
+  .placeholder-caption > span:first-child {
+    display: none;
+  }
+}
+@container (max-width: 8.5rem) {
+  .placeholder-caption {
+    display: none;
+  }
+}
+/* Portraits: crop toward the face and shoulders, never the middle of the frame. */
+.mini-profile-image img {
+  object-position: 50% 28%;
+}
+/* Profile parameters: a compact spec sheet right under the name. Cells grow
+   to fill each row, so there are never empty slots or broken words. */
+.profile-params {
+  display: flex;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  border-inline-start: 1px solid var(--line);
+}
+.profile-params > div {
+  flex: 1 1 auto;
+  min-width: 30%;
+  padding: 0.7rem 0.8rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
+}
+.profile-params dt {
+  color: var(--ink-muted);
+  font-size: 0.625rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.profile-params dd {
+  margin-top: 0.3rem;
+  color: var(--ink);
+  font: 400 1.0625rem/1.25 var(--font-serif);
+}
+.profile-dates summary::-webkit-details-marker {
+  display: none;
+}
+/* Home greeting on phones: one quiet line, not a second hero. The tagline
+   eyebrow and the lede live in the banner below; the member mark shrinks
+   to a small seal. */
+@media (max-width: 1023.98px) {
+  .app-home-page > .app-welcome-row {
+    align-items: center;
+    gap: 0.75rem;
+    padding-top: 0.25rem;
+    padding-bottom: 0.75rem;
+  }
+  .app-home-page > .app-welcome-row .app-eyebrow,
+  .app-home-page > .app-welcome-row p {
+    display: none;
+  }
+  .app-home-page > .app-welcome-row h1 {
+    margin: 0;
+    font-size: clamp(1.35rem, 5.6vw, 1.6rem);
+    line-height: 1.15;
+  }
+  .app-home-page > .app-welcome-row .app-membership-pill {
+    min-height: 0;
+    padding: 0.32rem 0.6rem;
+    font-size: 0.5625rem;
+    gap: 0.35rem;
+  }
+  .app-home-page > .app-welcome-row .app-membership-pill svg {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+}
+
+@keyframes vh-img-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  img[data-loaded="fade"],
+  .photo-viewer,
+  .heart-pop {
+    animation-duration: 0.01ms;
+  }
+}
+@keyframes vh-viewer-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes vh-heart-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1.1);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Page chrome (src/components/site/PageChrome.tsx)
+   --------------------------------------------------------------------------- */
+
+/* Gold hairline while a page loads. */
+.nav-progress {
+  position: fixed;
+  top: 0;
+  inset-inline: 0;
+  z-index: 60;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--brand) 30%, var(--brand-2));
+  box-shadow: 0 0 12px rgb(217 191 142 / 0.55);
+  transform: scaleX(0);
+  transform-origin: left;
+  opacity: 0;
+}
+[dir="rtl"] .nav-progress {
+  transform-origin: right;
+  background: linear-gradient(270deg, transparent, var(--brand) 30%, var(--brand-2));
+}
+.nav-progress[data-phase="loading"] {
+  opacity: 1;
+  transform: scaleX(0.82);
+  transition:
+    transform 6s cubic-bezier(0.08, 0.82, 0.17, 1),
+    opacity 0.2s ease;
+}
+.nav-progress[data-phase="done"] {
+  opacity: 0;
+  transform: scaleX(1);
+  transition:
+    transform 0.25s ease-out,
+    opacity 0.3s ease 0.2s;
+}
+
+/* Round "back to top" button with a reading-progress ring. */
+.back-to-top {
+  --progress: 0;
+  --lift: 0px;
+  position: fixed;
+  inset-inline-end: max(1rem, env(safe-area-inset-right));
+  bottom: max(calc(var(--lift) + 1rem), calc(var(--safe-bottom) + 1rem));
+  z-index: 39;
+  width: 3rem;
+  height: 3rem;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  color: var(--brand-2);
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow:
+    0 10px 28px rgb(0 0 0 / 0.45),
+    inset 0 1px 0 rgb(238 233 225 / 0.06);
+  opacity: 0;
+  transform: translateY(0.75rem) scale(0.9);
+  pointer-events: none;
+  transition:
+    opacity 0.35s var(--ease-editorial),
+    transform 0.45s var(--ease-editorial),
+    color 0.3s ease;
+}
+.back-to-top[data-visible] {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.back-to-top-meter {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.back-to-top-meter circle {
+  fill: none;
+  stroke-width: 1.5;
+}
+.back-to-top-track {
+  stroke: rgb(238 233 225 / 0.12);
+}
+.back-to-top-ring {
+  stroke: var(--brand);
+  stroke-linecap: round;
+  stroke-dasharray: 131.95;
+  stroke-dashoffset: calc(131.95 * (1 - var(--progress)));
+  transition: stroke-dashoffset 0.12s linear;
+}
+.back-to-top > .lucide {
+  width: 1.1rem;
+  height: 1.1rem;
+  transition: transform 0.35s var(--ease-editorial);
+}
+@media (hover: hover) {
+  .back-to-top:hover {
+    color: var(--ink);
+  }
+  .back-to-top:hover > .lucide {
+    transform: translateY(-2px);
+  }
+}
+.back-to-top:active {
+  transform: scale(0.94);
+}
+@media (min-width: 1024px) {
+  .back-to-top {
+    inset-inline-end: 2rem;
+    bottom: max(calc(var(--lift) + 2rem), calc(var(--safe-bottom) + 2rem));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress,
+  .back-to-top,
+  .back-to-top-ring {
+    transition-duration: 0s !important;
+  }
+}
+
+/* Home "Recommended" heading on phones: title, view switch and catalogue link
+   on one line. The link becomes a small round arrow (its label stays for
+   screen readers); the catalogue is also one tap away in the tab bar. */
+@media (max-width: 639.98px) {
+  .app-featured-block .app-section-heading {
+    flex-wrap: nowrap;
+  }
+  .app-featured-block .app-section-heading h2 {
+    font-size: min(1.15rem, 4.8vw);
+  }
+  .app-featured-block .app-section-heading > .app-section-actions {
+    flex-grow: 0;
+    gap: 0.45rem;
+  }
+  .app-featured-block .mini-view-switch button {
+    width: 2rem;
+    height: 2rem;
+  }
+  .app-featured-block .app-section-actions > a {
+    width: 2.75rem;
+    justify-content: center;
+    position: relative;
+  }
+  .app-featured-block .app-section-actions > a::before {
+    content: "";
+    position: absolute;
+    inset: 0.375rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+  }
+  @media (max-width: 374.98px) {
+    .app-featured-block .app-section-heading > div > span {
+      display: none;
+    }
+  }
+  .app-featured-block .app-section-actions > a .app-link-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* About: principle cards and the closing request panel breathe on wider screens. */
+.about-cta {
+  padding: 1.25rem;
+}
+@media (min-width: 768px) {
+  .about-card {
+    padding: 1.5rem;
+  }
+  .about-cta {
+    padding: 2.5rem;
+  }
 }

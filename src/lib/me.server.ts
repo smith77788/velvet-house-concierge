@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
+import { isAdminUser, isOwnerId, verifyInitData } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import {
   audit,
@@ -23,9 +23,11 @@ import {
   SESSION_COOKIE,
   SESSION_DAYS,
 } from "@/server/client-session";
+import { recordInterest, relayToAdmins } from "@/server/crm-plus";
 import { escapeHtml, notifyAdmins } from "@/server/inquiry";
 import { storeClientMessage } from "@/server/dialogs";
 import { getBotStatus } from "@/bot/status";
+import { leaveReview, myRequestDetails, type MyRequestDetails } from "@/server/my-requests";
 
 // The client's own side of the client base: "My profile" in the Mini App and
 // on the website. Identity comes from signed Telegram data only: initData in
@@ -50,7 +52,14 @@ function requireUser(initData: string): TgProfile {
 
 export type MeState =
   | { signedIn: false; botUsername: string | null; dbReady: boolean }
-  | ({ signedIn: true; dbReady: true } & MyProfile);
+  | ({
+      signedIn: true;
+      dbReady: true;
+      /** Set for owners and managers: "My profile" then shows the admin entry. */
+      staff: { owner: boolean } | null;
+      /** Per request: status history and the guest's own review. */
+      requestDetails: Record<string, MyRequestDetails>;
+    } & MyProfile);
 
 export const meGet = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.parse(d))
@@ -58,7 +67,26 @@ export const meGet = createServerFn({ method: "POST" })
     const u = currentUser(data.initData);
     if (!u || !dbAvailable())
       return { signedIn: false, botUsername: getBotStatus().username, dbReady: dbAvailable() };
-    return { signedIn: true, dbReady: true, ...(await getMyProfile(u)) };
+    const staff = isAdminUser(u) ? { owner: isOwnerId(u.id) } : null;
+    const profile = await getMyProfile(u);
+    const requestDetails = await myRequestDetails(profile.leads);
+    return { signedIn: true, dbReady: true, staff, requestDetails, ...profile };
+  });
+
+/** Rate a finished request from "My profile" (moderated before it is shown). */
+export const meReview = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth
+      .extend({
+        leadId: z.string().uuid(),
+        rating: z.number().int().min(1).max(5),
+        text: z.string().max(800).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const u = requireUser(data.initData);
+    return leaveReview(u, data.leadId, data.rating, data.text);
   });
 
 /** Website: sign in with the Telegram Login Widget. */
@@ -110,6 +138,11 @@ export const meUpdate = createServerFn({ method: "POST" })
           city: z.string().trim().max(120).optional(),
           preferred_contact: z.enum(["telegram", "whatsapp", "phone", "email", ""]).optional(),
           about: z.string().trim().max(2000).optional(),
+          birthday: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .nullable()
+            .optional(),
           locale: z.enum(LOCALES).optional(),
           notify_status: z.boolean().optional(),
           notify_news: z.boolean().optional(),
@@ -151,12 +184,17 @@ export const meSendMessage = createServerFn({ method: "POST" })
     const id = await upsertTelegramClient(u, "приложение");
     const saved = await storeClientMessage(id, data.text, data.idempotencyKey);
     if (!saved.ok) return saved;
-    if (!saved.duplicate)
-      void notifyAdmins(
-        `💬 <b>Новое сообщение из приложения</b>\n` +
-          `От: ${escapeHtml(u.first_name || u.username || "клиент")} (<code>${u.id}</code>)\n\n` +
-          escapeHtml(data.text),
-      );
+    if (!saved.duplicate) {
+      const header =
+        `💬 <b>Сообщение из приложения</b> · ${escapeHtml(u.first_name || u.username || "клиент")}` +
+        (u.username ? ` @${escapeHtml(u.username)}` : "") +
+        ` · <code>${u.id}</code>`;
+      // Relayed like a bot message so a manager answers with a plain Reply;
+      // fall back to a plain notice if the relay could not reach anyone.
+      void relayToAdmins(id, header, data.text)
+        .then((n) => (n ? n : notifyAdmins(`${header}\n\n${escapeHtml(data.text)}`)))
+        .catch(() => notifyAdmins(`${header}\n\n${escapeHtml(data.text)}`));
+    }
     return saved;
   });
 
@@ -190,6 +228,12 @@ export const meTrack = createServerFn({ method: "POST" })
       .extend({
         kind: z.enum(["app_open", "profile_view"]),
         profileName: z.string().trim().max(120).optional(),
+        profileId: z.string().uuid().optional(),
+        // Opened from a manager's personal selection ("sel:<id>").
+        via: z
+          .string()
+          .regex(/^sel:[0-9a-f-]{36}$/i)
+          .optional(),
       })
       .parse(d),
   )
@@ -203,6 +247,8 @@ export const meTrack = createServerFn({ method: "POST" })
           ? `Смотрел анкету: ${data.profileName}`
           : undefined,
     });
+    if (data.kind === "profile_view" && data.profileId)
+      await recordInterest(u, data.profileId, "view", data.via ?? null);
     return { ok: true as const };
   });
 

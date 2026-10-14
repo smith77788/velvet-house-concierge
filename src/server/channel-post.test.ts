@@ -26,7 +26,8 @@ vi.mock("./db", () => ({
 }));
 vi.mock("@/bot/status", () => ({ getBotStatus: () => ({ username: "rasputin_bot" }) }));
 
-const { announceProfile } = await import("./channel");
+const { announceProfile, retractAnnouncement, retractOrAlert, channelPostUrl } =
+  await import("./channel");
 
 const fetchMock = vi.fn(async () => Response.json({ ok: true, result: { message_id: 42 } }));
 
@@ -57,7 +58,7 @@ describe("announceProfile", () => {
     const form = init.body as FormData;
     expect(form.get("chat_id")).toBe("@rasputin_club");
     expect(JSON.parse(String(form.get("reply_markup"))).inline_keyboard[0][0].url).toBe(
-      "https://t.me/rasputin_bot?start=p_p1",
+      "https://t.me/rasputin_bot?start=c_p1",
     );
     expect(store.posted).toEqual([["p1", 42]]);
   });
@@ -88,5 +89,82 @@ describe("closed catalogue", () => {
     store.profile.private = true;
     expect(await announceProfile("p1")).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("removes the channel post when a profile moves into the closed catalogue", async () => {
+    store.profile.private = true;
+    store.profile.channel_message_id = 7;
+    expect(await retractAnnouncement("p1")).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toMatch(/\/deleteMessage$/);
+    expect(JSON.parse(String(init.body))).toEqual({ chat_id: "@rasputin_club", message_id: 7 });
+    expect(store.posted).toEqual([["p1", null]]);
+  });
+
+  it("treats a post already deleted by hand as removed", async () => {
+    store.profile.channel_message_id = 7;
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { ok: false, description: "Bad Request: message to delete not found" },
+        { status: 400 },
+      ),
+    );
+    expect(await retractAnnouncement("p1")).toBe(true);
+    expect(store.posted).toEqual([["p1", null]]);
+  });
+
+  it("reports a post it could not delete, and does nothing without a post", async () => {
+    store.profile.channel_message_id = 7;
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { ok: false, description: "Bad Request: message can't be deleted" },
+        { status: 400 },
+      ),
+    );
+    expect(await retractAnnouncement("p1")).toBe(false);
+    expect(store.posted).toEqual([]);
+    fetchMock.mockClear();
+    store.profile.channel_message_id = null;
+    expect(await retractAnnouncement("p1")).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("retractOrAlert (profile deletion)", () => {
+  it("deletes the post before the profile goes", async () => {
+    store.profile.channel_message_id = 7;
+    expect(await retractOrAlert("p1", "deleted")).toBe(true);
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toMatch(/\/deleteMessage$/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the admins to delete a post Telegram refused to delete, with a link", async () => {
+    process.env.ADMIN_IDS = "555";
+    store.profile.channel_message_id = 7;
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { ok: false, description: "Bad Request: message can't be deleted" },
+        { status: 400 },
+      ),
+    );
+    expect(await retractOrAlert("p1", "deleted")).toBe(false);
+    const [url, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(url).toMatch(/\/sendMessage$/);
+    const body = JSON.parse(String(init.body));
+    expect(body.chat_id).toBe(555);
+    expect(body.text).toContain("https://t.me/rasputin_club/7");
+    expect(body.text).toContain("Алиса");
+    delete process.env.ADMIN_IDS;
+  });
+
+  it("does nothing for a profile that was never posted", async () => {
+    expect(await retractOrAlert("p1", "deleted")).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("builds post links for public and private channels", () => {
+    expect(channelPostUrl("@club", 9)).toBe("https://t.me/club/9");
+    expect(channelPostUrl("-1001234567", 9)).toBe("https://t.me/c/1234567/9");
+    expect(channelPostUrl("", 9)).toBeNull();
   });
 });

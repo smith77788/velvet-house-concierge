@@ -1,7 +1,10 @@
 import { deleteProfile } from "./db";
 import { escapeHtml as esc } from "./inquiry";
 import { deletePhotoFiles } from "./uploads";
-import { announceProfile } from "./channel";
+import { announceProfile, retractOrAlert } from "./channel";
+import { webAppUrl } from "./webapp-url";
+import { logBotMessage } from "./dialogs";
+import { htmlToPlain } from "./guest-message";
 import {
   LISTING_PRODUCTS,
   closeReports,
@@ -16,6 +19,7 @@ import {
 
 export const PRODUCT_LABEL: Record<string, string> = {
   place30: "Размещение на 30 дней",
+  vip30: "🔒 Закрытый каталог на 30 дней",
   top7: "Топ на 7 дней",
   top30: "Топ на 30 дней",
 };
@@ -41,12 +45,6 @@ export function fmtDate(d: Date | string | null): string {
   });
 }
 
-function webAppUrl(): string {
-  const v = (process.env.WEBAPP_URL || "").trim().replace(/\/+$/, "");
-  if (!v) return "";
-  return /^https?:\/\//i.test(v) ? v.replace(/^http:\/\//i, "https://") : `https://${v}`;
-}
-
 /** One HTML message through the Bot API. Best effort: false when it fails. */
 export async function botSend(chatId: number, text: string, kb?: InlineKb): Promise<boolean> {
   const token = process.env.BOT_TOKEN?.trim();
@@ -64,9 +62,12 @@ export async function botSend(chatId: number, text: string, kb?: InlineKb): Prom
       }),
       signal: AbortSignal.timeout(10_000),
     });
+    // Archived in the person's CRM conversation, delivered or not.
+    await logBotMessage(chatId, htmlToPlain(text), res.ok);
     return res.ok;
   } catch (e) {
     console.warn(`[listings] message to ${chatId} failed:`, (e as Error).message);
+    await logBotMessage(chatId, htmlToPlain(text), false);
     return false;
   }
 }
@@ -80,17 +81,27 @@ export async function tellParties(l: ListingRow, text: string, kb?: InlineKb): P
 }
 
 export async function buyKeyboard(id: string, kind: "place" | "top"): Promise<InlineKb> {
-  const prices = await listingPrices();
+  const [prices, l] = await Promise.all([listingPrices(), getListing(id)]);
+  // A profile already in the closed catalogue renews there: the cheaper open
+  // placement is not offered, so it never looks like a way to pay less.
+  const offered = LISTING_PRODUCTS.filter(
+    (p) => p.kind === kind && !(kind === "place" && l?.private && !p.private),
+  );
   return {
     inline_keyboard: [
-      ...LISTING_PRODUCTS.filter((p) => p.kind === kind).map((p) => [
+      ...offered.map((p) => [
         {
           text: `${PRODUCT_LABEL[p.id]} · ${prices[p.id]} ⭐`,
           callback_data: `ls:buy:${p.id}:${id}`,
         },
       ]),
       // Many partners have no Stars yet: a manager can take payment another way.
-      [{ text: "💬 Оплатить через менеджера", callback_data: `ls:mgr:${kind}:${id}` }],
+      [
+        {
+          text: "💬 Оплатить через менеджера",
+          callback_data: `ls:mgr:${kind === "place" && l?.private ? "vip" : kind}:${id}`,
+        },
+      ],
     ],
   };
 }
@@ -102,7 +113,7 @@ export async function buyKeyboard(id: string, kind: "place" | "top"): Promise<In
  */
 export async function grantListing(
   id: string,
-  kind: "place" | "top",
+  kind: "place" | "vip" | "top",
   days: number,
 ): Promise<Decision> {
   const l = await getListing(id);
@@ -110,16 +121,30 @@ export async function grantListing(
     return { ok: false, message: "Анкета не одобрена или удалена." };
   if (l.moderation_note === "reported") return { ok: false, message: "По анкете открыта жалоба." };
   const from = (d: Date | null) => (d && new Date(d) > new Date() ? new Date(d) : new Date());
-  if (kind === "place") {
+  if (kind === "place" || kind === "vip") {
+    const closed = kind === "vip" || l.private;
     const until = new Date(from(l.listed_until).getTime() + days * 86_400_000);
-    await patchListing(id, { listed_until: until, status: "published" });
-    void announceProfile(id);
+    await patchListing(id, {
+      listed_until: until,
+      status: "published",
+      ...(closed ? { private: true } : {}),
+    });
+    // Closed-catalogue profiles are never announced in the public channel.
+    if (closed) void retractOrAlert(id, "closed");
+    else void announceProfile(id);
     await tellParties(
       l,
-      `✅ Анкета <b>${esc(l.name)}</b> опубликована до ${fmtDate(until)}.`,
+      closed
+        ? `🔒 Анкета <b>${esc(l.name)}</b> размещена в закрытом каталоге до ${fmtDate(until)}.`
+        : `✅ Анкета <b>${esc(l.name)}</b> опубликована до ${fmtDate(until)}.`,
       openKb(id),
     );
-    return { ok: true, message: `✅ Опубликовано до ${fmtDate(until)}` };
+    return {
+      ok: true,
+      message: closed
+        ? `🔒 В закрытом каталоге до ${fmtDate(until)}`
+        : `✅ Опубликовано до ${fmtDate(until)}`,
+    };
   }
   if (l.status !== "published") return { ok: false, message: "Сначала нужно размещение анкеты." };
   const until = new Date(from(l.top_until).getTime() + days * 86_400_000);
@@ -241,6 +266,7 @@ export async function resolveReports(id: string, action: ReportAction): Promise<
     await closeReports(id, "dismissed");
     return { ok: true, message: "Оставлено как есть" };
   }
+  await retractOrAlert(id, "deleted");
   await deletePhotoFiles(await deleteProfile(id));
   if (l.owner_tg_id) {
     await tellParties(l, `Анкета <b>${esc(l.name)}</b> удалена модератором после жалобы.`);

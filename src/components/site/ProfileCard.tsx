@@ -5,11 +5,12 @@ import type { ProfileRow } from "@/lib/profiles";
 import type { Availability } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
-import { photoSrc, photoSrcSet } from "@/lib/image";
+import { fadeIn, photoSrc, photoSrcSet } from "@/lib/image";
 import { Reveal } from "./Reveal";
 import { FavoriteButton } from "./ProfileActions";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { profileCitySlugs } from "@/lib/profile-locations";
+import { priceGuideShort } from "@/lib/price-guide";
 
 /* -------------------------------------------------------------------------- */
 /* Placeholder imagery                                                         */
@@ -19,10 +20,10 @@ import { profileCitySlugs } from "@/lib/profile-locations";
 // without photos still has rhythm (and SSR/CSR agree). Real portraits replace
 // these 1:1 — the frame ratio never changes, so there is no layout shift.
 const TONES = [
-  ["#3a1220", "#16070c"], // crimson
-  ["#2e1030", "#120610"], // plum
-  ["#341018", "#14060a"], // garnet
-  ["#2a0f22", "#10060d"], // aubergine
+  ["#211c16", "#0b0a08"], // umber
+  ["#1a1917", "#090908"], // smoke
+  ["#241e17", "#0c0a08"], // bronze
+  ["#181614", "#080707"], // sable
 ] as const;
 
 const toneFor = (seed: string) => {
@@ -56,9 +57,9 @@ export function PortraitPlaceholder({
         : "text-[5.5rem] md:text-[7rem]";
   return (
     <div
-      className={`absolute inset-0 grain flex items-center justify-center ${size === "sm" ? "" : "frame-inset"}`}
+      className={`portrait-placeholder absolute inset-0 grain flex items-center justify-center ${size === "sm" ? "" : "frame-inset"}`}
       style={{
-        backgroundImage: `radial-gradient(90% 55% at 50% 42%, rgb(209 166 94 / 0.10), transparent 70%), radial-gradient(120% 70% at 50% 18%, rgb(243 230 220 / 0.06), transparent 60%), linear-gradient(172deg, ${a} 0%, ${b} 100%)`,
+        backgroundImage: `radial-gradient(90% 55% at 50% 42%, rgb(196 165 107 / 0.10), transparent 70%), radial-gradient(120% 70% at 50% 18%, rgb(238 233 225 / 0.06), transparent 60%), linear-gradient(172deg, ${a} 0%, ${b} 100%)`,
       }}
       aria-hidden={caption ? undefined : true}
     >
@@ -69,8 +70,8 @@ export function PortraitPlaceholder({
         {initial}
       </span>
       {caption && (
-        <span className="absolute bottom-6 inset-x-6 flex items-center gap-3 meta text-brand-2/70">
-          <span className="h-px w-6 bg-brand/40" aria-hidden="true" />
+        <span className="placeholder-caption absolute bottom-6 inset-x-6 flex items-center gap-3 meta text-brand-2/70 whitespace-nowrap">
+          <span className="h-px w-6 shrink-0 bg-brand/40" aria-hidden="true" />
           {caption}
         </span>
       )}
@@ -115,10 +116,10 @@ export function AvailabilityMark({
 export function ProfileCardSkeleton() {
   return (
     <div aria-hidden="true">
-      <div className="aspect-[3/4] skeleton-luxe" />
+      <div className="aspect-[3/4] skeleton-luxe rounded-[0.9rem]" />
       <div className="mt-3.5 space-y-2">
-        <span className="block h-4 w-1/2 skeleton-luxe" />
-        <span className="block h-2.5 w-2/3 skeleton-luxe" />
+        <span className="block h-4 w-1/2 skeleton-luxe rounded" />
+        <span className="block h-2.5 w-2/3 skeleton-luxe rounded" />
       </div>
     </div>
   );
@@ -175,10 +176,11 @@ export function ProfileCard({
         className={`group focus-visible:outline-offset-4 ${list ? "flex gap-4 sm:gap-6 py-4 sm:py-5 pe-12" : "block"}`}
       >
         <div
-          className={`frame ${large ? "aspect-[4/5]" : "aspect-[3/4]"} ${list ? "w-28 sm:w-40 shrink-0" : ""} ${profile.heroImageUrl ? `frame-inset frame-hover ${list ? "[--frame-inset:0.375rem]" : ""}` : ""}`}
+          className={`frame [--frame-r:0.9rem] shadow-[var(--edge-light),var(--shadow-md)] ${large ? "aspect-[4/5]" : "aspect-[3/4]"} ${list ? "w-28 sm:w-40 shrink-0" : ""} ${profile.heroImageUrl ? `frame-inset frame-hover ${list ? "[--frame-inset:0.375rem]" : ""}` : ""}`}
         >
           {profile.heroImageUrl ? (
             <img
+              {...fadeIn}
               src={photoSrc(profile.heroImageUrl, large ? 960 : 480)}
               srcSet={photoSrcSet(profile.heroImageUrl)}
               alt=""
@@ -188,7 +190,7 @@ export function ProfileCard({
               sizes={imgSizes}
               width={600}
               height={800}
-              className="absolute inset-0 w-full h-full object-cover img-zoom group-hover:scale-[1.03]"
+              className="absolute inset-0 w-full h-full object-cover object-[50%_28%] img-zoom group-hover:scale-[1.03]"
             />
           ) : (
             <PortraitPlaceholder
@@ -222,7 +224,8 @@ export function ProfileCard({
               />
             )}
             {profile.name}
-            <span className="ms-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em]">
+            <span className="sr-only">, </span>
+            <span className="ms-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em] [unicode-bidi:isolate]">
               {profile.age}
             </span>
           </Heading>
@@ -232,6 +235,7 @@ export function ProfileCard({
           </p>
           {(large || list) && profile.shortIntro && (
             <p
+              dir="auto"
               className={`serif italic font-light text-ink-2 ${large ? "mt-2.5 text-[1.0625rem] leading-snug line-clamp-2" : "mt-2 text-[0.9375rem] leading-snug line-clamp-2 max-sm:hidden"}`}
             >
               {profile.shortIntro}
@@ -239,6 +243,11 @@ export function ProfileCard({
           )}
           <p className="mt-1.5 text-[12px] text-ink-2 flex flex-wrap items-center gap-x-3 gap-y-1">
             <AvailabilityMark value={profile.availability} />
+            {profile.priceGuide && (
+              <span className="text-ink tabular-nums [unicode-bidi:isolate]">
+                {priceGuideShort(profile.priceGuide, locale)}
+              </span>
+            )}
             {profile.travelAvailable && (
               <span className="text-ink-muted">{t("common.travels")}</span>
             )}

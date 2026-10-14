@@ -14,6 +14,7 @@ import { startBot } from "../bot";
 import { registerShutdown } from "../server/shutdown";
 import { registerProcessErrorHandlers } from "../server/alerts";
 import { startBackups } from "../server/backup";
+import { startPhotoEnhancer } from "../server/photo-enhance";
 import { prepareSchemasAtBoot } from "../server/schema";
 
 export default definePlugin(() => {
@@ -22,6 +23,8 @@ export default definePlugin(() => {
   // Create every table up front (see src/server/schema.ts).
   prepareSchemasAtBoot();
   startBackups();
+  // Neural upscaling of profile photos, one at a time in the background.
+  startPhotoEnhancer();
   console.log("[boot] nitro plugin — initializing Telegram bot…");
   try {
     startBot();

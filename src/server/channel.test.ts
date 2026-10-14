@@ -47,8 +47,24 @@ describe("channel post", () => {
     expect(caption).toContain("Тонкий вкус &amp; такт");
   });
 
+  it("shows the price guide when the agency set one", () => {
+    const caption = channelCaption({
+      name: "Алиса",
+      age: 24,
+      city_slug: "moscow",
+      short_intro: "",
+      price_from: 30000,
+      price_currency: "RUB",
+      price_unit: "2h",
+    });
+    expect(caption).toContain("💎 от 30 000 ₽ за 2 часа");
+    expect(
+      channelCaption({ name: "Б", age: 25, city_slug: "moscow", short_intro: "" }),
+    ).not.toContain("💎");
+  });
+
   it("opens the profile through the bot", () => {
-    expect(profileStartLink("rasputin_bot", "abc")).toBe("https://t.me/rasputin_bot?start=p_abc");
+    expect(profileStartLink("rasputin_bot", "abc")).toBe("https://t.me/rasputin_bot?start=c_abc");
   });
 
   it("keeps escaped captions within Telegram's 1024-character limit", () => {

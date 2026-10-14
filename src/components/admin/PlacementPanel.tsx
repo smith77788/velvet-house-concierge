@@ -9,7 +9,7 @@ import {
   type PendingListing,
 } from "@/lib/listings-admin.server";
 import { CITIES } from "@/lib/cities";
-import { haptic } from "@/lib/telegram";
+import { confirmAction, haptic } from "@/lib/telegram";
 
 // Paid self-placement in the web admin: profiles waiting for moderation (with
 // the 18+ document loaded on demand), open reports and recent payments. The
@@ -83,8 +83,10 @@ export function PlacementPanel({ initData }: { initData: () => string }) {
                 initData={initData}
                 onDecide={(action) => {
                   haptic.tap();
-                  if (action.startsWith("rej") && !confirm("Отклонить анкету?")) return;
-                  decide.mutate({ id: l.id, action });
+                  if (!action.startsWith("rej")) return decide.mutate({ id: l.id, action });
+                  void confirmAction("Отклонить анкету?").then(
+                    (ok) => ok && decide.mutate({ id: l.id, action }),
+                  );
                 }}
               />
             ))}
@@ -93,13 +95,17 @@ export function PlacementPanel({ initData }: { initData: () => string }) {
       </section>
 
       <section>
-        <h2 className="serif text-xl text-ivory mb-3">Жалобы</h2>
+        <h2 className="serif text-xl text-ivory mb-1">Жалобы</h2>
+        <p className="text-[12px] text-ivory/60 mb-3">
+          Жалобы гостей из бота. Если у анкеты есть заявка или отметка проверки связи, жалоба также
+          видна во вкладке «Доверие»: там снимается отметка, здесь решается судьба анкеты.
+        </p>
         {data.reports.length === 0 ? (
           <p className="text-sm text-ivory/60">Открытых жалоб нет.</p>
         ) : (
           <div className="space-y-3">
             {data.reports.map((r) => (
-              <div key={r.profileId} className="border border-gold/20 p-4">
+              <div key={r.profileId} className="rounded-xl border border-line p-4">
                 <p className="text-ivory">
                   {r.name}, {r.age}{" "}
                   <span className="text-[12px] text-ivory/50">
@@ -137,8 +143,9 @@ export function PlacementPanel({ initData }: { initData: () => string }) {
                     danger
                     disabled={busy}
                     onClick={() => {
-                      if (confirm("Удалить анкету и фото навсегда?"))
-                        report.mutate({ id: r.profileId, action: "delete" });
+                      void confirmAction("Удалить анкету и фото навсегда?").then(
+                        (ok) => ok && report.mutate({ id: r.profileId, action: "delete" }),
+                      );
                     }}
                   >
                     🗑 Удалить
@@ -199,7 +206,7 @@ function PendingCard({
     }
   };
   return (
-    <div className="border border-gold/30 p-4">
+    <div className="rounded-xl border border-line p-4">
       <p className="text-ivory text-lg">
         {l.name}, {l.age} · {cityRu(l.city)}
       </p>
@@ -214,7 +221,7 @@ function PendingCard({
               key={src}
               src={src}
               alt=""
-              className="h-40 w-auto object-cover border border-gold/20"
+              className="h-40 w-auto object-cover rounded-xl border border-line"
               loading="lazy"
             />
           ))}
@@ -225,6 +232,17 @@ function PendingCard({
         {l.heightCm ? ` · рост ${l.heightCm} см` : ""}
       </p>
       <p className="mt-2 text-[14px] leading-relaxed text-ivory/90 whitespace-pre-line">{l.bio}</p>
+      <p className="mt-3 text-[13px] text-ivory/70">
+        🔒 Контакты:{" "}
+        {l.contacts.length ? (
+          <>
+            {l.contacts.join(" · ")}{" "}
+            <span className="text-ivory/50">({l.contactsVisibility?.toLowerCase()})</span>
+          </>
+        ) : (
+          <span className="text-amber-300/90">не указаны</span>
+        )}
+      </p>
 
       <div className="mt-4 border-t border-gold/10 pt-3">
         {l.hasDoc ? (
@@ -277,7 +295,7 @@ function Stat({ label, value, accent }: { label: string; value: number; accent?:
   return (
     <div className={`border p-3 ${accent ? "border-gold" : "border-gold/20"}`}>
       <div className={`serif text-2xl ${accent ? "text-gold" : "text-ivory"}`}>{value}</div>
-      <div className="text-[10px] uppercase tracking-[0.04em] text-ivory/50 mt-1">{label}</div>
+      <div className="text-[0.75rem] font-medium text-ivory/50 mt-1">{label}</div>
     </div>
   );
 }

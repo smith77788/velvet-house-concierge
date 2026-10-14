@@ -113,4 +113,13 @@ describe("verifyInitDataDetailed", () => {
     expect(isAdminUser({ id: 42 })).toBe(true);
     expect(isAdminUser({ id: 8 })).toBe(false);
   });
+
+  it("reads ADMIN_IDS however it was typed in Railway", () => {
+    process.env.ADMIN_IDS = '"8025267710"';
+    expect(isAdminUser({ id: 8025267710 })).toBe(true);
+    process.env.ADMIN_IDS = "[7; 8025267710]";
+    expect(isAdminUser({ id: 7 })).toBe(true);
+    expect(isAdminUser({ id: 8025267710 })).toBe(true);
+    expect(isAdminUser({ id: 8 })).toBe(false);
+  });
 });

@@ -5,20 +5,24 @@ import {
   createRootRouteWithContext,
   useRouter,
   useNavigate,
+  useRouterState,
   HeadContent,
   Scripts,
   retainSearchParams,
 } from "@tanstack/react-router";
-import { useEffect } from "react";
-import { LazyMotion, domAnimation } from "framer-motion";
-import { Toaster } from "@/components/ui/sonner";
+import { lazy, Suspense, useEffect } from "react";
+import { LazyMotion, MotionConfig } from "framer-motion";
 import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
+import { PrivacyShield } from "@/components/site/PrivacyShield";
+import { BackToTop, NavProgress } from "@/components/site/PageChrome";
 import { ArrowRight } from "lucide-react";
-import { useTranslate, useUrlLocale } from "@/lib/i18n";
+import { useActiveLocale, useTranslate } from "@/lib/i18n";
+import { loadLocale } from "@/lib/locales/load";
 import { I18nProvider } from "@/lib/i18n-provider";
 import { initTelegram, tg } from "@/lib/telegram";
+import { INTRO_SPLASH_SCRIPT } from "@/lib/intro-splash";
 import { trackActivity } from "@/lib/activity";
 import {
   BRAND,
@@ -35,8 +39,15 @@ import {
   type LocaleCode,
 } from "@/lib/site";
 import { catalogQuery } from "@/lib/useCatalog";
-import { CITIES, COUNTRIES } from "@/lib/cities";
+import { CITIES, COUNTRIES, applyGeography, type GeographyExtra } from "@/lib/cities";
+import { fetchGeography } from "@/lib/geography.server";
 import { SEO_COPY } from "@/lib/locales/seo";
+
+// Off the critical path: the motion engine and the toast UI load in their own
+// chunks after the entry. Scroll reveals are below the fold and toasts only
+// follow a user action, so neither is needed for the first paint/hydration.
+const loadMotionFeatures = () => import("@/lib/motion-features").then((m) => m.default);
+const Toaster = lazy(() => import("@/components/ui/sonner").then((m) => ({ default: m.Toaster })));
 
 const TAGLINE = { ru: BRAND.taglineRu, en: BRAND.taglineEn, ar: BRAND.taglineAr };
 
@@ -50,7 +61,7 @@ const siteJsonLd = (locale: LocaleCode) => [
     name: BRAND.name,
     url: siteUrl(),
     logo: absoluteUrl("/brand/trump-curves-mark.png"),
-    image: absoluteUrl("/brand/trump-curves-lockup.png"),
+    image: absoluteUrl("/brand/trump-curves-og.jpg"),
     description: pick(TAGLINE, locale),
     areaServed: [
       ...[...new Set(CITIES.map((c) => c.country))].map((code) => ({
@@ -143,6 +154,12 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
   );
 }
 
+// Dictionary chunk of the URL language (Russian is bundled): the server
+// renders with it, and a client-side language switch commits once it is here.
+async function loadUrlLocale({ search }: { search: RootSearch }): Promise<void> {
+  await loadLocale(localeFromSearch(search));
+}
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   // `?lang=en|ar` selects the language (Russian has no param) and is kept on every link.
   validateSearch: (search: Record<string, unknown>): RootSearch =>
@@ -163,7 +180,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         },
         { title },
         { name: "description", content: desc },
-        { name: "theme-color", content: "#13070b" },
+        { name: "theme-color", content: "#090807" },
         { name: "format-detection", content: "telephone=no" },
         // Open Graph / social defaults — overridden per route by seo().
         { property: "og:type", content: "website" },
@@ -172,15 +189,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { property: "og:title", content: title },
         { property: "og:description", content: desc },
         { property: "og:url", content: localeUrl("/", locale) },
-        { property: "og:image", content: absoluteUrl("/brand/trump-curves-lockup.png") },
+        { property: "og:image", content: absoluteUrl("/brand/trump-curves-og.jpg") },
         { property: "og:image:width", content: "1200" },
         { property: "og:image:height", content: "630" },
         { name: "twitter:card", content: "summary_large_image" },
       ],
       links: [
         { rel: "stylesheet", href: appCss },
-        { rel: "icon", href: "/brand/trump-curves-mark.png", type: "image/png" },
-        { rel: "apple-touch-icon", href: "/brand/trump-curves-mark.png" },
+        { rel: "icon", href: "/brand/favicon-64.png", type: "image/png" },
+        { rel: "apple-touch-icon", href: "/brand/apple-touch-icon.png" },
         { rel: "preconnect", href: "https://fonts.googleapis.com" },
         { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
         {
@@ -200,8 +217,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       scripts: siteJsonLd(locale).map(jsonLdScript),
     };
   },
+  beforeLoad: loadUrlLocale,
   // Catalogue for every page's SSR; cached on the client by React Query.
-  loader: ({ context }) => context.queryClient.ensureQueryData(catalogQuery),
+  // Plus the countries and cities the owner added in the admin panel: merged
+  // into CITIES before any page renders (and again on hydration, below).
+  loader: async ({ context }) => {
+    const [catalog, geography] = await Promise.all([
+      context.queryClient.ensureQueryData(catalogQuery),
+      fetchGeography().catch(() => null),
+    ]);
+    if (geography) applyGeography(geography);
+    return { catalog, geography };
+  },
   shellComponent: RootShell,
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
@@ -218,8 +245,17 @@ const TELEGRAM_SDK = "https://telegram.org/js/telegram-web-app.js";
 const TELEGRAM_SDK_LOADER = `(function(){var s="${TELEGRAM_SDK}",t=/tgWebApp/.test(location.hash+location.search)||!!window.TelegramWebviewProxy||window.parent!==window;if(!t)try{t=!!sessionStorage.getItem("__telegram__initParams")}catch(e){}if(t){document.write('<script src="'+s+'"><\\/script>')}else{var e=document.createElement("script");e.src=s;e.async=true;document.head.appendChild(e)}})()`;
 
 function RootShell({ children }: { children: React.ReactNode }) {
-  const meta = LOCALE_REGISTRY[useUrlLocale()];
+  // Hydration reuses the server's loader data without re-running the loader:
+  // apply the owner's cities before any child renders. Idempotent.
+  const geography = useRouterState({
+    select: (st) =>
+      (st.matches[0]?.loaderData as { geography?: GeographyExtra } | undefined)?.geography,
+  });
+  if (geography) applyGeography(geography);
+  const meta = LOCALE_REGISTRY[useActiveLocale()];
   const verify = siteVerification();
+  // CSP nonce of this response (src/lib/csp.ts): inline scripts run only with it.
+  const nonce = useRouter().options.ssr?.nonce;
   return (
     <html lang={meta.htmlLang} dir={meta.dir} className="dark" suppressHydrationWarning>
       <head>
@@ -230,9 +266,10 @@ function RootShell({ children }: { children: React.ReactNode }) {
             Inside Telegram it loads blocking, as before, so pages can rely on
             window.Telegram at once. In a plain browser it loads async: a slow or
             blocked telegram.org must never hold the page on a blank screen. */}
-        <script dangerouslySetInnerHTML={{ __html: TELEGRAM_SDK_LOADER }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: TELEGRAM_SDK_LOADER }} />
         {/* The site address the server used for canonical links; the client reuses it. */}
         <script
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: `window.__SITE_URL__=${JSON.stringify(siteUrl()).replace(/</g, "\\u003c")};window.__SITE_VERIFY__=${JSON.stringify(verify).replace(/</g, "\\u003c")}`,
           }}
@@ -247,6 +284,9 @@ function RootShell({ children }: { children: React.ReactNode }) {
         </noscript>
       </head>
       <body className="bg-paper text-ink">
+        {/* Launch intro (src/lib/intro-splash.ts): first in <body> so it paints
+            before the page content and runs before the bundle loads. */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: INTRO_SPLASH_SCRIPT }} />
         {children}
         <Scripts />
       </body>
@@ -258,6 +298,8 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const navigate = useNavigate();
   useEffect(() => {
+    // From here on photos may wait invisible for their bytes and fade in.
+    document.documentElement.setAttribute("data-hydrated", "");
     initTelegram();
     trackActivity("app_open");
     // Opened from a shared link (t.me/<bot>/<app>?startapp=p_<id>): go to that profile.
@@ -280,17 +322,25 @@ function RootComponent() {
   }, [navigate]);
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Light `m` components + DOM animation features only, not all of motion. */}
-      <LazyMotion features={domAnimation}>
-        <I18nProvider>
-          <TopBar />
-          <main className="app-shell-main">
-            <Outlet />
-          </main>
-          <TabBar />
-          <AgeGate />
-          <Toaster position="top-center" />
-        </I18nProvider>
+      {/* Light `m` components; DOM animation features load asynchronously. */}
+      <LazyMotion features={loadMotionFeatures}>
+        {/* Honour the OS "reduce motion" setting in every framer-motion animation. */}
+        <MotionConfig reducedMotion="user">
+          <I18nProvider>
+            <NavProgress />
+            <TopBar />
+            <main className="app-shell-main">
+              <Outlet />
+            </main>
+            <TabBar />
+            <BackToTop />
+            <AgeGate />
+            <PrivacyShield />
+            <Suspense fallback={null}>
+              <Toaster position="top-center" />
+            </Suspense>
+          </I18nProvider>
+        </MotionConfig>
       </LazyMotion>
     </QueryClientProvider>
   );

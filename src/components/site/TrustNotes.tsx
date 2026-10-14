@@ -3,6 +3,7 @@ import { Clock, Lock, ShieldCheck } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { publicReplyTime } from "@/lib/analytics.server";
 import { replyTimeLabel } from "@/lib/reply-time";
+import { VerifyShield } from "./VerifyShield";
 
 // Answers the three doubts a guest has right before sending a request: will
 // anyone answer, does this commit me to anything, who sees my details.
@@ -31,17 +32,20 @@ export function TrustNotes({
     ...(privacy ? [{ icon: Lock, text: t("trust.private") }] : []),
   ];
   return (
-    <ul className={`space-y-2 text-[12.5px] leading-snug text-ink-2 ${className}`}>
-      {items.map(({ icon: Icon, text }) => (
-        <li key={text} className="flex items-start gap-2.5">
-          <Icon
-            className="w-3.5 h-3.5 shrink-0 mt-[2px] text-ink-muted"
-            strokeWidth={1.4}
-            aria-hidden="true"
-          />
-          {text}
-        </li>
-      ))}
-    </ul>
+    <div className={className}>
+      <ul className="space-y-2 text-[12.5px] leading-snug text-ink-2">
+        {items.map(({ icon: Icon, text }) => (
+          <li key={text} className="flex items-start gap-2.5">
+            <Icon
+              className="w-3.5 h-3.5 shrink-0 mt-[2px] text-ink-muted"
+              strokeWidth={1.4}
+              aria-hidden="true"
+            />
+            {text}
+          </li>
+        ))}
+      </ul>
+      <VerifyShield className="mt-2" />
+    </div>
   );
 }

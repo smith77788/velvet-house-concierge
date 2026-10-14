@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   Heart,
@@ -11,7 +11,8 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { filterProfiles } from "@/lib/profiles";
+import { filterProfiles, isPlaceholderProfile } from "@/lib/profiles";
+import { sortByPriceGuide } from "@/lib/price-guide";
 import { useCatalog } from "@/lib/useCatalog";
 import { ProfileCard, ProfileCardSkeleton, type CardLayout } from "@/components/site/ProfileCard";
 import { SectionTitle } from "@/components/site/SectionTitle";
@@ -29,17 +30,72 @@ import {
 import { useMemberProfile } from "@/lib/useMemberProfile";
 import { removeSearch, saveSearch, useSavedSearches, type SavedSearch } from "@/lib/saved-searches";
 import { localeFromSearch, seo } from "@/lib/site";
+import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 import { SEO_COPY } from "@/lib/locales/seo";
-import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
+import { useQuery } from "@tanstack/react-query";
+import { busyProfilesOn } from "@/lib/calendar.server";
+import { addDays, CALENDAR_HORIZON_DAYS, formatDay, isDayKey, todayKey } from "@/lib/calendar";
+import { getInitData } from "@/lib/telegram";
+import { rememberCatalogExit } from "@/lib/catalog-return";
 
-/** Shareable catalogue state. Only the city lives in the URL (?city=moscow). */
-type CatalogSearch = { city?: string };
+// The mobile filter sheet (vaul + Radix) is fetched on demand, not with the page.
+const loadFilterSheet = () => import("@/components/site/FilterSheet");
+const FilterSheet = lazy(loadFilterSheet);
+
+/**
+ * Shareable catalogue state: every filter lives in the URL
+ * (?city=moscow&speaks=Английский&q=…; `lang` is the site language), so a link reproduces the selection and
+ * coming back from a profile finds the catalogue exactly as it was left.
+ */
+type CatalogSearch = {
+  city?: string;
+  q?: string;
+  speaks?: string;
+  avail?: "available" | "limited" | "unavailable";
+  travel?: true;
+  date?: string;
+  fav?: true;
+  sort?: "recommended" | "price";
+};
+
+const AVAIL_VALUES = ["available", "limited", "unavailable"] as const;
+
+function parseCatalogSearch(search: Record<string, unknown>): CatalogSearch {
+  const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+  const flag = (v: unknown) => v === true || v === "1" || v === 1 || v === "true";
+  const out: CatalogSearch = {};
+  const city = str(search.city);
+  if (city && getCity(city)) out.city = city;
+  const q = str(search.q).slice(0, 80);
+  if (q.trim()) out.q = q;
+  const speaks = str(search.speaks);
+  if ((LANGUAGES as readonly string[]).includes(speaks)) out.speaks = speaks;
+  const avail = str(search.avail);
+  if ((AVAIL_VALUES as readonly string[]).includes(avail))
+    out.avail = avail as CatalogSearch["avail"];
+  if (flag(search.travel)) out.travel = true;
+  const date = str(search.date);
+  if (isDayKey(date)) out.date = date;
+  if (flag(search.fav)) out.fav = true;
+  const sort = str(search.sort);
+  if (sort === "recommended" || sort === "price") out.sort = sort;
+  return out;
+}
+
+const COMPARE_LABEL: Record<string, string> = {
+  ru: "Сравнить избранное",
+  en: "Compare saved",
+  ar: "قارن المحفوظات",
+};
+
+const PRICE_SORT_LABEL: Record<string, string> = {
+  ru: "Сначала доступнее",
+  en: "Lowest guide price first",
+  ar: "الأقل سعراً أولاً",
+};
 
 export const Route = createFileRoute("/profiles/")({
-  validateSearch: (search: Record<string, unknown>): CatalogSearch => {
-    const city = typeof search.city === "string" ? search.city : undefined;
-    return city && getCity(city) ? { city } : {};
-  },
+  validateSearch: parseCatalogSearch,
   head: ({ match }) =>
     seo({ ...SEO_COPY.profiles, path: "/profiles", locale: localeFromSearch(match.search) }),
   component: ProfilesPage,
@@ -69,27 +125,73 @@ function ProfilesPage() {
   const { t, locale } = useI18n();
   const nav = useNavigate();
   const searchParams = Route.useSearch();
-  const city = searchParams.city ?? "all";
-
-  const [search, setSearch] = useState("");
-  const [language, setLanguage] = useState("all");
-  const [availability, setAvailability] = useState("all");
-  const [travel, setTravel] = useState(false);
-  const [favOnly, setFavOnly] = useState(false);
-  const [sortMode, setSortMode] = useState<"catalog" | "recommended">("catalog");
-  const favorites = useFavorites();
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [view, setView] = useViewPref<CardLayout>(VIEW_KEY, "grid", VIEW_IDS);
-  const { searches: savedSearches } = useSavedSearches();
-
-  const setCity = (v: string) => {
+  const patchSearch = (patch: Partial<Record<keyof CatalogSearch, unknown>>) =>
     nav({
       to: "/profiles",
-      search: v === "all" ? {} : { city: v },
+      search: (prev: CatalogSearch) => {
+        const next: Record<string, unknown> = { ...prev, ...patch };
+        for (const k of Object.keys(next)) {
+          const v = next[k];
+          if (v === undefined || v === "" || v === "all" || v === false) delete next[k];
+        }
+        return next as CatalogSearch;
+      },
       replace: true,
       resetScroll: false,
     });
-  };
+  // Remember the filters when leaving, for "back" from a profile.
+  const searchRef = useRef(searchParams);
+  searchRef.current = searchParams;
+  useEffect(() => () => rememberCatalogExit({ ...searchRef.current }), []);
+  const city = searchParams.city ?? "all";
+  const language = searchParams.speaks ?? "all";
+  const availability = searchParams.avail ?? "all";
+  const travel = !!searchParams.travel;
+  // "Free on a date": hides profiles already booked that day (from their calendars).
+  const freeOn = searchParams.date ?? "";
+  const favOnly = !!searchParams.fav;
+  const sortMode = searchParams.sort === "recommended" ? "recommended" : "catalog";
+  const priceSort = searchParams.sort === "price";
+  // The field answers every keystroke; the address follows a moment later.
+  const [search, setSearchText] = useState(searchParams.q ?? "");
+  useEffect(() => {
+    setSearchText((cur) =>
+      cur.trim() === (searchParams.q ?? "").trim() ? cur : (searchParams.q ?? ""),
+    );
+  }, [searchParams.q]);
+  useEffect(() => {
+    if (search.trim() === (searchParams.q ?? "").trim()) return;
+    const id = window.setTimeout(() => patchSearch({ q: search.trim() ? search : undefined }), 350);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+  const setSearch = (v: string) => setSearchText(v);
+  const setLanguage = (v: string) => patchSearch({ speaks: v });
+  const setAvailability = (v: string) => patchSearch({ avail: v });
+  const setTravel = (v: boolean | ((cur: boolean) => boolean)) =>
+    patchSearch({ travel: (typeof v === "function" ? v(travel) : v) || undefined });
+  const setFreeOn = (v: string) => patchSearch({ date: v });
+  const setFavOnly = (v: boolean) => patchSearch({ fav: v || undefined });
+  const setSortMode = (v: "catalog" | "recommended") =>
+    patchSearch({ sort: v === "recommended" ? "recommended" : undefined });
+  const setPriceSort = (v: boolean | ((cur: boolean) => boolean)) =>
+    patchSearch({ sort: (typeof v === "function" ? v(priceSort) : v) ? "price" : undefined });
+  const favorites = useFavorites();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  // The sheet has no Radix trigger, so focus returns to this button on close.
+  const filtersBtn = useRef<HTMLButtonElement>(null);
+  // Mount the sheet only once it is wanted; phones prefetch its code when idle
+  // so the first tap opens it without waiting for the network.
+  const [sheetWanted, setSheetWanted] = useState(false);
+  useEffect(() => {
+    if (!window.matchMedia("(max-width: 767px)").matches) return;
+    const id = window.setTimeout(() => void loadFilterSheet().catch(() => {}), 1500);
+    return () => window.clearTimeout(id);
+  }, []);
+  const [view, setView] = useViewPref<CardLayout>(VIEW_KEY, "grid", VIEW_IDS);
+  const { searches: savedSearches } = useSavedSearches();
+
+  const setCity = (v: string) => patchSearch({ city: v });
 
   const currentSearch = {
     search,
@@ -112,14 +214,25 @@ function ProfilesPage() {
     .filter(Boolean)
     .join(" · ");
   const applySavedSearch = (saved: SavedSearch) => {
-    setSearch(saved.search);
-    setCity(saved.city);
-    setLanguage(saved.language);
-    setAvailability(saved.availability);
-    setTravel(saved.travel);
+    haptic.select();
+    setSearchText(saved.search);
+    patchSearch({
+      q: saved.search.trim() ? saved.search : undefined,
+      city: saved.city,
+      speaks: saved.language,
+      avail: saved.availability,
+      travel: saved.travel || undefined,
+    });
   };
 
   const { profiles: all, isLoading, isError, refetch } = useCatalog();
+  const today = useMemo(() => todayKey(), []);
+  const { data: busyOnDay } = useQuery({
+    queryKey: ["busy-on-day", freeOn],
+    queryFn: () => busyProfilesOn({ data: { day: freeOn, initData: getInitData() } }),
+    enabled: freeOn !== "",
+    staleTime: 60_000,
+  });
   const member = useMemberProfile();
   const signedMember = member.data?.signedIn ? member.data : undefined;
   const favoriteProfiles = useMemo(
@@ -143,9 +256,17 @@ function ProfilesPage() {
     [favoriteProfiles, locale, signedMember?.client, signedMember?.leads],
   );
   const canRecommend = hasRecommendationSignals(recommendationContext);
+  // Price guide sort, offered only when the agency has set guides.
+  const hasPrices = useMemo(() => all.some((p) => p.priceGuide), [all]);
   const ranked = useMemo(() => {
-    const list = filterProfiles(all, { search, city, language, availability, travel });
+    let list = filterProfiles(all, { search, city, language, availability, travel });
+    if (freeOn) {
+      const busy = new Set(busyOnDay ?? []);
+      list = list.filter((p) => p.availability !== "unavailable" && !busy.has(p.id));
+    }
     const visible = favOnly ? list.filter((p) => favorites.ids.includes(p.id)) : list;
+    if (priceSort)
+      return sortByPriceGuide(visible).map((profile) => ({ profile, explanation: undefined }));
     if (!canRecommend || sortMode !== "recommended")
       return visible.map((profile) => ({ profile, explanation: undefined }));
     return rankProfiles(visible, recommendationContext);
@@ -156,11 +277,14 @@ function ProfilesPage() {
     language,
     availability,
     travel,
+    freeOn,
+    busyOnDay,
     favOnly,
     favorites.ids,
     canRecommend,
     sortMode,
     recommendationContext,
+    priceSort,
   ]);
   const profiles = ranked.map((item) => item.profile);
   const recommendationExplanations = new Map(
@@ -171,12 +295,13 @@ function ProfilesPage() {
 
   const reset = () => {
     haptic.select();
-    setSearch("");
-    setCity("all");
-    setLanguage("all");
-    setAvailability("all");
-    setTravel(false);
-    setFavOnly(false);
+    setSearchText("");
+    nav({
+      to: "/profiles",
+      search: searchParams.sort ? { sort: searchParams.sort } : {},
+      replace: true,
+      resetScroll: false,
+    });
   };
 
   const cityOptions: Option[] = [
@@ -212,6 +337,12 @@ function ProfilesPage() {
     });
   if (travel)
     chips.push({ key: "travel", label: t("common.travels"), clear: () => setTravel(false) });
+  if (freeOn)
+    chips.push({
+      key: "date",
+      label: `${t("catalog.freeOn")} ${formatDay(freeOn, locale)}`,
+      clear: () => setFreeOn(""),
+    });
 
   if (favOnly) chips.push({ key: "fav", label: t("fav.filter"), clear: () => setFavOnly(false) });
 
@@ -224,20 +355,15 @@ function ProfilesPage() {
 
   return (
     <>
-      <section className="container-page pt-8 md:pt-16 pb-8 md:pb-12">
-        <SectionTitle
-          as="h1"
-          size="xl"
-          eyebrow={t("catalog.eyebrow")}
-          title={t("catalog.title")}
-          rule={false}
-        >
-          {t("catalog.lede")}
-        </SectionTitle>
+      {/* On a phone the profiles start right under a short header: the
+          eyebrow and lede only on wider screens. */}
+      <section className="container-page pt-4 md:pt-16 pb-4 md:pb-12">
+        <SectionTitle as="h1" size="xl" title={t("catalog.title")} rule={false} />
+        <p className="max-md:hidden mt-6 lede max-w-[38rem]">{t("catalog.lede")}</p>
       </section>
 
       {/* Toolbar — sticky under the top bar */}
-      <div className="sticky top-[calc(var(--topbar-h)+env(safe-area-inset-top))] z-30 surface-blur border-y border-line">
+      <div className="sticky top-[calc(var(--topbar-h)+var(--safe-top))] z-30 surface-blur border-y border-line">
         <div className="container-page">
           <div className="flex items-center gap-3 md:gap-6 h-14 md:h-16">
             <div className="relative flex-1 md:max-w-xs">
@@ -290,6 +416,7 @@ function ProfilesPage() {
               >
                 {t("common.travels")}
               </button>
+              <DateFilter value={freeOn} onChange={setFreeOn} min={today} />
             </div>
 
             <span
@@ -302,8 +429,10 @@ function ProfilesPage() {
 
             {/* Mobile filter trigger */}
             <button
+              ref={filtersBtn}
               type="button"
               onClick={() => {
+                setSheetWanted(true);
                 setFiltersOpen(true);
                 haptic.tap();
               }}
@@ -320,7 +449,7 @@ function ProfilesPage() {
               <span aria-hidden="true">{t("catalog.filters")}</span>
               {activeFilters > 0 && (
                 <span
-                  className="min-w-5 h-5 px-1 grid place-items-center rounded-full bg-ink text-paper text-[11px] tabular-nums"
+                  className="min-w-5 h-5 px-1 grid place-items-center rounded-full bg-brand text-paper text-[11px] tabular-nums"
                   aria-hidden="true"
                 >
                   {activeFilters}
@@ -333,7 +462,7 @@ function ProfilesPage() {
 
       <section className="container-page pt-5 md:pt-6">
         {/* Result count + active chips */}
-        <div className="flex flex-wrap items-center gap-2 min-h-11 mb-6 md:mb-10">
+        <div className="flex flex-wrap items-center gap-2 min-h-11 mb-3 md:mb-10">
           <span
             className="lg:hidden meta text-ink-muted me-2"
             aria-live="polite"
@@ -358,6 +487,11 @@ function ProfilesPage() {
               {t("fav.filter")}
               <span className="tabular-nums text-ink-muted">{favorites.ids.length}</span>
             </button>
+          )}
+          {favorites.ids.length >= 2 && (
+            <Link to="/compare" onClick={() => haptic.tap()} className="chip [--chip-h:2.25rem]">
+              {COMPARE_LABEL[locale] ?? COMPARE_LABEL.en}
+            </Link>
           )}
           {chips.length > 0 && (
             <ul className="contents" aria-label={t("catalog.activeFilters")}>
@@ -391,45 +525,69 @@ function ProfilesPage() {
           )}
         </div>
 
-        {canRecommend && (
+        {(hasPrices || canRecommend) && (
+          // Price order and the sort mode share one row: the profiles start higher.
           <div
-            className="mb-6 flex flex-wrap items-center gap-2"
+            className="mb-4 md:mb-6 flex flex-wrap items-center gap-2"
             role="group"
             aria-label={t("catalog.sort.label")}
           >
-            <span className="meta text-ink-muted me-1">{t("catalog.sort.label")}</span>
-            <button
-              type="button"
-              aria-pressed={sortMode === "recommended"}
-              onClick={() => {
-                haptic.select();
-                setSortMode("recommended");
-              }}
-              className="chip [--chip-h:2.5rem]"
-            >
-              {t("catalog.sort.recommended")}
-            </button>
-            <button
-              type="button"
-              aria-pressed={sortMode === "catalog"}
-              onClick={() => {
-                haptic.select();
-                setSortMode("catalog");
-              }}
-              className="chip [--chip-h:2.5rem]"
-            >
-              {t("catalog.sort.catalog")}
-            </button>
+            {canRecommend && (
+              <>
+                <span className="meta text-ink-muted me-1 max-md:sr-only">
+                  {t("catalog.sort.label")}
+                </span>
+                <button
+                  type="button"
+                  aria-pressed={sortMode === "recommended"}
+                  onClick={() => {
+                    haptic.select();
+                    setSortMode("recommended");
+                  }}
+                  className="chip [--chip-h:2.25rem] md:[--chip-h:2.5rem]"
+                >
+                  {t("catalog.sort.recommended")}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={sortMode === "catalog"}
+                  onClick={() => {
+                    haptic.select();
+                    setSortMode("catalog");
+                  }}
+                  className="chip [--chip-h:2.25rem] md:[--chip-h:2.5rem]"
+                >
+                  {t("catalog.sort.catalog")}
+                </button>
+              </>
+            )}
+            {hasPrices && (
+              <button
+                type="button"
+                aria-pressed={priceSort}
+                onClick={() => {
+                  haptic.select();
+                  setPriceSort((v) => !v);
+                }}
+                className="chip [--chip-h:2.25rem] md:[--chip-h:2.5rem]"
+              >
+                {PRICE_SORT_LABEL[locale] ?? PRICE_SORT_LABEL.en}
+              </button>
+            )}
           </div>
         )}
         {canRecommend && sortMode === "recommended" && (
-          <p className="mb-8 max-w-2xl text-[13px] leading-relaxed text-ink-muted">
+          <p className="mb-5 md:mb-8 max-w-2xl text-[12px] md:text-[13px] leading-relaxed text-ink-muted">
             {t("catalog.sort.note")}
           </p>
         )}
 
         {(canSaveSearch || savedSearches.length > 0) && (
-          <div className="mb-8 flex flex-wrap items-center gap-2" aria-label="Saved searches">
+          <div
+            className="mb-8 flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label={t("catalog.savedSearches")}
+          >
             {savedSearches.map((saved) => (
               <span
                 key={saved.id}
@@ -444,7 +602,7 @@ function ProfilesPage() {
                 </button>
                 <button
                   type="button"
-                  aria-label={locale === "ru" ? "Удалить сохранённый поиск" : "Remove saved search"}
+                  aria-label={`${t("catalog.removeSavedSearch")}: ${saved.label}`}
                   onClick={() => removeSearch(saved.id)}
                   className="ms-1 text-ink-muted hover:text-ink"
                 >
@@ -495,6 +653,52 @@ function ProfilesPage() {
               {t("error.retry")}
             </button>
           </div>
+        ) : profiles.length === 0 && freeOn && !favOnly ? (
+          // Everyone matching is booked that day: offer the next day, any date,
+          // or a free request for that very date instead of a dead end.
+          <div className="py-16 md:py-24 border-y border-line text-center">
+            <h2 className="display-sm text-ink">
+              {t("catalog.dateEmpty.title").replace("{date}", formatDay(freeOn, locale))}
+            </h2>
+            <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
+              {t("catalog.dateEmpty.lede")}
+            </p>
+            <div className="mt-8 flex flex-col sm:flex-row flex-wrap gap-3 justify-center">
+              <Link
+                to="/contact"
+                search={{ date: freeOn, ...(city !== "all" ? { city } : {}) }}
+                onClick={() => haptic.tap()}
+                className="btn-primary"
+              >
+                {t("catalog.dateEmpty.ask")}
+              </Link>
+              {addDays(freeOn, 1) < addDays(today, CALENDAR_HORIZON_DAYS) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.select();
+                    setFreeOn(addDays(freeOn, 1));
+                  }}
+                  className="btn-secondary"
+                >
+                  {t("catalog.dateEmpty.next").replace(
+                    "{date}",
+                    formatDay(addDays(freeOn, 1), locale),
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.select();
+                  setFreeOn("");
+                }}
+                className="btn-secondary"
+              >
+                {t("catalog.dateEmpty.any")}
+              </button>
+            </div>
+          </div>
         ) : profiles.length === 0 ? (
           <div className="py-16 md:py-24 border-y border-line text-center">
             <h2 className="display-sm text-ink">
@@ -538,7 +742,7 @@ function ProfilesPage() {
         <Link
           to="/premium"
           onClick={() => haptic.tap()}
-          className="mt-14 md:mt-20 flex items-center gap-4 border border-line p-5 md:p-6 hover:border-ink/40 transition-colors"
+          className="mt-14 md:mt-20 flex items-center gap-4 border border-gold-line p-5 md:p-6 hover:border-brand transition-colors"
         >
           <Lock className="w-5 h-5 shrink-0 text-ink-muted" strokeWidth={1.25} aria-hidden="true" />
           <span className="min-w-0 flex-1">
@@ -552,29 +756,46 @@ function ProfilesPage() {
           </span>
         </Link>
 
-        <p className="mt-14 max-w-xl text-[12px] leading-relaxed text-ink-muted">
-          {t("catalog.placeholder.note")}
-        </p>
+        {all.some((profile) => isPlaceholderProfile(profile.id)) && (
+          <p className="mt-14 max-w-xl text-[12px] leading-relaxed text-ink-muted">
+            {t("catalog.placeholder.note")}
+          </p>
+        )}
       </section>
 
-      {/* Mobile filter sheet */}
-      <Drawer open={filtersOpen} onOpenChange={setFiltersOpen} shouldScaleBackground={false}>
-        <DrawerContent className="bg-paper border-line rounded-t-[14px] max-h-[88vh]">
-          <div className="px-5 pt-4 pb-2 flex items-center justify-between">
-            <DrawerTitle className="display-sm text-ink">{t("catalog.filters")}</DrawerTitle>
-            {activeFilters > 0 && (
+      {/* Mobile filter sheet: its code loads on first use (or when idle on phones). */}
+      {sheetWanted && (
+        <Suspense fallback={null}>
+          <FilterSheet
+            open={filtersOpen}
+            onOpenChange={setFiltersOpen}
+            returnFocusTo={filtersBtn}
+            title={t("catalog.filters")}
+            description={t("catalog.lede")}
+            headerAction={
+              activeFilters > 0 && (
+                <button
+                  type="button"
+                  onClick={reset}
+                  className="min-h-11 px-1 text-[0.875rem] text-ink-muted hover:text-ink"
+                >
+                  {t("catalog.resetAll")}
+                </button>
+              )
+            }
+            footer={
               <button
                 type="button"
-                onClick={reset}
-                className="min-h-11 px-1 text-[0.875rem] text-ink-muted hover:text-ink"
+                onClick={() => {
+                  haptic.tap();
+                  setFiltersOpen(false);
+                }}
+                className="btn-primary w-full"
               >
-                {t("catalog.resetAll")}
+                {t("catalog.show")} · {profiles.length}
               </button>
-            )}
-          </div>
-          <DrawerDescription className="sr-only">{t("catalog.lede")}</DrawerDescription>
-
-          <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3 space-y-8">
+            }
+          >
             <ChipGroup
               label={t("common.city")}
               value={city}
@@ -593,6 +814,7 @@ function ProfilesPage() {
               onChange={setAvailability}
               options={availabilityOptions}
             />
+            <DateFilter value={freeOn} onChange={setFreeOn} min={today} wide />
             <label className="flex items-center justify-between gap-3 min-h-12 py-2 border-t border-line cursor-pointer">
               <span className="text-[0.9375rem] text-ink">{t("common.travels")}</span>
               <input
@@ -605,22 +827,9 @@ function ProfilesPage() {
                 className="w-5 h-5 accent-[var(--ink)]"
               />
             </label>
-          </div>
-
-          <div className="px-5 pt-3 sheet-safe border-t border-line">
-            <button
-              type="button"
-              onClick={() => {
-                haptic.tap();
-                setFiltersOpen(false);
-              }}
-              className="btn-primary w-full"
-            >
-              {t("catalog.show")} · {profiles.length}
-            </button>
-          </div>
-        </DrawerContent>
-      </Drawer>
+          </FilterSheet>
+        </Suspense>
+      )}
 
       <MoreLinks />
     </>
@@ -642,13 +851,23 @@ function ChipGroup({
   return (
     <fieldset>
       <legend className="meta text-ink-muted mb-3">{label}</legend>
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={label}>
-        {options.map((o) => (
+      <div
+        className="flex flex-wrap gap-2"
+        role="radiogroup"
+        aria-label={label}
+        onKeyDown={onRadioGroupKeyDown}
+      >
+        {options.map((o, i) => (
           <button
             key={o.value}
             type="button"
             role="radio"
             aria-checked={o.value === value}
+            tabIndex={radioTabIndex(
+              o.value === value,
+              i,
+              options.some((x) => x.value === value),
+            )}
             onClick={() => {
               haptic.select();
               onChange(o.value);
@@ -660,6 +879,52 @@ function ChipGroup({
         ))}
       </div>
     </fieldset>
+  );
+}
+
+/** "Free on a date" picker: native date input, within the calendar horizon. */
+function DateFilter({
+  value,
+  onChange,
+  min,
+  wide = false,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  min: string;
+  wide?: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <label
+      className={
+        wide
+          ? "flex items-center justify-between gap-3 min-h-12 py-2 border-t border-line"
+          : "flex items-center gap-2 min-h-11"
+      }
+    >
+      <span
+        className={
+          wide ? "text-[0.9375rem] text-ink" : "hidden lg:inline text-[0.875rem] text-ink-muted"
+        }
+      >
+        {t("catalog.freeOn")}
+      </span>
+      <input
+        type="date"
+        aria-label={t("catalog.freeOn")}
+        value={value}
+        min={min}
+        max={addDays(min, CALENDAR_HORIZON_DAYS - 1)}
+        onChange={(e) => {
+          haptic.select();
+          onChange(e.target.value);
+        }}
+        className={`bg-transparent min-h-11 text-[0.875rem] tabular-nums cursor-pointer ${
+          value ? "text-ink" : "text-ink-muted"
+        }`}
+      />
+    </label>
   );
 }
 

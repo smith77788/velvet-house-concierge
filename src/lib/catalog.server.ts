@@ -1,3 +1,4 @@
+import { priceGuideOf } from "./price-guide";
 import { createServerFn } from "@tanstack/react-start";
 import { PLACEHOLDER_PROFILES, type ProfileRow } from "./profiles";
 import { getBotStatus } from "@/bot/status";
@@ -13,7 +14,17 @@ import {
   type DBPhoto,
 } from "@/server/db";
 import { listPublicTrust, type PublicTrust } from "@/server/trust";
+import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { normalizeProfileLocations } from "./profile-locations";
+
+/** Explicit opt-in is required for demo inventory in production. */
+export function demoCatalogEnabled(
+  env: { NODE_ENV?: string; DEMO_CATALOG?: string } = process.env,
+): boolean {
+  if (env.DEMO_CATALOG === "true") return true;
+  if (env.DEMO_CATALOG === "false") return false;
+  return env.NODE_ENV !== "production";
+}
 
 // A stored photo is either a local file on the Railway volume (served at
 // /uploads/<name>) or an absolute URL added manually from the admin panel.
@@ -25,6 +36,7 @@ export function mapProfile(
   photos: DBPhoto[],
   url: (fileName: string) => string = uploadUrl,
   trust: PublicTrust = { status: "unverified", role: null },
+  flags?: PublicChatFlags,
 ): ProfileRow {
   const gallery = photos
     .filter((ph) => ph.profile_id === p.id)
@@ -41,6 +53,12 @@ export function mapProfile(
     shortIntro: p.short_intro ?? "",
     bio: p.bio ?? "",
     heightCm: p.height_cm ?? null,
+    weightKg: p.weight_kg ?? null,
+    bust: p.bust ?? "",
+    measurements: p.measurements ?? "",
+    details: Array.isArray(p.details) ? p.details : [],
+    priceGuide: priceGuideOf(p.price_from, p.price_currency, p.price_unit),
+    updatedAt: p.updated_at ? new Date(p.updated_at).toISOString() : null,
     availability: p.availability,
     travelAvailable: p.travel_available,
     featured: p.featured,
@@ -58,23 +76,76 @@ export function mapProfile(
     ...(p.private ? { closed: true } : {}),
     trustStatus: trust.status,
     trustRole: trust.role,
+    trustReviewedAt: trust.reviewedAt ?? null,
+    trustValidUntil: trust.validUntil ?? null,
+    ...(flags?.chat ? { chat: true } : {}),
+    ...(flags?.contacts ? { contactsVisibility: flags.contacts } : {}),
   };
 }
 
-/** Public catalogue (published profiles). Falls back to placeholders. */
+/** Public catalogue. Demo records are available only in local/explicit demo mode. */
 export const fetchCatalog = createServerFn({ method: "GET" }).handler(
   async (): Promise<ProfileRow[]> => {
-    if (!dbAvailable()) return PLACEHOLDER_PROFILES;
+    if (!dbAvailable()) return demoCatalogEnabled() ? PLACEHOLDER_PROFILES : [];
     try {
-      const profiles = await listProfiles({ onlyPublished: true });
-      if (profiles.length === 0) return PLACEHOLDER_PROFILES;
-      const photos = await listPhotosFor(profiles.map((p) => p.id));
-      const trust = await listPublicTrust(profiles.map((p) => p.id));
-      return profiles.map((p) => mapProfile(p, photos, uploadUrl, trust.get(p.id)));
-    } catch (e) {
-      console.error("fetchCatalog failed:", e);
-      return PLACEHOLDER_PROFILES;
+      return await loadCatalog();
+    } catch (first) {
+      // One quick retry: after a Postgres restart or a dropped connection the
+      // first query fails and the next succeeds. Without it a shared profile
+      // link answers 404 and the catalogue shows "no profiles".
+      console.warn("fetchCatalog failed, retrying:", first);
+      await new Promise((r) => setTimeout(r, 300));
+      try {
+        return await loadCatalog();
+      } catch (e) {
+        // A live site whose database hiccups must not start offering the demo
+        // profiles to real guests: show the honest empty state instead.
+        console.error("fetchCatalog failed:", e);
+        return [];
+      }
     }
+  },
+);
+
+async function loadCatalog(): Promise<ProfileRow[]> {
+  const profiles = await listProfiles({ onlyPublished: true });
+  // An empty production catalogue is an honest operational state. Never
+  // replace it with fictional people once a real database is configured.
+  if (profiles.length === 0) return [];
+  const ids = profiles.map((p) => p.id);
+  const [photos, trust, flags] = await Promise.all([
+    listPhotosFor(ids),
+    // Trust badges and the chat button are extras: a failing table must
+    // show profiles as unverified / without chat, not empty the catalogue.
+    listPublicTrust(ids).catch((e) => {
+      console.error("listPublicTrust failed:", e);
+      return new Map<string, PublicTrust>();
+    }),
+    listChatFlags(ids).catch((e) => {
+      console.error("listChatFlags failed:", e);
+      return new Map<string, PublicChatFlags>();
+    }),
+  ]);
+  return profiles.map((p) => mapProfile(p, photos, uploadUrl, trust.get(p.id), flags.get(p.id)));
+}
+
+/**
+ * Published public profiles for sitemap.xml with their real last-change time
+ * (closed-catalogue profiles are excluded by listProfiles). Empty without a DB:
+ * demo placeholders are never listed.
+ */
+export const fetchSitemapProfiles = createServerFn({ method: "GET" }).handler(
+  async (): Promise<Array<{ id: string; citySlug: string; lastmod: string | null }>> => {
+    if (!dbAvailable()) return [];
+    const profiles = await listProfiles({ onlyPublished: true });
+    return profiles.map((p) => {
+      const t = p.updated_at ? new Date(p.updated_at) : null;
+      return {
+        id: p.id,
+        citySlug: p.city_slug,
+        lastmod: t && !Number.isNaN(t.getTime()) ? t.toISOString() : null,
+      };
+    });
   },
 );
 

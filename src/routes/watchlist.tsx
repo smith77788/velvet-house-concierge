@@ -1,30 +1,77 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { Bell, X } from "lucide-react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { ArrowUpRight, Bell, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getMyAvailabilityWatches, cancelMyAvailabilityWatch } from "@/lib/watchlist.server";
-import { waitForInitData } from "@/lib/telegram";
+import { haptic, openExternal, useBackButton, waitForInitData } from "@/lib/telegram";
+import { fetchBotUsername } from "@/lib/catalog.server";
 import { useI18n } from "@/lib/i18n";
 import { formatDay } from "@/lib/calendar";
-import { BRAND } from "@/lib/site";
+import { BRAND, localeFromSearch, type LocaleCode } from "@/lib/site";
 
 export const Route = createFileRoute("/watchlist")({
-  head: () => ({
+  head: ({ match }) => ({
     meta: [
-      { title: `Watchlist — ${BRAND.name}` },
+      { title: `${LABELS[localeFromSearch(match.search)].title} — ${BRAND.name}` },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: WatchlistPage,
 });
 
+const LABELS = {
+  ru: {
+    eyebrow: "Приватное пространство",
+    title: "Мои наблюдения",
+    lede: "Сохранённые окна доступности остаются в вашем Telegram-профиле и видны консьержу только для обработки запроса.",
+    empty: "Пока нет активных наблюдений.",
+    any: "Любая ближайшая дата",
+    remove: "Отключить",
+    back: "Вернуться в каталог",
+    telegram: "Откройте приложение из Telegram, чтобы увидеть синхронизированные наблюдения.",
+    open: "Открыть в Telegram",
+  },
+  en: {
+    eyebrow: "Private space",
+    title: "My watches",
+    lede: "Saved availability windows stay with your Telegram profile and are visible to the concierge only to handle your request.",
+    empty: "No active watches yet.",
+    any: "Any upcoming date",
+    remove: "Remove",
+    back: "Back to catalogue",
+    telegram: "Open the app from Telegram to see your synchronised watches.",
+    open: "Open in Telegram",
+  },
+  ar: {
+    eyebrow: "مساحة خاصة",
+    title: "متابعاتي",
+    lede: "تبقى مواعيد التوفّر المحفوظة مرتبطة بملفك في Telegram، ولا يراها الكونسيرج إلا لمعالجة طلبك.",
+    empty: "لا توجد متابعات نشطة بعد.",
+    any: "أي موعد قريب",
+    remove: "إيقاف",
+    back: "العودة إلى الكتالوج",
+    telegram: "افتح التطبيق من Telegram لرؤية متابعاتك المتزامنة.",
+    open: "افتح في Telegram",
+  },
+} satisfies Record<LocaleCode, unknown>;
+
 function WatchlistPage() {
   const { locale } = useI18n();
   const qc = useQueryClient();
+  const nav = useNavigate();
+  // Reached from a profile's availability panel: Telegram's native back.
+  useBackButton(() => nav({ to: "/profiles" }));
   const [initData, setInitData] = useState("");
+  // Until the launch data is read, show neither the "open from Telegram" hint
+  // nor the empty state: inside the Mini App both would flash before the list.
+  const [resolved, setResolved] = useState(false);
   useEffect(() => {
     let alive = true;
-    void waitForInitData(1500).then((value) => alive && setInitData(value));
+    void waitForInitData(1500).then((value) => {
+      if (!alive) return;
+      setInitData(value);
+      setResolved(true);
+    });
     return () => {
       alive = false;
     };
@@ -36,30 +83,20 @@ function WatchlistPage() {
   });
   const cancel = useMutation({
     mutationFn: (id: string) => cancelMyAvailabilityWatch({ data: { initData, id } }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["availability-watches"] }),
+    onSuccess: () => {
+      haptic.success();
+      void qc.invalidateQueries({ queryKey: ["availability-watches"] });
+    },
+    onError: () => haptic.error(),
   });
-  const labels =
-    locale === "ru"
-      ? {
-          eyebrow: "Приватное пространство",
-          title: "Мои наблюдения",
-          lede: "Сохранённые окна доступности остаются в вашем Telegram-профиле и видны консьержу только для обработки запроса.",
-          empty: "Пока нет активных наблюдений.",
-          any: "Любая ближайшая дата",
-          remove: "Отключить",
-          back: "Вернуться в каталог",
-          telegram: "Откройте приложение из Telegram, чтобы увидеть синхронизированные наблюдения.",
-        }
-      : {
-          eyebrow: "Private space",
-          title: "My watches",
-          lede: "Saved availability windows stay with your Telegram profile and are visible to the concierge only to handle your request.",
-          empty: "No active watches yet.",
-          any: "Any upcoming date",
-          remove: "Remove",
-          back: "Back to catalogue",
-          telegram: "Open the app from Telegram to see your synchronised watches.",
-        };
+  // Outside Telegram the page would be a dead end: offer the way in.
+  const { data: botName } = useQuery({
+    queryKey: ["bot-username"],
+    queryFn: () => fetchBotUsername(),
+    staleTime: Infinity,
+    enabled: resolved && !initData,
+  });
+  const labels = LABELS[locale];
   const watches = query.data?.ok ? query.data.watches : [];
 
   return (
@@ -67,12 +104,44 @@ function WatchlistPage() {
       <p className="meta text-ink-muted">{labels.eyebrow}</p>
       <h1 className="mt-5 display-lg text-ink">{labels.title}</h1>
       <p className="mt-5 lede max-w-xl">{labels.lede}</p>
-      {!initData ? (
-        <p className="mt-10 border border-line p-5 text-[14px] leading-relaxed text-ink-muted">
-          {labels.telegram}
-        </p>
+      {!resolved || (initData && query.isPending) ? (
+        <div className="mt-10 space-y-3" role="status" aria-busy="true">
+          <div className="h-5 w-48 skeleton-luxe" aria-hidden="true" />
+          <div className="h-3 w-64 max-w-full skeleton-luxe" aria-hidden="true" />
+        </div>
+      ) : !initData ? (
+        <div className="relative mt-10 frame-inset border border-line bg-paper-2/40 p-6 md:p-8 [--frame-inset:6px]">
+          <span className="grid h-11 w-11 place-items-center rounded-full border border-gold-line text-brand">
+            <Bell className="h-4 w-4" strokeWidth={1.25} aria-hidden="true" />
+          </span>
+          <p className="mt-5 text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">
+            {labels.telegram}
+          </p>
+          {botName && (
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                openExternal(`https://t.me/${botName}`);
+              }}
+              className="mt-6 btn-primary"
+            >
+              {labels.open}
+              <ArrowUpRight
+                className="h-4 w-4 rtl:-scale-x-100"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            </button>
+          )}
+        </div>
       ) : watches.length === 0 ? (
-        <p className="mt-10 border-y border-line py-8 text-[14px] text-ink-muted">{labels.empty}</p>
+        <div className="mt-10 border-y border-line py-10 text-center">
+          <span className="mx-auto grid h-11 w-11 place-items-center rounded-full border border-gold-line text-brand">
+            <Bell className="h-4 w-4" strokeWidth={1.25} aria-hidden="true" />
+          </span>
+          <p className="mt-4 text-[0.9375rem] text-ink-2">{labels.empty}</p>
+        </div>
       ) : (
         <ul className="mt-10 divide-y divide-line border-y border-line">
           {watches.map((watch) => (

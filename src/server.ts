@@ -2,6 +2,8 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { contentSecurityPolicy, CSP_DEV_FALLBACK, CSP_NONCE_STORE, randomNonce } from "./lib/csp";
 import { serveUpload } from "./server/uploads";
 import { startBot } from "./bot";
 import { getBotStatus } from "./bot/status";
@@ -9,7 +11,10 @@ import { startClientRetention } from "./server/crm";
 import { startLeadRetention } from "./server/retention";
 import { startReminders } from "./server/reminders";
 import { maybeCompress } from "./server/compress";
-import { reportError } from "./server/alerts";
+import { isClientDisconnect, reportError } from "./server/alerts";
+import { CRYPTO_IPN_PATH, cryptoIpnResponse } from "./server/crypto-pay";
+import { probeDatabase } from "./server/db";
+import { startGeographySync } from "./server/geography";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -36,6 +41,8 @@ try {
 }
 // Nudge managers about unanswered requests; remind about tomorrow's dates.
 startReminders();
+// Countries and cities the owner added in the admin panel (bot, sitemap, pages).
+startGeographySync();
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -75,6 +82,31 @@ function healthzResponse(): Response {
   });
 }
 
+/** Dependency readiness is separate from process liveness for safe rollouts. */
+async function readyzResponse(): Promise<Response> {
+  const bot = getBotStatus();
+  const database = await probeDatabase();
+  const botReady = !bot.enabled || bot.polling;
+  const ok = database.ok && botReady;
+  return new Response(
+    JSON.stringify({
+      ok,
+      checks: {
+        database: { ok: database.ok, latencyMs: database.latencyMs },
+        bot: { ok: botReady, enabled: bot.enabled, polling: bot.polling },
+      },
+    }),
+    {
+      status: ok ? 200 : 503,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "x-robots-tag": "noindex",
+      },
+    },
+  );
+}
+
 function brandedErrorResponse(): Response {
   return new Response(renderErrorPage(), {
     status: 500,
@@ -109,7 +141,10 @@ function isCatastrophicSsrErrorBody(body: string, responseStatus: number): boole
 
 // h3 swallows in-handler throws into a normal 500 Response with body
 // {"unhandled":true,"message":"HTTPError"} — try/catch alone never fires for those.
-async function normalizeCatastrophicSsrResponse(response: Response): Promise<Response> {
+async function normalizeCatastrophicSsrResponse(
+  response: Response,
+  signal?: AbortSignal,
+): Promise<Response> {
   if (response.status < 500) return response;
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) return response;
@@ -119,7 +154,13 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
     return response;
   }
 
-  reportError("ssr", consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
+  const captured = consumeLastCapturedError();
+  // A render cut short because the visitor left is not a server fault.
+  if (isClientDisconnect(captured, signal)) {
+    console.warn("[ssr] client disconnected mid-render");
+    return brandedErrorResponse();
+  }
+  reportError("ssr", captured ?? new Error(`h3 swallowed SSR error: ${body}`));
   return brandedErrorResponse();
 }
 
@@ -131,27 +172,41 @@ const SECURITY_HEADERS: Record<string, string> = {
   "referrer-policy": "strict-origin-when-cross-origin",
   "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
   "strict-transport-security": "max-age=31536000; includeSubDomains",
-  "content-security-policy":
-    "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org; " +
-    "default-src 'self'; " +
-    "base-uri 'self'; object-src 'none'; form-action 'self'; " +
-    "script-src 'self' 'unsafe-inline' https://telegram.org; " +
-    "connect-src 'self' https://api.telegram.org; " +
-    "img-src 'self' data: blob: https:; " +
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-    "font-src 'self' https://fonts.gstatic.com data:",
 };
 
-function withSecurityHeaders(response: Response): Response {
+// Per-request CSP nonce (see src/lib/csp.ts). Production only: Vite's dev
+// server injects inline scripts without a nonce.
+const PRODUCTION = process.env.NODE_ENV === "production";
+const nonceStore = new AsyncLocalStorage<string>();
+if (PRODUCTION) {
+  (globalThis as { [CSP_NONCE_STORE]?: AsyncLocalStorage<string> })[CSP_NONCE_STORE] = nonceStore;
+}
+
+/**
+ * HTML rendered in this request carries `nonce` on every inline script, so
+ * the policy allows exactly that nonce. Other responses (JSON, images, the
+ * static error page) get the same policy with no inline script allowed.
+ */
+function cspHeaderFor(response: Response, nonce: string | undefined): string {
+  if (!PRODUCTION) return CSP_DEV_FALLBACK;
+  const html = (response.headers.get("content-type") ?? "").includes("text/html");
+  return contentSecurityPolicy(html ? nonce : undefined);
+}
+
+function withSecurityHeaders(response: Response, nonce?: string): Response {
+  const headers: Record<string, string> = {
+    ...SECURITY_HEADERS,
+    "content-security-policy": cspHeaderFor(response, nonce),
+  };
   let res = response;
   try {
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    for (const [k, v] of Object.entries(headers)) {
       if (!res.headers.has(k)) res.headers.set(k, v);
     }
   } catch {
     // Immutable headers (e.g. a fetched Response): copy into a new Response.
     res = new Response(response.body, response);
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    for (const [k, v] of Object.entries(headers)) {
       if (!res.headers.has(k)) res.headers.set(k, v);
     }
   }
@@ -160,7 +215,11 @@ function withSecurityHeaders(response: Response): Response {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    return maybeCompress(request, withSecurityHeaders(await handle(request, env, ctx)));
+    const nonce = PRODUCTION ? randomNonce() : undefined;
+    const response = nonce
+      ? await nonceStore.run(nonce, () => handle(request, env, ctx))
+      : await handle(request, env, ctx);
+    return maybeCompress(request, withSecurityHeaders(response, nonce));
   },
 };
 
@@ -170,13 +229,24 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
     if (url.pathname.startsWith("/uploads/")) {
       return await serveUpload(url.pathname, url.search);
     }
+    // Crypto payment provider confirms a paid invoice (signed; see crypto-pay.ts).
+    if (url.pathname === CRYPTO_IPN_PATH && request.method === "POST") {
+      return await cryptoIpnResponse(request);
+    }
     if (url.pathname === "/healthz" && (request.method === "GET" || request.method === "HEAD")) {
       return healthzResponse();
     }
+    if (url.pathname === "/readyz" && (request.method === "GET" || request.method === "HEAD")) {
+      return await readyzResponse();
+    }
     const handler = await getServerEntry();
     const response = await handler.fetch(request, env, ctx);
-    return await normalizeCatastrophicSsrResponse(response);
+    return await normalizeCatastrophicSsrResponse(response, request.signal);
   } catch (error) {
+    if (isClientDisconnect(error, request.signal)) {
+      console.warn("[web] client disconnected mid-request");
+      return brandedErrorResponse();
+    }
     reportError("web", error);
     return brandedErrorResponse();
   }

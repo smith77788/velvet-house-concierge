@@ -8,8 +8,35 @@ import {
   inquiryIdempotencyKey,
   leadKeyboard,
   clientChatUrl,
+  clientText,
+  guestLocale,
+  CLIENT_TEXT,
   MAX_TRACKED_SUBMISSION_KEYS,
 } from "./inquiry";
+import { referralText, REFERRAL_TEXT } from "./loyalty";
+
+describe("guest-facing bot texts", () => {
+  it("picks ru / en / ar from request locales and Telegram language codes", () => {
+    expect(guestLocale(undefined)).toBe("ru");
+    expect(guestLocale("ru-RU")).toBe("ru");
+    expect(guestLocale("ar")).toBe("ar");
+    expect(guestLocale("ar-AE")).toBe("ar");
+    expect(guestLocale("en-US")).toBe("en");
+    expect(guestLocale("de")).toBe("en");
+  });
+
+  it("answers Arabic guests in Arabic for every status text", () => {
+    for (const kind of Object.keys(CLIENT_TEXT) as (keyof typeof CLIENT_TEXT)[]) {
+      expect(clientText(kind, "ar")).toBe(CLIENT_TEXT[kind].ar);
+      expect(clientText(kind, "ar-SA")).toBe(CLIENT_TEXT[kind].ar);
+      expect(clientText(kind, "en")).toBe(CLIENT_TEXT[kind].en);
+      expect(clientText(kind, null)).toBe(CLIENT_TEXT[kind].ru);
+    }
+    expect(referralText("thanks", "ar")).toBe(REFERRAL_TEXT.thanks.ar);
+    expect(referralText("linked", "en-GB")).toBe(REFERRAL_TEXT.linked.en);
+    expect(referralText("linked", "ru")).toBe(REFERRAL_TEXT.linked.ru);
+  });
+});
 
 const cb = (b: object) => ("callback_data" in b ? String(b.callback_data) : "");
 
@@ -115,6 +142,20 @@ describe("deliverInquiry", () => {
     expect(body).toMatchObject({ chat_id: 10, parse_mode: "HTML" });
   });
 
+  it("accepts the request when the only manager copy is queued for a retry", async () => {
+    vi.useFakeTimers();
+    process.env.BOT_TOKEN = "1:abc";
+    process.env.ADMIN_IDS = "10";
+    fetchMock.mockResolvedValue(new Response("{}", { status: 502 }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await deliverInquiry(inquirySchema.parse({ ...base, idempotencyKey: "queued-1" }));
+    expect(r).toEqual({ ok: true, stored: false, notified: 0, queued: 1 });
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
   it("does not notify twice for the same idempotency key", async () => {
     process.env.BOT_TOKEN = "1:abc";
     process.env.ADMIN_IDS = "10";
@@ -145,8 +186,8 @@ describe("leadKeyboard", () => {
   const id = "00000000-0000-4000-8000-000000000000";
   it("offers the next statuses and fits Telegram's 64-byte callback limit", () => {
     const kb = leadKeyboard(id);
-    const data = kb.inline_keyboard[0].map(cb);
-    expect(data).toEqual([`lead:in_progress:${id}`, `lead:closed:${id}`]);
+    const data = kb.inline_keyboard.flat().map(cb);
+    expect(data).toEqual([`lead:in_progress:${id}`, `lead:closed:${id}`, `lead:lost:${id}`]);
     for (const d of data) expect(Buffer.byteLength(d)).toBeLessThanOrEqual(64);
     expect(leadKeyboard(id, "closed").inline_keyboard[0].map(cb)).toEqual([`lead:new:${id}`]);
   });
@@ -183,6 +224,10 @@ describe("clientChatUrl", () => {
     expect(kb.inline_keyboard[0]).toEqual([
       { text: "💬 Написать клиенту", url: "https://t.me/ivan_petrov" },
     ]);
-    expect(kb.inline_keyboard[1].map(cb)).toEqual([`lead:in_progress:${id}`, `lead:closed:${id}`]);
+    expect(kb.inline_keyboard.slice(1).flat().map(cb)).toEqual([
+      `lead:in_progress:${id}`,
+      `lead:closed:${id}`,
+      `lead:lost:${id}`,
+    ]);
   });
 });

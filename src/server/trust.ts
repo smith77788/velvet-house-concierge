@@ -1,12 +1,12 @@
 import { dbAvailable, ensureSchema, getProfileById, sql } from "./db";
 import type { TgUser } from "./telegram-auth";
+import { ensureListingSchema, getListing, type ListingRow, type ReportReason } from "./listings";
 import {
   canRequestTrustClaim,
   canTransitionTrustState,
   effectiveTrustState,
   publicStatusForState,
   stateForReview,
-  TRUST_STATUSES,
   type TrustRole,
   type TrustState,
   type TrustStatus,
@@ -34,6 +34,9 @@ export type PublicTrust = {
   status: TrustStatus;
   role: TrustRole | null;
   state?: TrustState | null;
+  /** Public review metadata only; never includes reviewer or claimant identity. */
+  reviewedAt?: string | null;
+  validUntil?: string | null;
 };
 
 export type TrustQueueItem = PublicTrust & {
@@ -247,6 +250,7 @@ export async function listPublicTrust(profileIds: string[]): Promise<Map<string,
       profile_id: string;
       status: TrustStatus;
       subject_role: TrustRole | null;
+      reviewed_at: string | null;
       valid_until: string | null;
       state: TrustState | null;
       representative_status: TrustRepresentativeStatus | null;
@@ -255,7 +259,7 @@ export async function listPublicTrust(profileIds: string[]): Promise<Map<string,
       consent_expires_at: string | null;
     }[]
   >`
-    SELECT pt.profile_id, pt.status, pt.subject_role, pt.valid_until, pt.state,
+    SELECT pt.profile_id, pt.status, pt.subject_role, pt.reviewed_at, pt.valid_until, pt.state,
       pr.status AS representative_status, pr.consent_withdrawn_at, pr.revoked_at, pr.consent_expires_at
     FROM profile_trust pt LEFT JOIN profile_representatives pr ON pr.profile_id = pt.profile_id
     WHERE pt.profile_id IN ${s(profileIds)}`;
@@ -273,6 +277,15 @@ export async function listPublicTrust(profileIds: string[]): Promise<Map<string,
       status: publicStatusForState(state),
       role: row.subject_role,
       state,
+      // Dates are evidence only while the reviewed state remains effective.
+      reviewedAt:
+        state && state !== "pending_review" && state !== "blocked" && state !== "suspended"
+          ? row.reviewed_at
+          : null,
+      validUntil:
+        state && state !== "pending_review" && state !== "blocked" && state !== "suspended"
+          ? row.valid_until
+          : null,
     });
   }
   return result;
@@ -304,6 +317,57 @@ export async function listMyTrustClaims(tgUserId: number): Promise<MyTrustClaim[
     WHERE pr.tg_user_id = ${tgUserId} ORDER BY pr.requested_at DESC LIMIT 100`;
 }
 
+/**
+ * Roles a Telegram account may claim for a profile. Only the placement's own
+ * side can ask: the model who consented (or placed it herself) as the owner,
+ * the placing agency as agency or manager. Anyone else gets nothing, so a
+ * stranger cannot squat on a profile and lock its real owner out.
+ */
+export function claimableRoles(
+  listing: Pick<ListingRow, "owner_tg_id" | "owner_kind" | "model_tg_id"> | null,
+  tgUserId: number,
+): TrustRole[] {
+  if (!listing) return [];
+  if (listing.model_tg_id === tgUserId) return ["owner"];
+  if (listing.owner_tg_id !== tgUserId) return [];
+  return listing.owner_kind === "agency" ? ["agency", "manager"] : ["owner"];
+}
+
+export type MyTrustProfile = { profileId: string; profileName: string; roles: TrustRole[] };
+
+/** The caller's own placements that can carry a trust claim. */
+export async function listMyTrustProfiles(tgUserId: number): Promise<MyTrustProfile[]> {
+  const s = sql();
+  await ensureListingSchema();
+  const rows = await s<
+    {
+      id: string;
+      name: string;
+      owner_tg_id: string | null;
+      owner_kind: ListingRow["owner_kind"];
+      model_tg_id: string | null;
+    }[]
+  >`
+    SELECT id, name, owner_tg_id, owner_kind, model_tg_id FROM profiles
+    WHERE (owner_tg_id = ${tgUserId} OR model_tg_id = ${tgUserId})
+      AND moderation IS DISTINCT FROM 'withdrawn' AND moderation IS DISTINCT FROM 'rejected'
+    ORDER BY created_at DESC LIMIT 30`;
+  return rows
+    .map((r) => ({
+      profileId: r.id,
+      profileName: r.name,
+      roles: claimableRoles(
+        {
+          owner_tg_id: r.owner_tg_id == null ? null : Number(r.owner_tg_id),
+          owner_kind: r.owner_kind,
+          model_tg_id: r.model_tg_id == null ? null : Number(r.model_tg_id),
+        },
+        tgUserId,
+      ),
+    }))
+    .filter((r) => r.roles.length > 0);
+}
+
 export type TrustRequestResult =
   | { ok: true; status: "pending" | "active" }
   | {
@@ -315,11 +379,16 @@ export type TrustRequestResult =
 export async function requestTrustClaim(
   user: TgUser,
   profileId: string,
-  role: TrustRole,
+  requestedRole?: TrustRole,
 ): Promise<TrustRequestResult> {
   if (!dbAvailable()) return { ok: false, reason: "unavailable" };
   const profile = await getProfileById(profileId);
   if (!profile) return { ok: false, reason: "not_found" };
+  // Same answer for "no such profile" and "not yours": the RPC is public and
+  // must not confirm which ids exist.
+  const roles = claimableRoles(await getListing(profileId), user.id);
+  const role = requestedRole ?? roles[0];
+  if (!role || !roles.includes(role)) return { ok: false, reason: "not_found" };
   if (
     !canRequestTrustClaim({
       age: profile.age,
@@ -331,10 +400,11 @@ export async function requestTrustClaim(
   const s = sql();
   await ensureTrustSchema();
   const [existing] = await s<
-    { tg_user_id: number; status: TrustRepresentativeStatus; requested_at: string }[]
+    { tg_user_id: string | number; status: TrustRepresentativeStatus; requested_at: string }[]
   >`
     SELECT tg_user_id, status, requested_at FROM profile_representatives WHERE profile_id = ${profileId}`;
-  if (existing && existing.tg_user_id !== user.id) return { ok: false, reason: "already_claimed" };
+  if (existing && Number(existing.tg_user_id) !== user.id)
+    return { ok: false, reason: "already_claimed" };
   if (existing?.status === "active") return { ok: true, status: "active" };
   if (existing?.status === "pending") return { ok: true, status: "pending" };
   if (existing && new Date(existing.requested_at).getTime() > Date.now() - 7 * 86400000)
@@ -346,10 +416,10 @@ export async function requestTrustClaim(
   const outcome = await s.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${profileId}, 17))`;
     const [current] = await tx<
-      { tg_user_id: number; status: TrustRepresentativeStatus; requested_at: string }[]
+      { tg_user_id: string | number; status: TrustRepresentativeStatus; requested_at: string }[]
     >`
       SELECT tg_user_id, status, requested_at FROM profile_representatives WHERE profile_id = ${profileId} FOR UPDATE`;
-    if (current && current.tg_user_id !== user.id) return "already_claimed" as const;
+    if (current && Number(current.tg_user_id) !== user.id) return "already_claimed" as const;
     if (current?.status === "active") return "active" as const;
     if (current?.status === "pending") return "pending" as const;
     if (current && new Date(current.requested_at).getTime() > Date.now() - 7 * 86400000)
@@ -498,6 +568,34 @@ export async function reportTrust(
   });
 }
 
+const TRUST_REASON_FOR_REPORT: Partial<Record<ReportReason, TrustReportReason>> = {
+  consent: "no_consent",
+  photos: "impersonation",
+  minor: "safety_concern",
+};
+
+/**
+ * A bot complaint about a profile that carries (or awaits) a reviewed
+ * relationship also challenges that relationship, so it is copied to the
+ * trust queue. The listing itself is still moderated from the original report
+ * ("Размещ."); the copy only lets an admin suspend or block the trust signal.
+ * Profiles without a live trust record stay with listing moderation alone.
+ */
+export async function mirrorReportToTrust(
+  reporterTgUserId: number,
+  profileId: string,
+  reason: ReportReason,
+): Promise<boolean> {
+  const trustReason = TRUST_REASON_FOR_REPORT[reason];
+  if (!trustReason || !dbAvailable()) return false;
+  await ensureTrustSchema();
+  const [live] = await sql()<{ n: number }[]>`
+    SELECT 1 AS n FROM profile_trust WHERE profile_id = ${profileId}
+      AND status IN ('pending','verified','reverification') LIMIT 1`;
+  if (!live) return false;
+  return (await reportTrust(reporterTgUserId, profileId, trustReason)).ok;
+}
+
 export async function listTrustReports(): Promise<TrustReport[]> {
   const s = sql();
   await ensureTrustSchema();
@@ -573,8 +671,4 @@ export async function purgeExpiredTrustReports(): Promise<number> {
   await ensureTrustSchema();
   const rows = await s`DELETE FROM trust_reports WHERE expires_at <= now() RETURNING id`;
   return rows.length;
-}
-
-export function isTrustStatus(value: string): value is TrustStatus {
-  return (TRUST_STATUSES as readonly string[]).includes(value);
 }

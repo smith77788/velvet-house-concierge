@@ -18,8 +18,9 @@ import { stripEmoji, type ProfileFields } from "@/lib/profile-format";
 //      Люблю театр и гастрономию…
 //      Связь: @manager · 5000₽/час
 //
-// Contacts, links, hashtags, prices and body parameters are dropped: the site
-// shows the agency's own contacts and the same set of fields for everyone.
+// Contacts, links, hashtags and prices are dropped. Physical attributes and
+// other safe labelled facts are retained even when a source uses an unfamiliar
+// questionnaire template.
 // The result is raw; normalizeProfile() (lib/profile-format) gives the
 // canonical form.
 
@@ -103,11 +104,25 @@ const KEY_ALIASES: Record<string, string> = {
   about: "bio",
   "описание модели": "bio",
   "обо мне": "bio",
-  // recognised so they are dropped, never shown on the site
-  вес: "_skip",
-  грудь: "_skip",
-  параметры: "_skip",
-  размер: "_skip",
+  вес: "weight",
+  weight: "weight",
+  الوزن: "weight",
+  poids: "weight",
+  gewicht: "weight",
+  peso: "weight",
+  грудь: "bust",
+  bust: "bust",
+  الصدر: "bust",
+  poitrine: "bust",
+  busto: "bust",
+  параметры: "measurements",
+  "параметры тела": "measurements",
+  measurements: "measurements",
+  measurement: "measurements",
+  bwh: "measurements",
+  المقاسات: "measurements",
+  "مقاسات الجسم": "measurements",
+  размер: "size",
   цена: "_skip",
   стоимость: "_skip",
   прайс: "_skip",
@@ -118,17 +133,13 @@ const KEY_ALIASES: Record<string, string> = {
   whatsapp: "_skip",
   telegram: "_skip",
   price: "_skip",
+  rate: "_skip",
+  rates: "_skip",
+  tariff: "_skip",
+  tarif: "_skip",
   contact: "_skip",
   contacts: "_skip",
-  "параметры тела": "_skip",
   body: "_skip",
-  bust: "_skip",
-  weight: "_skip",
-  bwh: "_skip",
-  الوزن: "_skip",
-  الصدر: "_skip",
-  المقاسات: "_skip",
-  "مقاسات الجسم": "_skip",
   السعر: "_skip",
   التكلفة: "_skip",
   التواصل: "_skip",
@@ -138,13 +149,15 @@ const KEY_ALIASES: Record<string, string> = {
   تيليجرام: "_skip",
 };
 
-// Lowercase aliases → city slug. Checked as whole words.
-const CITY_ALIASES: [RegExp, string][] = [
-  ...CITIES.flatMap((c): [RegExp, string][] => [
+// Lowercase aliases → city slug. Checked as whole words. City names are read
+// on every call: the owner can add cities from the admin panel at runtime.
+const cityNameAliases = (): [RegExp, string][] =>
+  CITIES.flatMap((c): [RegExp, string][] => [
     [wordRe(c.ru), c.slug],
     [wordRe(c.en), c.slug],
-    [wordRe(c.ar), c.slug],
-  ]),
+    ...(c.ar ? ([[wordRe(c.ar), c.slug]] as [RegExp, string][]) : []),
+  ]);
+const CITY_SHORTHANDS: [RegExp, string][] = [
   [wordRe("мск"), "moscow"],
   [wordRe("mow"), "moscow"],
   [wordRe("svo"), "moscow"],
@@ -185,6 +198,9 @@ const CITY_ALIASES: [RegExp, string][] = [
   [wordRe("abudhabi"), "abu-dhabi"],
   [wordRe("أبو ظبي"), "abu-dhabi"],
   [wordRe("абу даби"), "abu-dhabi"],
+  [wordRe("hkt"), "phuket"],
+  [wordRe("пхукете"), "phuket"],
+  [wordRe("пхукета"), "phuket"],
 ];
 
 function wordRe(word: string): RegExp {
@@ -235,7 +251,7 @@ const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возм
 export function resolveCity(raw: string): string {
   const v = raw.trim();
   if (!v) return "";
-  for (const [re, slug] of CITY_ALIASES) if (re.test(v)) return slug;
+  for (const [re, slug] of [...cityNameAliases(), ...CITY_SHORTHANDS]) if (re.test(v)) return slug;
   return "";
 }
 
@@ -348,10 +364,16 @@ function parseSingleFieldLine(line: string): { key: string; value: string } | nu
   // and the compact `Age 24`. The key is still checked against the allow-list,
   // so ordinary prose is never swallowed as a field by accident.
   const match = line.match(/^([\p{L}\d][\p{L}\d _./()&+-]{1,48}?)\s*(?::|：|=|\||[-–—])\s*(.*)$/u);
+  const explicit = line.match(/^([\p{L}\d][\p{L}\d _./()&+-]{1,48}?)\s*[:：=|]\s*(.*)$/u);
   const compact = match ?? line.match(/^([\p{L}][\p{L} ]{1,32}?)\s+(.+)$/u);
   if (!compact) return null;
   const key = keyForLabel(compact[1]);
-  return key ? { key, value: compact[2].trim() } : null;
+  if (key) return { key, value: compact[2].trim() };
+  // Preserve unknown explicit `label: value` facts. Compact prose without a
+  // delimiter is deliberately not accepted, otherwise a normal sentence
+  // could accidentally become a public attribute.
+  if (explicit) return { key: `detail:${explicit[1].trim()}`, value: explicit[2].trim() };
+  return null;
 }
 
 const FIELD_LABEL_PATTERN = Object.keys(KEY_ALIASES)
@@ -416,6 +438,7 @@ export function parseProfileCaption(caption: string): ParsedProfile {
   const fields: Record<string, string> = {};
   const free: string[] = [];
   let bioLines: string[] | null = null;
+  const details: { label: string; value: string }[] = [];
 
   const rawLines = caption.replace(/\r/g, "").split("\n");
   let cityHint = "";
@@ -441,11 +464,47 @@ export function parseProfileCaption(caption: string): ParsedProfile {
       continue;
     }
 
+    // Body data appears in many channel conventions, including fully
+    // unlabelled blocks (`170/60`, then `3-3.5`, then `84/62/90`). Extract it
+    // before the general field parser so it cannot be mistaken for prose.
+    const measurements = line.match(/(?<!\d)(\d{2,3}\s*[/x×]\s*\d{2,3}\s*[/x×]\s*\d{2,3})(?!\d)/u);
+    if (measurements) {
+      fields.measurements ||= measurements[1].replace(/\s+/g, "");
+      if (measurements[0] === line) continue;
+    }
+    const heightWeight = line.match(/^((?:1[4-9]\d|200))\s*[/x×]\s*((?:[3-9]\d|1\d{2}|200))$/u);
+    if (heightWeight) {
+      fields.height ||= heightWeight[1];
+      fields.weight ||= heightWeight[2];
+      continue;
+    }
+    const weight = line.match(/(?:вес|weight|poids|gewicht|peso|الوزن)\s*[:=–—-]?\s*(\d{2,3})/iu);
+    if (weight) fields.weight ||= weight[1];
+    const bust = line.match(
+      /(?:натуральн(?:ая|ой)?\s+)?(?:грудь|bust|poitrine|busto|الصدر)\s*[:=–—-]?\s*(\d(?:[.,]\d+|\s*[-–]\s*\d+(?:[.,]\d+)?)?)/iu,
+    );
+    if (bust) fields.bust ||= bust[1].replace(/\s+/g, "").replace(",", ".");
+    if (
+      fields.height &&
+      fields.weight &&
+      !fields.bust &&
+      /^\d(?:[.,]\d+|\s*[-–]\s*\d+(?:[.,]\d+)?)?$/.test(line)
+    ) {
+      fields.bust = line.replace(/\s+/g, "").replace(",", ".");
+      continue;
+    }
+
     const labelled = parseFieldLine(line);
     if (labelled.length) {
       for (const { key, value: rawValue } of labelled) {
         const value = rawValue.trim();
         if (key === "_skip") continue;
+        if (key.startsWith("detail:")) {
+          const label = key.slice(7);
+          if (!PRICE_RE.test(`${label}: ${value}`) && !CONTACT_RE.test(`${label}: ${value}`))
+            details.push({ label, value });
+          continue;
+        }
         if (key === "bio") {
           bioLines = value ? [value] : [];
           continue;
@@ -455,7 +514,13 @@ export function parseProfileCaption(caption: string): ParsedProfile {
           fields[key] = heightFromValue(value);
           const tail = heightTail(value);
           if (!fields.languages && detectLanguages(tail).length) fields.languages = tail;
-        } else fields[key] = value;
+        } else if (key === "weight") {
+          fields[key] = value.match(/\d{2,3}/)?.[0] ?? "";
+        } else if (key === "bust") fields[key] = value;
+        else if (key === "measurements")
+          fields[key] = value.match(/\d{2,3}\s*[/x×-]\s*\d{2,3}\s*[/x×-]\s*\d{2,3}/)?.[0] ?? value;
+        else if (key === "size") details.push({ label: "Размер", value });
+        else fields[key] = value;
       }
       continue;
     }
@@ -560,6 +625,10 @@ export function parseProfileCaption(caption: string): ParsedProfile {
     languages: fields.languages ? toLanguages(fields.languages) : [],
     interests: fields.interests ? splitList(fields.interests) : [],
     heightCm: fields.height ? parseInt(fields.height, 10) || null : null,
+    weightKg: fields.weight ? parseInt(fields.weight, 10) || null : null,
+    bust: fields.bust?.trim() ?? "",
+    measurements: fields.measurements?.trim() ?? "",
+    details,
     availability: resolveAvailability(fields.availability ?? ""),
     travelAvailable: fields.travel ? !FALSE_RE.test(fields.travel.trim()) : true,
     featured: fields.featured ? TRUE_RE.test(fields.featured.trim()) : false,

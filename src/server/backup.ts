@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { dbAvailable, ensureSchema, sql } from "./db";
-import { adminIds } from "./telegram-auth";
+import { ownerIds } from "./telegram-auth";
 import { reportError } from "./alerts";
 import { backupPassword, encryptBackup } from "./backup-crypto";
 
@@ -113,6 +113,8 @@ export async function createBackup(): Promise<Backup> {
   };
   // One snapshot for all tables, so rows that reference each other match.
   await s.begin("isolation level repeatable read read only", async (tx) => {
+    // A full-table read may outlast the pool's 30 s per-query limit.
+    await tx`SET LOCAL statement_timeout = '10min'`;
     for (const name of order) {
       const rows = await tx<Record<string, unknown>[]>`SELECT * FROM ${tx(name)}`;
       out.tables.push({ name, rows: [...rows] });
@@ -125,42 +127,116 @@ export function backupFileName(day: string): string {
   return `${BACKUP_FORMAT}-${day}.vhb`;
 }
 
-async function sendToAdmins(file: Buffer, fileName: string, caption: string): Promise<void> {
-  const token = process.env.BOT_TOKEN?.trim();
-  if (!token) return;
-  for (const chatId of adminIds()) {
-    const form = new FormData();
-    form.append("chat_id", String(chatId));
-    form.append("caption", caption);
-    form.append("document", new Blob([new Uint8Array(file)]), fileName);
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
-      method: "POST",
-      body: form,
-      signal: AbortSignal.timeout(120_000),
-    });
-    if (!res.ok) throw new Error(`sendDocument to ${chatId} failed: HTTP ${res.status}`);
-  }
+/** Telegram's limit for a document caption. */
+export const CAPTION_MAX = 1024;
+
+/**
+ * The file's caption: a short summary, always under Telegram's limit. (Row
+ * counts of every table used to go here; with 50+ tables the caption grew
+ * past 1024 characters and Telegram rejected the file with HTTP 400.)
+ */
+export function backupCaption(day: string, tables: Backup["tables"]): string {
+  const rows = (name: string) => tables.find((t) => t.name === name)?.rows.length;
+  const total = tables.reduce((n, t) => n + t.rows.length, 0);
+  const key = (
+    [
+      ["анкет", rows("profiles")],
+      ["заявок", rows("leads")],
+      ["клиентов", rows("clients")],
+    ] as const
+  )
+    .filter(([, n]) => n !== undefined)
+    .map(([label, n]) => `${label}: ${n}`)
+    .join(" · ");
+  return [
+    `Резервная копия базы за ${day}, зашифрована паролем BACKUP_PASSWORD. Сохраните файл.`,
+    `Таблиц: ${tables.length}, записей: ${total}.`,
+    key,
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, CAPTION_MAX);
 }
 
-/** Make a backup now and send it to the admins. */
-export async function runBackup(): Promise<void> {
+/** Send the file to every owner; returns how many got it and why the rest did not. */
+export async function sendToAdmins(
+  file: Buffer,
+  fileName: string,
+  caption: string,
+): Promise<{ sent: number; failed: string[] }> {
+  const token = process.env.BOT_TOKEN?.trim();
+  const out = { sent: 0, failed: [] as string[] };
+  if (!token) return out;
+  for (const chatId of ownerIds()) {
+    try {
+      const form = new FormData();
+      form.append("chat_id", String(chatId));
+      form.append("caption", caption);
+      form.append("document", new Blob([new Uint8Array(file)]), fileName);
+      const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
+        method: "POST",
+        body: form,
+        signal: AbortSignal.timeout(120_000),
+      });
+      if (res.ok) {
+        out.sent++;
+        continue;
+      }
+      // Telegram says why (e.g. "chat not found"): keep it for the alert.
+      const why = await res
+        .json()
+        .then((j: { description?: string }) => j?.description)
+        .catch(() => undefined);
+      out.failed.push(`${chatId}: HTTP ${res.status}${why ? ` (${why})` : ""}`);
+    } catch (e) {
+      out.failed.push(`${chatId}: ${(e as Error).message}`);
+    }
+  }
+  return out;
+}
+
+export type BackupDelivery = { sent: number; failed: string[]; bytes: number };
+
+/**
+ * Make a backup and send it to the owners. A copy at least one owner got is
+ * logged as done. Throws when it can't be made (no password, too large).
+ */
+export async function makeAndSendBackup(): Promise<BackupDelivery> {
   const backup = await createBackup();
   const password = backupPassword();
   if (!password) throw new Error("BACKUP_PASSWORD is not set");
   const file = encryptBackup(gzipSync(JSON.stringify(backup)), password);
   const day = backup.createdAt.slice(0, 10);
-  const counts = backup.tables.map((t) => `${t.name}: ${t.rows.length}`).join(", ");
   if (file.length > MAX_BYTES) {
     throw new Error(`backup is ${Math.round(file.length / 1048576)} MB, over Telegram's limit`);
   }
-  await sendToAdmins(
+  const { sent, failed } = await sendToAdmins(
     file,
     backupFileName(day),
-    `Резервная копия базы за ${day} (зашифрована паролем BACKUP_PASSWORD). Сохраните файл. Записей — ${counts}.`,
+    backupCaption(day, backup.tables),
   );
-  await sql()`
-    INSERT INTO backup_log (created_at, bytes) VALUES (now(), ${file.length})`;
-  console.log(`[backup] sent ${file.length} bytes to ${adminIds().length} admin(s)`);
+  if (sent > 0) {
+    await lastBackupAt(); // makes sure backup_log exists
+    await sql()`
+      INSERT INTO backup_log (created_at, bytes) VALUES (now(), ${file.length})`;
+    console.log(`[backup] sent ${file.length} bytes to ${sent} owner(s)`);
+  }
+  return { sent, failed, bytes: file.length };
+}
+
+/** Make a backup now and send it to the admins (the daily run). */
+export async function runBackup(): Promise<void> {
+  const { sent, failed } = await makeAndSendBackup();
+  // Nobody got it: try again next hour (the alert says why).
+  if (sent === 0) throw new Error(`backup not delivered: ${failed.join("; ") || "no owners"}`);
+  // Some owners got it: the copy is safe; tell about the others once.
+  if (failed.length) reportError("backup", new Error(`not delivered to ${failed.join("; ")}`));
+}
+
+/** When the last copy reached an owner, or null if never. */
+export async function lastBackupDate(): Promise<Date | null> {
+  const at = await lastBackupAt();
+  return at ? new Date(at) : null;
 }
 
 async function lastBackupAt(): Promise<number> {
@@ -203,7 +279,7 @@ async function tick(): Promise<void> {
 /** Check hourly and send a backup when the last one is a day old. Idempotent. */
 export function startBackups(): void {
   if (timer || process.env.BACKUP_TO_TELEGRAM === "0") return;
-  if (!dbAvailable() || !process.env.BOT_TOKEN?.trim() || adminIds().length === 0) return;
+  if (!dbAvailable() || !process.env.BOT_TOKEN?.trim() || ownerIds().length === 0) return;
   // First check a few minutes after boot, once the app has settled.
   setTimeout(() => void tick(), 5 * 60 * 1000).unref();
   timer = setInterval(() => void tick(), CHECK_EVERY_MS);

@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { CITIES } from "@/lib/cities";
+import { priceGuideLabel, priceGuideOf } from "@/lib/price-guide";
 import { getBotStatus } from "@/bot/status";
 import {
   dbAvailable,
@@ -10,7 +11,7 @@ import {
   setChannelMessage,
   type DBProfile,
 } from "./db";
-import { escapeHtml } from "./inquiry";
+import { escapeHtml, notifyAdmins } from "./inquiry";
 import { UPLOAD_DIR } from "./uploads";
 
 export {
@@ -64,15 +65,23 @@ function truncateEscaped(value: string, maxLength: number): string {
 
 /** Link that opens the bot, which answers with a button to the profile in the Mini App. */
 export function profileStartLink(botUsername: string, profileId: string): string {
-  return `https://t.me/${botUsername}?start=p_${profileId}`;
+  // "c_" opens the profile like a shared "p_" link, but tells /sources the
+  // guest came from our channel rather than from a friend's share.
+  return `https://t.me/${botUsername}?start=c_${profileId}`;
 }
 
 /** Channel caption for a profile (Telegram HTML, ≤ 1024 characters). */
-export function channelCaption(p: Pick<DBProfile, "name" | "age" | "city_slug" | "short_intro">) {
+export function channelCaption(
+  p: Pick<DBProfile, "name" | "age" | "city_slug" | "short_intro"> &
+    Partial<Pick<DBProfile, "price_from" | "price_currency" | "price_unit">>,
+) {
   const city = truncateEscaped(CITIES.find((c) => c.slug === p.city_slug)?.ru ?? p.city_slug, 160);
   const header = `✦ <b>${truncateEscaped(p.name, 240)}, ${p.age}</b>`;
   const cityLine = city ? `📍 ${city}` : null;
-  const prefix = [header, cityLine].filter((x): x is string => x !== null).join("\n");
+  // The price guide answers the channel reader's first question before they tap.
+  const guide = priceGuideOf(p.price_from, p.price_currency, p.price_unit);
+  const priceLine = guide ? `💎 ${escapeHtml(priceGuideLabel(guide, "ru"))}` : null;
+  const prefix = [header, cityLine, priceLine].filter((x): x is string => x !== null).join("\n");
   const introBudget = Math.max(0, MAX_CHANNEL_CAPTION_LENGTH - prefix.length - 2);
   const intro = truncateEscaped((p.short_intro ?? "").trim().slice(0, 600), introBudget);
   return intro ? `${prefix}\n\n${intro}` : prefix;
@@ -153,4 +162,70 @@ export async function announceProfile(id: string): Promise<boolean> {
     console.error(`[channel] could not announce profile ${id}:`, (e as Error).message);
     return false;
   }
+}
+
+/**
+ * Remove a profile's post from the info channel, e.g. when the profile moves
+ * into the closed catalogue: its name, photo and city must not stay public.
+ * Best effort. True when no post is left (or there never was one); false when
+ * the post could not be deleted and a manager has to remove it by hand.
+ */
+export async function retractAnnouncement(id: string): Promise<boolean> {
+  if (!dbAvailable()) return false;
+  try {
+    const p = await getProfileById(id);
+    if (!p?.channel_message_id) return true;
+    if (!process.env.BOT_TOKEN?.trim()) return false;
+    const chatId = channelChatId((await getSettings()).info_channel);
+    if (!chatId) return false;
+    try {
+      await botApi("deleteMessage", { chat_id: chatId, message_id: p.channel_message_id });
+    } catch (e) {
+      // Already deleted by hand: nothing left to retract.
+      if (!/message to delete not found/i.test((e as Error).message)) throw e;
+    }
+    await setChannelMessage(p.id, null);
+    console.log(`[channel] post of profile ${p.id} removed from ${chatId}`);
+    return true;
+  } catch (e) {
+    console.error(`[channel] could not remove the post of profile ${id}:`, (e as Error).message);
+    return false;
+  }
+}
+
+/** Link to a post in the channel, so a manager can open and delete it by hand. */
+export function channelPostUrl(value: string | undefined | null, messageId: number): string | null {
+  const id = channelChatId(value);
+  if (!id) return null;
+  return id.startsWith("@")
+    ? `https://t.me/${id.slice(1)}/${messageId}`
+    : `https://t.me/c/${id.replace(/^-100/, "")}/${messageId}`;
+}
+
+/**
+ * Take a profile's post down from the public channel before the profile is
+ * deleted (or moved into the closed catalogue). When Telegram refuses (bots
+ * cannot always delete posts older than 48 hours) every admin gets a link to
+ * remove it by hand. Must run while the profile row still exists: the post id
+ * lives on it. True when no post is left.
+ */
+export async function retractOrAlert(id: string, reason: "deleted" | "closed"): Promise<boolean> {
+  if (!dbAvailable()) return true;
+  let p: DBProfile | null;
+  try {
+    p = await getProfileById(id);
+  } catch {
+    return true;
+  }
+  if (!p?.channel_message_id) return true;
+  if (await retractAnnouncement(id)) return true;
+  const settings = await getSettings().catch(() => ({}) as Record<string, string>);
+  const url = channelPostUrl(settings.info_channel, p.channel_message_id);
+  const what = reason === "deleted" ? "удалена" : "перенесена в закрытый каталог";
+  await notifyAdmins(
+    `⚠️ Анкета <b>${escapeHtml(p.name)}</b> ${what}, но её пост в канале удалить не удалось ` +
+      `(Telegram не всегда даёт боту удалять посты старше 48 часов). Удалите его вручную` +
+      (url ? `: ${url}` : "."),
+  ).catch(() => 0);
+  return false;
 }

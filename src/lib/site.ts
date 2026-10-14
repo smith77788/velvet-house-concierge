@@ -119,10 +119,12 @@ export const SITEMAP_STATIC_ROUTES: SitemapEntry[] = [
   { path: "/cities", changefreq: "weekly", priority: 0.9 },
   { path: "/services", changefreq: "monthly", priority: 0.7 },
   { path: "/premium", changefreq: "monthly", priority: 0.6 },
+  { path: "/privileges", changefreq: "monthly", priority: 0.5 },
   { path: "/partners", changefreq: "monthly", priority: 0.5 },
   { path: "/about", changefreq: "monthly", priority: 0.6 },
   { path: "/faq", changefreq: "monthly", priority: 0.6 },
   { path: "/contact", changefreq: "monthly", priority: 0.6 },
+  { path: "/verify", changefreq: "monthly", priority: 0.5 },
   { path: "/legal", changefreq: "monthly", priority: 0.3 },
 ];
 
@@ -306,7 +308,7 @@ export function seo({
     ? t
     : `${t} — ${BRAND.name}`;
   const url = localeUrl(path, locale);
-  const ogImage = image ?? absoluteUrl("/brand/trump-curves-lockup.png");
+  const ogImage = image ?? absoluteUrl("/brand/trump-curves-og.jpg");
 
   const meta: Array<Record<string, string>> = [
     { title: fullTitle },

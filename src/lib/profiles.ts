@@ -1,4 +1,6 @@
-import { CITIES, type Availability } from "./cities";
+import type { PriceGuide } from "./price-guide";
+import type { ContactVisibility } from "./contacts";
+import { cityName, countryName, getCity, languageLabel, type Availability } from "./cities";
 import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calendar";
 import { profileCitySlugs, profileMatchesCity, type ProfileLocation } from "./profile-locations";
 import type { TrustRole, TrustStatus } from "./trust-policy";
@@ -20,6 +22,14 @@ export type ProfileRow = {
   shortIntro: string;
   bio: string;
   heightCm: number | null;
+  weightKg?: number | null;
+  bust?: string;
+  measurements?: string;
+  details?: Array<{ label: string; value: string }>;
+  /** Agency price guide ("from 30 000 ₽ for 2 hours"); absent = on request. */
+  priceGuide?: PriceGuide | null;
+  /** Last change by the agency (ISO), for the "updated N days ago" line. */
+  updatedAt?: string | null;
   availability: Availability;
   travelAvailable: boolean;
   featured: boolean;
@@ -32,6 +42,12 @@ export type ProfileRow = {
   /** Conservative public trust state; never inferred from Telegram login alone. */
   trustStatus: TrustStatus;
   trustRole: TrustRole | null;
+  trustReviewedAt?: string | null;
+  trustValidUntil?: string | null;
+  /** A client can write to the model in the anonymous bot chat. */
+  chat?: boolean;
+  /** The profile has private contacts shown under this rule (never the data itself). */
+  contactsVisibility?: ContactVisibility | null;
 };
 
 const mk = (
@@ -42,6 +58,10 @@ const mk = (
   shortIntro: "",
   bio: "",
   heightCm: null,
+  weightKg: null,
+  bust: "",
+  measurements: "",
+  details: [],
   availability: "available",
   travelAvailable: true,
   featured: false,
@@ -51,6 +71,8 @@ const mk = (
   locations: [{ citySlug: p.citySlug, primary: true, order: 0 }],
   trustStatus: "unverified",
   trustRole: null,
+  trustReviewedAt: null,
+  trustValidUntil: null,
   ...p,
 });
 
@@ -129,6 +151,13 @@ export const PLACEHOLDER_PROFILES: ProfileRow[] = [
   }),
 ];
 
+const PLACEHOLDER_PROFILE_IDS = new Set(PLACEHOLDER_PROFILES.map((profile) => profile.id));
+
+/** Demo records are a local preview aid and must never be presented as real inventory. */
+export function isPlaceholderProfile(id: string): boolean {
+  return PLACEHOLDER_PROFILE_IDS.has(id);
+}
+
 export type ProfileFilter = {
   city?: string;
   language?: string;
@@ -141,6 +170,55 @@ export type ProfileFilter = {
   requestedDay?: string | null;
   busyDaysByProfile?: BusyDaysByProfile;
 };
+
+/** Lower case, "ё" → "е", punctuation as spaces: "Алёна, Москва" → "алена москва". */
+export function normalizeSearch(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/**
+ * A query word also finds its other grammatical forms: "Москве" finds
+ * "Москва", "английский" finds "английским". Long words drop their ending.
+ */
+function searchStem(word: string): string {
+  if (word.length >= 6) return word.slice(0, -2);
+  if (word.length === 5) return word.slice(0, -1);
+  return word;
+}
+
+/** Everything a guest may type to find a profile, in every site language. */
+function searchText(p: ProfileRow): string {
+  const cities = profileCitySlugs(p).flatMap((slug) => {
+    const city = getCity(slug);
+    return [
+      cityName(slug, "ru"),
+      cityName(slug, "en"),
+      cityName(slug, "ar"),
+      city?.ruIn ?? "",
+      city ? countryName(city.country, "ru") : "",
+      city ? countryName(city.country, "en") : "",
+    ];
+  });
+  const languages = p.languages.flatMap((l) => [l, languageLabel(l, "en"), languageLabel(l, "ar")]);
+  return normalizeSearch(
+    [p.name, String(p.age), p.shortIntro, ...p.interests, ...cities, ...languages].join(" "),
+  );
+}
+
+/**
+ * Free-text search: every word must match somewhere in the name, city,
+ * languages, interests or intro ("Дубай английский" = both at once).
+ */
+export function matchesSearch(p: ProfileRow, query: string): boolean {
+  const words = normalizeSearch(query).split(" ").filter(Boolean);
+  if (!words.length) return true;
+  const text = searchText(p);
+  return words.every((w) => text.includes(searchStem(w)));
+}
 
 /** Pure, client-side filtering over a supplied list. */
 export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): ProfileRow[] {
@@ -158,10 +236,7 @@ export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): Pr
   if (opts.featuredOnly) out = out.filter((p) => p.top || p.featured);
   if (opts.language && opts.language !== "all")
     out = out.filter((p) => p.languages.includes(opts.language!));
-  if (opts.search) {
-    const q = opts.search.trim().toLowerCase();
-    out = out.filter((p) => p.name.toLowerCase().includes(q));
-  }
+  if (opts.search?.trim()) out = out.filter((p) => matchesSearch(p, opts.search!));
   // Stable sort: the server order (newest raise first) is kept within each group.
   out.sort((a, b) => Number(b.top) - Number(a.top) || Number(b.featured) - Number(a.featured));
   if (opts.limit !== undefined) out = out.slice(0, Math.max(0, opts.limit));
@@ -173,8 +248,6 @@ export const getProfile = (list: ProfileRow[], id: string): ProfileRow | undefin
 
 export const countByCity = (list: ProfileRow[], slug: string): number =>
   list.filter((p) => profileMatchesCity(p, slug)).length;
-
-export const cityOf = (p: ProfileRow) => CITIES.find((c) => c.slug === p.citySlug);
 
 /** Profiles marked as open to travel, based outside the given city. */
 export const travelReadyFrom = (list: ProfileRow[], excludeCitySlug: string): ProfileRow[] =>

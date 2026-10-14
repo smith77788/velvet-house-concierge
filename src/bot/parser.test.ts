@@ -31,6 +31,15 @@ describe("parseProfileCaption", () => {
     expect(profile.travelAvailable).toBe(true);
   });
 
+  test.each(["Пхукет", "на Пхукете", "Phuket", "HKT", "بوكيت"])(
+    "recognizes Phuket city alias: %s",
+    (city) => {
+      const { profile, errors } = parse(`Имя: Анна\nВозраст: 24\nГород: ${city}`);
+      expect(errors).toEqual([]);
+      expect(profile.citySlug).toBe("phuket");
+    },
+  );
+
   test("free-form channel post with emoji, contacts and prices", () => {
     const { profile, errors } = parse(
       [
@@ -51,11 +60,52 @@ describe("parseProfileCaption", () => {
     expect(profile.age).toBe(23);
     expect(profile.citySlug).toBe("moscow");
     expect(profile.heightCm).toBe(168);
+    expect(profile.weightKg).toBe(50);
+    expect(profile.bust).toBe("2");
     expect(profile.languages).toEqual(["Английский", "Французский"]);
     expect(profile.bio).toBe("Обожаю живую музыку и хорошие рестораны. Легко поддержу беседу.");
     expect(profile.bio).not.toMatch(/@|₽|вес/);
     expect(profile.shortIntro).toBe("Обожаю живую музыку и хорошие рестораны.");
   });
+
+  test("retains multilingual body fields and unknown labelled facts", () => {
+    const { profile } = parse(
+      [
+        "Name: Alina",
+        "Age: 24",
+        "City: Dubai",
+        "Height: 172 cm",
+        "Poids: 54 kg",
+        "Poitrine: 3",
+        "Measurements: 90×60×92",
+        "Hair color: brunette",
+      ].join("\n"),
+    );
+    expect(profile).toMatchObject({
+      heightCm: 172,
+      weightKg: 54,
+      bust: "3",
+      measurements: "90×60×92",
+    });
+    expect(profile.details).toContainEqual({ label: "Hair color", value: "brunette" });
+  });
+
+  test("never exposes a price disguised as an unknown labelled fact", () => {
+    const { profile } = parse("Alina, 24\nDubai\nRate: 1000 AED\nHair: brunette");
+    expect(profile.details).toEqual([{ label: "Hair", value: "brunette" }]);
+  });
+
+  test.each([
+    ["Кристина\n170/60\n3-3.5\n19 лет\nМосква", 170, 60, "3-3.5", ""],
+    ["Катерина, 22 года\nМосква\nРост 160\nВес 48\nГрудь 2\n84/62/90", 160, 48, "2", "84/62/90"],
+    ["Ксения\n18 лет\nМосква\nНатуральная грудь 3\nРост 170\nВес 55", 170, 55, "3", ""],
+  ])(
+    "parses compact real-world questionnaire: %s",
+    (caption, height, weight, bust, measurements) => {
+      const { profile } = parse(caption);
+      expect(profile).toMatchObject({ heightCm: height, weightKg: weight, bust, measurements });
+    },
+  );
 
   test("city from hashtag, name alone on first line", () => {
     const { profile } = parse("Виктория\n26 лет, 170 см\nЭлегантная и спокойная.\n#дубай");

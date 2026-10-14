@@ -1,8 +1,19 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { adminAnalytics } from "@/lib/analytics.server";
+import { adminGiftStats } from "@/lib/gifts.server";
+import type { GiftStats } from "@/server/gifts";
+import { adminSourceReport } from "@/lib/sources.server";
+import type { SourceRow } from "@/server/sources";
+import { adminPlacementReport } from "@/lib/listings-admin.server";
+import type { PlacementReport } from "@/server/listings";
 import type { Analytics, DayRow } from "@/server/analytics";
 import { haptic } from "@/lib/telegram";
+import { adminDateDemand } from "@/lib/calendar.server";
+import { formatDay } from "@/lib/calendar";
+import type { DateDemandRow } from "@/server/calendar";
+
+type DateDemandData = { profiles: number; rows: DateDemandRow[] };
 
 // Owner dashboard: how guests move from a profile to a request, which profiles
 // and cities bring requests, and how fast managers pick them up. All numbers
@@ -28,6 +39,26 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
     queryFn: () => adminAnalytics({ data: { initData: initData(), days } }),
     staleTime: 60_000,
   });
+  const { data: gifts } = useQuery({
+    queryKey: ["admin-gift-stats", days],
+    queryFn: () => adminGiftStats({ data: { initData: initData(), days } }),
+    staleTime: 60_000,
+  });
+  const { data: sources } = useQuery({
+    queryKey: ["admin-source-report", days],
+    queryFn: () => adminSourceReport({ data: { initData: initData(), days } }),
+    staleTime: 60_000,
+  });
+  const { data: demand } = useQuery({
+    queryKey: ["admin-date-demand"],
+    queryFn: () => adminDateDemand({ data: { initData: initData() } }),
+    staleTime: 60_000,
+  });
+  const { data: placement } = useQuery({
+    queryKey: ["admin-placement-report", days],
+    queryFn: () => adminPlacementReport({ data: { initData: initData(), days } }),
+    staleTime: 60_000,
+  });
 
   return (
     <div className="space-y-6">
@@ -41,7 +72,7 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
               haptic.select();
               setDays(d);
             }}
-            className={`flex-1 py-2 text-[11px] uppercase tracking-[0.12em] border transition-colors ${
+            className={`flex-1 py-2 text-[0.75rem] font-medium border transition-colors ${
               days === d ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"
             }`}
           >
@@ -55,13 +86,25 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
       ) : isLoading || !data ? (
         <p className="text-[13px] text-ivory/50">Загрузка…</p>
       ) : (
-        <Report a={data} />
+        <Report a={data} gifts={gifts} placement={placement} sources={sources} demand={demand} />
       )}
     </div>
   );
 }
 
-function Report({ a }: { a: Analytics }) {
+function Report({
+  a,
+  gifts,
+  placement: pl,
+  sources,
+  demand,
+}: {
+  a: Analytics;
+  gifts?: GiftStats;
+  placement?: PlacementReport;
+  sources?: SourceRow[];
+  demand?: DateDemandData;
+}) {
   const t = a.totals;
   const tiles = [
     { label: "Посетителей", value: nf.format(t.visits) },
@@ -82,13 +125,11 @@ function Report({ a }: { a: Analytics }) {
     <>
       <div className="grid grid-cols-2 gap-2.5">
         {tiles.map((c) => (
-          <div key={c.label} className="bg-card gold-border p-3">
+          <div key={c.label} className="rounded-2xl border border-line bg-card p-3">
             <div className={`serif text-2xl tabular-nums ${c.accent ? "text-gold" : "text-ivory"}`}>
               {c.value}
             </div>
-            <div className="text-[10px] uppercase tracking-[0.16em] text-ivory/50 mt-1">
-              {c.label}
-            </div>
+            <div className="text-[0.75rem] font-medium text-ivory/50 mt-1">{c.label}</div>
           </div>
         ))}
       </div>
@@ -109,7 +150,7 @@ function Report({ a }: { a: Analytics }) {
                 <span className="tabular-nums text-ivory">
                   {nf.format(f.value)}
                   {i > 0 && (
-                    <span className="ms-2 text-ivory/45">{pct(f.value, funnel[i - 1].value)}</span>
+                    <span className="ms-2 text-ivory/60">{pct(f.value, funnel[i - 1].value)}</span>
                   )}
                 </span>
               </div>
@@ -122,7 +163,7 @@ function Report({ a }: { a: Analytics }) {
             </li>
           ))}
         </ol>
-        <p className="mt-3 text-[11px] text-ivory/45">
+        <p className="mt-3 text-[11px] text-ivory/60">
           Процент справа: какая доля дошла с предыдущего шага.
         </p>
       </Section>
@@ -141,7 +182,7 @@ function Report({ a }: { a: Analytics }) {
         ) : (
           <table className="w-full text-[12.5px]">
             <thead>
-              <tr className="text-[10px] uppercase tracking-[0.14em] text-ivory/45">
+              <tr className="text-[0.75rem] font-medium text-ivory/60">
                 <th className="text-start font-normal pb-2">Анкета</th>
                 <th className="text-end font-normal pb-2">Просм.</th>
                 <th className="text-end font-normal pb-2">Цена</th>
@@ -160,6 +201,10 @@ function Report({ a }: { a: Analytics }) {
             </tbody>
           </table>
         )}
+      </Section>
+
+      <Section title="Анкеты с ценой и без">
+        <PriceSplitTable split={a.priceSplit} />
       </Section>
 
       <Section title="Города в заявках">
@@ -185,6 +230,10 @@ function Report({ a }: { a: Analytics }) {
         )}
       </Section>
 
+      <Section title="Спрос на ближайшие 2 недели">
+        {demand ? <DateDemand data={demand} /> : <Empty />}
+      </Section>
+
       <Section title="Скорость менеджеров">
         <dl className="grid grid-cols-2 gap-y-2 text-[12.5px]">
           <dt className="text-ivory/60">Взяли в работу</dt>
@@ -199,8 +248,17 @@ function Report({ a }: { a: Analytics }) {
           <dd className="text-end tabular-nums text-ivory">
             {minutesLabel(a.response.medianMinutes)}
           </dd>
+          <dt className="text-ivory/60">Закрыли: состоялись</dt>
+          <dd className="text-end tabular-nums text-ivory">
+            {a.outcomes.closed - a.outcomes.lost}
+          </dd>
+          <dt className="text-ivory/60">Закрыли: не договорились</dt>
+          <dd className="text-end tabular-nums text-ivory">
+            {a.outcomes.lost}
+            <span className="ms-2 text-ivory/60">{pct(a.outcomes.lost, a.outcomes.closed)}</span>
+          </dd>
         </dl>
-        <p className="mt-3 text-[11px] text-ivory/45">
+        <p className="mt-3 text-[11px] text-ivory/60">
           Время от заявки до первой смены статуса. Считается для заявок с момента обновления.
         </p>
       </Section>
@@ -224,8 +282,73 @@ function Report({ a }: { a: Analytics }) {
             </dd>
           </dl>
         )}
-        <p className="mt-3 text-[11px] text-ivory/45">
+        <p className="mt-3 text-[11px] text-ivory/60">
           Stars считаются за выбранный период, активные доступы и очередь — на текущий момент.
+        </p>
+      </Section>
+
+      <Section title="Размещение анкет моделями и агентствами">
+        {!pl?.available ? (
+          <Empty />
+        ) : (
+          <dl className="grid grid-cols-2 gap-y-2 text-[12.5px]">
+            <dt className="text-ivory/60">Stars за период</dt>
+            <dd className="text-end tabular-nums text-gold">{nf.format(pl.stars)}</dd>
+            <dt className="text-ivory/60">Оплат размещения / топа</dt>
+            <dd className="text-end tabular-nums text-ivory">
+              {pl.placePayments} / {pl.topPayments}
+            </dd>
+            <dt className="text-ivory/60">Новых анкет</dt>
+            <dd className="text-end tabular-nums text-ivory">{pl.submitted}</dd>
+            <dt className="text-ivory/60">Ждут модерации</dt>
+            <dd className={`text-end tabular-nums ${pl.pending ? "text-gold" : "text-ivory"}`}>
+              {pl.pending}
+            </dd>
+            <dt className="text-ivory/60">Одобрены, но не оплачены</dt>
+            <dd
+              className={`text-end tabular-nums ${pl.awaitingPayment ? "text-gold" : "text-ivory"}`}
+            >
+              {pl.awaitingPayment}
+            </dd>
+            <dt className="text-ivory/60">Опубликовано / в топе</dt>
+            <dd className="text-end tabular-nums text-ivory">
+              {pl.live} / {pl.inTop}
+            </dd>
+            <dt className="text-ivory/60">Заявок на их анкеты</dt>
+            <dd className="text-end tabular-nums text-gold">{pl.requests}</dd>
+          </dl>
+        )}
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Stars, оплаты, новые анкеты и заявки считаются за период, остальное на текущий момент.
+          «Одобрены, но не оплачены» означает деньги, которые ещё можно получить: бот сам напоминает
+          об оплате, менеджер может написать вручную.
+        </p>
+      </Section>
+
+      <Section title="Подарки и гостевые пропуска">
+        {!gifts?.available ? (
+          <Empty />
+        ) : (
+          <dl className="grid grid-cols-2 gap-y-2 text-[12.5px]">
+            <dt className="text-ivory/60">Куплено подарков</dt>
+            <dd className="text-end tabular-nums text-ivory">{gifts.sold}</dd>
+            <dt className="text-ivory/60">Stars с подарков</dt>
+            <dd className="text-end tabular-nums text-gold">{nf.format(gifts.stars)}</dd>
+            <dt className="text-ivory/60">Подарков открыто</dt>
+            <dd className="text-end tabular-nums text-ivory">{gifts.giftsRedeemed}</dd>
+            <dt className="text-ivory/60">Пропусков выдано</dt>
+            <dd className="text-end tabular-nums text-ivory">{gifts.passesIssued}</dd>
+            <dt className="text-ivory/60">Пропусков активировано</dt>
+            <dd className="text-end tabular-nums text-ivory">{gifts.passesRedeemed}</dd>
+            <dt className="text-ivory/60">Из них потом оплатили</dt>
+            <dd className="text-end tabular-nums text-gold">
+              {gifts.passesConverted}
+              {gifts.passesRedeemed > 0 && ` (${pct(gifts.passesConverted, gifts.passesRedeemed)})`}
+            </dd>
+          </dl>
+        )}
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Новые гости, пришедшие по анонимным подаркам и пропускам от уже платящих гостей.
         </p>
       </Section>
 
@@ -242,7 +365,29 @@ function Report({ a }: { a: Analytics }) {
         </dl>
       </Section>
 
-      <p className="text-[11px] text-ivory/40 leading-relaxed">
+      <Section title="Откуда пришли люди в бот">
+        {!sources?.length ? (
+          <Empty />
+        ) : (
+          <div className="space-y-2 text-[12.5px]">
+            {sources.slice(0, 15).map((r) => (
+              <div key={r.label} className="flex justify-between gap-3">
+                <span className={r.own ? "text-gold" : "text-ivory/60"}>{r.label}</span>
+                <span className="tabular-nums text-ivory text-end">
+                  {r.people} чел. · заявки {r.requested} ({pct(r.requested, r.people)}) · оплатили{" "}
+                  {r.paid}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Золотым отмечены ваши рекламные ссылки. Новую ссылку для канала или рекламы выдаёт бот
+          командой /sources new название. Платите повторно только тем, кто приводит заявки.
+        </p>
+      </Section>
+
+      <p className="text-[11px] text-ivory/60 leading-relaxed">
         Статистика анонимна: не хранятся IP-адреса, имена и Telegram ID посетителей. Посещение
         определяется случайным номером, который живёт в браузере до закрытия вкладки.
       </p>
@@ -250,17 +395,105 @@ function Report({ a }: { a: Analytics }) {
   );
 }
 
+function PriceSplitTable({ split }: { split: Analytics["priceSplit"] }) {
+  const rows = [
+    { label: "С ценой", side: split.priced },
+    { label: "Без цены", side: split.unpriced },
+  ];
+  if (rows.every((r) => r.side.profiles === 0)) return <Empty />;
+  const rate = (s: Analytics["priceSplit"]["priced"]) => (s.views > 0 ? s.leads / s.views : null);
+  const priced = rate(split.priced);
+  const unpriced = rate(split.unpriced);
+  const verdict =
+    priced == null || unpriced == null || split.priced.views < 20 || split.unpriced.views < 20
+      ? "Сравнение станет надёжным, когда у каждой группы наберётся хотя бы 20 просмотров."
+      : priced > unpriced
+        ? `Анкеты с ценой приводят к заявке в ${(priced / Math.max(unpriced, 0.0001)).toFixed(1)} раза чаще. Заполните «Ориентир цены» в остальных анкетах.`
+        : "Пока анкеты без цены приводят к заявкам не хуже. Следите за цифрами дальше.";
+  return (
+    <>
+      <table className="w-full text-[12.5px]">
+        <thead>
+          <tr className="text-[0.75rem] font-medium text-ivory/60">
+            <th className="text-start font-normal pb-2">Группа</th>
+            <th className="text-end font-normal pb-2">Анкет</th>
+            <th className="text-end font-normal pb-2">Просм.</th>
+            <th className="text-end font-normal pb-2">Заявки</th>
+            <th className="text-end font-normal pb-2">Конв.</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.label} className="border-t border-gold/10">
+              <td className="py-2 pe-2 text-ivory">{r.label}</td>
+              <td className="py-2 text-end tabular-nums text-ivory/70">{r.side.profiles}</td>
+              <td className="py-2 text-end tabular-nums text-ivory/70">{r.side.views}</td>
+              <td className="py-2 text-end tabular-nums text-gold">{r.side.leads}</td>
+              <td className="py-2 text-end tabular-nums text-ivory">
+                {pct(r.side.leads, r.side.views)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-3 text-[11px] text-ivory/60 leading-relaxed">{verdict}</p>
+    </>
+  );
+}
+
+/** Requests per upcoming date against how many public profiles are booked. */
+function DateDemand({ data }: { data: DateDemandData }) {
+  const { profiles, rows } = data;
+  const max = Math.max(1, ...rows.map((r) => r.requests));
+  // Tight: guests asked for the day and at most one public profile is still free.
+  const tight = rows.filter((r) => r.requests > 0 && profiles - r.busy <= Math.max(1, r.requests));
+  return (
+    <>
+      <ul className="space-y-2">
+        {rows.map((r) => {
+          const free = Math.max(0, profiles - r.busy);
+          const hot = tight.includes(r);
+          return (
+            <li key={r.day} className="grid grid-cols-[6.5rem_1fr_auto] items-center gap-3">
+              <span className={`text-[12.5px] ${hot ? "text-gold" : "text-ivory/80"}`}>
+                {formatDay(r.day, "ru", true)}
+              </span>
+              <div className="h-1.5 bg-ivory/5" aria-hidden="true">
+                {r.requests > 0 && (
+                  <div
+                    className="h-full bg-gold rounded-e-[3px]"
+                    style={{ width: `${(r.requests / max) * 100}%` }}
+                  />
+                )}
+              </div>
+              <span className="text-[12px] tabular-nums text-ivory/70 whitespace-nowrap">
+                {r.requests} заяв. · свободно {free}
+                {profiles > 0 ? ` из ${profiles}` : ""}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 text-[11px] text-ivory/60">
+        {tight.length > 0
+          ? `Мало свободных анкет на ${tight.map((r) => formatDay(r.day, "ru")).join(", ")}: на эти дни есть заявки. Проверьте календари или подключите ещё анкеты.`
+          : "Заявки с датой и сколько открытых анкет свободно в этот день по календарям."}
+      </p>
+    </>
+  );
+}
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="bg-card gold-border p-4">
-      <h3 className="text-[10.5px] uppercase tracking-[0.18em] text-ivory/55 mb-4">{title}</h3>
+    <section className="rounded-2xl border border-line bg-card p-4">
+      <h3 className="text-[0.75rem] font-medium text-ivory/55 mb-4">{title}</h3>
       {children}
     </section>
   );
 }
 
 function Empty() {
-  return <p className="text-[12.5px] text-ivory/45">Пока нет данных.</p>;
+  return <p className="text-[12.5px] text-ivory/60">Пока нет данных.</p>;
 }
 
 const shortDay = (iso: string) => {
@@ -316,7 +549,7 @@ function DayBars({
         })}
       </div>
       {rows.length > 0 && (
-        <div className="flex justify-between mt-1.5 text-[10px] text-ivory/40 tabular-nums">
+        <div className="flex justify-between mt-1.5 text-[10px] text-ivory/60 tabular-nums">
           <span>{shortDay(rows[0].day)}</span>
           <span>{shortDay(rows[rows.length - 1].day)}</span>
         </div>

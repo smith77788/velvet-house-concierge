@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
-import { Wordmark } from "./Wordmark";
+import { useEffect, useRef, useState } from "react";
+import { BrandLockup } from "./BrandMark";
 import { m, AnimatePresence, useReducedMotion } from "framer-motion";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
-import { haptic, isTelegram, tg } from "@/lib/telegram";
+import { haptic, isTelegram, setMainButtonBlocked, tg } from "@/lib/telegram";
 import { EASE } from "./Reveal";
 
 const AGE_KEY = "vh_age_ok";
@@ -31,30 +31,51 @@ function write(key: string, value: string) {
 export function AgeGate() {
   const { t } = useI18n();
   const reduce = useReducedMotion();
-  const [show, setShow] = useState(false);
+  // Unconfirmed visitors see the gate everywhere except the legal page it links
+  // to; leaving that page brings the gate back (it was a way around it).
+  const [pending, setPending] = useState(false);
+  const onLegal = useRouterState({ select: (s) => s.location.pathname === "/legal" });
+  const show = pending && !onLegal;
   const [cookie, setCookie] = useState(false);
+  const gateRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const ageOk = !!read(AGE_KEY);
-    setShow(!ageOk);
+    setPending(!ageOk);
     if (ageOk && !read(COOKIE_KEY)) setCookie(true);
   }, []);
 
-  // Lock page scroll behind the gate.
+  // Telegram's native MainButton sits outside the page: hide it under the gate.
+  useEffect(() => {
+    setMainButtonBlocked(show);
+    return () => setMainButtonBlocked(false);
+  }, [show]);
+
+  // Lock page scroll behind the gate, and make the page behind it inert so
+  // Tab and screen readers stay inside the modal (aria-modal alone does not
+  // stop keyboard focus from reaching the top bar and links underneath).
   useEffect(() => {
     if (!show) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const gate = gateRef.current;
+    const behind = gate?.parentElement
+      ? Array.from(gate.parentElement.children).filter(
+          (el): el is HTMLElement => el !== gate && el instanceof HTMLElement && !el.inert,
+        )
+      : [];
+    for (const el of behind) el.inert = true;
     return () => {
       document.body.style.overflow = prev;
+      for (const el of behind) el.inert = false;
     };
   }, [show]);
 
   const accept = () => {
     write(AGE_KEY, "1");
     haptic.success();
-    setShow(false);
+    setPending(false);
     if (!read(COOKIE_KEY)) window.setTimeout(() => setCookie(true), 900);
   };
 
@@ -78,6 +99,7 @@ export function AgeGate() {
         {show && (
           <m.div
             key="age"
+            ref={gateRef}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -89,12 +111,6 @@ export function AgeGate() {
             aria-describedby="age-desc"
           >
             <div className="min-h-full flex flex-col safe-top">
-              <div className="container-page h-[var(--topbar-h)] flex items-center">
-                <span className="serif text-[1.3125rem] leading-none text-ink">
-                  <Wordmark />
-                </span>
-              </div>
-
               <m.div
                 initial={{ opacity: 0, y: reduce ? 0 : 14 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -102,10 +118,11 @@ export function AgeGate() {
                 className="flex-1 container-narrow flex flex-col justify-center py-10"
               >
                 <div className="max-w-md">
-                  <div className="numeral text-[5.5rem] md:text-[7rem] leading-none text-ink">
+                  <BrandLockup eager className="w-[9.5rem] md:w-[11rem] mb-8 -ms-2" />
+                  <div className="numeral text-gold-metal text-[4.25rem] md:text-[6rem] leading-none">
                     {t("age.badge")}
                   </div>
-                  <div className="mt-8 h-px w-12 bg-ink" aria-hidden="true" />
+                  <div className="mt-8 h-px w-12 bg-brand" aria-hidden="true" />
                   <h2 id="age-title" className="mt-8 display-sm text-ink">
                     {t("age.title")}
                   </h2>
@@ -127,13 +144,10 @@ export function AgeGate() {
                 </div>
               </m.div>
 
-              <div className="container-narrow pb-[calc(2rem+env(safe-area-inset-bottom))]">
+              <div className="container-narrow pb-[calc(2rem+var(--safe-bottom))]">
                 <Link
                   to="/legal"
-                  onClick={() => {
-                    haptic.tap();
-                    setShow(false);
-                  }}
+                  onClick={() => haptic.tap()}
                   className="meta text-ink-muted hover:text-ink transition-colors"
                 >
                   {t("nav.legal")}
@@ -154,7 +168,7 @@ export function AgeGate() {
             transition={{ duration: 0.7, ease: EASE }}
             role="region"
             aria-label={t("cookie.title")}
-            className="fixed z-50 inset-x-3 md:inset-x-auto md:end-6 md:w-[24rem] bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom)+0.75rem)] md:bottom-6"
+            className="fixed z-50 inset-x-3 md:inset-x-auto md:end-6 md:w-[24rem] bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+0.75rem)] md:bottom-6"
           >
             <div className="bg-card border border-line shadow-[0_24px_60px_-28px_rgb(26_25_21/0.35)] p-5">
               <p className="meta text-ink">{t("cookie.title")}</p>

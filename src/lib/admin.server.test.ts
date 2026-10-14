@@ -137,4 +137,16 @@ describe("admin input boundaries", () => {
       { key: "telegram", before: "@old", after: "@new", sensitive: false },
     ]);
   });
+
+  it("masks every wallet's payment details, not only roubles and generic crypto", () => {
+    const preview = previewAdminSettings({}, { club_payment_usdt_details: "TXYZ-wallet" });
+    expect(preview.changes).toEqual([
+      {
+        key: "club_payment_usdt_details",
+        before: "—",
+        after: "•••• (11 симв.)",
+        sensitive: true,
+      },
+    ]);
+  });
 });

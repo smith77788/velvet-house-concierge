@@ -15,7 +15,8 @@ const TEXT = {
   ar: { report: "الإبلاغ عن الملف", join: "نشر ملف" },
 } as const;
 
-function useBotLink() {
+/** Opens the bot with a ?start= payload (inside Telegram without leaving the app). */
+export function useBotLink() {
   const { data: bot } = useQuery({
     queryKey: ["bot-username"],
     queryFn: () => fetchBotUsername(),

@@ -3,7 +3,9 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Lock, Star } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
+import { VerifyShield } from "@/components/site/VerifyShield";
 import { MoreLinks } from "@/components/site/MoreLinks";
+import { GiftPanel } from "@/components/site/GiftPanel";
 import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
@@ -12,6 +14,7 @@ import {
   getInitData,
   haptic,
   isTelegram,
+  openExternal,
   tg,
   useBackButton,
   waitForInitData,
@@ -20,6 +23,7 @@ import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import {
   createClubInvoice,
+  createCryptoClubInvoice,
   getClubState,
   requestClubAccess,
   requestManualClubPayment,
@@ -31,6 +35,7 @@ import {
   type ManualPaymentMethod,
 } from "@/lib/payment-methods";
 import { fetchBotUsername } from "@/lib/catalog.server";
+import { onRadioGroupKeyDown } from "@/lib/radio-group";
 
 export const Route = createFileRoute("/premium")({
   head: ({ match }) =>
@@ -60,9 +65,8 @@ function PremiumPage() {
   const [notice, setNotice] = useState<Notice>(null);
   const [askState, setAskState] = useState<"idle" | "busy" | "sent" | "error">("idle");
   // What the buyer unlocks: "all" cities, or one city slug.
-  const [mode, setMode] = useState<"all" | "city">("all");
+  const [pickedMode, setMode] = useState<"all" | "city">("all");
   const [city, setCity] = useState<string>(CITIES[0].slug);
-  const scope = mode === "all" ? ALL : city;
 
   const closed = useClosedCatalog();
   const [sessionKey, setSessionKey] = useState(() => telegramUserCacheKey(getInitData()));
@@ -95,6 +99,10 @@ function PremiumPage() {
 
   const grants = data?.access ?? [];
   const hasAll = grants.some((g) => g.scope === ALL);
+  // All-cities access already opens every city: buying one city on top of it
+  // would be paid for nothing, so such a guest is only offered the renewal.
+  const mode = hasAll ? "all" : pickedMode;
+  const scope = mode === "all" ? ALL : city;
   const profiles = closed.data?.profiles ?? [];
   const locked = useMemo(
     () => Object.entries(closed.data?.locked ?? {}).sort((a, b) => b[1] - a[1]),
@@ -121,20 +129,16 @@ function PremiumPage() {
   const openBot = (): boolean => {
     if (!botName) return false;
     const start = scope === ALL ? "premium" : `premium_${scope}`;
-    const url = `https://t.me/${botName}?start=${start}`;
-    const webApp = tg();
-    if (webApp?.openTelegramLink) webApp.openTelegramLink(url);
-    else window.open(url, "_blank", "noopener");
+    // openExternal, not WebApp.openTelegramLink: the SDK is loaded in a plain
+    // browser too, where openTelegramLink navigates the whole site away.
+    openExternal(`https://t.me/${botName}?start=${start}`);
     return true;
   };
 
   const openManager = (orderId?: string): boolean => {
     if (!botName) return false;
     const start = orderId ? `?start=manual_${orderId}` : "";
-    const url = `https://t.me/${botName}${start}`;
-    const webApp = tg();
-    if (webApp?.openTelegramLink) webApp.openTelegramLink(url);
-    else window.open(url, "_blank", "noopener");
+    openExternal(`https://t.me/${botName}${start}`);
     return true;
   };
 
@@ -229,6 +233,37 @@ function PremiumPage() {
     }
   };
 
+  const payCrypto = async (plan: string) => {
+    haptic.tap();
+    setNotice(null);
+    const initData = await waitForInitData(5000);
+    if (!initData) {
+      if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
+      return;
+    }
+    setBusy(`crypto:${plan}`);
+    try {
+      const res = await createCryptoClubInvoice({ data: { initData, plan, scope } });
+      if (!res.ok) {
+        haptic.error();
+        setNotice({
+          tone: "warn",
+          key: res.reason === "unauthorized" ? "premium.onlyTelegram" : "premium.crypto.error",
+        });
+        return;
+      }
+      openExternal(res.url);
+      setNotice({ tone: "ok", key: "premium.crypto.opened" });
+      // The provider confirms on-chain payments in minutes: look again a few times.
+      for (const ms of [60_000, 180_000, 420_000, 900_000]) window.setTimeout(refresh, ms);
+    } catch {
+      haptic.error();
+      setNotice({ tone: "warn", key: "premium.crypto.error" });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const requestManual = async (plan: string, method: ManualPaymentMethod) => {
     haptic.tap();
     setNotice(null);
@@ -270,7 +305,7 @@ function PremiumPage() {
 
   const chip = (active: boolean) =>
     `min-h-11 px-4 border text-[0.9375rem] transition-colors ${
-      active ? "border-ink text-ink bg-ink/5" : "border-line text-ink-2 hover:text-ink"
+      active ? "border-brand text-brand-2 bg-brand-tint" : "border-line text-ink-2 hover:text-ink"
     }`;
 
   return (
@@ -353,38 +388,53 @@ function PremiumPage() {
       )}
 
       {/* Pay for access: all cities at once, or one city */}
-      <section className="mt-14 md:mt-20 py-12 md:py-20 bg-paper-2" aria-labelledby="premium-plans">
+      <section
+        className="mt-14 md:mt-20 py-12 md:py-20 band-velvet"
+        aria-labelledby="premium-plans"
+      >
         <div className="container-page">
           <h2 id="premium-plans" className="flex items-center gap-3 meta text-ink-muted">
-            {t("premium.chooseScope")}
+            {t(hasAll ? "premium.renewAll" : "premium.chooseScope")}
             <span className="h-px flex-1 bg-line" aria-hidden="true" />
           </h2>
 
-          <div role="radiogroup" className="mt-6 grid sm:grid-cols-2 gap-3 max-w-3xl">
-            {(["all", "city"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={mode === m}
-                onClick={() => {
-                  haptic.select();
-                  setMode(m);
-                  setAskState("idle");
-                }}
-                className={`text-start p-4 border transition-colors ${
-                  mode === m ? "border-ink bg-ink/5" : "border-line hover:border-ink/40"
-                }`}
-              >
-                <span className="block serif text-[1.375rem] leading-tight text-ink">
-                  {t(m === "all" ? "premium.allCities" : "premium.oneCity")}
-                </span>
-                <span className="mt-1 block text-[13px] text-ink-muted">
-                  {t(m === "all" ? "premium.allCities.note" : "premium.oneCity.note")}
-                </span>
-              </button>
-            ))}
-          </div>
+          {hasAll ? (
+            <p className="mt-4 max-w-3xl text-[0.9375rem] text-ink-2">
+              {t("premium.renewAll.note")}
+            </p>
+          ) : (
+            <div
+              role="radiogroup"
+              aria-labelledby="premium-plans"
+              onKeyDown={onRadioGroupKeyDown}
+              className="mt-6 grid sm:grid-cols-2 gap-3 max-w-3xl"
+            >
+              {(["all", "city"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m}
+                  tabIndex={mode === m ? 0 : -1}
+                  onClick={() => {
+                    haptic.select();
+                    setMode(m);
+                    setAskState("idle");
+                  }}
+                  className={`text-start p-4 border transition-colors ${
+                    mode === m ? "border-brand bg-brand-tint" : "border-line hover:border-gold-line"
+                  }`}
+                >
+                  <span className="block serif text-[1.375rem] leading-tight text-ink">
+                    {t(m === "all" ? "premium.allCities" : "premium.oneCity")}
+                  </span>
+                  <span className="mt-1 block text-[13px] text-ink-muted">
+                    {t(m === "all" ? "premium.allCities.note" : "premium.oneCity.note")}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {mode === "city" && (
             <div className="mt-6 max-w-3xl">
@@ -417,7 +467,19 @@ function PremiumPage() {
             {(data?.plans ?? []).map((p) => {
               const stars = priceOf(p.id);
               return (
-                <li key={p.id} className="border border-line p-6 flex flex-col gap-4">
+                <li
+                  key={p.id}
+                  className={`relative border p-6 flex flex-col gap-4 ${
+                    p.id === "year"
+                      ? "border-gold-line bg-brand-tint shadow-[var(--shadow-glow-gold)]"
+                      : "border-line"
+                  }`}
+                >
+                  {p.id === "year" && (
+                    <span className="absolute -top-2.5 end-5 px-2.5 py-1 rounded-full [background:var(--gold-metal)] text-paper text-[10px] font-medium uppercase tracking-[0.12em] leading-none">
+                      {t("premium.plan.best")}
+                    </span>
+                  )}
                   <div>
                     <p className="meta text-ink-muted">{scopeName(scope)}</p>
                     <p className="mt-1 serif text-[1.75rem] leading-tight text-ink">
@@ -429,7 +491,7 @@ function PremiumPage() {
                       </p>
                     )}
                   </div>
-                  <p className="numeral text-[2.25rem] leading-none text-ink tabular-nums inline-flex items-center gap-2.5">
+                  <p className="numeral text-[2.25rem] leading-none tabular-nums inline-flex items-center gap-2.5">
                     {stars?.toLocaleString(LOCALE_REGISTRY[locale].dateLocale)}
                     <Star
                       className="w-[0.6em] h-[0.6em] text-brand fill-current"
@@ -448,30 +510,58 @@ function PremiumPage() {
                       ? t("common.loading")
                       : t(currentGrant ? "premium.extend" : "premium.buy")}
                   </button>
-                  <div className="mt-1 border-t border-line pt-4">
-                    <p className="text-[12px] text-ink-muted mb-2">{t("premium.manual.title")}</p>
-                    <div className="flex flex-wrap gap-2">
-                      {MANUAL_PAYMENT_METHODS.map((method) => {
-                        const amount =
-                          data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id];
-                        if (!amount) return null;
-                        const key = `${method}:${p.id}`;
-                        return (
-                          <button
-                            key={method}
-                            type="button"
-                            className="btn-secondary text-[12px] px-3 py-2"
-                            disabled={manualBusy !== null}
-                            onClick={() => void requestManual(p.id, method)}
-                          >
-                            {manualBusy === key
-                              ? t("common.loading")
-                              : `${method === "rub" ? t("premium.manual.rub") : method === "crypto" ? t("premium.manual.crypto") : MANUAL_METHOD_LABEL[method]} · ${amount}`}
-                          </button>
-                        );
-                      })}
+                  {(() => {
+                    const usd = data?.crypto?.[scope === ALL ? "all" : "city"]?.[p.id];
+                    if (!usd) return null;
+                    return (
+                      <div>
+                        <button
+                          type="button"
+                          className="btn-secondary w-full"
+                          disabled={busy !== null}
+                          onClick={() => void payCrypto(p.id)}
+                        >
+                          {busy === `crypto:${p.id}`
+                            ? t("common.loading")
+                            : `${t("premium.crypto.pay")} · ${usd.toLocaleString("en-US")} $`}
+                        </button>
+                        <p className="mt-2 text-[12px] text-ink-muted">
+                          {t("premium.crypto.note")}
+                        </p>
+                      </div>
+                    );
+                  })()}
+                  {/* Only when the owner has set a price and details for some method:
+                      otherwise the heading would stand alone with nothing under it. */}
+                  {MANUAL_PAYMENT_METHODS.some(
+                    (method) => data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id],
+                  ) && (
+                    <div className="mt-1 border-t border-line pt-4">
+                      <p className="text-[12px] text-ink-muted">{t("premium.manual.title")}</p>
+                      <p className="text-[12px] text-ink-muted mb-2">{t("premium.manual.note")}</p>
+                      <div className="flex flex-wrap gap-2">
+                        {MANUAL_PAYMENT_METHODS.map((method) => {
+                          const amount =
+                            data?.manual?.[method]?.[scope === ALL ? "all" : "city"]?.[p.id];
+                          if (!amount) return null;
+                          const key = `${method}:${p.id}`;
+                          return (
+                            <button
+                              key={method}
+                              type="button"
+                              className="btn-secondary text-[12px] px-3 py-2"
+                              disabled={manualBusy !== null}
+                              onClick={() => void requestManual(p.id, method)}
+                            >
+                              {manualBusy === key
+                                ? t("common.loading")
+                                : `${method === "rub" ? t("premium.manual.rub") : method === "crypto" ? t("premium.manual.crypto") : MANUAL_METHOD_LABEL[method]} · ${amount}`}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </li>
               );
             })}
@@ -486,6 +576,7 @@ function PremiumPage() {
               </p>
               <p className="mt-3 whitespace-pre-wrap leading-relaxed">{manualOrder.details}</p>
               <p className="mt-3 text-ink-muted">{t("premium.manual.sendProof")}</p>
+              <VerifyShield className="mt-3" />
               <button
                 type="button"
                 className="btn-secondary mt-4"
@@ -520,16 +611,22 @@ function PremiumPage() {
             ))}
           </ul>
 
-          <div className="mt-8 max-w-3xl">
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={askState === "busy" || askState === "sent"}
-              onClick={() => void askManager()}
-            >
-              {t("premium.ask")}
-            </button>
-          </div>
+          {!hasAll && (
+            <div className="mt-8 max-w-3xl border-t border-line pt-6">
+              <h3 className="text-[0.9375rem] text-ink">{t("premium.ask.title")}</h3>
+              <p className="mt-1 mb-4 text-[13px] leading-relaxed text-ink-muted">
+                {t("premium.ask.note")}
+              </p>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={askState === "busy" || askState === "sent"}
+                onClick={() => void askManager()}
+              >
+                {t("premium.ask")}
+              </button>
+            </div>
+          )}
 
           <div aria-live="polite" className="mt-6 max-w-3xl space-y-2 text-[0.9375rem]">
             {!canBuy && <p className="text-ink-muted">{t("premium.unavailable")}</p>}
@@ -548,6 +645,8 @@ function PremiumPage() {
           </p>
         </div>
       </section>
+
+      <GiftPanel />
 
       <MoreLinks />
     </>

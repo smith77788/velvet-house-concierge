@@ -210,7 +210,14 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     await new Promise((r) => setTimeout(r, 1400));
     expect(lastText(AGENCY)).toMatch(/Фото: 2/);
     await press(AGENCY, "ls:photos");
+    expect(lastText(AGENCY)).toMatch(/Контакты для связи/);
+    await text(AGENCY, "@ab, 12345");
+    expect(lastText(AGENCY)).toMatch(/Проверьте контакты/);
+    await text(AGENCY, "@luna_agency, 8 999 123-45-67");
+    expect(buttons(AGENCY)).toContain("ls:vis:club");
+    await press(AGENCY, "ls:vis:club");
     expect(lastText(AGENCY)).toMatch(/Алина/);
+    expect(lastText(AGENCY)).toMatch(/@luna_agency/);
     await press(AGENCY, "ls:submit");
     const link = /start=c_([A-Za-z0-9_-]{16})/.exec(lastText(AGENCY));
     expect(link).not.toBeNull();
@@ -275,6 +282,14 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     const { sql } = await import("@/server/db");
     const [{ n }] = await sql()<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM listing_payments`;
     expect(n).toBe(2);
+
+    // The owner's «Отчёты» tab sees the money and the live profile.
+    const { placementReport } = await import("@/server/listings");
+    const r = await placementReport(7);
+    expect(r).toMatchObject({ available: true, stars: 1500, placePayments: 1, topPayments: 1 });
+    expect(r.live).toBe(1);
+    expect(r.inTop).toBe(1);
+    expect(r.awaitingPayment).toBe(0);
   });
 
   it("a price change invalidates an old invoice", async () => {
@@ -354,6 +369,8 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     await press(AGENCY, "ls:keep"); // languages
     await text(AGENCY, "Обожаю оперу, живопись и неспешные ужины с хорошим разговором.");
     await press(AGENCY, "ls:keep"); // photos
+    await press(AGENCY, "ls:keep"); // contacts
+    await press(AGENCY, "ls:keep"); // who sees them
     expect(lastText(AGENCY)).toMatch(/повторную модерацию/);
     await press(AGENCY, "ls:submit");
     let l = await getListing(profileId);
@@ -373,6 +390,8 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     for (let i = 0; i < 6; i++) await press(AGENCY, "ls:keep");
     await photo(AGENCY, "p3");
     await press(AGENCY, "ls:photos");
+    await press(AGENCY, "ls:keep"); // contacts
+    await press(AGENCY, "ls:keep"); // who sees them
     await press(AGENCY, "ls:submit");
     expect((await getListing(profileId))?.moderation).toBe("awaiting_age");
     expect(buttons(MODEL)).toContain(`ls:doc:${profileId}`);
@@ -394,6 +413,44 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     expect(new Date(after!).getTime() - new Date(before!).getTime()).toBeGreaterThan(
       6 * 86_400_000,
     );
+  });
+
+  it("closed-catalogue placement moves the profile there and renews only there", async () => {
+    const { getProduct, getListing, patchListing, recordListingPayment } =
+      await import("@/server/listings");
+    const { buyKeyboard } = await import("@/server/listing-actions");
+    const open = (await buyKeyboard(profileId, "place")).inline_keyboard.flat();
+    expect(open.map((b) => b.callback_data)).toContain(`ls:buy:vip30:${profileId}`);
+    expect(open.map((b) => b.callback_data)).toContain(`ls:buy:place30:${profileId}`);
+
+    const res = await recordListingPayment({
+      payload: { product: getProduct("vip30")!, profileId, userId: AGENCY, stars: 2500 },
+      username: "u2000",
+      stars: 2500,
+      chargeId: "vip-1",
+    });
+    expect(res.listedUntil).not.toBeNull();
+    expect((await getListing(profileId))?.private).toBe(true);
+
+    // An open placement bought later never pulls it back into the public catalogue.
+    await recordListingPayment({
+      payload: { product: getProduct("place30")!, profileId, userId: AGENCY, stars: 1000 },
+      username: "u2000",
+      stars: 1000,
+      chargeId: "vip-2",
+    });
+    expect((await getListing(profileId))?.private).toBe(true);
+    const renew = (await buyKeyboard(profileId, "place")).inline_keyboard.flat();
+    expect(renew.map((b) => b.callback_data)).not.toContain(`ls:buy:place30:${profileId}`);
+    expect(renew.map((b) => b.callback_data)).toContain(`ls:mgr:vip:${profileId}`);
+
+    // Manager path: a closed placement agreed by hand.
+    await patchListing(profileId, { private: false });
+    await press(AGENCY, `ls:mgr:place:${profileId}`);
+    expect(buttons(ADMIN)).toContain(`ls:grant:vip:30:${profileId}`);
+    await press(ADMIN, `ls:grant:vip:30:${profileId}`);
+    expect((await getListing(profileId))?.private).toBe(true);
+    await patchListing(profileId, { private: false });
   });
 
   it("owners are reminded once before placement and top end", async () => {
@@ -428,6 +485,8 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     await text(MODEL, "Спокойная, люблю живопись, выставки и хорошую кухню.");
     await photo(MODEL, "v1");
     await press(MODEL, "ls:photos");
+    await press(MODEL, "ls:ctme");
+    await press(MODEL, "ls:vis:chat");
     await press(MODEL, "ls:submit");
     expect(lastText(MODEL)).toMatch(/18\+/);
     await photo(MODEL, "id-card");
@@ -435,5 +494,34 @@ describe.skipIf(!DB)("paid self-placement (real DB)", () => {
     const pending = await listPendingListings();
     expect(pending).toHaveLength(1);
     expect(pending[0]).toMatchObject({ owner_tg_id: MODEL, model_tg_id: MODEL });
+  });
+
+  it("a refund notice mid-form passes on to the refund handler", async () => {
+    const seen: string[] = [];
+    bot.on("message:refunded_payment", (ctx) => {
+      seen.push(ctx.message.refunded_payment.telegram_payment_charge_id);
+    });
+    const who = 6000;
+    await text(who, "/join");
+    await press(who, "ls:kind:model");
+    await press(who, "ls:terms");
+    const before = sent(who).length;
+    await bot.handleUpdate({
+      update_id: upd++,
+      message: {
+        message_id: msgId++,
+        date: 0,
+        chat: chat(who),
+        from: user(who),
+        refunded_payment: {
+          currency: "XTR",
+          total_amount: 100,
+          invoice_payload: "x",
+          telegram_payment_charge_id: "ch-refund",
+        },
+      },
+    } as never);
+    expect(seen).toEqual(["ch-refund"]);
+    expect(sent(who).slice(before).join("\n")).not.toMatch(/Пришлите текст/);
   });
 });

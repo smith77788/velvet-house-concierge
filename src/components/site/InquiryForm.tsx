@@ -1,9 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { noteInquiryOpen } from "@/lib/form-followup.server";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { m } from "framer-motion";
-import { Check, ChevronDown, ShieldCheck } from "lucide-react";
-import { CITIES, LANGUAGES, cityName, languageLabel } from "@/lib/cities";
+import { Check, ChevronDown, Clock3, ShieldCheck } from "lucide-react";
+import { CITIES, LANGUAGES, cityName, getCity, languageLabel } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
+import { useReplyPromise } from "@/lib/useReplyPromise";
 import type { DictKey } from "@/lib/locales/ru";
 import {
   sendInquiry,
@@ -15,16 +18,24 @@ import {
   type InquiryPayload,
 } from "@/lib/telegram";
 import { contactPrefill, loadSavedContact, saveContact } from "@/lib/inquiry-prefill";
+import { normalizeContact } from "@/lib/contact";
 import { submitInquiry } from "@/lib/inquiry.server";
 import { EASE } from "./Reveal";
+import { VerifyShield } from "./VerifyShield";
+import { priceGuideLabel, type PriceGuide } from "@/lib/price-guide";
+import { clearDraft, loadDraft, notesWithBudget, saveDraft } from "@/lib/inquiry-draft";
 import { profileBusyDays } from "@/lib/calendar.server";
-import { todayKey } from "@/lib/calendar";
+import { addDays, formatDay, nextFreeDay, nextSaturday, todayKey } from "@/lib/calendar";
+import { onRadioGroupKeyDown } from "@/lib/radio-group";
 
 type Props = {
   profileId?: string;
   profileName?: string;
-  initialDate?: string;
+  /** City of the profile being booked: the form starts with it selected. */
   citySlug?: string;
+  initialDate?: string;
+  /** The booked profile's price guide, shown above the form. */
+  priceGuide?: PriceGuide | null;
 };
 
 const DURATIONS = ["2h", "3h", "evening", "dinner", "24h", "weekend", "travel"] as const;
@@ -38,6 +49,14 @@ const DURATION_LABEL: Record<string, { ru: string; en: string; ar: string }> = {
   travel: { ru: "Поездка", en: "Travel", ar: "سفر" },
 };
 
+/** What to fix when the contact cannot reach the guest on the chosen channel. */
+const CONTACT_ERROR: Record<string, DictKey> = {
+  telegram: "form.err.contact.telegram",
+  whatsapp: "form.err.contact.phone",
+  phone: "form.err.contact.phone",
+  email: "form.err.contact.email",
+};
+
 const METHODS: { value: string; label?: string; key?: DictKey }[] = [
   { value: "telegram", label: "Telegram" },
   { value: "whatsapp", label: "WhatsApp" },
@@ -45,24 +64,101 @@ const METHODS: { value: string; label?: string; key?: DictKey }[] = [
   { value: "email", label: "Email" },
 ];
 
-export function InquiryForm({ profileId, profileName, initialDate, citySlug }: Props) {
+const FORM_COPY: Record<
+  string,
+  {
+    guide: string;
+    restored: string;
+    budget: string;
+    budgetPh: string;
+    track: string;
+    freeDay: string;
+  }
+> = {
+  ru: {
+    track: "Следить за заявкой",
+    freeDay: "Ближайший свободный день:",
+    guide: "Ориентир",
+    restored: "Мы сохранили то, что вы начали заполнять.",
+    budget: "Бюджет",
+    budgetPh: "Например, до 50 000 ₽ — так консьерж сразу предложит подходящее",
+  },
+  en: {
+    track: "Track my request",
+    freeDay: "Nearest free day:",
+    guide: "Guide price",
+    restored: "We kept what you had started to fill in.",
+    budget: "Budget",
+    budgetPh: "E.g. up to $700, so the concierge suggests the right match at once",
+  },
+  ar: {
+    track: "تابع طلبي",
+    freeDay: "أقرب يوم متاح:",
+    guide: "سعر استرشادي",
+    restored: "احتفظنا بما بدأت في تعبئته.",
+    budget: "الميزانية",
+    budgetPh: "مثلاً حتى 2500 درهم، ليقترح الكونسيرج الأنسب فوراً",
+  },
+};
+
+const QUICK_DAY: Record<string, Record<"today" | "tomorrow" | "weekend", string>> = {
+  ru: { today: "Сегодня", tomorrow: "Завтра", weekend: "В субботу" },
+  en: { today: "Tonight", tomorrow: "Tomorrow", weekend: "Saturday" },
+  ar: { today: "اليوم", tomorrow: "غداً", weekend: "السبت" },
+};
+
+/** After a request: what the concierge does next (with or without a chosen profile). */
+const NEXT_STEPS: Record<string, (withProfile: boolean) => string[]> = {
+  ru: (p) => [
+    p
+      ? "Менеджер лично уточнит, свободна ли модель на вашу дату."
+      : "Менеджер лично подберёт варианты под ваш город и дату.",
+    "Напишет вам в выбранный канал и назовёт условия и стоимость.",
+    "Встреча назначается только после вашего подтверждения. До этого вы ничего не должны.",
+  ],
+  en: (p) => [
+    p
+      ? "A manager personally confirms the model is free on your date."
+      : "A manager personally selects options for your city and date.",
+    "They write to you on the channel you chose with the terms and price.",
+    "Nothing is booked until you confirm. Until then you owe nothing.",
+  ],
+  ar: (p) => [
+    p
+      ? "يتأكد المدير شخصياً من أن العارضة متاحة في موعدك."
+      : "يختار المدير شخصياً خيارات تناسب مدينتك وموعدك.",
+    "يكتب إليك عبر القناة التي اخترتها ويخبرك بالشروط والسعر.",
+    "لا يُحجز أي موعد إلا بعد تأكيدك. وحتى ذلك الحين لا تدين بشيء.",
+  ],
+};
+
+export function InquiryForm({ profileId, profileName, citySlug, initialDate, priceGuide }: Props) {
   const { t, locale } = useI18n();
+  const replyPromise = useReplyPromise();
   const [form, setForm] = useState({
     name: "",
-    city: "",
+    // A city slug (the select's value); its Russian name goes to the managers.
+    city: citySlug && getCity(citySlug) ? citySlug : "",
     date: initialDate ?? "",
     duration: "",
     language: "",
     method: "telegram",
     contact: "",
     notes: "",
+    budget: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
+  // Sent with the guest's Telegram identity: the request then shows, with its
+  // status, in "My profile".
+  const [trackable, setTrackable] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Synchronous guard: a double tap fires twice before `busy` re-renders.
+  const submitting = useRef(false);
   const [sendError, setSendError] = useState<DictKey | null>(null);
   // Honeypot: real visitors never see or fill this field.
   const [website, setWebsite] = useState("");
+  const formRef = useRef<HTMLFormElement>(null);
 
   // Warn (without blocking) when the chosen day is already booked.
   const { data: busyList } = useQuery({
@@ -76,6 +172,12 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
     [busyList, form.date],
   );
   const today = useMemo(() => todayKey(), []);
+  // A busy day comes with the nearest free one after it, picked in one tap.
+  const freeDay = useMemo(
+    () =>
+      dateBusy && busyList && form.date >= today ? nextFreeDay(new Set(busyList), form.date) : null,
+    [busyList, dateBusy, form.date, today],
+  );
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -85,19 +187,52 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
   useEffect(() => {
     const known = contactPrefill(loadSavedContact(), getTelegramUser());
     setPrefilled({ name: known.name || "", contact: known.contact || "" });
-    const profileCity = CITIES.find((c) => c.slug === citySlug);
+    // The booked profile's city wins; it can arrive after mount (closed catalogue).
+    const profileCity = citySlug ? getCity(citySlug)?.slug : undefined;
+    const draft = loadDraft(profileId, todayKey());
+    if (draft) setRestored(true);
     setForm((f) => ({
       ...f,
+      ...(draft
+        ? {
+            date: f.date || draft.date,
+            duration: f.duration || draft.duration,
+            language: f.language || draft.language,
+            notes: f.notes || draft.notes,
+            budget: f.budget || draft.budget,
+          }
+        : {}),
       name: f.name || known.name || "",
-      city:
-        f.city ||
-        (profileCity ? (locale === "ru" ? profileCity.ru : profileCity.en) : "") ||
-        known.city ||
-        "",
+      city: f.city || profileCity || known.city || "",
       contact: f.contact || known.contact || "",
       method: f.contact ? f.method : (known.method ?? f.method),
     }));
-  }, [citySlug, locale]);
+  }, [citySlug, profileId]);
+  const [restored, setRestored] = useState(false);
+  // Signed-in Telegram guests: if they leave without sending, the bot follows
+  // up once (src/server/form-followup.ts).
+  useEffect(() => {
+    const initData = getInitData();
+    if (initData) {
+      void noteInquiryOpen({ data: { initData, profileId: profileId ?? null } }).catch(() => {});
+    }
+  }, [profileId]);
+  // Keep what the guest typed if they leave before sending.
+  useEffect(() => {
+    if (sent) return;
+    const id = window.setTimeout(
+      () =>
+        saveDraft(profileId, {
+          date: form.date,
+          duration: form.duration,
+          language: form.language,
+          notes: form.notes,
+          budget: form.budget,
+        }),
+      400,
+    );
+    return () => window.clearTimeout(id);
+  }, [form.date, form.duration, form.language, form.notes, form.budget, profileId, sent]);
   // Ask before closing only once the guest has typed something themselves —
   // not merely because their Telegram name and @username were pre-filled.
   useClosingConfirmation(
@@ -109,30 +244,39 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (submitting.current) return;
     const errs: Record<string, string> = {};
     if (form.name.trim().length < 2) errs.name = t("form.errName");
-    if (form.city.trim().length < 2) errs.city = t("form.err.city");
-    if (form.contact.trim().length < 3) errs.contact = t("form.err.contact");
+    const city = getCity(form.city);
+    if (!city) errs.city = t("form.err.city");
+    const contact = normalizeContact(form.method, form.contact);
+    if (!form.contact.trim()) errs.contact = t("form.err.contact");
+    else if (!contact) errs.contact = t(CONTACT_ERROR[form.method] ?? "form.err.contact");
     setErrors(errs);
     setSendError(null);
-    if (Object.keys(errs).length) {
+    if (Object.keys(errs).length || !city || !contact) {
       haptic.error();
+      // Take keyboard and screen-reader users to the first field to fix; its
+      // error is announced through aria-describedby.
+      requestAnimationFrame(() =>
+        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+      );
       return;
     }
+    submitting.current = true;
     setBusy(true);
     const payload: InquiryPayload = {
       type: "inquiry",
       profileId: profileId ?? null,
       profileName: profileName ?? null,
       name: form.name.trim(),
-      city: form.city.trim(),
+      city: city.ru,
       date: form.date || undefined,
       duration: form.duration ? DURATION_LABEL[form.duration]?.ru : undefined,
       language: form.language || undefined,
       method: form.method,
-      contact: form.contact.trim(),
-      notes: form.notes.trim() || undefined,
+      contact,
+      notes: notesWithBudget(form.notes, form.budget, locale) || undefined,
       locale,
     };
     payload.idempotencyKey = inquiryPayloadKey(payload);
@@ -140,15 +284,18 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
       // Primary path: the server stores the lead and notifies the concierge.
       // Works on the website and in every Mini App launch mode.
       const { type: _type, ...fields } = payload;
-      const res = await submitInquiry({ data: { ...fields, initData: getInitData(), website } });
+      const initData = getInitData();
+      const res = await submitInquiry({ data: { ...fields, initData, website } });
       if (res.ok) {
+        setTrackable(!!initData);
         haptic.success();
         saveContact({
           name: payload.name,
-          city: payload.city,
+          city: city.slug,
           method: payload.method,
           contact: payload.contact,
         });
+        clearDraft(profileId);
         setSent(true);
       } else {
         haptic.error();
@@ -159,12 +306,14 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
       // bot stores the lead and closes the Mini App); otherwise ask to retry.
       if (sendInquiry(payload)) {
         haptic.success();
+        clearDraft(profileId);
         setSent(true);
       } else {
         haptic.error();
         setSendError("form.err.send");
       }
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -175,22 +324,83 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.8, ease: EASE }}
-        className="py-14 md:py-20 border-y border-line text-center"
+        className="inq-panel inq-sent text-center"
         role="status"
       >
-        <div className="w-14 h-14 mx-auto grid place-items-center rounded-full border border-ink/25 text-ink mb-7">
+        <div className="w-14 h-14 mx-auto grid place-items-center rounded-full border border-gold-line text-brand mb-7">
           <Check className="w-5 h-5" strokeWidth={1.25} aria-hidden="true" />
         </div>
         <h2 className="display-sm text-ink">{t("confirm.title")}</h2>
         <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
           {t("confirm.lede")}
         </p>
+        {/* What happens next: the cautious guest's three questions answered
+            before they ask — who checks, when they hear back, what they owe. */}
+        <ol className="mt-6 max-w-sm mx-auto space-y-3 text-start">
+          {(NEXT_STEPS[locale] ?? NEXT_STEPS.en)(!!profileName).map((step, i) => (
+            <li key={step} className="flex gap-3 text-[0.875rem] leading-relaxed text-ink-2">
+              <span className="meta text-ink-muted tabular-nums pt-[2px]">
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <span>{step}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-4 max-w-sm mx-auto flex items-center gap-2 text-start text-[12.5px] text-ink-2">
+          <Clock3
+            className="w-3.5 h-3.5 shrink-0 text-ink-muted"
+            strokeWidth={1.4}
+            aria-hidden="true"
+          />
+          {replyPromise}
+        </p>
+        <VerifyShield className="mt-2 max-w-sm mx-auto text-start" />
+        {/* Not a dead end: the guest keeps browsing while the concierge replies. */}
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
+          {trackable && (
+            <Link to="/me" hash="requests" className="btn-primary">
+              {(FORM_COPY[locale] ?? FORM_COPY.en).track}
+            </Link>
+          )}
+          <Link to="/profiles" className={trackable ? "btn-secondary" : "btn-primary"}>
+            {t("confirm.catalog")}
+          </Link>
+          {!trackable && (
+            <Link to="/" className="btn-secondary">
+              {t("confirm.home")}
+            </Link>
+          )}
+        </div>
       </m.div>
     );
   }
 
   return (
-    <form onSubmit={submit} noValidate className="grid sm:grid-cols-2 gap-x-8 gap-y-7">
+    <form
+      ref={formRef}
+      onSubmit={submit}
+      noValidate
+      className="inq-panel grid sm:grid-cols-2 gap-x-4 gap-y-5"
+    >
+      <div className="inq-panel-head sm:col-span-2">
+        <span className="inq-panel-badge">
+          <Clock3 aria-hidden="true" />
+          {replyPromise}
+        </span>
+        {priceGuide && (
+          <p className="mt-3 text-[13px] text-ink-2">
+            {(FORM_COPY[locale] ?? FORM_COPY.en).guide}:{" "}
+            <span className="text-ink tabular-nums [unicode-bidi:isolate]">
+              {priceGuideLabel(priceGuide, locale)}
+            </span>
+          </p>
+        )}
+        {restored && (
+          <p className="mt-2 text-[12px] text-ink-muted">
+            {(FORM_COPY[locale] ?? FORM_COPY.en).restored}
+          </p>
+        )}
+      </div>
       <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
         <label>
           Website
@@ -209,6 +419,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
             value={form.name}
             onChange={(e) => set("name", e.target.value)}
             autoComplete="given-name"
+            maxLength={120}
             aria-invalid={!!errors.name}
             aria-describedby={describedBy}
             className={inp(errors.name)}
@@ -226,9 +437,9 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
               aria-describedby={describedBy}
               className={sel(errors.city)}
             >
-              <option value="">—</option>
+              <option value="">{t("form.choose")}</option>
               {CITIES.map((c) => (
-                <option key={c.slug} value={locale === "ru" ? c.ru : c.en}>
+                <option key={c.slug} value={c.slug}>
                   {cityName(c.slug, locale)}
                 </option>
               ))}
@@ -248,9 +459,48 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
               aria-describedby={dateBusy ? `${id}-busy` : undefined}
               className={inp()}
             />
+            {/* Most guests mean "tonight" or "this weekend": one tap instead of a calendar. */}
+            <div className="mt-2 flex flex-wrap gap-2">
+              {(
+                [
+                  ["today", today],
+                  ["tomorrow", addDays(today, 1)],
+                  ["weekend", nextSaturday(addDays(today, 1))],
+                ] as const
+              ).map(([key, day]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={form.date === day}
+                  onClick={() => {
+                    haptic.select();
+                    set("date", day);
+                  }}
+                  className="chip inq-chip [--chip-h:2.25rem] text-[12.5px]"
+                >
+                  {(QUICK_DAY[locale] ?? QUICK_DAY.en)[key]}
+                </button>
+              ))}
+            </div>
             {dateBusy && (
               <p id={`${id}-busy`} className="text-[12px] text-ink-2 mt-1.5">
                 {t("cal.busyWarn")}
+                {freeDay && (
+                  <>
+                    {" "}
+                    {(FORM_COPY[locale] ?? FORM_COPY.en).freeDay}{" "}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptic.select();
+                        set("date", freeDay);
+                      }}
+                      className="link-line text-ink"
+                    >
+                      {formatDay(freeDay, locale, true)}
+                    </button>
+                  </>
+                )}
               </p>
             )}
           </>
@@ -265,7 +515,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
               onChange={(e) => set("duration", e.target.value)}
               className={sel()}
             >
-              <option value="">—</option>
+              <option value="">{t("form.choose")}</option>
               {DURATIONS.map((d) => (
                 <option key={d} value={d}>
                   {DURATION_LABEL[d][locale]}
@@ -284,7 +534,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
               onChange={(e) => set("language", e.target.value)}
               className={sel()}
             >
-              <option value="">—</option>
+              <option value="">{t("form.choose")}</option>
               {LANGUAGES.map((l) => (
                 <option key={l} value={l}>
                   {languageLabel(l, locale)}
@@ -296,8 +546,13 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
       </Field>
 
       <fieldset className="sm:col-span-2">
-        <legend className="block text-[13px] text-ink-muted mb-3">{t("form.method")}</legend>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("form.method")}>
+        <legend className="inq-label">{t("form.method")}</legend>
+        <div
+          className="flex flex-wrap gap-2"
+          role="radiogroup"
+          aria-label={t("form.method")}
+          onKeyDown={onRadioGroupKeyDown}
+        >
           {METHODS.map((m) => {
             const active = form.method === m.value;
             return (
@@ -306,11 +561,12 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
                 type="button"
                 role="radio"
                 aria-checked={active}
+                tabIndex={active ? 0 : -1}
                 onClick={() => {
                   haptic.select();
                   set("method", m.value);
                 }}
-                className="chip [--chip-h:2.75rem]"
+                className="chip inq-chip [--chip-h:2.75rem]"
               >
                 {m.key ? t(m.key) : m.label}
               </button>
@@ -328,9 +584,25 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
               onChange={(e) => set("contact", e.target.value)}
               placeholder={t("form.contactPh")}
               autoComplete="off"
+              maxLength={200}
               aria-invalid={!!errors.contact}
               aria-describedby={describedBy}
               className={inp(errors.contact)}
+            />
+          )}
+        </Field>
+      </div>
+      <div className="sm:col-span-2">
+        <Field label={`${(FORM_COPY[locale] ?? FORM_COPY.en).budget} · ${t("common.optional")}`}>
+          {(id) => (
+            <input
+              id={id}
+              value={form.budget}
+              onChange={(e) => set("budget", e.target.value)}
+              maxLength={60}
+              autoComplete="off"
+              placeholder={(FORM_COPY[locale] ?? FORM_COPY.en).budgetPh}
+              className={inp()}
             />
           )}
         </Field>
@@ -343,6 +615,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
               value={form.notes}
               onChange={(e) => set("notes", e.target.value)}
               rows={3}
+              maxLength={2000}
               placeholder={t("form.notesPh")}
               className={`${inp()} resize-none leading-relaxed`}
             />
@@ -351,7 +624,7 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
       </div>
 
       <div className="sm:col-span-2 pt-2">
-        <button type="submit" disabled={busy} className="btn-primary w-full">
+        <button type="submit" disabled={busy} className="btn-primary inq-submit w-full">
           {busy ? t("form.sending") : t("cta.send")}
         </button>
         {sendError && (
@@ -372,16 +645,16 @@ export function InquiryForm({ profileId, profileName, initialDate, citySlug }: P
   );
 }
 
-const inp = (error?: string) => `field ${error ? "[--field-line:var(--destructive)]" : ""}`;
+const inp = (error?: string) => `inq-input ${error ? "is-invalid" : ""}`;
 const sel = (error?: string) =>
-  `field appearance-none cursor-pointer [--field-pe:1.75rem] ${error ? "[--field-line:var(--destructive)]" : ""}`;
+  `inq-input inq-select appearance-none cursor-pointer ${error ? "is-invalid" : ""}`;
 
 function SelectWrap({ children }: { children: React.ReactNode }) {
   return (
     <div className="relative">
       {children}
       <ChevronDown
-        className="pointer-events-none absolute end-0 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted"
+        className="pointer-events-none absolute end-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand"
         strokeWidth={1.4}
         aria-hidden="true"
       />
@@ -402,7 +675,7 @@ function Field({
   const errId = `${id}-err`;
   return (
     <div>
-      <label htmlFor={id} className="block text-[13px] text-ink-muted">
+      <label htmlFor={id} className="inq-label">
         {label}
       </label>
       {children(id, error ? errId : undefined)}

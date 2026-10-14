@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { InlineKeyboard, type Bot } from "grammy";
-import { adminIds } from "@/server/telegram-auth";
+import { adminIdsWith } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
 import {
@@ -13,9 +13,22 @@ import {
   storeIncoming,
   storeMessage,
 } from "@/server/dialogs";
+import { markRead } from "@/server/dialogs";
 import { takeDueTasks, type DueTask } from "@/server/crm";
 import { reportError } from "@/server/alerts";
 import { retryInBackground, SendError } from "@/server/send-retry";
+import {
+  createDateTasks,
+  createRevisitTasks,
+  isOffHours,
+  loadCrmSettings,
+  managerName,
+  offHoursText,
+  recentMessages,
+  takeOverdueConversations,
+  touchAdmin,
+  unreadInbox,
+} from "@/server/crm-plus";
 
 // Client ⇄ manager conversation through the bot. A guest writes to the bot,
 // every admin gets the message with a header saying who it is from, and an
@@ -61,7 +74,28 @@ export function describeMessage(m: any): {
 const ACK = {
   ru: "✦ Сообщение передано консьержу. Ответ придёт сюда, в этот чат.",
   en: "✦ Your message has been passed to the concierge. The reply will arrive here, in this chat.",
+  ar: "✦ تم تسليم رسالتك إلى الكونسيرج. سيصلك الرد هنا، في هذه المحادثة.",
 };
+
+/** The automatic "message received" reply in the guest's language. */
+export function ackText(languageCode?: string): string {
+  const l = (languageCode || "ru").toLowerCase();
+  if (l.startsWith("ru")) return ACK.ru;
+  return l.startsWith("ar") ? ACK.ar : ACK.en;
+}
+
+/** Telegram's limit for one text message (after entity parsing). */
+const MAX_TEXT = 4096;
+
+/**
+ * The last messages of a conversation for the admin's inbox card, oldest
+ * first, dropping the oldest ones until the whole card fits in one message.
+ */
+export function fitConversation(parts: string[], budget: number): string {
+  const kept = [...parts];
+  while (kept.length > 1 && kept.join("\n\n").length > budget) kept.shift();
+  return kept.join("\n\n");
+}
 
 function adminKeyboard(clientId: string, webAppUrl: string, directAllowed: boolean) {
   const kb = new InlineKeyboard();
@@ -113,7 +147,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         .setMessageReaction(ctx.chat.id, ctx.message.message_id, [{ type: "emoji", emoji: "👍" }])
         .catch(() => ctx.reply("✅ Отправлено клиенту."));
       // Other admins see that someone answered.
-      for (const id of adminIds()) {
+      for (const id of adminIdsWith("leads")) {
         if (id === from.id) continue;
         await ctx.api
           .sendMessage(
@@ -156,18 +190,23 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     }
     const brief = await clientBrief(clientId);
     const name = brief?.display_name || from.first_name || "гость";
+    const manager = await managerName(brief?.manager_id ?? null).catch(() => null);
     const header =
       `💬 <b>${esc(name)}</b>` +
       (from.username ? ` @${esc(from.username)}` : "") +
       ` · <code>${from.id}</code>` +
       (brief?.leads ? ` · заявок: ${brief.leads}` : "") +
+      (manager ? `\n👤 Ответственный: ${esc(manager)}` : "") +
       "\n<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>";
     const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief?.direct_allowed_at);
 
-    for (const adminId of adminIds()) {
+    for (const adminId of adminIdsWith("leads")) {
       try {
-        if (m.text) {
-          const sent = await ctx.api.sendMessage(adminId, `${header}\n\n${esc(m.text)}`, {
+        // A long text would push the card past Telegram's limit: then the
+        // header goes first and the guest's message is copied as is.
+        const inline = m.text ? `${header}\n\n${esc(m.text)}` : "";
+        if (m.text && inline.length <= MAX_TEXT) {
+          const sent = await ctx.api.sendMessage(adminId, inline, {
             parse_mode: "HTML",
             reply_markup: kb,
           });
@@ -187,7 +226,10 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     }
 
     if (!(await ackedRecently(clientId))) {
-      const text = (from.language_code ?? "ru").startsWith("ru") ? ACK.ru : ACK.en;
+      const settings = await loadCrmSettings();
+      const text = isOffHours(settings.hours, settings.tzOffset)
+        ? offHoursText(settings, from.language_code)
+        : ackText(from.language_code);
       try {
         await ctx.reply(text);
         await logBotMessage(from.id, text);
@@ -195,6 +237,63 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         /* guest may have blocked the bot meanwhile */
       }
     }
+  });
+
+  // /inbox: unanswered conversations right in the bot.
+  bot.command("inbox", async (ctx: any) => {
+    if (!opts.isAdmin(ctx.from?.id) || !dbAvailable()) return;
+    void touchAdmin(ctx.from);
+    const rows = await unreadInbox(10);
+    if (!rows.length) {
+      await ctx.reply("✨ Все сообщения прочитаны — никто не ждёт ответа.");
+      return;
+    }
+    const kb = new InlineKeyboard();
+    const lines = rows.map((r, i) => {
+      const name = r.display_name || (r.tg_username ? `@${r.tg_username}` : "без имени");
+      kb.text(`${i + 1}. ${name.slice(0, 24)} (${r.unread})`, `inbox:show:${r.client_id}`).row();
+      return `${i + 1}. <b>${esc(name)}</b> · ${r.unread} · ${ago(r.last_at)}\n<i>${esc(r.last_text.slice(0, 90) || "[медиа]")}</i>`;
+    });
+    await ctx.reply(`📥 <b>Ждут ответа</b>\n\n${lines.join("\n\n")}`, {
+      parse_mode: "HTML",
+      reply_markup: kb,
+    });
+  });
+
+  bot.callbackQuery(/^inbox:(show|read):([0-9a-f-]{36})$/, async (ctx: any) => {
+    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const [, action, clientId] = ctx.match;
+    if (action === "read") {
+      await markRead(clientId);
+      await ctx.answerCallbackQuery({ text: "Отмечено прочитанным." });
+      await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
+      return;
+    }
+    const c = await clientBrief(clientId);
+    if (!c) return ctx.answerCallbackQuery({ text: "Клиент удалён." });
+    const msgs = await recentMessages(clientId, 8);
+    // Answer first: a failed reply below must not leave the button spinning.
+    await ctx.answerCallbackQuery();
+    const head =
+      `💬 <b>${esc(c.display_name || "без имени")}</b>` +
+      (c.tg_username ? ` @${esc(c.tg_username)}` : "");
+    const foot = "<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>";
+    const body = fitConversation(
+      msgs.map((m) => {
+        const who = m.direction === "in" ? "👤" : esc(`↪️ ${m.author ?? ""}`.trim());
+        const text = m.text || `[${m.media ?? "сообщение"}]`;
+        return `${who} <i>${ago(m.created_at)}</i>\n${esc(text.slice(0, 600))}`;
+      }),
+      MAX_TEXT - head.length - foot.length - 8,
+    );
+    const kb =
+      adminKeyboard(clientId, opts.webAppUrl, !!c.direct_allowed_at) ?? new InlineKeyboard();
+    kb.row().text("✓ Прочитано", `inbox:read:${clientId}`);
+    const sent = await ctx.reply(`${head}\n\n${body || "—"}\n\n${foot}`, {
+      parse_mode: "HTML",
+      reply_markup: kb,
+    });
+    await rememberRelay(ctx.chat.id, sent.message_id, clientId);
   });
 
   // A manager lets the guest move to a private chat.
@@ -229,6 +328,15 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
   });
 }
 
+/** "5 мин назад", "3 ч назад", "12.10". */
+export function ago(at: string | Date, now = Date.now()): string {
+  const min = Math.max(0, Math.round((now - new Date(at).getTime()) / 60_000));
+  if (min < 1) return "только что";
+  if (min < 60) return `${min} мин назад`;
+  if (min < 24 * 60) return `${Math.round(min / 60)} ч назад`;
+  return new Date(at).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+}
+
 /** Keep a malformed admin list from producing duplicate Telegram messages. */
 export function taskReminderRecipients(assigneeId: number | null, admins: number[]): number[] {
   return [...new Set(assigneeId ? [assigneeId] : admins)];
@@ -256,14 +364,52 @@ function telegramSendError(error: unknown): SendError {
 }
 
 let reminderTimer: ReturnType<typeof setInterval> | undefined;
+let lastSweep = 0;
 
-/** Every minute: remind managers about client tasks whose time has come. */
+/**
+ * Every minute: alert about guests left without an answer and remind managers
+ * about tasks whose time has come. Every hour: create "time to get in touch"
+ * and important-date tasks.
+ */
 export function startTaskReminders(bot: Bot, webAppUrl: string): void {
   if (reminderTimer || !dbAvailable()) return;
+  const card = (clientId: string) =>
+    webAppUrl
+      ? new InlineKeyboard()
+          .webApp("Карточка клиента", `${webAppUrl}/admin?client=${clientId}`)
+          .text("✓ Прочитано", `inbox:read:${clientId}`)
+      : undefined;
   const tick = async () => {
     try {
+      const settings = await loadCrmSettings();
+      // Out of working hours nobody is expected to answer within minutes.
+      if (!isOffHours(settings.hours, settings.tzOffset)) {
+        for (const c of await takeOverdueConversations(settings.slaMinutes)) {
+          const to = c.manager_id ? [Number(c.manager_id)] : adminIdsWith("leads");
+          const name = c.display_name || (c.tg_username ? `@${c.tg_username}` : "клиент");
+          const text =
+            `🔴 <b>Клиент ждёт ответа</b> · ${esc(name)} · ${ago(c.waiting_since)}\n` +
+            `<i>${esc((c.text || "[медиа]").slice(0, 200))}</i>`;
+          for (const id of to)
+            await bot.api
+              .sendMessage(id, text, { parse_mode: "HTML", reply_markup: card(c.client_id) })
+              .catch((e) => console.warn("[sla] alert failed:", (e as Error).message));
+        }
+      }
+      if (Date.now() - lastSweep > 3600_000) {
+        lastSweep = Date.now();
+        await createRevisitTasks(settings.revisitDays);
+        await createDateTasks(settings.tzOffset);
+      }
+    } catch (e) {
+      console.error("[crm] sweep failed:", e);
+    }
+    try {
       for (const t of await takeDueTasks()) {
-        const to = taskReminderRecipients(t.assignee_id ? Number(t.assignee_id) : null, adminIds());
+        const to = taskReminderRecipients(
+          t.assignee_id ? Number(t.assignee_id) : null,
+          adminIdsWith("leads"),
+        );
         const kb = webAppUrl
           ? new InlineKeyboard().webApp(
               "Карточка клиента",
