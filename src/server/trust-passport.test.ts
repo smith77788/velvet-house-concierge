@@ -84,6 +84,39 @@ describe("trust passport", () => {
     expect(passport.status).toBe("partial");
   });
 
+  it("treats an explicit inactive consent record as revoked", () => {
+    const passport = buildTrustPassport({
+      ...completeInput(),
+      publicationConsent: { active: false, checkedAt: RECENT },
+    });
+
+    expect(passport.checks.find((check) => check.kind === "publication_consent")).toMatchObject({
+      status: "revoked",
+      reasons: ["consent_withdrawn"],
+    });
+    expect(passport.status).toBe("revoked");
+  });
+
+  it("does not publish a badge for revoked or expired age evidence", () => {
+    const revoked = buildTrustPassport({
+      ...completeInput(),
+      adultStatus: { checkedAt: RECENT, revokedAt: NOW },
+    });
+    const expired = buildTrustPassport({
+      ...completeInput(),
+      adultStatus: { checkedAt: RECENT, expiresAt: "2026-10-14T23:59:59.000Z" },
+    });
+
+    expect(revoked.checks.find((check) => check.kind === "adult_status")).toMatchObject({
+      status: "revoked",
+    });
+    expect(expired.checks.find((check) => check.kind === "adult_status")).toMatchObject({
+      status: "expired",
+    });
+    expect(revoked.status).not.toBe("verified");
+    expect(expired.status).not.toBe("verified");
+  });
+
   it("derives bounded age and consent expiry dates from policy", () => {
     const ageExpiresAt = expiryFromPolicy(RECENT, TRUST_PASSPORT_EXPIRY_DAYS.adultStatus);
     const consentExpiresAt = expiryFromPolicy(

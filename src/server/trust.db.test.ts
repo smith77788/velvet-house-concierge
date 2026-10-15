@@ -10,6 +10,7 @@ describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
   let db: typeof import("./db");
   let trust: typeof import("./trust");
   let listings: typeof import("./listings");
+  let compliance: typeof import("./compliance");
   const MODEL = 1001;
   const AGENCY = 2002;
   const STRANGER = 3003;
@@ -41,6 +42,7 @@ describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
     process.env.BOT_TOKEN = "123:fake";
     db = await import("./db");
     listings = await import("./listings");
+    compliance = await import("./compliance");
     trust = await import("./trust");
     await db.ensureSchema();
   });
@@ -109,6 +111,8 @@ describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
   it("publishes review evidence only while verification is effective", async () => {
     const id = await profile(MODEL, "model");
     await trust.requestTrustClaim({ id: MODEL }, id, "owner");
+    await compliance.setAgeCheck(id, "passport", "manager");
+    await compliance.setConsent(id, true, "manager");
     expect(await trust.reviewTrustClaim(999, id, "verified", "manual_review")).toEqual({
       ok: true,
       status: "verified",
@@ -121,6 +125,49 @@ describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
     await db.sql()`UPDATE profile_trust SET valid_until = now() - interval '1 minute' WHERE profile_id = ${id}`;
     const expired = (await trust.listPublicTrust([id])).get(id);
     expect(expired).toMatchObject({ status: "pending", reviewedAt: null, validUntil: null });
+  });
+
+  it("refuses a verified model claim until age and consent evidence are both current", async () => {
+    const id = await profile(MODEL, "model");
+    await trust.requestTrustClaim({ id: MODEL }, id, "owner");
+    expect(await trust.reviewTrustClaim(999, id, "verified", "manual_review")).toEqual({
+      ok: false,
+      reason: "evidence_missing",
+    });
+    await compliance.setAgeCheck(id, "passport", "manager");
+    expect(await trust.reviewTrustClaim(999, id, "verified", "manual_review")).toEqual({
+      ok: false,
+      reason: "evidence_missing",
+    });
+    await compliance.setConsent(id, true, "manager");
+    expect(await trust.reviewTrustClaim(999, id, "verified", "manual_review")).toEqual({
+      ok: true,
+      status: "verified",
+    });
+  });
+
+  it("keeps guest verification separate, expiring, and auditable", async () => {
+    const guest = 5005;
+    expect(await trust.requestGuestVerification(guest)).toEqual({ ok: true, status: "pending" });
+    expect((await trust.getGuestVerificationBadge(guest)).status).toBe("pending");
+    expect(
+      await trust.reviewGuestVerification(999, guest, "verified", null, "manual_review"),
+    ).toEqual({ ok: false, reason: "method_required" });
+    expect(
+      await trust.reviewGuestVerification(
+        999,
+        guest,
+        "verified",
+        "telegram_account",
+        "manual_review",
+      ),
+    ).toEqual({ ok: true, status: "verified" });
+    const badge = await trust.getGuestVerificationBadge(guest);
+    expect(badge).toMatchObject({ status: "verified", reviewerRole: "trust_team" });
+    expect(badge).not.toHaveProperty("reviewedBy");
+    expect(
+      (await trust.getGuestVerificationBadge(guest, new Date("2099-01-01T00:00:00.000Z"))).status,
+    ).toBe("expired");
   });
 
   it("copies only trust-relevant bot reports on profiles with a trust record", async () => {

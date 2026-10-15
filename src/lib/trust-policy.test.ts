@@ -92,10 +92,14 @@ describe("trust policy", () => {
 
   it("keeps the client-facing trust module limited to server RPCs", () => {
     expect(Object.keys(trustApi).sort()).toEqual([
+      "adminGuestTrustQueue",
       "adminResolveTrustReport",
+      "adminReviewGuestTrust",
       "adminReviewTrust",
       "adminTrustQueue",
       "adminTrustReports",
+      "guestTrustBadge",
+      "guestTrustRequest",
       "trustMyClaims",
       "trustReport",
       "trustRequest",

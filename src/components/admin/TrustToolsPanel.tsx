@@ -27,6 +27,9 @@ const DOCS = [
 const dateFmt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }) : "";
 
+const current = (checkedAt: string | null, expiresAt: string | null, revokedAt: string | null) =>
+  !!checkedAt && !revokedAt && !!expiresAt && Date.parse(expiresAt) > Date.now();
+
 const thumb = (url: string) => `${url}${url.includes("?") ? "&" : "?"}w=240`;
 
 export function TrustToolsPanel({ initData }: { initData: () => string }) {
@@ -230,10 +233,17 @@ function Compliance({ initData }: { initData: () => string }) {
     onError: () => toast.error("Не удалось сохранить"),
   });
   const rows = (q.data?.rows ?? []).filter(
-    (r) => !onlyMissing || (r.status === "published" && (!r.ageCheckedAt || !r.consentAt)),
+    (r) =>
+      !onlyMissing ||
+      (r.status === "published" &&
+        (!current(r.ageCheckedAt, r.ageExpiresAt, r.ageRevokedAt) ||
+          !current(r.consentAt, r.consentExpiresAt, r.consentRevokedAt))),
   );
   const missing = (q.data?.rows ?? []).filter(
-    (r) => r.status === "published" && (!r.ageCheckedAt || !r.consentAt),
+    (r) =>
+      r.status === "published" &&
+      (!current(r.ageCheckedAt, r.ageExpiresAt, r.ageRevokedAt) ||
+        !current(r.consentAt, r.consentExpiresAt, r.consentRevokedAt)),
   ).length;
   return (
     <Section
@@ -288,7 +298,8 @@ function Compliance({ initData }: { initData: () => string }) {
                   </select>
                   {r.ageCheckedAt && (
                     <p className="mt-1 text-[11px] text-ink-muted">
-                      {r.ageCheckedBy} · {dateFmt(r.ageCheckedAt)}
+                      {r.ageCheckedBy} · {dateFmt(r.ageCheckedAt)} · до {dateFmt(r.ageExpiresAt)}
+                      {r.ageRevokedAt ? " · отозвано" : ""}
                     </p>
                   )}
                 </div>
@@ -306,7 +317,8 @@ function Compliance({ initData }: { initData: () => string }) {
                   </label>
                   {r.consentAt && (
                     <p className="mt-1 text-[11px] text-ink-muted">
-                      {r.consentBy} · {dateFmt(r.consentAt)}
+                      {r.consentBy} · {dateFmt(r.consentAt)} · до {dateFmt(r.consentExpiresAt)}
+                      {r.consentRevokedAt ? " · отозвано" : ""}
                     </p>
                   )}
                 </div>

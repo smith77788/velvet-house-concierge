@@ -1,6 +1,7 @@
 import { dbAvailable, ensureSchema, getProfileById, sql } from "./db";
 import type { TgUser } from "./telegram-auth";
 import { ensureListingSchema, getListing, type ListingRow, type ReportReason } from "./listings";
+import { ensureComplianceSchema } from "./compliance";
 import {
   canRequestTrustClaim,
   canTransitionTrustState,
@@ -29,6 +30,26 @@ export type TrustDecisionCode =
 export type TrustReportReason =
   "impersonation" | "no_consent" | "misrepresentation" | "safety_concern" | "other";
 export type TrustReportStatus = "open" | "dismissed" | "actioned";
+
+/** A guest verification is deliberately separate from a model/profile claim. */
+export type GuestVerificationMethod =
+  "telegram_account" | "video_presence" | "document_seen" | "in_person";
+export type GuestVerificationStatus = "pending" | "verified" | "rejected" | "reverification";
+export type GuestVerification = {
+  tgUserId: number;
+  status: GuestVerificationStatus;
+  method: GuestVerificationMethod | null;
+  requestedAt: string;
+  checkedAt: string | null;
+  validUntil: string | null;
+};
+export type GuestVerificationBadge = {
+  status: "verified" | "pending" | "expired" | "revoked" | "unverified";
+  checkedAt: string | null;
+  expiresAt: string | null;
+  reviewerRole: "trust_team" | null;
+  disclaimer: "review_signal_only";
+};
 
 export type PublicTrust = {
   status: TrustStatus;
@@ -129,6 +150,32 @@ export function ensureTrustSchema(): Promise<void> {
           resolved_by_tg_id BIGINT
         )
       `;
+      await s`
+        CREATE TABLE IF NOT EXISTS guest_verification (
+          tg_user_id BIGINT PRIMARY KEY,
+          status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (status IN ('pending','verified','rejected','reverification')),
+          method TEXT CHECK (method IN ('telegram_account','video_presence','document_seen','in_person')),
+          requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          checked_at TIMESTAMPTZ,
+          valid_until TIMESTAMPTZ,
+          reviewed_by_tg_id BIGINT,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`
+        CREATE TABLE IF NOT EXISTS guest_verification_audit (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          tg_user_id BIGINT NOT NULL,
+          actor_tg_id BIGINT NOT NULL,
+          action TEXT NOT NULL CHECK (action IN ('request','review','revoke')),
+          from_status TEXT,
+          to_status TEXT NOT NULL,
+          method TEXT,
+          decision_code TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
       await s`ALTER TABLE profile_trust ADD COLUMN IF NOT EXISTS state TEXT`;
       await s`ALTER TABLE profile_trust ADD COLUMN IF NOT EXISTS state_updated_at TIMESTAMPTZ`;
       await s`ALTER TABLE profile_representatives ADD COLUMN IF NOT EXISTS consent_scope TEXT NOT NULL DEFAULT 'profile_representation'`;
@@ -161,6 +208,8 @@ export function ensureTrustSchema(): Promise<void> {
       await s`CREATE INDEX IF NOT EXISTS idx_trust_queue ON profile_trust(status, updated_at DESC)`;
       await s`CREATE INDEX IF NOT EXISTS idx_trust_reports_open ON trust_reports(status, created_at DESC)`;
       await s`CREATE INDEX IF NOT EXISTS idx_trust_reports_expiry ON trust_reports(expires_at)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_guest_verification_queue
+        ON guest_verification(status, requested_at)`;
       await s`
         CREATE OR REPLACE FUNCTION trust_apply_reverification(target_profile_id UUID, reason_code TEXT)
         RETURNS VOID LANGUAGE plpgsql AS $$
@@ -218,6 +267,190 @@ export function ensureTrustSchema(): Promise<void> {
     });
   }
   return schemaReady;
+}
+
+const GUEST_VERIFICATION_DAYS = 180;
+
+function guestBadge(row: GuestVerification | null, now = Date.now()): GuestVerificationBadge {
+  if (!row) {
+    return {
+      status: "unverified",
+      checkedAt: null,
+      expiresAt: null,
+      reviewerRole: null,
+      disclaimer: "review_signal_only",
+    };
+  }
+  if (row.status === "reverification" || row.status === "rejected") {
+    return {
+      status: "revoked",
+      checkedAt: row.checkedAt,
+      expiresAt: row.validUntil,
+      reviewerRole: null,
+      disclaimer: "review_signal_only",
+    };
+  }
+  if (row.status === "pending") {
+    return {
+      status: "pending",
+      checkedAt: row.checkedAt,
+      expiresAt: row.validUntil,
+      reviewerRole: null,
+      disclaimer: "review_signal_only",
+    };
+  }
+  if (!row.checkedAt || !row.validUntil || new Date(row.validUntil).getTime() <= now) {
+    return {
+      status: "expired",
+      checkedAt: row.checkedAt,
+      expiresAt: row.validUntil,
+      reviewerRole: null,
+      disclaimer: "review_signal_only",
+    };
+  }
+  return {
+    status: "verified",
+    checkedAt: row.checkedAt,
+    expiresAt: row.validUntil,
+    reviewerRole: "trust_team",
+    disclaimer: "review_signal_only",
+  };
+}
+
+function mapGuestRow(row: {
+  tg_user_id: string | number;
+  status: GuestVerificationStatus;
+  method: GuestVerificationMethod | null;
+  requested_at: Date | string;
+  checked_at: Date | string | null;
+  valid_until: Date | string | null;
+}): GuestVerification {
+  return {
+    tgUserId: Number(row.tg_user_id),
+    status: row.status,
+    method: row.method,
+    requestedAt: new Date(row.requested_at).toISOString(),
+    checkedAt: row.checked_at ? new Date(row.checked_at).toISOString() : null,
+    validUntil: row.valid_until ? new Date(row.valid_until).toISOString() : null,
+  };
+}
+
+/** Enters a guest into the same explicit review queue as model claims. */
+export async function requestGuestVerification(
+  tgUserId: number,
+): Promise<{ ok: true; status: "pending" | "verified" } | { ok: false; reason: "unavailable" }> {
+  if (!dbAvailable()) return { ok: false, reason: "unavailable" };
+  const s = sql();
+  await ensureTrustSchema();
+  return s.begin(async (tx) => {
+    const [current] = await tx<
+      {
+        status: GuestVerificationStatus;
+        checked_at: Date | null;
+        valid_until: Date | null;
+      }[]
+    >`
+      SELECT status, checked_at, valid_until FROM guest_verification
+      WHERE tg_user_id = ${tgUserId} FOR UPDATE`;
+    if (current?.status === "verified" && current.valid_until && current.valid_until > new Date())
+      return { ok: true as const, status: "verified" as const };
+    await tx`
+      INSERT INTO guest_verification
+        (tg_user_id, status, method, requested_at, checked_at, valid_until, reviewed_by_tg_id, updated_at)
+      VALUES (${tgUserId}, 'pending', NULL, now(), NULL, NULL, NULL, now())
+      ON CONFLICT (tg_user_id) DO UPDATE SET status = 'pending', method = NULL,
+        requested_at = now(), checked_at = NULL, valid_until = NULL,
+        reviewed_by_tg_id = NULL, updated_at = now()`;
+    await tx`
+      INSERT INTO guest_verification_audit
+        (tg_user_id, actor_tg_id, action, from_status, to_status, decision_code)
+      VALUES (${tgUserId}, ${tgUserId}, 'request', ${current?.status ?? null}, 'pending', 'manual_review')`;
+    return { ok: true as const, status: "pending" as const };
+  });
+}
+
+export async function getGuestVerificationBadge(
+  tgUserId: number,
+  now = new Date(),
+): Promise<GuestVerificationBadge> {
+  if (!dbAvailable()) return guestBadge(null, now.getTime());
+  await ensureTrustSchema();
+  const [row] = await sql()<
+    {
+      tg_user_id: string | number;
+      status: GuestVerificationStatus;
+      method: GuestVerificationMethod | null;
+      requested_at: Date | string;
+      checked_at: Date | string | null;
+      valid_until: Date | string | null;
+    }[]
+  >`
+    SELECT tg_user_id, status, method, requested_at, checked_at, valid_until
+    FROM guest_verification WHERE tg_user_id = ${tgUserId}`;
+  return guestBadge(row ? mapGuestRow(row) : null, now.getTime());
+}
+
+export async function listGuestVerificationQueue(limit = 100): Promise<GuestVerification[]> {
+  if (!dbAvailable()) return [];
+  await ensureTrustSchema();
+  const rows = await sql()<
+    {
+      tg_user_id: string | number;
+      status: GuestVerificationStatus;
+      method: GuestVerificationMethod | null;
+      requested_at: Date | string;
+      checked_at: Date | string | null;
+      valid_until: Date | string | null;
+    }[]
+  >`
+    SELECT tg_user_id, status, method, requested_at, checked_at, valid_until
+    FROM guest_verification WHERE status IN ('pending','reverification')
+    ORDER BY requested_at ASC LIMIT ${limit}`;
+  return rows.map(mapGuestRow);
+}
+
+export async function reviewGuestVerification(
+  adminTgUserId: number,
+  guestTgUserId: number,
+  decision: "verified" | "rejected" | "reverification",
+  method: GuestVerificationMethod | null,
+  decisionCode: TrustDecisionCode,
+): Promise<
+  | { ok: true; status: GuestVerificationStatus }
+  | { ok: false; reason: "not_found" | "not_pending" | "method_required" }
+> {
+  const s = sql();
+  await ensureTrustSchema();
+  return s.begin(async (tx) => {
+    const [current] = await tx<
+      {
+        status: GuestVerificationStatus;
+        method: GuestVerificationMethod | null;
+      }[]
+    >`
+      SELECT status, method FROM guest_verification
+      WHERE tg_user_id = ${guestTgUserId} FOR UPDATE`;
+    if (!current) return { ok: false as const, reason: "not_found" as const };
+    if (current.status !== "pending" && current.status !== "reverification")
+      return { ok: false as const, reason: "not_pending" as const };
+    if (decision === "verified" && !method)
+      return { ok: false as const, reason: "method_required" as const };
+    const checkedAt = decision === "verified" ? new Date() : null;
+    const validUntil =
+      decision === "verified" ? new Date(Date.now() + GUEST_VERIFICATION_DAYS * 86_400_000) : null;
+    await tx`
+      UPDATE guest_verification
+      SET status = ${decision}, method = ${decision === "verified" ? method : null},
+        checked_at = ${checkedAt}, valid_until = ${validUntil},
+        reviewed_by_tg_id = ${adminTgUserId}, updated_at = now()
+      WHERE tg_user_id = ${guestTgUserId}`;
+    await tx`
+      INSERT INTO guest_verification_audit
+        (tg_user_id, actor_tg_id, action, from_status, to_status, method, decision_code)
+      VALUES (${guestTgUserId}, ${adminTgUserId}, 'review', ${current.status}, ${decision},
+        ${decision === "verified" ? method : null}, ${decisionCode})`;
+    return { ok: true as const, status: decision };
+  });
 }
 
 const emptyTrust: PublicTrust = { status: "unverified", role: null, state: null };
@@ -463,7 +696,8 @@ export async function requestTrustClaim(
 }
 
 export type TrustReviewResult =
-  { ok: true; status: TrustStatus } | { ok: false; reason: "not_found" | "not_pending" };
+  | { ok: true; status: TrustStatus }
+  | { ok: false; reason: "not_found" | "not_pending" | "evidence_missing" };
 
 export async function reviewTrustClaim(
   adminTgUserId: number,
@@ -473,6 +707,7 @@ export async function reviewTrustClaim(
 ): Promise<TrustReviewResult> {
   const s = sql();
   await ensureTrustSchema();
+  await ensureComplianceSchema();
   return await s.begin(async (tx) => {
     const [current] = await tx<
       {
@@ -480,17 +715,39 @@ export async function reviewTrustClaim(
         state: TrustState | null;
         role: TrustRole | null;
         representative_status: TrustRepresentativeStatus;
+        age_checked_at: Date | null;
+        age_expires_at: Date | null;
+        age_revoked_at: Date | null;
+        consent_at: Date | null;
+        consent_expires_at: Date | null;
+        consent_revoked_at: Date | null;
       }[]
     >`
-      SELECT pt.status, pt.state, pt.subject_role AS role, pr.status AS representative_status
+      SELECT pt.status, pt.state, pt.subject_role AS role, pr.status AS representative_status,
+        c.age_checked_at, c.age_expires_at, c.age_revoked_at,
+        c.consent_at, c.consent_expires_at, c.consent_revoked_at
       FROM profile_trust pt JOIN profile_representatives pr ON pr.profile_id = pt.profile_id
-      WHERE pt.profile_id = ${profileId} LIMIT 1`;
+        LEFT JOIN profile_compliance c ON c.profile_id = pt.profile_id
+      WHERE pt.profile_id = ${profileId} LIMIT 1 FOR UPDATE OF pt, pr`;
     if (!current) return { ok: false as const, reason: "not_found" as const };
     if (
       (current.status !== "pending" && current.state !== "pending_review") ||
       current.representative_status !== "pending"
     )
       return { ok: false as const, reason: "not_pending" as const };
+    if (decision === "verified") {
+      const now = Date.now();
+      const fresh = (value: Date | null) => value && new Date(value).getTime() > now;
+      const ageConfirmed =
+        !!current.age_checked_at && !current.age_revoked_at && !!fresh(current.age_expires_at);
+      const consentConfirmed =
+        !!current.consent_at && !current.consent_revoked_at && !!fresh(current.consent_expires_at);
+      // A Telegram account and a manager decision are not proof of adulthood
+      // or publication consent. Both durable, current evidence records are
+      // required before a relationship can receive a public badge.
+      if (!ageConfirmed || !consentConfirmed)
+        return { ok: false as const, reason: "evidence_missing" as const };
+    }
     const targetState = stateForReview(current.role ?? "owner", decision);
     if (!canTransitionTrustState(current.state, targetState))
       return { ok: false as const, reason: "not_pending" as const };

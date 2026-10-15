@@ -278,23 +278,37 @@ export function buildTrustPassport(input: TrustPassportInput): TrustPassport {
       "evidence_unavailable",
       input.adultStatus?.rejected,
     ),
-    evidenceCheck(
-      "publication_consent",
-      input.publicationConsent?.checkedAt ?? null,
-      input.publicationConsent?.expiresAt ??
-        expiryFromPolicy(
-          input.publicationConsent?.checkedAt,
-          TRUST_PASSPORT_EXPIRY_DAYS.publicationConsent,
+    input.publicationConsent?.active === false || input.publicationConsent?.withdrawn
+      ? {
+          kind: "publication_consent",
+          status: "revoked",
+          checkedAt: iso(input.publicationConsent.checkedAt),
+          expiresAt: iso(
+            input.publicationConsent.expiresAt ??
+              expiryFromPolicy(
+                input.publicationConsent.checkedAt,
+                TRUST_PASSPORT_EXPIRY_DAYS.publicationConsent,
+              ),
+          ),
+          reviewerRole: REVIEWER.review,
+          reasons: ["consent_withdrawn" as const],
+        }
+      : evidenceCheck(
+          "publication_consent",
+          input.publicationConsent?.checkedAt ?? null,
+          input.publicationConsent?.expiresAt ??
+            expiryFromPolicy(
+              input.publicationConsent?.checkedAt,
+              TRUST_PASSPORT_EXPIRY_DAYS.publicationConsent,
+            ),
+          nowValue,
+          REVIEWER.review,
+          "consent_recorded",
+          input.publicationConsent?.revokedAt,
+          "consent_withdrawn",
+          false,
+          input.publicationConsent ? "consent_not_recorded" : "evidence_unavailable",
         ),
-      nowValue,
-      REVIEWER.review,
-      "consent_recorded",
-      input.publicationConsent?.revokedAt ??
-        (input.publicationConsent?.withdrawn ? "revoked" : null),
-      "consent_withdrawn",
-      false,
-      input.publicationConsent ? "consent_not_recorded" : "evidence_unavailable",
-    ),
     input.video?.status === "rejected"
       ? {
           kind: "video_presence",
@@ -565,12 +579,25 @@ export async function getTrustPassport(
     profileId,
     now,
     relationship: await relationshipEvidence(profileId, currentTrust, now.getTime()),
-    adultStatus: currentCompliance ? { checkedAt: currentCompliance.ageCheckedAt } : undefined,
-    publicationConsent: currentCompliance?.consentAt
-      ? { active: true, checkedAt: currentCompliance.consentAt }
-      : currentCompliance
-        ? { checkedAt: null }
-        : undefined,
+    adultStatus: currentCompliance
+      ? {
+          checkedAt: currentCompliance.ageCheckedAt,
+          expiresAt: currentCompliance.ageExpiresAt,
+          revokedAt: currentCompliance.ageRevokedAt,
+        }
+      : undefined,
+    publicationConsent: currentCompliance
+      ? {
+          active: currentCompliance.consentAt
+            ? true
+            : currentCompliance.consentRevokedAt
+              ? false
+              : undefined,
+          checkedAt: currentCompliance.consentAt,
+          expiresAt: currentCompliance.consentExpiresAt,
+          revokedAt: currentCompliance.consentRevokedAt,
+        }
+      : undefined,
     video: video
       ? {
           status: video.status,

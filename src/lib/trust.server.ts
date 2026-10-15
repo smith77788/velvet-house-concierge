@@ -14,7 +14,12 @@ import {
   resolveTrustReport,
   revokeTrustConsent,
   reviewTrustClaim,
+  getGuestVerificationBadge,
+  listGuestVerificationQueue,
+  requestGuestVerification,
+  reviewGuestVerification,
   type TrustDecisionCode,
+  type GuestVerificationMethod,
 } from "@/server/trust";
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
@@ -56,6 +61,22 @@ export const trustRevokeConsent = createServerFn({ method: "POST" })
     return { ok: await revokeTrustConsent(user.id, data.profileId) };
   });
 
+export const guestTrustRequest = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.parse(d))
+  .handler(async ({ data }) => {
+    const user = currentUser(data.initData);
+    if (!user) return { ok: false as const, reason: "unauthorized" as const };
+    return requestGuestVerification(user.id);
+  });
+
+export const guestTrustBadge = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.parse(d))
+  .handler(async ({ data }) => {
+    const user = currentUser(data.initData);
+    if (!user) return { ok: false as const, reason: "unauthorized" as const };
+    return { ok: true as const, badge: await getGuestVerificationBadge(user.id) };
+  });
+
 export const adminTrustQueue = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.parse(d))
   .handler(async ({ data }) => {
@@ -88,6 +109,37 @@ export const adminReviewTrust = createServerFn({ method: "POST" })
       admin.id,
       data.profileId,
       data.decision,
+      data.decisionCode as TrustDecisionCode,
+    );
+  });
+
+const guestMethod = z.enum(["telegram_account", "video_presence", "document_seen", "in_person"]);
+
+export const adminGuestTrustQueue = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.parse(d))
+  .handler(async ({ data }) => {
+    requirePerm(data.initData, "moderation");
+    return { items: await listGuestVerificationQueue() };
+  });
+
+export const adminReviewGuestTrust = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth
+      .extend({
+        guestTgUserId: z.number().int().positive(),
+        decision: reviewDecision,
+        method: guestMethod.nullable(),
+        decisionCode,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requirePerm(data.initData, "moderation");
+    return reviewGuestVerification(
+      admin.id,
+      data.guestTgUserId,
+      data.decision,
+      data.method as GuestVerificationMethod | null,
       data.decisionCode as TrustDecisionCode,
     );
   });
