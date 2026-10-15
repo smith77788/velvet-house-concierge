@@ -14,6 +14,7 @@ import { haptic } from "@/lib/telegram";
 import { adminDateDemand } from "@/lib/calendar.server";
 import { formatDay } from "@/lib/calendar";
 import type { DateDemandRow } from "@/server/calendar";
+import { ControlTowerRecommendations } from "./ControlTowerRecommendations";
 
 type DateDemandData = { profiles: number; rows: DateDemandRow[] };
 
@@ -89,6 +90,7 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
       </div>
 
       <InsightsBlock initData={initData} days={days} />
+      <ControlTowerRecommendations initData={initData} days={days} />
 
       {error ? (
         <p className="text-[13px] text-red-400">Не удалось загрузить аналитику.</p>
