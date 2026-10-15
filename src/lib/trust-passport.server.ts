@@ -19,7 +19,6 @@ export const adminTrustPassport = createServerFn({ method: "POST" })
     return readTrustPassport(data.profileId, "admin", admin.id);
   });
 
-export { readPublicTrustPassport, readTrustPassport };
 export type {
   TrustPassport,
   TrustPassportCheck,
