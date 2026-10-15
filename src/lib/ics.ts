@@ -7,7 +7,7 @@ import { addDays, isDayKey } from "./calendar";
 export type CalendarEvent = { uid: string; day: string; title: string; location?: string };
 
 /** RFC 5545 text escaping. */
-const esc = (s: string) => s.replace(/[\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");
+const esc = (s: string) => s.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");
 
 const stamp = (now: Date) =>
   now
