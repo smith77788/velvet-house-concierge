@@ -10,12 +10,11 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import {
-  quoteLockCompleteRefund,
   quoteLockCreate,
+  quoteLockCreateInvoice,
   quoteLockGet,
-  quoteLockRecordPayment,
   quoteLockRequestPayment,
-  quoteLockStartRefund,
+  quoteLockRefund,
 } from "@/lib/quote-lock.server";
 import type { QuoteLockState } from "@/server/quote-lock";
 import type { RequestRoomView } from "@/server/request-room";
@@ -50,18 +49,16 @@ const COPY = {
     cancelled: "Quote отменён",
     requestPayment: "Запросить инструкции по оплате",
     requested: "Запрос отправлен менеджеру",
-    paymentReference: "Reference платежа",
-    paymentReferenceHint:
-      "Укажите внешний reference после проверки платежа. Мы храним только хэш и последние 4 знака.",
-    confirmPayment: "Подтвердить оплату",
-    startRefund: "Начать возврат",
-    refundReference: "Reference возврата",
-    refundReferenceHint: "Сначала выполните возврат у провайдера, затем сохраните его reference.",
-    completeRefund: "Подтвердить возврат",
+    starsAmount: "Сумма в Telegram Stars",
+    starsAmountHint: "Укажите Stars отдельно: конвертация из AED не выполняется автоматически.",
+    createInvoice: "Создать Stars-счёт",
+    openInvoice: "Оплатить в Telegram Stars",
+    invoiceWaiting: "Счёт появится после его создания менеджером.",
+    startRefund: "Вернуть оплату через Telegram",
     snapshot: "Хэш снимка",
     validUntil: "Действует до",
     amount: "Сумма",
-    managerOnly: "Только менеджер видит payment reference.",
+    managerOnly: "Оплата привязывается только после подтверждения Telegram.",
     waiting: "Следующий шаг станет доступен после действия другой стороны.",
     notReady: "Quote пока нельзя зафиксировать: сначала подтвердите наличие и условия.",
     error: "Не удалось обновить quote. Обновите комнату и попробуйте снова.",
@@ -82,18 +79,17 @@ const COPY = {
     cancelled: "Quote cancelled",
     requestPayment: "Request payment instructions",
     requested: "Request sent to the manager",
-    paymentReference: "Payment reference",
-    paymentReferenceHint:
-      "Enter the external reference after checking the payment. Only its hash and last four characters are stored.",
-    confirmPayment: "Confirm payment",
-    startRefund: "Start refund",
-    refundReference: "Refund reference",
-    refundReferenceHint: "Complete the provider refund first, then save its reference.",
-    completeRefund: "Confirm refund",
+    starsAmount: "Telegram Stars amount",
+    starsAmountHint:
+      "Set Stars explicitly; the app never converts AED or another currency automatically.",
+    createInvoice: "Create Stars invoice",
+    openInvoice: "Pay with Telegram Stars",
+    invoiceWaiting: "The invoice appears after the manager creates it.",
+    startRefund: "Refund through Telegram",
     snapshot: "Snapshot hash",
     validUntil: "Valid until",
     amount: "Amount",
-    managerOnly: "Only managers can see payment references.",
+    managerOnly: "The payment is bound only after Telegram confirms it.",
     waiting: "The next step becomes available after the other side acts.",
     notReady: "Quote cannot be locked yet: confirm availability and terms first.",
     error: "The quote could not be updated. Refresh the room and try again.",
@@ -113,18 +109,16 @@ const COPY = {
     cancelled: "تم إلغاء العرض",
     requestPayment: "طلب تعليمات الدفع",
     requested: "تم إرسال الطلب إلى المدير",
-    paymentReference: "مرجع الدفع",
-    paymentReferenceHint:
-      "بعد التحقق من الدفع، احفظ المرجع الخارجي. نخزن الهاش وآخر أربعة رموز فقط.",
-    confirmPayment: "تأكيد الدفع",
-    startRefund: "بدء الاسترداد",
-    refundReference: "مرجع الاسترداد",
-    refundReferenceHint: "نفّذ الاسترداد لدى المزود أولاً، ثم احفظ مرجعه.",
-    completeRefund: "تأكيد الاسترداد",
+    starsAmount: "مبلغ Telegram Stars",
+    starsAmountHint: "أدخل مبلغ Stars صراحةً؛ لا يتم تحويل AED أو أي عملة أخرى تلقائياً.",
+    createInvoice: "إنشاء فاتورة Stars",
+    openInvoice: "الدفع عبر Telegram Stars",
+    invoiceWaiting: "تظهر الفاتورة بعد إنشائها من المدير.",
+    startRefund: "استرداد الدفع عبر Telegram",
     snapshot: "هاش اللقطة",
     validUntil: "صالح حتى",
     amount: "المبلغ",
-    managerOnly: "المراجع المالية تظهر للمديرين فقط.",
+    managerOnly: "لا يُربط الدفع إلا بعد تأكيد Telegram.",
     waiting: "تتوفر الخطوة التالية بعد إجراء الطرف الآخر.",
     notReady: "لا يمكن تثبيت العرض بعد: أكد التوفر والشروط أولاً.",
     error: "تعذر تحديث العرض. حدّث الغرفة وحاول مرة أخرى.",
@@ -168,8 +162,7 @@ export function QuoteLockPanel({
   const T = COPY[locale];
   const qc = useQueryClient();
   const queryKey = ["quote-lock", requestId];
-  const [paymentReference, setPaymentReference] = useState("");
-  const [refundReference, setRefundReference] = useState("");
+  const [starsAmount, setStarsAmount] = useState("");
   const query = useQuery({
     queryKey,
     queryFn: () => quoteLockGet({ data: { initData, requestId } }),
@@ -195,6 +188,7 @@ export function QuoteLockPanel({
           ],
           amountMinor: active?.amountMinor ?? 0,
           currency: active?.currency ?? "",
+          starsAmount: Number(starsAmount),
           validUntil: active?.validUntil ?? "",
         },
       }),
@@ -218,28 +212,24 @@ export function QuoteLockPanel({
       invalidate();
     },
   });
-  const recordPayment = useMutation({
+  const createInvoice = useMutation({
     mutationFn: () =>
-      quoteLockRecordPayment({
+      quoteLockCreateInvoice({
         data: {
           initData,
           requestId,
           quoteId: quote?.id ?? "",
-          idempotencyKey: makeQuoteKey("paid"),
-          paymentReference: paymentReference.trim(),
+          idempotencyKey: makeQuoteKey("invoice"),
         },
       }),
     onSuccess: (result) => {
-      if (result.ok) {
-        setPaymentReference("");
-        haptic.success();
-      }
+      if (result.ok) haptic.success();
       invalidate();
     },
   });
   const startRefund = useMutation({
     mutationFn: () =>
-      quoteLockStartRefund({
+      quoteLockRefund({
         data: {
           initData,
           requestId,
@@ -249,25 +239,6 @@ export function QuoteLockPanel({
       }),
     onSuccess: (result) => {
       if (result.ok) haptic.success();
-      invalidate();
-    },
-  });
-  const completeRefund = useMutation({
-    mutationFn: () =>
-      quoteLockCompleteRefund({
-        data: {
-          initData,
-          requestId,
-          quoteId: quote?.id ?? "",
-          idempotencyKey: makeQuoteKey("refund-done"),
-          refundReference: refundReference.trim(),
-        },
-      }),
-    onSuccess: (result) => {
-      if (result.ok) {
-        setRefundReference("");
-        haptic.success();
-      }
       invalidate();
     },
   });
@@ -282,14 +253,20 @@ export function QuoteLockPanel({
     active.amountMinor !== null &&
     !!active.currency &&
     !!active.validUntil &&
-    Date.parse(active.validUntil) > Date.now();
+    Date.parse(active.validUntil) > Date.now() &&
+    Number.isSafeInteger(Number(starsAmount)) &&
+    Number(starsAmount) >= 1 &&
+    Number(starsAmount) <= 100_000;
   const Icon = quote ? STATE_ICON[quote.state] : LockKeyhole;
+  const invoiceAvailable =
+    !!quote?.starsInvoiceLink &&
+    !!quote.starsInvoiceExpiresAt &&
+    Date.parse(quote.starsInvoiceExpiresAt) > Date.now();
   const pending =
     create.isPending ||
     requestPayment.isPending ||
-    recordPayment.isPending ||
-    startRefund.isPending ||
-    completeRefund.isPending;
+    createInvoice.isPending ||
+    startRefund.isPending;
 
   return (
     <section className="mt-8 border border-gold-line bg-paper-2/40 p-5 md:p-7" aria-live="polite">
@@ -313,6 +290,21 @@ export function QuoteLockPanel({
           <p className="text-sm text-ink-muted">
             {manager ? (canCreate ? T.noQuote : T.notReady) : T.noQuote}
           </p>
+          {manager && (
+            <label className="mt-4 block text-sm text-ink-2">
+              <span className="mb-2 block">{T.starsAmount}</span>
+              <input
+                className="input w-full"
+                inputMode="numeric"
+                min={1}
+                max={100_000}
+                value={starsAmount}
+                onChange={(event) => setStarsAmount(event.target.value.replace(/\D/g, ""))}
+                placeholder="150"
+              />
+              <span className="mt-2 block text-xs text-ink-muted">{T.starsAmountHint}</span>
+            </label>
+          )}
           {canCreate && (
             <button
               className="btn-primary mt-4"
@@ -336,6 +328,7 @@ export function QuoteLockPanel({
               label={T.amount}
               value={`${quote.snapshot.amountMinor} ${quote.snapshot.currency}`}
             />
+            <Info label={T.starsAmount} value={`${quote.snapshot.starsAmount ?? "—"} XTR`} />
             <Info
               label={T.validUntil}
               value={new Date(quote.snapshot.validUntil).toLocaleString()}
@@ -347,7 +340,7 @@ export function QuoteLockPanel({
             />
             {manager && quote.paymentReferenceLast4 && (
               <Info
-                label={T.paymentReference}
+                label="Telegram charge"
                 value={`••••${quote.paymentReferenceLast4.slice(-4)}`}
               />
             )}
@@ -372,32 +365,38 @@ export function QuoteLockPanel({
               {requestPayment.isPending ? T.requested : T.requestPayment}
             </button>
           )}
-          {quote.state === "payment_pending" && manager && (
-            <div className="mt-5 rounded-xl border border-brand/30 bg-ink p-4 text-paper">
-              <label className="block text-sm text-paper/80">
-                <span className="mb-2 block">{T.paymentReference}</span>
-                <input
-                  className="input w-full"
-                  value={paymentReference}
-                  onChange={(e) => setPaymentReference(e.target.value)}
-                  placeholder="provider reference"
-                />
-              </label>
-              <p className="mt-2 text-xs text-paper/60">{T.paymentReferenceHint}</p>
-              <button
-                className="btn-primary mt-4"
-                disabled={pending || !paymentReference.trim()}
-                onClick={() => recordPayment.mutate()}
-                type="button"
-              >
-                {recordPayment.isPending ? (
-                  <LoaderCircle className="h-4 w-4 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="h-4 w-4" />
-                )}
-                {T.confirmPayment}
-              </button>
-            </div>
+          {manager &&
+            (quote.state === "locked" || quote.state === "payment_pending") &&
+            !invoiceAvailable && (
+              <div className="mt-5 rounded-xl border border-brand/30 bg-ink p-4 text-paper">
+                <button
+                  className="btn-primary mt-4"
+                  disabled={pending || quote.snapshot.starsAmount === null}
+                  onClick={() => createInvoice.mutate()}
+                  type="button"
+                >
+                  {createInvoice.isPending ? (
+                    <LoaderCircle className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <LockKeyhole className="h-4 w-4" />
+                  )}
+                  {T.createInvoice}
+                </button>
+              </div>
+            )}
+          {quote.state === "payment_pending" && invoiceAvailable && (
+            <a
+              className="btn-primary mt-5"
+              href={quote.starsInvoiceLink}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              {T.openInvoice}
+            </a>
+          )}
+          {quote.state === "payment_pending" && !invoiceAvailable && !manager && (
+            <p className="mt-5 text-sm text-ink-muted">{T.invoiceWaiting}</p>
           )}
           {quote.state === "paid" && manager && (
             <button
@@ -415,31 +414,19 @@ export function QuoteLockPanel({
             </button>
           )}
           {quote.state === "refund_pending" && manager && (
-            <div className="mt-5 rounded-xl border border-amber-300/40 bg-amber-50/70 p-4 text-sm text-amber-950">
-              <label className="block">
-                <span className="mb-2 block">{T.refundReference}</span>
-                <input
-                  className="input w-full"
-                  value={refundReference}
-                  onChange={(e) => setRefundReference(e.target.value)}
-                  placeholder="provider refund reference"
-                />
-              </label>
-              <p className="mt-2 text-xs text-amber-950/70">{T.refundReferenceHint}</p>
-              <button
-                className="btn-primary mt-4"
-                disabled={pending || !refundReference.trim()}
-                onClick={() => completeRefund.mutate()}
-                type="button"
-              >
-                {completeRefund.isPending ? (
-                  <LoaderCircle className="h-4 w-4 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="h-4 w-4" />
-                )}
-                {T.completeRefund}
-              </button>
-            </div>
+            <button
+              className="btn-secondary mt-5"
+              disabled={pending}
+              onClick={() => startRefund.mutate()}
+              type="button"
+            >
+              {startRefund.isPending ? (
+                <LoaderCircle className="h-4 w-4 animate-spin" />
+              ) : (
+                <RotateCcw className="h-4 w-4" />
+              )}
+              {T.startRefund}
+            </button>
           )}
         </>
       )}
@@ -448,9 +435,8 @@ export function QuoteLockPanel({
       )}
       {(create.data && !create.data.ok) ||
       (requestPayment.data && !requestPayment.data.ok) ||
-      (recordPayment.data && !recordPayment.data.ok) ||
-      (startRefund.data && !startRefund.data.ok) ||
-      (completeRefund.data && !completeRefund.data.ok) ? (
+      (createInvoice.data && !createInvoice.data.ok) ||
+      (startRefund.data && !startRefund.data.ok) ? (
         <QuoteError text={T.error} />
       ) : null}
     </section>

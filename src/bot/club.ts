@@ -89,6 +89,12 @@ import { recordBotError } from "./status";
 import { placeManualOrder } from "@/server/manual-order";
 import { reportError } from "@/server/alerts";
 import { asSendError, retryInBackground } from "@/server/send-retry";
+import {
+  applyQuoteStarsPayment,
+  applyQuoteStarsRefundNotice,
+  parseQuoteStarsPayload,
+  quoteStarsPreCheckoutError,
+} from "@/server/quote-lock-stars";
 
 type ClubOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
 
@@ -1672,6 +1678,23 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   // Last check before Telegram charges the user. Rejecting here costs nothing.
   bot.on("pre_checkout_query", async (ctx) => {
     const q = ctx.preCheckoutQuery;
+    if (parseQuoteStarsPayload(q.invoice_payload)) {
+      const error = quoteStarsPreCheckoutError(
+        q.invoice_payload,
+        q.from.id,
+        q.currency,
+        q.total_amount,
+      );
+      try {
+        await (error
+          ? ctx.answerPreCheckoutQuery(false, { error_message: error })
+          : ctx.answerPreCheckoutQuery(true));
+      } catch (e) {
+        console.error("[quote-lock] answerPreCheckoutQuery failed:", e);
+        recordBotError(e);
+      }
+      return;
+    }
     const payload = parsePayload(q.invoice_payload);
     const part = payload ? null : parsePartPayload(q.invoice_payload);
     let error: string | null = null;
@@ -1701,6 +1724,34 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   bot.on("message:successful_payment", async (ctx) => {
     const sp = ctx.message.successful_payment;
+    if (parseQuoteStarsPayload(sp.invoice_payload)) {
+      try {
+        const result = await applyQuoteStarsPayment(
+          sp.invoice_payload,
+          ctx.from.id,
+          sp.currency,
+          sp.total_amount,
+          sp.telegram_payment_charge_id,
+        );
+        if (result) {
+          await notifyAdmins(
+            `✅ Quote Lock оплачен через Telegram Stars: <code>${esc(result.quote.id)}</code>, ` +
+              `charge <code>${esc(sp.telegram_payment_charge_id)}</code>.`,
+          );
+        }
+      } catch (e) {
+        // Telegram has already charged the user. Keep the event visible to an
+        // owner instead of pretending that the quote was paid.
+        console.error("[quote-lock] successful_payment binding failed:", e);
+        await notifyAdmins(
+          `⚠️ Stars списаны, но Quote Lock не привязан автоматически. ` +
+            `Проверьте quote <code>${esc(sp.invoice_payload.slice(0, 80))}</code>, ` +
+            `charge <code>${esc(sp.telegram_payment_charge_id)}</code>.`,
+        );
+        recordBotError(e);
+      }
+      return;
+    }
     const part = parsePartPayload(sp.invoice_payload);
     if (part) return void (await partPaid(ctx, part));
     const payload = parsePayload(sp.invoice_payload);
@@ -1894,6 +1945,20 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const chargeId = rp.telegram_payment_charge_id;
     if (!dbAvailable()) return;
     try {
+      if (parseQuoteStarsPayload(rp.invoice_payload)) {
+        const result = await applyQuoteStarsRefundNotice(
+          rp.invoice_payload,
+          ctx.from?.id ?? 0,
+          chargeId,
+        );
+        if (result) {
+          await notifyAdmins(
+            `↩︎ Quote Lock refund подтверждён Telegram: <code>${esc(result.quote.id)}</code>, ` +
+              `charge <code>${esc(chargeId)}</code>.`,
+          );
+        }
+        return;
+      }
       const listing = isListingPayload(rp.invoice_payload);
       const changed = listing
         ? await markListingRefunded(chargeId)

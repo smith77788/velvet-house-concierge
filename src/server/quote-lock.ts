@@ -40,6 +40,8 @@ export type QuoteSnapshot = {
   lines: QuoteLine[];
   amountMinor: number;
   currency: string;
+  /** Explicit Telegram Stars amount. Never inferred from AED/USD/etc. */
+  starsAmount: number | null;
   validUntil: string;
 };
 
@@ -54,6 +56,8 @@ export type QuoteLockView = {
   refundReferenceLast4: string | null;
   refundRequestedAt: string | null;
   refundedAt: string | null;
+  starsInvoiceLink: string | null;
+  starsInvoiceExpiresAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -85,7 +89,13 @@ export class QuoteLockError extends Error {
       | "INVALID_STATE"
       | "PAYMENT_REFERENCE_REQUIRED"
       | "PAYMENT_REFERENCE_REUSED"
-      | "REFUND_REFERENCE_REQUIRED",
+      | "REFUND_REFERENCE_REQUIRED"
+      | "STARS_AMOUNT_REQUIRED"
+      | "STARS_PAYMENT_REQUIRED"
+      | "STARS_PAYMENT_MISMATCH"
+      | "STARS_PAYMENT_REUSED"
+      | "STARS_INVOICE_EXPIRED"
+      | "REFUND_UNAVAILABLE",
   ) {
     super(code);
     this.name = "QuoteLockError";
@@ -106,6 +116,12 @@ type QuoteRow = {
   refund_reference_last4: string | null;
   refund_requested_at: Date | string | null;
   refunded_at: Date | string | null;
+  stars_payer_tg_id: number | string | null;
+  stars_invoice_payload: string | null;
+  stars_invoice_link: string | null;
+  stars_invoice_expires_at: Date | string | null;
+  stars_payment_charge_id: string | null;
+  stars_payment_bound_at: Date | string | null;
   created_at: Date | string;
   updated_at: Date | string;
 };
@@ -198,6 +214,7 @@ export function normalizeQuoteSnapshot(
     lines: readonly QuoteLine[];
     amountMinor: number;
     currency: string;
+    starsAmount?: number | null;
     validUntil: string;
   },
   now = Date.now(),
@@ -223,6 +240,12 @@ export function normalizeQuoteSnapshot(
     fail("INVALID_QUOTE");
   if (active.currency && active.currency !== currency) fail("INVALID_QUOTE");
   if (active.paymentReference || active.paymentVerifiedAt) fail("INVALID_STATE");
+  const starsAmount = input.starsAmount ?? null;
+  if (
+    starsAmount !== null &&
+    (!Number.isSafeInteger(starsAmount) || starsAmount < 1 || starsAmount > 100_000)
+  )
+    fail("INVALID_QUOTE");
 
   return {
     requestRoomId: room.id,
@@ -236,6 +259,7 @@ export function normalizeQuoteSnapshot(
     lines,
     amountMinor: input.amountMinor,
     currency,
+    starsAmount,
     validUntil: validUntil.toISOString(),
   };
 }
@@ -268,6 +292,12 @@ export function ensureQuoteLockSchema(): Promise<void> {
         refund_reference_last4 TEXT,
         refund_requested_at TIMESTAMPTZ,
         refunded_at TIMESTAMPTZ,
+        stars_payer_tg_id BIGINT,
+        stars_invoice_payload TEXT,
+        stars_invoice_link TEXT,
+        stars_invoice_expires_at TIMESTAMPTZ,
+        stars_payment_charge_id TEXT,
+        stars_payment_bound_at TIMESTAMPTZ,
         created_by BIGINT NOT NULL,
         updated_by BIGINT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -275,6 +305,12 @@ export function ensureQuoteLockSchema(): Promise<void> {
         UNIQUE (room_id, idempotency_key)
       )
     `;
+    await s`ALTER TABLE quote_locks ADD COLUMN IF NOT EXISTS stars_payer_tg_id BIGINT`;
+    await s`ALTER TABLE quote_locks ADD COLUMN IF NOT EXISTS stars_invoice_payload TEXT`;
+    await s`ALTER TABLE quote_locks ADD COLUMN IF NOT EXISTS stars_invoice_link TEXT`;
+    await s`ALTER TABLE quote_locks ADD COLUMN IF NOT EXISTS stars_invoice_expires_at TIMESTAMPTZ`;
+    await s`ALTER TABLE quote_locks ADD COLUMN IF NOT EXISTS stars_payment_charge_id TEXT`;
+    await s`ALTER TABLE quote_locks ADD COLUMN IF NOT EXISTS stars_payment_bound_at TIMESTAMPTZ`;
     await s`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_quote_locks_payment_reference
       ON quote_locks (payment_reference_hash)
@@ -284,6 +320,11 @@ export function ensureQuoteLockSchema(): Promise<void> {
       CREATE UNIQUE INDEX IF NOT EXISTS idx_quote_locks_refund_reference
       ON quote_locks (refund_reference_hash)
       WHERE refund_reference_hash IS NOT NULL
+    `;
+    await s`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_quote_locks_stars_charge
+      ON quote_locks (stars_payment_charge_id)
+      WHERE stars_payment_charge_id IS NOT NULL
     `;
     await s`CREATE INDEX IF NOT EXISTS idx_quote_locks_room_created ON quote_locks(room_id, created_at DESC)`;
     await s`
@@ -321,6 +362,8 @@ function mapQuote(row: QuoteRow, role: QuoteLockRole): QuoteLockView {
     refundReferenceLast4: role === "manager" ? row.refund_reference_last4 : null,
     refundRequestedAt: role === "manager" ? iso(row.refund_requested_at) : null,
     refundedAt: role === "manager" ? iso(row.refunded_at) : null,
+    starsInvoiceLink: row.stars_invoice_link,
+    starsInvoiceExpiresAt: iso(row.stars_invoice_expires_at),
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
   };
@@ -344,7 +387,9 @@ async function quoteRow(
     SELECT id, room_id, state, version, snapshot, snapshot_hash,
       payment_reference_hash, payment_reference_last4, payment_bound_at,
       refund_reference_hash, refund_reference_last4, refund_requested_at,
-      refunded_at, created_by, updated_by, created_at, updated_at
+      refunded_at, stars_payer_tg_id, stars_invoice_payload, stars_invoice_link,
+      stars_invoice_expires_at, stars_payment_charge_id, stars_payment_bound_at,
+      created_by, updated_by, created_at, updated_at
     FROM quote_locks WHERE id = ${quoteId}::uuid ${lock ? tx`FOR UPDATE` : tx``}
     LIMIT 1`;
   return row ?? null;
@@ -359,7 +404,9 @@ async function latestQuoteRow(
     SELECT id, room_id, state, version, snapshot, snapshot_hash,
       payment_reference_hash, payment_reference_last4, payment_bound_at,
       refund_reference_hash, refund_reference_last4, refund_requested_at,
-      refunded_at, created_by, updated_by, created_at, updated_at
+      refunded_at, stars_payer_tg_id, stars_invoice_payload, stars_invoice_link,
+      stars_invoice_expires_at, stars_payment_charge_id, stars_payment_bound_at,
+      created_by, updated_by, created_at, updated_at
     FROM quote_locks WHERE room_id = ${roomId}::uuid
     ORDER BY created_at DESC LIMIT 1 ${lock ? tx`FOR UPDATE` : tx``}`;
   return row ?? null;
@@ -419,7 +466,13 @@ export async function getQuoteLock(
 export async function createQuoteLock(
   roomId: string,
   managerId: number,
-  input: { lines: readonly QuoteLine[]; amountMinor: number; currency: string; validUntil: string },
+  input: {
+    lines: readonly QuoteLine[];
+    amountMinor: number;
+    currency: string;
+    starsAmount?: number | null;
+    validUntil: string;
+  },
   keyInput: string,
 ): Promise<{ quote: QuoteLockView; replayed: boolean }> {
   await ensureQuoteLockSchema();
@@ -432,7 +485,9 @@ export async function createQuoteLock(
       SELECT id, room_id, state, version, snapshot, snapshot_hash,
         payment_reference_hash, payment_reference_last4, payment_bound_at,
         refund_reference_hash, refund_reference_last4, refund_requested_at,
-        refunded_at, created_by, updated_by, created_at, updated_at
+        refunded_at, stars_payer_tg_id, stars_invoice_payload, stars_invoice_link,
+        stars_invoice_expires_at, stars_payment_charge_id, stars_payment_bound_at,
+        created_by, updated_by, created_at, updated_at
       FROM quote_locks WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key} LIMIT 1`;
     if (existing) {
       if (existing.snapshot_hash !== snapshotHash) fail("IDEMPOTENCY_CONFLICT");
@@ -455,7 +510,9 @@ export async function createQuoteLock(
       RETURNING id, room_id, state, version, snapshot, snapshot_hash,
         payment_reference_hash, payment_reference_last4, payment_bound_at,
         refund_reference_hash, refund_reference_last4, refund_requested_at,
-        refunded_at, created_by, updated_by, created_at, updated_at`;
+        refunded_at, stars_payer_tg_id, stars_invoice_payload, stars_invoice_link,
+        stars_invoice_expires_at, stars_payment_charge_id, stars_payment_bound_at,
+        created_by, updated_by, created_at, updated_at`;
     await tx`
       INSERT INTO quote_lock_events ${tx({
         quote_id: row.id,
@@ -468,6 +525,227 @@ export async function createQuoteLock(
         metadata: JSON.stringify({ snapshotHash, sourceRoomVersion: snapshot.sourceRoomVersion }),
       })}`;
     return { quote: mapQuote(row, "manager"), replayed: false };
+  });
+}
+
+export type QuoteStarsPaymentContext = {
+  quote: QuoteLockView;
+  payerTgId: number;
+  invoicePayload: string | null;
+  invoiceLink: string | null;
+  invoiceExpiresAt: string | null;
+  chargeId: string | null;
+};
+
+/** Internal payment context. Raw charge ids never leave server-side code. */
+export async function getQuoteStarsPaymentContext(
+  quoteId: string,
+  actor: QuoteActor,
+): Promise<QuoteStarsPaymentContext> {
+  await ensureQuoteLockSchema();
+  const row = await quoteRow(sql(), quoteId);
+  if (!row) fail("NOT_FOUND");
+  await roomForActor(row.room_id, actor);
+  const [owner] = await sql()<{ actor_tg_id: number | string }[]>`
+    SELECT actor_tg_id FROM request_rooms WHERE id = ${row.room_id}::uuid LIMIT 1`;
+  if (!owner) fail("NOT_FOUND");
+  return {
+    quote: mapQuote(row, actor.role),
+    payerTgId: Number(owner.actor_tg_id),
+    invoicePayload: row.stars_invoice_payload,
+    invoiceLink: row.stars_invoice_link,
+    invoiceExpiresAt: iso(row.stars_invoice_expires_at),
+    chargeId: row.stars_payment_charge_id,
+  };
+}
+
+export async function saveQuoteStarsInvoice(
+  quoteId: string,
+  managerId: number,
+  input: { payerTgId: number; payload: string; link: string; expiresAt: string },
+  keyInput: string,
+): Promise<{ quote: QuoteLockView; replayed: boolean }> {
+  await ensureQuoteLockSchema();
+  const row = await quoteRow(sql(), quoteId);
+  if (!row) fail("NOT_FOUND");
+  await roomForActor(row.room_id, { id: managerId, role: "manager" });
+  const key = idempotencyKey(keyInput);
+  const expiresAt = new Date(input.expiresAt);
+  if (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now())
+    fail("STARS_INVOICE_EXPIRED");
+  return await sql().begin(async (tx) => {
+    const existingEvent = await eventFor(tx, quoteId, key);
+    const locked = await quoteRow(tx, quoteId, true);
+    if (!locked) fail("NOT_FOUND");
+    const fresh = await expireIfNeeded(tx, locked);
+    const eventFingerprint = fingerprint({
+      payerTgId: input.payerTgId,
+      payload: input.payload,
+      link: input.link,
+      expiresAt: expiresAt.toISOString(),
+    });
+    if (existingEvent) {
+      if (existingEvent.fingerprint !== eventFingerprint) fail("IDEMPOTENCY_CONFLICT");
+      return { quote: mapQuote(fresh, "manager"), replayed: true };
+    }
+    if (fresh.state === "expired") fail("QUOTE_EXPIRED");
+    if (fresh.state !== "locked" && fresh.state !== "payment_pending") fail("INVALID_STATE");
+    if (fresh.snapshot.starsAmount === null || fresh.snapshot.starsAmount === undefined)
+      fail("STARS_AMOUNT_REQUIRED");
+    await tx`
+      UPDATE quote_locks SET stars_payer_tg_id = ${input.payerTgId},
+        stars_invoice_payload = ${input.payload}, stars_invoice_link = ${input.link},
+        stars_invoice_expires_at = ${expiresAt.toISOString()}, updated_by = ${managerId}, updated_at = now()
+      WHERE id = ${quoteId}::uuid`;
+    await tx`
+      INSERT INTO quote_lock_events ${tx({
+        quote_id: quoteId,
+        idempotency_key: key,
+        fingerprint: eventFingerprint,
+        from_state: fresh.state,
+        to_state: fresh.state,
+        actor_tg_id: managerId,
+        event: "stars_invoice_created",
+        metadata: JSON.stringify({
+          payerTgId: input.payerTgId,
+          expiresAt: expiresAt.toISOString(),
+        }),
+      })}`;
+    const updated = await quoteRow(tx, quoteId, true);
+    if (!updated) fail("NOT_FOUND");
+    return { quote: mapQuote(updated, "manager"), replayed: false };
+  });
+}
+
+export async function bindQuoteStarsPayment(
+  quoteId: string,
+  payerTgId: number,
+  input: { currency: string; totalAmount: number; chargeId: string },
+  keyInput: string,
+): Promise<{ quote: QuoteLockView; replayed: boolean }> {
+  await ensureQuoteLockSchema();
+  const row = await quoteRow(sql(), quoteId);
+  if (!row) fail("NOT_FOUND");
+  await roomForActor(row.room_id, { id: payerTgId, role: "client" });
+  const key = idempotencyKey(keyInput);
+  const chargeId = input.chargeId.trim();
+  if (!chargeId) fail("STARS_PAYMENT_REQUIRED");
+  const referenceHash = quoteReferenceHash(chargeId);
+  const payloadFingerprint = fingerprint({
+    payerTgId,
+    currency: input.currency,
+    totalAmount: input.totalAmount,
+    referenceHash,
+  });
+  return await sql().begin(async (tx) => {
+    const existingEvent = await eventFor(tx, quoteId, key);
+    const locked = await quoteRow(tx, quoteId, true);
+    if (!locked) fail("NOT_FOUND");
+    const fresh = await expireIfNeeded(tx, locked);
+    if (existingEvent) {
+      if (existingEvent.fingerprint !== payloadFingerprint) fail("IDEMPOTENCY_CONFLICT");
+      return { quote: mapQuote(fresh, "client"), replayed: true };
+    }
+    if (fresh.stars_payment_charge_id === chargeId && fresh.state === "paid")
+      return { quote: mapQuote(fresh, "client"), replayed: true };
+    if (fresh.stars_payment_charge_id || fresh.payment_reference_hash === referenceHash)
+      fail("STARS_PAYMENT_REUSED");
+    if (fresh.state === "expired") fail("QUOTE_EXPIRED");
+    if (fresh.state !== "locked" && fresh.state !== "payment_pending") fail("INVALID_STATE");
+    if (
+      input.currency !== "XTR" ||
+      fresh.snapshot.starsAmount === null ||
+      fresh.snapshot.starsAmount === undefined ||
+      input.totalAmount !== fresh.snapshot.starsAmount
+    )
+      fail("STARS_PAYMENT_MISMATCH");
+    if (fresh.stars_payer_tg_id !== null && Number(fresh.stars_payer_tg_id) !== payerTgId)
+      fail("STARS_PAYMENT_MISMATCH");
+    await tx`
+      UPDATE quote_locks SET state = 'paid', version = version + 1, updated_by = ${payerTgId},
+        payment_reference_hash = ${referenceHash}, payment_reference_last4 = ${referenceLast4(chargeId)},
+        payment_bound_at = now(), stars_payer_tg_id = ${payerTgId},
+        stars_payment_charge_id = ${chargeId}, stars_payment_bound_at = now(), updated_at = now()
+      WHERE id = ${quoteId}::uuid AND version = ${fresh.version}`;
+    await tx`
+      INSERT INTO quote_lock_events ${tx({
+        quote_id: quoteId,
+        idempotency_key: key,
+        fingerprint: payloadFingerprint,
+        from_state: fresh.state,
+        to_state: "paid",
+        actor_tg_id: payerTgId,
+        event: "stars_payment_bound",
+        metadata: JSON.stringify({ totalAmount: input.totalAmount, currency: input.currency }),
+      })}`;
+    const updated = await quoteRow(tx, quoteId, true);
+    if (!updated) fail("NOT_FOUND");
+    return { quote: mapQuote(updated, "client"), replayed: false };
+  });
+}
+
+export async function markQuoteStarsRefunded(
+  quoteId: string,
+  actorId: number,
+  chargeId: string,
+  keyInput: string,
+): Promise<{ quote: QuoteLockView; replayed: boolean }> {
+  await ensureQuoteLockSchema();
+  const row = await quoteRow(sql(), quoteId);
+  if (!row) fail("NOT_FOUND");
+  const key = idempotencyKey(keyInput);
+  const normalizedCharge = chargeId.trim();
+  if (!normalizedCharge) fail("REFUND_UNAVAILABLE");
+  const payloadFingerprint = fingerprint({ chargeId: normalizedCharge });
+  return await sql().begin(async (tx) => {
+    const existingEvent = await eventFor(tx, quoteId, key);
+    const locked = await quoteRow(tx, quoteId, true);
+    if (!locked) fail("NOT_FOUND");
+    if (existingEvent) {
+      if (existingEvent.fingerprint !== payloadFingerprint) fail("IDEMPOTENCY_CONFLICT");
+      return { quote: mapQuote(locked, "manager"), replayed: true };
+    }
+    if (locked.stars_payment_charge_id !== normalizedCharge) fail("REFUND_UNAVAILABLE");
+    if (locked.state === "refunded") return { quote: mapQuote(locked, "manager"), replayed: true };
+    if (locked.state !== "paid" && locked.state !== "refund_pending") fail("INVALID_STATE");
+    if (locked.state === "paid") {
+      await tx`
+        UPDATE quote_locks SET state = 'refund_pending', version = version + 1,
+          refund_requested_at = COALESCE(refund_requested_at, now()), updated_by = ${actorId}, updated_at = now()
+        WHERE id = ${quoteId}::uuid AND version = ${locked.version}`;
+      await tx`
+        INSERT INTO quote_lock_events ${tx({
+          quote_id: quoteId,
+          idempotency_key: `refund-request:${key}`,
+          fingerprint: fingerprint({ chargeId: normalizedCharge, phase: "requested" }),
+          from_state: "paid",
+          to_state: "refund_pending",
+          actor_tg_id: actorId,
+          event: "stars_refund_requested",
+          metadata: JSON.stringify({ source: "telegram_refunded_payment" }),
+        })}`;
+    }
+    const current = (await quoteRow(tx, quoteId, true)) ?? fail("NOT_FOUND");
+    await tx`
+      UPDATE quote_locks SET state = 'refunded', version = version + 1,
+        refund_reference_hash = ${quoteReferenceHash(normalizedCharge, "REFUND_REFERENCE_REQUIRED")},
+        refund_reference_last4 = ${referenceLast4(normalizedCharge)}, refunded_at = now(),
+        updated_by = ${actorId}, updated_at = now()
+      WHERE id = ${quoteId}::uuid AND version = ${current.version}`;
+    await tx`
+      INSERT INTO quote_lock_events ${tx({
+        quote_id: quoteId,
+        idempotency_key: key,
+        fingerprint: payloadFingerprint,
+        from_state: "refund_pending",
+        to_state: "refunded",
+        actor_tg_id: actorId,
+        event: "stars_refund_completed",
+        metadata: JSON.stringify({ source: "telegram_stars" }),
+      })}`;
+    const updated = await quoteRow(tx, quoteId, true);
+    if (!updated) fail("NOT_FOUND");
+    return { quote: mapQuote(updated, "manager"), replayed: false };
   });
 }
 
@@ -537,10 +815,12 @@ export async function requestQuotePayment(
   quoteId: string,
   clientId: number,
   key: string,
+  expectedRoomId?: string,
 ): Promise<{ quote: QuoteLockView; replayed: boolean }> {
   await ensureQuoteLockSchema();
   const row = await quoteRow(sql(), quoteId);
   if (!row) fail("NOT_FOUND");
+  if (expectedRoomId && row.room_id !== expectedRoomId) fail("NOT_FOUND");
   return transitionQuote(
     quoteId,
     { id: clientId, role: "client" },
@@ -548,102 +828,4 @@ export async function requestQuotePayment(
     key,
     "payment_requested",
   );
-}
-
-export async function recordQuotePayment(
-  quoteId: string,
-  managerId: number,
-  paymentReference: string,
-  keyInput: string,
-): Promise<{ quote: QuoteLockView; replayed: boolean }> {
-  await ensureQuoteLockSchema();
-  const row = await quoteRow(sql(), quoteId);
-  if (!row) fail("NOT_FOUND");
-  await roomForActor(row.room_id, { id: managerId, role: "manager" });
-  const key = idempotencyKey(keyInput);
-  const referenceHash = quoteReferenceHash(paymentReference);
-  return await sql().begin(async (tx) => {
-    const existingEvent = await eventFor(tx, quoteId, key);
-    const locked = await quoteRow(tx, quoteId, true);
-    if (!locked) fail("NOT_FOUND");
-    const fresh = await expireIfNeeded(tx, locked);
-    if (existingEvent) {
-      if (existingEvent.fingerprint !== fingerprint({ referenceHash }))
-        fail("IDEMPOTENCY_CONFLICT");
-      return { quote: mapQuote(fresh, "manager"), replayed: true };
-    }
-    if (fresh.state === "expired") fail("QUOTE_EXPIRED");
-    if (fresh.state !== "locked" && fresh.state !== "payment_pending") fail("INVALID_STATE");
-    const [used] = await tx<{ id: string }[]>`
-      SELECT id FROM quote_locks WHERE payment_reference_hash = ${referenceHash} AND id <> ${quoteId}::uuid LIMIT 1`;
-    if (used) fail("PAYMENT_REFERENCE_REUSED");
-    const payloadFingerprint = fingerprint({ referenceHash });
-    await tx`
-      UPDATE quote_locks SET state = 'paid', version = version + 1, updated_by = ${managerId},
-        payment_reference_hash = ${referenceHash}, payment_reference_last4 = ${referenceLast4(paymentReference)},
-        payment_bound_at = now(), updated_at = now()
-      WHERE id = ${quoteId}::uuid AND version = ${fresh.version}`;
-    await tx`
-      INSERT INTO quote_lock_events ${tx({
-        quote_id: quoteId,
-        idempotency_key: key,
-        fingerprint: payloadFingerprint,
-        from_state: fresh.state,
-        to_state: "paid",
-        actor_tg_id: managerId,
-        event: "payment_bound",
-        metadata: JSON.stringify({ referenceLast4: referenceLast4(paymentReference) }),
-      })}`;
-    const updated = await quoteRow(tx, quoteId, true);
-    if (!updated) fail("NOT_FOUND");
-    return { quote: mapQuote(updated, "manager"), replayed: false };
-  });
-}
-
-export async function completeQuoteRefund(
-  quoteId: string,
-  managerId: number,
-  refundReference: string,
-  keyInput: string,
-): Promise<{ quote: QuoteLockView; replayed: boolean }> {
-  await ensureQuoteLockSchema();
-  const row = await quoteRow(sql(), quoteId);
-  if (!row) fail("NOT_FOUND");
-  await roomForActor(row.room_id, { id: managerId, role: "manager" });
-  const key = idempotencyKey(keyInput);
-  const referenceHash = quoteReferenceHash(refundReference, "REFUND_REFERENCE_REQUIRED");
-  return await sql().begin(async (tx) => {
-    const existingEvent = await eventFor(tx, quoteId, key);
-    const locked = await quoteRow(tx, quoteId, true);
-    if (!locked) fail("NOT_FOUND");
-    if (existingEvent) {
-      if (existingEvent.fingerprint !== fingerprint({ referenceHash }))
-        fail("IDEMPOTENCY_CONFLICT");
-      return { quote: mapQuote(locked, "manager"), replayed: true };
-    }
-    if (locked.state !== "refund_pending") fail("INVALID_STATE");
-    const [used] = await tx<{ id: string }[]>`
-      SELECT id FROM quote_locks WHERE refund_reference_hash = ${referenceHash} AND id <> ${quoteId}::uuid LIMIT 1`;
-    if (used) fail("PAYMENT_REFERENCE_REUSED");
-    const payloadFingerprint = fingerprint({ referenceHash });
-    await tx`
-      UPDATE quote_locks SET state = 'refunded', version = version + 1, updated_by = ${managerId},
-        refund_reference_hash = ${referenceHash}, refund_reference_last4 = ${referenceLast4(refundReference)},
-        refunded_at = now(), updated_at = now()
-      WHERE id = ${quoteId}::uuid AND version = ${locked.version}`;
-    await tx`
-      INSERT INTO quote_lock_events ${tx({
-        quote_id: quoteId,
-        idempotency_key: key,
-        fingerprint: payloadFingerprint,
-        from_state: "refund_pending",
-        to_state: "refunded",
-        actor_tg_id: managerId,
-        event: "refund_completed",
-        metadata: JSON.stringify({ referenceLast4: referenceLast4(refundReference) }),
-      })}`;
-    const updated = await quoteRow(tx, quoteId, true);
-    if (!updated) fail("NOT_FOUND");
-    return { quote: mapQuote(updated, "manager"), replayed: false };
-  });
 }

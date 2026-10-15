@@ -2,16 +2,18 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { hasPerm, isAdminUser, resolveUser } from "@/server/telegram-auth";
 import {
-  completeQuoteRefund,
   createQuoteLock,
   getQuoteLock,
   QuoteLockError,
-  recordQuotePayment,
   requestQuotePayment,
-  startQuoteRefund,
   type QuoteLine,
   type QuoteLockView,
 } from "@/server/quote-lock";
+import {
+  createQuoteStarsInvoice,
+  QuoteStarsProviderError,
+  refundQuoteStarsPayment,
+} from "@/server/quote-lock-stars";
 
 const initData = z.string().max(16_384).default("");
 const roomId = z.string().uuid();
@@ -43,7 +45,14 @@ export type QuoteLockResult =
         | "invalid_state"
         | "payment_reference_required"
         | "payment_reference_reused"
-        | "refund_reference_required";
+        | "refund_reference_required"
+        | "stars_amount_required"
+        | "stars_payment_required"
+        | "stars_payment_mismatch"
+        | "stars_payment_reused"
+        | "stars_invoice_expired"
+        | "refund_unavailable"
+        | "provider_unavailable";
     };
 
 function viewer(init: string): { id: number; role: "client" | "manager" } | null {
@@ -55,7 +64,10 @@ function viewer(init: string): { id: number; role: "client" | "manager" } | null
   };
 }
 
-function reason(error: unknown): Extract<QuoteLockResult, { ok: false }>["reason"] {
+function reason(
+  error: unknown,
+  role?: "client" | "manager",
+): Extract<QuoteLockResult, { ok: false }>["reason"] {
   if (!(error instanceof QuoteLockError)) return "unavailable";
   const map: Record<QuoteLockError["code"], Extract<QuoteLockResult, { ok: false }>["reason"]> = {
     DATABASE_UNAVAILABLE: "unavailable",
@@ -71,8 +83,16 @@ function reason(error: unknown): Extract<QuoteLockResult, { ok: false }>["reason
     PAYMENT_REFERENCE_REQUIRED: "payment_reference_required",
     PAYMENT_REFERENCE_REUSED: "payment_reference_reused",
     REFUND_REFERENCE_REQUIRED: "refund_reference_required",
+    STARS_AMOUNT_REQUIRED: "stars_amount_required",
+    STARS_PAYMENT_REQUIRED: "stars_payment_required",
+    STARS_PAYMENT_MISMATCH: "stars_payment_mismatch",
+    STARS_PAYMENT_REUSED: "stars_payment_reused",
+    STARS_INVOICE_EXPIRED: "stars_invoice_expired",
+    REFUND_UNAVAILABLE: "refund_unavailable",
   };
-  return map[error.code];
+  const mapped = map[error.code] ?? "unavailable";
+  // A client must not be able to use quote UUIDs as an existence oracle.
+  return role === "client" && mapped === "forbidden" ? "not_found" : mapped;
 }
 
 const quoteInput = z.object({
@@ -81,6 +101,7 @@ const quoteInput = z.object({
   lines: z.array(line).min(1).max(8),
   amountMinor: z.number().int().positive().safe(),
   currency: z.string().trim().length(3),
+  starsAmount: z.number().int().positive().max(100_000).nullable().optional(),
   validUntil: z.string().datetime(),
 });
 
@@ -96,7 +117,7 @@ export const quoteLockGet = createServerFn({ method: "POST" })
         viewer: actor.role,
       };
     } catch (error) {
-      return { ok: false, reason: reason(error) };
+      return { ok: false, reason: reason(error, actor.role) };
     }
   });
 
@@ -114,13 +135,14 @@ export const quoteLockCreate = createServerFn({ method: "POST" })
           lines: data.lines as QuoteLine[],
           amountMinor: data.amountMinor,
           currency: data.currency,
+          starsAmount: data.starsAmount,
           validUntil: data.validUntil,
         },
         data.idempotencyKey,
       );
       return { ok: true, quote: result.quote, viewer: "manager", replayed: result.replayed };
     } catch (error) {
-      return { ok: false, reason: reason(error) };
+      return { ok: false, reason: reason(error, actor.role) };
     }
   });
 
@@ -131,44 +153,21 @@ export const quoteLockRequestPayment = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<QuoteLockResult> => {
     const actor = viewer(data.initData);
     if (!actor) return { ok: false, reason: "unauthorized" };
+    if (actor.role !== "client") return { ok: false, reason: "forbidden" };
     try {
-      const result = await requestQuotePayment(data.quoteId, actor.id, data.idempotencyKey);
-      return { ok: true, quote: result.quote, viewer: actor.role, replayed: result.replayed };
-    } catch (error) {
-      return { ok: false, reason: reason(error) };
-    }
-  });
-
-export const quoteLockRecordPayment = createServerFn({ method: "POST" })
-  .validator((value: unknown) =>
-    z
-      .object({
-        initData,
-        quoteId,
-        requestId: roomId,
-        idempotencyKey: idem,
-        paymentReference: z.string().trim().min(1).max(160),
-      })
-      .parse(value),
-  )
-  .handler(async ({ data }): Promise<QuoteLockResult> => {
-    const actor = viewer(data.initData);
-    if (!actor) return { ok: false, reason: "unauthorized" };
-    if (actor.role !== "manager") return { ok: false, reason: "forbidden" };
-    try {
-      const result = await recordQuotePayment(
+      const result = await requestQuotePayment(
         data.quoteId,
         actor.id,
-        data.paymentReference,
         data.idempotencyKey,
+        data.requestId,
       );
-      return { ok: true, quote: result.quote, viewer: "manager", replayed: result.replayed };
+      return { ok: true, quote: result.quote, viewer: actor.role, replayed: result.replayed };
     } catch (error) {
-      return { ok: false, reason: reason(error) };
+      return { ok: false, reason: reason(error, actor.role) };
     }
   });
 
-export const quoteLockStartRefund = createServerFn({ method: "POST" })
+export const quoteLockCreateInvoice = createServerFn({ method: "POST" })
   .validator((value: unknown) =>
     z.object({ initData, quoteId, requestId: roomId, idempotencyKey: idem }).parse(value),
   )
@@ -176,42 +175,30 @@ export const quoteLockStartRefund = createServerFn({ method: "POST" })
     const actor = viewer(data.initData);
     if (!actor) return { ok: false, reason: "unauthorized" };
     if (actor.role !== "manager") return { ok: false, reason: "forbidden" };
-    // Refund initiation is intentionally kept separate from the external
-    // provider call. The provider's reference is required before the durable
-    // state can become refunded.
     try {
-      const result = await startQuoteRefund(data.quoteId, actor.id, data.idempotencyKey);
+      const result = await createQuoteStarsInvoice(data.quoteId, actor.id, data.idempotencyKey);
       return { ok: true, quote: result.quote, viewer: "manager", replayed: result.replayed };
     } catch (error) {
+      if (error instanceof QuoteStarsProviderError)
+        return { ok: false, reason: "provider_unavailable" };
       return { ok: false, reason: reason(error) };
     }
   });
 
-export const quoteLockCompleteRefund = createServerFn({ method: "POST" })
+export const quoteLockRefund = createServerFn({ method: "POST" })
   .validator((value: unknown) =>
-    z
-      .object({
-        initData,
-        quoteId,
-        requestId: roomId,
-        idempotencyKey: idem,
-        refundReference: z.string().trim().min(1).max(160),
-      })
-      .parse(value),
+    z.object({ initData, quoteId, requestId: roomId, idempotencyKey: idem }).parse(value),
   )
   .handler(async ({ data }): Promise<QuoteLockResult> => {
     const actor = viewer(data.initData);
     if (!actor) return { ok: false, reason: "unauthorized" };
     if (actor.role !== "manager") return { ok: false, reason: "forbidden" };
     try {
-      const result = await completeQuoteRefund(
-        data.quoteId,
-        actor.id,
-        data.refundReference,
-        data.idempotencyKey,
-      );
+      const result = await refundQuoteStarsPayment(data.quoteId, actor.id, data.idempotencyKey);
       return { ok: true, quote: result.quote, viewer: "manager", replayed: result.replayed };
     } catch (error) {
+      if (error instanceof QuoteStarsProviderError)
+        return { ok: false, reason: "provider_unavailable" };
       return { ok: false, reason: reason(error) };
     }
   });

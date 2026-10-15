@@ -84,6 +84,7 @@ describe.skipIf(!BASE)("Quote Lock database workflow", () => {
         lines: [{ label: "Concierge request", amountMinor: 1200 }],
         amountMinor: 1200,
         currency: "AED",
+        starsAmount: 150,
         validUntil: expiry,
       },
       "db-quote-create-1",
@@ -98,6 +99,7 @@ describe.skipIf(!BASE)("Quote Lock database workflow", () => {
         lines: [{ label: "Concierge request", amountMinor: 1200 }],
         amountMinor: 1200,
         currency: "AED",
+        starsAmount: 150,
         validUntil: expiry,
       },
       "db-quote-create-1",
@@ -105,19 +107,34 @@ describe.skipIf(!BASE)("Quote Lock database workflow", () => {
     expect(replay.replayed).toBe(true);
     expect(replay.quote.id).toBe(quoteId);
 
+    await expect(
+      quote.requestQuotePayment(
+        quoteId,
+        42,
+        "db-quote-pay-wrong-room",
+        "00000000-0000-4000-8000-000000000099",
+      ),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
     expect((await quote.requestQuotePayment(quoteId, 42, "db-quote-pay-1")).quote.state).toBe(
       "payment_pending",
     );
-    const paid = await quote.recordQuotePayment(quoteId, 9001, "provider-42", "db-quote-paid-1");
+    const paid = await quote.bindQuoteStarsPayment(
+      quoteId,
+      42,
+      { currency: "XTR", totalAmount: 150, chargeId: "telegram-charge-42" },
+      "db-quote-paid-1",
+    );
     expect(paid.quote.state).toBe("paid");
-    expect(paid.quote.paymentReferenceLast4).toBe("der-42");
+    const managerPaid = await quote.getQuoteLock(roomId, { id: 9001, role: "manager" });
+    expect(managerPaid?.paymentReferenceLast4).toBe("e-42");
     expect((await quote.startQuoteRefund(quoteId, 9001, "db-quote-refund-1")).quote.state).toBe(
       "refund_pending",
     );
-    const refunded = await quote.completeQuoteRefund(
+    const refunded = await quote.markQuoteStarsRefunded(
       quoteId,
       9001,
-      "refund-42",
+      "telegram-charge-42",
       "db-quote-refund-done-1",
     );
     expect(refunded.quote.state).toBe("refunded");
@@ -135,12 +152,18 @@ describe.skipIf(!BASE)("Quote Lock database workflow", () => {
         lines: [{ label: "Second quote", amountMinor: 1200 }],
         amountMinor: 1200,
         currency: "AED",
+        starsAmount: 150,
         validUntil: expiry,
       },
       "db-quote-create-2",
     );
     await expect(
-      quote.recordQuotePayment(created.quote.id, 9001, "provider-42", "db-quote-paid-2"),
-    ).rejects.toMatchObject({ code: "PAYMENT_REFERENCE_REUSED" });
+      quote.bindQuoteStarsPayment(
+        created.quote.id,
+        42,
+        { currency: "XTR", totalAmount: 150, chargeId: "telegram-charge-42" },
+        "db-quote-paid-2",
+      ),
+    ).rejects.toMatchObject({ code: "STARS_PAYMENT_REUSED" });
   });
 });
