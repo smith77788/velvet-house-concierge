@@ -582,8 +582,8 @@ function InsightsView({ i }: { i: Insights }) {
     { label: "Смотрели анкеты", value: i.funnel.visitors },
     { label: "Оставили заявку", value: i.funnel.leads },
     { label: "Менеджер ответил", value: i.funnel.answered },
-    { label: "Заявка выполнена", value: i.funnel.done },
-    { label: "Оплатили закрытый каталог", value: i.funnel.paid },
+    { label: "Получили quote", value: i.funnel.quotes },
+    { label: "Подтвердили оплату заявки", value: i.funnel.requestPayments },
   ];
   const max = Math.max(1, ...steps.map((s) => s.value));
   const tr = i.trust;
@@ -613,7 +613,8 @@ function InsightsView({ i }: { i: Insights }) {
           ))}
         </ol>
         <p className="mt-3 text-[11px] text-ivory/60">
-          Оплаты считаются отдельно от заявок: закрытый каталог покупают и без заявки.
+          Шаги quote и оплаты берутся из durable Request Room событий. Если старые заявки пришли до
+          его включения, они остаются в заявках, но не выдаются за quote.
         </p>
       </Section>
 
@@ -621,7 +622,7 @@ function InsightsView({ i }: { i: Insights }) {
         <Tile label="Гостей с заявками" value={nf.format(i.guests.withRequests)} />
         <Tile
           label="Вернулись снова"
-          value={`${nf.format(i.guests.returning)} · ${pct(i.guests.returning, i.guests.withRequests)}`}
+          value={`${nf.format(i.retention.returning)} · ${pct(i.retention.returning, i.retention.withRequests)}`}
           accent={i.guests.returning > 0}
         />
         <Tile
@@ -629,10 +630,38 @@ function InsightsView({ i }: { i: Insights }) {
           value={`${nf.format(i.payments.stars)}${i.payments.starsSum ? ` · ${nf.format(i.payments.starsSum)} ⭐` : ""}`}
         />
         <Tile
-          label="Криптой онлайн / переводом"
+          label="Криптой / переводом"
           value={`${nf.format(i.payments.crypto)} / ${nf.format(i.payments.manual)}`}
         />
+        <Tile
+          label="Возвраты каталога"
+          value={`${nf.format(i.payments.refunds)}${i.payments.refundedStars ? ` · ${nf.format(i.payments.refundedStars)} ⭐` : ""}`}
+          accent={i.payments.refunds > 0}
+        />
       </div>
+
+      <Section title="Операционная скорость и удержание">
+        <dl className="grid grid-cols-2 gap-y-2 text-[12.5px]">
+          <dt className="text-ivory/60">Медиана первого ответа</dt>
+          <dd className="text-end tabular-nums text-ivory">
+            {minutesLabel(i.latency.medianMinutes)}
+          </dd>
+          <dt className="text-ivory/60">P90 первого ответа</dt>
+          <dd className="text-end tabular-nums text-ivory">{minutesLabel(i.latency.p90Minutes)}</dd>
+          <dt className="text-ivory/60">Ответили в течение часа</dt>
+          <dd className="text-end tabular-nums text-ivory">
+            {pct(i.latency.within1h, i.latency.sample)}
+          </dd>
+          <dt className="text-ivory/60">Повторный гость с заявкой</dt>
+          <dd className="text-end tabular-nums text-ivory">
+            {pct(i.retention.returning, i.retention.withRequests)}
+          </dd>
+        </dl>
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Ответ считается по первой смене статуса. Telegram ID и тексты переписок в метрики не
+          попадают.
+        </p>
+      </Section>
 
       <Section title="Скорость ответа по менеджерам">
         {i.managers.length === 0 ? (
@@ -757,7 +786,8 @@ function ProfileList({
           <li key={r.profileId} className="flex items-baseline justify-between gap-3">
             <span className="truncate text-ivory">{r.name}</span>
             <span className={`shrink-0 tabular-nums ${tone}`}>
-              {r.leads} из {r.views} · {pct(r.leads, r.views)}
+              {r.leads} заяв. · {r.answered} отв. · {r.quotes} quote · {r.payments} опл.
+              <span className="ms-1 text-ivory/60">({pct(r.leads, r.views)})</span>
             </span>
           </li>
         ))}
