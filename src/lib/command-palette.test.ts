@@ -8,6 +8,13 @@ describe("command palette", () => {
     expect(items[0]).toMatchObject({ kind: "page", to: PALETTE_PAGES[0].to, label: "Каталог" });
   });
 
+  it("puts recently opened profiles first for an empty query", () => {
+    const [, second] = PLACEHOLDER_PROFILES;
+    const items = paletteResults("", PLACEHOLDER_PROFILES, "en", 8, [second.id, "gone"]);
+    expect(items[0]).toMatchObject({ kind: "profile", id: second.id });
+    expect(items[1].kind).toBe("page");
+  });
+
   it("finds cities in any language and pages by keyword", () => {
     expect(paletteResults("Dubai", [], "ru")[0]).toMatchObject({
       kind: "city",

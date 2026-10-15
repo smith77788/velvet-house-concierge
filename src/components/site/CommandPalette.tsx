@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
+import { useRecent } from "@/lib/recent";
 import { PALETTE_OPEN_EVENT, paletteResults, type PaletteItem } from "@/lib/command-palette";
 
 const TXT: Record<string, { placeholder: string; empty: string; label: string; hint: string }> = {
@@ -70,7 +71,11 @@ function Palette({ onClose }: { onClose: () => void }) {
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
-  const results = useMemo(() => paletteResults(query, profiles, locale), [query, profiles, locale]);
+  const recent = useRecent();
+  const results = useMemo(
+    () => paletteResults(query, profiles, locale, 8, recent),
+    [query, profiles, locale, recent],
+  );
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;

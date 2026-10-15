@@ -82,6 +82,7 @@ export function paletteResults(
   profiles: ProfileRow[],
   locale: string,
   limit = 8,
+  recentIds: readonly string[] = [],
 ): PaletteItem[] {
   const sub = SUB[locale] ?? SUB.en;
   const q = normalizeSearch(query);
@@ -97,17 +98,26 @@ export function paletteResults(
     sub: sub.page,
     to: p.to,
   }));
-  if (!q) return pages.slice(0, limit);
+  const toItem = (p: ProfileRow): PaletteItem => ({
+    kind: "profile",
+    key: `profile:${p.id}`,
+    label: `${p.name}, ${p.age}`,
+    sub: `${sub.profile} · ${cityName(p.citySlug, locale)}`,
+    id: p.id,
+  });
+  if (!q) {
+    // Empty query: the profiles opened last, then the main pages.
+    const recent = recentIds
+      .map((id) => profiles.find((p) => p.id === id && p.status !== "draft"))
+      .filter((p): p is ProfileRow => !!p)
+      .slice(0, 3)
+      .map(toItem);
+    return [...recent, ...pages].slice(0, limit);
+  }
 
   const people: PaletteItem[] = profiles
     .filter((p) => p.status !== "draft" && matchesSearch(p, query))
-    .map((p) => ({
-      kind: "profile",
-      key: `profile:${p.id}`,
-      label: `${p.name}, ${p.age}`,
-      sub: `${sub.profile} · ${cityName(p.citySlug, locale)}`,
-      id: p.id,
-    }));
+    .map(toItem);
   const cities: PaletteItem[] = CITIES.filter((c) => has(c.ru, c.en, c.ar, c.slug)).map((c) => ({
     kind: "city",
     key: `city:${c.slug}`,
