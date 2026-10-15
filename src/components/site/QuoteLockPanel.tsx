@@ -387,7 +387,7 @@ export function QuoteLockPanel({
           {quote.state === "payment_pending" && invoiceAvailable && (
             <a
               className="btn-primary mt-5"
-              href={quote.starsInvoiceLink}
+              href={quote.starsInvoiceLink ?? undefined}
               target="_blank"
               rel="noreferrer"
             >
