@@ -3590,3 +3590,62 @@ textarea.inq-input {
   color: var(--brand-2);
   stroke-width: 1.5;
 }
+
+/* Home: entry to "Match in 30 seconds". */
+.app-match-strip {
+  margin-top: 0.875rem;
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--gold-line);
+  border-radius: 1rem;
+  background: linear-gradient(120deg, rgb(196 165 107 / 0.1), rgb(255 255 255 / 0.02));
+  color: var(--ink);
+  box-shadow: var(--edge-light);
+  transition:
+    border-color 0.25s var(--ease-editorial),
+    transform 0.25s var(--ease-editorial);
+}
+.app-match-strip:active {
+  transform: scale(0.985);
+}
+.app-match-icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: 0 0 2.25rem;
+  border-radius: 999px;
+  background: rgb(196 165 107 / 0.14);
+  color: var(--brand-2);
+}
+.app-match-icon svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  stroke-width: 1.5;
+}
+.app-match-copy {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1;
+}
+.app-match-copy strong {
+  font: 400 1.05rem/1.2 var(--font-serif);
+}
+.app-match-copy small {
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+}
+.app-match-strip > svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  color: var(--ink-muted);
+  flex: 0 0 auto;
+}
+@media (min-width: 1024px) {
+  .app-home-page > .app-match-strip {
+    grid-column: 1 / -1;
+  }
+}
