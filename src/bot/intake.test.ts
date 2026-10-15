@@ -119,6 +119,18 @@ describe("profile intake", () => {
     expect(preview.text).toContain("рост 220");
   });
 
+  test("normalized Arabic intake reaches a ready review state", async () => {
+    await msg({
+      forward_origin: origin(40),
+      text: "الاسم: Alina\nالعمر: ٢٤ سنة\nالمدينة: دبي\nاللغات: English، العربية",
+    });
+    const preview = lastCall("sendMessage").payload;
+    expect(preview.text).toContain("<b>Alina</b>, 24 · Дубай");
+    expect(preview.text).toContain("Распознано:");
+    expect(preview.text).not.toContain("Не хватает:");
+    expect(preview.text).not.toContain("⛔ Исправьте:");
+  });
+
   test("stale draft buttons answer politely", async () => {
     await press("pf:deadbeef:pub");
     expect(lastCall("answerCallbackQuery").payload.text).toContain("устарел");
