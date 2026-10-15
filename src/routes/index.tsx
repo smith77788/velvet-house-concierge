@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useCatalog } from "@/lib/useCatalog";
+import { DraftResume } from "@/components/site/DraftResume";
 import { filterProfiles, type ProfileRow } from "@/lib/profiles";
 import { CITIES, cityName, countryName } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
@@ -209,6 +210,7 @@ function HomePage() {
 
   return (
     <div className="app-page app-home-page">
+      <DraftResume profiles={profiles} />
       <section className="app-welcome-row">
         <div>
           <span className="app-eyebrow">{t("home.eyebrow")}</span>

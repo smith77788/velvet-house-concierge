@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { draftHasContent, notesWithBudget, parseDraft, DRAFT_TTL_MS } from "./inquiry-draft";
+import {
+  draftHasContent,
+  notesWithBudget,
+  parseDraft,
+  pickLatestDraft,
+  DRAFT_TTL_MS,
+} from "./inquiry-draft";
 
 describe("inquiry draft", () => {
   const now = 1_800_000_000_000;
@@ -27,5 +33,29 @@ describe("inquiry draft", () => {
     expect(notesWithBudget("ужин", "до 50 000 ₽")).toBe("Бюджет: до 50 000 ₽\nужин");
     expect(notesWithBudget("", "500$", "en")).toBe("Budget: 500$");
     expect(notesWithBudget(" x ", "")).toBe("x");
+  });
+});
+
+describe("latest unsent draft", () => {
+  const now = 1_800_000_000_000;
+  const raw = (at: number, notes = "ужин") => JSON.stringify({ notes, at });
+
+  it("picks the newest fresh draft and maps the general form to no profile", () => {
+    const latest = pickLatestDraft(
+      [
+        ["vh_draft:p1", raw(now - 5000)],
+        ["vh_draft:general", raw(now - 1000, "театр")],
+        ["vh_draft:p2", raw(now - DRAFT_TTL_MS - 1)],
+        ["vh_other", raw(now)],
+      ],
+      now,
+    );
+    expect(latest).toMatchObject({ profileId: null, at: now - 1000 });
+    expect(latest?.draft.notes).toBe("театр");
+  });
+
+  it("returns null when nothing is worth finishing", () => {
+    expect(pickLatestDraft([["vh_draft:p1", raw(now, "  ")]], now)).toBeNull();
+    expect(pickLatestDraft([], now)).toBeNull();
   });
 });

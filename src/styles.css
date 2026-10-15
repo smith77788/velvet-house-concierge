@@ -3799,3 +3799,57 @@ textarea.inq-input {
   flex: 0 0 auto;
   stroke-width: 1.5;
 }
+
+/* Home: "your request was not sent — continue". */
+.draft-resume {
+  margin-bottom: 0.875rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.45rem 0.45rem 0.9rem;
+  border: 1px solid var(--gold-line);
+  border-radius: 999px;
+  background: rgb(196 165 107 / 0.08);
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+}
+.draft-resume-icon {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  color: var(--brand-2);
+  stroke-width: 1.5;
+}
+.draft-resume-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.draft-resume-go {
+  flex: 0 0 auto;
+  padding: 0.45rem 0.85rem;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--paper);
+  font-weight: 500;
+}
+.draft-resume-hide {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  color: var(--ink-muted);
+}
+.draft-resume-hide svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+@media (min-width: 1024px) {
+  .app-home-page > .draft-resume {
+    grid-column: 1 / -1;
+  }
+}
