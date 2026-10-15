@@ -778,6 +778,24 @@ export async function findProfileBySource(
   return row ?? null;
 }
 
+/** Find an imported profile by the stable source event key.
+ *
+ * For a single Telegram post this is `chatId:messageId`; for an album it is
+ * `chatId:mediaGroupId`. The latter is important because Telegram can deliver
+ * only a different item of the same forwarded album on a retry.
+ */
+export async function findProfileByImportKey(key: string): Promise<DBProfile | null> {
+  const normalized = key.trim();
+  if (!normalized) return null;
+  const s = sql();
+  await ensureSchema();
+  const [row] = await s<DBProfile[]>`
+    SELECT * FROM profiles
+    WHERE import_idempotency_key = ${normalized}
+    LIMIT 1`;
+  return row ?? null;
+}
+
 /**
  * Find an exact duplicate after the importer has normalised the profile.
  *

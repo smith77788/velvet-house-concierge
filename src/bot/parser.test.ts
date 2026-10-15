@@ -420,4 +420,26 @@ describe("parser edge cases", () => {
     expect(r.errors.join(" ")).toContain("младше");
     expect(r.profile.heightCm).toBeNull();
   });
+
+  test.each(["24 лет", "24 года", "24 г", "24 y", "24 yo", "24 y.o.", "24 years old", "٢٤ سنة"])(
+    "normalizes age marker %s",
+    (value) => {
+      const { profile, errors } = parse(`Имя: Алиса\nВозраст: ${value}\nГород: Dubai`);
+      expect(profile.age).toBe(24);
+      expect(errors.filter((error) => error.includes("возраст"))).toEqual([]);
+    },
+  );
+
+  test("normalizes city slugs, markers and locative forms", () => {
+    expect(parseProfileCaption("Имя: Алиса\nГород: city: dubai").citySlug).toBe("dubai");
+    expect(parseProfileCaption("Имя: Алиса\nГород: в Дубае").citySlug).toBe("dubai");
+    expect(parseProfileCaption("Имя: Алиса\nГород: abu-dhabi").citySlug).toBe("abu-dhabi");
+  });
+
+  test("normalizes multilingual language separators and removes duplicates", () => {
+    const { profile } = parse(
+      "Имя: Алиса\nВозраст: 24 y/o\nГород: Dubai\nЯзыки: RU، English و Arabic + English",
+    );
+    expect(profile.languages).toEqual(["Русский", "Английский", "Арабский"]);
+  });
 });

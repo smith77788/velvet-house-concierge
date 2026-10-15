@@ -18,7 +18,7 @@ import {
   addPhoto,
   deletePhotosOf,
   findDuplicateProfile,
-  findProfileBySource,
+  findProfileByImportKey,
   type DBProfile,
 } from "@/server/db";
 import { savePhoto, deletePhotoFiles } from "@/server/uploads";
@@ -27,6 +27,12 @@ import { deleteIntakeDraft, loadIntakeDraft, saveIntakeDraft } from "@/server/in
 import { escapeHtml as esc } from "@/server/inquiry";
 import { announceProfile, retractAnnouncement } from "@/server/channel";
 import { downloadTelegramFile } from "@/server/telegram-file";
+import {
+  channelSourceKey,
+  channelSourceLabel,
+  channelSourceProvenance,
+  type ChannelSourceProvenance,
+} from "@/server/channel-provenance";
 
 // Profile intake: an admin forwards a post from the channel (text, a photo, or
 // a whole album) → the bot parses it into the canonical profile format, shows
@@ -50,7 +56,7 @@ type Draft = {
   media: MediaItem[];
   skippedMedia: number;
   audit: IntakeAudit;
-  source: { chatId: number; messageId: number; title: string } | null;
+  source: ChannelSourceProvenance | null;
   /** The profile this draft overwrites; `hidden` when it is not on the site now. */
   existing: { id: string; name: string; hidden?: boolean } | null;
   /** Goes to the closed (paid) catalogue, never the public one. */
@@ -229,8 +235,7 @@ function previewText(d: Draft, limit: number): string {
   if (d.skippedMedia) media.push(`видео и файлы пропущены: ${d.skippedMedia}`);
   if (d.private) media.push("🔒 закрытый каталог");
   if (d.source) {
-    const sourceLabel = d.source.title ? `«${esc(d.source.title)}»` : `чат ${d.source.chatId}`;
-    media.push(`Источник: ${sourceLabel} · сообщение #${d.source.messageId}`);
+    media.push(channelSourceLabel(d.source));
   } else if (!d.fromCatalog) {
     media.push("Источник: сообщение не переслано из канала");
   }
@@ -424,21 +429,6 @@ function mediaOf(msg: Message): MediaItem | "skip" | null {
   return null;
 }
 
-function channelSource(messages: Message[]): Draft["source"] {
-  const origins = messages
-    .map((m) => m.forward_origin)
-    .filter(
-      (o): o is Extract<NonNullable<Message["forward_origin"]>, { type: "channel" }> =>
-        o?.type === "channel",
-    );
-  if (!origins.length) return null;
-  return {
-    chatId: origins[0].chat.id,
-    messageId: Math.min(...origins.map((o) => o.message_id)),
-    title: origins[0].chat.title ?? "",
-  };
-}
-
 /** Keep a draft in memory and mirror it to the DB so its card survives a restart. */
 function remember(d: Draft): void {
   drafts.set(d.id, d);
@@ -490,7 +480,7 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
     return;
   }
 
-  const source = channelSource(messages);
+  const source = channelSourceProvenance(messages);
   let existing: Draft["existing"] = null;
   let closed = false;
   if (dbAvailable()) {
@@ -500,16 +490,15 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
       // database round-trip from the admin's preview path.
       const [settings, found] = await Promise.all([
         getSettings(),
-        source ? findProfileBySource(source.chatId, source.messageId) : Promise.resolve(null),
+        source ? findProfileByImportKey(channelSourceKey(source)) : Promise.resolve(null),
       ]);
       const src = (settings.source_channel || "").trim().replace(/^@/, "").toLowerCase();
-      if (src) {
-        const origin = messages[0].forward_origin;
-        const chat = origin?.type === "channel" ? origin.chat : null;
+      if (src && source) {
+        const chat = source;
         const candidates = [
-          chat?.username?.toLowerCase(),
-          String(chat?.id ?? ""),
-          chat?.title?.toLowerCase(),
+          chat.username?.toLowerCase(),
+          String(chat.chatId),
+          chat.title?.toLowerCase(),
         ];
         if (!candidates.includes(src)) {
           await ctx.reply(
@@ -520,6 +509,12 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
           );
           return;
         }
+      } else if (src) {
+        await ctx.reply(
+          `Принимаю анкеты только пересылкой из канала @${esc(src)}. Перешлите пост оттуда.`,
+          { parse_mode: "HTML" },
+        );
+        return;
       }
       if (found) {
         existing = { id: found.id, name: found.name, hidden: found.status !== "published" };
@@ -619,12 +614,17 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     ? {
         kind: d.source ? ("telegram" as const) : ("manual" as const),
         chatId: d.source?.chatId ?? null,
-        messageId: d.source?.messageId ?? null,
+        messageId: d.source?.primaryMessageId ?? null,
         receivedAt: d.sourceReceivedAt ?? new Date().toISOString(),
         rawText: d.sourceText,
         metadata: {
           operatorId: d.operatorId,
           skippedMedia: d.skippedMedia,
+          sourceKey: d.source ? channelSourceKey(d.source) : null,
+          sourceMessageIds: d.source?.messageIds.join(",") ?? null,
+          sourceAlbumId: d.source?.albumId ?? null,
+          sourceTitle: d.source?.title ?? null,
+          sourceUsername: d.source?.username ?? null,
         },
       }
     : undefined;
@@ -648,11 +648,12 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     status,
     ...(carriesSource
       ? {
-          source_message_id: d.source?.messageId ?? null,
+          source_message_id: d.source?.primaryMessageId ?? null,
           source_chat_id: d.source?.chatId ?? null,
         }
       : {}),
     ...(provenance ? { provenance } : {}),
+    ...(d.source ? { idempotencyKey: channelSourceKey(d.source) } : {}),
     auditActor: `telegram:${d.operatorId}`,
     ...(d.cityChanged ? { locations: [{ citySlug: p.citySlug, primary: true, order: 0 }] } : {}),
   };

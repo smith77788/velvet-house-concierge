@@ -153,9 +153,11 @@ const KEY_ALIASES: Record<string, string> = {
 // on every call: the owner can add cities from the admin panel at runtime.
 const cityNameAliases = (): [RegExp, string][] =>
   CITIES.flatMap((c): [RegExp, string][] => [
+    [wordRe(c.slug), c.slug],
     [wordRe(c.ru), c.slug],
     [wordRe(c.en), c.slug],
     ...(c.ar ? ([[wordRe(c.ar), c.slug]] as [RegExp, string][]) : []),
+    ...(c.ruIn ? ([[wordRe(c.ruIn), c.slug]] as [RegExp, string][]) : []),
   ]);
 const CITY_SHORTHANDS: [RegExp, string][] = [
   [wordRe("мск"), "moscow"],
@@ -249,7 +251,14 @@ const FALSE_RE =
 const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возможен|available|open|vip|top)$/i;
 
 export function resolveCity(raw: string): string {
-  const v = raw.trim();
+  // Keep the original text for the import audit, but resolve against a
+  // stable representation: forwarded templates often add a marker, a
+  // country, or zero-width formatting characters around the city.
+  const v = raw
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, " ")
+    .replace(/^[\s📍🏙🌆]*(?:г\.?|город|city|location|based\s+in)\s*[:=-]?\s*/iu, "")
+    .trim();
   if (!v) return "";
   for (const [re, slug] of [...cityNameAliases(), ...CITY_SHORTHANDS]) if (re.test(v)) return slug;
   return "";
@@ -269,7 +278,7 @@ function resolveAvailability(raw: string): Availability {
 
 export function splitList(raw: string): string[] {
   return raw
-    .split(/[,;/·|•+&]+|\s+(?:и|and)\s+/i)
+    .split(/[,،;/·|•+&]+|\s+(?:и|and|و)\s+|\n+/iu)
     .map((x) => x.trim())
     .filter(Boolean);
 }
@@ -280,13 +289,13 @@ function detectLanguages(text: string): string[] {
 
 export function toLanguages(raw: string): string[] {
   const detected = detectLanguages(raw);
-  return detected.length ? detected : splitList(raw);
+  return detected.length ? [...new Set(detected)] : [...new Set(splitList(raw))];
 }
 
 function normalizeDigits(text: string): string {
-  return text.replace(/[٠-٩۰-۹]/g, (digit) => {
+  return text.replace(/[０-９٠-٩۰-۹]/g, (digit) => {
     const code = digit.charCodeAt(0);
-    const offset = code >= 0x06f0 ? code - 0x06f0 : code - 0x0660;
+    const offset = code >= 0xff10 ? code - 0xff10 : code >= 0x06f0 ? code - 0x06f0 : code - 0x0660;
     return String(offset);
   });
 }
@@ -332,7 +341,7 @@ const PARAMS_RE =
 const CONTACT_RE =
   /(^|\s)(связь|контакт|запись|пиши(те)?|звони(те)?|бронь|бронирование|whatsapp|telegram|viber|тел\.?)(\s|$|:)/i;
 
-const AGE_MARKER = String.raw`(?:лет(?:него|няя|ний)?|год(?:а|ы)?|л\.?|г\.?|سنة|سنوات|عام(?:ا|ين)?|y(?:\s*[./]?\s*o\.?)?|years?(?:\s*[- ]?\s*old)?|yrs?)`;
+const AGE_MARKER = String.raw`(?:лет(?:него|няя|ний)?|год(?:а|ы|иков?)?|л\.?|г\.?|سنة|سنوات|عام(?:ا|ين)?|y(?:\s*(?:[./]\s*)?o\.?)?|years?(?:\s*[- ]?\s*old)?|yrs?\.?|yo)`;
 const NAME_AGE_RE = new RegExp(
   String.raw`^([\p{L}][\p{L}'’]*(?:[\s-]+[\p{L}][\p{L}'’]*){0,2})\s*[,|–—-]?\s*(\d{2})(?:\s*[-–—]?\s*${AGE_MARKER})?(?![\p{L}\d])`,
   "iu",
@@ -404,7 +413,11 @@ function parseFieldLine(line: string): { key: string; value: string }[] {
 }
 
 function ageFromValue(raw: string): string {
-  return raw.match(/(?<!\d)(\d{2})(?!\d)/)?.[1] ?? "";
+  // A labelled value may contain extra text. Take only a plausible age and
+  // leave the final under-18/implausible decision to normalizeProfile().
+  const value = normalizeDigits(raw).match(/(?<!\d)(\d{1,2})(?!\d)/)?.[1] ?? "";
+  const age = Number(value);
+  return age >= 1 && age <= 99 ? value : "";
 }
 
 function heightFromMatch(match: RegExpMatchArray): string {
