@@ -37,6 +37,9 @@ import { busyProfilesOn } from "@/lib/calendar.server";
 import { addDays, CALENDAR_HORIZON_DAYS, formatDay, isDayKey, todayKey } from "@/lib/calendar";
 import { getInitData } from "@/lib/telegram";
 import { rememberCatalogExit } from "@/lib/catalog-return";
+import { ConciergeControlTower } from "@/components/site/ConciergeControlTower";
+import type { ConciergeControlTowerResult } from "@/server/concierge-control-tower";
+import type { SmartSearchFilters } from "@/server/smart-search";
 
 // The mobile filter sheet (vaul + Radix) is fetched on demand, not with the page.
 const loadFilterSheet = () => import("@/components/site/FilterSheet");
@@ -154,6 +157,7 @@ function ProfilesPage() {
   const priceSort = searchParams.sort === "price";
   // The field answers every keystroke; the address follows a moment later.
   const [search, setSearchText] = useState(searchParams.q ?? "");
+  const [towerResult, setTowerResult] = useState<ConciergeControlTowerResult | null>(null);
   useEffect(() => {
     setSearchText((cur) =>
       cur.trim() === (searchParams.q ?? "").trim() ? cur : (searchParams.q ?? ""),
@@ -192,6 +196,16 @@ function ProfilesPage() {
   const { searches: savedSearches } = useSavedSearches();
 
   const setCity = (v: string) => patchSearch({ city: v });
+  const applyControlTower = (filters: SmartSearchFilters) => {
+    patchSearch({
+      city: filters.citySlugs.length === 1 ? filters.citySlugs[0] : undefined,
+      speaks: filters.languages.length === 1 ? filters.languages[0] : undefined,
+      date:
+        filters.period && filters.period.from === filters.period.to
+          ? filters.period.from
+          : undefined,
+    });
+  };
 
   const currentSearch = {
     search,
@@ -259,7 +273,18 @@ function ProfilesPage() {
   // Price guide sort, offered only when the agency has set guides.
   const hasPrices = useMemo(() => all.some((p) => p.priceGuide), [all]);
   const ranked = useMemo(() => {
-    let list = filterProfiles(all, { search, city, language, availability, travel });
+    const tower =
+      towerResult?.query === search.trim() && towerResult.status === "ready" ? towerResult : null;
+    let list = filterProfiles(all, {
+      search: tower ? undefined : search,
+      city,
+      citySlugs: city === "all" ? tower?.filters.citySlugs : undefined,
+      language,
+      languages: language === "all" ? tower?.filters.languages : undefined,
+      age: tower?.filters.age,
+      availability,
+      travel,
+    });
     if (freeOn) {
       const busy = new Set(busyOnDay ?? []);
       list = list.filter((p) => p.availability !== "unavailable" && !busy.has(p.id));
@@ -285,6 +310,7 @@ function ProfilesPage() {
     sortMode,
     recommendationContext,
     priceSort,
+    towerResult,
   ]);
   const profiles = ranked.map((item) => item.profile);
   const recommendationExplanations = new Map(
@@ -459,6 +485,13 @@ function ProfilesPage() {
           </div>
         </div>
       </div>
+
+      <ConciergeControlTower
+        query={search}
+        locale={locale}
+        onApply={applyControlTower}
+        onResult={setTowerResult}
+      />
 
       <section className="container-page pt-5 md:pt-6">
         {/* Result count + active chips */}

@@ -173,7 +173,10 @@ export function isPlaceholderProfile(id: string): boolean {
 
 export type ProfileFilter = {
   city?: string;
+  citySlugs?: readonly string[];
   language?: string;
+  languages?: readonly string[];
+  age?: { min: number; max: number } | null;
   availability?: string;
   travel?: boolean;
   search?: string;
@@ -239,6 +242,9 @@ export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): Pr
   // hands them to the client. Rows without status are legacy/public fixtures.
   let out = list.filter((profile) => profile.status !== "draft");
   if (opts.city && opts.city !== "all") out = out.filter((p) => profileMatchesCity(p, opts.city!));
+  if (opts.citySlugs?.length)
+    out = out.filter((p) => opts.citySlugs!.some((slug) => profileMatchesCity(p, slug)));
+  if (opts.age) out = out.filter((p) => p.age >= opts.age!.min && p.age <= opts.age!.max);
   if (opts.availability && opts.availability !== "all")
     out = out.filter((p) => p.availability === opts.availability);
   if (opts.travel) out = out.filter((p) => p.travelAvailable);
@@ -249,6 +255,8 @@ export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): Pr
   if (opts.featuredOnly) out = out.filter((p) => p.top || p.featured);
   if (opts.language && opts.language !== "all")
     out = out.filter((p) => p.languages.includes(opts.language!));
+  if (opts.languages?.length)
+    out = out.filter((p) => opts.languages!.some((language) => p.languages.includes(language)));
   if (opts.search?.trim()) out = out.filter((p) => matchesSearch(p, opts.search!));
   // Stable sort: the server order (newest raise first) is kept within each group.
   out.sort((a, b) => Number(b.top) - Number(a.top) || Number(b.featured) - Number(a.featured));
