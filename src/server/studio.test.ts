@@ -10,7 +10,7 @@ describe("studio availability mutations", () => {
       normalizeStudioAvailability(
         profileId,
         {
-          busy: ["2026-10-16", "2026-10-16", "2027-01-01"],
+          busy: ["2026-10-16", "2026-10-16", "2027-01-14"],
           free: ["2026-10-16", "2026-10-17", "2026-10-17"],
         },
         today,

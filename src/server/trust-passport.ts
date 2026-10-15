@@ -293,7 +293,7 @@ export function buildTrustPassport(input: TrustPassportInput): TrustPassport {
         (input.publicationConsent?.withdrawn ? "revoked" : null),
       "consent_withdrawn",
       false,
-      "consent_not_recorded",
+      input.publicationConsent ? "consent_not_recorded" : "evidence_unavailable",
     ),
     input.video?.status === "rejected"
       ? {
