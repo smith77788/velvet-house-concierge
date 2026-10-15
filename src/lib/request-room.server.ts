@@ -1,0 +1,184 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { isAdminUser, hasPerm, resolveUser } from "@/server/telegram-auth";
+import {
+  addRequestRoomCommitment,
+  createRequestRoom,
+  getRequestRoom,
+  requestRoomEnabled,
+  RequestRoomError,
+  transitionRequestRoom,
+  type CommitmentConditions,
+  type RequestRoomState,
+  type RequestRoomView,
+} from "@/server/request-room";
+import { isDayKey } from "./calendar";
+
+const initData = z.string().max(8192).default("");
+const roomId = z.string().uuid();
+const idem = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/);
+
+const snapshot = z.object({
+  profileId: z.string().uuid().nullable().default(null),
+  profileName: z.string().trim().min(1).max(120),
+  city: z.string().trim().min(2).max(120),
+  date: z.string().refine(isDayKey, "invalid date").nullable().default(null),
+  duration: z.string().trim().max(80).nullable().default(null),
+  language: z.string().trim().max(80).nullable().default(null),
+  notes: z.string().trim().max(2000).nullable().default(null),
+  locale: z.enum(["ru", "en", "ar"]).default("ru"),
+});
+
+const transition = z.object({
+  requestId: roomId,
+  to: z.enum([
+    "received",
+    "clarification",
+    "matching",
+    "availability",
+    "quote",
+    "payment",
+    "confirmed",
+    "completed",
+    "cancelled",
+  ]),
+  expectedVersion: z.number().int().positive(),
+  idempotencyKey: idem,
+});
+
+const commitment = z.object({
+  requestId: roomId,
+  expectedVersion: z.number().int().positive(),
+  idempotencyKey: idem,
+  city: z.string().trim().max(120).nullable().default(null),
+  date: z.string().refine(isDayKey, "invalid date").nullable().default(null),
+  duration: z.string().trim().max(80).nullable().default(null),
+  availability: z.enum(["unconfirmed", "confirmed", "unavailable"]).default("unconfirmed"),
+  amountMinor: z.number().int().positive().safe().nullable().default(null),
+  currency: z.string().trim().max(3).nullable().default(null),
+  paymentReference: z.string().trim().max(160).nullable().default(null),
+  paymentVerifiedAt: z.string().datetime().nullable().default(null),
+  validUntil: z.string().datetime().nullable().default(null),
+  notes: z.string().trim().max(1000).nullable().default(null),
+});
+
+export type RequestRoomResult =
+  | { ok: true; room: RequestRoomView; viewer: "client" | "manager"; replayed?: boolean }
+  | {
+      ok: false;
+      reason:
+        | "unauthorized"
+        | "forbidden"
+        | "not_found"
+        | "disabled"
+        | "unavailable"
+        | "invalid_transition"
+        | "stale_quote"
+        | "concurrent_update"
+        | "idempotency_conflict"
+        | "commitment_required"
+        | "payment_confirmation_required"
+        | "invalid_commitment";
+    };
+
+function viewer(init: string): { id: number; role: "client" | "manager" } | null {
+  const user = resolveUser(init);
+  if (!user) return null;
+  return {
+    id: user.id,
+    role: isAdminUser(user) && hasPerm(user.id, "leads") ? "manager" : "client",
+  };
+}
+
+function reason(error: unknown): Extract<RequestRoomResult, { ok: false }>["reason"] {
+  if (!(error instanceof RequestRoomError)) return "unavailable";
+  const map: Record<RequestRoomError["code"], Extract<RequestRoomResult, { ok: false }>["reason"]> =
+    {
+      DATABASE_UNAVAILABLE: "unavailable",
+      NOT_FOUND: "not_found",
+      FORBIDDEN: "forbidden",
+      IDEMPOTENCY_CONFLICT: "idempotency_conflict",
+      CONCURRENT_UPDATE: "concurrent_update",
+      INVALID_TRANSITION: "invalid_transition",
+      STALE_QUOTE: "stale_quote",
+      COMMITMENT_REQUIRED: "commitment_required",
+      PAYMENT_CONFIRMATION_REQUIRED: "payment_confirmation_required",
+      INVALID_COMMITMENT: "invalid_commitment",
+      AVAILABILITY_CONFLICT: "unavailable",
+    };
+  return map[error.code];
+}
+
+export const requestRoomGet = createServerFn({ method: "POST" })
+  .validator((value: unknown) => z.object({ initData, requestId: roomId }).parse(value))
+  .handler(async ({ data }): Promise<RequestRoomResult> => {
+    if (!requestRoomEnabled()) return { ok: false, reason: "disabled" };
+    const actor = viewer(data.initData);
+    if (!actor) return { ok: false, reason: "unauthorized" };
+    try {
+      const room = await getRequestRoom(data.requestId, actor);
+      return room ? { ok: true, room, viewer: actor.role } : { ok: false, reason: "not_found" };
+    } catch (error) {
+      return { ok: false, reason: reason(error) };
+    }
+  });
+
+export const requestRoomCreate = createServerFn({ method: "POST" })
+  .validator((value: unknown) =>
+    z.object({ initData, idempotencyKey: idem, snapshot }).parse(value),
+  )
+  .handler(async ({ data }): Promise<RequestRoomResult> => {
+    if (!requestRoomEnabled()) return { ok: false, reason: "disabled" };
+    const actor = viewer(data.initData);
+    if (!actor) return { ok: false, reason: "unauthorized" };
+    try {
+      const result = await createRequestRoom(actor.id, data.snapshot, data.idempotencyKey);
+      return { ok: true, room: result.room, viewer: actor.role, replayed: result.replayed };
+    } catch (error) {
+      return { ok: false, reason: reason(error) };
+    }
+  });
+
+export const requestRoomTransition = createServerFn({ method: "POST" })
+  .validator((value: unknown) => z.object({ initData }).merge(transition).parse(value))
+  .handler(async ({ data }): Promise<RequestRoomResult> => {
+    if (!requestRoomEnabled()) return { ok: false, reason: "disabled" };
+    const actor = viewer(data.initData);
+    if (!actor) return { ok: false, reason: "unauthorized" };
+    try {
+      const result = await transitionRequestRoom(
+        data.requestId,
+        actor,
+        data.to as RequestRoomState,
+        data.expectedVersion,
+        data.idempotencyKey,
+      );
+      return { ok: true, room: result.room, viewer: actor.role, replayed: result.replayed };
+    } catch (error) {
+      return { ok: false, reason: reason(error) };
+    }
+  });
+
+export const requestRoomCommitment = createServerFn({ method: "POST" })
+  .validator((value: unknown) => z.object({ initData }).merge(commitment).parse(value))
+  .handler(async ({ data }): Promise<RequestRoomResult> => {
+    if (!requestRoomEnabled()) return { ok: false, reason: "disabled" };
+    const actor = viewer(data.initData);
+    if (!actor) return { ok: false, reason: "unauthorized" };
+    if (actor.role !== "manager") return { ok: false, reason: "forbidden" };
+    try {
+      const result = await addRequestRoomCommitment(
+        data.requestId,
+        actor.id,
+        data as Partial<CommitmentConditions>,
+        data.expectedVersion,
+        data.idempotencyKey,
+      );
+      return { ok: true, room: result.room, viewer: "manager", replayed: result.replayed };
+    } catch (error) {
+      return { ok: false, reason: reason(error) };
+    }
+  });

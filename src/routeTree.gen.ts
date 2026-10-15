@@ -32,6 +32,8 @@ import { Route as CitiesIndexRouteImport } from './routes/cities.index'
 import { Route as CitiesSlugRouteImport } from './routes/cities.$slug'
 import { Route as ProfilesIndexRouteImport } from './routes/profiles.index'
 import { Route as ProfilesIdRouteImport } from './routes/profiles.$id'
+import { Route as RequestRoomIndexRouteImport } from './routes/request-room.index'
+import { Route as RequestRoomRequestIdRouteImport } from './routes/request-room.$requestId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -148,6 +150,16 @@ const ProfilesIdRoute = ProfilesIdRouteImport.update({
   path: '/profiles/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RequestRoomIndexRoute = RequestRoomIndexRouteImport.update({
+  id: '/request-room/',
+  path: '/request-room/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RequestRoomRequestIdRoute = RequestRoomRequestIdRouteImport.update({
+  id: '/request-room/$requestId',
+  path: '/request-room/$requestId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -170,9 +182,11 @@ export interface FileRoutesByFullPath {
   '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/request-room/$requestId': typeof RequestRoomRequestIdRoute
   '/chats/': typeof ChatsIndexRoute
   '/cities/': typeof CitiesIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
+  '/request-room/': typeof RequestRoomIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -195,9 +209,11 @@ export interface FileRoutesByTo {
   '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/request-room/$requestId': typeof RequestRoomRequestIdRoute
   '/chats': typeof ChatsIndexRoute
   '/cities': typeof CitiesIndexRoute
   '/profiles': typeof ProfilesIndexRoute
+  '/request-room': typeof RequestRoomIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -221,9 +237,11 @@ export interface FileRoutesById {
   '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/request-room/$requestId': typeof RequestRoomRequestIdRoute
   '/chats/': typeof ChatsIndexRoute
   '/cities/': typeof CitiesIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
+  '/request-room/': typeof RequestRoomIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -248,9 +266,11 @@ export interface FileRouteTypes {
     | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/request-room/$requestId'
     | '/chats/'
     | '/cities/'
     | '/profiles/'
+    | '/request-room/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -273,9 +293,11 @@ export interface FileRouteTypes {
     | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/request-room/$requestId'
     | '/chats'
     | '/cities'
     | '/profiles'
+    | '/request-room'
   id:
     | '__root__'
     | '/'
@@ -298,9 +320,11 @@ export interface FileRouteTypes {
     | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/request-room/$requestId'
     | '/chats/'
     | '/cities/'
     | '/profiles/'
+    | '/request-room/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -324,9 +348,11 @@ export interface RootRouteChildren {
   ChatsIdRoute: typeof ChatsIdRoute
   CitiesSlugRoute: typeof CitiesSlugRoute
   ProfilesIdRoute: typeof ProfilesIdRoute
+  RequestRoomRequestIdRoute: typeof RequestRoomRequestIdRoute
   ChatsIndexRoute: typeof ChatsIndexRoute
   CitiesIndexRoute: typeof CitiesIndexRoute
   ProfilesIndexRoute: typeof ProfilesIndexRoute
+  RequestRoomIndexRoute: typeof RequestRoomIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -492,6 +518,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfilesIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/request-room/': {
+      id: '/request-room/'
+      path: '/request-room'
+      fullPath: '/request-room/'
+      preLoaderRoute: typeof RequestRoomIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/request-room/$requestId': {
+      id: '/request-room/$requestId'
+      path: '/request-room/$requestId'
+      fullPath: '/request-room/$requestId'
+      preLoaderRoute: typeof RequestRoomRequestIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -516,9 +556,11 @@ const rootRouteChildren: RootRouteChildren = {
   ChatsIdRoute: ChatsIdRoute,
   CitiesSlugRoute: CitiesSlugRoute,
   ProfilesIdRoute: ProfilesIdRoute,
+  RequestRoomRequestIdRoute: RequestRoomRequestIdRoute,
   ChatsIndexRoute: ChatsIndexRoute,
   CitiesIndexRoute: CitiesIndexRoute,
   ProfilesIndexRoute: ProfilesIndexRoute,
+  RequestRoomIndexRoute: RequestRoomIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
