@@ -5,6 +5,8 @@ import { ensureTrustSchema } from "./trust";
 import { deletePhotoFile, savePhotoDetailed, type PhotoRejectReason } from "./uploads";
 import { ensureCalendarSchema } from "./calendar";
 import { inHorizon, todayKey } from "@/lib/calendar";
+import { CITIES, type Availability } from "@/lib/cities";
+import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/profile-locations";
 
 // The model's cabinet: the person behind a profile — the model's own Telegram
 // account linked for chats, or a representative the managers verified — sees
@@ -17,6 +19,10 @@ export type StudioProfile = {
   name: string;
   city: string;
   status: string;
+  availability: Availability;
+  travelAvailable: boolean;
+  locations: { citySlug: string; primary: boolean; order: number }[];
+  updatedAt: string;
   /** How this person is linked to the profile. */
   link: "chat" | "owner" | "agency" | "manager";
 };
@@ -24,24 +30,60 @@ export type StudioProfile = {
 /** Profiles this Telegram user may manage. */
 export async function managedProfiles(userId: number): Promise<StudioProfile[]> {
   if (!dbAvailable()) return [];
+  await ensureSchema();
   await ensureModelChatSchema();
   await ensureTrustSchema();
-  const rows = await sql()<
-    { id: string; name: string; city_slug: string; status: string; link: string }[]
+  const s = sql();
+  const rows = await s<
+    {
+      id: string;
+      name: string;
+      city_slug: string;
+      status: string;
+      availability: Availability;
+      travel_available: boolean;
+      updated_at: Date;
+      link: string;
+    }[]
   >`
-    SELECT p.id, p.name, p.city_slug, p.status,
+    SELECT p.id, p.name, p.city_slug, p.status, p.availability, p.travel_available, p.updated_at,
       COALESCE(r.role, 'chat') AS link
     FROM profiles p
     LEFT JOIN profile_representatives r
       ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
     WHERE p.chat_tg_id = ${userId} OR r.profile_id IS NOT NULL
     ORDER BY p.name`;
+  const locations = rows.length
+    ? await s<{ profile_id: string; city_slug: string; is_primary: boolean; sort_order: number }[]>`
+        SELECT profile_id::text, city_slug, is_primary, sort_order
+        FROM profile_locations
+        WHERE profile_id IN ${s(rows.map((row) => row.id))}
+        ORDER BY profile_id, is_primary DESC, sort_order ASC, city_slug ASC`
+    : [];
+  const byProfile = new Map<string, StudioProfile["locations"]>();
+  for (const location of locations) {
+    const current = byProfile.get(location.profile_id) ?? [];
+    current.push({
+      citySlug: location.city_slug,
+      primary: location.is_primary,
+      order: location.sort_order,
+    });
+    byProfile.set(location.profile_id, current);
+  }
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
     city: r.city_slug,
     status: r.status,
-    link: (["owner", "agency", "manager"].includes(r.link) ? r.link : "chat") as StudioProfile["link"],
+    availability: r.availability,
+    travelAvailable: r.travel_available,
+    locations:
+      byProfile.get(r.id) ??
+      (r.city_slug ? [{ citySlug: r.city_slug, primary: true, order: 0 }] : []),
+    updatedAt: new Date(r.updated_at).toISOString(),
+    link: (["owner", "agency", "manager"].includes(r.link)
+      ? r.link
+      : "chat") as StudioProfile["link"],
   }));
 }
 
@@ -72,17 +114,12 @@ export function normalizeStudioAvailability(
 ): Omit<StudioAvailability, "ok" | "replayed"> {
   const free = [...new Set(input.free)].filter((day) => inHorizon(day, today));
   const freeSet = new Set(free);
-  const busy = [...new Set(input.busy)].filter(
-    (day) => inHorizon(day, today) && !freeSet.has(day),
-  );
+  const busy = [...new Set(input.busy)].filter((day) => inHorizon(day, today) && !freeSet.has(day));
   return { profileId, busy, free };
 }
 
 /** A stable fallback makes retries idempotent for older callers too. */
-export function studioAvailabilityKey(
-  profileId: string,
-  input: StudioAvailabilityInput,
-): string {
+export function studioAvailabilityKey(profileId: string, input: StudioAvailabilityInput): string {
   const canonical = JSON.stringify({
     profileId,
     busy: [...new Set(input.busy)].sort(),
@@ -129,20 +166,19 @@ export async function updateStudioAvailability(
 
   return s.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}:${idempotencyKey}`}, 0))`;
-    const [previous] = await tx<
-      { profile_id: string; busy_days: string[]; free_days: string[] }[]
-    >`
+    const [previous] = await tx<{ profile_id: string; busy_days: string[]; free_days: string[] }[]>`
       SELECT profile_id, busy_days, free_days
       FROM studio_availability_mutations
       WHERE user_id = ${userId} AND idempotency_key = ${idempotencyKey}
       FOR UPDATE`;
     if (previous) {
-      if (!availabilityPayloadMatches(previous, normalized)) throw new Error("IDEMPOTENCY_CONFLICT");
+      if (!availabilityPayloadMatches(previous, normalized))
+        throw new Error("IDEMPOTENCY_CONFLICT");
       return { ok: true as const, ...normalized, replayed: true };
     }
 
-    const [managed] = await tx<{ id: string }[]>`
-      SELECT p.id
+    const [managed] = await tx<{ id: string; actor_role: string }[]>`
+      SELECT p.id, COALESCE(r.role, 'model') AS actor_role
       FROM profiles p
       LEFT JOIN profile_representatives r
         ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
@@ -169,8 +205,253 @@ export async function updateStudioAvailability(
       VALUES
         (${userId}, ${profileId}::uuid, ${idempotencyKey},
          ${normalized.busy}::text[], ${normalized.free}::text[])`;
+    await tx`INSERT INTO profile_audit_events ${tx({
+      profile_id: profileId,
+      event: "studio.availability_updated",
+      actor: `${managed.actor_role}:${userId}`,
+      idempotency_key: idempotencyKey,
+      payload: JSON.stringify({ busy: normalized.busy, free: normalized.free }),
+    })}`;
     return { ok: true as const, ...normalized, replayed: false };
   });
+}
+
+export type StudioProfileUpdateInput = {
+  availability: Availability;
+  travelAvailable: boolean;
+  locations: ProfileLocationInput[];
+  expectedUpdatedAt?: string | null;
+};
+
+export type StudioProfileUpdate = {
+  ok: true;
+  profileId: string;
+  availability: Availability;
+  travelAvailable: boolean;
+  locations: { citySlug: string; primary: boolean; order: number }[];
+  replayed: boolean;
+};
+
+export function normalizeStudioProfileUpdate(
+  profileId: string,
+  input: StudioProfileUpdateInput,
+): Omit<StudioProfileUpdate, "ok" | "replayed"> {
+  if (!(["available", "limited", "unavailable"] as Availability[]).includes(input.availability))
+    throw new Error("INVALID_AVAILABILITY");
+  const source = input.locations.map((location) => ({
+    ...location,
+    citySlug: location.citySlug.trim().toLowerCase(),
+  }));
+  const seen = new Set<string>();
+  for (const location of source) {
+    if (!CITIES.some((city) => city.slug === location.citySlug)) throw new Error("UNKNOWN_CITY");
+    if (seen.has(location.citySlug)) throw new Error("DUPLICATE_CITY");
+    seen.add(location.citySlug);
+  }
+  const locations = normalizeProfileLocations(source, "");
+  if (!locations.length) throw new Error("PROFILE_LOCATION_REQUIRED");
+  return {
+    profileId,
+    availability: input.availability,
+    travelAvailable: input.travelAvailable === true,
+    locations,
+  };
+}
+
+export function studioProfileKey(profileId: string, input: StudioProfileUpdateInput): string {
+  const normalized = normalizeStudioProfileUpdate(profileId, input);
+  const canonical = canonicalStudioProfilePayload(normalized);
+  return `profile:${crypto.createHash("sha256").update(JSON.stringify(canonical)).digest("hex")}`;
+}
+
+function canonicalStudioProfilePayload(
+  payload: Omit<StudioProfileUpdate, "ok" | "replayed">,
+): Omit<StudioProfileUpdate, "ok" | "replayed"> {
+  // `order` is a storage/display hint, not a semantic change to the profile.
+  // Canonicalising it keeps retries stable when a client sends the same city
+  // selection with different array indexes or ordering.
+  return {
+    ...payload,
+    locations: [...payload.locations]
+      .sort((a, b) => Number(b.primary) - Number(a.primary) || a.citySlug.localeCompare(b.citySlug))
+      .map((location, order) => ({ ...location, order })),
+  };
+}
+
+function studioProfilePayloadMatches(
+  row: {
+    profile_id: string;
+    availability: Availability;
+    travel_available: boolean;
+    locations: StudioProfileUpdate["locations"];
+  },
+  expected: Omit<StudioProfileUpdate, "ok" | "replayed">,
+): boolean {
+  return (
+    row.profile_id === expected.profileId &&
+    row.availability === expected.availability &&
+    row.travel_available === expected.travelAvailable &&
+    JSON.stringify(
+      canonicalStudioProfilePayload({ ...expected, locations: row.locations }).locations,
+    ) === JSON.stringify(canonicalStudioProfilePayload(expected).locations)
+  );
+}
+
+/**
+ * Update only the model-owned profile controls. The actor is checked again
+ * while the profile row is locked; a stale cabinet cannot edit a profile
+ * after its Telegram link or representative grant was revoked.
+ */
+export async function updateStudioProfile(
+  userId: number,
+  profileId: string,
+  input: StudioProfileUpdateInput,
+  idempotencyKey: string,
+): Promise<StudioProfileUpdate> {
+  if (!dbAvailable()) throw new Error("DATABASE_UNAVAILABLE");
+  if (!IDEMPOTENCY_KEY_RE.test(idempotencyKey) || idempotencyKey.length > IDEMPOTENCY_KEY_MAX)
+    throw new Error("INVALID_IDEMPOTENCY_KEY");
+  const normalized = normalizeStudioProfileUpdate(profileId, input);
+  await ensureStudioSchema();
+  await ensureTrustSchema();
+  const s = sql();
+
+  return s.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`studio-profile:${profileId}`}, 0))`;
+    const [managed] = await tx<
+      {
+        id: string;
+        city_slug: string;
+        updated_at: Date;
+        actor_role: string;
+      }[]
+    >`
+      SELECT p.id, p.city_slug, p.updated_at, COALESCE(r.role, 'model') AS actor_role
+      FROM profiles p
+      LEFT JOIN profile_representatives r
+        ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
+      WHERE p.id = ${profileId}
+        AND (p.chat_tg_id = ${userId} OR r.profile_id IS NOT NULL)
+      LIMIT 1
+      FOR UPDATE OF p`;
+    if (!managed) throw new Error("FORBIDDEN");
+    const [previous] = await tx<
+      {
+        profile_id: string;
+        availability: Availability;
+        travel_available: boolean;
+        locations: StudioProfileUpdate["locations"];
+      }[]
+    >`
+      SELECT profile_id, availability, travel_available, locations
+      FROM studio_profile_mutations
+      WHERE user_id = ${userId} AND idempotency_key = ${idempotencyKey}
+      FOR UPDATE`;
+    if (previous) {
+      if (!studioProfilePayloadMatches(previous, normalized))
+        throw new Error("IDEMPOTENCY_CONFLICT");
+      return { ok: true as const, ...normalized, replayed: true };
+    }
+    if (
+      input.expectedUpdatedAt &&
+      new Date(input.expectedUpdatedAt).getTime() !== new Date(managed.updated_at).getTime()
+    )
+      throw new Error("STALE_PROFILE");
+
+    await tx`
+      UPDATE profiles
+      SET availability = ${normalized.availability},
+          travel_available = ${normalized.travelAvailable},
+          city_slug = ${normalized.locations.find((location) => location.primary)!.citySlug},
+          updated_at = now()
+      WHERE id = ${profileId}`;
+    await tx`DELETE FROM profile_locations WHERE profile_id = ${profileId}`;
+    for (const location of normalized.locations) {
+      await tx`INSERT INTO profile_locations ${tx({
+        profile_id: profileId,
+        city_slug: location.citySlug,
+        is_primary: location.primary,
+        sort_order: location.order,
+      })}`;
+    }
+    await tx`INSERT INTO studio_profile_mutations ${tx({
+      user_id: userId,
+      profile_id: profileId,
+      idempotency_key: idempotencyKey,
+      availability: normalized.availability,
+      travel_available: normalized.travelAvailable,
+      locations: JSON.stringify(normalized.locations),
+    })}`;
+    await tx`INSERT INTO profile_audit_events ${tx({
+      profile_id: profileId,
+      event: "studio.profile_updated",
+      actor: `${managed.actor_role}:${userId}`,
+      idempotency_key: idempotencyKey,
+      payload: JSON.stringify({
+        availability: normalized.availability,
+        travelAvailable: normalized.travelAvailable,
+        locations: normalized.locations.map((location) => location.citySlug),
+      }),
+    })}`;
+    return { ok: true as const, ...normalized, replayed: false };
+  });
+}
+
+export type StudioAuditPayload = {
+  status?: string;
+  availability?: Availability;
+  travelAvailable?: boolean;
+  locations?: string[];
+  busy?: string[];
+  free?: string[];
+};
+
+export type StudioAuditEvent = {
+  id: string;
+  event: string;
+  actor: string;
+  payload: StudioAuditPayload;
+  createdAt: string;
+};
+
+/** Recent, non-content audit entries visible only to an authorized model. */
+export async function studioAuditEvents(
+  userId: number,
+  profileId: string,
+  limit = 40,
+): Promise<StudioAuditEvent[]> {
+  if (!dbAvailable()) return [];
+  await ensureSchema();
+  await ensureModelChatSchema();
+  await ensureTrustSchema();
+  const rows = await sql()<
+    {
+      id: string;
+      event: string;
+      actor: string;
+      payload: StudioAuditPayload;
+      created_at: Date;
+    }[]
+  >`
+    SELECT e.id::text, e.event, e.actor, e.payload, e.created_at
+    FROM profile_audit_events e
+    WHERE e.profile_id = ${profileId}
+      AND EXISTS (
+        SELECT 1 FROM profiles p
+        LEFT JOIN profile_representatives r
+          ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
+        WHERE p.id = e.profile_id
+          AND (p.chat_tg_id = ${userId} OR r.profile_id IS NOT NULL)
+      )
+    ORDER BY e.id DESC
+    LIMIT ${Math.min(Math.max(limit, 1), 100)}`;
+  return rows.map((row) => ({
+    id: row.id,
+    event: row.event,
+    actor: row.actor,
+    payload: row.payload ?? {},
+    createdAt: new Date(row.created_at).toISOString(),
+  }));
 }
 
 // ---------- statistics ----------
@@ -282,18 +563,24 @@ export async function verifiedGuests(ids: number[]): Promise<Set<number>> {
   const has = (name: string) => tables.some((r) => r.t === name);
   const add = (rows: { id: string }[]) => rows.forEach((r) => out.add(Number(r.id)));
   if (has("club_payments")) {
-    add(await s<{ id: string }[]>`
+    add(
+      await s<{ id: string }[]>`
       SELECT DISTINCT tg_user_id::text AS id FROM club_payments
-      WHERE status = 'paid' AND tg_user_id IN ${s(uniq)}`);
+      WHERE status = 'paid' AND tg_user_id IN ${s(uniq)}`,
+    );
   }
   if (has("club_manual_orders")) {
-    add(await s<{ id: string }[]>`
+    add(
+      await s<{ id: string }[]>`
       SELECT DISTINCT tg_user_id::text AS id FROM club_manual_orders
-      WHERE status = 'paid' AND tg_user_id IN ${s(uniq)}`);
+      WHERE status = 'paid' AND tg_user_id IN ${s(uniq)}`,
+    );
   }
-  add(await s<{ id: string }[]>`
+  add(
+    await s<{ id: string }[]>`
     SELECT DISTINCT tg_user_id::text AS id FROM leads
-    WHERE status = 'closed' AND COALESCE(outcome, 'done') = 'done' AND tg_user_id IN ${s(uniq)}`);
+    WHERE status = 'closed' AND COALESCE(outcome, 'done') = 'done' AND tg_user_id IN ${s(uniq)}`,
+  );
   return out;
 }
 
@@ -306,6 +593,7 @@ export type PhotoSubmission = {
   fileName: string;
   status: "pending" | "approved" | "rejected";
   createdAt: string;
+  reviewedAt: string | null;
   /** Who sent it (told about the decision). */
   tgUserId: number;
 };
@@ -345,6 +633,19 @@ export function ensureStudioSchema(): Promise<void> {
         )
       `;
       await s`CREATE INDEX IF NOT EXISTS idx_studio_availability_mutations_profile ON studio_availability_mutations(profile_id, created_at)`;
+      await s`
+        CREATE TABLE IF NOT EXISTS studio_profile_mutations (
+          user_id BIGINT NOT NULL,
+          profile_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          idempotency_key TEXT NOT NULL,
+          availability TEXT NOT NULL,
+          travel_available BOOLEAN NOT NULL,
+          locations JSONB NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (user_id, idempotency_key)
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_studio_profile_mutations_profile ON studio_profile_mutations(profile_id, created_at DESC)`;
     })().catch((e) => {
       _schema = null;
       throw e;
@@ -360,6 +661,7 @@ type SubmissionRow = {
   file_name: string;
   status: PhotoSubmission["status"];
   created_at: Date;
+  reviewed_at: Date | null;
   tg_user_id: string;
 };
 
@@ -370,36 +672,64 @@ const mapSubmission = (r: SubmissionRow): PhotoSubmission => ({
   fileName: r.file_name,
   status: r.status,
   createdAt: new Date(r.created_at).toISOString(),
+  reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null,
   tgUserId: Number(r.tg_user_id),
 });
 
 export type SubmitPhotoResult =
-  | { ok: true; submission: PhotoSubmission }
-  | { ok: false; reason: PhotoRejectReason | "too_many" };
+  { ok: true; submission: PhotoSubmission } | { ok: false; reason: PhotoRejectReason | "too_many" };
 
 export async function submitPhoto(
   userId: number,
   profileId: string,
   buffer: Buffer,
 ): Promise<SubmitPhotoResult> {
+  if (!(await canManageProfile(userId, profileId))) throw new Error("FORBIDDEN");
   await ensureStudioSchema();
-  const [{ n }] = await sql()<{ n: number }[]>`
-    SELECT COUNT(*)::int AS n FROM photo_submissions
-    WHERE profile_id = ${profileId} AND status = 'pending'`;
-  if (n >= MAX_PENDING_PHOTOS) return { ok: false, reason: "too_many" };
   const saved = await savePhotoDetailed(buffer);
   if (!saved.ok) return saved;
-  const [row] = await sql()<SubmissionRow[]>`
-    WITH ins AS (
-      INSERT INTO photo_submissions ${sql()({
+  try {
+    const row = await sql().begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`studio-photo:${profileId}`}, 0))`;
+      const [managed] = await tx<{ id: string; actor_role: string }[]>`
+        SELECT p.id, COALESCE(r.role, 'model') AS actor_role
+        FROM profiles p
+        LEFT JOIN profile_representatives r
+          ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
+        WHERE p.id = ${profileId}
+          AND (p.chat_tg_id = ${userId} OR r.profile_id IS NOT NULL)
+        LIMIT 1`;
+      if (!managed) throw new Error("FORBIDDEN");
+      const [{ n }] = await tx<{ n: number }[]>`
+        SELECT COUNT(*)::int AS n FROM photo_submissions
+        WHERE profile_id = ${profileId} AND status = 'pending'`;
+      if (n >= MAX_PENDING_PHOTOS) throw new Error("TOO_MANY_PENDING");
+      const [submission] = await tx<SubmissionRow[]>`
+        WITH ins AS (
+          INSERT INTO photo_submissions ${tx({
+            profile_id: profileId,
+            tg_user_id: userId,
+            file_name: saved.name,
+          })}
+          RETURNING *
+        )
+        SELECT ins.*, p.name FROM ins JOIN profiles p ON p.id = ins.profile_id`;
+      if (!submission) throw new Error("PHOTO_SUBMISSION_FAILED");
+      await tx`INSERT INTO profile_audit_events ${tx({
         profile_id: profileId,
-        tg_user_id: userId,
-        file_name: saved.name,
-      })}
-      RETURNING *
-    )
-    SELECT ins.*, p.name FROM ins JOIN profiles p ON p.id = ins.profile_id`;
-  return { ok: true, submission: mapSubmission(row) };
+        event: "studio.photo_submitted",
+        actor: `${managed.actor_role}:${userId}`,
+        payload: JSON.stringify({ status: "pending" }),
+      })}`;
+      return submission;
+    });
+    return { ok: true, submission: mapSubmission(row) };
+  } catch (error) {
+    await deletePhotoFile(saved.name).catch(() => {});
+    if (error instanceof Error && error.message === "TOO_MANY_PENDING")
+      return { ok: false, reason: "too_many" };
+    throw error;
+  }
 }
 
 export async function photoSubmissions(
@@ -436,7 +766,14 @@ export async function reviewPhotoSubmission(
       FROM profiles p
       WHERE ps.id = ${id} AND ps.status = 'pending' AND p.id = ps.profile_id
       RETURNING ps.*, p.name`;
-    if (!sub || !approve) return sub ?? null;
+    if (!sub) return null;
+    await tx`INSERT INTO profile_audit_events ${tx({
+      profile_id: sub.profile_id,
+      event: "studio.photo_reviewed",
+      actor: by,
+      payload: JSON.stringify({ status: approve ? "approved" : "rejected" }),
+    })}`;
+    if (!approve) return sub;
     await tx`SELECT set_config('trust.skip_reverify', 'on', true)`;
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${sub.profile_id}, 0))`;
     await tx`

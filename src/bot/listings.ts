@@ -997,7 +997,11 @@ function listingLine(l: ListingRow): string {
   return parts.join("\n");
 }
 
-async function listingKb(l: ListingRow, userId: number): Promise<InlineKeyboard> {
+async function listingKb(
+  l: ListingRow,
+  userId: number,
+  modelCabinetUrl?: string,
+): Promise<InlineKeyboard> {
   const kb = new InlineKeyboard();
   const isModel = l.model_tg_id === userId;
   const isOwner = l.owner_tg_id === userId;
@@ -1017,10 +1021,13 @@ async function listingKb(l: ListingRow, userId: number): Promise<InlineKeyboard>
     kb.row().text("📄 Отправить документ 18+", `ls:doc:${l.id}`);
   if (l.status === "published") kb.row().text("Снять с публикации", `ls:hide:${l.id}`);
   if (isModel || isOwner) kb.row().text("🗑 Удалить анкету и фото", `ls:del:${l.id}`);
+  if (isModel && modelCabinetUrl) {
+    kb.row().webApp("⚙️ Кабинет модели", `${modelCabinetUrl.replace(/\/+$/, "")}/studio`);
+  }
   return kb;
 }
 
-export async function sendMyListings(ctx: Context): Promise<void> {
+export async function sendMyListings(ctx: Context, modelCabinetUrl?: string): Promise<void> {
   const uid = ctx.from!.id;
   const rows = await listOwnListings(uid);
   if (!rows.length) {
@@ -1028,7 +1035,7 @@ export async function sendMyListings(ctx: Context): Promise<void> {
     return;
   }
   for (const l of rows) {
-    const kb = await listingKb(l, uid);
+    const kb = await listingKb(l, uid, modelCabinetUrl);
     const lines = [listingLine(l)];
     if (l.listed_until) {
       const reach = reachLine(await profileReach(l.id));
@@ -1162,7 +1169,7 @@ export function registerListings(bot: Bot, opts: Options): void {
 
   bot.command("my", async (ctx) => {
     if (!dbAvailable()) return ctx.reply("Сервис временно недоступен.");
-    await sendMyListings(ctx);
+    await sendMyListings(ctx, opts.webAppUrl);
   });
 
   bot.command("cancel", async (ctx, next) => {

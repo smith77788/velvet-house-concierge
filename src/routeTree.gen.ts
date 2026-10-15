@@ -23,6 +23,7 @@ import { Route as PrivilegesRouteImport } from './routes/privileges'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as StudioRouteImport } from './routes/studio'
 import { Route as VerifyRouteImport } from './routes/verify'
 import { Route as WatchlistRouteImport } from './routes/watchlist'
 import { Route as BookProfileIdRouteImport } from './routes/book.$profileId'
@@ -106,6 +107,11 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StudioRoute = StudioRouteImport.update({
+  id: '/studio',
+  path: '/studio',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VerifyRoute = VerifyRouteImport.update({
   id: '/verify',
   path: '/verify',
@@ -182,6 +188,7 @@ export interface FileRoutesByFullPath {
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/studio': typeof StudioRoute
   '/verify': typeof VerifyRoute
   '/watchlist': typeof WatchlistRoute
   '/book/$profileId': typeof BookProfileIdRoute
@@ -210,6 +217,7 @@ export interface FileRoutesByTo {
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/studio': typeof StudioRoute
   '/verify': typeof VerifyRoute
   '/watchlist': typeof WatchlistRoute
   '/book/$profileId': typeof BookProfileIdRoute
@@ -239,6 +247,7 @@ export interface FileRoutesById {
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/studio': typeof StudioRoute
   '/verify': typeof VerifyRoute
   '/watchlist': typeof WatchlistRoute
   '/book/$profileId': typeof BookProfileIdRoute
@@ -269,6 +278,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/services'
     | '/sitemap.xml'
+    | '/studio'
     | '/verify'
     | '/watchlist'
     | '/book/$profileId'
@@ -297,6 +307,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/services'
     | '/sitemap.xml'
+    | '/studio'
     | '/verify'
     | '/watchlist'
     | '/book/$profileId'
@@ -325,6 +336,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/services'
     | '/sitemap.xml'
+    | '/studio'
     | '/verify'
     | '/watchlist'
     | '/book/$profileId'
@@ -354,6 +366,7 @@ export interface RootRouteChildren {
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   ServicesRoute: typeof ServicesRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  StudioRoute: typeof StudioRoute
   VerifyRoute: typeof VerifyRoute
   WatchlistRoute: typeof WatchlistRoute
   BookProfileIdRoute: typeof BookProfileIdRoute
@@ -468,6 +481,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/studio': {
+      id: '/studio'
+      path: '/studio'
+      fullPath: '/studio'
+      preLoaderRoute: typeof StudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/verify': {
       id: '/verify'
       path: '/verify'
@@ -570,6 +590,7 @@ const rootRouteChildren: RootRouteChildren = {
   RobotsDottxtRoute: RobotsDottxtRoute,
   ServicesRoute: ServicesRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  StudioRoute: StudioRoute,
   VerifyRoute: VerifyRoute,
   WatchlistRoute: WatchlistRoute,
   BookProfileIdRoute: BookProfileIdRoute,

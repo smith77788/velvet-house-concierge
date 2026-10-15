@@ -13,10 +13,14 @@ import {
   studioStats,
   submitPhoto,
   studioAvailabilityKey,
+  studioAuditEvents,
+  studioProfileKey,
+  updateStudioProfile,
   updateStudioAvailability,
   type PhotoSubmission,
   type StudioChat,
   type StudioProfile,
+  type StudioProfileUpdateInput,
   type StudioStats,
 } from "@/server/studio";
 import { getBusyDays } from "@/server/calendar";
@@ -30,6 +34,10 @@ import { fixedWindowLimiter } from "./rate-limit";
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
 const uuid = z.string().uuid();
+const idempotencyKey = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/);
 
 function currentUser(initData: string): TgUser | null {
   return (initData ? verifyInitData(initData) : null) ?? readSession(getCookie(SESSION_COOKIE));
@@ -41,6 +49,7 @@ export type StudioDetails = {
   chats: StudioChat[];
   busyDays: string[];
   photos: PhotoSubmission[];
+  audit: import("@/server/studio").StudioAuditEvent[];
   maxPendingPhotos: number;
   video: { status: string; at: string | null } | null;
   videoFreshDays: number;
@@ -67,11 +76,12 @@ export const studioGet = createServerFn({ method: "POST" })
     const profiles = await managedProfiles(u.id);
     const profile = profiles.find((p) => p.id === data.profileId) ?? profiles[0];
     if (!profile) return { ok: false, reason: "none", botUsername };
-    const [stats, chats, busyDays, photos, video, compliance] = await Promise.all([
+    const [stats, chats, busyDays, photos, audit, video, compliance] = await Promise.all([
       studioStats(profile.id),
       studioChats(profile.id),
       getBusyDays(profile.id, false),
       photoSubmissions({ profileId: profile.id }, 20),
+      studioAuditEvents(u.id, profile.id, 40),
       latestVideoCheck(profile.id),
       complianceFor([profile.id]),
     ]);
@@ -86,6 +96,7 @@ export const studioGet = createServerFn({ method: "POST" })
         chats,
         busyDays,
         photos,
+        audit,
         maxPendingPhotos: MAX_PENDING_PHOTOS,
         video: video
           ? { status: video.status, at: video.reviewedAt ?? video.submittedAt ?? video.createdAt }
@@ -97,12 +108,47 @@ export const studioGet = createServerFn({ method: "POST" })
     };
   });
 
-const dayKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const idempotencyKey = z
-  .string()
-  .trim()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/);
+const studioLocation = z.object({
+  citySlug: z.string().trim().min(1).max(64),
+  primary: z.boolean(),
+  order: z.number().int().min(0).max(200),
+});
 
+export const studioUpdateProfile = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth
+      .extend({
+        profileId: uuid,
+        availability: z.enum(["available", "limited", "unavailable"]),
+        travelAvailable: z.boolean(),
+        locations: z.array(studioLocation).min(1).max(50),
+        expectedUpdatedAt: z.string().datetime().nullable().optional(),
+        idempotencyKey: idempotencyKey.optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const u = currentUser(data.initData);
+    if (!u) throw new Error("FORBIDDEN");
+    const input: StudioProfileUpdateInput = {
+      availability: data.availability,
+      travelAvailable: data.travelAvailable,
+      locations: data.locations.map((location) => ({
+        citySlug: location.citySlug,
+        primary: location.primary,
+        order: location.order,
+      })),
+      expectedUpdatedAt: data.expectedUpdatedAt ?? null,
+    };
+    return await updateStudioProfile(
+      u.id,
+      data.profileId,
+      input,
+      data.idempotencyKey ?? studioProfileKey(data.profileId, input),
+    );
+  });
+
+const dayKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const studioSetBusy = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     auth
