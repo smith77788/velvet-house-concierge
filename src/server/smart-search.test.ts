@@ -14,9 +14,11 @@ describe("smart search parser", () => {
       age: { min: 25, max: 25 },
       languages: ["Английский"],
       period: { kind: "this_week", from: "2026-10-12", to: "2026-10-18" },
+      availability: null,
       requestType: "profile_search",
     });
     expect(result.needsClarification).toBe(false);
+    expect(result.handoff).toBeNull();
     expect(result.reply).toContain("Дубай");
   });
 
@@ -34,6 +36,7 @@ describe("smart search parser", () => {
       from: "2026-10-17",
       to: "2026-10-18",
     });
+    expect(result.filters.availability).toBe("available");
   });
 
   it.each(["25 y", "25 yo", "25 y/o", "25 years", "25 years old", "25 лет", "25 سنة"])(
@@ -64,6 +67,66 @@ describe("smart search parser", () => {
       "availability_check",
     );
     expect(parseSmartSearch("сколько стоит Дубай").reply).toContain("не буду придумывать");
+    expect(parseSmartSearch("book a profile in Dubai").handoff).toMatchObject({
+      required: true,
+      reason: "manager_required",
+      target: "concierge",
+    });
+    expect(parseSmartSearch("book a profile in Dubai").reply).not.toContain(
+      "бронирование подтверждено",
+    );
+  });
+
+  it("understands availability and next-week intent in English", () => {
+    const result = parseSmartSearch(
+      "show available models in Abu Dhabi next week, Arabic speaking",
+      {
+        referenceDate: clock,
+      },
+    );
+    expect(result.filters).toMatchObject({
+      citySlugs: ["abu-dhabi"],
+      languages: ["Арабский"],
+      availability: "available",
+      period: { kind: "next_week", from: "2026-10-19", to: "2026-10-25" },
+    });
+    expect(result.unresolved).toEqual([]);
+    expect(result.handoff).toBeNull();
+  });
+
+  it("understands Arabic availability and Arabic-Indic dates", () => {
+    const result = parseSmartSearch("أريد عارضة متاحة في دبي غداً تتحدث العربية", {
+      referenceDate: clock,
+    });
+    expect(result.locale).toBe("ar");
+    expect(result.filters).toMatchObject({
+      citySlugs: ["dubai"],
+      languages: ["Арабский"],
+      availability: "available",
+      period: { kind: "tomorrow", from: "2026-10-16", to: "2026-10-16" },
+    });
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it("returns explainable unresolved filters and a concierge clarification handoff", () => {
+    const result = parseSmartSearch(
+      "нужна девушка из неизвестного места, говорит по Portuguese на следующий месяц",
+    );
+    expect(result.needsClarification).toBe(true);
+    expect(result.unresolvedFilters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: "city", reason: "unknown_city" }),
+        expect.objectContaining({
+          field: "language",
+          reason: "unknown_language",
+          value: "portuguese",
+        }),
+        expect.objectContaining({ field: "date", reason: "unsupported_date" }),
+      ]),
+    );
+    expect(result.unresolvedFilters.every((item) => item.explanation.length > 0)).toBe(true);
+    expect(result.handoff).toMatchObject({ reason: "clarification", target: "concierge" });
+    expect(result.reply).toContain("Уточните");
   });
 
   it("asks for clarification on ambiguous input and never creates a city or result", () => {
@@ -95,6 +158,11 @@ describe("smart search parser", () => {
       kind: "weekday",
       from: "2026-10-16",
       to: "2026-10-16",
+    });
+    expect(parseSmartSearch("Dubai ١٥/١٠/٢٠٢٦", { referenceDate: clock }).filters.period).toEqual({
+      kind: "date",
+      from: "2026-10-15",
+      to: "2026-10-15",
     });
   });
 

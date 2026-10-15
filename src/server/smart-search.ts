@@ -9,7 +9,7 @@ export type SmartSearchRequestType =
 export type SmartSearchAge = { min: number; max: number };
 
 export type SmartSearchPeriodKind =
-  "date" | "range" | "today" | "tomorrow" | "this_week" | "weekend" | "weekday";
+  "date" | "range" | "today" | "tomorrow" | "this_week" | "next_week" | "weekend" | "weekday";
 
 export type SmartSearchPeriod = {
   kind: SmartSearchPeriodKind;
@@ -26,7 +26,29 @@ export type SmartSearchFilters = {
   languages: string[];
   /** Inclusive ISO date bounds, or null when no date was stated. */
   period: SmartSearchPeriod | null;
+  /** A catalogue-safe availability intent, never a promise of inventory. */
+  availability: "available" | "limited" | "unavailable" | null;
   requestType: SmartSearchRequestType;
+};
+
+export type SmartSearchUnresolvedFilter = {
+  field: "city" | "date" | "language" | "availability" | "other";
+  value: string;
+  reason:
+    "unknown_city" | "unsupported_date" | "unknown_language" | "unknown_availability" | "unmapped";
+  explanation: string;
+};
+
+// The temporary intersection keeps older consumers that only call `.join()`
+// assignable while newer consumers can render the structured `.value` data.
+type SmartSearchUnresolvedCompat = SmartSearchUnresolvedFilter[] & string[];
+
+export type SmartSearchHandoff = {
+  required: boolean;
+  reason: "clarification" | "manager_required";
+  /** Explicitly concierge-only; this parser never creates a booking/payment. */
+  target: "concierge";
+  message: string;
 };
 
 export type SmartSearchResult = {
@@ -37,8 +59,12 @@ export type SmartSearchResult = {
   needsClarification: boolean;
   /** Never implies inventory exists; it only describes parser certainty. */
   confidence: "high" | "medium" | "low";
-  /** Words/phrases not mapped to a safe known filter. Never used as results. */
-  unresolved: string[];
+  /** Explainable values not mapped to a safe known filter. Never used as results. */
+  unresolved: SmartSearchUnresolvedCompat;
+  /** Alias for consumers that render a dedicated filter-review surface. */
+  unresolvedFilters: SmartSearchUnresolvedFilter[];
+  /** Safe next step when a human must clarify or handle the request. */
+  handoff: SmartSearchHandoff | null;
   /** Localised, inventory-safe next response for the bot or Mini App. */
   reply: string;
 };
@@ -53,8 +79,16 @@ const MAX_QUERY_LENGTH = 500;
 const MIN_AGE = 18;
 const MAX_AGE = 99;
 
+function normalizeSearchDigits(value: string): string {
+  return value.replace(/[０-９٠-٩۰-۹]/g, (digit) => {
+    const code = digit.charCodeAt(0);
+    const offset = code >= 0xff10 ? code - 0xff10 : code >= 0x06f0 ? code - 0x06f0 : code - 0x0660;
+    return String(offset);
+  });
+}
+
 function normalizeText(value: string): string {
-  return value
+  return normalizeSearchDigits(value)
     .normalize("NFKC")
     .toLocaleLowerCase()
     .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, "")
@@ -90,7 +124,7 @@ function ageRange(a: number, b = a): SmartSearchAge | null {
  */
 function extractAge(query: string): SmartSearchAge | null {
   // Keep range dashes, but turn slash/punctuation in "y/o" into spaces.
-  const normalized = query
+  const normalized = normalizeSearchDigits(query)
     .normalize("NFKC")
     .toLocaleLowerCase()
     .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, "")
@@ -194,6 +228,70 @@ function extractLanguages(query: string): string[] {
     .filter((language, index, all) => all.indexOf(language) === index);
 }
 
+const AVAILABILITY_ALIASES: Array<{
+  status: NonNullable<SmartSearchFilters["availability"]>;
+  aliases: string[];
+}> = [
+  {
+    status: "available",
+    aliases: [
+      "свободна",
+      "свободен",
+      "свободны",
+      "доступна",
+      "доступен",
+      "есть время",
+      "available",
+      "free",
+      "open",
+      "متاحة",
+      "متاح",
+      "فاضية",
+    ],
+  },
+  {
+    status: "limited",
+    aliases: [
+      "ограниченно",
+      "по записи",
+      "ограниченная доступность",
+      "limited",
+      "on request",
+      "بحجز",
+      "بالحجز",
+      "محدودة",
+    ],
+  },
+  {
+    status: "unavailable",
+    aliases: [
+      "занята",
+      "занят",
+      "нет мест",
+      "недоступна",
+      "недоступен",
+      "busy",
+      "booked",
+      "unavailable",
+      "not available",
+      "غير متاحة",
+      "غير متاح",
+      "مشغولة",
+      "محجوزة",
+    ],
+  },
+];
+
+function extractAvailability(
+  query: string,
+): NonNullable<SmartSearchFilters["availability"]> | null {
+  const text = normalizeText(query);
+  for (const candidate of AVAILABILITY_ALIASES) {
+    if (candidate.aliases.some((alias) => hasPhrase(text, alias))) return candidate.status;
+  }
+  return null;
+}
+
 function dayKey(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
@@ -242,7 +340,7 @@ function period(kind: SmartSearchPeriodKind, from: Date, to = from): SmartSearch
 
 function extractPeriod(query: string, referenceDate: Date): SmartSearchPeriod | null {
   const text = normalizeText(query);
-  const dateInput = query
+  const dateInput = normalizeSearchDigits(query)
     .normalize("NFKC")
     .toLocaleLowerCase()
     .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, "")
@@ -260,6 +358,18 @@ function extractPeriod(query: string, referenceDate: Date): SmartSearchPeriod | 
   ) {
     const from = mondayOfWeek(today);
     return period("this_week", from, addDays(from, 6));
+  }
+  if (
+    [
+      "на следующей неделе",
+      "следующая неделя",
+      "next week",
+      "الأسبوع القادم",
+      "الاسبوع القادم",
+    ].some((x) => hasPhrase(text, x))
+  ) {
+    const from = addDays(mondayOfWeek(today), 7);
+    return period("next_week", from, addDays(from, 6));
   }
   if (
     ["выходные", "на выходных", "weekend", "عطلة نهاية الأسبوع", "نهاية الأسبوع"].some((x) =>
@@ -350,10 +460,21 @@ function requestType(query: string): SmartSearchRequestType {
       "свободен",
       "доступна",
       "доступность",
+      "занята",
+      "занят",
+      "недоступна",
+      "недоступен",
       "available",
       "availability",
+      "busy",
+      "booked",
+      "unavailable",
       "متاحة",
       "متاح",
+      "غير متاحة",
+      "غير متاح",
+      "مشغولة",
+      "محجوزة",
     ].some((x) => hasPhrase(text, x))
   )
     return "availability_check";
@@ -370,22 +491,314 @@ function cityLabel(slug: string, locale: SmartSearchLocale): string {
   return city ? (locale === "ru" ? city.ru : locale === "ar" ? city.ar : city.en) : slug;
 }
 
+const SEARCH_FILLER_WORDS = [
+  "ищу",
+  "нужна",
+  "нужен",
+  "нужны",
+  "девушка",
+  "девушки",
+  "модель",
+  "модели",
+  "покажи",
+  "покажите",
+  "хочу",
+  "мне",
+  "пожалуйста",
+  "в",
+  "из",
+  "на",
+  "для",
+  "с",
+  "и",
+  "или",
+  "от",
+  "до",
+  "кто",
+  "которая",
+  "который",
+  "говорит",
+  "говорю",
+  "говорят",
+  "по",
+  "этой",
+  "этом",
+  "неделе",
+  "неделю",
+  "сегодня",
+  "завтра",
+  "выходные",
+  "find",
+  "looking",
+  "search",
+  "show",
+  "me",
+  "need",
+  "want",
+  "girl",
+  "girls",
+  "model",
+  "models",
+  "please",
+  "in",
+  "from",
+  "at",
+  "on",
+  "for",
+  "with",
+  "and",
+  "or",
+  "who",
+  "speaks",
+  "speak",
+  "speaking",
+  "this",
+  "week",
+  "today",
+  "tomorrow",
+  "weekend",
+  "أبحث",
+  "ابحث",
+  "أريد",
+  "اريد",
+  "ابغى",
+  "فتاة",
+  "فتيات",
+  "موديل",
+  "عارضة",
+  "وريني",
+  "في",
+  "من",
+  "على",
+  "هذا",
+  "هذه",
+  "الأسبوع",
+  "الاسبوع",
+  "اليوم",
+  "غدا",
+  "و",
+  "أو",
+  "مع",
+  "تتحدث",
+  "يتحدث",
+  "لغة",
+];
+
+const SEARCH_CITY_CUES = ["в", "из", "in", "from", "at", "في", "من"];
+const SEARCH_LANGUAGE_CUES = [
+  "язык",
+  "языки",
+  "говорит",
+  "говорю",
+  "говорят",
+  "speaks",
+  "speak",
+  "speaking",
+  "language",
+  "languages",
+  "يتحدث",
+  "تتحدث",
+  "لغة",
+  "لغات",
+];
+
+function tokenSet(values: string[]): Set<string> {
+  return new Set(values.flatMap((value) => normalizeText(value).split(" ").filter(Boolean)));
+}
+
+function allKnownSearchTokens(): Set<string> {
+  return tokenSet([
+    ...SEARCH_FILLER_WORDS,
+    ...LANGUAGE_ALIASES.flatMap((language) => language.aliases),
+    ...AVAILABILITY_ALIASES.flatMap((candidate) => candidate.aliases),
+    ...WEEKDAYS.flatMap((weekday) => weekday.names),
+    ...MONTHS.flatMap((month) => month.names),
+    "возраст",
+    "возрастом",
+    "лет",
+    "года",
+    "год",
+    "age",
+    "aged",
+    "years",
+    "year",
+    "old",
+    "yrs",
+    "yo",
+    "y",
+    "سنة",
+    "سنوات",
+    "عام",
+    "свободна",
+    "доступность",
+    "available",
+    "availability",
+    "цена",
+    "цены",
+    "стоимость",
+    "сколько",
+    "price",
+    "prices",
+    "cost",
+    "how much",
+    "забронировать",
+    "бронь",
+    "заказать",
+    "book",
+    "reserve",
+    "reservation",
+    "حجز",
+    "احجز",
+  ]);
+}
+
+function candidateAfterCue(tokens: string[], cues: string[], known: Set<string>): string | null {
+  const cueTokens = cues.map((cue) => normalizeText(cue).split(" ").filter(Boolean));
+  for (let index = 0; index < tokens.length; index += 1) {
+    const cue = cueTokens.find(
+      (candidate) =>
+        candidate.length > 0 &&
+        candidate.every((token, offset) => tokens[index + offset] === token),
+    );
+    if (!cue) continue;
+    const candidate: string[] = [];
+    for (const token of tokens.slice(index + cue.length, index + cue.length + 4)) {
+      if (known.has(token) || /^\d+$/.test(token)) {
+        if (candidate.length > 0) break;
+        continue;
+      }
+      candidate.push(token);
+    }
+    if (candidate.length > 0) return candidate.join(" ");
+  }
+  return null;
+}
+
+function unresolvedExplanation(
+  locale: SmartSearchLocale,
+  value: string,
+  reason: SmartSearchUnresolvedFilter["reason"],
+): string {
+  if (locale === "ar") {
+    if (reason === "unknown_city") return `لم أتعرف على المدينة «${value}».`;
+    if (reason === "unknown_language") return `لم أتعرف على اللغة «${value}».`;
+    if (reason === "unsupported_date") return `لم أستطع تحويل التاريخ «${value}» إلى فترة آمنة.`;
+    if (reason === "unknown_availability") return `حالة التوفر «${value}» غير واضحة.`;
+    return `لم أستطع ربط «${value}» بمرشح آمن.`;
+  }
+  if (locale === "en") {
+    if (reason === "unknown_city") return `I don't recognise the city “${value}”.`;
+    if (reason === "unknown_language") return `I don't recognise the language “${value}”.`;
+    if (reason === "unsupported_date") return `I couldn't safely convert the date “${value}”.`;
+    if (reason === "unknown_availability") return `The availability status “${value}” is unclear.`;
+    return `I couldn't map “${value}” to a safe filter.`;
+  }
+  if (reason === "unknown_city") return `Я не распознал город «${value}».`;
+  if (reason === "unknown_language") return `Я не распознал язык «${value}».`;
+  if (reason === "unsupported_date") return `Я не смог безопасно преобразовать дату «${value}».`;
+  if (reason === "unknown_availability") return `Статус доступности «${value}» неясен.`;
+  return `Я не смог связать «${value}» с безопасным фильтром.`;
+}
+
+function extractUnresolved(
+  query: string,
+  filters: SmartSearchFilters,
+  locale: SmartSearchLocale,
+): SmartSearchUnresolvedFilter[] {
+  const text = normalizeText(query);
+  const tokens = text.split(" ").filter(Boolean);
+  const known = allKnownSearchTokens();
+  for (const city of CITIES)
+    for (const alias of cityAliases(city)) for (const token of alias.split(" ")) known.add(token);
+  for (const language of filters.languages)
+    for (const token of language.toLocaleLowerCase().split(" ")) known.add(token);
+  const found: SmartSearchUnresolvedFilter[] = [];
+  const add = (
+    field: SmartSearchUnresolvedFilter["field"],
+    value: string,
+    reason: SmartSearchUnresolvedFilter["reason"],
+  ) => {
+    if (!value || found.some((item) => item.field === field && item.value === value)) return;
+    found.push({
+      field,
+      value,
+      reason,
+      explanation: unresolvedExplanation(locale, value, reason),
+      toString: () => value,
+    } as SmartSearchUnresolvedFilter);
+  };
+
+  const cityCandidate = candidateAfterCue(tokens, SEARCH_CITY_CUES, known);
+  if (cityCandidate && filters.citySlugs.length === 0) add("city", cityCandidate, "unknown_city");
+  const languageCandidate = candidateAfterCue(tokens, SEARCH_LANGUAGE_CUES, known);
+  if (languageCandidate && filters.languages.length === 0)
+    add("language", languageCandidate, "unknown_language");
+
+  const unsupportedDate = text.match(
+    /(?:следующ(?:ая|ую|ей)\s+недел(?:я|ю)|next\s+month|следующ(?:ий|ую)\s+месяц|الشهر\s+القادم)/u,
+  );
+  if (unsupportedDate && !filters.period) add("date", unsupportedDate[0], "unsupported_date");
+
+  const availabilityCandidate = candidateAfterCue(
+    tokens,
+    ["доступность", "availability", "حالة التوفر", "التوفر"],
+    known,
+  );
+  if (availabilityCandidate && !filters.availability)
+    add("availability", availabilityCandidate, "unknown_availability");
+
+  return found.slice(0, 8);
+}
+
+function handoffFor(
+  locale: SmartSearchLocale,
+  filters: SmartSearchFilters,
+  unresolved: SmartSearchUnresolvedFilter[],
+  needsClarification: boolean,
+): SmartSearchHandoff | null {
+  if (filters.requestType === "pricing" || filters.requestType === "booking") {
+    const message =
+      locale === "ar"
+        ? "سأحوّل هذا الطلب إلى موظف الاستقبال؛ لم يتم تأكيد السعر أو الحجز تلقائياً."
+        : locale === "en"
+          ? "I’ll hand this request to the concierge; no price or booking is confirmed automatically."
+          : "Передам запрос консьержу: цена и бронирование автоматически не подтверждаются.";
+    return { required: true, reason: "manager_required", target: "concierge", message };
+  }
+  if (unresolved.length === 0 && !needsClarification) return null;
+  const message =
+    locale === "ar"
+      ? "أحتاج توضيح هذه المرشحات قبل عرض أي ملفات شخصية."
+      : locale === "en"
+        ? "I need one clarification before showing any profiles."
+        : "Нужно уточнить эти фильтры перед показом анкет.";
+  return { required: true, reason: "clarification", target: "concierge", message };
+}
+
 function replyFor(
   locale: SmartSearchLocale,
   filters: SmartSearchFilters,
   needsClarification: boolean,
+  unresolved: SmartSearchUnresolvedFilter[],
 ): string {
   const hasCriteria =
     filters.citySlugs.length > 0 ||
     filters.age !== null ||
     filters.languages.length > 0 ||
-    filters.period !== null;
+    filters.period !== null ||
+    filters.availability !== null;
+  if (unresolved.length > 0) {
+    const reasons = unresolved.map((item) => item.explanation).join(" ");
+    if (locale === "ar") return `${reasons} يرجى التوضيح قبل عرض أي ملفات شخصية.`;
+    if (locale === "en") return `${reasons} Please clarify before I show any profiles.`;
+    return `${reasons} Уточните запрос перед показом анкет.`;
+  }
   if (!hasCriteria || needsClarification) {
     if (locale === "ar")
-      return "أستطيع البحث بالمدينة والعمر واللغة والتاريخ. اكتب مثلاً: دبي، 25 سنة، الإنجليزية هذا الأسبوع.";
+      return "أستطيع البحث بالمدينة والعمر واللغة والتاريخ والتوفر. اكتب مثلاً: دبي، 25 سنة، الإنجليزية هذا الأسبوع.";
     if (locale === "en")
-      return "I can search by city, age, language and date. For example: Dubai, 25 yo, English, this week.";
-    return "Я могу искать по городу, возрасту, языку и дате. Например: Дубай, 25 лет, английский, на этой неделе.";
+      return "I can search by city, age, language, date and availability. For example: Dubai, 25 yo, English, this week.";
+    return "Я могу искать по городу, возрасту, языку, дате и доступности. Например: Дубай, 25 лет, английский, на этой неделе.";
   }
   const details = [
     filters.citySlugs.length
@@ -396,15 +809,29 @@ function replyFor(
     filters.period
       ? `${filters.period.from}${filters.period.to !== filters.period.from ? `–${filters.period.to}` : ""}`
       : null,
+    filters.availability
+      ? locale === "ar"
+        ? `التوفر: ${filters.availability}`
+        : locale === "en"
+          ? `availability: ${filters.availability}`
+          : `доступность: ${filters.availability}`
+      : null,
   ]
     .filter(Boolean)
     .join(" · ");
   if (filters.requestType === "pricing") {
     if (locale === "ar")
-      return `فهمت طلب الأسعار: ${details}. الأسعار يؤكدها المدير حسب السيناريو؛ لا أعرض أرقاماً غير مؤكدة.`;
+      return `فهمت طلب الأسعار: ${details}. سأحوّله إلى المدير؛ لا أعرض أرقاماً غير مؤكدة.`;
     if (locale === "en")
-      return `I understood a pricing request: ${details}. A manager confirms the price for the scenario; I won't invent a figure.`;
-    return `Понял запрос по стоимости: ${details}. Цену подтвердит менеджер для конкретного сценария — я не буду придумывать сумму.`;
+      return `I understood a pricing request: ${details}. I’ll hand it to a manager; I won't invent a figure.`;
+    return `Понял запрос по стоимости: ${details}. Передам его менеджеру — я не буду придумывать сумму.`;
+  }
+  if (filters.requestType === "booking") {
+    if (locale === "ar")
+      return `فهمت طلب الحجز: ${details}. سأحوّله إلى موظف الاستقبال، ولم يتم الحجز بعد.`;
+    if (locale === "en")
+      return `I understood the booking request: ${details}. I’ll hand it to the concierge; it is not booked yet.`;
+    return `Понял запрос на бронирование: ${details}. Передам его консьержу — бронирование ещё не подтверждено.`;
   }
   if (locale === "ar")
     return `فهمت البحث: ${details}. سأعرض فقط الملفات الشخصية من الكتالوج بعد التحقق منها.`;
@@ -428,35 +855,30 @@ export function parseSmartSearch(
     age,
     languages: extractLanguages(safeQuery),
     period: extractPeriod(safeQuery, options.referenceDate ?? new Date()),
+    availability: extractAvailability(safeQuery),
     requestType: requestType(safeQuery),
   };
+  const unresolved = extractUnresolved(safeQuery, filters, locale);
   const signals = [
     filters.citySlugs.length > 0,
     filters.age !== null,
     filters.languages.length > 0,
     filters.period !== null,
+    filters.availability !== null,
   ].filter(Boolean).length;
-  const needsClarification = safeQuery.length === 0 || signals === 0;
-  const confidence = signals >= 2 ? "high" : signals === 1 ? "medium" : "low";
-  const knownTokens = new Set([
-    ...filters.citySlugs.flatMap((slug) => {
-      const city = CITIES.find((candidate) => candidate.slug === slug);
-      return city ? cityAliases(city).flatMap((alias) => alias.split(" ")) : [];
-    }),
-    ...filters.languages.flatMap((language) => language.split(" ")),
-  ]);
-  const unresolved = normalizeText(safeQuery)
-    .split(" ")
-    .filter((token) => token.length > 2 && !knownTokens.has(token) && !/^\d+$/.test(token))
-    .filter((token, index, all) => all.indexOf(token) === index)
-    .slice(0, 8);
+  const needsClarification = safeQuery.length === 0 || signals === 0 || unresolved.length > 0;
+  const confidence =
+    unresolved.length > 0 ? "low" : signals >= 2 ? "high" : signals === 1 ? "medium" : "low";
+  const handoff = handoffFor(locale, filters, unresolved, needsClarification);
   return {
     query: safeQuery,
     locale,
     filters,
     needsClarification,
     confidence,
-    unresolved,
-    reply: replyFor(locale, filters, needsClarification),
+    unresolved: unresolved as unknown as SmartSearchUnresolvedCompat,
+    unresolvedFilters: unresolved,
+    handoff,
+    reply: replyFor(locale, filters, needsClarification, unresolved),
   };
 }
