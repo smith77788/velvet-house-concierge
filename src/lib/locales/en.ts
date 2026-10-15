@@ -308,7 +308,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "profile.top": "Top",
   "reviews.title": "Guest reviews",
   "reviews.average": "Average rating",
-  "reviews.note": "Only guests whose request we fulfilled can leave a review. Every review is checked by a manager.",
+  "reviews.note":
+    "Only guests whose request we fulfilled can leave a review. Every review is checked by a manager.",
   "contact.channel": "Our channel",
   "profile.breadcrumbs": "Breadcrumb",
   "footer.explore": "Explore",
@@ -363,7 +364,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.extend": "Extend access",
   "premium.ask": "Get access via a manager",
   "premium.ask.sent": "Request sent. A manager will reply in the bot.",
-  "premium.ask.note": "Send a request without paying here: a manager will message you in the bot and open access personally.",
+  "premium.ask.note":
+    "Send a request without paying here: a manager will message you in the bot and open access personally.",
   "premium.ask.title": "No suitable way to pay?",
   "premium.ask.error": "Couldn't send the request. Please try later.",
   "premium.paid": "Payment received. The private catalogue is open.",
@@ -397,11 +399,15 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.terms":
     "18+ only. Payment in crypto, by rouble transfer or in Stars unlocks viewing of private catalogue profiles for the chosen period and is not payment for meetings or any model services. A manager manually verifies transfers. Meeting terms are agreed with the concierge separately. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
   "premium.crypto.pay": "Crypto",
-  "premium.crypto.note": "USDT, USDC, BTC, ETH and other coins. Access opens by itself once the network confirms the payment.",
-  "premium.crypto.opened": "The invoice is open. After you pay, access opens by itself, usually within minutes, and the bot sends a message.",
-  "premium.crypto.error": "Could not open the crypto invoice. Please try again or pay through a manager.",
+  "premium.crypto.note":
+    "USDT, USDC, BTC, ETH and other coins. Access opens by itself once the network confirms the payment.",
+  "premium.crypto.opened":
+    "The invoice is open. After you pay, access opens by itself, usually within minutes, and the bot sends a message.",
+  "premium.crypto.error":
+    "Could not open the crypto invoice. Please try again or pay through a manager.",
   "premium.manual.title": "Transfer in roubles or crypto",
-  "premium.manual.note": "We show the amount and payment details; a manager checks the transfer and opens access.",
+  "premium.manual.note":
+    "We show the amount and payment details; a manager checks the transfer and opens access.",
   "premium.manual.rub": "Roubles",
   "premium.manual.crypto": "Crypto",
   "premium.manual.pending":
@@ -436,7 +442,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "nav.privileges": "Privileges",
   "priv.eyebrow": "For our regular guests",
   "priv.title": "Privileges",
-  "priv.lede": "The longer you stay with us, the more attention and options you get. Your status grows by itself: with every fulfilled request and every friend who comes on your recommendation.",
+  "priv.lede":
+    "The longer you stay with us, the more attention and options you get. Your status grows by itself: with every fulfilled request and every friend who comes on your recommendation.",
   "priv.ladder": "Statuses",
   "priv.from": "from",
   "priv.points": "requests or recommendations",
@@ -448,13 +455,15 @@ export const en: Partial<Record<DictKey, string>> = {
   "priv.toNext": "{n} more to {name}",
   "priv.top": "This is our highest status. Thank you for being with us.",
   "priv.invite": "Invite a friend",
-  "priv.inviteLede": "Send a friend your personal link. Once they first use our services, your status grows. Nobody learns any names or details.",
+  "priv.inviteLede":
+    "Send a friend your personal link. Once they first use our services, your status grows. Nobody learns any names or details.",
   "priv.share": "Share the link",
   "priv.copy": "Copy",
   "priv.copied": "Link copied",
   "priv.openTg": "See your status in Telegram",
   "priv.unavailable": "Your status is unavailable right now. Please try again a little later.",
-  "priv.note": "Your manager extends the privileges personally. Nothing is charged or credited automatically.",
+  "priv.note":
+    "Your manager extends the privileges personally. Nothing is charged or credited automatically.",
   "trust.reply": "Managers reply on average within",
   "trust.free": "The request is free and commits you to nothing",
   "trust.private": "Only the agency's managers see your details",
@@ -473,5 +482,6 @@ export const en: Partial<Record<DictKey, string>> = {
     "The shield button at the top hides the app behind ordinary “Notes” in a split second. On a computer, press Esc twice. To return, hold your finger on the screen. Settings stay on this device only; we never receive them.",
   "shield.veil": "Cover the screen when the app is minimised",
   "shield.blurPhotos": "Blur photos until touched (for the metro or office)",
+  "shield.discreetTab": "Discreet tab: the browser tab, bookmarks and history read “Notes”",
   "shield.try": "Try it now",
 };

@@ -19,6 +19,7 @@ const HOLD_MS = 1000;
  * shortcut, background veil, discreet-photo mode and the "Notes" cover.
  */
 export function PrivacyShield() {
+  const { t } = useI18n();
   const { prefs, panic } = useShield();
   const panicRef = useRef(panic);
   panicRef.current = panic;
@@ -62,6 +63,13 @@ export function PrivacyShield() {
     };
   }, [prefs.veil]);
 
+  // Discreet tab: a neutral title and icon, kept even as pages change the title.
+  const coverTitle = t("shield.coverTitle");
+  useEffect(() => {
+    if (!prefs.discreetTab) return;
+    return discreetTab(coverTitle);
+  }, [prefs.discreetTab, coverTitle]);
+
   // Esc twice: hide or bring back the app (desktop).
   useEffect(() => {
     const isDouble = doublePressDetector();
@@ -73,6 +81,34 @@ export function PrivacyShield() {
   }, []);
 
   return panic ? <Cover /> : null;
+}
+
+// A plain grey note icon, so the tab strip shows nothing recognisable.
+const NEUTRAL_ICON =
+  "data:image/svg+xml," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="5" y="3" width="22" height="26" rx="4" fill="#d8d8dc"/><path d="M10 11h12M10 16h12M10 21h8" stroke="#8e8e93" stroke-width="2" stroke-linecap="round"/></svg>',
+  );
+
+/** Hold the tab title and icon neutral until the returned cleanup runs. */
+function discreetTab(title: string): () => void {
+  const icons = [...document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]')];
+  const prevIcons = icons.map((l) => l.href);
+  const prevTitle = document.title;
+  const apply = () => {
+    if (document.title !== title) document.title = title;
+    for (const l of document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'))
+      if (l.href !== NEUTRAL_ICON) l.href = NEUTRAL_ICON;
+  };
+  apply();
+  // Route changes rewrite <title>; put it back right away.
+  const observer = new MutationObserver(apply);
+  observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+  return () => {
+    observer.disconnect();
+    icons.forEach((l, i) => (l.href = prevIcons[i]));
+    document.title = prevTitle;
+  };
 }
 
 /** A plain, ordinary-looking notes screen that replaces the app on panic. */
@@ -192,6 +228,7 @@ export function ShieldSettings() {
   const rows: [keyof ShieldPrefs, DictKey][] = [
     ["veil", "shield.veil"],
     ["blurPhotos", "shield.blurPhotos"],
+    ["discreetTab", "shield.discreetTab"],
   ];
   return (
     <section className="me-card">
