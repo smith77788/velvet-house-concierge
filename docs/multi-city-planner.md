@@ -31,8 +31,24 @@ When a conflict is recoverable, `rescue.actions` gives bounded actions such as
 moving the next leg later by a calculated minimum or asking the concierge to
 confirm the transfer. The planner does not silently change the user's times.
 
-## Integration boundary
+## Request Room integration
 
-The request room and manager availability flow should call this planner before
-creating a quote or payment intent. A `needs_concierge` result can continue as a
-clarification request; `conflict` must not advance to quote/payment.
+The Telegram Mini App Request Room now stores the explicit itinerary in its
+durable request snapshot and returns a freshly computed planner result on every
+read. The room renders the legs, conflict/rescue guidance and the
+`not_checked` availability boundary. Clients and managers can update or remove
+the itinerary through an optimistic, idempotent request-room write; the lead's
+fallback city/date summary is updated in the same transaction.
+
+Before `quote`, `payment` or `confirmed`, the server rejects:
+
+- `conflict` or `invalid` planner results;
+- `needs_concierge` until a manager records a commitment with an explicit
+  planner review acknowledgement;
+- commitments whose itinerary fingerprint no longer matches the current room
+  snapshot.
+
+The acknowledgement is not an availability confirmation. A separate manager
+commitment with `availability: confirmed` is still required, and the planner
+never changes a time window or claims that a profile is free. The existing
+payment core and analytics contract remain untouched.

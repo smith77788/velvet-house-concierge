@@ -8,10 +8,12 @@ import {
   requestRoomEnabled,
   RequestRoomError,
   transitionRequestRoom,
+  updateRequestRoomItinerary,
   type CommitmentConditions,
   type RequestRoomState,
   type RequestRoomView,
 } from "@/server/request-room";
+import type { MultiCityPlannerInput } from "@/server/multi-city-planner";
 import { isDayKey } from "./calendar";
 
 const initData = z.string().max(8192).default("");
@@ -20,6 +22,22 @@ const idem = z
   .string()
   .trim()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/);
+
+const itinerary = z
+  .object({
+    legs: z
+      .array(
+        z.object({
+          citySlug: z.string().trim().min(1).max(80),
+          startAt: z.string().trim().min(1).max(80),
+          endAt: z.string().trim().min(1).max(80),
+        }),
+      )
+      .max(8),
+    defaultTransferBufferMinutes: z.number().int().min(0).max(1440).optional(),
+  })
+  .nullable()
+  .default(null);
 
 const snapshot = z.object({
   profileId: z.string().uuid().nullable().default(null),
@@ -30,6 +48,7 @@ const snapshot = z.object({
   language: z.string().trim().max(80).nullable().default(null),
   notes: z.string().trim().max(2000).nullable().default(null),
   locale: z.enum(["ru", "en", "ar"]).default("ru"),
+  itinerary,
 });
 
 const transition = z.object({
@@ -63,6 +82,14 @@ const commitment = z.object({
   paymentVerifiedAt: z.string().datetime().nullable().default(null),
   validUntil: z.string().datetime().nullable().default(null),
   notes: z.string().trim().max(1000).nullable().default(null),
+  plannerAcknowledged: z.boolean().default(false),
+});
+
+const itineraryUpdate = z.object({
+  requestId: roomId,
+  expectedVersion: z.number().int().positive(),
+  idempotencyKey: idem,
+  itinerary,
 });
 
 export type RequestRoomResult =
@@ -81,7 +108,10 @@ export type RequestRoomResult =
         | "idempotency_conflict"
         | "commitment_required"
         | "payment_confirmation_required"
-        | "invalid_commitment";
+        | "invalid_commitment"
+        | "planner_conflict"
+        | "planner_needs_concierge"
+        | "planner_commitment_stale";
     };
 
 function viewer(init: string): { id: number; role: "client" | "manager" } | null {
@@ -108,6 +138,10 @@ function reason(error: unknown): Extract<RequestRoomResult, { ok: false }>["reas
       PAYMENT_CONFIRMATION_REQUIRED: "payment_confirmation_required",
       INVALID_COMMITMENT: "invalid_commitment",
       AVAILABILITY_CONFLICT: "unavailable",
+      PLANNER_CONFLICT: "planner_conflict",
+      PLANNER_NEEDS_CONCIERGE: "planner_needs_concierge",
+      INVALID_ITINERARY: "invalid_commitment",
+      PLANNER_COMMITMENT_STALE: "planner_commitment_stale",
     };
   return map[error.code];
 }
@@ -178,6 +212,26 @@ export const requestRoomCommitment = createServerFn({ method: "POST" })
         data.idempotencyKey,
       );
       return { ok: true, room: result.room, viewer: "manager", replayed: result.replayed };
+    } catch (error) {
+      return { ok: false, reason: reason(error) };
+    }
+  });
+
+export const requestRoomItinerary = createServerFn({ method: "POST" })
+  .validator((value: unknown) => z.object({ initData }).merge(itineraryUpdate).parse(value))
+  .handler(async ({ data }): Promise<RequestRoomResult> => {
+    if (!requestRoomEnabled()) return { ok: false, reason: "disabled" };
+    const actor = viewer(data.initData);
+    if (!actor) return { ok: false, reason: "unauthorized" };
+    try {
+      const result = await updateRequestRoomItinerary(
+        data.requestId,
+        actor,
+        data.itinerary as MultiCityPlannerInput | null,
+        data.expectedVersion,
+        data.idempotencyKey,
+      );
+      return { ok: true, room: result.room, viewer: actor.role, replayed: result.replayed };
     } catch (error) {
       return { ok: false, reason: reason(error) };
     }

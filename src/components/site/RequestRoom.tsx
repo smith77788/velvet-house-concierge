@@ -8,15 +8,18 @@ import {
   Shield,
   X,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   requestRoomCommitment,
   requestRoomCreate,
   requestRoomGet,
+  requestRoomItinerary,
   requestRoomTransition,
   type RequestRoomResult,
 } from "@/lib/request-room.server";
+import { CITIES, getCity } from "@/lib/cities";
+import type { MultiCityPlannerInput, MultiCityPlannerResult } from "@/server/multi-city-planner";
 import type { RequestRoomState, RequestRoomView } from "@/server/request-room";
 import { confirmAction, haptic } from "@/lib/telegram";
 import { useChatAuth } from "@/lib/use-chat-auth";
@@ -73,6 +76,37 @@ const COPY = {
     noAmount: "Сумма не указана",
     noPayment: "Оплата не подтверждена",
     unavailableAvailability: "Наличие не подтверждено",
+    multiCity: "Маршрут по нескольким городам",
+    planOptional:
+      "Необязательно. Укажите города и точные интервалы — мы проверим только временную совместимость.",
+    addLeg: "Добавить город",
+    removeLeg: "Убрать город",
+    legStart: "Начало",
+    legEnd: "Конец",
+    saveItinerary: "Сохранить маршрут",
+    clearItinerary: "Убрать маршрут",
+    closePlanner: "Закрыть редактор",
+    plannerReady: "Временная схема маршрута согласована",
+    plannerNeedsConcierge: "Маршрут требует проверки консьержа",
+    plannerConflict: "В маршруте найден конфликт",
+    plannerNoAvailability: "Это не подтверждение наличия. Менеджер проверит каждый город отдельно.",
+    plannerReview: "Маршрут проверен менеджером",
+    plannerReviewHint: "Разрешить переход к условиям после ручной проверки маршрута",
+    plannerUpdated: "Маршрут обновлён",
+    plannerIssueEmpty: "Добавьте хотя бы один интервал.",
+    plannerIssueUnknownCity: "Один из городов не найден в географии проекта.",
+    plannerIssueInvalidTimestamp: "Для каждого города нужны корректные дата и время.",
+    plannerIssueInvalidRange: "Конец интервала должен быть позже начала.",
+    plannerIssueOverlap: "Интервалы пересекаются.",
+    plannerIssueTransfer: "Между городами недостаточно времени на переезд.",
+    plannerIssueTimezone: "Часовой пояс интервала не совпадает с часовым поясом города.",
+    rescueMoveLater: "Перенесите следующий интервал позже.",
+    rescueConfirmTransfer: "Менеджер должен подтвердить переезд между городами.",
+    rescueChooseOneCity: "Выберите один город или исправьте интервалы.",
+    rescueTitle: "Что можно сделать",
+    plannerConflictBeforeQuote: "Исправьте конфликт маршрута до подготовки условий.",
+    plannerNeedsConciergeBeforeQuote: "Дождитесь ручной проверки маршрута менеджером.",
+    plannerCommitmentStale: "Маршрут изменился. Менеджеру нужно заново зафиксировать условия.",
   },
   en: {
     eyebrow: "Private request room",
@@ -124,6 +158,38 @@ const COPY = {
     noAmount: "No amount provided",
     noPayment: "Payment not confirmed",
     unavailableAvailability: "Availability not confirmed",
+    multiCity: "Multi-city itinerary",
+    planOptional:
+      "Optional. Add cities and exact time windows; we check timing only, never availability automatically.",
+    addLeg: "Add city",
+    removeLeg: "Remove city",
+    legStart: "Start",
+    legEnd: "End",
+    saveItinerary: "Save itinerary",
+    clearItinerary: "Remove itinerary",
+    closePlanner: "Close editor",
+    plannerReady: "The itinerary timing is coherent",
+    plannerNeedsConcierge: "A concierge must review this itinerary",
+    plannerConflict: "The itinerary contains a conflict",
+    plannerNoAvailability:
+      "This does not confirm availability. A manager checks each city separately.",
+    plannerReview: "Itinerary reviewed by manager",
+    plannerReviewHint: "Allow terms after the itinerary has been reviewed manually",
+    plannerUpdated: "Itinerary updated",
+    plannerIssueEmpty: "Add at least one time window.",
+    plannerIssueUnknownCity: "A city is not in the project's geography.",
+    plannerIssueInvalidTimestamp: "Every city needs a valid date and time.",
+    plannerIssueInvalidRange: "The end must be after the start.",
+    plannerIssueOverlap: "Time windows overlap.",
+    plannerIssueTransfer: "There is not enough transfer time between cities.",
+    plannerIssueTimezone: "The time zone does not match the selected city.",
+    rescueMoveLater: "Move the next time window later.",
+    rescueConfirmTransfer: "A manager must confirm the transfer between cities.",
+    rescueChooseOneCity: "Choose one city or fix the time windows.",
+    rescueTitle: "Next options",
+    plannerConflictBeforeQuote: "Fix the itinerary conflict before preparing terms.",
+    plannerNeedsConciergeBeforeQuote: "Wait for a manager to review the itinerary.",
+    plannerCommitmentStale: "The itinerary changed. A manager must record terms again.",
   },
   ar: {
     eyebrow: "غرفة الطلب الخاصة",
@@ -174,6 +240,37 @@ const COPY = {
     noAmount: "لم يتم تحديد المبلغ",
     noPayment: "لم يتم تأكيد الدفع",
     unavailableAvailability: "لم يتم تأكيد التوفر",
+    multiCity: "مسار متعدد المدن",
+    planOptional:
+      "اختياري. أضف المدن والفترات الزمنية الدقيقة؛ نتحقق من التوقيت فقط ولا نؤكد التوفر تلقائياً.",
+    addLeg: "إضافة مدينة",
+    removeLeg: "إزالة المدينة",
+    legStart: "البداية",
+    legEnd: "النهاية",
+    saveItinerary: "حفظ المسار",
+    clearItinerary: "إزالة المسار",
+    closePlanner: "إغلاق المحرر",
+    plannerReady: "التوقيت العام للمسار متناسق",
+    plannerNeedsConcierge: "يحتاج المسار إلى مراجعة الكونسيرج",
+    plannerConflict: "يوجد تعارض في المسار",
+    plannerNoAvailability: "هذا لا يؤكد التوفر. سيتحقق المدير من كل مدينة بشكل منفصل.",
+    plannerReview: "تمت مراجعة المسار من المدير",
+    plannerReviewHint: "السماح بالانتقال إلى الشروط بعد المراجعة اليدوية للمسار",
+    plannerUpdated: "تم تحديث المسار",
+    plannerIssueEmpty: "أضف فترة زمنية واحدة على الأقل.",
+    plannerIssueUnknownCity: "إحدى المدن غير موجودة في جغرافية المشروع.",
+    plannerIssueInvalidTimestamp: "تحتاج كل مدينة إلى تاريخ ووقت صالحين.",
+    plannerIssueInvalidRange: "يجب أن تكون النهاية بعد البداية.",
+    plannerIssueOverlap: "الفترات الزمنية متداخلة.",
+    plannerIssueTransfer: "الوقت بين المدن غير كافٍ للتنقل.",
+    plannerIssueTimezone: "المنطقة الزمنية لا تطابق المدينة المحددة.",
+    rescueMoveLater: "انقل الفترة الزمنية التالية إلى وقت لاحق.",
+    rescueConfirmTransfer: "يجب على المدير تأكيد الانتقال بين المدن.",
+    rescueChooseOneCity: "اختر مدينة واحدة أو أصلح الفترات الزمنية.",
+    rescueTitle: "الخيارات التالية",
+    plannerConflictBeforeQuote: "أصلح تعارض المسار قبل إعداد الشروط.",
+    plannerNeedsConciergeBeforeQuote: "انتظر مراجعة المدير للمسار.",
+    plannerCommitmentStale: "تغير المسار. يجب على المدير تسجيل الشروط مرة أخرى.",
   },
 } as const;
 
@@ -190,7 +287,57 @@ type ManagerForm = {
   paymentVerified: boolean;
   validUntil: string;
   notes: string;
+  plannerAcknowledged: boolean;
 };
+
+type ItineraryDraftLeg = {
+  citySlug: string;
+  startAt: string;
+  endAt: string;
+};
+
+function cityName(slug: string, locale: keyof typeof COPY): string {
+  const city = getCity(slug);
+  return city?.[locale] ?? slug;
+}
+
+function cityOffset(slug: string): string {
+  const timezone = getCity(slug)?.timezone ?? "GMT+0";
+  const match = timezone.match(/^GMT([+-])(\d{1,2})(?::(\d{2}))?$/i);
+  if (!match) return "+00:00";
+  return `${match[1]}${String(Number(match[2])).padStart(2, "0")}:${match[3] ?? "00"}`;
+}
+
+function localDateTimeToZonedIso(slug: string, value: string): string {
+  return value ? `${value}:00${cityOffset(slug)}` : "";
+}
+
+function zonedIsoToLocal(value: string): string {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) ? value.slice(0, 16) : "";
+}
+
+function draftToItinerary(draft: ItineraryDraftLeg[]): MultiCityPlannerInput | null {
+  if (!draft.length || draft.some((leg) => !leg.citySlug || !leg.startAt || !leg.endAt))
+    return null;
+  return {
+    legs: draft.map((leg) => ({
+      citySlug: leg.citySlug,
+      startAt: localDateTimeToZonedIso(leg.citySlug, leg.startAt),
+      endAt: localDateTimeToZonedIso(leg.citySlug, leg.endAt),
+    })),
+    defaultTransferBufferMinutes: 120,
+  };
+}
+
+function itineraryToDraft(
+  itinerary: MultiCityPlannerInput | null | undefined,
+): ItineraryDraftLeg[] {
+  return (itinerary?.legs ?? []).map((leg) => ({
+    citySlug: leg.citySlug,
+    startAt: zonedIsoToLocal(leg.startAt),
+    endAt: zonedIsoToLocal(leg.endAt),
+  }));
+}
 
 function makeIdempotencyKey(prefix: string): string {
   const random =
@@ -204,6 +351,9 @@ function errorText(result: RequestRoomResult, T: Copy): string {
   if (result.ok) return "";
   if (result.reason === "disabled") return T.disabled;
   if (result.reason === "unauthorized") return T.signin;
+  if (result.reason === "planner_conflict") return T.plannerConflictBeforeQuote;
+  if (result.reason === "planner_needs_concierge") return T.plannerNeedsConciergeBeforeQuote;
+  if (result.reason === "planner_commitment_stale") return T.plannerCommitmentStale;
   return T.error;
 }
 
@@ -228,22 +378,32 @@ export function RequestRoomEntry() {
     language: "",
     notes: "",
   });
+  const [plannerEnabled, setPlannerEnabled] = useState(false);
+  const [plannerDraft, setPlannerDraft] = useState<ItineraryDraftLeg[]>([
+    { citySlug: "dubai", startAt: "", endAt: "" },
+  ]);
   const create = useMutation({
     mutationFn: () =>
       requestRoomCreate({
         data: {
           initData,
           idempotencyKey: makeIdempotencyKey("room"),
-          snapshot: {
-            profileId: null,
-            profileName: form.profileName,
-            city: form.city,
-            date: form.date || null,
-            duration: form.duration || null,
-            language: form.language || null,
-            notes: form.notes || null,
-            locale,
-          },
+          ...(() => {
+            const itinerary = plannerEnabled ? draftToItinerary(plannerDraft) : null;
+            return {
+              snapshot: {
+                profileId: null,
+                profileName: form.profileName,
+                city: form.city,
+                date: form.date || null,
+                duration: form.duration || null,
+                language: form.language || null,
+                notes: form.notes || null,
+                locale,
+                itinerary,
+              },
+            };
+          })(),
         },
       }),
     onSuccess: (result) => {
@@ -308,6 +468,20 @@ export function RequestRoomEntry() {
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
             />
           </label>
+          <label className="flex items-center gap-3 border border-line bg-paper p-4 text-sm text-ink-2">
+            <input
+              type="checkbox"
+              checked={plannerEnabled}
+              onChange={(event) => setPlannerEnabled(event.target.checked)}
+            />
+            <span>
+              <span className="block font-medium text-ink">{T.multiCity}</span>
+              <span className="mt-1 block text-xs text-ink-muted">{T.planOptional}</span>
+            </span>
+          </label>
+          {plannerEnabled && (
+            <PlannerEditor T={T} locale={locale} draft={plannerDraft} setDraft={setPlannerDraft} />
+          )}
           {create.data && !create.data.ok && <ErrorBox text={errorText(create.data, T)} />}
           {create.error && <ErrorBox text={T.error} />}
           <button className="btn-primary w-full" disabled={create.isPending} type="submit">
@@ -339,6 +513,13 @@ export function RequestRoom({ requestId }: { requestId: string }) {
   });
   const room = query.data?.ok ? query.data.room : null;
   const manager = query.data?.ok && query.data.viewer === "manager";
+  const [plannerDraft, setPlannerDraft] = useState<ItineraryDraftLeg[]>([]);
+  const [plannerEditorOpen, setPlannerEditorOpen] = useState(false);
+  useEffect(() => {
+    if (room?.snapshot.itinerary && !plannerEditorOpen) {
+      setPlannerDraft(itineraryToDraft(room.snapshot.itinerary));
+    }
+  }, [plannerEditorOpen, room?.id, room?.snapshot.itinerary, room?.version]);
   const cancel = useMutation({
     mutationFn: () =>
       requestRoomTransition({
@@ -368,6 +549,25 @@ export function RequestRoom({ requestId }: { requestId: string }) {
       void qc.invalidateQueries({ queryKey: key });
     },
   });
+  const updateItinerary = useMutation({
+    mutationFn: (itinerary: MultiCityPlannerInput | null) =>
+      requestRoomItinerary({
+        data: {
+          initData,
+          requestId,
+          itinerary,
+          expectedVersion: room?.version ?? 0,
+          idempotencyKey: makeIdempotencyKey("itinerary"),
+        },
+      }),
+    onSuccess: (result) => {
+      if (result.ok) {
+        haptic.success();
+        setPlannerEditorOpen(false);
+        void qc.invalidateQueries({ queryKey: key });
+      }
+    },
+  });
   const [commitmentForm, setCommitmentForm] = useState<ManagerForm>({
     city: "",
     date: "",
@@ -379,6 +579,7 @@ export function RequestRoom({ requestId }: { requestId: string }) {
     paymentVerified: false,
     validUntil: "",
     notes: "",
+    plannerAcknowledged: false,
   });
   const commit = useMutation({
     mutationFn: () =>
@@ -400,6 +601,7 @@ export function RequestRoom({ requestId }: { requestId: string }) {
             ? new Date(commitmentForm.validUntil).toISOString()
             : null,
           notes: commitmentForm.notes || null,
+          plannerAcknowledged: commitmentForm.plannerAcknowledged,
         },
       }),
     onSuccess: (result) => {
@@ -439,7 +641,7 @@ export function RequestRoom({ requestId }: { requestId: string }) {
       </RequestShell>
     );
 
-  const targets = transitionTargets(room.state);
+  const targets = transitionTargets(room.state, room);
   const active = room.commitments.find((item) => item.status === "active") ?? null;
   return (
     <RequestShell>
@@ -465,6 +667,50 @@ export function RequestRoom({ requestId }: { requestId: string }) {
         </span>
         <span className="text-xs text-ink-muted">v{room.version}</span>
       </div>
+      {(room.planner || plannerEditorOpen) && (
+        <section className="mt-8 border border-line bg-paper-2/40 p-5 md:p-7">
+          {room.planner && <PlannerStatus planner={room.planner} T={T} locale={locale} />}
+          {room.state !== "completed" && room.state !== "cancelled" && (
+            <button
+              className="btn-secondary mt-5"
+              onClick={() => setPlannerEditorOpen((open) => !open)}
+              type="button"
+            >
+              {plannerEditorOpen ? T.closePlanner : T.multiCity}
+            </button>
+          )}
+          {plannerEditorOpen && (
+            <PlannerEditor
+              T={T}
+              locale={locale}
+              draft={plannerDraft}
+              setDraft={setPlannerDraft}
+              onSave={() => {
+                const itinerary = draftToItinerary(plannerDraft);
+                if (itinerary) updateItinerary.mutate(itinerary);
+              }}
+              onClear={() => updateItinerary.mutate(null)}
+              pending={updateItinerary.isPending}
+              canClear={Boolean(room.snapshot.itinerary)}
+            />
+          )}
+        </section>
+      )}
+      {!room.planner &&
+        !plannerEditorOpen &&
+        room.state !== "completed" &&
+        room.state !== "cancelled" && (
+          <section className="mt-8 border border-line bg-paper-2/40 p-5 md:p-7">
+            <p className="text-sm leading-relaxed text-ink-2">{T.planOptional}</p>
+            <button
+              className="btn-secondary mt-5"
+              onClick={() => setPlannerEditorOpen(true)}
+              type="button"
+            >
+              {T.multiCity}
+            </button>
+          </section>
+        )}
       <div className="mt-8 border border-line bg-paper-2/40 p-5 md:p-7">
         <div className="flex items-start gap-3">
           <Shield className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden="true" />
@@ -526,18 +772,34 @@ export function RequestRoom({ requestId }: { requestId: string }) {
           setForm={setCommitmentForm}
           onSubmit={() => commit.mutate()}
           pending={commit.isPending}
+          plannerNeedsReview={room.planner?.status === "needs_concierge"}
         />
       )}
       {(cancel.data && !cancel.data.ok) ||
       (move.data && !move.data.ok) ||
-      (commit.data && !commit.data.ok) ? (
-        <ErrorBox text={T.error} />
+      (commit.data && !commit.data.ok) ||
+      (updateItinerary.data && !updateItinerary.data.ok) ||
+      cancel.error ||
+      move.error ||
+      commit.error ||
+      updateItinerary.error ? (
+        <ErrorBox
+          text={
+            updateItinerary.data && !updateItinerary.data.ok
+              ? errorText(updateItinerary.data, T)
+              : commit.data && !commit.data.ok
+                ? errorText(commit.data, T)
+                : move.data && !move.data.ok
+                  ? errorText(move.data, T)
+                  : T.error
+          }
+        />
       ) : null}
     </RequestShell>
   );
 }
 
-function transitionTargets(state: RequestRoomState): RequestRoomState[] {
+function transitionTargets(state: RequestRoomState, room: RequestRoomView): RequestRoomState[] {
   const map: Record<RequestRoomState, RequestRoomState[]> = {
     received: ["clarification", "matching"],
     clarification: ["matching"],
@@ -549,7 +811,236 @@ function transitionTargets(state: RequestRoomState): RequestRoomState[] {
     completed: [],
     cancelled: [],
   };
-  return map[state];
+  const plannerBlocked =
+    room.planner &&
+    (room.planner.status === "conflict" ||
+      room.planner.status === "invalid" ||
+      (room.planner.status === "needs_concierge" &&
+        !room.commitments.some(
+          (commitment) => commitment.status === "active" && commitment.plannerAcknowledged,
+        )));
+  return map[state].filter(
+    (target) => !plannerBlocked || !["quote", "payment", "confirmed"].includes(target),
+  );
+}
+
+function plannerIssueText(code: MultiCityPlannerResult["issues"][number]["code"], T: Copy): string {
+  switch (code) {
+    case "empty_itinerary":
+      return T.plannerIssueEmpty;
+    case "unknown_city":
+      return T.plannerIssueUnknownCity;
+    case "invalid_timestamp":
+      return T.plannerIssueInvalidTimestamp;
+    case "invalid_range":
+      return T.plannerIssueInvalidRange;
+    case "overlap":
+      return T.plannerIssueOverlap;
+    case "transfer_buffer":
+      return T.plannerIssueTransfer;
+    case "timezone_mismatch":
+      return T.plannerIssueTimezone;
+  }
+}
+
+function plannerActionText(
+  action: MultiCityPlannerResult["rescue"]["actions"][number]["type"],
+  T: Copy,
+): string {
+  if (action === "move_leg_later") return T.rescueMoveLater;
+  if (action === "confirm_transfer") return T.rescueConfirmTransfer;
+  return T.rescueChooseOneCity;
+}
+
+function PlannerStatus({
+  planner,
+  T,
+  locale,
+}: {
+  planner: MultiCityPlannerResult;
+  T: Copy;
+  locale: keyof typeof COPY;
+}) {
+  const title =
+    planner.status === "ready"
+      ? T.plannerReady
+      : planner.status === "needs_concierge"
+        ? T.plannerNeedsConcierge
+        : T.plannerConflict;
+  const tone =
+    planner.status === "ready"
+      ? "border-brand/30 bg-brand/5"
+      : planner.status === "needs_concierge"
+        ? "border-gold-line bg-gold/5"
+        : "border-red-300/50 bg-red-50/50";
+  return (
+    <div className={`border p-4 ${tone}`}>
+      <div className="flex items-start gap-3">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden="true" />
+        <div>
+          <h2 className="font-medium text-ink">{title}</h2>
+          <p className="mt-2 text-sm leading-relaxed text-ink-2">{T.plannerNoAvailability}</p>
+        </div>
+      </div>
+      {planner.legs.length > 0 && (
+        <ol className="mt-4 grid gap-2 text-sm text-ink-2 sm:grid-cols-2">
+          {planner.legs.map((leg) => (
+            <li className="border border-line bg-paper p-3" key={`${leg.index}-${leg.citySlug}`}>
+              <span className="font-medium text-ink">{cityName(leg.citySlug, locale)}</span>
+              <span className="mt-1 block text-xs text-ink-muted">
+                {leg.startAt.replace("T", " ")} → {leg.endAt.replace("T", " ")}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {planner.issues.length > 0 && (
+        <ul className="mt-4 space-y-2 text-sm text-ink-2">
+          {planner.issues.map((item, index) => (
+            <li className="flex gap-2" key={`${item.code}-${index}`}>
+              <span aria-hidden="true">•</span>
+              <span>{plannerIssueText(item.code, T)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {planner.rescue.available && (
+        <div className="mt-4 border-t border-line pt-4">
+          <p className="text-xs font-medium uppercase tracking-[0.16em] text-ink-muted">
+            {T.rescueTitle}
+          </p>
+          <ul className="mt-2 space-y-2 text-sm text-ink-2">
+            {planner.rescue.actions.map((action, index) => (
+              <li key={`${action.type}-${index}`}>{plannerActionText(action.type, T)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlannerEditor({
+  T,
+  locale,
+  draft,
+  setDraft,
+  onSave,
+  onClear,
+  pending = false,
+  canClear = false,
+}: {
+  T: Copy;
+  locale: keyof typeof COPY;
+  draft: ItineraryDraftLeg[];
+  setDraft: (value: ItineraryDraftLeg[]) => void;
+  onSave?: () => void;
+  onClear?: () => void;
+  pending?: boolean;
+  canClear?: boolean;
+}) {
+  return (
+    <div className="mt-5 border border-line bg-paper p-4 md:p-5">
+      <p className="text-sm leading-relaxed text-ink-2">{T.planOptional}</p>
+      <div className="mt-4 space-y-4">
+        {draft.map((leg, index) => (
+          <div className="border border-line bg-paper-2/40 p-4" key={`${index}-${leg.citySlug}`}>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm font-medium text-ink">
+                {index + 1}. {T.multiCity}
+              </span>
+              {draft.length > 1 && (
+                <button
+                  className="text-xs text-ink-muted underline underline-offset-4"
+                  onClick={() => setDraft(draft.filter((_, itemIndex) => itemIndex !== index))}
+                  type="button"
+                >
+                  {T.removeLeg}
+                </button>
+              )}
+            </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <label className="block text-sm text-ink-2">
+                <span className="mb-2 block">{T.city}</span>
+                <select
+                  className="input w-full"
+                  required
+                  value={leg.citySlug}
+                  onChange={(event) => {
+                    const next = [...draft];
+                    next[index] = { ...leg, citySlug: event.target.value };
+                    setDraft(next);
+                  }}
+                >
+                  {CITIES.map((city) => (
+                    <option key={city.slug} value={city.slug}>
+                      {cityName(city.slug, locale)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Field
+                label={T.legStart}
+                type="datetime-local"
+                required
+                value={leg.startAt}
+                onChange={(value) => {
+                  const next = [...draft];
+                  next[index] = { ...leg, startAt: value };
+                  setDraft(next);
+                }}
+              />
+              <Field
+                label={T.legEnd}
+                type="datetime-local"
+                required
+                value={leg.endAt}
+                onChange={(value) => {
+                  const next = [...draft];
+                  next[index] = { ...leg, endAt: value };
+                  setDraft(next);
+                }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <button
+          className="btn-secondary"
+          onClick={() =>
+            setDraft([
+              ...draft,
+              { citySlug: draft.at(-1)?.citySlug ?? "dubai", startAt: "", endAt: "" },
+            ])
+          }
+          type="button"
+        >
+          {T.addLeg}
+        </button>
+        {onSave && (
+          <button
+            className="btn-primary"
+            disabled={pending || !draftToItinerary(draft)}
+            onClick={onSave}
+            type="button"
+          >
+            {pending ? (
+              <LoaderCircle className="h-4 w-4 animate-spin" />
+            ) : (
+              <Check className="h-4 w-4" />
+            )}
+            {T.saveItinerary}
+          </button>
+        )}
+        {onClear && canClear && (
+          <button className="btn-secondary" disabled={pending} onClick={onClear} type="button">
+            {T.clearItinerary}
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function CommitmentCard({
@@ -601,6 +1092,9 @@ function CommitmentCard({
         />
         <Row label={T.paymentReference} value={commitment.paymentReference ?? T.noPayment} />
       </dl>
+      {commitment.plannerAcknowledged && (
+        <p className="mt-4 text-xs text-brand">{T.plannerReview}</p>
+      )}
       {commitment.notes && (
         <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-ink-2">
           {commitment.notes}
@@ -621,12 +1115,14 @@ function ManagerPanel({
   setForm,
   onSubmit,
   pending,
+  plannerNeedsReview,
 }: {
   T: Copy;
   form: ManagerForm;
   setForm: (value: ManagerForm) => void;
   onSubmit: () => void;
   pending: boolean;
+  plannerNeedsReview: boolean;
 }) {
   return (
     <section className="mt-10 border border-brand/30 bg-ink p-5 text-paper md:p-7">
@@ -703,6 +1199,20 @@ function ManagerPanel({
         />
         {T.paymentVerified}
       </label>
+      {plannerNeedsReview && (
+        <label className="mt-4 flex items-start gap-2 text-sm text-paper/80">
+          <input
+            className="mt-1"
+            type="checkbox"
+            checked={form.plannerAcknowledged}
+            onChange={(e) => setForm({ ...form, plannerAcknowledged: e.target.checked })}
+          />
+          <span>
+            <span className="block">{T.plannerReview}</span>
+            <span className="mt-1 block text-xs text-paper/60">{T.plannerReviewHint}</span>
+          </span>
+        </label>
+      )}
       <label className="mt-4 block text-sm text-paper/80">
         <span className="mb-2 block">{T.managerNotes}</span>
         <textarea

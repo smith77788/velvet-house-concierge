@@ -5,6 +5,12 @@ import { changeLeadStatus } from "./inquiry";
 import { notifyAdminsQueued } from "./inquiry";
 import { webAppUrl } from "./webapp-url";
 import { getBusyDays } from "./calendar";
+import { getCity } from "@/lib/cities";
+import {
+  planMultiCityItinerary,
+  type MultiCityPlannerInput,
+  type MultiCityPlannerResult,
+} from "./multi-city-planner";
 
 /**
  * Private Request Room is deliberately a thin workflow around the existing
@@ -48,6 +54,8 @@ export type RequestSnapshot = {
   language: string | null;
   notes: string | null;
   locale: "ru" | "en" | "ar";
+  /** Optional explicit, timezone-aware itinerary. Availability is never stored here. */
+  itinerary?: MultiCityPlannerInput | null;
 };
 
 export type CommitmentConditions = {
@@ -61,11 +69,15 @@ export type CommitmentConditions = {
   paymentVerifiedAt: string | null;
   validUntil: string | null;
   notes: string | null;
+  /** Explicit manager review of a concierge-required itinerary; not an availability claim. */
+  plannerAcknowledged: boolean;
+  /** Binds a commitment to the exact itinerary it was reviewed against. */
+  plannerSnapshotHash: string | null;
 };
 
 export type CommitmentDiff = Record<
   keyof CommitmentConditions,
-  { before: string | number | null; after: string | number | null } | undefined
+  { before: string | number | boolean | null; after: string | number | boolean | null } | undefined
 >;
 
 export type RequestRoomCommitment = CommitmentConditions & {
@@ -85,6 +97,7 @@ export type RequestRoomView = {
   updatedAt: string;
   currentCommitmentVersion: number | null;
   commitments: RequestRoomCommitment[];
+  planner: MultiCityPlannerResult | null;
 };
 
 type Actor = { id: number; role: RequestRoomRole };
@@ -102,7 +115,11 @@ export class RequestRoomError extends Error {
       | "COMMITMENT_REQUIRED"
       | "PAYMENT_CONFIRMATION_REQUIRED"
       | "INVALID_COMMITMENT"
-      | "AVAILABILITY_CONFLICT",
+      | "AVAILABILITY_CONFLICT"
+      | "PLANNER_CONFLICT"
+      | "PLANNER_NEEDS_CONCIERGE"
+      | "INVALID_ITINERARY"
+      | "PLANNER_COMMITMENT_STALE",
   ) {
     super(code);
     this.name = "RequestRoomError";
@@ -232,6 +249,67 @@ function hashPayload(payload: unknown): string {
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 }
 
+function plannerForSnapshot(snapshot: RequestSnapshot): MultiCityPlannerResult | null {
+  const itinerary = snapshot.itinerary;
+  if (!itinerary) return null;
+  if (!Array.isArray(itinerary.legs)) {
+    return {
+      status: "invalid",
+      availability: "not_checked",
+      legs: [],
+      citySlugs: [],
+      issues: [],
+      rescue: { available: false, actions: [] },
+    };
+  }
+  return planMultiCityItinerary(itinerary);
+}
+
+function plannerSnapshotHash(snapshot: RequestSnapshot): string | null {
+  return snapshot.itinerary ? hashPayload(snapshot.itinerary) : null;
+}
+
+function snapshotWithItinerary(
+  snapshot: RequestSnapshot,
+  itinerary: MultiCityPlannerInput | null | undefined,
+): RequestSnapshot {
+  if (!itinerary) return { ...snapshot, itinerary: null };
+  if (!Array.isArray(itinerary.legs)) fail("INVALID_ITINERARY");
+  const citySummary = itinerary.legs
+    .map((leg) => {
+      const slug = typeof leg?.citySlug === "string" ? leg.citySlug.trim().toLowerCase() : "";
+      return getCity(slug)?.en ?? slug;
+    })
+    .filter(Boolean)
+    .join(" → ");
+  const firstStart = itinerary.legs[0]?.startAt;
+  const date =
+    typeof firstStart === "string" && /^\d{4}-\d{2}-\d{2}/.test(firstStart)
+      ? firstStart.slice(0, 10)
+      : snapshot.date;
+  return {
+    ...snapshot,
+    city: citySummary.slice(0, 120) || snapshot.city,
+    date,
+    itinerary,
+  };
+}
+
+function assertPlannerAllowsCommercialStep(room: RequestRoomView, to: RequestRoomState): void {
+  if (!room.planner || !["quote", "payment", "confirmed"].includes(to)) return;
+  const active = room.commitments.find((commitment) => commitment.status === "active");
+  if (active && active.plannerSnapshotHash !== plannerSnapshotHash(room.snapshot))
+    fail("PLANNER_COMMITMENT_STALE");
+  if (room.planner.status === "conflict" || room.planner.status === "invalid")
+    fail("PLANNER_CONFLICT");
+  if (
+    room.planner.status === "needs_concierge" &&
+    !room.commitments.find((commitment) => commitment.status === "active")?.plannerAcknowledged
+  ) {
+    fail("PLANNER_NEEDS_CONCIERGE");
+  }
+}
+
 function mapRoom(row: RoomRow, commitments: RequestRoomCommitment[] = []): RequestRoomView {
   return {
     id: row.id,
@@ -243,12 +321,14 @@ function mapRoom(row: RoomRow, commitments: RequestRoomCommitment[] = []): Reque
     updatedAt: iso(row.updated_at),
     currentCommitmentVersion: row.current_commitment_version,
     commitments,
+    planner: plannerForSnapshot(row.snapshot),
   };
 }
 
 function mapCommitment(row: CommitmentRow): RequestRoomCommitment {
+  const conditions = normalizeConditions(row.conditions);
   return {
-    ...row.conditions,
+    ...conditions,
     version: row.version,
     status: row.status,
     diff: row.diff,
@@ -279,6 +359,8 @@ function normalizeConditions(input: Partial<CommitmentConditions>): CommitmentCo
     paymentVerifiedAt: paymentVerifiedAt?.toISOString() ?? null,
     validUntil: validUntil?.toISOString() ?? null,
     notes: input.notes?.trim().slice(0, 1000) || null,
+    plannerAcknowledged: input.plannerAcknowledged === true,
+    plannerSnapshotHash: input.plannerSnapshotHash?.trim() || null,
   };
 }
 
@@ -317,6 +399,7 @@ function leadStatusFor(state: RequestRoomState): {
 function assertTransition(room: RequestRoomView, to: RequestRoomState, now = Date.now()): void {
   if (!canTransition(room.state, to)) fail("INVALID_TRANSITION");
   const active = room.commitments.find((c) => c.status === "active") ?? null;
+  assertPlannerAllowsCommercialStep(room, to);
   if (to === "quote" && (!active || active.availability !== "confirmed"))
     fail("COMMITMENT_REQUIRED");
   if (to === "payment") {
@@ -366,8 +449,11 @@ export async function createRequestRoom(
 ): Promise<{ room: RequestRoomView; replayed: boolean }> {
   await ensureRequestRoomSchema();
   const key = asIdempotencyKey(idempotencyKey);
+  const persistedSnapshot = snapshotWithItinerary(snapshot, snapshot.itinerary);
   const profileId =
-    snapshot.profileId && /^[0-9a-f-]{36}$/i.test(snapshot.profileId) ? snapshot.profileId : null;
+    persistedSnapshot.profileId && /^[0-9a-f-]{36}$/i.test(persistedSnapshot.profileId)
+      ? persistedSnapshot.profileId
+      : null;
   const [profile] = profileId
     ? await sql()<{ id: string }[]>`
         SELECT id FROM profiles WHERE id = ${profileId}::uuid LIMIT 1`
@@ -379,23 +465,24 @@ export async function createRequestRoom(
       SELECT id, lead_id, actor_tg_id, state, version, snapshot, current_commitment_version, created_at, updated_at
       FROM request_rooms WHERE actor_tg_id = ${actorId} AND idempotency_key = ${key} LIMIT 1`;
     if (existing) {
-      if (hashPayload(existing.snapshot) !== hashPayload(snapshot)) fail("IDEMPOTENCY_CONFLICT");
+      if (hashPayload(existing.snapshot) !== hashPayload(persistedSnapshot))
+        fail("IDEMPOTENCY_CONFLICT");
       const room = await roomWithTx(tx, existing.id);
       return { room: room!, replayed: true };
     }
     const [lead] = await tx<{ id: string }[]>`
       INSERT INTO leads ${tx({
         profile_id: linkedProfileId,
-        profile_name: snapshot.profileName,
+        profile_name: persistedSnapshot.profileName,
         name: "Гость",
-        city: snapshot.city,
-        date: snapshot.date,
-        duration: snapshot.duration,
-        language: snapshot.language,
+        city: persistedSnapshot.city,
+        date: persistedSnapshot.date,
+        duration: persistedSnapshot.duration,
+        language: persistedSnapshot.language,
         method: "telegram",
         contact: `Telegram ID ${actorId}`,
-        notes: snapshot.notes,
-        locale: snapshot.locale,
+        notes: persistedSnapshot.notes,
+        locale: persistedSnapshot.locale,
         tg_user_id: actorId,
         status: "new",
       })}
@@ -407,14 +494,14 @@ export async function createRequestRoom(
         state: "received",
         version: 1,
         idempotency_key: key,
-        snapshot: JSON.stringify(snapshot),
+        snapshot: JSON.stringify(persistedSnapshot),
       })}
       RETURNING id, lead_id, actor_tg_id, state, version, snapshot, current_commitment_version, created_at, updated_at`;
     await tx`
       INSERT INTO request_room_events ${tx({
         room_id: row.id,
         idempotency_key: `create:${key}`,
-        fingerprint: hashPayload(snapshot),
+        fingerprint: hashPayload(persistedSnapshot),
         from_state: "received",
         to_state: "received",
         actor_tg_id: actorId,
@@ -426,7 +513,7 @@ export async function createRequestRoom(
         room_id: row.id,
         event: "room_created",
         state: "received",
-        city: snapshot.city.slice(0, 120),
+        city: persistedSnapshot.city.slice(0, 120),
         latency_ms: Date.now() - started,
       })}`;
     return { room: mapRoom(row), replayed: false };
@@ -443,9 +530,9 @@ export async function createRequestRoom(
     await notifyAdminsQueued(
       [
         "🔐 <b>Новая Private Request Room</b>",
-        `Профиль: <b>${snapshot.profileName}</b>`,
-        `Город: ${snapshot.city}`,
-        snapshot.date ? `Дата: ${snapshot.date}` : null,
+        `Профиль: <b>${persistedSnapshot.profileName}</b>`,
+        `Город: ${persistedSnapshot.city}`,
+        persistedSnapshot.date ? `Дата: ${persistedSnapshot.date}` : null,
         "Цена и наличие не определялись автоматически — подтвердите условия в комнате.",
       ]
         .filter(Boolean)
@@ -529,13 +616,21 @@ export async function addRequestRoomCommitment(
 ): Promise<{ room: RequestRoomView; commitment: RequestRoomCommitment; replayed: boolean }> {
   await ensureRequestRoomSchema();
   const key = asIdempotencyKey(idempotencyKey);
-  const conditions = normalizeConditions(conditionsInput);
-  if (conditions.availability === "confirmed" && conditions.date) {
-    const current = await getRequestRoom(roomId, { id: managerId, role: "manager" });
-    if (!current) fail("NOT_FOUND");
+  const baseConditions = normalizeConditions(conditionsInput);
+  const current = await getRequestRoom(roomId, { id: managerId, role: "manager" });
+  if (!current) fail("NOT_FOUND");
+  if (current.planner?.status === "conflict" && baseConditions.availability === "confirmed")
+    fail("PLANNER_CONFLICT");
+  if (
+    current.planner?.status === "needs_concierge" &&
+    baseConditions.availability === "confirmed" &&
+    !baseConditions.plannerAcknowledged
+  )
+    fail("PLANNER_NEEDS_CONCIERGE");
+  if (baseConditions.availability === "confirmed" && baseConditions.date) {
     if (current.snapshot.profileId) {
       const busy = await getBusyDays(current.snapshot.profileId, false);
-      if (busy.includes(conditions.date)) fail("AVAILABILITY_CONFLICT");
+      if (busy.includes(baseConditions.date)) fail("AVAILABILITY_CONFLICT");
     }
   }
   return await sql().begin(async (tx) => {
@@ -544,6 +639,10 @@ export async function addRequestRoomCommitment(
       FROM request_room_commitments WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key} LIMIT 1`;
     const locked = await roomWithTx(tx, roomId, true);
     if (!locked) fail("NOT_FOUND");
+    const conditions = {
+      ...baseConditions,
+      plannerSnapshotHash: plannerSnapshotHash(locked.snapshot),
+    };
     if (existing) {
       if (hashPayload(existing.conditions) !== hashPayload(conditions))
         fail("IDEMPOTENCY_CONFLICT");
@@ -585,5 +684,64 @@ export async function addRequestRoomCommitment(
       })}`;
     const room = await roomWithTx(tx, roomId);
     return { room: room!, commitment: mapCommitment(row), replayed: false };
+  });
+}
+
+export async function updateRequestRoomItinerary(
+  roomId: string,
+  actor: Actor,
+  itinerary: MultiCityPlannerInput | null,
+  expectedVersion: number,
+  idempotencyKey: string,
+): Promise<{ room: RequestRoomView; replayed: boolean }> {
+  await ensureRequestRoomSchema();
+  const key = asIdempotencyKey(idempotencyKey);
+  if (itinerary && (!Array.isArray(itinerary.legs) || itinerary.legs.length > 8))
+    fail("INVALID_ITINERARY");
+  const payloadFingerprint = hashPayload({ itinerary, expectedVersion, actor: actor.role });
+  return await sql().begin(async (tx) => {
+    const [event] = await tx<{ fingerprint: string }[]>`
+      SELECT fingerprint FROM request_room_events
+      WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key} LIMIT 1`;
+    const locked = await roomWithTx(tx, roomId, true);
+    if (!locked) fail("NOT_FOUND");
+    if (event) {
+      if (event.fingerprint !== payloadFingerprint) fail("IDEMPOTENCY_CONFLICT");
+      return { room: locked, replayed: true };
+    }
+    const [owner] = await tx<{ actor_tg_id: number | string }[]>`
+      SELECT actor_tg_id FROM request_rooms WHERE id = ${roomId}::uuid FOR UPDATE`;
+    if (actor.role === "client" && Number(owner?.actor_tg_id) !== actor.id) fail("FORBIDDEN");
+    if (locked.version !== expectedVersion) fail("CONCURRENT_UPDATE");
+    if (locked.state === "completed" || locked.state === "cancelled") fail("INVALID_TRANSITION");
+    const nextSnapshot = snapshotWithItinerary(locked.snapshot, itinerary);
+    const planner = plannerForSnapshot(nextSnapshot);
+    const [updated] = await tx<RoomRow[]>`
+      UPDATE request_rooms
+      SET snapshot = ${JSON.stringify(nextSnapshot)}, version = version + 1, updated_at = now()
+      WHERE id = ${roomId}::uuid AND version = ${expectedVersion}
+      RETURNING id, lead_id, actor_tg_id, state, version, snapshot, current_commitment_version, created_at, updated_at`;
+    if (!updated) fail("CONCURRENT_UPDATE");
+    await tx`
+      UPDATE leads
+      SET city = ${nextSnapshot.city}, date = ${nextSnapshot.date}
+      WHERE id = ${locked.leadId}::uuid`;
+    await tx`
+      INSERT INTO request_room_events ${tx({
+        room_id: roomId,
+        idempotency_key: key,
+        fingerprint: payloadFingerprint,
+        from_state: locked.state,
+        to_state: locked.state,
+        actor_tg_id: actor.id,
+        actor_role: actor.role,
+        metadata: JSON.stringify({
+          event: "itinerary_updated",
+          plannerStatus: planner?.status ?? null,
+        }),
+      })}`;
+    const room = await roomWithTx(tx, roomId);
+    if (!room) fail("NOT_FOUND");
+    return { room, replayed: false };
   });
 }

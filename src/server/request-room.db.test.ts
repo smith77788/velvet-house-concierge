@@ -135,4 +135,158 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
       ),
     ).rejects.toMatchObject({ code: "STALE_QUOTE" });
   });
+
+  it("blocks confirmed conditions while city legs conflict and replays a rescue update", async () => {
+    const conflicted = await rooms.createRequestRoom(
+      507,
+      {
+        ...snapshot,
+        itinerary: {
+          legs: [
+            {
+              citySlug: "dubai",
+              startAt: "2026-10-20T10:00:00+04:00",
+              endAt: "2026-10-20T14:00:00+04:00",
+            },
+            {
+              citySlug: "abu-dhabi",
+              startAt: "2026-10-20T13:00:00+04:00",
+              endAt: "2026-10-20T15:00:00+04:00",
+            },
+          ],
+          defaultTransferBufferMinutes: 120,
+        },
+      },
+      "room-db-planner-conflict-1",
+    );
+    expect(conflicted.room.planner?.status).toBe("conflict");
+    await expect(
+      rooms.addRequestRoomCommitment(
+        conflicted.room.id,
+        901,
+        {
+          city: "Dubai → Abu Dhabi",
+          date: "2026-10-20",
+          availability: "confirmed",
+          amountMinor: 1000,
+          currency: "AED",
+        },
+        conflicted.room.version,
+        "commitment-db-planner-conflict-1",
+      ),
+    ).rejects.toMatchObject({ code: "PLANNER_CONFLICT" });
+
+    const rescued = await rooms.updateRequestRoomItinerary(
+      conflicted.room.id,
+      { id: 507, role: "client" },
+      {
+        legs: [
+          {
+            citySlug: "dubai",
+            startAt: "2026-10-20T10:00:00+04:00",
+            endAt: "2026-10-20T14:00:00+04:00",
+          },
+        ],
+      },
+      conflicted.room.version,
+      "itinerary-db-planner-rescue-1",
+    );
+    expect(rescued.room.planner?.status).toBe("ready");
+    const replay = await rooms.updateRequestRoomItinerary(
+      conflicted.room.id,
+      { id: 507, role: "client" },
+      {
+        legs: [
+          {
+            citySlug: "dubai",
+            startAt: "2026-10-20T10:00:00+04:00",
+            endAt: "2026-10-20T14:00:00+04:00",
+          },
+        ],
+      },
+      conflicted.room.version,
+      "itinerary-db-planner-rescue-1",
+    );
+    expect(replay.replayed).toBe(true);
+    expect(replay.room.version).toBe(rescued.room.version);
+  });
+
+  it("requires explicit concierge review for a valid multi-city route", async () => {
+    const created = await rooms.createRequestRoom(
+      508,
+      {
+        ...snapshot,
+        itinerary: {
+          legs: [
+            {
+              citySlug: "dubai",
+              startAt: "2026-10-22T10:00:00+04:00",
+              endAt: "2026-10-22T12:00:00+04:00",
+            },
+            {
+              citySlug: "abu-dhabi",
+              startAt: "2026-10-22T14:30:00+04:00",
+              endAt: "2026-10-22T16:30:00+04:00",
+            },
+          ],
+        },
+      },
+      "room-db-planner-concierge-1",
+    );
+    expect(created.room.planner?.status).toBe("needs_concierge");
+    await expect(
+      rooms.addRequestRoomCommitment(
+        created.room.id,
+        902,
+        {
+          city: "Dubai → Abu Dhabi",
+          date: "2026-10-22",
+          availability: "confirmed",
+          amountMinor: 1400,
+          currency: "AED",
+          validUntil: "2026-10-23T00:00:00.000Z",
+        },
+        created.room.version,
+        "commitment-db-planner-concierge-1",
+      ),
+    ).rejects.toMatchObject({ code: "PLANNER_NEEDS_CONCIERGE" });
+
+    const committed = await rooms.addRequestRoomCommitment(
+      created.room.id,
+      902,
+      {
+        city: "Dubai → Abu Dhabi",
+        date: "2026-10-22",
+        availability: "confirmed",
+        amountMinor: 1400,
+        currency: "AED",
+        validUntil: "2026-10-23T00:00:00.000Z",
+        plannerAcknowledged: true,
+      },
+      created.room.version,
+      "commitment-db-planner-concierge-2",
+    );
+    const matching = await rooms.transitionRequestRoom(
+      created.room.id,
+      { id: 902, role: "manager" },
+      "matching",
+      committed.room.version,
+      "transition-db-planner-concierge-1",
+    );
+    const availability = await rooms.transitionRequestRoom(
+      created.room.id,
+      { id: 902, role: "manager" },
+      "availability",
+      matching.room.version,
+      "transition-db-planner-concierge-2",
+    );
+    const quote = await rooms.transitionRequestRoom(
+      created.room.id,
+      { id: 902, role: "manager" },
+      "quote",
+      availability.room.version,
+      "transition-db-planner-concierge-3",
+    );
+    expect(quote.room.state).toBe("quote");
+  });
 });

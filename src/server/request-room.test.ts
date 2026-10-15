@@ -19,6 +19,8 @@ const base: CommitmentConditions = {
   paymentVerifiedAt: null,
   validUntil: "2026-10-21T00:00:00.000Z",
   notes: "",
+  plannerAcknowledged: false,
+  plannerSnapshotHash: null,
 };
 
 describe("private request room state machine", () => {
