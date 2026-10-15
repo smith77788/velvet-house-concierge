@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_RETENTION_POLICIES, chatRetentionPolicy, isChatTtl } from "./privacy";
+import {
+  CHAT_RETENTION_POLICIES,
+  DEFAULT_CHAT_TTL_DAYS,
+  chatRetentionPolicy,
+  isChatTtl,
+} from "./privacy";
 
 describe("chat retention policy", () => {
+  it("uses one explicit default for absent and invalid persisted values", () => {
+    expect(DEFAULT_CHAT_TTL_DAYS).toBe(0);
+    expect(chatRetentionPolicy(Number.NaN).days).toBe(DEFAULT_CHAT_TTL_DAYS);
+  });
+
   it("supports only the documented retention choices", () => {
     expect([0, 1, 7, 30].every(isChatTtl)).toBe(true);
     expect(isChatTtl(2)).toBe(false);

@@ -11,12 +11,46 @@ import {
   myDataSummary,
   setChatTtl,
   type ChatTtl,
+  type ErasedChatHistory,
 } from "@/server/privacy";
 
 // "What you keep about me" and disappearing conversations, for the guest's
 // own profile page (see src/server/privacy.ts).
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
+
+export type PrivacyUnavailable = { ok: false; reason: "UNAVAILABLE" };
+export type PrivacyEraseReceipt = {
+  operation: "chat_history_erase";
+  status: "completed";
+  receiptId: string;
+  requestedAt: string;
+  completedAt: string;
+  idempotent: true;
+  noOp: boolean;
+  deleted: ErasedChatHistory;
+  retained: readonly ["account", "requests", "payments", "access"];
+};
+
+const unavailable = (): PrivacyUnavailable => ({ ok: false, reason: "UNAVAILABLE" });
+
+export function createPrivacyEraseReceipt(
+  deleted: ErasedChatHistory,
+  requestedAt = new Date().toISOString(),
+  completedAt = new Date().toISOString(),
+): PrivacyEraseReceipt {
+  return {
+    operation: "chat_history_erase",
+    status: "completed",
+    receiptId: globalThis.crypto.randomUUID(),
+    requestedAt,
+    completedAt,
+    idempotent: true,
+    noOp: deleted.wasNoop,
+    deleted,
+    retained: ["account", "requests", "payments", "access"],
+  };
+}
 
 function currentUser(initData: string): TgUser | null {
   return (initData ? verifyInitData(initData) : null) ?? readSession(getCookie(SESSION_COOKIE));
@@ -26,7 +60,7 @@ export const privacyGet = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.parse(d))
   .handler(async ({ data }) => {
     const u = currentUser(data.initData);
-    if (!u || !dbAvailable()) return { ok: false as const };
+    if (!u || !dbAvailable()) return unavailable();
     const summary = await myDataSummary(u.id);
     return {
       ok: true as const,
@@ -48,7 +82,7 @@ export const privacySetTtl = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const u = currentUser(data.initData);
-    if (!u || !dbAvailable()) return { ok: false as const };
+    if (!u || !dbAvailable()) return unavailable();
     await setChatTtl(u.id, data.days as ChatTtl);
     return { ok: true as const, retentionPolicy: chatRetentionPolicy(data.days) };
   });
@@ -62,7 +96,10 @@ export const privacyEraseChatHistory = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.extend({ confirm: z.literal(true) }).parse(d))
   .handler(async ({ data }) => {
     const u = currentUser(data.initData);
-    if (!u || !dbAvailable()) return { ok: false as const };
-    const erased = await eraseMyChatHistory(u.id);
-    return { ok: true as const, erased };
+    if (!u || !dbAvailable()) return unavailable();
+    const requestedAt = new Date().toISOString();
+    const deleted = await eraseMyChatHistory(u.id);
+    const completedAt = new Date().toISOString();
+    const receipt = createPrivacyEraseReceipt(deleted, requestedAt, completedAt);
+    return { ok: true as const, receipt };
   });
