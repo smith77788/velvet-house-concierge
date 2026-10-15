@@ -11,7 +11,7 @@ const topbar = readFileSync(
 
 describe("Mini App shell layout", () => {
   it("keeps sticky offsets and reserved bar space aligned with rendered bars", () => {
-    expect(styles).toMatch(/--topbar-h:\s*4\.4rem;/);
+    expect(styles).toMatch(/--topbar-h:\s*3\.5rem;/);
     expect(styles).toMatch(/--tabbar-h:\s*4\.55rem;/);
     expect(styles).toMatch(/\.app-topbar-inner\s*\{[\s\S]*?height:\s*var\(--topbar-h\);/);
     expect(styles).toMatch(
