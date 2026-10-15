@@ -16,6 +16,7 @@ import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
 import { AgeGate } from "@/components/site/AgeGate";
 import { PrivacyShield } from "@/components/site/PrivacyShield";
+import { CommandPalette } from "@/components/site/CommandPalette";
 import { BackToTop, NavProgress } from "@/components/site/PageChrome";
 import { ArrowRight } from "lucide-react";
 import { useActiveLocale, useTranslate } from "@/lib/i18n";
@@ -336,6 +337,7 @@ function RootComponent() {
             <BackToTop />
             <AgeGate />
             <PrivacyShield />
+            <CommandPalette />
             <Suspense fallback={null}>
               <Toaster position="top-center" />
             </Suspense>

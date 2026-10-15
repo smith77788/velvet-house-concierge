@@ -8,6 +8,7 @@ import { Wordmark } from "./Wordmark";
 import { BrandMark } from "./BrandMark";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { ShieldButton } from "./PrivacyShield";
+import { openCommandPalette } from "./CommandPalette";
 import type { DictKey } from "@/lib/locales/ru";
 import { applyBrandChrome, getTelegramUser, haptic, tg } from "@/lib/telegram";
 
@@ -107,7 +108,14 @@ export function TopBar() {
           <ShieldButton />
           <Link
             to="/profiles"
-            onClick={() => haptic.tap()}
+            onClick={(e) => {
+              haptic.tap();
+              // Desktop: quick search over profiles, cities and pages (also ⌘K / Ctrl+K).
+              if (window.matchMedia("(min-width: 1024px)").matches) {
+                e.preventDefault();
+                openCommandPalette();
+              }
+            }}
             aria-label={t("catalog.search")}
             className={`app-icon-button app-search-button ${path === "/profiles" ? "is-active" : ""}`}
           >
