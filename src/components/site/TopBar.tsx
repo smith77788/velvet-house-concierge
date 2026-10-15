@@ -8,7 +8,7 @@ import { Wordmark } from "./Wordmark";
 import { BrandMark } from "./BrandMark";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { ShieldButton } from "./PrivacyShield";
-import { openCommandPalette } from "./CommandPalette";
+import { openCommandPalette } from "@/lib/command-palette";
 import type { DictKey } from "@/lib/locales/ru";
 import { applyBrandChrome, getTelegramUser, haptic, tg } from "@/lib/telegram";
 

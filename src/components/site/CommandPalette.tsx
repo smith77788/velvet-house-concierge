@@ -4,11 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
-import { paletteResults, type PaletteItem } from "@/lib/command-palette";
-
-/** Other components open the palette with `openCommandPalette()`. */
-const OPEN_EVENT = "vh:command-palette";
-export const openCommandPalette = () => window.dispatchEvent(new Event(OPEN_EVENT));
+import { PALETTE_OPEN_EVENT, paletteResults, type PaletteItem } from "@/lib/command-palette";
 
 const TXT: Record<string, { placeholder: string; empty: string; label: string; hint: string }> = {
   ru: {
@@ -52,10 +48,10 @@ export function CommandPalette() {
     };
     const onOpen = () => setOpen(true);
     window.addEventListener("keydown", onKey);
-    window.addEventListener(OPEN_EVENT, onOpen);
+    window.addEventListener(PALETTE_OPEN_EVENT, onOpen);
     return () => {
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener(OPEN_EVENT, onOpen);
+      window.removeEventListener(PALETTE_OPEN_EVENT, onOpen);
     };
   }, []);
 

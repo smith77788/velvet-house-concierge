@@ -10,6 +10,10 @@ export type PaletteItem =
   | { kind: "city"; key: string; label: string; sub: string; slug: string }
   | { kind: "page"; key: string; label: string; sub: string; to: string };
 
+/** Other components open the palette with `openCommandPalette()`. */
+export const PALETTE_OPEN_EVENT = "vh:command-palette";
+export const openCommandPalette = () => window.dispatchEvent(new Event(PALETTE_OPEN_EVENT));
+
 type L = { ru: string; en: string; ar: string };
 
 export const PALETTE_PAGES: { to: string; label: L; words?: string }[] = [

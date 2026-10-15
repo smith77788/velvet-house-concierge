@@ -3770,3 +3770,32 @@ textarea.inq-input {
 .palette-field:focus-within {
   border-bottom-color: var(--gold-line);
 }
+
+/* Offline strip, pinned just under the sticky top bar. */
+.network-status {
+  position: sticky;
+  top: calc(var(--topbar-h) + var(--safe-top));
+  z-index: 39;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--ink);
+  background: rgb(60 47 26 / 0.96);
+  border-bottom: 1px solid var(--gold-line);
+  animation: palette-fade 0.2s ease-out;
+}
+.network-status.is-back {
+  background: rgb(28 44 32 / 0.96);
+  border-bottom-color: rgb(120 170 130 / 0.35);
+}
+.network-status svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex: 0 0 auto;
+  stroke-width: 1.5;
+}
