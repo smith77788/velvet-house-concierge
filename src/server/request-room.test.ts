@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   REQUEST_ROOM_TRANSITIONS,
   canTransition,
+  clientRequestRoomView,
   diffCommitment,
   isQuoteStale,
   type CommitmentConditions,
+  type RequestRoomView,
   type RequestRoomState,
 } from "./request-room";
 
@@ -65,5 +67,43 @@ describe("private request room state machine", () => {
       "cancelled",
     ];
     expect(states).toHaveLength(9);
+  });
+
+  it("redacts manager payment references from the client projection", () => {
+    const room = {
+      id: "11111111-1111-4111-8111-111111111111",
+      leadId: "22222222-2222-4222-8222-222222222222",
+      state: "quote" as const,
+      version: 2,
+      snapshot: {
+        profileId: null,
+        profileName: "Profile",
+        city: "Dubai",
+        date: null,
+        duration: null,
+        language: null,
+        notes: null,
+        locale: "en" as const,
+      },
+      createdAt: "2026-10-15T00:00:00.000Z",
+      updatedAt: "2026-10-15T00:00:00.000Z",
+      currentCommitmentVersion: 1,
+      commitments: [
+        {
+          ...base,
+          paymentReference: "internal-manual-reference",
+          version: 1,
+          status: "active" as const,
+          diff: { paymentReference: { before: null, after: "internal-manual-reference" } },
+          createdAt: "2026-10-15T00:00:00.000Z",
+        },
+      ],
+      planner: null,
+      availabilityHold: null,
+    } as RequestRoomView;
+    const safe = clientRequestRoomView(room);
+    expect(safe.commitments[0]?.paymentReference).toBeNull();
+    expect(safe.commitments[0]?.diff.paymentReference).toBeUndefined();
+    expect(room.commitments[0]?.paymentReference).toBe("internal-manual-reference");
   });
 });

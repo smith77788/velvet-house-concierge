@@ -17,10 +17,10 @@ describe.skipIf(!url)("privacy history erasure isolation", () => {
       "DROP TABLE IF EXISTS model_chat_relay, model_chat_active, model_chat_messages, model_chats, client_messages, clients CASCADE",
     );
     await s.unsafe(`
-      CREATE TABLE model_chats (id UUID PRIMARY KEY, client_tg_id BIGINT NOT NULL);
+      CREATE TABLE model_chats (id UUID PRIMARY KEY, client_tg_id BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'open');
       CREATE TABLE model_chat_messages (id BIGSERIAL PRIMARY KEY, chat_id UUID NOT NULL REFERENCES model_chats(id), created_at TIMESTAMPTZ NOT NULL DEFAULT now());
       CREATE TABLE model_chat_active (tg_user_id BIGINT PRIMARY KEY, chat_id UUID NOT NULL REFERENCES model_chats(id));
-      CREATE TABLE model_chat_relay (tg_chat_id BIGINT NOT NULL, tg_message_id BIGINT NOT NULL, chat_id UUID NOT NULL REFERENCES model_chats(id), PRIMARY KEY (tg_chat_id, tg_message_id));
+      CREATE TABLE model_chat_relay (tg_chat_id BIGINT NOT NULL, tg_message_id BIGINT NOT NULL, chat_id UUID NOT NULL REFERENCES model_chats(id), created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (tg_chat_id, tg_message_id));
       CREATE TABLE clients (id UUID PRIMARY KEY, tg_user_id BIGINT NOT NULL);
       CREATE TABLE client_messages (id BIGSERIAL PRIMARY KEY, client_id UUID NOT NULL REFERENCES clients(id), created_at TIMESTAMPTZ NOT NULL DEFAULT now());
     `);
@@ -46,13 +46,21 @@ describe.skipIf(!url)("privacy history erasure isolation", () => {
     `);
   });
 
+  it("expires old relay pointers together with a positive chat TTL", async () => {
+    await db.sql()`UPDATE model_chat_relay SET created_at = now() - interval '2 days' WHERE tg_chat_id = 2`;
+    await privacy.setChatTtl(200, 1);
+    const remaining = await db.sql()<{ n: number }[]>`
+      SELECT COUNT(*)::int AS n FROM model_chat_relay WHERE tg_chat_id = 2`;
+    expect(remaining[0]?.n).toBe(0);
+  });
+
   it("erases only owned rows, invalidates owned pointers, and is retry-safe", async () => {
     const first = await privacy.eraseMyChatHistory(100);
     expect(first).toMatchObject({
       modelChatMessages: 1,
       conciergeMessages: 1,
       total: 2,
-      invalidated: { activeChatPointers: 1, relayPointers: 1 },
+      invalidated: { activeChatPointers: 1, relayPointers: 1, closedChats: 1 },
       wasNoop: false,
     });
 
@@ -86,7 +94,7 @@ describe.skipIf(!url)("privacy history erasure isolation", () => {
     const retry = await privacy.eraseMyChatHistory(100);
     expect(retry.wasNoop).toBe(true);
     expect(retry.total).toBe(0);
-    expect(retry.invalidated).toEqual({ activeChatPointers: 0, relayPointers: 0 });
+    expect(retry.invalidated).toEqual({ activeChatPointers: 0, relayPointers: 0, closedChats: 0 });
     const receipts = await db.sql()<{ no_op: boolean }[]>`
       SELECT no_op FROM privacy_erase_receipts
       WHERE tg_user_id = 100 ORDER BY completed_at ASC`;

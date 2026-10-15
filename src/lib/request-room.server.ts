@@ -6,6 +6,7 @@ import {
   createRequestRoom,
   getRequestRoom,
   requestRoomEnabled,
+  clientRequestRoomView,
   RequestRoomError,
   transitionRequestRoom,
   updateRequestRoomItinerary,
@@ -123,7 +124,10 @@ function viewer(init: string): { id: number; role: "client" | "manager" } | null
   };
 }
 
-function reason(error: unknown): Extract<RequestRoomResult, { ok: false }>["reason"] {
+function reason(
+  error: unknown,
+  role?: "client" | "manager",
+): Extract<RequestRoomResult, { ok: false }>["reason"] {
   if (!(error instanceof RequestRoomError)) return "unavailable";
   const map: Record<RequestRoomError["code"], Extract<RequestRoomResult, { ok: false }>["reason"]> =
     {
@@ -143,7 +147,13 @@ function reason(error: unknown): Extract<RequestRoomResult, { ok: false }>["reas
       INVALID_ITINERARY: "invalid_commitment",
       PLANNER_COMMITMENT_STALE: "planner_commitment_stale",
     };
-  return map[error.code];
+  // A client must not be able to distinguish an absent room from another
+  // client's room by probing a caller-controlled UUID.
+  return role === "client" && map[error.code] === "forbidden" ? "not_found" : map[error.code];
+}
+
+function roomForResponse(room: RequestRoomView, role: "client" | "manager"): RequestRoomView {
+  return role === "client" ? clientRequestRoomView(room) : room;
 }
 
 export const requestRoomGet = createServerFn({ method: "POST" })
@@ -154,9 +164,11 @@ export const requestRoomGet = createServerFn({ method: "POST" })
     if (!actor) return { ok: false, reason: "unauthorized" };
     try {
       const room = await getRequestRoom(data.requestId, actor);
-      return room ? { ok: true, room, viewer: actor.role } : { ok: false, reason: "not_found" };
+      return room
+        ? { ok: true, room: roomForResponse(room, actor.role), viewer: actor.role }
+        : { ok: false, reason: "not_found" };
     } catch (error) {
-      return { ok: false, reason: reason(error) };
+      return { ok: false, reason: reason(error, actor.role) };
     }
   });
 
@@ -170,9 +182,14 @@ export const requestRoomCreate = createServerFn({ method: "POST" })
     if (!actor) return { ok: false, reason: "unauthorized" };
     try {
       const result = await createRequestRoom(actor.id, data.snapshot, data.idempotencyKey);
-      return { ok: true, room: result.room, viewer: actor.role, replayed: result.replayed };
+      return {
+        ok: true,
+        room: roomForResponse(result.room, actor.role),
+        viewer: actor.role,
+        replayed: result.replayed,
+      };
     } catch (error) {
-      return { ok: false, reason: reason(error) };
+      return { ok: false, reason: reason(error, actor.role) };
     }
   });
 
@@ -190,9 +207,14 @@ export const requestRoomTransition = createServerFn({ method: "POST" })
         data.expectedVersion,
         data.idempotencyKey,
       );
-      return { ok: true, room: result.room, viewer: actor.role, replayed: result.replayed };
+      return {
+        ok: true,
+        room: roomForResponse(result.room, actor.role),
+        viewer: actor.role,
+        replayed: result.replayed,
+      };
     } catch (error) {
-      return { ok: false, reason: reason(error) };
+      return { ok: false, reason: reason(error, actor.role) };
     }
   });
 
@@ -213,7 +235,7 @@ export const requestRoomCommitment = createServerFn({ method: "POST" })
       );
       return { ok: true, room: result.room, viewer: "manager", replayed: result.replayed };
     } catch (error) {
-      return { ok: false, reason: reason(error) };
+      return { ok: false, reason: reason(error, actor.role) };
     }
   });
 
@@ -231,8 +253,13 @@ export const requestRoomItinerary = createServerFn({ method: "POST" })
         data.expectedVersion,
         data.idempotencyKey,
       );
-      return { ok: true, room: result.room, viewer: actor.role, replayed: result.replayed };
+      return {
+        ok: true,
+        room: roomForResponse(result.room, actor.role),
+        viewer: actor.role,
+        replayed: result.replayed,
+      };
     } catch (error) {
-      return { ok: false, reason: reason(error) };
+      return { ok: false, reason: reason(error, actor.role) };
     }
   });

@@ -30,6 +30,7 @@ export type PrivacyEraseReceipt = {
   noOp: boolean;
   deleted: ErasedChatHistory;
   retained: readonly ["account", "requests", "payments", "access"];
+  externalCopies: { telegramMessages: "not_controlled" };
 };
 
 const unavailable = (): PrivacyUnavailable => ({ ok: false, reason: "UNAVAILABLE" });
@@ -50,6 +51,7 @@ export function createPrivacyEraseReceipt(
     noOp: deleted.wasNoop,
     deleted,
     retained: ["account", "requests", "payments", "access"],
+    externalCopies: { telegramMessages: "not_controlled" },
   };
 }
 

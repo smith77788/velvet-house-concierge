@@ -85,9 +85,11 @@ export function ensurePrivacySchema(): Promise<void> {
           concierge_messages INT NOT NULL DEFAULT 0,
           active_chat_pointers INT NOT NULL DEFAULT 0,
           relay_pointers INT NOT NULL DEFAULT 0,
+           closed_chats INT NOT NULL DEFAULT 0,
           no_op BOOLEAN NOT NULL DEFAULT false
         )
       `;
+      await s`ALTER TABLE privacy_erase_receipts ADD COLUMN IF NOT EXISTS closed_chats INT NOT NULL DEFAULT 0`;
       await s`CREATE INDEX IF NOT EXISTS idx_privacy_erase_receipts_user ON privacy_erase_receipts(tg_user_id, completed_at DESC)`;
     })().catch((e) => {
       _schema = null;
@@ -144,6 +146,7 @@ export async function purgeDisappearingMessages(onlyUser?: number): Promise<numb
   const has = await tablesPresent([
     "model_chat_messages",
     "model_chats",
+    "model_chat_relay",
     "client_messages",
     "clients",
   ]);
@@ -157,6 +160,16 @@ export async function purgeDisappearingMessages(onlyUser?: number): Promise<numb
         AND (${who}::bigint IS NULL OR p.tg_user_id = ${who}::bigint)
         AND m.created_at < now() - make_interval(days => p.chat_ttl_days)`;
     n += r.count;
+  }
+  if (has.has("model_chat_relay") && has.has("model_chats")) {
+    // A relay row is a routing pointer to a Telegram message. Once its age
+    // exceeds the guest's TTL it must not keep an old Reply button alive.
+    await s`
+      DELETE FROM model_chat_relay r
+      USING model_chats c, client_privacy p
+      WHERE r.chat_id = c.id AND p.tg_user_id = c.client_tg_id AND p.chat_ttl_days > 0
+        AND (${who}::bigint IS NULL OR p.tg_user_id = ${who}::bigint)
+        AND r.created_at < now() - make_interval(days => p.chat_ttl_days)`;
   }
   if (has.has("client_messages") && has.has("clients")) {
     const r = await s`
@@ -177,6 +190,7 @@ export type ErasedChatHistory = {
   invalidated: {
     activeChatPointers: number;
     relayPointers: number;
+    closedChats: number;
   };
   wasNoop: boolean;
 };
@@ -207,7 +221,7 @@ export async function eraseMyChatHistory(userId: number): Promise<EraseMyChatHis
     modelChatMessages: 0,
     conciergeMessages: 0,
     total: 0,
-    invalidated: { activeChatPointers: 0, relayPointers: 0 },
+    invalidated: { activeChatPointers: 0, relayPointers: 0, closedChats: 0 },
     wasNoop: true,
   };
   if (!dbAvailable()) {
@@ -237,6 +251,7 @@ export async function eraseMyChatHistory(userId: number): Promise<EraseMyChatHis
     let conciergeMessages = 0;
     let activeChatPointers = 0;
     let relayPointers = 0;
+    let closedChats = 0;
     if (has.has("model_chat_active") && has.has("model_chats")) {
       const result = await tx`
         DELETE FROM model_chat_active a
@@ -265,19 +280,35 @@ export async function eraseMyChatHistory(userId: number): Promise<EraseMyChatHis
         WHERE m.client_id = c.id AND c.tg_user_id = ${userId}`;
       conciergeMessages = result.count;
     }
+    if (has.has("model_chats")) {
+      // Old Telegram buttons contain only the chat UUID. Close the owned
+      // conversation after erase so those stale controls cannot reactivate a
+      // routing pointer or append a new message after the receipt completes.
+      const result = await tx`
+        UPDATE model_chats SET status = 'closed'
+        WHERE client_tg_id = ${userId} AND status <> 'closed'`;
+      closedChats = result.count;
+    }
     const completedAt = new Date().toISOString();
     if (has.has("privacy_erase_receipts")) {
       await tx`
         INSERT INTO privacy_erase_receipts
-          (receipt_id, tg_user_id, requested_at, completed_at, model_chat_messages,
-           concierge_messages, active_chat_pointers, relay_pointers, no_op)
+           (receipt_id, tg_user_id, requested_at, completed_at, model_chat_messages,
+            concierge_messages, active_chat_pointers, relay_pointers, closed_chats, no_op)
         VALUES
-          (${operation.receiptId}::uuid, ${userId}, ${operation.requestedAt}::timestamptz,
-           ${completedAt}::timestamptz, ${modelChatMessages}, ${conciergeMessages},
-           ${activeChatPointers}, ${relayPointers},
-           ${modelChatMessages === 0 && conciergeMessages === 0 && activeChatPointers === 0 && relayPointers === 0})`;
+           (${operation.receiptId}::uuid, ${userId}, ${operation.requestedAt}::timestamptz,
+            ${completedAt}::timestamptz, ${modelChatMessages}, ${conciergeMessages},
+            ${activeChatPointers}, ${relayPointers}, ${closedChats},
+            ${modelChatMessages === 0 && conciergeMessages === 0 && activeChatPointers === 0 && relayPointers === 0 && closedChats === 0})`;
     }
-    return { modelChatMessages, conciergeMessages, activeChatPointers, relayPointers, completedAt };
+    return {
+      modelChatMessages,
+      conciergeMessages,
+      activeChatPointers,
+      relayPointers,
+      closedChats,
+      completedAt,
+    };
   });
 
   const total = erased.modelChatMessages + erased.conciergeMessages;
@@ -288,8 +319,13 @@ export async function eraseMyChatHistory(userId: number): Promise<EraseMyChatHis
     invalidated: {
       activeChatPointers: erased.activeChatPointers,
       relayPointers: erased.relayPointers,
+      closedChats: erased.closedChats,
     },
-    wasNoop: total === 0 && erased.activeChatPointers === 0 && erased.relayPointers === 0,
+    wasNoop:
+      total === 0 &&
+      erased.activeChatPointers === 0 &&
+      erased.relayPointers === 0 &&
+      erased.closedChats === 0,
     operation: {
       receiptId: operation.receiptId,
       requestedAt: operation.requestedAt,

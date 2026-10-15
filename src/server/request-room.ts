@@ -100,6 +100,17 @@ export type RequestRoomView = {
   planner: MultiCityPlannerResult | null;
 };
 
+/** Do not expose manager payment verification references to a client. */
+export function clientRequestRoomView(room: RequestRoomView): RequestRoomView {
+  return {
+    ...room,
+    commitments: room.commitments.map((commitment) => {
+      const safeDiff = { ...commitment.diff, paymentReference: undefined };
+      return { ...commitment, paymentReference: null, diff: safeDiff };
+    }),
+  };
+}
+
 type Actor = { id: number; role: RequestRoomRole };
 
 export class RequestRoomError extends Error {

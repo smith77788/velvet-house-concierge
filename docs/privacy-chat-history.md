@@ -23,10 +23,15 @@ Telegram user ID. Calling it again is safe and returns a truthful no-op.
 
 Every completed call writes an aggregate receipt to `privacy_erase_receipts`.
 The receipt contains a random operation ID, requested/completed timestamps,
-row counts and the no-op flag; it never stores message text, contacts or
-documents. The server response exposes the same receipt shape so the UI can
-show exactly what happened without claiming to erase retained account,
-request, payment, access or audit records.
+row counts, closed stale chat sessions and the no-op flag; it never stores
+message text, contacts or documents. The server response exposes the same
+receipt shape so the UI can show exactly what happened without claiming to
+erase retained account, request, payment, access or audit records.
+
+The receipt also says `externalCopies.telegramMessages = "not_controlled"`.
+The application deletes its database messages and routing pointers, but cannot
+retroactively remove copies already delivered into a user's Telegram history.
+Old chat controls are invalidated by closing the erased session.
 
 The operation does not change the selected retention policy. A guest can clear
 the history now and continue using the same retention setting for future
