@@ -32,6 +32,7 @@ import { Route as CitiesIndexRouteImport } from './routes/cities.index'
 import { Route as CitiesSlugRouteImport } from './routes/cities.$slug'
 import { Route as ProfilesIndexRouteImport } from './routes/profiles.index'
 import { Route as ProfilesIdRouteImport } from './routes/profiles.$id'
+import { Route as QuoteLockRequestIdRouteImport } from './routes/quote-lock.$requestId'
 import { Route as RequestRoomIndexRouteImport } from './routes/request-room.index'
 import { Route as RequestRoomRequestIdRouteImport } from './routes/request-room.$requestId'
 
@@ -150,6 +151,11 @@ const ProfilesIdRoute = ProfilesIdRouteImport.update({
   path: '/profiles/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const QuoteLockRequestIdRoute = QuoteLockRequestIdRouteImport.update({
+  id: '/quote-lock/$requestId',
+  path: '/quote-lock/$requestId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RequestRoomIndexRoute = RequestRoomIndexRouteImport.update({
   id: '/request-room/',
   path: '/request-room/',
@@ -182,6 +188,7 @@ export interface FileRoutesByFullPath {
   '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/quote-lock/$requestId': typeof QuoteLockRequestIdRoute
   '/request-room/$requestId': typeof RequestRoomRequestIdRoute
   '/chats/': typeof ChatsIndexRoute
   '/cities/': typeof CitiesIndexRoute
@@ -209,6 +216,7 @@ export interface FileRoutesByTo {
   '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/quote-lock/$requestId': typeof QuoteLockRequestIdRoute
   '/request-room/$requestId': typeof RequestRoomRequestIdRoute
   '/chats': typeof ChatsIndexRoute
   '/cities': typeof CitiesIndexRoute
@@ -237,6 +245,7 @@ export interface FileRoutesById {
   '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/quote-lock/$requestId': typeof QuoteLockRequestIdRoute
   '/request-room/$requestId': typeof RequestRoomRequestIdRoute
   '/chats/': typeof ChatsIndexRoute
   '/cities/': typeof CitiesIndexRoute
@@ -266,6 +275,7 @@ export interface FileRouteTypes {
     | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/quote-lock/$requestId'
     | '/request-room/$requestId'
     | '/chats/'
     | '/cities/'
@@ -293,6 +303,7 @@ export interface FileRouteTypes {
     | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/quote-lock/$requestId'
     | '/request-room/$requestId'
     | '/chats'
     | '/cities'
@@ -320,6 +331,7 @@ export interface FileRouteTypes {
     | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/quote-lock/$requestId'
     | '/request-room/$requestId'
     | '/chats/'
     | '/cities/'
@@ -348,6 +360,7 @@ export interface RootRouteChildren {
   ChatsIdRoute: typeof ChatsIdRoute
   CitiesSlugRoute: typeof CitiesSlugRoute
   ProfilesIdRoute: typeof ProfilesIdRoute
+  QuoteLockRequestIdRoute: typeof QuoteLockRequestIdRoute
   RequestRoomRequestIdRoute: typeof RequestRoomRequestIdRoute
   ChatsIndexRoute: typeof ChatsIndexRoute
   CitiesIndexRoute: typeof CitiesIndexRoute
@@ -518,6 +531,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfilesIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/quote-lock/$requestId': {
+      id: '/quote-lock/$requestId'
+      path: '/quote-lock/$requestId'
+      fullPath: '/quote-lock/$requestId'
+      preLoaderRoute: typeof QuoteLockRequestIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/request-room/': {
       id: '/request-room/'
       path: '/request-room'
@@ -556,6 +576,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatsIdRoute: ChatsIdRoute,
   CitiesSlugRoute: CitiesSlugRoute,
   ProfilesIdRoute: ProfilesIdRoute,
+  QuoteLockRequestIdRoute: QuoteLockRequestIdRoute,
   RequestRoomRequestIdRoute: RequestRoomRequestIdRoute,
   ChatsIndexRoute: ChatsIndexRoute,
   CitiesIndexRoute: CitiesIndexRoute,
