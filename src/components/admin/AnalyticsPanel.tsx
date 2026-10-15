@@ -26,6 +26,11 @@ type Days = 7 | 30 | 90;
 const nf = new Intl.NumberFormat("ru-RU");
 const pct = (part: number, whole: number) =>
   whole > 0 ? `${Math.round((part / whole) * 100)}%` : "—";
+const delta = (current: number, previous: number) => {
+  if (previous === 0) return current === 0 ? "—" : "новые";
+  const value = Math.round(((current - previous) / previous) * 100);
+  return `${value > 0 ? "+" : ""}${value}%`;
+};
 
 function minutesLabel(m: number | null): string {
   if (m == null) return "—";
@@ -618,6 +623,82 @@ function InsightsView({ i }: { i: Insights }) {
         </p>
       </Section>
 
+      <Section title="Actionable alerts">
+        {i.alerts.length === 0 ? (
+          <p className="text-[12.5px] text-ivory/60">Критичных сигналов за период нет.</p>
+        ) : (
+          <ul className="space-y-3">
+            {i.alerts.map((alert) => (
+              <li key={alert.code} className="border-s border-gold/40 ps-3">
+                <div
+                  className={`text-[12.5px] font-medium ${
+                    alert.severity === "critical"
+                      ? "text-red-300"
+                      : alert.severity === "warning"
+                        ? "text-amber-300"
+                        : "text-gold"
+                  }`}
+                >
+                  {alert.title}
+                </div>
+                <p className="mt-1 text-[11.5px] text-ivory/65">{alert.detail}</p>
+                <p className="mt-1 text-[11.5px] text-ivory/85">Действие: {alert.action}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Сигналы агрегированы по периоду и не содержат Telegram ID, контактов или текста чатов.
+        </p>
+      </Section>
+
+      <Section title="Сравнение с предыдущим периодом">
+        <p className="mb-3 text-[11px] text-ivory/60">
+          Текущий и предыдущий отрезки одинаковой длины по календарю.
+        </p>
+        <table className="w-full text-[12px]">
+          <thead>
+            <tr className="text-[0.75rem] font-medium text-ivory/60">
+              <th className="text-start font-normal pb-2">Шаг</th>
+              <th className="text-end font-normal pb-2">Сейчас</th>
+              <th className="text-end font-normal pb-2">Ранее</th>
+              <th className="text-end font-normal pb-2">Изменение</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              ["Просмотры", i.cohorts.current.visitors, i.cohorts.previous.visitors],
+              ["Заявки", i.cohorts.current.leads, i.cohorts.previous.leads],
+              ["Ответы", i.cohorts.current.answered, i.cohorts.previous.answered],
+              ["Quote", i.cohorts.current.quotes, i.cohorts.previous.quotes],
+              [
+                "Оплата заявки",
+                i.cohorts.current.requestPayments,
+                i.cohorts.previous.requestPayments,
+              ],
+              [
+                "Оплата каталога",
+                i.cohorts.current.cataloguePayments,
+                i.cohorts.previous.cataloguePayments,
+              ],
+            ].map(([label, current, previous]) => (
+              <tr key={String(label)} className="border-t border-gold/10">
+                <td className="py-2 text-ivory/80">{label}</td>
+                <td className="py-2 text-end tabular-nums text-ivory">
+                  {nf.format(Number(current))}
+                </td>
+                <td className="py-2 text-end tabular-nums text-ivory/60">
+                  {nf.format(Number(previous))}
+                </td>
+                <td className="py-2 text-end tabular-nums text-gold">
+                  {delta(Number(current), Number(previous))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+
       <div className="grid grid-cols-2 gap-2.5">
         <Tile label="Гостей с заявками" value={nf.format(i.guests.withRequests)} />
         <Tile
@@ -714,6 +795,101 @@ function InsightsView({ i }: { i: Insights }) {
             )}
           </div>
         )}
+      </Section>
+
+      <Section title="Drill-down анкет">
+        {i.profileDrilldown.length === 0 ? (
+          <Empty />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[34rem] text-[12px]">
+              <thead>
+                <tr className="text-[0.75rem] font-medium text-ivory/60">
+                  <th className="text-start font-normal pb-2">Анкета</th>
+                  <th className="text-end font-normal pb-2">Просм.</th>
+                  <th className="text-end font-normal pb-2">Заявки</th>
+                  <th className="text-end font-normal pb-2">Ответы</th>
+                  <th className="text-end font-normal pb-2">Quote</th>
+                  <th className="text-end font-normal pb-2">Оплата</th>
+                </tr>
+              </thead>
+              <tbody>
+                {i.profileDrilldown.map((profile) => (
+                  <tr key={profile.profileId} className="border-t border-gold/10">
+                    <td className="py-2 pe-2 max-w-[9rem] truncate text-ivory">{profile.name}</td>
+                    <td className="py-2 text-end tabular-nums text-ivory/70">{profile.views}</td>
+                    <td className="py-2 text-end tabular-nums text-ivory">
+                      {profile.leads}{" "}
+                      <span className="text-ivory/50">({pct(profile.leads, profile.views)})</span>
+                    </td>
+                    <td className="py-2 text-end tabular-nums text-ivory/70">
+                      {profile.answered}{" "}
+                      <span className="text-ivory/50">
+                        ({pct(profile.answered, profile.leads)})
+                      </span>
+                    </td>
+                    <td className="py-2 text-end tabular-nums text-ivory/70">
+                      {profile.quotes}{" "}
+                      <span className="text-ivory/50">({pct(profile.quotes, profile.leads)})</span>
+                    </td>
+                    <td className="py-2 text-end tabular-nums text-gold">
+                      {profile.payments}{" "}
+                      <span className="text-ivory/50">
+                        ({pct(profile.payments, profile.leads)})
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Показываются только агрегированные события по первым 12 анкетам; личности гостей не
+          участвуют в расчёте.
+        </p>
+      </Section>
+
+      <Section title="Drill-down городов">
+        {i.cities.length === 0 ? (
+          <Empty />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[31rem] text-[12px]">
+              <thead>
+                <tr className="text-[0.75rem] font-medium text-ivory/60">
+                  <th className="text-start font-normal pb-2">Город</th>
+                  <th className="text-end font-normal pb-2">Заявки</th>
+                  <th className="text-end font-normal pb-2">Ответы</th>
+                  <th className="text-end font-normal pb-2">Quote</th>
+                  <th className="text-end font-normal pb-2">Оплата</th>
+                  <th className="text-end font-normal pb-2">Медиана</th>
+                </tr>
+              </thead>
+              <tbody>
+                {i.cities.map((city) => (
+                  <tr key={city.city} className="border-t border-gold/10">
+                    <td className="py-2 pe-2 text-ivory">{city.city}</td>
+                    <td className="py-2 text-end tabular-nums text-ivory">{city.leads}</td>
+                    <td className="py-2 text-end tabular-nums text-ivory/70">
+                      {city.answered}{" "}
+                      <span className="text-ivory/50">({pct(city.answered, city.leads)})</span>
+                    </td>
+                    <td className="py-2 text-end tabular-nums text-ivory/70">{city.quotes}</td>
+                    <td className="py-2 text-end tabular-nums text-gold">{city.payments}</td>
+                    <td className="py-2 text-end tabular-nums text-ivory/70">
+                      {minutesLabel(city.medianResponseMinutes)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Города показываются только как агрегированные категории; контакты, Telegram ID и тексты
+          заявок исключены.
+        </p>
       </Section>
 
       <Section title="Доверие к каталогу">

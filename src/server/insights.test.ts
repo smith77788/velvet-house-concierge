@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { conversionPercent, EMPTY_INSIGHTS, summarizeOperationalFunnel } from "./insights";
+import {
+  buildActionableAlerts,
+  conversionPercent,
+  EMPTY_INSIGHTS,
+  summarizeOperationalFunnel,
+} from "./insights";
 
 describe("operational insights contract", () => {
   it("keeps conversion rates honest when the denominator is empty", () => {
@@ -38,5 +43,27 @@ describe("operational insights contract", () => {
       retention: { withRequests: 0, returning: 0, returnRate: null },
       payments: { refunds: 0, refundedStars: 0 },
     });
+  });
+
+  it("creates aggregate alerts without dimensions that identify a guest", () => {
+    const alerts = buildActionableAlerts({
+      latency: { sample: 8, medianMinutes: 20, p90Minutes: 90, within1h: 5 },
+      retention: { withRequests: 10, returning: 1, returnRate: 10 },
+      stuckProfiles: 2,
+      riskyCities: 1,
+      refunds: 2,
+      paidPayments: 8,
+      funnel: { leads: 10, answered: 3 },
+      previous: { leads: 10, answered: 8 },
+    });
+    expect(alerts.map((alert) => alert.code)).toEqual([
+      "slow-response-p90",
+      "profile-opportunity",
+      "city-response-risk",
+      "refund-rate",
+      "retention-low",
+      "answer-rate-drop",
+    ]);
+    expect(JSON.stringify(alerts)).not.toMatch(/telegram|contact|message|user.?id/i);
   });
 });
