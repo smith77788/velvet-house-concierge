@@ -8,6 +8,7 @@ import {
   adminTrustQueue,
   adminTrustReports,
 } from "@/lib/trust.server";
+import { TrustPassportAdminPanel } from "@/components/admin/TrustPassportAdminPanel";
 
 type DecisionCode =
   | "manual_review"
@@ -141,6 +142,7 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
             <div className="text-[11px] text-ivory/60">
               Заявка: {new Date(item.requestedAt).toLocaleString("ru-RU")}
             </div>
+            <TrustPassportAdminPanel profileId={item.profileId} initData={initData} />
             <select
               value={decisionCode}
               onChange={(event) => setDecisionCode(event.target.value as DecisionCode)}

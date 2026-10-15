@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTrustPassport } from "./trust-passport";
+import { buildTrustPassport, expiryFromPolicy, TRUST_PASSPORT_EXPIRY_DAYS } from "./trust-passport";
 
 const NOW = "2026-10-15T12:00:00.000Z";
 const RECENT = "2026-10-10T12:00:00.000Z";
@@ -68,6 +68,70 @@ describe("trust passport", () => {
       reasons: ["consent_withdrawn"],
     });
     expect(passport.status).toBe("revoked");
+  });
+
+  it("does not confuse a missing consent record with a withdrawal", () => {
+    const passport = buildTrustPassport({
+      ...completeInput(),
+      publicationConsent: { checkedAt: null },
+    });
+
+    expect(passport.checks.find((check) => check.kind === "publication_consent")).toMatchObject({
+      status: "unavailable",
+      reasons: ["consent_not_recorded"],
+      reviewerRole: null,
+    });
+    expect(passport.status).toBe("partial");
+  });
+
+  it("derives bounded age and consent expiry dates from policy", () => {
+    const ageExpiresAt = expiryFromPolicy(RECENT, TRUST_PASSPORT_EXPIRY_DAYS.adultStatus);
+    const consentExpiresAt = expiryFromPolicy(
+      RECENT,
+      TRUST_PASSPORT_EXPIRY_DAYS.publicationConsent,
+    );
+    const passport = buildTrustPassport({
+      ...completeInput(),
+      adultStatus: { checkedAt: RECENT },
+      publicationConsent: { active: true, checkedAt: RECENT },
+    });
+
+    expect(ageExpiresAt).toBe("2027-04-08T12:00:00.000Z");
+    expect(consentExpiresAt).toBe(ageExpiresAt);
+    expect(passport.checks.find((check) => check.kind === "adult_status")).toMatchObject({
+      status: "confirmed",
+      expiresAt: ageExpiresAt,
+    });
+    expect(passport.checks.find((check) => check.kind === "publication_consent")).toMatchObject({
+      status: "confirmed",
+      expiresAt: consentExpiresAt,
+    });
+  });
+
+  it("keeps a rejected check distinct from an explicit revocation", () => {
+    const passport = buildTrustPassport({
+      ...completeInput(),
+      adultStatus: { checkedAt: RECENT, rejected: true },
+    });
+
+    expect(passport.checks.find((check) => check.kind === "adult_status")).toMatchObject({
+      status: "unavailable",
+      reasons: ["check_rejected"],
+    });
+    expect(passport.status).toBe("partial");
+  });
+
+  it("binds the passport revision to evidence, not generation time", () => {
+    const first = buildTrustPassport(completeInput());
+    const second = buildTrustPassport({ ...completeInput(), now: "2026-10-15T12:00:10.000Z" });
+    const changed = buildTrustPassport({
+      ...completeInput(),
+      adultStatus: { checkedAt: "2026-10-11T12:00:00.000Z" },
+    });
+
+    expect(second.revision).toBe(first.revision);
+    expect(changed.revision).not.toBe(first.revision);
+    expect(first.revision).toMatch(/^[a-f0-9]{64}$/);
   });
 
   it("keeps a partially confirmed passport explicit", () => {
