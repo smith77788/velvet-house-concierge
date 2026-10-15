@@ -3573,3 +3573,20 @@ textarea.inq-input {
     padding: 2.5rem;
   }
 }
+
+/* City clock: "Now in Dubai 21:04 · 1 h ahead of you". */
+.city-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+.city-clock svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex: 0 0 auto;
+  color: var(--brand-2);
+  stroke-width: 1.5;
+}

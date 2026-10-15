@@ -1,3 +1,4 @@
+import { CityClock } from "@/components/site/CityClock";
 import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tanstack/react-router";
 import { addRecent } from "@/lib/recent";
 import {
@@ -447,6 +448,13 @@ function ProfileDetail() {
                 <p className="meta text-ink-muted">
                   {countryName ? `${cityName} · ${countryName}` : cityName}
                 </p>
+                {city && (
+                  <CityClock
+                    timezone={city.timezone}
+                    place={locale === "ru" ? city.ruIn : localCityName(city.slug, locale)}
+                    className="mt-2"
+                  />
+                )}
                 {profile.closed && (
                   <p className="mt-3 inline-flex items-center gap-1.5 meta-xs text-brand">
                     <Lock className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
