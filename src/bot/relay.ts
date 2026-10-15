@@ -17,7 +17,13 @@ import { markRead } from "@/server/dialogs";
 import { takeDueTasks, type DueTask } from "@/server/crm";
 import { reportError } from "@/server/alerts";
 import { asSendError, retryInBackground, SendError } from "@/server/send-retry";
-import { BoundedAsyncQueue, QueueFullError, withTimeout } from "./relay-queue";
+import {
+  BoundedAsyncQueue,
+  QueueClosedError,
+  QueueFullError,
+  type QueueMetrics,
+  withTimeout,
+} from "./relay-queue";
 import {
   createDateTasks,
   createRevisitTasks,
@@ -90,8 +96,31 @@ const MAX_TEXT = 4096;
 
 const TELEGRAM_CALL_TIMEOUT_MS = 4_000;
 const PROGRESS_TIMEOUT_MS = 900;
-const relayWork = new BoundedAsyncQueue(4, 256);
-const relayDelivery = new BoundedAsyncQueue(8, 512);
+const relayWork = new BoundedAsyncQueue(4, 256, "relay-work");
+const relayDelivery = new BoundedAsyncQueue(8, 512, "relay-delivery");
+let lastMetricsLogAt = 0;
+
+export type RelayMetrics = {
+  capturedAt: string;
+  work: QueueMetrics;
+  delivery: QueueMetrics;
+};
+
+/** Structured snapshots are intentionally log-only; they do not enter the analytics dashboard. */
+export function getRelayMetrics(): RelayMetrics {
+  return {
+    capturedAt: new Date().toISOString(),
+    work: relayWork.metrics,
+    delivery: relayDelivery.metrics,
+  };
+}
+
+function logRelayMetrics(reason: string, force = false): void {
+  const now = Date.now();
+  if (!force && now - lastMetricsLogAt < 30_000) return;
+  lastMetricsLogAt = now;
+  console.log("[relay.metrics]", JSON.stringify({ reason, ...getRelayMetrics() }));
+}
 
 const PROGRESS = {
   ru: "⌛ Сообщение принято. Передаю консьержу…",
@@ -114,13 +143,27 @@ type ApiTask = () => Promise<void>;
 function enqueueDelivery(label: string, task: ApiTask): void {
   const run = (): Promise<void> =>
     relayDelivery.enqueue(task).catch((error) => {
+      if (error instanceof QueueClosedError) {
+        logRelayMetrics("delivery-closed", true);
+        throw error;
+      }
       const firstError = asSendError(error);
       const scheduled = retryInBackground(run, firstError, (last) =>
         console.error(`[relay] ${label} delivery abandoned:`, last),
       );
       if (!scheduled) throw firstError;
     });
+  logRelayMetrics("delivery-enqueue");
   void run().catch((error) => console.error(`[relay] ${label} delivery failed:`, error));
+}
+
+/** Stop accepting relay work, then drain accepted work before DB shutdown. */
+export async function closeRelayQueues(timeoutMs = 8_000): Promise<void> {
+  logRelayMetrics("shutdown-start", true);
+  const deadline = Date.now() + timeoutMs;
+  await relayWork.close({ timeoutMs });
+  await relayDelivery.close({ timeoutMs: Math.max(0, deadline - Date.now()) });
+  logRelayMetrics("shutdown-complete", true);
 }
 
 async function sendProgress(ctx: any, languageCode?: string): Promise<any | null> {
@@ -354,8 +397,19 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         if (shouldAck) await logBotMessage(from.id, text);
       });
     });
+    logRelayMetrics("work-enqueue");
     void queued.catch((error) => {
       if (error instanceof QueueFullError) {
+        logRelayMetrics("work-backpressure", true);
+        editProgress(
+          ctx,
+          progress,
+          "⌛ Сообщение сохранено. Консьерж увидит его в ближайшее время.",
+        );
+        return;
+      }
+      if (error instanceof QueueClosedError) {
+        logRelayMetrics("work-closed", true);
         editProgress(
           ctx,
           progress,
