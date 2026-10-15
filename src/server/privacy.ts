@@ -73,6 +73,22 @@ export function ensurePrivacySchema(): Promise<void> {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
+      // Aggregate erase receipts are durable evidence of a completed privacy
+      // operation. They contain no message text, contacts or document data.
+      await s`
+        CREATE TABLE IF NOT EXISTS privacy_erase_receipts (
+          receipt_id UUID PRIMARY KEY,
+          tg_user_id BIGINT NOT NULL,
+          requested_at TIMESTAMPTZ NOT NULL,
+          completed_at TIMESTAMPTZ NOT NULL,
+          model_chat_messages INT NOT NULL DEFAULT 0,
+          concierge_messages INT NOT NULL DEFAULT 0,
+          active_chat_pointers INT NOT NULL DEFAULT 0,
+          relay_pointers INT NOT NULL DEFAULT 0,
+          no_op BOOLEAN NOT NULL DEFAULT false
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_privacy_erase_receipts_user ON privacy_erase_receipts(tg_user_id, completed_at DESC)`;
     })().catch((e) => {
       _schema = null;
       throw e;
@@ -165,6 +181,16 @@ export type ErasedChatHistory = {
   wasNoop: boolean;
 };
 
+export type PrivacyEraseOperation = {
+  receiptId: string;
+  requestedAt: string;
+  completedAt: string;
+};
+
+export type EraseMyChatHistoryResult = ErasedChatHistory & {
+  operation: PrivacyEraseOperation;
+};
+
 /**
  * Explicitly erase a guest's chat history without touching the guest account.
  *
@@ -172,7 +198,11 @@ export type ErasedChatHistory = {
  * invoke it directly, and it only targets rows owned by the supplied Telegram
  * user. Repeating the call is safe and returns zero for already erased rows.
  */
-export async function eraseMyChatHistory(userId: number): Promise<ErasedChatHistory> {
+export async function eraseMyChatHistory(userId: number): Promise<EraseMyChatHistoryResult> {
+  const operation = {
+    receiptId: globalThis.crypto.randomUUID(),
+    requestedAt: new Date().toISOString(),
+  };
   const empty: ErasedChatHistory = {
     modelChatMessages: 0,
     conciergeMessages: 0,
@@ -180,7 +210,12 @@ export async function eraseMyChatHistory(userId: number): Promise<ErasedChatHist
     invalidated: { activeChatPointers: 0, relayPointers: 0 },
     wasNoop: true,
   };
-  if (!dbAvailable()) return empty;
+  if (!dbAvailable()) {
+    return {
+      ...empty,
+      operation: { ...operation, completedAt: new Date().toISOString() },
+    };
+  }
   await ensurePrivacySchema();
   const has = await tablesPresent([
     "model_chat_messages",
@@ -189,6 +224,7 @@ export async function eraseMyChatHistory(userId: number): Promise<ErasedChatHist
     "model_chat_relay",
     "client_messages",
     "clients",
+    "privacy_erase_receipts",
   ]);
   const s = sql();
 
@@ -229,7 +265,19 @@ export async function eraseMyChatHistory(userId: number): Promise<ErasedChatHist
         WHERE m.client_id = c.id AND c.tg_user_id = ${userId}`;
       conciergeMessages = result.count;
     }
-    return { modelChatMessages, conciergeMessages, activeChatPointers, relayPointers };
+    const completedAt = new Date().toISOString();
+    if (has.has("privacy_erase_receipts")) {
+      await tx`
+        INSERT INTO privacy_erase_receipts
+          (receipt_id, tg_user_id, requested_at, completed_at, model_chat_messages,
+           concierge_messages, active_chat_pointers, relay_pointers, no_op)
+        VALUES
+          (${operation.receiptId}::uuid, ${userId}, ${operation.requestedAt}::timestamptz,
+           ${completedAt}::timestamptz, ${modelChatMessages}, ${conciergeMessages},
+           ${activeChatPointers}, ${relayPointers},
+           ${modelChatMessages === 0 && conciergeMessages === 0 && activeChatPointers === 0 && relayPointers === 0})`;
+    }
+    return { modelChatMessages, conciergeMessages, activeChatPointers, relayPointers, completedAt };
   });
 
   const total = erased.modelChatMessages + erased.conciergeMessages;
@@ -242,6 +290,11 @@ export async function eraseMyChatHistory(userId: number): Promise<ErasedChatHist
       relayPointers: erased.relayPointers,
     },
     wasNoop: total === 0 && erased.activeChatPointers === 0 && erased.relayPointers === 0,
+    operation: {
+      receiptId: operation.receiptId,
+      requestedAt: operation.requestedAt,
+      completedAt: erased.completedAt,
+    },
   };
 }
 

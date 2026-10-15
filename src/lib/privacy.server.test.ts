@@ -13,6 +13,7 @@ describe("privacy erase receipt", () => {
       },
       "2026-10-15T00:00:00.000Z",
       "2026-10-15T00:00:00.100Z",
+      "00000000-0000-4000-8000-000000000001",
     );
 
     expect(receipt).toMatchObject({
@@ -25,6 +26,6 @@ describe("privacy erase receipt", () => {
       deleted: { total: 0 },
       retained: ["account", "requests", "payments", "access"],
     });
-    expect(receipt.receiptId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(receipt.receiptId).toBe("00000000-0000-4000-8000-000000000001");
   });
 });

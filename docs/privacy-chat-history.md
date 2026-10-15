@@ -17,9 +17,16 @@ moderation records, or audit data. Reading the policy is side-effect free.
 
 `privacyEraseChatHistory` is the separate, confirmation-protected operation for
 clearing chat history without deleting the account. It requires
-`confirm: true`, runs both deletions in one database transaction, and is scoped
-by the authenticated Telegram user ID. Calling it again is safe and returns
-zero for rows that have already been removed.
+`confirm: true`, runs both deletions and owned relay/active-pointer
+invalidations in one database transaction, and is scoped by the authenticated
+Telegram user ID. Calling it again is safe and returns a truthful no-op.
+
+Every completed call writes an aggregate receipt to `privacy_erase_receipts`.
+The receipt contains a random operation ID, requested/completed timestamps,
+row counts and the no-op flag; it never stores message text, contacts or
+documents. The server response exposes the same receipt shape so the UI can
+show exactly what happened without claiming to erase retained account,
+request, payment, access or audit records.
 
 The operation does not change the selected retention policy. A guest can clear
 the history now and continue using the same retention setting for future

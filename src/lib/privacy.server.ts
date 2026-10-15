@@ -38,11 +38,12 @@ export function createPrivacyEraseReceipt(
   deleted: ErasedChatHistory,
   requestedAt = new Date().toISOString(),
   completedAt = new Date().toISOString(),
+  receiptId: string = globalThis.crypto.randomUUID(),
 ): PrivacyEraseReceipt {
   return {
     operation: "chat_history_erase",
     status: "completed",
-    receiptId: globalThis.crypto.randomUUID(),
+    receiptId,
     requestedAt,
     completedAt,
     idempotent: true,
@@ -98,8 +99,13 @@ export const privacyEraseChatHistory = createServerFn({ method: "POST" })
     const u = currentUser(data.initData);
     if (!u || !dbAvailable()) return unavailable();
     const requestedAt = new Date().toISOString();
-    const deleted = await eraseMyChatHistory(u.id);
-    const completedAt = new Date().toISOString();
-    const receipt = createPrivacyEraseReceipt(deleted, requestedAt, completedAt);
+    const erased = await eraseMyChatHistory(u.id);
+    const { operation, ...deleted } = erased;
+    const receipt = createPrivacyEraseReceipt(
+      deleted,
+      operation.requestedAt || requestedAt,
+      operation.completedAt,
+      operation.receiptId,
+    );
     return { ok: true as const, receipt };
   });

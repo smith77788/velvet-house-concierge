@@ -147,6 +147,7 @@ export function PrivacyControlCenterReady({
   data,
   t,
   ttlPending,
+  ttlError,
   erasePending,
   eraseError,
   receipt,
@@ -156,6 +157,7 @@ export function PrivacyControlCenterReady({
   data: PrivacyCenterData;
   t: Copy;
   ttlPending: boolean;
+  ttlError: boolean;
   erasePending: boolean;
   eraseError: boolean;
   receipt: PrivacyEraseReceipt | null;
@@ -200,6 +202,7 @@ export function PrivacyControlCenterReady({
         </div>
         <p className="mt-2 text-[12px] text-ink-muted">{retentionPolicy.description}</p>
         {ttlPending && <p className="mt-2 text-[12px] text-ink-muted">{t.processing}</p>}
+        {ttlError && <p className="mt-2 text-[13px] text-rose-700">{t.unavailable}</p>}
       </div>
 
       <div className="mt-5 border-t border-line pt-4">
@@ -299,6 +302,7 @@ export function PrivacyControlCenter() {
       data={{ summary: privacy.data.summary, retentionPolicy: privacy.data.retentionPolicy }}
       t={t}
       ttlPending={setTtl.isPending}
+      ttlError={setTtl.isError}
       erasePending={erase.isPending}
       eraseError={erase.isError}
       receipt={receipt}

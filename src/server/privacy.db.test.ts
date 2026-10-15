@@ -56,13 +56,41 @@ describe.skipIf(!url)("privacy history erasure isolation", () => {
       wasNoop: false,
     });
 
+    const receipt = await db.sql()<
+      {
+        n: number;
+        model_chat_messages: number;
+        concierge_messages: number;
+        no_op: boolean;
+      }[]
+    >`
+      SELECT COUNT(*)::int AS n, MAX(model_chat_messages)::int AS model_chat_messages,
+        MAX(concierge_messages)::int AS concierge_messages, BOOL_AND(no_op) AS no_op
+      FROM privacy_erase_receipts WHERE receipt_id = ${first.operation.receiptId}::uuid`;
+    expect(receipt[0]).toMatchObject({
+      n: 1,
+      model_chat_messages: 1,
+      concierge_messages: 1,
+      no_op: false,
+    });
+
     const other = await db.sql()<{ n: number }[]>`
       SELECT (SELECT COUNT(*) FROM model_chat_messages) + (SELECT COUNT(*) FROM client_messages) AS n`;
     expect(other[0]?.n).toBe(2);
+    const otherPointers = await db.sql()<{ active: number; relay: number }[]>`
+      SELECT
+        (SELECT COUNT(*) FROM model_chat_active WHERE tg_user_id = 1000) AS active,
+        (SELECT COUNT(*) FROM model_chat_relay WHERE tg_chat_id = 2) AS relay`;
+    expect(otherPointers[0]).toEqual({ active: 1, relay: 1 });
 
     const retry = await privacy.eraseMyChatHistory(100);
     expect(retry.wasNoop).toBe(true);
     expect(retry.total).toBe(0);
     expect(retry.invalidated).toEqual({ activeChatPointers: 0, relayPointers: 0 });
+    const receipts = await db.sql()<{ no_op: boolean }[]>`
+      SELECT no_op FROM privacy_erase_receipts
+      WHERE tg_user_id = 100 ORDER BY completed_at ASC`;
+    expect(receipts).toHaveLength(2);
+    expect(receipts.map((row) => row.no_op)).toEqual([false, true]);
   });
 });

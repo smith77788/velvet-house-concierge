@@ -51,6 +51,7 @@ describe("PrivacyControlCenter states", () => {
         data,
         t: PRIVACY_COPY.en,
         ttlPending: false,
+        ttlError: false,
         erasePending: false,
         eraseError: false,
         receipt: null,
@@ -69,6 +70,7 @@ describe("PrivacyControlCenter states", () => {
         data,
         t: PRIVACY_COPY.en,
         ttlPending: false,
+        ttlError: false,
         erasePending: true,
         eraseError: false,
         receipt: null,
@@ -84,6 +86,7 @@ describe("PrivacyControlCenter states", () => {
         data,
         t: PRIVACY_COPY.en,
         ttlPending: false,
+        ttlError: false,
         erasePending: false,
         eraseError: false,
         receipt: {
