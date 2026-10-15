@@ -33,6 +33,7 @@ import { rememberAdmin } from "@/lib/admin-hint";
 import { MyTrustClaims } from "@/components/site/MyTrustClaims";
 import { MyRequests } from "@/components/site/MyRequests";
 import { ShieldSettings } from "@/components/site/PrivacyShield";
+import { PrivacyControlCenter } from "@/components/site/PrivacyControlCenter";
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
@@ -960,6 +961,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
       </Block>
 
       <ShieldSettings />
+      <PrivacyControlCenter />
 
       <div className="mt-6 flex flex-wrap gap-3">
         {!isTelegram() && (
