@@ -22,6 +22,7 @@ import { Route as PremiumRouteImport } from './routes/premium'
 import { Route as PrivilegesRouteImport } from './routes/privileges'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as ServicesRouteImport } from './routes/services'
+import { Route as ShortlistRouteImport } from './routes/shortlist'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StudioRouteImport } from './routes/studio'
 import { Route as VerifyRouteImport } from './routes/verify'
@@ -100,6 +101,11 @@ const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
 const ServicesRoute = ServicesRouteImport.update({
   id: '/services',
   path: '/services',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShortlistRoute = ShortlistRouteImport.update({
+  id: '/shortlist',
+  path: '/shortlist',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
@@ -187,6 +193,7 @@ export interface FileRoutesByFullPath {
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/studio': typeof StudioRoute
   '/verify': typeof VerifyRoute
@@ -216,6 +223,7 @@ export interface FileRoutesByTo {
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/studio': typeof StudioRoute
   '/verify': typeof VerifyRoute
@@ -246,6 +254,7 @@ export interface FileRoutesById {
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/studio': typeof StudioRoute
   '/verify': typeof VerifyRoute
@@ -277,6 +286,7 @@ export interface FileRouteTypes {
     | '/privileges'
     | '/robots.txt'
     | '/services'
+    | '/shortlist'
     | '/sitemap.xml'
     | '/studio'
     | '/verify'
@@ -306,6 +316,7 @@ export interface FileRouteTypes {
     | '/privileges'
     | '/robots.txt'
     | '/services'
+    | '/shortlist'
     | '/sitemap.xml'
     | '/studio'
     | '/verify'
@@ -335,6 +346,7 @@ export interface FileRouteTypes {
     | '/privileges'
     | '/robots.txt'
     | '/services'
+    | '/shortlist'
     | '/sitemap.xml'
     | '/studio'
     | '/verify'
@@ -365,6 +377,7 @@ export interface RootRouteChildren {
   PrivilegesRoute: typeof PrivilegesRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   ServicesRoute: typeof ServicesRoute
+  ShortlistRoute: typeof ShortlistRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   StudioRoute: typeof StudioRoute
   VerifyRoute: typeof VerifyRoute
@@ -472,6 +485,13 @@ declare module '@tanstack/react-router' {
       path: '/services'
       fullPath: '/services'
       preLoaderRoute: typeof ServicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shortlist': {
+      id: '/shortlist'
+      path: '/shortlist'
+      fullPath: '/shortlist'
+      preLoaderRoute: typeof ShortlistRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sitemap.xml': {
@@ -589,6 +609,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivilegesRoute: PrivilegesRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   ServicesRoute: ServicesRoute,
+  ShortlistRoute: ShortlistRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   StudioRoute: StudioRoute,
   VerifyRoute: VerifyRoute,
