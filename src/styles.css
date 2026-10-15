@@ -208,6 +208,11 @@
     text-size-adjust: 100%;
     scroll-padding-top: calc(var(--topbar-h) + var(--safe-top) + 1rem);
     background-color: var(--paper);
+    /* iOS scrolls the <html> element, not <body>: without this guard a hair of
+       sub-pixel overflow lets the whole Mini App pan sideways under the fixed
+       header and tab bar on any horizontal swipe. Body is already clipped. */
+    overflow-x: clip;
+    overscroll-behavior-x: none;
   }
   body {
     background-color: var(--paper);
