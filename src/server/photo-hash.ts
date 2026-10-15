@@ -210,6 +210,24 @@ export async function markPhotoMatchOk(key: string, by: string): Promise<void> {
     INSERT INTO photo_match_reviews ${sql()({ pair_key: key, status: "ok", reviewed_by: by })}
     ON CONFLICT (pair_key) DO UPDATE SET status = 'ok', reviewed_by = EXCLUDED.reviewed_by,
       updated_at = now()`;
+  resetUniqueCache();
+  // The read-model module imports this file for the expensive scan. Keep the
+  // dependency lazy here, after the write, and fail closed if a refresh is
+  // temporarily unavailable; the next worker pass will rebuild it.
+  const photoIds = key.split(":").filter(Boolean);
+  if (photoIds.length === 2) {
+    try {
+      const rows = await sql()<{ profile_id: string }[]>`
+        SELECT DISTINCT profile_id FROM photo_hashes
+        WHERE photo_id IN ${sql()(photoIds)}`;
+      if (rows.length) {
+        const { invalidatePhotoTrustProfiles } = await import("./photo-trust-status");
+        await invalidatePhotoTrustProfiles(rows.map((row) => row.profile_id));
+      }
+    } catch (error) {
+      console.warn("[photo-hash] trust read-model invalidation deferred:", error);
+    }
+  }
 }
 
 // Public "photos checked for uniqueness": every stored photo of the profile is
@@ -261,10 +279,7 @@ export async function announceNewMatches(webAppUrl = ""): Promise<number> {
   const reviewed = await sql()<{ pair_key: string }[]>`
     SELECT pair_key FROM photo_match_reviews
     WHERE pair_key IN ${sql()(matches.map((m) => m.key))}`;
-  const candidates = nextUnannouncedMatches(
-    matches,
-    new Set(reviewed.map((row) => row.pair_key)),
-  );
+  const candidates = nextUnannouncedMatches(matches, new Set(reviewed.map((row) => row.pair_key)));
   if (!candidates.length) return 0;
   const fresh = await sql()<{ pair_key: string }[]>`
     INSERT INTO photo_match_reviews (pair_key)
@@ -301,9 +316,18 @@ export function startPhotoHasher(webAppUrl = ""): void {
   started = true;
   void (async () => {
     await new Promise((r) => setTimeout(r, 90_000));
+    let readModelBootstrapped = false;
     while (!stopped) {
       try {
         const n = await hashMissingPhotos();
+        // Build once on an existing database, then only rebuild after new
+        // fingerprints. Public reads stay cheap and fail closed between runs.
+        const { photoTrustNeedsRebuild, rebuildPhotoTrustStatuses } =
+          await import("./photo-trust-status");
+        if (n || !readModelBootstrapped || (await photoTrustNeedsRebuild())) {
+          await rebuildPhotoTrustStatuses();
+          readModelBootstrapped = true;
+        }
         if (n) {
           resetUniqueCache();
           await announceNewMatches(webAppUrl);

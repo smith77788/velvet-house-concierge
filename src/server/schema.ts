@@ -9,6 +9,7 @@ import { ensureReminderSchema } from "./reminders";
 import { ensureReviewSchema } from "./reviews";
 import { ensureEnhanceSchema } from "./photo-enhance";
 import { ensurePhotoHashSchema } from "./photo-hash";
+import { ensurePhotoTrustStatusSchema } from "./photo-trust-status";
 import { ensureComplianceSchema } from "./compliance";
 import { ensureVideoCheckSchema } from "./video-check";
 import { ensureStudioSchema } from "./studio";
@@ -36,6 +37,7 @@ const STEPS: [string, () => Promise<void>][] = [
   ["photo-enhance", ensureEnhanceSchema],
   ["trust", ensureTrustSchema],
   ["photo-hash", ensurePhotoHashSchema],
+  ["photo-trust-status", ensurePhotoTrustStatusSchema],
   ["compliance", ensureComplianceSchema],
   ["video-check", ensureVideoCheckSchema],
   ["studio", ensureStudioSchema],

@@ -16,6 +16,8 @@ export type ProfileChecks = {
   age: boolean;
   /** Every photo passed the uniqueness check (no copy in another profile). */
   photosUnique: boolean;
+  /** When the photo uniqueness read-model was last recomputed, or null. */
+  photosCheckedAt?: string | null;
 };
 
 export type ProfileRow = {

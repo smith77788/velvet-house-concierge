@@ -17,6 +17,9 @@ const COPY = {
     videoOld: "Видеопроверка более месяца назад",
     age: "Возраст 18+ подтверждён по документу",
     photos: "Фото проверены: копий в других анкетах нет",
+    photosToday: "Фото проверены сегодня",
+    photosDays: (d: number) => `Фото проверены ${d} ${plural(d, "день", "дня", "дней")} назад`,
+    photosOld: "Проверка фото была более месяца назад",
     card: "видео",
   },
   en: {
@@ -26,6 +29,9 @@ const COPY = {
     videoOld: "Video check over a month ago",
     age: "Age 18+ confirmed by a document",
     photos: "Photos checked: no copies in other profiles",
+    photosToday: "Photos checked today",
+    photosDays: (d: number) => `Photos checked ${d} day${d === 1 ? "" : "s"} ago`,
+    photosOld: "Photo check was over a month ago",
     card: "video",
   },
   ar: {
@@ -35,6 +41,9 @@ const COPY = {
     videoOld: "تحقق بالفيديو قبل أكثر من شهر",
     age: "تم تأكيد العمر 18+ بمستند",
     photos: "الصور مفحوصة: لا نسخ منها في ملفات أخرى",
+    photosToday: "تم فحص الصور اليوم",
+    photosDays: (d: number) => `تم فحص الصور قبل ${d} يومًا`,
+    photosOld: "تم فحص الصور قبل أكثر من شهر",
     card: "فيديو",
   },
 };
@@ -76,6 +85,20 @@ export function checkLines(
     });
   }
   if (checks.age) lines.push({ kind: "age", text: c.age, faded: false });
-  if (checks.photosUnique) lines.push({ kind: "photos", text: c.photos, faded: false });
+  if (checks.photosUnique) {
+    const photoDays = daysSince(checks.photosCheckedAt, now);
+    lines.push({
+      kind: "photos",
+      text:
+        photoDays === null
+          ? c.photos
+          : photoDays === 0
+            ? c.photosToday
+            : photoDays <= VIDEO_FRESH_DAYS
+              ? c.photosDays(photoDays)
+              : c.photosOld,
+      faded: photoDays !== null && photoDays > VIDEO_FRESH_DAYS,
+    });
+  }
   return lines;
 }

@@ -1,6 +1,6 @@
 import { complianceFor } from "./compliance";
 import { lastVideoChecks } from "./video-check";
-import { uniquePhotoFlags } from "./photo-hash";
+import { photoTrustFor } from "./photo-trust-status";
 import type { ProfileChecks } from "@/lib/profiles";
 
 /**
@@ -21,16 +21,24 @@ export async function loadProfileChecks(ids: string[]): Promise<Map<string, Prof
       console.error("[checks] compliance failed:", e);
       return new Map();
     }),
-    uniquePhotoFlags().catch((e) => {
+    photoTrustFor(ids).catch((e) => {
       console.error("[checks] photo uniqueness failed:", e);
-      return new Map<string, boolean>();
+      return new Map();
     }),
   ]);
   for (const id of ids) {
     const videoAt = video.get(id) ?? null;
     const age = !!compliance.get(id)?.ageCheckedAt;
-    const photosUnique = unique.get(id) === true;
-    if (videoAt || age || photosUnique) out.set(id, { videoAt, age, photosUnique });
+    const photoTrust = unique.get(id);
+    const photosUnique = photoTrust?.status === "clear";
+    if (videoAt || age || photosUnique) {
+      out.set(id, {
+        videoAt,
+        age,
+        photosUnique,
+        photosCheckedAt: photosUnique ? photoTrust.checkedAt : null,
+      });
+    }
   }
   return out;
 }
