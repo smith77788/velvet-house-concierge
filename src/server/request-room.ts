@@ -4,8 +4,17 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 import { changeLeadStatus } from "./inquiry";
 import { notifyAdminsQueued } from "./inquiry";
 import { webAppUrl } from "./webapp-url";
-import { getBusyDays } from "./calendar";
+import { ensureCalendarSchema, getBusyDays } from "./calendar";
+import {
+  confirmAvailability,
+  createAvailabilityHold,
+  ensureAvailabilityIntegritySchema,
+  getAvailabilityReservation,
+  releaseAvailabilityReservation,
+  type AvailabilityReservation,
+} from "./availability-integrity";
 import { getCity } from "@/lib/cities";
+import { addDays, isDayKey } from "@/lib/calendar";
 import {
   planMultiCityItinerary,
   type MultiCityPlannerInput,
@@ -87,6 +96,25 @@ export type RequestRoomCommitment = CommitmentConditions & {
   createdAt: string;
 };
 
+export type RequestRoomAvailabilityHoldState =
+  "preparing" | "held" | "confirming" | "confirmed" | "released" | "expired";
+
+/**
+ * A room-level view of the per-leg availability reservations. Reservation ids
+ * and resource keys stay server-side; the client only needs the durable group
+ * state and its expiry to render a trustworthy next action.
+ */
+export type RequestRoomAvailabilityHold = {
+  id: string;
+  state: RequestRoomAvailabilityHoldState;
+  commitmentVersion: number;
+  legCount: number;
+  expiresAt: string;
+  confirmedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type RequestRoomView = {
   id: string;
   leadId: string;
@@ -98,6 +126,7 @@ export type RequestRoomView = {
   currentCommitmentVersion: number | null;
   commitments: RequestRoomCommitment[];
   planner: MultiCityPlannerResult | null;
+  availabilityHold: RequestRoomAvailabilityHold | null;
 };
 
 /** Do not expose manager payment verification references to a client. */
@@ -127,6 +156,11 @@ export class RequestRoomError extends Error {
       | "PAYMENT_CONFIRMATION_REQUIRED"
       | "INVALID_COMMITMENT"
       | "AVAILABILITY_CONFLICT"
+      | "AVAILABILITY_HOLD_REQUIRED"
+      | "AVAILABILITY_HOLD_STALE"
+      | "AVAILABILITY_HOLD_CONFLICT"
+      | "AVAILABILITY_HOLD_IN_PROGRESS"
+      | "AVAILABILITY_HOLD_NOT_FOUND"
       | "PLANNER_CONFLICT"
       | "PLANNER_NEEDS_CONCIERGE"
       | "INVALID_ITINERARY"
@@ -159,6 +193,29 @@ type CommitmentRow = {
   created_at: Date | string;
 };
 
+type AvailabilityHoldRow = {
+  id: string;
+  room_id: string;
+  state: RequestRoomAvailabilityHoldState;
+  idempotency_key: string;
+  fingerprint: string;
+  confirmation_key: string | null;
+  confirmation_fingerprint: string | null;
+  commitment_version: number;
+  commitment_hash: string;
+  planner_snapshot_hash: string;
+  room_version: number;
+  reservation_keys: string[] | string;
+  reservation_ids: string[] | string;
+  leg_snapshots: Array<{ citySlug: string; startAt: string; endAt: string }> | string;
+  expires_at: Date | string;
+  confirmed_at: Date | string | null;
+  released_at: Date | string | null;
+  created_by: number | string;
+  created_at: Date | string;
+  updated_at: Date | string;
+};
+
 let schemaReady: Promise<void> | null = null;
 
 export function requestRoomEnabled(): boolean {
@@ -173,6 +230,8 @@ export function ensureRequestRoomSchema(): Promise<void> {
   if (!dbAvailable()) throw new RequestRoomError("DATABASE_UNAVAILABLE");
   schemaReady ??= (async () => {
     await ensureSchema();
+    await ensureAvailabilityIntegritySchema();
+    await ensureCalendarSchema();
     const s = sql();
     await s`
       CREATE TABLE IF NOT EXISTS request_rooms (
@@ -223,6 +282,40 @@ export function ensureRequestRoomSchema(): Promise<void> {
     `;
     await s`CREATE INDEX IF NOT EXISTS idx_request_room_commitments_room ON request_room_commitments(room_id, version DESC)`;
     await s`
+      CREATE TABLE IF NOT EXISTS request_room_availability_holds (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        room_id UUID NOT NULL REFERENCES request_rooms(id) ON DELETE CASCADE,
+        state TEXT NOT NULL CHECK (state IN ('preparing', 'held', 'confirming', 'confirmed', 'released', 'expired')),
+        idempotency_key TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        confirmation_key TEXT,
+        confirmation_fingerprint TEXT,
+        commitment_version INT NOT NULL CHECK (commitment_version > 0),
+        commitment_hash TEXT NOT NULL,
+        planner_snapshot_hash TEXT NOT NULL,
+        room_version INT NOT NULL CHECK (room_version > 0),
+        reservation_keys JSONB NOT NULL DEFAULT '[]'::jsonb,
+        reservation_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+        leg_snapshots JSONB NOT NULL DEFAULT '[]'::jsonb,
+        expires_at TIMESTAMPTZ NOT NULL,
+        confirmed_at TIMESTAMPTZ,
+        released_at TIMESTAMPTZ,
+        created_by BIGINT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (room_id, idempotency_key)
+      )
+    `;
+    await s`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_request_room_active_availability_hold
+      ON request_room_availability_holds(room_id)
+      WHERE state IN ('preparing', 'held', 'confirming', 'confirmed')
+    `;
+    await s`
+      CREATE INDEX IF NOT EXISTS idx_request_room_availability_holds_room
+      ON request_room_availability_holds(room_id, created_at DESC)
+    `;
+    await s`
       CREATE TABLE IF NOT EXISTS request_room_analytics (
         id BIGSERIAL PRIMARY KEY,
         room_id UUID NOT NULL REFERENCES request_rooms(id) ON DELETE CASCADE,
@@ -260,6 +353,79 @@ function hashPayload(payload: unknown): string {
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 }
 
+function jsonArray<T>(value: T[] | string | null | undefined): T[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string") return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function commitmentBinding(commitment: RequestRoomCommitment): string {
+  return hashPayload({
+    version: commitment.version,
+    city: commitment.city,
+    date: commitment.date,
+    duration: commitment.duration,
+    availability: commitment.availability,
+    amountMinor: commitment.amountMinor,
+    currency: commitment.currency,
+    paymentReference: commitment.paymentReference,
+    paymentVerifiedAt: commitment.paymentVerifiedAt,
+    validUntil: commitment.validUntil,
+    notes: commitment.notes,
+    plannerAcknowledged: commitment.plannerAcknowledged,
+    plannerSnapshotHash: commitment.plannerSnapshotHash,
+  });
+}
+
+function holdLegSnapshots(planner: MultiCityPlannerResult) {
+  return planner.legs.map((leg) => ({
+    citySlug: leg.citySlug,
+    startAt: leg.startAt,
+    endAt: leg.endAt,
+  }));
+}
+
+function availabilityResourceKey(profileId: string, citySlug: string): string {
+  return `profile:${profileId}:city:${citySlug}`;
+}
+
+function localDatePart(value: string): string {
+  return value.slice(0, 10);
+}
+
+function itineraryDays(planner: MultiCityPlannerResult): string[] {
+  const days = new Set<string>();
+  for (const leg of planner.legs) {
+    let day = localDatePart(leg.startAt);
+    const end = localDatePart(leg.endAt);
+    let guard = 0;
+    while (isDayKey(day) && day <= end && guard++ < 370) {
+      days.add(day);
+      day = addDays(day, 1);
+    }
+  }
+  return [...days].sort();
+}
+
+function reservationKeysFor(roomId: string, idempotencyKey: string, count: number): string[] {
+  return Array.from(
+    { length: count },
+    (_, index) => `room-hold-${hashPayload({ roomId, idempotencyKey, index }).slice(0, 48)}`,
+  );
+}
+
+function confirmationKeysFor(groupId: string, idempotencyKey: string, count: number): string[] {
+  return Array.from(
+    { length: count },
+    (_, index) => `room-confirm-${hashPayload({ groupId, idempotencyKey, index }).slice(0, 40)}`,
+  );
+}
+
 function plannerForSnapshot(snapshot: RequestSnapshot): MultiCityPlannerResult | null {
   const itinerary = snapshot.itinerary;
   if (!itinerary) return null;
@@ -278,6 +444,130 @@ function plannerForSnapshot(snapshot: RequestSnapshot): MultiCityPlannerResult |
 
 function plannerSnapshotHash(snapshot: RequestSnapshot): string | null {
   return snapshot.itinerary ? hashPayload(snapshot.itinerary) : null;
+}
+
+function mapAvailabilityHold(
+  row: AvailabilityHoldRow,
+  state: RequestRoomAvailabilityHoldState = row.state,
+  expiresAt = row.expires_at,
+): RequestRoomAvailabilityHold {
+  return {
+    id: row.id,
+    state,
+    commitmentVersion: row.commitment_version,
+    legCount: jsonArray(row.leg_snapshots).length,
+    expiresAt: iso(expiresAt),
+    confirmedAt: row.confirmed_at ? iso(row.confirmed_at) : null,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+  };
+}
+
+async function availabilityHoldWithTx(
+  tx: Sql | TransactionSql,
+  roomId: string,
+  lock = false,
+): Promise<{ row: AvailabilityHoldRow; view: RequestRoomAvailabilityHold } | null> {
+  const rows = await tx<AvailabilityHoldRow[]>`
+    SELECT id, room_id, state, idempotency_key, fingerprint,
+      confirmation_key, confirmation_fingerprint, commitment_version,
+      commitment_hash, planner_snapshot_hash, room_version,
+      reservation_keys, reservation_ids, leg_snapshots, expires_at,
+      confirmed_at, released_at, created_by, created_at, updated_at
+    FROM request_room_availability_holds
+    WHERE room_id = ${roomId}::uuid
+    ORDER BY created_at DESC
+    LIMIT 1
+    ${lock ? tx`FOR UPDATE` : tx``}`;
+  const row = rows[0];
+  if (!row) return null;
+
+  const reservationIds = jsonArray<string>(row.reservation_ids);
+  let state = row.state;
+  let expiresAt: Date | string = row.expires_at;
+  if (["held", "confirming", "confirmed"].includes(state) && reservationIds.length) {
+    const [summary] = await tx<
+      {
+        total: number;
+        live: number;
+        min_expires_at: Date | string | null;
+      }[]
+    >`
+      SELECT
+        count(r.id)::int AS total,
+        count(r.id) FILTER (
+          WHERE r.state IN ('held', 'confirmed') AND r.expires_at > now()
+        )::int AS live,
+        min(r.expires_at) FILTER (
+          WHERE r.state IN ('held', 'confirmed') AND r.expires_at > now()
+        ) AS min_expires_at
+      FROM jsonb_array_elements_text(${JSON.stringify(reservationIds)}::jsonb) AS requested(id)
+      LEFT JOIN availability_integrity_reservations r ON r.id = requested.id::uuid`;
+    if (
+      (summary?.total ?? 0) !== reservationIds.length ||
+      (summary?.live ?? 0) !== reservationIds.length
+    ) {
+      state = "expired";
+    }
+    if (summary?.min_expires_at) expiresAt = summary.min_expires_at;
+  } else if (
+    ["held", "confirming", "confirmed"].includes(state) &&
+    new Date(row.expires_at) <= new Date()
+  ) {
+    state = "expired";
+  } else if (state === "preparing" && new Date(row.expires_at) <= new Date()) {
+    state = "expired";
+  }
+  return { row, view: mapAvailabilityHold(row, state, expiresAt) };
+}
+
+function activeCommitment(room: RequestRoomView): RequestRoomCommitment | null {
+  return room.commitments.find((commitment) => commitment.status === "active") ?? null;
+}
+
+function assertAvailabilityBinding(room: RequestRoomView): {
+  planner: MultiCityPlannerResult;
+  profileId: string;
+  commitment: RequestRoomCommitment;
+  plannerHash: string;
+  commitmentHash: string;
+} {
+  const planner = room.planner;
+  if (!planner || !room.snapshot.profileId) fail("AVAILABILITY_HOLD_CONFLICT");
+  if (planner.status === "conflict" || planner.status === "invalid") fail("PLANNER_CONFLICT");
+  const commitment = activeCommitment(room);
+  if (!commitment || commitment.availability !== "confirmed") fail("COMMITMENT_REQUIRED");
+  const plannerHash = plannerSnapshotHash(room.snapshot);
+  if (!plannerHash || commitment.plannerSnapshotHash !== plannerHash)
+    fail("PLANNER_COMMITMENT_STALE");
+  if (planner.status === "needs_concierge" && !commitment.plannerAcknowledged)
+    fail("PLANNER_NEEDS_CONCIERGE");
+  if (isQuoteStale(commitment)) fail("STALE_QUOTE");
+  return {
+    planner,
+    profileId: room.snapshot.profileId,
+    commitment,
+    plannerHash,
+    commitmentHash: commitmentBinding(commitment),
+  };
+}
+
+function assertAvailabilityHoldAllowsCommercialStep(
+  room: RequestRoomView,
+  to: RequestRoomState,
+  now = Date.now(),
+): void {
+  if (!room.planner || !["quote", "payment", "confirmed"].includes(to)) return;
+  const hold = room.availabilityHold;
+  if (!hold) fail("AVAILABILITY_HOLD_REQUIRED");
+  if (hold.state === "preparing" || hold.state === "confirming")
+    fail("AVAILABILITY_HOLD_IN_PROGRESS");
+  if (hold.state !== "confirmed" || new Date(hold.expiresAt).getTime() <= now)
+    fail("AVAILABILITY_HOLD_STALE");
+  const commitment = activeCommitment(room);
+  if (!commitment || commitment.version !== hold.commitmentVersion) fail("AVAILABILITY_HOLD_STALE");
+  if (commitment.plannerSnapshotHash !== plannerSnapshotHash(room.snapshot))
+    fail("AVAILABILITY_HOLD_STALE");
 }
 
 function snapshotWithItinerary(
@@ -321,7 +611,11 @@ function assertPlannerAllowsCommercialStep(room: RequestRoomView, to: RequestRoo
   }
 }
 
-function mapRoom(row: RoomRow, commitments: RequestRoomCommitment[] = []): RequestRoomView {
+function mapRoom(
+  row: RoomRow,
+  commitments: RequestRoomCommitment[] = [],
+  availabilityHold: RequestRoomAvailabilityHold | null = null,
+): RequestRoomView {
   return {
     id: row.id,
     leadId: row.lead_id,
@@ -333,6 +627,7 @@ function mapRoom(row: RoomRow, commitments: RequestRoomCommitment[] = []): Reque
     currentCommitmentVersion: row.current_commitment_version,
     commitments,
     planner: plannerForSnapshot(row.snapshot),
+    availabilityHold,
   };
 }
 
@@ -422,6 +717,7 @@ function assertTransition(room: RequestRoomView, to: RequestRoomState, now = Dat
       fail("PAYMENT_CONFIRMATION_REQUIRED");
     if (isQuoteStale(active, now)) fail("STALE_QUOTE");
   }
+  assertAvailabilityHoldAllowsCommercialStep(room, to, now);
 }
 
 async function roomWithTx(
@@ -437,7 +733,145 @@ async function roomWithTx(
   const commitments = await tx<CommitmentRow[]>`
     SELECT room_id, version, status, conditions, diff, created_by, created_at
     FROM request_room_commitments WHERE room_id = ${roomId}::uuid ORDER BY version DESC`;
-  return mapRoom(row, commitments.map(mapCommitment));
+  const availabilityHold = await availabilityHoldWithTx(tx, roomId, lock);
+  return mapRoom(row, commitments.map(mapCommitment), availabilityHold?.view ?? null);
+}
+
+function holdIsActive(state: RequestRoomAvailabilityHoldState): boolean {
+  return ["preparing", "held", "confirming", "confirmed"].includes(state);
+}
+
+async function releaseAvailabilityReservations(ids: string[]): Promise<void> {
+  for (const id of ids) {
+    await releaseAvailabilityReservation(id).catch((error) =>
+      console.error("[request-room] availability reservation release failed:", error),
+    );
+  }
+}
+
+async function markAvailabilityHoldReleased(groupId: string): Promise<string[]> {
+  const result = await sql().begin(async (tx) => {
+    const [row] = await tx<AvailabilityHoldRow[]>`
+      SELECT id, room_id, state, idempotency_key, fingerprint,
+        confirmation_key, confirmation_fingerprint, commitment_version,
+        commitment_hash, planner_snapshot_hash, room_version,
+        reservation_keys, reservation_ids, leg_snapshots, expires_at,
+        confirmed_at, released_at, created_by, created_at, updated_at
+      FROM request_room_availability_holds
+      WHERE id = ${groupId}::uuid
+      FOR UPDATE`;
+    if (!row) return [];
+    const ids = jsonArray<string>(row.reservation_ids);
+    if (holdIsActive(row.state)) {
+      await tx`
+        UPDATE request_room_availability_holds
+        SET state = 'released', released_at = now(), updated_at = now()
+        WHERE id = ${groupId}::uuid AND state IN ('preparing', 'held', 'confirming', 'confirmed')`;
+    }
+    return ids;
+  });
+  await releaseAvailabilityReservations(result);
+  return result;
+}
+
+async function knownBusyDaysForItinerary(
+  tx: Sql | TransactionSql,
+  profileId: string,
+  planner: MultiCityPlannerResult,
+): Promise<void> {
+  const days = itineraryDays(planner);
+  if (!days.length) fail("INVALID_ITINERARY");
+  const rows = await tx<{ day: string }[]>`
+    SELECT to_char(day, 'YYYY-MM-DD') AS day
+    FROM profile_busy_days
+    WHERE profile_id = ${profileId}::uuid AND day = ANY(${days}::date[])
+    ORDER BY day`;
+  if (rows.length) fail("AVAILABILITY_CONFLICT");
+}
+
+async function holdRow(
+  tx: Sql | TransactionSql,
+  groupId: string,
+  lock = false,
+): Promise<AvailabilityHoldRow | null> {
+  const rows = await tx<AvailabilityHoldRow[]>`
+    SELECT id, room_id, state, idempotency_key, fingerprint,
+      confirmation_key, confirmation_fingerprint, commitment_version,
+      commitment_hash, planner_snapshot_hash, room_version,
+      reservation_keys, reservation_ids, leg_snapshots, expires_at,
+      confirmed_at, released_at, created_by, created_at, updated_at
+    FROM request_room_availability_holds
+    WHERE id = ${groupId}::uuid
+    LIMIT 1
+    ${lock ? tx`FOR UPDATE` : tx``}`;
+  return rows[0] ?? null;
+}
+
+async function groupReservations(group: AvailabilityHoldRow): Promise<AvailabilityReservation[]> {
+  const reservations: AvailabilityReservation[] = [];
+  for (const id of jsonArray<string>(group.reservation_ids)) {
+    const reservation = await getAvailabilityReservation(id);
+    if (!reservation) fail("AVAILABILITY_HOLD_STALE");
+    reservations.push(reservation);
+  }
+  return reservations;
+}
+
+function assertLiveHeldReservations(reservations: AvailabilityReservation[]): void {
+  if (!reservations.length || reservations.some((reservation) => reservation.state !== "held"))
+    fail("AVAILABILITY_HOLD_STALE");
+}
+
+async function persistReservationId(groupId: string, reservationIds: string[]): Promise<void> {
+  const [updated] = await sql()<AvailabilityHoldRow[]>`
+    UPDATE request_room_availability_holds
+    SET reservation_ids = ${JSON.stringify(reservationIds)}::jsonb, updated_at = now()
+    WHERE id = ${groupId}::uuid AND state = 'preparing'
+    RETURNING id, room_id, state, idempotency_key, fingerprint,
+      confirmation_key, confirmation_fingerprint, commitment_version,
+      commitment_hash, planner_snapshot_hash, room_version,
+      reservation_keys, reservation_ids, leg_snapshots, expires_at,
+      confirmed_at, released_at, created_by, created_at, updated_at`;
+  if (!updated) fail("AVAILABILITY_HOLD_STALE");
+}
+
+async function createReservationsForGroup(
+  group: AvailabilityHoldRow,
+  profileId: string,
+): Promise<AvailabilityReservation[]> {
+  const legs = jsonArray<{ citySlug: string; startAt: string; endAt: string }>(group.leg_snapshots);
+  const reservationKeys = jsonArray<string>(group.reservation_keys);
+  const reservationIds = jsonArray<string>(group.reservation_ids);
+  const reservations: AvailabilityReservation[] = [];
+  const ttlSeconds = Math.max(
+    1,
+    Math.ceil((new Date(group.expires_at).getTime() - Date.now()) / 1000),
+  );
+  if (new Date(group.expires_at).getTime() <= Date.now()) fail("AVAILABILITY_HOLD_STALE");
+  for (let index = 0; index < legs.length; index += 1) {
+    const existingId = reservationIds[index];
+    if (existingId) {
+      const known = await getAvailabilityReservation(existingId);
+      if (!known) fail("AVAILABILITY_HOLD_STALE");
+      if (known.state !== "held") fail("AVAILABILITY_HOLD_STALE");
+      reservations.push(known);
+      continue;
+    }
+    const leg = legs[index];
+    const result = await createAvailabilityHold({
+      resourceKey: availabilityResourceKey(profileId, leg.citySlug),
+      startAt: leg.startAt,
+      endAt: leg.endAt,
+      idempotencyKey: reservationKeys[index],
+      holdTtlSeconds: ttlSeconds,
+    });
+    if (!result.ok || result.reservation.state !== "held") fail("AVAILABILITY_CONFLICT");
+    reservationIds[index] = result.reservation.id;
+    await persistReservationId(group.id, reservationIds);
+    reservations.push(result.reservation);
+  }
+  assertLiveHeldReservations(reservations);
+  return reservations;
 }
 
 export async function getRequestRoom(
@@ -554,6 +988,451 @@ export async function createRequestRoom(
   return result;
 }
 
+export async function createRequestRoomAvailabilityHold(
+  roomId: string,
+  actor: Actor,
+  ttlMinutes: number,
+  expectedVersion: number,
+  idempotencyKey: string,
+): Promise<{ room: RequestRoomView; replayed: boolean }> {
+  if (actor.role !== "manager") fail("FORBIDDEN");
+  if (!Number.isInteger(ttlMinutes) || ttlMinutes < 1 || ttlMinutes > 24 * 60)
+    fail("INVALID_COMMITMENT");
+  await ensureRequestRoomSchema();
+  const key = asIdempotencyKey(idempotencyKey);
+  const fingerprint = hashPayload({ ttlMinutes, expectedVersion, actor: actor.role });
+
+  type Preparation =
+    | { done: true; room: RequestRoomView; replayed: boolean }
+    | { done: false; group: AvailabilityHoldRow; profileId: string };
+
+  let expiredReleaseIds: string[] = [];
+  const preparation = await sql().begin(async (tx): Promise<Preparation> => {
+    const locked = await roomWithTx(tx, roomId, true);
+    if (!locked) fail("NOT_FOUND");
+    const [existing] = await tx<AvailabilityHoldRow[]>`
+      SELECT id, room_id, state, idempotency_key, fingerprint,
+        confirmation_key, confirmation_fingerprint, commitment_version,
+        commitment_hash, planner_snapshot_hash, room_version,
+        reservation_keys, reservation_ids, leg_snapshots, expires_at,
+        confirmed_at, released_at, created_by, created_at, updated_at
+      FROM request_room_availability_holds
+      WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key}
+      LIMIT 1
+      FOR UPDATE`;
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) fail("IDEMPOTENCY_CONFLICT");
+      if (["held", "confirming", "confirmed", "released", "expired"].includes(existing.state))
+        return { done: true, room: locked, replayed: true };
+      if (locked.version !== existing.room_version) fail("CONCURRENT_UPDATE");
+      const binding = assertAvailabilityBinding(locked);
+      if (
+        binding.commitment.version !== existing.commitment_version ||
+        binding.commitmentHash !== existing.commitment_hash ||
+        binding.plannerHash !== existing.planner_snapshot_hash
+      )
+        fail("AVAILABILITY_HOLD_STALE");
+      return {
+        done: false,
+        group: existing,
+        profileId: binding.profileId,
+      };
+    }
+
+    if (locked.availabilityHold && holdIsActive(locked.availabilityHold.state)) {
+      if (locked.availabilityHold.state === "preparing") {
+        const recovery = await availabilityHoldWithTx(tx, roomId, true);
+        if (!recovery || recovery.row.state !== "preparing") fail("AVAILABILITY_HOLD_IN_PROGRESS");
+        if (locked.version !== recovery.row.room_version) fail("CONCURRENT_UPDATE");
+        const binding = assertAvailabilityBinding(locked);
+        if (
+          binding.commitment.version !== recovery.row.commitment_version ||
+          binding.commitmentHash !== recovery.row.commitment_hash ||
+          binding.plannerHash !== recovery.row.planner_snapshot_hash
+        )
+          fail("AVAILABILITY_HOLD_STALE");
+        return { done: false, group: recovery.row, profileId: binding.profileId };
+      }
+      fail("AVAILABILITY_HOLD_IN_PROGRESS");
+    }
+    if (locked.availabilityHold?.state === "expired") {
+      const expired = await availabilityHoldWithTx(tx, roomId, true);
+      expiredReleaseIds = expired ? jsonArray<string>(expired.row.reservation_ids) : [];
+      await tx`
+        UPDATE request_room_availability_holds
+        SET state = 'expired', updated_at = now()
+        WHERE id = ${locked.availabilityHold.id}::uuid
+          AND state IN ('held', 'confirming', 'confirmed')`;
+    }
+    if (locked.version !== expectedVersion) fail("CONCURRENT_UPDATE");
+    if (locked.state !== "availability") fail("INVALID_TRANSITION");
+    const binding = assertAvailabilityBinding(locked);
+    await knownBusyDaysForItinerary(tx, binding.profileId, binding.planner);
+
+    const legs = holdLegSnapshots(binding.planner);
+    const reservationKeys = reservationKeysFor(roomId, key, legs.length);
+    const expiresAt = new Date(Date.now() + ttlMinutes * 60_000);
+    const [group] = await tx<AvailabilityHoldRow[]>`
+      INSERT INTO request_room_availability_holds ${tx({
+        room_id: roomId,
+        state: "preparing",
+        idempotency_key: key,
+        fingerprint,
+        commitment_version: binding.commitment.version,
+        commitment_hash: binding.commitmentHash,
+        planner_snapshot_hash: binding.plannerHash,
+        room_version: expectedVersion + 1,
+        reservation_keys: JSON.stringify(reservationKeys),
+        reservation_ids: JSON.stringify([]),
+        leg_snapshots: JSON.stringify(legs),
+        expires_at: expiresAt,
+        created_by: actor.id,
+      })}
+      RETURNING id, room_id, state, idempotency_key, fingerprint,
+        confirmation_key, confirmation_fingerprint, commitment_version,
+        commitment_hash, planner_snapshot_hash, room_version,
+        reservation_keys, reservation_ids, leg_snapshots, expires_at,
+        confirmed_at, released_at, created_by, created_at, updated_at`;
+    if (!group) fail("AVAILABILITY_HOLD_CONFLICT");
+    const [updated] = await tx<RoomRow[]>`
+      UPDATE request_rooms
+      SET version = version + 1, updated_at = now()
+      WHERE id = ${roomId}::uuid AND version = ${expectedVersion}
+      RETURNING id, lead_id, actor_tg_id, state, version, snapshot, current_commitment_version, created_at, updated_at`;
+    if (!updated) fail("CONCURRENT_UPDATE");
+    return { done: false, group, profileId: binding.profileId };
+  });
+
+  if (preparation.done) return { room: preparation.room, replayed: preparation.replayed };
+  await releaseAvailabilityReservations(expiredReleaseIds);
+
+  let reservations: AvailabilityReservation[];
+  try {
+    reservations = await createReservationsForGroup(preparation.group, preparation.profileId);
+  } catch (error) {
+    if (
+      error instanceof RequestRoomError &&
+      ["AVAILABILITY_CONFLICT", "AVAILABILITY_HOLD_STALE"].includes(error.code)
+    ) {
+      await markAvailabilityHoldReleased(preparation.group.id);
+    }
+    throw error;
+  }
+
+  const finalized = await sql().begin(async (tx) => {
+    const group = await holdRow(tx, preparation.group.id, true);
+    const locked = await roomWithTx(tx, roomId, true);
+    if (!group || !locked) fail("NOT_FOUND");
+    if (group.state === "held" && locked.version === group.room_version) {
+      const room = await roomWithTx(tx, roomId);
+      if (!room) fail("NOT_FOUND");
+      return { stale: false as const, replayed: true as const, room };
+    }
+    if (group.state !== "preparing" || locked.version !== group.room_version) {
+      const ids = jsonArray<string>(group.reservation_ids);
+      await tx`
+        UPDATE request_room_availability_holds
+        SET state = 'released', released_at = now(), updated_at = now()
+        WHERE id = ${group.id}::uuid AND state = 'preparing'`;
+      return { stale: true as const, replayed: false as const, ids, room: locked };
+    }
+    const expiresAt = reservations.reduce(
+      (earliest, reservation) =>
+        new Date(reservation.expiresAt).getTime() < earliest.getTime()
+          ? new Date(reservation.expiresAt)
+          : earliest,
+      new Date(group.expires_at),
+    );
+    await tx`
+      UPDATE request_room_availability_holds
+      SET state = 'held', expires_at = ${expiresAt}, updated_at = now()
+      WHERE id = ${group.id}::uuid AND state = 'preparing'`;
+    await tx`
+      INSERT INTO request_room_events ${tx({
+        room_id: roomId,
+        idempotency_key: `availability-hold:${key}`,
+        fingerprint,
+        from_state: locked.state,
+        to_state: locked.state,
+        actor_tg_id: actor.id,
+        actor_role: actor.role,
+        metadata: JSON.stringify({
+          event: "availability_hold_created",
+          legCount: reservations.length,
+        }),
+      })}
+      ON CONFLICT (room_id, idempotency_key) DO NOTHING`;
+    const room = await roomWithTx(tx, roomId);
+    if (!room) fail("NOT_FOUND");
+    return { stale: false as const, replayed: false as const, room };
+  });
+  if (finalized.stale) {
+    await releaseAvailabilityReservations(finalized.ids);
+    fail("CONCURRENT_UPDATE");
+  }
+  return { room: finalized.room, replayed: finalized.replayed };
+}
+
+export async function confirmRequestRoomAvailabilityHold(
+  roomId: string,
+  actor: Actor,
+  confirmationTtlMinutes: number,
+  expectedVersion: number,
+  idempotencyKey: string,
+): Promise<{ room: RequestRoomView; replayed: boolean }> {
+  if (actor.role !== "manager") fail("FORBIDDEN");
+  if (
+    !Number.isInteger(confirmationTtlMinutes) ||
+    confirmationTtlMinutes < 1 ||
+    confirmationTtlMinutes > 24 * 60
+  )
+    fail("INVALID_COMMITMENT");
+  await ensureRequestRoomSchema();
+  const key = asIdempotencyKey(idempotencyKey);
+  const fingerprint = hashPayload({ confirmationTtlMinutes, expectedVersion, actor: actor.role });
+
+  type ConfirmationPreparation =
+    | { done: true; room: RequestRoomView; replayed: boolean }
+    | {
+        done: false;
+        group: AvailabilityHoldRow;
+        confirmationTtlSeconds: number;
+        confirmationKey: string;
+      };
+
+  const preparation = await sql().begin(async (tx): Promise<ConfirmationPreparation> => {
+    const locked = await roomWithTx(tx, roomId, true);
+    if (!locked) fail("NOT_FOUND");
+    const latest = await availabilityHoldWithTx(tx, roomId, true);
+    if (!latest) fail("AVAILABILITY_HOLD_REQUIRED");
+    const group = latest.row;
+    if (group.state === "confirmed") {
+      if (group.confirmation_key === key && group.confirmation_fingerprint !== fingerprint)
+        fail("IDEMPOTENCY_CONFLICT");
+      return { done: true, room: locked, replayed: true };
+    }
+    if (group.state === "preparing") fail("AVAILABILITY_HOLD_IN_PROGRESS");
+    if (group.state === "confirming") {
+      if (group.confirmation_key === key && group.confirmation_fingerprint !== fingerprint)
+        fail("IDEMPOTENCY_CONFLICT");
+      if (locked.version !== group.room_version) fail("CONCURRENT_UPDATE");
+      const binding = assertAvailabilityBinding(locked);
+      if (
+        binding.commitment.version !== group.commitment_version ||
+        binding.commitmentHash !== group.commitment_hash ||
+        binding.plannerHash !== group.planner_snapshot_hash
+      )
+        fail("AVAILABILITY_HOLD_STALE");
+      const remaining = binding.commitment.validUntil
+        ? Math.ceil((new Date(binding.commitment.validUntil).getTime() - Date.now()) / 1000)
+        : confirmationTtlMinutes * 60;
+      return {
+        done: false,
+        group,
+        confirmationTtlSeconds: Math.max(1, Math.min(confirmationTtlMinutes * 60, remaining)),
+        confirmationKey: group.confirmation_key ?? key,
+      };
+    }
+    if (group.state !== "held") fail("AVAILABILITY_HOLD_STALE");
+    if (locked.version !== expectedVersion) fail("CONCURRENT_UPDATE");
+    const binding = assertAvailabilityBinding(locked);
+    if (
+      binding.commitment.version !== group.commitment_version ||
+      binding.commitmentHash !== group.commitment_hash ||
+      binding.plannerHash !== group.planner_snapshot_hash
+    )
+      fail("AVAILABILITY_HOLD_STALE");
+    const remaining = binding.commitment.validUntil
+      ? Math.ceil((new Date(binding.commitment.validUntil).getTime() - Date.now()) / 1000)
+      : confirmationTtlMinutes * 60;
+    const confirmationTtlSeconds = Math.max(
+      1,
+      Math.min(confirmationTtlMinutes * 60, remaining, 24 * 60 * 60),
+    );
+    const [updated] = await tx<AvailabilityHoldRow[]>`
+      UPDATE request_room_availability_holds
+      SET state = 'confirming', confirmation_key = ${key},
+        confirmation_fingerprint = ${fingerprint}, room_version = ${expectedVersion + 1},
+        updated_at = now()
+      WHERE id = ${group.id}::uuid AND state = 'held'
+      RETURNING id, room_id, state, idempotency_key, fingerprint,
+        confirmation_key, confirmation_fingerprint, commitment_version,
+        commitment_hash, planner_snapshot_hash, room_version,
+        reservation_keys, reservation_ids, leg_snapshots, expires_at,
+        confirmed_at, released_at, created_by, created_at, updated_at`;
+    if (!updated) fail("CONCURRENT_UPDATE");
+    const [roomRow] = await tx<RoomRow[]>`
+      UPDATE request_rooms
+      SET version = version + 1, updated_at = now()
+      WHERE id = ${roomId}::uuid AND version = ${expectedVersion}
+      RETURNING id, lead_id, actor_tg_id, state, version, snapshot, current_commitment_version, created_at, updated_at`;
+    if (!roomRow) fail("CONCURRENT_UPDATE");
+    return { done: false, group: updated, confirmationTtlSeconds, confirmationKey: key };
+  });
+
+  if (preparation.done) return { room: preparation.room, replayed: preparation.replayed };
+
+  let reservations: AvailabilityReservation[];
+  try {
+    reservations = await groupReservations(preparation.group);
+    if (
+      reservations.some(
+        (reservation) =>
+          !["held", "confirmed"].includes(reservation.state) ||
+          new Date(reservation.expiresAt).getTime() <= Date.now(),
+      )
+    )
+      fail("AVAILABILITY_HOLD_STALE");
+    const keys = confirmationKeysFor(
+      preparation.group.id,
+      preparation.confirmationKey,
+      reservations.length,
+    );
+    const confirmed: AvailabilityReservation[] = [];
+    for (let index = 0; index < reservations.length; index += 1) {
+      const reservation = reservations[index];
+      if (reservation.state === "confirmed") {
+        confirmed.push(reservation);
+        continue;
+      }
+      const result = await confirmAvailability({
+        reservationId: reservation.id,
+        idempotencyKey: keys[index],
+        confirmationTtlSeconds: preparation.confirmationTtlSeconds,
+      });
+      if (result.ok) {
+        confirmed.push(result.reservation);
+        continue;
+      }
+      if (result.reservation?.state === "confirmed") {
+        confirmed.push(result.reservation);
+        continue;
+      }
+      fail("AVAILABILITY_HOLD_STALE");
+    }
+    reservations = confirmed;
+  } catch (error) {
+    if (
+      error instanceof RequestRoomError &&
+      ["AVAILABILITY_HOLD_STALE", "AVAILABILITY_CONFLICT"].includes(error.code)
+    ) {
+      await markAvailabilityHoldReleased(preparation.group.id);
+    }
+    throw error;
+  }
+
+  const finalized = await sql().begin(async (tx) => {
+    const group = await holdRow(tx, preparation.group.id, true);
+    const locked = await roomWithTx(tx, roomId, true);
+    if (!group || !locked) fail("NOT_FOUND");
+    if (group.state === "confirmed" && locked.version === group.room_version) {
+      const room = await roomWithTx(tx, roomId);
+      if (!room) fail("NOT_FOUND");
+      return { stale: false as const, replayed: true as const, room };
+    }
+    if (
+      group.state !== "confirming" ||
+      group.confirmation_key !== preparation.confirmationKey ||
+      locked.version !== group.room_version
+    ) {
+      const ids = jsonArray<string>(group.reservation_ids);
+      await tx`
+        UPDATE request_room_availability_holds
+        SET state = 'released', released_at = now(), updated_at = now()
+        WHERE id = ${group.id}::uuid AND state = 'confirming'`;
+      return { stale: true as const, ids, room: locked };
+    }
+    const expiresAt = reservations.reduce(
+      (earliest, reservation) =>
+        new Date(reservation.expiresAt).getTime() < earliest.getTime()
+          ? new Date(reservation.expiresAt)
+          : earliest,
+      new Date(group.expires_at),
+    );
+    await tx`
+      UPDATE request_room_availability_holds
+      SET state = 'confirmed', expires_at = ${expiresAt}, confirmed_at = now(), updated_at = now()
+      WHERE id = ${group.id}::uuid AND state = 'confirming'`;
+    await tx`
+      INSERT INTO request_room_events ${tx({
+        room_id: roomId,
+        idempotency_key: `availability-confirm:${preparation.confirmationKey}`,
+        fingerprint: group.confirmation_fingerprint ?? fingerprint,
+        from_state: locked.state,
+        to_state: locked.state,
+        actor_tg_id: actor.id,
+        actor_role: actor.role,
+        metadata: JSON.stringify({
+          event: "availability_hold_confirmed",
+          legCount: reservations.length,
+        }),
+      })}
+      ON CONFLICT (room_id, idempotency_key) DO NOTHING`;
+    const room = await roomWithTx(tx, roomId);
+    if (!room) fail("NOT_FOUND");
+    return { stale: false as const, replayed: false as const, room };
+  });
+  if (finalized.stale) {
+    await releaseAvailabilityReservations(finalized.ids);
+    fail("CONCURRENT_UPDATE");
+  }
+  return { room: finalized.room, replayed: finalized.replayed };
+}
+
+export async function releaseRequestRoomAvailabilityHold(
+  roomId: string,
+  actor: Actor,
+  expectedVersion: number,
+  idempotencyKey: string,
+): Promise<{ room: RequestRoomView; replayed: boolean }> {
+  if (actor.role !== "manager") fail("FORBIDDEN");
+  await ensureRequestRoomSchema();
+  const key = asIdempotencyKey(idempotencyKey);
+  const fingerprint = hashPayload({ expectedVersion, actor: actor.role });
+  const result = await sql().begin(async (tx) => {
+    const locked = await roomWithTx(tx, roomId, true);
+    if (!locked) fail("NOT_FOUND");
+    const [event] = await tx<{ fingerprint: string }[]>`
+      SELECT fingerprint FROM request_room_events
+      WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key}
+      LIMIT 1`;
+    if (event) {
+      if (event.fingerprint !== fingerprint) fail("IDEMPOTENCY_CONFLICT");
+      return { room: locked, ids: [], replayed: true };
+    }
+    const latest = await availabilityHoldWithTx(tx, roomId, true);
+    if (!latest) fail("AVAILABILITY_HOLD_NOT_FOUND");
+    const ids = jsonArray<string>(latest.row.reservation_ids);
+    if (locked.version !== expectedVersion) fail("CONCURRENT_UPDATE");
+    if (!holdIsActive(latest.row.state)) {
+      return { room: locked, ids: [], replayed: true };
+    }
+    await tx`
+      UPDATE request_room_availability_holds
+      SET state = 'released', released_at = now(), updated_at = now()
+      WHERE id = ${latest.row.id}::uuid AND state IN ('preparing', 'held', 'confirming', 'confirmed')`;
+    await tx`
+      UPDATE request_rooms SET version = version + 1, updated_at = now()
+      WHERE id = ${roomId}::uuid AND version = ${expectedVersion}`;
+    await tx`
+      INSERT INTO request_room_events ${tx({
+        room_id: roomId,
+        idempotency_key: key,
+        fingerprint,
+        from_state: locked.state,
+        to_state: locked.state,
+        actor_tg_id: actor.id,
+        actor_role: actor.role,
+        metadata: JSON.stringify({ event: "availability_hold_released" }),
+      })}`;
+    const room = await roomWithTx(tx, roomId);
+    if (!room) fail("NOT_FOUND");
+    return { room, ids, replayed: false };
+  });
+  await releaseAvailabilityReservations(result.ids);
+  return { room: result.room, replayed: result.replayed };
+}
+
 export async function transitionRequestRoom(
   roomId: string,
   actor: Actor,
@@ -564,6 +1443,7 @@ export async function transitionRequestRoom(
   await ensureRequestRoomSchema();
   const key = asIdempotencyKey(idempotencyKey);
   const payloadFingerprint = hashPayload({ to, expectedVersion, actor: actor.role });
+  let releaseIds: string[] = [];
   const result = await sql().begin(async (tx) => {
     const [event] = await tx<{ fingerprint: string }[]>`
       SELECT fingerprint FROM request_room_events
@@ -572,7 +1452,7 @@ export async function transitionRequestRoom(
     if (!locked) fail("NOT_FOUND");
     if (event) {
       if (event.fingerprint !== payloadFingerprint) fail("IDEMPOTENCY_CONFLICT");
-      return { room: locked, replayed: true };
+      return { room: locked, replayed: true, releaseIds: [] };
     }
     const [owner] = await tx<{ actor_tg_id: number | string }[]>`
       SELECT actor_tg_id FROM request_rooms WHERE id = ${roomId}::uuid FOR UPDATE`;
@@ -580,6 +1460,17 @@ export async function transitionRequestRoom(
     if (actor.role === "client" && to !== "cancelled") fail("FORBIDDEN");
     if (locked.version !== expectedVersion) fail("CONCURRENT_UPDATE");
     assertTransition(locked, to);
+    if (to === "cancelled" || to === "completed" || to === "matching") {
+      const hold = await availabilityHoldWithTx(tx, roomId, true);
+      if (hold && holdIsActive(hold.row.state)) {
+        releaseIds = jsonArray<string>(hold.row.reservation_ids);
+        await tx`
+          UPDATE request_room_availability_holds
+          SET state = 'released', released_at = now(), updated_at = now()
+          WHERE id = ${hold.row.id}::uuid
+            AND state IN ('preparing', 'held', 'confirming', 'confirmed')`;
+      }
+    }
     const [updated] = await tx<RoomRow[]>`
       UPDATE request_rooms SET state = ${to}, version = version + 1, updated_at = now()
       WHERE id = ${roomId}::uuid AND version = ${expectedVersion}
@@ -606,8 +1497,9 @@ export async function transitionRequestRoom(
       })}`;
     const room = await roomWithTx(tx, roomId);
     if (!room) fail("NOT_FOUND");
-    return { room, replayed: false };
+    return { room, replayed: false, releaseIds };
   });
+  await releaseAvailabilityReservations(result.releaseIds);
   if (!result.replayed) {
     const lead = leadStatusFor(to);
     await changeLeadStatus(result.room.leadId, lead.status, actor.role, lead.outcome).catch(
@@ -644,7 +1536,8 @@ export async function addRequestRoomCommitment(
       if (busy.includes(baseConditions.date)) fail("AVAILABILITY_CONFLICT");
     }
   }
-  return await sql().begin(async (tx) => {
+  let releaseIds: string[] = [];
+  const result = await sql().begin(async (tx) => {
     const [existing] = await tx<CommitmentRow[]>`
       SELECT room_id, version, status, conditions, diff, created_by, created_at
       FROM request_room_commitments WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key} LIMIT 1`;
@@ -663,6 +1556,15 @@ export async function addRequestRoomCommitment(
     }
     if (locked.version !== expectedVersion) fail("CONCURRENT_UPDATE");
     if (locked.state === "completed" || locked.state === "cancelled") fail("INVALID_TRANSITION");
+    const hold = await availabilityHoldWithTx(tx, roomId, true);
+    if (hold && holdIsActive(hold.row.state)) {
+      releaseIds = jsonArray<string>(hold.row.reservation_ids);
+      await tx`
+        UPDATE request_room_availability_holds
+        SET state = 'released', released_at = now(), updated_at = now()
+        WHERE id = ${hold.row.id}::uuid
+          AND state IN ('preparing', 'held', 'confirming', 'confirmed')`;
+    }
     const previous = locked.commitments.find((c) => c.status === "active") ?? null;
     const version = (locked.currentCommitmentVersion ?? 0) + 1;
     await tx`
@@ -696,6 +1598,8 @@ export async function addRequestRoomCommitment(
     const room = await roomWithTx(tx, roomId);
     return { room: room!, commitment: mapCommitment(row), replayed: false };
   });
+  await releaseAvailabilityReservations(releaseIds);
+  return result;
 }
 
 export async function updateRequestRoomItinerary(
@@ -710,7 +1614,8 @@ export async function updateRequestRoomItinerary(
   if (itinerary && (!Array.isArray(itinerary.legs) || itinerary.legs.length > 8))
     fail("INVALID_ITINERARY");
   const payloadFingerprint = hashPayload({ itinerary, expectedVersion, actor: actor.role });
-  return await sql().begin(async (tx) => {
+  let releaseIds: string[] = [];
+  const result = await sql().begin(async (tx) => {
     const [event] = await tx<{ fingerprint: string }[]>`
       SELECT fingerprint FROM request_room_events
       WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key} LIMIT 1`;
@@ -718,13 +1623,22 @@ export async function updateRequestRoomItinerary(
     if (!locked) fail("NOT_FOUND");
     if (event) {
       if (event.fingerprint !== payloadFingerprint) fail("IDEMPOTENCY_CONFLICT");
-      return { room: locked, replayed: true };
+      return { room: locked, replayed: true, releaseIds: [] };
     }
     const [owner] = await tx<{ actor_tg_id: number | string }[]>`
       SELECT actor_tg_id FROM request_rooms WHERE id = ${roomId}::uuid FOR UPDATE`;
     if (actor.role === "client" && Number(owner?.actor_tg_id) !== actor.id) fail("FORBIDDEN");
     if (locked.version !== expectedVersion) fail("CONCURRENT_UPDATE");
     if (locked.state === "completed" || locked.state === "cancelled") fail("INVALID_TRANSITION");
+    const hold = await availabilityHoldWithTx(tx, roomId, true);
+    if (hold && holdIsActive(hold.row.state)) {
+      releaseIds = jsonArray<string>(hold.row.reservation_ids);
+      await tx`
+        UPDATE request_room_availability_holds
+        SET state = 'released', released_at = now(), updated_at = now()
+        WHERE id = ${hold.row.id}::uuid
+          AND state IN ('preparing', 'held', 'confirming', 'confirmed')`;
+    }
     const nextSnapshot = snapshotWithItinerary(locked.snapshot, itinerary);
     const planner = plannerForSnapshot(nextSnapshot);
     const [updated] = await tx<RoomRow[]>`
@@ -753,6 +1667,8 @@ export async function updateRequestRoomItinerary(
       })}`;
     const room = await roomWithTx(tx, roomId);
     if (!room) fail("NOT_FOUND");
-    return { room, replayed: false };
+    return { room, replayed: false, releaseIds };
   });
+  await releaseAvailabilityReservations(result.releaseIds);
+  return { room: result.room, replayed: result.replayed };
 }

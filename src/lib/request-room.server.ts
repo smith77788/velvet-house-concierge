@@ -3,11 +3,14 @@ import { z } from "zod";
 import { isAdminUser, hasPerm, resolveUser } from "@/server/telegram-auth";
 import {
   addRequestRoomCommitment,
+  confirmRequestRoomAvailabilityHold,
+  createRequestRoomAvailabilityHold,
   createRequestRoom,
   getRequestRoom,
+  releaseRequestRoomAvailabilityHold,
   requestRoomEnabled,
-  clientRequestRoomView,
   RequestRoomError,
+  clientRequestRoomView,
   transitionRequestRoom,
   updateRequestRoomItinerary,
   type CommitmentConditions,
@@ -93,6 +96,36 @@ const itineraryUpdate = z.object({
   itinerary,
 });
 
+const availabilityHold = z.object({
+  requestId: roomId,
+  expectedVersion: z.number().int().positive(),
+  idempotencyKey: idem,
+  holdTtlMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(24 * 60)
+    .default(5),
+});
+
+const availabilityConfirmation = z.object({
+  requestId: roomId,
+  expectedVersion: z.number().int().positive(),
+  idempotencyKey: idem,
+  confirmationTtlMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(24 * 60)
+    .default(15),
+});
+
+const availabilityRelease = z.object({
+  requestId: roomId,
+  expectedVersion: z.number().int().positive(),
+  idempotencyKey: idem,
+});
+
 export type RequestRoomResult =
   | { ok: true; room: RequestRoomView; viewer: "client" | "manager"; replayed?: boolean }
   | {
@@ -112,7 +145,11 @@ export type RequestRoomResult =
         | "invalid_commitment"
         | "planner_conflict"
         | "planner_needs_concierge"
-        | "planner_commitment_stale";
+        | "planner_commitment_stale"
+        | "availability_hold_required"
+        | "availability_hold_stale"
+        | "availability_hold_in_progress"
+        | "availability_hold_not_found";
     };
 
 function viewer(init: string): { id: number; role: "client" | "manager" } | null {
@@ -142,6 +179,11 @@ function reason(
       PAYMENT_CONFIRMATION_REQUIRED: "payment_confirmation_required",
       INVALID_COMMITMENT: "invalid_commitment",
       AVAILABILITY_CONFLICT: "unavailable",
+      AVAILABILITY_HOLD_REQUIRED: "availability_hold_required",
+      AVAILABILITY_HOLD_STALE: "availability_hold_stale",
+      AVAILABILITY_HOLD_CONFLICT: "unavailable",
+      AVAILABILITY_HOLD_IN_PROGRESS: "availability_hold_in_progress",
+      AVAILABILITY_HOLD_NOT_FOUND: "availability_hold_not_found",
       PLANNER_CONFLICT: "planner_conflict",
       PLANNER_NEEDS_CONCIERGE: "planner_needs_concierge",
       INVALID_ITINERARY: "invalid_commitment",
@@ -259,6 +301,70 @@ export const requestRoomItinerary = createServerFn({ method: "POST" })
         viewer: actor.role,
         replayed: result.replayed,
       };
+    } catch (error) {
+      return { ok: false, reason: reason(error, actor.role) };
+    }
+  });
+
+export const requestRoomAvailabilityHold = createServerFn({ method: "POST" })
+  .validator((value: unknown) => z.object({ initData }).merge(availabilityHold).parse(value))
+  .handler(async ({ data }): Promise<RequestRoomResult> => {
+    if (!requestRoomEnabled()) return { ok: false, reason: "disabled" };
+    const actor = viewer(data.initData);
+    if (!actor) return { ok: false, reason: "unauthorized" };
+    if (actor.role !== "manager") return { ok: false, reason: "forbidden" };
+    try {
+      const result = await createRequestRoomAvailabilityHold(
+        data.requestId,
+        actor,
+        data.holdTtlMinutes,
+        data.expectedVersion,
+        data.idempotencyKey,
+      );
+      return { ok: true, room: result.room, viewer: "manager", replayed: result.replayed };
+    } catch (error) {
+      return { ok: false, reason: reason(error, actor.role) };
+    }
+  });
+
+export const requestRoomAvailabilityConfirm = createServerFn({ method: "POST" })
+  .validator((value: unknown) =>
+    z.object({ initData }).merge(availabilityConfirmation).parse(value),
+  )
+  .handler(async ({ data }): Promise<RequestRoomResult> => {
+    if (!requestRoomEnabled()) return { ok: false, reason: "disabled" };
+    const actor = viewer(data.initData);
+    if (!actor) return { ok: false, reason: "unauthorized" };
+    if (actor.role !== "manager") return { ok: false, reason: "forbidden" };
+    try {
+      const result = await confirmRequestRoomAvailabilityHold(
+        data.requestId,
+        actor,
+        data.confirmationTtlMinutes,
+        data.expectedVersion,
+        data.idempotencyKey,
+      );
+      return { ok: true, room: result.room, viewer: "manager", replayed: result.replayed };
+    } catch (error) {
+      return { ok: false, reason: reason(error, actor.role) };
+    }
+  });
+
+export const requestRoomAvailabilityRelease = createServerFn({ method: "POST" })
+  .validator((value: unknown) => z.object({ initData }).merge(availabilityRelease).parse(value))
+  .handler(async ({ data }): Promise<RequestRoomResult> => {
+    if (!requestRoomEnabled()) return { ok: false, reason: "disabled" };
+    const actor = viewer(data.initData);
+    if (!actor) return { ok: false, reason: "unauthorized" };
+    if (actor.role !== "manager") return { ok: false, reason: "forbidden" };
+    try {
+      const result = await releaseRequestRoomAvailabilityHold(
+        data.requestId,
+        actor,
+        data.expectedVersion,
+        data.idempotencyKey,
+      );
+      return { ok: true, room: result.room, viewer: "manager", replayed: result.replayed };
     } catch (error) {
       return { ok: false, reason: reason(error, actor.role) };
     }

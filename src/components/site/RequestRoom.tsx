@@ -11,6 +11,9 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  requestRoomAvailabilityConfirm,
+  requestRoomAvailabilityHold,
+  requestRoomAvailabilityRelease,
   requestRoomCommitment,
   requestRoomCreate,
   requestRoomGet,
@@ -107,6 +110,26 @@ const COPY = {
     plannerConflictBeforeQuote: "Исправьте конфликт маршрута до подготовки условий.",
     plannerNeedsConciergeBeforeQuote: "Дождитесь ручной проверки маршрута менеджером.",
     plannerCommitmentStale: "Маршрут изменился. Менеджеру нужно заново зафиксировать условия.",
+    holdTitle: "Удержание наличия по маршруту",
+    holdHint:
+      "Каждый интервал удерживается отдельно. Наличие подтверждает только менеджер; автоматического подтверждения нет.",
+    holdPreparing: "Создаём удержания…",
+    holdHeld: "Интервалы удержаны, требуется подтверждение менеджера",
+    holdConfirming: "Менеджер подтверждает каждый интервал…",
+    holdConfirmed: "Наличие подтверждено менеджером",
+    holdExpired: "Удержание истекло — нужна новая проверка",
+    holdReleased: "Удержание освобождено",
+    legs: "интервалов",
+    holdUntil: "Действует до",
+    createHold: "Удержать интервалы",
+    confirmHold: "Подтвердить наличие",
+    releaseHold: "Освободить удержание",
+    holdTtl: "Срок удержания (мин.)",
+    holdRequiredBeforeQuote:
+      "Перед условиями менеджеру нужно подтвердить удержание всех интервалов маршрута.",
+    holdInProgress:
+      "Операция с удержанием ещё выполняется. Обновите комнату через несколько секунд.",
+    holdNotFound: "Активное удержание не найдено.",
   },
   en: {
     eyebrow: "Private request room",
@@ -190,6 +213,25 @@ const COPY = {
     plannerConflictBeforeQuote: "Fix the itinerary conflict before preparing terms.",
     plannerNeedsConciergeBeforeQuote: "Wait for a manager to review the itinerary.",
     plannerCommitmentStale: "The itinerary changed. A manager must record terms again.",
+    holdTitle: "Availability hold for this itinerary",
+    holdHint:
+      "Each time window is held separately. Only a manager confirms availability; nothing is auto-confirmed.",
+    holdPreparing: "Creating holds…",
+    holdHeld: "Time windows held; manager confirmation is required",
+    holdConfirming: "Manager is confirming every time window…",
+    holdConfirmed: "Availability confirmed by manager",
+    holdExpired: "The hold expired — a new check is required",
+    holdReleased: "The hold was released",
+    legs: "legs",
+    holdUntil: "Valid until",
+    createHold: "Hold time windows",
+    confirmHold: "Confirm availability",
+    releaseHold: "Release hold",
+    holdTtl: "Hold duration (minutes)",
+    holdRequiredBeforeQuote:
+      "Before terms, a manager must confirm the hold for every itinerary window.",
+    holdInProgress: "The hold operation is still running. Refresh the room in a few seconds.",
+    holdNotFound: "No active hold was found.",
   },
   ar: {
     eyebrow: "غرفة الطلب الخاصة",
@@ -271,6 +313,23 @@ const COPY = {
     plannerConflictBeforeQuote: "أصلح تعارض المسار قبل إعداد الشروط.",
     plannerNeedsConciergeBeforeQuote: "انتظر مراجعة المدير للمسار.",
     plannerCommitmentStale: "تغير المسار. يجب على المدير تسجيل الشروط مرة أخرى.",
+    holdTitle: "حجز التوفر لهذا المسار",
+    holdHint: "يتم حجز كل فترة بشكل منفصل. المدير فقط يؤكد التوفر؛ لا يوجد تأكيد تلقائي.",
+    holdPreparing: "جارٍ إنشاء الحجوزات…",
+    holdHeld: "تم حجز الفترات وتحتاج إلى تأكيد المدير",
+    holdConfirming: "يؤكد المدير كل فترة…",
+    holdConfirmed: "أكد المدير التوفر",
+    holdExpired: "انتهى الحجز — يلزم فحص جديد",
+    holdReleased: "تم تحرير الحجز",
+    legs: "فترات",
+    holdUntil: "صالح حتى",
+    createHold: "حجز الفترات",
+    confirmHold: "تأكيد التوفر",
+    releaseHold: "تحرير الحجز",
+    holdTtl: "مدة الحجز (بالدقائق)",
+    holdRequiredBeforeQuote: "قبل إعداد الشروط، يجب على المدير تأكيد حجز كل فترات المسار.",
+    holdInProgress: "لا تزال عملية الحجز قيد التنفيذ. حدّث الغرفة بعد بضع ثوانٍ.",
+    holdNotFound: "لم يتم العثور على حجز نشط.",
   },
 } as const;
 
@@ -354,6 +413,10 @@ function errorText(result: RequestRoomResult, T: Copy): string {
   if (result.reason === "planner_conflict") return T.plannerConflictBeforeQuote;
   if (result.reason === "planner_needs_concierge") return T.plannerNeedsConciergeBeforeQuote;
   if (result.reason === "planner_commitment_stale") return T.plannerCommitmentStale;
+  if (result.reason === "availability_hold_required") return T.holdRequiredBeforeQuote;
+  if (result.reason === "availability_hold_stale") return T.holdExpired;
+  if (result.reason === "availability_hold_in_progress") return T.holdInProgress;
+  if (result.reason === "availability_hold_not_found") return T.holdNotFound;
   return T.error;
 }
 
@@ -611,6 +674,51 @@ export function RequestRoom({ requestId }: { requestId: string }) {
       }
     },
   });
+  const [holdTtlMinutes, setHoldTtlMinutes] = useState("5");
+  const createHold = useMutation({
+    mutationFn: () =>
+      requestRoomAvailabilityHold({
+        data: {
+          initData,
+          requestId,
+          expectedVersion: room?.version ?? 0,
+          idempotencyKey: makeIdempotencyKey("availability-hold"),
+          holdTtlMinutes: Number(holdTtlMinutes) || 5,
+        },
+      }),
+    onSuccess: (result) => {
+      if (result.ok) haptic.success();
+      void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+  const confirmHold = useMutation({
+    mutationFn: () =>
+      requestRoomAvailabilityConfirm({
+        data: {
+          initData,
+          requestId,
+          expectedVersion: room?.version ?? 0,
+          idempotencyKey: makeIdempotencyKey("availability-confirm"),
+          confirmationTtlMinutes: 15,
+        },
+      }),
+    onSuccess: (result) => {
+      if (result.ok) haptic.success();
+      void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+  const releaseHold = useMutation({
+    mutationFn: () =>
+      requestRoomAvailabilityRelease({
+        data: {
+          initData,
+          requestId,
+          expectedVersion: room?.version ?? 0,
+          idempotencyKey: makeIdempotencyKey("availability-release"),
+        },
+      }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
+  });
 
   if (!ready || query.isPending)
     return (
@@ -711,6 +819,20 @@ export function RequestRoom({ requestId }: { requestId: string }) {
             </button>
           </section>
         )}
+      {room.planner && (
+        <AvailabilityHoldPanel
+          T={T}
+          manager={Boolean(manager)}
+          room={room}
+          active={active}
+          holdTtlMinutes={holdTtlMinutes}
+          setHoldTtlMinutes={setHoldTtlMinutes}
+          onCreate={() => createHold.mutate()}
+          onConfirm={() => confirmHold.mutate()}
+          onRelease={() => releaseHold.mutate()}
+          pending={createHold.isPending || confirmHold.isPending || releaseHold.isPending}
+        />
+      )}
       <div className="mt-8 border border-line bg-paper-2/40 p-5 md:p-7">
         <div className="flex items-start gap-3">
           <Shield className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden="true" />
@@ -779,19 +901,31 @@ export function RequestRoom({ requestId }: { requestId: string }) {
       (move.data && !move.data.ok) ||
       (commit.data && !commit.data.ok) ||
       (updateItinerary.data && !updateItinerary.data.ok) ||
+      (createHold.data && !createHold.data.ok) ||
+      (confirmHold.data && !confirmHold.data.ok) ||
+      (releaseHold.data && !releaseHold.data.ok) ||
       cancel.error ||
       move.error ||
       commit.error ||
-      updateItinerary.error ? (
+      updateItinerary.error ||
+      createHold.error ||
+      confirmHold.error ||
+      releaseHold.error ? (
         <ErrorBox
           text={
-            updateItinerary.data && !updateItinerary.data.ok
-              ? errorText(updateItinerary.data, T)
-              : commit.data && !commit.data.ok
-                ? errorText(commit.data, T)
-                : move.data && !move.data.ok
-                  ? errorText(move.data, T)
-                  : T.error
+            createHold.data && !createHold.data.ok
+              ? errorText(createHold.data, T)
+              : confirmHold.data && !confirmHold.data.ok
+                ? errorText(confirmHold.data, T)
+                : releaseHold.data && !releaseHold.data.ok
+                  ? errorText(releaseHold.data, T)
+                  : updateItinerary.data && !updateItinerary.data.ok
+                    ? errorText(updateItinerary.data, T)
+                    : commit.data && !commit.data.ok
+                      ? errorText(commit.data, T)
+                      : move.data && !move.data.ok
+                        ? errorText(move.data, T)
+                        : T.error
           }
         />
       ) : null}
@@ -819,8 +953,15 @@ function transitionTargets(state: RequestRoomState, room: RequestRoomView): Requ
         !room.commitments.some(
           (commitment) => commitment.status === "active" && commitment.plannerAcknowledged,
         )));
+  const availabilityHoldBlocked =
+    room.planner &&
+    (!room.availabilityHold ||
+      room.availabilityHold.state !== "confirmed" ||
+      new Date(room.availabilityHold.expiresAt).getTime() <= Date.now());
   return map[state].filter(
-    (target) => !plannerBlocked || !["quote", "payment", "confirmed"].includes(target),
+    (target) =>
+      (!plannerBlocked && !availabilityHoldBlocked) ||
+      !["quote", "payment", "confirmed"].includes(target),
   );
 }
 
@@ -841,6 +982,114 @@ function plannerIssueText(code: MultiCityPlannerResult["issues"][number]["code"]
     case "timezone_mismatch":
       return T.plannerIssueTimezone;
   }
+}
+
+function AvailabilityHoldPanel({
+  T,
+  room,
+  active,
+  manager,
+  holdTtlMinutes,
+  setHoldTtlMinutes,
+  onCreate,
+  onConfirm,
+  onRelease,
+  pending,
+}: {
+  T: Copy;
+  room: RequestRoomView;
+  active: RequestRoomView["commitments"][number] | null;
+  manager: boolean;
+  holdTtlMinutes: string;
+  setHoldTtlMinutes: (value: string) => void;
+  onCreate: () => void;
+  onConfirm: () => void;
+  onRelease: () => void;
+  pending: boolean;
+}) {
+  const hold = room.availabilityHold;
+  const status =
+    hold?.state === "preparing"
+      ? T.holdPreparing
+      : hold?.state === "held"
+        ? T.holdHeld
+        : hold?.state === "confirming"
+          ? T.holdConfirming
+          : hold?.state === "confirmed"
+            ? T.holdConfirmed
+            : hold?.state === "expired"
+              ? T.holdExpired
+              : hold?.state === "released"
+                ? T.holdReleased
+                : T.holdRequiredBeforeQuote;
+  const activeHold = hold && ["preparing", "held", "confirming", "confirmed"].includes(hold.state);
+  const recoveringHold = hold?.state === "preparing";
+  const canCreate =
+    manager &&
+    room.state === "availability" &&
+    (!activeHold || recoveringHold) &&
+    active?.availability === "confirmed" &&
+    (room.planner?.status === "ready" || active?.plannerAcknowledged === true);
+  return (
+    <section className="mt-8 border border-gold-line bg-gold/5 p-5 md:p-7">
+      <div className="flex items-start gap-3">
+        <Shield className="mt-0.5 h-5 w-5 shrink-0 text-gold" aria-hidden="true" />
+        <div className="min-w-0">
+          <h2 className="serif text-2xl text-ink">{T.holdTitle}</h2>
+          <p className="mt-2 text-sm leading-relaxed text-ink-2">{T.holdHint}</p>
+        </div>
+      </div>
+      <div className="mt-5 border border-line bg-paper p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-sm font-medium text-ink">{status}</span>
+          {hold && (
+            <span className="text-xs text-ink-muted">
+              {hold.legCount} {T.legs}
+            </span>
+          )}
+        </div>
+        {hold && (hold.state === "held" || hold.state === "confirmed") && (
+          <p className="mt-2 text-xs text-ink-muted">
+            {T.holdUntil}: {new Date(hold.expiresAt).toLocaleString()}
+          </p>
+        )}
+      </div>
+      {manager && room.state === "availability" && (
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          {canCreate && (
+            <label className="text-sm text-ink-2">
+              <span className="mb-2 block">{T.holdTtl}</span>
+              <input
+                className="input w-36"
+                type="number"
+                min={1}
+                max={1440}
+                value={holdTtlMinutes}
+                onChange={(event) => setHoldTtlMinutes(event.target.value)}
+              />
+            </label>
+          )}
+          {canCreate && (
+            <button className="btn-primary" disabled={pending} onClick={onCreate} type="button">
+              {pending && <LoaderCircle className="h-4 w-4 animate-spin" />}
+              {T.createHold}
+            </button>
+          )}
+          {manager && (hold?.state === "held" || hold?.state === "confirming") && (
+            <button className="btn-primary" disabled={pending} onClick={onConfirm} type="button">
+              {pending && <LoaderCircle className="h-4 w-4 animate-spin" />}
+              {T.confirmHold}
+            </button>
+          )}
+          {manager && (hold?.state === "held" || hold?.state === "confirmed") && (
+            <button className="btn-secondary" disabled={pending} onClick={onRelease} type="button">
+              {T.releaseHold}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }
 
 function plannerActionText(

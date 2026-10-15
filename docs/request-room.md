@@ -12,7 +12,11 @@ The existing lead remains the operational fallback: a manager notification is qu
 
 ## Commitment ledger
 
-Managers add immutable versions of conditions. A new version supersedes the previous one and stores a server-generated field diff. A quote requires manager-confirmed availability. For multi-city rooms, the commitment also stores the itinerary fingerprint it was reviewed against; editing the route makes the old commitment stale until new conditions are recorded. A valid multi-city route still requires an explicit manager concierge acknowledgement before quote/payment. A payment transition requires an explicit amount, currency and unexpired validity. Confirmation is fail-closed until a manager records a payment reference and verification timestamp; this slice does not fabricate a Telegram invoice or reinterpret catalogue access payments as booking payments.
+Managers add immutable versions of conditions. A new version supersedes the previous one and stores a server-generated field diff. A quote requires manager-confirmed availability. For multi-city rooms, the commitment also stores the itinerary fingerprint it was reviewed against; editing the route makes the old commitment stale until new conditions are recorded. A valid multi-city route still requires an explicit manager concierge acknowledgement before quote/payment.
+
+Before a multi-city room can enter `quote`, the manager creates a durable room hold. The room orchestrator creates one atomic `availability_integrity_reservations` hold per itinerary leg, using an opaque `profile:<id>:city:<slug>` resource key. Known busy calendar days reject the operation; no free slot is inferred from missing calendar data. The group records the exact commitment version, itinerary fingerprint, leg snapshots, idempotency key and expiry. A second explicit manager action confirms every live leg reservation. Quote/payment/confirmation fail closed unless the group is `confirmed`, all underlying reservations are live, and the commitment version and itinerary fingerprint still match. Changing the itinerary, superseding terms, leaving the availability stage, cancelling or completing releases the group. Partial preparation/confirmation remains non-commercial and can be resumed with the same idempotency key.
+
+A payment transition requires an explicit amount, currency and unexpired validity. Confirmation is fail-closed until a manager records a payment reference and verification timestamp; this slice does not fabricate a Telegram invoice or reinterpret catalogue access payments as booking payments.
 
 ## Privacy and rollout
 
@@ -24,5 +28,6 @@ Room responses never expose Telegram IDs, contacts or manager IDs. Analytics sto
 - Verify `REQUEST_ROOM_ENABLED=1`, `WEBAPP_URL`, `DATABASE_URL`, `BOT_TOKEN` and an admin with `leads` permission.
 - Exercise duplicate create, stale version, stale quote, client IDOR and concurrent manager updates.
 - Exercise a transfer-buffer conflict, rescue itinerary update, duplicate itinerary update, missing concierge acknowledgement and stale commitment after a route edit.
+- Exercise multi-city hold creation and replay, manager-only hold/confirm/release, one known-busy leg, concurrent hold attempts, expiry, and a route/terms edit after a hold. Confirm that quote is rejected until every leg is explicitly confirmed.
 - Monitor `request_room_analytics` for `state_changed` latency and check that the existing lead card still appears if the room notification is retried.
 - Do not enable payment confirmation until the operational manager process records an auditable payment reference.
