@@ -315,7 +315,9 @@
 .app-topbar-inner {
   height: var(--topbar-h);
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  /* Side columns hold their buttons; the brand takes what is left and
+     truncates, so a long owner-set name never pushes buttons off screen. */
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 1rem;
 }
@@ -377,6 +379,9 @@
 .app-brand {
   display: inline-flex;
   align-items: center;
+  justify-self: center;
+  max-width: 100%;
+  min-width: 0;
   gap: 0.48rem;
   text-align: center;
   line-height: 1;
@@ -397,6 +402,7 @@
 }
 .app-brand-copy {
   display: block;
+  min-width: 0;
   text-align: start;
 }
 .app-brand-kicker {
@@ -409,9 +415,13 @@
 }
 .app-brand-wordmark {
   display: block;
+  /* Room for descenders inside the clipped line box. */
+  padding-block: 0.08em;
   font: 1.12rem/1 var(--font-serif);
   letter-spacing: 0.01em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 @media (max-width: 420px) {
   .app-topbar-inner {
@@ -1248,6 +1258,9 @@
   }
   .app-brand-kicker {
     display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .app-avatar,
   .app-icon-button {
@@ -1256,16 +1269,19 @@
   }
   .app-topbar-inner {
     max-width: 1320px;
-    grid-template-columns: auto 1fr auto auto;
+    /* The brand gives way first: a long name truncates, the nav never wraps. */
+    grid-template-columns: minmax(0, max-content) 1fr auto auto;
     gap: 2rem;
   }
   .app-brand {
     order: 1;
     justify-self: start;
+    max-width: min(22rem, 100%);
   }
   .app-desktop-nav {
     order: 2;
     display: flex;
+    white-space: nowrap;
     justify-content: center;
     gap: clamp(1.25rem, 2.2vw, 2rem);
   }

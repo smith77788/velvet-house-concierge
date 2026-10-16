@@ -42,6 +42,15 @@ describe("Mini App shell layout", () => {
     );
   });
 
+  it("lets a long brand name truncate instead of pushing buttons off screen", () => {
+    expect(styles).toMatch(
+      /\.app-topbar-inner\s*\{[\s\S]*?grid-template-columns:\s*auto minmax\(0, 1fr\) auto;/,
+    );
+    expect(styles).toMatch(
+      /\.app-brand-wordmark\s*\{[\s\S]*?overflow:\s*hidden;[\s\S]*?text-overflow:\s*ellipsis;/,
+    );
+  });
+
   it("keeps the top bar compact and exposes its live status", () => {
     expect(topbar).toContain('className="app-brand-status"');
     expect(styles).toMatch(/\.app-brand-status\s*\{[\s\S]*?text-transform:\s*uppercase;/);
