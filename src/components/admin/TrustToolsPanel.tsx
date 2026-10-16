@@ -12,6 +12,7 @@ import {
   adminVideoChecks,
 } from "@/lib/trust-tools.server";
 import { Badge, Empty, INPUT, Section } from "./ui";
+import { TrustPassportAdminPanel } from "./TrustPassportAdminPanel";
 
 // Trust tools for managers: the same photo in two profiles, photos models sent
 // from their cabinet, video checks waiting for a decision, and who confirmed
@@ -214,6 +215,7 @@ function VideoChecks({ initData }: { initData: () => string }) {
 function Compliance({ initData }: { initData: () => string }) {
   const qc = useQueryClient();
   const [onlyMissing, setOnlyMissing] = useState(true);
+  const [openPassport, setOpenPassport] = useState<string | null>(null);
   const q = useQuery({
     queryKey: ["admin-compliance"],
     queryFn: () => adminCompliance({ data: { initData: initData() } }),
@@ -323,6 +325,18 @@ function Compliance({ initData }: { initData: () => string }) {
                   )}
                 </div>
               </div>
+              <button
+                type="button"
+                className="text-[12px] text-gold"
+                onClick={() => setOpenPassport(openPassport === r.profileId ? null : r.profileId)}
+              >
+                {openPassport === r.profileId
+                  ? "Скрыть паспорт доверия"
+                  : "Паспорт доверия: связь, видео, фото"}
+              </button>
+              {openPassport === r.profileId && (
+                <TrustPassportAdminPanel profileId={r.profileId} initData={initData} />
+              )}
             </li>
           ))}
         </ul>

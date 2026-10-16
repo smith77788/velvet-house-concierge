@@ -11,7 +11,7 @@ const topbar = readFileSync(
 
 describe("Mini App shell layout", () => {
   it("keeps sticky offsets and reserved bar space aligned with rendered bars", () => {
-    expect(styles).toMatch(/--topbar-h:\s*4\.4rem;/);
+    expect(styles).toMatch(/--topbar-h:\s*3\.5rem;/);
     expect(styles).toMatch(/--tabbar-h:\s*4\.55rem;/);
     expect(styles).toMatch(/\.app-topbar-inner\s*\{[\s\S]*?height:\s*var\(--topbar-h\);/);
     expect(styles).toMatch(
@@ -39,6 +39,15 @@ describe("Mini App shell layout", () => {
     expect(styles).toMatch(/\.app-shell-main\s*\{[\s\S]*?padding-bottom:\s*6rem;/);
     expect(styles).toMatch(
       /\.app-tabbar\s*\{[\s\S]*?padding-inline:\s*env\(safe-area-inset-left\)\s+env\(safe-area-inset-right\)/,
+    );
+  });
+
+  it("lets a long brand name truncate instead of pushing buttons off screen", () => {
+    expect(styles).toMatch(
+      /\.app-topbar-inner\s*\{[\s\S]*?grid-template-columns:\s*auto minmax\(0, 1fr\) auto;/,
+    );
+    expect(styles).toMatch(
+      /\.app-brand-wordmark\s*\{[\s\S]*?overflow:\s*hidden;[\s\S]*?text-overflow:\s*ellipsis;/,
     );
   });
 

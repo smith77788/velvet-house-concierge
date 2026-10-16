@@ -16,12 +16,14 @@ import { Route as CompareRouteImport } from './routes/compare'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as LegalRouteImport } from './routes/legal'
+import { Route as MatchRouteImport } from './routes/match'
 import { Route as MeRouteImport } from './routes/me'
 import { Route as PartnersRouteImport } from './routes/partners'
 import { Route as PremiumRouteImport } from './routes/premium'
 import { Route as PrivilegesRouteImport } from './routes/privileges'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as ServicesRouteImport } from './routes/services'
+import { Route as ShortlistRouteImport } from './routes/shortlist'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StudioRouteImport } from './routes/studio'
 import { Route as VerifyRouteImport } from './routes/verify'
@@ -72,6 +74,11 @@ const LegalRoute = LegalRouteImport.update({
   path: '/legal',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MatchRoute = MatchRouteImport.update({
+  id: '/match',
+  path: '/match',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MeRoute = MeRouteImport.update({
   id: '/me',
   path: '/me',
@@ -100,6 +107,11 @@ const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
 const ServicesRoute = ServicesRouteImport.update({
   id: '/services',
   path: '/services',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShortlistRoute = ShortlistRouteImport.update({
+  id: '/shortlist',
+  path: '/shortlist',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
@@ -181,12 +193,14 @@ export interface FileRoutesByFullPath {
   '/contact': typeof ContactRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
+  '/match': typeof MatchRoute
   '/me': typeof MeRoute
   '/partners': typeof PartnersRoute
   '/premium': typeof PremiumRoute
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/studio': typeof StudioRoute
   '/verify': typeof VerifyRoute
@@ -210,12 +224,14 @@ export interface FileRoutesByTo {
   '/contact': typeof ContactRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
+  '/match': typeof MatchRoute
   '/me': typeof MeRoute
   '/partners': typeof PartnersRoute
   '/premium': typeof PremiumRoute
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/studio': typeof StudioRoute
   '/verify': typeof VerifyRoute
@@ -240,12 +256,14 @@ export interface FileRoutesById {
   '/contact': typeof ContactRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
+  '/match': typeof MatchRoute
   '/me': typeof MeRoute
   '/partners': typeof PartnersRoute
   '/premium': typeof PremiumRoute
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/studio': typeof StudioRoute
   '/verify': typeof VerifyRoute
@@ -271,12 +289,14 @@ export interface FileRouteTypes {
     | '/contact'
     | '/faq'
     | '/legal'
+    | '/match'
     | '/me'
     | '/partners'
     | '/premium'
     | '/privileges'
     | '/robots.txt'
     | '/services'
+    | '/shortlist'
     | '/sitemap.xml'
     | '/studio'
     | '/verify'
@@ -300,12 +320,14 @@ export interface FileRouteTypes {
     | '/contact'
     | '/faq'
     | '/legal'
+    | '/match'
     | '/me'
     | '/partners'
     | '/premium'
     | '/privileges'
     | '/robots.txt'
     | '/services'
+    | '/shortlist'
     | '/sitemap.xml'
     | '/studio'
     | '/verify'
@@ -329,12 +351,14 @@ export interface FileRouteTypes {
     | '/contact'
     | '/faq'
     | '/legal'
+    | '/match'
     | '/me'
     | '/partners'
     | '/premium'
     | '/privileges'
     | '/robots.txt'
     | '/services'
+    | '/shortlist'
     | '/sitemap.xml'
     | '/studio'
     | '/verify'
@@ -359,12 +383,14 @@ export interface RootRouteChildren {
   ContactRoute: typeof ContactRoute
   FaqRoute: typeof FaqRoute
   LegalRoute: typeof LegalRoute
+  MatchRoute: typeof MatchRoute
   MeRoute: typeof MeRoute
   PartnersRoute: typeof PartnersRoute
   PremiumRoute: typeof PremiumRoute
   PrivilegesRoute: typeof PrivilegesRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   ServicesRoute: typeof ServicesRoute
+  ShortlistRoute: typeof ShortlistRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   StudioRoute: typeof StudioRoute
   VerifyRoute: typeof VerifyRoute
@@ -432,6 +458,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LegalRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/match': {
+      id: '/match'
+      path: '/match'
+      fullPath: '/match'
+      preLoaderRoute: typeof MatchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/me': {
       id: '/me'
       path: '/me'
@@ -472,6 +505,13 @@ declare module '@tanstack/react-router' {
       path: '/services'
       fullPath: '/services'
       preLoaderRoute: typeof ServicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shortlist': {
+      id: '/shortlist'
+      path: '/shortlist'
+      fullPath: '/shortlist'
+      preLoaderRoute: typeof ShortlistRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sitemap.xml': {
@@ -583,12 +623,14 @@ const rootRouteChildren: RootRouteChildren = {
   ContactRoute: ContactRoute,
   FaqRoute: FaqRoute,
   LegalRoute: LegalRoute,
+  MatchRoute: MatchRoute,
   MeRoute: MeRoute,
   PartnersRoute: PartnersRoute,
   PremiumRoute: PremiumRoute,
   PrivilegesRoute: PrivilegesRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   ServicesRoute: ServicesRoute,
+  ShortlistRoute: ShortlistRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   StudioRoute: StudioRoute,
   VerifyRoute: VerifyRoute,

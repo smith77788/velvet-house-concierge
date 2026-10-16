@@ -197,3 +197,34 @@ export async function latestVideoCheck(profileId: string): Promise<VideoCheck | 
     ORDER BY v.created_at DESC LIMIT 1`;
   return row ? mapRow(row) : null;
 }
+
+/**
+ * A manager confirms presence by video directly (e.g. after a video call) or
+ * withdraws the current confirmation. Confirming records an approved check
+ * dated now, so it ages out after VIDEO_FRESH_DAYS like any other.
+ */
+export async function adminSetVideoCheck(
+  profileId: string,
+  on: boolean,
+  adminTgUserId: number,
+  by: string,
+): Promise<void> {
+  await ensureVideoCheckSchema();
+  if (on) {
+    await sql()`
+      INSERT INTO profile_video_checks ${sql()({
+        profile_id: profileId,
+        tg_user_id: adminTgUserId,
+        code: "manual",
+        status: "approved",
+        submitted_at: new Date(),
+        reviewed_at: new Date(),
+        reviewed_by: by,
+      })}`;
+    return;
+  }
+  await sql()`
+    UPDATE profile_video_checks
+    SET status = 'rejected', reviewed_at = now(), reviewed_by = ${by}
+    WHERE profile_id = ${profileId} AND status IN ('approved', 'pending')`;
+}

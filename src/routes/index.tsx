@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useCatalog } from "@/lib/useCatalog";
+import { DraftResume } from "@/components/site/DraftResume";
 import { filterProfiles, type ProfileRow } from "@/lib/profiles";
 import { CITIES, cityName, countryName } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
@@ -47,6 +48,12 @@ export const Route = createFileRoute("/")({
   head: ({ match }) => seo({ ...SEO_COPY.home, path: "/", locale: localeFromSearch(match.search) }),
   component: HomePage,
 });
+
+const MATCH_STRIP: Record<string, { title: string; note: string }> = {
+  ru: { title: "Подбор за 30 секунд", note: "Город, дата и язык — три касания" },
+  en: { title: "Match in 30 seconds", note: "City, date and language in three taps" },
+  ar: { title: "اختيار في 30 ثانية", note: "المدينة والتاريخ واللغة بثلاث لمسات" },
+};
 
 function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: number }) {
   const { locale, t } = useI18n();
@@ -203,6 +210,7 @@ function HomePage() {
 
   return (
     <div className="app-page app-home-page">
+      <DraftResume profiles={profiles} />
       <section className="app-welcome-row">
         <div>
           <span className="app-eyebrow">{t("home.eyebrow")}</span>
@@ -242,6 +250,17 @@ function HomePage() {
         <span className="app-hero-glow" aria-hidden="true" />
         <BrandMark className="app-hero-crest" size={208} />
       </section>
+
+      <Link to="/match" onClick={() => haptic.tap()} className="app-match-strip">
+        <span className="app-match-icon" aria-hidden="true">
+          <Sparkles />
+        </span>
+        <span className="app-match-copy">
+          <strong>{(MATCH_STRIP[locale] ?? MATCH_STRIP.en).title}</strong>
+          <small>{(MATCH_STRIP[locale] ?? MATCH_STRIP.en).note}</small>
+        </span>
+        <ChevronRight aria-hidden="true" className="rtl:rotate-180" />
+      </Link>
 
       <section className="app-section-block app-featured-block">
         <div className="app-section-heading">

@@ -927,8 +927,8 @@ function DateFilter({
   min: string;
   wide?: boolean;
 }) {
-  const { t } = useI18n();
-  return (
+  const { t, locale } = useI18n();
+  const field = (
     <label
       className={
         wide
@@ -959,7 +959,37 @@ function DateFilter({
       />
     </label>
   );
+  if (!wide) return field;
+  // Phones: the two most common answers are one tap away.
+  const quick = QUICK_DAYS[locale] ?? QUICK_DAYS.en;
+  return (
+    <div>
+      {field}
+      <div className="flex gap-2 pb-3">
+        {[min, addDays(min, 1)].map((day, i) => (
+          <button
+            key={day}
+            type="button"
+            aria-pressed={value === day}
+            onClick={() => {
+              haptic.select();
+              onChange(value === day ? "" : day);
+            }}
+            className="chip [--chip-h:2.25rem]"
+          >
+            {quick[i]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
+
+const QUICK_DAYS: Record<string, [string, string]> = {
+  ru: ["Сегодня", "Завтра"],
+  en: ["Today", "Tomorrow"],
+  ar: ["اليوم", "غداً"],
+};
 
 /** Quiet text-style select for the desktop toolbar. */
 function InlineSelect({
