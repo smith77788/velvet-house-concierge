@@ -183,4 +183,52 @@ describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
     ]);
     expect(reports.some((r) => r.profileId === plain)).toBe(false);
   });
+
+  it("lets a manager confirm and revoke the relationship and video directly", async () => {
+    const ADMIN = 9009;
+    const { getTrustPassport } = await import("./trust-passport");
+    const { adminSetVideoCheck } = await import("./video-check");
+    const status = async (id: string, kind: string) =>
+      (await getTrustPassport(id)).checks.find((c) => c.kind === kind)?.status;
+
+    // House profile with no claim: age and consent come first.
+    const house = await profile(null, null);
+    expect(await trust.adminSetRelationship(ADMIN, house, true)).toEqual({
+      ok: false,
+      reason: "evidence_missing",
+    });
+    await compliance.setAgeCheck(house, "passport", "admin");
+    await compliance.setConsent(house, true, "admin");
+    expect(await trust.adminSetRelationship(ADMIN, house, true)).toEqual({ ok: true });
+    expect(await status(house, "profile_relationship")).toBe("confirmed");
+    expect((await trust.listPublicTrust([house])).get(house)?.status).toBe("verified");
+    expect(await trust.adminSetRelationship(ADMIN, house, false)).toEqual({ ok: true });
+    expect(await status(house, "profile_relationship")).toBe("unavailable");
+
+    // A pending claim from the model is activated as hers, not replaced.
+    const OWNER = 5005;
+    const placed = await profile(OWNER, "model");
+    expect(await trust.requestTrustClaim({ id: OWNER }, placed)).toEqual({
+      ok: true,
+      status: "pending",
+    });
+    await compliance.setAgeCheck(placed, "passport", "admin");
+    await compliance.setConsent(placed, true, "admin");
+    expect(await trust.adminSetRelationship(ADMIN, placed, true)).toEqual({ ok: true });
+    const [claim] = (await trust.listMyTrustClaims(OWNER)).filter((c) => c.profileId === placed);
+    expect(claim).toMatchObject({ representativeStatus: "active", status: "verified" });
+    expect(await status(placed, "profile_relationship")).toBe("confirmed");
+    expect(await trust.adminSetRelationship(ADMIN, placed, false)).toEqual({ ok: true });
+    expect(await status(placed, "profile_relationship")).toBe("revoked");
+    expect(await trust.adminSetRelationship(ADMIN, placed, true)).toEqual({ ok: true });
+    expect(await status(placed, "profile_relationship")).toBe("confirmed");
+
+    expect(await status(house, "video_presence")).toBe("unavailable");
+    await adminSetVideoCheck(house, true, ADMIN, "admin");
+    const video = (await getTrustPassport(house)).checks.find((c) => c.kind === "video_presence");
+    expect(video?.status).toBe("confirmed");
+    expect(video?.expiresAt).not.toBeNull();
+    await adminSetVideoCheck(house, false, ADMIN, "admin");
+    expect(await status(house, "video_presence")).toBe("unavailable");
+  });
 });

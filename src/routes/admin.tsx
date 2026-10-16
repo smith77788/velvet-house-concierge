@@ -93,6 +93,7 @@ import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
 import { TrustToolsPanel } from "@/components/admin/TrustToolsPanel";
+import { TrustPassportAdminPanel } from "@/components/admin/TrustPassportAdminPanel";
 import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 import { ChatsPanel } from "@/components/admin/ChatsPanel";
 import { ClubPricesEditor } from "@/components/admin/ClubPricesEditor";
@@ -1255,6 +1256,7 @@ function ProfileForm({
       {profile && <CalendarManager profileId={profile.id} />}
       {profile && <PhotoManager profileId={profile.id} />}
       {profile && <ContactsManager profileId={profile.id} />}
+      {profile && <TrustPassportAdminPanel profileId={profile.id} initData={initData} />}
     </div>
   );
 }

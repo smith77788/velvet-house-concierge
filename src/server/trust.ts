@@ -789,6 +789,118 @@ export async function revokeTrustConsent(tgUserId: number, profileId: string): P
   });
 }
 
+export type AdminRelationshipResult =
+  { ok: true } | { ok: false; reason: "not_found" | "evidence_missing" };
+
+/** consent_scope of a representation the house itself holds for its own profile. */
+const HOUSE_SCOPE = "house_representation";
+
+/**
+ * A manager confirms or revokes the profile relationship directly, without a
+ * claim from the profile's side. A pending or admin-revoked claim is
+ * activated as is; with no claim (or one the claimant withdrew) the house
+ * itself becomes the representing agency. Same evidence rule as a reviewed
+ * claim: age and publication consent must be current.
+ */
+export async function adminSetRelationship(
+  adminTgUserId: number,
+  profileId: string,
+  on: boolean,
+): Promise<AdminRelationshipResult> {
+  const s = sql();
+  await ensureTrustSchema();
+  await ensureComplianceSchema();
+  return await s.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${profileId}, 17))`;
+    const [profile] = await tx<
+      {
+        id: string;
+        status: TrustStatus | null;
+        state: TrustState | null;
+        role: TrustRole | null;
+        rep_tg_id: string | null;
+        rep_role: TrustRole | null;
+        rep_scope: string | null;
+        consent_withdrawn_at: Date | null;
+        age_checked_at: Date | null;
+        age_expires_at: Date | null;
+        age_revoked_at: Date | null;
+        consent_at: Date | null;
+        consent_expires_at: Date | null;
+        consent_revoked_at: Date | null;
+      }[]
+    >`
+      SELECT p.id, pt.status, pt.state, pt.subject_role AS role,
+        pr.tg_user_id AS rep_tg_id, pr.role AS rep_role, pr.consent_scope AS rep_scope,
+        pr.consent_withdrawn_at,
+        c.age_checked_at, c.age_expires_at, c.age_revoked_at,
+        c.consent_at, c.consent_expires_at, c.consent_revoked_at
+      FROM profiles p
+        LEFT JOIN profile_trust pt ON pt.profile_id = p.id
+        LEFT JOIN profile_representatives pr ON pr.profile_id = p.id
+        LEFT JOIN profile_compliance c ON c.profile_id = p.id
+      WHERE p.id = ${profileId} LIMIT 1`;
+    if (!profile) return { ok: false as const, reason: "not_found" as const };
+    const fromStatus = profile.status ?? "unverified";
+    const fromState = stateFromStored(fromStatus, profile.role, profile.state);
+
+    if (!on) {
+      if (profile.rep_scope === HOUSE_SCOPE) {
+        await tx`DELETE FROM profile_representatives WHERE profile_id = ${profileId}`;
+      } else {
+        await tx`UPDATE profile_representatives SET status = 'revoked', revoked_at = now(),
+          updated_at = now() WHERE profile_id = ${profileId}`;
+      }
+      await tx`UPDATE profile_trust SET status = 'unverified', state = NULL, state_updated_at = now(),
+        reviewed_by_tg_id = ${adminTgUserId}, reviewed_at = NULL, valid_until = NULL,
+        updated_at = now() WHERE profile_id = ${profileId}`;
+      await tx`
+        INSERT INTO trust_audit (profile_id, actor_tg_id, action, from_status, to_status, role, decision_code, from_state, to_state)
+        VALUES (${profileId}, ${adminTgUserId}, 'review', ${fromStatus}, 'unverified', ${profile.role}, 'manual_review', ${fromState}, NULL)`;
+      return { ok: true as const };
+    }
+
+    const now = Date.now();
+    const fresh = (value: Date | null) => !!value && new Date(value).getTime() > now;
+    const ageConfirmed =
+      !!profile.age_checked_at && !profile.age_revoked_at && fresh(profile.age_expires_at);
+    const consentConfirmed =
+      !!profile.consent_at && !profile.consent_revoked_at && fresh(profile.consent_expires_at);
+    if (!ageConfirmed || !consentConfirmed)
+      return { ok: false as const, reason: "evidence_missing" as const };
+
+    const keepClaim = profile.rep_tg_id !== null && !profile.consent_withdrawn_at;
+    const role: TrustRole = keepClaim ? (profile.rep_role ?? "owner") : "agency";
+    if (keepClaim) {
+      await tx`UPDATE profile_representatives SET status = 'active', revoked_at = NULL,
+        consent_expires_at = GREATEST(COALESCE(consent_expires_at, now()), now() + interval '180 days'),
+        updated_at = now() WHERE profile_id = ${profileId}`;
+    } else {
+      await tx`
+        INSERT INTO profile_representatives
+          (profile_id, tg_user_id, role, status, consent_at, consent_scope, consent_version,
+           consent_expires_at, consent_withdrawn_at, requested_at, revoked_at, updated_at)
+        VALUES (${profileId}, ${adminTgUserId}, 'agency', 'active', now(), ${HOUSE_SCOPE},
+          'trust-v1', now() + interval '180 days', NULL, now(), NULL, now())
+        ON CONFLICT (profile_id) DO UPDATE SET tg_user_id = EXCLUDED.tg_user_id, role = 'agency',
+          status = 'active', consent_at = now(), consent_scope = EXCLUDED.consent_scope,
+          consent_version = 'trust-v1', consent_expires_at = EXCLUDED.consent_expires_at,
+          consent_withdrawn_at = NULL, requested_at = now(), revoked_at = NULL, updated_at = now()`;
+    }
+    const targetState = stateForReview(role, "verified");
+    await tx`
+      INSERT INTO profile_trust (profile_id, status, state, subject_role, reviewed_by_tg_id, reviewed_at, valid_until, state_updated_at, updated_at)
+      VALUES (${profileId}, 'verified', ${targetState}, ${role}, ${adminTgUserId}, now(), now() + interval '180 days', now(), now())
+      ON CONFLICT (profile_id) DO UPDATE SET status = 'verified', state = EXCLUDED.state,
+        subject_role = EXCLUDED.subject_role, reviewed_by_tg_id = EXCLUDED.reviewed_by_tg_id,
+        reviewed_at = now(), valid_until = EXCLUDED.valid_until, state_updated_at = now(), updated_at = now()`;
+    await tx`
+      INSERT INTO trust_audit (profile_id, actor_tg_id, action, from_status, to_status, role, decision_code, from_state, to_state)
+      VALUES (${profileId}, ${adminTgUserId}, 'review', ${fromStatus}, 'verified', ${role}, 'manual_review', ${fromState}, ${targetState})`;
+    return { ok: true as const };
+  });
+}
+
 export type TrustReportResult =
   | { ok: true; reportId: string }
   | { ok: false; reason: "unavailable" | "not_found" | "rate_limited" | "duplicate" };
