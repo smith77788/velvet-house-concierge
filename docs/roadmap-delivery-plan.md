@@ -16,16 +16,16 @@ The current release gate is in [`release-gate.md`](release-gate.md); production 
 
 ## Ownership matrix
 
-| Workstream | Delivery owner | Operational approver | Primary evidence | Rollback owner |
-| --- | --- | --- | --- | --- |
-| App shell, layout, RTL | Frontend | Product owner | visual/smoke matrix, keyboard and overflow checks | Frontend + release operator |
-| Catalogue, availability, recommendations | Catalogue owner | Product owner | fixture profiles, city/date scenarios, no-stale-data check | Catalogue owner |
-| Import and duplicates | Import owner | Owner/moderator | parser fixtures, preview, exact-match and provenance checks | Import owner + database operator |
-| Trust and reports | Trust/moderation owner | Owner | review audit, urgent queue, quorum and quarantine tests | Trust owner |
-| Paid access and placement | Payments owner | Owner/finance approver | Stars/manual payment test, idempotency, refund evidence | Payments owner |
-| Concierge, CRM, retention | Operations owner | Owner | lead lifecycle, delivery/retry, retention and audit checks | Operations owner |
-| Admin control plane | Admin owner | Owner | permission boundary, audit record, settings preview | Admin owner |
-| Reliability and Railway | Release operator | Owner | healthcheck, logs, backup, deploy record | Release operator |
+| Workstream                               | Delivery owner         | Operational approver   | Primary evidence                                            | Rollback owner                   |
+| ---------------------------------------- | ---------------------- | ---------------------- | ----------------------------------------------------------- | -------------------------------- |
+| App shell, layout, RTL                   | Frontend               | Product owner          | visual/smoke matrix, keyboard and overflow checks           | Frontend + release operator      |
+| Catalogue, availability, recommendations | Catalogue owner        | Product owner          | fixture profiles, city/date scenarios, no-stale-data check  | Catalogue owner                  |
+| Import and duplicates                    | Import owner           | Owner/moderator        | parser fixtures, preview, exact-match and provenance checks | Import owner + database operator |
+| Trust and reports                        | Trust/moderation owner | Owner                  | review audit, urgent queue, quorum and quarantine tests     | Trust owner                      |
+| Paid access and placement                | Payments owner         | Owner/finance approver | Stars/manual payment test, idempotency, refund evidence     | Payments owner                   |
+| Concierge, CRM, retention                | Operations owner       | Owner                  | lead lifecycle, delivery/retry, retention and audit checks  | Operations owner                 |
+| Admin control plane                      | Admin owner            | Owner                  | permission boundary, audit record, settings preview         | Admin owner                      |
+| Reliability and Railway                  | Release operator       | Owner                  | healthcheck, logs, backup, deploy record                    | Release operator                 |
 
 One person may hold several roles, but the approver must explicitly accept high-risk trust, payment, deletion, and data-recovery changes.
 
@@ -60,7 +60,7 @@ Current branch status: the storage-agnostic multi-city availability contract and
 - [ ] Every publish/update decision has a source message and operator context available for audit.
 - [ ] Similar-but-not-exact candidates go to an explicit review state before publication once the similarity queue is delivered.
 
-Current implementation has source-post lookup, canonical exact-match lookup, persisted content fingerprints with a transaction lock, preview, draft, and provenance/audit boundaries. Fuzzy matching, a persisted possible-duplicate queue, import dry-run, and generic merge/undo remain planned.
+Current implementation has source-post lookup, canonical exact-match lookup, persisted content fingerprints with a transaction lock, preview, draft, provenance/audit boundaries, and an admin Trust queue that ranks similar pairs with field/photo evidence. The queue is recomputed from current records and decisions are persisted idempotently; it never auto-merges. Import dry-run, a durable background queue, and generic merge/undo remain planned.
 
 Rollback: keep the candidate in draft, hide an accidental publication, and use the owner-approved database recovery procedure. There is no safe one-click merge or last-import undo today.
 

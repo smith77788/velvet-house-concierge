@@ -384,6 +384,37 @@ export function assessDuplicate(
   };
 }
 
+/**
+ * Build a deterministic review queue from already loaded records.
+ *
+ * This is intentionally a bounded, read-only scan: it ranks possible pairs
+ * but never changes publication state and never treats a score as identity
+ * proof. Callers can persist only an explicit human decision afterwards.
+ */
+export function reviewableDuplicatePairs(
+  records: readonly DuplicateRecord[],
+  limit = 100,
+): DuplicateAssessment[] {
+  if (!Number.isInteger(limit) || limit <= 0) return [];
+  const ordered = [...records].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const assessments: DuplicateAssessment[] = [];
+  for (let leftIndex = 0; leftIndex < ordered.length; leftIndex += 1) {
+    for (let rightIndex = leftIndex + 1; rightIndex < ordered.length; rightIndex += 1) {
+      const assessment = assessDuplicate(ordered[leftIndex], ordered[rightIndex]);
+      if (assessment.recommendation === "review") assessments.push(assessment);
+    }
+  }
+  return assessments
+    .sort(
+      (a, b) =>
+        Number(b.contentFingerprintMatch) - Number(a.contentFingerprintMatch) ||
+        Number(b.photo?.similarity ?? 0) - Number(a.photo?.similarity ?? 0) ||
+        b.score - a.score ||
+        a.reviewKey.localeCompare(b.reviewKey),
+    )
+    .slice(0, limit);
+}
+
 export function duplicateAuditPayload(
   assessment: DuplicateAssessment,
   decision: DuplicateDecision,

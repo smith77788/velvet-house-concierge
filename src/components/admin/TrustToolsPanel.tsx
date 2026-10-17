@@ -11,6 +11,11 @@ import {
   adminSetConsent,
   adminVideoChecks,
 } from "@/lib/trust-tools.server";
+import {
+  adminDuplicateCandidates,
+  adminRecordDuplicateDecision,
+  type AdminDuplicateCandidate,
+} from "@/lib/duplicate-intelligence.server";
 import { Badge, Empty, INPUT, Section } from "./ui";
 import { TrustPassportAdminPanel } from "./TrustPassportAdminPanel";
 
@@ -36,11 +41,164 @@ const thumb = (url: string) => `${url}${url.includes("?") ? "&" : "?"}w=240`;
 export function TrustToolsPanel({ initData }: { initData: () => string }) {
   return (
     <div className="space-y-4">
+      <DuplicateCandidates initData={initData} />
       <PhotoMatches initData={initData} />
       <PhotoSubmissions initData={initData} />
       <VideoChecks initData={initData} />
       <Compliance initData={initData} />
     </div>
+  );
+}
+
+const duplicateFieldLabels: Record<string, string> = {
+  name: "Имя",
+  age: "Возраст",
+  city: "Города",
+  languages: "Языки",
+  interests: "Интересы",
+  short_intro: "Короткое описание",
+  bio: "Описание",
+  photos: "Фото",
+};
+
+function DuplicateCandidates({ initData }: { initData: () => string }) {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["admin-duplicate-candidates"],
+    queryFn: () => adminDuplicateCandidates({ data: { initData: initData() } }),
+    staleTime: 30_000,
+  });
+  const decide = useMutation({
+    mutationFn: (value: { candidate: AdminDuplicateCandidate; decision: "merge" | "keep" }) =>
+      adminRecordDuplicateDecision({
+        data: {
+          initData: initData(),
+          leftId: value.candidate.left.id,
+          rightId: value.candidate.right.id,
+          decision: value.decision,
+          idempotencyKey: crypto.randomUUID(),
+          confirmedByHuman: true,
+        },
+      }),
+    onSuccess: (result) => {
+      toast.success(
+        result.decision === "merge"
+          ? "Дубль отмечен. Автоматического объединения не выполнено."
+          : "Пара оставлена как две отдельные анкеты.",
+      );
+      void qc.invalidateQueries({ queryKey: ["admin-duplicate-candidates"] });
+    },
+    onError: () => toast.error("Не удалось сохранить решение"),
+  });
+  const items = q.data?.candidates ?? [];
+  return (
+    <Section
+      title="Похожие анкеты"
+      hint="Система сравнивает нормализованные поля и отпечатки фото. Это очередь для проверки, а не доказательство личности: публикация не меняется и автоматического слияния нет."
+      actions={
+        <span className="text-[12px] text-ink-muted">
+          {q.isFetching ? "Обновляем…" : items.length ? `${items.length} требуют решения` : "чисто"}
+        </span>
+      }
+    >
+      {q.isLoading ? (
+        <p className="text-sm text-ink-muted">Сканируем каталог…</p>
+      ) : q.isError ? (
+        <Empty>Очередь дублей временно недоступна. Анкеты остаются без изменений.</Empty>
+      ) : !items.length ? (
+        <Empty>Похожих пар не найдено.</Empty>
+      ) : (
+        <ul className="space-y-3">
+          {items.map((candidate) => (
+            <DuplicateCandidateCard
+              key={candidate.reviewKey}
+              candidate={candidate}
+              pending={decide.isPending}
+              onDecision={(value) => decide.mutate({ candidate, decision: value })}
+            />
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function DuplicateCandidateCard({
+  candidate,
+  pending,
+  onDecision,
+}: {
+  candidate: AdminDuplicateCandidate;
+  pending: boolean;
+  onDecision: (decision: "merge" | "keep") => void;
+}) {
+  const score = Math.round(candidate.score * 100);
+  const topDiffs = [...candidate.fieldDiffs]
+    .filter((diff) => diff.similarity > 0)
+    .sort((a, b) => b.similarity - a.similarity)
+    .slice(0, 3);
+  const confirm = (decision: "merge" | "keep") => {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(
+        decision === "merge"
+          ? "Подтвердить, что анкеты похожи? Система только запишет решение, ничего автоматически не объединит."
+          : "Оставить анкеты отдельными и убрать эту пару из очереди?",
+      )
+    ) {
+      return;
+    }
+    onDecision(decision);
+  };
+  return (
+    <li className="rounded-xl border border-line p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="font-medium text-ink">{candidate.left.name}</span>
+          <span className="text-ink-muted">↔</span>
+          <span className="font-medium text-ink">{candidate.right.name}</span>
+        </div>
+        <Badge tone={candidate.contentFingerprintMatch ? "warn" : "muted"}>
+          {candidate.contentFingerprintMatch ? "точный дубль" : `сходство ${score}%`}
+        </Badge>
+      </div>
+      <p className="mt-1 text-[12px] text-ink-muted">
+        {candidate.left.city} · {candidate.right.city}
+        {candidate.photo ? ` · фото ${Math.round(candidate.photo.similarity * 100)}%` : ""}
+      </p>
+      {candidate.reasons.length > 0 && (
+        <p className="mt-2 text-[12px] text-ink-2">{candidate.reasons.join(" · ")}</p>
+      )}
+      <details className="mt-2 text-[12px] text-ink-muted">
+        <summary className="cursor-pointer text-gold">Показать объяснение</summary>
+        <ul className="mt-2 space-y-1">
+          {topDiffs.map((diff) => (
+            <li key={diff.field}>
+              <span className="text-ink-2">{duplicateFieldLabels[diff.field] ?? diff.field}:</span>{" "}
+              {diff.left || "—"} / {diff.right || "—"} · {Math.round(diff.similarity * 100)}%
+            </li>
+          ))}
+        </ul>
+      </details>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="btn-secondary btn-compact"
+          disabled={pending}
+          onClick={() => confirm("keep")}
+        >
+          Это не дубль
+        </button>
+        <button
+          type="button"
+          className="btn-primary btn-compact"
+          disabled={pending}
+          onClick={() => confirm("merge")}
+        >
+          Подтвердить дубль
+        </button>
+      </div>
+    </li>
   );
 }
 

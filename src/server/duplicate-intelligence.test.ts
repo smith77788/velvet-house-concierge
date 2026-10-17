@@ -10,6 +10,7 @@ import {
   normalizeDuplicateList,
   normalizeDuplicateText,
   recordDuplicateDecision,
+  reviewableDuplicatePairs,
 } from "./duplicate-intelligence";
 
 const base = {
@@ -69,6 +70,22 @@ describe("duplicate intelligence normalization and fingerprints", () => {
 });
 
 describe("duplicate assessment", () => {
+  it("creates a bounded deterministic review queue without mutating records", () => {
+    const records = [
+      { ...base, id: "profile-c" },
+      { ...base, id: "profile-b", photoFingerprints: ["0000000000000001"] },
+      { ...base, id: "profile-a" },
+      { id: "unrelated", name: "Zoe", age: 39, city: "Moscow" },
+    ];
+    const first = reviewableDuplicatePairs(records, 2);
+    const second = reviewableDuplicatePairs([...records].reverse(), 2);
+
+    expect(first).toHaveLength(2);
+    expect(first.map((item) => item.reviewKey)).toEqual(second.map((item) => item.reviewKey));
+    expect(first.every((item) => item.recommendation === "review")).toBe(true);
+    expect(records).toHaveLength(4);
+  });
+
   it("returns explainable field diffs and a review recommendation for equivalent content", () => {
     const assessment = assessDuplicate(base, {
       ...base,

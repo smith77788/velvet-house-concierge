@@ -47,6 +47,17 @@ idempotency key records a later explicit decision and becomes the latest state.
 If the database is unavailable or the payload cannot be decoded, the adapter
 throws `DuplicateReviewStorageError`; it never reports a successful write.
 
+## Operator queue
+
+The admin Trust section now exposes a bounded, read-only scan of the current
+catalogue. It ranks possible pairs by normalized field evidence and available
+photo fingerprints, shows the top field differences, and hides a pair after an
+explicit decision by the operator. The scan is recomputed from current records
+on refresh; it does not create a second profile source of truth. A decision is
+written to `profile_audit_events` with an idempotency key. `merge` is only a
+review decision: the UI explicitly states that no automatic merge is executed.
+The same pair can therefore never be silently rewritten by a score or a retry.
+
 ## Known limitations
 
 - Fingerprints must be computed by the caller. Existing photo hashing can feed
@@ -57,8 +68,9 @@ throws `DuplicateReviewStorageError`; it never reports a successful write.
   and edit similarity. It does not understand aliases, transliteration or
   intent, so missing/ambiguous data lowers confidence.
 - A score is not a probability and is not a legal or age-verification claim.
-- No existing parser, listings path, profile schema, or UI is changed by this
-  vertical.
+- The queue is intentionally limited to the admin Trust surface. It does not
+  publish, hide, merge, or delete profiles, and it does not replace the exact
+  import duplicate fence.
 
 ## Safe rollout
 
