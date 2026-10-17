@@ -9,11 +9,19 @@ safe-area compensation, fixed-layer stacking, direction, and asynchronous screen
 states. Feature routes own their data fetching and domain actions and provide content
 through the shell slots.
 
-## Scope and adoption
+## Current integration and adoption
 
-The contract is deliberately isolated. It does not replace the current root layout,
-route tree, studio, payment, or privacy modules in this slice. A route can adopt it
-incrementally:
+The shared shell is now mounted by the root route for the Telegram Mini App. The
+root renders `TopBar` through `topBar` and the embedded `TabBar` through
+`bottomBar={<TabBar embedded />}`. `AppShell` owns the viewport, safe-area, and
+fixed-layer reserves while those components provide their semantic inner header and
+navigation elements. This avoids the former parallel root layout and prevents
+competing fixed layers from covering content.
+
+Route-level adoption is still allowed for isolated surfaces that need a separate
+async state or CTA, but routes must not nest another fixed application shell inside
+the root shell. Feature routes own their data fetching and domain actions and
+provide content through the shell slots:
 
 ```tsx
 <AppShell
@@ -27,10 +35,11 @@ incrementally:
 </AppShell>
 ```
 
-`topBar`, `bottomBar`, and `cta` are inner slot content. The shell owns the semantic
-`header`, `nav`, and fixed/sticky positioning wrappers. Do not pass a second fixed
-wrapper into a slot; it would create a competing stacking context and can reintroduce
-CTA overlap.
+`topBar`, `bottomBar`, and `cta` are inner slot content. The shell owns the fixed or
+sticky positioning wrappers. `TopBar` and `TabBar` own their semantic `header` and
+`nav` elements respectively; do not pass a second fixed wrapper into a slot. A
+second wrapper would create a competing stacking context and can reintroduce CTA
+overlap.
 
 The shell is safe to render in SSR or a browser preview. It does not authorize a
 request: the `data-app-shell-auth` attribute is only a presentation/runtime signal.
@@ -147,7 +156,7 @@ Before enabling a route behind the shell, verify:
 - desktop layout does not reserve a phantom mobile tab bar;
 - screenshots and interaction checks pass at all five widths and both directions.
 
-The contract is feature-flag friendly because adoption is at the route boundary. A
-route can be rolled back to its previous layout without changing the pure helpers or
-the server contracts. Keep the shell feature flag separate from payment, privacy, and
-trust flags so a visual rollback cannot change data access.
+The contract remains feature-flag friendly at the route boundary. A route can be
+rolled back to its previous content state without changing the pure helpers or the
+server contracts. Keep shell presentation changes separate from payment, privacy,
+and trust flags so a visual rollback cannot change data access.
