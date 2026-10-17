@@ -25,6 +25,8 @@ then apply an idempotency key. The kernel itself performs no side effects.
 
 - missing/expired quotes never produce `pay`;
 - unverified payment never produces `confirm`;
+- an open contradiction always produces `review_contradiction` before any
+  payment or confirmation action;
 - missing, expired or revoked trust/consent blockers route to
   `request_disclosure`;
 - planner/availability blockers route to `show_options`, which is simulation

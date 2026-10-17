@@ -56,6 +56,7 @@ const input = (overrides: Partial<StateDerivedWorkInput> = {}): StateDerivedWork
   quote: "bound",
   serviceContract: "current",
   payment: "verified",
+  contradiction: "none",
   ...overrides,
 });
 
@@ -119,6 +120,16 @@ describe("state-derived work kernel", () => {
     expect(["pay", "confirm"]).not.toContain(plan.primary.code);
   });
 
+  it("routes an open contradiction to review before any payment or confirmation", () => {
+    const plan = deriveStateWorkKernel(input({ contradiction: "open" }));
+    expect(plan.primary).toMatchObject({
+      code: "review_contradiction",
+      status: "available",
+      requiredPermission: "moderation",
+    });
+    expect(plan.primary.reasonCodes).toContain("contradiction:open");
+  });
+
   it("projects identical decision semantics to Mini App, manager and bot", () => {
     const plan = deriveStateWorkKernel(input());
     const projections = (["mini_app", "manager", "bot"] as const).map((surface) =>
@@ -153,5 +164,8 @@ describe("state-derived work kernel", () => {
     expect(() =>
       deriveStateWorkKernel({ ...input(), snapshot: { ...input().snapshot, version: 0 } }),
     ).toThrow("CASE_VERSION_INVALID");
+    expect(() => deriveStateWorkKernel(input({ payment: "unknown" as never }))).toThrow(
+      "WORKFLOW_STATE_INVALID",
+    );
   });
 });

@@ -38,6 +38,7 @@ export type WorkDisclosureState = "not_required" | "current" | "missing" | "expi
 export type WorkQuoteState = "not_required" | "bound" | "missing" | "expired";
 export type WorkServiceContractState = "not_required" | "current" | "missing" | "expired";
 export type WorkPaymentState = "not_required" | "pending" | "verified" | "failed";
+export type WorkContradictionState = "none" | "open" | "resolved" | "dismissed";
 
 export type StateDerivedWorkInput = {
   snapshot: CaseTruthSnapshot;
@@ -45,6 +46,7 @@ export type StateDerivedWorkInput = {
   quote: WorkQuoteState;
   serviceContract: WorkServiceContractState;
   payment: WorkPaymentState;
+  contradiction: WorkContradictionState;
   policyVersion?: string;
   actionTtlMs?: number;
 };
@@ -82,7 +84,8 @@ export class StateDerivedWorkKernelError extends Error {
       | "CASE_VERSION_INVALID"
       | "EVALUATED_AT_INVALID"
       | "POLICY_VERSION_INVALID"
-      | "ACTION_TTL_INVALID",
+      | "ACTION_TTL_INVALID"
+      | "WORKFLOW_STATE_INVALID",
   ) {
     super(code);
     this.name = "StateDerivedWorkKernelError";
@@ -119,6 +122,15 @@ function validateInput(input: StateDerivedWorkInput): {
     actionTtlMs > MAX_WORK_ACTION_TTL_MS
   ) {
     throw new StateDerivedWorkKernelError("ACTION_TTL_INVALID");
+  }
+  if (
+    !["not_required", "current", "missing", "expired", "revoked"].includes(input.disclosure) ||
+    !["not_required", "bound", "missing", "expired"].includes(input.quote) ||
+    !["not_required", "current", "missing", "expired"].includes(input.serviceContract) ||
+    !["not_required", "pending", "verified", "failed"].includes(input.payment) ||
+    !["none", "open", "resolved", "dismissed"].includes(input.contradiction)
+  ) {
+    throw new StateDerivedWorkKernelError("WORKFLOW_STATE_INVALID");
   }
   return {
     policyVersion,
@@ -292,9 +304,19 @@ function cleanStateAction(
 export function deriveStateWorkKernel(input: StateDerivedWorkInput): StateDerivedWorkPlan {
   const { policyVersion, expiresAt } = validateInput(input);
   const blocker = firstBlocker(input);
-  const primary = blocker
-    ? reviewAction(input, policyVersion, expiresAt, blocker)
-    : cleanStateAction(input, policyVersion, expiresAt);
+  const primary =
+    input.contradiction === "open"
+      ? action(input, policyVersion, expiresAt, {
+          code: "review_contradiction",
+          status: "available",
+          reasonCodes: ["case_review_required", "contradiction:open"],
+          owner: "manager",
+          slaMinutes: 15,
+          requiredPermission: "moderation",
+        })
+      : blocker
+        ? reviewAction(input, policyVersion, expiresAt, blocker)
+        : cleanStateAction(input, policyVersion, expiresAt);
   return {
     caseId: input.snapshot.caseId.trim(),
     caseVersion: input.snapshot.version,
