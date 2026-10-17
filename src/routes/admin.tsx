@@ -49,6 +49,8 @@ import {
   adminGetSettings,
   adminPreviewSettings,
   adminSetSettings,
+  adminListSettingAudit,
+  adminRollbackSetting,
   adminListPhotos,
   adminAddPhotoUrl,
   adminDeletePhoto,
@@ -65,6 +67,7 @@ import {
   type AdminLead,
   type LeadStatus,
   type AdminSettingsPreview,
+  type AdminSettingAudit,
 } from "@/lib/admin.server";
 import { CITIES, getCity } from "@/lib/cities";
 import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
@@ -2077,6 +2080,10 @@ function SettingsAdmin() {
   });
   const [form, setForm] = useState<Record<string, string> | null>(null);
   const [preview, setPreview] = useState<AdminSettingsPreview | null>(null);
+  const audit = useQuery({
+    queryKey: ["admin-settings-audit"],
+    queryFn: () => adminListSettingAudit({ data: { initData: initData() } }),
+  });
   const values = form ?? {
     telegram: data?.telegram ?? "",
     whatsapp: data?.whatsapp ?? "",
@@ -2136,6 +2143,27 @@ function SettingsAdmin() {
       );
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Не удалось проверить"),
+  });
+
+  const rollback = useMutation({
+    mutationFn: (item: AdminSettingAudit) =>
+      adminRollbackSetting({
+        data: {
+          initData: initData(),
+          id: item.id,
+          reason: "owner requested last-change rollback",
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Последнее изменение отменено");
+      setForm(null);
+      setPreview(null);
+      void qc.invalidateQueries({ queryKey: ["admin-settings"] });
+      void qc.invalidateQueries({ queryKey: ["admin-settings-audit"] });
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+      void qc.invalidateQueries({ queryKey: ["site-content"] });
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   const updateForm = (next: Record<string, string>) => {
@@ -2352,6 +2380,38 @@ function SettingsAdmin() {
           )}
         </div>
       )}
+
+      <SettingsPart
+        id="set-audit"
+        title="История изменений и откат"
+        hint="Значения показываются в безопасном виде. Откат сработает только если настройку после этой записи никто не менял."
+      >
+        {audit.isLoading ? (
+          <p className="text-sm text-ivory/50">Загрузка журнала…</p>
+        ) : (audit.data ?? []).length === 0 ? (
+          <p className="text-sm text-ivory/50">Изменений настроек пока нет.</p>
+        ) : (
+          <div className="space-y-2">
+            {(audit.data ?? []).map((item) => (
+              <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 text-xs text-ivory/70">
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-ivory">{settingLabel(item.key, fields)}</p>
+                  <p className="mt-1 break-words">{item.before} → {item.after}</p>
+                  <p className="mt-1 text-[11px] text-ivory/45">{new Date(item.createdAt).toLocaleString()} · {item.reason}</p>
+                </div>
+                <button
+                  type="button"
+                  className="px-3 py-2 rounded-full border border-gold-line text-gold hover:bg-gold/10 disabled:opacity-50"
+                  disabled={rollback.isPending || item.reason.startsWith("rollback:")}
+                  onClick={() => rollback.mutate(item)}
+                >
+                  {rollback.isPending ? "Откат…" : "Откатить"}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </SettingsPart>
 
       {dirty && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/20 bg-gold/5 px-3 py-2 text-xs text-ivory/70">

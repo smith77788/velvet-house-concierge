@@ -28,7 +28,9 @@ import {
   reorderPhotos,
   appendPhoto,
   getSettings,
-  setSetting,
+  setSettingWithAudit,
+  listSettingAudit,
+  rollbackSettingAudit,
   dbAvailable,
   listLeads,
   deleteLead,
@@ -451,9 +453,51 @@ export const adminSetSettings = createServerFn({ method: "POST" })
         ((SETTING_KEYS as readonly string[]).includes(k) && settings) ||
         (isContentSettingKey(k) && texts)
       )
-        await setSetting(k, v);
+        await setSettingWithAudit(k, v, actorName(user), "admin settings update");
     }
     return { ok: true as const };
+  });
+
+const redactSettingAuditValue = (key: string, value: string | null): string => {
+  if (value == null) return "—";
+  if (SENSITIVE_SETTING_KEYS.has(key)) return `•••• (${value.length} симв.)`;
+  return value.length > 240 ? `${value.slice(0, 240)}…` : value;
+};
+
+export type AdminSettingAudit = {
+  id: string;
+  key: string;
+  before: string;
+  after: string;
+  actor: string;
+  reason: string;
+  createdAt: string;
+};
+
+export const adminListSettingAudit = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.parse(d))
+  .handler(async ({ data }): Promise<AdminSettingAudit[]> => {
+    requireOwner(data.initData);
+    const rows = await listSettingAudit(80);
+    return rows.map((row) => ({
+      id: row.id,
+      key: row.setting_key,
+      before: redactSettingAuditValue(row.setting_key, row.before_value),
+      after: redactSettingAuditValue(row.setting_key, row.after_value),
+      actor: row.actor,
+      reason: row.reason,
+      createdAt: row.created_at,
+    }));
+  });
+
+export const adminRollbackSetting = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput.extend({ id: z.string().regex(/^\d+$/), reason: z.string().trim().min(3).max(300) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const owner = requireOwner(data.initData);
+    const result = await rollbackSettingAudit(data.id, actorName(owner), data.reason);
+    return { ok: true as const, key: result.key };
   });
 
 // ---------- Top placement and the info channel ----------

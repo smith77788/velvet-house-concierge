@@ -216,6 +216,19 @@ export function ensureSchema(): Promise<void> {
         )
       `;
       await s`
+        CREATE TABLE IF NOT EXISTS settings_audit (
+          id BIGSERIAL PRIMARY KEY,
+          setting_key TEXT NOT NULL,
+          before_value TEXT,
+          after_value TEXT NOT NULL,
+          actor TEXT NOT NULL DEFAULT 'system',
+          reason TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_settings_audit_created ON settings_audit(created_at DESC)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_settings_audit_key ON settings_audit(setting_key, created_at DESC)`;
+      await s`
         CREATE TABLE IF NOT EXISTS leads (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           profile_id UUID REFERENCES profiles(id) ON DELETE SET NULL,
@@ -969,6 +982,89 @@ export async function setSetting(key: string, value: string): Promise<void> {
     INSERT INTO settings ${s({ key, value })}
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
   cacheHolder.__velvetHouseSettings = null;
+}
+
+export type SettingAuditRow = {
+  id: string;
+  setting_key: string;
+  before_value: string | null;
+  after_value: string;
+  actor: string;
+  reason: string;
+  created_at: string;
+};
+
+/** Owner/admin mutations use this wrapper so the last change can be recovered safely. */
+export async function setSettingWithAudit(
+  key: string,
+  value: string,
+  actor: string,
+  reason: string,
+): Promise<void> {
+  const cleanKey = key.trim();
+  const cleanActor = actor.trim();
+  const cleanReason = reason.trim();
+  if (!cleanKey || !cleanActor || !cleanReason) throw new Error("invalid settings audit input");
+  const s = sql();
+  await ensureSchema();
+  await s.begin(async (tx) => {
+    const [current] = await tx<{ value: string }[]>`
+      SELECT value FROM settings WHERE key = ${cleanKey} FOR UPDATE`;
+    if ((current?.value ?? "") === value) return;
+    await tx`
+      INSERT INTO settings (key, value) VALUES (${cleanKey}, ${value})
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+    await tx`
+      INSERT INTO settings_audit (setting_key, before_value, after_value, actor, reason)
+      VALUES (${cleanKey}, ${current?.value ?? null}, ${value}, ${cleanActor}, ${cleanReason})`;
+  });
+  cacheHolder.__velvetHouseSettings = null;
+}
+
+export async function listSettingAudit(limit = 50): Promise<SettingAuditRow[]> {
+  const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)));
+  const s = sql();
+  await ensureSchema();
+  return s<SettingAuditRow[]>`
+    SELECT id::text, setting_key, before_value, after_value, actor, reason, created_at::text
+    FROM settings_audit ORDER BY created_at DESC, id DESC LIMIT ${safeLimit}`;
+}
+
+/** Revert exactly one audit row, only when the current value is still its recorded after-value. */
+export async function rollbackSettingAudit(
+  id: string,
+  actor: string,
+  reason: string,
+): Promise<{ key: string; value: string | null }> {
+  if (!/^\d+$/.test(id)) throw new Error("invalid settings audit id");
+  const cleanActor = actor.trim();
+  const cleanReason = reason.trim();
+  if (!cleanActor || !cleanReason) throw new Error("invalid settings rollback input");
+  const s = sql();
+  await ensureSchema();
+  const result = await s.begin(async (tx) => {
+    const [audit] = await tx<SettingAuditRow[]>`
+      SELECT id::text, setting_key, before_value, after_value, actor, reason, created_at::text
+      FROM settings_audit WHERE id = ${id}::bigint FOR UPDATE`;
+    if (!audit) throw new Error("settings audit record not found");
+    const [current] = await tx<{ value: string }[]>`
+      SELECT value FROM settings WHERE key = ${audit.setting_key} FOR UPDATE`;
+    if ((current?.value ?? "") !== audit.after_value)
+      throw new Error("setting changed after this audit record; reload before rollback");
+    if (audit.before_value === null) {
+      await tx`DELETE FROM settings WHERE key = ${audit.setting_key}`;
+    } else {
+      await tx`
+        INSERT INTO settings (key, value) VALUES (${audit.setting_key}, ${audit.before_value})
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+    }
+    await tx`
+      INSERT INTO settings_audit (setting_key, before_value, after_value, actor, reason)
+      VALUES (${audit.setting_key}, ${audit.after_value}, ${audit.before_value ?? ""}, ${cleanActor}, ${`rollback:${id}:${cleanReason}`})`;
+    return { key: audit.setting_key, value: audit.before_value };
+  });
+  cacheHolder.__velvetHouseSettings = null;
+  return result;
 }
 
 // ---------- Leads (inquiries) ----------
