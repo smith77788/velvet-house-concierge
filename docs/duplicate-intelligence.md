@@ -31,7 +31,9 @@ This is fail-closed by design.
 
 The persisted payload contains IDs, scores, normalized field similarities and
 fingerprints' comparison metadata. It does not persist biographies, raw
-photos, photo bytes or raw user text.
+photos, photo bytes or raw user text. The operator can open a read-only
+decision history after a pair leaves the active queue; this makes the result
+auditable without pretending that a merge was executed.
 
 ## Storage adapter
 
@@ -56,7 +58,9 @@ explicit decision by the operator. The scan is recomputed from current records
 on refresh; it does not create a second profile source of truth. A decision is
 written to `profile_audit_events` with an idempotency key. `merge` is only a
 review decision: the UI explicitly states that no automatic merge is executed.
-The same pair can therefore never be silently rewritten by a score or a retry.
+The operator can also explicitly reject a candidate and inspect the resulting
+history. The same pair can therefore never be silently rewritten by a score or
+a retry.
 
 ## Known limitations
 

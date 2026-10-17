@@ -36,6 +36,18 @@ export type AdminDuplicateCandidate = {
   fieldDiffs: ReturnType<typeof assessDuplicate>["fieldDiffs"];
 };
 
+export type AdminDuplicateDecisionRecord = {
+  reviewKey: string;
+  candidateIds: string[];
+  decision: DuplicateDecision;
+  actor: string;
+  idempotencyKey: string;
+  createdAt: string;
+  score: number | null;
+  execution: "not_executed";
+  autoMerged: false;
+};
+
 type AdminDuplicateProfile = {
   id: string;
   name: string;
@@ -177,4 +189,85 @@ export const adminRecordDuplicateDecision = createServerFn({ method: "POST" })
       },
       createProfileAuditDuplicateReviewStore(),
     );
+  });
+
+/**
+ * Read-only operator history for the duplicate queue. Decisions are kept
+ * visible after the candidate leaves the active queue so an operator can
+ * verify what happened without treating a merge intent as a data mutation.
+ */
+export const adminDuplicateDecisionHistory = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.parse(d))
+  .handler(async ({ data }): Promise<{ decisions: AdminDuplicateDecisionRecord[] }> => {
+    requirePerm(data.initData, "moderation", "profiles");
+    if (!dbAvailable()) return { decisions: [] };
+    await ensureSchema();
+    const rows = await sql()<
+      Array<{
+        review_key: string | null;
+        candidate_ids: unknown;
+        decision: string | null;
+        actor: string;
+        idempotency_key: string;
+        created_at: string;
+        score: string | number | null;
+        execution: string | null;
+        auto_merged: string | boolean | null;
+      }>
+    >`
+      SELECT
+        payload->>'reviewKey' AS review_key,
+        payload->'candidateIds' AS candidate_ids,
+        payload->>'decision' AS decision,
+        actor,
+        idempotency_key,
+        created_at::text AS created_at,
+        payload->>'score' AS score,
+        payload->>'execution' AS execution,
+        payload->>'autoMerged' AS auto_merged
+      FROM profile_audit_events
+      WHERE event = ${"duplicate_intelligence.review"}
+      ORDER BY id DESC
+      LIMIT 100`;
+
+    const decisions = rows.flatMap((row) => {
+      let rawIds = row.candidate_ids;
+      if (typeof rawIds === "string") {
+        try {
+          rawIds = JSON.parse(rawIds) as unknown;
+        } catch {
+          rawIds = [];
+        }
+      }
+      const ids = Array.isArray(rawIds)
+        ? rawIds.filter((value): value is string => typeof value === "string")
+        : [];
+      const parsedDecision = decision.safeParse(row.decision);
+      const execution = row.execution ?? "not_executed";
+      const autoMerged = row.auto_merged === true || row.auto_merged === "true";
+      if (
+        !row.review_key ||
+        !parsedDecision.success ||
+        ids.length !== 2 ||
+        execution !== "not_executed" ||
+        autoMerged
+      ) {
+        return [];
+      }
+      const numericScore = row.score == null ? null : Number(row.score);
+      return [
+        {
+          reviewKey: row.review_key,
+          candidateIds: ids,
+          decision: parsedDecision.data,
+          actor: row.actor,
+          idempotencyKey: row.idempotency_key,
+          createdAt: row.created_at,
+          score: Number.isFinite(numericScore) ? numericScore : null,
+          execution: "not_executed" as const,
+          autoMerged: false as const,
+        },
+      ];
+    });
+    return { decisions };
   });

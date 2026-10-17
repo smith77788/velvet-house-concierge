@@ -13,8 +13,10 @@ import {
 } from "@/lib/trust-tools.server";
 import {
   adminDuplicateCandidates,
+  adminDuplicateDecisionHistory,
   adminRecordDuplicateDecision,
   type AdminDuplicateCandidate,
+  type AdminDuplicateDecisionRecord,
 } from "@/lib/duplicate-intelligence.server";
 import { Badge, Empty, INPUT, Section } from "./ui";
 import { TrustPassportAdminPanel } from "./TrustPassportAdminPanel";
@@ -42,6 +44,7 @@ export function TrustToolsPanel({ initData }: { initData: () => string }) {
   return (
     <div className="space-y-4">
       <DuplicateCandidates initData={initData} />
+      <DuplicateDecisionHistory initData={initData} />
       <PhotoMatches initData={initData} />
       <PhotoSubmissions initData={initData} />
       <VideoChecks initData={initData} />
@@ -69,7 +72,10 @@ function DuplicateCandidates({ initData }: { initData: () => string }) {
     staleTime: 30_000,
   });
   const decide = useMutation({
-    mutationFn: (value: { candidate: AdminDuplicateCandidate; decision: "merge" | "keep" }) =>
+    mutationFn: (value: {
+      candidate: AdminDuplicateCandidate;
+      decision: "merge" | "keep" | "reject";
+    }) =>
       adminRecordDuplicateDecision({
         data: {
           initData: initData(),
@@ -83,8 +89,10 @@ function DuplicateCandidates({ initData }: { initData: () => string }) {
     onSuccess: (result) => {
       toast.success(
         result.decision === "merge"
-          ? "Дубль отмечен. Автоматического объединения не выполнено."
-          : "Пара оставлена как две отдельные анкеты.",
+          ? "Дубль зафиксирован для ручной обработки. Данные не объединены."
+          : result.decision === "reject"
+            ? "Кандидат отклонён и сохранён в аудите."
+            : "Пара оставлена как две отдельные анкеты.",
       );
       void qc.invalidateQueries({ queryKey: ["admin-duplicate-candidates"] });
     },
@@ -123,6 +131,74 @@ function DuplicateCandidates({ initData }: { initData: () => string }) {
   );
 }
 
+function DuplicateDecisionHistory({ initData }: { initData: () => string }) {
+  const [open, setOpen] = useState(false);
+  const q = useQuery({
+    queryKey: ["admin-duplicate-decision-history"],
+    queryFn: () => adminDuplicateDecisionHistory({ data: { initData: initData() } }),
+    enabled: open,
+    staleTime: 30_000,
+  });
+  const decisions = q.data?.decisions ?? [];
+  return (
+    <Section
+      title="История решений по дублям"
+      hint="Аудит показывает, кто и когда принял решение. Запись «дубль» не объединяет и не удаляет анкеты автоматически."
+      actions={
+        <button
+          type="button"
+          className="btn-secondary btn-compact"
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? "Скрыть историю" : "Показать историю"}
+        </button>
+      }
+    >
+      {!open ? (
+        <p className="text-sm text-ink-muted">История загружается только по запросу оператора.</p>
+      ) : q.isLoading ? (
+        <p className="text-sm text-ink-muted">Загружаем аудит…</p>
+      ) : q.isError ? (
+        <Empty>История временно недоступна. Активные анкеты не изменены.</Empty>
+      ) : !decisions.length ? (
+        <Empty>Решений ещё нет.</Empty>
+      ) : (
+        <ul className="space-y-2">
+          {decisions.map((item) => (
+            <DuplicateDecisionRow key={`${item.reviewKey}:${item.idempotencyKey}`} item={item} />
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function DuplicateDecisionRow({ item }: { item: AdminDuplicateDecisionRecord }) {
+  const label =
+    item.decision === "merge"
+      ? "дубль · ручная обработка"
+      : item.decision === "reject"
+        ? "кандидат отклонён"
+        : "оставлены отдельно";
+  const tone = item.decision === "merge" ? "warn" : item.decision === "reject" ? "muted" : "ok";
+  return (
+    <li className="rounded-xl border border-line p-3 text-[12px]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Badge tone={tone}>{label}</Badge>
+        <span className="text-ink-muted">{new Date(item.createdAt).toLocaleString("ru-RU")}</span>
+      </div>
+      <p className="mt-2 text-ink-2">
+        Пара <span className="font-mono text-[11px]">{item.candidateIds.join(" ↔ ")}</span>
+      </p>
+      <p className="mt-1 text-ink-muted">
+        Оператор: {item.actor}
+        {item.score == null ? "" : ` · сигнал ${Math.round(item.score * 100)}%`}
+        {" · исполнено: нет"}
+      </p>
+    </li>
+  );
+}
+
 function DuplicateCandidateCard({
   candidate,
   pending,
@@ -130,20 +206,22 @@ function DuplicateCandidateCard({
 }: {
   candidate: AdminDuplicateCandidate;
   pending: boolean;
-  onDecision: (decision: "merge" | "keep") => void;
+  onDecision: (decision: "merge" | "keep" | "reject") => void;
 }) {
   const score = Math.round(candidate.score * 100);
   const topDiffs = [...candidate.fieldDiffs]
     .filter((diff) => diff.similarity > 0)
     .sort((a, b) => b.similarity - a.similarity)
     .slice(0, 3);
-  const confirm = (decision: "merge" | "keep") => {
+  const confirm = (decision: "merge" | "keep" | "reject") => {
     if (
       typeof window !== "undefined" &&
       !window.confirm(
         decision === "merge"
-          ? "Подтвердить, что анкеты похожи? Система только запишет решение, ничего автоматически не объединит."
-          : "Оставить анкеты отдельными и убрать эту пару из очереди?",
+          ? "Зафиксировать подозрение на дубль? Анкеты не будут автоматически объединены или удалены."
+          : decision === "reject"
+            ? "Отклонить этот кандидат как недостаточно надёжный? Запись останется в аудите."
+            : "Оставить анкеты отдельными и убрать эту пару из активной очереди?",
       )
     ) {
       return;
@@ -191,11 +269,19 @@ function DuplicateCandidateCard({
         </button>
         <button
           type="button"
+          className="btn-secondary btn-compact"
+          disabled={pending}
+          onClick={() => confirm("reject")}
+        >
+          Отклонить кандидат
+        </button>
+        <button
+          type="button"
           className="btn-primary btn-compact"
           disabled={pending}
           onClick={() => confirm("merge")}
         >
-          Подтвердить дубль
+          Зафиксировать дубль
         </button>
       </div>
     </li>
