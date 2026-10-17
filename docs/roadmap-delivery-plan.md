@@ -102,11 +102,11 @@ Current branch status: CRM now has client priorities/SLA, tasks, notes, export/i
 - [ ] Destructive/bulk actions require confirmation and produce an audit entry.
 - [ ] Export/import and last-change rollback are delivered only with a dry-run and recovery test.
 
-Current branch status: the admin UI exposes CRM audit/export/import controls and the existing owner-editable settings/bot menu controls. A general-purpose feature-flag registry, cross-domain audit viewer, settings dry-run, and last-change rollback are not yet available.
+Current branch status: the admin UI exposes CRM audit/export/import controls, the existing owner-editable settings/bot menu controls, and an owner-only feature-flag registry with default-off registration, expiry, audience, audit and kill switch. A cross-domain audit viewer, settings dry-run, and last-change rollback are not yet available.
 
 ## Feature flags and staged rollout
 
-There is currently no general-purpose feature-flag service or flag registry in the product. Until one is implemented, use these controls only:
+The feature-flag registry is available, but until a specific route has an approved server-side adoption and release evidence, use these controls only:
 
 - route visibility and server-side permission checks;
 - draft/unpublished state for catalogue and listing changes;
@@ -114,7 +114,7 @@ There is currently no general-purpose feature-flag service or flag registry in t
 - owner-editable settings where the code explicitly supports them;
 - Railway deploy rollback and a single-replica bot constraint.
 
-Do not invent an environment variable or database setting and call it a feature flag. A future flag must define owner, default-off behavior, audience/scope, metrics, expiry date, and kill-switch procedure. Risky flags must be evaluated server-side for trust, payment, and publication decisions.
+Do not invent an environment variable or database setting and call it a feature flag. Each route-specific flag must use the registry, define owner, default-off behavior, audience/scope, metrics, expiry date, and kill-switch procedure. Risky flags must be evaluated server-side for trust, payment, and publication decisions.
 
 ## Dependency order
 

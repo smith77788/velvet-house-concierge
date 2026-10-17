@@ -385,6 +385,50 @@ export async function upsertFeatureFlag(definition: FeatureFlagDefinition): Prom
   `;
 }
 
+export async function registerPersistedFeatureFlag(input: {
+  definition: FeatureFlagDefinition;
+  actor: string;
+  reason: string;
+}): Promise<FeatureFlagDefinition> {
+  validateFeatureFlag(input.definition);
+  const actor = input.actor.trim();
+  const reason = input.reason.trim();
+  if (!actor) throw new Error("feature flag actor is required");
+  if (!reason) throw new Error("feature flag reason is required");
+  if (reason.length > 300) throw new Error("feature flag reason is too long");
+  if (!dbAvailable()) throw new Error("feature flag persistence is unavailable");
+  await ensureFeatureFlagSchema();
+  const database = sql();
+  try {
+    return await database.begin(async (tx) => {
+      const rows = await tx<FeatureFlagRow[]>`
+        INSERT INTO feature_flags ${tx({
+          key: input.definition.key,
+          description: input.definition.description,
+          owner: input.definition.owner,
+          enabled: false,
+          kill_switch: false,
+          audience: JSON.stringify(input.definition.audience),
+          metric_name: input.definition.metricName,
+          expires_at: input.definition.expiresAt,
+          updated_at: input.definition.updatedAt,
+        })}
+        RETURNING key, description, owner, enabled, kill_switch, audience, metric_name, expires_at, updated_at`;
+      const row = rows[0];
+      if (!row) throw new Error("feature flag not registered");
+      await tx`
+        INSERT INTO feature_flag_audit (key, actor, reason, action)
+        VALUES (${input.definition.key}, ${actor}, ${reason}, ${"register"})`;
+      return fromRow(row);
+    });
+  } catch (error) {
+    if (String(error).includes("feature_flags_pkey")) {
+      throw new Error("feature flag already exists");
+    }
+    throw error;
+  }
+}
+
 export async function listPersistedFeatureFlags(): Promise<FeatureFlagDefinition[]> {
   if (!dbAvailable()) throw new Error("feature flag persistence is unavailable");
   await ensureFeatureFlagSchema();

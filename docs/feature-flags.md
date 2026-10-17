@@ -20,3 +20,13 @@ Operational rules:
   product-experiment flag.
 - If persistence is unavailable, do not silently enable a flag; use the
   deterministic default-off behavior.
+
+## Owner workflow
+
+The owner-only Admin → Flags panel can register a new definition with its
+description, owner, metric, expiry and audience. Registration is always
+`enabled: false` and `killSwitch: false`; the operator must provide a reason,
+and the `register` event is written to the same audit stream as later state
+changes. Duplicate keys are rejected instead of being overwritten. This makes
+the safe path explicit: register → test/smoke → enable → observe → disable or
+kill if needed.

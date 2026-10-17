@@ -2,7 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { AlertTriangle, Check, Power, RefreshCw, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
-import { adminFeatureFlags, adminSetFeatureFlagState } from "@/lib/feature-flags.server";
+import {
+  adminFeatureFlags,
+  adminRegisterFeatureFlag,
+  adminSetFeatureFlagState,
+} from "@/lib/feature-flags.server";
 import { getInitData, haptic } from "@/lib/telegram";
 import { errorText } from "@/lib/error-text";
 import { Badge, CARD, Empty, Field, INPUT, Section } from "./ui";
@@ -17,6 +21,15 @@ function dateText(value: string): string {
 export function FeatureFlagsPanel() {
   const qc = useQueryClient();
   const [reason, setReason] = useState("");
+  const [draft, setDraft] = useState({
+    key: "",
+    description: "",
+    owner: "product",
+    metricName: "",
+    expiresAt: "",
+    audience: "all" as "all" | "percentage",
+    percent: "25",
+  });
   const flags = useQuery({
     queryKey: ["admin-feature-flags"],
     queryFn: () => adminFeatureFlags({ data: { initData: getInitData() } }),
@@ -33,6 +46,42 @@ export function FeatureFlagsPanel() {
     },
     onError: (error: unknown) => toast.error(errorText(error)),
   });
+  const register = useMutation({
+    mutationFn: () => {
+      const expiry = draft.expiresAt ? new Date(draft.expiresAt).toISOString() : "";
+      return adminRegisterFeatureFlag({
+        data: {
+          initData: getInitData(),
+          key: draft.key,
+          description: draft.description,
+          owner: draft.owner,
+          metricName: draft.metricName,
+          expiresAt: expiry,
+          audience:
+            draft.audience === "all"
+              ? { kind: "all" as const }
+              : { kind: "percentage" as const, percent: Number(draft.percent) },
+          reason,
+        },
+      });
+    },
+    onSuccess: () => {
+      haptic.success();
+      setReason("");
+      setDraft({
+        key: "",
+        description: "",
+        owner: "product",
+        metricName: "",
+        expiresAt: "",
+        audience: "all",
+        percent: "25",
+      });
+      toast.success("Функция зарегистрирована в выключенном состоянии");
+      void qc.invalidateQueries({ queryKey: ["admin-feature-flags"] });
+    },
+    onError: (error: unknown) => toast.error(errorText(error)),
+  });
 
   const change = (input: { key: string; enabled?: boolean; killSwitch?: boolean }) => {
     const value = reason.trim();
@@ -42,6 +91,19 @@ export function FeatureFlagsPanel() {
     }
     haptic.tap();
     update.mutate({ ...input, reason: value });
+  };
+
+  const registerFlag = () => {
+    if (reason.trim().length < 3) {
+      toast.error("Укажите причину регистрации (минимум 3 символа)");
+      return;
+    }
+    if (!draft.expiresAt || Number.isNaN(new Date(draft.expiresAt).getTime())) {
+      toast.error("Укажите дату окончания rollout");
+      return;
+    }
+    haptic.tap();
+    register.mutate();
   };
 
   if (flags.isLoading) {
@@ -91,8 +153,102 @@ export function FeatureFlagsPanel() {
 
       <Section
         title="Функции"
-        hint="Определения приходят из базы данных, а не из локального состояния браузера."
+        hint="Определения приходят из базы данных, а не из локального состояния браузера. Новые функции всегда регистрируются выключенными."
       >
+        <div className="mb-4 rounded-2xl border border-gold-line bg-brand-tint p-4">
+          <h3 className="font-medium text-ink">Зарегистрировать rollout</h3>
+          <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+            Это только регистрация контракта. После smoke-теста владелец отдельно включает функцию.
+            Доступ, платежи, согласие и публикация не могут обходиться этим переключателем.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Field label="Ключ">
+              <input
+                value={draft.key}
+                onChange={(event) => setDraft((value) => ({ ...value, key: event.target.value }))}
+                className={INPUT}
+                placeholder="availability.smart-graph"
+                autoComplete="off"
+              />
+            </Field>
+            <Field label="Владелец">
+              <input
+                value={draft.owner}
+                onChange={(event) => setDraft((value) => ({ ...value, owner: event.target.value }))}
+                className={INPUT}
+                placeholder="product"
+              />
+            </Field>
+            <Field label="Описание">
+              <input
+                value={draft.description}
+                onChange={(event) =>
+                  setDraft((value) => ({ ...value, description: event.target.value }))
+                }
+                className={INPUT}
+                placeholder="Зачем нужен rollout"
+              />
+            </Field>
+            <Field label="Метрика">
+              <input
+                value={draft.metricName}
+                onChange={(event) =>
+                  setDraft((value) => ({ ...value, metricName: event.target.value }))
+                }
+                className={INPUT}
+                placeholder="smart_graph_exposure"
+              />
+            </Field>
+            <Field label="Истекает">
+              <input
+                type="datetime-local"
+                value={draft.expiresAt}
+                onChange={(event) =>
+                  setDraft((value) => ({ ...value, expiresAt: event.target.value }))
+                }
+                className={INPUT}
+              />
+            </Field>
+            <Field label="Аудитория">
+              <select
+                value={draft.audience}
+                onChange={(event) =>
+                  setDraft((value) => ({
+                    ...value,
+                    audience: event.target.value as "all" | "percentage",
+                  }))
+                }
+                className={INPUT}
+              >
+                <option value="all">Все пользователи (после включения)</option>
+                <option value="percentage">Процент пользователей</option>
+              </select>
+            </Field>
+            {draft.audience === "percentage" && (
+              <Field label="Процент">
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={draft.percent}
+                  onChange={(event) =>
+                    setDraft((value) => ({ ...value, percent: event.target.value }))
+                  }
+                  className={INPUT}
+                />
+              </Field>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={register.isPending}
+            onClick={registerFlag}
+            className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-brand px-4 text-sm font-medium text-paper disabled:opacity-50"
+          >
+            {register.isPending ? "Регистрируем…" : "Зарегистрировать выключенной"}
+          </button>
+        </div>
         {!data?.flags.length ? (
           <Empty>
             Пока нет зарегистрированных функций. Добавляйте их через код и только после тестов.
