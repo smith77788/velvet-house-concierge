@@ -33,6 +33,16 @@ const nitro = {
 };
 
 export default defineConfig({
+  // TanStack Start owns the document shell and injects the hashed hydration
+  // entry from its manifest. Keep the client entry explicit so Vite can build
+  // without a root index.html fallback that would expose /src/client.tsx.
+  vite: {
+    build: {
+      rollupOptions: {
+        input: "src/client.tsx",
+      },
+    },
+  },
   tanstackStart: {
     server: { entry: "server" },
   },
