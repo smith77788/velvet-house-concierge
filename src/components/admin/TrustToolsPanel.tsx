@@ -18,6 +18,7 @@ import {
   type AdminDuplicateCandidate,
   type AdminDuplicateDecisionRecord,
 } from "@/lib/duplicate-intelligence.server";
+import { adminMergeProfiles } from "@/lib/profile-merge.server";
 import { Badge, Empty, INPUT, Section } from "./ui";
 import { TrustPassportAdminPanel } from "./TrustPassportAdminPanel";
 
@@ -98,11 +99,32 @@ function DuplicateCandidates({ initData }: { initData: () => string }) {
     },
     onError: () => toast.error("Не удалось сохранить решение"),
   });
+  const merge = useMutation({
+    mutationFn: (value: { survivorId: string; sourceId: string }) =>
+      adminMergeProfiles({
+        data: {
+          initData: initData(),
+          survivorId: value.survivorId,
+          sourceId: value.sourceId,
+          idempotencyKey: crypto.randomUUID(),
+          reason: "owner-confirmed duplicate merge",
+        },
+      }),
+    onSuccess: (result) => {
+      toast.success(
+        result.replayed ? "Объединение уже было выполнено" : "Анкеты объединены безопасно",
+      );
+      void qc.invalidateQueries({ queryKey: ["admin-duplicate-candidates"] });
+      void qc.invalidateQueries({ queryKey: ["admin-duplicate-decision-history"] });
+    },
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Не удалось объединить анкеты"),
+  });
   const items = q.data?.candidates ?? [];
   return (
     <Section
       title="Похожие анкеты"
-      hint="Система сравнивает нормализованные поля и отпечатки фото. Это очередь для проверки, а не доказательство личности: публикация не меняется и автоматического слияния нет."
+      hint="Система сравнивает нормализованные поля и отпечатки фото. Объединение запускается только после выбора основной анкеты; исходная сохраняется как draft/private, а действие можно отменить в течение 24 часов."
       actions={
         <span className="text-[12px] text-ink-muted">
           {q.isFetching ? "Обновляем…" : items.length ? `${items.length} требуют решения` : "чисто"}
@@ -121,8 +143,9 @@ function DuplicateCandidates({ initData }: { initData: () => string }) {
             <DuplicateCandidateCard
               key={candidate.reviewKey}
               candidate={candidate}
-              pending={decide.isPending}
+              pending={decide.isPending || merge.isPending}
               onDecision={(value) => decide.mutate({ candidate, decision: value })}
+              onMerge={(survivorId, sourceId) => merge.mutate({ survivorId, sourceId })}
             />
           ))}
         </ul>
@@ -203,10 +226,12 @@ function DuplicateCandidateCard({
   candidate,
   pending,
   onDecision,
+  onMerge,
 }: {
   candidate: AdminDuplicateCandidate;
   pending: boolean;
   onDecision: (decision: "merge" | "keep" | "reject") => void;
+  onMerge: (survivorId: string, sourceId: string) => void;
 }) {
   const score = Math.round(candidate.score * 100);
   const topDiffs = [...candidate.fieldDiffs]
@@ -283,6 +308,33 @@ function DuplicateCandidateCard({
         >
           Зафиксировать дубль
         </button>
+      </div>
+      <div className="mt-2 rounded-lg border border-amber-400/20 bg-amber-400/5 p-2 text-[11px] text-ink-muted">
+        <p>Безопасное объединение: выберите анкету, которая останется основной.</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn-secondary btn-compact"
+            disabled={pending}
+            onClick={() => {
+              if (window.confirm(`Оставить основной анкету «${candidate.left.name}»?`))
+                onMerge(candidate.left.id, candidate.right.id);
+            }}
+          >
+            Оставить {candidate.left.name}
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-compact"
+            disabled={pending}
+            onClick={() => {
+              if (window.confirm(`Оставить основной анкету «${candidate.right.name}»?`))
+                onMerge(candidate.right.id, candidate.left.id);
+            }}
+          >
+            Оставить {candidate.right.name}
+          </button>
+        </div>
       </div>
     </li>
   );
