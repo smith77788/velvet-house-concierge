@@ -11,6 +11,7 @@ import { CHAT_TEXT } from "@/lib/chat-text";
 import { useChatAuth } from "@/lib/use-chat-auth";
 import { LOCALE_REGISTRY, type LocaleCode } from "@/lib/site";
 import { useBotLink } from "@/components/site/PartnerLinks";
+import { ManagerChatThread } from "@/components/site/ManagerChatThread";
 
 // One anonymous client ⇄ model conversation inside the app. New messages are
 // polled every few seconds; what is written here also reaches the other side
@@ -23,8 +24,13 @@ export const Route = createFileRoute("/chats/$id")({
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),
-  component: ChatThreadPage,
+  component: ConversationPage,
 });
+
+function ConversationPage() {
+  const { id } = Route.useParams();
+  return id === "manager" ? <ManagerChatThread /> : <ChatThreadPage key={id} />;
+}
 
 const MAX = 2000;
 const OPTIMISTIC_ID = Number.MAX_SAFE_INTEGER;

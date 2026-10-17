@@ -321,6 +321,20 @@ export function ensureCrmSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
+      // Client-side reads are independent of the existing manager read_at.
+      // Existing history predates read receipts: baseline it once so deployment
+      // does not turn years of old notifications into "new" messages. New rows
+      // get NULL after the default is removed in the same atomic migration.
+      await s`DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema = current_schema() AND table_name = 'client_messages'
+            AND column_name = 'client_read_at') THEN
+          ALTER TABLE client_messages ADD COLUMN client_read_at TIMESTAMPTZ DEFAULT now();
+          ALTER TABLE client_messages ALTER COLUMN client_read_at DROP DEFAULT;
+        END IF;
+      END $$`;
+      await s`CREATE INDEX IF NOT EXISTS idx_client_messages_guest_unread
+        ON client_messages(client_id) WHERE direction = 'out' AND client_read_at IS NULL`;
       // Telegram retries updates occasionally. The message id is unique per
       // chat, so archiving can be idempotent without a separate dedup table.
       await s`

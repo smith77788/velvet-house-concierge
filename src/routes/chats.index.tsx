@@ -2,7 +2,8 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { appChatList } from "@/lib/model-chat.server";
-import { meGet } from "@/lib/me.server";
+import { useManagerChatSummary } from "@/lib/use-chat-unread";
+import { MANAGER_CHAT_TEXT } from "@/lib/manager-chat-text";
 import { ManagerChatCard } from "@/components/site/ManagerChatCard";
 import { haptic, useBackButton } from "@/lib/telegram";
 import { chatTime, useChatAuth } from "@/lib/use-chat-auth";
@@ -35,12 +36,7 @@ function ChatsPage() {
     enabled: ready,
     refetchInterval: 10_000,
   });
-  const manager = useQuery({
-    queryKey: ["manager-chat"],
-    queryFn: () => meGet({ data: { initData } }),
-    enabled: ready,
-    refetchInterval: 10_000,
-  });
+  const manager = useManagerChatSummary();
 
   return (
     <section className="container-narrow pt-10 md:pt-20 pb-20">
@@ -63,6 +59,16 @@ function ChatsPage() {
         <>
           {manager.isPending ? (
             <div className="mt-8 h-32 skeleton-luxe" aria-busy="true" />
+          ) : manager.isError ? (
+            <div className="mt-8 border border-line p-4" role="alert">
+              <p>{MANAGER_CHAT_TEXT[locale].error}</p>
+              <button
+                className="btn-secondary btn-compact mt-3"
+                onClick={() => void manager.refetch()}
+              >
+                {MANAGER_CHAT_TEXT[locale].retry}
+              </button>
+            </div>
           ) : manager.data?.signedIn ? (
             <ManagerChatCard data={manager.data} locale={locale} />
           ) : null}
@@ -103,7 +109,8 @@ function ChatsPage() {
                               {c.status === "blocked" ? T.blocked : T.closed} ·
                             </span>
                           )}
-                          {c.lastSender === (c.role === "client" ? "client" : "model") && `${T.you}: `}
+                          {c.lastSender === (c.role === "client" ? "client" : "model") &&
+                            `${T.you}: `}
                           {c.lastText || "—"}
                         </span>
                         {c.unread > 0 && (
