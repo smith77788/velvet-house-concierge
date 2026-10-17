@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseProfileCaption } from "@/bot/parser";
+import { parseProfileCaption, resolveCities } from "@/bot/parser";
 import { normalizeProfile } from "@/lib/profile-format";
 
 const parse = (s: string) => normalizeProfile(parseProfileCaption(s));
@@ -128,6 +128,7 @@ describe("parseProfileCaption", () => {
   });
 
   test.each(["Москву", "из Москвы"])("recognizes inflected Moscow names: %s", (city) => {
+    expect(resolveCities(city)).toEqual(["moscow"]);
     expect(parse(`Алина, 24\n${city}`).profile.citySlug).toBe("moscow");
   });
 
@@ -323,6 +324,25 @@ describe("parseProfileCaption", () => {
     ["أبو ظبي", "abu-dhabi"],
   ])("recognizes the city code %s", (code, city) => {
     expect(parse(`Возраст: 25\nГород: ${code}`).profile.citySlug).toBe(city);
+  });
+
+  test.each([
+    ["Города: Dubai, Abu Dhabi", ["dubai", "abu-dhabi"]],
+    ["📍 Dubai / Abu Dhabi", ["dubai", "abu-dhabi"]],
+    ["Cities: Dubai and Abu Dhabi", ["dubai", "abu-dhabi"]],
+  ])("keeps primary and secondary cities from one questionnaire: %s", (location, cities) => {
+    const { profile, errors } = parse(`Имя: Alina\nВозраст: 24\n${location}`);
+    expect(errors).toEqual([]);
+    expect(profile.citySlug).toBe(cities[0]);
+    expect(profile.citySlugs).toEqual(cities);
+  });
+
+  test("does not treat a city mentioned in a long bio as a location", () => {
+    const { profile } = parse(
+      "Имя: Alina\nВозраст: 24\nГород: Dubai\nМне нравится Дубай, но я не живу там постоянно.",
+    );
+    expect(profile.citySlugs).toEqual(["dubai"]);
+    expect(profile.bio).toContain("Дубай");
   });
 });
 

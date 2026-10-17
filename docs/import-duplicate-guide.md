@@ -6,7 +6,7 @@ The implemented flow is:
 
 `Telegram post/album → parser → canonical normalization → validation → source/exact duplicate lookup → preview → publish, draft, update, or cancel`.
 
-The parser recognizes field labels and free-form hints for name, age, city, height, languages, interests, availability, travel, featured, intro, and bio. Arabic-Indic digits are normalized for numeric fields. Supported city and language aliases are defined in `src/bot/parser.ts` and `src/lib/cities.ts`; an unknown city is retained as `cityRaw` and blocks publication until the admin chooses a known city.
+The parser recognizes field labels and free-form hints for name, age, city, height, languages, interests, availability, travel, featured, intro, and bio. Arabic-Indic digits are normalized for numeric fields. A field such as `Города: Dubai, Abu Dhabi` or a location line with multiple known cities keeps the first city as primary and the rest as secondary locations; the intake preview shows all of them and a confirmed import persists them in `profile_locations`. Supported city and language aliases are defined in `src/bot/parser.ts` and `src/lib/cities.ts`; an unknown city is retained as `cityRaw` and blocks publication until the admin chooses a known city.
 
 ## Operator decision tree
 

@@ -131,6 +131,16 @@ describe("profile intake", () => {
     expect(preview.text).not.toContain("⛔ Исправьте:");
   });
 
+  test("multi-city questionnaire keeps primary and secondary locations visible", async () => {
+    await msg({
+      forward_origin: origin(50),
+      text: "Имя: Alina\nВозраст: 24\nГорода: Dubai, Abu Dhabi",
+    });
+    const preview = lastCall("sendMessage").payload;
+    expect(preview.text).toContain("<b>Alina</b>, 24 · Дубай · Абу-Даби");
+    expect(preview.text).not.toContain("⛔ Исправьте:");
+  });
+
   test("stale draft buttons answer politely", async () => {
     await press("pf:deadbeef:pub");
     expect(lastCall("answerCallbackQuery").payload.text).toContain("устарел");
