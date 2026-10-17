@@ -14,6 +14,7 @@ import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as CompareRouteImport } from './routes/compare'
 import { Route as ContactRouteImport } from './routes/contact'
+import { Route as DropRouteImport } from './routes/drop'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as LegalRouteImport } from './routes/legal'
 import { Route as MatchRouteImport } from './routes/match'
@@ -62,6 +63,11 @@ const CompareRoute = CompareRouteImport.update({
 const ContactRoute = ContactRouteImport.update({
   id: '/contact',
   path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DropRoute = DropRouteImport.update({
+  id: '/drop',
+  path: '/drop',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FaqRoute = FaqRouteImport.update({
@@ -191,6 +197,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRoute
   '/compare': typeof CompareRoute
   '/contact': typeof ContactRoute
+  '/drop': typeof DropRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
   '/match': typeof MatchRoute
@@ -222,6 +229,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/compare': typeof CompareRoute
   '/contact': typeof ContactRoute
+  '/drop': typeof DropRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
   '/match': typeof MatchRoute
@@ -254,6 +262,7 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/compare': typeof CompareRoute
   '/contact': typeof ContactRoute
+  '/drop': typeof DropRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
   '/match': typeof MatchRoute
@@ -287,6 +296,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/compare'
     | '/contact'
+    | '/drop'
     | '/faq'
     | '/legal'
     | '/match'
@@ -318,6 +328,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/compare'
     | '/contact'
+    | '/drop'
     | '/faq'
     | '/legal'
     | '/match'
@@ -349,6 +360,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/compare'
     | '/contact'
+    | '/drop'
     | '/faq'
     | '/legal'
     | '/match'
@@ -381,6 +393,7 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   CompareRoute: typeof CompareRoute
   ContactRoute: typeof ContactRoute
+  DropRoute: typeof DropRoute
   FaqRoute: typeof FaqRoute
   LegalRoute: typeof LegalRoute
   MatchRoute: typeof MatchRoute
@@ -442,6 +455,13 @@ declare module '@tanstack/react-router' {
       path: '/contact'
       fullPath: '/contact'
       preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/drop': {
+      id: '/drop'
+      path: '/drop'
+      fullPath: '/drop'
+      preLoaderRoute: typeof DropRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/faq': {
@@ -621,6 +641,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRoute,
   CompareRoute: CompareRoute,
   ContactRoute: ContactRoute,
+  DropRoute: DropRoute,
   FaqRoute: FaqRoute,
   LegalRoute: LegalRoute,
   MatchRoute: MatchRoute,

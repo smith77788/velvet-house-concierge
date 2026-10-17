@@ -35,6 +35,8 @@ import {
 } from "lucide-react";
 import { TeamPanel } from "@/components/admin/TeamPanel";
 import { FeatureFlagsPanel } from "@/components/admin/FeatureFlagsPanel";
+import { AuditPanel } from "@/components/admin/AuditPanel";
+import { CuratedDropsPanel } from "@/components/admin/CuratedDropsPanel";
 import type { StaffPerm } from "@/lib/staff-perms";
 import {
   checkAdmin,
@@ -332,6 +334,10 @@ function AdminWorkspace({
               <TeamPanel initData={initData} />
             ) : current === "flags" ? (
               <FeatureFlagsPanel />
+            ) : current === "audit" ? (
+              <AuditPanel />
+            ) : current === "drops" ? (
+              <CuratedDropsPanel />
             ) : current === "settings" ? (
               <SettingsAdmin />
             ) : current === "services" ? (

@@ -10,6 +10,8 @@ import {
   Activity,
   ChevronDown,
   Contact,
+  FileClock,
+  Gift,
   Flag,
   Inbox,
   LayoutDashboard,
@@ -47,7 +49,9 @@ export type Tab =
   | "texts"
   | "team"
   | "geo"
-  | "flags";
+  | "flags"
+  | "audit"
+  | "drops";
 
 type Group = "home" | "work" | "catalog" | "manage";
 
@@ -196,6 +200,22 @@ export const TABS: TabDef[] = [
     label: "Rollout",
     desc: "Включение функций поэтапно, kill switch и журнал причин.",
     icon: Flag,
+    group: "manage",
+    ownerOnly: true,
+  },
+  {
+    id: "audit",
+    label: "Аудит",
+    desc: "Единый read-only журнал изменений профилей, CRM, trust и rollout.",
+    icon: FileClock,
+    group: "manage",
+    perm: "stats",
+  },
+  {
+    id: "drops",
+    label: "Подборки",
+    desc: "Приватные curated drops с ограниченным сроком и контролем доступа.",
+    icon: Gift,
     group: "manage",
     ownerOnly: true,
   },
