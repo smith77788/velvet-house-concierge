@@ -2703,6 +2703,34 @@ html:lang(ar) .app-hero-copy em {
   flex-shrink: 0;
   color: var(--brand);
 }
+.profile-disclosure > summary {
+  transition: color 0.18s ease;
+}
+.profile-disclosure > summary:hover,
+.profile-disclosure > summary:focus-visible {
+  color: var(--ink);
+}
+.profile-disclosure > summary:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 4px;
+  border-radius: 0.5rem;
+}
+.profile-settings-group {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.95rem;
+  background: rgb(238 233 225 / 0.02);
+}
+.profile-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.25rem;
+  padding: 0.75rem 0.9rem;
+}
+.profile-settings-row + .profile-settings-row {
+  border-top: 1px solid var(--line);
+}
 .app-chat-badge.static {
   position: static;
 }

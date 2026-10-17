@@ -6,13 +6,13 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Check,
+  ChevronDown,
   ClipboardList,
   Heart,
   History,
   KeyRound,
   LogOut,
   MessageCircle,
-  MessagesSquare,
   Settings,
   ShieldCheck,
   Trash2,
@@ -25,7 +25,6 @@ import {
   meGet,
   meLogin,
   meLogout,
-  meSendMessage,
   meUpdate,
   type MeState,
 } from "@/lib/me.server";
@@ -133,7 +132,13 @@ const TXT = {
     save: "Сохранить",
     saved_ok: "Сохранено",
     settings: "Настройки",
+    profileSavedSection: "Сохранённые и история",
+    profileDataSection: "Личные данные",
+    profilePrivacySection: "Приватность и безопасность",
     language: "Язык",
+    languageHint: "Язык интерфейса приложения",
+    notifications: "Уведомления",
+    notificationsHint: "Что присылать вам в Telegram",
     notifyStatus: "Сообщать в боте о ходе моих заявок",
     notifyNews: "Присылать новости и приглашения",
     logout: "Выйти",
@@ -207,7 +212,13 @@ const TXT = {
     save: "Save",
     saved_ok: "Saved",
     settings: "Settings",
+    profileSavedSection: "Saved and history",
+    profileDataSection: "Personal details",
+    profilePrivacySection: "Privacy and security",
     language: "Language",
+    languageHint: "App interface language",
+    notifications: "Notifications",
+    notificationsHint: "What to send you in Telegram",
     notifyStatus: "Tell me in the bot how my requests are going",
     notifyNews: "Send me news and invitations",
     logout: "Sign out",
@@ -293,6 +304,12 @@ const TXT = {
     replyHint: "سيرى المدير رسالتك ويرد عليك في تيليجرام.",
     since: "معنا منذ",
     error: "حدث خطأ. يُرجى المحاولة مرة أخرى.",
+    profileSavedSection: "المحفوظات والسجل",
+    profileDataSection: "البيانات الشخصية",
+    profilePrivacySection: "الخصوصية والأمان",
+    languageHint: "لغة واجهة التطبيق",
+    notifications: "الإشعارات",
+    notificationsHint: "ما سيتم إرساله إليك في تيليجرام",
   },
 };
 
@@ -479,6 +496,32 @@ function Block({
   );
 }
 
+/** A compact profile section that keeps secondary information out of the first viewport. */
+function ProfileDisclosure({
+  title,
+  icon: Icon,
+  children,
+}: {
+  title: string;
+  icon: LucideIcon;
+  children: React.ReactNode;
+}) {
+  return (
+    <details className="me-card profile-disclosure group">
+      <summary className="me-card-title meta mb-0 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+        <Icon aria-hidden="true" strokeWidth={1.5} />
+        <span className="min-w-0 flex-1">{title}</span>
+        <ChevronDown
+          className="profile-disclosure-chevron !ml-auto !w-4 !h-4 transition-transform duration-200 group-open:rotate-180"
+          aria-hidden="true"
+          strokeWidth={1.5}
+        />
+      </summary>
+      <div className="mt-4">{children}</div>
+    </details>
+  );
+}
+
 const fmt = (v: string | null | undefined, locale: LocaleCode) =>
   v ? new Date(v).toLocaleDateString(LOCALE_REGISTRY[locale].dateLocale) : "—";
 
@@ -497,8 +540,6 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const { profiles } = useCatalog();
   const { ids: localFav } = useFavorites();
   const c = data.client;
-  const [message, setMessage] = useState("");
-  const messageRetryKey = useRef<string | null>(null);
   const favIds = [...new Set([...localFav, ...c.favorites])];
   const favProfiles = favIds.map((id) => profiles.find((p) => p.id === id)).filter(Boolean);
   const [form, setForm] = useState({
@@ -536,28 +577,6 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
     mutationFn: () => meLogout(),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
   });
-  const sendMessage = useMutation({
-    mutationFn: async (text: string) =>
-      meSendMessage({
-        data: {
-          initData: getInitData() || (await waitForInitData(5000)),
-          text,
-          idempotencyKey: (messageRetryKey.current ??= crypto.randomUUID()),
-        },
-      }),
-    onSuccess: (result) => {
-      if (!result.ok) {
-        toast.error(T.messageRateLimit);
-        return;
-      }
-      setMessage("");
-      messageRetryKey.current = null;
-      toast.success(T.messageSent);
-      qc.invalidateQueries({ queryKey: ["me"] });
-    },
-    onError: () => toast.error(T.error),
-  });
-
   // "Track my request" after sending one lands here: the profile loads after
   // the page, so the browser's own jump to #requests would miss it.
   useEffect(() => {
@@ -701,68 +720,8 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
       <MyTrustClaims />
 
-      <Block title={T.messages} icon={MessagesSquare}>
-        {data.messages.length === 0 ? (
-          <p className="text-ink-muted">{T.noMessages}</p>
-        ) : (
-          <ul className="divide-y divide-line">
-            {data.messages
-              .slice(-6)
-              .reverse()
-              .map((message) => (
-                <li key={message.id} className="py-3 first:pt-0">
-                  <div className="flex justify-between gap-3">
-                    <span className="text-[13px] text-ink-muted">
-                      {message.direction === "out" ? T.managerMessage : T.yourMessage}
-                    </span>
-                    <time className="text-[12px] text-ink-muted" dateTime={message.created_at}>
-                      {fmtDateTime(message.created_at, locale)}
-                    </time>
-                  </div>
-                  <p className="mt-1 text-[14px] text-ink-2 whitespace-pre-wrap break-words">
-                    {plainText(message.text) || (message.media ? "Media" : "—")}
-                  </p>
-                </li>
-              ))}
-          </ul>
-        )}
-        <p className="mt-3 text-[13px] text-ink-muted">
-          {data.pendingReplies > 0 ? `${data.pendingReplies} ${T.pendingReplies}` : T.replyHint}
-        </p>
-        <form
-          className="mt-5 border-t border-line pt-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const text = message.trim();
-            if (text && !sendMessage.isPending) sendMessage.mutate(text);
-          }}
-        >
-          <textarea
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-            placeholder={T.messagePlaceholder}
-            maxLength={2000}
-            rows={3}
-            className="field resize-none leading-relaxed"
-            aria-label={T.messagePlaceholder}
-            aria-busy={sendMessage.isPending}
-          />
-          {sendMessage.isError && (
-            <p role="alert" className="mt-2 text-[13px] text-rose-700">
-              {T.error}
-            </p>
-          )}
-          <button
-            type="submit"
-            className="btn-secondary btn-compact mt-3"
-            disabled={!message.trim() || sendMessage.isPending}
-          >
-            {sendMessage.isPending ? `${T.sendMessage}…` : T.sendMessage}
-          </button>
-        </form>
-      </Block>
-
-      <Block title={T.saved} icon={Heart}>
+      <ProfileDisclosure title={T.profileSavedSection} icon={Heart}>
+        <div className="me-card-title meta">{T.saved}</div>
         {favProfiles.length === 0 ? (
           <p className="text-ink-muted">{T.noSaved}</p>
         ) : (
@@ -781,11 +740,11 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             {COMPARE_ME[locale] ?? COMPARE_ME.en}
           </Link>
         )}
-      </Block>
+      </ProfileDisclosure>
 
       {events.length > 0 && (
         <>
-          <Block title={T.activity} icon={History}>
+          <ProfileDisclosure title={T.activity} icon={History}>
             {events.length === 0 ? (
               <p className="text-ink-muted">{T.noRequests}</p>
             ) : (
@@ -818,10 +777,11 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
                 ))}
               </ol>
             )}
-          </Block>
+          </ProfileDisclosure>
         </>
       )}
-      <Block title={T.data} icon={UserRound}>
+      <ProfileDisclosure title={T.profileDataSection} icon={UserRound}>
+        <div className="me-card-title meta">{T.data}</div>
         <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
           {(
             [
@@ -903,84 +863,105 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         >
           {T.save}
         </button>
-      </Block>
+      </ProfileDisclosure>
 
-      <Block title={T.settings} icon={Settings}>
-        <div className="space-y-4">
-          <div
-            className="flex items-center gap-3"
-            role="radiogroup"
-            aria-labelledby="me-lang-label"
-            onKeyDown={onRadioGroupKeyDown}
-          >
-            <span id="me-lang-label" className="text-[14px] text-ink-2 w-24">
-              {T.language}
-            </span>
-            {(["ru", "en", "ar"] as const).map((l, i, all) => (
-              <button
-                key={l}
-                type="button"
-                role="radio"
-                aria-checked={locale === l}
-                tabIndex={radioTabIndex(
-                  locale === l,
-                  i,
-                  all.includes(locale as (typeof all)[number]),
-                )}
-                className="chip [--chip-h:2.25rem]"
-                onClick={() => {
-                  setLocale(l);
-                  update.mutate({ locale: l });
-                }}
-              >
-                {l.toUpperCase()}
-              </button>
-            ))}
-          </div>
-          {(
-            [
-              ["notify_status", T.notifyStatus],
-              ["notify_news", T.notifyNews],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              onClick={() => update.mutate({ [k]: !c[k] })}
-              className="flex items-center gap-3 text-start text-[14px] text-ink-2"
-              role="switch"
-              aria-checked={c[k]}
-            >
-              <span
-                className={`w-5 h-5 shrink-0 border grid place-items-center ${c[k] ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
-              >
-                {c[k] && <Check className="w-3.5 h-3.5" />}
-              </span>
-              {label}
-            </button>
-          ))}
+      <ProfileDisclosure title={T.settings} icon={Settings}>
+        <div className="space-y-5">
+          <section>
+            <h3 className="meta text-ink-muted mb-2">{T.language}</h3>
+            <div className="profile-settings-group">
+              <div className="profile-settings-row items-start gap-4">
+                <div className="min-w-0">
+                  <div className="text-[14px] text-ink">{T.language}</div>
+                  <div className="mt-0.5 text-[13px] text-ink-muted">{T.languageHint}</div>
+                </div>
+                <div
+                  className="flex flex-wrap justify-end gap-1.5"
+                  role="radiogroup"
+                  aria-label={T.language}
+                  onKeyDown={onRadioGroupKeyDown}
+                >
+                  {(["ru", "en", "ar"] as const).map((l, i, all) => (
+                    <button
+                      key={l}
+                      type="button"
+                      role="radio"
+                      aria-checked={locale === l}
+                      tabIndex={radioTabIndex(
+                        locale === l,
+                        i,
+                        all.includes(locale as (typeof all)[number]),
+                      )}
+                      className="chip [--chip-h:2.25rem]"
+                      onClick={() => {
+                        setLocale(l);
+                        update.mutate({ locale: l });
+                      }}
+                    >
+                      {l.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section>
+            <h3 className="meta text-ink-muted mb-2">{T.notifications}</h3>
+            <div className="profile-settings-group">
+              <div className="profile-settings-row text-[13px] text-ink-muted">
+                {T.notificationsHint}
+              </div>
+              {(
+                [
+                  ["notify_status", T.notifyStatus],
+                  ["notify_news", T.notifyNews],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => update.mutate({ [k]: !c[k] })}
+                  className="profile-settings-row w-full text-start text-[14px] text-ink-2 hover:bg-paper-3"
+                  role="switch"
+                  aria-checked={c[k]}
+                >
+                  <span className="min-w-0 flex-1">{label}</span>
+                  <span
+                    className={`w-5 h-5 shrink-0 border grid place-items-center ${c[k] ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                    aria-hidden="true"
+                  >
+                    {c[k] && <Check className="w-3.5 h-3.5" />}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
         </div>
-      </Block>
+      </ProfileDisclosure>
 
-      <ShieldSettings />
-      <PrivacyControlCenter />
-      <ConciergeMemory locale={locale} />
+      <ProfileDisclosure title={T.profilePrivacySection} icon={ShieldCheck}>
+        <ShieldSettings />
+        <PrivacyControlCenter />
+        <ConciergeMemory locale={locale} />
 
-      <div className="mt-6 flex flex-wrap gap-3">
-        {!isTelegram() && (
-          <button className="btn-secondary btn-compact" onClick={() => logout.mutate()}>
-            <LogOut className="w-4 h-4" /> {T.logout}
+        <div className="mt-6 flex flex-wrap gap-3">
+          {!isTelegram() && (
+            <button className="btn-secondary btn-compact" onClick={() => logout.mutate()}>
+              <LogOut className="w-4 h-4" /> {T.logout}
+            </button>
+          )}
+          <button
+            className="btn-secondary btn-compact text-[var(--destructive)]"
+            disabled={erase.isPending}
+            onClick={() => {
+              void confirmAction(T.eraseConfirm).then((ok) => ok && erase.mutate());
+            }}
+          >
+            <Trash2 className="w-4 h-4" /> {T.erase}
           </button>
-        )}
-        <button
-          className="btn-secondary btn-compact text-[var(--destructive)]"
-          disabled={erase.isPending}
-          onClick={() => {
-            void confirmAction(T.eraseConfirm).then((ok) => ok && erase.mutate());
-          }}
-        >
-          <Trash2 className="w-4 h-4" /> {T.erase}
-        </button>
-      </div>
+        </div>
+      </ProfileDisclosure>
     </div>
   );
 }

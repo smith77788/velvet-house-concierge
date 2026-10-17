@@ -61,7 +61,7 @@ const TEXT = {
     next: {
       new: "Менеджер уже видит заявку и напишет вам в выбранный канал.",
       in_progress:
-        "Менеджер уточняет детали и условия. Если хотите что-то добавить, напишите в переписку с менеджером выше.",
+        "Менеджер уточняет детали и условия. Если хотите что-то добавить, откройте закреплённый чат менеджера в разделе «Чаты».",
     },
     again: "Повторить",
     rate: "Оценить встречу",
@@ -83,7 +83,7 @@ const TEXT = {
     next: {
       new: "A manager already sees your request and will write to you on the channel you chose.",
       in_progress:
-        "A manager is confirming the details and terms. To add something, write in the conversation with the manager above.",
+        "A manager is confirming the details and terms. To add something, open the pinned manager chat in Chats.",
     },
     again: "Book again",
     rate: "Rate the meeting",
@@ -105,7 +105,7 @@ const TEXT = {
     next: {
       new: "يرى المدير طلبك الآن وسيكتب إليك عبر القناة التي اخترتها.",
       in_progress:
-        "يتحقق المدير من التفاصيل والشروط. لإضافة شيء، اكتب في المحادثة مع المدير أعلاه.",
+        "يتحقق المدير من التفاصيل والشروط. لإضافة شيء، افتح محادثة المدير المثبتة في قسم المحادثات.",
     },
     again: "احجز مجدداً",
     rate: "قيّم اللقاء",
