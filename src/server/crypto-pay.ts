@@ -15,6 +15,7 @@ import {
 import { escapeHtml, notifyAdmins } from "./inquiry";
 import { logClubHistory } from "./club-history";
 import { sendToGuest } from "./guest-message";
+import { withDistributedJobLock } from "./distributed-job-lock";
 
 // Automatic crypto payments for the closed catalogue through NOWPayments.
 // The guest pays an invoice on the provider's page in USDT, USDC, BTC, ETH or
@@ -413,9 +414,16 @@ let reconciliationTimer: ReturnType<typeof setInterval> | undefined;
 export function startCryptoReconciliation(): void {
   if (reconciliationTimer || !cryptoPayEnabled()) return;
   const run = () =>
-    reconcileKnownCryptoPayments().catch((error) =>
-      console.error("[crypto-pay] reconciliation pass failed:", error),
-    );
+    withDistributedJobLock("job:crypto-reconciliation", reconcileKnownCryptoPayments)
+      .then((result) => {
+        if (result.acquired && result.value.checked > 0) {
+          console.log(
+            `[crypto-pay] reconciliation checked ${result.value.checked}: ` +
+              `${result.value.granted} granted, ${result.value.failed} failed`,
+          );
+        }
+      })
+      .catch((error) => console.error("[crypto-pay] reconciliation pass failed:", error));
   setTimeout(run, 2 * 60_000).unref?.();
   reconciliationTimer = setInterval(run, 5 * 60_000);
   reconciliationTimer.unref?.();
