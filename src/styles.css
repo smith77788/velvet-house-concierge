@@ -666,10 +666,10 @@
    home screen repeat the same promise in two oversized panels. */
 .app-concierge-card {
   min-height: 0;
-  gap: 0.7rem;
+  gap: 0.5rem;
 }
 .app-concierge-card .app-hero-copy {
-  margin-top: 1rem;
+  margin-top: 0.75rem;
   max-width: 76%;
 }
 .app-concierge-eyebrow {
@@ -703,8 +703,8 @@
 }
 .app-concierge-card .app-brief-primary,
 .app-concierge-card .app-brief-secondary {
-  min-height: 2.35rem;
-  padding: 0.5rem 0.55rem;
+  min-height: 2.15rem;
+  padding: 0.42rem 0.5rem;
   font-size: 0.68rem;
 }
 
@@ -3995,6 +3995,46 @@ textarea.inq-input {
     margin-top: 0.35rem;
     font-size: 0.7rem;
     line-height: 1.3;
+  }
+  .app-concierge-card {
+    gap: 0.35rem;
+    padding: 0.68rem 0.75rem 0.72rem;
+  }
+  .app-concierge-card .app-hero-copy {
+    max-width: 74%;
+    margin-top: 0.45rem;
+  }
+  .app-concierge-card .app-concierge-eyebrow {
+    margin-bottom: 0.2rem;
+    font-size: 0.5rem;
+    letter-spacing: 0.12em;
+  }
+  .app-concierge-card .app-hero-copy p {
+    font-size: 1.22rem;
+    line-height: 0.98;
+  }
+  .app-concierge-card .app-hero-copy > span:not(.app-concierge-eyebrow) {
+    margin-top: 0.25rem;
+    font-size: 0.64rem;
+    line-height: 1.24;
+  }
+  .app-concierge-card .app-brief-signals {
+    gap: 0.25rem;
+  }
+  .app-concierge-card .app-brief-signals span {
+    min-height: 1.55rem;
+    padding: 0.22rem 0.35rem;
+    font-size: 0.55rem;
+  }
+  .app-concierge-card .app-brief-actions {
+    gap: 0.3rem;
+  }
+  .app-concierge-card .app-brief-primary,
+  .app-concierge-card .app-brief-secondary {
+    min-height: 2rem;
+    padding: 0.34rem 0.35rem;
+    border-radius: 0.56rem;
+    font-size: 0.58rem;
   }
   .app-hero-cta {
     min-height: 2.2rem;
