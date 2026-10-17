@@ -1,9 +1,7 @@
 /** Client-safe server-function boundary for the concierge memory panel. */
-import { getCookie } from "@tanstack/react-start/server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { readSession, SESSION_COOKIE } from "@/server/client-session";
-import { verifyInitData, type TgUser } from "@/server/telegram-auth";
+import { resolveUser, type TgUser } from "@/server/telegram-auth";
 import {
   addConciergeMemoryItem,
   deleteConciergeMemoryItem,
@@ -23,7 +21,7 @@ export type {
 } from "@/server/concierge-memory";
 
 function currentUser(initData: string): TgUser | null {
-  return (initData ? verifyInitData(initData) : null) ?? readSession(getCookie(SESSION_COOKIE));
+  return resolveUser(initData);
 }
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });

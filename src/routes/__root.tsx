@@ -334,11 +334,7 @@ function RootComponent() {
           <I18nProvider>
             <NavProgress />
             <NetworkStatus />
-            <AppShell
-              className="app-root-shell"
-              topBar={<TopBar />}
-              bottomBar={bottomBar}
-            >
+            <AppShell className="app-root-shell" topBar={<TopBar />} bottomBar={bottomBar}>
               <Outlet />
             </AppShell>
             <BackToTop />

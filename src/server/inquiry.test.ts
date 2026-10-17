@@ -198,6 +198,15 @@ describe("inquiryIdempotencyKey", () => {
     expect(inquiryIdempotencyKey(inquiry, 42)).not.toBe(
       inquiryIdempotencyKey({ ...inquiry, city: "Дубай" }, 42),
     );
+    expect(inquiryIdempotencyKey(inquiry, 42)).not.toBe(
+      inquiryIdempotencyKey(
+        {
+          ...inquiry,
+          brief: { city: "dubai", services: ["social-companionship"], locale: "en" },
+        },
+        42,
+      ),
+    );
     expect(inquiryIdempotencyKey(inquiry, 42)).not.toContain(inquiry.contact);
   });
 });

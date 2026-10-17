@@ -9,9 +9,8 @@ import { reportError } from "./alerts";
 import { countFulfilled, loyaltyBadge, referralText } from "./loyalty";
 import {
   dbAvailable,
-  findRecentDuplicateLead,
   getLeadById,
-  insertLead,
+  insertLeadIdempotent,
   updateLeadStatus,
   type LeadOutcome,
   type LeadStatus,
@@ -52,6 +51,7 @@ export function inquiryIdempotencyKey(
     inquiry.method,
     inquiry.contact,
     inquiry.notes ?? "",
+    JSON.stringify(normalizeConciergeBrief(inquiry.brief) ?? null),
     inquiry.locale,
   ]
     .map((value) => String(value).trim().normalize("NFKC").toLocaleLowerCase("en-US"))
@@ -494,7 +494,7 @@ export async function deliverInquiry(
   let leadId: string | null = null;
   if (dbAvailable()) {
     const insert = (profile_id: string | null) =>
-      insertLead({
+      insertLeadIdempotent({
         profile_id,
         profile_name: d.profileName ?? null,
         name: d.name,
@@ -506,50 +506,29 @@ export async function deliverInquiry(
         contact: d.contact,
         notes: d.notes ?? null,
         intent_brief: normalizeConciergeBrief(d.brief),
+        idempotency_key: d.idempotencyKey,
         locale: d.locale,
         tg_user_id: from?.id ?? null,
         tg_username: from?.username ?? null,
       });
     try {
-      // A browser retry, Telegram redelivery, or a double tap must not create
-      // another lead or notify every manager twice. The DB lookup is scoped to
-      // a short window and all comparisons are normalised server-side.
-      let duplicate: string | null = null;
       try {
-        if (typeof findRecentDuplicateLead === "function") {
-          duplicate = await findRecentDuplicateLead({
-            profile_id: profileId,
-            profile_name: d.profileName ?? null,
-            name: d.name,
-            city: d.city,
-            date: d.date ?? null,
-            duration: d.duration ?? null,
-            language: d.language ?? null,
-            method: d.method,
-            contact: d.contact,
-            notes: d.notes ?? null,
-            intent_brief: normalizeConciergeBrief(d.brief),
-            locale: d.locale,
-            tg_user_id: from?.id ?? null,
-            tg_username: from?.username ?? null,
-          });
+        const result = await insert(profileId);
+        leadId = result.id;
+        if (!result.created) {
+          recentIdempotency.set(d.idempotencyKey!, Date.now() + IDEMPOTENCY_TTL_MS);
+          return { ok: true, stored: true, notified: 0, duplicate: true };
         }
-      } catch (e) {
-        // Deduplication must never turn a valid request into an error when a
-        // legacy database or a transient read problem is present.
-        console.warn(
-          "[inquiry] duplicate check skipped:",
-          e instanceof Error ? e.message : "unknown error",
-        );
-      }
-      if (duplicate) return { ok: true, stored: true, notified: 0, duplicate: true };
-      try {
-        leadId = await insert(profileId);
       } catch (e) {
         // The profile was deleted while the guest filled in the form (FK
         // violation): keep the request, it still carries the profile's name.
         if (!profileId || (e as { code?: string }).code !== "23503") throw e;
-        leadId = await insert(null);
+        const result = await insert(null);
+        leadId = result.id;
+        if (!result.created) {
+          recentIdempotency.set(d.idempotencyKey!, Date.now() + IDEMPOTENCY_TTL_MS);
+          return { ok: true, stored: true, notified: 0, duplicate: true };
+        }
       }
       stored = true;
       // The initial state is part of the same timeline as later admin

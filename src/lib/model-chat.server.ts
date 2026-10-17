@@ -1,8 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getChatTtl } from "@/server/privacy";
 import { verifiedGuests } from "@/server/studio";
-import { getCookie } from "@tanstack/react-start/server";
-import { readSession, SESSION_COOKIE } from "@/server/client-session";
 import type { TgProfile } from "@/server/crm";
 import { fixedWindowLimiter } from "./rate-limit";
 import {
@@ -17,7 +15,7 @@ import {
   type OpenRefusal,
 } from "@/server/model-chat-delivery";
 import { z } from "zod";
-import { isAdminUser, verifyInitData, requirePerm } from "@/server/telegram-auth";
+import { isAdminUser, resolveUser, verifyInitData, requirePerm } from "@/server/telegram-auth";
 import { dbAvailable, getProfileById } from "@/server/db";
 import { getAccess, canView } from "@/server/club";
 import {
@@ -243,11 +241,7 @@ export const adminSetChatStatus = createServerFn({ method: "POST" })
 
 /** The signed-in person: Mini App initData, or the website's Login Widget session. */
 function appUser(initData: string): TgProfile | null {
-  if (initData) {
-    const u = verifyInitData(initData);
-    if (u) return u;
-  }
-  return readSession(getCookie(SESSION_COOKIE));
+  return resolveUser(initData);
 }
 
 const appAuth = z.object({ initData: INIT_DATA.default("") });

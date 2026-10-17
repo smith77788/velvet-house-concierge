@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requestClientIp } from "@/server/client-ip";
 import { z } from "zod";
-import { verifyInitData } from "@/server/telegram-auth";
+import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
 import { isDayKey } from "./calendar";
 import {
   allowSubmission,
@@ -11,7 +11,8 @@ import {
   notifyClient,
   escapeHtml,
 } from "@/server/inquiry";
-import { getProfileById } from "@/server/db";
+import { dbAvailable, getProfileById, type DBProfile } from "@/server/db";
+import { canView, getAccess } from "@/server/club";
 import { inquirySchema } from "./inquiry.schemas";
 import { priceGuideLabel, priceGuideOf } from "./price-guide";
 
@@ -85,10 +86,14 @@ const priceInput = z.object({
  * write first; the client then also opens the chat with a draft.
  */
 /** "\nGuide price: from 30 000 ₽ for 2 hours" for a profile with a guide, else "". */
-async function priceGuideLine(profileId: string, locale: string): Promise<string> {
+async function priceGuideLine(
+  profileId: string,
+  locale: string,
+  knownProfile?: DBProfile | null,
+): Promise<string> {
   try {
     if (!/^[0-9a-f-]{36}$/i.test(profileId)) return "";
-    const p = await getProfileById(profileId);
+    const p = knownProfile === undefined ? await getProfileById(profileId) : knownProfile;
     const guide = p && priceGuideOf(p.price_from, p.price_currency, p.price_unit);
     if (!guide) return "";
     const label = locale === "ru" ? "Ориентир" : locale === "ar" ? "سعر استرشادي" : "Guide price";
@@ -105,12 +110,32 @@ export const requestPrice = createServerFn({ method: "POST" })
     if (!user) return { ok: false, reason: "not_telegram" };
     if (!allowSubmission(`tg:${user.id}`)) return { ok: false, reason: "rate_limited" };
 
+    // Never trust the profile name/city supplied by the client. When the
+    // database is available, resolve the canonical published profile and
+    // enforce the same paid/private-catalogue boundary as profile viewing.
+    let profile: DBProfile | null = null;
+    let profileName = data.profileName;
+    let city = data.city;
+    if (dbAvailable()) {
+      if (!/^[0-9a-f-]{36}$/i.test(data.profileId)) return { ok: false, reason: "undeliverable" };
+      profile = await getProfileById(data.profileId);
+      if (!profile || profile.status !== "published") return { ok: false, reason: "undeliverable" };
+      if (profile.private && !isAdminUser(user)) {
+        const locations = profile.locations?.map((location) => location.city_slug).filter(Boolean);
+        const citySlugs = [...new Set(locations?.length ? locations : [profile.city_slug])];
+        if (!canView(await getAccess(user.id), citySlugs))
+          return { ok: false, reason: "undeliverable" };
+      }
+      profileName = profile.name;
+      city = profile.city_slug;
+    }
+
     const guest = [user.first_name, user.last_name].filter(Boolean).join(" ").trim().slice(0, 120);
     const inquiry = inquirySchema.parse({
       profileId: data.profileId,
-      profileName: data.profileName,
+      profileName,
       name: guest.length >= 2 ? guest : "Гость",
-      city: data.city.length >= 2 ? data.city : "не указан",
+      city: city.length >= 2 ? city : "не указан",
       date: data.date ?? null,
       method: "telegram",
       contact: user.username ? `@${user.username}` : `Telegram ID ${user.id}`,
@@ -123,7 +148,7 @@ export const requestPrice = createServerFn({ method: "POST" })
       await notifyClient(
         user.id,
         clientText("price_requested", data.locale) +
-          (await priceGuideLine(data.profileId, data.locale)),
+          (await priceGuideLine(data.profileId, data.locale, profile)),
       );
     return { ok: true, reachable: Boolean(user.username) };
   });

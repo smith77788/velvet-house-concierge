@@ -1,9 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { dbAvailable } from "@/server/db";
-import { verifyInitData, type TgUser, requirePerm } from "@/server/telegram-auth";
-import { readSession, SESSION_COOKIE } from "@/server/client-session";
+import { resolveUser, type TgUser, requirePerm } from "@/server/telegram-auth";
 import {
   listMyTrustClaims,
   listMyTrustProfiles,
@@ -29,7 +27,7 @@ const role = z.enum(["owner", "agency", "manager"]);
 // Same identity rule as "My profile" (me.server): signed initData in the Mini
 // App, or the Telegram Login Widget session cookie on the website.
 function currentUser(initData: string): TgUser | null {
-  return (initData ? verifyInitData(initData) : null) ?? readSession(getCookie(SESSION_COOKIE));
+  return resolveUser(initData);
 }
 
 export const trustRequest = createServerFn({ method: "POST" })

@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { isAdminUser, isOwnerId, verifyInitData } from "@/server/telegram-auth";
+import { isAdminUser, isOwnerId, resolveUser, verifyInitData } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import {
   audit,
@@ -38,11 +38,7 @@ import { erasePrivacy } from "@/server/privacy";
 const auth = z.object({ initData: z.string().max(8192).default("") });
 
 function currentUser(initData: string): TgProfile | null {
-  if (initData) {
-    const u = verifyInitData(initData);
-    if (u) return u;
-  }
-  return readSession(getCookie(SESSION_COOKIE));
+  return resolveUser(initData);
 }
 
 function requireUser(initData: string): TgProfile {

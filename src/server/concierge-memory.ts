@@ -1,11 +1,9 @@
-import { getCookie } from "@tanstack/react-start/server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type postgres from "postgres";
-import { readSession, SESSION_COOKIE } from "./client-session";
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { CITIES, LANGUAGES } from "@/lib/cities";
-import { verifyInitData, type TgUser } from "@/server/telegram-auth";
+import { resolveUser, type TgUser } from "@/server/telegram-auth";
 
 /**
  * Concierge memory is deliberately a small allow-list, not a notes field.
@@ -494,7 +492,7 @@ export async function deleteConciergeMemoryItem(
 }
 
 function currentUser(initData: string): TgUser | null {
-  return (initData ? verifyInitData(initData) : null) ?? readSession(getCookie(SESSION_COOKIE));
+  return resolveUser(initData);
 }
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });

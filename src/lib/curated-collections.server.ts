@@ -1,9 +1,7 @@
-import { getCookie } from "@tanstack/react-start/server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { audit } from "@/server/crm";
-import { readSession, SESSION_COOKIE } from "@/server/client-session";
-import { isAdminUser, requireOwner, verifyInitData, type TgUser } from "@/server/telegram-auth";
+import { isAdminUser, requireOwner, resolveUser, type TgUser } from "@/server/telegram-auth";
 import {
   createCuratedCollection,
   getCuratedCollection,
@@ -13,8 +11,7 @@ import {
 } from "@/server/curated-collections";
 
 const initData = z.string().max(20_000).default("");
-const currentUser = (value: string): TgUser | null =>
-  verifyInitData(value) ?? readSession(getCookie(SESSION_COOKIE));
+const currentUser = (value: string): TgUser | null => resolveUser(value);
 
 export const curatedCollectionGet = createServerFn({ method: "POST" })
   .validator((value: unknown) =>

@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, Check, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { RequestMission } from "@/components/site/RequestMission";
 import { useI18n } from "@/lib/i18n";
@@ -233,6 +233,9 @@ function MatchPage() {
   });
   const [today, setToday] = useState<string | null>(null);
   useEffect(() => setToday(todayKey()), []);
+  const onCityReady = useCallback((city: string) => {
+    setIntent((state) => (state.city === "all" ? { ...state, city } : state));
+  }, []);
   const counts = useMemo(() => countMatches(profiles, intent), [profiles, intent]);
 
   const cities: Option[] = [
@@ -263,7 +266,7 @@ function MatchPage() {
         {T.lede}
       </SectionTitle>
 
-      <IntentCapsuleOnboarding />
+      <IntentCapsuleOnboarding onCityReady={onCityReady} />
 
       <div className="mt-8 space-y-7">
         <Choice

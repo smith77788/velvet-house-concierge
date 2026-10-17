@@ -142,7 +142,12 @@ function capsuleErrorMessage(reason: unknown, copy: (typeof COPY)[keyof typeof C
   return copy.unavailable;
 }
 
-export function IntentCapsuleOnboarding() {
+export function IntentCapsuleOnboarding({
+  onCityReady,
+}: {
+  /** Project the already-consented brief into the current matching flow. */
+  onCityReady?: (citySlug: string) => void;
+} = {}) {
   const { locale } = useI18n();
   const copy = COPY[locale === "ru" || locale === "ar" ? locale : "en"];
   const queryClient = useQueryClient();
@@ -194,6 +199,12 @@ export function IntentCapsuleOnboarding() {
     () => (projection ? fieldValue(projection, "language") : null),
     [projection],
   );
+
+  useEffect(() => {
+    const value = cityField?.value;
+    if (value?.kind === "city" && "citySlug" in value && typeof value.citySlug === "string")
+      onCityReady?.(value.citySlug);
+  }, [cityField, onCityReady]);
 
   const enable = useMutation({
     mutationFn: async () => {

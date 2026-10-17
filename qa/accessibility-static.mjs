@@ -10,9 +10,14 @@ const files = {
   gallery: "src/components/site/ProfileGallery.tsx",
   calendar: "src/components/site/AvailabilityCalendar.tsx",
   tabBar: "src/components/site/TabBar.tsx",
+  appShell: "src/components/site/AppShell.tsx",
   catalogue: "src/routes/profiles.index.tsx",
   home: "src/routes/index.tsx",
   profile: "src/routes/profiles.$id.tsx",
+  match: "src/routes/match.tsx",
+  chats: "src/routes/chats.$id.tsx",
+  premium: "src/routes/premium.tsx",
+  admin: "src/routes/admin.tsx",
 };
 const source = Object.fromEntries(
   await Promise.all(
@@ -38,7 +43,7 @@ check(
 );
 check(source.styles.includes("cta-safe"), "styles must retain the Telegram safe-area hook");
 check(
-  source.styles.includes("env(safe-area-inset-bottom)"),
+  source.styles.includes("env(safe-area-inset-bottom"),
   "styles must account for the bottom safe-area inset",
 );
 check(
@@ -46,10 +51,15 @@ check(
   "styles must reserve space below fixed bottom navigation",
 );
 check(source.root.includes("dir={meta.dir}"), "root document must apply locale direction");
-check(source.root.includes("<main"), "root layout must expose a main landmark");
 check(
-  source.root.includes("<TabBar />") && source.root.includes("ErrorComponent"),
-  "root shell must render bottom navigation and route error state",
+  source.appShell.includes("<main") || source.root.includes("<main"),
+  "root layout must expose a main landmark",
+);
+check(
+  source.root.includes("bottomBar={bottomBar}") &&
+    source.root.includes("shouldRenderTabBar(pathname)") &&
+    source.root.includes("ErrorComponent"),
+  "root shell must render conditional bottom navigation and route error state",
 );
 check(source.gallery.includes('aria-live="polite"'), "gallery status must be announced politely");
 check(
@@ -95,6 +105,21 @@ check(
 );
 check(source.profile.includes("cta-safe"), "profile sticky CTA must use the safe-area hook");
 check(source.profile.includes('aria-busy="true"'), "profile must expose its loading state");
+check(
+  source.appShell.includes("safe-area-inset-top") &&
+    source.appShell.includes("safe-area-inset-bottom"),
+  "app shell must account for both Telegram safe-area edges",
+);
+check(
+  source.match.includes("IntentCapsuleOnboarding") && source.match.includes("onCityReady"),
+  "match flow must project the private brief into its filters",
+);
+check(
+  source.chats.includes("ManagerChatThread"),
+  "conversation route must retain manager chat access",
+);
+check(source.premium.includes("getClubState"), "premium route must load paid-access state");
+check(source.admin.includes("rememberAdmin"), "admin route must retain its access boundary");
 
 const token = (name) => source.styles.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))?.[1];
 const luminance = (hex) => {

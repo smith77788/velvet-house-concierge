@@ -1,10 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { dbAvailable } from "@/server/db";
 import { findClientIdByTg } from "@/server/crm";
-import { readSession, SESSION_COOKIE } from "@/server/client-session";
-import { verifyInitData } from "@/server/telegram-auth";
+import { resolveUser } from "@/server/telegram-auth";
 import {
   managerChatMessages,
   managerChatSummary,
@@ -23,8 +21,7 @@ const messageId = z
 export const managerReadInput = auth.extend({ messageIds: z.array(messageId).min(1).max(500) });
 
 async function identity(initData: string) {
-  const user =
-    (initData ? verifyInitData(initData) : null) ?? readSession(getCookie(SESSION_COOKIE));
+  const user = resolveUser(initData);
   const dbReady = dbAvailable();
   const clientId = user && dbReady ? await findClientIdByTg(user.id) : null;
   return { signedIn: !!user, dbReady, clientId };

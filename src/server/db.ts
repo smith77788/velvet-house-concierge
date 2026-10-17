@@ -242,6 +242,7 @@ export function ensureSchema(): Promise<void> {
           contact TEXT NOT NULL DEFAULT '',
           notes TEXT,
           intent_brief JSONB,
+          idempotency_key TEXT,
           locale TEXT NOT NULL DEFAULT 'ru',
           tg_user_id BIGINT,
           tg_username TEXT,
@@ -266,6 +267,11 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_from INT`;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS outcome TEXT`;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS intent_brief JSONB`;
+      await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS idempotency_key TEXT`;
+      await s`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_leads_idempotency_key
+        ON leads(idempotency_key) WHERE idempotency_key IS NOT NULL
+      `;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_currency TEXT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_unit TEXT`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_fingerprint ON profiles(canonical_fingerprint)`;
@@ -1081,6 +1087,7 @@ export type NewLead = {
   contact: string;
   notes?: string | null;
   intent_brief?: ConciergeBrief | null;
+  idempotency_key?: string | null;
   locale: string;
   tg_user_id?: number | null;
   tg_username?: string | null;
@@ -1102,6 +1109,7 @@ export async function insertLead(l: NewLead): Promise<string> {
       contact: l.contact,
       notes: l.notes ?? null,
       intent_brief: l.intent_brief ? s.json(l.intent_brief as never) : null,
+      idempotency_key: l.idempotency_key?.trim() || null,
       locale: l.locale,
       tg_user_id: l.tg_user_id ?? null,
       tg_username: l.tg_username ?? null,
@@ -1110,6 +1118,47 @@ export async function insertLead(l: NewLead): Promise<string> {
     RETURNING id
   `;
   return row.id;
+}
+
+export type InsertLeadResult = { id: string; created: boolean };
+
+/**
+ * Insert one inquiry exactly once. The unique partial index is the durable
+ * boundary; process-local maps and pre-insert reads are only optimisations.
+ */
+export async function insertLeadIdempotent(l: NewLead): Promise<InsertLeadResult> {
+  const s = sql();
+  await ensureSchema();
+  const key = l.idempotency_key?.trim() || null;
+  if (!key) return { id: await insertLead(l), created: true };
+  const [row] = await s<{ id: string }[]>`
+    INSERT INTO leads ${s({
+      profile_id: l.profile_id ?? null,
+      profile_name: l.profile_name ?? null,
+      name: l.name,
+      city: l.city,
+      date: l.date ?? null,
+      duration: l.duration ?? null,
+      language: l.language ?? null,
+      method: l.method,
+      contact: l.contact,
+      notes: l.notes ?? null,
+      intent_brief: l.intent_brief ? s.json(l.intent_brief as never) : null,
+      idempotency_key: key,
+      locale: l.locale,
+      tg_user_id: l.tg_user_id ?? null,
+      tg_username: l.tg_username ?? null,
+      status: "new",
+    })}
+    ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+    RETURNING id
+  `;
+  if (row) return { id: row.id, created: true };
+  const [existing] = await s<{ id: string }[]>`
+    SELECT id FROM leads WHERE idempotency_key = ${key} LIMIT 1
+  `;
+  if (!existing) throw new Error("idempotent lead insert did not return a row");
+  return { id: existing.id, created: false };
 }
 
 /** Find a request that is being retried, without exposing any contact data. */
@@ -1128,6 +1177,7 @@ export async function findRecentDuplicateLead(l: NewLead): Promise<string | null
       AND method = ${l.method}
       AND lower(trim(contact)) = lower(trim(${l.contact}))
       AND COALESCE(notes, '') = COALESCE(${l.notes ?? null}, '')
+      AND COALESCE(intent_brief, '{}'::jsonb) = COALESCE(${l.intent_brief ? s.json(l.intent_brief as never) : null}, '{}'::jsonb)
       AND COALESCE(tg_user_id, 0) = COALESCE(${l.tg_user_id ?? null}, 0)
     ORDER BY created_at DESC
     LIMIT 1`;

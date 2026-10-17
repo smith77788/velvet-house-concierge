@@ -1,8 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { verifyInitData, type TgUser } from "@/server/telegram-auth";
-import { readSession, SESSION_COOKIE } from "@/server/client-session";
+import { resolveUser, type TgUser } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import {
   CHAT_TTL_CHOICES,
@@ -56,7 +54,7 @@ export function createPrivacyEraseReceipt(
 }
 
 function currentUser(initData: string): TgUser | null {
-  return (initData ? verifyInitData(initData) : null) ?? readSession(getCookie(SESSION_COOKIE));
+  return resolveUser(initData);
 }
 
 export const privacyGet = createServerFn({ method: "POST" })

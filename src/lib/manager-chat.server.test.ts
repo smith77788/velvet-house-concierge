@@ -25,6 +25,7 @@ vi.mock("@/server/client-session", () => ({
 }));
 vi.mock("@/server/telegram-auth", () => ({
   verifyInitData: (s: string) => (s === "valid" ? { id: 11 } : null),
+  resolveUser: (s: string) => (s ? (s === "valid" ? { id: 11 } : null) : state.session),
 }));
 vi.mock("@/server/manager-chat", () => ({
   managerChatSummary: state.summary,
@@ -59,6 +60,15 @@ describe("manager chat identity and read boundaries", () => {
       readManagerChat({ data: { initData: "forged", messageIds: ["1"] } }),
     ).rejects.toThrow("UNAUTHORIZED");
     expect(state.read).not.toHaveBeenCalled();
+  });
+
+  it("does not fall back to a website session after a forged Telegram launch", async () => {
+    state.session = { id: 22 };
+    expect(await getManagerChatSummary({ data: { initData: "forged" } })).toMatchObject({
+      signedIn: false,
+      unread: 0,
+    });
+    expect(state.find).not.toHaveBeenCalled();
   });
 
   it("uses the signed identity for listing and opening without marking anything read", async () => {

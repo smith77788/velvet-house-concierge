@@ -55,6 +55,8 @@ jobs:
         run: bun run test -- --project=db
       - name: Build
         run: bun run build
+      - name: Static accessibility gate
+        run: node qa/accessibility-static.mjs
       - name: Smoke test
         run: |
           PORT=4173 node dist/server/index.mjs > server.log 2>&1 &

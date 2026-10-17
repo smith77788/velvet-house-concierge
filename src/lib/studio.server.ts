@@ -1,8 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { verifyInitData, type TgUser } from "@/server/telegram-auth";
-import { readSession, SESSION_COOKIE } from "@/server/client-session";
+import { resolveUser, type TgUser } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import {
   MAX_PENDING_PHOTOS,
@@ -40,7 +38,7 @@ const idempotencyKey = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/);
 
 function currentUser(initData: string): TgUser | null {
-  return (initData ? verifyInitData(initData) : null) ?? readSession(getCookie(SESSION_COOKIE));
+  return resolveUser(initData);
 }
 
 export type StudioDetails = {
