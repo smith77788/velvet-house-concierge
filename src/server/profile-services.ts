@@ -40,9 +40,28 @@ function cleanCopy(value: unknown, max: number): Partial<LocalizedServiceCopy> |
   return Object.keys(out).length ? out : undefined;
 }
 
+function completeCopy(
+  value: Partial<LocalizedServiceCopy> | undefined,
+  fallback: LocalizedServiceCopy | undefined,
+  max: number,
+): LocalizedServiceCopy {
+  const firstUsable = [value?.ru, value?.en, value?.ar].find(
+    (text) => typeof text === "string" && text.trim().length > 0 && text.length <= max,
+  );
+  const copyFor = (locale: keyof LocalizedServiceCopy): string => {
+    const candidate = value?.[locale]?.trim();
+    if (candidate && candidate.length <= max) return candidate;
+    const defaultText = fallback?.[locale]?.trim();
+    if (defaultText && defaultText.length <= max) return defaultText;
+    return firstUsable?.trim() ?? "";
+  };
+  return { ru: copyFor("ru"), en: copyFor("en"), ar: copyFor("ar") };
+}
+
 function mapDefinition(row: Record<string, unknown>): ProfileServiceDefinition {
-  const title = cleanCopy(row.title, 140) ?? {};
-  const description = cleanCopy(row.description, 500) ?? {};
+  const fallback = DEFAULT_PROFILE_SERVICES.find((service) => service.slug === String(row.slug));
+  const title = completeCopy(cleanCopy(row.title, 140), fallback?.title, 140);
+  const description = completeCopy(cleanCopy(row.description, 500), fallback?.description, 500);
   const definition: ProfileServiceDefinition = {
     slug: String(row.slug),
     title: {
@@ -61,6 +80,18 @@ function mapDefinition(row: Record<string, unknown>): ProfileServiceDefinition {
   };
   validateServiceDefinition(definition);
   return definition;
+}
+
+function tryMapDefinition(row: Record<string, unknown>): ProfileServiceDefinition | null {
+  try {
+    return mapDefinition(row);
+  } catch (error) {
+    console.error("[profile-services] skipped invalid catalog row", {
+      slug: String(row.slug ?? ""),
+      reason: error instanceof Error ? error.message : "invalid definition",
+    });
+    return null;
+  }
 }
 
 function mapOverride(row: Record<string, unknown>): ProfileServiceOverride {
@@ -129,7 +160,7 @@ export async function listProfileServiceCatalog(): Promise<ProfileServiceDefinit
     SELECT slug, title, description, included_with_time, enabled, sort_order
     FROM profile_service_catalog ORDER BY sort_order ASC, slug ASC
   `;
-  return rows.map(mapDefinition);
+  return rows.map(tryMapDefinition).filter((service): service is ProfileServiceDefinition => service !== null);
 }
 
 type ServiceDatabase = Sql | TransactionSql;
@@ -144,8 +175,11 @@ export async function listEffectiveProfileServicesWithDatabase(
     SELECT slug, title, description, included_with_time, enabled, sort_order
     FROM profile_service_catalog ORDER BY sort_order ASC, slug ASC
   `;
-  const defaults = catalogRows.length
-    ? catalogRows.map(mapDefinition)
+  const parsedCatalog = catalogRows
+    .map(tryMapDefinition)
+    .filter((service): service is ProfileServiceDefinition => service !== null);
+  const defaults = parsedCatalog.length
+    ? parsedCatalog
     : DEFAULT_PROFILE_SERVICES.map((service) => ({ ...service }));
   const result = new Map(validIds.map((id) => [id, mergeProfileServices(defaults, [])]));
   if (validIds.length === 0) return result;

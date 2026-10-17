@@ -10,7 +10,7 @@ import {
   type ConciergeMemoryItem,
   type ConciergeMemorySnapshot,
   type MemoryRetentionDays,
-} from "@/server/concierge-memory";
+} from "@/lib/concierge-memory.server";
 import { confirmAction, haptic, waitForInitData } from "@/lib/telegram";
 
 export type ConciergeMemoryLocale = "ru" | "en" | "ar";
