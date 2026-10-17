@@ -212,6 +212,13 @@ export async function mergeProfiles(input: MergeProfileInput): Promise<MergeProf
     const survivor = rows.find((profile) => profile.id === input.survivorId);
     const source = rows.find((profile) => profile.id === input.sourceId);
     if (!survivor || !source) throw new Error("PROFILE_NOT_FOUND");
+    const locations = await tx<DBProfileLocation[]>`
+      SELECT profile_id::text, city_slug, is_primary, sort_order
+      FROM profile_locations
+      WHERE profile_id IN (${survivor.id}::uuid, ${source.id}::uuid)
+      ORDER BY profile_id, is_primary DESC, sort_order ASC`;
+    survivor.locations = locations.filter((location) => location.profile_id === survivor.id);
+    source.locations = locations.filter((location) => location.profile_id === source.id);
     const activeSource = await tx<{ id: string }[]>`
       SELECT id FROM profile_merge_records
       WHERE source_profile_id = ${source.id}::uuid AND undone_at IS NULL LIMIT 1`;
@@ -303,10 +310,12 @@ export async function undoProfileMerge(input: {
     const mergedAt = new Date(merge.merged_at);
     if (Date.now() > mergedAt.getTime() + MERGE_RETENTION_HOURS * 3_600_000)
       throw new Error("PROFILE_MERGE_UNDO_EXPIRED");
-    const [survivor, source] = await tx<DBProfile[]>`
+    const profiles = await tx<DBProfile[]>`
       SELECT * FROM profiles
       WHERE id IN (${merge.survivor_profile_id}::uuid, ${merge.source_profile_id}::uuid)
       ORDER BY id FOR UPDATE`;
+    const survivor = profiles.find((profile) => profile.id === merge.survivor_profile_id);
+    const source = profiles.find((profile) => profile.id === merge.source_profile_id);
     if (!survivor || !source) throw new Error("PROFILE_NOT_FOUND");
     if (new Date(survivor.updated_at).getTime() > mergedAt.getTime())
       throw new Error("PROFILE_MERGE_CHANGED_AFTER_MERGE");

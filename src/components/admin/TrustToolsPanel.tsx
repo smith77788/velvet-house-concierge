@@ -18,7 +18,12 @@ import {
   type AdminDuplicateCandidate,
   type AdminDuplicateDecisionRecord,
 } from "@/lib/duplicate-intelligence.server";
-import { adminMergeProfiles } from "@/lib/profile-merge.server";
+import {
+  adminMergeProfiles,
+  adminProfileMergeHistory,
+  adminUndoProfileMerge,
+  type AdminProfileMergeRecord,
+} from "@/lib/profile-merge.server";
 import { Badge, Empty, INPUT, Section } from "./ui";
 import { TrustPassportAdminPanel } from "./TrustPassportAdminPanel";
 
@@ -46,11 +51,94 @@ export function TrustToolsPanel({ initData }: { initData: () => string }) {
     <div className="space-y-4">
       <DuplicateCandidates initData={initData} />
       <DuplicateDecisionHistory initData={initData} />
+      <ProfileMergeHistory initData={initData} />
       <PhotoMatches initData={initData} />
       <PhotoSubmissions initData={initData} />
       <VideoChecks initData={initData} />
       <Compliance initData={initData} />
     </div>
+  );
+}
+
+function ProfileMergeHistory({ initData }: { initData: () => string }) {
+  const [open, setOpen] = useState(false);
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["admin-profile-merge-history"],
+    queryFn: () => adminProfileMergeHistory({ data: { initData: initData(), limit: 50 } }),
+    enabled: open,
+    staleTime: 30_000,
+  });
+  const undo = useMutation({
+    mutationFn: (merge: AdminProfileMergeRecord) =>
+      adminUndoProfileMerge({
+        data: { initData: initData(), mergeId: merge.id, reason: "owner-requested merge rollback" },
+      }),
+    onSuccess: () => {
+      toast.success("Объединение отменено, исходные анкеты восстановлены");
+      void qc.invalidateQueries({ queryKey: ["admin-profile-merge-history"] });
+      void qc.invalidateQueries({ queryKey: ["admin-duplicate-candidates"] });
+    },
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Не удалось отменить объединение"),
+  });
+  const merges = q.data?.merges ?? [];
+  return (
+    <Section
+      title="История объединений"
+      hint="Каждое объединение обратимо 24 часа, если основная анкета не менялась после операции. Исходная запись не удаляется."
+      actions={
+        <button
+          type="button"
+          className="btn-secondary btn-compact"
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? "Скрыть историю" : "Показать историю"}
+        </button>
+      }
+    >
+      {!open ? (
+        <p className="text-sm text-ink-muted">История загружается только по запросу оператора.</p>
+      ) : q.isLoading ? (
+        <p className="text-sm text-ink-muted">Загружаем историю…</p>
+      ) : q.isError ? (
+        <Empty>История объединений временно недоступна.</Empty>
+      ) : !merges.length ? (
+        <Empty>Объединений ещё нет.</Empty>
+      ) : (
+        <ul className="space-y-2">
+          {merges.map((merge) => (
+            <li key={merge.id} className="rounded-xl border border-line p-3 text-[12px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Badge tone={merge.undoneAt ? "muted" : "warn"}>
+                  {merge.undoneAt ? "отменено" : "выполнено"}
+                </Badge>
+                <span className="text-ink-muted">
+                  {new Date(merge.mergedAt).toLocaleString("ru-RU")}
+                </span>
+              </div>
+              <p className="mt-2 text-ink-2">
+                Основная: <span className="font-mono text-[11px]">{merge.survivorId}</span>
+              </p>
+              <p className="mt-1 text-ink-muted">
+                Скрытая исходная: <span className="font-mono text-[11px]">{merge.sourceId}</span> ·{" "}
+                {merge.actor}
+              </p>
+              {merge.undoable && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-compact mt-2"
+                  disabled={undo.isPending}
+                  onClick={() => undo.mutate(merge)}
+                >
+                  Отменить объединение
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }
 
