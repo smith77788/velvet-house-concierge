@@ -41,7 +41,6 @@ import {
 import { useMemberProfile } from "@/lib/useMemberProfile";
 import { profileCitySlugs, profileMatchesCity } from "@/lib/profile-locations";
 import { useViewPref } from "@/lib/useViewPref";
-import { IntentCapsuleOnboarding } from "@/components/site/IntentCapsuleOnboarding";
 
 const HOME_VIEWS = ["grid", "rail"] as const;
 
@@ -206,7 +205,6 @@ function HomePage() {
   return (
     <div className="app-page app-home-page">
       <DraftResume profiles={profiles} />
-      <IntentCapsuleOnboarding />
       <section className="app-welcome-row">
         <div>
           <span className="app-eyebrow">{t("home.eyebrow")}</span>

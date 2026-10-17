@@ -26,6 +26,8 @@ const COPY = {
     expires: "Действует до",
     consent:
       "Данные хранятся ограниченное время и доступны только вам и менеджеру с доступом к заявкам.",
+    configure: "Настроить",
+    collapse: "Свернуть",
     city: "Город",
     language: "Язык",
     add: "Добавить",
@@ -34,6 +36,7 @@ const COPY = {
     retry: "Попробовать снова",
     unavailable: "Сервис временно недоступен. Попробуйте позже.",
     consentRequired: "Чтобы продолжить, подтвердите приватное хранение запроса.",
+    authRequired: "Откройте приложение внутри Telegram и попробуйте снова.",
     disable: "Отключить и забыть",
   },
   en: {
@@ -47,6 +50,8 @@ const COPY = {
     expires: "Active until",
     consent:
       "Your data is stored for a limited time and is visible only to you and an authorised manager.",
+    configure: "Configure",
+    collapse: "Collapse",
     city: "City",
     language: "Language",
     add: "Add",
@@ -55,6 +60,7 @@ const COPY = {
     retry: "Try again",
     unavailable: "The service is temporarily unavailable. Please try later.",
     consentRequired: "Confirm private storage to continue.",
+    authRequired: "Open the app inside Telegram and try again.",
     disable: "Disable and forget",
   },
   ar: {
@@ -67,6 +73,8 @@ const COPY = {
     active: "الموجز الخاص مفعّل",
     expires: "متاح حتى",
     consent: "تُحفظ بياناتك لفترة محدودة ولا يراها إلا أنت ومدير مخوّل.",
+    configure: "إعداد",
+    collapse: "طيّ",
     city: "المدينة",
     language: "اللغة",
     add: "إضافة",
@@ -75,6 +83,7 @@ const COPY = {
     retry: "حاول مرة أخرى",
     unavailable: "الخدمة غير متاحة مؤقتًا. حاول لاحقًا.",
     consentRequired: "أكد التخزين الخاص للمتابعة.",
+    authRequired: "افتح التطبيق داخل Telegram وحاول مرة أخرى.",
     disable: "إيقاف وحذف الذاكرة",
   },
 } as const;
@@ -126,6 +135,13 @@ function fieldLabel(
   return value.locale;
 }
 
+function capsuleErrorMessage(reason: unknown, copy: (typeof COPY)[keyof typeof COPY]): string {
+  const code = reason instanceof Error ? reason.message : "";
+  if (code === "AUTH_REQUIRED") return copy.authRequired;
+  if (code === "CONSENT_REQUIRED") return copy.consentRequired;
+  return copy.unavailable;
+}
+
 export function IntentCapsuleOnboarding() {
   const { locale } = useI18n();
   const copy = COPY[locale === "ru" || locale === "ar" ? locale : "en"];
@@ -136,6 +152,7 @@ export function IntentCapsuleOnboarding() {
   const [city, setCity] = useState(CITIES[0]?.slug ?? "dubai");
   const [language, setLanguage] = useState<string>(LANGUAGES[0]);
   const [error, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     if (!isTelegram()) return;
@@ -193,12 +210,7 @@ export function IntentCapsuleOnboarding() {
       setError(null);
       haptic.success();
     },
-    onError: (reason) =>
-      setError(
-        reason instanceof Error && reason.message === "UNAVAILABLE"
-          ? copy.unavailable
-          : copy.consentRequired,
-      ),
+    onError: (reason) => setError(capsuleErrorMessage(reason, copy)),
   });
 
   const addField = useMutation({
@@ -244,33 +256,60 @@ export function IntentCapsuleOnboarding() {
   if (!ready || !signedIn) return null;
 
   return (
-    <section className="app-section-block" aria-labelledby="intent-capsule-title">
-      <div className="app-section-heading">
-        <div>
+    <section
+      className="app-section-block app-intent-capsule"
+      aria-labelledby="intent-capsule-title"
+    >
+      <div className="intent-capsule-summary">
+        <div className="min-w-0">
           <span className="app-eyebrow flex items-center gap-2">
             <LockKeyhole className="h-3.5 w-3.5" aria-hidden="true" />
             {copy.eyebrow}
           </span>
           <h2 id="intent-capsule-title">{projection ? copy.active : copy.title}</h2>
+          {projection?.fields.length ? (
+            <div className="intent-capsule-chips" aria-label={copy.active}>
+              {projection.fields.map((field) => (
+                <span key={field.id} className="intent-capsule-chip">
+                  <Check className="h-3 w-3 text-brand" aria-hidden="true" />
+                  {fieldLabel(field.value, locale)}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="intent-capsule-summary-copy">{copy.description}</p>
+          )}
         </div>
-        <ShieldCheck className="h-5 w-5 text-brand" aria-hidden="true" />
+        <div className="intent-capsule-actions">
+          <ShieldCheck className="h-5 w-5 shrink-0 text-brand" aria-hidden="true" />
+          {!projection && !capsule.isLoading ? (
+            <button
+              type="button"
+              className="btn-primary btn-compact"
+              disabled={enable.isPending}
+              onClick={() => enable.mutate()}
+            >
+              {enable.isPending ? copy.enabling : copy.enable}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              aria-expanded={expanded}
+              aria-controls="intent-capsule-details"
+              onClick={() => {
+                setExpanded((value) => !value);
+                haptic.tap();
+              }}
+            >
+              {expanded ? copy.collapse : copy.configure}
+            </button>
+          )}
+        </div>
       </div>
-      {!projection && !capsule.isLoading ? (
-        <div className="mt-3 rounded-2xl border border-line bg-card p-4">
-          <p className="text-sm leading-relaxed text-ink-2">{copy.description}</p>
-          <p className="mt-3 text-xs leading-relaxed text-ink-muted">{copy.consent}</p>
-          {error && <p className="mt-3 text-xs text-signal-danger">{error}</p>}
-          <button
-            type="button"
-            className="btn-primary btn-compact mt-4"
-            disabled={enable.isPending}
-            onClick={() => enable.mutate()}
-          >
-            {enable.isPending ? copy.enabling : copy.enable}
-          </button>
-        </div>
-      ) : (
-        <div className="mt-3 rounded-2xl border border-line bg-card p-4">
+      {error && <p className="intent-capsule-error text-xs text-signal-danger">{error}</p>}
+      {expanded && projection && (
+        <div id="intent-capsule-details" className="intent-capsule-details">
           <p className="text-xs text-ink-muted">
             {copy.expires}:{" "}
             {projection ? new Date(projection.expiresAt).toLocaleDateString(locale) : "…"}
@@ -342,20 +381,6 @@ export function IntentCapsuleOnboarding() {
               </div>
             )}
           </div>
-          {projection?.fields.length ? (
-            <div className="mt-4 flex flex-wrap gap-2" aria-label={copy.active}>
-              {projection.fields.map((field) => (
-                <span
-                  key={field.id}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-paper px-3 py-1.5 text-xs text-ink-2"
-                >
-                  <Check className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-                  {fieldLabel(field.value, locale)}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          {error && <p className="mt-3 text-xs text-signal-danger">{error}</p>}
           <p className="mt-4 flex items-center gap-2 text-xs text-ink-muted">
             <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
             {copy.consent}

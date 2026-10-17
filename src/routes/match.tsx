@@ -15,6 +15,7 @@ import { countMatches, type MatchIntent } from "@/lib/match-intent";
 import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
 import { fetchServiceCatalog } from "@/lib/catalog.server";
 import { SmartAvailabilityGraph } from "@/components/site/SmartAvailabilityGraph";
+import { IntentCapsuleOnboarding } from "@/components/site/IntentCapsuleOnboarding";
 
 const TXT = {
   ru: {
@@ -261,6 +262,8 @@ function MatchPage() {
       <SectionTitle as="h1" size="lg" eyebrow={T.eyebrow} title={T.title} rule={false}>
         {T.lede}
       </SectionTitle>
+
+      <IntentCapsuleOnboarding />
 
       <div className="mt-8 space-y-7">
         <Choice
