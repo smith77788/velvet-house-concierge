@@ -34,6 +34,7 @@ import {
   LockOpen,
 } from "lucide-react";
 import { TeamPanel } from "@/components/admin/TeamPanel";
+import { FeatureFlagsPanel } from "@/components/admin/FeatureFlagsPanel";
 import type { StaffPerm } from "@/lib/staff-perms";
 import {
   checkAdmin,
@@ -329,6 +330,8 @@ function AdminWorkspace({
               <TextsAdmin />
             ) : current === "team" ? (
               <TeamPanel initData={initData} />
+            ) : current === "flags" ? (
+              <FeatureFlagsPanel />
             ) : current === "settings" ? (
               <SettingsAdmin />
             ) : current === "services" ? (

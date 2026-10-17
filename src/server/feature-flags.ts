@@ -30,12 +30,7 @@ export type FeatureFlagEvaluation = {
   key: string;
   enabled: boolean;
   reason:
-    | "enabled"
-    | "disabled"
-    | "killed"
-    | "expired"
-    | "audience_mismatch"
-    | "invalid_definition";
+    "enabled" | "disabled" | "killed" | "expired" | "audience_mismatch" | "invalid_definition";
   metricName: string;
   expiresAt: string | null;
 };
@@ -47,6 +42,97 @@ export type FeatureFlagAuditEvent = {
   action: "register" | "enable" | "disable" | "kill" | "unkill";
   at: string;
 };
+
+type FeatureFlagRow = {
+  key: string;
+  description: string;
+  owner: string;
+  enabled: boolean;
+  kill_switch: boolean;
+  audience: unknown;
+  metric_name: string;
+  expires_at: string | Date;
+  updated_at: string | Date;
+};
+
+type FeatureFlagAuditRow = {
+  key: string;
+  actor: string;
+  reason: string;
+  action: FeatureFlagAuditEvent["action"];
+  at: string | Date;
+};
+
+function copyAudience(audience: FeatureFlagAudience): FeatureFlagAudience {
+  switch (audience.kind) {
+    case "all":
+      return { kind: "all" };
+    case "users":
+      return { kind: "users", userIds: [...audience.userIds] };
+    case "roles":
+      return { kind: "roles", roles: [...audience.roles] };
+    case "percentage":
+      return { kind: "percentage", percent: audience.percent };
+  }
+}
+
+function parseAudience(value: unknown): FeatureFlagAudience {
+  const parsed = typeof value === "string" ? JSON.parse(value) : value;
+  if (!parsed || typeof parsed !== "object" || !("kind" in parsed)) {
+    throw new Error("invalid feature flag audience");
+  }
+  const candidate = parsed as {
+    kind?: unknown;
+    userIds?: unknown;
+    roles?: unknown;
+    percent?: unknown;
+  };
+  if (candidate.kind === "all") return { kind: "all" };
+  if (
+    candidate.kind === "users" &&
+    Array.isArray(candidate.userIds) &&
+    candidate.userIds.every((id): id is string => typeof id === "string")
+  ) {
+    return { kind: "users", userIds: [...candidate.userIds] };
+  }
+  if (
+    candidate.kind === "roles" &&
+    Array.isArray(candidate.roles) &&
+    candidate.roles.every((role): role is string => typeof role === "string")
+  ) {
+    return { kind: "roles", roles: [...candidate.roles] };
+  }
+  if (candidate.kind === "percentage" && typeof candidate.percent === "number") {
+    return { kind: "percentage", percent: candidate.percent };
+  }
+  throw new Error("invalid feature flag audience");
+}
+
+function fromRow(row: FeatureFlagRow): FeatureFlagDefinition {
+  const definition: FeatureFlagDefinition = {
+    key: row.key,
+    description: row.description,
+    owner: row.owner,
+    enabled: row.enabled,
+    killSwitch: row.kill_switch,
+    audience: parseAudience(row.audience),
+    metricName: row.metric_name,
+    expiresAt: new Date(row.expires_at).toISOString(),
+    updatedAt: new Date(row.updated_at).toISOString(),
+  };
+  validateFeatureFlag(definition);
+  return definition;
+}
+
+function fromAuditRow(row: FeatureFlagAuditRow): FeatureFlagAuditEvent {
+  return {
+    key: row.key,
+    actor: row.actor,
+    reason: row.reason,
+    action: row.action,
+    at: new Date(row.at).toISOString(),
+  };
+}
 
 function stableBucket(value: string): number {
   let hash = 2166136261;
@@ -170,19 +256,37 @@ export class FeatureFlagRegistry {
 
   register(definition: FeatureFlagDefinition, actor: string, reason: string): void {
     validateFeatureFlag(definition);
-    this.flags.set(definition.key, { ...definition, audience: { ...definition.audience } });
-    this.audit.push({ key: definition.key, actor, reason, action: "register", at: new Date().toISOString() });
+    this.flags.set(definition.key, { ...definition, audience: copyAudience(definition.audience) });
+    this.audit.push({
+      key: definition.key,
+      actor,
+      reason,
+      action: "register",
+      at: new Date().toISOString(),
+    });
   }
 
   get(key: string): FeatureFlagDefinition | null {
     const flag = this.flags.get(key);
-    return flag ? { ...flag, audience: { ...flag.audience } } : null;
+    return flag ? { ...flag, audience: copyAudience(flag.audience) } : null;
+  }
+
+  list(): readonly FeatureFlagDefinition[] {
+    return [...this.flags.values()]
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map((flag) => ({ ...flag, audience: copyAudience(flag.audience) }));
   }
 
   evaluate(key: string, context: FeatureFlagContext = {}): FeatureFlagEvaluation {
     const flag = this.flags.get(key);
     if (!flag) {
-      return { key, enabled: false, reason: "invalid_definition", metricName: "unknown", expiresAt: null };
+      return {
+        key,
+        enabled: false,
+        reason: "invalid_definition",
+        metricName: "unknown",
+        expiresAt: null,
+      };
     }
     return evaluateFeatureFlag(flag, context);
   }
@@ -192,7 +296,13 @@ export class FeatureFlagRegistry {
     if (!flag) throw new Error("feature flag not found");
     flag.enabled = enabled;
     flag.updatedAt = new Date().toISOString();
-    this.audit.push({ key, actor, reason, action: enabled ? "enable" : "disable", at: flag.updatedAt });
+    this.audit.push({
+      key,
+      actor,
+      reason,
+      action: enabled ? "enable" : "disable",
+      at: flag.updatedAt,
+    });
   }
 
   setKillSwitch(key: string, killed: boolean, actor: string, reason: string): void {
@@ -226,6 +336,16 @@ export async function ensureFeatureFlagSchema(): Promise<void> {
           metric_name TEXT NOT NULL,
           expires_at TIMESTAMPTZ NOT NULL,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await database`
+        CREATE TABLE IF NOT EXISTS feature_flag_audit (
+          id BIGSERIAL PRIMARY KEY,
+          key TEXT NOT NULL REFERENCES feature_flags(key) ON DELETE CASCADE,
+          actor TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          action TEXT NOT NULL CHECK (action IN ('register', 'enable', 'disable', 'kill', 'unkill')),
+          at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `;
     })().catch((error) => {
@@ -265,3 +385,71 @@ export async function upsertFeatureFlag(definition: FeatureFlagDefinition): Prom
   `;
 }
 
+export async function listPersistedFeatureFlags(): Promise<FeatureFlagDefinition[]> {
+  if (!dbAvailable()) throw new Error("feature flag persistence is unavailable");
+  await ensureFeatureFlagSchema();
+  const database = sql();
+  const rows = await database<FeatureFlagRow[]>`
+    SELECT key, description, owner, enabled, kill_switch, audience, metric_name, expires_at, updated_at
+    FROM feature_flags
+    ORDER BY key ASC
+  `;
+  return rows.map(fromRow);
+}
+
+export async function listPersistedFeatureFlagAudit(limit = 30): Promise<FeatureFlagAuditEvent[]> {
+  if (!dbAvailable()) throw new Error("feature flag persistence is unavailable");
+  await ensureFeatureFlagSchema();
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+  const database = sql();
+  const rows = await database<FeatureFlagAuditRow[]>`
+    SELECT key, actor, reason, action, at
+    FROM feature_flag_audit
+    ORDER BY at DESC
+    LIMIT ${safeLimit}
+  `;
+  return rows.map(fromAuditRow);
+}
+
+export async function setPersistedFeatureFlagState(input: {
+  key: string;
+  actor: string;
+  reason: string;
+  enabled?: boolean;
+  killSwitch?: boolean;
+}): Promise<FeatureFlagDefinition> {
+  if (!FLAG_KEY.test(input.key)) throw new Error("invalid feature flag key");
+  const actor = input.actor.trim();
+  const reason = input.reason.trim();
+  if (!actor) throw new Error("feature flag actor is required");
+  if (!reason) throw new Error("feature flag reason is required");
+  if (reason.length > 300) throw new Error("feature flag reason is too long");
+  if (input.enabled === undefined && input.killSwitch === undefined) {
+    throw new Error("feature flag state is unchanged");
+  }
+  if (!dbAvailable()) throw new Error("feature flag persistence is unavailable");
+  await ensureFeatureFlagSchema();
+  const database = sql();
+  const rows = await database<FeatureFlagRow[]>`
+    UPDATE feature_flags
+    SET
+      enabled = COALESCE(${input.enabled ?? null}, enabled),
+      kill_switch = COALESCE(${input.killSwitch ?? null}, kill_switch),
+      updated_at = now()
+    WHERE key = ${input.key}
+    RETURNING key, description, owner, enabled, kill_switch, audience, metric_name, expires_at, updated_at
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("feature flag not found");
+  const definition = fromRow(row);
+  const actions: FeatureFlagAuditEvent["action"][] = [];
+  if (input.enabled !== undefined) actions.push(input.enabled ? "enable" : "disable");
+  if (input.killSwitch !== undefined) actions.push(input.killSwitch ? "kill" : "unkill");
+  for (const action of actions) {
+    await database`
+      INSERT INTO feature_flag_audit (key, actor, reason, action)
+      VALUES (${input.key}, ${actor}, ${reason}, ${action})
+    `;
+  }
+  return definition;
+}

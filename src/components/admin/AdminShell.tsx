@@ -10,6 +10,7 @@ import {
   Activity,
   ChevronDown,
   Contact,
+  Flag,
   Inbox,
   LayoutDashboard,
   MapPin,
@@ -45,7 +46,8 @@ export type Tab =
   | "services"
   | "texts"
   | "team"
-  | "geo";
+  | "geo"
+  | "flags";
 
 type Group = "home" | "work" | "catalog" | "manage";
 
@@ -186,6 +188,14 @@ export const TABS: TabDef[] = [
     label: "Команда",
     desc: "Менеджеры и то, какие разделы им доступны.",
     icon: UserCog,
+    group: "manage",
+    ownerOnly: true,
+  },
+  {
+    id: "flags",
+    label: "Rollout",
+    desc: "Включение функций поэтапно, kill switch и журнал причин.",
+    icon: Flag,
     group: "manage",
     ownerOnly: true,
   },
