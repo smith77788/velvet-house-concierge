@@ -27,6 +27,7 @@ import type { RequestRoomState, RequestRoomView } from "@/server/request-room";
 import { confirmAction, haptic } from "@/lib/telegram";
 import { useChatAuth } from "@/lib/use-chat-auth";
 import { useI18n } from "@/lib/i18n";
+import type { CaseActionCode } from "@/server/case-actions";
 
 const COPY = {
   ru: {
@@ -342,6 +343,55 @@ const COPY = {
 } as const;
 
 type Copy = (typeof COPY)[keyof typeof COPY];
+
+const ACTION_LABELS: Record<CaseActionCode, { ru: string; en: string; ar: string }> = {
+  review_trust: {
+    ru: "Проверить доверие профиля",
+    en: "Review profile trust",
+    ar: "راجع موثوقية الملف",
+  },
+  review_consent: { ru: "Проверить согласие", en: "Review consent", ar: "راجع الموافقة" },
+  review_availability: { ru: "Проверить наличие", en: "Review availability", ar: "راجع التوفر" },
+  review_services: {
+    ru: "Проверить форматы услуг",
+    en: "Review service formats",
+    ar: "راجع صيغ الخدمات",
+  },
+  review_planner: { ru: "Проверить маршрут", en: "Review itinerary", ar: "راجع المسار" },
+  create_hold: {
+    ru: "Создать удержание наличия",
+    en: "Create an availability hold",
+    ar: "أنشئ حجز التوفر",
+  },
+  confirm_hold: {
+    ru: "Подтвердить удержание",
+    en: "Confirm the availability hold",
+    ar: "أكد حجز التوفر",
+  },
+  renew_commitment: { ru: "Обновить условия", en: "Renew the commitment", ar: "حدّث الالتزام" },
+  review_payment: { ru: "Проверить оплату", en: "Review payment", ar: "راجع الدفع" },
+  clarify_request: { ru: "Уточнить запрос", en: "Clarify the request", ar: "وضّح الطلب" },
+  start_matching: { ru: "Начать подбор", en: "Start matching", ar: "ابدأ المطابقة" },
+  check_availability: {
+    ru: "Проверить доступность",
+    en: "Check availability",
+    ar: "تحقق من التوفر",
+  },
+  prepare_quote: { ru: "Подготовить условия", en: "Prepare the terms", ar: "حضّر الشروط" },
+  request_payment: { ru: "Запросить оплату", en: "Request payment", ar: "اطلب الدفع" },
+  confirm_request: { ru: "Подтвердить запрос", en: "Confirm the request", ar: "أكد الطلب" },
+  complete_request: { ru: "Завершить запрос", en: "Complete the request", ar: "أكمل الطلب" },
+  no_action: { ru: "Действий не требуется", en: "No action required", ar: "لا يلزم إجراء" },
+};
+const ACTION_SECTION_LABEL = {
+  ru: "Следующее действие оператора",
+  en: "Operational next action",
+  ar: "الإجراء التشغيلي التالي",
+} as const;
+
+function actionLabel(code: CaseActionCode, locale: "ru" | "en" | "ar"): string {
+  return ACTION_LABELS[code][locale] ?? ACTION_LABELS[code].en;
+}
 
 type ManagerForm = {
   city: string;
@@ -759,6 +809,10 @@ export function RequestRoom({ requestId }: { requestId: string }) {
 
   const targets = transitionTargets(room.state, room);
   const active = room.commitments.find((item) => item.status === "active") ?? null;
+  const actionPlan =
+    manager && query.data.truth && "actionPlan" in query.data.truth
+      ? query.data.truth.actionPlan
+      : null;
   return (
     <RequestShell>
       <div className="flex items-start justify-between gap-4">
@@ -783,6 +837,20 @@ export function RequestRoom({ requestId }: { requestId: string }) {
         </span>
         <span className="text-xs text-ink-muted">v{room.version}</span>
       </div>
+      {actionPlan && (
+        <section
+          className="mt-5 border border-gold-line bg-brand-tint/20 px-4 py-3"
+          aria-label={ACTION_SECTION_LABEL[locale]}
+        >
+          <p className="meta text-brand-2">{ACTION_SECTION_LABEL[locale]}</p>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+            <strong className="text-sm text-ink">
+              {actionLabel(actionPlan.primary.code, locale)}
+            </strong>
+            <span className="text-xs text-ink-muted">v{actionPlan.version}</span>
+          </div>
+        </section>
+      )}
       {(room.planner || plannerEditorOpen) && (
         <section className="mt-8 border border-line bg-paper-2/40 p-5 md:p-7">
           {room.planner && <PlannerStatus planner={room.planner} T={T} locale={locale} />}

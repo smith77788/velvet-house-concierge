@@ -223,7 +223,7 @@ function HomePage() {
         </div>
       </section>
 
-      <section className="app-hero-card">
+      <section className="app-hero-card app-concierge-card" aria-labelledby="concierge-title">
         <div className="app-hero-top">
           <span>{brand.name} CONCIERGE</span>
           <span className="app-live-mark">
@@ -231,25 +231,15 @@ function HomePage() {
           </span>
         </div>
         <div className="app-hero-copy">
+          <span className="app-concierge-eyebrow">{t("app.brief.eyebrow")}</span>
           <p>
-            {t("app.hero.title")}
-            <br />
-            <em>{t("app.hero.titleEmphasis")}</em>
+            <span id="concierge-title">
+              {t("app.hero.title")}
+              <br />
+              <em>{t("app.hero.titleEmphasis")}</em>
+            </span>
           </p>
-          <span>{t("app.hero.desc")}</span>
-        </div>
-        <Link to="/contact" onClick={() => haptic.tap()} className="app-hero-cta">
-          {t("app.hero.cta")} <ArrowUpRight aria-hidden="true" />
-        </Link>
-        <span className="app-hero-glow" aria-hidden="true" />
-        <BrandMark className="app-hero-crest" size={208} />
-      </section>
-
-      <section className="app-brief-card" aria-labelledby="brief-title">
-        <div className="app-brief-heading">
-          <span className="app-eyebrow">{t("app.brief.eyebrow")}</span>
-          <h2 id="brief-title">{t("app.brief.title")}</h2>
-          <p>{t("app.brief.desc")}</p>
+          <span>{t("app.brief.desc")}</span>
         </div>
         <div className="app-brief-signals" aria-label={t("app.brief.signals")}>
           <span>
@@ -277,6 +267,8 @@ function HomePage() {
             {t("app.brief.concierge")} <MessageCircle aria-hidden="true" />
           </Link>
         </div>
+        <span className="app-hero-glow" aria-hidden="true" />
+        <BrandMark className="app-hero-crest" size={208} />
       </section>
 
       <section className="app-section-block app-featured-block">

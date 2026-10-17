@@ -27,6 +27,7 @@ import {
   toClientCaseTruth,
   type CaseTruthSnapshot,
 } from "@/server/case-truth";
+import { buildCaseActionPlan, type CaseActionPlan } from "@/server/case-actions";
 
 const initData = z.string().max(8192).default("");
 const roomId = z.string().uuid();
@@ -138,7 +139,10 @@ export type RequestRoomResult =
   | {
       ok: true;
       room: RequestRoomView;
-      truth: CaseTruthSnapshot | ReturnType<typeof toClientCaseTruth> | null;
+      truth:
+        | (CaseTruthSnapshot & { actionPlan: CaseActionPlan })
+        | ReturnType<typeof toClientCaseTruth>
+        | null;
       viewer: "client" | "manager";
       replayed?: boolean;
     }
@@ -213,7 +217,10 @@ async function roomForResponse(
   role: "client" | "manager",
 ): Promise<{
   room: RequestRoomView;
-  truth: CaseTruthSnapshot | ReturnType<typeof toClientCaseTruth> | null;
+  truth:
+    | (CaseTruthSnapshot & { actionPlan: CaseActionPlan })
+    | ReturnType<typeof toClientCaseTruth>
+    | null;
 }> {
   const responseRoom = role === "client" ? clientRequestRoomView(room) : room;
   const profileId = room.snapshot.profileId;
@@ -299,7 +306,7 @@ async function roomForResponse(
     truth:
       role === "client"
         ? toClientCaseTruth(snapshot, { id: profileId, name: room.snapshot.profileName })
-        : snapshot,
+        : { ...snapshot, actionPlan: buildCaseActionPlan(snapshot) },
   };
 }
 
