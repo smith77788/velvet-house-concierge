@@ -27,6 +27,8 @@ import { clearDraft, loadDraft, notesWithBudget, saveDraft } from "@/lib/inquiry
 import { profileBusyDays } from "@/lib/calendar.server";
 import { addDays, formatDay, nextFreeDay, nextSaturday, todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
+import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
+import type { ConciergeBrief } from "@/lib/concierge-brief";
 
 type Props = {
   profileId?: string;
@@ -37,6 +39,8 @@ type Props = {
   /** Answers carried over from the quick-match flow. */
   initialBudget?: string;
   initialNotes?: string;
+  /** Matching context carried from the quick-match flow. */
+  initialBrief?: ConciergeBrief | null;
   /** The booked profile's price guide, shown above the form. */
   priceGuide?: PriceGuide | null;
 };
@@ -142,6 +146,7 @@ export function InquiryForm({
   initialDate,
   initialBudget,
   initialNotes,
+  initialBrief,
   priceGuide,
 }: Props) {
   const { t, locale } = useI18n();
@@ -191,6 +196,25 @@ export function InquiryForm({
   );
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  const brief = useMemo<ConciergeBrief | null>(() => {
+    if (!initialBrief) return null;
+    return {
+      ...initialBrief,
+      city: form.city || initialBrief.city || null,
+      date: form.date || initialBrief.date || null,
+      budget: form.budget.trim() || initialBrief.budget || null,
+      locale: locale === "ru" || locale === "en" || locale === "ar" ? locale : "en",
+    };
+  }, [form.budget, form.city, form.date, initialBrief, locale]);
+  const briefServices = useMemo(
+    () =>
+      (brief?.services ?? [])
+        .map((slug) => DEFAULT_PROFILE_SERVICES.find((service) => service.slug === slug))
+        .filter((service): service is (typeof DEFAULT_PROFILE_SERVICES)[number] => !!service)
+        .map((service) => service.title[locale === "ru" || locale === "ar" ? locale : "en"]),
+    [brief?.services, locale],
+  );
 
   // Start from what we already know (last request on this device, Telegram
   // profile) — after mount, so the server-rendered form stays identical.
@@ -288,6 +312,7 @@ export function InquiryForm({
       method: form.method,
       contact,
       notes: notesWithBudget(form.notes, form.budget, locale) || undefined,
+      brief,
       locale,
     };
     payload.idempotencyKey = inquiryPayloadKey(payload);
@@ -405,6 +430,26 @@ export function InquiryForm({
               {priceGuideLabel(priceGuide, locale)}
             </span>
           </p>
+        )}
+        {brief && (
+          <div className="mt-3 rounded-xl border border-line bg-paper-2 px-3.5 py-3">
+            <p className="meta text-ink-muted">{t("brief.title")}</p>
+            <div className="mt-2 flex flex-wrap gap-1.5 text-[12px] text-ink-2">
+              {brief.city && (
+                <span className="chip chip-static">{cityName(brief.city, locale)}</span>
+              )}
+              {brief.date && (
+                <span className="chip chip-static">{formatDay(brief.date, locale, true)}</span>
+              )}
+              {brief.budget && <span className="chip chip-static">{brief.budget}</span>}
+              {briefServices.map((service) => (
+                <span key={service} className="chip chip-static">
+                  {service}
+                </span>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-ink-muted">{t("brief.handoff")}</p>
+          </div>
         )}
         {restored && (
           <p className="mt-2 text-[12px] text-ink-muted">

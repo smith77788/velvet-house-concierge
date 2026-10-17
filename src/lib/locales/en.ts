@@ -115,6 +115,9 @@ export const en: Partial<Record<DictKey, string>> = {
   "app.brief.private": "Concierge-only",
   "app.brief.cta": "Build my shortlist",
   "app.brief.concierge": "Ask the concierge",
+  "brief.title": "Your matching brief",
+  "brief.handoff":
+    "This context is handed to the concierge separately from your note, so nothing gets lost.",
 
   "catalog.eyebrow": "Catalogue",
   "catalog.title": "Profiles catalogue",

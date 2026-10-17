@@ -25,6 +25,7 @@ import { formatDay, isDayKey, todayKey, urgencyOf } from "@/lib/calendar";
 import { cityName } from "@/lib/cities";
 import { webAppUrl } from "./webapp-url";
 import { formatAlternatives, offerRow, requestedProfileState } from "./alternatives";
+import { hasConciergeBrief, normalizeConciergeBrief } from "@/lib/concierge-brief";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -114,6 +115,7 @@ export function formatInquiry(d: Inquiry, from?: InquirySender, source?: string)
     d.duration ? `Формат: ${esc(d.duration)}` : null,
     d.language ? `Язык: ${esc(d.language)}` : null,
     `Связь: ${esc(METHOD_LABEL[d.method] || d.method || "—")} — <b>${esc(d.contact || "—")}</b>`,
+    hasConciergeBrief(d.brief) && d.brief ? `\nКонтекст подбора:\n${formatBrief(d.brief)}` : null,
     d.notes ? `\nКомментарий:\n${esc(d.notes)}` : null,
     from?.id
       ? `\nОт: ${from.username ? "@" + esc(from.username) : esc(from.first_name || "гость")} (<code>${from.id}</code>)`
@@ -122,6 +124,16 @@ export function formatInquiry(d: Inquiry, from?: InquirySender, source?: string)
   ]
     .filter((x) => x !== null)
     .join("\n");
+}
+
+function formatBrief(brief: NonNullable<Inquiry["brief"]>): string {
+  const values = [
+    brief.city ? `Город: ${escapeHtml(brief.city)}` : null,
+    brief.date ? `Дата: ${escapeHtml(brief.date)}` : null,
+    brief.budget ? `Бюджет: ${escapeHtml(brief.budget)}` : null,
+    brief.services.length ? `Услуги: ${escapeHtml(brief.services.join(", "))}` : null,
+  ];
+  return values.filter((value): value is string => value !== null).join("\n");
 }
 
 export const LEAD_STATUS_LABEL: Record<string, string> = {
@@ -490,6 +502,7 @@ export async function deliverInquiry(
         method: d.method,
         contact: d.contact,
         notes: d.notes ?? null,
+        intent_brief: normalizeConciergeBrief(d.brief),
         locale: d.locale,
         tg_user_id: from?.id ?? null,
         tg_username: from?.username ?? null,
@@ -512,6 +525,7 @@ export async function deliverInquiry(
             method: d.method,
             contact: d.contact,
             notes: d.notes ?? null,
+            intent_brief: normalizeConciergeBrief(d.brief),
             locale: d.locale,
             tg_user_id: from?.id ?? null,
             tg_username: from?.username ?? null,

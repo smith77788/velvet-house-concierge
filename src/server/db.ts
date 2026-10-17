@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import postgres from "postgres";
 import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/profile-locations";
 import type { Availability } from "@/lib/cities";
+import type { ConciergeBrief } from "@/lib/concierge-brief";
+import { normalizeConciergeBrief } from "@/lib/concierge-brief";
 
 // Postgres data layer (Railway Postgres). Lazy singleton connection.
 // When DATABASE_URL is unset (e.g. local dev without a DB) the app falls back
@@ -82,6 +84,7 @@ export type DBLead = {
   method: string;
   contact: string;
   notes: string | null;
+  intent_brief: ConciergeBrief | null;
   locale: string;
   tg_user_id: number | null;
   tg_username: string | null;
@@ -225,6 +228,7 @@ export function ensureSchema(): Promise<void> {
           method TEXT NOT NULL DEFAULT '',
           contact TEXT NOT NULL DEFAULT '',
           notes TEXT,
+          intent_brief JSONB,
           locale TEXT NOT NULL DEFAULT 'ru',
           tg_user_id BIGINT,
           tg_username TEXT,
@@ -248,6 +252,7 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_from INT`;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS outcome TEXT`;
+      await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS intent_brief JSONB`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_currency TEXT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_unit TEXT`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_fingerprint ON profiles(canonical_fingerprint)`;
@@ -927,7 +932,6 @@ export async function appendPhoto(profileId: string, fileName: string): Promise<
   });
 }
 
-
 // ---------- Settings ----------
 
 // Every page render reads the settings (contacts, texts) more than once. They
@@ -980,6 +984,7 @@ export type NewLead = {
   method: string;
   contact: string;
   notes?: string | null;
+  intent_brief?: ConciergeBrief | null;
   locale: string;
   tg_user_id?: number | null;
   tg_username?: string | null;
@@ -1000,6 +1005,7 @@ export async function insertLead(l: NewLead): Promise<string> {
       method: l.method,
       contact: l.contact,
       notes: l.notes ?? null,
+      intent_brief: l.intent_brief ? s.json(l.intent_brief as never) : null,
       locale: l.locale,
       tg_user_id: l.tg_user_id ?? null,
       tg_username: l.tg_username ?? null,
@@ -1035,7 +1041,11 @@ export async function findRecentDuplicateLead(l: NewLead): Promise<string | null
 export async function listLeads(limit = 200): Promise<DBLead[]> {
   const s = sql();
   await ensureSchema();
-  return await s<DBLead[]>`SELECT * FROM leads ORDER BY created_at DESC LIMIT ${limit}`;
+  const rows = await s<DBLead[]>`SELECT * FROM leads ORDER BY created_at DESC LIMIT ${limit}`;
+  return rows.map((row) => ({
+    ...row,
+    intent_brief: normalizeConciergeBrief(row.intent_brief),
+  }));
 }
 
 export async function updateLeadStatus(

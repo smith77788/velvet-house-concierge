@@ -64,6 +64,7 @@ import {
   type AdminSettingsPreview,
 } from "@/lib/admin.server";
 import { CITIES, getCity } from "@/lib/cities";
+import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
 import { isTopNow } from "@/lib/profile-top";
 import { BRAND } from "@/lib/site";
 import {
@@ -1849,6 +1850,11 @@ function LeadCard({
     lead.duration && `формат: ${lead.duration}`,
     lead.language && `язык: ${lead.language}`,
   ].filter(Boolean);
+  const briefServices = (lead.intent_brief?.services ?? [])
+    .map(
+      (slug) => DEFAULT_PROFILE_SERVICES.find((service) => service.slug === slug)?.title.ru ?? slug,
+    )
+    .join(" · ");
   const copy = () => {
     void navigator.clipboard?.writeText(lead.contact).then(
       () => toast.success("Контакт скопирован"),
@@ -1892,6 +1898,21 @@ function LeadCard({
       )}
       {details.length > 0 && (
         <div className="text-[0.8125rem] text-ink-muted">{details.join(" · ")}</div>
+      )}
+      {lead.intent_brief && (
+        <div className="rounded-xl border border-gold-line/40 bg-gold/5 px-3 py-2 text-[0.8125rem] text-ink-2">
+          <div className="text-[0.6875rem] uppercase tracking-[0.14em] text-brand-2">
+            Контекст подбора
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1">
+            {lead.intent_brief.city && (
+              <span>{getCity(lead.intent_brief.city)?.ru ?? lead.intent_brief.city}</span>
+            )}
+            {lead.intent_brief.date && <span>дата: {lead.intent_brief.date}</span>}
+            {lead.intent_brief.budget && <span>бюджет: {lead.intent_brief.budget}</span>}
+            {briefServices && <span>услуги: {briefServices}</span>}
+          </div>
+        </div>
       )}
       {lead.notes && (
         <p className="text-[0.875rem] text-ink-2 whitespace-pre-wrap rounded-xl bg-paper-2 px-3 py-2">

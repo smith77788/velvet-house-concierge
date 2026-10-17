@@ -49,15 +49,6 @@ export const Route = createFileRoute("/")({
   component: HomePage,
 });
 
-const MATCH_STRIP: Record<string, { title: string; note: string }> = {
-  ru: { title: "Подбор по вашему сценарию", note: "Город, дата, бюджет и услуги — в одном потоке" },
-  en: {
-    title: "A shortlist built around you",
-    note: "City, date, budget and services in one flow",
-  },
-  ar: { title: "قائمة مصممة لك", note: "المدينة والتاريخ والميزانية والخدمات في مسار واحد" },
-};
-
 function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: number }) {
   const { locale, t } = useI18n();
   const city = profileCitySlugs(profile)
@@ -253,17 +244,6 @@ function HomePage() {
         <span className="app-hero-glow" aria-hidden="true" />
         <BrandMark className="app-hero-crest" size={208} />
       </section>
-
-      <Link to="/match" onClick={() => haptic.tap()} className="app-match-strip">
-        <span className="app-match-icon" aria-hidden="true">
-          <Sparkles />
-        </span>
-        <span className="app-match-copy">
-          <strong>{(MATCH_STRIP[locale] ?? MATCH_STRIP.en).title}</strong>
-          <small>{(MATCH_STRIP[locale] ?? MATCH_STRIP.en).note}</small>
-        </span>
-        <ChevronRight aria-hidden="true" className="rtl:rotate-180" />
-      </Link>
 
       <section className="app-brief-card" aria-labelledby="brief-title">
         <div className="app-brief-heading">

@@ -70,6 +70,23 @@ describe("Telegram WebApp payloads", () => {
     expect(JSON.parse(json!).notes.length).toBeLessThan(2000);
   });
 
+  it("carries the structured brief through the legacy Telegram hand-off", () => {
+    const json = serializeInquiry({
+      ...payload,
+      brief: {
+        city: "dubai",
+        date: "2026-10-20",
+        budget: "up to 700$",
+        services: ["social-companionship"],
+        locale: "en",
+      },
+    });
+    expect(JSON.parse(json!).brief).toMatchObject({
+      city: "dubai",
+      services: ["social-companionship"],
+    });
+  });
+
   it("returns null when the fixed fields alone exceed the limit", () => {
     const json = serializeInquiry({ ...payload, name: "x".repeat(5000), notes: "" });
     expect(json).toBeNull();

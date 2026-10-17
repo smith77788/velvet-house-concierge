@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import type { ConciergeBrief } from "./concierge-brief";
 
 // Minimal typing of the Telegram WebApp API surface we use.
 // Full API: https://core.telegram.org/bots/webapps
@@ -503,6 +504,7 @@ export type InquiryPayload = {
   method: string;
   contact: string;
   notes?: string;
+  brief?: ConciergeBrief | null;
   locale: string;
 };
 
@@ -519,6 +521,7 @@ export function inquiryPayloadKey(payload: InquiryPayload): string {
     payload.method,
     payload.contact,
     payload.notes ?? "",
+    JSON.stringify(payload.brief ?? null),
     payload.locale,
   ]
     .map((value) => value.trim().normalize("NFKC").toLocaleLowerCase("en-US"))

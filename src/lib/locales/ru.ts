@@ -118,6 +118,9 @@ export const ru = {
   "app.brief.private": "Только для консьержа",
   "app.brief.cta": "Собрать подбор",
   "app.brief.concierge": "Спросить консьержа",
+  "brief.title": "Ваш сценарий подбора",
+  "brief.handoff":
+    "Этот контекст передадим консьержу отдельно от комментария, чтобы ничего не потерялось.",
 
   // catalog
   "catalog.eyebrow": "Каталог",

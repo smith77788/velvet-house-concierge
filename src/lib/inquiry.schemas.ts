@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { conciergeBriefSchema } from "./concierge-brief";
 
 // Input schema of a private request. In its own module (outside src/server)
 // so the inquiry server functions can extend it without pulling server code
@@ -17,6 +18,8 @@ export const inquirySchema = z.object({
   method: z.enum(["telegram", "whatsapp", "phone", "email"]).catch("telegram"),
   contact: str(200).min(3),
   notes: str(2000).nullish(),
+  /** Structured quick-match context; free-form notes remain separate. */
+  brief: conciergeBriefSchema.nullish(),
   locale: str(8).catch("ru"),
   // Accepted by server callers that can generate a retry token. The value is
   // never persisted or sent to managers; the request fields remain the source

@@ -68,6 +68,26 @@ describe("formatInquiry", () => {
       "Дата: на выходных",
     );
   });
+
+  it("renders the structured matching brief separately from free-form notes", () => {
+    const text = formatInquiry(
+      inquirySchema.parse({
+        ...base,
+        brief: {
+          city: "dubai",
+          date: "2026-10-20",
+          budget: "up to 700$",
+          services: ["social-companionship"],
+          locale: "en",
+        },
+        notes: "quiet evening",
+      }),
+    );
+    expect(text).toContain("Контекст подбора:");
+    expect(text).toContain("Город: dubai");
+    expect(text).toContain("Услуги: social-companionship");
+    expect(text).toContain("Комментарий:");
+  });
 });
 
 describe("formatNewBotUser", () => {

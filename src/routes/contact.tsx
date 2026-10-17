@@ -12,6 +12,7 @@ import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { isDayKey } from "@/lib/calendar";
 import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
+import type { ConciergeBrief } from "@/lib/concierge-brief";
 
 /** A date and city can arrive from the catalogue ("everyone is booked that day"). */
 type ContactSearch = {
@@ -47,6 +48,16 @@ function ContactPage() {
   const initialNotes = serviceLabels.length
     ? `${locale === "ru" ? "Обязательные услуги" : locale === "ar" ? "الخدمات المطلوبة" : "Required services"}: ${serviceLabels.join(", ")}`
     : undefined;
+  const initialBrief: ConciergeBrief | null =
+    city || date || budget || selectedServices.size
+      ? {
+          city: city || null,
+          date: date || null,
+          budget: budget || null,
+          services: [...selectedServices],
+          locale: serviceLocale,
+        }
+      : null;
 
   // Owner-editable settings (DB) take precedence over static config.
   const c = {
@@ -100,6 +111,7 @@ function ContactPage() {
             citySlug={city}
             initialBudget={budget}
             initialNotes={initialNotes}
+            initialBrief={initialBrief}
           />
         </div>
 

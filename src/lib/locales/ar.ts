@@ -108,6 +108,8 @@ export const ar: Partial<Record<DictKey, string>> = {
   "app.brief.private": "للكونسيرج فقط",
   "app.brief.cta": "أنشئ قائمتي",
   "app.brief.concierge": "اسأل الكونسيرج",
+  "brief.title": "ملخص الاختيار",
+  "brief.handoff": "نرسل هذا السياق إلى الكونسيرج بشكل منفصل عن ملاحظتك حتى لا يضيع شيء.",
 
   "catalog.eyebrow": "الكتالوج",
   "catalog.title": "كتالوج الملفات",
