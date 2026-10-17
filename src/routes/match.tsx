@@ -1,25 +1,29 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Plane, Sparkles } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, Plane, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { useI18n } from "@/lib/i18n";
 import { haptic, useBackButton } from "@/lib/telegram";
 import { BRAND, localeFromSearch } from "@/lib/site";
-import { CITIES, LANGUAGES, cityName, languageLabel } from "@/lib/cities";
+import { CITIES, cityName } from "@/lib/cities";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
-import { todayKey } from "@/lib/calendar";
+import { addDays, nextSaturday, todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
-import { countMatches, intentToSearch, type MatchIntent, type When } from "@/lib/match-intent";
+import { countMatches, intentToSearch, type MatchIntent } from "@/lib/match-intent";
+import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
 
 const TXT = {
   ru: {
     eyebrow: "Подбор за 30 секунд",
-    title: "Три касания — и выбор готов",
-    lede: "Ответьте на три вопроса, и каталог откроется уже с нужными фильтрами. Ничего не сохраняется и не отправляется.",
-    city: "Где",
-    when: "Когда",
-    language: "На каком языке общаться",
-    any: "Не важно",
+    title: "Четыре ответа — и выбор готов",
+    lede: "Укажите город, дату, ориентир по бюджету и обязательные услуги. Язык общения уточнять не нужно.",
+    city: "Город",
+    date: "Дата",
+    budget: "Предположительный бюджет",
+    budgetPlaceholder: "Например, до 50 000 ₽",
+    services: "Обязательные услуги",
+    servicesHint: "Можно выбрать несколько",
+    noServices: "Без обязательных услуг",
     anyCity: "Любой город",
     today: "Сегодня",
     tomorrow: "Завтра",
@@ -29,16 +33,19 @@ const TXT = {
     none: "В этом городе сейчас нет подходящих анкет.",
     travel: (n: number) => `Готовы приехать из других городов: ${n}`,
     concierge: "Попросить консьержа подобрать",
-    dateNote: "Свободные даты проверим по календарю в каталоге.",
+    dateNote: "Свободную дату проверим по календарю в каталоге.",
   },
   en: {
     eyebrow: "Match in 30 seconds",
-    title: "Three taps to a shortlist",
-    lede: "Answer three questions and the catalogue opens with the right filters. Nothing is stored or sent.",
-    city: "Where",
-    when: "When",
-    language: "Language to speak",
-    any: "Any",
+    title: "Four answers to a shortlist",
+    lede: "Tell us the city, date, budget range and required services. We do not need to ask your language.",
+    city: "City",
+    date: "Date",
+    budget: "Approximate budget",
+    budgetPlaceholder: "For example, up to $700",
+    services: "Required services",
+    servicesHint: "You can choose more than one",
+    noServices: "No required services",
     anyCity: "Any city",
     today: "Today",
     tomorrow: "Tomorrow",
@@ -48,16 +55,19 @@ const TXT = {
     none: "No matching profiles in this city right now.",
     travel: (n: number) => `Ready to travel from other cities: ${n}`,
     concierge: "Ask the concierge to choose",
-    dateNote: "Free dates are checked against the calendar in the catalogue.",
+    dateNote: "The catalogue checks availability for your date.",
   },
   ar: {
     eyebrow: "اختيار في 30 ثانية",
-    title: "ثلاث لمسات وتجهز القائمة",
-    lede: "أجب عن ثلاثة أسئلة ليفتح الكتالوج بالمرشحات المناسبة. لا يُحفظ أو يُرسل أي شيء.",
-    city: "أين",
-    when: "متى",
-    language: "لغة التواصل",
-    any: "لا يهم",
+    title: "أربع إجابات وتجهز القائمة",
+    lede: "اختر المدينة والتاريخ والميزانية التقريبية والخدمات المطلوبة. لا نحتاج إلى سؤالك عن اللغة.",
+    city: "المدينة",
+    date: "التاريخ",
+    budget: "الميزانية التقريبية",
+    budgetPlaceholder: "مثلاً حتى 700 دولار",
+    services: "الخدمات المطلوبة",
+    servicesHint: "يمكن اختيار أكثر من خدمة",
+    noServices: "لا توجد خدمات إلزامية",
     anyCity: "أي مدينة",
     today: "اليوم",
     tomorrow: "غداً",
@@ -67,7 +77,7 @@ const TXT = {
     none: "لا توجد ملفات مناسبة في هذه المدينة الآن.",
     travel: (n: number) => `مستعدات للسفر من مدن أخرى: ${n}`,
     concierge: "اطلب من الكونسيرج الاختيار",
-    dateNote: "نتحقق من الأيام المتاحة عبر التقويم في الكتالوج.",
+    dateNote: "نتحقق من التوفر في الكتالوج حسب التاريخ.",
   },
 };
 
@@ -130,13 +140,73 @@ function Choice({
   );
 }
 
+function ServiceChoice({
+  label,
+  hint,
+  emptyLabel,
+  selected,
+  options,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  emptyLabel: string;
+  selected: string[];
+  options: Option[];
+  onChange: (values: string[]) => void;
+}) {
+  return (
+    <fieldset className="match-step">
+      <legend className="meta text-ink-muted mb-1">{label}</legend>
+      <p className="text-[13px] text-ink-muted mb-3">{hint}</p>
+      <div className="flex flex-wrap gap-2" role="group" aria-label={label}>
+        <button
+          type="button"
+          aria-pressed={selected.length === 0}
+          onClick={() => {
+            haptic.select();
+            onChange([]);
+          }}
+          className="chip [--chip-h:2.75rem]"
+        >
+          {selected.length === 0 && <Check className="w-4 h-4" aria-hidden="true" />}
+          {emptyLabel}
+        </button>
+        {options.map((o) => {
+          const active = selected.includes(o.value);
+          return (
+            <button
+              key={o.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => {
+                haptic.select();
+                onChange(active ? selected.filter((v) => v !== o.value) : [...selected, o.value]);
+              }}
+              className="chip [--chip-h:2.75rem]"
+            >
+              {active && <Check className="w-4 h-4" aria-hidden="true" />}
+              {o.label}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
 function MatchPage() {
   const { locale } = useI18n();
   const T = TXT[locale as keyof typeof TXT] ?? TXT.en;
   const nav = useNavigate();
   useBackButton(() => nav({ to: "/" }));
   const { profiles, isLoading } = useCatalogWithClosed();
-  const [intent, setIntent] = useState<MatchIntent>({ city: "all", when: "any", language: "all" });
+  const [intent, setIntent] = useState<MatchIntent>({
+    city: "all",
+    date: "",
+    budget: "",
+    services: [],
+  });
   const [today, setToday] = useState<string | null>(null);
   useEffect(() => setToday(todayKey()), []);
   const counts = useMemo(() => countMatches(profiles, intent), [profiles, intent]);
@@ -145,17 +215,20 @@ function MatchPage() {
     { value: "all", label: T.anyCity },
     ...CITIES.map((c) => ({ value: c.slug, label: cityName(c.slug, locale) })),
   ];
-  const whens: Option[] = (["any", "today", "tomorrow", "weekend"] as const).map((w) => ({
-    value: w,
-    label: w === "any" ? T.any : T[w],
+  const dateOptions: Option[] = today
+    ? [
+        { value: today, label: T.today },
+        { value: addDays(today, 1), label: T.tomorrow },
+        { value: nextSaturday(today), label: T.weekend },
+      ]
+    : [];
+  const services: Option[] = DEFAULT_PROFILE_SERVICES.map((service) => ({
+    value: service.slug,
+    label: service.title[locale === "ru" || locale === "ar" ? locale : "en"],
   }));
-  const languages: Option[] = [
-    { value: "all", label: T.any },
-    ...LANGUAGES.map((l) => ({ value: l, label: languageLabel(l, locale) })),
-  ];
 
-  const search = today ? intentToSearch(intent, today) : {};
-  const dated = intent.when !== "any";
+  const search = intentToSearch(intent);
+  const dated = !!intent.date;
   const empty = !isLoading && counts.here === 0;
 
   return (
@@ -173,16 +246,46 @@ function MatchPage() {
           onChange={(city) => setIntent((s) => ({ ...s, city }))}
         />
         <Choice
-          label={T.when}
-          value={intent.when}
-          options={whens}
-          onChange={(when) => setIntent((s) => ({ ...s, when: when as When }))}
+          label={T.date}
+          value={intent.date}
+          options={dateOptions}
+          onChange={(date) => setIntent((s) => ({ ...s, date }))}
         />
-        <Choice
-          label={T.language}
-          value={intent.language}
-          options={languages}
-          onChange={(language) => setIntent((s) => ({ ...s, language }))}
+        <label className="match-step block">
+          <span className="sr-only">{T.date}</span>
+          <div className="relative">
+            <CalendarDays
+              className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+              aria-hidden="true"
+            />
+            <input
+              type="date"
+              value={intent.date}
+              min={today ?? undefined}
+              max={today ? addDays(today, 89) : undefined}
+              onChange={(e) => setIntent((s) => ({ ...s, date: e.target.value }))}
+              className="field w-full ps-10"
+            />
+          </div>
+        </label>
+        <label className="match-step block">
+          <span className="meta text-ink-muted mb-3 block">{T.budget}</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={intent.budget}
+            onChange={(e) => setIntent((s) => ({ ...s, budget: e.target.value.slice(0, 120) }))}
+            placeholder={T.budgetPlaceholder}
+            className="field w-full"
+          />
+        </label>
+        <ServiceChoice
+          label={T.services}
+          hint={T.servicesHint}
+          emptyLabel={T.noServices}
+          selected={intent.services}
+          options={services}
+          onChange={(services) => setIntent((s) => ({ ...s, services }))}
         />
       </div>
 
@@ -214,7 +317,17 @@ function MatchPage() {
             {T.travel(counts.travel)}
           </Link>
         )}
-        <Link to="/contact" onClick={() => haptic.tap()} className="btn-secondary w-full">
+        <Link
+          to="/contact"
+          search={{
+            city: intent.city !== "all" ? intent.city : undefined,
+            date: intent.date || undefined,
+            budget: intent.budget.trim() || undefined,
+            services: intent.services.length ? intent.services.join(",") : undefined,
+          }}
+          onClick={() => haptic.tap()}
+          className="btn-secondary w-full"
+        >
           {T.concierge}
         </Link>
       </div>

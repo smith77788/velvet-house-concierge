@@ -11,15 +11,24 @@ import { openExternal, haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { isDayKey } from "@/lib/calendar";
+import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
 
 /** A date and city can arrive from the catalogue ("everyone is booked that day"). */
-type ContactSearch = { lang?: string; date?: string; city?: string };
+type ContactSearch = {
+  lang?: string;
+  date?: string;
+  city?: string;
+  budget?: string;
+  services?: string;
+};
 
 export const Route = createFileRoute("/contact")({
   validateSearch: (s: Record<string, unknown>): ContactSearch => ({
     ...(typeof s.lang === "string" ? { lang: s.lang } : {}),
     ...(typeof s.date === "string" && isDayKey(s.date) ? { date: s.date } : {}),
     ...(typeof s.city === "string" ? { city: s.city } : {}),
+    ...(typeof s.budget === "string" ? { budget: s.budget.slice(0, 120) } : {}),
+    ...(typeof s.services === "string" ? { services: s.services.slice(0, 500) } : {}),
   }),
   head: ({ match }) =>
     seo({ ...SEO_COPY.contact, path: "/contact", locale: localeFromSearch(match.search) }),
@@ -27,9 +36,17 @@ export const Route = createFileRoute("/contact")({
 });
 
 function ContactPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const settings = useSettings();
-  const { date, city } = Route.useSearch();
+  const { date, city, budget, services } = Route.useSearch();
+  const serviceLocale = locale === "ru" || locale === "ar" ? locale : "en";
+  const selectedServices = new Set((services ?? "").split(",").filter(Boolean));
+  const serviceLabels = DEFAULT_PROFILE_SERVICES.filter((service) =>
+    selectedServices.has(service.slug),
+  ).map((service) => service.title[serviceLocale]);
+  const initialNotes = serviceLabels.length
+    ? `${locale === "ru" ? "Обязательные услуги" : locale === "ar" ? "الخدمات المطلوبة" : "Required services"}: ${serviceLabels.join(", ")}`
+    : undefined;
 
   // Owner-editable settings (DB) take precedence over static config.
   const c = {
@@ -78,7 +95,12 @@ function ContactPage() {
 
       <section className="container-page grid lg:grid-cols-12 gap-x-12 gap-y-10">
         <div className="lg:col-span-7 lg:order-2">
-          <InquiryForm initialDate={date} citySlug={city} />
+          <InquiryForm
+            initialDate={date}
+            citySlug={city}
+            initialBudget={budget}
+            initialNotes={initialNotes}
+          />
         </div>
 
         {(channels.length > 0 || hours) && (

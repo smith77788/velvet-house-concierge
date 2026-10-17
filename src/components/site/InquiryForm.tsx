@@ -34,6 +34,9 @@ type Props = {
   /** City of the profile being booked: the form starts with it selected. */
   citySlug?: string;
   initialDate?: string;
+  /** Answers carried over from the quick-match flow. */
+  initialBudget?: string;
+  initialNotes?: string;
   /** The booked profile's price guide, shown above the form. */
   priceGuide?: PriceGuide | null;
 };
@@ -132,7 +135,15 @@ const NEXT_STEPS: Record<string, (withProfile: boolean) => string[]> = {
   ],
 };
 
-export function InquiryForm({ profileId, profileName, citySlug, initialDate, priceGuide }: Props) {
+export function InquiryForm({
+  profileId,
+  profileName,
+  citySlug,
+  initialDate,
+  initialBudget,
+  initialNotes,
+  priceGuide,
+}: Props) {
   const { t, locale } = useI18n();
   const replyPromise = useReplyPromise();
   const [form, setForm] = useState({
@@ -144,8 +155,8 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
     language: "",
     method: "telegram",
     contact: "",
-    notes: "",
-    budget: "",
+    notes: initialNotes ?? "",
+    budget: initialBudget ?? "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
