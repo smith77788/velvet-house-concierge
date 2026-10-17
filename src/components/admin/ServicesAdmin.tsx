@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Plus, RotateCcw, Save, SlidersHorizontal } from "lucide-react";
+import { Check, Plus, RotateCcw, Save, Search, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import {
   adminApplyProfileServiceOverrides,
@@ -50,8 +50,17 @@ export function ServicesAdmin() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedSlug, setSelectedSlug] = useState("");
   const [overrideMode, setOverrideMode] = useState<OverrideMode>("default");
+  const [profileQuery, setProfileQuery] = useState("");
   const [newService, setNewService] = useState<AdminServiceDefinition>(() => emptyService());
   const current = useMemo(() => draft ?? catalog.data ?? [], [catalog.data, draft]);
+  const hasDraftChanges = draft !== null;
+  const filteredProfiles = useMemo(() => {
+    const query = profileQuery.trim().toLocaleLowerCase();
+    if (!query) return profiles.data ?? [];
+    return (profiles.data ?? []).filter((profile) =>
+      `${profile.name} ${profile.city_slug}`.toLocaleLowerCase().includes(query),
+    );
+  }, [profileQuery, profiles.data]);
   const selectedProfile = selectedIds.length === 1 ? selectedIds[0] : null;
   const effective = useQuery({
     queryKey: ["admin-effective-services", selectedProfile],
@@ -191,6 +200,19 @@ export function ServicesAdmin() {
             {save.isPending ? "Сохраняем…" : "Сохранить общие правила"}
           </button>
         </div>
+        {hasDraftChanges && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/20 bg-brand-tint/20 px-3 py-2 text-xs text-ink-muted">
+            <span>Есть несохранённые изменения общих правил.</span>
+            <button
+              type="button"
+              className="btn-secondary min-h-9 px-3 text-xs"
+              onClick={() => setDraft(null)}
+              disabled={save.isPending}
+            >
+              Отменить изменения
+            </button>
+          </div>
+        )}
         <div className="mt-5 space-y-4">
           <div className="rounded-2xl border border-gold/30 bg-brand-tint/20 p-4">
             <div className="flex items-start gap-3">
@@ -375,25 +397,48 @@ export function ServicesAdmin() {
         </div>
         <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div className="max-h-72 space-y-2 overflow-auto rounded-xl border border-line p-3">
-            <div className="sticky top-0 z-10 -mx-1 mb-2 flex flex-wrap gap-2 bg-card pb-2">
-              <button
-                type="button"
-                className="btn-secondary min-h-9 px-3 text-xs"
-                onClick={() => setSelectedIds((profiles.data ?? []).map((profile) => profile.id))}
-                disabled={!profiles.data?.length}
-              >
-                Выбрать все
-              </button>
-              <button
-                type="button"
-                className="btn-secondary min-h-9 px-3 text-xs"
-                onClick={() => setSelectedIds([])}
-                disabled={!selectedIds.length}
-              >
-                Снять выбор
-              </button>
+            <div className="sticky top-0 z-10 -mx-1 mb-2 space-y-2 bg-card pb-2">
+              <label className="relative block">
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  className={`${INPUT} w-full ps-9 text-sm`}
+                  value={profileQuery}
+                  onChange={(event) => setProfileQuery(event.target.value)}
+                  placeholder="Найти анкету или город…"
+                  aria-label="Найти анкету или город"
+                />
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary min-h-9 px-3 text-xs"
+                  onClick={() =>
+                    setSelectedIds((ids) => [
+                      ...new Set([...ids, ...filteredProfiles.map((profile) => profile.id)]),
+                    ])
+                  }
+                  disabled={!filteredProfiles.length}
+                >
+                  Выбрать найденные
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary min-h-9 px-3 text-xs"
+                  onClick={() => setSelectedIds([])}
+                  disabled={!selectedIds.length}
+                >
+                  Снять выбор
+                </button>
+                <span className="text-xs text-ink-muted">
+                  {filteredProfiles.length} из {profiles.data?.length ?? 0}
+                </span>
+              </div>
             </div>
-            {(profiles.data ?? []).map((profile) => {
+            {filteredProfiles.map((profile) => {
               const checked = selectedIds.includes(profile.id);
               return (
                 <label
@@ -416,6 +461,11 @@ export function ServicesAdmin() {
                 </label>
               );
             })}
+            {!filteredProfiles.length && (
+              <p className="px-2 py-4 text-xs leading-relaxed text-ink-muted">
+                По этому запросу анкеты не найдены. Попробуйте имя или город.
+              </p>
+            )}
           </div>
           <div className="space-y-3">
             <div className="rounded-xl border border-gold/20 bg-brand-tint/20 p-3 text-xs leading-relaxed text-ink-muted">
