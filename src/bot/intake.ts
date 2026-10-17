@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import type { Message } from "grammy/types";
-import { parseProfileCaption, resolveCity, splitList, toLanguages } from "./parser";
+import { parseProfileCaption, resolveCities, splitList, toLanguages } from "./parser";
 import {
   AVAILABILITY_RU,
   normalizeProfile,
@@ -197,11 +197,14 @@ function scrubImportedFields(fields: ProfileFields): ProfileFields {
 
 /** The canonical profile card, identical for every profile. */
 export function renderProfileCard(p: ProfileFields, bioLimit = Infinity): string {
-  const city = CITIES.find((c) => c.slug === p.citySlug);
+  const cities = (p.citySlugs?.length ? p.citySlugs : [p.citySlug])
+    .map((slug) => CITIES.find((c) => c.slug === slug)?.ru ?? slug)
+    .filter(Boolean)
+    .join(" · ");
   const bio =
     p.bio.length > bioLimit ? p.bio.slice(0, Math.max(0, bioLimit - 1)).trimEnd() + "…" : p.bio;
   return [
-    `<b>${esc(p.name || "Без имени")}</b>, ${p.age || "—"} · ${esc(city?.ru ?? "город?")}`,
+    `<b>${esc(p.name || "Без имени")}</b>, ${p.age || "—"} · ${esc(cities || "город?")}`,
     p.shortIntro ? `<i>${esc(p.shortIntro)}</i>` : null,
     "",
     p.heightCm ? `Рост: ${p.heightCm} см` : null,
@@ -655,7 +658,17 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     ...(provenance ? { provenance } : {}),
     ...(d.source ? { idempotencyKey: channelSourceKey(d.source) } : {}),
     auditActor: `telegram:${d.operatorId}`,
-    ...(d.cityChanged ? { locations: [{ citySlug: p.citySlug, primary: true, order: 0 }] } : {}),
+    ...(d.cityChanged
+      ? { locations: [{ citySlug: p.citySlug, primary: true, order: 0 }] }
+      : !d.fromCatalog && p.citySlugs?.length
+        ? {
+            locations: p.citySlugs.map((citySlug, order) => ({
+              citySlug,
+              primary: order === 0,
+              order,
+            })),
+          }
+        : {}),
   };
 
   // Download first, so a failed download never leaves a profile without photos.
@@ -768,9 +781,11 @@ function applyValue(d: Draft, field: EditableField, raw: string): string | null 
       f.bio = clear ? "" : v;
       break;
     case "city": {
-      const slug = resolveCity(v);
-      if (!slug) return `Не знаю такой город. Доступны: ${CITIES.map((c) => c.ru).join(", ")}.`;
-      f.citySlug = slug;
+      const slugs = resolveCities(v);
+      if (!slugs.length)
+        return `Не знаю такой город. Доступны: ${CITIES.map((c) => c.ru).join(", ")}.`;
+      f.citySlug = slugs[0];
+      f.citySlugs = slugs;
       break;
     }
   }
@@ -795,6 +810,7 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
     name: p.name,
     age: p.age,
     citySlug: p.city_slug,
+    citySlugs: p.locations?.map((location) => location.city_slug),
     languages: p.languages ?? [],
     interests: p.interests ?? [],
     heightCm: p.height_cm,
@@ -1011,6 +1027,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       const slug = action.slice(2);
       if (CITIES.some((c) => c.slug === slug)) {
         d.fields.citySlug = slug;
+        d.fields.citySlugs = [slug];
         d.cityChanged = true;
       }
       recheck(d);
