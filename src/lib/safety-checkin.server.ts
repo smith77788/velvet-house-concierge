@@ -4,6 +4,7 @@ import { z } from "zod";
 import { dbAvailable } from "@/server/db";
 import { readSession, SESSION_COOKIE } from "@/server/client-session";
 import { verifyInitData, type TgUser } from "@/server/telegram-auth";
+import { notifyAdminsQueued } from "@/server/inquiry";
 import {
   confirmSafetyCheckin,
   expireSafetyCheckin,
@@ -78,13 +79,20 @@ export const safetyCheckinConfirmSafe = createServerFn({ method: "POST" })
 export const safetyCheckinRequestHelp = createServerFn({ method: "POST" })
   .validator((d: unknown) => actionInput.parse(d))
   .handler(async ({ data }) =>
-    withUser(data.initData, (user) =>
-      requestSafetyCheckinHelp({
+    withUser(data.initData, async (user) => {
+      const result = await requestSafetyCheckinHelp({
         userId: user.id,
         sessionId: data.sessionId,
         idempotencyKey: data.idempotencyKey,
-      }),
-    ),
+      });
+      if (result.ok && !result.replayed) {
+        const notification = `🛡️ <b>Safety check-in</b>\nСигнал связи: <code>${result.session.id.slice(0, 8)}</code>\nПользователь запросил контакт консьержа. Геолокация и текст сообщения не передавались.`;
+        void notifyAdminsQueued(notification).catch((error) =>
+          console.error("[safety-checkin] operator notification failed:", error),
+        );
+      }
+      return result;
+    }),
   );
 export const safetyCheckinExpire = createServerFn({ method: "POST" })
   .validator((d: unknown) => actionInput.parse(d))

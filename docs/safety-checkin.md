@@ -24,7 +24,7 @@ State changes require verified Telegram init data or the existing signed session
 
 Every mutation requires an idempotency key. Repeating the same operation with the same key returns the durable result without a second transition. Reusing a start key with a different TTL is rejected. Concurrent starts are serialized per user; a second distinct start key receives active_exists while the first session is active.
 
-request-help means only that the service recorded the request. It does not automatically call emergency services and does not guarantee a response.
+request-help records the request and sends a privacy-minimized operator alert through the existing retry queue. It does not automatically call emergency services and does not guarantee a response. If Telegram delivery is temporarily unavailable, the existing queue retries the alert; the session state remains durable either way.
 
 ## Storage
 

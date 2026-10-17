@@ -34,6 +34,7 @@ import { MyRequests } from "@/components/site/MyRequests";
 import { ConciergeMemory } from "@/components/site/ConciergeMemory";
 import { ShieldSettings } from "@/components/site/PrivacyShield";
 import { PrivacyControlCenter } from "@/components/site/PrivacyControlCenter";
+import { SafetyCheckinPanel } from "@/components/site/SafetyCheckinPanel";
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
@@ -1123,6 +1124,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         <ShieldSettings />
         <PrivacyControlCenter />
         <ConciergeMemory locale={locale} />
+        <SafetyCheckinPanel locale={locale} />
 
         <div className="mt-6 flex flex-wrap gap-3">
           {!isTelegram() && (
