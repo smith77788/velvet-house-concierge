@@ -24,6 +24,10 @@ import {
 import { CITIES, getCity } from "@/lib/cities";
 import type { MultiCityPlannerInput, MultiCityPlannerResult } from "@/server/multi-city-planner";
 import type { RequestRoomState, RequestRoomView } from "@/server/request-room";
+import type {
+  StateDerivedWorkProjection,
+  WorkActionCode,
+} from "@/server/state-derived-work-kernel";
 import { confirmAction, haptic } from "@/lib/telegram";
 import { useChatAuth } from "@/lib/use-chat-auth";
 import { useI18n } from "@/lib/i18n";
@@ -390,6 +394,103 @@ const ACTION_SECTION_LABEL = {
   en: "Operational next action",
   ar: "الإجراء التشغيلي التالي",
 } as const;
+
+const WORK_PLAN_COPY: Record<
+  WorkActionCode,
+  Record<"ru" | "en" | "ar", { title: string; description: string }>
+> = {
+  request_clarification: {
+    ru: { title: "Нужно уточнение", description: "Добавьте недостающие детали запроса." },
+    en: { title: "Clarification needed", description: "Add the missing request details." },
+    ar: { title: "مطلوب توضيح", description: "أضف تفاصيل الطلب الناقصة." },
+  },
+  review_contradiction: {
+    ru: {
+      title: "Нужна проверка данных",
+      description: "Менеджер проверит противоречивые сведения.",
+    },
+    en: { title: "Review needed", description: "A manager will review conflicting information." },
+    ar: { title: "مطلوب مراجعة", description: "سيراجع المدير المعلومات المتعارضة." },
+  },
+  show_options: {
+    ru: {
+      title: "Показать варианты",
+      description: "Просмотрите доступные варианты без создания удержания.",
+    },
+    en: { title: "See options", description: "Review available options without creating a hold." },
+    ar: { title: "عرض الخيارات", description: "راجع الخيارات المتاحة من دون إنشاء حجز." },
+  },
+  request_disclosure: {
+    ru: { title: "Нужна проверка доверия", description: "Менеджер обновит необходимую проверку." },
+    en: {
+      title: "Verification review",
+      description: "A manager will refresh the required verification.",
+    },
+    ar: { title: "مراجعة التحقق", description: "سيحدّث المدير عملية التحقق المطلوبة." },
+  },
+  pay: {
+    ru: {
+      title: "Оплатить по зафиксированным условиям",
+      description: "Используйте только действующую сумму и ссылку платежа.",
+    },
+    en: {
+      title: "Pay against locked terms",
+      description: "Use only the current amount and payment reference.",
+    },
+    ar: {
+      title: "الدفع وفق الشروط المثبتة",
+      description: "استخدم المبلغ ومرجع الدفع الحاليين فقط.",
+    },
+  },
+  confirm: {
+    ru: {
+      title: "Подтвердить запрос",
+      description: "Перед подтверждением менеджер повторно проверит текущие условия.",
+    },
+    en: {
+      title: "Confirm request",
+      description: "The manager will re-check the current terms before confirming.",
+    },
+    ar: { title: "تأكيد الطلب", description: "سيعيد المدير التحقق من الشروط الحالية قبل التأكيد." },
+  },
+  cancel: {
+    ru: {
+      title: "Отменить запрос",
+      description: "Отменяйте только если текущие условия больше не подходят.",
+    },
+    en: {
+      title: "Cancel request",
+      description: "Cancel only if the current terms no longer work.",
+    },
+    ar: { title: "إلغاء الطلب", description: "ألغِ الطلب فقط إذا لم تعد الشروط الحالية مناسبة." },
+  },
+  contact_manager: {
+    ru: {
+      title: "Связаться с консьержем",
+      description: "Менеджеру нужно проверить текущее состояние.",
+    },
+    en: { title: "Contact concierge", description: "A manager needs to review the current state." },
+    ar: { title: "التواصل مع الكونسيرج", description: "يحتاج المدير إلى مراجعة الحالة الحالية." },
+  },
+  no_action: {
+    ru: {
+      title: "Действий не требуется",
+      description: "Для этого запроса сейчас нет ожидаемого шага.",
+    },
+    en: { title: "No action needed", description: "There is no pending action for this request." },
+    ar: { title: "لا يلزم إجراء", description: "لا يوجد إجراء معلّق لهذا الطلب." },
+  },
+};
+
+const WORK_PLAN_SECTION_LABEL = {
+  ru: "Безопасный следующий шаг",
+  en: "Safe next step",
+  ar: "الخطوة الآمنة التالية",
+} as const;
+
+function workPlanCopy(plan: StateDerivedWorkProjection, locale: "ru" | "en" | "ar") {
+  return WORK_PLAN_COPY[plan.primary.code][locale];
+}
 
 function actionLabel(code: CaseActionCode, locale: "ru" | "en" | "ar"): string {
   return ACTION_LABELS[code][locale] ?? ACTION_LABELS[code].en;
@@ -815,6 +916,8 @@ export function RequestRoom({ requestId }: { requestId: string }) {
     manager && query.data.truth && "actionPlan" in query.data.truth
       ? query.data.truth.actionPlan
       : null;
+  const workPlan: StateDerivedWorkProjection | null = query.data.truth?.workPlan ?? null;
+  const nextStep = workPlan ? workPlanCopy(workPlan, locale) : null;
   return (
     <RequestShell>
       <div className="flex items-start justify-between gap-4">
@@ -850,6 +953,23 @@ export function RequestRoom({ requestId }: { requestId: string }) {
               {actionLabel(actionPlan.primary.code, locale)}
             </strong>
             <span className="text-xs text-ink-muted">v{actionPlan.version}</span>
+          </div>
+        </section>
+      )}
+      {workPlan && nextStep && (
+        <section
+          className="mt-5 border border-line bg-paper-2/40 px-4 py-3"
+          aria-label={WORK_PLAN_SECTION_LABEL[locale]}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="meta text-ink-muted">{WORK_PLAN_SECTION_LABEL[locale]}</p>
+              <strong className="mt-1 block text-sm text-ink">{nextStep.title}</strong>
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">{nextStep.description}</p>
+            </div>
+            <span className="shrink-0 rounded-full border border-line px-2.5 py-1 text-xs text-ink-muted">
+              v{workPlan.caseVersion}
+            </span>
           </div>
         </section>
       )}

@@ -28,6 +28,16 @@ import {
   type CaseTruthSnapshot,
 } from "@/server/case-truth";
 import { buildCaseActionPlan, type CaseActionPlan } from "@/server/case-actions";
+import {
+  buildContradictionLedger,
+  createProfileAuditContradictionLedgerStore,
+} from "@/server/contradiction-ledger";
+import {
+  deriveStateWorkKernel,
+  projectStateWorkKernel,
+  type StateDerivedWorkProjection,
+  type WorkContradictionState,
+} from "@/server/state-derived-work-kernel";
 
 const initData = z.string().max(8192).default("");
 const roomId = z.string().uuid();
@@ -140,8 +150,11 @@ export type RequestRoomResult =
       ok: true;
       room: RequestRoomView;
       truth:
-        | (CaseTruthSnapshot & { actionPlan: CaseActionPlan })
-        | ReturnType<typeof toClientCaseTruth>
+        | (CaseTruthSnapshot & {
+            actionPlan: CaseActionPlan;
+            workPlan: StateDerivedWorkProjection;
+          })
+        | (ReturnType<typeof toClientCaseTruth> & { workPlan: StateDerivedWorkProjection })
         | null;
       viewer: "client" | "manager";
       replayed?: boolean;
@@ -218,8 +231,11 @@ async function roomForResponse(
 ): Promise<{
   room: RequestRoomView;
   truth:
-    | (CaseTruthSnapshot & { actionPlan: CaseActionPlan })
-    | ReturnType<typeof toClientCaseTruth>
+    | (CaseTruthSnapshot & {
+        actionPlan: CaseActionPlan;
+        workPlan: StateDerivedWorkProjection;
+      })
+    | (ReturnType<typeof toClientCaseTruth> & { workPlan: StateDerivedWorkProjection })
     | null;
 }> {
   const responseRoom = role === "client" ? clientRequestRoomView(room) : room;
@@ -229,11 +245,21 @@ async function roomForResponse(
   let trust: Awaited<ReturnType<typeof listPublicTrust>>;
   let compliance: Awaited<ReturnType<typeof complianceFor>>;
   let services: Awaited<ReturnType<typeof listEffectiveProfileServices>>;
+  let contradictionLedger: Awaited<ReturnType<typeof buildContradictionLedger>> | null;
   try {
-    [trust, compliance, services] = await Promise.all([
+    [trust, compliance, services, contradictionLedger] = await Promise.all([
       listPublicTrust([profileId]),
       complianceFor([profileId]),
       listEffectiveProfileServices([profileId]),
+      (async () => {
+        try {
+          const store = createProfileAuditContradictionLedgerStore();
+          const current = await store.read(room.id);
+          return buildContradictionLedger(room.id, current.claims, current.resolutions);
+        } catch {
+          return null;
+        }
+      })(),
     ]);
   } catch {
     return { room: responseRoom, truth: null };
@@ -301,12 +327,52 @@ async function roomForResponse(
     activeHold: holdIsActive,
     commitmentValidUntil: active?.validUntil ?? null,
   });
+  const commitmentState = ["quote", "payment", "confirmed"].includes(room.state);
+  const quoteState = !commitmentState
+    ? ("not_required" as const)
+    : !active?.amountMinor
+      ? ("missing" as const)
+      : active.validUntil && new Date(active.validUntil).getTime() <= Date.parse(now)
+        ? ("expired" as const)
+        : ("bound" as const);
+  const serviceContractState = !commitmentState
+    ? ("not_required" as const)
+    : active?.serviceContract.length
+      ? ("current" as const)
+      : ("missing" as const);
+  const contradictionState: WorkContradictionState = contradictionLedger
+    ? contradictionLedger.blockedActions.length
+      ? "open"
+      : contradictionLedger.contradictions.length
+        ? "resolved"
+        : "none"
+    : "open";
+  const workPlan = deriveStateWorkKernel({
+    snapshot,
+    disclosure:
+      trustRecord?.status === "verified" && consentStatus === "verified" ? "current" : "missing",
+    quote: quoteState,
+    serviceContract: serviceContractState,
+    payment: active?.paymentVerifiedAt
+      ? "verified"
+      : active?.amountMinor
+        ? "pending"
+        : "not_required",
+    contradiction: contradictionState,
+  });
   return {
     room: responseRoom,
     truth:
       role === "client"
-        ? toClientCaseTruth(snapshot, { id: profileId, name: room.snapshot.profileName })
-        : { ...snapshot, actionPlan: buildCaseActionPlan(snapshot) },
+        ? {
+            ...toClientCaseTruth(snapshot, { id: profileId, name: room.snapshot.profileName }),
+            workPlan: projectStateWorkKernel(workPlan, "mini_app"),
+          }
+        : {
+            ...snapshot,
+            actionPlan: buildCaseActionPlan(snapshot),
+            workPlan: projectStateWorkKernel(workPlan, "manager"),
+          },
   };
 }
 
