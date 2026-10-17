@@ -69,6 +69,7 @@ import { getBotStatus, markStatus, recordBotError } from "./status";
 import { eraseClient, findClientIdByTg, trackTelegram, audit } from "@/server/crm";
 import { notifyAdmins } from "@/server/inquiry";
 import { registerRelay, startTaskReminders } from "./relay";
+import { sendRequestRoomStatus } from "./request-room-status";
 import { isConflict, pollingOutage, pollingRetryDelay } from "./polling";
 import { reportError } from "@/server/alerts";
 
@@ -434,24 +435,8 @@ export function startBot(): void {
       await ctx.reply(unavailableDeepLink(localeOf(ctx), "app"));
       return;
     }
-    await sendProfileButton(ctx);
+    await sendRequestRoomStatus(ctx, WEBAPP_URL);
   });
-
-  async function sendProfileButton(ctx: any) {
-    const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
-    await replyWithWebAppFallback(
-      ctx,
-      ru
-        ? "Ваш профиль: заявки, сохранённые анкеты, доступ, оплаты и настройки."
-        : "Your profile: requests, saved profiles, access, payments and settings.",
-      {
-        reply_markup: new InlineKeyboard().webApp(
-          ru ? "✦ Мой профиль" : "✦ My profile",
-          `${WEBAPP_URL}/me`,
-        ),
-      },
-    );
-  }
 
   async function askForget(ctx: any) {
     const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
@@ -572,7 +557,7 @@ export function startBot(): void {
     if (admin) await sendAdminMenu(ctx, menuOptions);
     // A plain /start opens the guest menu; a deep link shows its own message instead.
     if (!admin && !ctx.match) await sendGuestMenu(ctx, WEBAPP_URL);
-    if (ctx.match === "profile" && WEBAPP_URL) await sendProfileButton(ctx);
+    if (ctx.match === "profile" && WEBAPP_URL) await sendRequestRoomStatus(ctx, WEBAPP_URL);
 
     // Personal invitation link of another guest: t.me/<bot>?start=ref_<code>.
     const ref = REF_RE.exec(String(ctx.match ?? ""));
