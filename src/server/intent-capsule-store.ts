@@ -333,6 +333,31 @@ export async function readPersistedIntentCapsule(
   return rowCapsule(head, revision, ownerKey);
 }
 
+/** Return the owner's newest active capsule for bot and concierge surfaces. */
+export async function readLatestPersistedIntentCapsule(
+  ownerKey: string,
+): Promise<IntentCapsule | null> {
+  requireDatabase();
+  const normalizedOwner = requiredOwnerKey(ownerKey);
+  await ensureIntentCapsuleStoreSchema();
+  const s = sql();
+  const digest = intentCapsuleOwnerDigest(normalizedOwner);
+  await requireActiveConsent(s, digest, new Date());
+  const heads = await s<HeadRow[]>`
+    SELECT id, owner_digest, revision, created_at, expires_at, revoked_at
+    FROM intent_capsule_heads
+    WHERE owner_digest = ${digest}
+    ORDER BY updated_at DESC
+    LIMIT 1
+  `;
+  const head = heads[0];
+  if (!head) return null;
+  if (head.revoked_at !== null || new Date(head.expires_at).getTime() <= Date.now()) return null;
+  const revision = await readRevision(s, head.id, head.revision);
+  if (!revision) fail("INVALID_CAPSULE");
+  return rowCapsule(head, revision, normalizedOwner);
+}
+
 export async function readPersistedIntentProjection(
   id: string,
   actor: IntentCapsuleReadActor,

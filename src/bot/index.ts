@@ -70,6 +70,7 @@ import { eraseClient, findClientIdByTg, trackTelegram, audit } from "@/server/cr
 import { notifyAdmins } from "@/server/inquiry";
 import { registerRelay, startTaskReminders } from "./relay";
 import { sendRequestRoomStatus } from "./request-room-status";
+import { registerIntentCapsule } from "./intent-capsule";
 import { isConflict, pollingOutage, pollingRetryDelay } from "./polling";
 import { reportError } from "@/server/alerts";
 
@@ -156,6 +157,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
       "<b>Общение</b>",
       "/chats — анонимные чаты с моделями",
       "/stop — выйти из чата с моделью и вернуться к консьержу",
+      "/brief — сохранить город и язык для консьержа",
       "",
       "<b>Мой аккаунт</b>",
       "/profile — заявки, доступ, оплаты и настройки",
@@ -186,6 +188,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
     "<b>Conversations</b>",
     "/chats — anonymous chats with models",
     "/stop — leave a model chat and return to the concierge",
+    "/brief — save your city and language for the concierge",
     "",
     "<b>My account</b>",
     "/profile — requests, access, payments and settings",
@@ -437,6 +440,8 @@ export function startBot(): void {
     }
     await sendRequestRoomStatus(ctx, WEBAPP_URL);
   });
+
+  registerIntentCapsule(bot, WEBAPP_URL);
 
   async function askForget(ctx: any) {
     const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
