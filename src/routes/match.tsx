@@ -14,6 +14,7 @@ import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 import { countMatches, type MatchIntent } from "@/lib/match-intent";
 import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
 import { fetchServiceCatalog } from "@/lib/catalog.server";
+import { SmartAvailabilityGraph } from "@/components/site/SmartAvailabilityGraph";
 
 const TXT = {
   ru: {
@@ -387,6 +388,8 @@ function MatchPage() {
           onChange={(services) => setIntent((s) => ({ ...s, services }))}
         />
       </div>
+
+      <SmartAvailabilityGraph profiles={profiles} legs={routeLegs} />
 
       <RequestMission
         intent={intent}
