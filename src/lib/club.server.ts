@@ -39,6 +39,8 @@ import {
 } from "@/server/club";
 import { CITIES } from "@/lib/cities";
 import { mapProfile } from "./catalog.server";
+import { listEffectiveProfileServices } from "@/server/profile-services";
+import type { EffectiveProfileService } from "./profile-services";
 import { MANUAL_METHOD_LABEL, MANUAL_PAYMENT_METHODS } from "./payment-methods";
 import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { listPublicTrust, type PublicTrust } from "@/server/trust";
@@ -283,9 +285,21 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
         return new Map<string, PublicChatFlags>();
       });
       const checks = await loadProfileChecks(open.map((p) => p.id));
+      const services = await listEffectiveProfileServices(open.map((p) => p.id)).catch((e) => {
+        console.error("[club] listEffectiveProfileServices failed:", e);
+        return new Map<string, EffectiveProfileService[]>();
+      });
       return {
         profiles: open.map((p) =>
-          mapProfile(p, photos, signedUploadUrl, trust.get(p.id), flags.get(p.id), checks.get(p.id)),
+          mapProfile(
+            p,
+            photos,
+            signedUploadUrl,
+            trust.get(p.id),
+            flags.get(p.id),
+            checks.get(p.id),
+            services.get(p.id),
+          ),
         ),
         locked,
       };

@@ -94,6 +94,7 @@ import { TrustPassportAdminPanel } from "@/components/admin/TrustPassportAdminPa
 import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 import { ChatsPanel } from "@/components/admin/ChatsPanel";
 import { ClubPricesEditor } from "@/components/admin/ClubPricesEditor";
+import { ServicesAdmin } from "@/components/admin/ServicesAdmin";
 import { CLUB_PRICE_EDITOR_KEYS } from "@/lib/club-price-sync";
 import { CityForm, GeographyPanel, useAdminGeography } from "@/components/admin/GeographyPanel";
 import { Badge, CARD, Empty, Field, INPUT } from "@/components/admin/ui";
@@ -326,6 +327,8 @@ function AdminWorkspace({
               <TeamPanel initData={initData} />
             ) : current === "settings" ? (
               <SettingsAdmin />
+            ) : current === "services" ? (
+              <ServicesAdmin />
             ) : null}
           </div>
         </div>

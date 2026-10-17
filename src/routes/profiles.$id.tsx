@@ -65,6 +65,7 @@ import { cameFromCatalog, lastCatalogSearch } from "@/lib/catalog-return";
 import { TrustPassport } from "@/components/site/TrustPassport";
 import { ProfileChecks } from "@/components/site/ProfileChecks";
 import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
+import { IncludedServices } from "@/components/site/IncludedServices";
 
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
@@ -522,6 +523,8 @@ function ProfileDetail() {
                   {introText}
                 </p>
               )}
+
+              <IncludedServices services={profile.includedServices} locale={locale} />
 
               {profile.priceGuide && (
                 <p className="mt-7 flex flex-wrap items-baseline gap-x-3 gap-y-1 animate-fade-up delay-1">

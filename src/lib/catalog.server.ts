@@ -17,6 +17,8 @@ import {
 import { listPublicTrust, type PublicTrust } from "@/server/trust";
 import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { normalizeProfileLocations } from "./profile-locations";
+import { listEffectiveProfileServices } from "@/server/profile-services";
+import type { EffectiveProfileService } from "./profile-services";
 
 /** Explicit opt-in is required for demo inventory in production. */
 export function demoCatalogEnabled(
@@ -39,6 +41,7 @@ export function mapProfile(
   trust: PublicTrust = { status: "unverified", role: null },
   flags?: PublicChatFlags,
   checks?: ProfileChecks,
+  includedServices: EffectiveProfileService[] = [],
 ): ProfileRow {
   const gallery = photos
     .filter((ph) => ph.profile_id === p.id)
@@ -83,6 +86,7 @@ export function mapProfile(
     ...(checks ? { checks } : {}),
     ...(flags?.chat ? { chat: true } : {}),
     ...(flags?.contacts ? { contactsVisibility: flags.contacts } : {}),
+    includedServices,
   };
 }
 
@@ -116,7 +120,7 @@ async function loadCatalog(): Promise<ProfileRow[]> {
   // replace it with fictional people once a real database is configured.
   if (profiles.length === 0) return [];
   const ids = profiles.map((p) => p.id);
-  const [photos, trust, flags, checks] = await Promise.all([
+  const [photos, trust, flags, checks, services] = await Promise.all([
     listPhotosFor(ids),
     // Trust badges and the chat button are extras: a failing table must
     // show profiles as unverified / without chat, not empty the catalogue.
@@ -129,9 +133,21 @@ async function loadCatalog(): Promise<ProfileRow[]> {
       return new Map<string, PublicChatFlags>();
     }),
     loadProfileChecks(ids),
+    listEffectiveProfileServices(ids).catch((e) => {
+      console.error("listEffectiveProfileServices failed:", e);
+      return new Map<string, EffectiveProfileService[]>();
+    }),
   ]);
   return profiles.map((p) =>
-    mapProfile(p, photos, uploadUrl, trust.get(p.id), flags.get(p.id), checks.get(p.id)),
+    mapProfile(
+      p,
+      photos,
+      uploadUrl,
+      trust.get(p.id),
+      flags.get(p.id),
+      checks.get(p.id),
+      services.get(p.id),
+    ),
   );
 }
 

@@ -4,6 +4,7 @@ import { cityName, countryName, getCity, languageLabel, type Availability } from
 import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calendar";
 import { profileCitySlugs, profileMatchesCity, type ProfileLocation } from "./profile-locations";
 import type { TrustRole, TrustStatus } from "./trust-policy";
+import type { EffectiveProfileService } from "./profile-services";
 
 // Client-facing profile shape. Data comes from the DB at runtime (mapped in
 // catalog.server.ts); when no DB is configured the placeholders below are used
@@ -61,6 +62,8 @@ export type ProfileRow = {
   chat?: boolean;
   /** The profile has private contacts shown under this rule (never the data itself). */
   contactsVisibility?: ContactVisibility | null;
+  /** Neutral service formats separately confirmed for the companion's time. */
+  includedServices?: EffectiveProfileService[];
 };
 
 const mk = (
@@ -86,6 +89,7 @@ const mk = (
   trustRole: null,
   trustReviewedAt: null,
   trustValidUntil: null,
+  includedServices: [],
   ...p,
 });
 

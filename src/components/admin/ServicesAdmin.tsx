@@ -1,0 +1,272 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, RotateCcw, Save, SlidersHorizontal } from "lucide-react";
+import {
+  adminApplyProfileServiceOverrides,
+  adminListEffectiveProfileServices,
+  adminListProfiles,
+  adminListServiceCatalog,
+  adminSaveServiceCatalog,
+  type AdminServiceDefinition,
+} from "@/lib/admin.server";
+import { getInitData } from "@/lib/telegram";
+import type { EffectiveProfileService } from "@/lib/profile-services";
+import { CARD, INPUT } from "./ui";
+
+type OverrideMode = "include" | "exclude" | "default";
+
+export function ServicesAdmin() {
+  const qc = useQueryClient();
+  const catalog = useQuery({
+    queryKey: ["admin-service-catalog"],
+    queryFn: () => adminListServiceCatalog({ data: { initData: getInitData() } }),
+  });
+  const profiles = useQuery({
+    queryKey: ["admin-profiles-for-services"],
+    queryFn: () => adminListProfiles({ data: { initData: getInitData() } }),
+  });
+  const [draft, setDraft] = useState<AdminServiceDefinition[] | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedSlug, setSelectedSlug] = useState("");
+  const [overrideMode, setOverrideMode] = useState<OverrideMode>("default");
+  const current = useMemo(() => draft ?? catalog.data ?? [], [catalog.data, draft]);
+  const selectedProfile = selectedIds.length === 1 ? selectedIds[0] : null;
+  const effective = useQuery({
+    queryKey: ["admin-effective-services", selectedProfile],
+    queryFn: () =>
+      adminListEffectiveProfileServices({
+        data: { initData: getInitData(), profileIds: [selectedProfile!] },
+      }),
+    enabled: selectedProfile !== null,
+  });
+  const save = useMutation({
+    mutationFn: () =>
+      adminSaveServiceCatalog({ data: { initData: getInitData(), services: current } }),
+    onSuccess: (next) => {
+      setDraft(next);
+      qc.setQueryData(["admin-service-catalog"], next);
+    },
+  });
+  const apply = useMutation({
+    mutationFn: () =>
+      adminApplyProfileServiceOverrides({
+        data: {
+          initData: getInitData(),
+          profileIds: selectedIds,
+          changes: [{ slug: selectedSlug, mode: overrideMode }],
+        },
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-effective-services"] }),
+  });
+  const enabledDefaults = useMemo(() => current.filter((service) => service.enabled), [current]);
+
+  const update = (slug: string, patch: Partial<AdminServiceDefinition>) => {
+    setDraft(
+      current.map((service) => (service.slug === slug ? { ...service, ...patch } : service)),
+    );
+  };
+
+  return (
+    <div className="space-y-5">
+      <section className={`${CARD} p-5`}>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="eyebrow">Публичное описание форматов</p>
+            <h2 className="mt-1 font-serif text-2xl text-ink">Услуги и форматы времени</h2>
+            <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink-muted">
+              Активные форматы автоматически доступны новым анкетам. Для конкретной анкеты можно
+              включить, исключить или вернуть любой формат к общему правилу.
+            </p>
+          </div>
+          <SlidersHorizontal className="mt-1 shrink-0 text-brand-2" aria-hidden="true" />
+        </div>
+        <p className="mt-4 rounded-xl border border-gold/20 bg-brand-tint/30 p-3 text-xs leading-relaxed text-ink-muted">
+          Важно: доступ к закрытому каталогу не является оплатой встречи или услуги. Здесь
+          описываются форматы сопровождения, которые отдельно подтверждаются консьержем и моделью до
+          заявки.
+        </p>
+      </section>
+
+      <section className={`${CARD} p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-serif text-xl text-ink">Общие настройки</h3>
+            <p className="mt-1 text-xs text-ink-muted">
+              Это правило по умолчанию для новых и не переопределённых анкет.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={save.isPending || !current.length}
+            onClick={() => save.mutate()}
+          >
+            <Save size={16} aria-hidden="true" />
+            {save.isPending ? "Сохраняем…" : "Сохранить общие правила"}
+          </button>
+        </div>
+        <div className="mt-5 space-y-4">
+          {current.map((service) => (
+            <article key={service.slug} className="rounded-2xl border border-line p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-[0.14em] text-ink-muted">
+                    {service.slug}
+                  </p>
+                  <label className="mt-2 flex items-center gap-2 text-sm text-ink">
+                    <input
+                      type="checkbox"
+                      checked={service.enabled}
+                      onChange={(event) => update(service.slug, { enabled: event.target.checked })}
+                    />
+                    Показывать в профилях по умолчанию
+                  </label>
+                  <label className="mt-2 flex items-center gap-2 text-sm text-ink">
+                    <input
+                      type="checkbox"
+                      checked={service.includedWithTime}
+                      onChange={(event) =>
+                        update(service.slug, { includedWithTime: event.target.checked })
+                      }
+                    />
+                    Входит в согласованное время
+                  </label>
+                </div>
+                <label className="text-xs text-ink-muted">
+                  Порядок
+                  <input
+                    className={`${INPUT} ms-2 w-20`}
+                    type="number"
+                    min={0}
+                    value={service.sortOrder}
+                    onChange={(event) =>
+                      update(service.slug, { sortOrder: Number(event.target.value) || 0 })
+                    }
+                  />
+                </label>
+              </div>
+              <div className="mt-4 grid gap-3 md:grid-cols-3">
+                {(["ru", "en", "ar"] as const).map((locale) => (
+                  <label key={locale} className="text-xs text-ink-muted">
+                    Заголовок · {locale.toUpperCase()}
+                    <input
+                      className={`${INPUT} mt-1 w-full`}
+                      value={service.title[locale]}
+                      onChange={(event) =>
+                        update(service.slug, {
+                          title: { ...service.title, [locale]: event.target.value },
+                        })
+                      }
+                    />
+                    <textarea
+                      className={`${INPUT} mt-2 min-h-20 w-full resize-y`}
+                      value={service.description[locale]}
+                      aria-label={`Описание ${service.slug} ${locale}`}
+                      onChange={(event) =>
+                        update(service.slug, {
+                          description: { ...service.description, [locale]: event.target.value },
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className={`${CARD} p-5`}>
+        <div className="flex items-start gap-3">
+          <RotateCcw className="mt-1 text-brand-2" size={18} aria-hidden="true" />
+          <div>
+            <h3 className="font-serif text-xl text-ink">Исключения для выбранных анкет</h3>
+            <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+              Выберите одну или несколько анкет. «По умолчанию» удаляет исключение и возвращает
+              общие правила.
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="max-h-72 space-y-2 overflow-auto rounded-xl border border-line p-3">
+            {(profiles.data ?? []).map((profile) => {
+              const checked = selectedIds.includes(profile.id);
+              return (
+                <label
+                  key={profile.id}
+                  className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 hover:bg-paper-2"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(event) =>
+                      setSelectedIds((ids) =>
+                        event.target.checked
+                          ? [...ids, profile.id]
+                          : ids.filter((id) => id !== profile.id),
+                      )
+                    }
+                  />
+                  <span className="min-w-0 flex-1 truncate text-sm text-ink">{profile.name}</span>
+                  <span className="text-xs text-ink-muted">{profile.city_slug}</span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="space-y-3">
+            <label className="block text-xs text-ink-muted">
+              Формат
+              <select
+                className={`${INPUT} mt-1 w-full`}
+                value={selectedSlug}
+                onChange={(event) => setSelectedSlug(event.target.value)}
+              >
+                <option value="">Выберите формат</option>
+                {current.map((service) => (
+                  <option key={service.slug} value={service.slug}>
+                    {service.title.ru}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs text-ink-muted">
+              Для выбранных анкет
+              <select
+                className={`${INPUT} mt-1 w-full`}
+                value={overrideMode}
+                onChange={(event) => setOverrideMode(event.target.value as OverrideMode)}
+              >
+                <option value="default">Вернуть общие правила</option>
+                <option value="include">Включить</option>
+                <option value="exclude">Исключить</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              className="btn-secondary w-full"
+              disabled={apply.isPending || !selectedIds.length || !selectedSlug}
+              onClick={() => apply.mutate()}
+            >
+              <Check size={16} aria-hidden="true" />
+              {apply.isPending ? "Применяем…" : "Применить исключение"}
+            </button>
+            {selectedProfile && effective.data?.[selectedProfile] && (
+              <p className="text-xs leading-relaxed text-ink-muted">
+                Сейчас активно:{" "}
+                {(effective.data[selectedProfile] as EffectiveProfileService[])
+                  .map((service) => service.title.ru)
+                  .join(", ") || "нет форматов"}
+                .
+              </p>
+            )}
+          </div>
+        </div>
+        {enabledDefaults.length === 0 && (
+          <p className="mt-4 text-xs text-gold">
+            Все общие форматы выключены. Новые анкеты ничего не унаследуют.
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_PROFILE_SERVICES, mergeProfileServices } from "./profile-services";
+
+describe("profile service inheritance", () => {
+  it("keeps all enabled defaults for a new profile", () => {
+    const result = mergeProfileServices(DEFAULT_PROFILE_SERVICES, []);
+    expect(result.map((service) => service.slug)).toEqual([
+      "social-companionship",
+      "business-events",
+      "private-events",
+      "travel-by-arrangement",
+      "lifestyle-concierge",
+    ]);
+    expect(result.every((service) => service.source === "default")).toBe(true);
+  });
+
+  it("allows a selected profile to exclude and override a service without changing defaults", () => {
+    const result = mergeProfileServices(DEFAULT_PROFILE_SERVICES, [
+      { slug: "travel-by-arrangement", mode: "exclude" },
+      {
+        slug: "social-companionship",
+        mode: "include",
+        title: { ru: "Сопровождение на мероприятиях" },
+      },
+    ]);
+    expect(result.some((service) => service.slug === "travel-by-arrangement")).toBe(false);
+    expect(result.find((service) => service.slug === "social-companionship")?.title.ru).toBe(
+      "Сопровождение на мероприятиях",
+    );
+    expect(DEFAULT_PROFILE_SERVICES[0].title.ru).toBe("Светское сопровождение");
+  });
+
+  it("allows a profile to opt into a globally disabled format", () => {
+    const defaults = DEFAULT_PROFILE_SERVICES.map((service, index) => ({
+      ...service,
+      enabled: index === 0 ? false : service.enabled,
+    }));
+
+    const result = mergeProfileServices(defaults, [
+      { slug: DEFAULT_PROFILE_SERVICES[0].slug, mode: "include" },
+    ]);
+
+    expect(result.some((service) => service.slug === DEFAULT_PROFILE_SERVICES[0].slug)).toBe(true);
+  });
+});

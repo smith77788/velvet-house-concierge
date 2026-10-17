@@ -1,0 +1,129 @@
+export type ServiceLocale = "ru" | "en" | "ar";
+
+export type LocalizedServiceCopy = Record<ServiceLocale, string>;
+
+/** A neutral, non-explicit format offered during separately agreed companion time. */
+export type ProfileServiceDefinition = {
+  slug: string;
+  title: LocalizedServiceCopy;
+  description: LocalizedServiceCopy;
+  includedWithTime: boolean;
+  enabled: boolean;
+  sortOrder: number;
+};
+
+export type ProfileServiceOverride = {
+  slug: string;
+  mode: "include" | "exclude";
+  title?: Partial<LocalizedServiceCopy>;
+  description?: Partial<LocalizedServiceCopy>;
+};
+
+export type EffectiveProfileService = ProfileServiceDefinition & {
+  source: "default" | "profile";
+};
+
+const copy = (ru: string, en: string, ar: string): LocalizedServiceCopy => ({ ru, en, ar });
+
+/** Safe defaults applied automatically to every new profile. */
+export const DEFAULT_PROFILE_SERVICES: readonly ProfileServiceDefinition[] = [
+  {
+    slug: "social-companionship",
+    title: copy("Светское сопровождение", "Social companionship", "مرافقة اجتماعية"),
+    description: copy(
+      "Приёмы, ужины и культурные мероприятия по предварительному согласованию.",
+      "Receptions, dinners and cultural events by prior agreement.",
+      "استقبالات وعشاء وفعاليات ثقافية بالاتفاق المسبق.",
+    ),
+    includedWithTime: true,
+    enabled: true,
+    sortOrder: 10,
+  },
+  {
+    slug: "business-events",
+    title: copy("Деловые мероприятия", "Business events", "فعاليات الأعمال"),
+    description: copy(
+      "Переговоры, форумы и корпоративные события в согласованном формате.",
+      "Negotiations, forums and corporate events in an agreed format.",
+      "مفاوضات ومنتديات وفعاليات شركات بصيغة متفق عليها.",
+    ),
+    includedWithTime: true,
+    enabled: true,
+    sortOrder: 20,
+  },
+  {
+    slug: "private-events",
+    title: copy("Частные события", "Private events", "فعاليات خاصة"),
+    description: copy(
+      "Частные приёмы и мероприятия с заранее согласованными условиями.",
+      "Private receptions and events with terms agreed in advance.",
+      "استقبالات وفعاليات خاصة بشروط متفق عليها مسبقاً.",
+    ),
+    includedWithTime: true,
+    enabled: true,
+    sortOrder: 30,
+  },
+  {
+    slug: "travel-by-arrangement",
+    title: copy("Поездки по согласованию", "Travel by arrangement", "السفر بالاتفاق"),
+    description: copy(
+      "Поездки и логистика обсуждаются отдельно до подтверждения заявки.",
+      "Travel and logistics are discussed separately before a request is confirmed.",
+      "تتم مناقشة السفر والخدمات اللوجستية بشكل منفصل قبل تأكيد الطلب.",
+    ),
+    includedWithTime: true,
+    enabled: true,
+    sortOrder: 40,
+  },
+  {
+    slug: "lifestyle-concierge",
+    title: copy("Lifestyle-консьерж", "Lifestyle concierge", "كونسيرج أسلوب الحياة"),
+    description: copy(
+      "Помощь с ресторанами, трансферами и деталями мероприятия.",
+      "Help with restaurants, transfers and event details.",
+      "المساعدة في المطاعم والتنقلات وتفاصيل الفعاليات.",
+    ),
+    includedWithTime: true,
+    enabled: true,
+    sortOrder: 50,
+  },
+];
+
+export function mergeProfileServices(
+  defaults: readonly ProfileServiceDefinition[],
+  overrides: readonly ProfileServiceOverride[],
+): EffectiveProfileService[] {
+  const bySlug = new Map(overrides.map((override) => [override.slug, override]));
+  return defaults
+    .map((service) => {
+      const override = bySlug.get(service.slug);
+      if (!override) return { ...service, source: "default" as const };
+      return {
+        ...service,
+        enabled: override.mode === "include",
+        title: { ...service.title, ...override.title },
+        description: { ...service.description, ...override.description },
+        source: "profile" as const,
+      };
+    })
+    .filter((service) => service.enabled)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+export function validateServiceDefinition(service: ProfileServiceDefinition): void {
+  if (!/^[a-z][a-z0-9-]{1,63}$/.test(service.slug)) throw new Error("invalid service slug");
+  if (
+    !Number.isInteger(service.sortOrder) ||
+    service.sortOrder < 0 ||
+    service.sortOrder > 100_000
+  ) {
+    throw new Error("invalid service sort order");
+  }
+  for (const locale of ["ru", "en", "ar"] as const) {
+    if (!service.title[locale].trim() || service.title[locale].length > 140) {
+      throw new Error(`invalid ${locale} service title`);
+    }
+    if (service.description[locale].length > 500)
+      throw new Error(`invalid ${locale} service description`);
+  }
+}

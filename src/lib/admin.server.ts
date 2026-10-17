@@ -52,8 +52,16 @@ import { MANUAL_PAYMENT_METHODS } from "@/lib/payment-methods";
 import { STARS_INVOICE_MAX, STARS_PRICE_MAX, signedUploadUrl } from "@/server/club";
 import { actorName } from "@/server/crm";
 import { CITIES } from "@/lib/cities";
+import {
+  applyProfileServiceOverrides,
+  listEffectiveProfileServices,
+  listProfileServiceCatalog,
+  saveProfileServiceCatalog,
+} from "@/server/profile-services";
+import type { ProfileServiceDefinition } from "@/lib/profile-services";
 
 export type AdminProfile = DBProfile & { photoCount: number; cover: string | null };
+export type AdminServiceDefinition = ProfileServiceDefinition;
 
 /**
  * Photos of closed-catalogue profiles are served only with a signature, so the
@@ -192,6 +200,75 @@ export const adminListProfiles = createServerFn({ method: "POST" })
       const cover = own[0] ? photoUrlFor(p.private)(own[0].file_name) : null;
       return { ...p, photoCount: own.length, cover };
     });
+  });
+
+// ---------- Model service formats ----------
+
+const SERVICE_COPY = z.object({
+  ru: z.string().trim().max(500),
+  en: z.string().trim().max(500),
+  ar: z.string().trim().max(500),
+});
+const SERVICE_DEFINITION = z.object({
+  slug: z.string().regex(/^[a-z][a-z0-9-]{1,63}$/),
+  title: z.object({
+    ru: z.string().trim().min(1).max(140),
+    en: z.string().trim().min(1).max(140),
+    ar: z.string().trim().min(1).max(140),
+  }),
+  description: SERVICE_COPY,
+  includedWithTime: z.boolean(),
+  enabled: z.boolean(),
+  sortOrder: z.number().int().min(0).max(100_000),
+});
+
+export const adminListServiceCatalog = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.parse(d))
+  .handler(async ({ data }): Promise<AdminServiceDefinition[]> => {
+    requirePerm(data.initData, "settings");
+    return listProfileServiceCatalog();
+  });
+
+export const adminSaveServiceCatalog = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput.extend({ services: z.array(SERVICE_DEFINITION).min(1).max(100) }).parse(d),
+  )
+  .handler(async ({ data }): Promise<AdminServiceDefinition[]> => {
+    requirePerm(data.initData, "settings");
+    return saveProfileServiceCatalog(data.services);
+  });
+
+export const adminListEffectiveProfileServices = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput.extend({ profileIds: z.array(ENTITY_ID).min(1).max(100) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    requirePerm(data.initData, "profiles");
+    const services = await listEffectiveProfileServices(data.profileIds);
+    return Object.fromEntries(services);
+  });
+
+export const adminApplyProfileServiceOverrides = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput
+      .extend({
+        profileIds: z.array(ENTITY_ID).min(1).max(100),
+        changes: z
+          .array(
+            z.object({
+              slug: z.string().regex(/^[a-z][a-z0-9-]{1,63}$/),
+              mode: z.enum(["include", "exclude", "default"]),
+            }),
+          )
+          .min(1)
+          .max(100),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    requirePerm(data.initData, "profiles");
+    await applyProfileServiceOverrides(data);
+    return { ok: true };
   });
 
 /** Agency price guide for the companion's time; null clears it ("on request"). */

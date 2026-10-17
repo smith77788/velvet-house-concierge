@@ -16,6 +16,7 @@ import {
   Settings2,
   ShieldCheck,
   Star,
+  Sparkles,
   Type,
   UserCog,
   Users,
@@ -39,6 +40,7 @@ export type Tab =
   | "stats"
   | "reviews"
   | "settings"
+  | "services"
   | "texts"
   | "team"
   | "geo";
@@ -150,6 +152,14 @@ export const TABS: TabDef[] = [
     label: "Настройки",
     desc: "Контакты агентства, бренд, цены закрытого каталога, оплата и каналы.",
     icon: Settings2,
+    group: "manage",
+    perm: "settings",
+  },
+  {
+    id: "services",
+    label: "Услуги",
+    desc: "Форматы времени по умолчанию и исключения для выбранных анкет.",
+    icon: Sparkles,
     group: "manage",
     perm: "settings",
   },
