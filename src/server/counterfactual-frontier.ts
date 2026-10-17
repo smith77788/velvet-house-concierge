@@ -36,7 +36,11 @@ export type BusyInterval = {
 export type FrontierRejected = {
   id: string;
   reasons: Array<
-    "resource_conflict" | "transfer_buffer_conflict" | "invalid_order" | "stale_snapshot"
+    | "resource_conflict"
+    | "transfer_buffer_conflict"
+    | "invalid_order"
+    | "stale_snapshot"
+    | "unknown_snapshot"
   >;
 };
 
@@ -147,6 +151,8 @@ function reasonsFor(
   busy: readonly BusyInterval[],
 ): FrontierRejected["reasons"] {
   const reasons = new Set<FrontierRejected["reasons"][number]>();
+  if (proposal.uncertainty === "stale") reasons.add("stale_snapshot");
+  if (proposal.uncertainty === "unknown") reasons.add("unknown_snapshot");
   const isOrdered = orderedLegs(proposal);
   if (!isOrdered) reasons.add("invalid_order");
   for (const leg of proposal.legs) {

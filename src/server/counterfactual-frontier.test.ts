@@ -94,6 +94,22 @@ describe("counterfactual frontier", () => {
     expect(result.writesPerformed).toBe(false);
   });
 
+  it("fails closed when an individual proposal has unknown or stale freshness", () => {
+    const result = simulateCounterfactualFrontier({
+      ...base,
+      proposals: [
+        { ...option("unknown-option", 60, 1), uncertainty: "unknown" },
+        { ...option("stale-option", 60, 1), uncertainty: "stale" },
+      ],
+    });
+    expect(result.options).toEqual([]);
+    expect(result.rejected).toEqual([
+      { id: "unknown-option", reasons: ["unknown_snapshot"] },
+      { id: "stale-option", reasons: ["stale_snapshot"] },
+    ]);
+    expect(result.simulationOnly).toBe(true);
+  });
+
   it("rejects malformed ranges, unordered legs and unbounded input", () => {
     expect(() =>
       simulateCounterfactualFrontier({
