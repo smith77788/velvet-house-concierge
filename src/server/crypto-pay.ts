@@ -218,6 +218,17 @@ type InvoiceRow = {
 
 export type IpnOutcome = "bad_signature" | "unknown_order" | "ignored" | "granted" | "duplicate";
 
+export function isReconciliationPayloadBound(
+  payload: { payment_id?: string | number; order_id?: string },
+  paymentId: string,
+  orderId: string,
+): boolean {
+  return (
+    String(payload.payment_id ?? "") === paymentId &&
+    (!payload.order_id || payload.order_id === orderId)
+  );
+}
+
 /** Validate the provider's fiat amount before an invoice can become paid. */
 export function isCryptoPaymentAmountValid(
   body: Pick<Ipn, "price_amount" | "price_currency">,
@@ -242,6 +253,10 @@ export async function handleCryptoIpn(rawBody: string, signature: string): Promi
     return "bad_signature";
   }
   if (!verifyIpnSignature(body, signature, ipnSecret())) return "bad_signature";
+  return processCryptoIpn(body);
+}
+
+async function processCryptoIpn(body: Ipn): Promise<IpnOutcome> {
   const orderId = String(body.order_id ?? "");
   if (!/^[0-9a-f-]{36}$/.test(orderId)) return "unknown_order";
   await ensureCryptoSchema();
@@ -327,6 +342,83 @@ export async function handleCryptoIpn(rawBody: string, signature: string): Promi
     "NOWPayments",
   ).catch(() => {});
   return "granted";
+}
+
+type ReconciliationPayload = Ipn & { payment_id: string | number };
+
+export type CryptoReconciliationResult = {
+  checked: number;
+  granted: number;
+  duplicates: number;
+  ignored: number;
+  failed: number;
+};
+
+/**
+ * Re-check payments whose signed IPN already stored a payment_id but whose
+ * final callback may have been lost. The provider response is authenticated
+ * by the API key and is still bound to our saved payment/order identifiers.
+ */
+export async function reconcileKnownCryptoPayments(
+  limit = 20,
+): Promise<CryptoReconciliationResult> {
+  const empty: CryptoReconciliationResult = {
+    checked: 0,
+    granted: 0,
+    duplicates: 0,
+    ignored: 0,
+    failed: 0,
+  };
+  if (!cryptoPayEnabled() || !Number.isSafeInteger(limit) || limit <= 0) return empty;
+  await ensureCryptoSchema();
+  const s = sql();
+  const rows = await s<(InvoiceRow & { payment_id: string })[]>`
+    SELECT id, tg_user_id, tg_username, plan, scope, price_usd, status, payment_id
+    FROM club_crypto_invoices
+    WHERE payment_id IS NOT NULL AND status <> 'paid'
+      AND updated_at > now() - interval '48 hours'
+    ORDER BY updated_at ASC
+    LIMIT ${Math.min(limit, 100)}`;
+  for (const invoice of rows) {
+    empty.checked++;
+    try {
+      const response = await fetch(`${API}/payment/${encodeURIComponent(invoice.payment_id)}`, {
+        headers: { "x-api-key": apiKey() },
+        signal: AbortSignal.timeout(15_000),
+      });
+      const payload = (await response.json().catch(() => ({}))) as ReconciliationPayload;
+      if (!response.ok || !isReconciliationPayloadBound(payload, invoice.payment_id, invoice.id)) {
+        empty.failed++;
+        continue;
+      }
+      const outcome = await processCryptoIpn({
+        ...payload,
+        order_id: invoice.id,
+        payment_id: invoice.payment_id,
+      });
+      if (outcome === "granted") empty.granted++;
+      else if (outcome === "duplicate") empty.duplicates++;
+      else empty.ignored++;
+    } catch (error) {
+      empty.failed++;
+      console.error("[crypto-pay] reconciliation failed:", error);
+    }
+  }
+  return empty;
+}
+
+let reconciliationTimer: ReturnType<typeof setInterval> | undefined;
+
+/** Poll known payment IDs as a backstop for lost IPNs. */
+export function startCryptoReconciliation(): void {
+  if (reconciliationTimer || !cryptoPayEnabled()) return;
+  const run = () =>
+    reconcileKnownCryptoPayments().catch((error) =>
+      console.error("[crypto-pay] reconciliation pass failed:", error),
+    );
+  setTimeout(run, 2 * 60_000).unref?.();
+  reconciliationTimer = setInterval(run, 5 * 60_000);
+  reconciliationTimer.unref?.();
 }
 
 async function guestMessage(userId: number, html: string, openButton = false): Promise<void> {

@@ -18,6 +18,7 @@ import { startPhotoEnhancer } from "../server/photo-enhance";
 import { prepareSchemasAtBoot } from "../server/schema";
 import { startPhotoHasher } from "../server/photo-hash";
 import { startPrivacySweeper } from "../server/privacy";
+import { startCryptoReconciliation } from "../server/crypto-pay";
 
 export default definePlugin(() => {
   registerShutdown();
@@ -31,6 +32,7 @@ export default definePlugin(() => {
   startPhotoHasher(process.env.WEBAPP_URL?.trim().replace(/\/+$/, "") ?? "");
   // Disappearing conversations: messages past each guest's chosen lifetime.
   startPrivacySweeper();
+  startCryptoReconciliation();
   console.log("[boot] nitro plugin — initializing Telegram bot…");
   try {
     startBot();
