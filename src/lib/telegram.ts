@@ -311,17 +311,42 @@ export function confirmAction(message: string): Promise<boolean> {
   return Promise.resolve(window.confirm(message));
 }
 
+const HAPTIC_PREFERENCE_KEY = "vh:preference:haptic";
+
+export function hapticEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(HAPTIC_PREFERENCE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setHapticEnabled(enabled: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    if (enabled) window.localStorage.removeItem(HAPTIC_PREFERENCE_KEY);
+    else window.localStorage.setItem(HAPTIC_PREFERENCE_KEY, "off");
+  } catch {
+    /* private mode */
+  }
+}
+
 export const haptic = {
   tap() {
+    if (!hapticEnabled()) return;
     tg()?.HapticFeedback?.impactOccurred("light");
   },
   success() {
+    if (!hapticEnabled()) return;
     tg()?.HapticFeedback?.notificationOccurred("success");
   },
   error() {
+    if (!hapticEnabled()) return;
     tg()?.HapticFeedback?.notificationOccurred("error");
   },
   select() {
+    if (!hapticEnabled()) return;
     tg()?.HapticFeedback?.selectionChanged();
   },
 };

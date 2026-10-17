@@ -42,10 +42,12 @@ import {
   confirmAction,
   getInitData,
   haptic,
+  hapticEnabled,
   isTelegram,
   launchContext,
   openExternal,
   tg,
+  setHapticEnabled,
   useBackButton,
   waitForInitData,
 } from "@/lib/telegram";
@@ -61,6 +63,27 @@ const COMPARE_ME: Record<string, string> = {
   en: "Compare",
   ar: "قارن",
 };
+
+const COMPACT_PROFILE_KEY = "vh:preference:compact-profile";
+
+function compactProfileEnabled(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(COMPACT_PROFILE_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function setCompactProfileEnabled(enabled: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    if (enabled) window.localStorage.setItem(COMPACT_PROFILE_KEY, "on");
+    else window.localStorage.removeItem(COMPACT_PROFILE_KEY);
+  } catch {
+    /* private mode */
+  }
+}
 
 export const Route = createFileRoute("/me")({
   head: ({ match }) => ({
@@ -88,6 +111,8 @@ const TXT = {
     newRequest: "Новый запрос",
     saved: "Сохранённые анкеты",
     noSaved: "Вы ещё ничего не сохранили.",
+    clearSaved: "Очистить сохранённые",
+    clearSavedConfirm: "Удалить все сохранённые анкеты с этого устройства и из облака Telegram?",
     access: "Закрытый каталог",
     accessActive: "Доступ открыт до",
     accessExpired: "Доступ закончился",
@@ -137,6 +162,12 @@ const TXT = {
     profilePrivacySection: "Приватность и безопасность",
     language: "Язык",
     languageHint: "Язык интерфейса приложения",
+    appearance: "Внешний вид и отклик",
+    appearanceHint: "Настройте плотность профиля и отклик Telegram",
+    compactProfile: "Компактный вид профиля",
+    compactProfileHint: "Меньше отступов и быстрее обзор разделов",
+    haptic: "Тактильный отклик",
+    hapticHint: "Лёгкая вибрация при нажатиях и выборе",
     notifications: "Уведомления",
     notificationsHint: "Что присылать вам в Telegram",
     notifyStatus: "Сообщать в боте о ходе моих заявок",
@@ -168,6 +199,8 @@ const TXT = {
     newRequest: "New request",
     saved: "Saved profiles",
     noSaved: "You have not saved anything yet.",
+    clearSaved: "Clear saved profiles",
+    clearSavedConfirm: "Remove all saved profiles from this device and Telegram Cloud?",
     access: "Private catalogue",
     accessActive: "Access open until",
     accessExpired: "Access has ended",
@@ -217,6 +250,12 @@ const TXT = {
     profilePrivacySection: "Privacy and security",
     language: "Language",
     languageHint: "App interface language",
+    appearance: "Appearance and feedback",
+    appearanceHint: "Adjust profile density and Telegram feedback",
+    compactProfile: "Compact profile",
+    compactProfileHint: "Less spacing for a faster overview",
+    haptic: "Haptic feedback",
+    hapticHint: "Light vibration on taps and selections",
     notifications: "Notifications",
     notificationsHint: "What to send you in Telegram",
     notifyStatus: "Tell me in the bot how my requests are going",
@@ -247,6 +286,8 @@ const TXT = {
     newRequest: "طلب جديد",
     saved: "الملفات المحفوظة",
     noSaved: "لم تحفظ أي شيء بعد.",
+    clearSaved: "مسح الملفات المحفوظة",
+    clearSavedConfirm: "هل تريد حذف كل الملفات المحفوظة من هذا الجهاز وسحابة تيليجرام؟",
     access: "الكتالوج الخاص",
     accessActive: "الوصول متاح حتى",
     accessExpired: "انتهى الوصول",
@@ -308,6 +349,12 @@ const TXT = {
     profileDataSection: "البيانات الشخصية",
     profilePrivacySection: "الخصوصية والأمان",
     languageHint: "لغة واجهة التطبيق",
+    appearance: "المظهر والاستجابة",
+    appearanceHint: "اضبط كثافة الملف واستجابة تيليجرام",
+    compactProfile: "ملف شخصي مضغوط",
+    compactProfileHint: "مسافات أقل لمراجعة أسرع للأقسام",
+    haptic: "الاستجابة اللمسية",
+    hapticHint: "اهتزاز خفيف عند النقر والاختيار",
     notifications: "الإشعارات",
     notificationsHint: "ما سيتم إرساله إليك في تيليجرام",
   },
@@ -538,8 +585,10 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const qc = useQueryClient();
   const { locale, setLocale } = useI18n();
   const { profiles } = useCatalog();
-  const { ids: localFav } = useFavorites();
+  const { ids: localFav, clear: clearFavorites } = useFavorites();
   const c = data.client;
+  const [compactProfile, setCompactProfile] = useState(compactProfileEnabled);
+  const [haptics, setHaptics] = useState(hapticEnabled);
   const favIds = [...new Set([...localFav, ...c.favorites])];
   const favProfiles = favIds.map((id) => profiles.find((p) => p.id === id)).filter(Boolean);
   const [form, setForm] = useState({
@@ -616,7 +665,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const statusLabel = (status: string | null) => (status && STATUS[status]) || null;
 
   return (
-    <div>
+    <div className={compactProfile ? "compact-profile" : undefined}>
       <div className="mt-4 text-ink-2">
         {name}
         {c.tg_username ? <span className="text-ink-muted"> · @{c.tg_username}</span> : null}
@@ -739,6 +788,21 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
           <Link to="/compare" className="btn-secondary btn-compact mt-4">
             {COMPARE_ME[locale] ?? COMPARE_ME.en}
           </Link>
+        )}
+        {favProfiles.length > 0 && (
+          <button
+            type="button"
+            className="btn-secondary btn-compact mt-3 text-[var(--destructive)]"
+            onClick={() => {
+              void confirmAction(T.clearSavedConfirm).then((ok) => {
+                if (!ok) return;
+                clearFavorites();
+                haptic.success();
+              });
+            }}
+          >
+            {T.clearSaved}
+          </button>
         )}
       </ProfileDisclosure>
 
@@ -903,6 +967,63 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
                   ))}
                 </div>
               </div>
+            </div>
+          </section>
+
+          <section>
+            <h3 className="meta text-ink-muted mb-2">{T.appearance}</h3>
+            <div className="profile-settings-group">
+              <div className="profile-settings-row text-[13px] text-ink-muted">
+                {T.appearanceHint}
+              </div>
+              <button
+                type="button"
+                className="profile-settings-row w-full text-start text-[14px] text-ink-2 hover:bg-paper-3"
+                role="switch"
+                aria-checked={compactProfile}
+                onClick={() => {
+                  const next = !compactProfile;
+                  setCompactProfile(next);
+                  setCompactProfileEnabled(next);
+                  haptic.tap();
+                }}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block">{T.compactProfile}</span>
+                  <span className="mt-0.5 block text-[13px] text-ink-muted">
+                    {T.compactProfileHint}
+                  </span>
+                </span>
+                <span
+                  className={`w-5 h-5 shrink-0 border grid place-items-center ${compactProfile ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                  aria-hidden="true"
+                >
+                  {compactProfile && <Check className="w-3.5 h-3.5" />}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="profile-settings-row w-full text-start text-[14px] text-ink-2 hover:bg-paper-3"
+                role="switch"
+                aria-checked={haptics}
+                onClick={() => {
+                  const next = !haptics;
+                  setHaptics(next);
+                  setHapticEnabled(next);
+                  if (next) haptic.tap();
+                }}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block">{T.haptic}</span>
+                  <span className="mt-0.5 block text-[13px] text-ink-muted">{T.hapticHint}</span>
+                </span>
+                <span
+                  className={`w-5 h-5 shrink-0 border grid place-items-center ${haptics ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                  aria-hidden="true"
+                >
+                  {haptics && <Check className="w-3.5 h-3.5" />}
+                </span>
+              </button>
             </div>
           </section>
 

@@ -1,8 +1,9 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, CalendarDays, Check, Plane, Sparkles } from "lucide-react";
+import { CalendarDays, Check, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { SectionTitle } from "@/components/site/SectionTitle";
+import { RequestMission } from "@/components/site/RequestMission";
 import { useI18n } from "@/lib/i18n";
 import { haptic, useBackButton } from "@/lib/telegram";
 import { BRAND, localeFromSearch } from "@/lib/site";
@@ -10,7 +11,7 @@ import { CITIES, cityName } from "@/lib/cities";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { addDays, nextSaturday, todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
-import { countMatches, intentToSearch, type MatchIntent } from "@/lib/match-intent";
+import { countMatches, type MatchIntent } from "@/lib/match-intent";
 import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
 import { fetchServiceCatalog } from "@/lib/catalog.server";
 
@@ -52,7 +53,8 @@ const TXT = {
     services: "Required services",
     servicesHint: "You can choose more than one",
     route: "Multi-city route",
-    routeHint: "One request can include several cities and dates. The concierge confirms transfers and windows.",
+    routeHint:
+      "One request can include several cities and dates. The concierge confirms transfers and windows.",
     addCity: "Add a city",
     removeCity: "Remove city",
     noServices: "No required services",
@@ -247,16 +249,10 @@ function MatchPage() {
     value: service.slug,
     label: service.title[locale === "ru" || locale === "ar" ? locale : "en"],
   }));
-
-  const search = intentToSearch(intent);
-  const dated = !!intent.date;
   const routeLegs = [
-    ...(intent.city !== "all" && intent.date
-      ? [{ city: intent.city, date: intent.date }]
-      : []),
+    ...(intent.city !== "all" && intent.date ? [{ city: intent.city, date: intent.date }] : []),
     ...(intent.legs ?? []).filter((leg) => leg.city && leg.date),
   ];
-  const empty = !isLoading && counts.here === 0;
 
   return (
     <section className="container-page pt-8 md:pt-16 pb-16 max-w-3xl">
@@ -300,7 +296,10 @@ function MatchPage() {
           <p className="text-[13px] text-ink-muted mb-3">{T.routeHint}</p>
           <div className="space-y-3">
             {(intent.legs ?? []).map((leg, index) => (
-              <div key={`${index}-${leg.city}`} className="grid gap-2 sm:grid-cols-[1fr_10rem_auto]">
+              <div
+                key={`${index}-${leg.city}`}
+                className="grid gap-2 sm:grid-cols-[1fr_10rem_auto]"
+              >
                 <select
                   aria-label={`${T.city} ${index + 2}`}
                   value={leg.city}
@@ -389,49 +388,12 @@ function MatchPage() {
         />
       </div>
 
-      <div className="mt-10 svc-card p-5 space-y-4" aria-live="polite">
-        {empty ? (
-          <p className="text-[0.9375rem] text-ink-2">{T.none}</p>
-        ) : (
-          dated && <p className="text-[13px] text-ink-muted">{T.dateNote}</p>
-        )}
-        {!empty && (
-          <Link
-            to="/profiles"
-            search={search}
-            onClick={() => haptic.tap()}
-            className="btn-primary w-full"
-          >
-            {dated || isLoading ? T.showDated : T.show(counts.here)}
-            <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
-          </Link>
-        )}
-        {empty && counts.travel > 0 && (
-          <Link
-            to="/profiles"
-            search={{ ...search, city: undefined, travel: true }}
-            onClick={() => haptic.tap()}
-            className="btn-primary w-full"
-          >
-            <Plane className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-            {T.travel(counts.travel)}
-          </Link>
-        )}
-        <Link
-          to="/contact"
-          search={{
-            city: intent.city !== "all" ? intent.city : undefined,
-            date: intent.date || undefined,
-            budget: intent.budget.trim() || undefined,
-            services: intent.services.length ? intent.services.join(",") : undefined,
-            route: routeLegs.length > 1 ? routeLegs.map((leg) => `${leg.city}:${leg.date}`).join(",") : undefined,
-          }}
-          onClick={() => haptic.tap()}
-          className="btn-secondary w-full"
-        >
-          {T.concierge}
-        </Link>
-      </div>
+      <RequestMission
+        intent={intent}
+        isLoading={isLoading}
+        hereCount={counts.here}
+        travelCount={counts.travel}
+      />
     </section>
   );
 }

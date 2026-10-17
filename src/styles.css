@@ -2731,6 +2731,13 @@ html:lang(ar) .app-hero-copy em {
 .profile-settings-row + .profile-settings-row {
   border-top: 1px solid var(--line);
 }
+.compact-profile .me-card {
+  margin-top: 0.65rem;
+  padding: 0.9rem 0.95rem 1rem;
+}
+.compact-profile .me-card-title {
+  margin-bottom: 0.65rem;
+}
 .app-chat-badge.static {
   position: static;
 }
