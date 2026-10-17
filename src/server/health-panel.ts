@@ -4,7 +4,8 @@ import { getAnalyticsHealth, type AnalyticsHealth } from "./analytics";
 import { dbAvailable, probeDatabase, sql } from "./db";
 
 export type HealthSeverity = "ok" | "info" | "warning" | "critical";
-export type HealthCheckKey = "database" | "bot" | "queue" | "notifications" | "release" | "analytics";
+export type HealthCheckKey =
+  "database" | "bot" | "queue" | "notifications" | "release" | "analytics";
 
 export type HealthCheck = {
   key: HealthCheckKey;
@@ -60,10 +61,7 @@ export type HealthPanelSnapshot = {
 export type HealthPanelInput = {
   now: Date | string | number;
   database: { ok: boolean; latencyMs: number; timedOut?: boolean; observedAt?: string };
-  bot: Pick<
-    BotStatus,
-    "enabled" | "started" | "polling" | "pollingSince" | "lastError"
-  >;
+  bot: Pick<BotStatus, "enabled" | "started" | "polling" | "pollingSince" | "lastError">;
   relay: RelayMetrics | null;
   notifications: NotificationLag;
   analytics: AnalyticsHealth;
@@ -153,11 +151,12 @@ function databaseCheck(input: HealthPanelInput, now: Date): HealthCheck {
     timedOut,
     timeoutMs: TIMEOUTS.database,
     observedAt: input.database.observedAt,
-    summary: input.database.ok && !timedOut
-      ? `БД отвечает за ${Math.max(0, Math.round(input.database.latencyMs))} мс.`
-      : timedOut
-        ? "Проверка БД превысила таймаут."
-        : "БД недоступна или DATABASE_URL не настроен.",
+    summary:
+      input.database.ok && !timedOut
+        ? `БД отвечает за ${Math.max(0, Math.round(input.database.latencyMs))} мс.`
+        : timedOut
+          ? "Проверка БД превысила таймаут."
+          : "БД недоступна или DATABASE_URL не настроен.",
     remediation: "Проверьте DATABASE_URL, Railway Postgres и повторите readiness probe.",
     evidence: {
       available: input.database.ok,
@@ -176,7 +175,8 @@ function botCheck(input: HealthPanelInput, now: Date): HealthCheck {
     label: "Bot runtime",
     now,
     ok: live && !hasRecentError,
-    severity: !configured || !bot.started || !bot.polling ? "critical" : hasRecentError ? "warning" : "ok",
+    severity:
+      !configured || !bot.started || !bot.polling ? "critical" : hasRecentError ? "warning" : "ok",
     observedAt: bot.pollingSince ?? undefined,
     timeoutMs: TIMEOUTS.bot,
     summary: !configured
@@ -188,7 +188,8 @@ function botCheck(input: HealthPanelInput, now: Date): HealthCheck {
           : hasRecentError
             ? "Polling активен, но зафиксирована runtime-ошибка."
             : "Long polling активен.",
-    remediation: "Проверьте конфигурацию бота, один экземпляр polling и последние Railway logs; не публикуйте текст ошибки.",
+    remediation:
+      "Проверьте конфигурацию бота, один экземпляр polling и последние Railway logs; не публикуйте текст ошибки.",
     evidence: {
       enabled: configured,
       started: bot.started,
@@ -235,7 +236,8 @@ function queueCheck(input: HealthPanelInput, now: Date): HealthCheck {
       : degraded
         ? `Есть back-pressure: p95 ожидания ${maxP95Wait} мс, rejected ${rejected}.`
         : `Очереди работают; максимум глубины ${maxDepth}/${maxCapacity}.`,
-    remediation: "Снизьте fan-out, проверьте внешнюю API latency и дождитесь drain; не отправляйте повторно сохранённые сообщения вручную.",
+    remediation:
+      "Снизьте fan-out, проверьте внешнюю API latency и дождитесь drain; не отправляйте повторно сохранённые сообщения вручную.",
     evidence: {
       maxDepth,
       maxCapacity,
@@ -270,7 +272,8 @@ function notificationCheck(input: HealthPanelInput, now: Date): HealthCheck {
         ? "Проверка очереди уведомлений превысила таймаут."
         : "Очередь уведомлений недоступна в текущей схеме."
       : `Ожидают ${item.pending}, failed ${item.failed}, dead ${item.dead}; oldest lag ${Math.round(pendingAge / 1000)} с.`,
-    remediation: "Разберите retry/dead jobs, проверьте Bot API и повторите доставку только после проверки dedupe key.",
+    remediation:
+      "Разберите retry/dead jobs, проверьте Bot API и повторите доставку только после проверки dedupe key.",
     evidence: {
       available: item.available,
       pending: item.pending,
@@ -285,7 +288,8 @@ function releaseCheck(input: HealthPanelInput, now: Date): HealthCheck {
   const release = input.release;
   const builtAge = ageMs(now, release.builtAt ?? undefined);
   const hasBuild = release.builtAt != null;
-  const futureBuild = release.builtAt != null && Date.parse(release.builtAt) > now.getTime() + 5 * 60 * 1000;
+  const futureBuild =
+    release.builtAt != null && Date.parse(release.builtAt) > now.getTime() + 5 * 60 * 1000;
   const stale = hasBuild && builtAge > STALE.releaseMs;
   const unknown = release.commitSha == null && !hasBuild;
   return check({
@@ -304,7 +308,8 @@ function releaseCheck(input: HealthPanelInput, now: Date): HealthCheck {
         : stale
           ? `Сборка старше ${Math.round(builtAge / 86_400_000)} дней.`
           : `Release ${release.commitSha?.slice(0, 12) ?? "без SHA"} свежий.`,
-    remediation: "Сверьте deployment commit с main и добавьте только allowlisted build metadata в release evidence.",
+    remediation:
+      "Сверьте deployment commit с main и добавьте только allowlisted build metadata в release evidence.",
     evidence: {
       hasCommitSha: release.commitSha != null,
       hasBuiltAt: hasBuild,
@@ -334,7 +339,8 @@ function analyticsCheck(input: HealthPanelInput, now: Date): HealthCheck {
       : stale
         ? `Нет принятых событий ${Math.round(lastEventAge / 60_000)} мин.`
         : `Принято ${analytics.eventsAccepted}, rejected ${analytics.eventsRejected}, failures ${analytics.recordFailures}.`,
-    remediation: "Проверьте запись allowlisted events и DB latency; аналитика не должна блокировать пользовательский flow.",
+    remediation:
+      "Проверьте запись allowlisted events и DB latency; аналитика не должна блокировать пользовательский flow.",
     evidence: {
       available: analytics.available,
       accepted: analytics.eventsAccepted,
@@ -355,7 +361,8 @@ export function summarizeHealthChecks(checks: readonly HealthCheck[]): HealthSum
     (worst, item) => (severityRank[item.severity] > severityRank[worst] ? item.severity : worst),
     "ok",
   );
-  const status = severity === "critical" ? "unhealthy" : severity === "warning" ? "degraded" : "healthy";
+  const status =
+    severity === "critical" ? "unhealthy" : severity === "warning" ? "degraded" : "healthy";
   return {
     severity,
     status,
@@ -414,7 +421,10 @@ export function releaseMetadataFromEnv(env: NodeJS.ProcessEnv = process.env): Re
   };
 }
 
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<{ value?: T; timedOut: boolean }> {
+async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+): Promise<{ value?: T; timedOut: boolean }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((resolve) => {
     timer = setTimeout(() => resolve(undefined as never), timeoutMs);
@@ -426,13 +436,28 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<{
 }
 
 async function notificationLag(now: Date): Promise<NotificationLag> {
-  if (!dbAvailable()) return { available: false, pending: 0, failed: 0, dead: 0, oldestPendingAt: null, observedAt: now.toISOString() };
+  if (!dbAvailable())
+    return {
+      available: false,
+      pending: 0,
+      failed: 0,
+      dead: 0,
+      oldestPendingAt: null,
+      observedAt: now.toISOString(),
+    };
   try {
     const database = sql();
     const [table] = await database<{ jobs: boolean }[]>`
       SELECT to_regclass('public.crm_automation_jobs') IS NOT NULL AS jobs`;
     if (!table?.jobs) {
-      return { available: false, pending: 0, failed: 0, dead: 0, oldestPendingAt: null, observedAt: now.toISOString() };
+      return {
+        available: false,
+        pending: 0,
+        failed: 0,
+        dead: 0,
+        oldestPendingAt: null,
+        observedAt: now.toISOString(),
+      };
     }
     const [row] = await database<
       { pending: number; failed: number; dead: number; oldest_pending_at: string | null }[]
@@ -448,12 +473,24 @@ async function notificationLag(now: Date): Promise<NotificationLag> {
       pending: row?.pending ?? 0,
       failed: row?.failed ?? 0,
       dead: row?.dead ?? 0,
-      oldestPendingAt: row?.oldest_pending_at ? new Date(row.oldest_pending_at).toISOString() : null,
+      oldestPendingAt: row?.oldest_pending_at
+        ? new Date(row.oldest_pending_at).toISOString()
+        : null,
       observedAt: now.toISOString(),
     };
   } catch (error) {
-    console.error("[health-panel] notification probe failed:", error instanceof Error ? error.name : "unknown");
-    return { available: false, pending: 0, failed: 0, dead: 0, oldestPendingAt: null, observedAt: now.toISOString() };
+    console.error(
+      "[health-panel] notification probe failed:",
+      error instanceof Error ? error.name : "unknown",
+    );
+    return {
+      available: false,
+      pending: 0,
+      failed: 0,
+      dead: 0,
+      oldestPendingAt: null,
+      observedAt: now.toISOString(),
+    };
   }
 }
 
