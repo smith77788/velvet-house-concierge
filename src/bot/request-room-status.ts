@@ -7,7 +7,6 @@ import {
   type RequestRoomBotStatus,
 } from "@/server/request-room-status";
 import type { WorkActionCode } from "@/server/state-derived-work-kernel";
-import { requestRoomBotWorkAction } from "@/lib/request-room.server";
 
 type Lang = "ru" | "en" | "ar";
 type BotStatusWithAction = RequestRoomBotStatus & { workAction?: WorkActionCode | null };
@@ -167,7 +166,9 @@ export async function sendRequestRoomStatus(ctx: Context, webAppUrl: string): Pr
   const roomsWithActions: BotStatusWithAction[] = await Promise.all(
     rooms.map(async (room) => ({
       ...room,
-      workAction: await requestRoomBotWorkAction(room.id, ctx.from!.id).catch(() => null),
+      // The bot status projection intentionally stays server-only. The Mini App
+      // remains the source of the richer state-derived action projection.
+      workAction: null,
     })),
   );
   await ctx.reply(requestRoomStatusText(lang, roomsWithActions), {

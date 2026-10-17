@@ -377,22 +377,6 @@ async function roomForResponse(
   };
 }
 
-/**
- * Bot-only redacted projection. It deliberately reuses the same Request Room
- * read path as the Mini App, then returns only the action code. The bot cannot
- * execute the action and never receives its token or internal reason codes.
- */
-export async function requestRoomBotWorkAction(
-  requestId: string,
-  actorId: number,
-): Promise<WorkActionCode | null> {
-  const room = await getRequestRoom(requestId, { id: actorId, role: "client" });
-  if (!room) return null;
-  const response = await roomForResponse(room, "client");
-  if (!response.truth || !("workPlan" in response.truth)) return null;
-  return response.truth.workPlan.primary.code;
-}
-
 export const requestRoomGet = createServerFn({ method: "POST" })
   .validator((value: unknown) => z.object({ initData, requestId: roomId }).parse(value))
   .handler(async ({ data }): Promise<RequestRoomResult> => {
