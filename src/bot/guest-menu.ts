@@ -48,6 +48,7 @@ const T = {
     open: `✦ Открыть ${BRAND.name}`,
     manage: "📋 Мои анкеты и проверка",
     catalogue: "Каталог",
+    match: "✦ Подбор по городу и дате",
     browse: "📸 Листать анкеты здесь, в чате",
     club: "🔒 Закрытый каталог",
     chats: "💬 Мои чаты",
@@ -80,6 +81,7 @@ const T = {
     open: `✦ Open ${BRAND.name}`,
     manage: "📋 My profiles & verification",
     catalogue: "Catalogue",
+    match: "✦ Match by city and date",
     browse: "📸 Browse profiles right here",
     club: "🔒 Private catalogue",
     chats: "💬 My chats",
@@ -112,6 +114,7 @@ const T = {
     open: `✦ افتح ${BRAND.name}`,
     manage: "📋 ملفاتي والتحقق",
     catalogue: "الكتالوج",
+    match: "✦ اختيار حسب المدينة والتاريخ",
     browse: "📸 تصفّح الملفات هنا في المحادثة",
     club: "🔒 الكتالوج الخاص",
     chats: "💬 محادثاتي",
@@ -174,6 +177,7 @@ export function guestMenuKeyboard(lang: Lang, webAppUrl: string, s: GuestMenuSta
   if (app) {
     kb.webApp(t.open, app).row();
     kb.webApp(t.catalogue, `${app}/profiles`).row();
+    kb.webApp(t.match, `${app}/match`).row();
     kb.webApp(t.manage, `${app}/studio`).row();
   }
   kb.text(t.club, "gm:club").row();
