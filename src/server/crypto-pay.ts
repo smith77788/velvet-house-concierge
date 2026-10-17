@@ -218,6 +218,21 @@ type InvoiceRow = {
 
 export type IpnOutcome = "bad_signature" | "unknown_order" | "ignored" | "granted" | "duplicate";
 
+/** Validate the provider's fiat amount before an invoice can become paid. */
+export function isCryptoPaymentAmountValid(
+  body: Pick<Ipn, "price_amount" | "price_currency">,
+  expectedUsd: number,
+): boolean {
+  const amount = Number(body.price_amount);
+  return (
+    body.price_currency?.toLowerCase() === "usd" &&
+    Number.isFinite(amount) &&
+    Number.isFinite(expectedUsd) &&
+    expectedUsd > 0 &&
+    amount >= expectedUsd - 0.005
+  );
+}
+
 /** Handle one webhook call; access opens once per payment however often it is resent. */
 export async function handleCryptoIpn(rawBody: string, signature: string): Promise<IpnOutcome> {
   let body: Ipn;
@@ -241,6 +256,14 @@ export async function handleCryptoIpn(rawBody: string, signature: string): Promi
     .toUpperCase()
     .slice(0, 20);
   const prev = inv.status;
+  const plan = getPlan(inv.plan);
+  const usd = Number(inv.price_usd);
+  // Never persist a terminal-looking status for an underpaid or malformed
+  // webhook. Otherwise a later valid retry could be mistaken for a duplicate.
+  if (PAID_STATUSES.has(status) && !isCryptoPaymentAmountValid(body, usd)) {
+    console.error("[crypto-pay] amount mismatch for order", inv.id);
+    return "ignored";
+  }
   if (status && status !== prev && prev !== "paid") {
     await s`
       UPDATE club_crypto_invoices
@@ -249,8 +272,6 @@ export async function handleCryptoIpn(rawBody: string, signature: string): Promi
       WHERE id = ${inv.id} AND status <> 'paid'`;
   }
   const userId = Number(inv.tg_user_id);
-  const plan = getPlan(inv.plan);
-  const usd = Number(inv.price_usd);
   const who = inv.tg_username ? "@" + escapeHtml(inv.tg_username) : String(userId);
   const what = `${escapeHtml(scopeLabel(inv.scope))} · ${escapeHtml(plan?.label ?? inv.plan)}`;
 
@@ -271,14 +292,6 @@ export async function handleCryptoIpn(rawBody: string, signature: string): Promi
     return "ignored";
   }
   if (!PAID_STATUSES.has(status) || !plan || !paymentId) return "ignored";
-  // The webhook is signed, but the amount is checked against our own invoice too.
-  if (
-    String(body.price_currency ?? "").toLowerCase() !== "usd" ||
-    !(Number(body.price_amount) >= usd - 0.005)
-  ) {
-    console.error("[crypto-pay] amount mismatch for order", inv.id);
-    return "ignored";
-  }
   const amount = `${fmtUsd(usd)} $ · ${coin || "crypto"}`;
   const res = await recordPayment({
     userId,
