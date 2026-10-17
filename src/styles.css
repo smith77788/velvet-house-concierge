@@ -2505,6 +2505,77 @@ html:lang(ar) .app-hero-copy em {
 .app-section-block {
   margin-top: 2.5rem;
 }
+.app-intent-capsule {
+  margin-top: 1.35rem;
+  padding: 0.95rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+}
+.intent-capsule-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.intent-capsule-summary h2 {
+  margin-top: 0.2rem;
+  font-size: 1rem;
+}
+.intent-capsule-summary-copy {
+  max-width: 34rem;
+  margin-top: 0.35rem;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+.intent-capsule-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.6rem;
+}
+.intent-capsule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+.intent-capsule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.25rem 0.55rem;
+  color: var(--ink-2);
+  font-size: 0.68rem;
+}
+.intent-capsule-error {
+  margin-top: 0.65rem;
+}
+.intent-capsule-details {
+  margin-top: 0.8rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.8rem;
+}
+@media (max-width: 480px) {
+  .app-intent-capsule {
+    padding: 0.8rem;
+  }
+  .intent-capsule-summary {
+    align-items: flex-start;
+  }
+  .intent-capsule-actions {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .intent-capsule-actions .btn-compact {
+    max-width: 10rem;
+    white-space: normal;
+    text-align: end;
+  }
+}
 .app-section-heading > div > span {
   font-variant-numeric: tabular-nums;
   opacity: 0.85;
@@ -3756,8 +3827,7 @@ textarea.inq-input {
   border: 1px solid rgb(196 165 107 / 0.32);
   border-radius: 1.1rem;
   background:
-    radial-gradient(circle at 100% 0%, rgb(196 165 107 / 0.13), transparent 48%),
-    var(--paper-2);
+    radial-gradient(circle at 100% 0%, rgb(196 165 107 / 0.13), transparent 48%), var(--paper-2);
   box-shadow: var(--edge-light);
 }
 .app-brief-heading h2 {
@@ -3815,7 +3885,9 @@ textarea.inq-input {
 .app-brief-primary {
   background: var(--gold-metal);
   color: var(--paper);
-  box-shadow: var(--shadow-glow-gold), inset 0 1px 0 rgb(248 242 232 / 0.45);
+  box-shadow:
+    var(--shadow-glow-gold),
+    inset 0 1px 0 rgb(248 242 232 / 0.45);
   transition:
     transform 0.25s var(--ease-editorial),
     box-shadow 0.25s var(--ease-editorial);
@@ -3835,7 +3907,9 @@ textarea.inq-input {
 }
 @media (hover: hover) {
   .app-brief-primary:hover {
-    box-shadow: var(--shadow-glow-gold), inset 0 1px 0 rgb(248 242 232 / 0.7);
+    box-shadow:
+      var(--shadow-glow-gold),
+      inset 0 1px 0 rgb(248 242 232 / 0.7);
     transform: translateY(-1px);
   }
 }
