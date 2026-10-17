@@ -97,7 +97,9 @@ export function buildCaseTruthSnapshot(input: CaseTruthInput): CaseTruthSnapshot
   const blockers: CaseTruthBlocker[] = [];
   addBlocker(blockers, signalBlocker(input, "trust", "trust_review"));
   addBlocker(blockers, signalBlocker(input, "consent", "consent_review"));
-  addBlocker(blockers, signalBlocker(input, "availability", "availability_review"));
+  if (["availability", "quote", "payment", "confirmed", "completed"].includes(input.state)) {
+    addBlocker(blockers, signalBlocker(input, "availability", "availability_review"));
+  }
   addBlocker(blockers, signalBlocker(input, "services", "services_review"));
 
   if (input.planner === "conflict" || input.planner === "invalid") {
@@ -106,7 +108,7 @@ export function buildCaseTruthSnapshot(input: CaseTruthInput): CaseTruthSnapshot
     blockers.push({ code: "planner_review", severity: "review" });
   }
 
-  if (["availability", "quote", "payment", "confirmed"].includes(input.state)) {
+  if (["quote", "payment", "confirmed"].includes(input.state)) {
     if (!input.activeHold) blockers.push({ code: "hold_required", severity: "blocked" });
   }
 

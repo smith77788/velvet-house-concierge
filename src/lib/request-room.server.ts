@@ -19,6 +19,14 @@ import {
 } from "@/server/request-room";
 import type { MultiCityPlannerInput } from "@/server/multi-city-planner";
 import { isDayKey } from "./calendar";
+import { complianceFor } from "@/server/compliance";
+import { listPublicTrust } from "@/server/trust";
+import { listEffectiveProfileServices } from "@/server/profile-services";
+import {
+  buildCaseTruthSnapshot,
+  toClientCaseTruth,
+  type CaseTruthSnapshot,
+} from "@/server/case-truth";
 
 const initData = z.string().max(8192).default("");
 const roomId = z.string().uuid();
@@ -127,7 +135,13 @@ const availabilityRelease = z.object({
 });
 
 export type RequestRoomResult =
-  | { ok: true; room: RequestRoomView; viewer: "client" | "manager"; replayed?: boolean }
+  | {
+      ok: true;
+      room: RequestRoomView;
+      truth: CaseTruthSnapshot | ReturnType<typeof toClientCaseTruth> | null;
+      viewer: "client" | "manager";
+      replayed?: boolean;
+    }
   | {
       ok: false;
       reason:
@@ -194,8 +208,99 @@ function reason(
   return role === "client" && map[error.code] === "forbidden" ? "not_found" : map[error.code];
 }
 
-function roomForResponse(room: RequestRoomView, role: "client" | "manager"): RequestRoomView {
-  return role === "client" ? clientRequestRoomView(room) : room;
+async function roomForResponse(
+  room: RequestRoomView,
+  role: "client" | "manager",
+): Promise<{
+  room: RequestRoomView;
+  truth: CaseTruthSnapshot | ReturnType<typeof toClientCaseTruth> | null;
+}> {
+  const responseRoom = role === "client" ? clientRequestRoomView(room) : room;
+  const profileId = room.snapshot.profileId;
+  if (!profileId) return { room: responseRoom, truth: null };
+
+  let trust: Awaited<ReturnType<typeof listPublicTrust>>;
+  let compliance: Awaited<ReturnType<typeof complianceFor>>;
+  let services: Awaited<ReturnType<typeof listEffectiveProfileServices>>;
+  try {
+    [trust, compliance, services] = await Promise.all([
+      listPublicTrust([profileId]),
+      complianceFor([profileId]),
+      listEffectiveProfileServices([profileId]),
+    ]);
+  } catch {
+    return { room: responseRoom, truth: null };
+  }
+  const now = new Date().toISOString();
+  const trustRecord = trust.get(profileId);
+  const complianceRecord = compliance.get(profileId);
+  const effectiveServices = services.get(profileId) ?? [];
+  const consentStatus = complianceRecord?.consentRevokedAt
+    ? "rejected"
+    : complianceRecord?.consentAt
+      ? "verified"
+      : "missing";
+  const active = room.commitments.find((item) => item.status === "active") ?? null;
+  const holdIsActive =
+    room.availabilityHold !== null &&
+    ["held", "confirming", "confirmed"].includes(room.availabilityHold.state);
+  const planner = room.planner
+    ? room.planner.status === "ready"
+      ? "valid"
+      : room.planner.status
+    : "not_requested";
+  const snapshot = buildCaseTruthSnapshot({
+    caseId: room.id,
+    version: room.version,
+    evaluatedAt: now,
+    state: room.state,
+    profile: { id: profileId, name: room.snapshot.profileName },
+    signals: [
+      {
+        key: "trust",
+        status: trustRecord?.status === "verified" ? "verified" : "missing",
+        source: "profile_trust",
+        observedAt: trustRecord?.reviewedAt ?? now,
+        validUntil: trustRecord?.validUntil ?? null,
+      },
+      {
+        key: "consent",
+        status: consentStatus,
+        source: "profile_compliance",
+        observedAt: complianceRecord?.consentAt ?? now,
+        validUntil: complianceRecord?.consentExpiresAt ?? null,
+      },
+      {
+        key: "availability",
+        status: holdIsActive ? "verified" : "missing",
+        source: "availability_hold",
+        observedAt: room.availabilityHold?.updatedAt ?? now,
+        validUntil: room.availabilityHold?.expiresAt ?? null,
+      },
+      {
+        key: "services",
+        status: effectiveServices.length ? "verified" : "missing",
+        source: "profile_service_catalog",
+        observedAt: now,
+        validUntil: null,
+      },
+    ],
+    planner,
+    payment: active?.paymentVerifiedAt
+      ? "verified"
+      : active?.amountMinor
+        ? "pending"
+        : "not_required",
+    activeHold: holdIsActive,
+    commitmentValidUntil: active?.validUntil ?? null,
+  });
+  return {
+    room: responseRoom,
+    truth:
+      role === "client"
+        ? toClientCaseTruth(snapshot, { id: profileId, name: room.snapshot.profileName })
+        : snapshot,
+  };
 }
 
 export const requestRoomGet = createServerFn({ method: "POST" })
@@ -207,7 +312,7 @@ export const requestRoomGet = createServerFn({ method: "POST" })
     try {
       const room = await getRequestRoom(data.requestId, actor);
       return room
-        ? { ok: true, room: roomForResponse(room, actor.role), viewer: actor.role }
+        ? { ok: true, ...(await roomForResponse(room, actor.role)), viewer: actor.role }
         : { ok: false, reason: "not_found" };
     } catch (error) {
       return { ok: false, reason: reason(error, actor.role) };
@@ -224,9 +329,10 @@ export const requestRoomCreate = createServerFn({ method: "POST" })
     if (!actor) return { ok: false, reason: "unauthorized" };
     try {
       const result = await createRequestRoom(actor.id, data.snapshot, data.idempotencyKey);
+      const response = await roomForResponse(result.room, actor.role);
       return {
         ok: true,
-        room: roomForResponse(result.room, actor.role),
+        ...response,
         viewer: actor.role,
         replayed: result.replayed,
       };
@@ -249,9 +355,10 @@ export const requestRoomTransition = createServerFn({ method: "POST" })
         data.expectedVersion,
         data.idempotencyKey,
       );
+      const response = await roomForResponse(result.room, actor.role);
       return {
         ok: true,
-        room: roomForResponse(result.room, actor.role),
+        ...response,
         viewer: actor.role,
         replayed: result.replayed,
       };
@@ -275,7 +382,12 @@ export const requestRoomCommitment = createServerFn({ method: "POST" })
         data.expectedVersion,
         data.idempotencyKey,
       );
-      return { ok: true, room: result.room, viewer: "manager", replayed: result.replayed };
+      return {
+        ok: true,
+        ...(await roomForResponse(result.room, "manager")),
+        viewer: "manager",
+        replayed: result.replayed,
+      };
     } catch (error) {
       return { ok: false, reason: reason(error, actor.role) };
     }
@@ -295,9 +407,10 @@ export const requestRoomItinerary = createServerFn({ method: "POST" })
         data.expectedVersion,
         data.idempotencyKey,
       );
+      const response = await roomForResponse(result.room, actor.role);
       return {
         ok: true,
-        room: roomForResponse(result.room, actor.role),
+        ...response,
         viewer: actor.role,
         replayed: result.replayed,
       };
@@ -321,7 +434,12 @@ export const requestRoomAvailabilityHold = createServerFn({ method: "POST" })
         data.expectedVersion,
         data.idempotencyKey,
       );
-      return { ok: true, room: result.room, viewer: "manager", replayed: result.replayed };
+      return {
+        ok: true,
+        ...(await roomForResponse(result.room, "manager")),
+        viewer: "manager",
+        replayed: result.replayed,
+      };
     } catch (error) {
       return { ok: false, reason: reason(error, actor.role) };
     }
@@ -344,7 +462,12 @@ export const requestRoomAvailabilityConfirm = createServerFn({ method: "POST" })
         data.expectedVersion,
         data.idempotencyKey,
       );
-      return { ok: true, room: result.room, viewer: "manager", replayed: result.replayed };
+      return {
+        ok: true,
+        ...(await roomForResponse(result.room, "manager")),
+        viewer: "manager",
+        replayed: result.replayed,
+      };
     } catch (error) {
       return { ok: false, reason: reason(error, actor.role) };
     }
@@ -364,7 +487,12 @@ export const requestRoomAvailabilityRelease = createServerFn({ method: "POST" })
         data.expectedVersion,
         data.idempotencyKey,
       );
-      return { ok: true, room: result.room, viewer: "manager", replayed: result.replayed };
+      return {
+        ok: true,
+        ...(await roomForResponse(result.room, "manager")),
+        viewer: "manager",
+        replayed: result.replayed,
+      };
     } catch (error) {
       return { ok: false, reason: reason(error, actor.role) };
     }
