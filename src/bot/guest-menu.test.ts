@@ -66,7 +66,7 @@ describe("guest menu screens", () => {
     const apps = buttons(kb)
       .filter((b) => b.web_app)
       .map((b) => b.web_app.url);
-    expect(apps).toEqual([APP, `${APP}/profiles`, `${APP}/me`]);
+    expect(apps).toEqual([APP, `${APP}/profiles`, `${APP}/studio`, `${APP}/me`]);
     expect(JSON.stringify(kb)).toContain("Новые анкеты: выкл");
     const on = guestMenuKeyboard("ru", APP, { access: [], level: null, news: true });
     expect(JSON.stringify(on)).toContain("Новые анкеты: вкл");
