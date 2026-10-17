@@ -28,6 +28,8 @@ import { confirmAction, haptic } from "@/lib/telegram";
 import { useChatAuth } from "@/lib/use-chat-auth";
 import { useI18n } from "@/lib/i18n";
 import type { CaseActionCode } from "@/server/case-actions";
+import { ContradictionLedgerPanel } from "@/components/site/ContradictionLedgerPanel";
+import { MinimalDisclosurePanel } from "@/components/site/MinimalDisclosurePanel";
 
 const COPY = {
   ru: {
@@ -965,14 +967,18 @@ export function RequestRoom({ requestId }: { requestId: string }) {
           ))}
       </div>
       {manager && (
-        <ManagerPanel
-          T={T}
-          form={commitmentForm}
-          setForm={setCommitmentForm}
-          onSubmit={() => commit.mutate()}
-          pending={commit.isPending}
-          plannerNeedsReview={room.planner?.status === "needs_concierge"}
-        />
+        <>
+          <ManagerPanel
+            T={T}
+            form={commitmentForm}
+            setForm={setCommitmentForm}
+            onSubmit={() => commit.mutate()}
+            pending={commit.isPending}
+            plannerNeedsReview={room.planner?.status === "needs_concierge"}
+          />
+          <ContradictionLedgerPanel caseId={room.id} initData={initData} locale={locale} />
+          <MinimalDisclosurePanel caseId={room.id} initData={initData} locale={locale} />
+        </>
       )}
       {(cancel.data && !cancel.data.ok) ||
       (move.data && !move.data.ok) ||
