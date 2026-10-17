@@ -11,6 +11,9 @@ const {
   guestMenuKeyboard,
   guestMenuReplyKeyboard,
   guestMenuText,
+  guestMoreKeyboard,
+  guestPersonaPickerKeyboard,
+  guestPersonaPickerText,
   registerGuestMenu,
 } = await import("./guest-menu");
 
@@ -52,29 +55,38 @@ describe("guest menu screens", () => {
     expect(bare).not.toContain("🔒");
   });
 
-  it("puts every guest section on a button, app links signed (inline web_app)", () => {
+  it("keeps one main Mini App entry and bot-native sections separate", () => {
     const kb = guestMenuKeyboard("ru", APP, { access: [], level: null, news: false });
-    expect(callbacks(kb)).toEqual([
-      "gm:club",
-      "gm:browse",
-      "gm:chats",
-      "gm:bonus",
-      "gm:gift",
-      "gm:news",
-      "gm:more",
-    ]);
+    expect(callbacks(kb)).toEqual(["gm:club", "gm:browse", "gm:chats", "gm:more"]);
     const apps = buttons(kb)
       .filter((b) => b.web_app)
       .map((b) => b.web_app.url);
-    expect(apps).toEqual([APP, `${APP}/profiles`, `${APP}/match`, `${APP}/studio`, `${APP}/me`]);
-    expect(JSON.stringify(kb)).toContain("Новые анкеты: выкл");
-    const on = guestMenuKeyboard("ru", APP, { access: [], level: null, news: true });
-    expect(JSON.stringify(on)).toContain("Новые анкеты: вкл");
+    expect(apps).toEqual([APP]);
+    const more = guestMoreKeyboard("ru", "client", false);
+    expect(JSON.stringify(more)).toContain("Новые анкеты: выкл");
+    const moreOn = guestMoreKeyboard("ru", "client", true);
+    expect(JSON.stringify(moreOn)).toContain("Новые анкеты: вкл");
+
+    const model = guestMenuKeyboard("ru", APP, { access: null, level: null, news: null }, "model");
+    expect(callbacks(model)).toEqual(["gm:my", "gm:join", "gm:chats", "gm:more"]);
+    expect(buttons(model).find((b) => b.web_app)?.web_app.url).toBe(`${APP}/studio`);
 
     // No app configured: the bot sections still work.
     const noApp = guestMenuKeyboard("en", "", { access: null, level: null, news: null });
     expect(buttons(noApp).some((b) => b.web_app)).toBe(false);
     expect(callbacks(noApp)).toContain("gm:club");
+  });
+
+  it("offers a localized path picker and never treats manager as a self-granted role", () => {
+    for (const lang of ["ru", "en", "ar"] as const) {
+      expect(guestPersonaPickerText(lang)).toContain("<b>");
+      expect(callbacks(guestPersonaPickerKeyboard(lang))).toEqual([
+        "gp:client",
+        "gp:model",
+        "gp:agency",
+        "gp:manager",
+      ]);
+    }
   });
 
   it("keeps the reply keyboard to a single text button (no unsigned app button)", () => {
@@ -158,10 +170,12 @@ describe("guest menu in the bot", () => {
     const more = last("editMessageText");
     expect(more.message_id).toBe(7);
     expect(callbacks(more.reply_markup)).toEqual([
+      "gm:bonus",
+      "gm:gift",
+      "gm:news",
       "gm:check",
       "gm:pay",
-      "gm:join",
-      "gm:my",
+      "gm:persona",
       "gm:forget",
       "gm:home",
     ]);

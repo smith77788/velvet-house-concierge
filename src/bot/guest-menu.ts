@@ -6,6 +6,11 @@ import { ALL_CITIES, formatDate, getAccess, type AccessGrant } from "@/server/cl
 import { guestLocale } from "@/server/inquiry";
 import { loyaltyState } from "@/server/loyalty";
 import { alertsOn } from "@/server/profile-alerts";
+import {
+  getOnboardingPersona,
+  setOnboardingPersona,
+  type OnboardingPersona,
+} from "@/server/onboarding";
 import { paysupportText, sendClubOffer } from "./club";
 import { sendGiftMenu } from "./gifts";
 import { sendBrowseCities } from "./browse";
@@ -24,6 +29,7 @@ import { recordBotError } from "./status";
 // Callback data: "gm:<screen|action>".
 
 type Lang = "ru" | "en" | "ar";
+export type GuestPersona = OnboardingPersona;
 
 /** The reply-keyboard button that opens the menu, per language. */
 export const GUEST_MENU_BUTTON: Record<Lang, string> = {
@@ -41,14 +47,23 @@ const T = {
     all: "все города",
     level: (name: string) => `✦ Ваш статус: <b>${name}</b>`,
     hint: "Выберите раздел. Вопрос консьержу можно просто написать сюда сообщением.",
+    modelHint: "Создайте анкету, следите за проверкой и отвечайте клиентам в анонимных чатах.",
+    agencyHint: "Размещайте анкеты команды, передавайте модели согласие и следите за заявками.",
+    persona: "Сценарий: приватный подбор",
+    pickerTitle: "Какой сценарий вам подходит?",
+    pickerHint: "Выберите путь — меню и подсказки подстроятся. Сменить его можно в разделе «Ещё».",
+    clientPath: "✨ Ищу приватный подбор",
+    modelPath: "👤 Я модель",
+    agencyPath: "🏢 Я агентство",
+    managerPath: "🧭 Я менеджер",
+    managerLocked:
+      "Доступ менеджера выдаётся по персональной ссылке. Откройте invite-ссылку от владельца команды.",
     moreTitle: "<b>Ещё</b>",
     moreHint:
       "Проверка подлинности аккаунтов и реквизитов, помощь с оплатой, ваши данные. " +
       "Моделям и агентствам: разместить анкету и управлять своими.",
     open: `✦ Открыть ${BRAND.name}`,
-    manage: "📋 Мои анкеты и проверка",
-    catalogue: "Каталог",
-    match: "✦ Подбор по городу и дате",
+    openCabinet: `✦ Открыть кабинет ${BRAND.name}`,
     browse: "📸 Листать анкеты здесь, в чате",
     club: "🔒 Закрытый каталог",
     chats: "💬 Мои чаты",
@@ -56,8 +71,8 @@ const T = {
     gift: "🎁 Подарить доступ",
     newsOn: "🔔 Новые анкеты: вкл",
     newsOff: "🔕 Новые анкеты: выкл",
-    me: "👤 Мой профиль",
     more: "⋯ Ещё",
+    changePersona: "⇄ Сменить сценарий",
     check: "🛡 Проверить, что это мы",
     pay: "💳 Помощь с оплатой",
     join: "Разместить анкету",
@@ -74,14 +89,23 @@ const T = {
     all: "all cities",
     level: (name: string) => `✦ Your status: <b>${name}</b>`,
     hint: "Choose a section. To ask the concierge anything, just write here.",
+    modelHint: "Create your profile, follow verification and reply to clients in anonymous chats.",
+    agencyHint: "Place your team's profiles, send consent links and follow incoming requests.",
+    persona: "Path: private concierge",
+    pickerTitle: "Which path fits you?",
+    pickerHint: "Choose a path and the menu will adapt. You can change it later in More.",
+    clientPath: "✨ I’m looking for a private match",
+    modelPath: "👤 I’m a model",
+    agencyPath: "🏢 I’m an agency",
+    managerPath: "🧭 I’m a manager",
+    managerLocked:
+      "Manager access is issued by personal invite. Open the invite from your team owner.",
     moreTitle: "<b>More</b>",
     moreHint:
       "Verify accounts and payment details, payment support, your data. " +
       "Models and agencies: submit a profile and manage yours.",
     open: `✦ Open ${BRAND.name}`,
-    manage: "📋 My profiles & verification",
-    catalogue: "Catalogue",
-    match: "✦ Match by city and date",
+    openCabinet: `✦ Open ${BRAND.name} workspace`,
     browse: "📸 Browse profiles right here",
     club: "🔒 Private catalogue",
     chats: "💬 My chats",
@@ -89,8 +113,8 @@ const T = {
     gift: "🎁 Gift access",
     newsOn: "🔔 New profiles: on",
     newsOff: "🔕 New profiles: off",
-    me: "👤 My profile",
     more: "⋯ More",
+    changePersona: "⇄ Change path",
     check: "🛡 Verify it's us",
     pay: "💳 Payment support",
     join: "Submit a profile",
@@ -107,14 +131,22 @@ const T = {
     all: "كل المدن",
     level: (name: string) => `✦ مستواك: <b>${name}</b>`,
     hint: "اختر قسمًا. ولسؤال الكونسيرج اكتب هنا رسالة عادية.",
+    modelHint: "أنشئي ملفك وتابعي التحقق وتواصلي مع العملاء في محادثات مجهولة.",
+    agencyHint: "أديري ملفات فريقك وأرسلي روابط الموافقة وتابعي الطلبات.",
+    persona: "المسار: الاختيار الخاص",
+    pickerTitle: "أي مسار يناسبك؟",
+    pickerHint: "اختر مسارك وسنكيّف القائمة. يمكنك تغييره لاحقًا من «المزيد».",
+    clientPath: "✨ أبحث عن اختيار خاص",
+    modelPath: "👤 أنا عارضة",
+    agencyPath: "🏢 أنا وكالة",
+    managerPath: "🧭 أنا مدير",
+    managerLocked: "يُمنح وصول المدير عبر رابط دعوة شخصي من مالك الفريق.",
     moreTitle: "<b>المزيد</b>",
     moreHint:
       "التحقق من الحسابات وبيانات الدفع، المساعدة في الدفع، بياناتك. " +
       "للعارضات والوكالات: أضف ملفًا وأدِر ملفاتك.",
     open: `✦ افتح ${BRAND.name}`,
-    manage: "📋 ملفاتي والتحقق",
-    catalogue: "الكتالوج",
-    match: "✦ اختيار حسب المدينة والتاريخ",
+    openCabinet: `✦ افتح مساحة ${BRAND.name}`,
     browse: "📸 تصفّح الملفات هنا في المحادثة",
     club: "🔒 الكتالوج الخاص",
     chats: "💬 محادثاتي",
@@ -122,8 +154,8 @@ const T = {
     gift: "🎁 أهدِ الوصول",
     newsOn: "🔔 الملفات الجديدة: مفعّل",
     newsOff: "🔕 الملفات الجديدة: متوقف",
-    me: "👤 ملفي",
     more: "⋯ المزيد",
+    changePersona: "⇄ تغيير المسار",
     check: "🛡 تحقّق أنه نحن",
     pay: "💳 مساعدة في الدفع",
     join: "أضف ملفًا",
@@ -149,10 +181,37 @@ export function guestMenuReplyKeyboard(lang: Lang): Keyboard {
   return new Keyboard().text(GUEST_MENU_BUTTON[lang]).resized().persistent(true);
 }
 
-export function guestMenuText(lang: Lang, s: GuestMenuState): string {
+export function guestPersonaText(lang: Lang, persona: GuestPersona): string {
+  const t = T[lang];
+  return persona === "client" ? t.persona : persona === "model" ? t.modelPath : t.agencyPath;
+}
+
+export function guestPersonaPickerText(lang: Lang): string {
+  const t = T[lang];
+  return [`<b>${BRAND.name}</b>`, "", t.pickerTitle, t.pickerHint].join("\n");
+}
+
+export function guestPersonaPickerKeyboard(lang: Lang): InlineKeyboard {
+  const t = T[lang];
+  return new InlineKeyboard()
+    .text(t.clientPath, "gp:client")
+    .row()
+    .text(t.modelPath, "gp:model")
+    .row()
+    .text(t.agencyPath, "gp:agency")
+    .row()
+    .text(t.managerPath, "gp:manager");
+}
+
+export function guestMenuText(
+  lang: Lang,
+  s: GuestMenuState,
+  persona: GuestPersona = "client",
+): string {
   const t = T[lang];
   const lines = [`<b>${BRAND.name}</b> · ${t.title}`, ""];
-  if (s.access) {
+  lines.push(guestPersonaText(lang, persona));
+  if (persona === "client" && s.access) {
     const live = s.access.filter((g) => Date.parse(g.expiresAt) > Date.now());
     if (live.length) {
       const until = live.map((g) => Date.parse(g.expiresAt)).sort((a, b) => b - a)[0];
@@ -164,50 +223,57 @@ export function guestMenuText(lang: Lang, s: GuestMenuState): string {
       lines.push(t.accessOff);
     }
   }
-  if (s.level) lines.push(t.level(s.level));
-  if (s.access || s.level) lines.push("");
-  lines.push(t.hint);
+  if (persona === "client") {
+    if (s.level) lines.push(t.level(s.level));
+    if (s.access || s.level) lines.push("");
+    lines.push(t.hint);
+  } else {
+    lines.push(persona === "model" ? t.modelHint : t.agencyHint);
+  }
   return lines.join("\n");
 }
 
-export function guestMenuKeyboard(lang: Lang, webAppUrl: string, s: GuestMenuState) {
+export function guestMenuKeyboard(
+  lang: Lang,
+  webAppUrl: string,
+  s: GuestMenuState,
+  persona: GuestPersona = "client",
+) {
   const t = T[lang];
   const app = webAppUrl.startsWith("https://") ? webAppUrl : "";
   const kb = new InlineKeyboard();
-  if (app) {
-    kb.webApp(t.open, app).row();
-    kb.webApp(t.catalogue, `${app}/profiles`).row();
-    kb.webApp(t.match, `${app}/match`).row();
-    kb.webApp(t.manage, `${app}/studio`).row();
+  if (persona === "client") {
+    if (app) kb.webApp(t.open, app).row();
+    kb.text(t.club, "gm:club").row();
+    kb.text(t.browse, "gm:browse").row();
+  } else {
+    if (app) kb.webApp(t.openCabinet, `${app}/studio`).row();
+    kb.text(t.my, "gm:my").text(t.join, "gm:join").row();
   }
-  kb.text(t.club, "gm:club").row();
-  kb.text(t.browse, "gm:browse").row();
-  kb.text(t.chats, "gm:chats").text(t.bonus, "gm:bonus").row();
-  kb.text(t.gift, "gm:gift")
-    .text(s.news ? t.newsOn : t.newsOff, "gm:news")
-    .row();
-  if (app) kb.webApp(t.me, `${app}/me`);
-  kb.text(t.more, "gm:more");
+  kb.text(t.chats, "gm:chats").text(t.more, "gm:more");
   return kb;
 }
 
-export function guestMoreText(lang: Lang): string {
-  return [T[lang].moreTitle, "", T[lang].moreHint].join("\n");
+export function guestMoreText(lang: Lang, persona: GuestPersona = "client"): string {
+  return [T[lang].moreTitle, guestPersonaText(lang, persona), "", T[lang].moreHint].join("\n");
 }
 
-export function guestMoreKeyboard(lang: Lang) {
+export function guestMoreKeyboard(
+  lang: Lang,
+  persona: GuestPersona = "client",
+  news: boolean | null = null,
+) {
   const t = T[lang];
-  return new InlineKeyboard()
-    .text(t.check, "gm:check")
-    .row()
-    .text(t.pay, "gm:pay")
-    .row()
-    .text(t.join, "gm:join")
-    .text(t.my, "gm:my")
-    .row()
-    .text(t.forget, "gm:forget")
-    .row()
-    .text(t.back, "gm:home");
+  const kb = new InlineKeyboard();
+  if (persona === "client") {
+    kb.text(t.bonus, "gm:bonus").text(t.gift, "gm:gift").row();
+    kb.text(news ? t.newsOn : t.newsOff, "gm:news").row();
+  }
+  kb.text(t.check, "gm:check").text(t.pay, "gm:pay").row();
+  kb.text(t.changePersona, "gm:persona").row();
+  kb.text(t.forget, "gm:forget").row();
+  kb.text(t.back, "gm:home");
+  return kb;
 }
 
 async function stateOf(userId: number, lang: Lang): Promise<GuestMenuState> {
@@ -226,11 +292,27 @@ async function stateOf(userId: number, lang: Lang): Promise<GuestMenuState> {
 export async function sendGuestMenu(ctx: Context, webAppUrl: string, edit = false): Promise<void> {
   if (!ctx.from) return;
   const lang = guestLocale(ctx.from.language_code);
-  const s = await stateOf(ctx.from.id, lang);
-  const text = guestMenuText(lang, s);
+  let persona: GuestPersona = "client";
+  if (dbAvailable()) {
+    let stored: GuestPersona | null;
+    try {
+      stored = await getOnboardingPersona(ctx.from.id);
+    } catch (error) {
+      // A database hiccup must not trap a returning guest in onboarding. The
+      // client menu is safe and remains useful while the database recovers.
+      console.error("[guest-menu] onboarding read failed:", error);
+      stored = "client";
+    }
+    if (!stored) {
+      return sendPersonaPicker(ctx, edit);
+    }
+    persona = stored;
+  }
+  const s = persona === "client" ? await stateOf(ctx.from.id, lang) : EMPTY;
+  const text = guestMenuText(lang, s, persona);
   const other = {
     parse_mode: "HTML" as const,
-    reply_markup: guestMenuKeyboard(lang, webAppUrl, s),
+    reply_markup: guestMenuKeyboard(lang, webAppUrl, s, persona),
     link_preview_options: { is_disabled: true },
   };
   if (edit) {
@@ -243,6 +325,24 @@ export async function sendGuestMenu(ctx: Context, webAppUrl: string, edit = fals
     }
   }
   await ctx.reply(text, other);
+}
+
+/** Send or redraw the first-use path picker. */
+export async function sendPersonaPicker(ctx: Context, edit = false): Promise<void> {
+  const lang = guestLocale(ctx.from?.language_code);
+  const other = {
+    parse_mode: "HTML" as const,
+    reply_markup: guestPersonaPickerKeyboard(lang),
+  };
+  if (edit) {
+    try {
+      await ctx.editMessageText(guestPersonaPickerText(lang), other);
+      return;
+    } catch (e) {
+      if (String((e as Error).message).includes("not modified")) return;
+    }
+  }
+  await ctx.reply(guestPersonaPickerText(lang), other);
 }
 
 export type GuestMenuOptions = {
@@ -278,6 +378,29 @@ export function registerGuestMenu(bot: Bot, opts: GuestMenuOptions): void {
   // concierge relay, so it is never forwarded as a message.
   bot.hears(Object.values(GUEST_MENU_BUTTON), (ctx) => sendGuestMenu(ctx, webAppUrl));
 
+  bot.command(["role", "persona"], async (ctx, next) => {
+    if (opts.isAdmin(ctx.from?.id)) return next();
+    await sendPersonaPicker(ctx);
+  });
+
+  bot.callbackQuery(/^gp:(client|model|agency|manager)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const choice = ctx.match[1] as GuestPersona | "manager";
+    const lang = guestLocale(ctx.from.language_code);
+    if (choice === "manager") {
+      await ctx.reply(T[lang].managerLocked);
+      return;
+    }
+    try {
+      await setOnboardingPersona(ctx.from.id, choice);
+      await sendGuestMenu(ctx, webAppUrl, true);
+    } catch (e) {
+      console.error("[guest-menu] persona save failed:", e);
+      recordBotError(e);
+      await ctx.reply(T[lang].unavailable).catch(() => undefined);
+    }
+  });
+
   bot.callbackQuery("gm:home", async (ctx) => {
     await ctx.answerCallbackQuery();
     await sendGuestMenu(ctx, webAppUrl, true);
@@ -285,17 +408,25 @@ export function registerGuestMenu(bot: Bot, opts: GuestMenuOptions): void {
   bot.callbackQuery("gm:more", async (ctx) => {
     await ctx.answerCallbackQuery();
     const lang = guestLocale(ctx.from.language_code);
+    const persona = dbAvailable()
+      ? ((await getOnboardingPersona(ctx.from.id).catch(() => null)) ?? "client")
+      : "client";
+    const state = persona === "client" ? await stateOf(ctx.from.id, lang) : EMPTY;
     await ctx
-      .editMessageText(guestMoreText(lang), {
+      .editMessageText(guestMoreText(lang, persona), {
         parse_mode: "HTML",
-        reply_markup: guestMoreKeyboard(lang),
+        reply_markup: guestMoreKeyboard(lang, persona, state.news),
       })
       .catch(() =>
-        ctx.reply(guestMoreText(lang), {
+        ctx.reply(guestMoreText(lang, persona), {
           parse_mode: "HTML",
-          reply_markup: guestMoreKeyboard(lang),
+          reply_markup: guestMoreKeyboard(lang, persona, state.news),
         }),
       );
+  });
+  bot.callbackQuery("gm:persona", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await sendPersonaPicker(ctx, true);
   });
 
   bot.callbackQuery(new RegExp(`^gm:(${ACTIONS.join("|")})$`), async (ctx) => {

@@ -73,6 +73,7 @@ import { sendRequestRoomStatus } from "./request-room-status";
 import { registerIntentCapsule } from "./intent-capsule";
 import { isConflict, pollingOutage, pollingRetryDelay } from "./polling";
 import { reportError } from "@/server/alerts";
+import { clearOnboardingPersona } from "@/server/onboarding";
 
 let started = false;
 let bot: Bot | null = null;
@@ -150,6 +151,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
       "",
       "<b>Каталог</b>",
       "/menu — меню бота: все разделы кнопками",
+      "/role — сменить сценарий: клиент, модель или агентство",
       "/browse — анкеты с фото прямо в чате",
       "/start — открыть приложение",
       "/premium — закрытый каталог",
@@ -181,6 +183,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
     "",
     "<b>Catalogue</b>",
     "/menu — the bot menu: every section as a button",
+    "/role — change your path: client, model or agency",
     "/browse — profiles with photos right in the chat",
     "/start — open the app",
     "/premium — private catalogue",
@@ -207,17 +210,11 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
 const GUEST_KB = {
   ru: {
     open: "Открыть",
-    catalogue: "Каталог",
-    premium: "🔒 Закрытый каталог",
-    me: "Мой профиль и заявки",
   },
   en: {
     open: "Open",
-    catalogue: "Catalogue",
-    premium: "🔒 Private catalogue",
-    me: "My profile & requests",
   },
-  ar: { open: "افتح", catalogue: "الكتالوج", premium: "🔒 الكتالوج الخاص", me: "ملفي وطلباتي" },
+  ar: { open: "افتح" },
 } satisfies Record<BotLocale, Record<string, string>>;
 
 /** First lines of the guest's /start, per language. */
@@ -252,20 +249,14 @@ const START_TEXT = {
 } satisfies Record<BotLocale, Record<string, string>>;
 
 /**
- * Buttons under the guest's /start and /help: the app itself plus direct
- * entries to the catalogue, the private catalogue and the guest's profile, so
- * nobody has to look for them inside the app.
+ * The guest's /start and /help need one clear entry into the Mini App. The
+ * catalogue, matching and profile areas are reachable from the app itself;
+ * bot-native actions remain available through /menu and commands.
  */
 export function guestAppKeyboard(locale: BotLocale, webAppUrl: string): InlineKeyboard | undefined {
   if (!webAppUrl) return undefined;
   const l = GUEST_KB[locale];
-  return new InlineKeyboard()
-    .webApp(`✦ ${l.open} ${BRAND.name}`, webAppUrl)
-    .row()
-    .webApp(l.catalogue, `${webAppUrl}/profiles`)
-    .webApp(l.premium, `${webAppUrl}/premium`)
-    .row()
-    .webApp(l.me, `${webAppUrl}/me`);
+  return new InlineKeyboard().webApp(`✦ ${l.open} ${BRAND.name}`, webAppUrl);
 }
 
 /**
@@ -476,6 +467,7 @@ export function startBot(): void {
       const id = await findClientIdByTg(ctx.from.id);
       if (id) leads = await eraseClient(id);
       await eraseClientChats(ctx.from.id);
+      await clearOnboardingPersona(ctx.from.id);
       await audit(ctx.from, "client_self_erase", `tg ${ctx.from.id}, заявок удалено: ${leads}`);
     }
     await ctx.answerCallbackQuery();
@@ -978,6 +970,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
     await b.api.setMyCommands([
       { command: "start", description: `Открыть ${BRAND.name}` },
       { command: "menu", description: "Меню" },
+      { command: "role", description: "Сменить сценарий" },
       { command: "browse", description: "Анкеты с фото прямо в чате" },
       { command: "help", description: "Что умеет бот" },
       { command: "premium", description: "Закрытый каталог" },
@@ -997,6 +990,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       [
         { command: "start", description: `Open ${BRAND.name}` },
         { command: "menu", description: "Menu" },
+        { command: "role", description: "Change your path" },
         { command: "browse", description: "Profiles with photos right in the chat" },
         { command: "help", description: "What this bot can do" },
         { command: "premium", description: "Private catalogue" },
