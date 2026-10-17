@@ -31,6 +31,32 @@ describe("contradiction ledger normalization", () => {
     expect(result.snapshot.claims).toHaveLength(1);
   });
 
+  it("rejects source references that are not opaque sha256-style digests", async () => {
+    const store = createInMemoryContradictionLedgerStore();
+    await expect(
+      recordLedgerClaim(
+        {
+          ...base,
+          sourceRefDigest: "passport number 123",
+          value: "Dubai evening",
+          idempotencyKey: "claim-invalid-digest",
+        },
+        store,
+      ),
+    ).rejects.toThrow("LEDGER_SOURCE_DIGEST_INVALID");
+    await expect(
+      recordLedgerClaim(
+        {
+          ...base,
+          sourceRefDigest: "sha256:source value",
+          value: "Dubai evening",
+          idempotencyKey: "claim-invalid-space",
+        },
+        store,
+      ),
+    ).rejects.toThrow("LEDGER_SOURCE_DIGEST_INVALID");
+  });
+
   it("preserves every claim and opens a contradiction without selecting a winner", async () => {
     const store = createInMemoryContradictionLedgerStore();
     await recordLedgerClaim({ ...base, value: "Dubai evening", idempotencyKey: "claim-1" }, store);

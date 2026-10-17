@@ -134,10 +134,21 @@ function validIso(value: string, code: string): string {
   return new Date(normalized).toISOString();
 }
 
+function normalizeSourceRefDigest(value: string): string {
+  const normalized = required(value, "LEDGER_SOURCE_DIGEST_REQUIRED", 200);
+  if (
+    !/^sha256:[A-Za-z0-9][A-Za-z0-9._:-]{7,191}$/u.test(normalized) ||
+    /[\r\n\s]/u.test(normalized)
+  ) {
+    throw new ContradictionLedgerError("LEDGER_SOURCE_DIGEST_INVALID");
+  }
+  return normalized;
+}
+
 function normalizeInput(input: LedgerClaimInput): LedgerClaimInput {
   const caseId = required(input.caseId, "LEDGER_CASE_REQUIRED");
   const actor = required(input.actor, "LEDGER_ACTOR_REQUIRED", 120);
-  const sourceRefDigest = required(input.sourceRefDigest, "LEDGER_SOURCE_DIGEST_REQUIRED", 200);
+  const sourceRefDigest = normalizeSourceRefDigest(input.sourceRefDigest);
   const idempotencyKey = required(input.idempotencyKey, "LEDGER_IDEMPOTENCY_REQUIRED");
   if (!(input.key in ACTIONS_BY_KEY)) throw new ContradictionLedgerError("LEDGER_KEY_INVALID");
   if (!(input.sourceKind in { guest: true, profile: true, manager: true, system: true }))
