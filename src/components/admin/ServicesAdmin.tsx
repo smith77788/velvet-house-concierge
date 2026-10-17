@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, RotateCcw, Save, SlidersHorizontal } from "lucide-react";
+import { Check, Plus, RotateCcw, Save, SlidersHorizontal } from "lucide-react";
+import { toast } from "sonner";
 import {
   adminApplyProfileServiceOverrides,
   adminListEffectiveProfileServices,
@@ -14,6 +15,26 @@ import type { EffectiveProfileService } from "@/lib/profile-services";
 import { CARD, INPUT } from "./ui";
 
 type OverrideMode = "include" | "exclude" | "default";
+
+function emptyService(sortOrder = 10): AdminServiceDefinition {
+  return {
+    slug: "",
+    title: { ru: "", en: "", ar: "" },
+    description: { ru: "", en: "", ar: "" },
+    includedWithTime: true,
+    enabled: true,
+    sortOrder,
+  };
+}
+
+function normalizeServiceSlug(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64);
+}
 
 export function ServicesAdmin() {
   const qc = useQueryClient();
@@ -29,6 +50,7 @@ export function ServicesAdmin() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedSlug, setSelectedSlug] = useState("");
   const [overrideMode, setOverrideMode] = useState<OverrideMode>("default");
+  const [newService, setNewService] = useState<AdminServiceDefinition>(() => emptyService());
   const current = useMemo(() => draft ?? catalog.data ?? [], [catalog.data, draft]);
   const selectedProfile = selectedIds.length === 1 ? selectedIds[0] : null;
   const effective = useQuery({
@@ -45,7 +67,10 @@ export function ServicesAdmin() {
     onSuccess: (next) => {
       setDraft(next);
       qc.setQueryData(["admin-service-catalog"], next);
+      toast.success("Общие услуги сохранены. Новые анкеты получат эти правила автоматически.");
     },
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Не удалось сохранить услуги"),
   });
   const apply = useMutation({
     mutationFn: () =>
@@ -56,7 +81,38 @@ export function ServicesAdmin() {
           changes: [{ slug: selectedSlug, mode: overrideMode }],
         },
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-effective-services"] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin-effective-services"] });
+      toast.success(`Правило применено к анкетам: ${selectedIds.length}`);
+    },
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Не удалось применить правило"),
+  });
+  const syncSelected = useMutation({
+    mutationFn: (mode: "copy" | "default") =>
+      adminApplyProfileServiceOverrides({
+        data: {
+          initData: getInitData(),
+          profileIds: selectedIds,
+          changes:
+            mode === "default"
+              ? current.map((service) => ({ slug: service.slug, mode: "default" as const }))
+              : current.map((service) => ({
+                  slug: service.slug,
+                  mode: service.enabled ? ("include" as const) : ("exclude" as const),
+                })),
+        },
+      }),
+    onSuccess: (_result, mode) => {
+      void qc.invalidateQueries({ queryKey: ["admin-effective-services"] });
+      toast.success(
+        mode === "default"
+          ? "Анкеты снова наследуют общие правила"
+          : "Текущие общие правила применены к выбранным анкетам",
+      );
+    },
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Не удалось синхронизировать услуги"),
   });
   const enabledDefaults = useMemo(() => current.filter((service) => service.enabled), [current]);
 
@@ -64,6 +120,36 @@ export function ServicesAdmin() {
     setDraft(
       current.map((service) => (service.slug === slug ? { ...service, ...patch } : service)),
     );
+  };
+
+  const addCustomService = () => {
+    const slug = normalizeServiceSlug(newService.slug);
+    if (!/^[a-z][a-z0-9-]{1,63}$/.test(slug)) {
+      toast.error("Введите идентификатор латиницей: например, airport-pickup");
+      return;
+    }
+    if (current.some((service) => service.slug === slug)) {
+      toast.error("Услуга с таким идентификатором уже есть");
+      return;
+    }
+    if (Object.values(newService.title).some((title) => !title.trim())) {
+      toast.error("Заполните название на русском, английском и арабском");
+      return;
+    }
+    setDraft([
+      ...current,
+      {
+        ...newService,
+        slug,
+        title: {
+          ru: newService.title.ru.trim(),
+          en: newService.title.en.trim(),
+          ar: newService.title.ar.trim(),
+        },
+      },
+    ]);
+    setNewService(emptyService(Math.max(0, ...current.map((service) => service.sortOrder)) + 10));
+    toast.success("Услуга добавлена в список. Нажмите «Сохранить общие правила».");
   };
 
   return (
@@ -106,6 +192,106 @@ export function ServicesAdmin() {
           </button>
         </div>
         <div className="mt-5 space-y-4">
+          <div className="rounded-2xl border border-gold/30 bg-brand-tint/20 p-4">
+            <div className="flex items-start gap-3">
+              <Plus className="mt-1 shrink-0 text-brand-2" size={18} aria-hidden="true" />
+              <div>
+                <h4 className="font-medium text-ink">Добавить свою услугу</h4>
+                <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                  Новая услуга сразу станет частью общего списка и появится в подборе после
+                  сохранения. Отключите флажок ниже, если услуга должна быть только для отдельных
+                  анкет.
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_7rem]">
+              <label className="text-xs text-ink-muted">
+                Идентификатор · Latin
+                <input
+                  className={`${INPUT} mt-1 w-full`}
+                  value={newService.slug}
+                  placeholder="airport-pickup"
+                  onChange={(event) =>
+                    setNewService((service) => ({ ...service, slug: event.target.value }))
+                  }
+                />
+              </label>
+              <label className="text-xs text-ink-muted">
+                Порядок
+                <input
+                  className={`${INPUT} mt-1 w-full`}
+                  type="number"
+                  min={0}
+                  value={newService.sortOrder}
+                  onChange={(event) =>
+                    setNewService((service) => ({
+                      ...service,
+                      sortOrder: Number(event.target.value) || 0,
+                    }))
+                  }
+                />
+              </label>
+            </div>
+            <div className="mt-3 grid gap-3 md:grid-cols-3">
+              {(["ru", "en", "ar"] as const).map((locale) => (
+                <label key={locale} className="text-xs text-ink-muted">
+                  Название · {locale.toUpperCase()}
+                  <input
+                    className={`${INPUT} mt-1 w-full`}
+                    value={newService.title[locale]}
+                    onChange={(event) =>
+                      setNewService((service) => ({
+                        ...service,
+                        title: { ...service.title, [locale]: event.target.value },
+                      }))
+                    }
+                  />
+                  <textarea
+                    className={`${INPUT} mt-2 min-h-20 w-full resize-y`}
+                    value={newService.description[locale]}
+                    placeholder="Короткое описание (необязательно)"
+                    onChange={(event) =>
+                      setNewService((service) => ({
+                        ...service,
+                        description: { ...service.description, [locale]: event.target.value },
+                      }))
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-2 text-sm text-ink">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={newService.enabled}
+                    onChange={(event) =>
+                      setNewService((service) => ({ ...service, enabled: event.target.checked }))
+                    }
+                  />
+                  Показывать в профилях по умолчанию
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={newService.includedWithTime}
+                    onChange={(event) =>
+                      setNewService((service) => ({
+                        ...service,
+                        includedWithTime: event.target.checked,
+                      }))
+                    }
+                  />
+                  Входит в согласованное время
+                </label>
+              </div>
+              <button type="button" className="btn-secondary" onClick={addCustomService}>
+                <Plus size={16} aria-hidden="true" />
+                Добавить в список
+              </button>
+            </div>
+          </div>
           {current.map((service) => (
             <article key={service.slug} className="rounded-2xl border border-line p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -189,6 +375,24 @@ export function ServicesAdmin() {
         </div>
         <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div className="max-h-72 space-y-2 overflow-auto rounded-xl border border-line p-3">
+            <div className="sticky top-0 z-10 -mx-1 mb-2 flex flex-wrap gap-2 bg-card pb-2">
+              <button
+                type="button"
+                className="btn-secondary min-h-9 px-3 text-xs"
+                onClick={() => setSelectedIds((profiles.data ?? []).map((profile) => profile.id))}
+                disabled={!profiles.data?.length}
+              >
+                Выбрать все
+              </button>
+              <button
+                type="button"
+                className="btn-secondary min-h-9 px-3 text-xs"
+                onClick={() => setSelectedIds([])}
+                disabled={!selectedIds.length}
+              >
+                Снять выбор
+              </button>
+            </div>
             {(profiles.data ?? []).map((profile) => {
               const checked = selectedIds.includes(profile.id);
               return (
@@ -214,6 +418,28 @@ export function ServicesAdmin() {
             })}
           </div>
           <div className="space-y-3">
+            <div className="rounded-xl border border-gold/20 bg-brand-tint/20 p-3 text-xs leading-relaxed text-ink-muted">
+              Выбрано анкет: <strong className="text-ink">{selectedIds.length}</strong>. Можно
+              применить общие правила сразу ко всем выбранным или вернуть им наследование.
+            </div>
+            <button
+              type="button"
+              className="btn-primary w-full"
+              disabled={syncSelected.isPending || !selectedIds.length || !current.length}
+              onClick={() => syncSelected.mutate("copy")}
+            >
+              <Check size={16} aria-hidden="true" />
+              Применить общие к выбранным
+            </button>
+            <button
+              type="button"
+              className="btn-secondary w-full"
+              disabled={syncSelected.isPending || !selectedIds.length || !current.length}
+              onClick={() => syncSelected.mutate("default")}
+            >
+              <RotateCcw size={16} aria-hidden="true" />
+              Вернуть наследование
+            </button>
             <label className="block text-xs text-ink-muted">
               Формат
               <select

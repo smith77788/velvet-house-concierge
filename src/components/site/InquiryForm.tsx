@@ -27,7 +27,7 @@ import { clearDraft, loadDraft, notesWithBudget, saveDraft } from "@/lib/inquiry
 import { profileBusyDays } from "@/lib/calendar.server";
 import { addDays, formatDay, nextFreeDay, nextSaturday, todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
-import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
+import { DEFAULT_PROFILE_SERVICES, type ProfileServiceDefinition } from "@/lib/profile-services";
 import type { ConciergeBrief } from "@/lib/concierge-brief";
 
 type Props = {
@@ -41,6 +41,8 @@ type Props = {
   initialNotes?: string;
   /** Matching context carried from the quick-match flow. */
   initialBrief?: ConciergeBrief | null;
+  /** Owner-edited service definitions used to label the matching context. */
+  serviceDefinitions?: readonly ProfileServiceDefinition[];
   /** The booked profile's price guide, shown above the form. */
   priceGuide?: PriceGuide | null;
 };
@@ -147,6 +149,7 @@ export function InquiryForm({
   initialBudget,
   initialNotes,
   initialBrief,
+  serviceDefinitions,
   priceGuide,
 }: Props) {
   const { t, locale } = useI18n();
@@ -209,11 +212,13 @@ export function InquiryForm({
   }, [form.budget, form.city, form.date, initialBrief, locale]);
   const briefServices = useMemo(
     () =>
-      (brief?.services ?? [])
-        .map((slug) => DEFAULT_PROFILE_SERVICES.find((service) => service.slug === slug))
-        .filter((service): service is (typeof DEFAULT_PROFILE_SERVICES)[number] => !!service)
-        .map((service) => service.title[locale === "ru" || locale === "ar" ? locale : "en"]),
-    [brief?.services, locale],
+      (brief?.services ?? []).map((slug) => {
+        const service = (serviceDefinitions ?? DEFAULT_PROFILE_SERVICES).find(
+          (item) => item.slug === slug,
+        );
+        return service?.title[locale === "ru" || locale === "ar" ? locale : "en"] ?? slug;
+      }),
+    [brief?.services, locale, serviceDefinitions],
   );
 
   // Start from what we already know (last request on this device, Telegram

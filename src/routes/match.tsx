@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CalendarDays, Check, Plane, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { SectionTitle } from "@/components/site/SectionTitle";
@@ -11,6 +12,7 @@ import { addDays, nextSaturday, todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 import { countMatches, intentToSearch, type MatchIntent } from "@/lib/match-intent";
 import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
+import { fetchServiceCatalog } from "@/lib/catalog.server";
 
 const TXT = {
   ru: {
@@ -201,6 +203,11 @@ function MatchPage() {
   const nav = useNavigate();
   useBackButton(() => nav({ to: "/" }));
   const { profiles, isLoading } = useCatalogWithClosed();
+  const serviceCatalog = useQuery({
+    queryKey: ["service-catalog"],
+    queryFn: () => fetchServiceCatalog(),
+    staleTime: 60_000,
+  });
   const [intent, setIntent] = useState<MatchIntent>({
     city: "all",
     date: "",
@@ -222,7 +229,8 @@ function MatchPage() {
         { value: nextSaturday(today), label: T.weekend },
       ]
     : [];
-  const services: Option[] = DEFAULT_PROFILE_SERVICES.map((service) => ({
+  const serviceDefinitions = serviceCatalog.data ?? DEFAULT_PROFILE_SERVICES;
+  const services: Option[] = serviceDefinitions.map((service) => ({
     value: service.slug,
     label: service.title[locale === "ru" || locale === "ar" ? locale : "en"],
   }));

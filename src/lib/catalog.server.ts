@@ -17,7 +17,7 @@ import {
 import { listPublicTrust, type PublicTrust } from "@/server/trust";
 import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { normalizeProfileLocations } from "./profile-locations";
-import { listEffectiveProfileServices } from "@/server/profile-services";
+import { listEffectiveProfileServices, listProfileServiceCatalog } from "@/server/profile-services";
 import type { EffectiveProfileService } from "./profile-services";
 
 /** Explicit opt-in is required for demo inventory in production. */
@@ -113,6 +113,11 @@ export const fetchCatalog = createServerFn({ method: "GET" }).handler(
     }
   },
 );
+
+/** Public, owner-edited service catalogue used by the quick-match flow. */
+export const fetchServiceCatalog = createServerFn({ method: "GET" }).handler(async () => {
+  return (await listProfileServiceCatalog()).filter((service) => service.enabled);
+});
 
 async function loadCatalog(): Promise<ProfileRow[]> {
   const profiles = await listProfiles({ onlyPublished: true });

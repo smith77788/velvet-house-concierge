@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { InquiryForm } from "@/components/site/InquiryForm";
@@ -12,6 +13,7 @@ import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { isDayKey } from "@/lib/calendar";
 import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
+import { fetchServiceCatalog } from "@/lib/catalog.server";
 import type { ConciergeBrief } from "@/lib/concierge-brief";
 
 /** A date and city can arrive from the catalogue ("everyone is booked that day"). */
@@ -39,12 +41,18 @@ export const Route = createFileRoute("/contact")({
 function ContactPage() {
   const { t, locale } = useI18n();
   const settings = useSettings();
+  const serviceCatalog = useQuery({
+    queryKey: ["service-catalog"],
+    queryFn: () => fetchServiceCatalog(),
+    staleTime: 60_000,
+  });
   const { date, city, budget, services } = Route.useSearch();
   const serviceLocale = locale === "ru" || locale === "ar" ? locale : "en";
+  const serviceDefinitions = serviceCatalog.data ?? DEFAULT_PROFILE_SERVICES;
   const selectedServices = new Set((services ?? "").split(",").filter(Boolean));
-  const serviceLabels = DEFAULT_PROFILE_SERVICES.filter((service) =>
-    selectedServices.has(service.slug),
-  ).map((service) => service.title[serviceLocale]);
+  const serviceLabels = serviceDefinitions
+    .filter((service) => selectedServices.has(service.slug))
+    .map((service) => service.title[serviceLocale]);
   const initialNotes = serviceLabels.length
     ? `${locale === "ru" ? "Обязательные услуги" : locale === "ar" ? "الخدمات المطلوبة" : "Required services"}: ${serviceLabels.join(", ")}`
     : undefined;
@@ -112,6 +120,7 @@ function ContactPage() {
             initialBudget={budget}
             initialNotes={initialNotes}
             initialBrief={initialBrief}
+            serviceDefinitions={serviceDefinitions}
           />
         </div>
 
