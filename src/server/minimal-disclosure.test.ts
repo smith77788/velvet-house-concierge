@@ -75,6 +75,14 @@ describe("minimal disclosure exchange", () => {
     expect(await store.inspect("missing")).toBeNull();
   });
 
+  it("rejects raw evidence text instead of persisting it as a digest", async () => {
+    const store = createInMemoryDisclosureStore();
+    await expect(
+      issueDisclosureCapability({ ...base, evidenceDigest: "passport number 123" }, store, trusted),
+    ).rejects.toThrow(new MinimalDisclosureError("EVIDENCE_DIGEST_INVALID"));
+    expect(await store.inspect("missing")).toBeNull();
+  });
+
   it("rejects expiry outside the bounded window and expired authorization", async () => {
     const store = createInMemoryDisclosureStore();
     await expect(

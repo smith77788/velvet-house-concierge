@@ -44,7 +44,10 @@ export const minimalDisclosureIssue = createServerFn({ method: "POST" })
         claimCode,
         audience,
         purpose,
-        evidenceDigest: z.string().trim().min(1).max(200),
+        evidenceDigest: z
+          .string()
+          .trim()
+          .regex(/^sha256:[A-Za-z0-9][A-Za-z0-9._:-]{7,191}$/u),
         issuerRef: z.string().trim().min(1).max(240),
         expiresAt,
         idempotencyKey,

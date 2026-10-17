@@ -106,6 +106,7 @@ export class MinimalDisclosureError extends Error {
       | "CASE_REQUIRED"
       | "ISSUER_REQUIRED"
       | "EVIDENCE_DIGEST_REQUIRED"
+      | "EVIDENCE_DIGEST_INVALID"
       | "ACTOR_REQUIRED"
       | "IDEMPOTENCY_REQUIRED"
       | "REASON_REQUIRED"
@@ -188,6 +189,17 @@ function ensureTrusted(issuerRef: string, trustedIssuers: ReadonlySet<string>): 
   return normalized;
 }
 
+function normalizeEvidenceDigest(value: string): string {
+  const normalized = required(value, "EVIDENCE_DIGEST_REQUIRED", 200);
+  if (
+    !/^sha256:[A-Za-z0-9][A-Za-z0-9._:-]{7,191}$/u.test(normalized) ||
+    /[\r\n\s]/u.test(normalized)
+  ) {
+    throw new MinimalDisclosureError("EVIDENCE_DIGEST_INVALID");
+  }
+  return normalized;
+}
+
 function validateExpiry(issuedAt: string, expiresAt: string): string {
   const issued = Date.parse(issuedAt);
   const expiry = Date.parse(expiresAt);
@@ -223,7 +235,7 @@ export async function issueDisclosureCapability(
   const audience = oneOf(input.audience, DISCLOSURE_AUDIENCES, "AUDIENCE_INVALID");
   const purpose = oneOf(input.purpose, DISCLOSURE_PURPOSES, "PURPOSE_INVALID");
   const issuerRef = ensureTrusted(input.issuerRef, trustedIssuers);
-  const evidenceDigest = required(input.evidenceDigest, "EVIDENCE_DIGEST_REQUIRED", 200);
+  const evidenceDigest = normalizeEvidenceDigest(input.evidenceDigest);
   const idempotencyKey = required(input.idempotencyKey, "IDEMPOTENCY_REQUIRED");
   const issuedAt = now.toISOString();
   const expiresAt = validateExpiry(issuedAt, iso(input.expiresAt, "EXPIRY_INVALID"));
@@ -372,6 +384,8 @@ function claimFrom(row: StoredRow): DisclosureClaim {
     typeof value.expiresAt !== "string" ||
     typeof value.idempotencyKey !== "string"
   )
+    throw new MinimalDisclosureError("DISCLOSURE_PAYLOAD_INVALID");
+  if (!/^sha256:[A-Za-z0-9][A-Za-z0-9._:-]{7,191}$/u.test(value.evidenceDigest))
     throw new MinimalDisclosureError("DISCLOSURE_PAYLOAD_INVALID");
   return value as unknown as DisclosureClaim;
 }
