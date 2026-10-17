@@ -131,7 +131,9 @@ export function registerVideoCheck(bot: Bot): void {
     if (!done) {
       const cur = await getVideoCheck(id);
       return ctx.answerCallbackQuery({
-        text: cur ? `Уже решено: ${cur.status === "approved" ? "подтверждено" : "отклонено"}` : "Не найдено",
+        text: cur
+          ? `Уже решено: ${cur.status === "approved" ? "подтверждено" : "отклонено"}`
+          : "Не найдено",
         show_alert: true,
       });
     }
@@ -139,10 +141,12 @@ export function registerVideoCheck(bot: Bot): void {
     const outcome = `\n\n${approve ? "✅ Подтверждено" : "✖ Отклонено"} · ${esc(by)}`;
     const m = ctx.callbackQuery.message;
     const base = m && "caption" in m && m.caption ? m.caption : m && "text" in m ? m.text : "";
-    const edit = m && "caption" in m && m.caption !== undefined ? "editMessageCaption" : "editMessageText";
-    await (edit === "editMessageCaption"
-      ? ctx.editMessageCaption({ caption: esc(base ?? "") + outcome, parse_mode: "HTML" })
-      : ctx.editMessageText(esc(base ?? "") + outcome, { parse_mode: "HTML" })
+    const edit =
+      m && "caption" in m && m.caption !== undefined ? "editMessageCaption" : "editMessageText";
+    await (
+      edit === "editMessageCaption"
+        ? ctx.editMessageCaption({ caption: esc(base ?? "") + outcome, parse_mode: "HTML" })
+        : ctx.editMessageText(esc(base ?? "") + outcome, { parse_mode: "HTML" })
     ).catch(() => {});
     try {
       await ctx.api.sendMessage(

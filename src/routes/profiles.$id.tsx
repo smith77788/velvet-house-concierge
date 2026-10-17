@@ -447,7 +447,10 @@ function ProfileDetail() {
                 the decision-making facts directly under it instead of making
                 the guest scroll past a second editorial header. The desktop
                 layout keeps its larger identity block beside the gallery. */}
-            <div className="profile-mobile-summary md:hidden animate-fade-up" aria-label={profile.name}>
+            <div
+              className="profile-mobile-summary md:hidden animate-fade-up"
+              aria-label={profile.name}
+            >
               <div className="min-w-0">
                 <p className="meta text-ink-muted truncate">
                   {countryName ? `${cityName} · ${countryName}` : cityName}
@@ -462,7 +465,9 @@ function ProfileDetail() {
                 </div>
                 <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.8125rem] text-ink-2">
                   <AvailabilityMark value={profile.availability} />
-                  {profile.travelAvailable && <span className="text-ink-muted">{t("common.travels")}</span>}
+                  {profile.travelAvailable && (
+                    <span className="text-ink-muted">{t("common.travels")}</span>
+                  )}
                   {profile.priceGuide && (
                     <span className="text-ink tabular-nums [unicode-bidi:isolate]">
                       {priceGuideShort(profile.priceGuide, locale)}
@@ -491,7 +496,11 @@ function ProfileDetail() {
                 className="profile-mobile-summary-cta btn-primary md:hidden"
               >
                 {asking ? t("common.loading") : t("cta.askPrice")}
-                <ArrowUpRight className="h-4 w-4 rtl:-scale-x-100" strokeWidth={1.5} aria-hidden="true" />
+                <ArrowUpRight
+                  className="h-4 w-4 rtl:-scale-x-100"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
               </button>
             )}
 

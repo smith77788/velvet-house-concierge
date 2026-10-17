@@ -160,7 +160,9 @@ export async function listProfileServiceCatalog(): Promise<ProfileServiceDefinit
     SELECT slug, title, description, included_with_time, enabled, sort_order
     FROM profile_service_catalog ORDER BY sort_order ASC, slug ASC
   `;
-  return rows.map(tryMapDefinition).filter((service): service is ProfileServiceDefinition => service !== null);
+  return rows
+    .map(tryMapDefinition)
+    .filter((service): service is ProfileServiceDefinition => service !== null);
 }
 
 type ServiceDatabase = Sql | TransactionSql;

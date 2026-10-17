@@ -63,7 +63,8 @@ const COPY = {
     sendDocument: "Отправить документ в боте",
     underReview: "Анкета на проверке менеджера",
     verified: "Профиль проверен",
-    verifiedHint: "Согласие и возраст подтверждены. Дальше можно управлять городами и доступностью.",
+    verifiedHint:
+      "Согласие и возраст подтверждены. Дальше можно управлять городами и доступностью.",
     continueBot: "Открыть защищённый шаг в Telegram",
     dbUnavailable: "Кабинет временно недоступен. Повтори попытку через минуту.",
     retry: "Повторить",
@@ -208,7 +209,8 @@ const COPY = {
     lede: "حدّثي المدن والتوافر بنفسك. تُرسل الصور الجديدة إلى المدير أولاً ولا تُنشر دون مراجعة.",
     signin: "افتحي اللوحة من تيليجرام أو سجّلي الدخول عبر تيليجرام في ملفك.",
     signinCta: "افتحي الملف",
-    noProfile: "هنا يمكنك إضافة الملف والتحقق منه وإدارته. تبدأ الخطوة الأولى داخل بوت تيليجرام المحمي.",
+    noProfile:
+      "هنا يمكنك إضافة الملف والتحقق منه وإدارته. تبدأ الخطوة الأولى داخل بوت تيليجرام المحمي.",
     startOnboarding: "ابدئي أو تابعي في البوت",
     verification: "حالة النشر والتحقق",
     awaitingConsent: "بانتظار تأكيد العارضة",
@@ -644,16 +646,18 @@ function StudioPage() {
                   {T.sendDocument} <ExternalLink className="h-4 w-4" aria-hidden="true" />
                 </a>
               )}
-              {!profile.ageVerified && profile.moderation !== "awaiting_consent" && state.botUsername && (
-                <a
-                  className="btn-secondary"
-                  href={`https://t.me/${state.botUsername}?start=join`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {T.continueBot} <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                </a>
-              )}
+              {!profile.ageVerified &&
+                profile.moderation !== "awaiting_consent" &&
+                state.botUsername && (
+                  <a
+                    className="btn-secondary"
+                    href={`https://t.me/${state.botUsername}?start=join`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {T.continueBot} <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  </a>
+                )}
             </div>
           </section>
 

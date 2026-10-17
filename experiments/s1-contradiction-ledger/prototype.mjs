@@ -50,16 +50,23 @@ export function buildLedger({ caseId, claims }) {
 
 export function resolveLedger(ledger, contradictionId, actor, reason) {
   if (!actor || !/^actor-[a-z0-9-]+$/.test(actor)) throw new Error("INVALID_ACTOR");
-  if (typeof reason !== "string" || reason.trim().length < 8) throw new Error("RESOLUTION_REASON_REQUIRED");
+  if (typeof reason !== "string" || reason.trim().length < 8)
+    throw new Error("RESOLUTION_REASON_REQUIRED");
   const target = ledger.contradictions.find((item) => item.id === contradictionId);
   if (!target || target.state !== "open") throw new Error("CONTRADICTION_NOT_OPEN");
   return {
     ...ledger,
     version: ledger.version + 1,
-    state: ledger.contradictions.some((item) => item.id !== contradictionId && item.state === "open") ? "open" : "resolved",
-    contradictions: ledger.contradictions.map((item) => item.id === contradictionId
-      ? { ...item, state: "resolved", resolution: { actor, reason: reason.trim() } }
-      : { ...item }),
+    state: ledger.contradictions.some(
+      (item) => item.id !== contradictionId && item.state === "open",
+    )
+      ? "open"
+      : "resolved",
+    contradictions: ledger.contradictions.map((item) =>
+      item.id === contradictionId
+        ? { ...item, state: "resolved", resolution: { actor, reason: reason.trim() } }
+        : { ...item },
+    ),
   };
 }
 
@@ -67,7 +74,8 @@ export function lastWriteWins(claims) {
   const out = new Map();
   for (const claim of claims.map(normalizeClaim)) {
     const current = out.get(claim.key);
-    if (!current || Date.parse(claim.observedAt) >= Date.parse(current.observedAt)) out.set(claim.key, claim);
+    if (!current || Date.parse(claim.observedAt) >= Date.parse(current.observedAt))
+      out.set(claim.key, claim);
   }
   return [...out.values()];
 }

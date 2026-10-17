@@ -216,8 +216,7 @@ export function scopeCoversCities(scope: unknown, cities: readonly string[]): bo
       city.ok && city.kind === "city",
   );
   if (cityScopes.length !== cities.length) return false;
-  const requestedCityScope: string | null =
-    normalized.kind === "city" ? normalized.scope : null;
+  const requestedCityScope: string | null = normalized.kind === "city" ? normalized.scope : null;
   if (requestedCityScope === null) return true;
   return cityScopes.some((city) => city.scope === requestedCityScope);
 }

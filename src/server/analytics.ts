@@ -457,12 +457,14 @@ export async function getAnalytics(days: number): Promise<Analytics> {
     pendingManualOrders: 0,
   };
   if (catalogueTables?.payments) {
-    const [paid] = await s<{
-      stars: number;
-      payments: number;
-      refunds: number;
-      refunded_stars: number;
-    }[]>`
+    const [paid] = await s<
+      {
+        stars: number;
+        payments: number;
+        refunds: number;
+        refunded_stars: number;
+      }[]
+    >`
       SELECT COALESCE(SUM(stars) FILTER (WHERE status = 'paid'), 0)::float8 AS stars,
         COUNT(*) FILTER (WHERE status = 'paid')::int AS payments,
         COUNT(*) FILTER (WHERE status = 'refunded')::int AS refunds,

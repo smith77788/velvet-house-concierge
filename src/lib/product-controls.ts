@@ -79,7 +79,10 @@ export function evaluatePreferenceFirewall(
   if (profile.availability === "unavailable") blockers.push("availability");
 
   const minimumTrust = constraints.minimumTrust ?? "any";
-  if (minimumTrust !== "any" && trustRank(profile.trustStatus) < (minimumTrust === "verified" ? 2 : 1)) {
+  if (
+    minimumTrust !== "any" &&
+    trustRank(profile.trustStatus) < (minimumTrust === "verified" ? 2 : 1)
+  ) {
     blockers.push("trust");
   } else if (profile.trustStatus === "verified") {
     matches.push("trust");
@@ -134,20 +137,26 @@ export function compareRequestDuplicates(
   if (existing.actorKey !== incoming.actorKey) {
     return { likelyDuplicate: false, matchedFields: [], reason: "different_actor" };
   }
-  const age = Math.abs(new Date(incoming.createdAt).getTime() - new Date(existing.createdAt).getTime());
+  const age = Math.abs(
+    new Date(incoming.createdAt).getTime() - new Date(existing.createdAt).getTime(),
+  );
   if (!Number.isFinite(age) || age > windowMs) {
     return { likelyDuplicate: false, matchedFields: [], reason: "outside_window" };
   }
-  const matchedFields = ([
-    ["profile", field(existing.profileId), field(incoming.profileId)],
-    ["city", field(existing.city), field(incoming.city)],
-    ["date", field(existing.date), field(incoming.date)],
-    ["duration", field(existing.duration), field(incoming.duration)],
-    ["language", field(existing.language), field(incoming.language)],
-  ] as const)
+  const matchedFields = (
+    [
+      ["profile", field(existing.profileId), field(incoming.profileId)],
+      ["city", field(existing.city), field(incoming.city)],
+      ["date", field(existing.date), field(incoming.date)],
+      ["duration", field(existing.duration), field(incoming.duration)],
+      ["language", field(existing.language), field(incoming.language)],
+    ] as const
+  )
     .filter(([, a, b]) => a !== null && a === b)
     .map(([name]) => name);
-  const substantial = matchedFields.includes("profile") || (matchedFields.includes("city") && matchedFields.includes("date"));
+  const substantial =
+    matchedFields.includes("profile") ||
+    (matchedFields.includes("city") && matchedFields.includes("date"));
   return {
     likelyDuplicate: substantial && matchedFields.length >= 2,
     matchedFields,
@@ -177,11 +186,7 @@ export type PolicyBoundaryDecision = {
 };
 
 type PolicyBoundaryReason =
-  | "unsupported_jurisdiction"
-  | "unsupported_city"
-  | "unsupported_kind"
-  | "age_gate"
-  | "consent";
+  "unsupported_jurisdiction" | "unsupported_city" | "unsupported_kind" | "age_gate" | "consent";
 
 /**
  * Operational boundary, not legal advice. Unknown or incomplete cases are
@@ -219,7 +224,8 @@ export type NotificationPreferences = {
   allowedChannels: readonly ("telegram" | "in_app")[];
 };
 
-export type NotificationEvent = "request_update" | "payment_update" | "safety_checkin" | "account_security";
+export type NotificationEvent =
+  "request_update" | "payment_update" | "safety_checkin" | "account_security";
 
 export type NotificationPlan = {
   suppressed: boolean;
@@ -247,7 +253,9 @@ export function buildNotificationPlan(
       ? localHour >= quiet.from && localHour < quiet.to
       : localHour >= quiet.from || localHour < quiet.to
     : false;
-  const channels = preferences.allowedChannels.filter((channel) => channel === "in_app" || !inQuietHours);
+  const channels = preferences.allowedChannels.filter(
+    (channel) => channel === "in_app" || !inQuietHours,
+  );
   const [title, body] = NEUTRAL_COPY[event];
   return { suppressed: channels.length === 0, channels, title, body };
 }

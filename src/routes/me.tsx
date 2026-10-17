@@ -20,14 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useChatUnread } from "@/lib/use-chat-unread";
-import {
-  meDelete,
-  meGet,
-  meLogin,
-  meLogout,
-  meUpdate,
-  type MeState,
-} from "@/lib/me.server";
+import { meDelete, meGet, meLogin, meLogout, meUpdate, type MeState } from "@/lib/me.server";
 import { rememberAdmin } from "@/lib/admin-hint";
 import { MyTrustClaims } from "@/components/site/MyTrustClaims";
 import { MyRequests } from "@/components/site/MyRequests";
@@ -696,9 +689,11 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
   return (
     <div
-      className={[compactProfile && "compact-profile", reducedMotion && "reduced-motion"]
-        .filter(Boolean)
-        .join(" ") || undefined}
+      className={
+        [compactProfile && "compact-profile", reducedMotion && "reduced-motion"]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
     >
       <div className="mt-4 text-ink-2">
         {name}

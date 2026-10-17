@@ -8,7 +8,14 @@ export type RecoveryInput = {
 
 export type RecoveryDecision = {
   status: "manager_review" | "not_eligible" | "already_refunded";
-  reason: "service_not_completed" | "availability_failure" | "quote_expired" | "payment_unconfirmed" | "completed" | "already_refunded" | "insufficient_evidence";
+  reason:
+    | "service_not_completed"
+    | "availability_failure"
+    | "quote_expired"
+    | "payment_unconfirmed"
+    | "completed"
+    | "already_refunded"
+    | "insufficient_evidence";
   requiresHumanApproval: boolean;
 };
 
@@ -28,13 +35,21 @@ export function evaluateRecovery(input: RecoveryInput): RecoveryDecision {
     return { status: "not_eligible", reason: "payment_unconfirmed", requiresHumanApproval: false };
   }
   if (input.outcome === "lost" && input.cancellationReason === "availability") {
-    return { status: "manager_review", reason: "availability_failure", requiresHumanApproval: true };
+    return {
+      status: "manager_review",
+      reason: "availability_failure",
+      requiresHumanApproval: true,
+    };
   }
   if (input.quoteExpired) {
     return { status: "manager_review", reason: "quote_expired", requiresHumanApproval: true };
   }
   if (input.outcome === "lost") {
-    return { status: "manager_review", reason: "service_not_completed", requiresHumanApproval: true };
+    return {
+      status: "manager_review",
+      reason: "service_not_completed",
+      requiresHumanApproval: true,
+    };
   }
   return { status: "not_eligible", reason: "insufficient_evidence", requiresHumanApproval: false };
 }

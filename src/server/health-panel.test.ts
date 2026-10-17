@@ -134,12 +134,18 @@ describe("health panel contract", () => {
         },
       }),
     );
-    expect(result.summary).toMatchObject({ status: "unhealthy", severity: "critical", critical: 2 });
+    expect(result.summary).toMatchObject({
+      status: "unhealthy",
+      severity: "critical",
+      critical: 2,
+    });
     expect(result.checks.find((check) => check.key === "database")).toMatchObject({
       timedOut: true,
       severity: "critical",
     });
-    expect(result.checks.find((check) => check.key === "queue")).toMatchObject({ severity: "critical" });
+    expect(result.checks.find((check) => check.key === "queue")).toMatchObject({
+      severity: "critical",
+    });
   });
 
   it("normalizes only allowlisted release metadata and handles unknown freshness", () => {

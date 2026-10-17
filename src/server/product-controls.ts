@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
 import { dbAvailable, ensureSchema, sql } from "./db";
-import { compareRequestDuplicates, type DuplicateRequest, type DuplicateDecision } from "@/lib/product-controls";
+import {
+  compareRequestDuplicates,
+  type DuplicateRequest,
+  type DuplicateDecision,
+} from "@/lib/product-controls";
 
 export const CONTINUITY_PASS_TTL_MS = 10 * 60 * 1000;
 
@@ -74,16 +78,16 @@ export async function consumeContinuityPass(
   requireDatabase();
   if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) return null;
   await ensureProductControlsSchema();
-  const [row] = await sql()<
-    { resource_id: string; expires_at: Date | string }[]
-  >`
+  const [row] = await sql()<{ resource_id: string; expires_at: Date | string }[]>`
     DELETE FROM continuity_passes
     WHERE token_hash = ${hashPass(token)}
       AND actor_tg_id = ${actorTgId}
       AND expires_at > ${new Date(now)}
     RETURNING resource_id, expires_at
   `;
-  return row ? { resourceId: row.resource_id, expiresAt: new Date(row.expires_at).toISOString() } : null;
+  return row
+    ? { resourceId: row.resource_id, expiresAt: new Date(row.expires_at).toISOString() }
+    : null;
 }
 
 type LeadRow = {

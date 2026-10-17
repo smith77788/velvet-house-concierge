@@ -9,6 +9,8 @@ describe("curated collection access scope", () => {
   });
 
   it("rejects arbitrary scopes so a drop cannot bypass paid access", () => {
-    expect(() => validateCuratedCollectionScope("unknown-city")).toThrow("invalid collection scope");
+    expect(() => validateCuratedCollectionScope("unknown-city")).toThrow(
+      "invalid collection scope",
+    );
   });
 });

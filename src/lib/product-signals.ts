@@ -18,7 +18,8 @@ export type ProfileQualitySignal = {
   reasons: readonly QualityReason[];
 };
 
-type QualityReason = "trust" | "age" | "consent" | "photos" | "video" | "freshness" | "response" | "availability";
+type QualityReason =
+  "trust" | "age" | "consent" | "photos" | "video" | "freshness" | "response" | "availability";
 
 const DAY = 86_400_000;
 
@@ -67,7 +68,14 @@ export function computeProfileQuality(
     reasons.push("freshness");
   }
   if (input.responseMinutes != null && Number.isFinite(input.responseMinutes)) {
-    score += input.responseMinutes <= 15 ? 8 : input.responseMinutes <= 60 ? 5 : input.responseMinutes <= 240 ? 2 : 0;
+    score +=
+      input.responseMinutes <= 15
+        ? 8
+        : input.responseMinutes <= 60
+          ? 5
+          : input.responseMinutes <= 240
+            ? 2
+            : 0;
     if (input.responseMinutes <= 240) reasons.push("response");
   }
   if (input.availability === "available") {
@@ -113,7 +121,13 @@ export function computeCityLiquidity(input: CityLiquidityInput): CityLiquiditySi
   const completionRate = leads ? completed / leads : null;
   const availabilityRate = supply ? available / supply : 0;
   const score = Math.round(
-    Math.min(100, availabilityRate * 40 + Math.min(1, (demandSupplyRatio ?? 0) / 2) * 30 + (completionRate ?? 0) * 30 - Math.min(20, lost * 2)),
+    Math.min(
+      100,
+      availabilityRate * 40 +
+        Math.min(1, (demandSupplyRatio ?? 0) / 2) * 30 +
+        (completionRate ?? 0) * 30 -
+        Math.min(20, lost * 2),
+    ),
   );
   return {
     ...input,
@@ -146,7 +160,16 @@ export function suggestFlexibleWindows(
     .filter((window) => {
       const date = new Date(`${window.date}T12:00:00Z`).getTime();
       const distance = Math.abs(date - requested) / DAY;
-      return Number.isFinite(date) && distance > 0 && distance <= radiusDays && window.status !== "unknown";
+      return (
+        Number.isFinite(date) &&
+        distance > 0 &&
+        distance <= radiusDays &&
+        window.status !== "unknown"
+      );
     })
-    .sort((a, b) => Math.abs(new Date(`${a.date}T12:00:00Z`).getTime() - requested) - Math.abs(new Date(`${b.date}T12:00:00Z`).getTime() - requested));
+    .sort(
+      (a, b) =>
+        Math.abs(new Date(`${a.date}T12:00:00Z`).getTime() - requested) -
+        Math.abs(new Date(`${b.date}T12:00:00Z`).getTime() - requested),
+    );
 }

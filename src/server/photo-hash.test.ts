@@ -25,9 +25,7 @@ describe("nextUnannouncedMatches", () => {
     const matches = [match("1"), match("2"), match("3")];
 
     expect(nextUnannouncedMatches(matches, new Set(), 2)).toEqual(matches.slice(0, 2));
-    expect(nextUnannouncedMatches(matches, new Set([matches[0].key]), 2)).toEqual(
-      matches.slice(1),
-    );
+    expect(nextUnannouncedMatches(matches, new Set([matches[0].key]), 2)).toEqual(matches.slice(1));
   });
 
   it("ignores already reviewed pairs and handles an exhausted queue", () => {

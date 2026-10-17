@@ -57,10 +57,10 @@ export function normalizeConciergeBrief(value: unknown): ConciergeBrief | null {
 export function hasConciergeBrief(brief: ConciergeBrief | null | undefined): boolean {
   return Boolean(
     brief &&
-      (brief.city ||
-        brief.date ||
-        brief.budget ||
-        brief.services.length > 0 ||
-        (brief.legs?.length ?? 0) > 0),
+    (brief.city ||
+      brief.date ||
+      brief.budget ||
+      brief.services.length > 0 ||
+      (brief.legs?.length ?? 0) > 0),
   );
 }

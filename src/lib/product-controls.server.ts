@@ -1,6 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { consumeContinuityPass, findDuplicateRequests, issueContinuityPass } from "@/server/product-controls";
+import {
+  consumeContinuityPass,
+  findDuplicateRequests,
+  issueContinuityPass,
+} from "@/server/product-controls";
 import { resolveUser } from "@/server/telegram-auth";
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
@@ -21,7 +25,9 @@ export const productContinuityConsume = createServerFn({ method: "POST" })
     const user = resolveUser(data.initData);
     if (!user) return { ok: false as const, reason: "UNAUTHORIZED" as const };
     const pass = await consumeContinuityPass(user.id, data.token);
-    return pass ? { ok: true as const, pass } : { ok: false as const, reason: "NOT_FOUND" as const };
+    return pass
+      ? { ok: true as const, pass }
+      : { ok: false as const, reason: "NOT_FOUND" as const };
   });
 
 export const productDuplicateShield = createServerFn({ method: "POST" })

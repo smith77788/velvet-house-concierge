@@ -1,6 +1,11 @@
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { getTrustPassport } from "./trust-passport";
-import { computeCityLiquidity, computeProfileQuality, type CityLiquiditySignal, type ProfileQualitySignal } from "@/lib/product-signals";
+import {
+  computeCityLiquidity,
+  computeProfileQuality,
+  type CityLiquiditySignal,
+  type ProfileQualitySignal,
+} from "@/lib/product-signals";
 
 type CityProfileRow = { city_slug: string; published_profiles: number; available_profiles: number };
 type CityLeadRow = { city: string | null; leads: number; completed: number; lost: number };
@@ -38,9 +43,7 @@ export async function getCityLiquiditySignals(days = 30): Promise<CityLiquidityS
       GROUP BY LOWER(TRIM(city))
     `,
   ]);
-  const leadByCity = new Map(
-    leads.map((row) => [row.city?.trim().toLocaleLowerCase() ?? "", row]),
-  );
+  const leadByCity = new Map(leads.map((row) => [row.city?.trim().toLocaleLowerCase() ?? "", row]));
   return profiles.map((row) => {
     const lead = leadByCity.get(row.city_slug.toLocaleLowerCase());
     return computeCityLiquidity({
@@ -78,12 +81,19 @@ export async function getProfileQualitySignals(
   // hot path. Keep it bounded so a slow trust source cannot freeze browsing.
   for (const row of rows) {
     const passport = await getTrustPassport(row.id);
-    const check = (kind: string) => passport.checks.find((item) => item.kind === kind)?.status === "confirmed";
+    const check = (kind: string) =>
+      passport.checks.find((item) => item.kind === kind)?.status === "confirmed";
     output[row.id] = computeProfileQuality({
-      trustStatus: passport.status === "verified" ? "verified" : passport.status === "pending" ? "pending" : "unverified",
+      trustStatus:
+        passport.status === "verified"
+          ? "verified"
+          : passport.status === "pending"
+            ? "pending"
+            : "unverified",
       ageConfirmed: check("adult_status"),
       consentConfirmed: check("publication_consent"),
-      photosUnique: passport.checks.find((item) => item.kind === "photo_uniqueness")?.status === "confirmed",
+      photosUnique:
+        passport.checks.find((item) => item.kind === "photo_uniqueness")?.status === "confirmed",
       videoFresh: check("video_presence"),
       updatedAt: new Date(row.updated_at).toISOString(),
       responseMinutes: null,
