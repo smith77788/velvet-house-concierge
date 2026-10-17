@@ -21,6 +21,10 @@ The token is only a stale-action correlation handle. An executor must re-read
 the case inside its transaction, re-evaluate the kernel, check authorization and
 then apply an idempotency key. The kernel itself performs no side effects.
 
+`validateStateWorkAction` is the corresponding preflight guard. It rejects a
+stale case version, unknown action, blocked/hidden action, mismatched token or
+expired token. It does not replace the transaction-bound re-evaluation.
+
 ## Safety rules
 
 - missing/expired quotes never produce `pay`;

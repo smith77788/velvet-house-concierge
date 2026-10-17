@@ -5,6 +5,7 @@ import {
   projectStateWorkKernel,
   StateDerivedWorkKernelError,
   type StateDerivedWorkInput,
+  validateStateWorkAction,
 } from "./state-derived-work-kernel";
 
 const baseTruth = (overrides: Partial<CaseTruthInput> = {}): CaseTruthInput => ({
@@ -139,6 +140,59 @@ describe("state-derived work kernel", () => {
     expect(decisionShape[0]).toEqual(decisionShape[1]);
     expect(decisionShape[1]).toEqual(decisionShape[2]);
     expect(new Set(projections.map((item) => item.copy.title)).size).toBeGreaterThan(1);
+  });
+
+  it("validates the token and version before an executor can proceed", () => {
+    const plan = deriveStateWorkKernel(input());
+    const valid = validateStateWorkAction(
+      plan,
+      {
+        actionCode: "confirm",
+        actionToken: plan.primary.actionToken!,
+        expectedCaseVersion: 7,
+      },
+      new Date("2026-10-17T10:01:00.000Z"),
+    );
+    expect(valid).toMatchObject({ ok: true, action: { code: "confirm" } });
+    expect(
+      validateStateWorkAction(plan, {
+        actionCode: "confirm",
+        actionToken: plan.primary.actionToken!,
+        expectedCaseVersion: 6,
+      }),
+    ).toEqual({ ok: false, reason: "STALE_CASE" });
+    expect(
+      validateStateWorkAction(plan, {
+        actionCode: "confirm",
+        actionToken: "wk_invalid",
+        expectedCaseVersion: 7,
+      }),
+    ).toEqual({ ok: false, reason: "TOKEN_MISMATCH" });
+  });
+
+  it("rejects expired and hidden actions", () => {
+    const plan = deriveStateWorkKernel(
+      input({ snapshot: buildCaseTruthSnapshot(baseTruth({ state: "completed" })) }),
+    );
+    expect(
+      validateStateWorkAction(plan, {
+        actionCode: "no_action",
+        actionToken: "",
+        expectedCaseVersion: 7,
+      }),
+    ).toEqual({ ok: false, reason: "ACTION_BLOCKED" });
+    const payable = deriveStateWorkKernel(input({ payment: "pending" }));
+    expect(
+      validateStateWorkAction(
+        payable,
+        {
+          actionCode: "pay",
+          actionToken: payable.primary.actionToken!,
+          expectedCaseVersion: 7,
+        },
+        new Date("2026-10-17T10:06:00.000Z"),
+      ),
+    ).toEqual({ ok: false, reason: "EXPIRED" });
   });
 
   it("changes the token when the case version changes and never uses source fields", () => {

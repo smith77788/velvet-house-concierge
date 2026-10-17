@@ -77,6 +77,13 @@ export type StateDerivedWorkProjection = StateDerivedWorkPlan & {
   copy: { title: string; description: string };
 };
 
+export type WorkActionValidation =
+  | { ok: true; action: DerivedWorkAction }
+  | {
+      ok: false;
+      reason: "STALE_CASE" | "ACTION_NOT_FOUND" | "ACTION_BLOCKED" | "TOKEN_MISMATCH" | "EXPIRED";
+    };
+
 export class StateDerivedWorkKernelError extends Error {
   constructor(
     public readonly code:
@@ -422,4 +429,33 @@ export function projectStateWorkKernel(
     surface,
     copy: COPY[primary.code][surface],
   };
+}
+
+/**
+ * Validate a proposed action against the same immutable decision that produced
+ * its token. This is a preflight only; the real executor must still re-read
+ * server state inside its transaction before performing a side effect.
+ */
+export function validateStateWorkAction(
+  plan: StateDerivedWorkPlan,
+  input: {
+    actionCode: WorkActionCode;
+    actionToken: string;
+    expectedCaseVersion: number;
+  },
+  now = new Date(),
+): WorkActionValidation {
+  if (input.expectedCaseVersion !== plan.caseVersion) return { ok: false, reason: "STALE_CASE" };
+  const action = plan.actions.find((candidate) => candidate.code === input.actionCode);
+  if (!action) return { ok: false, reason: "ACTION_NOT_FOUND" };
+  if (action.status !== "available" || !action.actionToken) {
+    return { ok: false, reason: "ACTION_BLOCKED" };
+  }
+  if (action.actionToken !== input.actionToken) {
+    return { ok: false, reason: "TOKEN_MISMATCH" };
+  }
+  if (!Number.isFinite(now.getTime()) || Date.parse(action.expiresAt) <= now.getTime()) {
+    return { ok: false, reason: "EXPIRED" };
+  }
+  return { ok: true, action };
 }
