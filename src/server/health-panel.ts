@@ -5,7 +5,7 @@ import { dbAvailable, probeDatabase, sql } from "./db";
 
 export type HealthSeverity = "ok" | "info" | "warning" | "critical";
 export type HealthCheckKey =
-  "database" | "bot" | "queue" | "notifications" | "release" | "analytics";
+  "database" | "bot" | "queue" | "notifications" | "imports" | "release" | "analytics";
 
 export type HealthCheck = {
   key: HealthCheckKey;
@@ -64,8 +64,19 @@ export type HealthPanelInput = {
   bot: Pick<BotStatus, "enabled" | "started" | "polling" | "pollingSince" | "lastError">;
   relay: RelayMetrics | null;
   notifications: NotificationLag;
+  imports: ImportQueueHealth;
   analytics: AnalyticsHealth;
   release: ReleaseMetadata;
+};
+
+export type ImportQueueHealth = {
+  available: boolean;
+  pending: number;
+  failed: number;
+  lastSuccessfulAt: string | null;
+  oldestPendingAt: string | null;
+  timedOut?: boolean;
+  observedAt?: string;
 };
 
 const CHECK_ORDER: readonly HealthCheckKey[] = [
@@ -73,6 +84,7 @@ const CHECK_ORDER: readonly HealthCheckKey[] = [
   "bot",
   "queue",
   "notifications",
+  "imports",
   "release",
   "analytics",
 ];
@@ -89,6 +101,7 @@ const TIMEOUTS = {
 const STALE = {
   analyticsMs: 30 * 60 * 1000,
   notificationsMs: 15 * 60 * 1000,
+  importsMs: 15 * 60 * 1000,
   releaseMs: 14 * 24 * 60 * 60 * 1000,
 } as const;
 
@@ -351,6 +364,43 @@ function analyticsCheck(input: HealthPanelInput, now: Date): HealthCheck {
   });
 }
 
+function importQueueCheck(input: HealthPanelInput, now: Date): HealthCheck {
+  const item = input.imports;
+  const observedAt = item.observedAt ?? now.toISOString();
+  const pendingAge = ageMs(now, item.oldestPendingAt ?? undefined);
+  const stale = item.pending > 0 && pendingAge > STALE.importsMs;
+  const timedOut = item.timedOut === true;
+  const unavailable = !item.available || timedOut;
+  const failed = item.failed > 0;
+  return check({
+    key: "imports",
+    label: "Profile import queue",
+    now,
+    ok: !unavailable && !stale && !failed,
+    severity: unavailable ? "info" : stale || failed ? "warning" : "ok",
+    stale,
+    timedOut,
+    timeoutMs: TIMEOUTS.notifications,
+    observedAt,
+    summary: unavailable
+      ? timedOut
+        ? "Проверка очереди импорта превысила таймаут."
+        : "Очередь импорта ещё не инициализирована или недоступна."
+      : `Ожидают ${item.pending}, ошибок ${item.failed}; последний успешный импорт ${
+          item.lastSuccessfulAt ? item.lastSuccessfulAt : "не найден"
+        }.`,
+    remediation:
+      "Разберите failed-записи в разделе «Импорт», проверьте исходный пост и не публикуйте неоднозначный черновик повторно без проверки.",
+    evidence: {
+      available: item.available,
+      pending: item.pending,
+      failed: item.failed,
+      lastSuccessfulAt: item.lastSuccessfulAt,
+      oldestLagMs: item.oldestPendingAt ? pendingAge : null,
+    },
+  });
+}
+
 export function summarizeHealthChecks(checks: readonly HealthCheck[]): HealthSummary {
   const critical = checks.filter((item) => item.severity === "critical").length;
   const warnings = checks.filter((item) => item.severity === "warning").length;
@@ -388,6 +438,7 @@ export function buildHealthPanelSnapshot(input: HealthPanelInput): HealthPanelSn
     bot: botCheck(input, now),
     queue: queueCheck(input, now),
     notifications: notificationCheck(input, now),
+    imports: importQueueCheck(input, now),
     release: releaseCheck(input, now),
     analytics: analyticsCheck(input, now),
   };
@@ -494,10 +545,63 @@ async function notificationLag(now: Date): Promise<NotificationLag> {
   }
 }
 
+async function importQueueHealth(now: Date): Promise<ImportQueueHealth> {
+  const unavailable = {
+    available: false,
+    pending: 0,
+    failed: 0,
+    lastSuccessfulAt: null,
+    oldestPendingAt: null,
+    observedAt: now.toISOString(),
+  } satisfies ImportQueueHealth;
+  if (!dbAvailable()) return unavailable;
+  try {
+    const database = sql();
+    const [table] = await database<{ jobs: boolean }[]>`
+      SELECT to_regclass('public.profile_import_jobs') IS NOT NULL AS jobs`;
+    if (!table?.jobs) return unavailable;
+    const [row] = await database<
+      {
+        pending: number;
+        failed: number;
+        last_successful_at: string | null;
+        oldest_pending_at: string | null;
+      }[]
+    >`
+      SELECT
+        COUNT(*) FILTER (WHERE status IN ('preview', 'draft'))::int AS pending,
+        COUNT(*) FILTER (WHERE status = 'failed')::int AS failed,
+        MAX(completed_at) FILTER (WHERE status = 'published') AS last_successful_at,
+        MIN(updated_at) FILTER (WHERE status IN ('preview', 'draft')) AS oldest_pending_at
+      FROM profile_import_jobs`;
+    return {
+      available: true,
+      pending: row?.pending ?? 0,
+      failed: row?.failed ?? 0,
+      lastSuccessfulAt: row?.last_successful_at
+        ? new Date(row.last_successful_at).toISOString()
+        : null,
+      oldestPendingAt: row?.oldest_pending_at
+        ? new Date(row.oldest_pending_at).toISOString()
+        : null,
+      observedAt: now.toISOString(),
+    };
+  } catch (error) {
+    console.error(
+      "[health-panel] import queue probe failed:",
+      error instanceof Error ? error.name : "unknown",
+    );
+    return unavailable;
+  }
+}
+
 export async function collectHealthPanel(now = new Date()): Promise<HealthPanelSnapshot> {
   const observedAt = now.toISOString();
   const databaseProbe = await withTimeout(probeDatabase(TIMEOUTS.database), TIMEOUTS.database);
-  const notificationsProbe = await withTimeout(notificationLag(now), TIMEOUTS.notifications);
+  const [notificationsProbe, importsProbe] = await Promise.all([
+    withTimeout(notificationLag(now), TIMEOUTS.notifications),
+    withTimeout(importQueueHealth(now), TIMEOUTS.notifications),
+  ]);
   const database = databaseProbe.value ?? { ok: false, latencyMs: TIMEOUTS.database };
   const notifications = notificationsProbe.value ?? {
     available: false,
@@ -508,12 +612,22 @@ export async function collectHealthPanel(now = new Date()): Promise<HealthPanelS
     observedAt,
   };
   if (notificationsProbe.timedOut) notifications.timedOut = true;
+  const imports = importsProbe.value ?? {
+    available: false,
+    pending: 0,
+    failed: 0,
+    lastSuccessfulAt: null,
+    oldestPendingAt: null,
+    observedAt,
+  };
+  if (importsProbe.timedOut) imports.timedOut = true;
   return buildHealthPanelSnapshot({
     now,
     database: { ...database, timedOut: databaseProbe.timedOut },
     bot: getBotStatus(),
     relay: getRelayMetrics(),
     notifications,
+    imports,
     analytics: getAnalyticsHealth(dbAvailable()),
     release: releaseMetadataFromEnv(),
   });

@@ -60,6 +60,14 @@ function input(overrides: Partial<HealthPanelInput> = {}): HealthPanelInput {
       oldestPendingAt: null,
       observedAt: NOW.toISOString(),
     },
+    imports: {
+      available: true,
+      pending: 0,
+      failed: 0,
+      lastSuccessfulAt: "2026-10-15T11:30:00.000Z",
+      oldestPendingAt: null,
+      observedAt: NOW.toISOString(),
+    },
     analytics: {
       available: true,
       eventsAccepted: 20,
@@ -88,6 +96,7 @@ describe("health panel contract", () => {
       "bot",
       "queue",
       "notifications",
+      "imports",
       "release",
       "analytics",
     ]);
@@ -114,12 +123,23 @@ describe("health panel contract", () => {
           latency: { count: 4, totalMs: 40, maxMs: 20, buckets: [] },
           lastEventAt: "2026-10-15T10:00:00.000Z",
         },
+        imports: {
+          available: true,
+          pending: 2,
+          failed: 1,
+          lastSuccessfulAt: "2026-10-15T09:00:00.000Z",
+          oldestPendingAt: "2026-10-15T11:20:00.000Z",
+          observedAt: NOW.toISOString(),
+        },
       }),
     );
     const notifications = result.checks.find((check) => check.key === "notifications");
     const analytics = result.checks.find((check) => check.key === "analytics");
+    const imports = result.checks.find((check) => check.key === "imports");
     expect(notifications).toMatchObject({ severity: "warning", stale: true });
     expect(analytics).toMatchObject({ severity: "warning", stale: true });
+    expect(imports).toMatchObject({ severity: "warning", stale: true });
+    expect(imports?.remediation).toMatch(/failed|импорт/i);
     expect(notifications?.remediation).toMatch(/retry|dead/i);
     expect(result.summary.status).toBe("degraded");
   });
