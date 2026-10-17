@@ -12,10 +12,11 @@ const room = {
 
 describe("bot request room status", () => {
   it("renders an owner-safe, escaped status summary", () => {
-    const text = requestRoomStatusText("en", [room]);
+    const text = requestRoomStatusText("en", [{ ...room, workAction: "pay" }]);
     expect(text).toContain("&lt;Private profile&gt;");
     expect(text).toContain("Dubai &amp; Abu Dhabi");
     expect(text).toContain("awaiting payment · version 4");
+    expect(text).toContain("Next step: pay against the locked terms");
     expect(text).not.toContain("amount");
     expect(text).not.toContain("paymentReference");
   });

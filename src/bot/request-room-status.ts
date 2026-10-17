@@ -6,8 +6,11 @@ import {
   listRequestRoomBotStatuses,
   type RequestRoomBotStatus,
 } from "@/server/request-room-status";
+import type { WorkActionCode } from "@/server/state-derived-work-kernel";
+import { requestRoomBotWorkAction } from "@/lib/request-room.server";
 
 type Lang = "ru" | "en" | "ar";
+type BotStatusWithAction = RequestRoomBotStatus & { workAction?: WorkActionCode | null };
 
 const COPY = {
   ru: {
@@ -17,6 +20,18 @@ const COPY = {
     openRoom: "Открыть запрос",
     version: (version: number) => `версия ${version}`,
     unavailable: "Не удалось загрузить запросы. Откройте приложение — там будет актуальный статус.",
+    next: "Следующий шаг",
+    action: {
+      request_clarification: "уточнить запрос",
+      review_contradiction: "проверка противоречий менеджером",
+      show_options: "посмотреть варианты",
+      request_disclosure: "обновить проверку",
+      pay: "оплата по зафиксированным условиям",
+      confirm: "финальное подтверждение менеджера",
+      cancel: "отменить запрос",
+      contact_manager: "связаться с консьержем",
+      no_action: "действий не требуется",
+    },
     state: {
       received: "принят",
       clarification: "нужно уточнение",
@@ -36,6 +51,18 @@ const COPY = {
     openRoom: "Open request",
     version: (version: number) => `version ${version}`,
     unavailable: "We could not load your requests. Open the app for the latest status.",
+    next: "Next step",
+    action: {
+      request_clarification: "clarify the request",
+      review_contradiction: "manager review of conflicting information",
+      show_options: "review options",
+      request_disclosure: "refresh verification",
+      pay: "pay against the locked terms",
+      confirm: "final manager confirmation",
+      cancel: "cancel the request",
+      contact_manager: "contact concierge",
+      no_action: "no action needed",
+    },
     state: {
       received: "received",
       clarification: "clarification needed",
@@ -55,6 +82,18 @@ const COPY = {
     openRoom: "افتح الطلب",
     version: (version: number) => `الإصدار ${version}`,
     unavailable: "تعذر تحميل الطلبات. افتح التطبيق لعرض الحالة الأحدث.",
+    next: "الخطوة التالية",
+    action: {
+      request_clarification: "توضيح الطلب",
+      review_contradiction: "مراجعة المعلومات المتعارضة من المدير",
+      show_options: "مراجعة الخيارات",
+      request_disclosure: "تحديث التحقق",
+      pay: "الدفع وفق الشروط المثبتة",
+      confirm: "التأكيد النهائي من المدير",
+      cancel: "إلغاء الطلب",
+      contact_manager: "التواصل مع الكونسيرج",
+      no_action: "لا يلزم إجراء",
+    },
     state: {
       received: "تم الاستلام",
       clarification: "نحتاج إلى توضيح",
@@ -76,11 +115,13 @@ const COPY = {
     openRoom: string;
     version: (version: number) => string;
     unavailable: string;
+    next: string;
+    action: Record<WorkActionCode, string>;
     state: Record<RequestRoomBotStatus["state"], string>;
   }
 >;
 
-export function requestRoomStatusText(lang: Lang, rooms: RequestRoomBotStatus[]): string {
+export function requestRoomStatusText(lang: Lang, rooms: BotStatusWithAction[]): string {
   const copy = COPY[lang];
   if (!rooms.length) return `<b>${copy.title}</b>\n\n${copy.empty}`;
   return [
@@ -89,7 +130,8 @@ export function requestRoomStatusText(lang: Lang, rooms: RequestRoomBotStatus[])
     ...rooms.map(
       (room) =>
         `• <b>${escapeHtml(room.profileName)}</b> · ${escapeHtml(room.city)}\n` +
-        `${copy.state[room.state]} · ${copy.version(room.version)}`,
+        `${copy.state[room.state]} · ${copy.version(room.version)}` +
+        (room.workAction ? `\n${copy.next}: ${copy.action[room.workAction]}` : ""),
     ),
   ].join("\n");
 }
@@ -122,7 +164,13 @@ export async function sendRequestRoomStatus(ctx: Context, webAppUrl: string): Pr
     await ctx.reply(COPY[lang].unavailable);
     return;
   }
-  await ctx.reply(requestRoomStatusText(lang, rooms), {
+  const roomsWithActions: BotStatusWithAction[] = await Promise.all(
+    rooms.map(async (room) => ({
+      ...room,
+      workAction: await requestRoomBotWorkAction(room.id, ctx.from!.id).catch(() => null),
+    })),
+  );
+  await ctx.reply(requestRoomStatusText(lang, roomsWithActions), {
     parse_mode: "HTML",
     reply_markup: requestRoomStatusKeyboard(lang, webAppUrl, rooms),
     link_preview_options: { is_disabled: true },
