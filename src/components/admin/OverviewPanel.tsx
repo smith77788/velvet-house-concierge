@@ -3,7 +3,7 @@
 import { ArrowRight, CheckCircle2, Contact, Inbox, Plus, Settings2, Type } from "lucide-react";
 import { LaunchPanel } from "@/components/admin/LaunchPanel";
 import { CARD } from "@/components/admin/ui";
-import type { Attention, Tab } from "@/components/admin/AdminShell";
+import type { Attention, Tab } from "@/components/admin/admin-shell-model";
 
 type Item = { tab: Tab; label: string; hint: string; count: number | undefined };
 

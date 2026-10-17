@@ -1,13 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { OverviewPanel } from "@/components/admin/OverviewPanel";
-import {
-  AdminNav,
-  SectionHead,
-  TABS,
-  TAB_IDS,
-  useAttention,
-  type Tab,
-} from "@/components/admin/AdminShell";
+import { AdminNav, SectionHead } from "@/components/admin/AdminShell";
+import { TABS, TAB_IDS, useAttention, type Tab } from "@/components/admin/admin-shell-model";
 import { rememberAdmin } from "@/lib/admin-hint";
 import { PRICE_CURRENCIES, PRICE_MAX, PRICE_UNITS, PRICE_UNIT_ADMIN } from "@/lib/price-guide";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -105,7 +99,8 @@ import { ClubPricesEditor } from "@/components/admin/ClubPricesEditor";
 import { ServicesAdmin } from "@/components/admin/ServicesAdmin";
 import { ImportQueuePanel } from "@/components/admin/ImportQueuePanel";
 import { CLUB_PRICE_EDITOR_KEYS } from "@/lib/club-price-sync";
-import { CityForm, GeographyPanel, useAdminGeography } from "@/components/admin/GeographyPanel";
+import { CityForm, GeographyPanel } from "@/components/admin/GeographyPanel";
+import { useAdminGeography } from "@/components/admin/use-admin-geography";
 import { Badge, CARD, Empty, Field, INPUT } from "@/components/admin/ui";
 import { isUrgent, leadContactLinks, waitingFor } from "@/lib/lead-contact";
 import {

@@ -10,7 +10,7 @@ import { BRAND, localeFromSearch } from "@/lib/site";
 import { CHAT_TEXT } from "@/lib/chat-text";
 import { useChatAuth } from "@/lib/use-chat-auth";
 import { LOCALE_REGISTRY, type LocaleCode } from "@/lib/site";
-import { useBotLink } from "@/components/site/PartnerLinks";
+import { useBotLink } from "@/components/site/use-bot-link";
 import { ManagerChatThread } from "@/components/site/ManagerChatThread";
 
 // One anonymous client ⇄ model conversation inside the app. New messages are
