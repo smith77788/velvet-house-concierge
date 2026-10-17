@@ -1,5 +1,4 @@
 import path from "node:path";
-import sharp from "sharp";
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { UPLOAD_DIR } from "./uploads";
 import { escapeHtml, notifyAdmins } from "./inquiry";
@@ -13,6 +12,20 @@ import { escapeHtml, notifyAdmins } from "./inquiry";
 
 /** Bits two photos may differ by and still count as the same picture. */
 export const MATCH_DISTANCE = 6;
+
+type Sharp = typeof import("sharp").default;
+let sharpPromise: Promise<Sharp | null> | undefined;
+
+/** Keep the native decoder out of server boot; photo scans fail closed if unavailable. */
+function loadSharp(): Promise<Sharp | null> {
+  sharpPromise ??= import("sharp")
+    .then((module) => module.default)
+    .catch((error) => {
+      console.error("[photo-hash] sharp unavailable, fingerprinting skipped:", error);
+      return null;
+    });
+  return sharpPromise;
+}
 
 /** dHash of a 9×8 grayscale image (row-major): 64 bits as 16 hex digits. */
 export function dHashFromGray(px: ArrayLike<number>): string {
@@ -31,6 +44,8 @@ export function dHashFromGray(px: ArrayLike<number>): string {
 }
 
 export async function photoHash(input: Buffer | string): Promise<string> {
+  const sharp = await loadSharp();
+  if (!sharp) throw new Error("photo decoder unavailable");
   const px = await sharp(input, { failOn: "none" })
     .rotate()
     .grayscale()
