@@ -22,6 +22,15 @@ describe("smart search parser", () => {
     expect(result.reply).toContain("Дубай");
   });
 
+  it("understands conversational Russian language forms", () => {
+    const result = parseSmartSearch("Дубай, говорит по-английски завтра", {
+      locale: "ru",
+      referenceDate: new Date("2026-10-18T10:00:00.000Z"),
+    });
+    expect(result.filters.languages).toEqual(["Английский"]);
+    expect(result.unresolved).not.toContain("английски");
+  });
+
   it("supports English age spellings and multiple cities", () => {
     const result = parseSmartSearch(
       "Dubai or Abu Dhabi, ages 25-30, English and Arabic, available this weekend",

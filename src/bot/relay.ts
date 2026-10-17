@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { InlineKeyboard, type Bot } from "grammy";
+import { cityName } from "@/lib/cities";
 import { adminIdsWith } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
@@ -16,6 +17,10 @@ import {
 import { markRead } from "@/server/dialogs";
 import { takeDueTasks, type DueTask } from "@/server/crm";
 import { reportError } from "@/server/alerts";
+import {
+  buildConciergeControlTower,
+  type ConciergeControlTowerResult,
+} from "@/server/concierge-control-tower";
 import { asSendError, retryInBackground, SendError } from "@/server/send-retry";
 import {
   BoundedAsyncQueue,
@@ -44,6 +49,125 @@ import {
 // private chat". Everything is stored in the dialog archive (see dialogs.ts).
 
 type RelayOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
+
+type SmartSearchCard = { text: string; catalogUrl: string | null; openLabel: string };
+
+function botLocale(languageCode?: string): "ru" | "en" | "ar" {
+  const language = (languageCode ?? "ru").toLowerCase();
+  return language.startsWith("ar") ? "ar" : language.startsWith("ru") ? "ru" : "en";
+}
+
+function catalogUrlForSmartResult(
+  webAppUrl: string,
+  result: ConciergeControlTowerResult,
+): string | null {
+  const filters = result.filters;
+  // Do not create a link that silently drops a requested constraint. The
+  // catalogue URL currently represents one city, language, date, travel and
+  // availability; age, multi-city and unresolved terms need a manager/app
+  // review instead.
+  if (
+    !webAppUrl ||
+    filters.citySlugs.length > 1 ||
+    filters.age ||
+    result.unresolved.length > 0 ||
+    (result.status !== "ready" && result.status !== "manager_review") ||
+    !["profile_search", "availability_check"].includes(filters.requestType)
+  ) {
+    return null;
+  }
+  try {
+    const url = new URL("/profiles", webAppUrl);
+    if (filters.citySlugs[0]) url.searchParams.set("city", filters.citySlugs[0]);
+    if (filters.languages.length === 1) url.searchParams.set("speaks", filters.languages[0]);
+    const period = filters.period;
+    if (period && period.from === period.to) url.searchParams.set("date", period.from);
+    if (filters.availability) url.searchParams.set("avail", filters.availability);
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Deterministic, inventory-safe feedback for a guest's free-text bot query.
+ * It is intentionally pure so the bot and Mini App can share the same
+ * explainable contract without adding a slow model call to Telegram updates.
+ */
+export function smartSearchCard(
+  query: string,
+  languageCode: string | undefined,
+  webAppUrl: string,
+  referenceDate = new Date(),
+): SmartSearchCard | null {
+  if (query.trim().length < 3) return null;
+  const locale = botLocale(languageCode);
+  const result = buildConciergeControlTower(query, { locale, referenceDate });
+  if (result.filters.requestType === "general") return null;
+  const facts: string[] = [];
+  if (result.filters.citySlugs.length) {
+    facts.push(
+      locale === "ru"
+        ? `город: ${result.filters.citySlugs.map((slug) => cityName(slug, locale)).join(", ")}`
+        : locale === "ar"
+          ? `المدينة: ${result.filters.citySlugs.map((slug) => cityName(slug, locale)).join(", ")}`
+          : `city: ${result.filters.citySlugs.map((slug) => cityName(slug, locale)).join(", ")}`,
+    );
+  }
+  if (result.filters.age) {
+    const age =
+      result.filters.age.min === result.filters.age.max
+        ? String(result.filters.age.min)
+        : `${result.filters.age.min}–${result.filters.age.max}`;
+    facts.push(
+      locale === "ru" ? `возраст: ${age}` : locale === "ar" ? `العمر: ${age}` : `age: ${age}`,
+    );
+  }
+  if (result.filters.languages.length) {
+    facts.push(
+      locale === "ru"
+        ? `язык: ${result.filters.languages.join(", ")}`
+        : locale === "ar"
+          ? `اللغة: ${result.filters.languages.join(", ")}`
+          : `language: ${result.filters.languages.join(", ")}`,
+    );
+  }
+  if (result.filters.period) {
+    facts.push(
+      locale === "ru"
+        ? `период: ${result.filters.period.from}${result.filters.period.to === result.filters.period.from ? "" : `–${result.filters.period.to}`}`
+        : locale === "ar"
+          ? `الفترة: ${result.filters.period.from}${result.filters.period.to === result.filters.period.from ? "" : `–${result.filters.period.to}`}`
+          : `period: ${result.filters.period.from}${result.filters.period.to === result.filters.period.from ? "" : `–${result.filters.period.to}`}`,
+    );
+  }
+  if (!facts.length && !result.unresolved.length) return null;
+  const openLabel =
+    locale === "ru" ? "Открыть каталог" : locale === "ar" ? "افتح الكتالوج" : "Open catalogue";
+  const heading =
+    result.status === "ready"
+      ? locale === "ru"
+        ? "🧭 Понял запрос"
+        : locale === "ar"
+          ? "🧭 فهمت طلبك"
+          : "🧭 I understood the request"
+      : locale === "ru"
+        ? "🧭 Выделил параметры"
+        : locale === "ar"
+          ? "🧭 استخرجت المعايير"
+          : "🧭 I extracted the parameters";
+  const note =
+    locale === "ru"
+      ? "Это разбор запроса, не обещание наличия. Менеджер получил ваше сообщение и подтвердит детали."
+      : locale === "ar"
+        ? "هذا تحليل للطلب وليس ضمانًا للتوفر. استلم المدير رسالتك وسيؤكد التفاصيل."
+        : "This is query parsing, not a promise of availability. The concierge received your message and will confirm details.";
+  return {
+    text: `<b>${heading}</b>\n${facts.map((fact) => `• ${fact}`).join("\n")}${result.unresolved.length ? `\n\n${esc(result.unresolved.join(", "))}` : ""}\n\n<i>${note}</i>`,
+    catalogUrl: catalogUrlForSmartResult(webAppUrl, result),
+    openLabel,
+  };
+}
 
 /** Text, media kind and file id of a message (for the archive). */
 export function describeMessage(m: any): {
@@ -320,6 +444,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         (manager ? `\n👤 Ответственный: ${esc(manager)}` : "") +
         "\n<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>";
       const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief?.direct_allowed_at);
+      const smartCard = smartSearchCard(info.text, from.language_code, opts.webAppUrl);
 
       // Each manager gets an independent bounded delivery. One slow or
       // blocked account no longer delays other managers or the guest ACK.
@@ -396,6 +521,22 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
           await withTimeout(ctx.reply(text), TELEGRAM_CALL_TIMEOUT_MS, "guest acknowledgement");
         if (shouldAck) await logBotMessage(from.id, text);
       });
+      if (smartCard) {
+        enqueueDelivery("smart search feedback", async () => {
+          const smartKeyboard = smartCard.catalogUrl
+            ? new InlineKeyboard().webApp(smartCard.openLabel, smartCard.catalogUrl)
+            : undefined;
+          await withTimeout(
+            ctx.api.sendMessage(from.id, smartCard.text, {
+              parse_mode: "HTML",
+              link_preview_options: { is_disabled: true },
+              ...(smartKeyboard ? { reply_markup: smartKeyboard } : {}),
+            }),
+            TELEGRAM_CALL_TIMEOUT_MS,
+            "smart search feedback",
+          );
+        });
+      }
     });
     logRelayMetrics("work-enqueue");
     void queued.catch((error) => {
