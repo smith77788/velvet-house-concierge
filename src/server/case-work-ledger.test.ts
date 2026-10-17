@@ -117,7 +117,11 @@ describe("case work lease and audit ledger", () => {
 
   it("rejects stale plans and token replay before a side effect", () => {
     const firstPlan = deriveStateWorkKernel(input());
-    const projection = buildCaseWorkProjection({ plan: firstPlan, guestActorId: "guest-501" });
+    const projection = buildCaseWorkProjection({
+      plan: firstPlan,
+      guestActorId: "guest-501",
+      now: new Date("2026-10-17T10:01:00Z"),
+    });
     const stalePlan = deriveStateWorkKernel(input({}, 8));
     expect(
       validateCaseWorkExecution(

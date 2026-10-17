@@ -2344,6 +2344,23 @@ function SettingsAdmin() {
         </div>
       )}
 
+      {dirty && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/20 bg-gold/5 px-3 py-2 text-xs text-ivory/70">
+          <span>Есть несохранённые изменения настроек.</span>
+          <button
+            type="button"
+            className="px-3 py-2 rounded-full border border-line text-ivory/80 hover:border-gold-line hover:text-ivory"
+            onClick={() => {
+              setForm(null);
+              setPreview(null);
+            }}
+            disabled={save.isPending || previewMutation.isPending}
+          >
+            Отменить изменения
+          </button>
+        </div>
+      )}
+
       <div
         className="sticky z-20 -mx-1 px-1 py-2.5 surface-blur border-t border-line grid grid-cols-2 gap-2"
         style={{ bottom: "calc(var(--safe-bottom) + 0.5rem)" }}
