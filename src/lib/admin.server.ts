@@ -492,7 +492,9 @@ export const adminListSettingAudit = createServerFn({ method: "POST" })
 
 export const adminRollbackSetting = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    adminAuthInput.extend({ id: z.string().regex(/^\d+$/), reason: z.string().trim().min(3).max(300) }).parse(d),
+    adminAuthInput
+      .extend({ id: z.string().regex(/^\d+$/), reason: z.string().trim().min(3).max(300) })
+      .parse(d),
   )
   .handler(async ({ data }) => {
     const owner = requireOwner(data.initData);

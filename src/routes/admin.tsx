@@ -2393,11 +2393,20 @@ function SettingsAdmin() {
         ) : (
           <div className="space-y-2">
             {(audit.data ?? []).map((item) => (
-              <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 text-xs text-ivory/70">
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 text-xs text-ivory/70"
+              >
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-ivory">{settingLabel(item.key, fields)}</p>
-                  <p className="mt-1 break-words">{item.before} → {item.after}</p>
-                  <p className="mt-1 text-[11px] text-ivory/45">{new Date(item.createdAt).toLocaleString()} · {item.reason}</p>
+                  <p className="truncate font-medium text-ivory">
+                    {settingLabel(item.key, fields)}
+                  </p>
+                  <p className="mt-1 break-words">
+                    {item.before} → {item.after}
+                  </p>
+                  <p className="mt-1 text-[11px] text-ivory/45">
+                    {new Date(item.createdAt).toLocaleString()} · {item.reason}
+                  </p>
                 </div>
                 <button
                   type="button"
