@@ -222,4 +222,25 @@ describe("state-derived work kernel", () => {
       "WORKFLOW_STATE_INVALID",
     );
   });
+
+  it("fails closed when the case-truth decision disagrees with its blockers", () => {
+    expect(() =>
+      deriveStateWorkKernel(
+        input({
+          snapshot: { ...input().snapshot, decision: "blocked", blockers: [] },
+        }),
+      ),
+    ).toThrow(new StateDerivedWorkKernelError("CASE_TRUTH_INVALID"));
+    expect(() =>
+      deriveStateWorkKernel(
+        input({
+          snapshot: {
+            ...input().snapshot,
+            decision: "needs_review",
+            blockers: [{ code: "hold_required", severity: "blocked" }],
+          },
+        }),
+      ),
+    ).toThrow(new StateDerivedWorkKernelError("CASE_TRUTH_INVALID"));
+  });
 });

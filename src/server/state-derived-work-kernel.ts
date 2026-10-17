@@ -92,6 +92,7 @@ export class StateDerivedWorkKernelError extends Error {
       | "EVALUATED_AT_INVALID"
       | "POLICY_VERSION_INVALID"
       | "ACTION_TTL_INVALID"
+      | "CASE_TRUTH_INVALID"
       | "WORKFLOW_STATE_INVALID",
   ) {
     super(code);
@@ -117,6 +118,15 @@ function validateInput(input: StateDerivedWorkInput): {
   const evaluatedAtMs = Date.parse(input.snapshot.evaluatedAt);
   if (!Number.isFinite(evaluatedAtMs)) {
     throw new StateDerivedWorkKernelError("EVALUATED_AT_INVALID");
+  }
+  const blockers = input.snapshot.blockers;
+  const hasHardBlocker = blockers.some((item) => item.severity === "blocked");
+  if (
+    (input.snapshot.decision === "ready" && blockers.length > 0) ||
+    (input.snapshot.decision === "needs_review" && (blockers.length === 0 || hasHardBlocker)) ||
+    (input.snapshot.decision === "blocked" && !hasHardBlocker)
+  ) {
+    throw new StateDerivedWorkKernelError("CASE_TRUTH_INVALID");
   }
   const policyVersion = (input.policyVersion ?? WORK_KERNEL_POLICY_VERSION).trim();
   if (!policyVersion || policyVersion.length > 80) {
