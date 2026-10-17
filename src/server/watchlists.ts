@@ -1,7 +1,8 @@
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { canView, getAccess, type AccessGrant } from "./club";
-import { escapeHtml, notifyAdmins } from "./inquiry";
+import { escapeHtml, notifyAdmins, notifyClient } from "./inquiry";
 import { formatDay, inHorizon, isDayKey, todayKey } from "@/lib/calendar";
+import { webAppUrl } from "./webapp-url";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -17,6 +18,39 @@ export type AvailabilityWatch = {
 
 export type WatchRequestResult =
   { kind: "created"; watch: AvailabilityWatch } | { kind: "existing"; watch: AvailabilityWatch };
+
+export type AvailabilityWatchNotificationRow = {
+  watchId: string;
+  userId: number;
+  profileId: string;
+  requestedDay: string | null;
+  status: "active" | "cancelled";
+};
+
+/**
+ * Select watchers affected by a real availability transition.
+ *
+ * This is deliberately pure and conservative: an all-dates watch matches any
+ * released day, a date watch matches only that day, and cancelled/foreign
+ * records never leak into the notification path. The caller supplies only
+ * days returned by the DELETE ... RETURNING transition, so a retried write
+ * cannot send the same release notification twice.
+ */
+export function selectAvailabilityWatchers(
+  rows: readonly AvailabilityWatchNotificationRow[],
+  profileId: string,
+  releasedDays: readonly string[],
+): AvailabilityWatchNotificationRow[] {
+  const released = new Set(releasedDays);
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    if (row.status !== "active" || row.profileId !== profileId || seen.has(row.watchId))
+      return false;
+    const matches = row.requestedDay === null || released.has(row.requestedDay);
+    if (matches) seen.add(row.watchId);
+    return matches;
+  });
+}
 
 let _schema: Promise<void> | null = null;
 
@@ -223,4 +257,84 @@ export async function cancelAvailabilityWatch(userId: number, id: string): Promi
     UPDATE client_availability_watches SET status = 'cancelled', updated_at = now()
     WHERE id = ${id} AND tg_user_id = ${userId} AND status = 'active'`;
   return result.count > 0;
+}
+
+/**
+ * Notify matching watchers after a calendar row was actually released.
+ *
+ * Sending is intentionally fire-and-forget from the admin calendar mutation:
+ * a Telegram outage must never roll back or slow down the availability write.
+ * Private profiles are checked again at delivery time so an expired grant
+ * cannot learn that a closed profile became available.
+ */
+export async function notifyAvailabilityWatchers(
+  profileId: string,
+  releasedDays: readonly string[],
+): Promise<number> {
+  if (!dbAvailable() || !UUID_RE.test(profileId) || releasedDays.length === 0) return 0;
+  await ensureWatchlistSchema();
+  const days = [...new Set(releasedDays)].filter(isDayKey);
+  if (days.length === 0) return 0;
+
+  const s = sql();
+  const rows = await s<
+    (AvailabilityWatchNotificationRow & {
+      profile_name: string;
+      city_slug: string;
+      city_slugs: string[];
+      private: boolean;
+    })[]
+  >`
+    SELECT w.id::text AS "watchId",
+           w.tg_user_id::bigint AS "userId",
+           w.profile_id::text AS "profileId",
+           to_char(w.requested_day, 'YYYY-MM-DD') AS "requestedDay",
+           w.status,
+           p.name AS profile_name,
+           p.city_slug,
+           p.private,
+           COALESCE(
+             array_agg(pl.city_slug) FILTER (WHERE pl.city_slug IS NOT NULL),
+             ARRAY[p.city_slug]
+           ) AS city_slugs
+    FROM client_availability_watches w
+    JOIN profiles p ON p.id = w.profile_id
+    LEFT JOIN profile_locations pl ON pl.profile_id = p.id
+    WHERE w.profile_id = ${profileId}::uuid
+      AND w.status = 'active'
+      AND p.status = 'published'
+      AND p.availability <> 'unavailable'
+      AND (w.requested_day IS NULL OR w.requested_day = ANY(${days}::date[]))
+    GROUP BY w.id, p.id`;
+  const selected = selectAvailabilityWatchers(rows, profileId, days);
+  const base = webAppUrl();
+  let queued = 0;
+  await Promise.all(
+    selected.map(async (row) => {
+      const profile = rows.find((candidate) => candidate.watchId === row.watchId);
+      if (!profile) return;
+      const userId = Number(row.userId);
+      if (!Number.isSafeInteger(userId) || userId <= 0) return;
+      if (profile.private) {
+        const grants = await getAccess(userId);
+        if (!canView(grants, profile.city_slugs)) return;
+      }
+      const day = row.requestedDay ? formatDay(row.requestedDay, "ru", true) : null;
+      const when = day ? `Дата ${day} снова свободна.` : "Появилось новое свободное окно.";
+      const keyboard = base
+        ? {
+            inline_keyboard: [
+              [{ text: "Открыть анкету", web_app: { url: `${base}/profiles/${profileId}` } }],
+            ],
+          }
+        : undefined;
+      const delivered = await notifyClient(
+        userId,
+        `✦ <b>${escapeHtml(profile.profile_name)}</b>\n${when}\n\nКонсьерж готов помочь оформить запрос.`,
+        keyboard,
+      );
+      if (delivered) queued += 1;
+    }),
+  );
+  return queued;
 }
