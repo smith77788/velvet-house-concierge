@@ -1,4 +1,5 @@
 import { dbAvailable, ensureSchema, sql } from "./db";
+import { withDistributedJobLock } from "./distributed-job-lock";
 
 // Guest privacy on the server side: disappearing conversations and an honest
 // answer to "what do you keep about me". A guest picks how long messages live
@@ -416,9 +417,10 @@ let timer: ReturnType<typeof setInterval> | null = null;
 export function startPrivacySweeper(): void {
   if (timer || !dbAvailable()) return;
   const sweep = () =>
-    purgeDisappearingMessages()
-      .then((n) => {
-        if (n) console.log(`[privacy] ${n} expired message(s) deleted`);
+    withDistributedJobLock("job:privacy-sweep", () => purgeDisappearingMessages())
+      .then((result) => {
+        if (result.acquired && result.value)
+          console.log(`[privacy] ${result.value} expired message(s) deleted`);
       })
       .catch((e) => console.error("[privacy] sweep failed:", e));
   setTimeout(sweep, 2 * 60_000);

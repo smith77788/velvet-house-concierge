@@ -3,6 +3,7 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 import { ownerIds } from "./telegram-auth";
 import { reportError } from "./alerts";
 import { backupPassword, encryptBackup } from "./backup-crypto";
+import { withDistributedJobLock } from "./distributed-job-lock";
 
 // Daily database backup, sent to the admins in Telegram as a file. Railway's
 // Postgres has no backups on the basic plan, so without this a broken volume
@@ -258,17 +259,19 @@ async function tick(): Promise<void> {
   if (running) return;
   running = true;
   try {
-    if (!backupPassword()) {
-      // Env changes restart the app, so one reminder per start is enough.
-      clearInterval(timer);
-      throw new Error(
-        "Резервные копии базы отключены: задайте в Railway переменную BACKUP_PASSWORD " +
-          "(не короче 12 символов). Копия шифруется этим паролем; без него восстановить её нельзя.",
-      );
-    }
-    // The time of the last backup is kept in the database, so redeploys do
-    // not cause extra backups: at most one a day.
-    if (Date.now() - (await lastBackupAt()) >= DAY_MS) await runBackup();
+    await withDistributedJobLock("job:backup", async () => {
+      if (!backupPassword()) {
+        // Env changes restart the app, so one reminder per start is enough.
+        clearInterval(timer);
+        throw new Error(
+          "Резервные копии базы отключены: задайте в Railway переменную BACKUP_PASSWORD " +
+            "(не короче 12 символов). Копия шифруется этим паролем; без него восстановить её нельзя.",
+        );
+      }
+      // The time of the last backup is kept in the database, so redeploys do
+      // not cause extra backups: at most one a day.
+      if (Date.now() - (await lastBackupAt()) >= DAY_MS) await runBackup();
+    });
   } catch (e) {
     reportError("backup", e);
   } finally {

@@ -12,6 +12,7 @@ import {
   variantFiles,
   warmVariants,
 } from "./uploads";
+import { withDistributedJobLock } from "./distributed-job-lock";
 
 // Neural upscaling of profile photos (Real-ESRGAN, realesr-general-x4v3).
 //
@@ -340,29 +341,36 @@ export function startPhotoEnhancer(): void {
     // Let the app settle after a deploy first.
     await sleep(60_000);
     // Resized copies of every photo first: they make the catalogue fast.
-    await warmAllVariants().catch((e) => console.error("[enhance] warm-up failed:", e));
+    await withDistributedJobLock("job:photo-enhance", warmAllVariants).catch((e) =>
+      console.error("[enhance] warm-up failed:", e),
+    );
     if (!enhance) return;
     while (!stopped) {
       try {
-        if (!(await loadModel())) return;
-        await ensureEnhanceSchema();
-        const row = await nextPhoto();
-        if (!row) {
+        const result = await withDistributedJobLock("job:photo-enhance", async () => {
+          if (!(await loadModel())) return "disabled" as const;
+          await ensureEnhanceSchema();
+          const row = await nextPhoto();
+          if (!row) return "empty" as const;
+          const t = Date.now();
+          try {
+            const res = await enhanceStoredPhoto(row);
+            console.log(`[enhance] ${row.file_name}: ${res} in ${Date.now() - t} ms`);
+          } catch (e) {
+            console.error(`[enhance] ${row.file_name} failed:`, e);
+            await logResult(
+              row.file_name,
+              "failed",
+              undefined,
+              String((e as Error).message).slice(0, 300),
+            );
+          }
+          return "worked" as const;
+        });
+        if (result.acquired && (result.value === "disabled" || result.value === "empty")) {
+          if (result.value === "disabled") return;
           await sleep(10 * 60_000);
           continue;
-        }
-        const t = Date.now();
-        try {
-          const res = await enhanceStoredPhoto(row);
-          console.log(`[enhance] ${row.file_name}: ${res} in ${Date.now() - t} ms`);
-        } catch (e) {
-          console.error(`[enhance] ${row.file_name} failed:`, e);
-          await logResult(
-            row.file_name,
-            "failed",
-            undefined,
-            String((e as Error).message).slice(0, 300),
-          );
         }
         // A pause between photos keeps the CPU free for guests.
         await sleep(2000);

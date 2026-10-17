@@ -2,6 +2,7 @@ import path from "node:path";
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { UPLOAD_DIR } from "./uploads";
 import { escapeHtml, notifyAdmins } from "./inquiry";
+import { withDistributedJobLock } from "./distributed-job-lock";
 
 // Photo fingerprints: the same picture in two profiles is the surest sign of
 // a fake (a stolen photo, or one model placed twice). Every stored photo gets
@@ -334,19 +335,21 @@ export function startPhotoHasher(webAppUrl = ""): void {
     let readModelBootstrapped = false;
     while (!stopped) {
       try {
-        const n = await hashMissingPhotos();
-        // Build once on an existing database, then only rebuild after new
-        // fingerprints. Public reads stay cheap and fail closed between runs.
-        const { photoTrustNeedsRebuild, rebuildPhotoTrustStatuses } =
-          await import("./photo-trust-status");
-        if (n || !readModelBootstrapped || (await photoTrustNeedsRebuild())) {
-          await rebuildPhotoTrustStatuses();
-          readModelBootstrapped = true;
-        }
-        if (n) {
-          resetUniqueCache();
-          await announceNewMatches(webAppUrl);
-        }
+        await withDistributedJobLock("job:photo-hash", async () => {
+          const n = await hashMissingPhotos();
+          // Build once on an existing database, then only rebuild after new
+          // fingerprints. Public reads stay cheap and fail closed between runs.
+          const { photoTrustNeedsRebuild, rebuildPhotoTrustStatuses } =
+            await import("./photo-trust-status");
+          if (n || !readModelBootstrapped || (await photoTrustNeedsRebuild())) {
+            await rebuildPhotoTrustStatuses();
+            readModelBootstrapped = true;
+          }
+          if (n) {
+            resetUniqueCache();
+            await announceNewMatches(webAppUrl);
+          }
+        });
       } catch (e) {
         console.error("[photo-hash] sweep failed:", e);
       }
