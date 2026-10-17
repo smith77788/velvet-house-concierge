@@ -52,10 +52,7 @@ export type CaseWorkActor = {
 };
 
 export type CaseWorkReleaseReason =
-  | "retryable_error"
-  | "stale_case"
-  | "not_completed"
-  | "operator_cancelled";
+  "retryable_error" | "stale_case" | "not_completed" | "operator_cancelled";
 
 type StoredCaseWorkItem = {
   id: string;
@@ -80,10 +77,7 @@ type StoredCaseWorkItem = {
 };
 
 /** A client/manager-safe projection; token hashes and actor bindings stay private. */
-export type CaseWorkItem = Omit<
-  StoredCaseWorkItem,
-  "actionTokenHash" | "guestActorId"
-> & {
+export type CaseWorkItem = Omit<StoredCaseWorkItem, "actionTokenHash" | "guestActorId"> & {
   guestBound: boolean;
 };
 
@@ -224,7 +218,9 @@ function normalizeActor(actor: CaseWorkActor): CaseWorkActor {
 
 function normalizeItemId(itemId: string): string {
   const id = requiredText(itemId, "INVALID_ITEM_ID", 80);
-  if (!/^[0-9a-f-]{16,80}$/i.test(id)) throw new CaseWorkLedgerError("INVALID_ITEM_ID");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new CaseWorkLedgerError("INVALID_ITEM_ID");
+  }
   return id;
 }
 
@@ -234,11 +230,7 @@ function normalizeIdempotencyKey(value: string): string {
 
 function normalizeLeaseMs(value: number | undefined): number {
   const leaseMs = value ?? DEFAULT_CASE_WORK_LEASE_MS;
-  if (
-    !Number.isInteger(leaseMs) ||
-    leaseMs < 1_000 ||
-    leaseMs > MAX_CASE_WORK_LEASE_MS
-  ) {
+  if (!Number.isInteger(leaseMs) || leaseMs < 1_000 || leaseMs > MAX_CASE_WORK_LEASE_MS) {
     throw new CaseWorkLedgerError("INVALID_LEASE");
   }
   return leaseMs;
@@ -263,10 +255,7 @@ export function caseWorkTokenHash(token: string): string {
 }
 
 /** The state machine is intentionally small and terminal states cannot reopen. */
-export function canTransitionCaseWorkStatus(
-  from: CaseWorkStatus,
-  to: CaseWorkStatus,
-): boolean {
+export function canTransitionCaseWorkStatus(from: CaseWorkStatus, to: CaseWorkStatus): boolean {
   const transitions: Record<CaseWorkStatus, readonly CaseWorkStatus[]> = {
     queued: ["leased", "cancelled", "expired"],
     leased: ["queued", "completed", "cancelled", "expired"],
@@ -316,7 +305,10 @@ export function authorizeCaseWorkActor(
 
 /** Validate a current server plan against the persisted case/version/token. */
 export function validateCaseWorkExecution(
-  item: Pick<StoredCaseWorkItem, "caseId" | "caseVersion" | "actionCode" | "policyVersion" | "actionTokenHash">,
+  item: Pick<
+    StoredCaseWorkItem,
+    "caseId" | "caseVersion" | "actionCode" | "policyVersion" | "actionTokenHash"
+  >,
   plan: StateDerivedWorkPlan,
   actionToken: string,
   now = new Date(),
@@ -372,7 +364,9 @@ export function buildCaseWorkProjection(input: CaseWorkProjectionInput): CaseWor
   if (Date.parse(actionExpiresAt) <= now.getTime()) {
     throw new CaseWorkLedgerError("ACTION_EXPIRED");
   }
-  const guestActorId = input.guestActorId ? requiredText(input.guestActorId, "FORBIDDEN", 120) : null;
+  const guestActorId = input.guestActorId
+    ? requiredText(input.guestActorId, "FORBIDDEN", 120)
+    : null;
   if (action.owner === "guest" && !guestActorId) {
     throw new CaseWorkLedgerError("GUEST_BINDING_REQUIRED");
   }
@@ -415,7 +409,13 @@ export function summarizeCaseWorkEvents(
     released: 0,
     expired: 0,
     cancelled: 0,
-  } satisfies Record<Exclude<CaseWorkEventKind, "projected" | "claimed" | "completed" | "released" | "expired" | "cancelled">, never>;
+  } satisfies Record<
+    Exclude<
+      CaseWorkEventKind,
+      "projected" | "claimed" | "completed" | "released" | "expired" | "cancelled"
+    >,
+    never
+  >;
   const waitTimes: number[] = [];
   for (const event of events) {
     if (event.kind in counts) counts[event.kind as keyof typeof counts]++;
@@ -582,10 +582,17 @@ async function appendEvent(
     ON CONFLICT (work_item_id, idempotency_key) DO NOTHING
     RETURNING id`;
   if (inserted) return false;
-  const [existing] = await tx<{ event: CaseWorkEventKind; actor_id: string; actor_role: WorkActionOwner }[]>`
+  const [existing] = await tx<
+    { event: CaseWorkEventKind; actor_id: string; actor_role: WorkActionOwner }[]
+  >`
     SELECT event, actor_id, actor_role FROM case_work_events
     WHERE work_item_id = ${itemId}::uuid AND idempotency_key = ${idempotencyKey}`;
-  if (!existing || existing.event !== event.kind || existing.actor_id !== actor.id || existing.actor_role !== actor.role) {
+  if (
+    !existing ||
+    existing.event !== event.kind ||
+    existing.actor_id !== actor.id ||
+    existing.actor_role !== actor.role
+  ) {
     throw new CaseWorkLedgerError("IDEMPOTENCY_CONFLICT");
   }
   return true;
@@ -597,8 +604,12 @@ async function readItem(
   forUpdate = false,
 ): Promise<StoredCaseWorkItem | null> {
   const rows = forUpdate
-    ? await executor<CaseWorkRow[]>`SELECT ${executor.unsafe(ITEM_COLUMNS)} FROM case_work_items WHERE id = ${itemId}::uuid FOR UPDATE`
-    : await executor<CaseWorkRow[]>`SELECT ${executor.unsafe(ITEM_COLUMNS)} FROM case_work_items WHERE id = ${itemId}::uuid`;
+    ? await executor<
+        CaseWorkRow[]
+      >`SELECT ${executor.unsafe(ITEM_COLUMNS)} FROM case_work_items WHERE id = ${itemId}::uuid FOR UPDATE`
+    : await executor<
+        CaseWorkRow[]
+      >`SELECT ${executor.unsafe(ITEM_COLUMNS)} FROM case_work_items WHERE id = ${itemId}::uuid`;
   return rows[0] ? mapRow(rows[0]) : null;
 }
 
@@ -606,15 +617,17 @@ function authorizationError(): never {
   throw new CaseWorkLedgerError("FORBIDDEN");
 }
 
-export async function projectCaseWork(input: CaseWorkProjectionInput): Promise<CaseWorkMutationResult> {
+export async function projectCaseWork(
+  input: CaseWorkProjectionInput,
+): Promise<CaseWorkMutationResult> {
   const projection = buildCaseWorkProjection(input);
   const s = requireDatabase();
   await ensureCaseWorkLedgerSchema();
   return await s.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`case-work:${projection.projectionKey}`}, 0))`;
-    const existing = await readItem(tx, "00000000-0000-0000-0000-000000000000");
-    void existing;
-    const rows = await tx<CaseWorkRow[]>`SELECT ${tx.unsafe(ITEM_COLUMNS)} FROM case_work_items WHERE projection_key = ${projection.projectionKey} FOR UPDATE`;
+    const rows = await tx<
+      CaseWorkRow[]
+    >`SELECT ${tx.unsafe(ITEM_COLUMNS)} FROM case_work_items WHERE projection_key = ${projection.projectionKey} FOR UPDATE`;
     const current = rows[0] ? mapRow(rows[0]) : null;
     if (current) {
       if (
@@ -708,7 +721,11 @@ function ensureEventReplay(
 ): boolean {
   if (!event) return false;
   const normalized = actorForAudit(actor);
-  if (event.event !== expected || event.actor_id !== normalized.id || event.actor_role !== normalized.role) {
+  if (
+    event.event !== expected ||
+    event.actor_id !== normalized.id ||
+    event.actor_role !== normalized.role
+  ) {
     throw new CaseWorkLedgerError("IDEMPOTENCY_CONFLICT");
   }
   return true;
@@ -946,7 +963,9 @@ export async function recoverExpiredCaseWork(rawLimit?: number, now = new Date()
   });
 }
 
-export async function getCaseWorkMetrics(since = new Date(Date.now() - 86_400_000)): Promise<CaseWorkMetrics> {
+export async function getCaseWorkMetrics(
+  since = new Date(Date.now() - 86_400_000),
+): Promise<CaseWorkMetrics> {
   if (!Number.isFinite(since.getTime())) throw new CaseWorkLedgerError("INVALID_LEASE");
   const s = requireDatabase();
   await ensureCaseWorkLedgerSchema();

@@ -6,6 +6,7 @@ import {
   canTransitionCaseWorkStatus,
   caseWorkTokenHash,
   CaseWorkLedgerError,
+  getCaseWorkItem,
   summarizeCaseWorkEvents,
   validateCaseWorkExecution,
 } from "./case-work-ledger";
@@ -24,10 +25,34 @@ const input = (
     state,
     profile: { id: "redacted", name: null },
     signals: [
-      { key: "trust", status: "verified", source: "test", observedAt: "2026-10-17T09:00:00.000Z", validUntil: null },
-      { key: "consent", status: "verified", source: "test", observedAt: "2026-10-17T09:00:00.000Z", validUntil: null },
-      { key: "services", status: "verified", source: "test", observedAt: "2026-10-17T09:00:00.000Z", validUntil: null },
-      { key: "availability", status: "verified", source: "test", observedAt: "2026-10-17T09:00:00.000Z", validUntil: null },
+      {
+        key: "trust",
+        status: "verified",
+        source: "test",
+        observedAt: "2026-10-17T09:00:00.000Z",
+        validUntil: null,
+      },
+      {
+        key: "consent",
+        status: "verified",
+        source: "test",
+        observedAt: "2026-10-17T09:00:00.000Z",
+        validUntil: null,
+      },
+      {
+        key: "services",
+        status: "verified",
+        source: "test",
+        observedAt: "2026-10-17T09:00:00.000Z",
+        validUntil: null,
+      },
+      {
+        key: "availability",
+        status: "verified",
+        source: "test",
+        observedAt: "2026-10-17T09:00:00.000Z",
+        validUntil: null,
+      },
     ],
     planner: "not_requested",
     payment: "verified",
@@ -140,5 +165,15 @@ describe("case work lease and audit ledger", () => {
       recoveryRate: 0.5,
     });
     expect(caseWorkTokenHash("secret-token")).not.toContain("secret-token");
+  });
+
+  it("rejects non-UUID item ids before touching the database", async () => {
+    await expect(
+      getCaseWorkItem("not-a-uuid", {
+        id: "manager-1",
+        role: "manager",
+        permissions: ["moderation"],
+      }),
+    ).rejects.toThrow(new CaseWorkLedgerError("INVALID_ITEM_ID"));
   });
 });
