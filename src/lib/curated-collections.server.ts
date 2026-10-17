@@ -7,6 +7,8 @@ import {
   createCuratedCollection,
   getCuratedCollection,
   grantCuratedCollection,
+  listCuratedCollections,
+  revokeCuratedCollection,
 } from "@/server/curated-collections";
 
 const initData = z.string().max(20_000).default("");
@@ -58,5 +60,22 @@ export const adminGrantCuratedCollection = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     requireOwner(data.initData);
     await grantCuratedCollection(data);
+    return { ok: true as const };
+  });
+
+export const adminListCuratedCollections = createServerFn({ method: "POST" })
+  .validator((value: unknown) => z.object({ initData: z.string().max(20_000) }).parse(value))
+  .handler(async ({ data }) => {
+    requireOwner(data.initData);
+    return { collections: await listCuratedCollections() };
+  });
+
+export const adminRevokeCuratedCollection = createServerFn({ method: "POST" })
+  .validator((value: unknown) =>
+    z.object({ initData: z.string().max(20_000), collectionId: z.string().uuid() }).parse(value),
+  )
+  .handler(async ({ data }) => {
+    requireOwner(data.initData);
+    await revokeCuratedCollection(data.collectionId);
     return { ok: true as const };
   });

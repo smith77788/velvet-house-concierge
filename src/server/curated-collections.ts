@@ -235,3 +235,40 @@ export async function grantCuratedCollection(input: {
     VALUES (${input.collectionId}::uuid, ${input.userId}, ${expiry})
     ON CONFLICT (collection_id, tg_user_id) DO UPDATE SET expires_at = EXCLUDED.expires_at`;
 }
+
+export async function listCuratedCollections(limit = 50): Promise<CuratedCollectionSummary[]> {
+  if (!dbAvailable()) return [];
+  await ensureCuratedCollectionSchema();
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+  const rows = await sql<{
+    id: string;
+    title: string;
+    description: string;
+    scope: string;
+    expires_at: Date;
+    created_at: Date;
+    status: "active" | "revoked";
+  }[]>`
+    SELECT id, title, description, scope, expires_at, created_at, status
+    FROM curated_collections
+    ORDER BY created_at DESC
+    LIMIT ${safeLimit}`;
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    scope: validateScope(row.scope),
+    expiresAt: iso(row.expires_at),
+    createdAt: iso(row.created_at),
+    status: row.status,
+  }));
+}
+
+export async function revokeCuratedCollection(collectionId: string): Promise<void> {
+  if (!dbAvailable() || !UUID_RE.test(collectionId)) throw new Error("invalid collection");
+  await ensureCuratedCollectionSchema();
+  await sql()`
+    UPDATE curated_collections
+    SET status = 'revoked'
+    WHERE id = ${collectionId}::uuid`;
+}
