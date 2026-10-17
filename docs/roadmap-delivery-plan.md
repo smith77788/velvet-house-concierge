@@ -60,7 +60,7 @@ Current branch status: the storage-agnostic multi-city availability contract and
 - [ ] Every publish/update decision has a source message and operator context available for audit.
 - [ ] Similar-but-not-exact candidates go to an explicit review state before publication once the similarity queue is delivered.
 
-Current implementation has source-post lookup, canonical exact-match lookup, persisted content fingerprints with a transaction lock, preview, draft, provenance/audit boundaries, and an admin Trust queue that ranks similar pairs with field/photo evidence. The queue is recomputed from current records and decisions are persisted idempotently; it never auto-merges. Import dry-run, a durable background queue, and generic merge/undo remain planned.
+Current implementation has source-post lookup, canonical exact-match lookup, persisted content fingerprints with a transaction lock, preview, draft, provenance/audit boundaries, and an admin Trust queue that ranks similar pairs with field/photo evidence. The queue is recomputed from current records and decisions are persisted idempotently; it never auto-merges. An owner-confirmed merge now keeps the survivor's primary city, unions secondary cities and safe catalogue fields, hides the source as draft/private, records an audit event, and exposes a fail-closed 24-hour undo window. Import dry-run and a durable background queue remain planned.
 
 Rollback: keep the candidate in draft, hide an accidental publication, and use the owner-approved database recovery procedure. There is no safe one-click merge or last-import undo today.
 
@@ -102,7 +102,7 @@ Current branch status: CRM now has client priorities/SLA, tasks, notes, export/i
 - [ ] Destructive/bulk actions require confirmation and produce an audit entry.
 - [ ] Export/import and last-change rollback are delivered only with a dry-run and recovery test.
 
-Current branch status: the admin UI exposes CRM audit/export/import controls, the existing owner-editable settings/bot menu controls, and an owner-only feature-flag registry with default-off registration, expiry, audience, audit and kill switch. A cross-domain audit viewer, settings dry-run, and last-change rollback are not yet available.
+Current branch status: the admin UI exposes CRM audit/export/import controls, owner-editable settings and services, a cross-domain audit viewer, audited settings preview/rollback, and an owner-only feature-flag registry with default-off registration, expiry, audience, audit and kill switch. The remaining gap is a full recovery drill for every export/import domain.
 
 ## Feature flags and staged rollout
 
