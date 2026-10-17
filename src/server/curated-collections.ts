@@ -240,7 +240,8 @@ export async function listCuratedCollections(limit = 50): Promise<CuratedCollect
   if (!dbAvailable()) return [];
   await ensureCuratedCollectionSchema();
   const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
-  const rows = await sql()<
+  const database = sql();
+  const rows = await database<
     {
       id: string;
       title: string;
