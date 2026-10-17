@@ -4,6 +4,7 @@ import { addEvent, ensureCrmSchema } from "./crm";
 import { dbAvailable, sql } from "./db";
 import { notifyAdminsQueued } from "./inquiry";
 import { loadCrmSettings } from "./crm-plus";
+import { withDistributedJobLock } from "./distributed-job-lock";
 
 /**
  * Durable CRM automation worker.
@@ -293,24 +294,26 @@ async function deliver(job: AutomationJob): Promise<void> {
 async function runPass(): Promise<void> {
   if (stopping || activePass) return;
   const pass = (async () => {
-    await ensureCrmAutomationSchema();
-    const assigned = await reconcileManagerAssignments();
-    const queued = await scanSla();
-    let processed = 0;
-    for (let i = 0; i < CLAIM_LIMIT; i++) {
-      const job = await claimJob();
-      if (!job) break;
-      try {
-        await deliver(job);
-        await completeJob(job);
-        processed++;
-      } catch (error) {
-        await retryJob(job, error);
+    await withDistributedJobLock("job:crm-automation", async () => {
+      await ensureCrmAutomationSchema();
+      const assigned = await reconcileManagerAssignments();
+      const queued = await scanSla();
+      let processed = 0;
+      for (let i = 0; i < CLAIM_LIMIT; i++) {
+        const job = await claimJob();
+        if (!job) break;
+        try {
+          await deliver(job);
+          await completeJob(job);
+          processed++;
+        } catch (error) {
+          await retryJob(job, error);
+        }
       }
-    }
-    if (assigned || queued || processed) {
-      console.log("[crm-automation] pass", JSON.stringify({ assigned, queued, processed }));
-    }
+      if (assigned || queued || processed) {
+        console.log("[crm-automation] pass", JSON.stringify({ assigned, queued, processed }));
+      }
+    });
   })()
     .catch((error) => console.error("[crm-automation] pass failed:", error))
     .finally(() => {

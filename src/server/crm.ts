@@ -1,5 +1,6 @@
 import { dbAvailable, ensureSchema, getSettings, sql, type DBLead } from "./db";
 import { adminIdsWith } from "./telegram-auth";
+import { withDistributedJobLock } from "./distributed-job-lock";
 
 // Client base (CRM). One card per person, keyed by their Telegram profile when
 // we have it, otherwise by the phone / e-mail / @username they left in a
@@ -1810,11 +1811,13 @@ export function startClientRetention(): void {
   if (retentionTimer || !dbAvailable()) return;
   const sweep = async () => {
     try {
-      const days = Math.floor(Number((await getSettings())[CLIENT_RETENTION_KEY] || 0));
-      if (days > 0) {
-        const n = await purgeInactiveClients(days);
-        if (n) console.log(`[crm] erased ${n} client(s) inactive for more than ${days} days`);
-      }
+      await withDistributedJobLock("job:client-retention", async () => {
+        const days = Math.floor(Number((await getSettings())[CLIENT_RETENTION_KEY] || 0));
+        if (days > 0) {
+          const n = await purgeInactiveClients(days);
+          if (n) console.log(`[crm] erased ${n} client(s) inactive for more than ${days} days`);
+        }
+      });
     } catch (e) {
       console.error("[crm] retention sweep failed:", e);
     }
