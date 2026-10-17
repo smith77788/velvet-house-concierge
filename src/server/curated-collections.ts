@@ -240,15 +240,17 @@ export async function listCuratedCollections(limit = 50): Promise<CuratedCollect
   if (!dbAvailable()) return [];
   await ensureCuratedCollectionSchema();
   const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
-  const rows = await sql<{
-    id: string;
-    title: string;
-    description: string;
-    scope: string;
-    expires_at: Date;
-    created_at: Date;
-    status: "active" | "revoked";
-  }[]>`
+  const rows = await sql()<
+    {
+      id: string;
+      title: string;
+      description: string;
+      scope: string;
+      expires_at: Date;
+      created_at: Date;
+      status: "active" | "revoked";
+    }[]
+  >`
     SELECT id, title, description, scope, expires_at, created_at, status
     FROM curated_collections
     ORDER BY created_at DESC

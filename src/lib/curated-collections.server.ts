@@ -1,6 +1,7 @@
 import { getCookie } from "@tanstack/react-start/server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { audit } from "@/server/crm";
 import { readSession, SESSION_COOKIE } from "@/server/client-session";
 import { isAdminUser, requireOwner, verifyInitData, type TgUser } from "@/server/telegram-auth";
 import {
@@ -43,7 +44,13 @@ export const adminCreateCuratedCollection = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const owner = requireOwner(data.initData);
-    return createCuratedCollection({ ...data, createdBy: owner.id });
+    const result = await createCuratedCollection({ ...data, createdBy: owner.id });
+    await audit(
+      { id: owner.id },
+      "curated_collection_created",
+      `collection=${result.collection.id} scope=${result.collection.scope} profiles=${data.profileIds.length}`,
+    );
+    return result;
   });
 
 export const adminGrantCuratedCollection = createServerFn({ method: "POST" })
@@ -58,8 +65,13 @@ export const adminGrantCuratedCollection = createServerFn({ method: "POST" })
       .parse(value),
   )
   .handler(async ({ data }) => {
-    requireOwner(data.initData);
+    const owner = requireOwner(data.initData);
     await grantCuratedCollection(data);
+    await audit(
+      { id: owner.id },
+      "curated_collection_granted",
+      `collection=${data.collectionId} expires=${data.expiresAt}`,
+    );
     return { ok: true as const };
   });
 
@@ -75,7 +87,8 @@ export const adminRevokeCuratedCollection = createServerFn({ method: "POST" })
     z.object({ initData: z.string().max(20_000), collectionId: z.string().uuid() }).parse(value),
   )
   .handler(async ({ data }) => {
-    requireOwner(data.initData);
+    const owner = requireOwner(data.initData);
     await revokeCuratedCollection(data.collectionId);
+    await audit({ id: owner.id }, "curated_collection_revoked", `collection=${data.collectionId}`);
     return { ok: true as const };
   });

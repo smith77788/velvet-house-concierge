@@ -92,7 +92,7 @@ export function CuratedDropsPanel() {
     <div className="space-y-4">
       <Section
         title="Приватные curated drops"
-        hint="Ссылка содержит случайный одноразовый токен, срок действия ограничен 90 днями. Публикуются только уже опубликованные анкеты."
+        hint="Ссылка содержит случайный приватный токен и действует до указанного срока, максимум 90 дней. Публикуются только уже опубликованные анкеты."
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Название">
@@ -170,7 +170,8 @@ export function CuratedDropsPanel() {
           </div>
           <p className="mt-2 text-xs text-ink-muted">
             <Link2 className="me-1 inline h-3.5 w-3.5" aria-hidden="true" />
-            Токен не хранится в интерфейсе повторно — сохраните ссылку в защищённом чате.
+            Токен не отображается повторно в панели — сохраните ссылку в защищённом чате. Отозвать
+            drop можно ниже.
           </p>
         </section>
       )}
@@ -180,7 +181,11 @@ export function CuratedDropsPanel() {
       >
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Подборка">
-            <select className={INPUT} value={collectionId} onChange={(event) => setCollectionId(event.target.value)}>
+            <select
+              className={INPUT}
+              value={collectionId}
+              onChange={(event) => setCollectionId(event.target.value)}
+            >
               <option value="">Выберите подборку</option>
               {(collections.data?.collections ?? []).map((item) => (
                 <option key={item.id} value={item.id}>
@@ -190,24 +195,50 @@ export function CuratedDropsPanel() {
             </select>
           </Field>
           <Field label="Telegram ID гостя">
-            <input className={INPUT} inputMode="numeric" value={grantUserId} onChange={(event) => setGrantUserId(event.target.value.replace(/\D/g, ""))} placeholder="123456789" />
+            <input
+              className={INPUT}
+              inputMode="numeric"
+              value={grantUserId}
+              onChange={(event) => setGrantUserId(event.target.value.replace(/\D/g, ""))}
+              placeholder="123456789"
+            />
           </Field>
           <Field label="Доступ до">
-            <input className={INPUT} type="datetime-local" value={grantExpiresAt} onChange={(event) => setGrantExpiresAt(event.target.value)} />
+            <input
+              className={INPUT}
+              type="datetime-local"
+              value={grantExpiresAt}
+              onChange={(event) => setGrantExpiresAt(event.target.value)}
+            />
           </Field>
         </div>
-        <button type="button" className="btn-secondary mt-4" disabled={grant.isPending || !collectionId || !grantUserId} onClick={() => grant.mutate()}>
+        <button
+          type="button"
+          className="btn-secondary mt-4"
+          disabled={grant.isPending || !collectionId || !grantUserId}
+          onClick={() => grant.mutate()}
+        >
           Выдать доступ гостю
         </button>
         <div className="mt-5 space-y-2">
           {(collections.data?.collections ?? []).map((item) => (
-            <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 text-sm">
+            <div
+              key={item.id}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 text-sm"
+            >
               <div className="min-w-0">
                 <p className="truncate font-medium text-ink">{item.title}</p>
-                <p className="text-xs text-ink-muted">{item.scope} · до {new Date(item.expiresAt).toLocaleString()}</p>
+                <p className="text-xs text-ink-muted">
+                  {item.scope} · до {new Date(item.expiresAt).toLocaleString()}
+                </p>
               </div>
               {item.status === "active" && (
-                <button type="button" className="btn-ghost text-red-700" disabled={revoke.isPending} onClick={() => revoke.mutate(item.id)}>
+                <button
+                  type="button"
+                  className="btn-ghost text-red-700"
+                  disabled={revoke.isPending}
+                  onClick={() => revoke.mutate(item.id)}
+                >
                   <ShieldOff className="h-4 w-4" aria-hidden="true" /> Отозвать
                 </button>
               )}
