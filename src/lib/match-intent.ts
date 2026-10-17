@@ -10,6 +10,7 @@ export type MatchIntent = {
   date: string;
   budget: string;
   services: string[];
+  legs?: Array<{ city: string; date: string }>;
 };
 export type MatchSearch = { city?: string; date?: string; travel?: true };
 

@@ -25,6 +25,10 @@ const TXT = {
     budgetPlaceholder: "Например, до 50 000 ₽",
     services: "Обязательные услуги",
     servicesHint: "Можно выбрать несколько",
+    route: "Маршрут по городам",
+    routeHint: "Один запрос — несколько городов и дат. Менеджер подтвердит переезд и окна.",
+    addCity: "Добавить город",
+    removeCity: "Убрать город",
     noServices: "Без обязательных услуг",
     anyCity: "Любой город",
     today: "Сегодня",
@@ -47,6 +51,10 @@ const TXT = {
     budgetPlaceholder: "For example, up to $700",
     services: "Required services",
     servicesHint: "You can choose more than one",
+    route: "Multi-city route",
+    routeHint: "One request can include several cities and dates. The concierge confirms transfers and windows.",
+    addCity: "Add a city",
+    removeCity: "Remove city",
     noServices: "No required services",
     anyCity: "Any city",
     today: "Today",
@@ -69,6 +77,10 @@ const TXT = {
     budgetPlaceholder: "مثلاً حتى 700 دولار",
     services: "الخدمات المطلوبة",
     servicesHint: "يمكن اختيار أكثر من خدمة",
+    route: "مسار متعدد المدن",
+    routeHint: "يمكن أن يجمع طلب واحد عدة مدن وتواريخ. يؤكد الكونسيرج التنقل والنوافذ.",
+    addCity: "إضافة مدينة",
+    removeCity: "إزالة المدينة",
     noServices: "لا توجد خدمات إلزامية",
     anyCity: "أي مدينة",
     today: "اليوم",
@@ -213,6 +225,7 @@ function MatchPage() {
     date: "",
     budget: "",
     services: [],
+    legs: [],
   });
   const [today, setToday] = useState<string | null>(null);
   useEffect(() => setToday(todayKey()), []);
@@ -237,6 +250,12 @@ function MatchPage() {
 
   const search = intentToSearch(intent);
   const dated = !!intent.date;
+  const routeLegs = [
+    ...(intent.city !== "all" && intent.date
+      ? [{ city: intent.city, date: intent.date }]
+      : []),
+    ...(intent.legs ?? []).filter((leg) => leg.city && leg.date),
+  ];
   const empty = !isLoading && counts.here === 0;
 
   return (
@@ -276,6 +295,79 @@ function MatchPage() {
             />
           </div>
         </label>
+        <fieldset className="match-step">
+          <legend className="meta text-ink-muted mb-1">{T.route}</legend>
+          <p className="text-[13px] text-ink-muted mb-3">{T.routeHint}</p>
+          <div className="space-y-3">
+            {(intent.legs ?? []).map((leg, index) => (
+              <div key={`${index}-${leg.city}`} className="grid gap-2 sm:grid-cols-[1fr_10rem_auto]">
+                <select
+                  aria-label={`${T.city} ${index + 2}`}
+                  value={leg.city}
+                  onChange={(event) =>
+                    setIntent((state) => ({
+                      ...state,
+                      legs: (state.legs ?? []).map((item, i) =>
+                        i === index ? { ...item, city: event.target.value } : item,
+                      ),
+                    }))
+                  }
+                  className="field w-full"
+                >
+                  <option value="">{T.anyCity}</option>
+                  {CITIES.map((city) => (
+                    <option key={city.slug} value={city.slug}>
+                      {cityName(city.slug, locale)}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  aria-label={`${T.date} ${index + 2}`}
+                  type="date"
+                  value={leg.date}
+                  min={today ?? undefined}
+                  max={today ? addDays(today, 89) : undefined}
+                  onChange={(event) =>
+                    setIntent((state) => ({
+                      ...state,
+                      legs: (state.legs ?? []).map((item, i) =>
+                        i === index ? { ...item, date: event.target.value } : item,
+                      ),
+                    }))
+                  }
+                  className="field w-full"
+                />
+                <button
+                  type="button"
+                  className="btn-secondary min-h-11 px-3"
+                  onClick={() =>
+                    setIntent((state) => ({
+                      ...state,
+                      legs: (state.legs ?? []).filter((_, i) => i !== index),
+                    }))
+                  }
+                  aria-label={`${T.removeCity} ${index + 2}`}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            {routeLegs.length < 6 && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() =>
+                  setIntent((state) => ({
+                    ...state,
+                    legs: [...(state.legs ?? []), { city: "", date: "" }],
+                  }))
+                }
+              >
+                + {T.addCity}
+              </button>
+            )}
+          </div>
+        </fieldset>
         <label className="match-step block">
           <span className="meta text-ink-muted mb-3 block">{T.budget}</span>
           <input
@@ -332,6 +424,7 @@ function MatchPage() {
             date: intent.date || undefined,
             budget: intent.budget.trim() || undefined,
             services: intent.services.length ? intent.services.join(",") : undefined,
+            route: routeLegs.length > 1 ? routeLegs.map((leg) => `${leg.city}:${leg.date}`).join(",") : undefined,
           }}
           onClick={() => haptic.tap()}
           className="btn-secondary w-full"

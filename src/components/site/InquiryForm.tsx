@@ -202,11 +202,22 @@ export function InquiryForm({
 
   const brief = useMemo<ConciergeBrief | null>(() => {
     if (!initialBrief) return null;
+    const legs = (initialBrief.legs ?? []).length
+      ? (initialBrief.legs ?? []).map((leg, index) =>
+          index === 0
+            ? {
+                city: form.city || leg.city,
+                date: form.date || leg.date,
+              }
+            : leg,
+        )
+      : [];
     return {
       ...initialBrief,
       city: form.city || initialBrief.city || null,
       date: form.date || initialBrief.date || null,
       budget: form.budget.trim() || initialBrief.budget || null,
+      legs,
       locale: locale === "ru" || locale === "en" || locale === "ar" ? locale : "en",
     };
   }, [form.budget, form.city, form.date, initialBrief, locale]);
@@ -446,6 +457,12 @@ export function InquiryForm({
               {brief.date && (
                 <span className="chip chip-static">{formatDay(brief.date, locale, true)}</span>
               )}
+              {(brief.legs ?? []).length > 1 &&
+                (brief.legs ?? []).slice(1).map((leg, index) => (
+                  <span key={`${leg.city}-${leg.date}-${index}`} className="chip chip-static">
+                    {cityName(leg.city, locale)} · {formatDay(leg.date, locale, true)}
+                  </span>
+                ))}
               {brief.budget && <span className="chip chip-static">{brief.budget}</span>}
               {briefServices.map((service) => (
                 <span key={service} className="chip chip-static">

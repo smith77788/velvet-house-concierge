@@ -1855,6 +1855,9 @@ function LeadCard({
       (slug) => DEFAULT_PROFILE_SERVICES.find((service) => service.slug === slug)?.title.ru ?? slug,
     )
     .join(" · ");
+  const briefRoute = (lead.intent_brief?.legs ?? [])
+    .map((leg) => `${getCity(leg.city)?.ru ?? leg.city} · ${leg.date}`)
+    .join(" → ");
   const copy = () => {
     void navigator.clipboard?.writeText(lead.contact).then(
       () => toast.success("Контакт скопирован"),
@@ -1909,6 +1912,7 @@ function LeadCard({
               <span>{getCity(lead.intent_brief.city)?.ru ?? lead.intent_brief.city}</span>
             )}
             {lead.intent_brief.date && <span>дата: {lead.intent_brief.date}</span>}
+            {briefRoute && <span>маршрут: {briefRoute}</span>}
             {lead.intent_brief.budget && <span>бюджет: {lead.intent_brief.budget}</span>}
             {briefServices && <span>услуги: {briefServices}</span>}
           </div>

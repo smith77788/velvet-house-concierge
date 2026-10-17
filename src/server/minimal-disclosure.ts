@@ -1,5 +1,24 @@
 import crypto from "node:crypto";
 import { dbAvailable, ensureSchema, sql } from "./db";
+import {
+  DISCLOSURE_AUDIENCES,
+  DISCLOSURE_CLAIM_CODES,
+  DISCLOSURE_PURPOSES,
+  type DisclosureAudience,
+  type DisclosureClaimCode,
+  type DisclosurePurpose,
+} from "@/lib/minimal-disclosure.shared";
+
+export {
+  DISCLOSURE_AUDIENCES,
+  DISCLOSURE_CLAIM_CODES,
+  DISCLOSURE_PURPOSES,
+} from "@/lib/minimal-disclosure.shared";
+export type {
+  DisclosureAudience,
+  DisclosureClaimCode,
+  DisclosurePurpose,
+} from "@/lib/minimal-disclosure.shared";
 
 /**
  * S3 Minimal Disclosure Exchange.
@@ -15,25 +34,6 @@ export const MINIMAL_DISCLOSURE_CLAIM_EVENT = "minimal_disclosure.claim";
 export const MINIMAL_DISCLOSURE_CAPABILITY_EVENT = "minimal_disclosure.capability";
 export const MINIMAL_DISCLOSURE_REVOCATION_EVENT = "minimal_disclosure.revocation";
 export const MAX_DISCLOSURE_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
-
-export const DISCLOSURE_CLAIM_CODES = [
-  "trust.reviewed",
-  "availability.snapshot",
-  "quote.bound",
-  "service-contract.current",
-] as const;
-export type DisclosureClaimCode = (typeof DISCLOSURE_CLAIM_CODES)[number];
-
-export const DISCLOSURE_AUDIENCES = ["guest", "profile", "manager", "system"] as const;
-export type DisclosureAudience = (typeof DISCLOSURE_AUDIENCES)[number];
-
-export const DISCLOSURE_PURPOSES = [
-  "request-room",
-  "availability",
-  "quote-review",
-  "support",
-] as const;
-export type DisclosurePurpose = (typeof DISCLOSURE_PURPOSES)[number];
 
 export type DisclosureClaim = {
   claimId: string;

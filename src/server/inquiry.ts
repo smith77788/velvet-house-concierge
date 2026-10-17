@@ -130,6 +130,9 @@ function formatBrief(brief: NonNullable<Inquiry["brief"]>): string {
   const values = [
     brief.city ? `Город: ${escapeHtml(brief.city)}` : null,
     brief.date ? `Дата: ${escapeHtml(brief.date)}` : null,
+    (brief.legs ?? []).length > 1
+      ? `Маршрут: ${escapeHtml((brief.legs ?? []).map((leg) => `${leg.city} · ${leg.date}`).join(" → "))}`
+      : null,
     brief.budget ? `Бюджет: ${escapeHtml(brief.budget)}` : null,
     brief.services.length ? `Услуги: ${escapeHtml(brief.services.join(", "))}` : null,
   ];

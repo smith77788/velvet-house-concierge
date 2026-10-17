@@ -25,4 +25,24 @@ describe("concierge brief", () => {
     expect(hasConciergeBrief(normalizeConciergeBrief({ services: [] }))).toBe(false);
     expect(hasConciergeBrief(normalizeConciergeBrief({ city: "dubai" }))).toBe(true);
   });
+
+  it("normalizes an ordered multi-city route and removes duplicate legs", () => {
+    expect(
+      normalizeConciergeBrief({
+        city: "dubai",
+        date: "2026-10-20",
+        legs: [
+          { city: "Dubai", date: "2026-10-20" },
+          { city: "abu-dhabi", date: "2026-10-21" },
+          { city: "abu-dhabi", date: "2026-10-21" },
+        ],
+        locale: "en",
+      }),
+    ).toMatchObject({
+      legs: [
+        { city: "dubai", date: "2026-10-20" },
+        { city: "abu-dhabi", date: "2026-10-21" },
+      ],
+    });
+  });
 });

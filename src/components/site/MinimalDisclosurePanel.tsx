@@ -13,7 +13,7 @@ import {
   type DisclosureAudience,
   type DisclosureClaimCode,
   type DisclosurePurpose,
-} from "@/server/minimal-disclosure";
+} from "@/lib/minimal-disclosure.shared";
 import { haptic } from "@/lib/telegram";
 
 type Locale = "ru" | "en" | "ar";

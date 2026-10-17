@@ -12,9 +12,10 @@ import { openExternal, haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { isDayKey } from "@/lib/calendar";
+import { getCity } from "@/lib/cities";
 import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
 import { fetchServiceCatalog } from "@/lib/catalog.server";
-import type { ConciergeBrief } from "@/lib/concierge-brief";
+import type { ConciergeBrief, ConciergeLeg } from "@/lib/concierge-brief";
 
 /** A date and city can arrive from the catalogue ("everyone is booked that day"). */
 type ContactSearch = {
@@ -23,7 +24,22 @@ type ContactSearch = {
   city?: string;
   budget?: string;
   services?: string;
+  route?: string;
 };
+
+function parseRoute(value: unknown): ConciergeLeg[] {
+  if (typeof value !== "string") return [];
+  return value
+    .split(",")
+    .map((part) => {
+      const [city, date] = part.split(":");
+      return city && date && getCity(city) && isDayKey(date)
+        ? { city: getCity(city)!.slug, date }
+        : null;
+    })
+    .filter((leg): leg is ConciergeLeg => leg !== null)
+    .slice(0, 6);
+}
 
 export const Route = createFileRoute("/contact")({
   validateSearch: (s: Record<string, unknown>): ContactSearch => ({
@@ -32,6 +48,7 @@ export const Route = createFileRoute("/contact")({
     ...(typeof s.city === "string" ? { city: s.city } : {}),
     ...(typeof s.budget === "string" ? { budget: s.budget.slice(0, 120) } : {}),
     ...(typeof s.services === "string" ? { services: s.services.slice(0, 500) } : {}),
+    route: typeof s.route === "string" ? s.route.slice(0, 500) : undefined,
   }),
   head: ({ match }) =>
     seo({ ...SEO_COPY.contact, path: "/contact", locale: localeFromSearch(match.search) }),
@@ -46,7 +63,8 @@ function ContactPage() {
     queryFn: () => fetchServiceCatalog(),
     staleTime: 60_000,
   });
-  const { date, city, budget, services } = Route.useSearch();
+  const { date, city, budget, services, route } = Route.useSearch();
+  const legs = parseRoute(route);
   const serviceLocale = locale === "ru" || locale === "ar" ? locale : "en";
   const serviceDefinitions = serviceCatalog.data ?? DEFAULT_PROFILE_SERVICES;
   const selectedServices = new Set((services ?? "").split(",").filter(Boolean));
@@ -57,12 +75,13 @@ function ContactPage() {
     ? `${locale === "ru" ? "Обязательные услуги" : locale === "ar" ? "الخدمات المطلوبة" : "Required services"}: ${serviceLabels.join(", ")}`
     : undefined;
   const initialBrief: ConciergeBrief | null =
-    city || date || budget || selectedServices.size
+    city || date || budget || selectedServices.size || legs.length
       ? {
           city: city || null,
           date: date || null,
           budget: budget || null,
           services: [...selectedServices],
+          legs,
           locale: serviceLocale,
         }
       : null;
