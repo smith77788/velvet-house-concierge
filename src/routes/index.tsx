@@ -50,9 +50,12 @@ export const Route = createFileRoute("/")({
 });
 
 const MATCH_STRIP: Record<string, { title: string; note: string }> = {
-  ru: { title: "Подбор за 30 секунд", note: "Город, дата и язык — три касания" },
-  en: { title: "Match in 30 seconds", note: "City, date and language in three taps" },
-  ar: { title: "اختيار في 30 ثانية", note: "المدينة والتاريخ واللغة بثلاث لمسات" },
+  ru: { title: "Подбор по вашему сценарию", note: "Город, дата, бюджет и услуги — в одном потоке" },
+  en: {
+    title: "A shortlist built around you",
+    note: "City, date, budget and services in one flow",
+  },
+  ar: { title: "قائمة مصممة لك", note: "المدينة والتاريخ والميزانية والخدمات في مسار واحد" },
 };
 
 function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: number }) {
@@ -261,6 +264,40 @@ function HomePage() {
         </span>
         <ChevronRight aria-hidden="true" className="rtl:rotate-180" />
       </Link>
+
+      <section className="app-brief-card" aria-labelledby="brief-title">
+        <div className="app-brief-heading">
+          <span className="app-eyebrow">{t("app.brief.eyebrow")}</span>
+          <h2 id="brief-title">{t("app.brief.title")}</h2>
+          <p>{t("app.brief.desc")}</p>
+        </div>
+        <div className="app-brief-signals" aria-label={t("app.brief.signals")}>
+          <span>
+            <MapPin aria-hidden="true" />
+            {signedMember?.client.city
+              ? cityName(signedMember.client.city, locale)
+              : t("app.brief.anyCity")}
+          </span>
+          <span>
+            <Gem aria-hidden="true" />
+            {favoriteProfiles.length > 0
+              ? `${favoriteProfiles.length} ${t("app.brief.saved")}`
+              : t("app.brief.openShortlist")}
+          </span>
+          <span>
+            <ShieldCheck aria-hidden="true" />
+            {t("app.brief.private")}
+          </span>
+        </div>
+        <div className="app-brief-actions">
+          <Link to="/match" onClick={() => haptic.tap()} className="app-brief-primary">
+            {t("app.brief.cta")} <ArrowRight aria-hidden="true" />
+          </Link>
+          <Link to="/contact" onClick={() => haptic.tap()} className="app-brief-secondary">
+            {t("app.brief.concierge")} <MessageCircle aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
 
       <section className="app-section-block app-featured-block">
         <div className="app-section-heading">

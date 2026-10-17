@@ -3660,6 +3660,84 @@ textarea.inq-input {
   color: var(--ink-muted);
   flex: 0 0 auto;
 }
+
+.app-brief-card {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.9rem;
+  padding: 1.1rem;
+  border: 1px solid rgb(196 165 107 / 0.32);
+  border-radius: 1.1rem;
+  background:
+    radial-gradient(circle at 100% 0%, rgb(196 165 107 / 0.13), transparent 48%),
+    var(--surface-card);
+  box-shadow: var(--edge-light);
+}
+.app-brief-heading h2 {
+  max-width: 18rem;
+  margin-top: 0.45rem;
+  color: var(--ink);
+  font: 400 1.35rem/1.05 var(--font-serif);
+  letter-spacing: -0.035em;
+}
+.app-brief-heading p {
+  max-width: 29rem;
+  margin-top: 0.48rem;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+.app-brief-signals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.app-brief-signals span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  color: var(--ink-muted);
+  font-size: 0.65rem;
+}
+.app-brief-signals svg {
+  width: 0.82rem;
+  height: 0.82rem;
+  color: var(--brand-2);
+}
+.app-brief-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.55rem;
+}
+.app-brief-primary,
+.app-brief-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.75rem;
+  padding: 0.65rem 0.7rem;
+  border-radius: 0.72rem;
+  font-size: 0.68rem;
+  text-align: center;
+}
+.app-brief-primary {
+  background: var(--ink);
+  color: var(--surface);
+}
+.app-brief-secondary {
+  border: 1px solid var(--gold-line);
+  color: var(--ink);
+}
+.app-brief-primary svg,
+.app-brief-secondary svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
 @media (min-width: 1024px) {
   .app-home-page > .app-match-strip {
     grid-column: 1 / -1;

@@ -108,6 +108,16 @@ export const ru = {
   "app.trust.private": "Конфиденциальность по умолчанию",
   "app.trust.telegram": "Личная связь в Telegram",
   "app.catalogEmpty": "Рекомендации появятся, когда каталог загрузится.",
+  "app.brief.eyebrow": "Живой сценарий",
+  "app.brief.title": "Начните с контекста, не с каталога",
+  "app.brief.desc": "Город, дата, бюджет и обязательные услуги собираются в один приватный запрос.",
+  "app.brief.signals": "Контекст подбора",
+  "app.brief.anyCity": "Любой город",
+  "app.brief.openShortlist": "Новый сценарий",
+  "app.brief.saved": "сохранённых",
+  "app.brief.private": "Только для консьержа",
+  "app.brief.cta": "Собрать подбор",
+  "app.brief.concierge": "Спросить консьержа",
 
   // catalog
   "catalog.eyebrow": "Каталог",
