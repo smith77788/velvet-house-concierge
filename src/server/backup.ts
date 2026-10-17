@@ -4,6 +4,7 @@ import { ownerIds } from "./telegram-auth";
 import { reportError } from "./alerts";
 import { backupPassword, encryptBackup } from "./backup-crypto";
 import { withDistributedJobLock } from "./distributed-job-lock";
+import { buildPhotoAssetManifest, type PhotoAssetManifest } from "./photo-backup-manifest";
 
 // Daily database backup, sent to the admins in Telegram as a file. Railway's
 // Postgres has no backups on the basic plan, so without this a broken volume
@@ -28,6 +29,8 @@ export type Backup = {
   version: 1;
   createdAt: string;
   tables: { name: string; rows: Record<string, unknown>[] }[];
+  /** Hash-only inventory of the upload volume; photo contents stay external. */
+  photoManifest?: PhotoAssetManifest;
 };
 
 export const SUPPORTED_BACKUP_VERSIONS = [1] as const;
@@ -65,6 +68,31 @@ export function validateBackup(value: unknown): asserts value is Backup {
       rows.some((row) => !row || typeof row !== "object" || Array.isArray(row))
     ) {
       throw new Error(`backup table ${name} contains invalid rows`);
+    }
+  }
+  if (backup.photoManifest !== undefined) {
+    const manifest = backup.photoManifest;
+    if (
+      !manifest ||
+      typeof manifest !== "object" ||
+      typeof manifest.generatedAt !== "string" ||
+      !Array.isArray(manifest.files) ||
+      typeof manifest.truncated !== "boolean"
+    ) {
+      throw new Error("backup contains an invalid photo manifest");
+    }
+    for (const file of manifest.files) {
+      if (
+        !file ||
+        typeof file !== "object" ||
+        typeof file.name !== "string" ||
+        !/^[^\\/.][^\\/]*\.(?:jpe?g|png|webp|gif)$/i.test(file.name) ||
+        !Number.isSafeInteger(file.bytes) ||
+        file.bytes < 0 ||
+        !/^[a-f0-9]{64}$/i.test(file.sha256)
+      ) {
+        throw new Error("backup contains an invalid photo manifest entry");
+      }
     }
   }
 }
@@ -121,6 +149,7 @@ export async function createBackup(): Promise<Backup> {
       out.tables.push({ name, rows: [...rows] });
     }
   });
+  out.photoManifest = await buildPhotoAssetManifest();
   return out;
 }
 
