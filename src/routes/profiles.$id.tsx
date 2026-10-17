@@ -429,7 +429,7 @@ function ProfileDetail() {
                 the details scroll, so it is sized to fit the screen height
                 (4:5 photo + thumbnail row ≈ 6rem) and the details sit right
                 beside it instead of across an empty gutter. */}
-            <div className="-mx-5 md:mx-0 lg:shrink-0 lg:w-[min(calc((100svh-var(--topbar-h)-9rem)*0.8),52%)] lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] animate-fade-in">
+            <div className="profile-detail-gallery -mx-5 md:mx-0 lg:shrink-0 lg:w-[min(calc((100svh-var(--topbar-h)-9rem)*0.8),52%)] lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] animate-fade-in">
               <ProfileGallery
                 images={images}
                 name={profile.name}
@@ -443,9 +443,61 @@ function ProfileDetail() {
               />
             </div>
 
+            {/* On a phone the gallery is the first thing the guest sees. Keep
+                the decision-making facts directly under it instead of making
+                the guest scroll past a second editorial header. The desktop
+                layout keeps its larger identity block beside the gallery. */}
+            <div className="profile-mobile-summary md:hidden animate-fade-up" aria-label={profile.name}>
+              <div className="min-w-0">
+                <p className="meta text-ink-muted truncate">
+                  {countryName ? `${cityName} · ${countryName}` : cityName}
+                </p>
+                <div className="mt-1.5 flex items-baseline gap-2.5 min-w-0">
+                  <h1 className="serif text-[2rem] leading-none tracking-[-0.025em] text-ink truncate">
+                    {profile.name}
+                  </h1>
+                  <span className="shrink-0 text-[0.9375rem] text-ink-muted tabular-nums [unicode-bidi:isolate]">
+                    {profile.age}
+                  </span>
+                </div>
+                <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.8125rem] text-ink-2">
+                  <AvailabilityMark value={profile.availability} />
+                  {profile.travelAvailable && <span className="text-ink-muted">{t("common.travels")}</span>}
+                  {profile.priceGuide && (
+                    <span className="text-ink tabular-nums [unicode-bidi:isolate]">
+                      {priceGuideShort(profile.priceGuide, locale)}
+                    </span>
+                  )}
+                </div>
+                {(profile.trustStatus !== "unverified" || freshness) && (
+                  <p className="mt-2 text-[11px] text-ink-muted">
+                    {profile.trustStatus !== "unverified" &&
+                      publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
+                    {profile.trustStatus !== "unverified" && freshness ? " · " : ""}
+                    {freshness}
+                  </p>
+                )}
+              </div>
+              <div className="profile-mobile-summary-actions">
+                <FavoriteButton id={profile.id} />
+                <ShareButton id={profile.id} name={profile.name} />
+              </div>
+            </div>
+            {tgClient === true && (
+              <button
+                type="button"
+                onClick={() => void askPrice()}
+                disabled={asking}
+                className="profile-mobile-summary-cta btn-primary md:hidden"
+              >
+                {asking ? t("common.loading") : t("cta.askPrice")}
+                <ArrowUpRight className="h-4 w-4 rtl:-scale-x-100" strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            )}
+
             {/* Info */}
-            <div className="mt-8 lg:mt-0 lg:flex-1 lg:min-w-0 lg:max-w-[34rem]">
-              <div className="animate-fade-up">
+            <div className="profile-detail-info mt-5 lg:mt-0 lg:flex-1 lg:min-w-0 lg:max-w-[34rem]">
+              <div className="profile-desktop-identity animate-fade-up">
                 <p className="meta text-ink-muted">
                   {countryName ? `${cityName} · ${countryName}` : cityName}
                 </p>

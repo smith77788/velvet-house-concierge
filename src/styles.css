@@ -1666,6 +1666,57 @@
   white-space: normal;
   text-align: center;
 }
+
+/* Profile first screen: the mobile summary is the single decision row under
+   the photo. It keeps identity, availability and the two utility actions
+   within reach while the longer trust/about/calendar sections stay below. */
+.profile-mobile-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.95rem 0 0.35rem;
+  border-bottom: 1px solid var(--line);
+}
+.profile-mobile-summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: 0 0 auto;
+}
+.profile-mobile-summary-actions > * {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.profile-mobile-summary-cta {
+  width: 100%;
+  margin-top: 0.65rem;
+}
+
+@media (max-width: 767.98px) {
+  .profile-detail-gallery {
+    margin-inline: -1.25rem;
+  }
+  .profile-detail-gallery .frame {
+    aspect-ratio: 4 / 4.7;
+  }
+  .profile-detail-info {
+    margin-top: 1rem !important;
+  }
+  .profile-desktop-identity {
+    display: none;
+  }
+  .profile-detail-info > .profile-params {
+    margin-top: 1rem;
+  }
+  .profile-detail-info > .profile-actions {
+    margin-top: 1.5rem;
+  }
+  .profile-detail-info > .profile-actions > .profile-action-secondary {
+    gap: 0.5rem;
+  }
+}
 /* Compact button size (top bar, sticky bars). Combine with btn-primary/secondary. */
 @utility btn-compact {
   --btn-h: 2.5rem;
