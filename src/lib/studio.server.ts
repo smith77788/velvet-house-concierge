@@ -27,6 +27,7 @@ import { complianceFor } from "@/server/compliance";
 import { escapeHtml, notifyAdmins } from "@/server/inquiry";
 import { getBotStatus } from "@/bot/status";
 import { fixedWindowLimiter } from "./rate-limit";
+import { allowDistributedRateLimit } from "@/server/distributed-rate-limit";
 
 // The model's cabinet in the Mini App (see src/server/studio.ts).
 
@@ -181,6 +182,11 @@ export const studioSetBusy = createServerFn({ method: "POST" })
 /** Six photos a minute per person: plenty for a real update, nothing for a flood. */
 const photoLimiter = fixedWindowLimiter({ windowMs: 60_000, max: 6, maxKeys: 5_000 });
 
+async function allowPhotoDistributed(key: string): Promise<boolean> {
+  if (!photoLimiter(key)) return false;
+  return allowDistributedRateLimit("studio-photo", key, { windowMs: 60_000, max: 6 });
+}
+
 const PHOTO_ERRORS: Record<string, string> = {
   too_many: "Уже ждут проверки несколько фото. Дождитесь решения менеджера.",
   "too-large": "Фото слишком большое.",
@@ -208,7 +214,7 @@ export const studioSubmitPhoto = createServerFn({ method: "POST" })
     if (!u || !(await canManageProfile(u.id, data.profileId))) {
       return { ok: false, error: "Нет доступа к этой анкете." };
     }
-    if (!photoLimiter(String(u.id))) {
+    if (!(await allowPhotoDistributed(String(u.id)))) {
       return { ok: false, error: "Слишком много фото подряд. Попробуйте через минуту." };
     }
     const res = await submitPhoto(u.id, data.profileId, Buffer.from(data.image, "base64"));

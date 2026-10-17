@@ -5,7 +5,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
 import { dbAvailable, listPhotosFor, listPrivateProfiles } from "@/server/db";
-import { allowSubmission, escapeHtml, guestLocale, notifyAdmins } from "@/server/inquiry";
+import {
+  allowSubmissionDistributed,
+  escapeHtml,
+  guestLocale,
+  notifyAdmins,
+} from "@/server/inquiry";
 import { sendToGuest } from "@/server/guest-message";
 import {
   ALL_CITIES,
@@ -175,7 +180,8 @@ export const createCryptoClubInvoice = createServerFn({ method: "POST" })
     if (!user) return { ok: false, reason: "unauthorized" };
     const plan = getPlan(data.plan);
     if (!plan) return { ok: false, reason: "bad_plan" };
-    if (!allowSubmission(`crypto:${user.id}`)) return { ok: false, reason: "failed" };
+    if (!(await allowSubmissionDistributed(`crypto:${user.id}`)))
+      return { ok: false, reason: "failed" };
     try {
       const res = await createCryptoInvoice({
         userId: user.id,
@@ -315,7 +321,7 @@ export const requestClubAccess = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ ok: boolean }> => {
     const user = verifyInitData(data.initData);
     if (!user) return { ok: false };
-    if (!allowSubmission(`club:${user.id}`)) return { ok: false };
+    if (!(await allowSubmissionDistributed(`club:${user.id}`))) return { ok: false };
     try {
       const sent = await notifyAdmins(
         accessRequestText(user, "Mini App", data.scope),

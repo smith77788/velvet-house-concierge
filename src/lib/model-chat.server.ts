@@ -52,6 +52,7 @@ import { getListing } from "@/server/listings";
 import { botSend } from "@/server/listing-actions";
 import { escapeHtml } from "@/server/inquiry";
 import { getBotStatus } from "@/bot/status";
+import { allowDistributedRateLimit } from "@/server/distributed-rate-limit";
 
 // Server functions for profile contacts and the client ⇄ model chat
 // (src/server/model-chat.ts): the guest-facing contacts reveal and the admin
@@ -249,6 +250,11 @@ const appAuth = z.object({ initData: INIT_DATA.default("") });
 /** At most 30 app messages a minute per person, on top of the chat's own rules. */
 const allowAppSend = fixedWindowLimiter({ windowMs: 60_000, max: 30, maxKeys: 5_000 });
 
+async function allowAppSendDistributed(key: string): Promise<boolean> {
+  if (!allowAppSend(key)) return false;
+  return allowDistributedRateLimit("model-chat", key, { windowMs: 60_000, max: 30 });
+}
+
 export type AppOpenResult =
   | { ok: true; chatId: string }
   | { ok: false; reason: "signin" | "unavailable" | OpenRefusal; message: string };
@@ -362,7 +368,7 @@ export const appChatSend = createServerFn({ method: "POST" })
     async ({ data }): Promise<{ ok: true; delivered: boolean } | { ok: false; error: string }> => {
       const u = appUser(data.initData);
       if (!u || !dbAvailable()) return { ok: false, error: "Войдите через Telegram." };
-      if (!allowAppSend(`chat:${u.id}`))
+      if (!(await allowAppSendDistributed(`chat:${u.id}`)))
         return { ok: false, error: "Слишком много сообщений. Подождите минуту." };
       const chat = await getChat(data.chatId);
       const role = chat ? actorSide(chat, u.id) : null;

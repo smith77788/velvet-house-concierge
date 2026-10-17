@@ -10,6 +10,7 @@ import {
 } from "@/server/analytics";
 import { requirePerm } from "@/server/telegram-auth";
 import { adminAnalyticsInput, eventInput } from "./analytics.schemas";
+import { allowDistributedRateLimit } from "@/server/distributed-rate-limit";
 
 export {
   adminAnalyticsInput,
@@ -31,7 +32,13 @@ export const trackEvent = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ ok: boolean }> => {
     // The IP is used only for this in-memory limit and never stored.
     const ip = requestClientIp();
-    if (!allowEvent(ip)) {
+    if (
+      !allowEvent(ip) ||
+      !(await allowDistributedRateLimit("analytics", ip, {
+        windowMs: 10 * 60 * 1000,
+        max: 120,
+      }))
+    ) {
       noteAnalyticsEventRejected();
       return { ok: false };
     }

@@ -25,6 +25,7 @@ import { cityName } from "@/lib/cities";
 import { webAppUrl } from "./webapp-url";
 import { formatAlternatives, offerRow, requestedProfileState } from "./alternatives";
 import { hasConciergeBrief, normalizeConciergeBrief } from "@/lib/concierge-brief";
+import { allowDistributedRateLimit } from "./distributed-rate-limit";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -603,3 +604,9 @@ export const allowSubmission = fixedWindowLimiter({
   max: 5,
   maxKeys: MAX_TRACKED_SUBMISSION_KEYS,
 });
+
+/** Local fast path plus an atomic Postgres window shared by all instances. */
+export async function allowSubmissionDistributed(key: string): Promise<boolean> {
+  if (!allowSubmission(key)) return false;
+  return allowDistributedRateLimit("submission", key, { windowMs: 10 * 60 * 1000, max: 5 });
+}

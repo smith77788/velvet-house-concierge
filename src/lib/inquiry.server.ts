@@ -4,7 +4,7 @@ import { z } from "zod";
 import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
 import { isDayKey } from "./calendar";
 import {
-  allowSubmission,
+  allowSubmissionDistributed,
   clientText,
   deliverInquiry,
   getInquiryTimelineForUser,
@@ -40,7 +40,7 @@ export const submitInquiry = createServerFn({ method: "POST" })
 
     const user = initData ? verifyInitData(initData) : null;
     const ip = requestClientIp();
-    if (!allowSubmission(user ? `tg:${user.id}` : `ip:${ip}`)) {
+    if (!(await allowSubmissionDistributed(user ? `tg:${user.id}` : `ip:${ip}`))) {
       return { ok: false, reason: "rate_limited" };
     }
 
@@ -108,7 +108,8 @@ export const requestPrice = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<RequestPriceResult> => {
     const user = verifyInitData(data.initData);
     if (!user) return { ok: false, reason: "not_telegram" };
-    if (!allowSubmission(`tg:${user.id}`)) return { ok: false, reason: "rate_limited" };
+    if (!(await allowSubmissionDistributed(`tg:${user.id}`)))
+      return { ok: false, reason: "rate_limited" };
 
     // Never trust the profile name/city supplied by the client. When the
     // database is available, resolve the canonical published profile and
