@@ -32,6 +32,7 @@ import {
 import { rememberAdmin } from "@/lib/admin-hint";
 import { MyTrustClaims } from "@/components/site/MyTrustClaims";
 import { MyRequests } from "@/components/site/MyRequests";
+import { ConciergeMemory } from "@/components/site/ConciergeMemory";
 import { ShieldSettings } from "@/components/site/PrivacyShield";
 import { PrivacyControlCenter } from "@/components/site/PrivacyControlCenter";
 import { useI18n } from "@/lib/i18n";
@@ -962,6 +963,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
       <ShieldSettings />
       <PrivacyControlCenter />
+      <ConciergeMemory locale={locale} />
 
       <div className="mt-6 flex flex-wrap gap-3">
         {!isTelegram() && (
