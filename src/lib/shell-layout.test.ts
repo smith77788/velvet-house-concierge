@@ -32,7 +32,9 @@ describe("Mini App shell layout", () => {
   });
 
   it("keeps the root shell viewport-sized and reserves the tabbar", () => {
-    expect(root).toContain('<main className="app-shell-main">');
+    expect(root).toContain("<AppShell");
+    expect(root).toContain('className="app-root-shell"');
+    expect(root).toContain("bottomBar={<TabBar embedded />}");
     expect(styles).toMatch(
       /\.app-shell-main\s*\{[\s\S]*?min-height:\s*max\(calc\(100dvh\s*-\s*var\(--topbar-h\)\s*-\s*var\(--safe-top\)\),\s*0px\)/,
     );

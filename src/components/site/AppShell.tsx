@@ -324,7 +324,7 @@ export function AppShell({
       style={style}
     >
       <style data-app-shell-styles>{APP_SHELL_STYLES}</style>
-      {topBar && <header data-app-shell-topbar>{topBar}</header>}
+      {topBar && <div data-app-shell-topbar>{topBar}</div>}
       <main
         data-app-shell-main
         aria-busy={stateContract.ariaBusy || undefined}
@@ -417,7 +417,7 @@ export function AppShellCta({ children }: { children: ReactNode }) {
 }
 
 export function AppShellBottomBar({ children }: { children: ReactNode }) {
-  return <nav data-app-shell-bottom>{children}</nav>;
+  return <div data-app-shell-bottom>{children}</div>;
 }
 
 export type AppShellActionProps = ButtonHTMLAttributes<HTMLButtonElement> & {

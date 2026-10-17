@@ -52,7 +52,7 @@ export function TopBar() {
   const initials = user?.first_name?.trim().slice(0, 1).toUpperCase();
 
   return (
-    <header className="app-topbar safe-top">
+    <header className="app-topbar">
       <div className="container-page app-topbar-inner">
         <Link
           to="/me"

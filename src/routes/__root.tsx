@@ -14,6 +14,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { LazyMotion, MotionConfig } from "framer-motion";
 import { TopBar } from "@/components/site/TopBar";
 import { TabBar } from "@/components/site/TabBar";
+import { AppShell } from "@/components/site/AppShell";
 import { AgeGate } from "@/components/site/AgeGate";
 import { PrivacyShield } from "@/components/site/PrivacyShield";
 import { CommandPalette } from "@/components/site/CommandPalette";
@@ -330,12 +331,14 @@ function RootComponent() {
         <MotionConfig reducedMotion="user">
           <I18nProvider>
             <NavProgress />
-            <TopBar />
             <NetworkStatus />
-            <main className="app-shell-main">
+            <AppShell
+              className="app-root-shell"
+              topBar={<TopBar />}
+              bottomBar={<TabBar embedded />}
+            >
               <Outlet />
-            </main>
-            <TabBar />
+            </AppShell>
             <BackToTop />
             <AgeGate />
             <PrivacyShield />

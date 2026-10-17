@@ -51,7 +51,7 @@ function label(key: (typeof TABS)[number]["key"], locale: string) {
   }[key];
 }
 
-export function TabBar() {
+export function TabBar({ embedded = false }: { embedded?: boolean }) {
   const { locale, t } = useI18n();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const unread = useChatUnread();
@@ -59,8 +59,12 @@ export function TabBar() {
 
   return (
     <>
-      <div className="tabbar-spacer lg:hidden" aria-hidden="true" />
-      <nav data-tabbar aria-label={t("nav.primary")} className="app-tabbar tab-safe">
+      {!embedded && <div className="tabbar-spacer lg:hidden" aria-hidden="true" />}
+      <nav
+        data-tabbar
+        aria-label={t("nav.primary")}
+        className={`app-tabbar${embedded ? " app-tabbar--embedded" : " tab-safe"}`}
+      >
         <ul className="app-tabbar-list">
           {TABS.map((tab) => {
             const active = path === tab.to;
