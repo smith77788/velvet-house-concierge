@@ -4,6 +4,7 @@ import { ensureModelChatSchema, clientAlias } from "./model-chat";
 import { ensureTrustSchema } from "./trust";
 import { deletePhotoFile, savePhotoDetailed, type PhotoRejectReason } from "./uploads";
 import { ensureCalendarSchema } from "./calendar";
+import { ensureListingSchema } from "./listings";
 import { inHorizon, todayKey } from "@/lib/calendar";
 import { CITIES, type Availability } from "@/lib/cities";
 import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/profile-locations";
@@ -25,6 +26,12 @@ export type StudioProfile = {
   updatedAt: string;
   /** How this person is linked to the profile. */
   link: "chat" | "owner" | "agency" | "manager";
+  /** Registration and verification state shared by the bot and Mini App. */
+  moderation: string | null;
+  consentToken: string | null;
+  consentAt: string | null;
+  ageDocumentSubmitted: boolean;
+  ageVerified: boolean;
 };
 
 /** Profiles this Telegram user may manage. */
@@ -33,6 +40,7 @@ export async function managedProfiles(userId: number): Promise<StudioProfile[]> 
   await ensureSchema();
   await ensureModelChatSchema();
   await ensureTrustSchema();
+  await ensureListingSchema();
   const s = sql();
   const rows = await s<
     {
@@ -44,14 +52,30 @@ export async function managedProfiles(userId: number): Promise<StudioProfile[]> 
       travel_available: boolean;
       updated_at: Date;
       link: string;
+      moderation: string | null;
+      consent_token: string | null;
+      consent_at: Date | null;
+      age_doc_file_id: string | null;
+      age_verified_at: Date | null;
     }[]
   >`
     SELECT p.id, p.name, p.city_slug, p.status, p.availability, p.travel_available, p.updated_at,
-      COALESCE(r.role, 'chat') AS link
+      p.moderation, p.consent_token, p.consent_at, p.age_doc_file_id, p.age_verified_at,
+      COALESCE(
+        r.role,
+        CASE
+          WHEN p.owner_tg_id = ${userId} AND p.owner_kind = 'agency' THEN 'agency'
+          WHEN p.owner_tg_id = ${userId} OR p.model_tg_id = ${userId} THEN 'owner'
+          ELSE 'chat'
+        END
+      ) AS link
     FROM profiles p
     LEFT JOIN profile_representatives r
       ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
-    WHERE p.chat_tg_id = ${userId} OR r.profile_id IS NOT NULL
+    WHERE p.chat_tg_id = ${userId}
+      OR p.owner_tg_id = ${userId}
+      OR p.model_tg_id = ${userId}
+      OR r.profile_id IS NOT NULL
     ORDER BY p.name`;
   const locations = rows.length
     ? await s<{ profile_id: string; city_slug: string; is_primary: boolean; sort_order: number }[]>`
@@ -84,6 +108,11 @@ export async function managedProfiles(userId: number): Promise<StudioProfile[]> 
     link: (["owner", "agency", "manager"].includes(r.link)
       ? r.link
       : "chat") as StudioProfile["link"],
+    moderation: r.moderation,
+    consentToken: r.consent_token,
+    consentAt: r.consent_at ? new Date(r.consent_at).toISOString() : null,
+    ageDocumentSubmitted: !!r.age_doc_file_id,
+    ageVerified: !!r.age_verified_at,
   }));
 }
 

@@ -1104,6 +1104,17 @@ export async function startJoin(ctx: Context): Promise<void> {
 }
 
 export function registerListings(bot: Bot, opts: Options): void {
+  const startAgeDocument = async (ctx: Context, id: string) => {
+    const l = dbAvailable() ? await getListing(id) : null;
+    if (!l || l.model_tg_id !== ctx.from?.id || l.moderation !== "awaiting_age") {
+      await ctx.reply("Эта анкета уже не ждёт документа или ссылка устарела.");
+      return;
+    }
+    const w = { ...fresh(), profileId: l.id };
+    wizards.set(ctx.from!.id, w);
+    await ask(ctx, w, "age_doc");
+  };
+
   const startConsent = async (ctx: Context, token: string) => {
     const l = dbAvailable() ? await getListingByToken(token) : null;
     if (!l || l.moderation !== "awaiting_consent") {
@@ -1154,12 +1165,15 @@ export function registerListings(bot: Bot, opts: Options): void {
     });
   };
 
-  // Deep links: ?start=join, ?start=c_<token> (model consent), ?start=r_<id> (report).
+  // Deep links: ?start=join, ?start=c_<token> (model consent),
+  // ?start=doc_<id> (age document), ?start=r_<id> (report).
   bot.command("start", async (ctx, next) => {
     const arg = String(ctx.match ?? "");
     if (arg === "join") return startJoin(ctx);
     const c = /^c_([A-Za-z0-9_-]{16})$/.exec(arg);
     if (c) return startConsent(ctx, c[1]);
+    const d = /^doc_([0-9a-f-]{36})$/i.exec(arg);
+    if (d) return startAgeDocument(ctx, d[1].toLowerCase());
     const r = /^r_([0-9a-f-]{36})$/i.exec(arg);
     if (r) return startReport(ctx, r[1].toLowerCase());
     return next();
@@ -1438,14 +1452,13 @@ export function registerListings(bot: Bot, opts: Options): void {
   });
 
   bot.callbackQuery(/^ls:doc:([0-9a-f-]{36})$/, async (ctx) => {
-    const l = await getListing((ctx.match as RegExpMatchArray)[1]);
+    const id = (ctx.match as RegExpMatchArray)[1];
+    const l = await getListing(id);
     await ctx.answerCallbackQuery();
     if (!l || l.model_tg_id !== ctx.from.id || l.moderation !== "awaiting_age") {
       return ctx.reply("Эта анкета уже не ждёт документа.");
     }
-    const w = { ...fresh(), profileId: l.id };
-    wizards.set(ctx.from.id, w);
-    await ask(ctx, w, "age_doc");
+    await startAgeDocument(ctx, id);
   });
 
   // Admin decisions on a moderation card (same logic as the web admin panel).

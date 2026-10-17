@@ -46,6 +46,7 @@ const T = {
       "Проверка подлинности аккаунтов и реквизитов, помощь с оплатой, ваши данные. " +
       "Моделям и агентствам: разместить анкету и управлять своими.",
     open: `✦ Открыть ${BRAND.name}`,
+    manage: "📋 Мои анкеты и проверка",
     catalogue: "Каталог",
     browse: "📸 Листать анкеты здесь, в чате",
     club: "🔒 Закрытый каталог",
@@ -77,6 +78,7 @@ const T = {
       "Verify accounts and payment details, payment support, your data. " +
       "Models and agencies: submit a profile and manage yours.",
     open: `✦ Open ${BRAND.name}`,
+    manage: "📋 My profiles & verification",
     catalogue: "Catalogue",
     browse: "📸 Browse profiles right here",
     club: "🔒 Private catalogue",
@@ -108,6 +110,7 @@ const T = {
       "التحقق من الحسابات وبيانات الدفع، المساعدة في الدفع، بياناتك. " +
       "للعارضات والوكالات: أضف ملفًا وأدِر ملفاتك.",
     open: `✦ افتح ${BRAND.name}`,
+    manage: "📋 ملفاتي والتحقق",
     catalogue: "الكتالوج",
     browse: "📸 تصفّح الملفات هنا في المحادثة",
     club: "🔒 الكتالوج الخاص",
@@ -170,7 +173,8 @@ export function guestMenuKeyboard(lang: Lang, webAppUrl: string, s: GuestMenuSta
   const kb = new InlineKeyboard();
   if (app) {
     kb.webApp(t.open, app).row();
-    kb.webApp(t.catalogue, `${app}/profiles`);
+    kb.webApp(t.catalogue, `${app}/profiles`).row();
+    kb.webApp(t.manage, `${app}/studio`).row();
   }
   kb.text(t.club, "gm:club").row();
   kb.text(t.browse, "gm:browse").row();

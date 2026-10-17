@@ -5,6 +5,8 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  ExternalLink,
+  FileCheck2,
   Clock3,
   Flag,
   ImagePlus,
@@ -52,7 +54,17 @@ const COPY = {
     signin: "Открой кабинет из Telegram или войди через Telegram в профиле.",
     signinCta: "Открыть профиль",
     noProfile:
-      "Этот Telegram пока не связан с анкетой. Если ты модель, сначала подтверди анкету через ссылку от агентства.",
+      "Здесь можно разместить анкету, подтвердить профиль и управлять им. Первый шаг открывается в защищённом Telegram-боте.",
+    startOnboarding: "Начать или продолжить в боте",
+    verification: "Статус размещения и проверки",
+    awaitingConsent: "Ждём подтверждение модели",
+    shareConsent: "Отправить ссылку модели",
+    awaitingAge: "Нужно подтвердить 18+",
+    sendDocument: "Отправить документ в боте",
+    underReview: "Анкета на проверке менеджера",
+    verified: "Профиль проверен",
+    verifiedHint: "Согласие и возраст подтверждены. Дальше можно управлять городами и доступностью.",
+    continueBot: "Открыть защищённый шаг в Telegram",
     dbUnavailable: "Кабинет временно недоступен. Повтори попытку через минуту.",
     retry: "Повторить",
     profile: "Анкета",
@@ -120,7 +132,17 @@ const COPY = {
     signin: "Open the cabinet from Telegram or sign in with Telegram in your profile.",
     signinCta: "Open profile",
     noProfile:
-      "This Telegram account is not linked to a profile yet. If you are a model, confirm the profile through the agency link first.",
+      "This is where you submit, verify and manage a profile. The first step opens in the protected Telegram bot.",
+    startOnboarding: "Start or continue in the bot",
+    verification: "Placement and verification",
+    awaitingConsent: "Waiting for the model's confirmation",
+    shareConsent: "Send the model's link",
+    awaitingAge: "18+ verification required",
+    sendDocument: "Send document in the bot",
+    underReview: "Profile is under manager review",
+    verified: "Profile verified",
+    verifiedHint: "Consent and age are confirmed. You can now manage cities and availability.",
+    continueBot: "Open the protected Telegram step",
     dbUnavailable: "The cabinet is temporarily unavailable. Try again in a minute.",
     retry: "Retry",
     profile: "Profile",
@@ -186,7 +208,17 @@ const COPY = {
     lede: "حدّثي المدن والتوافر بنفسك. تُرسل الصور الجديدة إلى المدير أولاً ولا تُنشر دون مراجعة.",
     signin: "افتحي اللوحة من تيليجرام أو سجّلي الدخول عبر تيليجرام في ملفك.",
     signinCta: "افتحي الملف",
-    noProfile: "هذا الحساب غير مرتبط بملف بعد. إذا كنتِ عارضة، أكّدي الملف عبر رابط الوكالة أولاً.",
+    noProfile: "هنا يمكنك إضافة الملف والتحقق منه وإدارته. تبدأ الخطوة الأولى داخل بوت تيليجرام المحمي.",
+    startOnboarding: "ابدئي أو تابعي في البوت",
+    verification: "حالة النشر والتحقق",
+    awaitingConsent: "بانتظار تأكيد العارضة",
+    shareConsent: "إرسال رابط العارضة",
+    awaitingAge: "يلزم تأكيد 18+",
+    sendDocument: "إرسال الوثيقة في البوت",
+    underReview: "الملف قيد مراجعة المدير",
+    verified: "تم التحقق من الملف",
+    verifiedHint: "تم تأكيد الموافقة والعمر. يمكنك الآن إدارة المدن والتوافر.",
+    continueBot: "فتح الخطوة المحمية في تيليجرام",
     dbUnavailable: "اللوحة غير متاحة مؤقتاً. حاولي بعد دقيقة.",
     retry: "إعادة المحاولة",
     profile: "الملف",
@@ -481,6 +513,16 @@ function StudioPage() {
           <Link to="/me" className="btn-primary">
             {T.signinCta}
           </Link>
+          {state?.botUsername && (
+            <a
+              className="btn-secondary"
+              href={`https://t.me/${state.botUsername}?start=join`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {T.startOnboarding} <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            </a>
+          )}
           <button type="button" className="btn-secondary" onClick={() => void q.refetch()}>
             <RefreshCw className="h-4 w-4" aria-hidden="true" /> {T.retry}
           </button>
@@ -554,6 +596,66 @@ function StudioPage() {
               <p className="mt-1 text-xs text-ink-muted">{details.maxPendingPhotos} max pending</p>
             </div>
           </div>
+
+          <section
+            className="mt-6 max-w-5xl border border-brand/30 bg-brand/5 p-5 md:p-7"
+            aria-labelledby="studio-verification"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="meta text-brand">00</p>
+                <h2 id="studio-verification" className="mt-2 display-sm text-ink">
+                  {T.verification}
+                </h2>
+              </div>
+              <FileCheck2 className="h-5 w-5 text-brand" aria-hidden="true" />
+            </div>
+            <p className="mt-4 text-sm leading-relaxed text-ink-muted">
+              {profile.moderation === "awaiting_consent"
+                ? T.awaitingConsent
+                : profile.moderation === "awaiting_age"
+                  ? T.awaitingAge
+                  : profile.moderation === "pending"
+                    ? T.underReview
+                    : profile.ageVerified
+                      ? T.verifiedHint
+                      : T.underReview}
+            </p>
+            <div className="mt-5 flex flex-wrap gap-3">
+              {profile.moderation === "awaiting_consent" &&
+                profile.consentToken &&
+                state.botUsername && (
+                  <a
+                    className="btn-primary"
+                    href={`https://t.me/share/url?url=${encodeURIComponent(`https://t.me/${state.botUsername}?start=c_${profile.consentToken}`)}&text=${encodeURIComponent("Пожалуйста, подтверди свою анкету в Telegram")}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {T.shareConsent} <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  </a>
+                )}
+              {profile.moderation === "awaiting_age" && state.botUsername && (
+                <a
+                  className="btn-primary"
+                  href={`https://t.me/${state.botUsername}?start=doc_${profile.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {T.sendDocument} <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                </a>
+              )}
+              {!profile.ageVerified && profile.moderation !== "awaiting_consent" && state.botUsername && (
+                <a
+                  className="btn-secondary"
+                  href={`https://t.me/${state.botUsername}?start=join`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {T.continueBot} <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                </a>
+              )}
+            </div>
+          </section>
 
           <div className="mt-10 grid gap-6 xl:grid-cols-2 max-w-6xl">
             <section
