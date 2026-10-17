@@ -113,7 +113,12 @@ function required(value: string, code: "RECEIPT_ID_REQUIRED" | "PROMISE_VERSION_
 
 function groupKey(value: string): string {
   const normalized = value.trim();
-  if (!normalized || normalized.length > MAX_GROUP_KEY_LENGTH || /[\r\n]/u.test(normalized)) {
+  if (
+    !normalized ||
+    normalized.length > MAX_GROUP_KEY_LENGTH ||
+    !/^opaque[-:][A-Za-z0-9][A-Za-z0-9._:-]{2,78}$/u.test(normalized) ||
+    /[\r\n\s]/u.test(normalized)
+  ) {
     throw new PromiseQualityContractError("GROUP_KEY_INVALID");
   }
   return normalized;

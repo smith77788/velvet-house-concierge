@@ -83,10 +83,10 @@ describe("promise quality measurement contract", () => {
   it("marks insufficient groups unknown instead of manufacturing a candidate", () => {
     const report = evaluatePromiseQualityShadow([
       ...dataset(),
-      receipt({ receiptId: "small-train", groupKey: "new-group" }),
-      receipt({ receiptId: "small-holdout", groupKey: "new-group", split: "holdout" }),
+      receipt({ receiptId: "small-train", groupKey: "opaque:new-group" }),
+      receipt({ receiptId: "small-holdout", groupKey: "opaque:new-group", split: "holdout" }),
     ]);
-    const group = report.groups.find((item) => item.groupKey === "new-group");
+    const group = report.groups.find((item) => item.groupKey === "opaque:new-group");
     expect(group).toMatchObject({ status: "unknown", candidateBufferMinutes: null });
     expect(group?.reasons).toEqual(
       expect.arrayContaining(["training_sample_below_minimum", "holdout_sample_below_minimum"]),
@@ -140,10 +140,14 @@ describe("promise quality measurement contract", () => {
     const report = evaluatePromiseQualityShadow([
       ...dataset(),
       ...Array.from({ length: 10 }, (_, index) =>
-        receipt({ receiptId: `holdout-extra-${index}`, groupKey: "new-group", split: "holdout" }),
+        receipt({
+          receiptId: `holdout-extra-${index}`,
+          groupKey: "opaque:new-group",
+          split: "holdout",
+        }),
       ),
     ]);
-    expect(report.driftFlags).toContain("group_share_drift:new-group");
+    expect(report.driftFlags).toContain("group_share_drift:opaque:new-group");
   });
 
   it("rejects duplicate receipts and missing splits", () => {
@@ -158,6 +162,18 @@ describe("promise quality measurement contract", () => {
     ).toThrow("SPLIT_MIXED");
     expect(() => normalizePromiseReceipt({ ...receipt(), split: "other" as never })).toThrow(
       new PromiseQualityContractError("SPLIT_INVALID"),
+    );
+  });
+
+  it("rejects raw group labels that could carry identity or location data", () => {
+    expect(() => normalizePromiseReceipt(receipt({ groupKey: "Dubai women" }))).toThrow(
+      new PromiseQualityContractError("GROUP_KEY_INVALID"),
+    );
+    expect(() => normalizePromiseReceipt(receipt({ groupKey: "opaque:group\n-a" }))).toThrow(
+      new PromiseQualityContractError("GROUP_KEY_INVALID"),
+    );
+    expect(normalizePromiseReceipt(receipt({ groupKey: "opaque:group-a" })).groupKey).toBe(
+      "opaque:group-a",
     );
   });
 });
