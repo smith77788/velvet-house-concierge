@@ -135,3 +135,36 @@ git diff --stat 0e1429c..3c0d5bf
    смешанных dynamic/static imports. Это не равно performance evidence.
 6. В текущем suite нет доказательства production E2E через Telegram client,
    реального Stars webhook или Railway rollback. Эти пункты остаются unknown.
+
+## Revalidation на текущем `origin/main`
+
+Историческая точка выше сохранена для воспроизводимости. Повторная проверка
+выполнена 2026-10-17 (Europe/Kiev):
+
+```text
+git status --short --branch
+git rev-parse HEAD
+git rev-parse origin/main
+git rev-list --left-right --count HEAD...origin/main
+```
+
+Результат: рабочее дерево чистое, `HEAD = origin/main =
+9029f4fc665cda4edf389d6a98a20893ceeb8f51`, расхождение `0 0`.
+
+Граница сравнения с историческим baseline:
+
+```text
+git diff --shortstat 3c0d5bf..HEAD
+```
+
+Результат: `99 files changed, 8630 insertions(+), 131 deletions(-)`. Это
+размер инженерного diff, а не доказательство продуктовой ценности.
+
+Текущий suite: `pnpm test` → `143 passed | 35 skipped` test files и
+`818 passed | 160 skipped` tests. `pnpm run typecheck` останавливается на
+известной инфраструктурной ошибке `src/nitro/start-bot.ts: Cannot find module
+'nitro'`; это не доказательство ошибки исследовательских контрактов.
+
+По-прежнему нет доказательства production E2E через Telegram, реального Stars
+webhook/refund, Railway rollback, baseline-vs-treatment метрик или независимой
+приёмки. Эти критерии остаются `unknown`.

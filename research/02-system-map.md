@@ -69,16 +69,16 @@ Key implementation nodes:
 
 ## State and data ownership
 
-| Domain | Durable source | Read projections | Main invariant / limitation |
-|---|---|---|---|
-| Profile | `profiles`, `photos`, location/service tables | public catalog, admin, bot | published/private/trust filtering must remain role-scoped |
-| Lead | `leads` and status events | admin, bot notifications, analytics | lead is still an operational fallback beside Request Room |
-| Request Room | `request_rooms`, events, commitments, holds | client and manager views | optimistic version/idempotency; legacy JSON must remain readable |
-| Availability | calendar/busy days + integrity reservations | planner, hold UI, quote gate | absence of data is not proof of availability |
-| Quote | `quote_locks`, quote events | quote client/manager views | immutable snapshot/hash; Stars confirmation must be real |
-| Trust/consent | trust/compliance/photo/video tables | passport and admin review | freshness and role-safe redaction |
-| Intent | currently pure capsule contract | no proven durable end-to-end projection | TTL/revocation exist only in storage-agnostic core |
-| Analytics | events + aggregate queries | admin metrics | allowlist and privacy boundaries; no causal attribution by default |
+| Domain        | Durable source                                | Read projections                        | Main invariant / limitation                                        |
+| ------------- | --------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------ |
+| Profile       | `profiles`, `photos`, location/service tables | public catalog, admin, bot              | published/private/trust filtering must remain role-scoped          |
+| Lead          | `leads` and status events                     | admin, bot notifications, analytics     | lead is still an operational fallback beside Request Room          |
+| Request Room  | `request_rooms`, events, commitments, holds   | client and manager views                | optimistic version/idempotency; legacy JSON must remain readable   |
+| Availability  | calendar/busy days + integrity reservations   | planner, hold UI, quote gate            | absence of data is not proof of availability                       |
+| Quote         | `quote_locks`, quote events                   | quote client/manager views              | immutable snapshot/hash; Stars confirmation must be real           |
+| Trust/consent | trust/compliance/photo/video tables           | passport and admin review               | freshness and role-safe redaction                                  |
+| Intent        | currently pure capsule contract               | no proven durable end-to-end projection | TTL/revocation exist only in storage-agnostic core                 |
+| Analytics     | events + aggregate queries                    | admin metrics                           | allowlist and privacy boundaries; no causal attribution by default |
 
 ## Access control map
 
@@ -122,3 +122,23 @@ Observed from code, not inferred from marketing:
 Gate 1 may add only research artifacts. It must not change runtime behavior,
 production data, migrations, package manifests, bot commands or UI. Any Gate 2
 prototype must use synthetic/anonymized fixtures and an explicit baseline.
+
+## Revalidation текущего runtime на `9029f4f`
+
+После исторической карты появились следующие фактические UI-точки:
+
+- `/me` монтирует `src/components/site/ConciergeMemory.tsx`; доступ остаётся
+  opt-in, с retention и удалением.
+- Manager Request Room монтирует
+  `src/components/site/ContradictionLedgerPanel.tsx` и
+  `src/components/site/MinimalDisclosurePanel.tsx`.
+- S1 использует `room.id` как case ID и manager permission; клиентская
+  projection не получает эти controls.
+- S3 не обходит `TRUSTED_DISCLOSURE_ISSUERS`, expiry, purpose/audience или
+  revoke checks server boundary.
+
+Не подключены к безопасной пользовательской projection: S2 frontier, S4 work
+kernel, S5 promise-quality measurement, duplicate intelligence, smart
+availability и intent capsule. Для них нет полного канонического snapshot /
+adapter или owner/permission flow. Произвольное отображение создало бы вторую
+правду либо ложное обещание доступности.

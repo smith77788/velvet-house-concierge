@@ -1,15 +1,74 @@
-import { baselineBuffer, trainShadowPolicy, violationRate } from "./prototype.mjs";
+import { holdout, train } from "./fixture.mjs";
+import {
+  baselineBuffer,
+  groupViolationRates,
+  meanDrift,
+  trainShadowPolicy,
+  violationRate,
+  wilsonInterval,
+} from "./prototype.mjs";
 
-const train = [
-  ...[5, 10, 15, 20, 25, 45].map((delayMinutes, index) => ({ group: "dubai-short", delayMinutes, id: `train-${index}` })),
-  ...[5, 8, 10, 12, 14, 16].map((delayMinutes, index) => ({ group: "abu-long", delayMinutes, id: `train-${index + 6}` })),
-];
-const holdout = [
-  ...[35, 40, 42, 45, 20, 15].map((delayMinutes, index) => ({ group: "dubai-short", delayMinutes, id: `holdout-${index}` })),
-  ...[20, 22, 24, 26, 28, 18].map((delayMinutes, index) => ({ group: "abu-long", delayMinutes, id: `holdout-${index + 6}` })),
-];
 const policy = trainShadowPolicy(train);
-const candidateBuffers = Object.fromEntries(Object.entries(policy).map(([group, value]) => [group, value.status === "candidate" ? value.bufferMinutes : baselineBuffer()]));
-const baselineRate = violationRate(holdout, Object.fromEntries([...new Set(holdout.map((item) => item.group))].map((group) => [group, baselineBuffer()])));
+const candidateBuffers = Object.fromEntries(
+  Object.entries(policy).map(([group, value]) => [
+    group,
+    value.status === "candidate" ? value.bufferMinutes : baselineBuffer(),
+  ]),
+);
+const baselineBuffers = Object.fromEntries(
+  [...new Set(holdout.map((item) => item.group))].map((group) => [group, baselineBuffer()]),
+);
+const baselineRate = violationRate(holdout, baselineBuffers);
 const candidateRate = violationRate(holdout, candidateBuffers);
-console.log(JSON.stringify({ fixture: "24 synthetic receipts; 12 train; 12 holdout", baseline: { bufferMinutes: 30, holdoutViolationRate: baselineRate }, treatment: { candidateBuffers, holdoutViolationRate: candidateRate, automaticMutations: 0, shadowOnly: true }, thresholds: { maxHoldoutViolationRate: baselineRate, automaticMutations: 0, shadowOnly: true } }, null, 2));
+const baselineViolations = Math.round(baselineRate * holdout.length);
+const treatmentViolations = Math.round(candidateRate * holdout.length);
+const baselineInterval = wilsonInterval(baselineViolations, holdout.length);
+const treatmentInterval = wilsonInterval(treatmentViolations, holdout.length);
+const groupBaseline = groupViolationRates(holdout, baselineBuffers);
+const groupTreatment = groupViolationRates(holdout, candidateBuffers);
+const fairnessSafety = Object.fromEntries(
+  Object.keys(groupBaseline).map((group) => [
+    group,
+    {
+      baselineRate: groupBaseline[group].rate,
+      treatmentRate: groupTreatment[group].rate,
+      regression: groupTreatment[group].rate > groupBaseline[group].rate,
+    },
+  ]),
+);
+const drift = meanDrift(train, holdout);
+console.log(
+  JSON.stringify(
+    {
+      fixture: `${train.length + holdout.length} synthetic receipts; ${train.length} train; ${holdout.length} holdout`,
+      baseline: {
+        bufferMinutes: baselineBuffer(),
+        holdoutViolationRate: baselineRate,
+        confidenceInterval95: baselineInterval,
+      },
+      treatment: {
+        candidateBuffers,
+        holdoutViolationRate: candidateRate,
+        confidenceInterval95: treatmentInterval,
+        confidenceDifferenceUpperBound: treatmentInterval.high - baselineInterval.low,
+        automaticMutations: 0,
+        shadowOnly: true,
+      },
+      drift,
+      fairnessSafety: {
+        groups: fairnessSafety,
+        passed: Object.values(fairnessSafety).every((item) => !item.regression),
+      },
+      thresholds: {
+        maxHoldoutViolationRate: baselineRate,
+        maxConfidenceDifferenceUpperBound: 0,
+        maxAbsoluteMeanDelta: 12,
+        noGroupRegression: true,
+        automaticMutations: 0,
+        shadowOnly: true,
+      },
+    },
+    null,
+    2,
+  ),
+);
