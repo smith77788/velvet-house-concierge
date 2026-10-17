@@ -55,5 +55,5 @@ booking conditions.
 5. Roll back by disabling the projection; existing requests remain unchanged.
 
 Success metrics are repeated questions per request, time to first correct
-   match, stale-field rate and confirmation correction rate. A privacy or
-   consent violation is an automatic stop condition.
+match, stale-field rate and confirmation correction rate. A privacy or
+consent violation is an automatic stop condition.

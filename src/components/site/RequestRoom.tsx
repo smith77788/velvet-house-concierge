@@ -95,6 +95,9 @@ const COPY = {
     plannerNoAvailability: "Это не подтверждение наличия. Менеджер проверит каждый город отдельно.",
     plannerReview: "Маршрут проверен менеджером",
     plannerReviewHint: "Разрешить переход к условиям после ручной проверки маршрута",
+    serviceContractTitle: "Форматы, зафиксированные в условиях",
+    serviceContractHint:
+      "Это версия условий на момент подтверждения. Изменение общих настроек каталога её не переписывает.",
     plannerUpdated: "Маршрут обновлён",
     plannerIssueEmpty: "Добавьте хотя бы один интервал.",
     plannerIssueUnknownCity: "Один из городов не найден в географии проекта.",
@@ -198,6 +201,9 @@ const COPY = {
       "This does not confirm availability. A manager checks each city separately.",
     plannerReview: "Itinerary reviewed by manager",
     plannerReviewHint: "Allow terms after the itinerary has been reviewed manually",
+    serviceContractTitle: "Formats included in these terms",
+    serviceContractHint:
+      "This is the version captured when the terms were recorded. Later catalogue edits do not rewrite it.",
     plannerUpdated: "Itinerary updated",
     plannerIssueEmpty: "Add at least one time window.",
     plannerIssueUnknownCity: "A city is not in the project's geography.",
@@ -298,6 +304,8 @@ const COPY = {
     plannerNoAvailability: "هذا لا يؤكد التوفر. سيتحقق المدير من كل مدينة بشكل منفصل.",
     plannerReview: "تمت مراجعة المسار من المدير",
     plannerReviewHint: "السماح بالانتقال إلى الشروط بعد المراجعة اليدوية للمسار",
+    serviceContractTitle: "الأشكال المثبتة في الشروط",
+    serviceContractHint: "هذه هي نسخة الشروط وقت التثبيت. لا تغيّرها تعديلات الكتالوج اللاحقة.",
     plannerUpdated: "تم تحديث المسار",
     plannerIssueEmpty: "أضف فترة زمنية واحدة على الأقل.",
     plannerIssueUnknownCity: "إحدى المدن غير موجودة في جغرافية المشروع.",
@@ -839,7 +847,7 @@ export function RequestRoom({ requestId }: { requestId: string }) {
           <p className="text-sm leading-relaxed text-ink-2">{T.intro}</p>
         </div>
         {active ? (
-          <CommitmentCard commitment={active} T={T} current />
+          <CommitmentCard commitment={active} T={T} locale={locale} current />
         ) : (
           <p className="mt-7 text-sm leading-relaxed text-ink-muted">{T.emptyCommitments}</p>
         )}
@@ -855,6 +863,7 @@ export function RequestRoom({ requestId }: { requestId: string }) {
                 key={item.version}
                 commitment={item}
                 T={T}
+                locale={locale}
                 current={item.status === "active"}
               />
             ))}
@@ -1295,10 +1304,12 @@ function PlannerEditor({
 function CommitmentCard({
   commitment,
   T,
+  locale,
   current,
 }: {
   commitment: RequestRoomView["commitments"][number];
   T: Copy;
+  locale: keyof typeof COPY;
   current: boolean;
 }) {
   return (
@@ -1343,6 +1354,26 @@ function CommitmentCard({
       </dl>
       {commitment.plannerAcknowledged && (
         <p className="mt-4 text-xs text-brand">{T.plannerReview}</p>
+      )}
+      {commitment.serviceContract.length > 0 && (
+        <section className="mt-5 border-t border-line pt-4" aria-label={T.serviceContractTitle}>
+          <h3 className="text-sm font-medium text-ink">{T.serviceContractTitle}</h3>
+          <p className="mt-1 text-xs leading-relaxed text-ink-muted">{T.serviceContractHint}</p>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+            {commitment.serviceContract.map((service) => (
+              <li key={service.slug} className="border border-line bg-paper/50 p-3">
+                <p className="text-sm font-medium text-ink">
+                  {service.title[locale] || service.title.en}
+                </p>
+                {service.description[locale] && (
+                  <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                    {service.description[locale]}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {commitment.notes && (
         <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-ink-2">

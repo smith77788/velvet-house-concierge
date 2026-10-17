@@ -20,6 +20,11 @@ import {
   type MultiCityPlannerInput,
   type MultiCityPlannerResult,
 } from "./multi-city-planner";
+import {
+  listEffectiveProfileServicesWithDatabase,
+  ensureProfileServicesSchema,
+} from "./profile-services";
+import { toServiceContractItem, type ServiceContractItem } from "@/lib/profile-services";
 
 /**
  * Private Request Room is deliberately a thin workflow around the existing
@@ -82,11 +87,17 @@ export type CommitmentConditions = {
   plannerAcknowledged: boolean;
   /** Binds a commitment to the exact itinerary it was reviewed against. */
   plannerSnapshotHash: string | null;
+  /** Immutable service terms copied from the profile catalogue at commitment time. */
+  serviceContract: ServiceContractItem[];
 };
 
 export type CommitmentDiff = Record<
   keyof CommitmentConditions,
-  { before: string | number | boolean | null; after: string | number | boolean | null } | undefined
+  | {
+      before: string | number | boolean | ServiceContractItem[] | null;
+      after: string | number | boolean | ServiceContractItem[] | null;
+    }
+  | undefined
 >;
 
 export type RequestRoomCommitment = CommitmentConditions & {
@@ -379,6 +390,7 @@ function commitmentBinding(commitment: RequestRoomCommitment): string {
     notes: commitment.notes,
     plannerAcknowledged: commitment.plannerAcknowledged,
     plannerSnapshotHash: commitment.plannerSnapshotHash,
+    serviceContract: commitment.serviceContract,
   });
 }
 
@@ -667,6 +679,34 @@ function normalizeConditions(input: Partial<CommitmentConditions>): CommitmentCo
     notes: input.notes?.trim().slice(0, 1000) || null,
     plannerAcknowledged: input.plannerAcknowledged === true,
     plannerSnapshotHash: input.plannerSnapshotHash?.trim() || null,
+    serviceContract: Array.isArray(input.serviceContract)
+      ? input.serviceContract.map((service) => ({
+          slug: String(service.slug).trim().slice(0, 64),
+          title: {
+            ru: String(service.title?.ru ?? "")
+              .trim()
+              .slice(0, 140),
+            en: String(service.title?.en ?? "")
+              .trim()
+              .slice(0, 140),
+            ar: String(service.title?.ar ?? "")
+              .trim()
+              .slice(0, 140),
+          },
+          description: {
+            ru: String(service.description?.ru ?? "")
+              .trim()
+              .slice(0, 500),
+            en: String(service.description?.en ?? "")
+              .trim()
+              .slice(0, 500),
+            ar: String(service.description?.ar ?? "")
+              .trim()
+              .slice(0, 500),
+          },
+          includedWithTime: service.includedWithTime === true,
+        }))
+      : [],
   };
 }
 
@@ -678,7 +718,11 @@ export function diffCommitment(
   for (const key of Object.keys(next) as (keyof CommitmentConditions)[]) {
     const before = previous?.[key] ?? null;
     const after = next[key] ?? null;
-    if (before !== after) diff[key] = { before, after };
+    const same =
+      Array.isArray(before) || Array.isArray(after)
+        ? JSON.stringify(before) === JSON.stringify(after)
+        : before === after;
+    if (!same) diff[key] = { before, after };
   }
   return diff;
 }
@@ -1543,12 +1587,13 @@ export async function addRequestRoomCommitment(
       FROM request_room_commitments WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key} LIMIT 1`;
     const locked = await roomWithTx(tx, roomId, true);
     if (!locked) fail("NOT_FOUND");
-    const conditions = {
-      ...baseConditions,
-      plannerSnapshotHash: plannerSnapshotHash(locked.snapshot),
-    };
+    const plannerHash = plannerSnapshotHash(locked.snapshot);
     if (existing) {
-      if (hashPayload(existing.conditions) !== hashPayload(conditions))
+      const existingConditions = normalizeConditions(existing.conditions);
+      if (
+        hashPayload({ ...existingConditions, serviceContract: [] }) !==
+        hashPayload({ ...baseConditions, plannerSnapshotHash: plannerHash, serviceContract: [] })
+      )
         fail("IDEMPOTENCY_CONFLICT");
       const commitment = mapCommitment(existing);
       const room = await roomWithTx(tx, roomId);
@@ -1556,6 +1601,21 @@ export async function addRequestRoomCommitment(
     }
     if (locked.version !== expectedVersion) fail("CONCURRENT_UPDATE");
     if (locked.state === "completed" || locked.state === "cancelled") fail("INVALID_TRANSITION");
+    await ensureProfileServicesSchema();
+    const serviceContract = locked.snapshot.profileId
+      ? (
+          (await listEffectiveProfileServicesWithDatabase(tx, [locked.snapshot.profileId])).get(
+            locked.snapshot.profileId,
+          ) ?? []
+        )
+          .filter((service) => service.enabled && service.includedWithTime)
+          .map(toServiceContractItem)
+      : [];
+    const conditions = {
+      ...baseConditions,
+      plannerSnapshotHash: plannerHash,
+      serviceContract,
+    };
     const hold = await availabilityHoldWithTx(tx, roomId, true);
     if (hold && holdIsActive(hold.row.state)) {
       releaseIds = jsonArray<string>(hold.row.reservation_ids);

@@ -23,6 +23,7 @@ const base: CommitmentConditions = {
   notes: "",
   plannerAcknowledged: false,
   plannerSnapshotHash: null,
+  serviceContract: [],
 };
 
 describe("private request room state machine", () => {

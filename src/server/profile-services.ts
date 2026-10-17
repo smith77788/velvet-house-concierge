@@ -1,3 +1,4 @@
+import type { Sql, TransactionSql } from "postgres";
 import { dbAvailable, ensureSchema, sql } from "./db";
 import {
   DEFAULT_PROFILE_SERVICES,
@@ -131,15 +132,23 @@ export async function listProfileServiceCatalog(): Promise<ProfileServiceDefinit
   return rows.map(mapDefinition);
 }
 
-export async function listEffectiveProfileServices(
+type ServiceDatabase = Sql | TransactionSql;
+
+/** Read the effective catalogue on the caller's connection. */
+export async function listEffectiveProfileServicesWithDatabase(
+  database: ServiceDatabase,
   profileIds: readonly string[],
 ): Promise<Map<string, EffectiveProfileService[]>> {
   const validIds = [...new Set(profileIds.filter((id) => PROFILE_ID.test(id)))];
-  const defaults = await listProfileServiceCatalog();
+  const catalogRows = await database<Record<string, unknown>[]>`
+    SELECT slug, title, description, included_with_time, enabled, sort_order
+    FROM profile_service_catalog ORDER BY sort_order ASC, slug ASC
+  `;
+  const defaults = catalogRows.length
+    ? catalogRows.map(mapDefinition)
+    : DEFAULT_PROFILE_SERVICES.map((service) => ({ ...service }));
   const result = new Map(validIds.map((id) => [id, mergeProfileServices(defaults, [])]));
-  if (!dbAvailable() || validIds.length === 0) return result;
-  await ensureProfileServicesSchema();
-  const database = sql();
+  if (validIds.length === 0) return result;
   const rows = await database<Record<string, unknown>[]>`
     SELECT profile_id::text, service_slug, mode, title, description
     FROM profile_service_overrides WHERE profile_id IN ${database(validIds)}
@@ -154,6 +163,18 @@ export async function listEffectiveProfileServices(
   for (const [profileId, overrides] of grouped)
     result.set(profileId, mergeProfileServices(defaults, overrides));
   return result;
+}
+
+export async function listEffectiveProfileServices(
+  profileIds: readonly string[],
+): Promise<Map<string, EffectiveProfileService[]>> {
+  const validIds = [...new Set(profileIds.filter((id) => PROFILE_ID.test(id)))];
+  if (!dbAvailable() || validIds.length === 0) {
+    const defaults = await listProfileServiceCatalog();
+    return new Map(validIds.map((id) => [id, mergeProfileServices(defaults, [])]));
+  }
+  await ensureProfileServicesSchema();
+  return listEffectiveProfileServicesWithDatabase(sql(), validIds);
 }
 
 export async function saveProfileServiceCatalog(

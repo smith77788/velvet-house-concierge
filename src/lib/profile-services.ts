@@ -23,6 +23,27 @@ export type EffectiveProfileService = ProfileServiceDefinition & {
   source: "default" | "profile";
 };
 
+/**
+ * Immutable, customer-safe copy stored with a request commitment.
+ *
+ * This deliberately excludes `source` and `enabled`: those are catalogue
+ * implementation details and must not change the meaning of an already
+ * confirmed request when the global profile settings are edited later.
+ */
+export type ServiceContractItem = Pick<
+  ProfileServiceDefinition,
+  "slug" | "title" | "description" | "includedWithTime"
+>;
+
+export function toServiceContractItem(service: EffectiveProfileService): ServiceContractItem {
+  return {
+    slug: service.slug,
+    title: { ...service.title },
+    description: { ...service.description },
+    includedWithTime: service.includedWithTime,
+  };
+}
+
 const copy = (ru: string, en: string, ar: string): LocalizedServiceCopy => ({ ru, en, ar });
 
 /** Safe defaults applied automatically to every new profile. */

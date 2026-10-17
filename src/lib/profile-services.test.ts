@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PROFILE_SERVICES, mergeProfileServices } from "./profile-services";
+import {
+  DEFAULT_PROFILE_SERVICES,
+  mergeProfileServices,
+  toServiceContractItem,
+  type EffectiveProfileService,
+} from "./profile-services";
 
 describe("profile service inheritance", () => {
   it("keeps all enabled defaults for a new profile", () => {
@@ -41,5 +46,33 @@ describe("profile service inheritance", () => {
     ]);
 
     expect(result.some((service) => service.slug === DEFAULT_PROFILE_SERVICES[0].slug)).toBe(true);
+  });
+});
+
+describe("service contract snapshots", () => {
+  it("copies customer-facing terms without catalogue provenance", () => {
+    const source: EffectiveProfileService = {
+      slug: "social-companionship",
+      title: { ru: "Сопровождение", en: "Companionship", ar: "مرافقة" },
+      description: { ru: "Описание", en: "Description", ar: "الوصف" },
+      includedWithTime: true,
+      enabled: true,
+      sortOrder: 10,
+      source: "profile",
+    };
+
+    const snapshot = toServiceContractItem(source);
+    expect(snapshot).toEqual({
+      slug: source.slug,
+      title: source.title,
+      description: source.description,
+      includedWithTime: true,
+    });
+    expect(snapshot).not.toHaveProperty("source");
+    expect(snapshot).not.toHaveProperty("enabled");
+    expect(snapshot).not.toHaveProperty("sortOrder");
+
+    source.title.ru = "Будущий текст";
+    expect(snapshot.title.ru).toBe("Сопровождение");
   });
 });
