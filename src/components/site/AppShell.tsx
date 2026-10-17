@@ -1,4 +1,10 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import {
+  useEffect,
+  useState,
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import {
   resolveAppShellDirection,
   resolveAppShellLayout,
@@ -372,7 +378,12 @@ export function AppShellStateBoundary({
   const contract = resolveAppShellState(state, { retryAvailable: !!onRetry });
   if (contract.showSkeleton) {
     return (
-      <section data-app-shell-state={state} role="status" aria-busy="true" aria-label={loadingLabel}>
+      <section
+        data-app-shell-state={state}
+        role="status"
+        aria-busy="true"
+        aria-label={loadingLabel}
+      >
         {loadingContent ?? <span data-app-shell-skeleton aria-hidden="true" />}
       </section>
     );

@@ -53,6 +53,8 @@ describe("app-first shell contract", () => {
   it("maps Arabic and locale direction consistently", () => {
     expect(resolveAppShellDirection("ar")).toBe("rtl");
     expect(resolveAppShellDirection("ar-AE")).toBe("rtl");
+    expect(resolveAppShellDirection("AR-ae")).toBe("rtl");
+    expect(resolveAppShellDirection("RTL")).toBe("rtl");
     expect(resolveAppShellDirection("en")).toBe("ltr");
     expect(resolveAppShellDirection("rtl")).toBe("rtl");
   });
@@ -70,7 +72,10 @@ describe("app-first shell contract", () => {
       12 + APP_SHELL_DEFAULTS.tabBarHeightPx + APP_SHELL_DEFAULTS.layerGapPx,
     );
     expect(layout.bottomReservePx).toBe(
-      12 + APP_SHELL_DEFAULTS.tabBarHeightPx + APP_SHELL_DEFAULTS.ctaHeightPx + APP_SHELL_DEFAULTS.layerGapPx,
+      12 +
+        APP_SHELL_DEFAULTS.tabBarHeightPx +
+        APP_SHELL_DEFAULTS.ctaHeightPx +
+        APP_SHELL_DEFAULTS.layerGapPx,
     );
     expect(layout.contentBottomPaddingPx).toBe(layout.bottomReservePx + 16);
     expect(layout.cssVars["--app-shell-safe-bottom"]).toContain("env(safe-area-inset-bottom");

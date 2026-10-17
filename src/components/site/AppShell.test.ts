@@ -15,9 +15,9 @@ describe("AppShell component contract", () => {
   });
 
   it("exposes browser fallback, RTL direction and async state hooks", () => {
-    expect(source).toContain('data-app-shell-runtime={runtime.mode}');
-    expect(source).toContain('data-app-shell-auth={runtime.auth}');
-    expect(source).toContain('dir={resolveAppShellDirection(direction)}');
+    expect(source).toContain("data-app-shell-runtime={runtime.mode}");
+    expect(source).toContain("data-app-shell-auth={runtime.auth}");
+    expect(source).toContain("dir={resolveAppShellDirection(direction)}");
     expect(source).toContain("AppShellStateBoundary");
     expect(source).toContain("AppShellAction");
   });

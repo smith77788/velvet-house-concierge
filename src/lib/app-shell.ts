@@ -116,7 +116,8 @@ export function resolveAppShellViewport(width?: number | null): AppShellViewport
 export function resolveAppShellDirection(
   input?: AppShellDirection | "ar" | "en" | "ru" | string | null,
 ): AppShellDirection {
-  return input === "rtl" || input === "ar" || input?.toLowerCase().startsWith("ar-")
+  const normalized = typeof input === "string" ? input.toLowerCase() : "";
+  return normalized === "rtl" || normalized === "ar" || normalized.startsWith("ar-")
     ? "rtl"
     : "ltr";
 }
