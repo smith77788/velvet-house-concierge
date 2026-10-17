@@ -24,6 +24,7 @@ import {
 import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import { recordBotError } from "./status";
 import { deleteIntakeDraft, loadIntakeDraft, saveIntakeDraft } from "@/server/intake-drafts";
+import { updateImportJob, upsertImportJob } from "@/server/import-queue";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { announceProfile, retractAnnouncement } from "@/server/channel";
 import { downloadTelegramFile } from "@/server/telegram-file";
@@ -438,6 +439,28 @@ function remember(d: Draft): void {
   saveIntakeDraft(d.id, { ...d, busy: false }).catch((e) => {
     console.error("[intake] draft persist failed:", e);
   });
+  if (!d.fromCatalog) {
+    upsertImportJob(importJobInput(d)).catch((e) => {
+      console.error("[intake] import queue refresh failed:", e);
+    });
+  }
+}
+
+function importJobInput(d: Draft, status: "preview" | "draft" = "preview") {
+  return {
+    id: d.id,
+    status,
+    operatorId: d.operatorId,
+    profileId: d.existing?.id ?? d.persistedId ?? null,
+    sourceKey: d.source ? channelSourceKey(d.source) : null,
+    sourceLabel: d.source ? channelSourceLabel(d.source) : null,
+    name: d.check.profile.name,
+    citySlug: d.check.profile.citySlug,
+    recognized: d.audit.recognized,
+    missing: d.audit.missing,
+    warnings: d.audit.suspicious,
+    skippedMedia: d.skippedMedia,
+  } as const;
 }
 
 function forget(id: string): void {
@@ -561,6 +584,16 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
     createdAt: Date.now(),
   };
   recheck(d);
+
+  // Keep a durable operator queue entry before sending the preview. The
+  // in-memory/JSON draft still owns Telegram callback state; this record is
+  // the restart-safe audit and dry-run boundary for the admin panel.
+  try {
+    await upsertImportJob(importJobInput(d));
+  } catch (e) {
+    console.error("[intake] import queue persist failed:", e);
+    recordBotError(e);
+  }
 
   // A repost with different formatting or from another channel message must
   // still resolve to the same catalogue record once canonical fields match.
@@ -704,6 +737,10 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     d.persistedId = id;
   }
   for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);
+  // Mark the durable job only after profile and all downloaded photos are
+  // persisted. If a photo write fails, the outer handler can still record a
+  // failed job instead of leaving a falsely published audit state.
+  await updateImportJob(d.id, { status, profileId: id, error: null });
   // Announce a newly published profile in the info channel (once, best effort).
   if (status === "published") void announceProfile(id);
   // A closed-catalogue profile never keeps a post in the public channel
@@ -986,6 +1023,13 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       } catch (e) {
         console.error("[intake] publish failed:", e);
         recordBotError(e);
+        await updateImportJob(d.id, {
+          status: "failed",
+          profileId: d.existing?.id ?? d.persistedId ?? null,
+          error: e instanceof Error ? e.message : "Неизвестная ошибка сохранения",
+        }).catch((queueError) =>
+          console.error("[intake] import queue failure state failed:", queueError),
+        );
         d.busy = false;
         await ctx.reply(
           "❌ Не удалось сохранить анкету. Проверьте БД и логи, затем нажмите кнопку ещё раз.",
@@ -995,6 +1039,11 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
     }
 
     if (action === "cancel") {
+      await updateImportJob(d.id, {
+        status: "cancelled",
+        profileId: d.existing?.id ?? d.persistedId ?? null,
+        error: null,
+      }).catch((e) => console.error("[intake] import queue cancel failed:", e));
       forget(d.id);
       await ctx.answerCallbackQuery({ text: "Отменено" });
       await closePreview(

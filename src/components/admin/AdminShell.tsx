@@ -10,6 +10,7 @@ import {
   Activity,
   ChevronDown,
   Contact,
+  ClipboardList,
   FileClock,
   Gift,
   Flag,
@@ -37,6 +38,7 @@ export type Tab =
   | "overview"
   | "clients"
   | "profiles"
+  | "imports"
   | "leads"
   | "placement"
   | "chats"
@@ -112,6 +114,14 @@ export const TABS: TabDef[] = [
     label: "Анкеты",
     desc: "Добавить, изменить или скрыть анкету: фото, календарь, контакты, проверки.",
     icon: Users,
+    group: "catalog",
+    perm: "profiles",
+  },
+  {
+    id: "imports",
+    label: "Импорт",
+    desc: "Durable-очередь Telegram-анкет: предпросмотр, предупреждения и результат публикации.",
+    icon: ClipboardList,
     group: "catalog",
     perm: "profiles",
   },
