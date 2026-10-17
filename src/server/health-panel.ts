@@ -1,10 +1,7 @@
-import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
 import { getBotStatus, type BotStatus } from "@/bot/status";
 import { getRelayMetrics, type RelayMetrics } from "@/bot/relay";
 import { getAnalyticsHealth, type AnalyticsHealth } from "./analytics";
 import { dbAvailable, probeDatabase, sql } from "./db";
-import { requirePerm } from "./telegram-auth";
 
 export type HealthSeverity = "ok" | "info" | "warning" | "critical";
 export type HealthCheckKey = "database" | "bot" | "queue" | "notifications" | "release" | "analytics";
@@ -484,12 +481,3 @@ export async function collectHealthPanel(now = new Date()): Promise<HealthPanelS
     release: releaseMetadataFromEnv(),
   });
 }
-
-const healthPanelInput = z.object({ initData: z.string().max(16_384) });
-
-export const adminHealthPanel = createServerFn({ method: "POST" })
-  .validator((value: unknown) => healthPanelInput.parse(value))
-  .handler(async ({ data }) => {
-    requirePerm(data.initData, "stats");
-    return collectHealthPanel();
-  });

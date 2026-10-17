@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   BadgeCheck,
   BarChart3,
+  Activity,
   ChevronDown,
   Contact,
   Inbox,
@@ -38,6 +39,7 @@ export type Tab =
   | "chats"
   | "trust"
   | "stats"
+  | "health"
   | "reviews"
   | "settings"
   | "services"
@@ -144,6 +146,14 @@ export const TABS: TabDef[] = [
     label: "Отчёты",
     desc: "Путь гостя от просмотра до оплаты и показатели за период.",
     icon: BarChart3,
+    group: "manage",
+    perm: "stats",
+  },
+  {
+    id: "health",
+    label: "Здоровье",
+    desc: "Состояние базы, бота, очередей, уведомлений и текущего release.",
+    icon: Activity,
     group: "manage",
     perm: "stats",
   },

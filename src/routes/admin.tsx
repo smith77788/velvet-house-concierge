@@ -85,6 +85,7 @@ import { photoSrc } from "@/lib/image";
 import { errorText } from "@/lib/error-text";
 import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
+import { HealthPanel } from "@/components/admin/HealthPanel";
 import { PlacementPanel } from "@/components/admin/PlacementPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
@@ -319,6 +320,8 @@ function AdminWorkspace({
               </div>
             ) : current === "stats" ? (
               <AnalyticsPanel initData={initData} />
+            ) : current === "health" ? (
+              <HealthPanel initData={initData} />
             ) : current === "reviews" ? (
               <ReviewsAdmin />
             ) : current === "texts" ? (

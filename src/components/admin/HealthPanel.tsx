@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, CircleHelp, RefreshCw, XCircle } from "lucide-react";
-import { adminHealthPanel, type HealthCheck, type HealthPanelSnapshot } from "@/server/health-panel";
+import { adminHealthPanel, type HealthCheck, type HealthPanelSnapshot } from "@/lib/health-panel.server";
 import { Badge, Section } from "./ui";
 
 const severityLabel = {
