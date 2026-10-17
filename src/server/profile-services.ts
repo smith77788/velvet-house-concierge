@@ -2,12 +2,19 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 import {
   DEFAULT_PROFILE_SERVICES,
   mergeProfileServices,
+  toServiceContractItem,
   validateServiceDefinition,
   type EffectiveProfileService,
   type LocalizedServiceCopy,
   type ProfileServiceDefinition,
   type ProfileServiceOverride,
+  type ServiceContractItem,
 } from "@/lib/profile-services";
+
+// Keep the server boundary stable for Request Room. The contract projection is
+// pure and intentionally shared with the public catalog implementation.
+export { toServiceContractItem };
+export type { ServiceContractItem };
 
 export type ServiceOverrideCommand = {
   profileIds: readonly string[];
