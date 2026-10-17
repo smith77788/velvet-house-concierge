@@ -65,6 +65,7 @@ const COMPARE_ME: Record<string, string> = {
 };
 
 const COMPACT_PROFILE_KEY = "vh:preference:compact-profile";
+const REDUCED_MOTION_KEY = "vh:preference:reduced-motion";
 
 function compactProfileEnabled(): boolean {
   if (typeof window === "undefined") return false;
@@ -80,6 +81,27 @@ function setCompactProfileEnabled(enabled: boolean) {
   try {
     if (enabled) window.localStorage.setItem(COMPACT_PROFILE_KEY, "on");
     else window.localStorage.removeItem(COMPACT_PROFILE_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+
+function reducedMotionEnabled(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const saved = window.localStorage.getItem(REDUCED_MOTION_KEY);
+    if (saved === "on") return true;
+    if (saved === "off") return false;
+    return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  } catch {
+    return false;
+  }
+}
+
+function setReducedMotionEnabled(enabled: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(REDUCED_MOTION_KEY, enabled ? "on" : "off");
   } catch {
     /* private mode */
   }
@@ -168,6 +190,8 @@ const TXT = {
     compactProfileHint: "Меньше отступов и быстрее обзор разделов",
     haptic: "Тактильный отклик",
     hapticHint: "Лёгкая вибрация при нажатиях и выборе",
+    reducedMotion: "Уменьшить анимации",
+    reducedMotionHint: "Меньше движения, мягче для глаз и батареи",
     notifications: "Уведомления",
     notificationsHint: "Что присылать вам в Telegram",
     notifyStatus: "Сообщать в боте о ходе моих заявок",
@@ -256,6 +280,8 @@ const TXT = {
     compactProfileHint: "Less spacing for a faster overview",
     haptic: "Haptic feedback",
     hapticHint: "Light vibration on taps and selections",
+    reducedMotion: "Reduce motion",
+    reducedMotionHint: "Less movement, easier on the eyes and battery",
     notifications: "Notifications",
     notificationsHint: "What to send you in Telegram",
     notifyStatus: "Tell me in the bot how my requests are going",
@@ -355,6 +381,8 @@ const TXT = {
     compactProfileHint: "مسافات أقل لمراجعة أسرع للأقسام",
     haptic: "الاستجابة اللمسية",
     hapticHint: "اهتزاز خفيف عند النقر والاختيار",
+    reducedMotion: "تقليل الحركة",
+    reducedMotionHint: "حركة أقل وراحة أكبر للعين والبطارية",
     notifications: "الإشعارات",
     notificationsHint: "ما سيتم إرساله إليك في تيليجرام",
   },
@@ -589,6 +617,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const c = data.client;
   const [compactProfile, setCompactProfile] = useState(compactProfileEnabled);
   const [haptics, setHaptics] = useState(hapticEnabled);
+  const [reducedMotion, setReducedMotion] = useState(reducedMotionEnabled);
   const favIds = [...new Set([...localFav, ...c.favorites])];
   const favProfiles = favIds.map((id) => profiles.find((p) => p.id === id)).filter(Boolean);
   const [form, setForm] = useState({
@@ -665,7 +694,11 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const statusLabel = (status: string | null) => (status && STATUS[status]) || null;
 
   return (
-    <div className={compactProfile ? "compact-profile" : undefined}>
+    <div
+      className={[compactProfile && "compact-profile", reducedMotion && "reduced-motion"]
+        .filter(Boolean)
+        .join(" ") || undefined}
+    >
       <div className="mt-4 text-ink-2">
         {name}
         {c.tg_username ? <span className="text-ink-muted"> · @{c.tg_username}</span> : null}
@@ -1022,6 +1055,31 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
                   aria-hidden="true"
                 >
                   {haptics && <Check className="w-3.5 h-3.5" />}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="profile-settings-row w-full text-start text-[14px] text-ink-2 hover:bg-paper-3"
+                role="switch"
+                aria-checked={reducedMotion}
+                onClick={() => {
+                  const next = !reducedMotion;
+                  setReducedMotion(next);
+                  setReducedMotionEnabled(next);
+                  haptic.tap();
+                }}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block">{T.reducedMotion}</span>
+                  <span className="mt-0.5 block text-[13px] text-ink-muted">
+                    {T.reducedMotionHint}
+                  </span>
+                </span>
+                <span
+                  className={`w-5 h-5 shrink-0 border grid place-items-center ${reducedMotion ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                  aria-hidden="true"
+                >
+                  {reducedMotion && <Check className="w-3.5 h-3.5" />}
                 </span>
               </button>
             </div>

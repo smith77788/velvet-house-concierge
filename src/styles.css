@@ -2738,6 +2738,13 @@ html:lang(ar) .app-hero-copy em {
 .compact-profile .me-card-title {
   margin-bottom: 0.65rem;
 }
+.reduced-motion,
+.reduced-motion * {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
 .app-chat-badge.static {
   position: static;
 }
