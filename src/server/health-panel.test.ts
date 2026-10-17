@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildHealthPanelSnapshot,
+  releaseMetadataFromEnv,
+  summarizeHealthChecks,
+  type HealthPanelInput,
+} from "./health-panel";
+
+const NOW = new Date("2026-10-15T12:00:00.000Z");
+
+function input(overrides: Partial<HealthPanelInput> = {}): HealthPanelInput {
+  return {
+    now: NOW,
+    database: { ok: true, latencyMs: 18 },
+    bot: {
+      enabled: true,
+      started: true,
+      polling: true,
+      pollingSince: "2026-10-15T11:55:00.000Z",
+      lastError: null,
+    },
+    relay: {
+      capturedAt: NOW.toISOString(),
+      work: {
+        name: "relay-work",
+        active: 1,
+        pending: 0,
+        depth: 1,
+        capacity: 260,
+        closing: false,
+        enqueued: 20,
+        completed: 19,
+        failed: 0,
+        rejected: 0,
+        dropped: 0,
+        waitMs: { last: 10, average: 10, p95: 10 },
+        runMs: { last: 20, average: 20, p95: 20 },
+      },
+      delivery: {
+        name: "relay-delivery",
+        active: 0,
+        pending: 0,
+        depth: 0,
+        capacity: 520,
+        closing: false,
+        enqueued: 20,
+        completed: 20,
+        failed: 0,
+        rejected: 0,
+        dropped: 0,
+        waitMs: { last: 0, average: 0, p95: 0 },
+        runMs: { last: 20, average: 20, p95: 20 },
+      },
+    },
+    notifications: {
+      available: true,
+      pending: 0,
+      failed: 0,
+      dead: 0,
+      oldestPendingAt: null,
+      observedAt: NOW.toISOString(),
+    },
+    analytics: {
+      available: true,
+      eventsAccepted: 20,
+      eventsRejected: 0,
+      recordFailures: 0,
+      latency: { count: 20, totalMs: 200, maxMs: 30, buckets: [] },
+      lastEventAt: "2026-10-15T11:59:00.000Z",
+    },
+    release: {
+      commitSha: "abcdef1234567890",
+      deploymentId: "dep-123",
+      builtAt: "2026-10-15T10:00:00.000Z",
+      source: "railway",
+    },
+    ...overrides,
+  };
+}
+
+describe("health panel contract", () => {
+  it("produces a deterministic ordered healthy snapshot without PII", () => {
+    const first = buildHealthPanelSnapshot(input());
+    const second = buildHealthPanelSnapshot(input());
+    expect(first).toEqual(second);
+    expect(first.checks.map((check) => check.key)).toEqual([
+      "database",
+      "bot",
+      "queue",
+      "notifications",
+      "release",
+      "analytics",
+    ]);
+    expect(first.summary).toMatchObject({ status: "healthy", severity: "ok", critical: 0 });
+    expect(JSON.stringify(first)).not.toMatch(/telegram|contact|guest|email|token/i);
+  });
+
+  it("marks stale notifications and analytics with operator actions", () => {
+    const result = buildHealthPanelSnapshot(
+      input({
+        notifications: {
+          available: true,
+          pending: 3,
+          failed: 1,
+          dead: 0,
+          oldestPendingAt: "2026-10-15T11:20:00.000Z",
+          observedAt: NOW.toISOString(),
+        },
+        analytics: {
+          available: true,
+          eventsAccepted: 4,
+          eventsRejected: 0,
+          recordFailures: 0,
+          latency: { count: 4, totalMs: 40, maxMs: 20, buckets: [] },
+          lastEventAt: "2026-10-15T10:00:00.000Z",
+        },
+      }),
+    );
+    const notifications = result.checks.find((check) => check.key === "notifications");
+    const analytics = result.checks.find((check) => check.key === "analytics");
+    expect(notifications).toMatchObject({ severity: "warning", stale: true });
+    expect(analytics).toMatchObject({ severity: "warning", stale: true });
+    expect(notifications?.remediation).toMatch(/retry|dead/i);
+    expect(result.summary.status).toBe("degraded");
+  });
+
+  it("makes database timeout and queue loss critical", () => {
+    const result = buildHealthPanelSnapshot(
+      input({
+        database: { ok: false, latencyMs: 1500, timedOut: true },
+        relay: {
+          ...input().relay!,
+          work: { ...input().relay!.work, depth: 260, dropped: 2 },
+        },
+      }),
+    );
+    expect(result.summary).toMatchObject({ status: "unhealthy", severity: "critical", critical: 2 });
+    expect(result.checks.find((check) => check.key === "database")).toMatchObject({
+      timedOut: true,
+      severity: "critical",
+    });
+    expect(result.checks.find((check) => check.key === "queue")).toMatchObject({ severity: "critical" });
+  });
+
+  it("normalizes only allowlisted release metadata and handles unknown freshness", () => {
+    const release = releaseMetadataFromEnv({
+      RAILWAY_GIT_COMMIT_SHA: "abcdef1234567",
+      RAILWAY_DEPLOYMENT_ID: "deployment-safe",
+      BUILD_TIME: "2026-10-15T11:00:00Z",
+      BOT_TOKEN: "should-not-appear",
+    });
+    expect(release).toEqual({
+      commitSha: "abcdef1234567",
+      deploymentId: "deployment-safe",
+      builtAt: "2026-10-15T11:00:00.000Z",
+      source: "railway",
+    });
+    const unknown = releaseMetadataFromEnv({});
+    expect(unknown).toMatchObject({ commitSha: null, builtAt: null, source: "unknown" });
+    expect(JSON.stringify(unknown)).not.toContain("should-not-appear");
+  });
+
+  it("uses worst severity and deterministic remediation in summaries", () => {
+    const checks = buildHealthPanelSnapshot(input()).checks;
+    expect(summarizeHealthChecks(checks)).toEqual(buildHealthPanelSnapshot(input()).summary);
+  });
+});
