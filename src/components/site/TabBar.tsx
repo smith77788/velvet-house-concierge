@@ -23,6 +23,16 @@ const TABS: {
 // The tab bar also stays on the services page, now reached from the home screen.
 const TOP_LEVEL: ReadonlySet<string> = new Set([...TABS.map((tab) => tab.to), "/services"]);
 
+/**
+ * The root shell must know whether the tab bar actually exists before it
+ * reserves the fixed bottom layer. A React element is truthy even when the
+ * component later returns null, so keeping this decision as a pure helper
+ * prevents empty overlays on profile, chat, admin, and payment routes.
+ */
+export function shouldRenderTabBar(pathname: string) {
+  return TOP_LEVEL.has(pathname);
+}
+
 function label(key: (typeof TABS)[number]["key"], locale: string) {
   if (locale === "en") {
     return {
@@ -55,7 +65,7 @@ export function TabBar({ embedded = false }: { embedded?: boolean }) {
   const { locale, t } = useI18n();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const unread = useChatUnread();
-  if (!TOP_LEVEL.has(path)) return null;
+  if (!shouldRenderTabBar(path)) return null;
 
   return (
     <>

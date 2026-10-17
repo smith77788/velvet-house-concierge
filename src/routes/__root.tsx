@@ -13,7 +13,7 @@ import {
 import { lazy, Suspense, useEffect } from "react";
 import { LazyMotion, MotionConfig } from "framer-motion";
 import { TopBar } from "@/components/site/TopBar";
-import { TabBar } from "@/components/site/TabBar";
+import { shouldRenderTabBar, TabBar } from "@/components/site/TabBar";
 import { AppShell } from "@/components/site/AppShell";
 import { AgeGate } from "@/components/site/AgeGate";
 import { PrivacyShield } from "@/components/site/PrivacyShield";
@@ -300,6 +300,8 @@ function RootShell({ children }: { children: React.ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const bottomBar = shouldRenderTabBar(pathname) ? <TabBar embedded /> : undefined;
   useEffect(() => {
     // From here on photos may wait invisible for their bytes and fade in.
     document.documentElement.setAttribute("data-hydrated", "");
@@ -335,7 +337,7 @@ function RootComponent() {
             <AppShell
               className="app-root-shell"
               topBar={<TopBar />}
-              bottomBar={<TabBar embedded />}
+              bottomBar={bottomBar}
             >
               <Outlet />
             </AppShell>
