@@ -264,6 +264,9 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS bust TEXT NOT NULL DEFAULT ''`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS measurements TEXT NOT NULL DEFAULT ''`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '[]'::jsonb`;
+      // Rows written with JSON.stringify hold a JSON string, which the site
+      // read as "no details". Unwrap them once; later writes use s.json().
+      await s`UPDATE profiles SET details = (details #>> '{}')::jsonb WHERE jsonb_typeof(details) = 'string'`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_from INT`;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS outcome TEXT`;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS intent_brief JSONB`;
@@ -552,7 +555,7 @@ export async function recordProfileAuditEvent(event: ProfileAuditEvent): Promise
     event: event.event.slice(0, 100),
     actor: (event.actor ?? "system").slice(0, 120),
     idempotency_key: event.idempotencyKey?.slice(0, 200) ?? null,
-    payload: JSON.stringify(event.payload ?? {}),
+    payload: s.json((event.payload ?? {}) as never),
   })}`;
 }
 
@@ -591,7 +594,7 @@ export async function insertProfileResult(p: NewProfile): Promise<InsertProfileR
         weight_kg: p.weight_kg ?? null,
         bust: p.bust ?? "",
         measurements: p.measurements ?? "",
-        details: JSON.stringify(p.details ?? []),
+        details: tx.json((p.details ?? []) as never),
         availability: p.availability,
         travel_available: p.travel_available,
         featured: p.featured,
@@ -620,7 +623,7 @@ export async function insertProfileResult(p: NewProfile): Promise<InsertProfileR
       event: "created",
       actor: (p.auditActor ?? "system").slice(0, 120),
       idempotency_key: idempotencyKey,
-      payload: JSON.stringify(sourcePayload(p) ?? {}),
+      payload: tx.json((sourcePayload(p) ?? {}) as never),
     })}`;
     return [{ id: created.id, created: true }];
   });
@@ -672,7 +675,7 @@ export async function updateProfile(id: string, patch: Partial<NewProfile>): Pro
   await ensureSchema();
   const locations = patch.locations;
   const profilePatch = { ...patch } as Record<string, unknown>;
-  if (patch.details) profilePatch.details = JSON.stringify(patch.details);
+  if (patch.details) profilePatch.details = s.json(patch.details as never);
   delete profilePatch.locations;
   delete profilePatch.provenance;
   delete profilePatch.idempotencyKey;
