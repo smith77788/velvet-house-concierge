@@ -1377,6 +1377,64 @@ export async function getClubFunnel(): Promise<ClubFunnel> {
   return f;
 }
 
+/** The last 24 hours of closed-catalogue money, for the owner's morning summary. */
+export type ClubDigest = {
+  starsPayments: number;
+  stars: number;
+  cryptoPayments: number;
+  cryptoAmounts: string[];
+  manualPaid: number;
+  manualAmounts: string[];
+  waitingReceipts: number;
+  endingSoon: number;
+};
+
+export async function getClubDigest(): Promise<ClubDigest> {
+  await ensureClubSchema();
+  const s = sql();
+  const [st] = await s<{ n: number; stars: number }[]>`
+    SELECT COUNT(*)::int AS n, COALESCE(SUM(stars), 0)::int AS stars FROM club_payments
+    WHERE provider = 'stars' AND status = 'paid' AND created_at > now() - interval '24 hours'`;
+  const crypto = await s<{ amount: string | null }[]>`
+    SELECT amount FROM club_payments
+    WHERE provider <> 'stars' AND status = 'paid' AND created_at > now() - interval '24 hours'`;
+  const manual = await s<{ amount: string }[]>`
+    SELECT amount FROM club_manual_orders
+    WHERE status = 'paid' AND updated_at > now() - interval '24 hours'`;
+  const [w] = await s<{ n: number }[]>`
+    SELECT COUNT(*)::int AS n FROM club_manual_orders
+    WHERE status = 'pending' AND receipt_at IS NOT NULL AND expires_at > now()`;
+  const [e] = await s<{ n: number }[]>`
+    SELECT COUNT(DISTINCT tg_user_id)::int AS n FROM club_access
+    WHERE expires_at > now() AND expires_at <= now() + interval '3 days'`;
+  return {
+    starsPayments: st?.n ?? 0,
+    stars: st?.stars ?? 0,
+    cryptoPayments: crypto.length,
+    cryptoAmounts: crypto.map((r) => r.amount ?? "крипта"),
+    manualPaid: manual.length,
+    manualAmounts: manual.map((r) => r.amount),
+    waitingReceipts: w?.n ?? 0,
+    endingSoon: e?.n ?? 0,
+  };
+}
+
+/** The summary text; null when the day had no money and nothing waits. */
+export function clubDigestText(d: ClubDigest): string | null {
+  const paid = d.starsPayments + d.cryptoPayments + d.manualPaid;
+  if (paid === 0 && d.waitingReceipts === 0 && d.endingSoon === 0) return null;
+  const lines = ["☀️ <b>Закрытый каталог за сутки</b>"];
+  lines.push(paid ? `Оплат: ${paid}` : "Оплат не было.");
+  if (d.starsPayments) lines.push(`• звёздами: ${d.starsPayments}, ${d.stars} ⭐`);
+  if (d.cryptoPayments) lines.push(`• криптой онлайн: ${d.cryptoAmounts.join(", ")}`);
+  if (d.manualPaid) lines.push(`• через менеджера: ${d.manualAmounts.join(", ")}`);
+  if (d.waitingReceipts) {
+    lines.push(`⏳ Ждут проверки квитанции: ${d.waitingReceipts}. Клиенты уже оплатили.`);
+  }
+  if (d.endingSoon) lines.push(`Доступ заканчивается в ближайшие 3 дня у ${d.endingSoon} чел.`);
+  return lines.join("\n");
+}
+
 export type ClubStats = {
   activeMembers: number;
   paidStars: number;

@@ -125,4 +125,23 @@ describe.skipIf(!BASE)("unpaid order reminders (real DB)", () => {
     expect(rows.every((r) => r.status === "pending")).toBe(true);
     expect(await club.receiptFileId(mine.id)).toBeNull();
   });
+
+  it("sums the last day for the owner's morning summary", async () => {
+    const d = await club.getClubDigest();
+    expect(d.starsPayments).toBe(1);
+    expect(d.manualPaid).toBe(2); // the paid orders of users 4 and 23
+    expect(d.waitingReceipts).toBeGreaterThan(0);
+    const text = club.clubDigestText(d)!;
+    expect(text).toContain("Оплат: 3");
+    expect(text).toContain("Ждут проверки квитанции");
+    expect(
+      club.clubDigestText({
+        ...d,
+        starsPayments: 0,
+        manualPaid: 0,
+        waitingReceipts: 0,
+        endingSoon: 0,
+      }),
+    ).toBeNull();
+  });
 });

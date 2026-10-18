@@ -1,5 +1,5 @@
 import { InlineKeyboard, type Api, type Bot, type Context } from "grammy";
-import { dbAvailable, listPrivateProfiles } from "@/server/db";
+import { dbAvailable, getSettings, listPrivateProfiles, setSetting } from "@/server/db";
 import { escapeHtml as esc, guestLocale, notifyAdmins } from "@/server/inquiry";
 import {
   ALL_CITIES,
@@ -47,6 +47,8 @@ import {
   takeUnpaidOrders,
   takeUncheckedReceipts,
   takeLapsedOrders,
+  getClubDigest,
+  clubDigestText,
   RECEIPT_WAIT_MIN,
   takeAbandonedCheckouts,
   noteCheckout,
@@ -54,7 +56,7 @@ import {
 } from "@/server/club";
 import { CITIES } from "@/lib/cities";
 import { isListingPayload, markListingRefunded } from "@/server/listings";
-import { guestHoursNow } from "@/server/reminders";
+import { agencyHour, guestHoursNow } from "@/server/reminders";
 import { adminIdsWith, isOwnerId } from "@/server/telegram-auth";
 import { logClubHistory } from "@/server/club-history";
 import {
@@ -552,6 +554,20 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
     }
   };
   setInterval(receipts, 10 * 60_000).unref?.();
+  // The owner's morning summary at 10:00 agency time, once a day (survives restarts).
+  const digest = async () => {
+    try {
+      if (agencyHour() !== 10) return;
+      const today = new Date().toISOString().slice(0, 10);
+      if ((await getSettings()).club_digest_day === today) return;
+      await setSetting("club_digest_day", today);
+      const text = clubDigestText(await getClubDigest());
+      if (text) await notifyAdmins(text);
+    } catch (e) {
+      console.error("[club] morning summary failed:", e);
+    }
+  };
+  setInterval(digest, 15 * 60_000).unref?.();
 }
 
 function who(from: { username?: string; first_name?: string; id: number }): string {
