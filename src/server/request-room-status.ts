@@ -44,7 +44,16 @@ export async function listRequestRoomBotStatuses(
     ORDER BY updated_at DESC, id DESC
     LIMIT ${safeLimit}`;
   return rows.flatMap((row) => {
-    const parsed = snapshot.safeParse(row.snapshot);
+    // Stored via JSON.stringify, so the JSONB value may come back as text.
+    let raw = row.snapshot;
+    if (typeof raw === "string") {
+      try {
+        raw = JSON.parse(raw);
+      } catch {
+        return [];
+      }
+    }
+    const parsed = snapshot.safeParse(raw);
     if (!parsed.success) return [];
     return [
       {

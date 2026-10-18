@@ -240,6 +240,8 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     const menu = sent(PAYER).at(-1)!.payload;
     expect(String(menu.text)).toContain("открыт до");
     expect(String(menu.text)).toContain("все города");
+    // A guest without access who has picked the client path sees the client menu.
+    await sql()`INSERT INTO bot_onboarding (tg_user_id, persona) VALUES (6100, 'client')`;
     await text(6100, "/menu");
     expect(lastText(6100)).toContain("не подключён");
     await press(PAYER, "gm:gift");

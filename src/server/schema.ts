@@ -12,6 +12,7 @@ import { ensurePhotoHashSchema } from "./photo-hash";
 import { ensurePhotoTrustStatusSchema } from "./photo-trust-status";
 import { ensureComplianceSchema } from "./compliance";
 import { ensureVideoCheckSchema } from "./video-check";
+import { ensureModelChatSchema } from "./model-chat";
 import { ensureStudioSchema } from "./studio";
 import { ensurePrivacySchema } from "./privacy";
 import { ensureTrustSchema } from "./trust";
@@ -41,6 +42,7 @@ const STEPS: [string, () => Promise<void>][] = [
   ["photo-trust-status", ensurePhotoTrustStatusSchema],
   ["compliance", ensureComplianceSchema],
   ["video-check", ensureVideoCheckSchema],
+  ["model-chat", ensureModelChatSchema],
   ["studio", ensureStudioSchema],
   ["privacy", ensurePrivacySchema],
   ["profile-services", ensureProfileServicesSchema],

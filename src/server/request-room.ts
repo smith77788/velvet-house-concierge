@@ -188,7 +188,7 @@ type RoomRow = {
   actor_tg_id: number | string;
   state: RequestRoomState;
   version: number;
-  snapshot: RequestSnapshot;
+  snapshot: RequestSnapshot | string;
   current_commitment_version: number | null;
   created_at: Date | string;
   updated_at: Date | string;
@@ -198,8 +198,8 @@ type CommitmentRow = {
   room_id: string;
   version: number;
   status: "active" | "superseded";
-  conditions: CommitmentConditions;
-  diff: CommitmentDiff;
+  conditions: CommitmentConditions | string;
+  diff: CommitmentDiff | string;
   created_by: number | string;
   created_at: Date | string;
 };
@@ -375,6 +375,12 @@ function jsonArray<T>(value: T[] | string | null | undefined): T[] {
   }
 }
 
+// JSONB columns are written with JSON.stringify, which Postgres stores as a
+// JSON string and returns as text; rows written either way read the same.
+function jsonObject<T>(value: T | string): T {
+  return typeof value === "string" ? (JSON.parse(value) as T) : value;
+}
+
 function commitmentBinding(commitment: RequestRoomCommitment): string {
   return hashPayload({
     version: commitment.version,
@@ -513,7 +519,7 @@ async function availabilityHoldWithTx(
         min(r.expires_at) FILTER (
           WHERE r.state IN ('held', 'confirmed') AND r.expires_at > now()
         ) AS min_expires_at
-      FROM jsonb_array_elements_text(${JSON.stringify(reservationIds)}::jsonb) AS requested(id)
+      FROM jsonb_array_elements_text(${JSON.stringify(reservationIds)}::text::jsonb) AS requested(id)
       LEFT JOIN availability_integrity_reservations r ON r.id = requested.id::uuid`;
     if (
       (summary?.total ?? 0) !== reservationIds.length ||
@@ -628,28 +634,29 @@ function mapRoom(
   commitments: RequestRoomCommitment[] = [],
   availabilityHold: RequestRoomAvailabilityHold | null = null,
 ): RequestRoomView {
+  const snapshot = jsonObject(row.snapshot);
   return {
     id: row.id,
     leadId: row.lead_id,
     state: row.state,
     version: row.version,
-    snapshot: row.snapshot,
+    snapshot,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
     currentCommitmentVersion: row.current_commitment_version,
     commitments,
-    planner: plannerForSnapshot(row.snapshot),
+    planner: plannerForSnapshot(snapshot),
     availabilityHold,
   };
 }
 
 function mapCommitment(row: CommitmentRow): RequestRoomCommitment {
-  const conditions = normalizeConditions(row.conditions);
+  const conditions = normalizeConditions(jsonObject(row.conditions));
   return {
     ...conditions,
     version: row.version,
     status: row.status,
-    diff: row.diff,
+    diff: jsonObject(row.diff),
     createdAt: iso(row.created_at),
   };
 }
@@ -869,14 +876,22 @@ function assertLiveHeldReservations(reservations: AvailabilityReservation[]): vo
 async function persistReservationId(groupId: string, reservationIds: string[]): Promise<void> {
   const [updated] = await sql()<AvailabilityHoldRow[]>`
     UPDATE request_room_availability_holds
-    SET reservation_ids = ${JSON.stringify(reservationIds)}::jsonb, updated_at = now()
+    SET reservation_ids = ${JSON.stringify(reservationIds)}::text::jsonb, updated_at = now()
     WHERE id = ${groupId}::uuid AND state = 'preparing'
     RETURNING id, room_id, state, idempotency_key, fingerprint,
       confirmation_key, confirmation_fingerprint, commitment_version,
       commitment_hash, planner_snapshot_hash, room_version,
       reservation_keys, reservation_ids, leg_snapshots, expires_at,
       confirmed_at, released_at, created_by, created_at, updated_at`;
-  if (!updated) fail("AVAILABILITY_HOLD_STALE");
+  if (updated) return;
+  // A second caller sharing this preparing group (a double tap) finds the
+  // first one already finished it. That hold is live: report the race rather
+  // than STALE, which would make the caller release the other's hold.
+  const [current] = await sql()<{ state: string }[]>`
+    SELECT state FROM request_room_availability_holds WHERE id = ${groupId}::uuid`;
+  if (current && ["held", "confirming", "confirmed"].includes(current.state))
+    fail("AVAILABILITY_HOLD_IN_PROGRESS");
+  fail("AVAILABILITY_HOLD_STALE");
 }
 
 async function createReservationsForGroup(
@@ -954,7 +969,7 @@ export async function createRequestRoom(
       SELECT id, lead_id, actor_tg_id, state, version, snapshot, current_commitment_version, created_at, updated_at
       FROM request_rooms WHERE actor_tg_id = ${actorId} AND idempotency_key = ${key} LIMIT 1`;
     if (existing) {
-      if (hashPayload(existing.snapshot) !== hashPayload(persistedSnapshot))
+      if (hashPayload(jsonObject(existing.snapshot)) !== hashPayload(persistedSnapshot))
         fail("IDEMPOTENCY_CONFLICT");
       const room = await roomWithTx(tx, existing.id);
       return { room: room!, replayed: true };
@@ -1589,7 +1604,7 @@ export async function addRequestRoomCommitment(
     if (!locked) fail("NOT_FOUND");
     const plannerHash = plannerSnapshotHash(locked.snapshot);
     if (existing) {
-      const existingConditions = normalizeConditions(existing.conditions);
+      const existingConditions = normalizeConditions(jsonObject(existing.conditions));
       if (
         hashPayload({ ...existingConditions, serviceContract: [] }) !==
         hashPayload({ ...baseConditions, plannerSnapshotHash: plannerHash, serviceContract: [] })

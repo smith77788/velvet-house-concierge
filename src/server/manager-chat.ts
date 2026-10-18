@@ -16,7 +16,7 @@ export async function managerChatSummary(clientId: string): Promise<ManagerChatS
       WHERE client_id = ${clientId} AND direction = 'out' AND client_read_at IS NULL`,
     s<NonNullable<ManagerChatSummary["lastMessage"]>[]>`
       SELECT id::text, direction, left(text, 240) AS text, media, created_at
-      FROM client_messages WHERE client_id = ${clientId} ORDER BY id DESC LIMIT 1`,
+      FROM client_messages WHERE client_id = ${clientId} ORDER BY client_messages.id DESC LIMIT 1`,
   ]);
   return { unread: counts[0]?.unread ?? 0, lastMessage: latest[0] ?? null };
 }
@@ -28,7 +28,8 @@ export async function managerChatMessages(clientId: string, before: string | nul
       (client_read_at IS NOT NULL) AS read
     FROM client_messages WHERE client_id = ${clientId}
       AND (${before}::bigint IS NULL OR id < ${before}::bigint)
-    ORDER BY id DESC LIMIT 51`;
+    -- Qualified: a bare "id" would sort by the id::text output column (10 < 9).
+    ORDER BY client_messages.id DESC LIMIT 51`;
   return { messages: messages.slice(0, 50).reverse(), hasMore: messages.length > 50 };
 }
 

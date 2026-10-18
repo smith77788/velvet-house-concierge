@@ -455,10 +455,21 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
         "hold-race-b-1",
       ),
     ]);
-    expect(attempts.filter((item) => item.status === "fulfilled")).toHaveLength(1);
-    expect(
-      attempts.filter((item) => item.status === "rejected").map((item) => item.reason.code),
-    ).toEqual(expect.arrayContaining(["AVAILABILITY_HOLD_IN_PROGRESS"]));
+    // The second caller either sees the first still preparing, takes over the
+    // same preparing group and finds it already held (a replay or a stale
+    // error, by timing), but never places a second hold.
+    const placed = attempts.filter((item) => item.status === "fulfilled" && !item.value.replayed);
+    expect(placed).toHaveLength(1);
+    for (const item of attempts) {
+      if (item.status === "rejected")
+        expect(["AVAILABILITY_HOLD_IN_PROGRESS", "AVAILABILITY_HOLD_STALE"]).toContain(
+          item.reason.code,
+        );
+    }
+    const [holds] = await sql()<{ n: number }[]>`
+      SELECT COUNT(*)::int AS n FROM request_room_availability_holds
+      WHERE room_id = ${prepared.room.id}::uuid AND state = 'held'`;
+    expect(holds.n).toBe(1);
   });
 
   it("rejects a route that overlaps a known busy calendar day", async () => {

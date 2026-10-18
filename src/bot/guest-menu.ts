@@ -304,7 +304,11 @@ export async function sendGuestMenu(ctx: Context, webAppUrl: string, edit = fals
       stored = "client";
     }
     if (!stored) {
-      return sendPersonaPicker(ctx, edit);
+      // A guest with paid or gifted access is already a client: asking which
+      // path fits would hide the access they came to see.
+      const access = await getAccess(ctx.from.id).catch(() => []);
+      if (!access.length) return sendPersonaPicker(ctx, edit);
+      stored = "client";
     }
     persona = stored;
   }

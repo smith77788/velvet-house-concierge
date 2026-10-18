@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { freshDatabase } from "@/test-utils/fresh-db";
 
 const BASE = process.env.TEST_DATABASE_URL;
 
@@ -11,15 +12,7 @@ describe.skipIf(!BASE)("Quote Lock database workflow", () => {
   let expiry = "";
 
   beforeAll(async () => {
-    const url = new URL(BASE!);
-    const name = `${url.pathname.slice(1) || "postgres"}_quote_lock`;
-    const postgres = (await import("postgres")).default;
-    const admin = postgres(BASE!, { max: 1, onnotice: () => {} });
-    const [exists] = await admin`SELECT 1 FROM pg_database WHERE datname = ${name}`;
-    if (!exists) await admin.unsafe(`CREATE DATABASE "${name}"`);
-    await admin.end();
-    url.pathname = `/${name}`;
-    process.env.DATABASE_URL = url.toString();
+    process.env.DATABASE_URL = await freshDatabase(BASE!, "quote_lock");
     ({ sql, closeDb } = await import("./db"));
     quote = await import("./quote-lock");
     await quote.ensureQuoteLockSchema();
