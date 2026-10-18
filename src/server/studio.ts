@@ -239,7 +239,7 @@ export async function updateStudioAvailability(
       event: "studio.availability_updated",
       actor: `${managed.actor_role}:${userId}`,
       idempotency_key: idempotencyKey,
-      payload: JSON.stringify({ busy: normalized.busy, free: normalized.free }),
+      payload: sql().json({ busy: normalized.busy, free: normalized.free } as never),
     })}`;
     return { ok: true as const, ...normalized, replayed: false };
   });
@@ -307,6 +307,16 @@ function canonicalStudioProfilePayload(
   };
 }
 
+// Compared field by field: JSONB hands objects back with their keys reordered.
+function sameLocations(
+  a: StudioProfileUpdate["locations"],
+  b: StudioProfileUpdate["locations"],
+): boolean {
+  const key = (list: StudioProfileUpdate["locations"]) =>
+    JSON.stringify(list.map((l) => [l.citySlug, l.primary, l.order]));
+  return key(a) === key(b);
+}
+
 function studioProfilePayloadMatches(
   row: {
     profile_id: string;
@@ -324,8 +334,10 @@ function studioProfilePayloadMatches(
     row.profile_id === expected.profileId &&
     row.availability === expected.availability &&
     row.travel_available === expected.travelAvailable &&
-    JSON.stringify(canonicalStudioProfilePayload({ ...expected, locations }).locations) ===
-      JSON.stringify(canonicalStudioProfilePayload(expected).locations)
+    sameLocations(
+      canonicalStudioProfilePayload({ ...expected, locations }).locations,
+      canonicalStudioProfilePayload(expected).locations,
+    )
   );
 }
 
@@ -412,18 +424,18 @@ export async function updateStudioProfile(
       idempotency_key: idempotencyKey,
       availability: normalized.availability,
       travel_available: normalized.travelAvailable,
-      locations: JSON.stringify(normalized.locations),
+      locations: sql().json(normalized.locations as never),
     })}`;
     await tx`INSERT INTO profile_audit_events ${tx({
       profile_id: profileId,
       event: "studio.profile_updated",
       actor: `${managed.actor_role}:${userId}`,
       idempotency_key: idempotencyKey,
-      payload: JSON.stringify({
+      payload: sql().json({
         availability: normalized.availability,
         travelAvailable: normalized.travelAvailable,
         locations: normalized.locations.map((location) => location.citySlug),
-      }),
+      } as never),
     })}`;
     return { ok: true as const, ...normalized, replayed: false };
   });
@@ -753,7 +765,7 @@ export async function submitPhoto(
         profile_id: profileId,
         event: "studio.photo_submitted",
         actor: `${managed.actor_role}:${userId}`,
-        payload: JSON.stringify({ status: "pending" }),
+        payload: sql().json({ status: "pending" } as never),
       })}`;
       return submission;
     });
@@ -805,7 +817,7 @@ export async function reviewPhotoSubmission(
       profile_id: sub.profile_id,
       event: "studio.photo_reviewed",
       actor: by,
-      payload: JSON.stringify({ status: approve ? "approved" : "rejected" }),
+      payload: sql().json({ status: approve ? "approved" : "rejected" } as never),
     })}`;
     if (!approve) return sub;
     await tx`SELECT set_config('trust.skip_reverify', 'on', true)`;

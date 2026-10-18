@@ -249,7 +249,7 @@ async function audit(
       actor_tg_user_id: ownerId,
       action,
       item_id: itemId,
-      metadata: JSON.stringify(metadata),
+      metadata: sql().json(metadata as never),
       created_at: now,
     })}
   `;
@@ -432,7 +432,7 @@ export async function addConciergeMemoryItem(
           id,
           tg_user_id: userId,
           kind,
-          value: JSON.stringify(value),
+          value: sql().json(value as never),
           created_at: now,
           expires_at: new Date(
             Math.min(new Date(consent.expires_at).getTime(), now.getTime() + 90 * 86_400_000),

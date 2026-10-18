@@ -312,12 +312,31 @@ export function projectIntentCapsule(
   };
 }
 
-export function intentCapsuleFingerprint(capsule: IntentCapsule): string {
+function sortedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortedKeys);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, sortedKeys((value as Record<string, unknown>)[key])]),
+  );
+}
+
+function capsuleHash(capsule: IntentCapsule, canonical: boolean): string {
   const projection = projectIntentCapsule(capsule, "system", new Date(capsule.createdAt));
+  const body = { id: capsule.id, revision: capsule.revision, fields: projection.fields };
   return crypto
     .createHash("sha256")
-    .update(
-      JSON.stringify({ id: capsule.id, revision: capsule.revision, fields: projection.fields }),
-    )
+    .update(JSON.stringify(canonical ? sortedKeys(body) : body))
     .digest("hex");
+}
+
+// Sorted keys: a capsule read back from JSONB has its keys reordered.
+export function intentCapsuleFingerprint(capsule: IntentCapsule): string {
+  return capsuleHash(capsule, true);
+}
+
+/** How revisions stored before the sorted-key hash were fingerprinted. */
+export function legacyIntentCapsuleFingerprint(capsule: IntentCapsule): string {
+  return capsuleHash(capsule, false);
 }

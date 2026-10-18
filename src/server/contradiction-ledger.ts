@@ -490,7 +490,7 @@ export function createProfileAuditContradictionLedgerStore(): ContradictionLedge
               event: CONTRADICTION_CLAIM_EVENT,
               actor: claim.actor.slice(0, 120),
               idempotency_key: claim.idempotencyKey.slice(0, 200),
-              payload: JSON.stringify({ kind: "claim", ...claim }),
+              payload: sql().json({ kind: "claim", ...claim } as never),
             })}
             RETURNING payload, actor, idempotency_key, created_at::text AS created_at`;
           if (!inserted) throw new ContradictionLedgerError("LEDGER_NOT_PERSISTED");
@@ -525,7 +525,7 @@ export function createProfileAuditContradictionLedgerStore(): ContradictionLedge
               event: CONTRADICTION_RESOLUTION_EVENT,
               actor: resolution.actor.slice(0, 120),
               idempotency_key: resolution.idempotencyKey.slice(0, 200),
-              payload: JSON.stringify({ kind: "resolution", ...resolution }),
+              payload: sql().json({ kind: "resolution", ...resolution } as never),
             })}
             RETURNING payload, actor, idempotency_key, created_at::text AS created_at`;
           if (!inserted) throw new ContradictionLedgerError("LEDGER_NOT_PERSISTED");

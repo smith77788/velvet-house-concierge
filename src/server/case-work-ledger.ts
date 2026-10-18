@@ -577,7 +577,7 @@ async function appendEvent(
       (work_item_id, event, actor_id, actor_role, idempotency_key, reason, metadata)
     VALUES (
       ${itemId}::uuid, ${event.kind}, ${actor.id}, ${actor.role}, ${idempotencyKey},
-      ${event.reason ?? null}, ${JSON.stringify(event.metadata ?? {})}::jsonb
+      ${event.reason ?? null}, ${sql().json((event.metadata ?? {}) as never)}::jsonb
     )
     ON CONFLICT (work_item_id, idempotency_key) DO NOTHING
     RETURNING id`;

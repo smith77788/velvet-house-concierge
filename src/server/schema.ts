@@ -17,6 +17,7 @@ import { ensureStudioSchema } from "./studio";
 import { ensurePrivacySchema } from "./privacy";
 import { ensureTrustSchema } from "./trust";
 import { ensureProfileServicesSchema } from "./profile-services";
+import { repairStringJsonb } from "./jsonb-repair";
 import { reportError } from "./alerts";
 
 // Every module creates its own tables lazily, on first use. At boot they are
@@ -46,6 +47,7 @@ const STEPS: [string, () => Promise<void>][] = [
   ["studio", ensureStudioSchema],
   ["privacy", ensurePrivacySchema],
   ["profile-services", ensureProfileServicesSchema],
+  ["jsonb-repair", repairStringJsonb],
 ];
 
 /** Create every table and column the app uses. Steps run one at a time. */
