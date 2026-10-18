@@ -42,7 +42,7 @@ import {
 import { useMemberProfile } from "@/lib/useMemberProfile";
 import { profileCitySlugs, profileMatchesCity } from "@/lib/profile-locations";
 import { useViewPref } from "@/lib/useViewPref";
-import { HomeCommandCenter } from "@/components/site/HomeCommandCenter";
+import { HomeCommandCenter, getHomeCommandModel } from "@/components/site/HomeCommandCenter";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { checksCopy, videoFresh } from "@/lib/profile-checks";
 
@@ -229,6 +229,14 @@ function HomePage() {
         )
       : featured.slice(0, 5);
 
+  const commandMode = getHomeCommandModel({
+    signedIn: !!signedMember,
+    leads: signedMember?.leads ?? [],
+    favoriteCount: favoriteProfiles.length,
+    city: signedMember?.client.city,
+    pendingReplies: signedMember?.pendingReplies ?? 0,
+  }).mode;
+
   return (
     <div className="app-page app-home-page">
       <DraftResume profiles={profiles} />
@@ -257,54 +265,62 @@ function HomePage() {
             <i /> {t("app.online")}
           </span>
         </div>
-        <div className="app-hero-copy">
-          <span className="app-concierge-eyebrow">{t("app.brief.eyebrow")}</span>
-          <p>
-            <span id="concierge-title">
-              {t("app.hero.title")}
-              <br />
-              <em>{t("app.hero.titleEmphasis")}</em>
-            </span>
-          </p>
-          <span>{t("app.brief.desc")}</span>
-        </div>
-        <div className="app-brief-signals" aria-label={t("app.brief.signals")}>
-          <span>
-            <MapPin aria-hidden="true" />
-            {signedMember?.client.city
-              ? cityName(signedMember.client.city, locale)
-              : t("app.brief.anyCity")}
-          </span>
-          <span>
-            <Gem aria-hidden="true" />
-            {favoriteProfiles.length > 0
-              ? `${favoriteProfiles.length} ${t("app.brief.saved")}`
-              : t("app.brief.openShortlist")}
-          </span>
-          <span>
-            <ShieldCheck aria-hidden="true" />
-            {t("app.brief.private")}
-          </span>
-        </div>
-        <div className="app-brief-actions">
-          <Link to="/match" onClick={() => haptic.tap()} className="app-brief-primary">
-            {t("app.brief.cta")} <ArrowRight aria-hidden="true" />
-          </Link>
-          <Link to="/contact" onClick={() => haptic.tap()} className="app-brief-secondary">
-            {t("app.brief.concierge")} <MessageCircle aria-hidden="true" />
-          </Link>
-        </div>
+        {/* One concierge surface: a first visit sees the brief, a member
+            with requests sees their desk (status, replies, next step) in the
+            same card with the same crest, never two panels saying the same. */}
+        {commandMode === "start" ? (
+          <>
+            <div className="app-hero-copy">
+              <span className="app-concierge-eyebrow">{t("app.brief.eyebrow")}</span>
+              <p>
+                <span id="concierge-title">
+                  {t("app.hero.title")}
+                  <br />
+                  <em>{t("app.hero.titleEmphasis")}</em>
+                </span>
+              </p>
+              <span>{t("app.brief.desc")}</span>
+            </div>
+            <div className="app-brief-signals" aria-label={t("app.brief.signals")}>
+              <span>
+                <MapPin aria-hidden="true" />
+                {signedMember?.client.city
+                  ? cityName(signedMember.client.city, locale)
+                  : t("app.brief.anyCity")}
+              </span>
+              <span>
+                <Gem aria-hidden="true" />
+                {favoriteProfiles.length > 0
+                  ? `${favoriteProfiles.length} ${t("app.brief.saved")}`
+                  : t("app.brief.openShortlist")}
+              </span>
+              <span>
+                <ShieldCheck aria-hidden="true" />
+                {t("app.brief.private")}
+              </span>
+            </div>
+            <div className="app-brief-actions">
+              <Link to="/match" onClick={() => haptic.tap()} className="app-brief-primary">
+                {t("app.brief.cta")} <ArrowRight aria-hidden="true" />
+              </Link>
+              <Link to="/contact" onClick={() => haptic.tap()} className="app-brief-secondary">
+                {t("app.brief.concierge")} <MessageCircle aria-hidden="true" />
+              </Link>
+            </div>
+          </>
+        ) : (
+          <HomeCommandCenter
+            signedIn={!!signedMember}
+            leads={signedMember?.leads ?? []}
+            favoriteCount={favoriteProfiles.length}
+            city={signedMember?.client.city}
+            pendingReplies={signedMember?.pendingReplies ?? 0}
+            embedded
+          />
+        )}
         <span className="app-hero-glow" aria-hidden="true" />
         <BrandMark className="app-hero-crest" size={208} />
       </section>
-
-      <HomeCommandCenter
-        signedIn={!!signedMember}
-        leads={signedMember?.leads ?? []}
-        favoriteCount={favoriteProfiles.length}
-        city={signedMember?.client.city}
-        pendingReplies={signedMember?.pendingReplies ?? 0}
-      />
 
       <section className="app-section-block app-featured-block">
         <div className="app-section-heading">
