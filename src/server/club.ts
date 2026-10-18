@@ -5,6 +5,8 @@ import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
 import { escapeHtml } from "./html";
 import { fmtParts, fmtThousands, splitStarsBy } from "@/lib/club-price-sync";
 import { CITIES, getCity } from "@/lib/cities";
+import { fixedWindowLimiter } from "@/lib/rate-limit";
+import { allowDistributedRateLimit } from "./distributed-rate-limit";
 import {
   MANUAL_PAYMENT_METHODS,
   MANUAL_METHOD_LABEL,
@@ -1374,6 +1376,26 @@ export async function grantAccess(
 
 /** A request already approved this recently is not approved a second time. */
 export const REQUEST_GRANT_WINDOW_MIN = 30;
+
+/**
+ * One access request per guest per window reaches the managers. Repeated taps
+ * only flooded every admin with grant buttons, which is how a free access
+ * gets granted by a mis-tap.
+ */
+const accessRequestLocal = fixedWindowLimiter({
+  windowMs: REQUEST_GRANT_WINDOW_MIN * 60_000,
+  max: 1,
+  maxKeys: 10_000,
+});
+
+export async function allowAccessRequest(userId: number, now = Date.now()): Promise<boolean> {
+  const key = String(userId);
+  if (!accessRequestLocal(key, now)) return false;
+  return allowDistributedRateLimit("club-access-request", key, {
+    windowMs: REQUEST_GRANT_WINDOW_MIN * 60_000,
+    max: 1,
+  });
+}
 
 export type RequestGrant =
   { granted: true; expiresAt: Date } | { granted: false; by: string; expiresAt: Date | null };

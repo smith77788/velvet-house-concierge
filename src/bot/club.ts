@@ -32,6 +32,7 @@ import {
   listActiveGrants,
   listManualOrders,
   manualOrderKeyboard,
+  allowAccessRequest,
   attachReceipt,
   findReceiptReuse,
   receiptReuseWarning,
@@ -1423,6 +1424,12 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   bot.callbackQuery(/^club:ask(?::([a-z][a-z-]{0,40}))?$/, async (ctx) => {
     const scope = (ctx.match as RegExpMatchArray)[1] ?? ALL_CITIES;
     if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Город не найден." });
+    if (!(await allowAccessRequest(ctx.from.id))) {
+      return ctx.answerCallbackQuery({
+        text: "Запрос уже у менеджера. Ответ придёт сюда, повторять не нужно.",
+        show_alert: true,
+      });
+    }
     const sent = await notifyAdmins(
       accessRequestText(ctx.from, "бот", scope),
       accessRequestKeyboard(ctx.from.id, scope),
