@@ -3,7 +3,7 @@ import { dbAvailable, listPrivateProfiles } from "@/server/db";
 import { escapeHtml as esc, guestLocale, notifyAdmins } from "@/server/inquiry";
 import {
   ALL_CITIES,
-  CLUB_DESCRIPTION,
+  clubDescription,
   CLUB_PLANS,
   clubPrices,
   describeGrants,
@@ -275,6 +275,77 @@ const placeLabel = (scope: string, lang: Lang) =>
     : scope === ALL_CITIES
       ? OFFER[lang].allCities
       : cityName(scope, lang);
+
+/** Guest-side texts of the purchase steps (Stars, crypto, manager), per language. */
+const PAY = {
+  ru: {
+    noPlan: "Тариф не найден.",
+    noCity: "Город не найден.",
+    payOff: "Оплата временно недоступна.",
+    promoApplied: (pct: number, stars: number, base: number) =>
+      `🎟 Промокод применён: −${pct}%, ${stars} ⭐ вместо ${base} ⭐.`,
+    upsell: (names: string, plan: string, all: number) =>
+      `У вас уже открыт ${names}. Доступ сразу ко всем городам на ${plan} ` +
+      `стоит ${all} ⭐, это выгоднее, чем покупать города по отдельности.`,
+    cryptoOff: "Онлайн-оплата криптой сейчас недоступна. Оплатите звёздами или через менеджера.",
+    cryptoIntro: (where: string) =>
+      `<b>₿ Оплата криптой · ${where}</b>\n` +
+      "Выберите срок. Откроется страница оплаты: USDT, USDC, Bitcoin, Ethereum и другие " +
+      "монеты. Доступ откроется сам, как только сеть подтвердит платёж, и бот пришлёт сообщение.",
+    billFailed: "Не удалось открыть счёт. Попробуйте ещё раз через минуту.",
+    bill: (usd: string, where: string, plan: string) =>
+      `Счёт: <b>${usd} $</b> · ${where} · ${plan}.\n` +
+      "Монету и сеть выберите на странице оплаты. После подтверждения сети доступ откроется сам.",
+    toPay: "Перейти к оплате",
+    askSent: "Запрос отправлен менеджеру. Ответ придёт сюда.",
+    askFailed: "Не удалось связаться с менеджером. Попробуйте позже.",
+  },
+  en: {
+    noPlan: "Plan not found.",
+    noCity: "City not found.",
+    payOff: "Payment is temporarily unavailable.",
+    promoApplied: (pct: number, stars: number, base: number) =>
+      `🎟 Promo code applied: −${pct}%, ${stars} ⭐ instead of ${base} ⭐.`,
+    upsell: (names: string, plan: string, all: number) =>
+      `You already have ${names}. Access to all cities for ${plan} ` +
+      `costs ${all} ⭐, which is better value than buying cities one by one.`,
+    cryptoOff:
+      "Online crypto payment is unavailable right now. Pay with Stars or through a manager.",
+    cryptoIntro: (where: string) =>
+      `<b>₿ Pay with crypto · ${where}</b>\n` +
+      "Choose a period. A payment page opens: USDT, USDC, Bitcoin, Ethereum and other " +
+      "coins. Access opens by itself once the network confirms the payment, and the bot will message you.",
+    billFailed: "Couldn't create the invoice. Please try again in a minute.",
+    bill: (usd: string, where: string, plan: string) =>
+      `Invoice: <b>${usd} $</b> · ${where} · ${plan}.\n` +
+      "Choose the coin and network on the payment page. Access opens by itself once the network confirms.",
+    toPay: "Go to payment",
+    askSent: "Your request has been sent to a manager. The answer will come here.",
+    askFailed: "Couldn't reach a manager. Please try again later.",
+  },
+  ar: {
+    noPlan: "الباقة غير موجودة.",
+    noCity: "المدينة غير موجودة.",
+    payOff: "الدفع غير متاح مؤقتًا.",
+    promoApplied: (pct: number, stars: number, base: number) =>
+      `🎟 تم تطبيق رمز الخصم: ‎−${pct}%‎، ${stars} ⭐ بدلًا من ${base} ⭐.`,
+    upsell: (names: string, plan: string, all: number) =>
+      `لديك وصول إلى ${names}. الوصول إلى كل المدن لمدة ${plan} ` +
+      `يكلف ${all} ⭐، وهذا أوفر من شراء المدن كلٌّ على حدة.`,
+    cryptoOff: "الدفع بالعملات المشفرة عبر الإنترنت غير متاح الآن. ادفع بالنجوم أو عبر المدير.",
+    cryptoIntro: (where: string) =>
+      `<b>₿ الدفع بالعملات المشفرة · ${where}</b>\n` +
+      "اختر المدة. ستفتح صفحة الدفع: USDT وUSDC وBitcoin وEthereum وعملات أخرى. " +
+      "يُفتح الوصول تلقائيًا بمجرد أن تؤكد الشبكة الدفع، وسيرسل لك البوت رسالة.",
+    billFailed: "تعذّر إنشاء الفاتورة. حاول مرة أخرى بعد دقيقة.",
+    bill: (usd: string, where: string, plan: string) =>
+      `الفاتورة: <b>${usd} $</b> · ${where} · ${plan}.\n` +
+      "اختر العملة والشبكة في صفحة الدفع. يُفتح الوصول تلقائيًا بعد تأكيد الشبكة.",
+    toPay: "الانتقال إلى الدفع",
+    askSent: "أُرسل طلبك إلى المدير. سيصلك الرد هنا.",
+    askFailed: "تعذّر الوصول إلى المدير. حاول لاحقًا.",
+  },
+} satisfies Record<Lang, Record<string, unknown>>;
 
 async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<string> {
   const o = OFFER[lang];
@@ -1024,23 +1095,25 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const [, planId, rawScope] = ctx.match as RegExpMatchArray;
     const plan = getPlan(planId);
     const scope = rawScope ?? ALL_CITIES;
+    const lang = guestLocale(ctx.from?.language_code);
+    const o = PAY[lang];
     if (!plan || !isValidScope(scope) || !ctx.from) {
-      return ctx.answerCallbackQuery({ text: "Тариф не найден." });
+      return ctx.answerCallbackQuery({ text: o.noPlan });
     }
     if (!dbAvailable()) {
-      return ctx.answerCallbackQuery({ text: "Оплата временно недоступна.", show_alert: true });
+      return ctx.answerCallbackQuery({ text: o.payOff, show_alert: true });
     }
     await ctx.answerCallbackQuery();
     const base = priceFor(await clubPrices(), plan, scope);
     const { stars, pct } = await priceForGuest(ctx.from.id, base);
-    const title = invoiceTitle(plan, scope);
+    const title = invoiceTitle(plan, scope, lang);
     await noteCheckout(ctx.from.id, plan, scope);
     if (pct > 0) {
-      await ctx.reply(`🎟 Промокод применён: −${pct}%, ${stars} ⭐ вместо ${base} ⭐.`);
+      await ctx.reply(o.promoApplied(pct, stars, base));
     }
     await ctx.replyWithInvoice(
       title,
-      CLUB_DESCRIPTION,
+      clubDescription(lang),
       encodePayload(plan, scope, ctx.from.id, stars),
       "XTR",
       [{ label: title, amount: stars }],
@@ -1053,18 +1126,14 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       );
       const all = prices.all[plan.id];
       if (others.length > 0 && all < stars * (others.length + 1)) {
-        const names = others.map((g) => scopeLabel(g.scope)).join(", ");
-        await ctx.reply(
-          `У вас уже открыт ${esc(names)}. Доступ сразу ко всем городам на ${esc(plan.label)} ` +
-            `стоит ${all} ⭐, это выгоднее, чем покупать города по отдельности.`,
-          {
-            parse_mode: "HTML",
-            reply_markup: new InlineKeyboard().text(
-              `Все города · ${plan.label} · ${all} ⭐`,
-              `club:buy:${plan.id}:all`,
-            ),
-          },
-        );
+        const names = others.map((g) => placeLabel(g.scope, lang)).join(", ");
+        await ctx.reply(o.upsell(esc(names), esc(planLabel(plan, lang)), all), {
+          parse_mode: "HTML",
+          reply_markup: new InlineKeyboard().text(
+            `${OFFER[lang].all} · ${planLabel(plan, lang)} · ${all} ⭐`,
+            `club:buy:${plan.id}:all`,
+          ),
+        });
       }
     }
   });
@@ -1072,28 +1141,27 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   // Automatic crypto payment: the guest picks a plan, then pays on the provider's page.
   bot.callbackQuery(/^club:cry:([a-z][a-z-]{0,40})$/, async (ctx) => {
     const [, scope] = ctx.match as RegExpMatchArray;
-    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Город не найден." });
-    const kb = cryptoPayEnabled() ? await cryptoKeyboard(scope) : null;
+    const lang = guestLocale(ctx.from?.language_code);
+    const o = PAY[lang];
+    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: o.noCity });
+    const kb = cryptoPayEnabled() ? await cryptoKeyboard(scope, lang) : null;
     if (!kb) {
-      return ctx.answerCallbackQuery({
-        text: "Онлайн-оплата криптой сейчас недоступна. Оплатите звёздами или через менеджера.",
-        show_alert: true,
-      });
+      return ctx.answerCallbackQuery({ text: o.cryptoOff, show_alert: true });
     }
     await ctx.answerCallbackQuery();
-    await ctx.reply(
-      `<b>₿ Оплата криптой · ${esc(scopeLabel(scope))}</b>\n` +
-        "Выберите срок. Откроется страница оплаты: USDT, USDC, Bitcoin, Ethereum и другие " +
-        "монеты. Доступ откроется сам, как только сеть подтвердит платёж, и бот пришлёт сообщение.",
-      { parse_mode: "HTML", reply_markup: kb },
-    );
+    await ctx.reply(o.cryptoIntro(esc(placeLabel(scope, lang))), {
+      parse_mode: "HTML",
+      reply_markup: kb,
+    });
   });
 
   bot.callbackQuery(/^club:crypay:([a-z]+):([a-z][a-z-]{0,40})$/, async (ctx) => {
     const [, planId, scope] = ctx.match as RegExpMatchArray;
     const plan = getPlan(planId);
+    const lang = guestLocale(ctx.from?.language_code);
+    const o = PAY[lang];
     if (!plan || !isValidScope(scope) || !ctx.from) {
-      return ctx.answerCallbackQuery({ text: "Тариф не найден." });
+      return ctx.answerCallbackQuery({ text: o.noPlan });
     }
     const res = await createCryptoInvoice({
       userId: ctx.from.id,
@@ -1103,33 +1171,32 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     });
     if (!res.ok) {
       return ctx.answerCallbackQuery({
-        text:
-          res.reason === "failed"
-            ? "Не удалось открыть счёт. Попробуйте ещё раз через минуту."
-            : "Онлайн-оплата криптой сейчас недоступна. Оплатите звёздами или через менеджера.",
+        text: res.reason === "failed" ? o.billFailed : o.cryptoOff,
         show_alert: true,
       });
     }
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      `Счёт: <b>${res.usd.toLocaleString("en-US")} $</b> · ${esc(scopeLabel(scope))} · ${esc(plan.label)}.\n` +
-        "Монету и сеть выберите на странице оплаты. После подтверждения сети доступ откроется сам.",
-      { parse_mode: "HTML", reply_markup: new InlineKeyboard().url("Перейти к оплате", res.url) },
+      o.bill(
+        res.usd.toLocaleString("en-US"),
+        esc(placeLabel(scope, lang)),
+        esc(planLabel(plan, lang)),
+      ),
+      { parse_mode: "HTML", reply_markup: new InlineKeyboard().url(o.toPay, res.url) },
     );
   });
 
   // A guest asks for access; every admin gets approve/decline buttons.
   bot.callbackQuery(/^club:ask(?::([a-z][a-z-]{0,40}))?$/, async (ctx) => {
     const scope = (ctx.match as RegExpMatchArray)[1] ?? ALL_CITIES;
-    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Город не найден." });
+    const o = PAY[guestLocale(ctx.from?.language_code)];
+    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: o.noCity });
     const sent = await notifyAdmins(
       accessRequestText(ctx.from, "бот", scope),
       accessRequestKeyboard(ctx.from.id, scope),
     );
     await ctx.answerCallbackQuery({
-      text: sent
-        ? "Запрос отправлен менеджеру. Ответ придёт сюда."
-        : "Не удалось связаться с менеджером. Попробуйте позже.",
+      text: sent ? o.askSent : o.askFailed,
       show_alert: true,
     });
   });
