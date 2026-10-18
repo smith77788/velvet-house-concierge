@@ -240,8 +240,9 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     const menu = sent(PAYER).at(-1)!.payload;
     expect(String(menu.text)).toContain("открыт до");
     expect(String(menu.text)).toContain("все города");
+    // Without access and without a chosen path, a new guest picks a path first.
     await text(6100, "/menu");
-    expect(lastText(6100)).toContain("не подключён");
+    expect(lastText(6100)).toContain("Какой сценарий");
     await press(PAYER, "gm:gift");
     expect(lastText(PAYER)).toContain("Гостевые пропуска");
   });
