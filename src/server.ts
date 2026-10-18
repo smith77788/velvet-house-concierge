@@ -5,6 +5,7 @@ import { renderErrorPage } from "./lib/error-page";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { contentSecurityPolicy, CSP_DEV_FALLBACK, CSP_NONCE_STORE, randomNonce } from "./lib/csp";
 import { serveUpload } from "./server/uploads";
+import { CLIENT_ERROR_PATH, clientErrorResponse } from "./server/client-errors";
 import { startBot } from "./bot";
 import { getBotStatus } from "./bot/status";
 import { startClientRetention } from "./server/crm";
@@ -236,6 +237,9 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
     // Crypto payment provider confirms a paid invoice (signed; see crypto-pay.ts).
     if (url.pathname === CRYPTO_IPN_PATH && request.method === "POST") {
       return await cryptoIpnResponse(request);
+    }
+    if (url.pathname === CLIENT_ERROR_PATH && request.method === "POST") {
+      return await clientErrorResponse(request);
     }
     if (url.pathname === "/healthz" && (request.method === "GET" || request.method === "HEAD")) {
       return healthzResponse();
