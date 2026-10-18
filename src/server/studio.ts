@@ -312,17 +312,20 @@ function studioProfilePayloadMatches(
     profile_id: string;
     availability: Availability;
     travel_available: boolean;
-    locations: StudioProfileUpdate["locations"];
+    locations: StudioProfileUpdate["locations"] | string;
   },
   expected: Omit<StudioProfileUpdate, "ok" | "replayed">,
 ): boolean {
+  // The column is written with JSON.stringify, so Postgres keeps a JSON string
+  // and hands it back as text; parse it before comparing.
+  const locations: StudioProfileUpdate["locations"] =
+    typeof row.locations === "string" ? JSON.parse(row.locations) : row.locations;
   return (
     row.profile_id === expected.profileId &&
     row.availability === expected.availability &&
     row.travel_available === expected.travelAvailable &&
-    JSON.stringify(
-      canonicalStudioProfilePayload({ ...expected, locations: row.locations }).locations,
-    ) === JSON.stringify(canonicalStudioProfilePayload(expected).locations)
+    JSON.stringify(canonicalStudioProfilePayload({ ...expected, locations }).locations) ===
+      JSON.stringify(canonicalStudioProfilePayload(expected).locations)
   );
 }
 
@@ -369,7 +372,7 @@ export async function updateStudioProfile(
         profile_id: string;
         availability: Availability;
         travel_available: boolean;
-        locations: StudioProfileUpdate["locations"];
+        locations: StudioProfileUpdate["locations"] | string;
       }[]
     >`
       SELECT profile_id, availability, travel_available, locations
@@ -637,6 +640,8 @@ export function ensureStudioSchema(): Promise<void> {
     const s = sql();
     _schema = (async () => {
       await ensureSchema();
+      // Ownership checks read profiles.chat_tg_id, which model-chat adds.
+      await ensureModelChatSchema();
       await s`
         CREATE TABLE IF NOT EXISTS photo_submissions (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

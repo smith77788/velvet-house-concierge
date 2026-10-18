@@ -55,6 +55,10 @@ describe.skipIf(!url)("privacy history erasure isolation", () => {
   });
 
   it("erases only owned rows, invalidates owned pointers, and is retry-safe", async () => {
+    // The TTL test above expired user 200's old pointer; give them a fresh one.
+    await db.sql()`
+      INSERT INTO model_chat_relay (tg_chat_id, tg_message_id, chat_id)
+      VALUES (2, 3, '00000000-0000-0000-0000-000000000002')`;
     const first = await privacy.eraseMyChatHistory(100);
     expect(first).toMatchObject({
       modelChatMessages: 1,
@@ -83,12 +87,12 @@ describe.skipIf(!url)("privacy history erasure isolation", () => {
     });
 
     const other = await db.sql()<{ n: number }[]>`
-      SELECT (SELECT COUNT(*) FROM model_chat_messages) + (SELECT COUNT(*) FROM client_messages) AS n`;
+      SELECT ((SELECT COUNT(*) FROM model_chat_messages) + (SELECT COUNT(*) FROM client_messages))::int AS n`;
     expect(other[0]?.n).toBe(2);
     const otherPointers = await db.sql()<{ active: number; relay: number }[]>`
       SELECT
-        (SELECT COUNT(*) FROM model_chat_active WHERE tg_user_id = 1000) AS active,
-        (SELECT COUNT(*) FROM model_chat_relay WHERE tg_chat_id = 2) AS relay`;
+        (SELECT COUNT(*) FROM model_chat_active WHERE tg_user_id = 1000)::int AS active,
+        (SELECT COUNT(*) FROM model_chat_relay WHERE tg_chat_id = 2)::int AS relay`;
     expect(otherPointers[0]).toEqual({ active: 1, relay: 1 });
 
     const retry = await privacy.eraseMyChatHistory(100);

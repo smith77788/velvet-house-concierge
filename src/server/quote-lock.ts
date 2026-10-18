@@ -361,6 +361,13 @@ export function ensureQuoteLockSchema(): Promise<void> {
   return schemaReady;
 }
 
+// The snapshot is written with JSON.stringify, which Postgres stores as a JSON
+// string and returns as text; parse it so callers always get the object.
+function parsedRow(row: QuoteRow | undefined): QuoteRow | undefined {
+  if (!row || typeof row.snapshot !== "string") return row;
+  return { ...row, snapshot: JSON.parse(row.snapshot) as QuoteSnapshot };
+}
+
 function mapQuote(row: QuoteRow, role: QuoteLockRole): QuoteLockView {
   const quote: QuoteLockView = {
     id: row.id,
@@ -403,7 +410,7 @@ async function quoteRow(
       created_by, updated_by, created_at, updated_at
     FROM quote_locks WHERE id = ${quoteId}::uuid ${lock ? tx`FOR UPDATE` : tx``}
     LIMIT 1`;
-  return row ?? null;
+  return parsedRow(row) ?? null;
 }
 
 async function latestQuoteRow(
@@ -420,7 +427,7 @@ async function latestQuoteRow(
       created_by, updated_by, created_at, updated_at
     FROM quote_locks WHERE room_id = ${roomId}::uuid
     ORDER BY created_at DESC LIMIT 1 ${lock ? tx`FOR UPDATE` : tx``}`;
-  return row ?? null;
+  return parsedRow(row) ?? null;
 }
 
 async function eventFor(
@@ -502,7 +509,7 @@ export async function createQuoteLock(
       FROM quote_locks WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key} LIMIT 1`;
     if (existing) {
       if (existing.snapshot_hash !== snapshotHash) fail("IDEMPOTENCY_CONFLICT");
-      return { quote: mapQuote(existing, "manager"), replayed: true };
+      return { quote: mapQuote(parsedRow(existing)!, "manager"), replayed: true };
     }
     const current = await latestQuoteRow(tx, roomId, true);
     if (current && ["locked", "payment_pending", "paid", "refund_pending"].includes(current.state))
@@ -538,7 +545,7 @@ export async function createQuoteLock(
           sourceRoomVersion: snapshot.sourceRoomVersion,
         } as never),
       })}`;
-    return { quote: mapQuote(row, "manager"), replayed: false };
+    return { quote: mapQuote(parsedRow(row)!, "manager"), replayed: false };
   });
 }
 
@@ -664,6 +671,13 @@ export async function bindQuoteStarsPayment(
       return { quote: mapQuote(fresh, "client"), replayed: true };
     if (fresh.stars_payment_charge_id || fresh.payment_reference_hash === referenceHash)
       fail("STARS_PAYMENT_REUSED");
+    // A charge already bound to another quote is a reuse, not a database error.
+    const [boundElsewhere] = await tx`
+      SELECT 1 FROM quote_locks
+      WHERE id <> ${quoteId}::uuid
+        AND (stars_payment_charge_id = ${chargeId} OR payment_reference_hash = ${referenceHash})
+      LIMIT 1`;
+    if (boundElsewhere) fail("STARS_PAYMENT_REUSED");
     if (fresh.state === "expired") fail("QUOTE_EXPIRED");
     if (fresh.state !== "locked" && fresh.state !== "payment_pending") fail("INVALID_STATE");
     if (
