@@ -1,6 +1,10 @@
-/** Read a response body without allowing an untrusted size to exhaust memory. */
+/**
+ * Read a response (or incoming request) body without allowing an untrusted
+ * size to exhaust memory. A chunked body has no length header, so the limit
+ * is enforced while streaming too.
+ */
 export async function readBoundedResponse(
-  response: Response,
+  response: Pick<Response, "headers" | "body" | "arrayBuffer">,
   maxBytes: number,
 ): Promise<Buffer | null> {
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) return null;

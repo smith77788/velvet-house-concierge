@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { readBoundedResponse } from "./bounded-response";
 import { Api, InlineKeyboard } from "grammy";
 import { dbAvailable, getSettings, sql } from "./db";
 import {
@@ -444,8 +445,9 @@ async function guestMessage(userId: number, html: string, openButton = false): P
 
 /** POST /api/pay/nowpayments */
 export async function cryptoIpnResponse(request: Request): Promise<Response> {
-  const raw = await request.text();
-  if (raw.length > 64_000) return new Response("too large", { status: 413 });
+  const body = await readBoundedResponse(request, 64_000);
+  if (!body) return new Response("too large", { status: 413 });
+  const raw = body.toString("utf8");
   try {
     const outcome = await handleCryptoIpn(raw, request.headers.get("x-nowpayments-sig") ?? "");
     if (outcome === "bad_signature") return new Response("bad signature", { status: 401 });

@@ -1,4 +1,5 @@
 import { redact } from "@/bot/status";
+import { readBoundedResponse } from "./bounded-response";
 import { escapeHtml } from "./html";
 import { ownerIds } from "./telegram-auth";
 import { sendToOwners } from "./alerts";
@@ -64,8 +65,9 @@ export async function clientErrorResponse(request: Request): Promise<Response> {
   const length = Number(request.headers.get("content-length") ?? 0);
   if (length > MAX_BODY_BYTES) return done();
   try {
-    const raw = await request.text();
-    if (raw.length > MAX_BODY_BYTES) return done();
+    const body = await readBoundedResponse(request, MAX_BODY_BYTES);
+    if (!body) return done();
+    const raw = body.toString("utf8");
     const data = JSON.parse(raw) as { message?: unknown; path?: unknown };
     const message = redact(clean(data.message, 200));
     const path = clean(data.path, 100).split(/[?#]/)[0];

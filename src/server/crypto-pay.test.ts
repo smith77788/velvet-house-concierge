@@ -35,3 +35,25 @@ describe("crypto reconciliation binding", () => {
     );
   });
 });
+
+describe("crypto IPN body limit", () => {
+  it("refuses an oversized chunked body without a length header", async () => {
+    const { cryptoIpnResponse } = await import("./crypto-pay");
+    const chunk = new TextEncoder().encode("x".repeat(16_000));
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent++ < 10) controller.enqueue(chunk);
+        else controller.close();
+      },
+    });
+    const request = new Request("http://x/api/pay/nowpayments", {
+      method: "POST",
+      body,
+      duplex: "half",
+    } as RequestInit);
+    expect(request.headers.get("content-length")).toBeNull();
+    expect((await cryptoIpnResponse(request)).status).toBe(413);
+    expect(sent).toBeLessThan(10);
+  });
+});
