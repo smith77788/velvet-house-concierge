@@ -14,6 +14,7 @@ import {
   MessageCircle,
   ShieldCheck,
   Sparkles,
+  Video,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useCatalog } from "@/lib/useCatalog";
@@ -42,6 +43,8 @@ import { useMemberProfile } from "@/lib/useMemberProfile";
 import { profileCitySlugs, profileMatchesCity } from "@/lib/profile-locations";
 import { useViewPref } from "@/lib/useViewPref";
 import { HomeCommandCenter } from "@/components/site/HomeCommandCenter";
+import { publicTrustLabel } from "@/lib/trust-policy";
+import { checksCopy, videoFresh } from "@/lib/profile-checks";
 
 const HOME_VIEWS = ["grid", "rail"] as const;
 
@@ -96,6 +99,29 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
             <i className={`status-${profile.availability}`} />
             {t(`avail.${profile.availability}` as const)}
           </span>
+          {(profile.trustStatus !== "unverified" || videoFresh(profile.checks?.videoAt)) && (
+            <span className="mini-profile-proof" aria-label={checksCopy(locale).title}>
+              {profile.trustStatus !== "unverified" && (
+                <span
+                  className="mini-profile-proof-item"
+                  title={publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
+                  aria-label={publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
+                >
+                  <ShieldCheck aria-hidden="true" />
+                </span>
+              )}
+              {videoFresh(profile.checks?.videoAt) && (
+                <span
+                  className="mini-profile-proof-item"
+                  title={checksCopy(locale).videoToday}
+                  aria-label={checksCopy(locale).videoToday}
+                >
+                  <Video aria-hidden="true" />
+                  <span>{checksCopy(locale).card}</span>
+                </span>
+              )}
+            </span>
+          )}
         </div>
       </Link>
       <FavoriteButton id={profile.id} variant="overlay" className="mini-profile-favorite" />
