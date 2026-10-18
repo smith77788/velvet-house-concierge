@@ -41,6 +41,7 @@ import {
 import { useMemberProfile } from "@/lib/useMemberProfile";
 import { profileCitySlugs, profileMatchesCity } from "@/lib/profile-locations";
 import { useViewPref } from "@/lib/useViewPref";
+import { HomeCommandCenter } from "@/components/site/HomeCommandCenter";
 
 const HOME_VIEWS = ["grid", "rail"] as const;
 
@@ -270,6 +271,14 @@ function HomePage() {
         <span className="app-hero-glow" aria-hidden="true" />
         <BrandMark className="app-hero-crest" size={208} />
       </section>
+
+      <HomeCommandCenter
+        signedIn={!!signedMember}
+        leads={signedMember?.leads ?? []}
+        favoriteCount={favoriteProfiles.length}
+        city={signedMember?.client.city}
+        pendingReplies={signedMember?.pendingReplies ?? 0}
+      />
 
       <section className="app-section-block app-featured-block">
         <div className="app-section-heading">
