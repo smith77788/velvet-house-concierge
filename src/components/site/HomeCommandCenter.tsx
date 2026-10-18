@@ -34,8 +34,8 @@ type CommandCenterInput = {
 export type HomeCommandModel = {
   mode: "start" | "reply" | "active" | "complete";
   latest: HomeCommandLead | null;
-  primaryTo: "/match" | "/me" | "/chats";
-  secondaryTo: "/contact" | "/me";
+  primaryTo: "/match" | "/request-room" | "/me" | "/chats";
+  secondaryTo: "/contact" | "/match" | "/me";
 };
 
 /**
@@ -46,8 +46,11 @@ export type HomeCommandModel = {
 export function getHomeCommandModel(input: CommandCenterInput): HomeCommandModel {
   const latest =
     [...input.leads].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0] ?? null;
-  if (!input.signedIn || !latest) {
+  if (!input.signedIn) {
     return { mode: "start", latest: null, primaryTo: "/match", secondaryTo: "/contact" };
+  }
+  if (!latest) {
+    return { mode: "start", latest: null, primaryTo: "/request-room", secondaryTo: "/match" };
   }
   if (input.pendingReplies > 0) {
     return { mode: "reply", latest, primaryTo: "/chats", secondaryTo: "/me" };
@@ -55,7 +58,7 @@ export function getHomeCommandModel(input: CommandCenterInput): HomeCommandModel
   if (latest.status !== "closed") {
     return { mode: "active", latest, primaryTo: "/me", secondaryTo: "/contact" };
   }
-  return { mode: "complete", latest, primaryTo: "/match", secondaryTo: "/me" };
+  return { mode: "complete", latest, primaryTo: "/request-room", secondaryTo: "/me" };
 }
 
 const COPY: Record<
@@ -65,7 +68,7 @@ const COPY: Record<
     title: Record<HomeCommandModel["mode"], string>;
     description: Record<HomeCommandModel["mode"], string>;
     primary: Record<HomeCommandModel["mode"], string>;
-    secondary: string;
+    secondary: Record<HomeCommandModel["mode"], string>;
     saved: string;
     requests: string;
     replies: string;
@@ -97,7 +100,12 @@ const COPY: Record<
       active: "Открыть заявку",
       complete: "Новый запрос",
     },
-    secondary: "Мой кабинет",
+    secondary: {
+      start: "Собрать подбор",
+      reply: "Мой кабинет",
+      active: "Связаться с консьержем",
+      complete: "Мой кабинет",
+    },
     saved: "Сохранено",
     requests: "Запросы",
     replies: "Ответы",
@@ -128,7 +136,12 @@ const COPY: Record<
       active: "Open request",
       complete: "New request",
     },
-    secondary: "My account",
+    secondary: {
+      start: "Build a shortlist",
+      reply: "My account",
+      active: "Contact concierge",
+      complete: "My account",
+    },
     saved: "Saved",
     requests: "Requests",
     replies: "Replies",
@@ -159,7 +172,12 @@ const COPY: Record<
       active: "افتح الطلب",
       complete: "طلب جديد",
     },
-    secondary: "حسابي",
+    secondary: {
+      start: "أنشئ قائمتك",
+      reply: "حسابي",
+      active: "تواصل مع الكونسيرج",
+      complete: "حسابي",
+    },
     saved: "محفوظ",
     requests: "الطلبات",
     replies: "الردود",
@@ -280,7 +298,7 @@ export function HomeCommandCenter({
           onClick={() => haptic.tap()}
           className="home-command-secondary"
         >
-          {copy.secondary} <ChevronRight aria-hidden="true" />
+          {copy.secondary[model.mode]} <ChevronRight aria-hidden="true" />
         </Link>
       </div>
     </section>

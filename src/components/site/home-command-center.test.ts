@@ -37,6 +37,19 @@ describe("getHomeCommandModel", () => {
     expect(result.latest?.status).toBe("in_progress");
   });
 
+  it("opens the structured request room for a signed-in member without a lead", () => {
+    const result = getHomeCommandModel({
+      signedIn: true,
+      leads: [],
+      favoriteCount: 3,
+      city: "dubai",
+      pendingReplies: 0,
+    });
+    expect(result.mode).toBe("start");
+    expect(result.primaryTo).toBe("/request-room");
+    expect(result.secondaryTo).toBe("/match");
+  });
+
   it("uses the newest request and sends active work to the existing account view", () => {
     const result = getHomeCommandModel({
       signedIn: true,
@@ -62,7 +75,7 @@ describe("getHomeCommandModel", () => {
       pendingReplies: 0,
     });
     expect(result.mode).toBe("complete");
-    expect(result.primaryTo).toBe("/match");
+    expect(result.primaryTo).toBe("/request-room");
     expect(result.secondaryTo).toBe("/me");
   });
 });
