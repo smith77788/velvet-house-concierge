@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createIntentCapsule,
   intentCapsuleFingerprint,
+  legacyIntentCapsuleFingerprint,
   projectIntentCapsule,
   revokeIntentCapsule,
   revokeIntentField,
@@ -15,6 +16,32 @@ function capsule() {
 }
 
 describe("intent capsule", () => {
+  it("keeps its fingerprint when JSONB reorders the keys", () => {
+    const stored = upsertIntentField(capsule(), {
+      expectedRevision: 1,
+      value: { kind: "city", citySlug: "dubai" },
+      source: "user",
+      visibility: "shared",
+      confidence: 1,
+      now: at,
+      fieldId: "field-city-1",
+    });
+    const reverse = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(reverse)
+        : value && typeof value === "object"
+          ? Object.fromEntries(
+              Object.entries(value)
+                .reverse()
+                .map(([k, v]) => [k, reverse(v)]),
+            )
+          : value;
+    const reread = reverse(stored) as typeof stored;
+    expect(intentCapsuleFingerprint(reread)).toBe(intentCapsuleFingerprint(stored));
+    const legacy = JSON.parse(JSON.stringify(stored)) as typeof stored;
+    expect(legacyIntentCapsuleFingerprint(legacy)).toBe(legacyIntentCapsuleFingerprint(stored));
+  });
+
   it("keeps fields short-lived and never outlives the capsule", () => {
     const result = upsertIntentField(capsule(), {
       expectedRevision: 1,

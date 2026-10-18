@@ -278,7 +278,12 @@ export function normalizeQuoteSnapshot(
 export function ensureQuoteSnapshotIntegrity(
   quote: Pick<QuoteLockView, "snapshot" | "snapshotHash">,
 ): boolean {
-  return quoteSnapshotHash(quote.snapshot) === quote.snapshotHash;
+  // Older quotes were hashed with keys in insertion order; a row still stored
+  // as a string keeps that order when parsed.
+  return (
+    quoteSnapshotHash(quote.snapshot) === quote.snapshotHash ||
+    fingerprint(quote.snapshot) === quote.snapshotHash
+  );
 }
 
 export function ensureQuoteLockSchema(): Promise<void> {
@@ -694,13 +699,7 @@ export async function bindQuoteStarsPayment(
         payment_reference_hash = ${referenceHash}, payment_reference_last4 = ${referenceLast4(chargeId)},
         payment_bound_at = now(), stars_payer_tg_id = ${payerTgId},
         stars_payment_charge_id = ${chargeId}, stars_payment_bound_at = now(), updated_at = now()
-      WHERE id = ${quoteId}::uuid AND version = ${fresh.version}`.catch(
-      (error: { code?: string }) => {
-        // The same charge already paid another quote.
-        if (error?.code === "23505") fail("STARS_PAYMENT_REUSED");
-        throw error;
-      },
-    );
+      WHERE id = ${quoteId}::uuid AND version = ${fresh.version}`;
     await tx`
       INSERT INTO quote_lock_events ${tx({
         quote_id: quoteId,

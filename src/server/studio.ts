@@ -307,6 +307,16 @@ function canonicalStudioProfilePayload(
   };
 }
 
+// Compared field by field: JSONB hands objects back with their keys reordered.
+function sameLocations(
+  a: StudioProfileUpdate["locations"],
+  b: StudioProfileUpdate["locations"],
+): boolean {
+  const key = (list: StudioProfileUpdate["locations"]) =>
+    JSON.stringify(list.map((l) => [l.citySlug, l.primary, l.order]));
+  return key(a) === key(b);
+}
+
 function studioProfilePayloadMatches(
   row: {
     profile_id: string;
@@ -324,8 +334,10 @@ function studioProfilePayloadMatches(
     row.profile_id === expected.profileId &&
     row.availability === expected.availability &&
     row.travel_available === expected.travelAvailable &&
-    JSON.stringify(canonicalStudioProfilePayload({ ...expected, locations }).locations) ===
-      JSON.stringify(canonicalStudioProfilePayload(expected).locations)
+    sameLocations(
+      canonicalStudioProfilePayload({ ...expected, locations }).locations,
+      canonicalStudioProfilePayload(expected).locations,
+    )
   );
 }
 

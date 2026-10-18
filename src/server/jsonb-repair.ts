@@ -13,7 +13,6 @@ const COLUMNS: [table: string, column: string][] = [
   ["concierge_memory_items", "value"],
   ["concierge_memory_audit", "metadata"],
   ["feature_flags", "audience"],
-  ["intent_capsule_revisions", "payload"],
   ["case_work_events", "metadata"],
   ["profile_merge_records", "survivor_snapshot"],
   ["profile_merge_records", "source_snapshot"],

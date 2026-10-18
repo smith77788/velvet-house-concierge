@@ -3,6 +3,7 @@ import type { Sql, TransactionSql } from "postgres";
 import {
   createIntentCapsule,
   intentCapsuleFingerprint,
+  legacyIntentCapsuleFingerprint,
   projectIntentCapsule,
   validateIntentCapsule,
   type IntentCapsule,
@@ -110,7 +111,10 @@ export function intentCapsuleStoragePayload(capsule: IntentCapsule): StoredPaylo
 }
 
 function restorePayload(payload: unknown, ownerKey: string): IntentCapsule {
-  const restored = { ...(payload as Record<string, unknown>), ownerKey } as IntentCapsule;
+  // Older revisions were stored as a JSON string; parsing keeps their key
+  // order, so they still match the fingerprint taken at the time.
+  const value = typeof payload === "string" ? (JSON.parse(payload) as unknown) : payload;
+  const restored = { ...(value as Record<string, unknown>), ownerKey } as IntentCapsule;
   if (!validateIntentCapsule(restored)) fail("INVALID_CAPSULE");
   return restored;
 }
@@ -265,12 +269,13 @@ function rowCapsule(
   ownerKey: string,
   requireCurrent = true,
 ): IntentCapsule {
+  if (revision.capsule_id !== head.id) fail("INVALID_CAPSULE");
+  const capsule = restorePayload(revision.payload, ownerKey);
   if (
-    revision.capsule_id !== head.id ||
-    revision.fingerprint !== intentCapsuleFingerprint(restorePayload(revision.payload, ownerKey))
+    revision.fingerprint !== intentCapsuleFingerprint(capsule) &&
+    revision.fingerprint !== legacyIntentCapsuleFingerprint(capsule)
   )
     fail("INVALID_CAPSULE");
-  const capsule = restorePayload(revision.payload, ownerKey);
   if (
     capsule.id !== head.id ||
     (requireCurrent &&
