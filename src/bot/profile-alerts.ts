@@ -1,4 +1,4 @@
-import { InlineKeyboard, type Api, type Bot } from "grammy";
+import { InlineKeyboard, type Api, type Bot, type Context } from "grammy";
 import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { cityName } from "@/lib/cities";
@@ -87,28 +87,31 @@ const onText = (ru: boolean, city: string) =>
     ? `🔔 Готово. Когда появятся новые анкеты${city ? ` в городе ${cityName(city, "ru")}` : ""}, пришлём их сюда, не чаще раза в ${GAP_DAYS} дня. Отписаться: /news`
     : `🔔 Done. When new profiles appear${city ? ` in ${cityName(city, "en")}` : ""}, we'll send them here, at most once every ${GAP_DAYS} days. Unsubscribe: /news`;
 
+/** Turn new-profile alerts on or off (/news, the guest menu). */
+export async function toggleNews(ctx: Context): Promise<void> {
+  if (!ctx.from || !dbAvailable()) return;
+  const ru = langOf(ctx.from.language_code) === "ru";
+  try {
+    if (await alertsOn(ctx.from.id)) {
+      await stopAlerts(ctx.from.id);
+      await ctx.reply(
+        ru
+          ? "Больше не будем присылать новые анкеты. Включить снова: /news"
+          : "No more new-profile alerts. Turn them back on: /news",
+      );
+    } else {
+      const { city } = await subscribeAlerts(ctx.from.id);
+      await ctx.reply(onText(ru, city));
+    }
+  } catch (e) {
+    recordBotError(e);
+    await ctx.reply(ru ? "Не получилось, попробуйте позже." : "Please try later.");
+  }
+}
+
 export function registerProfileAlerts(bot: Bot): void {
   // /news toggles the alerts.
-  bot.command("news", async (ctx) => {
-    if (!ctx.from || !dbAvailable()) return;
-    const ru = langOf(ctx.from.language_code) === "ru";
-    try {
-      if (await alertsOn(ctx.from.id)) {
-        await stopAlerts(ctx.from.id);
-        await ctx.reply(
-          ru
-            ? "Больше не будем присылать новые анкеты. Включить снова: /news"
-            : "No more new-profile alerts. Turn them back on: /news",
-        );
-      } else {
-        const { city } = await subscribeAlerts(ctx.from.id);
-        await ctx.reply(onText(ru, city));
-      }
-    } catch (e) {
-      recordBotError(e);
-      await ctx.reply(ru ? "Не получилось, попробуйте позже." : "Please try later.");
-    }
-  });
+  bot.command("news", (ctx) => toggleNews(ctx));
 
   bot.callbackQuery(ALERTS_ON, async (ctx) => {
     const ru = langOf(ctx.from.language_code) === "ru";

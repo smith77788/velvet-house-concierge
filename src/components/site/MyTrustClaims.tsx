@@ -152,8 +152,8 @@ export function MyTrustClaims() {
   const date = (v: string) => new Date(v).toLocaleDateString(LOCALE_REGISTRY[locale].dateLocale);
 
   return (
-    <div className="pt-8 mt-8 border-t border-line" data-testid="my-trust">
-      <h2 className="meta text-ink-muted mb-4">{T.title}</h2>
+    <section className="me-card" data-testid="my-trust">
+      <h2 className="me-card-title meta">{T.title}</h2>
       <p className="text-[14px] text-ink-2 leading-relaxed">{T.intro}</p>
       <ul className="mt-4 divide-y divide-line">
         {ids.map((id) => {
@@ -217,6 +217,6 @@ export function MyTrustClaims() {
       {profiles.length > 0 && (
         <p className="mt-3 text-[12px] text-ink-muted leading-relaxed">{T.consent}</p>
       )}
-    </div>
+    </section>
   );
 }

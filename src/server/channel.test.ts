@@ -116,6 +116,7 @@ describe("channel source provenance", () => {
     const albumRetry = channelSourceProvenance([
       { message_id: 4, media_group_id: "a", forward_origin: origin(31) },
     ])!;
+    expect(channelSourceKey(album)).toBe(channelSourceKey(albumRetry));
     expect(updateChannelSource(album, albumRetry)?.messageIds).toEqual([30, 31]);
   });
 

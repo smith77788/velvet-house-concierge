@@ -14,15 +14,19 @@ import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as CompareRouteImport } from './routes/compare'
 import { Route as ContactRouteImport } from './routes/contact'
+import { Route as DropRouteImport } from './routes/drop'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as LegalRouteImport } from './routes/legal'
+import { Route as MatchRouteImport } from './routes/match'
 import { Route as MeRouteImport } from './routes/me'
 import { Route as PartnersRouteImport } from './routes/partners'
 import { Route as PremiumRouteImport } from './routes/premium'
 import { Route as PrivilegesRouteImport } from './routes/privileges'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as ServicesRouteImport } from './routes/services'
+import { Route as ShortlistRouteImport } from './routes/shortlist'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as StudioRouteImport } from './routes/studio'
 import { Route as VerifyRouteImport } from './routes/verify'
 import { Route as WatchlistRouteImport } from './routes/watchlist'
 import { Route as BookProfileIdRouteImport } from './routes/book.$profileId'
@@ -32,6 +36,9 @@ import { Route as CitiesIndexRouteImport } from './routes/cities.index'
 import { Route as CitiesSlugRouteImport } from './routes/cities.$slug'
 import { Route as ProfilesIndexRouteImport } from './routes/profiles.index'
 import { Route as ProfilesIdRouteImport } from './routes/profiles.$id'
+import { Route as QuoteLockRequestIdRouteImport } from './routes/quote-lock.$requestId'
+import { Route as RequestRoomIndexRouteImport } from './routes/request-room.index'
+import { Route as RequestRoomRequestIdRouteImport } from './routes/request-room.$requestId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -58,6 +65,11 @@ const ContactRoute = ContactRouteImport.update({
   path: '/contact',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DropRoute = DropRouteImport.update({
+  id: '/drop',
+  path: '/drop',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FaqRoute = FaqRouteImport.update({
   id: '/faq',
   path: '/faq',
@@ -66,6 +78,11 @@ const FaqRoute = FaqRouteImport.update({
 const LegalRoute = LegalRouteImport.update({
   id: '/legal',
   path: '/legal',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MatchRoute = MatchRouteImport.update({
+  id: '/match',
+  path: '/match',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MeRoute = MeRouteImport.update({
@@ -98,9 +115,19 @@ const ServicesRoute = ServicesRouteImport.update({
   path: '/services',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShortlistRoute = ShortlistRouteImport.update({
+  id: '/shortlist',
+  path: '/shortlist',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StudioRoute = StudioRouteImport.update({
+  id: '/studio',
+  path: '/studio',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VerifyRoute = VerifyRouteImport.update({
@@ -148,6 +175,21 @@ const ProfilesIdRoute = ProfilesIdRouteImport.update({
   path: '/profiles/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const QuoteLockRequestIdRoute = QuoteLockRequestIdRouteImport.update({
+  id: '/quote-lock/$requestId',
+  path: '/quote-lock/$requestId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RequestRoomIndexRoute = RequestRoomIndexRouteImport.update({
+  id: '/request-room/',
+  path: '/request-room/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RequestRoomRequestIdRoute = RequestRoomRequestIdRouteImport.update({
+  id: '/request-room/$requestId',
+  path: '/request-room/$requestId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -155,24 +197,31 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRoute
   '/compare': typeof CompareRoute
   '/contact': typeof ContactRoute
+  '/drop': typeof DropRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
+  '/match': typeof MatchRoute
   '/me': typeof MeRoute
   '/partners': typeof PartnersRoute
   '/premium': typeof PremiumRoute
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/studio': typeof StudioRoute
   '/verify': typeof VerifyRoute
   '/watchlist': typeof WatchlistRoute
   '/book/$profileId': typeof BookProfileIdRoute
   '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/quote-lock/$requestId': typeof QuoteLockRequestIdRoute
+  '/request-room/$requestId': typeof RequestRoomRequestIdRoute
   '/chats/': typeof ChatsIndexRoute
   '/cities/': typeof CitiesIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
+  '/request-room/': typeof RequestRoomIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -180,24 +229,31 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/compare': typeof CompareRoute
   '/contact': typeof ContactRoute
+  '/drop': typeof DropRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
+  '/match': typeof MatchRoute
   '/me': typeof MeRoute
   '/partners': typeof PartnersRoute
   '/premium': typeof PremiumRoute
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/studio': typeof StudioRoute
   '/verify': typeof VerifyRoute
   '/watchlist': typeof WatchlistRoute
   '/book/$profileId': typeof BookProfileIdRoute
   '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/quote-lock/$requestId': typeof QuoteLockRequestIdRoute
+  '/request-room/$requestId': typeof RequestRoomRequestIdRoute
   '/chats': typeof ChatsIndexRoute
   '/cities': typeof CitiesIndexRoute
   '/profiles': typeof ProfilesIndexRoute
+  '/request-room': typeof RequestRoomIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -206,24 +262,31 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/compare': typeof CompareRoute
   '/contact': typeof ContactRoute
+  '/drop': typeof DropRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
+  '/match': typeof MatchRoute
   '/me': typeof MeRoute
   '/partners': typeof PartnersRoute
   '/premium': typeof PremiumRoute
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/studio': typeof StudioRoute
   '/verify': typeof VerifyRoute
   '/watchlist': typeof WatchlistRoute
   '/book/$profileId': typeof BookProfileIdRoute
   '/chats/$id': typeof ChatsIdRoute
   '/cities/$slug': typeof CitiesSlugRoute
   '/profiles/$id': typeof ProfilesIdRoute
+  '/quote-lock/$requestId': typeof QuoteLockRequestIdRoute
+  '/request-room/$requestId': typeof RequestRoomRequestIdRoute
   '/chats/': typeof ChatsIndexRoute
   '/cities/': typeof CitiesIndexRoute
   '/profiles/': typeof ProfilesIndexRoute
+  '/request-room/': typeof RequestRoomIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -233,24 +296,31 @@ export interface FileRouteTypes {
     | '/admin'
     | '/compare'
     | '/contact'
+    | '/drop'
     | '/faq'
     | '/legal'
+    | '/match'
     | '/me'
     | '/partners'
     | '/premium'
     | '/privileges'
     | '/robots.txt'
     | '/services'
+    | '/shortlist'
     | '/sitemap.xml'
+    | '/studio'
     | '/verify'
     | '/watchlist'
     | '/book/$profileId'
     | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/quote-lock/$requestId'
+    | '/request-room/$requestId'
     | '/chats/'
     | '/cities/'
     | '/profiles/'
+    | '/request-room/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -258,24 +328,31 @@ export interface FileRouteTypes {
     | '/admin'
     | '/compare'
     | '/contact'
+    | '/drop'
     | '/faq'
     | '/legal'
+    | '/match'
     | '/me'
     | '/partners'
     | '/premium'
     | '/privileges'
     | '/robots.txt'
     | '/services'
+    | '/shortlist'
     | '/sitemap.xml'
+    | '/studio'
     | '/verify'
     | '/watchlist'
     | '/book/$profileId'
     | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/quote-lock/$requestId'
+    | '/request-room/$requestId'
     | '/chats'
     | '/cities'
     | '/profiles'
+    | '/request-room'
   id:
     | '__root__'
     | '/'
@@ -283,24 +360,31 @@ export interface FileRouteTypes {
     | '/admin'
     | '/compare'
     | '/contact'
+    | '/drop'
     | '/faq'
     | '/legal'
+    | '/match'
     | '/me'
     | '/partners'
     | '/premium'
     | '/privileges'
     | '/robots.txt'
     | '/services'
+    | '/shortlist'
     | '/sitemap.xml'
+    | '/studio'
     | '/verify'
     | '/watchlist'
     | '/book/$profileId'
     | '/chats/$id'
     | '/cities/$slug'
     | '/profiles/$id'
+    | '/quote-lock/$requestId'
+    | '/request-room/$requestId'
     | '/chats/'
     | '/cities/'
     | '/profiles/'
+    | '/request-room/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -309,24 +393,31 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   CompareRoute: typeof CompareRoute
   ContactRoute: typeof ContactRoute
+  DropRoute: typeof DropRoute
   FaqRoute: typeof FaqRoute
   LegalRoute: typeof LegalRoute
+  MatchRoute: typeof MatchRoute
   MeRoute: typeof MeRoute
   PartnersRoute: typeof PartnersRoute
   PremiumRoute: typeof PremiumRoute
   PrivilegesRoute: typeof PrivilegesRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   ServicesRoute: typeof ServicesRoute
+  ShortlistRoute: typeof ShortlistRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  StudioRoute: typeof StudioRoute
   VerifyRoute: typeof VerifyRoute
   WatchlistRoute: typeof WatchlistRoute
   BookProfileIdRoute: typeof BookProfileIdRoute
   ChatsIdRoute: typeof ChatsIdRoute
   CitiesSlugRoute: typeof CitiesSlugRoute
   ProfilesIdRoute: typeof ProfilesIdRoute
+  QuoteLockRequestIdRoute: typeof QuoteLockRequestIdRoute
+  RequestRoomRequestIdRoute: typeof RequestRoomRequestIdRoute
   ChatsIndexRoute: typeof ChatsIndexRoute
   CitiesIndexRoute: typeof CitiesIndexRoute
   ProfilesIndexRoute: typeof ProfilesIndexRoute
+  RequestRoomIndexRoute: typeof RequestRoomIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -366,6 +457,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ContactRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/drop': {
+      id: '/drop'
+      path: '/drop'
+      fullPath: '/drop'
+      preLoaderRoute: typeof DropRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/faq': {
       id: '/faq'
       path: '/faq'
@@ -378,6 +476,13 @@ declare module '@tanstack/react-router' {
       path: '/legal'
       fullPath: '/legal'
       preLoaderRoute: typeof LegalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/match': {
+      id: '/match'
+      path: '/match'
+      fullPath: '/match'
+      preLoaderRoute: typeof MatchRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/me': {
@@ -422,11 +527,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ServicesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/shortlist': {
+      id: '/shortlist'
+      path: '/shortlist'
+      fullPath: '/shortlist'
+      preLoaderRoute: typeof ShortlistRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sitemap.xml': {
       id: '/sitemap.xml'
       path: '/sitemap.xml'
       fullPath: '/sitemap.xml'
       preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/studio': {
+      id: '/studio'
+      path: '/studio'
+      fullPath: '/studio'
+      preLoaderRoute: typeof StudioRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/verify': {
@@ -492,6 +611,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfilesIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/quote-lock/$requestId': {
+      id: '/quote-lock/$requestId'
+      path: '/quote-lock/$requestId'
+      fullPath: '/quote-lock/$requestId'
+      preLoaderRoute: typeof QuoteLockRequestIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/request-room/': {
+      id: '/request-room/'
+      path: '/request-room'
+      fullPath: '/request-room/'
+      preLoaderRoute: typeof RequestRoomIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/request-room/$requestId': {
+      id: '/request-room/$requestId'
+      path: '/request-room/$requestId'
+      fullPath: '/request-room/$requestId'
+      preLoaderRoute: typeof RequestRoomRequestIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -501,24 +641,31 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRoute,
   CompareRoute: CompareRoute,
   ContactRoute: ContactRoute,
+  DropRoute: DropRoute,
   FaqRoute: FaqRoute,
   LegalRoute: LegalRoute,
+  MatchRoute: MatchRoute,
   MeRoute: MeRoute,
   PartnersRoute: PartnersRoute,
   PremiumRoute: PremiumRoute,
   PrivilegesRoute: PrivilegesRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   ServicesRoute: ServicesRoute,
+  ShortlistRoute: ShortlistRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  StudioRoute: StudioRoute,
   VerifyRoute: VerifyRoute,
   WatchlistRoute: WatchlistRoute,
   BookProfileIdRoute: BookProfileIdRoute,
   ChatsIdRoute: ChatsIdRoute,
   CitiesSlugRoute: CitiesSlugRoute,
   ProfilesIdRoute: ProfilesIdRoute,
+  QuoteLockRequestIdRoute: QuoteLockRequestIdRoute,
+  RequestRoomRequestIdRoute: RequestRoomRequestIdRoute,
   ChatsIndexRoute: ChatsIndexRoute,
   CitiesIndexRoute: CitiesIndexRoute,
   ProfilesIndexRoute: ProfilesIndexRoute,
+  RequestRoomIndexRoute: RequestRoomIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

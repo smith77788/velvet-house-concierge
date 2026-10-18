@@ -33,6 +33,8 @@ import {
   listManualOrders,
   manualOrderKeyboard,
   attachReceipt,
+  findReceiptReuse,
+  receiptReuseWarning,
   createManualOrder,
   manualClubOptions,
   manualOrderClientText,
@@ -48,8 +50,26 @@ import {
   takeAbandonedCheckouts,
   noteCheckout,
   type Reminder,
+  STARS_INVOICE_MAX,
+  starsPayable,
+  splitStars,
+  nextPart,
+  openPartSet,
+  partAmount,
+  parsePartPayload,
+  recordPaymentPart,
+  clubPartInvoicePayload,
+  findPaymentPart,
+  partsOfPayment,
+  markPartRefunded,
+  SPLIT_CHARGE_PREFIX,
+  type ClubPartPayload,
+  type ClubPlan,
+  type ClubPlanId,
+  type AccessScope,
 } from "@/server/club";
-import { CITIES } from "@/lib/cities";
+import { fmtParts, fmtThousands } from "@/lib/club-price-sync";
+import { CITIES, cityName } from "@/lib/cities";
 import { isListingPayload, markListingRefunded } from "@/server/listings";
 import { guestHoursNow } from "@/server/reminders";
 import { adminIdsWith, isOwnerId } from "@/server/telegram-auth";
@@ -66,8 +86,15 @@ import {
 import { createCryptoInvoice, cryptoPayEnabled, cryptoPrices } from "@/server/crypto-pay";
 import { htmlToPlain, sendToGuest } from "@/server/guest-message";
 import { recordBotError } from "./status";
+import { placeManualOrder } from "@/server/manual-order";
 import { reportError } from "@/server/alerts";
 import { asSendError, retryInBackground } from "@/server/send-retry";
+import {
+  applyQuoteStarsPayment,
+  applyQuoteStarsRefundNotice,
+  parseQuoteStarsPayload,
+  quoteStarsPreCheckoutError,
+} from "@/server/quote-lock-stars";
 
 type ClubOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
 
@@ -171,102 +198,312 @@ async function closedCounts(): Promise<{ total: number; byCity: Map<string, numb
   return countsCache;
 }
 
-async function clubText(userId: number | undefined): Promise<string> {
-  const prices = await clubPrices();
-  const lines = [
-    "<b>🔒 Закрытый каталог TRUMP CURVES</b>",
-    "",
-    "ТОП-модели, медийные личности, блогеры и другие известные люди, которых нет в " +
+type Lang = "ru" | "en" | "ar";
+
+// The offer screens in the guest's language. Everything after the purchase
+// (invoices, receipts, managers' cards) is unchanged.
+const OFFER = {
+  ru: {
+    title: "<b>🔒 Закрытый каталог TRUMP CURVES</b>",
+    about:
+      "ТОП-модели, медийные личности, блогеры и другие известные люди, которых нет в " +
       "открытом каталоге. Анкеты видны только после оплаты доступа или по решению менеджера.",
-    "",
-  ];
+    promo: (code: string, pct: number) => `🎟 Ваш промокод ${code}: −${pct}% на оплату звёздами.`,
+    now: (n: number, top: string) =>
+      `Сейчас в закрытом каталоге ${n} анк.${top ? `: ${top}` : ""}.`,
+    yours: (g: string) => `Ваш доступ: ${g}.`,
+    all: "Все города",
+    one: "Один город на выбор",
+    payCrypto:
+      "Оплата криптовалютой онлайн (доступ откроется сам), рублями переводом или звёздами Telegram. Условия: /terms",
+    payManual:
+      "Оплата переводом в рублях или криптовалюте (менеджер подтвердит и откроет доступ) или звёздами Telegram. Условия: /terms",
+    pay: "Оплата в Telegram Stars или переводом через менеджера. Условия: /terms",
+    rub: "💳 Рублями, переводом",
+    stars: "⭐ Звёздами Telegram",
+    rubTitle: "💳 Оплата рублями",
+    cryptoTitle: "₿ Оплата криптовалютой",
+    starsTitle: "⭐ Оплата звёздами Telegram",
+    manualPick:
+      "Выберите срок: пришлём реквизиты и сумму. После перевода отправьте сюда квитанцию, менеджер проверит и откроет доступ.",
+    starsPick: "Выберите срок. Счёт придёт сюда, доступ откроется сразу после оплаты.",
+    inParts: (n: number) => `звёздами в ${fmtParts(n)}`,
+    crypto: "₿ Криптой: USDT, USDC, BTC, ETH",
+    pickCity: "🏙 Выбрать один город",
+    viaManager: "🔑 Получить доступ через менеджера",
+    viaManagerShort: "🔑 Доступ через менеджера",
+    gift: "🎁 Подарить доступ другу, анонимно",
+    open: "Открыть закрытый каталог",
+    back: "« Все города",
+    otherCity: "« Другой город",
+    citiesTitle: "<b>🏙 Закрытый каталог одного города</b>\nВыберите город:",
+    cityCount: (n: number) => `Закрытых анкет в этом городе: ${n}.`,
+    cityAbout: "Доступ к закрытым анкетам только этого города. Открывается сразу после оплаты.",
+    allCities: "все города",
+  },
+  en: {
+    title: "<b>🔒 TRUMP CURVES private catalogue</b>",
+    about:
+      "Top models, public figures, bloggers and other well-known people who are not in the " +
+      "open catalogue. Their profiles are visible only after paying for access or by a manager's decision.",
+    promo: (code: string, pct: number) =>
+      `🎟 Your promo code ${code}: −${pct}% when paying with Stars.`,
+    now: (n: number, top: string) =>
+      `The private catalogue now has ${n} profiles${top ? `: ${top}` : ""}.`,
+    yours: (g: string) => `Your access: ${g}.`,
+    all: "All cities",
+    one: "One city of your choice",
+    payCrypto:
+      "Pay with crypto online (access opens by itself), a rouble transfer or Telegram Stars. Terms: /terms",
+    payManual:
+      "Pay by a rouble or crypto transfer (a manager confirms and opens access) or with Telegram Stars. Terms: /terms",
+    pay: "Pay with Telegram Stars or a transfer through a manager. Terms: /terms",
+    rub: "💳 Roubles, by transfer",
+    stars: "⭐ Telegram Stars",
+    rubTitle: "💳 Pay in roubles",
+    cryptoTitle: "₿ Pay with crypto",
+    starsTitle: "⭐ Pay with Telegram Stars",
+    manualPick:
+      "Choose the term: we'll send the details and amount. After the transfer, send the receipt here; a manager checks it and opens access.",
+    starsPick: "Choose the term. The invoice comes here; access opens right after payment.",
+    inParts: (n: number) => `in Stars: ${n} payments`,
+    crypto: "₿ Crypto: USDT, USDC, BTC, ETH",
+    pickCity: "🏙 Choose one city",
+    viaManager: "🔑 Get access through a manager",
+    viaManagerShort: "🔑 Access through a manager",
+    gift: "🎁 Give access to a friend, anonymously",
+    open: "Open the private catalogue",
+    back: "« All cities",
+    otherCity: "« Another city",
+    citiesTitle: "<b>🏙 Private catalogue for one city</b>\nChoose a city:",
+    cityCount: (n: number) => `Private profiles in this city: ${n}.`,
+    cityAbout: "Access to this city's private profiles only. Opens right after payment.",
+    allCities: "all cities",
+  },
+  ar: {
+    title: "<b>🔒 الكتالوج الخاص لدى TRUMP CURVES</b>",
+    about:
+      "عارضات بارزات وشخصيات عامة ومدوّنات ومشاهير آخرون غير موجودين في الكتالوج المفتوح. " +
+      "لا تظهر ملفاتهم إلا بعد دفع رسوم الوصول أو بقرار من المدير.",
+    promo: (code: string, pct: number) =>
+      `🎟 رمز الخصم الخاص بك ${code}: ‎−${pct}%‎ عند الدفع بالنجوم.`,
+    now: (n: number, top: string) => `في الكتالوج الخاص الآن ${n} ملفًا${top ? `: ${top}` : ""}.`,
+    yours: (g: string) => `وصولك: ${g}.`,
+    all: "كل المدن",
+    one: "مدينة واحدة من اختيارك",
+    payCrypto:
+      "الدفع بالعملات المشفرة عبر الإنترنت (يُفتح الوصول تلقائيًا) أو بتحويل بالروبل أو بنجوم Telegram. الشروط: /terms",
+    payManual:
+      "الدفع بتحويل بالروبل أو بالعملات المشفرة (يؤكده المدير ويفتح الوصول) أو بنجوم Telegram. الشروط: /terms",
+    pay: "الدفع بنجوم Telegram أو بتحويل عبر المدير. الشروط: /terms",
+    rub: "💳 بالروبل، بتحويل",
+    stars: "⭐ بنجوم Telegram",
+    rubTitle: "💳 الدفع بالروبل",
+    cryptoTitle: "₿ الدفع بالعملات المشفرة",
+    starsTitle: "⭐ الدفع بنجوم Telegram",
+    manualPick:
+      "اختر المدة: سنرسل بيانات التحويل والمبلغ. بعد التحويل أرسل الإيصال هنا، وسيتحقق المدير ويفتح الوصول.",
+    starsPick: "اختر المدة. ستصلك الفاتورة هنا، ويُفتح الوصول فور الدفع.",
+    inParts: (n: number) => `بالنجوم على ${n} دفعات`,
+    crypto: "₿ بالعملات المشفرة: USDT وUSDC وBTC وETH",
+    pickCity: "🏙 اختر مدينة واحدة",
+    viaManager: "🔑 احصل على الوصول عبر المدير",
+    viaManagerShort: "🔑 الوصول عبر المدير",
+    gift: "🎁 أهدِ الوصول لصديق دون ذكر اسمك",
+    open: "افتح الكتالوج الخاص",
+    back: "« كل المدن",
+    otherCity: "« مدينة أخرى",
+    citiesTitle: "<b>🏙 الكتالوج الخاص لمدينة واحدة</b>\nاختر مدينة:",
+    cityCount: (n: number) => `الملفات الخاصة في هذه المدينة: ${n}.`,
+    cityAbout: "وصول إلى الملفات الخاصة لهذه المدينة فقط. يُفتح فور الدفع.",
+    allCities: "كل المدن",
+  },
+};
+
+const PLAN_LABEL_I18N: Record<Lang, Record<string, string>> = {
+  ru: {},
+  en: { month: "30 days", year: "12 months" },
+  ar: { month: "30 يومًا", year: "12 شهرًا" },
+};
+const planLabel = (p: { id: string; label: string }, lang: Lang) =>
+  PLAN_LABEL_I18N[lang][p.id] ?? p.label;
+const placeLabel = (scope: string, lang: Lang) =>
+  lang === "ru"
+    ? scopeLabel(scope)
+    : scope === ALL_CITIES
+      ? OFFER[lang].allCities
+      : cityName(scope, lang);
+
+async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<string> {
+  const o = OFFER[lang];
+  const prices = await clubPrices();
+  const lines = [o.title, "", o.about, ""];
   const promo = userId ? await activeDiscount(userId) : null;
   if (promo) {
-    lines.push(`🎟 Ваш промокод ${esc(promo.code)}: −${promo.pct}% на оплату звёздами.`, "");
+    lines.push(o.promo(esc(promo.code), promo.pct), "");
   }
   const counts = await closedCounts();
   if (counts.total > 0) {
     const top = [...counts.byCity.entries()]
       .sort((a, b) => b[1] - a[1])
       .slice(0, 4)
-      .map(([c, n]) => `${esc(scopeLabel(c))} ${n}`)
+      .map(([c, n]) => `${esc(placeLabel(c, lang))} ${n}`)
       .join(", ");
-    lines.push(`Сейчас в закрытом каталоге ${counts.total} анк.${top ? `: ${top}` : ""}.`, "");
+    lines.push(o.now(counts.total, top), "");
   }
   if (userId && dbAvailable()) {
     const grants = await getAccess(userId);
-    if (grants.length) lines.push(`Ваш доступ: ${esc(describeGrants(grants))}.`, "");
+    if (grants.length) lines.push(o.yours(esc(describeGrants(grants))), "");
   }
-  lines.push("<b>Все города</b>");
-  for (const p of CLUB_PLANS) lines.push(`${p.label} — ${prices.all[p.id]} ⭐`);
-  lines.push("", "<b>Один город на выбор</b>");
-  for (const p of CLUB_PLANS) lines.push(`${p.label} — ${prices.city[p.id]} ⭐`);
-  lines.push(
-    "",
-    cryptoPayEnabled()
-      ? "Оплата в Telegram Stars, криптовалютой онлайн (доступ откроется сам) или переводом через менеджера. Условия: /terms"
-      : "Оплата в Telegram Stars или переводом через менеджера. Условия: /terms",
-  );
+  const firstCity = CITIES[0]?.slug ?? ALL_CITIES;
+  const all = await payOptions(ALL_CITIES);
+  const city = await payOptions(firstCity);
+  lines.push(`<b>${o.all}</b>`);
+  for (const p of CLUB_PLANS) lines.push(esc(priceLine(p, all, prices.all[p.id], lang)));
+  lines.push("", `<b>${o.one}</b>`);
+  for (const p of CLUB_PLANS) lines.push(esc(priceLine(p, city, prices.city[p.id], lang)));
+  lines.push("", payNote(all, lang));
   return lines.join("\n");
 }
 
 const CRYPTO_BUTTON = "₿ Криптой: USDT, USDC, BTC, ETH";
 
 /** Plans with dollar prices for automatic crypto payment; null when it is off or unpriced. */
-async function cryptoKeyboard(scope: string): Promise<InlineKeyboard | null> {
+/** Coins a manager can take by transfer; "crypto" is the older catch-all. */
+const MANUAL_COINS: ManualPaymentMethod[] = ["usdt", "usdc", "btc", "eth", "crypto"];
+
+/**
+ * How a guest can pay for a scope. Crypto and roubles come first; Telegram
+ * Stars is the fallback, always there.
+ */
+type PayOptions = {
+  scope: AccessScope;
+  /** Dollar prices for automatic crypto payment (the provider's page), per plan. */
+  cryptoUsd: Record<string, number>;
+  /** Transfer amounts per method and plan, only where details and a price are set. */
+  manual: Partial<Record<ManualPaymentMethod, Partial<Record<ClubPlanId, string>>>>;
+};
+
+async function payOptions(scope: AccessScope): Promise<PayOptions> {
+  const tierKey = scope === ALL_CITIES ? "all" : "city";
+  const options = await manualClubOptions();
+  const manual: PayOptions["manual"] = {};
+  for (const m of MANUAL_PAYMENT_METHODS) {
+    for (const p of CLUB_PLANS) {
+      const amount = options[m]?.[tierKey]?.[p.id];
+      if (amount) (manual[m] ??= {})[p.id] = amount;
+    }
+  }
+  const cryptoUsd = cryptoPayEnabled() ? await cryptoPrices(scope).catch(() => ({})) : {};
+  return { scope, cryptoUsd, manual };
+}
+
+const hasAutoCrypto = (o: PayOptions) => Object.keys(o.cryptoUsd).length > 0;
+const manualCoins = (o: PayOptions) => MANUAL_COINS.filter((m) => o.manual[m]);
+const hasCrypto = (o: PayOptions) => hasAutoCrypto(o) || manualCoins(o).length > 0;
+const hasRub = (o: PayOptions) => !!o.manual.rub;
+
+/** "30 дней — 1 191 $ · 100 000 ₽ · 91 630 ⭐": crypto and roubles first, Stars last. */
+function priceLine(plan: ClubPlan, opts: PayOptions, stars: number, lang: Lang): string {
+  const o = OFFER[lang];
+  const usd = opts.cryptoUsd[plan.id];
+  const coin = manualCoins(opts)
+    .map((m) => opts.manual[m]?.[plan.id])
+    .find(Boolean);
+  const parts = [
+    usd ? `${usd.toLocaleString("ru-RU")} $` : coin,
+    opts.manual.rub?.[plan.id],
+    // Above one invoice's limit the price is paid in several Stars payments.
+    `${stars} ⭐${starsPayable(stars) ? "" : ` (${o.inParts(splitStars(stars).length)})`}`,
+  ].filter(Boolean);
+  return `${planLabel(plan, lang)} — ${parts.join(" · ")}`;
+}
+
+function payNote(opts: PayOptions, lang: Lang): string {
+  const o = OFFER[lang];
+  if (hasAutoCrypto(opts)) return o.payCrypto;
+  return hasCrypto(opts) || hasRub(opts) ? o.payManual : o.pay;
+}
+
+/** Ways to pay for a scope, crypto and roubles first; Stars buttons directly when they're all there is. */
+async function addPayButtons(
+  kb: InlineKeyboard,
+  scope: AccessScope,
+  lang: Lang,
+  label: (plan: ClubPlan, stars: number) => string,
+): Promise<void> {
+  const o = OFFER[lang];
+  const opts = await payOptions(scope);
+  if (hasAutoCrypto(opts)) kb.text(o.crypto, `club:cry:${scope}`).row();
+  else if (manualCoins(opts).length) kb.text(o.crypto, `club:man:coin:${scope}`).row();
+  if (hasRub(opts)) kb.text(o.rub, `club:man:rub:${scope}`).row();
+  if (hasCrypto(opts) || hasRub(opts)) {
+    kb.text(o.stars, `club:stars:${scope}`).row();
+    return;
+  }
+  const prices = await clubPrices();
+  for (const p of CLUB_PLANS)
+    kb.text(label(p, priceFor(prices, p, scope)), `club:buy:${p.id}:${scope}`).row();
+}
+
+async function cryptoKeyboard(scope: string, lang: Lang = "ru"): Promise<InlineKeyboard | null> {
   const prices = await cryptoPrices(scope);
   const plans = CLUB_PLANS.filter((p) => prices[p.id]);
   if (!plans.length) return null;
   const kb = new InlineKeyboard();
   for (const p of plans) {
     kb.text(
-      `${p.label} · ${prices[p.id].toLocaleString("en-US")} $`,
+      `${planLabel(p, lang)} · ${prices[p.id].toLocaleString("en-US")} $`,
       `club:crypay:${p.id}:${scope}`,
     ).row();
   }
   return kb;
 }
 
-async function clubKeyboard(webAppUrl: string): Promise<InlineKeyboard> {
-  const prices = await clubPrices();
+async function clubKeyboard(webAppUrl: string, lang: Lang = "ru"): Promise<InlineKeyboard> {
+  const o = OFFER[lang];
   const kb = new InlineKeyboard();
-  for (const p of CLUB_PLANS) {
-    kb.text(`Все города · ${p.label} · ${prices.all[p.id]} ⭐`, `club:buy:${p.id}:all`).row();
-  }
-  if (cryptoPayEnabled()) kb.text(CRYPTO_BUTTON, "club:cry:all").row();
-  kb.text("🏙 Выбрать один город", "club:cities").row();
-  kb.text("🔑 Получить доступ через менеджера", "club:ask:all").row();
-  kb.text("🎁 Подарить доступ другу, анонимно", "gift:home").row();
-  if (webAppUrl) kb.webApp("Открыть закрытый каталог", `${webAppUrl}/premium`);
+  await addPayButtons(
+    kb,
+    ALL_CITIES,
+    lang,
+    (p, stars) => `${o.all} · ${planLabel(p, lang)} · ${stars} ⭐`,
+  );
+  kb.text(o.pickCity, "club:cities").row();
+  kb.text(o.viaManager, "club:ask:all").row();
+  kb.text(o.gift, "gift:home").row();
+  if (webAppUrl) kb.webApp(o.open, `${webAppUrl}/premium${lang === "ru" ? "" : `?lang=${lang}`}`);
   return kb;
 }
 
-function citiesKeyboard(): InlineKeyboard {
+function citiesKeyboard(lang: Lang = "ru"): InlineKeyboard {
   const kb = new InlineKeyboard();
   CITIES.forEach((c, i) => {
-    kb.text(c.ru, `club:city:${c.slug}`);
+    kb.text(cityName(c.slug, lang), `club:city:${c.slug}`);
     if (i % 2 === 1) kb.row();
   });
-  return kb.row().text("« Все города", "club:home");
+  return kb.row().text(OFFER[lang].back, "club:home");
 }
 
-async function cityKeyboard(slug: string): Promise<InlineKeyboard> {
-  const prices = await clubPrices();
+async function cityKeyboard(slug: string, lang: Lang = "ru"): Promise<InlineKeyboard> {
+  const o = OFFER[lang];
   const kb = new InlineKeyboard();
-  for (const p of CLUB_PLANS) {
-    kb.text(`${p.label} · ${prices.city[p.id]} ⭐`, `club:buy:${p.id}:${slug}`).row();
-  }
-  if (cryptoPayEnabled()) kb.text(CRYPTO_BUTTON, `club:cry:${slug}`).row();
-  kb.text("🔑 Доступ через менеджера", `club:ask:${slug}`).row();
-  return kb.text("« Другой город", "club:cities");
+  await addPayButtons(kb, slug, lang, (p, stars) => `${planLabel(p, lang)} · ${stars} ⭐`);
+  kb.text(o.viaManagerShort, `club:ask:${slug}`).row();
+  return kb.text(o.otherCity, "club:cities");
 }
 
-async function cityText(slug: string): Promise<string> {
+async function cityText(slug: string, lang: Lang = "ru"): Promise<string> {
+  const o = OFFER[lang];
   const n = (await closedCounts()).byCity.get(slug) ?? 0;
+  const prices = await clubPrices();
+  const opts = await payOptions(slug);
   return (
-    `<b>🔒 Закрытый каталог · ${esc(scopeLabel(slug))}</b>\n` +
-    (n > 0 ? `Закрытых анкет в этом городе: ${n}.\n` : "") +
-    "Доступ к закрытым анкетам только этого города. Открывается сразу после оплаты."
+    `${o.title.replace("</b>", ` · ${esc(placeLabel(slug, lang))}</b>`)}\n` +
+    (n > 0 ? `${o.cityCount(n)}\n` : "") +
+    `${o.cityAbout}\n\n` +
+    CLUB_PLANS.map((p) => esc(priceLine(p, opts, prices.city[p.id], lang))).join("\n") +
+    `\n\n${payNote(opts, lang)}`
   );
 }
 
@@ -344,16 +581,17 @@ export async function sendClubOffer(
   webAppUrl: string,
   scope?: string,
 ): Promise<void> {
+  const lang = guestLocale(ctx.from?.language_code);
   if (scope && scope !== ALL_CITIES && isValidScope(scope)) {
-    await ctx.reply(await cityText(scope), {
+    await ctx.reply(await cityText(scope, lang), {
       parse_mode: "HTML",
-      reply_markup: await cityKeyboard(scope),
+      reply_markup: await cityKeyboard(scope, lang),
     });
     return;
   }
-  await ctx.reply(await clubText(ctx.from?.id), {
+  await ctx.reply(await clubText(ctx.from?.id, lang), {
     parse_mode: "HTML",
-    reply_markup: await clubKeyboard(webAppUrl),
+    reply_markup: await clubKeyboard(webAppUrl, lang),
   });
 }
 
@@ -390,10 +628,13 @@ export async function applyPromo(ctx: Context, webAppUrl: string, code: string):
   await sendClubOffer(ctx, webAppUrl);
 }
 
-function renewKeyboard(scope: string, webAppUrl: string, stillOpen: boolean): InlineKeyboard {
+async function renewKeyboard(
+  scope: string,
+  webAppUrl: string,
+  stillOpen: boolean,
+): Promise<InlineKeyboard> {
   const kb = new InlineKeyboard();
-  for (const p of CLUB_PLANS) kb.text(`Продлить · ${p.label}`, `club:buy:${p.id}:${scope}`).row();
-  if (cryptoPayEnabled()) kb.text("₿ Продлить криптой", `club:cry:${scope}`).row();
+  await addPayButtons(kb, scope, "ru", (p, stars) => `Продлить · ${p.label} · ${stars} ⭐`);
   if (scope !== ALL_CITIES) kb.text("Все города сразу", "club:home").row();
   if (webAppUrl && stillOpen) kb.webApp("Открыть закрытый каталог", `${webAppUrl}/premium`);
   return kb;
@@ -417,7 +658,7 @@ async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<v
         "Продлите, чтобы снова видеть закрытые анкеты.";
   await sendToGuest(api, r.userId, text, {
     parse_mode: "HTML",
-    reply_markup: renewKeyboard(r.scope, webAppUrl, r.kind === "soon"),
+    reply_markup: await renewKeyboard(r.scope, webAppUrl, r.kind === "soon"),
   });
 }
 
@@ -429,9 +670,14 @@ function abandonedText(scope: string): string {
   );
 }
 
-function abandonedKeyboard(planId: string, scope: string): InlineKeyboard {
-  const kb = new InlineKeyboard().text("⭐ Оплатить звёздами", `club:buy:${planId}:${scope}`).row();
-  if (cryptoPayEnabled()) kb.text(CRYPTO_BUTTON, `club:cry:${scope}`).row();
+/** Crypto and roubles first, then this plan in Stars again, then a manager. */
+async function abandonedKeyboard(planId: string, scope: string): Promise<InlineKeyboard> {
+  const opts = await payOptions(scope);
+  const kb = new InlineKeyboard();
+  if (hasAutoCrypto(opts)) kb.text(CRYPTO_BUTTON, `club:cry:${scope}`).row();
+  else if (manualCoins(opts).length) kb.text(CRYPTO_BUTTON, `club:man:coin:${scope}`).row();
+  if (hasRub(opts)) kb.text(OFFER.ru.rub, `club:man:rub:${scope}`).row();
+  kb.text("⭐ Оплатить звёздами", `club:buy:${planId}:${scope}`).row();
   return kb.text("🔑 Через менеджера", `club:ask:${scope}`);
 }
 
@@ -471,7 +717,7 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
       for (const c of await takeAbandonedCheckouts()) {
         await sendToGuest(api, c.userId, abandonedText(c.scope), {
           parse_mode: "HTML",
-          reply_markup: abandonedKeyboard(c.plan.id, c.scope),
+          reply_markup: await abandonedKeyboard(c.plan.id, c.scope),
         }).catch((e) => console.warn("[club] checkout nudge not delivered:", (e as Error).message));
       }
     } catch (e) {
@@ -487,6 +733,7 @@ function who(from: { username?: string; first_name?: string; id: number }): stri
   return from.username ? "@" + from.username : from.first_name || String(from.id);
 }
 
+/** Every configured method × plan for this city and for all cities; null when nothing is set up. */
 /**
  * Step 1 lists the configured methods; step 2 (with `method`) lists that
  * method's prices for this city and for all cities. Null when nothing is set up.
@@ -649,7 +896,17 @@ export function registerClubReceipts(bot: Bot, opts: ClubOptions): void {
     if (!order || (hash && order.method === "rub")) return next();
     const kind = hash ? "tx" : photo ? "photo" : "document";
     const ref = hash ? `tx:${hash}` : fileId!;
-    if (!(await attachReceipt(order.id, ref, kind).catch(() => false))) return next();
+    const unique = hash
+      ? `tx:${hash.toLowerCase()}`
+      : (photo?.file_unique_id ?? ctx.message.document?.file_unique_id ?? null);
+    if (!(await attachReceipt(order.id, ref, kind, unique).catch(() => false))) return next();
+    const reuse = unique
+      ? await findReceiptReuse(order.id, unique).catch((e) => {
+          console.warn("[club] receipt reuse check failed:", (e as Error).message);
+          return [];
+        })
+      : [];
+    const reuseWarning = receiptReuseWarning(reuse, hash ? "tx" : "file");
 
     const from = ctx.from;
     const what = `${scopeLabel(order.scope)} · ${order.plan.label}, ${order.amount}`;
@@ -661,6 +918,7 @@ export function registerClubReceipts(bot: Bot, opts: ClubOptions): void {
       `Доступ: ${scopeLabel(order.scope)} · ${order.plan.label}`,
       `Код: ${orderCode(order.id)}`,
       ...(hash ? ["", `Хеш: ${hash}`, ...(link ? [link] : [])] : []),
+      ...(reuseWarning ? ["", reuseWarning] : []),
       "",
       "Проверьте поступление. «Подтвердить» сразу откроет доступ.",
     ].join("\n");
@@ -710,6 +968,75 @@ export function registerClubReceipts(bot: Bot, opts: ClubOptions): void {
         : `✦ ${hash ? "Хеш транзакции" : "Квитанция"} получен${hash ? "" : "а"}. Менеджер проверит оплату в ближайшее время.`,
     );
   });
+}
+
+/** "33 334 + 33 333 + 33 333 ⭐", or "10 × ~100 000 ⭐" for a long set. */
+function partsSum(amounts: number[]): string {
+  return amounts.length <= 4
+    ? `${amounts.map(fmtThousands).join(" + ")} ⭐`
+    : `${amounts.length} × ~${fmtThousands(amounts[0])} ⭐`;
+}
+
+/**
+ * Invoice for the next unpaid part of a price above the Stars limit. A guest
+ * who already paid some parts goes on with the same set, even if the price
+ * changed since; a new set starts at today's price for this guest.
+ */
+async function sendNextPart(
+  ctx: Context,
+  plan: ClubPlan,
+  scope: AccessScope,
+  stars: number,
+  base: number,
+  pct: number,
+): Promise<void> {
+  const userId = ctx.from!.id;
+  const open = await openPartSet(userId, plan, scope);
+  const set = open && splitStars(open.total).length === open.parts ? open : null;
+  const total = set?.total ?? stars;
+  const amounts = splitStars(total);
+  const part = set ? nextPart(set) : 1;
+  const what = `${scopeLabel(scope)} · ${plan.label}`;
+  if (set) {
+    await ctx.reply(
+      `Продолжаем оплату «${what}»: оплачено ${set.paid.length} из ${set.parts}. ` +
+        `Следующий платёж: ${fmtThousands(amounts[part - 1])} ⭐.`,
+    );
+  } else {
+    await noteCheckout(userId, plan, scope);
+    if (pct > 0) {
+      await ctx.reply(`🎟 Промокод применён: −${pct}%, ${stars} ⭐ вместо ${base} ⭐.`);
+    }
+    await ctx.reply(
+      `Тариф «${what}» стоит ${fmtThousands(total)} ⭐. Telegram принимает звёздами до ` +
+        `${fmtThousands(STARS_INVOICE_MAX)} ⭐ за один платёж, поэтому оплата пройдёт в ` +
+        `${fmtParts(amounts.length)}: ${partsSum(amounts)}.\n` +
+        "Доступ откроется сразу после последнего, следующий счёт бот пришлёт сам. " +
+        "Если остановитесь на полпути, оплаченное вернём: /paysupport",
+    );
+  }
+  const inv = clubPartInvoicePayload(plan, scope, userId, total, part);
+  await ctx.replyWithInvoice(inv.title, inv.description, inv.payload, "XTR", inv.prices);
+}
+
+/** Why a part's invoice can't be paid now, or null when it can. */
+async function partCheckoutError(
+  q: { from: { id: number }; currency: string; total_amount: number },
+  p: ClubPartPayload,
+): Promise<string | null> {
+  if (!dbAvailable()) return "Оплата временно недоступна. Попробуйте позже.";
+  if (q.currency !== "XTR" || q.total_amount !== partAmount(p)) return "Неверная сумма.";
+  if (p.userId !== q.from.id) return "Этот счёт выписан на другой аккаунт.";
+  const open = await openPartSet(p.userId, p.plan, p.scope);
+  if (open && open.total === p.stars && open.parts === p.parts) {
+    return open.paid.includes(p.part) ? "Этот платёж уже получен. Оплатите следующий счёт." : null;
+  }
+  // A new set: only at the current price (or this guest's promo price).
+  const base = priceFor(await clubPrices(), p.plan, p.scope);
+  const promo = (await priceForGuest(q.from.id, base)).stars;
+  return [base, promo].includes(p.stars)
+    ? null
+    : "Цена изменилась. Откройте закрытый каталог заново, чтобы увидеть новую.";
 }
 
 export function registerClub(bot: Bot, opts: ClubOptions): void {
@@ -878,9 +1205,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   bot.callbackQuery("club:home", async (ctx) => {
     await ctx.answerCallbackQuery();
     await ctx
-      .editMessageText(await clubText(ctx.from.id), {
+      .editMessageText(await clubText(ctx.from.id, guestLocale(ctx.from.language_code)), {
         parse_mode: "HTML",
-        reply_markup: await clubKeyboard(opts.webAppUrl),
+        reply_markup: await clubKeyboard(opts.webAppUrl, guestLocale(ctx.from.language_code)),
       })
       .catch(() => {});
   });
@@ -888,9 +1215,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   bot.callbackQuery("club:cities", async (ctx) => {
     await ctx.answerCallbackQuery();
     await ctx
-      .editMessageText("<b>🏙 Закрытый каталог одного города</b>\nВыберите город:", {
+      .editMessageText(OFFER[guestLocale(ctx.from.language_code)].citiesTitle, {
         parse_mode: "HTML",
-        reply_markup: citiesKeyboard(),
+        reply_markup: citiesKeyboard(guestLocale(ctx.from.language_code)),
       })
       .catch(() => {});
   });
@@ -900,9 +1227,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     if (!isValidScope(slug)) return ctx.answerCallbackQuery({ text: "Город не найден." });
     await ctx.answerCallbackQuery();
     await ctx
-      .editMessageText(await cityText(slug), {
+      .editMessageText(await cityText(slug, guestLocale(ctx.from.language_code)), {
         parse_mode: "HTML",
-        reply_markup: await cityKeyboard(slug),
+        reply_markup: await cityKeyboard(slug, guestLocale(ctx.from.language_code)),
       })
       .catch(() => {});
   });
@@ -920,6 +1247,11 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     await ctx.answerCallbackQuery();
     const base = priceFor(await clubPrices(), plan, scope);
     const { stars, pct } = await priceForGuest(ctx.from.id, base);
+    if (!starsPayable(stars)) {
+      // Above Telegram's limit for one Stars payment: the price goes in parts.
+      await sendNextPart(ctx, plan, scope, stars, base, pct);
+      return;
+    }
     const title = invoiceTitle(plan, scope);
     await noteCheckout(ctx.from.id, plan, scope);
     if (pct > 0) {
@@ -954,6 +1286,88 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         );
       }
     }
+  });
+
+  // A transfer in roubles or crypto: the guest picks a term, gets the details,
+  // and a manager confirms the receipt.
+  bot.callbackQuery(/^club:man:(rub|coin):([a-z][a-z-]{0,40})$/, async (ctx) => {
+    const [, kind, scope] = ctx.match as RegExpMatchArray;
+    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Город не найден." });
+    const lang = guestLocale(ctx.from.language_code);
+    const o = OFFER[lang];
+    const opts = await payOptions(scope);
+    const methods: ManualPaymentMethod[] = kind === "rub" ? ["rub"] : manualCoins(opts);
+    const kb = new InlineKeyboard();
+    for (const m of methods) {
+      for (const p of CLUB_PLANS) {
+        const amount = opts.manual[m]?.[p.id];
+        if (!amount) continue;
+        const coin = m === "crypto" ? `${MANUAL_METHOD_LABEL.crypto} · ` : "";
+        kb.text(`${coin}${planLabel(p, lang)} · ${amount}`, `club:mo:${m}:${p.id}:${scope}`).row();
+      }
+    }
+    if (!kb.inline_keyboard.length) {
+      return ctx.answerCallbackQuery({
+        text: "Этот способ сейчас недоступен. Оплатите звёздами или через менеджера.",
+        show_alert: true,
+      });
+    }
+    kb.text(o.stars, `club:stars:${scope}`);
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      `<b>${kind === "rub" ? o.rubTitle : o.cryptoTitle} · ${esc(placeLabel(scope, lang))}</b>\n${o.manualPick}`,
+      { parse_mode: "HTML", reply_markup: kb },
+    );
+  });
+
+  bot.callbackQuery(/^club:mo:([a-z]{3,6}):([a-z]+):([a-z][a-z-]{0,40})$/, async (ctx) => {
+    const [, m, planId, scope] = ctx.match as RegExpMatchArray;
+    const plan = getPlan(planId);
+    const method = (MANUAL_PAYMENT_METHODS as readonly string[]).includes(m)
+      ? (m as ManualPaymentMethod)
+      : null;
+    if (!plan || !method || !isValidScope(scope)) {
+      return ctx.answerCallbackQuery({ text: "Тариф не найден." });
+    }
+    if (!dbAvailable()) {
+      return ctx.answerCallbackQuery({ text: "Оплата временно недоступна.", show_alert: true });
+    }
+    const placed = await placeManualOrder(ctx.from, plan, scope, method, "бот");
+    if (!placed) {
+      return ctx.answerCallbackQuery({
+        text: "Этот способ сейчас недоступен. Оплатите звёздами или через менеджера.",
+        show_alert: true,
+      });
+    }
+    await ctx.answerCallbackQuery();
+    await logClubHistory(
+      ctx.from,
+      "club_bill",
+      `Заявка на оплату переводом: ${scopeLabel(scope)} · ${plan.label}, ` +
+        `${placed.order.amount} (${orderCode(placed.order.id)})`,
+      "бот",
+    ).catch(() => undefined);
+    await sendOrderToGuest(ctx.api, placed.order);
+  });
+
+  // Telegram Stars: the fallback, one tap further.
+  bot.callbackQuery(/^club:stars:([a-z][a-z-]{0,40})$/, async (ctx) => {
+    const [, scope] = ctx.match as RegExpMatchArray;
+    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Город не найден." });
+    const lang = guestLocale(ctx.from.language_code);
+    const o = OFFER[lang];
+    const prices = await clubPrices();
+    const kb = new InlineKeyboard();
+    for (const p of CLUB_PLANS) {
+      const stars = priceFor(prices, p, scope);
+      const parts = starsPayable(stars) ? "" : ` (${o.inParts(splitStars(stars).length)})`;
+      kb.text(`${planLabel(p, lang)} · ${stars} ⭐${parts}`, `club:buy:${p.id}:${scope}`).row();
+    }
+    await ctx.answerCallbackQuery();
+    await ctx.reply(`<b>${o.starsTitle} · ${esc(placeLabel(scope, lang))}</b>\n${o.starsPick}`, {
+      parse_mode: "HTML",
+      reply_markup: kb,
+    });
   });
 
   // Automatic crypto payment: the guest picks a plan, then pays on the provider's page.
@@ -1264,9 +1678,28 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   // Last check before Telegram charges the user. Rejecting here costs nothing.
   bot.on("pre_checkout_query", async (ctx) => {
     const q = ctx.preCheckoutQuery;
+    if (parseQuoteStarsPayload(q.invoice_payload)) {
+      const error = quoteStarsPreCheckoutError(
+        q.invoice_payload,
+        q.from.id,
+        q.currency,
+        q.total_amount,
+      );
+      try {
+        await (error
+          ? ctx.answerPreCheckoutQuery(false, { error_message: error })
+          : ctx.answerPreCheckoutQuery(true));
+      } catch (e) {
+        console.error("[quote-lock] answerPreCheckoutQuery failed:", e);
+        recordBotError(e);
+      }
+      return;
+    }
     const payload = parsePayload(q.invoice_payload);
+    const part = payload ? null : parsePartPayload(q.invoice_payload);
     let error: string | null = null;
-    if (!payload) error = "Этот счёт устарел. Откройте закрытый каталог заново.";
+    if (part) error = await partCheckoutError(q, part);
+    else if (!payload) error = "Этот счёт устарел. Откройте закрытый каталог заново.";
     else if (!dbAvailable()) error = "Оплата временно недоступна. Попробуйте позже.";
     else if (q.currency !== "XTR" || q.total_amount !== payload.stars) error = "Неверная сумма.";
     else if (payload.userId !== q.from.id) error = "Этот счёт выписан на другой аккаунт.";
@@ -1291,6 +1724,36 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   bot.on("message:successful_payment", async (ctx) => {
     const sp = ctx.message.successful_payment;
+    if (parseQuoteStarsPayload(sp.invoice_payload)) {
+      try {
+        const result = await applyQuoteStarsPayment(
+          sp.invoice_payload,
+          ctx.from.id,
+          sp.currency,
+          sp.total_amount,
+          sp.telegram_payment_charge_id,
+        );
+        if (result) {
+          await notifyAdmins(
+            `✅ Quote Lock оплачен через Telegram Stars: <code>${esc(result.quote.id)}</code>, ` +
+              `charge <code>${esc(sp.telegram_payment_charge_id)}</code>.`,
+          );
+        }
+      } catch (e) {
+        // Telegram has already charged the user. Keep the event visible to an
+        // owner instead of pretending that the quote was paid.
+        console.error("[quote-lock] successful_payment binding failed:", e);
+        await notifyAdmins(
+          `⚠️ Stars списаны, но Quote Lock не привязан автоматически. ` +
+            `Проверьте quote <code>${esc(sp.invoice_payload.slice(0, 80))}</code>, ` +
+            `charge <code>${esc(sp.telegram_payment_charge_id)}</code>.`,
+        );
+        recordBotError(e);
+      }
+      return;
+    }
+    const part = parsePartPayload(sp.invoice_payload);
+    if (part) return void (await partPaid(ctx, part));
     const payload = parsePayload(sp.invoice_payload);
     const from = ctx.from;
     if (
@@ -1337,11 +1800,33 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     }
 
     if (res.duplicate) return;
-    const until = res.expiresAt ? formatDate(res.expiresAt) : "—";
+    await announcePaid(ctx, {
+      scope: payload.scope,
+      plan: payload.plan,
+      stars: sp.total_amount,
+      expiresAt: res.expiresAt,
+      chargeId: sp.telegram_payment_charge_id,
+    });
+  });
+
+  /** The guest's confirmation and the managers' notice of a paid access. */
+  async function announcePaid(
+    ctx: Context,
+    p: {
+      scope: AccessScope;
+      plan: ClubPlan;
+      stars: number;
+      expiresAt: Date | null;
+      chargeId: string;
+      note?: string;
+    },
+  ): Promise<void> {
+    const from = ctx.from!;
+    const until = p.expiresAt ? formatDate(p.expiresAt) : "—";
     try {
       await ctx.reply(
         [
-          `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(scopeLabel(payload.scope))}).`,
+          `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(scopeLabel(p.scope))}).`,
           `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
         ].join("\n"),
         {
@@ -1356,7 +1841,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       recordBotError(e);
       await notifyAdmins(
         `⚠️ Оплата сохранена, но подтверждение не доставлено пользователю <code>${from.id}</code>. ` +
-          `Код оплаты: <code>${esc(sp.telegram_payment_charge_id)}</code>.`,
+          `Код оплаты: <code>${esc(p.chargeId)}</code>.`,
       );
     }
 
@@ -1365,16 +1850,93 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         [
           "🔒 <b>Новая оплата закрытого каталога</b>",
           `От: ${from.username ? "@" + esc(from.username) : esc(from.first_name)} (<code>${from.id}</code>)`,
-          `Доступ: ${esc(scopeLabel(payload.scope))} · ${PLAN_LABEL[payload.plan.id]} · ${sp.total_amount} ⭐`,
+          `Доступ: ${esc(scopeLabel(p.scope))} · ${PLAN_LABEL[p.plan.id]} · ${p.stars} ⭐${p.note ? ` (${esc(p.note)})` : ""}`,
           `Доступ до: ${until}`,
-          `Код оплаты: <code>${esc(sp.telegram_payment_charge_id)}</code>`,
+          `Код оплаты: <code>${esc(p.chargeId)}</code>`,
         ].join("\n"),
       );
     } catch (e) {
       console.error("[club] payment admin notification failed:", e);
       recordBotError(e);
     }
-  });
+  }
+
+  /** One part of a price above the Stars limit: wait for the rest, or open access with the last. */
+  async function partPaid(ctx: Context, p: ClubPartPayload): Promise<void> {
+    const sp = ctx.message!.successful_payment!;
+    const from = ctx.from!;
+    const who = from.username ? "@" + esc(from.username) : esc(from.first_name);
+    const code = sp.telegram_payment_charge_id;
+    if (sp.currency !== "XTR" || sp.total_amount !== partAmount(p) || p.userId !== from.id) {
+      console.error("[club] successful_payment with unknown payload:", sp.invoice_payload);
+      await notifyAdmins(
+        `⚠️ Оплата с неизвестным счётом от <code>${from.id}</code>: ${sp.total_amount} ` +
+          `${esc(sp.currency)}\n<code>${esc(code)}</code>`,
+      );
+      return;
+    }
+    let res: Awaited<ReturnType<typeof recordPaymentPart>>;
+    try {
+      res = await recordPaymentPart({
+        userId: from.id,
+        username: from.username ?? null,
+        plan: p.plan,
+        scope: p.scope,
+        total: p.stars,
+        part: p.part,
+        parts: p.parts,
+        stars: sp.total_amount,
+        chargeId: code,
+      });
+    } catch (e) {
+      console.error("[club] recordPaymentPart failed:", e);
+      recordBotError(e);
+      await notifyAdmins(
+        `❗️ Часть оплаты закрытого каталога получена, но НЕ сохранена. Пользователь ` +
+          `<code>${from.id}</code>, платёж ${p.part} из ${p.parts}, ${sp.total_amount} ⭐, код ` +
+          `<code>${esc(code)}</code>. Проверьте БД; при необходимости верните командой /refund.`,
+      );
+      await ctx.reply("Платёж получен. Менеджер свяжется с вами в ближайшее время.");
+      return;
+    }
+    if (res.kind === "duplicate") return;
+    if (res.kind === "extra") {
+      await notifyAdmins(
+        `⚠️ ${who} (<code>${from.id}</code>) оплатил платёж ${p.part} из ${p.parts} второй раз ` +
+          `(${sp.total_amount} ⭐). Верните лишнее: <code>/refund ${esc(code)}</code>`,
+      );
+      await ctx.reply(
+        `Платёж ${p.part} из ${p.parts} уже был оплачен раньше, лишние ${sp.total_amount} ⭐ вернём.`,
+      );
+      return;
+    }
+    if (res.kind === "partial") {
+      const left = p.parts - res.paid.length;
+      await ctx.reply(
+        `✓ Платёж ${p.part} из ${p.parts} получен. Осталось ${fmtParts(left)}: ` +
+          "следующий счёт ниже, доступ откроется после последнего.",
+      );
+      const inv = clubPartInvoicePayload(p.plan, p.scope, from.id, p.stars, res.next);
+      await ctx.replyWithInvoice(inv.title, inv.description, inv.payload, "XTR", inv.prices);
+      await notifyAdmins(
+        `🔒 ${who} (<code>${from.id}</code>) оплатил ${p.part}-й платёж из ${p.parts} за ` +
+          `${esc(scopeLabel(p.scope))} · ${PLAN_LABEL[p.plan.id]}: ${sp.total_amount} ⭐ из ` +
+          `${p.stars} ⭐. Код: <code>${esc(code)}</code>`,
+      ).catch(() => undefined);
+      return;
+    }
+    if (p.stars < priceFor(await clubPrices(), p.plan, p.scope)) {
+      await consumePromo(from.id).catch((e) => console.warn("[promo] not consumed:", e));
+    }
+    await announcePaid(ctx, {
+      scope: p.scope,
+      plan: p.plan,
+      stars: p.stars,
+      expiresAt: res.expiresAt,
+      chargeId: res.chargeId,
+      note: fmtParts(p.parts),
+    });
+  }
 
   // Telegram reports every refund of a Stars payment, including ones not made
   // through /refund: take the paid days back once and tell the managers.
@@ -1383,10 +1945,38 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const chargeId = rp.telegram_payment_charge_id;
     if (!dbAvailable()) return;
     try {
+      if (parseQuoteStarsPayload(rp.invoice_payload)) {
+        const result = await applyQuoteStarsRefundNotice(
+          rp.invoice_payload,
+          ctx.from?.id ?? 0,
+          chargeId,
+        );
+        if (result) {
+          await notifyAdmins(
+            `↩︎ Quote Lock refund подтверждён Telegram: <code>${esc(result.quote.id)}</code>, ` +
+              `charge <code>${esc(chargeId)}</code>.`,
+          );
+        }
+        return;
+      }
       const listing = isListingPayload(rp.invoice_payload);
       const changed = listing
         ? await markListingRefunded(chargeId)
         : await markRefunded(chargeId, { first_name: "Telegram" });
+      if (!changed && !listing) {
+        // One part of a price paid in several invoices.
+        const part = await findPaymentPart(chargeId);
+        if (!part || !(await markPartRefunded(chargeId))) return;
+        const whole = part.payment_charge;
+        const taken = whole ? await markRefunded(whole, { first_name: "Telegram" }) : false;
+        await notifyAdmins(
+          `↩︎ Telegram сообщил о возврате ${rp.total_amount} ⭐ от <code>${part.tg_user_id}</code> ` +
+            `(закрытый каталог, платёж ${part.part} из ${part.parts}).` +
+            (taken ? " Доступ по этой оплате снят." : "") +
+            (whole ? `\nВернуть остальные платежи: <code>/refund ${esc(whole)}</code>` : ""),
+        );
+        return;
+      }
       if (!changed) return;
       await notifyAdmins(
         `↩︎ Telegram сообщил о возврате ${rp.total_amount} ⭐ от <code>${ctx.from?.id ?? "?"}</code> ` +
@@ -1403,10 +1993,60 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     // Money goes back only by the owner's decision, never a manager's.
     if (!isOwnerId(ctx.from?.id)) return;
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
-    const chargeId = ctx.match?.toString().trim();
+    let chargeId = ctx.match?.toString().trim();
     if (!chargeId) return ctx.reply("Формат: /refund <код оплаты> (код есть в /premium).");
-    const pay = await findPayment(chargeId);
+    let pay = await findPayment(chargeId);
+    if (!pay) {
+      // A code of one part: a finished set goes back whole, otherwise just this part.
+      const part = await findPaymentPart(chargeId);
+      if (part?.payment_charge) {
+        chargeId = part.payment_charge;
+        pay = await findPayment(chargeId);
+      } else if (part) {
+        if (part.status === "refunded") return ctx.reply("Этот платёж уже возвращён.");
+        try {
+          await ctx.api.refundStarPayment(part.tg_user_id, part.charge_id);
+        } catch (e) {
+          if (!isAlreadyRefunded(e)) {
+            console.error("[club] refundStarPayment failed:", e);
+            return ctx.reply(`Telegram отклонил возврат: ${(e as Error).message}`);
+          }
+        }
+        await markPartRefunded(part.charge_id);
+        return ctx.reply(
+          `↩︎ Возвращено ${part.stars} ⭐ (платёж ${part.part} из ${part.parts}). ` +
+            "Доступ по нему не открывался.",
+        );
+      }
+    }
     if (!pay) return ctx.reply("Оплата с таким кодом не найдена.");
+    if (chargeId.startsWith(SPLIT_CHARGE_PREFIX)) {
+      // Paid in several invoices: each goes back on its own charge id.
+      const parts = (await partsOfPayment(chargeId)).filter((x) => x.status !== "refunded");
+      if (!parts.length && pay.status === "refunded") {
+        return ctx.reply("Эта оплата уже возвращена.");
+      }
+      let back = 0;
+      for (const x of parts) {
+        try {
+          await ctx.api.refundStarPayment(x.tg_user_id, x.charge_id);
+        } catch (e) {
+          if (!isAlreadyRefunded(e)) {
+            console.error("[club] refundStarPayment failed:", e);
+            return ctx.reply(
+              `Telegram отклонил возврат платежа ${x.part} из ${x.parts}: ${(e as Error).message}. ` +
+                `Возвращено до этого: ${back} ⭐. Повторите /refund ${chargeId}.`,
+            );
+          }
+        }
+        await markPartRefunded(x.charge_id);
+        back += x.stars;
+      }
+      if (pay.status !== "refunded") await markRefunded(chargeId, ctx.from);
+      return ctx.reply(
+        `↩︎ Возвращено ${back} ⭐ (${fmtParts(parts.length)}), срок доступа уменьшен на ${pay.days} дн.`,
+      );
+    }
     if (pay.status === "refunded") return ctx.reply("Эта оплата уже возвращена.");
     if (pay.provider === "nowpayments") {
       // Crypto cannot be sent back through Telegram: the manager returns it from

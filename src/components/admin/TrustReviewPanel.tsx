@@ -4,10 +4,13 @@ import { Ban, CircleAlert, RotateCcw, ShieldCheck, XCircle } from "lucide-react"
 import { toast } from "sonner";
 import {
   adminResolveTrustReport,
+  adminGuestTrustQueue,
+  adminReviewGuestTrust,
   adminReviewTrust,
   adminTrustQueue,
   adminTrustReports,
 } from "@/lib/trust.server";
+import { TrustPassportAdminPanel } from "@/components/admin/TrustPassportAdminPanel";
 
 type DecisionCode =
   | "manual_review"
@@ -35,6 +38,11 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
   const reports = useQuery({
     queryKey: ["admin-trust-reports"],
     queryFn: () => adminTrustReports({ data: { initData: initData() } }),
+    staleTime: 15_000,
+  });
+  const guests = useQuery({
+    queryKey: ["admin-guest-trust-queue"],
+    queryFn: () => adminGuestTrustQueue({ data: { initData: initData() } }),
     staleTime: 15_000,
   });
   const review = useMutation({
@@ -76,6 +84,33 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
       void qc.invalidateQueries({ queryKey: ["admin-trust-queue"] });
     },
     onError: () => toast.error("Не удалось обработать жалобу"),
+  });
+  const reviewGuest = useMutation({
+    mutationFn: (input: {
+      guestTgUserId: number;
+      decision: "verified" | "rejected" | "reverification";
+      method: "telegram_account" | "video_presence" | "document_seen" | "in_person" | null;
+    }) =>
+      adminReviewGuestTrust({
+        data: {
+          initData: initData(),
+          ...input,
+          decisionCode: input.decision === "verified" ? "manual_review" : "policy_concern",
+        },
+      }),
+    onSuccess: (result) => {
+      if (!result.ok) {
+        toast.error(
+          result.reason === "method_required"
+            ? "Укажите способ проверки"
+            : "Заявка уже обработана или не найдена",
+        );
+        return;
+      }
+      toast.success("Проверка гостя сохранена");
+      void qc.invalidateQueries({ queryKey: ["admin-guest-trust-queue"] });
+    },
+    onError: () => toast.error("Не удалось сохранить проверку гостя"),
   });
 
   const reportReasonLabel: Record<string, string> = {
@@ -141,6 +176,7 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
             <div className="text-[11px] text-ivory/60">
               Заявка: {new Date(item.requestedAt).toLocaleString("ru-RU")}
             </div>
+            <TrustPassportAdminPanel profileId={item.profileId} initData={initData} />
             <select
               value={decisionCode}
               onChange={(event) => setDecisionCode(event.target.value as DecisionCode)}
@@ -254,6 +290,107 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
           Открытых жалоб нет.
         </div>
       )}
+      <div className="flex items-center justify-between gap-3 pt-3 text-[12px] text-ivory/60">
+        <span>
+          {guests.isLoading
+            ? "Загрузка проверок гостей…"
+            : `Гостей на проверке: ${guests.data?.items.length ?? 0}`}
+        </span>
+        <button
+          type="button"
+          className="text-gold disabled:opacity-50"
+          disabled={guests.isFetching}
+          onClick={() => void guests.refetch()}
+        >
+          Обновить
+        </button>
+      </div>
+      {guests.isError ? (
+        <div className="rounded-2xl border border-line bg-card p-4 text-sm text-rose-300">
+          Не удалось загрузить очередь гостей.
+        </div>
+      ) : guests.data?.items.length ? (
+        guests.data.items.map((guest) => (
+          <GuestReviewCard
+            key={guest.tgUserId}
+            guestTgUserId={guest.tgUserId}
+            pending={reviewGuest.isPending}
+            onReview={(decision, method) =>
+              reviewGuest.mutate({ guestTgUserId: guest.tgUserId, decision, method })
+            }
+          />
+        ))
+      ) : (
+        <div className="rounded-2xl border border-line bg-card p-6 text-center text-sm text-ivory/50">
+          Новых проверок гостей нет.
+        </div>
+      )}
     </div>
+  );
+}
+
+function GuestReviewCard({
+  guestTgUserId,
+  pending,
+  onReview,
+}: {
+  guestTgUserId: number;
+  pending: boolean;
+  onReview: (
+    decision: "verified" | "rejected" | "reverification",
+    method: "telegram_account" | "video_presence" | "document_seen" | "in_person" | null,
+  ) => void;
+}) {
+  const [method, setMethod] = useState<
+    "telegram_account" | "video_presence" | "document_seen" | "in_person"
+  >("telegram_account");
+  return (
+    <article className="rounded-2xl border border-line bg-card p-3 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm text-ivory">Гость · TG ID {guestTgUserId}</span>
+        <span className="text-[11px] text-gold">pending</span>
+      </div>
+      <p className="text-[11px] leading-relaxed text-ivory/55">
+        Подтверждайте только реально проверенный способ. Бейдж не означает гарантию личности или
+        поведения и автоматически истекает.
+      </p>
+      <select
+        value={method}
+        onChange={(event) => setMethod(event.target.value as typeof method)}
+        className="w-full rounded-xl bg-paper-2 border border-line-strong px-3 py-2.5 text-[0.875rem] text-ink"
+        aria-label="Способ проверки гостя"
+      >
+        <option value="telegram_account">Telegram-аккаунт</option>
+        <option value="video_presence">Видео-проверка</option>
+        <option value="document_seen">Документ предъявлен</option>
+        <option value="in_person">Личная встреча</option>
+      </select>
+      <div className="grid grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          className="border border-emerald-400/40 px-2 py-2 text-[11px] text-emerald-300 disabled:opacity-50"
+          disabled={pending}
+          onClick={() => onReview("verified", method)}
+        >
+          Проверить
+        </button>
+        <button
+          type="button"
+          className="border border-rose-400/40 px-2 py-2 text-[11px] text-rose-300 disabled:opacity-50"
+          disabled={pending}
+          onClick={() => onReview("rejected", null)}
+        >
+          Отклонить
+        </button>
+        <button
+          type="button"
+          className="border border-amber-300/40 px-2 py-2 text-[11px] text-amber-200 disabled:opacity-50"
+          disabled={pending}
+          onClick={() => onReview("reverification", null)}
+        >
+          Повторно
+        </button>
+      </div>
+    </article>
   );
 }

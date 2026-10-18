@@ -243,28 +243,31 @@ export function GiftPanel() {
         </ul>
 
         <ul className="mt-6 grid sm:grid-cols-2 gap-3">
-          {(["month", "year"] as const).map((plan) => (
-            <li key={plan} className="border border-line p-5 flex flex-col gap-3">
-              <p className="text-ink">{plan === "month" ? c.month : c.year}</p>
-              <p className="numeral text-[1.75rem] leading-none tabular-nums inline-flex items-center gap-2">
-                {data ? nf(data.prices[plan]) : "—"}
-                <Star
-                  className="w-[0.6em] h-[0.6em] text-brand fill-current"
-                  strokeWidth={0}
-                  aria-hidden="true"
-                />
-                <span className="sr-only">Telegram Stars</span>
-              </p>
-              <button
-                type="button"
-                className="btn-primary mt-auto"
-                disabled={busy !== null || data?.available === false}
-                onClick={() => void give(plan)}
-              >
-                {busy === plan ? c.loading : c.giftBtn}
-              </button>
-            </li>
-          ))}
+          {/* A gift is one Stars invoice: plans above Telegram's limit aren't gifted here. */}
+          {(["month", "year"] as const)
+            .filter((plan) => !data || data.prices[plan] <= data.starsMax)
+            .map((plan) => (
+              <li key={plan} className="border border-line p-5 flex flex-col gap-3">
+                <p className="text-ink">{plan === "month" ? c.month : c.year}</p>
+                <p className="numeral text-[1.75rem] leading-none tabular-nums inline-flex items-center gap-2">
+                  {data ? nf(data.prices[plan]) : "—"}
+                  <Star
+                    className="w-[0.6em] h-[0.6em] text-brand fill-current"
+                    strokeWidth={0}
+                    aria-hidden="true"
+                  />
+                  <span className="sr-only">Telegram Stars</span>
+                </p>
+                <button
+                  type="button"
+                  className="btn-primary mt-auto"
+                  disabled={busy !== null || data?.available === false}
+                  onClick={() => void give(plan)}
+                >
+                  {busy === plan ? c.loading : c.giftBtn}
+                </button>
+              </li>
+            ))}
         </ul>
 
         {passes && (

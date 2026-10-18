@@ -27,6 +27,17 @@ describe("filterProfiles ordering", () => {
     expect(filterProfiles([profile], { city: "moscow" })).toHaveLength(0);
   });
 
+  it("applies explainable multi-city, language and age constraints together", () => {
+    const list = PLACEHOLDER_PROFILES.map((p) => ({ ...p, age: p.id === "p4" ? 25 : p.age }));
+    expect(
+      filterProfiles(list, {
+        citySlugs: ["dubai"],
+        languages: ["Английский"],
+        age: { min: 24, max: 26 },
+      }).map((profile) => profile.id),
+    ).toEqual(["p4"]);
+  });
+
   it("excludes a profile only when its requested date is calendar-confirmed busy", () => {
     const profile = { ...PLACEHOLDER_PROFILES[3], id: "dubai-profile" };
     const busyDaysByProfile = new Map([[profile.id, new Set(["2026-10-14"])]]);

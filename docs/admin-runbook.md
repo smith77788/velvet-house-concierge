@@ -80,10 +80,17 @@ The web admin can edit content/settings and localized text. Verify the preview a
 - Check `DATABASE_URL` status before importing or changing catalogue data.
 - Confirm the upload volume is mounted before accepting new photos.
 - Review admin notifications for backup, error, payment, trust, and moderation failures.
+- In the admin app open `Health & release control` after deploys: the read-only snapshot includes
+  database, bot, relay, notification and profile-import queue health. A missing import table is
+  reported as `INFO` until the first import initializes it; failed or stale imports are warnings.
 - Keep one known-good encrypted `.vhb` backup and the matching password available to the owner.
 - Before any restore, run `scripts/restore-backup.mjs --dry-run`; archive its provenance line (file name, SHA-256, format, version, creation time) with the incident.
 - Restore only after explicit owner approval with `--apply`. Never use `--apply` against production as an exploratory undo: restore is additive and skips conflicting primary keys.
 
-## Not implemented yet
+## Remaining roadmap gaps
 
-The roadmap names a broad admin control plane (possible duplicates, payments, availability, audit-log viewer, feature flags, exports, rollback, and a health panel). Current operations must use the actual bot/web tabs and database-backed workflows listed above; do not represent roadmap items as available controls.
+The roadmap names a broad admin control plane. Several pieces are available in the web tabs now
+(possible duplicates, trust, settings, feature flags, exports, audit, and the health panel), while
+payment operations, full availability bulk editing, and a complete recovery drill still require
+their own acceptance evidence. Use only the actual bot/web tabs and database-backed workflows
+listed above; do not represent an in-progress item as a finished control.

@@ -60,8 +60,7 @@ export async function storeIncoming(
 /** Store a message composed in the signed-in Mini App. A small server-side
  * limit keeps the concierge inbox useful even if a client retries rapidly. */
 export type StoreClientMessageResult =
-  | { ok: true; duplicate?: boolean }
-  | { ok: false; reason: "RATE_LIMIT" };
+  { ok: true; duplicate?: boolean } | { ok: false; reason: "RATE_LIMIT" };
 
 const recentClientMessageKeys = new Map<string, number>();
 const CLIENT_MESSAGE_KEY_TTL_MS = 10 * 60 * 1000;

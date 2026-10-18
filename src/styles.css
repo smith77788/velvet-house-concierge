@@ -146,7 +146,7 @@
   --edge-light-strong: inset 0 1px 0 rgb(248 242 232 / 0.18);
 
   /* Layout */
-  --topbar-h: 4.4rem;
+  --topbar-h: 3.5rem;
   --tabbar-h: 4.55rem;
   /* Safe areas. In Telegram fullscreen (Bot API 8.0) the device inset alone
      leaves the header under Telegram's own close/menu controls; the SDK
@@ -208,12 +208,20 @@
     text-size-adjust: 100%;
     scroll-padding-top: calc(var(--topbar-h) + var(--safe-top) + 1rem);
     background-color: var(--paper);
+    /* iOS scrolls the <html> element, not <body>: without this guard a hair of
+       sub-pixel overflow lets the whole Mini App pan sideways under the fixed
+       header and tab bar on any horizontal swipe. Body is already clipped. */
+    overflow-x: clip;
+    overscroll-behavior-x: none;
   }
   body {
     background-color: var(--paper);
     /* Own stacking context so the glow layer (z-index -1) paints above the
        body background. */
     isolation: isolate;
+    /* Nothing may widen the page: in the Telegram WebView a wider page
+       stretches the fixed tab bar and splash past the screen edge. */
+    overflow-x: clip;
     min-height: 100vh;
     color: var(--ink);
     font-family: var(--font-sans);
@@ -297,7 +305,9 @@
   position: sticky;
   top: 0;
   z-index: 40;
-  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  /* Nearly opaque (see surface-blur): the blur is often off in the WebView. */
+  background: rgb(9 8 7 / 0.96);
+  background: color-mix(in srgb, var(--paper) 96%, transparent);
   border-bottom: 1px solid transparent;
   backdrop-filter: blur(18px);
 }
@@ -305,7 +315,9 @@
 .app-topbar-inner {
   height: var(--topbar-h);
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  /* Side columns hold their buttons; the brand takes what is left and
+     truncates, so a long owner-set name never pushes buttons off screen. */
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 1rem;
 }
@@ -319,10 +331,17 @@
   padding-bottom: 6rem;
 }
 
+/* The shared AppShell owns the viewport and fixed layers. Individual screens
+   still own their readable width and horizontal rhythm via .app-page. */
+.app-root-shell [data-app-shell-main] {
+  padding-inline: 0;
+}
+
 .app-avatar,
 .app-icon-button {
-  width: 2.75rem;
-  height: 2.75rem;
+  position: relative;
+  width: 2.375rem;
+  height: 2.375rem;
   display: grid;
   place-items: center;
   border-radius: 999px;
@@ -334,7 +353,6 @@
 
 .app-avatar {
   justify-self: start;
-  overflow: hidden;
   background: linear-gradient(145deg, #a8946f, #2b2825);
   border-color: rgb(238 233 225 / 0.2);
   color: var(--ink);
@@ -342,9 +360,16 @@
   font-size: 1rem;
 }
 
+.app-avatar::before,
+.app-icon-button::before {
+  content: "";
+  position: absolute;
+  inset: -0.19rem;
+}
 .app-avatar img {
   width: 100%;
   height: 100%;
+  border-radius: inherit;
   object-fit: cover;
 }
 .app-icon-button:hover,
@@ -353,13 +378,16 @@
   background: rgb(255 255 255 / 0.1);
 }
 .app-icon-button svg {
-  width: 1.03rem;
-  height: 1.03rem;
+  width: 1rem;
+  height: 1rem;
   stroke-width: 1.45;
 }
 .app-brand {
   display: inline-flex;
   align-items: center;
+  justify-self: center;
+  max-width: 100%;
+  min-width: 0;
   gap: 0.48rem;
   text-align: center;
   line-height: 1;
@@ -367,9 +395,9 @@
 }
 .app-brand-emblem {
   display: block;
-  width: 2rem;
-  height: 2rem;
-  flex: 0 0 2rem;
+  width: 1.625rem;
+  height: 1.625rem;
+  flex: 0 0 1.625rem;
 }
 .app-brand-emblem img {
   display: block;
@@ -380,20 +408,26 @@
 }
 .app-brand-copy {
   display: block;
+  min-width: 0;
   text-align: start;
 }
 .app-brand-kicker {
-  display: block;
-  margin-bottom: 0.28rem;
+  /* Phones: the wordmark alone carries the brand; the kicker returns on desktop. */
+  display: none;
+  margin-bottom: 0.22rem;
   color: var(--ink-muted);
   font: 0.5625rem/1 var(--font-sans);
   letter-spacing: 0.24em;
 }
 .app-brand-wordmark {
   display: block;
-  font: 1.24rem/1 var(--font-serif);
+  /* Room for descenders inside the clipped line box. */
+  padding-block: 0.08em;
+  font: 1.12rem/1 var(--font-serif);
   letter-spacing: 0.01em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 @media (max-width: 420px) {
   .app-topbar-inner {
@@ -402,13 +436,8 @@
   .app-topbar-actions {
     gap: 0.375rem;
   }
-  .app-avatar,
-  .app-icon-button {
-    width: 2.5rem;
-    height: 2.5rem;
-  }
   .app-brand-wordmark {
-    font-size: 1.02rem;
+    font-size: 1rem;
   }
 }
 @media (max-width: 350px) {
@@ -423,9 +452,9 @@
   display: inline-flex;
   align-items: center;
   gap: 0.28rem;
-  margin-top: 0.32rem;
+  margin-top: 0.22rem;
   color: var(--ink-muted);
-  font: 0.5625rem/1 var(--font-sans);
+  font: 0.5rem/1 var(--font-sans);
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -637,6 +666,54 @@
   filter: drop-shadow(0 0 1.2rem rgb(218 192 143 / 0.35));
   animation: crest-breathe 9s ease-in-out infinite;
 }
+
+/* The concierge and live brief are one decision surface. Keeping the
+   context, signals and two next steps in the same card avoids making the
+   home screen repeat the same promise in two oversized panels. */
+.app-concierge-card {
+  min-height: 0;
+  gap: 0.5rem;
+}
+.app-concierge-card .app-hero-copy {
+  margin-top: 0.75rem;
+  max-width: 76%;
+}
+.app-concierge-eyebrow {
+  display: block;
+  margin: 0 0 0.35rem;
+  color: var(--brand-2);
+  font-size: 0.58rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+.app-concierge-card .app-hero-copy > span:not(.app-concierge-eyebrow) {
+  margin-top: 0.5rem;
+}
+.app-concierge-card .app-brief-signals,
+.app-concierge-card .app-brief-actions {
+  position: relative;
+  z-index: 2;
+}
+.app-concierge-card .app-brief-signals {
+  gap: 0.35rem;
+}
+.app-concierge-card .app-brief-signals span {
+  min-height: 1.8rem;
+  padding: 0.32rem 0.5rem;
+  font-size: 0.62rem;
+  background: rgb(9 8 7 / 0.28);
+}
+.app-concierge-card .app-brief-actions {
+  max-width: 27rem;
+  gap: 0.45rem;
+}
+.app-concierge-card .app-brief-primary,
+.app-concierge-card .app-brief-secondary {
+  min-height: 2.15rem;
+  padding: 0.42rem 0.5rem;
+  font-size: 0.68rem;
+}
+
 [dir="rtl"] .app-hero-crest {
   transform: rotate(8deg);
 }
@@ -1113,6 +1190,15 @@
   background: color-mix(in srgb, var(--paper) 92%, transparent);
   backdrop-filter: blur(20px);
 }
+.app-tabbar--embedded {
+  position: static;
+  width: 100%;
+  height: 100%;
+  padding-inline: 0;
+  border-top: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
 .app-tabbar-list {
   width: min(100%, 35rem);
   height: var(--tabbar-h);
@@ -1151,6 +1237,10 @@
   width: 1.4rem;
   height: 1.4rem;
 }
+.app-tab-badge {
+  top: -0.45rem;
+  inset-inline-end: -0.7rem;
+}
 .app-tab-icon svg {
   width: 1.12rem;
   height: 1.12rem;
@@ -1182,6 +1272,368 @@
   background: linear-gradient(145deg, var(--brand-2), var(--brand));
   color: var(--paper);
   box-shadow: 0 0.5rem 1.2rem rgb(196 165 107 / 0.18);
+}
+
+/* Home command center: the first actionable surface after the concierge hero. */
+.home-command-center {
+  position: relative;
+  overflow: hidden;
+  margin-top: 0.8rem;
+  padding: 0.95rem 1rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 28%, var(--line));
+  border-radius: 1.05rem;
+  background:
+    radial-gradient(
+      circle at 100% 0,
+      color-mix(in srgb, var(--gold) 12%, transparent),
+      transparent 42%
+    ),
+    color-mix(in srgb, var(--paper) 96%, var(--ink));
+  box-shadow: 0 0.65rem 1.8rem rgb(15 12 20 / 7%);
+}
+
+.home-command-heading,
+.home-command-latest-label,
+.home-command-actions,
+.home-command-meta,
+.home-command-private,
+.home-command-stats span {
+  display: flex;
+  align-items: center;
+}
+
+.home-command-heading {
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.home-command-heading .app-eyebrow {
+  display: block;
+  margin-bottom: 0.15rem;
+  color: var(--gold-deep);
+}
+
+.home-command-heading h2 {
+  margin: 0;
+  max-width: 25rem;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: clamp(1.15rem, 3.2vw, 1.45rem);
+  line-height: 1.08;
+}
+
+.home-command-private {
+  flex: 0 0 auto;
+  gap: 0.3rem;
+  padding: 0.3rem 0.48rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 34%, transparent);
+  border-radius: 999px;
+  color: var(--gold-deep);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.home-command-private svg {
+  width: 0.78rem;
+  height: 0.78rem;
+}
+
+.home-command-description {
+  max-width: 40rem;
+  margin: 0.45rem 0 0;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.home-command-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.38rem;
+  margin-top: 0.8rem;
+}
+
+.home-command-stats span {
+  min-width: 0;
+  gap: 0.32rem;
+  padding: 0.45rem 0.5rem;
+  border-radius: 0.7rem;
+  background: color-mix(in srgb, var(--paper-2) 76%, transparent);
+}
+
+.home-command-stats svg {
+  flex: 0 0 auto;
+  width: 0.82rem;
+  height: 0.82rem;
+  color: var(--gold-deep);
+}
+
+.home-command-stats strong {
+  color: var(--ink);
+  font-size: 0.83rem;
+  line-height: 1;
+}
+
+.home-command-stats small {
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 0.63rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-command-stats .has-value {
+  background: color-mix(in srgb, var(--gold) 13%, var(--paper-2));
+}
+
+.home-command-latest {
+  margin-top: 0.75rem;
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.78rem;
+  background: color-mix(in srgb, var(--paper) 72%, transparent);
+}
+
+.home-command-latest-label {
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--ink-muted);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.home-command-status {
+  color: var(--gold-deep);
+  text-transform: none;
+}
+
+.home-command-latest > strong {
+  display: block;
+  margin-top: 0.25rem;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 0.86rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-command-meta {
+  gap: 0.22rem;
+  margin-top: 0.18rem;
+  color: var(--ink-muted);
+  font-size: 0.68rem;
+}
+
+.home-command-meta svg {
+  width: 0.72rem;
+  height: 0.72rem;
+}
+
+.home-command-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin: 0.65rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-command-progress li {
+  min-width: 0;
+  color: var(--ink-muted);
+  font-size: 0.62rem;
+}
+
+.home-command-progress li > span {
+  display: grid;
+  width: 1.2rem;
+  height: 1.2rem;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  font-size: 0.62rem;
+}
+
+.home-command-progress li.is-done {
+  color: var(--ink);
+}
+
+.home-command-progress li.is-done > span {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: var(--ink);
+}
+
+.home-command-progress svg {
+  width: 0.7rem;
+  height: 0.7rem;
+}
+
+.request-room-entry-heading {
+  max-width: 42rem;
+}
+
+.request-room-entry-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin: 1.1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.request-room-entry-steps li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.35rem;
+  color: var(--ink-muted);
+  font-size: 0.65rem;
+  line-height: 1.25;
+}
+
+.request-room-entry-steps li span {
+  display: grid;
+  flex: 0 0 auto;
+  width: 1.2rem;
+  height: 1.2rem;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--gold) 48%, var(--line));
+  border-radius: 50%;
+  color: var(--gold-deep);
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+.request-room-entry-form {
+  padding: 1rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 22%, var(--line));
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--paper-2) 55%, var(--paper));
+  box-shadow: 0 0.7rem 2rem rgb(15 12 20 / 6%);
+}
+
+.request-room-entry-form .input {
+  min-height: 2.75rem;
+  border-radius: 0.7rem;
+  background: var(--paper);
+}
+
+.request-room-entry-form > label > span,
+.request-room-entry-form .request-room-entry-city > span {
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.request-room-entry-form > label:has(textarea) {
+  padding-top: 0.15rem;
+}
+
+.request-room-entry-form > label:has(textarea) textarea {
+  min-height: 5rem;
+  border-radius: 0.7rem;
+}
+
+.request-room-entry-form > label:has(input[type="checkbox"]) {
+  border-radius: 0.78rem;
+  background: color-mix(in srgb, var(--paper) 74%, transparent);
+}
+
+@media (max-width: 420px) {
+  .request-room-entry-steps li {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.24rem;
+  }
+}
+
+.home-command-progress small {
+  display: block;
+  overflow: hidden;
+  margin-top: 0.22rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-command-actions {
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.8rem;
+}
+
+.home-command-primary,
+.home-command-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.15rem;
+  border-radius: 0.68rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.home-command-primary {
+  flex: 1 1 11rem;
+  padding: 0.55rem 0.78rem;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.home-command-secondary {
+  flex: 0 1 auto;
+  padding: 0.55rem 0.55rem;
+  color: var(--ink-muted);
+}
+
+.home-command-primary svg,
+.home-command-secondary svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.mini-profile-proof {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.16rem;
+  color: var(--gold-deep);
+  font-size: 0.62rem;
+  line-height: 1;
+}
+
+.mini-profile-proof-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.mini-profile-proof-item svg {
+  width: 0.75rem;
+  height: 0.75rem;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 420px) {
+  .home-command-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .home-command-private {
+    align-self: flex-start;
+  }
+
+  .home-command-stats small {
+    display: none;
+  }
 }
 .app-tab.is-center .app-tab-icon svg {
   width: 1.25rem;
@@ -1226,18 +1678,35 @@
   margin-top: 1.5rem;
 }
 @media (min-width: 1024px) {
+  :root {
+    --topbar-h: 4rem;
+  }
+  .app-brand-kicker {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .app-avatar,
+  .app-icon-button {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
   .app-topbar-inner {
     max-width: 1320px;
-    grid-template-columns: auto 1fr auto auto;
+    /* The brand gives way first: a long name truncates, the nav never wraps. */
+    grid-template-columns: minmax(0, max-content) 1fr auto auto;
     gap: 2rem;
   }
   .app-brand {
     order: 1;
     justify-self: start;
+    max-width: min(22rem, 100%);
   }
   .app-desktop-nav {
     order: 2;
     display: flex;
+    white-space: nowrap;
     justify-content: center;
     gap: clamp(1.25rem, 2.2vw, 2rem);
   }
@@ -1324,24 +1793,17 @@
   .app-topbar-actions {
     gap: 0.25rem;
   }
-  .app-avatar,
-  .app-icon-button {
-    width: 2.5rem;
-    height: 2.5rem;
-  }
   .app-brand-kicker {
     display: none;
   }
   .app-brand-wordmark {
-    font-size: 1.12rem;
-  }
-  .app-brand-status {
-    margin-top: 0.24rem;
+    font-size: 0.95rem;
   }
   .app-page {
     padding-inline: 1rem;
   }
-  .mini-profile-rail {
+  .mini-profile-rail,
+  .recent-rail {
     margin-inline: -1rem;
     padding-inline: 1rem;
   }
@@ -1581,6 +2043,57 @@
   white-space: normal;
   text-align: center;
 }
+
+/* Profile first screen: the mobile summary is the single decision row under
+   the photo. It keeps identity, availability and the two utility actions
+   within reach while the longer trust/about/calendar sections stay below. */
+.profile-mobile-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.95rem 0 0.35rem;
+  border-bottom: 1px solid var(--line);
+}
+.profile-mobile-summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: 0 0 auto;
+}
+.profile-mobile-summary-actions > * {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.profile-mobile-summary-cta {
+  width: 100%;
+  margin-top: 0.65rem;
+}
+
+@media (max-width: 767.98px) {
+  .profile-detail-gallery {
+    margin-inline: -1.25rem;
+  }
+  .profile-detail-gallery .frame {
+    aspect-ratio: 4 / 4.7;
+  }
+  .profile-detail-info {
+    margin-top: 1rem !important;
+  }
+  .profile-desktop-identity {
+    display: none;
+  }
+  .profile-detail-info > .profile-params {
+    margin-top: 1rem;
+  }
+  .profile-detail-info > .profile-actions {
+    margin-top: 1.5rem;
+  }
+  .profile-detail-info > .profile-actions > .profile-action-secondary {
+    gap: 0.5rem;
+  }
+}
 /* Compact button size (top bar, sticky bars). Combine with btn-primary/secondary. */
 @utility btn-compact {
   --btn-h: 2.5rem;
@@ -1680,7 +2193,11 @@
 
 /* Frosted paper surface for fixed bars */
 @utility surface-blur {
-  background: color-mix(in oklab, var(--paper) 78%, transparent);
+  /* Nearly opaque: Telegram's Android WebView often skips backdrop-filter,
+     and at 78% the content scrolling underneath read straight through. The
+     rgb() line is for WebViews without color-mix(). */
+  background: rgb(9 8 7 / 0.94);
+  background: color-mix(in oklab, var(--paper) 94%, transparent);
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
@@ -2365,6 +2882,77 @@ html:lang(ar) .app-hero-copy em {
 .app-section-block {
   margin-top: 2.5rem;
 }
+.app-intent-capsule {
+  margin-top: 1.35rem;
+  padding: 0.95rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+}
+.intent-capsule-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.intent-capsule-summary h2 {
+  margin-top: 0.2rem;
+  font-size: 1rem;
+}
+.intent-capsule-summary-copy {
+  max-width: 34rem;
+  margin-top: 0.35rem;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+.intent-capsule-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.6rem;
+}
+.intent-capsule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+.intent-capsule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.25rem 0.55rem;
+  color: var(--ink-2);
+  font-size: 0.68rem;
+}
+.intent-capsule-error {
+  margin-top: 0.65rem;
+}
+.intent-capsule-details {
+  margin-top: 0.8rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.8rem;
+}
+@media (max-width: 480px) {
+  .app-intent-capsule {
+    padding: 0.8rem;
+  }
+  .intent-capsule-summary {
+    align-items: flex-start;
+  }
+  .intent-capsule-actions {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .intent-capsule-actions .btn-compact {
+    max-width: 10rem;
+    white-space: normal;
+    text-align: end;
+  }
+}
 .app-section-heading > div > span {
   font-variant-numeric: tabular-nums;
   opacity: 0.85;
@@ -2532,6 +3120,192 @@ html:lang(ar) .app-hero-copy em {
 .mini-profile-link:focus-visible {
   outline-offset: 4px;
   border-radius: 0.95rem;
+}
+
+/* Profile sections: each one its own card, so sections never run together. */
+.me-card {
+  margin-top: 1rem;
+  padding: 1.15rem 1.15rem 1.3rem;
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  background:
+    linear-gradient(180deg, rgb(238 233 225 / 0.035), rgb(238 233 225 / 0.01)), var(--paper-2);
+  box-shadow: 0 18px 40px -30px rgb(0 0 0 / 0.9);
+  scroll-margin-top: 6rem;
+}
+.me-card.is-accent {
+  border-color: var(--gold-line);
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgb(196 165 107 / 0.12), transparent 60%), var(--paper-2);
+}
+.me-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.9rem;
+  color: var(--brand-2);
+}
+.me-card-title svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex-shrink: 0;
+  color: var(--brand);
+}
+.profile-disclosure > summary {
+  transition: color 0.18s ease;
+}
+.profile-disclosure > summary:hover,
+.profile-disclosure > summary:focus-visible {
+  color: var(--ink);
+}
+.profile-disclosure > summary:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 4px;
+  border-radius: 0.5rem;
+}
+.profile-settings-group {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.95rem;
+  background: rgb(238 233 225 / 0.02);
+}
+.profile-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.25rem;
+  padding: 0.75rem 0.9rem;
+}
+.profile-settings-row + .profile-settings-row {
+  border-top: 1px solid var(--line);
+}
+.compact-profile .me-card {
+  margin-top: 0.65rem;
+  padding: 0.9rem 0.95rem 1rem;
+}
+.compact-profile .me-card-title {
+  margin-bottom: 0.65rem;
+}
+.reduced-motion,
+.reduced-motion * {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+.app-chat-badge.static {
+  position: static;
+}
+
+/* Recently viewed: round portraits, one tap back to a profile seen before. */
+.app-recent-icon {
+  width: 0.8rem;
+  height: 0.8rem;
+  flex-shrink: 0;
+  color: var(--brand);
+}
+.app-recent-clear {
+  min-height: 2.75rem;
+  padding-inline: 0.25rem;
+  color: var(--ink-muted);
+  font-size: 0.625rem;
+  letter-spacing: 0.04em;
+  transition: color 0.15s;
+}
+.app-recent-clear:hover,
+.app-recent-clear:focus-visible {
+  color: var(--ink);
+}
+.recent-rail {
+  display: flex;
+  gap: 0.9rem;
+  overflow-x: auto;
+  margin-inline: -1.25rem;
+  padding: 0.15rem 1.25rem 0.4rem;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+.recent-rail::-webkit-scrollbar {
+  display: none;
+}
+.recent-rail > li {
+  flex: 0 0 4.4rem;
+  scroll-snap-align: start;
+}
+.recent-chip {
+  /* Contains the visually hidden ", " (position: absolute): without it the
+     span escaped the scrolling rail and widened the whole page. */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ink);
+}
+.recent-chip-photo {
+  width: 4.1rem;
+  height: 4.1rem;
+  position: relative;
+  border-radius: 50%;
+  padding: 2px;
+  background: linear-gradient(150deg, rgb(196 165 107 / 0.85), rgb(196 165 107 / 0.15) 60%);
+  transition: transform 0.18s ease;
+}
+.recent-chip-photo > img,
+.recent-chip-photo > .portrait-placeholder {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  inset: auto;
+  border-radius: 50%;
+  border: 2px solid var(--paper);
+}
+.recent-chip-photo > img {
+  display: block;
+  object-fit: cover;
+}
+.recent-chip-photo > .portrait-placeholder > span {
+  font-size: 1.6rem;
+}
+.recent-chip-photo > i {
+  width: 0.62rem;
+  height: 0.62rem;
+  position: absolute;
+  bottom: 0.18rem;
+  inset-inline-end: 0.18rem;
+  border-radius: 50%;
+  border: 2px solid var(--paper);
+  background: var(--signal-off);
+}
+.recent-chip-photo > i.status-available {
+  background: #a7b79b;
+}
+.recent-chip-photo > i.status-limited {
+  background: var(--brand);
+}
+.recent-chip:active .recent-chip-photo {
+  transform: scale(0.95);
+}
+.recent-chip:focus-visible {
+  outline-offset: 3px;
+  border-radius: 0.6rem;
+}
+.recent-chip-name {
+  max-width: 100%;
+  overflow: hidden;
+  font: 400 0.78rem/1.1 var(--font-serif);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.recent-chip-age {
+  margin-inline-start: 0.2rem;
+  color: var(--ink-muted);
+  font: 0.62rem var(--font-sans);
+}
+@media (prefers-reduced-motion: reduce) {
+  .recent-chip-photo {
+    transition: none;
+  }
 }
 .mini-profile-status i.status-available {
   box-shadow: 0 0 0 0.16rem rgb(167 183 155 / 0.14);
@@ -3402,5 +4176,658 @@ textarea.inq-input {
   }
   .about-cta {
     padding: 2.5rem;
+  }
+}
+
+/* City clock: "Now in Dubai 21:04 · 1 h ahead of you". */
+.city-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+.city-clock svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex: 0 0 auto;
+  color: var(--brand-2);
+  stroke-width: 1.5;
+}
+
+.app-brief-card {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.9rem;
+  padding: 1.1rem;
+  border: 1px solid rgb(196 165 107 / 0.32);
+  border-radius: 1.1rem;
+  background:
+    radial-gradient(circle at 100% 0%, rgb(196 165 107 / 0.13), transparent 48%), var(--paper-2);
+  box-shadow: var(--edge-light);
+}
+.app-brief-heading h2 {
+  max-width: 18rem;
+  margin-top: 0.45rem;
+  color: var(--ink);
+  font: 400 1.35rem/1.05 var(--font-serif);
+  letter-spacing: -0.035em;
+}
+.app-brief-heading p {
+  max-width: 29rem;
+  margin-top: 0.48rem;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+.app-brief-signals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.app-brief-signals span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  color: var(--ink-muted);
+  font-size: 0.65rem;
+}
+.app-brief-signals svg {
+  width: 0.82rem;
+  height: 0.82rem;
+  color: var(--brand-2);
+}
+.app-brief-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.55rem;
+}
+.app-brief-primary,
+.app-brief-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.75rem;
+  padding: 0.65rem 0.7rem;
+  border-radius: 0.72rem;
+  font-size: 0.68rem;
+  text-align: center;
+}
+.app-brief-primary {
+  background: var(--gold-metal);
+  color: var(--paper);
+  box-shadow:
+    var(--shadow-glow-gold),
+    inset 0 1px 0 rgb(248 242 232 / 0.45);
+  transition:
+    transform 0.25s var(--ease-editorial),
+    box-shadow 0.25s var(--ease-editorial);
+}
+.app-brief-secondary {
+  border: 1px solid var(--gold-line);
+  color: var(--ink);
+}
+.app-brief-primary svg,
+.app-brief-secondary svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+.app-brief-primary:active,
+.app-brief-secondary:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) {
+  .app-brief-primary:hover {
+    box-shadow:
+      var(--shadow-glow-gold),
+      inset 0 1px 0 rgb(248 242 232 / 0.7);
+    transform: translateY(-1px);
+  }
+}
+@media (min-width: 1024px) {
+  .app-home-page > .app-match-strip {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Quick search (⌘K / Ctrl+K, "/"). */
+.palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: calc(var(--safe-top) + 4.5rem) 1rem 1rem;
+  background: rgb(4 3 3 / 0.62);
+  backdrop-filter: blur(6px);
+  animation: palette-fade 0.16s ease-out;
+}
+.palette {
+  width: min(100%, 36rem);
+  border: 1px solid var(--gold-line);
+  border-radius: 1.1rem;
+  background: var(--card, #0c0b0a);
+  box-shadow: var(--shadow-lg), var(--edge-light);
+  overflow: hidden;
+}
+.palette-field {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.palette-field > svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  color: var(--ink-muted);
+  flex: 0 0 auto;
+}
+.palette-field input {
+  flex: 1;
+  min-width: 0;
+  height: 3.25rem;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--ink);
+  font-size: 1rem;
+}
+.palette-field kbd,
+.palette-hint {
+  color: var(--ink-muted);
+  font: 0.6875rem/1 var(--font-sans);
+}
+.palette-field kbd {
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+}
+.palette-list {
+  max-height: min(60vh, 26rem);
+  overflow-y: auto;
+  padding: 0.4rem;
+}
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.9rem;
+  padding: 0 0.75rem;
+  border-radius: 0.7rem;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.palette-item[aria-selected="true"] {
+  background: rgb(196 165 107 / 0.12);
+  color: var(--ink);
+}
+.palette-item > svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--brand-2);
+  flex: 0 0 auto;
+  stroke-width: 1.5;
+}
+.palette-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-sub {
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.palette-empty {
+  padding: 1.25rem 0.75rem;
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+}
+.palette-hint {
+  padding: 0.65rem 1rem;
+  border-top: 1px solid var(--line);
+}
+@media (hover: none) {
+  .palette-hint,
+  .palette-field kbd {
+    display: none;
+  }
+}
+@keyframes palette-fade {
+  from {
+    opacity: 0;
+  }
+}
+.palette-field input:focus,
+.palette-field input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.palette-field:focus-within {
+  border-bottom-color: var(--gold-line);
+}
+
+/* Offline strip, pinned just under the sticky top bar. */
+.network-status {
+  position: sticky;
+  top: calc(var(--topbar-h) + var(--safe-top));
+  z-index: 39;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--ink);
+  background: rgb(60 47 26 / 0.96);
+  border-bottom: 1px solid var(--gold-line);
+  animation: palette-fade 0.2s ease-out;
+}
+.network-status.is-back {
+  background: rgb(28 44 32 / 0.96);
+  border-bottom-color: rgb(120 170 130 / 0.35);
+}
+.network-status svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex: 0 0 auto;
+  stroke-width: 1.5;
+}
+
+/* Home: "your request was not sent — continue". */
+.draft-resume {
+  margin-bottom: 0.875rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.45rem 0.45rem 0.9rem;
+  border: 1px solid var(--gold-line);
+  border-radius: 999px;
+  background: rgb(196 165 107 / 0.08);
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+}
+.draft-resume-icon {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  color: var(--brand-2);
+  stroke-width: 1.5;
+}
+.draft-resume-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.draft-resume-go {
+  flex: 0 0 auto;
+  padding: 0.45rem 0.85rem;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--paper);
+  font-weight: 500;
+}
+.draft-resume-hide {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  color: var(--ink-muted);
+}
+.draft-resume-hide svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+@media (min-width: 1024px) {
+  .app-home-page > .draft-resume {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Telegram-sized screens: keep the home screen dense and actionable. */
+@media (max-width: 640px) {
+  .app-page {
+    width: min(100%, 32rem);
+    padding: 0.9rem 0.9rem 0.75rem;
+  }
+  .app-welcome-row {
+    gap: 0.6rem;
+    padding-bottom: 0.7rem;
+  }
+  .app-welcome-row h1 {
+    margin-top: 0.45rem;
+    font-size: clamp(1.45rem, 7vw, 1.9rem);
+  }
+  .app-welcome-row p {
+    margin-top: 0.45rem;
+    font-size: 0.72rem;
+  }
+  .app-membership-pill {
+    padding: 0.38rem 0.48rem;
+    font-size: 0.5rem;
+  }
+  .app-hero-card {
+    min-height: 0;
+    padding: 0.85rem 0.9rem 0.9rem;
+    border-radius: 0.95rem;
+  }
+  .app-hero-copy {
+    max-width: 66%;
+    margin-top: 0.65rem;
+  }
+  .app-hero-copy p {
+    font-size: 1.35rem;
+    line-height: 0.98;
+  }
+  .app-hero-copy > span {
+    margin-top: 0.35rem;
+    font-size: 0.7rem;
+    line-height: 1.3;
+  }
+  .app-concierge-card {
+    gap: 0.35rem;
+    padding: 0.68rem 0.75rem 0.72rem;
+  }
+  .app-concierge-card .app-hero-copy {
+    max-width: 74%;
+    margin-top: 0.45rem;
+  }
+  .app-concierge-card .app-concierge-eyebrow {
+    margin-bottom: 0.2rem;
+    font-size: 0.5rem;
+    letter-spacing: 0.12em;
+  }
+  .app-concierge-card .app-hero-copy p {
+    font-size: 1.22rem;
+    line-height: 0.98;
+  }
+  .app-concierge-card .app-hero-copy > span:not(.app-concierge-eyebrow) {
+    margin-top: 0.25rem;
+    font-size: 0.64rem;
+    line-height: 1.24;
+  }
+  .app-concierge-card .app-brief-signals {
+    gap: 0.25rem;
+  }
+  .app-concierge-card .app-brief-signals span {
+    min-height: 1.55rem;
+    padding: 0.22rem 0.35rem;
+    font-size: 0.55rem;
+  }
+  .app-concierge-card .app-brief-actions {
+    gap: 0.3rem;
+  }
+  .app-concierge-card .app-brief-primary,
+  .app-concierge-card .app-brief-secondary {
+    min-height: 2rem;
+    padding: 0.34rem 0.35rem;
+    border-radius: 0.56rem;
+    font-size: 0.58rem;
+  }
+  .app-hero-cta {
+    min-height: 2.2rem;
+    margin-top: 0.65rem;
+    padding: 0.5rem 0.8rem;
+    font-size: 0.7rem;
+  }
+  .app-hero-crest {
+    width: 7.2rem;
+    inset-inline-end: -1.2rem;
+    top: 1.35rem;
+  }
+  .app-brief-card {
+    gap: 0.75rem;
+    margin-top: 0.7rem;
+    padding: 0.85rem;
+    border-radius: 0.95rem;
+  }
+  .app-brief-heading h2 {
+    margin-top: 0.35rem;
+    font-size: 1.16rem;
+  }
+  .app-brief-heading p {
+    margin-top: 0.35rem;
+    font-size: 0.7rem;
+  }
+  .app-brief-signals {
+    gap: 0.35rem;
+  }
+  .app-brief-signals span {
+    min-height: 1.8rem;
+    padding: 0.32rem 0.45rem;
+    font-size: 0.6rem;
+  }
+  .app-brief-actions {
+    gap: 0.4rem;
+  }
+  .app-brief-primary,
+  .app-brief-secondary {
+    min-height: 2.35rem;
+    padding: 0.5rem 0.45rem;
+    border-radius: 0.62rem;
+    font-size: 0.62rem;
+  }
+  .app-section-block {
+    margin-top: 1.7rem;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Final app density pass
+   --------------------------------------------------------------------------
+   The Mini App is navigated with a thumb, not read like a marketing site.
+   Keep one compact rhythm at the shell level so new routes inherit the same
+   proportions instead of re-introducing large editorial gaps.
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 1023.98px) {
+  :root {
+    --topbar-h: 3.35rem;
+    --tabbar-h: 4.15rem;
+  }
+
+  .container-page,
+  .container-narrow {
+    padding-inline: 1rem;
+  }
+
+  .app-root-shell [data-app-shell-main] {
+    padding-bottom: 5.35rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --topbar-h: 3.75rem;
+  }
+
+  .app-root-shell [data-app-shell-main] {
+    padding-bottom: 2.25rem;
+  }
+}
+
+.app-root-shell [data-app-shell-main] > .container-page[class*="pt-"],
+.app-root-shell [data-app-shell-main] > .container-narrow[class*="pt-"] {
+  padding-top: clamp(1.2rem, 2.6vw, 2.2rem) !important;
+}
+
+.app-root-shell [data-app-shell-main] > .container-page[class*="pb-"],
+.app-root-shell [data-app-shell-main] > .container-narrow[class*="pb-"] {
+  padding-bottom: clamp(1.35rem, 2.8vw, 2.4rem) !important;
+}
+
+.app-root-shell [data-app-shell-main] > .container-page[class*="mt-20"],
+.app-root-shell [data-app-shell-main] > .container-page[class*="mt-24"],
+.app-root-shell [data-app-shell-main] > .container-page[class*="mt-28"] {
+  margin-top: clamp(1.25rem, 3vw, 2.5rem) !important;
+}
+
+.app-root-shell [data-app-shell-main] > .container-page + .container-page,
+.app-root-shell [data-app-shell-main] > .container-narrow + .container-narrow {
+  margin-top: 0.35rem;
+}
+
+.app-page {
+  width: min(100%, 42rem);
+  padding-top: 1rem;
+  padding-bottom: 0.75rem;
+}
+
+.app-section-block {
+  margin-top: 1.65rem;
+}
+
+.app-section-heading {
+  margin-bottom: 0.6rem;
+}
+
+.app-quick-grid {
+  gap: 0.5rem;
+}
+
+.app-quick-card {
+  min-height: 5.75rem;
+  padding: 0.7rem 0.78rem;
+}
+
+.app-quick-icon {
+  width: 1.8rem;
+  height: 1.8rem;
+}
+
+.app-quick-card strong {
+  margin-top: 0.45rem;
+  font-size: 0.98rem;
+}
+
+.mini-profile-rail.is-grid {
+  gap: 0.8rem 0.6rem;
+}
+
+.mini-profile-image {
+  aspect-ratio: 3 / 3.85;
+  height: auto;
+}
+
+.mini-profile-copy {
+  padding-top: 0.45rem;
+}
+
+.mini-profile-meta,
+.mini-profile-status {
+  margin-top: 0.26rem;
+}
+
+.app-event-card {
+  gap: 0.65rem;
+  margin-top: 1rem;
+  padding: 0.78rem;
+}
+
+.app-event-copy strong {
+  font-size: 1rem;
+}
+
+.app-trust-row {
+  margin-top: 1rem;
+  padding-bottom: 0.4rem;
+}
+
+.me-card,
+.svc-card,
+.app-brief-card,
+.inq-panel {
+  border-radius: 0.95rem;
+}
+
+.me-card {
+  margin-top: 0.75rem;
+  padding: 0.95rem 1rem 1.05rem;
+}
+
+.me-card-title {
+  margin-bottom: 0.65rem;
+}
+
+.svc-card {
+  padding: 1rem !important;
+}
+
+.app-tabbar-list {
+  padding-inline: 0.25rem;
+}
+
+.app-tab {
+  gap: 0.18rem;
+  font-size: 0.59rem;
+}
+
+.app-tab-icon {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+.app-tab-icon svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.app-tab.is-center .app-tab-icon {
+  width: 2.65rem;
+  height: 2.65rem;
+  border-radius: 0.9rem;
+}
+
+@media (max-width: 640px) {
+  .app-page {
+    padding-inline: 0.82rem;
+  }
+
+  .app-welcome-row {
+    padding-top: 0.15rem;
+    padding-bottom: 0.55rem;
+  }
+
+  .app-section-block {
+    margin-top: 1.35rem;
+  }
+
+  .mini-profile-image {
+    aspect-ratio: 3 / 3.7;
+  }
+
+  .app-tabbar {
+    background: color-mix(in srgb, var(--paper) 97%, transparent);
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-page {
+    width: min(100%, 74rem);
+    padding-top: 1.75rem;
+  }
+
+  .app-section-block {
+    margin-top: 2rem;
+  }
+
+  .app-topbar-inner {
+    min-height: var(--topbar-h);
   }
 }

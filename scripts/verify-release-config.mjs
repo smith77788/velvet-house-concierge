@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 const REQUIRED_START_COMMAND = "node dist/server/index.mjs";
 const REQUIRED_DOCKERFILE = "Dockerfile";
-const REQUIRED_HEALTHCHECK_PATH = "/healthz";
+const REQUIRED_HEALTHCHECK_PATH = "/readyz";
 
 function fail(message) {
   throw new Error(`railway.json: ${message}`);

@@ -1,4 +1,6 @@
 import { stopBot } from "@/bot";
+import { closeRelayQueues } from "@/bot/relay";
+import { stopCrmAutomation } from "@/server/crm-automation";
 import { closeDb } from "./db";
 
 // Railway sends SIGTERM before replacing a deployment. The web server itself is
@@ -15,9 +17,15 @@ export function registerShutdown(): void {
     console.log(`[shutdown] ${signal} received — stopping bot and closing the database…`);
     // Safety net: never hang past Railway's grace period.
     setTimeout(() => process.exit(0), 10_000).unref();
-    void Promise.allSettled([stopBot(), closeDb()]).then(() =>
-      console.log("[shutdown] bot and database released."),
-    );
+    void (async () => {
+      // Stop accepting Telegram updates first, then let persisted relay work
+      // finish before the database pool is released.
+      await stopBot();
+      await stopCrmAutomation();
+      await closeRelayQueues();
+      await closeDb();
+      console.log("[shutdown] bot, relay queues and database released.");
+    })();
   };
   process.once("SIGTERM", () => onSignal("SIGTERM"));
   process.once("SIGINT", () => onSignal("SIGINT"));

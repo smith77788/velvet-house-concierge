@@ -57,7 +57,7 @@ URL сборки указывается боту как `WEBAPP_URL`.
 Бот (grammY) запускается тем же Railway-сервисом, что и веб: `src/server.ts`
 (Nitro node-server entry) вызывает `startBot()` на старте процесса. Используется
 **long polling** (getUpdates), поэтому вебхук для токена должен быть снят — при
-старте бот сам вызывает `deleteWebhook({ drop_pending_updates: true })`.
+старте бот сам вызывает `deleteWebhook()` и сохраняет ожидающие обновления.
 
 Заявки отправляются на сервер (`submitInquiry`) и работают одинаково с сайта и
 из Mini App, как бы её ни открыли (кнопка `/start`, inline-кнопка, кнопка меню,

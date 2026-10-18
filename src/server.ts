@@ -15,6 +15,7 @@ import { isClientDisconnect, reportError } from "./server/alerts";
 import { CRYPTO_IPN_PATH, cryptoIpnResponse } from "./server/crypto-pay";
 import { probeDatabase } from "./server/db";
 import { startGeographySync } from "./server/geography";
+import { startCrmAutomation } from "./server/crm-automation";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -41,6 +42,9 @@ try {
 }
 // Nudge managers about unanswered requests; remind about tomorrow's dates.
 startReminders();
+// Durable SLA/escalation jobs run in their own worker and never sit in the
+// Telegram update/relay path.
+startCrmAutomation();
 // Countries and cities the owner added in the admin panel (bot, sitemap, pages).
 startGeographySync();
 

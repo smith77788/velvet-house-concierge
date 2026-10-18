@@ -36,7 +36,7 @@ The complete release gate is also described in [`release-gate.md`](release-gate.
 
 - [ ] Deploy only from the approved `main` commit.
 - [ ] In Deploy Logs, confirm, in order, the server boot line, webhook deletion/long-polling start, and the bot username started line.
-- [ ] Open `https://<domain>/healthz` and confirm `web: true`, `bot.enabled: true`, `bot.started: true`, `bot.polling: true`, and `bot.dbAvailable: true` when persistence is expected.
+- [ ] Open `https://<domain>/healthz` for process liveness, then `https://<domain>/readyz` and confirm `web: true`, `bot.enabled: true`, `bot.started: true`, `bot.polling: true`, and `bot.dbAvailable: true` when persistence is expected.
 - [ ] Send `/status` from an admin and confirm the bot, polling, database, and profile counts.
 - [ ] Send `/start` as a non-admin and open the Mini App.
 - [ ] Submit a test inquiry and confirm it is stored and delivered to admins. Close the test lead afterwards.

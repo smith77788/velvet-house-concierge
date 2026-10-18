@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { InlineKeyboard, type Bot } from "grammy";
+import { cityName } from "@/lib/cities";
 import { adminIdsWith } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
@@ -16,7 +17,18 @@ import {
 import { markRead } from "@/server/dialogs";
 import { takeDueTasks, type DueTask } from "@/server/crm";
 import { reportError } from "@/server/alerts";
-import { retryInBackground, SendError } from "@/server/send-retry";
+import {
+  buildConciergeControlTower,
+  type ConciergeControlTowerResult,
+} from "@/server/concierge-control-tower";
+import { asSendError, retryInBackground, SendError } from "@/server/send-retry";
+import {
+  BoundedAsyncQueue,
+  QueueClosedError,
+  QueueFullError,
+  type QueueMetrics,
+  withTimeout,
+} from "./relay-queue";
 import {
   createDateTasks,
   createRevisitTasks,
@@ -37,6 +49,125 @@ import {
 // private chat". Everything is stored in the dialog archive (see dialogs.ts).
 
 type RelayOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
+
+type SmartSearchCard = { text: string; catalogUrl: string | null; openLabel: string };
+
+function botLocale(languageCode?: string): "ru" | "en" | "ar" {
+  const language = (languageCode ?? "ru").toLowerCase();
+  return language.startsWith("ar") ? "ar" : language.startsWith("ru") ? "ru" : "en";
+}
+
+function catalogUrlForSmartResult(
+  webAppUrl: string,
+  result: ConciergeControlTowerResult,
+): string | null {
+  const filters = result.filters;
+  // Do not create a link that silently drops a requested constraint. The
+  // catalogue URL currently represents one city, language, date, travel and
+  // availability; age, multi-city and unresolved terms need a manager/app
+  // review instead.
+  if (
+    !webAppUrl ||
+    filters.citySlugs.length > 1 ||
+    filters.age ||
+    result.unresolved.length > 0 ||
+    (result.status !== "ready" && result.status !== "manager_review") ||
+    !["profile_search", "availability_check"].includes(filters.requestType)
+  ) {
+    return null;
+  }
+  try {
+    const url = new URL("/profiles", webAppUrl);
+    if (filters.citySlugs[0]) url.searchParams.set("city", filters.citySlugs[0]);
+    if (filters.languages.length === 1) url.searchParams.set("speaks", filters.languages[0]);
+    const period = filters.period;
+    if (period && period.from === period.to) url.searchParams.set("date", period.from);
+    if (filters.availability) url.searchParams.set("avail", filters.availability);
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Deterministic, inventory-safe feedback for a guest's free-text bot query.
+ * It is intentionally pure so the bot and Mini App can share the same
+ * explainable contract without adding a slow model call to Telegram updates.
+ */
+export function smartSearchCard(
+  query: string,
+  languageCode: string | undefined,
+  webAppUrl: string,
+  referenceDate = new Date(),
+): SmartSearchCard | null {
+  if (query.trim().length < 3) return null;
+  const locale = botLocale(languageCode);
+  const result = buildConciergeControlTower(query, { locale, referenceDate });
+  if (result.filters.requestType === "general") return null;
+  const facts: string[] = [];
+  if (result.filters.citySlugs.length) {
+    facts.push(
+      locale === "ru"
+        ? `город: ${result.filters.citySlugs.map((slug) => cityName(slug, locale)).join(", ")}`
+        : locale === "ar"
+          ? `المدينة: ${result.filters.citySlugs.map((slug) => cityName(slug, locale)).join(", ")}`
+          : `city: ${result.filters.citySlugs.map((slug) => cityName(slug, locale)).join(", ")}`,
+    );
+  }
+  if (result.filters.age) {
+    const age =
+      result.filters.age.min === result.filters.age.max
+        ? String(result.filters.age.min)
+        : `${result.filters.age.min}–${result.filters.age.max}`;
+    facts.push(
+      locale === "ru" ? `возраст: ${age}` : locale === "ar" ? `العمر: ${age}` : `age: ${age}`,
+    );
+  }
+  if (result.filters.languages.length) {
+    facts.push(
+      locale === "ru"
+        ? `язык: ${result.filters.languages.join(", ")}`
+        : locale === "ar"
+          ? `اللغة: ${result.filters.languages.join(", ")}`
+          : `language: ${result.filters.languages.join(", ")}`,
+    );
+  }
+  if (result.filters.period) {
+    facts.push(
+      locale === "ru"
+        ? `период: ${result.filters.period.from}${result.filters.period.to === result.filters.period.from ? "" : `–${result.filters.period.to}`}`
+        : locale === "ar"
+          ? `الفترة: ${result.filters.period.from}${result.filters.period.to === result.filters.period.from ? "" : `–${result.filters.period.to}`}`
+          : `period: ${result.filters.period.from}${result.filters.period.to === result.filters.period.from ? "" : `–${result.filters.period.to}`}`,
+    );
+  }
+  if (!facts.length && !result.unresolved.length) return null;
+  const openLabel =
+    locale === "ru" ? "Открыть каталог" : locale === "ar" ? "افتح الكتالوج" : "Open catalogue";
+  const heading =
+    result.status === "ready"
+      ? locale === "ru"
+        ? "🧭 Понял запрос"
+        : locale === "ar"
+          ? "🧭 فهمت طلبك"
+          : "🧭 I understood the request"
+      : locale === "ru"
+        ? "🧭 Выделил параметры"
+        : locale === "ar"
+          ? "🧭 استخرجت المعايير"
+          : "🧭 I extracted the parameters";
+  const note =
+    locale === "ru"
+      ? "Это разбор запроса, не обещание наличия. Менеджер получил ваше сообщение и подтвердит детали."
+      : locale === "ar"
+        ? "هذا تحليل للطلب وليس ضمانًا للتوفر. استلم المدير رسالتك وسيؤكد التفاصيل."
+        : "This is query parsing, not a promise of availability. The concierge received your message and will confirm details.";
+  return {
+    text: `<b>${heading}</b>\n${facts.map((fact) => `• ${fact}`).join("\n")}${result.unresolved.length ? `\n\n${esc(result.unresolved.join(", "))}` : ""}\n\n<i>${note}</i>`,
+    catalogUrl: catalogUrlForSmartResult(webAppUrl, result),
+    openLabel,
+  };
+}
 
 /** Text, media kind and file id of a message (for the archive). */
 export function describeMessage(m: any): {
@@ -87,6 +218,102 @@ export function ackText(languageCode?: string): string {
 /** Telegram's limit for one text message (after entity parsing). */
 const MAX_TEXT = 4096;
 
+const TELEGRAM_CALL_TIMEOUT_MS = 4_000;
+const PROGRESS_TIMEOUT_MS = 900;
+const relayWork = new BoundedAsyncQueue(4, 256, "relay-work");
+const relayDelivery = new BoundedAsyncQueue(8, 512, "relay-delivery");
+let lastMetricsLogAt = 0;
+
+export type RelayMetrics = {
+  capturedAt: string;
+  work: QueueMetrics;
+  delivery: QueueMetrics;
+};
+
+/** Structured snapshots are intentionally log-only; they do not enter the analytics dashboard. */
+export function getRelayMetrics(): RelayMetrics {
+  return {
+    capturedAt: new Date().toISOString(),
+    work: relayWork.metrics,
+    delivery: relayDelivery.metrics,
+  };
+}
+
+function logRelayMetrics(reason: string, force = false): void {
+  const now = Date.now();
+  if (!force && now - lastMetricsLogAt < 30_000) return;
+  lastMetricsLogAt = now;
+  console.log("[relay.metrics]", JSON.stringify({ reason, ...getRelayMetrics() }));
+}
+
+const PROGRESS = {
+  ru: "⌛ Сообщение принято. Передаю консьержу…",
+  en: "⌛ Message received. Connecting you to the concierge…",
+  ar: "⌛ تم استلام رسالتك. جارٍ توصيلك بالكونسيرج…",
+} as const;
+
+function progressText(languageCode?: string): string {
+  const l = (languageCode || "ru").toLowerCase();
+  return l.startsWith("ru") ? PROGRESS.ru : l.startsWith("ar") ? PROGRESS.ar : PROGRESS.en;
+}
+
+type ApiTask = () => Promise<void>;
+
+/**
+ * Queue a Telegram side effect. A transient API failure is retried by the
+ * existing bounded retry scheduler, while the update handler stays free to
+ * acknowledge new Telegram updates immediately.
+ */
+function enqueueDelivery(label: string, task: ApiTask): void {
+  const run = (): Promise<void> =>
+    relayDelivery.enqueue(task).catch((error) => {
+      if (error instanceof QueueClosedError) {
+        logRelayMetrics("delivery-closed", true);
+        throw error;
+      }
+      const firstError = asSendError(error);
+      const scheduled = retryInBackground(run, firstError, (last) =>
+        console.error(`[relay] ${label} delivery abandoned:`, last),
+      );
+      if (!scheduled) throw firstError;
+    });
+  logRelayMetrics("delivery-enqueue");
+  void run().catch((error) => console.error(`[relay] ${label} delivery failed:`, error));
+}
+
+/** Stop accepting relay work, then drain accepted work before DB shutdown. */
+export async function closeRelayQueues(timeoutMs = 8_000): Promise<void> {
+  logRelayMetrics("shutdown-start", true);
+  const deadline = Date.now() + timeoutMs;
+  await relayWork.close({ timeoutMs });
+  await relayDelivery.close({ timeoutMs: Math.max(0, deadline - Date.now()) });
+  logRelayMetrics("shutdown-complete", true);
+}
+
+async function sendProgress(ctx: any, languageCode?: string): Promise<any | null> {
+  try {
+    return await withTimeout(
+      ctx.reply(progressText(languageCode), { disable_web_page_preview: true }),
+      PROGRESS_TIMEOUT_MS,
+      "progress reply",
+    );
+  } catch (error) {
+    console.warn("[relay] progress reply failed:", (error as Error).message);
+    return null;
+  }
+}
+
+function editProgress(ctx: any, message: any, text: string): void {
+  if (!message?.message_id || !ctx.chat?.id) return;
+  enqueueDelivery("progress update", async () => {
+    await withTimeout(
+      ctx.api.editMessageText(ctx.chat.id, message.message_id, text),
+      TELEGRAM_CALL_TIMEOUT_MS,
+      "progress update",
+    );
+  });
+}
+
 /**
  * The last messages of a conversation for the admin's inbox card, oldest
  * first, dropping the oldest ones until the whole card fits in one message.
@@ -122,10 +349,10 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     let ok = true;
     let sentId: number | null = null;
     try {
-      const sent = await ctx.api.copyMessage(
-        Number(client.tg_user_id),
-        ctx.chat.id,
-        ctx.message.message_id,
+      const sent = await withTimeout<any>(
+        ctx.api.copyMessage(Number(client.tg_user_id), ctx.chat.id, ctx.message.message_id),
+        TELEGRAM_CALL_TIMEOUT_MS,
+        "manager reply",
       );
       sentId = sent.message_id;
     } catch (e) {
@@ -143,19 +370,27 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       delivered: ok,
     });
     if (ok) {
-      await ctx.api
-        .setMessageReaction(ctx.chat.id, ctx.message.message_id, [{ type: "emoji", emoji: "👍" }])
-        .catch(() => ctx.reply("✅ Отправлено клиенту."));
+      await withTimeout(
+        ctx.api.setMessageReaction(ctx.chat.id, ctx.message.message_id, [
+          { type: "emoji", emoji: "👍" },
+        ]),
+        TELEGRAM_CALL_TIMEOUT_MS,
+        "reply reaction",
+      ).catch(() => ctx.reply("✅ Отправлено клиенту."));
       // Other admins see that someone answered.
       for (const id of adminIdsWith("leads")) {
         if (id === from.id) continue;
-        await ctx.api
-          .sendMessage(
-            id,
-            `↪️ ${esc(who)} ответил(а) клиенту <b>${esc(client.display_name || "без имени")}</b>:\n${esc(info.text || `[${info.media}]`)}`,
-            { parse_mode: "HTML" },
-          )
-          .catch(() => {});
+        enqueueDelivery(`manager reply notice ${id}`, async () => {
+          await withTimeout(
+            ctx.api.sendMessage(
+              id,
+              `↪️ ${esc(who)} ответил(а) клиенту <b>${esc(client.display_name || "без имени")}</b>:\n${esc(info.text || `[${info.media}]`)}`,
+              { parse_mode: "HTML" },
+            ),
+            TELEGRAM_CALL_TIMEOUT_MS,
+            "manager reply notice",
+          );
+        });
       }
     } else {
       await ctx.reply("⚠️ Не доставлено: клиент остановил бота. Ответ сохранён в карточке.");
@@ -181,62 +416,155 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     if (!dbAvailable()) return next();
 
     const info = describeMessage(m);
+    // A short progress message is attempted before any database or manager
+    // work. It is bounded so a slow Telegram API cannot hold the update open.
+    const progress = await sendProgress(ctx, from.language_code);
     let clientId: string;
     try {
       clientId = await storeIncoming(from, { ...info, messageId: m.message_id });
     } catch (e) {
       console.error("[relay] storing guest message failed:", e);
+      if (progress)
+        editProgress(
+          ctx,
+          progress,
+          "⚠️ Не удалось принять сообщение. Повторите попытку через минуту.",
+        );
       return next();
     }
-    const brief = await clientBrief(clientId);
-    const name = brief?.display_name || from.first_name || "гость";
-    const manager = await managerName(brief?.manager_id ?? null).catch(() => null);
-    const header =
-      `💬 <b>${esc(name)}</b>` +
-      (from.username ? ` @${esc(from.username)}` : "") +
-      ` · <code>${from.id}</code>` +
-      (brief?.leads ? ` · заявок: ${brief.leads}` : "") +
-      (manager ? `\n👤 Ответственный: ${esc(manager)}` : "") +
-      "\n<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>";
-    const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief?.direct_allowed_at);
+    const queued = relayWork.enqueue(async () => {
+      const brief = await clientBrief(clientId);
+      const name = brief?.display_name || from.first_name || "гость";
+      const manager = await managerName(brief?.manager_id ?? null).catch(() => null);
+      const header =
+        `💬 <b>${esc(name)}</b>` +
+        (from.username ? ` @${esc(from.username)}` : "") +
+        ` · <code>${from.id}</code>` +
+        (brief?.leads ? ` · заявок: ${brief.leads}` : "") +
+        (manager ? `\n👤 Ответственный: ${esc(manager)}` : "") +
+        "\n<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>";
+      const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief?.direct_allowed_at);
+      const smartCard = smartSearchCard(info.text, from.language_code, opts.webAppUrl);
 
-    for (const adminId of adminIdsWith("leads")) {
-      try {
-        // A long text would push the card past Telegram's limit: then the
-        // header goes first and the guest's message is copied as is.
+      // Each manager gets an independent bounded delivery. One slow or
+      // blocked account no longer delays other managers or the guest ACK.
+      for (const adminId of adminIdsWith("leads")) {
         const inline = m.text ? `${header}\n\n${esc(m.text)}` : "";
-        if (m.text && inline.length <= MAX_TEXT) {
-          const sent = await ctx.api.sendMessage(adminId, inline, {
-            parse_mode: "HTML",
-            reply_markup: kb,
-          });
-          await rememberRelay(adminId, sent.message_id, clientId);
-        } else {
-          const head = await ctx.api.sendMessage(adminId, header, {
-            parse_mode: "HTML",
-            reply_markup: kb,
-          });
-          await rememberRelay(adminId, head.message_id, clientId);
-          const copy = await ctx.api.copyMessage(adminId, ctx.chat.id, m.message_id);
-          await rememberRelay(adminId, copy.message_id, clientId);
-        }
-      } catch (e) {
-        console.warn(`[relay] delivering to admin ${adminId} failed:`, (e as Error).message);
+        let headId: number | null = null;
+        let copyId: number | null = null;
+        enqueueDelivery(`guest relay ${adminId}`, async () => {
+          if (m.text && inline.length <= MAX_TEXT) {
+            if (!headId) {
+              const sent = await withTimeout<any>(
+                ctx.api.sendMessage(adminId, inline, { parse_mode: "HTML", reply_markup: kb }),
+                TELEGRAM_CALL_TIMEOUT_MS,
+                "manager relay",
+              );
+              headId = sent.message_id;
+            }
+            await withTimeout(
+              rememberRelay(adminId, headId!, clientId),
+              TELEGRAM_CALL_TIMEOUT_MS,
+              "relay archive",
+            );
+            return;
+          }
+          if (!headId) {
+            const head = await withTimeout<any>(
+              ctx.api.sendMessage(adminId, header, { parse_mode: "HTML", reply_markup: kb }),
+              TELEGRAM_CALL_TIMEOUT_MS,
+              "manager relay header",
+            );
+            headId = head.message_id;
+          }
+          await withTimeout(
+            rememberRelay(adminId, headId!, clientId),
+            TELEGRAM_CALL_TIMEOUT_MS,
+            "relay header archive",
+          );
+          if (!copyId) {
+            const copy = await withTimeout<any>(
+              ctx.api.copyMessage(adminId, ctx.chat.id, m.message_id),
+              TELEGRAM_CALL_TIMEOUT_MS,
+              "manager relay media",
+            );
+            copyId = copy.message_id;
+          }
+          await withTimeout(
+            rememberRelay(adminId, copyId!, clientId),
+            TELEGRAM_CALL_TIMEOUT_MS,
+            "relay media archive",
+          );
+        });
       }
-    }
 
-    if (!(await ackedRecently(clientId))) {
+      const shouldAck = !(await ackedRecently(clientId));
       const settings = await loadCrmSettings();
       const text = isOffHours(settings.hours, settings.tzOffset)
         ? offHoursText(settings, from.language_code)
         : ackText(from.language_code);
-      try {
-        await ctx.reply(text);
-        await logBotMessage(from.id, text);
-      } catch {
-        /* guest may have blocked the bot meanwhile */
+      enqueueDelivery("guest acknowledgement", async () => {
+        let edited = false;
+        if (progress?.message_id) {
+          try {
+            await withTimeout(
+              ctx.api.editMessageText(ctx.chat.id, progress.message_id, text),
+              TELEGRAM_CALL_TIMEOUT_MS,
+              "guest acknowledgement edit",
+            );
+            edited = true;
+          } catch {
+            // Fall back to a fresh reply when Telegram rejects an edit.
+          }
+        }
+        if (!edited)
+          await withTimeout(ctx.reply(text), TELEGRAM_CALL_TIMEOUT_MS, "guest acknowledgement");
+        if (shouldAck) await logBotMessage(from.id, text);
+      });
+      if (smartCard) {
+        enqueueDelivery("smart search feedback", async () => {
+          const smartKeyboard = smartCard.catalogUrl
+            ? new InlineKeyboard().webApp(smartCard.openLabel, smartCard.catalogUrl)
+            : undefined;
+          await withTimeout(
+            ctx.api.sendMessage(from.id, smartCard.text, {
+              parse_mode: "HTML",
+              link_preview_options: { is_disabled: true },
+              ...(smartKeyboard ? { reply_markup: smartKeyboard } : {}),
+            }),
+            TELEGRAM_CALL_TIMEOUT_MS,
+            "smart search feedback",
+          );
+        });
       }
-    }
+    });
+    logRelayMetrics("work-enqueue");
+    void queued.catch((error) => {
+      if (error instanceof QueueFullError) {
+        logRelayMetrics("work-backpressure", true);
+        editProgress(
+          ctx,
+          progress,
+          "⌛ Сообщение сохранено. Консьерж увидит его в ближайшее время.",
+        );
+        return;
+      }
+      if (error instanceof QueueClosedError) {
+        logRelayMetrics("work-closed", true);
+        editProgress(
+          ctx,
+          progress,
+          "⌛ Сообщение сохранено. Консьерж увидит его в ближайшее время.",
+        );
+        return;
+      }
+      console.error("[relay] guest work failed:", error);
+      editProgress(
+        ctx,
+        progress,
+        "⚠️ Сообщение сохранено, но обработка задерживается. Консьерж увидит его в inbox.",
+      );
+    });
   });
 
   // /inbox: unanswered conversations right in the bot.

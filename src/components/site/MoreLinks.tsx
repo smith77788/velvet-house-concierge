@@ -34,6 +34,11 @@ export function MoreLinks() {
   const house = [
     { to: "/about", label: t("nav.about") },
     { to: "/chats", label: CHAT_TEXT[locale].title },
+    {
+      to: "/studio",
+      label:
+        locale === "en" ? "Model cabinet" : locale === "ar" ? "لوحة العارضة" : "Кабинет модели",
+    },
     { to: "/faq", label: t("nav.faq") },
     { to: "/verify", label: (VERIFY_TEXT[locale] ?? VERIFY_TEXT.en).shieldLink },
     { to: "/legal", label: t("nav.legal") },

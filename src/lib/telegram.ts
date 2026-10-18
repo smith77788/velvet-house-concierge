@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import type { ConciergeBrief } from "./concierge-brief";
 
 // Minimal typing of the Telegram WebApp API surface we use.
 // Full API: https://core.telegram.org/bots/webapps
@@ -310,17 +311,42 @@ export function confirmAction(message: string): Promise<boolean> {
   return Promise.resolve(window.confirm(message));
 }
 
+const HAPTIC_PREFERENCE_KEY = "vh:preference:haptic";
+
+export function hapticEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(HAPTIC_PREFERENCE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setHapticEnabled(enabled: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    if (enabled) window.localStorage.removeItem(HAPTIC_PREFERENCE_KEY);
+    else window.localStorage.setItem(HAPTIC_PREFERENCE_KEY, "off");
+  } catch {
+    /* private mode */
+  }
+}
+
 export const haptic = {
   tap() {
+    if (!hapticEnabled()) return;
     tg()?.HapticFeedback?.impactOccurred("light");
   },
   success() {
+    if (!hapticEnabled()) return;
     tg()?.HapticFeedback?.notificationOccurred("success");
   },
   error() {
+    if (!hapticEnabled()) return;
     tg()?.HapticFeedback?.notificationOccurred("error");
   },
   select() {
+    if (!hapticEnabled()) return;
     tg()?.HapticFeedback?.selectionChanged();
   },
 };
@@ -503,6 +529,7 @@ export type InquiryPayload = {
   method: string;
   contact: string;
   notes?: string;
+  brief?: ConciergeBrief | null;
   locale: string;
 };
 
@@ -519,6 +546,7 @@ export function inquiryPayloadKey(payload: InquiryPayload): string {
     payload.method,
     payload.contact,
     payload.notes ?? "",
+    JSON.stringify(payload.brief ?? null),
     payload.locale,
   ]
     .map((value) => value.trim().normalize("NFKC").toLocaleLowerCase("en-US"))

@@ -11,4 +11,6 @@ bot/node_modules
 bot/.env
 *.log
 .DS_Store
-.env.local
+.env
+.env.*
+!.env.example

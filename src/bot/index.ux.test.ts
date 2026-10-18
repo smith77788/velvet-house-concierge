@@ -44,17 +44,12 @@ describe("bot onboarding copy", () => {
     }
   });
 
-  it("gives guests direct buttons to the catalogue, private catalogue and profile", () => {
+  it("gives guests one clear Mini App entry point", () => {
     expect(guestAppKeyboard("ru", "")).toBeUndefined();
     const urls = guestAppKeyboard("ru", "https://x.app")!
       .inline_keyboard.flat()
       .map((b) => ("web_app" in b ? b.web_app?.url : ""));
-    expect(urls).toEqual([
-      "https://x.app",
-      "https://x.app/profiles",
-      "https://x.app/premium",
-      "https://x.app/me",
-    ]);
+    expect(urls).toEqual(["https://x.app"]);
   });
 
   it("answers commands nobody handled instead of staying silent", () => {

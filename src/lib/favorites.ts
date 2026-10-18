@@ -212,9 +212,24 @@ export function toggleFavorite(id: string) {
   syncFavorites(ids);
 }
 
+/** Remove every saved profile while preserving synced tombstones on other devices. */
+export function clearFavorites() {
+  load();
+  if (ids.length === 0) return;
+  const timestamp = Math.max(now(), ...ids.map((id) => Math.abs(changes[id] ?? 0)));
+  const next = { ...changes };
+  ids.forEach((id, index) => {
+    next[id] = -(timestamp + index + 1);
+  });
+  apply(mergeFavorites(next));
+  persist();
+  emit();
+  syncFavorites(ids);
+}
+
 /** The saved profile ids (newest first) and helpers. Empty during SSR. */
 export function useFavorites() {
   const list = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
   const has = useCallback((id: string) => list.includes(id), [list]);
-  return { ids: list, has, toggle: toggleFavorite };
+  return { ids: list, has, toggle: toggleFavorite, clear: clearFavorites };
 }

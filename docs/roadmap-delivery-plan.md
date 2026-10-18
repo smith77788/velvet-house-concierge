@@ -16,16 +16,16 @@ The current release gate is in [`release-gate.md`](release-gate.md); production 
 
 ## Ownership matrix
 
-| Workstream | Delivery owner | Operational approver | Primary evidence | Rollback owner |
-| --- | --- | --- | --- | --- |
-| App shell, layout, RTL | Frontend | Product owner | visual/smoke matrix, keyboard and overflow checks | Frontend + release operator |
-| Catalogue, availability, recommendations | Catalogue owner | Product owner | fixture profiles, city/date scenarios, no-stale-data check | Catalogue owner |
-| Import and duplicates | Import owner | Owner/moderator | parser fixtures, preview, exact-match and provenance checks | Import owner + database operator |
-| Trust and reports | Trust/moderation owner | Owner | review audit, urgent queue, quorum and quarantine tests | Trust owner |
-| Paid access and placement | Payments owner | Owner/finance approver | Stars/manual payment test, idempotency, refund evidence | Payments owner |
-| Concierge, CRM, retention | Operations owner | Owner | lead lifecycle, delivery/retry, retention and audit checks | Operations owner |
-| Admin control plane | Admin owner | Owner | permission boundary, audit record, settings preview | Admin owner |
-| Reliability and Railway | Release operator | Owner | healthcheck, logs, backup, deploy record | Release operator |
+| Workstream                               | Delivery owner         | Operational approver   | Primary evidence                                            | Rollback owner                   |
+| ---------------------------------------- | ---------------------- | ---------------------- | ----------------------------------------------------------- | -------------------------------- |
+| App shell, layout, RTL                   | Frontend               | Product owner          | visual/smoke matrix, keyboard and overflow checks           | Frontend + release operator      |
+| Catalogue, availability, recommendations | Catalogue owner        | Product owner          | fixture profiles, city/date scenarios, no-stale-data check  | Catalogue owner                  |
+| Import and duplicates                    | Import owner           | Owner/moderator        | parser fixtures, preview, exact-match and provenance checks | Import owner + database operator |
+| Trust and reports                        | Trust/moderation owner | Owner                  | review audit, urgent queue, quorum and quarantine tests     | Trust owner                      |
+| Paid access and placement                | Payments owner         | Owner/finance approver | Stars/manual payment test, idempotency, refund evidence     | Payments owner                   |
+| Concierge, CRM, retention                | Operations owner       | Owner                  | lead lifecycle, delivery/retry, retention and audit checks  | Operations owner                 |
+| Admin control plane                      | Admin owner            | Owner                  | permission boundary, audit record, settings preview         | Admin owner                      |
+| Reliability and Railway                  | Release operator       | Owner                  | healthcheck, logs, backup, deploy record                    | Release operator                 |
 
 One person may hold several roles, but the approver must explicitly accept high-risk trust, payment, deletion, and data-recovery changes.
 
@@ -60,7 +60,7 @@ Current branch status: the storage-agnostic multi-city availability contract and
 - [ ] Every publish/update decision has a source message and operator context available for audit.
 - [ ] Similar-but-not-exact candidates go to an explicit review state before publication once the similarity queue is delivered.
 
-Current implementation has source-post lookup, canonical exact-match lookup, persisted content fingerprints with a transaction lock, preview, draft, and provenance/audit boundaries. Fuzzy matching, a persisted possible-duplicate queue, import dry-run, and generic merge/undo remain planned.
+Current implementation has source-post lookup, canonical exact-match lookup, persisted content fingerprints with a transaction lock, preview, draft, provenance/audit boundaries, and an admin Trust queue that ranks similar pairs with field/photo evidence. The queue is recomputed from current records and decisions are persisted idempotently; it never auto-merges. An owner-confirmed merge now keeps the survivor's primary city, unions secondary cities and safe catalogue fields, hides the source as draft/private, records an audit event, and exposes a fail-closed 24-hour undo window. Import previews now also create a durable operator queue entry with a guarded state machine, recognized/missing/warning fields and failure history; a worker for automatic retry and media re-fetch remains planned.
 
 Rollback: keep the candidate in draft, hide an accidental publication, and use the owner-approved database recovery procedure. There is no safe one-click merge or last-import undo today.
 
@@ -102,11 +102,11 @@ Current branch status: CRM now has client priorities/SLA, tasks, notes, export/i
 - [ ] Destructive/bulk actions require confirmation and produce an audit entry.
 - [ ] Export/import and last-change rollback are delivered only with a dry-run and recovery test.
 
-Current branch status: the admin UI exposes CRM audit/export/import controls and the existing owner-editable settings/bot menu controls. A general-purpose feature-flag registry, cross-domain audit viewer, settings dry-run, and last-change rollback are not yet available.
+Current branch status: the admin UI exposes CRM audit/export/import controls, owner-editable settings and services, a cross-domain audit viewer, audited settings preview/rollback, and an owner-only feature-flag registry with default-off registration, expiry, audience, audit and kill switch. The remaining gap is a full recovery drill for every export/import domain.
 
 ## Feature flags and staged rollout
 
-There is currently no general-purpose feature-flag service or flag registry in the product. Until one is implemented, use these controls only:
+The feature-flag registry is available, but until a specific route has an approved server-side adoption and release evidence, use these controls only:
 
 - route visibility and server-side permission checks;
 - draft/unpublished state for catalogue and listing changes;
@@ -114,7 +114,7 @@ There is currently no general-purpose feature-flag service or flag registry in t
 - owner-editable settings where the code explicitly supports them;
 - Railway deploy rollback and a single-replica bot constraint.
 
-Do not invent an environment variable or database setting and call it a feature flag. A future flag must define owner, default-off behavior, audience/scope, metrics, expiry date, and kill-switch procedure. Risky flags must be evaluated server-side for trust, payment, and publication decisions.
+Do not invent an environment variable or database setting and call it a feature flag. Each route-specific flag must use the registry, define owner, default-off behavior, audience/scope, metrics, expiry date, and kill-switch procedure. Risky flags must be evaluated server-side for trust, payment, and publication decisions.
 
 ## Dependency order
 

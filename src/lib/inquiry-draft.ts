@@ -77,3 +77,39 @@ export function notesWithBudget(notes: string, budget: string, locale = "ru"): s
   const label = locale === "ru" ? "Бюджет" : locale === "ar" ? "الميزانية" : "Budget";
   return [`${label}: ${b}`, n].filter(Boolean).join("\n");
 }
+
+export type LatestDraft = { profileId: string | null; draft: InquiryDraft; at: number };
+
+/**
+ * The most recently edited unsent request on this device, if any, so the home
+ * screen can offer to finish it. `entries` is [key, raw value] pairs.
+ */
+export function pickLatestDraft(
+  entries: Iterable<[string, string | null]>,
+  now = Date.now(),
+  today = "",
+): LatestDraft | null {
+  let best: LatestDraft | null = null;
+  for (const [key, raw] of entries) {
+    if (!key.startsWith(PREFIX)) continue;
+    const draft = parseDraft(raw, now, today);
+    if (!draft) continue;
+    const at = (JSON.parse(raw!) as { at: number }).at;
+    const id = key.slice(PREFIX.length);
+    if (!best || at > best.at) best = { profileId: id === "general" ? null : id, draft, at };
+  }
+  return best;
+}
+
+export function loadLatestDraft(today: string): LatestDraft | null {
+  try {
+    const entries: [string, string | null][] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(PREFIX)) entries.push([key, localStorage.getItem(key)]);
+    }
+    return pickLatestDraft(entries, Date.now(), today);
+  } catch {
+    return null;
+  }
+}
