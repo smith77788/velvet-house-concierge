@@ -596,7 +596,7 @@ export function RequestRoomEntry() {
   const nav = useNavigate();
   const [form, setForm] = useState({
     profileName: "",
-    city: "",
+    city: CITIES[0]?.slug ?? "",
     date: "",
     duration: "",
     language: "",
@@ -618,7 +618,7 @@ export function RequestRoomEntry() {
               snapshot: {
                 profileId: null,
                 profileName: form.profileName,
-                city: form.city,
+                city: cityName(form.city, locale),
                 date: form.date || null,
                 duration: form.duration || null,
                 language: form.language || null,
@@ -640,14 +640,24 @@ export function RequestRoomEntry() {
 
   return (
     <RequestShell>
-      <p className="meta text-ink-muted">{T.eyebrow}</p>
-      <h1 className="mt-5 display-lg text-ink">{T.title}</h1>
-      <p className="mt-5 lede max-w-xl">{T.intro}</p>
+      <div className="request-room-entry-heading">
+        <p className="meta text-ink-muted">{T.eyebrow}</p>
+        <h1 className="mt-3 display-lg text-ink">{T.title}</h1>
+        <p className="mt-3 lede max-w-xl">{T.intro}</p>
+        <ol className="request-room-entry-steps" aria-label={T.eyebrow}>
+          {[T.profile, T.multiCity, T.notes].map((step, index) => (
+            <li key={step}>
+              <span>{index + 1}</span>
+              {step}
+            </li>
+          ))}
+        </ol>
+      </div>
       {!ready ? (
         <Loading />
       ) : (
         <form
-          className="mt-10 space-y-5 border border-line bg-paper-2/40 p-5 md:p-7"
+          className="request-room-entry-form mt-6 space-y-5"
           onSubmit={(event) => {
             event.preventDefault();
             create.mutate();
@@ -659,12 +669,21 @@ export function RequestRoomEntry() {
             required
             onChange={(v) => setForm({ ...form, profileName: v })}
           />
-          <Field
-            label={T.city}
-            value={form.city}
-            required
-            onChange={(v) => setForm({ ...form, city: v })}
-          />
+          <label className="request-room-entry-city block text-sm text-ink-2">
+            <span className="mb-2 block">{T.city}</span>
+            <select
+              className="input w-full"
+              required
+              value={form.city}
+              onChange={(event) => setForm({ ...form, city: event.target.value })}
+            >
+              {CITIES.map((city) => (
+                <option key={city.slug} value={city.slug}>
+                  {cityName(city.slug, locale)}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label={T.date}

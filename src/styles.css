@@ -1473,6 +1473,85 @@
   height: 0.7rem;
 }
 
+.request-room-entry-heading {
+  max-width: 42rem;
+}
+
+.request-room-entry-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin: 1.1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.request-room-entry-steps li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.35rem;
+  color: var(--ink-muted);
+  font-size: 0.65rem;
+  line-height: 1.25;
+}
+
+.request-room-entry-steps li span {
+  display: grid;
+  flex: 0 0 auto;
+  width: 1.2rem;
+  height: 1.2rem;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--gold) 48%, var(--line));
+  border-radius: 50%;
+  color: var(--gold-deep);
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+.request-room-entry-form {
+  padding: 1rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 22%, var(--line));
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--paper-2) 55%, var(--paper));
+  box-shadow: 0 0.7rem 2rem rgb(15 12 20 / 6%);
+}
+
+.request-room-entry-form .input {
+  min-height: 2.75rem;
+  border-radius: 0.7rem;
+  background: var(--paper);
+}
+
+.request-room-entry-form > label > span,
+.request-room-entry-form .request-room-entry-city > span {
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.request-room-entry-form > label:has(textarea) {
+  padding-top: 0.15rem;
+}
+
+.request-room-entry-form > label:has(textarea) textarea {
+  min-height: 5rem;
+  border-radius: 0.7rem;
+}
+
+.request-room-entry-form > label:has(input[type="checkbox"]) {
+  border-radius: 0.78rem;
+  background: color-mix(in srgb, var(--paper) 74%, transparent);
+}
+
+@media (max-width: 420px) {
+  .request-room-entry-steps li {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.24rem;
+  }
+}
+
 .home-command-progress small {
   display: block;
   overflow: hidden;
