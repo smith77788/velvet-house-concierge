@@ -7,6 +7,11 @@ import {
   getAvailabilitySlot,
   releaseAvailabilityReservation,
 } from "@/server/availability-integrity";
+import { requireAdmin } from "@/server/telegram-auth";
+
+// Request rooms call the availability layer directly; these endpoints are an
+// operator tool, so every one of them needs an admin session.
+const initData = z.string().max(16_384).default("");
 
 const resourceKey = z.string().trim().min(1).max(200);
 const instant = z.string().trim().min(1).max(64);
@@ -23,6 +28,7 @@ const ttl = z
 const reservationId = z.string().uuid();
 
 const holdInput = z.object({
+  initData,
   resourceKey,
   startAt: instant,
   endAt: instant,
@@ -32,30 +38,46 @@ const holdInput = z.object({
 
 export const availabilityHold = createServerFn({ method: "POST" })
   .validator((value: unknown) => holdInput.parse(value))
-  .handler(({ data }) => createAvailabilityHold(data));
+  .handler(({ data: { initData, ...data } }) => {
+    requireAdmin(initData);
+    return createAvailabilityHold(data);
+  });
 
 export const availabilityConfirm = createServerFn({ method: "POST" })
   .validator((value: unknown) =>
     z
       .object({
+        initData,
         reservationId,
         idempotencyKey,
         confirmationTtlSeconds: ttl,
       })
       .parse(value),
   )
-  .handler(({ data }) => confirmAvailability(data));
+  .handler(({ data: { initData, ...data } }) => {
+    requireAdmin(initData);
+    return confirmAvailability(data);
+  });
 
 export const availabilityRelease = createServerFn({ method: "POST" })
-  .validator((value: unknown) => z.object({ reservationId }).parse(value))
-  .handler(({ data }) => releaseAvailabilityReservation(data.reservationId));
+  .validator((value: unknown) => z.object({ initData, reservationId }).parse(value))
+  .handler(({ data }) => {
+    requireAdmin(data.initData);
+    return releaseAvailabilityReservation(data.reservationId);
+  });
 
 export const availabilitySlot = createServerFn({ method: "GET" })
   .validator((value: unknown) =>
-    z.object({ resourceKey, startAt: instant, endAt: instant }).parse(value),
+    z.object({ initData, resourceKey, startAt: instant, endAt: instant }).parse(value),
   )
-  .handler(({ data }) => getAvailabilitySlot(data.resourceKey, data.startAt, data.endAt));
+  .handler(({ data }) => {
+    requireAdmin(data.initData);
+    return getAvailabilitySlot(data.resourceKey, data.startAt, data.endAt);
+  });
 
 export const availabilityReservation = createServerFn({ method: "GET" })
-  .validator((value: unknown) => z.object({ reservationId }).parse(value))
-  .handler(({ data }) => getAvailabilityReservation(data.reservationId));
+  .validator((value: unknown) => z.object({ initData, reservationId }).parse(value))
+  .handler(({ data }) => {
+    requireAdmin(data.initData);
+    return getAvailabilityReservation(data.reservationId);
+  });
