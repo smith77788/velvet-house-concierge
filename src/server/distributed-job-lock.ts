@@ -1,4 +1,4 @@
-import { dbAvailable, sql } from "./db";
+import { dbAvailable, lockSql } from "./db";
 
 /** A bounded, stable key for a process-wide scheduled job. */
 export function normalizeJobKey(raw: string): string | null {
@@ -24,7 +24,9 @@ export async function withDistributedJobLock<T>(
   const key = normalizeJobKey(rawKey);
   if (!key || !dbAvailable()) return { acquired: false };
 
-  return sql().begin(async (tx) => {
+  // The lock lives on its own pool (see lockSql) so a long job holding it
+  // never starves the queries it runs through sql().
+  return lockSql().begin(async (tx) => {
     const [row] = await tx<{ acquired: boolean }[]>`
       SELECT pg_try_advisory_xact_lock(hashtextextended(${key}, 173)) AS acquired`;
     if (!row?.acquired) return { acquired: false };

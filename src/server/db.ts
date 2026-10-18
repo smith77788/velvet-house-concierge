@@ -104,6 +104,7 @@ const DATABASE_URL = process.env.DATABASE_URL;
 // and leave one open on shutdown.
 const pool = globalThis as typeof globalThis & {
   __velvetHouseSql?: ReturnType<typeof postgres> | null;
+  __velvetHouseLockSql?: ReturnType<typeof postgres> | null;
 };
 let _schemaReady: Promise<void> | null = null;
 
@@ -137,40 +138,58 @@ export async function probeDatabase(
   }
 }
 
+function poolOptions(max: number): postgres.Options<Record<string, never>> {
+  return {
+    max,
+    idle_timeout: 20,
+    // With only 5 connections, one query stuck on a lock or a Postgres
+    // restart would leave every page and request spinning. Fail fast
+    // instead, so callers fall back and the next request gets a connection.
+    connect_timeout: 10,
+    connection: { statement_timeout: 30_000 },
+    // Railway internal Postgres requires no SSL; external needs it. Auto: on
+    // when the host looks external.
+    ssl: /proxy\.rlwy\.net|\.railway\.app|sslmode=require/.test(DATABASE_URL ?? "")
+      ? "require"
+      : undefined,
+    // Every boot re-runs the idempotent DDL, and each `IF NOT EXISTS` that
+    // finds its table/column/index makes Postgres send a NOTICE ("… already
+    // exists, skipping"); the driver prints each one as a multi-line object,
+    // burying real boot errors under hundreds of log lines. Keep others.
+    onnotice: (n) => {
+      if (!/skipping$/.test(String(n.message ?? ""))) console.log("[db] notice:", n.message);
+    },
+  };
+}
+
 export function sql() {
   if (!DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  if (!pool.__velvetHouseSql) {
-    pool.__velvetHouseSql = postgres(DATABASE_URL, {
-      max: 5,
-      idle_timeout: 20,
-      // With only 5 connections, one query stuck on a lock or a Postgres
-      // restart would leave every page and request spinning. Fail fast
-      // instead, so callers fall back and the next request gets a connection.
-      connect_timeout: 10,
-      connection: { statement_timeout: 30_000 },
-      // Railway internal Postgres requires no SSL; external needs it. Auto: on
-      // when the host looks external.
-      ssl: /proxy\.rlwy\.net|\.railway\.app|sslmode=require/.test(DATABASE_URL)
-        ? "require"
-        : undefined,
-      // Every boot re-runs the idempotent DDL, and each `IF NOT EXISTS` that
-      // finds its table/column/index makes Postgres send a NOTICE ("… already
-      // exists, skipping"); the driver prints each one as a multi-line object,
-      // burying real boot errors under hundreds of log lines. Keep others.
-      onnotice: (n) => {
-        if (!/skipping$/.test(String(n.message ?? ""))) console.log("[db] notice:", n.message);
-      },
-    });
-  }
+  if (!pool.__velvetHouseSql) pool.__velvetHouseSql = postgres(DATABASE_URL, poolOptions(5));
   return pool.__velvetHouseSql;
+}
+
+/**
+ * A separate small pool only for the advisory-lock transactions of scheduled
+ * jobs. A job holds its lock connection for its whole run and does its work
+ * through `sql()`; sharing one pool of 5 meant five concurrent jobs could take
+ * every connection and then wait forever for a sixth, freezing pages and bot.
+ */
+export function lockSql() {
+  if (!DATABASE_URL) throw new Error("DATABASE_URL is not set");
+  if (!pool.__velvetHouseLockSql) {
+    pool.__velvetHouseLockSql = postgres(DATABASE_URL, poolOptions(12));
+  }
+  return pool.__velvetHouseLockSql;
 }
 
 /** Close the connection pool (on shutdown), letting running queries finish. */
 export async function closeDb(): Promise<void> {
   const s = pool.__velvetHouseSql;
+  const locks = pool.__velvetHouseLockSql;
   pool.__velvetHouseSql = null;
+  pool.__velvetHouseLockSql = null;
   _schemaReady = null;
-  if (s) await s.end({ timeout: 5 });
+  await Promise.all([s?.end({ timeout: 5 }), locks?.end({ timeout: 5 })]);
 }
 
 /** Create tables if missing. Safe to call repeatedly; runs once per process. */
