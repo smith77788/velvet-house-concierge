@@ -5,7 +5,7 @@ import { TABS, TAB_IDS, useAttention, type Tab } from "@/components/admin/admin-
 import { rememberAdmin } from "@/lib/admin-hint";
 import { PRICE_CURRENCIES, PRICE_MAX, PRICE_UNITS, PRICE_UNIT_ADMIN } from "@/lib/price-guide";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Star,
@@ -250,6 +250,7 @@ function AdminWorkspace({
     rememberTab(next);
   };
   const onlyOverview = tabs.length <= 1;
+  useNewLeadsAlert(counts.leads, () => go("leads"));
 
   return (
     <section className="pt-4 pb-12">
@@ -506,6 +507,45 @@ function AccessDenied({
   );
 }
 
+type ProfileFilter = "all" | "published" | "draft" | "closed" | "top" | "nophoto";
+const PROFILE_FILTERS: Record<
+  ProfileFilter,
+  { label: string; test: (p: AdminProfile) => boolean }
+> = {
+  all: { label: "Все", test: () => true },
+  published: { label: "На сайте", test: (p) => p.status === "published" },
+  draft: { label: "Скрытые", test: (p) => p.status !== "published" },
+  closed: { label: "Закрытый каталог", test: (p) => p.private },
+  top: { label: "В топе", test: (p) => isTopNow(p) },
+  nophoto: { label: "Без фото", test: (p) => p.photoCount === 0 },
+};
+
+/**
+ * One more new request while the panel is open: a toast with a shortcut, and
+ * "(N)" in the browser tab title. The count itself refreshes every 30 s.
+ */
+function useNewLeadsAlert(count: number | undefined, onOpen: () => void) {
+  const qc = useQueryClient();
+  const seen = useRef<number | null>(null);
+  const open = useRef(onOpen);
+  open.current = onOpen;
+  useEffect(() => {
+    if (count === undefined) return;
+    if (seen.current !== null && count > seen.current) {
+      haptic.success();
+      void qc.invalidateQueries({ queryKey: ["admin-leads"] });
+      toast.success(count - seen.current > 1 ? "Новые заявки" : "Новая заявка", {
+        action: { label: "Открыть", onClick: () => open.current() },
+      });
+    }
+    seen.current = count;
+  }, [count, qc]);
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+\)\s*/, "");
+    document.title = count ? `(${count}) ${base}` : base;
+  }, [count]);
+}
+
 function ProfilesAdmin({
   initialProfileId = null,
   startCreating = false,
@@ -513,6 +553,9 @@ function ProfilesAdmin({
   initialProfileId?: string | null;
   startCreating?: boolean;
 }) {
+  const [filter, setFilter] = useState<ProfileFilter>("all");
+  const [city, setCity] = useState("");
+  const [q, setQ] = useState("");
   const qc = useQueryClient();
   const { data: profiles, isLoading } = useQuery({
     queryKey: ["admin-profiles"],
@@ -581,7 +624,17 @@ function ProfilesAdmin({
     onError: (e: unknown) => toast.error(errorText(e)),
   });
 
-  if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
+  if (isLoading) return <div className={`${CARD} h-40 animate-pulse`} />;
+
+  const needle = q.trim().toLowerCase();
+  // The profile being edited stays on screen even if an edit takes it out of the filter.
+  const visible = (profiles ?? []).filter(
+    (p) =>
+      p.id === editing ||
+      (PROFILE_FILTERS[filter].test(p) &&
+        (!city || profileCities(p).includes(city)) &&
+        (!needle || p.name.toLowerCase().includes(needle))),
+  );
 
   return (
     <div className="space-y-3">
@@ -612,7 +665,80 @@ function ProfilesAdmin({
         </div>
       )}
 
-      {profiles?.map((p) =>
+      {!!profiles?.length && (
+        <div className="space-y-2.5">
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+            {(Object.keys(PROFILE_FILTERS) as ProfileFilter[]).map((f) => {
+              const n = profiles.filter(PROFILE_FILTERS[f].test).length;
+              if (f !== "all" && f !== filter && n === 0) return null;
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => {
+                    haptic.select();
+                    setFilter(f);
+                  }}
+                  className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[0.8125rem] transition-colors ${
+                    filter === f
+                      ? "border-gold-line bg-brand-tint text-brand-2"
+                      : "border-line text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {PROFILE_FILTERS[f].label}
+                  <span className="tabular-nums opacity-70">{n}</span>
+                </button>
+              );
+            })}
+          </div>
+          {profiles.length > 5 && (
+            <div className="grid gap-2 sm:grid-cols-[1fr_14rem]">
+              <input
+                className={INPUT}
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Поиск по имени"
+                aria-label="Поиск анкет по имени"
+              />
+              <select
+                className={INPUT}
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                aria-label="Город"
+              >
+                <option value="">Все города</option>
+                {CITIES.filter((c) => profiles.some((p) => profileCities(p).includes(c.slug))).map(
+                  (c) => (
+                    <option key={c.slug} value={c.slug}>
+                      {c.ru}
+                    </option>
+                  ),
+                )}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!!profiles?.length && visible.length === 0 && (
+        <Empty>
+          Под этот фильтр анкет нет.{" "}
+          <button
+            type="button"
+            className="link-line text-ink"
+            onClick={() => {
+              setFilter("all");
+              setCity("");
+              setQ("");
+            }}
+          >
+            Показать все
+          </button>
+        </Empty>
+      )}
+
+      {visible.map((p) =>
         editing === p.id ? (
           <ProfileForm
             key={p.id}
@@ -762,6 +888,9 @@ function ProfilesAdmin({
 }
 
 const inTop = (p: AdminProfile) => isTopNow(p);
+
+const profileCities = (p: AdminProfile): string[] =>
+  p.locations?.length ? p.locations.map((l) => l.city_slug) : [p.city_slug];
 
 const AVAILABILITY_OPTIONS: { value: AdminProfile["availability"]; label: string; dot: string }[] =
   [
@@ -1653,66 +1782,129 @@ function ReviewsAdmin() {
     onError: onErr,
   });
 
-  if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
+  const [filter, setFilter] = useState<"pending" | "approved" | "rejected" | "all">("pending");
+
+  if (isLoading) return <div className={`${CARD} h-40 animate-pulse`} />;
   if (!reviews?.length)
     return (
-      <div className="py-12 text-center text-sm text-ivory/60">
+      <Empty>
         Отзывов пока нет. Когда вы закрываете заявку из Telegram, бот сам предлагает гостю оценить
         встречу. Отзыв попадёт сюда и на сайт только после вашей проверки.
-      </div>
+      </Empty>
     );
+
+  const count = (f: typeof filter) =>
+    f === "all" ? reviews.length : reviews.filter((r) => r.status === f).length;
+  const live = reviews.filter((r) => r.status === "approved");
+  const avg = live.length ? live.reduce((n, r) => n + r.rating, 0) / live.length : 0;
+  const shown = reviews.filter((r) => filter === "all" || r.status === filter);
+  const FILTERS = [
+    ["pending", "Ждут проверки"],
+    ["approved", "На сайте"],
+    ["rejected", "Скрытые"],
+    ["all", "Все"],
+  ] as const;
 
   return (
     <div className="space-y-3">
-      {reviews.map((r: AdminReview) => {
+      {live.length > 0 && (
+        <p className="text-[0.8125rem] text-ink-muted">
+          На сайте {live.length} отз., средняя оценка{" "}
+          <span className="text-brand-2">{avg.toFixed(1)} ★</span>. Каждый опубликованный отзыв
+          добавляет доверия сомневающимся клиентам.
+        </p>
+      )}
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+        {FILTERS.map(([f, label]) => (
+          <button
+            key={f}
+            type="button"
+            onClick={() => {
+              haptic.select();
+              setFilter(f);
+            }}
+            className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[0.8125rem] transition-colors ${
+              filter === f
+                ? "border-gold-line bg-brand-tint text-brand-2"
+                : "border-line text-ink-muted hover:text-ink"
+            }`}
+          >
+            {label}
+            <span className="tabular-nums opacity-70">{count(f)}</span>
+          </button>
+        ))}
+      </div>
+      {shown.length === 0 && (
+        <Empty>
+          {filter === "pending" ? "Все отзывы проверены. Новые появятся здесь." : "Здесь пусто."}
+        </Empty>
+      )}
+      {shown.map((r: AdminReview) => {
         const st = REVIEW_STATUS[r.status] ?? REVIEW_STATUS.pending;
         return (
-          <div key={r.id} className="p-3 rounded-2xl border border-line bg-card space-y-2">
+          <article key={r.id} className={`${CARD} p-4 space-y-2.5`}>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-gold tracking-[0.15em]">
+              <span className="text-brand tracking-[0.15em]" aria-label={`Оценка ${r.rating} из 5`}>
                 {"★".repeat(r.rating)}
-                <span className="text-ivory/20">{"★".repeat(5 - r.rating)}</span>
+                <span className="text-ink/20">{"★".repeat(5 - r.rating)}</span>
               </span>
-              <span className={`text-[0.75rem] font-medium ${st.cls}`}>{st.label}</span>
+              <Badge
+                tone={r.status === "approved" ? "ok" : r.status === "pending" ? "warn" : "muted"}
+              >
+                {st.label}
+              </Badge>
             </div>
             {r.text ? (
-              <p className="text-sm text-ivory/90 whitespace-pre-line">{r.text}</p>
+              <p className="text-[0.9375rem] text-ink whitespace-pre-line">{r.text}</p>
             ) : (
-              <p className="text-sm text-ivory/60 italic">без текста</p>
+              <p className="text-sm text-ink-muted italic">без текста</p>
             )}
-            <div className="text-[11px] text-ivory/50">
+            <div className="text-[0.75rem] text-ink-muted">
               {r.author}
               {r.profile_name ? ` · ${r.profile_name}` : ""} ·{" "}
               {new Date(r.created_at).toLocaleDateString("ru-RU")}
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               {r.status !== "approved" && (
-                <IconBtn
-                  title="Опубликовать"
-                  onClick={() => setStatus.mutate({ id: r.id, status: "approved" })}
+                <button
+                  type="button"
+                  className="btn-primary btn-compact"
+                  disabled={setStatus.isPending}
+                  onClick={() => {
+                    haptic.tap();
+                    setStatus.mutate({ id: r.id, status: "approved" });
+                  }}
                 >
-                  <Eye className="w-3.5 h-3.5" />
-                </IconBtn>
+                  <Eye className="w-4 h-4" aria-hidden="true" /> Опубликовать
+                </button>
               )}
               {r.status !== "rejected" && (
-                <IconBtn
-                  title={r.status === "approved" ? "Снять с сайта" : "Отклонить"}
-                  onClick={() => setStatus.mutate({ id: r.id, status: "rejected" })}
+                <button
+                  type="button"
+                  className="btn-secondary btn-compact"
+                  disabled={setStatus.isPending}
+                  onClick={() => {
+                    haptic.tap();
+                    setStatus.mutate({ id: r.id, status: "rejected" });
+                  }}
                 >
-                  <EyeOff className="w-3.5 h-3.5" />
-                </IconBtn>
+                  <EyeOff className="w-4 h-4" aria-hidden="true" />
+                  {r.status === "approved" ? "Снять с сайта" : "Скрыть"}
+                </button>
               )}
-              <IconBtn
-                title="Удалить"
-                danger
-                onClick={() => {
-                  void confirmAction("Удалить отзыв?").then((ok) => ok && del.mutate(r.id));
-                }}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </IconBtn>
+              <span className="ms-auto">
+                <IconBtn
+                  title="Удалить"
+                  danger
+                  onClick={() => {
+                    void confirmAction("Удалить отзыв?").then((ok) => ok && del.mutate(r.id));
+                  }}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </IconBtn>
+              </span>
             </div>
-          </div>
+          </article>
         );
       })}
     </div>
@@ -1724,6 +1916,8 @@ function LeadsAdmin() {
   const { data: leads, isLoading } = useQuery({
     queryKey: ["admin-leads"],
     queryFn: () => adminListLeads({ data: { initData: initData() } }),
+    // A new request shows up without a reload while the list is open.
+    refetchInterval: 30_000,
   });
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["admin-leads"] });

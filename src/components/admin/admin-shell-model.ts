@@ -229,7 +229,9 @@ export function useAttention(initData: () => string, allowed: Set<Tab>): Attenti
   const stats = useQuery({
     queryKey: ["admin-stats"],
     queryFn: () => adminStats({ data: { initData: initData() } }),
-    staleTime: 30_000,
+    staleTime: 20_000,
+    // New requests surface on their own while the panel is open.
+    refetchInterval: 30_000,
   });
   const chats = useQuery({
     queryKey: ["admin-chats"],
