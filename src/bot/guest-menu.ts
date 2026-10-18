@@ -280,7 +280,7 @@ async function stateOf(userId: number, lang: Lang): Promise<GuestMenuState> {
   if (!dbAvailable()) return EMPTY;
   const [access, level, news] = await Promise.all([
     getAccess(userId).catch(() => null),
-    loyaltyState(userId, lang === "ru" ? "ru" : "en")
+    loyaltyState(userId, lang)
       .then((s) => s.levelName)
       .catch(() => null),
     alertsOn(userId).catch(() => null),

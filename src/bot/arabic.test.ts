@@ -72,3 +72,66 @@ describe("private catalogue offer in the guest's language", () => {
     expect(sent[2].text).toContain("Закрытый каталог");
   });
 });
+
+describe("the rest of the guest's bot in Arabic", () => {
+  it("answers /help, /forget and stray commands in Arabic", async () => {
+    const { publicHelp, FORGET_TEXT } = await import("./index");
+    const help = publicHelp("ar", true);
+    expect(help).toMatch(ARABIC);
+    for (const cmd of ["/premium", "/terms", "/news", "/chats", "/stop", "/forget", "/check"])
+      expect(help).toContain(cmd);
+    for (const t of Object.values(FORGET_TEXT.ar)) expect(t).toMatch(ARABIC);
+    expect(unknownCommandText("ar", "/stop")).toMatch(ARABIC);
+    expect(unknownCommandText("ar", "/cancel")).toMatch(ARABIC);
+  });
+
+  it("shows /bonus in Arabic", async () => {
+    const { bonusText, privilegesKeyboard } = await import("./loyalty");
+    const state = {
+      level: "silver",
+      levelName: "Silver",
+      visits: 1,
+      referrals: 0,
+      next: { level: "gold", name: "Gold", need: 2 },
+      perks: "—",
+      refCode: "abcdefgh",
+    } as never;
+    expect(bonusText(state, "b", "ar")).toMatch(ARABIC);
+    const labels = privilegesKeyboard("https://t.me/share", "ar", "https://x.app")
+      .inline_keyboard.flat()
+      .map((b) => b.text);
+    expect(labels.every((t) => ARABIC.test(t))).toBe(true);
+  });
+
+  it("sends new-profile alerts and the unfinished-request reminder in Arabic", async () => {
+    const { alertMessage } = await import("./profile-alerts");
+    const { followupMessage } = await import("./form-followup");
+    const alert = alertMessage(
+      {
+        userId: 1,
+        city: "",
+        locale: "ar",
+        profiles: [{ id: "x", name: "Anna", age: 25, city_slug: "dubai" }],
+      } as never,
+      "https://x.app",
+    );
+    expect(alert?.text).toMatch(ARABIC);
+    const followup = followupMessage(
+      { userId: 1, locale: "ar", profileId: null, profileName: null } as never,
+      "https://x.app",
+    );
+    expect(followup?.text).toMatch(ARABIC);
+  });
+
+  it("speaks to the guest in a model chat in their language", async () => {
+    const { chatText } = await import("./model-chat");
+    for (const lang of ["en", "ar"] as const) {
+      const t = chatText(lang);
+      expect(t.title("Anna")).toContain("Anna");
+      expect(t.leave).toContain("/stop");
+      expect(Object.keys(t.refusal)).toEqual(Object.keys(chatText("ru").refusal));
+    }
+    expect(chatText("ar").intro).toMatch(ARABIC);
+    expect(chatText("en").intro).not.toMatch(/[а-я]/i);
+  });
+});

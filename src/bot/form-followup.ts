@@ -1,11 +1,35 @@
 import { InlineKeyboard, type Api } from "grammy";
 import { dbAvailable } from "@/server/db";
-import { escapeHtml as esc } from "@/server/inquiry";
+import { escapeHtml as esc, guestLocale } from "@/server/inquiry";
 import { guestHoursNow } from "@/server/reminders";
 import { takeDueFollowups, type DueFollowup } from "@/server/form-followup";
 
 // Bot side of the unfinished-request follow-up (see src/server/form-followup.ts).
 // "Не присылать" reuses the welcome series' opt-out (welcome:stop).
+
+const FOLLOWUP_TEXT = {
+  ru: {
+    continue: "Продолжить заявку",
+    stop: "Не присылать такие сообщения",
+    started: (name: string) => `Вы начали заявку на <b>${name}</b>, но не отправили её.`,
+    startedAny: "Вы начали заявку, но не отправили её.",
+    free: "Запрос стоимости бесплатный и ни к чему не обязывает. Если есть вопросы, просто напишите их сюда: менеджер ответит лично и конфиденциально.",
+  },
+  en: {
+    continue: "Continue the request",
+    stop: "Don't send these messages",
+    started: (name: string) => `You started a request for <b>${name}</b> but didn't send it.`,
+    startedAny: "You started a request but didn't send it.",
+    free: "Asking for rates is free and commits you to nothing. Any questions? Just write them here: a manager replies personally and confidentially.",
+  },
+  ar: {
+    continue: "متابعة الطلب",
+    stop: "لا ترسلوا مثل هذه الرسائل",
+    started: (name: string) => `بدأت طلبًا لـ <b>${name}</b> لكنك لم ترسله.`,
+    startedAny: "بدأت طلبًا لكنك لم ترسله.",
+    free: "الاستفسار عن الأسعار مجاني ولا يُلزمك بشيء. لديك أسئلة؟ اكتبها هنا فقط: يرد المدير شخصيًا وبسرية تامة.",
+  },
+};
 
 export function followupMessage(
   d: DueFollowup,
@@ -13,30 +37,14 @@ export function followupMessage(
 ): { text: string; kb: InlineKeyboard } | null {
   const app = webAppUrl.startsWith("https://") ? webAppUrl : "";
   if (!app) return null;
-  const ru = !d.locale || d.locale.startsWith("ru");
+  const lang = guestLocale(d.locale);
   const name = d.profileName ? esc(d.profileName) : null;
+  const t = FOLLOWUP_TEXT[lang];
   const kb = new InlineKeyboard()
-    .webApp(
-      ru ? "Продолжить заявку" : "Continue the request",
-      d.profileId ? `${app}/book/${d.profileId}` : `${app}/contact`,
-    )
+    .webApp(t.continue, d.profileId ? `${app}/book/${d.profileId}` : `${app}/contact`)
     .row()
-    .text(ru ? "Не присылать такие сообщения" : "Don't send these messages", "welcome:stop");
-  const text = ru
-    ? [
-        name
-          ? `Вы начали заявку на <b>${name}</b>, но не отправили её.`
-          : "Вы начали заявку, но не отправили её.",
-        "",
-        "Запрос стоимости бесплатный и ни к чему не обязывает. Если есть вопросы, просто напишите их сюда: менеджер ответит лично и конфиденциально.",
-      ]
-    : [
-        name
-          ? `You started a request for <b>${name}</b> but didn't send it.`
-          : "You started a request but didn't send it.",
-        "",
-        "Asking for rates is free and commits you to nothing. Any questions? Just write them here: a manager replies personally and confidentially.",
-      ];
+    .text(t.stop, "welcome:stop");
+  const text = [name ? t.started(name) : t.startedAny, "", t.free];
   return { text: text.join("\n"), kb };
 }
 

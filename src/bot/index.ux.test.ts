@@ -27,10 +27,12 @@ describe("bot onboarding copy", () => {
   });
 
   it("lists every guest command in /help", () => {
-    for (const locale of ["ru", "en"] as const) {
+    for (const locale of ["ru", "en", "ar"] as const) {
       const help = publicHelp(locale, true);
       for (const cmd of [
         "/premium",
+        "/terms",
+        "/news",
         "/chats",
         "/stop",
         "/profile",

@@ -155,7 +155,8 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
       "/role — сменить сценарий: клиент, модель или агентство",
       "/browse — анкеты с фото прямо в чате",
       "/start — открыть приложение",
-      "/premium — закрытый каталог",
+      "/premium — закрытый каталог · /terms — его условия",
+      "/news — присылать новые анкеты в вашем городе",
       "",
       "<b>Общение</b>",
       "/chats — анонимные чаты с моделями",
@@ -165,6 +166,7 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
       "<b>Мой аккаунт</b>",
       "/profile — заявки, доступ, оплаты и настройки",
       "/bonus — мой статус и ссылка-приглашение для друга",
+      "/gift — подарить доступ к закрытому каталогу",
       "/paysupport — помощь с оплатой",
       "/forget — удалить мои данные",
       "",
@@ -173,6 +175,40 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
       "",
       "<b>Моделям и агентствам</b>",
       "/join — разместить анкету · /my — мои анкеты",
+    ].join("\n");
+  }
+  if (locale === "ar") {
+    return [
+      `<b>${BRAND.name} · ما يستطيعه البوت</b>`,
+      "",
+      appAvailable
+        ? "الكتالوج والملفات والطلب الخاص في التطبيق، الأزرار أدناه. ولسؤال الكونسيرج اكتب هنا مباشرة."
+        : "التطبيق غير متاح مؤقتًا. حاول لاحقًا أو اكتب إلى المدير هنا مباشرة.",
+      "",
+      "<b>الكتالوج</b>",
+      "/menu — قائمة البوت: كل الأقسام بالأزرار",
+      "/role — تغيير المسار: عميل أو عارضة أو وكالة",
+      "/browse — ملفات بالصور هنا في المحادثة",
+      "/start — فتح التطبيق",
+      "/premium — الكتالوج الخاص · /terms — شروطه",
+      "/news — إرسال الملفات الجديدة في مدينتك",
+      "",
+      "<b>المحادثات</b>",
+      "/chats — محادثات مجهولة الهوية مع العارضات",
+      "/stop — الخروج من محادثة العارضة والعودة إلى الكونسيرج",
+      "/brief — حفظ مدينتك ولغتك للكونسيرج",
+      "",
+      "<b>حسابي</b>",
+      "/profile — الطلبات والوصول والمدفوعات والإعدادات",
+      "/bonus — مستواي ورابط دعوة لصديق",
+      "/paysupport — المساعدة في الدفع",
+      "/forget — حذف بياناتي",
+      "",
+      "<b>الأمان</b>",
+      "/check — تحقّق من أن الحساب أو الموقع أو بيانات الدفع تخصّنا فعلًا",
+      "",
+      "<b>للعارضات والوكالات</b>",
+      "/join — إضافة ملف · /my — ملفاتي",
     ].join("\n");
   }
   return [
@@ -187,7 +223,8 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
     "/role — change your path: client, model or agency",
     "/browse — profiles with photos right in the chat",
     "/start — open the app",
-    "/premium — private catalogue",
+    "/premium — private catalogue · /terms — its terms",
+    "/news — get new profiles in your city",
     "",
     "<b>Conversations</b>",
     "/chats — anonymous chats with models",
@@ -268,11 +305,16 @@ export function unknownCommandText(locale: BotLocale, command: string, admin = f
   const cmd = command.replace(/@.*$/, "").toLowerCase();
   const ru = locale === "ru";
   if (cmd === "/stop") {
+    if (locale === "ar")
+      return "أنت لست في محادثة مع عارضة الآن: كل ما تكتبه هنا يصل إلى الكونسيرج. محادثاتك: /chats";
     return ru
       ? "Сейчас вы не в чате с моделью: всё, что вы пишете сюда, получает консьерж. Ваши чаты: /chats"
       : "You are not in a model chat right now: everything you write here goes to the concierge. Your chats: /chats";
   }
-  if (cmd === "/cancel") return ru ? "Сейчас нечего отменять." : "There is nothing to cancel.";
+  if (cmd === "/cancel") {
+    if (locale === "ar") return "لا يوجد ما يمكن إلغاؤه الآن.";
+    return ru ? "Сейчас нечего отменять." : "There is nothing to cancel.";
+  }
   if (admin) {
     return ru
       ? `Команда ${cmd} не найдена. Всё управление — в /menu, справка — /help.`
@@ -285,6 +327,31 @@ export function unknownCommandText(locale: BotLocale, command: string, admin = f
     ? `Не знаю команду ${cmd}. Список того, что умеет бот: /help. А вопрос консьержу можно просто написать сюда обычным сообщением.`
     : `I don't know the command ${cmd}. See what the bot can do: /help. To ask the concierge, just write here as a normal message.`;
 }
+
+/** /forget: the confirmation, both answers and their buttons, per language. */
+export const FORGET_TEXT = {
+  ru: {
+    ask: "Удалить все ваши данные у нас: профиль, заявки и историю? Это нельзя отменить.",
+    yes: "Да, удалить",
+    no: "Отмена",
+    kept: "Хорошо, ничего не удаляем: ваши данные и заявки на месте.",
+    done: "Готово: ваш профиль, заявки и история удалены. Если захотите вернуться, просто отправьте /start.",
+  },
+  en: {
+    ask: "Delete all your data with us: profile, requests and history? This cannot be undone.",
+    yes: "Yes, delete",
+    no: "Cancel",
+    kept: "Okay, nothing was deleted: your data and requests are kept.",
+    done: "Done: your profile, requests and history have been deleted. To come back any time, send /start.",
+  },
+  ar: {
+    ask: "هل تريد حذف كل بياناتك لدينا: الملف الشخصي والطلبات والسجل؟ لا يمكن التراجع عن ذلك.",
+    yes: "نعم، احذف",
+    no: "إلغاء",
+    kept: "حسنًا، لم نحذف شيئًا: بياناتك وطلباتك محفوظة.",
+    done: "تم: حُذف ملفك الشخصي وطلباتك وسجلك. للعودة في أي وقت أرسل /start.",
+  },
+} satisfies Record<BotLocale, Record<string, string>>;
 
 export function unavailableDeepLink(locale: BotLocale, kind: "profile" | "app"): string {
   if (locale === "ar") {
@@ -436,31 +503,18 @@ export function startBot(): void {
   registerIntentCapsule(bot, WEBAPP_URL);
 
   async function askForget(ctx: any) {
-    const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
-    await ctx.reply(
-      ru
-        ? "Удалить все ваши данные у нас: профиль, заявки и историю? Это нельзя отменить."
-        : "Delete all your data with us: profile, requests and history? This cannot be undone.",
-      {
-        reply_markup: new InlineKeyboard()
-          .text(ru ? "Да, удалить" : "Yes, delete", "forget:yes")
-          .text(ru ? "Отмена" : "Cancel", "forget:no"),
-      },
-    );
+    const t = FORGET_TEXT[localeOf(ctx)];
+    await ctx.reply(t.ask, {
+      reply_markup: new InlineKeyboard().text(t.yes, "forget:yes").text(t.no, "forget:no"),
+    });
   }
   bot.command("forget", (ctx) => askForget(ctx));
 
   bot.callbackQuery(/^forget:(yes|no)$/, async (ctx) => {
-    const ru = (ctx.from.language_code ?? "ru").startsWith("ru");
+    const t = FORGET_TEXT[localeOf(ctx)];
     if (ctx.match[1] === "no") {
       await ctx.answerCallbackQuery();
-      await ctx
-        .editMessageText(
-          ru
-            ? "Хорошо, ничего не удаляем: ваши данные и заявки на месте."
-            : "Okay, nothing was deleted: your data and requests are kept.",
-        )
-        .catch(() => {});
+      await ctx.editMessageText(t.kept).catch(() => {});
       return;
     }
     let leads = 0;
@@ -472,13 +526,7 @@ export function startBot(): void {
       await audit(ctx.from, "client_self_erase", `tg ${ctx.from.id}, заявок удалено: ${leads}`);
     }
     await ctx.answerCallbackQuery();
-    await ctx
-      .editMessageText(
-        ru
-          ? "Готово: ваш профиль, заявки и история удалены. Если захотите вернуться, просто отправьте /start."
-          : "Done: your profile, requests and history have been deleted. To come back any time, send /start.",
-      )
-      .catch(() => {});
+    await ctx.editMessageText(t.done).catch(() => {});
     await notifyAdmins(
       `🗑 Клиент удалил свои данные по запросу (Telegram ID <code>${ctx.from.id}</code>, заявок: ${leads}).`,
     );
@@ -1021,6 +1069,28 @@ async function setCommandMenu(b: Bot): Promise<void> {
       ],
       { language_code: "en" },
     );
+    // …and in Arabic: before, an Arabic Telegram showed the Russian list.
+    await b.api.setMyCommands(
+      [
+        { command: "start", description: `افتح ${BRAND.name}` },
+        { command: "menu", description: "القائمة" },
+        { command: "role", description: "تغيير المسار" },
+        { command: "browse", description: "ملفات بالصور هنا في المحادثة" },
+        { command: "help", description: "ما يستطيعه البوت" },
+        { command: "premium", description: "الكتالوج الخاص" },
+        { command: "chats", description: "محادثاتي مع العارضات" },
+        { command: "stop", description: "الخروج من محادثة العارضة" },
+        { command: "bonus", description: "مستواي ودعوة لصديق" },
+        { command: "join", description: "إضافة ملف (للعارضات والوكالات)" },
+        { command: "my", description: "ملفاتي" },
+        { command: "paysupport", description: "دعم الدفع" },
+        { command: "check", description: "تحقّق من أنه نحن فعلًا" },
+        { command: "profile", description: "ملفي الشخصي" },
+        { command: "news", description: "أخبروني بالملفات الجديدة" },
+        { command: "forget", description: "حذف بياناتي" },
+      ],
+      { language_code: "ar" },
+    );
   } catch (e) {
     console.warn("[bot] setMyCommands failed:", (e as Error).message);
   }
@@ -1135,6 +1205,28 @@ export async function stopBot(): Promise<void> {
 
 // ---- inquiries (Mini App → bot, legacy WebApp.sendData path) ----
 
+const WEB_APP_DATA_TEXT = {
+  ru: {
+    invalid: "Не удалось обработать заявку. Откройте приложение и отправьте её ещё раз.",
+    incomplete:
+      "В заявке не хватает данных. Откройте приложение, проверьте поля и отправьте её снова.",
+    failed:
+      "Не удалось передать заявку. Попробуйте через пару минут или просто напишите консьержу сюда, в чат.",
+  },
+  en: {
+    invalid: "We couldn't process the request. Please open the app and send it again.",
+    incomplete:
+      "The request is missing some details. Open the app, check the fields and send it again.",
+    failed:
+      "We couldn't pass the request on. Please try again in a couple of minutes or simply write to the concierge here.",
+  },
+  ar: {
+    invalid: "تعذّرت معالجة الطلب. افتح التطبيق وأرسله مرة أخرى.",
+    incomplete: "تنقص الطلب بعض البيانات. افتح التطبيق وتحقّق من الحقول وأرسله مجددًا.",
+    failed: "تعذّر تمرير الطلب. حاول بعد دقيقتين أو اكتب إلى الكونسيرج هنا مباشرة.",
+  },
+} satisfies Record<BotLocale, Record<string, string>>;
+
 async function handleWebAppData(ctx: any): Promise<void> {
   const raw = ctx.message?.web_app_data?.data;
   if (!raw) return;
@@ -1144,11 +1236,7 @@ async function handleWebAppData(ctx: any): Promise<void> {
     json = JSON.parse(raw);
   } catch {
     console.error("[bot] web_app_data: invalid JSON payload");
-    await ctx.reply(
-      localeOf(ctx) === "ru"
-        ? "Не удалось обработать заявку. Откройте приложение и отправьте её ещё раз."
-        : "We couldn't process the request. Please open the app and send it again.",
-    );
+    await ctx.reply(WEB_APP_DATA_TEXT[localeOf(ctx)].invalid);
     return;
   }
 
@@ -1159,11 +1247,7 @@ async function handleWebAppData(ctx: any): Promise<void> {
 
   const parsed = inquirySchema.safeParse(json);
   if (!parsed.success) {
-    await ctx.reply(
-      localeOf(ctx) === "ru"
-        ? "В заявке не хватает данных. Откройте приложение, проверьте поля и отправьте её снова."
-        : "The request is missing some details. Open the app, check the fields and send it again.",
-    );
+    await ctx.reply(WEB_APP_DATA_TEXT[localeOf(ctx)].incomplete);
     return;
   }
 
@@ -1172,9 +1256,7 @@ async function handleWebAppData(ctx: any): Promise<void> {
     await ctx.reply(
       result.ok
         ? clientText("received", parsed.data.locale)
-        : localeOf(ctx) === "ru"
-          ? "Не удалось передать заявку. Попробуйте через пару минут или просто напишите консьержу сюда, в чат."
-          : "We couldn't pass the request on. Please try again in a couple of minutes or simply write to the concierge here.",
+        : WEB_APP_DATA_TEXT[localeOf(ctx)].failed,
     );
   } catch {
     /* the Mini App may already be closing — safe to ignore */
