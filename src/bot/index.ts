@@ -18,6 +18,7 @@ import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerWelcome, startWelcomeSeries } from "./welcome";
 import { registerAlternatives } from "./alternatives";
+import { announceTrackedLead, linkTrackedLead, TRACK_RE, trackReply } from "@/server/lead-track";
 import { registerSources } from "./sources";
 import { ensureBotProfileTexts } from "./profile-text";
 import { startFormFollowups } from "./form-followup";
@@ -517,6 +518,19 @@ export function startBot(): void {
     }
     const admin = isAdmin(ctx.from?.id);
     const locale = localeOf(ctx);
+    // A request sent from the website, followed in Telegram: ?start=lt_<code>.
+    const tracked = TRACK_RE.exec(String(ctx.match ?? ""));
+    if (tracked && ctx.from) {
+      const result = await linkTrackedLead(tracked[1], ctx.from).catch((e) => {
+        console.error("[track] linking failed:", e);
+        return { status: "unknown" } as const;
+      });
+      const reply = trackReply(result, ctx.from.language_code);
+      await replyWithWebAppFallback(ctx, reply.text, { reply_markup: reply.replyMarkup });
+      if (result.status === "linked")
+        await announceTrackedLead(result.lead).catch((e) => console.error("[track]", e));
+      return;
+    }
     const manualOrder = /^manual_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
     if (manualOrder) {
       await ctx.reply(
