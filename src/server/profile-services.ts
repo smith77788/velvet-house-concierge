@@ -131,12 +131,22 @@ export async function ensureProfileServicesSchema(): Promise<void> {
           PRIMARY KEY (profile_id, service_slug)
         )
       `;
+      // Copy written with JSON.stringify landed as a JSON string and was read
+      // as "no copy", so the defaults replaced the agency's own wording.
+      for (const table of ["profile_service_catalog", "profile_service_overrides"]) {
+        await database.unsafe(
+          `UPDATE ${table}
+           SET title = CASE WHEN jsonb_typeof(title) = 'string' THEN (title #>> '{}')::jsonb ELSE title END,
+               description = CASE WHEN jsonb_typeof(description) = 'string' THEN (description #>> '{}')::jsonb ELSE description END
+           WHERE jsonb_typeof(title) = 'string' OR jsonb_typeof(description) = 'string'`,
+        );
+      }
       for (const service of DEFAULT_PROFILE_SERVICES) {
         await database`
           INSERT INTO profile_service_catalog ${sql()({
             slug: service.slug,
-            title: JSON.stringify(service.title),
-            description: JSON.stringify(service.description),
+            title: sql().json(service.title as never),
+            description: sql().json(service.description as never),
             included_with_time: service.includedWithTime,
             enabled: service.enabled,
             sort_order: service.sortOrder,
@@ -229,8 +239,8 @@ export async function saveProfileServiceCatalog(
       await tx`
         INSERT INTO profile_service_catalog ${sql()({
           slug: service.slug,
-          title: JSON.stringify(service.title),
-          description: JSON.stringify(service.description),
+          title: sql().json(service.title as never),
+          description: sql().json(service.description as never),
           included_with_time: service.includedWithTime,
           enabled: service.enabled,
           sort_order: service.sortOrder,
@@ -274,8 +284,8 @@ export async function applyProfileServiceOverrides(command: ServiceOverrideComma
             profile_id: profileId,
             service_slug: change.slug,
             mode: change.mode,
-            title: change.title ? JSON.stringify(change.title) : null,
-            description: change.description ? JSON.stringify(change.description) : null,
+            title: change.title ? sql().json(change.title as never) : null,
+            description: change.description ? sql().json(change.description as never) : null,
             updated_at: new Date(),
           })}
           ON CONFLICT (profile_id, service_slug) DO UPDATE SET
