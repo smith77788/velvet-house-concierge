@@ -468,9 +468,15 @@ function ProfileDetail() {
                   {countryName ? `${cityName} · ${countryName}` : cityName}
                 </p>
                 <div className="mt-1.5 flex items-baseline gap-2.5 min-w-0">
-                  <h1 className="serif text-[2rem] leading-none tracking-[-0.025em] text-ink truncate">
+                  {/* One <h1> per page for search engines: the desktop block
+                      below carries it; only one of the two is ever visible. */}
+                  <p
+                    role="heading"
+                    aria-level={1}
+                    className="serif text-[2rem] leading-none tracking-[-0.025em] text-ink truncate"
+                  >
                     {profile.name}
-                  </h1>
+                  </p>
                   <span className="shrink-0 text-[0.9375rem] text-ink-muted tabular-nums [unicode-bidi:isolate]">
                     {profile.age}
                   </span>
