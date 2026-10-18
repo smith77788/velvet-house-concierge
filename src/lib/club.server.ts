@@ -35,6 +35,7 @@ import {
   signedUploadUrl,
   accessRequestKeyboard,
   accessRequestText,
+  allowAccessRequest,
   type AccessGrant,
   type ClubPlanId,
   type AccessScope,
@@ -322,6 +323,8 @@ export const requestClubAccess = createServerFn({ method: "POST" })
     const user = verifyInitData(data.initData);
     if (!user) return { ok: false };
     if (!(await allowSubmissionDistributed(`club:${user.id}`))) return { ok: false };
+    // Already with the managers: the guest sees "sent", admins get no duplicate.
+    if (!(await allowAccessRequest(user.id))) return { ok: true };
     try {
       const sent = await notifyAdmins(
         accessRequestText(user, "Mini App", data.scope),

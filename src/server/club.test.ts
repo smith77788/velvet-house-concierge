@@ -246,3 +246,14 @@ describe("prices above one Stars invoice", () => {
     ]);
   });
 });
+
+describe("allowAccessRequest", () => {
+  it("lets one request per guest through the window", async () => {
+    const { allowAccessRequest, REQUEST_GRANT_WINDOW_MIN } = await import("./club");
+    const t = 1_000_000;
+    expect(await allowAccessRequest(901, t)).toBe(true);
+    expect(await allowAccessRequest(901, t + 60_000)).toBe(false);
+    expect(await allowAccessRequest(902, t + 60_000)).toBe(true);
+    expect(await allowAccessRequest(901, t + REQUEST_GRANT_WINDOW_MIN * 60_000 + 1)).toBe(true);
+  });
+});

@@ -32,6 +32,7 @@ import {
   listActiveGrants,
   listManualOrders,
   manualOrderKeyboard,
+  allowAccessRequest,
   attachReceipt,
   findReceiptReuse,
   receiptReuseWarning,
@@ -339,6 +340,7 @@ const PAY = {
   ru: {
     noPlan: "Тариф не найден.",
     noCity: "Город не найден.",
+    askPending: "Запрос уже у менеджера. Ответ придёт сюда, повторять не нужно.",
     payOff: "Оплата временно недоступна.",
     promoApplied: (pct: number, stars: number, base: number) =>
       `🎟 Промокод применён: −${pct}%, ${stars} ⭐ вместо ${base} ⭐.`,
@@ -361,6 +363,8 @@ const PAY = {
   en: {
     noPlan: "Plan not found.",
     noCity: "City not found.",
+    askPending:
+      "Your request is already with a manager. The answer will come here, no need to repeat it.",
     payOff: "Payment is temporarily unavailable.",
     promoApplied: (pct: number, stars: number, base: number) =>
       `🎟 Promo code applied: −${pct}%, ${stars} ⭐ instead of ${base} ⭐.`,
@@ -384,6 +388,7 @@ const PAY = {
   ar: {
     noPlan: "الباقة غير موجودة.",
     noCity: "المدينة غير موجودة.",
+    askPending: "طلبك لدى المدير بالفعل. سيصلك الرد هنا، لا داعي للتكرار.",
     payOff: "الدفع غير متاح مؤقتًا.",
     promoApplied: (pct: number, stars: number, base: number) =>
       `🎟 تم تطبيق رمز الخصم: ‎−${pct}%‎، ${stars} ⭐ بدلًا من ${base} ⭐.`,
@@ -1492,6 +1497,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const scope = (ctx.match as RegExpMatchArray)[1] ?? ALL_CITIES;
     const o = PAY[guestLocale(ctx.from?.language_code)];
     if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: o.noCity });
+    if (!(await allowAccessRequest(ctx.from.id))) {
+      return ctx.answerCallbackQuery({ text: o.askPending, show_alert: true });
+    }
     const sent = await notifyAdmins(
       accessRequestText(ctx.from, "бот", scope),
       accessRequestKeyboard(ctx.from.id, scope),
