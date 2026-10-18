@@ -1,16 +1,7 @@
 import { CityClock } from "@/components/site/CityClock";
 import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tanstack/react-router";
 import { addRecent } from "@/lib/recent";
-import {
-  ArrowRight,
-  ArrowUpRight,
-  ChevronDown,
-  ConciergeBell,
-  Lock,
-  ShieldCheck,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronDown, Lock, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getProfile, isPlaceholderProfile, similarProfiles } from "@/lib/profiles";
@@ -64,6 +55,7 @@ import { freshnessLabel } from "@/lib/freshness";
 import { cameFromCatalog, lastCatalogSearch } from "@/lib/catalog-return";
 import { TrustPassport } from "@/components/site/TrustPassport";
 import { ProfileChecks } from "@/components/site/ProfileChecks";
+import { hasLivePassport } from "@/lib/profile-checks";
 import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
 import { IncludedServices } from "@/components/site/IncludedServices";
 
@@ -506,32 +498,19 @@ function ProfileDetail() {
                 <ShareButton id={profile.id} name={profile.name} />
               </div>
             </div>
-            {tgClient === true && (
-              <button
-                type="button"
-                onClick={() => void askPrice()}
-                disabled={asking}
-                className="profile-mobile-summary-cta btn-primary md:hidden"
-              >
-                {asking ? t("common.loading") : t("cta.askPrice")}
-                <ArrowUpRight
-                  className="h-4 w-4 rtl:-scale-x-100"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              </button>
-            )}
 
             {/* The desktop identity block (with the checks) is hidden on a
                 phone, so the guest there sees what the profile was verified
                 by right under the summary. */}
             <div className="md:hidden">
               <TrustPassport profile={profile} locale={locale} />
-              <ProfileChecks checks={profile.checks} locale={locale} />
+              {!hasLivePassport(profile.id) && (
+                <ProfileChecks checks={profile.checks} locale={locale} />
+              )}
             </div>
 
             {/* Info */}
-            <div className="profile-detail-info mt-5 lg:mt-0 lg:flex-1 lg:min-w-0 lg:max-w-[34rem]">
+            <div className="profile-detail-info mt-5 lg:mt-0 lg:flex lg:flex-col lg:flex-1 lg:min-w-0 lg:max-w-[34rem]">
               <div className="profile-desktop-identity animate-fade-up">
                 <p className="meta text-ink-muted">
                   {countryName ? `${cityName} · ${countryName}` : cityName}
@@ -568,7 +547,9 @@ function ProfileDetail() {
                   </p>
                 )}
                 <TrustPassport profile={profile} locale={locale} />
-                <ProfileChecks checks={profile.checks} locale={locale} />
+                {!hasLivePassport(profile.id) && (
+                  <ProfileChecks checks={profile.checks} locale={locale} />
+                )}
                 {freshness && <p className="mt-2 text-[12px] text-ink-muted">{freshness}</p>}
                 <div className="mt-5 flex items-center gap-3">
                   <FavoriteButton id={profile.id} />
@@ -610,6 +591,93 @@ function ProfileDetail() {
                   {introText}
                 </p>
               )}
+
+              {/* Phones read about her and the dates before the buttons (the
+                  sticky bar / Telegram button already asks for rates); the
+                  desktop column keeps the buttons right after the facts. */}
+              {showBio && (
+                <Reveal className="mt-8 lg:order-1 lg:mt-10">
+                  <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
+                    <span className="text-ink">{num()}</span>
+                    <span aria-hidden="true">—</span>
+                    {t("profile.about")}
+                  </h2>
+                  {isForeignText(profile.bio, locale) && (
+                    <p className="mb-2 text-[12px] text-ink-muted">{WRITTEN_IN_RUSSIAN[locale]}</p>
+                  )}
+                  <p
+                    {...ownerTextAttrs(profile.bio, locale)}
+                    className="text-[1rem] leading-[1.7] text-ink-2 whitespace-pre-line"
+                  >
+                    {profile.bio}
+                  </p>
+                </Reveal>
+              )}
+
+              {/* Dates fold away: one line with the next free day, the full
+                  calendar on demand. */}
+              <Reveal className="mt-6 lg:order-1 lg:mt-10">
+                <details className="profile-dates group" open={!!date}>
+                  <summary className="flex items-center justify-between gap-4 py-4 border-y border-line cursor-pointer list-none">
+                    <span className="min-w-0">
+                      <span className="block meta text-ink-muted">{t("cal.title")}</span>
+                      <span className="mt-1 block text-[0.9375rem] text-ink truncate">
+                        {date
+                          ? dateLabel
+                          : firstFree
+                            ? `${t("cal.nextFree")}: ${formatDay(firstFree, locale, true)}`
+                            : t("cal.lede")}
+                      </span>
+                    </span>
+                    <ChevronDown
+                      className="w-5 h-5 shrink-0 text-ink-muted transition-transform duration-300 group-open:rotate-180"
+                      strokeWidth={1.25}
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <div className="pt-5">
+                    <AvailabilityCalendar
+                      busy={busy}
+                      mode="pick"
+                      selected={date}
+                      locale={locale}
+                      onDay={(d) => {
+                        haptic.select();
+                        setDate((cur) => (cur === d ? null : d));
+                      }}
+                      labels={{
+                        prev: t("cal.prev"),
+                        next: t("cal.next"),
+                        free: t("cal.free"),
+                        busy: t("cal.busy"),
+                      }}
+                    />
+                    <div className="mt-4 min-h-11 flex items-center justify-between gap-4 border-t border-line pt-3 text-[13px]">
+                      {date ? (
+                        <>
+                          <span className="text-ink-muted">
+                            {t("cal.chosen")}: <span className="text-ink">{dateLabel}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDate(null)}
+                            aria-label={t("cal.clear")}
+                            className="w-11 h-11 -me-3 grid place-items-center text-ink-muted hover:text-ink"
+                          >
+                            <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                          </button>
+                        </>
+                      ) : firstFree ? (
+                        <span className="text-ink-muted">
+                          {t("cal.nextFree")}:{" "}
+                          <span className="text-ink">{formatDay(firstFree, locale, true)}</span>
+                        </span>
+                      ) : null}
+                    </div>
+                    <AvailabilityWatch profileId={profile.id} selectedDay={date} />
+                  </div>
+                </details>
+              </Reveal>
 
               <IncludedServices services={profile.includedServices} locale={locale} />
 
@@ -679,108 +747,10 @@ function ProfileDetail() {
                 <ChatNote profile={profile} />
                 <ProfileContactsBlock profile={profile} />
                 <TrustNotes className="mt-4" privacy={false} />
-                <ul className="mt-6 grid grid-cols-3 gap-3 border-t border-line pt-5 text-[11px] leading-snug text-ink-2">
-                  {(
-                    [
-                      [ShieldCheck, "home.why.1.title"],
-                      [Sparkles, "home.why.2.title"],
-                      [ConciergeBell, "home.why.4.title"],
-                    ] as const
-                  ).map(([Icon, key]) => (
-                    <li key={key} className="flex flex-col items-start gap-2">
-                      <Icon className="h-4 w-4 text-brand" strokeWidth={1.25} aria-hidden="true" />
-                      {t(key)}
-                    </li>
-                  ))}
-                </ul>
               </div>
 
-              {showBio && (
-                <Reveal className="mt-10">
-                  <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
-                    <span className="text-ink">{num()}</span>
-                    <span aria-hidden="true">—</span>
-                    {t("profile.about")}
-                  </h2>
-                  {isForeignText(profile.bio, locale) && (
-                    <p className="mb-2 text-[12px] text-ink-muted">{WRITTEN_IN_RUSSIAN[locale]}</p>
-                  )}
-                  <p
-                    {...ownerTextAttrs(profile.bio, locale)}
-                    className="text-[1rem] leading-[1.7] text-ink-2 whitespace-pre-line"
-                  >
-                    {profile.bio}
-                  </p>
-                </Reveal>
-              )}
-
-              {/* Dates fold away: one line with the next free day, the full
-                  calendar on demand. */}
-              <Reveal className="mt-10">
-                <details className="profile-dates group" open={!!date}>
-                  <summary className="flex items-center justify-between gap-4 py-4 border-y border-line cursor-pointer list-none">
-                    <span className="min-w-0">
-                      <span className="block meta text-ink-muted">{t("cal.title")}</span>
-                      <span className="mt-1 block text-[0.9375rem] text-ink truncate">
-                        {date
-                          ? dateLabel
-                          : firstFree
-                            ? `${t("cal.nextFree")}: ${formatDay(firstFree, locale, true)}`
-                            : t("cal.lede")}
-                      </span>
-                    </span>
-                    <ChevronDown
-                      className="w-5 h-5 shrink-0 text-ink-muted transition-transform duration-300 group-open:rotate-180"
-                      strokeWidth={1.25}
-                      aria-hidden="true"
-                    />
-                  </summary>
-                  <div className="pt-5">
-                    <AvailabilityCalendar
-                      busy={busy}
-                      mode="pick"
-                      selected={date}
-                      locale={locale}
-                      onDay={(d) => {
-                        haptic.select();
-                        setDate((cur) => (cur === d ? null : d));
-                      }}
-                      labels={{
-                        prev: t("cal.prev"),
-                        next: t("cal.next"),
-                        free: t("cal.free"),
-                        busy: t("cal.busy"),
-                      }}
-                    />
-                    <div className="mt-4 min-h-11 flex items-center justify-between gap-4 border-t border-line pt-3 text-[13px]">
-                      {date ? (
-                        <>
-                          <span className="text-ink-muted">
-                            {t("cal.chosen")}: <span className="text-ink">{dateLabel}</span>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setDate(null)}
-                            aria-label={t("cal.clear")}
-                            className="w-11 h-11 -me-3 grid place-items-center text-ink-muted hover:text-ink"
-                          >
-                            <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-                          </button>
-                        </>
-                      ) : firstFree ? (
-                        <span className="text-ink-muted">
-                          {t("cal.nextFree")}:{" "}
-                          <span className="text-ink">{formatDay(firstFree, locale, true)}</span>
-                        </span>
-                      ) : null}
-                    </div>
-                    <AvailabilityWatch profileId={profile.id} selectedDay={date} />
-                  </div>
-                </details>
-              </Reveal>
-
               {city && (
-                <Reveal className="mt-10">
+                <Reveal className="mt-8 lg:order-2 lg:mt-10">
                   <Link
                     to="/cities/$slug"
                     params={{ slug: city.slug }}

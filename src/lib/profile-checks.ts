@@ -102,3 +102,9 @@ export function checkLines(
   }
   return lines;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** Real (database) profiles get the live Trust Passport, which already lists
+ *  every check; the short "profile checks" block is only for the rest. */
+export const hasLivePassport = (profileId: string) => UUID.test(profileId);
