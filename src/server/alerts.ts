@@ -83,6 +83,11 @@ export function reportError(where: string, error: unknown): void {
   const alertText = text.slice(0, 1500);
   if (!shouldAlert(`${where}|${alertText}`)) return;
   const body = `⚠️ <b>Ошибка на сервере</b> (${escapeHtml(where)})\n<code>${escapeHtml(alertText)}</code>`;
+  sendToOwners(token, ids, body);
+}
+
+/** Send an HTML alert to every owner. Never throws, never awaits. */
+export function sendToOwners(token: string, ids: number[], body: string): void {
   for (const chatId of ids) {
     // Wrapped so that even a synchronous throw stays inside the promise.
     Promise.resolve()

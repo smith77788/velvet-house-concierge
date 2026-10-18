@@ -138,6 +138,18 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
   console.error(error);
   const router = useRouter();
   const t = useTranslate();
+  // Tell the owner a guest hit this screen (message and page only, no data).
+  useEffect(() => {
+    try {
+      const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      navigator.sendBeacon?.(
+        "/api/client-error",
+        JSON.stringify({ message: message.slice(0, 200), path: location.pathname }),
+      );
+    } catch {
+      /* reporting must never break the error screen */
+    }
+  }, [error]);
   return (
     <StatusPage eyebrow={t("error.eyebrow")} title={t("error.title")} desc={t("error.desc")}>
       <button
