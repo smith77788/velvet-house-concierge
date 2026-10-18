@@ -490,7 +490,13 @@ function PremiumPage() {
 
           <ul className="mt-8 grid sm:grid-cols-2 gap-6 max-w-3xl">
             {(data?.plans ?? []).map((p) => {
-              const stars = priceOf(p.id);
+              const listStars = priceOf(p.id);
+              // The guest's activated promo code discounts the Stars invoice.
+              const promo = data?.promo ?? null;
+              const stars =
+                listStars && promo
+                  ? Math.max(1, Math.round((listStars * (100 - promo.pct)) / 100))
+                  : listStars;
               return (
                 <li
                   key={p.id}
@@ -555,6 +561,14 @@ function PremiumPage() {
                               </>
                             )}
                           </p>
+                          {promo && listStars ? (
+                            <p className="mt-2 text-[13px] text-brand-2">
+                              {t("premium.promo")
+                                .replace("{code}", promo.code)
+                                .replace("{pct}", String(promo.pct))}{" "}
+                              <s className="text-ink-muted tabular-nums">{num(listStars)} ⭐</s>
+                            </p>
+                          ) : null}
                           {fallback && others.length > 0 && (
                             <p className="mt-2 text-[13px] text-ink-muted tabular-nums">
                               {others.join(" · ")}

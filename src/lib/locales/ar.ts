@@ -340,6 +340,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.plan.month": "30 يومًا",
   "premium.plan.year": "12 شهرًا",
   "premium.plan.yearNote": "أوفر من الدفع الشهري",
+  "premium.promo": "رمز الخصم {code}: −{pct}%",
   "premium.plan.best": "الأفضل قيمة",
   "premium.plan.save": "≈ {perMonth} شهريًا · توفير {pct}%",
   "premium.trust.private":

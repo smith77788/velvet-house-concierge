@@ -35,6 +35,7 @@ import {
   signedUploadUrl,
   accessRequestKeyboard,
   accessRequestText,
+  allowAccessRequest,
   type AccessGrant,
   type ClubPlanId,
   type AccessScope,
@@ -50,7 +51,7 @@ import { MANUAL_METHOD_LABEL, MANUAL_PAYMENT_METHODS } from "./payment-methods";
 import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { listPublicTrust, type PublicTrust } from "@/server/trust";
 import { createCryptoInvoice, cryptoPrices } from "@/server/crypto-pay";
-import { priceForGuest } from "@/server/club-promo";
+import { activeDiscount, priceForGuest } from "@/server/club-promo";
 import type { ProfileRow } from "./profiles";
 
 function dbProfileCitySlugs(profile: { city_slug: string; locations?: { city_slug: string }[] }) {
@@ -72,6 +73,8 @@ export type ClubState = {
   crypto: Record<"all" | "city", Record<string, number>>;
   /** False when payments can't be taken (no DB or no bot token on the server). */
   available: boolean;
+  /** The verified user's activated promo code; Stars invoices are discounted by it. */
+  promo: { code: string; pct: number } | null;
   /** The verified Telegram user's active access ("all" or city slugs). */
   access: AccessGrant[];
 };
@@ -99,9 +102,11 @@ export const getClubState = createServerFn({ method: "POST" })
     };
     const user = data.initData ? verifyInitData(data.initData) : null;
     let access: AccessGrant[] = [];
+    let promo: ClubState["promo"] = null;
     let partSets: ClubState["partSets"] = [];
     if (user && dbAvailable()) {
       try {
+        promo = await activeDiscount(user.id);
         access = await getAccess(user.id);
         partSets = (await openPartSets(user.id)).map((s) => ({
           plan: s.plan.id,
@@ -121,6 +126,7 @@ export const getClubState = createServerFn({ method: "POST" })
       partSets,
       manual,
       crypto,
+      promo,
       available: paymentsConfigured(),
       access,
     };
@@ -322,6 +328,8 @@ export const requestClubAccess = createServerFn({ method: "POST" })
     const user = verifyInitData(data.initData);
     if (!user) return { ok: false };
     if (!(await allowSubmissionDistributed(`club:${user.id}`))) return { ok: false };
+    // Already with the managers: the guest sees "sent", admins get no duplicate.
+    if (!(await allowAccessRequest(user.id))) return { ok: true };
     try {
       const sent = await notifyAdmins(
         accessRequestText(user, "Mini App", data.scope),

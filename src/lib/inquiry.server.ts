@@ -17,7 +17,8 @@ import { inquirySchema } from "./inquiry.schemas";
 import { priceGuideLabel, priceGuideOf } from "./price-guide";
 
 export type SubmitInquiryResult =
-  { ok: true } | { ok: false; reason: "rate_limited" | "undeliverable" };
+  /** track: a t.me link that ties a website request to the guest's Telegram. */
+  { ok: true; track?: string } | { ok: false; reason: "rate_limited" | "undeliverable" };
 
 const input = inquirySchema.extend({
   // Signed Telegram initData (empty on the website). Used only to attribute the
@@ -48,8 +49,23 @@ export const submitInquiry = createServerFn({ method: "POST" })
     // A guest writing from the Mini App also gets a confirmation in the bot chat.
     if (result.ok && user && !result.duplicate)
       await notifyClient(user.id, clientText("received", inquiry.locale));
-    return result.ok ? { ok: true } : { ok: false, reason: "undeliverable" };
+    if (!result.ok) return { ok: false, reason: "undeliverable" };
+    // From the website: offer to follow the request in Telegram.
+    if (!user && result.leadId) {
+      const track = await trackLinkFor(result.leadId).catch(() => null);
+      if (track) return { ok: true, track };
+    }
+    return { ok: true };
   });
+
+async function trackLinkFor(leadId: string): Promise<string | null> {
+  const { createTrackToken, trackLink } = await import("@/server/lead-track");
+  const { getBotStatus } = await import("@/bot/status");
+  const bot = getBotStatus().username;
+  if (!bot) return null;
+  const token = await createTrackToken(leadId);
+  return token ? trackLink(bot, token) : null;
+}
 
 export type RequestPriceResult =
   | { ok: true; reachable: boolean }

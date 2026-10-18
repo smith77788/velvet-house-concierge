@@ -1,5 +1,5 @@
 import { InlineKeyboard, type Api, type Bot, type Context } from "grammy";
-import { dbAvailable, listPrivateProfiles } from "@/server/db";
+import { dbAvailable, getSettings, listPrivateProfiles, setSetting } from "@/server/db";
 import { escapeHtml as esc, guestLocale, notifyAdmins } from "@/server/inquiry";
 import {
   ALL_CITIES,
@@ -32,6 +32,7 @@ import {
   listActiveGrants,
   listManualOrders,
   manualOrderKeyboard,
+  allowAccessRequest,
   attachReceipt,
   findReceiptReuse,
   receiptReuseWarning,
@@ -47,6 +48,11 @@ import {
   type ManualPaymentMethod,
   takeDueReminders,
   takeUnpaidOrders,
+  takeUncheckedReceipts,
+  takeLapsedOrders,
+  getClubDigest,
+  clubDigestText,
+  RECEIPT_WAIT_MIN,
   takeAbandonedCheckouts,
   noteCheckout,
   type Reminder,
@@ -71,7 +77,7 @@ import {
 import { fmtParts, fmtThousands } from "@/lib/club-price-sync";
 import { CITIES, cityName } from "@/lib/cities";
 import { isListingPayload, markListingRefunded } from "@/server/listings";
-import { guestHoursNow } from "@/server/reminders";
+import { agencyHour, guestHoursNow } from "@/server/reminders";
 import { adminIdsWith, isOwnerId } from "@/server/telegram-auth";
 import { logClubHistory } from "@/server/club-history";
 import {
@@ -339,6 +345,7 @@ const PAY = {
   ru: {
     noPlan: "Тариф не найден.",
     noCity: "Город не найден.",
+    askPending: "Запрос уже у менеджера. Ответ придёт сюда, повторять не нужно.",
     payOff: "Оплата временно недоступна.",
     promoApplied: (pct: number, stars: number, base: number) =>
       `🎟 Промокод применён: −${pct}%, ${stars} ⭐ вместо ${base} ⭐.`,
@@ -361,6 +368,8 @@ const PAY = {
   en: {
     noPlan: "Plan not found.",
     noCity: "City not found.",
+    askPending:
+      "Your request is already with a manager. The answer will come here, no need to repeat it.",
     payOff: "Payment is temporarily unavailable.",
     promoApplied: (pct: number, stars: number, base: number) =>
       `🎟 Promo code applied: −${pct}%, ${stars} ⭐ instead of ${base} ⭐.`,
@@ -384,6 +393,7 @@ const PAY = {
   ar: {
     noPlan: "الباقة غير موجودة.",
     noCity: "المدينة غير موجودة.",
+    askPending: "طلبك لدى المدير بالفعل. سيصلك الرد هنا، لا داعي للتكرار.",
     payOff: "الدفع غير متاح مؤقتًا.",
     promoApplied: (pct: number, stars: number, base: number) =>
       `🎟 تم تطبيق رمز الخصم: ‎−${pct}%‎، ${stars} ⭐ بدلًا من ${base} ⭐.`,
@@ -711,6 +721,21 @@ async function renewKeyboard(
   return kb;
 }
 
+/** Closed profiles published in this scope after `since`. */
+async function newClosedSince(scope: string, since: Date): Promise<number> {
+  try {
+    const all = await listPrivateProfiles();
+    return all.filter((p) => {
+      if (new Date(p.created_at).getTime() <= since.getTime()) return false;
+      if (scope === ALL_CITIES) return true;
+      const cities = (p.locations?.map((l) => l.city_slug) ?? []).concat(p.city_slug ?? []);
+      return cities.includes(scope);
+    }).length;
+  } catch {
+    return 0;
+  }
+}
+
 async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<void> {
   // A user who also holds a longer grant that covers this scope needs no nudge.
   const covered = (await getAccess(r.userId)).some(
@@ -720,6 +745,19 @@ async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<v
   );
   if (covered) return;
   const where = esc(scopeLabel(r.scope));
+  if (r.kind === "winback") {
+    // Only with a real reason to come back: closed profiles added since the access ended.
+    const fresh = await newClosedSince(r.scope, r.expiresAt);
+    if (fresh === 0) return;
+    await sendToGuest(
+      api,
+      r.userId,
+      `✨ С тех пор как закончился ваш доступ (${where}), в закрытом каталоге ` +
+        `появилось новых анкет: <b>${fresh}</b>.\nПродлите доступ, чтобы их увидеть.`,
+      { parse_mode: "HTML", reply_markup: await renewKeyboard(r.scope, webAppUrl, false) },
+    );
+    return;
+  }
   const text =
     r.kind === "soon"
       ? `⏳ Доступ к закрытому каталогу (${where}) заканчивается <b>${formatDate(r.expiresAt)}</b>.\n` +
@@ -784,6 +822,24 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
           );
         }
       }
+      // An unpaid order lapsed: tell the guest once, with a way to start again.
+      for (const order of await takeLapsedOrders()) {
+        await sendToGuest(
+          api,
+          order.userId,
+          `Заявка ${orderCode(order.id)} на закрытый каталог (${esc(scopeLabel(order.scope))}, ` +
+            `${esc(order.plan.label)}) закрылась: оплата по ней не поступила.\n` +
+            "Если вы уже перевели деньги, пришлите квитанцию сюда или напишите /paysupport, " +
+            "менеджер проверит. Оформить доступ заново можно кнопкой ниже.",
+          {
+            parse_mode: "HTML",
+            reply_markup: new InlineKeyboard()
+              .text("⭐ Оплатить звёздами", `club:buy:${order.plan.id}:${order.scope}`)
+              .row()
+              .text("🔑 Через менеджера", `club:ask:${order.scope}`),
+          },
+        ).catch((e) => console.warn("[club] lapse notice not delivered:", (e as Error).message));
+      }
       // An invoice opened and left unpaid: once, offer the other ways to pay.
       for (const c of await takeAbandonedCheckouts()) {
         await sendToGuest(api, c.userId, abandonedText(c.scope), {
@@ -798,6 +854,42 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
   setTimeout(sweep, 60_000).unref?.();
   reminderTimer = setInterval(sweep, 60 * 60_000);
   reminderTimer.unref?.();
+  // A guest who paid and sent a receipt is waiting: managers hear about it again
+  // after RECEIPT_WAIT_MIN, at any hour, with the approve/decline buttons.
+  const receipts = async () => {
+    try {
+      for (const order of await takeUncheckedReceipts()) {
+        await notifyAdmins(
+          [
+            `⏰ <b>Квитанция ждёт проверки больше ${RECEIPT_WAIT_MIN} минут</b>`,
+            `От: ${order.username ? "@" + esc(order.username) : "гость"} (<code>${order.userId}</code>)`,
+            `${esc(MANUAL_METHOD_LABEL[order.method])} · ${esc(order.amount)} · ` +
+              `${esc(scopeLabel(order.scope))} · ${esc(order.plan.label)} (${orderCode(order.id)})`,
+            "",
+            "Клиент уже оплатил и ждёт доступ. Проверьте перевод и нажмите кнопку.",
+          ].join("\n"),
+          manualOrderKeyboard(order.id),
+        );
+      }
+    } catch (e) {
+      console.error("[club] receipt reminder sweep failed:", e);
+    }
+  };
+  setInterval(receipts, 10 * 60_000).unref?.();
+  // The owner's morning summary at 10:00 agency time, once a day (survives restarts).
+  const digest = async () => {
+    try {
+      if (agencyHour() !== 10) return;
+      const today = new Date().toISOString().slice(0, 10);
+      if ((await getSettings()).club_digest_day === today) return;
+      await setSetting("club_digest_day", today);
+      const text = clubDigestText(await getClubDigest());
+      if (text) await notifyAdmins(text);
+    } catch (e) {
+      console.error("[club] morning summary failed:", e);
+    }
+  };
+  setInterval(digest, 15 * 60_000).unref?.();
 }
 
 function who(from: { username?: string; first_name?: string; id: number }): string {
@@ -1492,6 +1584,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const scope = (ctx.match as RegExpMatchArray)[1] ?? ALL_CITIES;
     const o = PAY[guestLocale(ctx.from?.language_code)];
     if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: o.noCity });
+    if (!(await allowAccessRequest(ctx.from.id))) {
+      return ctx.answerCallbackQuery({ text: o.askPending, show_alert: true });
+    }
     const sent = await notifyAdmins(
       accessRequestText(ctx.from, "бот", scope),
       accessRequestKeyboard(ctx.from.id, scope),

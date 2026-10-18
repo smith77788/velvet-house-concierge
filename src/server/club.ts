@@ -5,6 +5,8 @@ import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
 import { escapeHtml } from "./html";
 import { fmtParts, fmtThousands, splitStarsBy } from "@/lib/club-price-sync";
 import { CITIES, getCity } from "@/lib/cities";
+import { fixedWindowLimiter } from "@/lib/rate-limit";
+import { allowDistributedRateLimit } from "./distributed-rate-limit";
 import {
   MANUAL_PAYMENT_METHODS,
   MANUAL_METHOD_LABEL,
@@ -475,6 +477,10 @@ export function ensureClubSchema(): Promise<void> {
       await s`CREATE INDEX IF NOT EXISTS idx_club_checkout_intents_user ON club_checkout_intents(tg_user_id, created_at DESC)`;
       // One reminder to a guest who asked for details but sent no receipt.
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ`;
+      // Managers are reminded once about a receipt left unchecked.
+      await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_nudged_at TIMESTAMPTZ`;
+      // The guest was told once that an unpaid order lapsed.
+      await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS lapse_notified_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_before_expires_at TIMESTAMPTZ`;
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS access_after_expires_at TIMESTAMPTZ`;
@@ -724,6 +730,56 @@ export async function listManualOrders(
   return rows.map(mapManualOrder).filter((order): order is ClubManualOrder => !!order);
 }
 
+export type AdminOrderRow = ClubManualOrder & {
+  createdAt: string;
+  receiptKind: string | null;
+  receiptRef: string | null;
+  receiptAt: string | null;
+};
+
+/** Pending, unexpired orders for the web admin, those with a receipt first. */
+export async function listPendingOrdersForAdmin(limit = 50): Promise<AdminOrderRow[]> {
+  await ensureClubSchema();
+  const rows = await sql()<
+    (ManualOrderRow & {
+      receipt_kind: string | null;
+      receipt_file_id: string | null;
+      receipt_at: Date | null;
+    })[]
+  >`
+    SELECT id, tg_user_id, tg_username, plan, scope, method, amount, details, status,
+      created_at, expires_at, receipt_kind, receipt_file_id, receipt_at
+    FROM club_manual_orders
+    WHERE status = 'pending' AND expires_at > now()
+    ORDER BY (receipt_at IS NULL), receipt_at, created_at LIMIT ${limit}`;
+  return rows.flatMap((r) => {
+    const o = mapManualOrder(r);
+    return o
+      ? [
+          {
+            ...o,
+            createdAt: new Date(r.created_at).toISOString(),
+            receiptKind: r.receipt_kind,
+            // A transaction hash is shown; a Telegram file id stays on the server.
+            receiptRef: r.receipt_file_id?.startsWith("tx:") ? r.receipt_file_id.slice(3) : null,
+            receiptAt: r.receipt_at ? new Date(r.receipt_at).toISOString() : null,
+          },
+        ]
+      : [];
+  });
+}
+
+/** The Telegram file id of an order's receipt photo or PDF, for the admin's screen. */
+export async function receiptFileId(
+  orderId: string,
+): Promise<{ fileId: string; kind: string } | null> {
+  await ensureClubSchema();
+  const [r] = await sql()<{ receipt_file_id: string | null; receipt_kind: string | null }[]>`
+    SELECT receipt_file_id, receipt_kind FROM club_manual_orders WHERE id = ${orderId}`;
+  if (!r?.receipt_file_id || !r.receipt_kind || r.receipt_kind === "tx") return null;
+  return { fileId: r.receipt_file_id, kind: r.receipt_kind };
+}
+
 /** The guest's newest unpaid, unexpired order: a photo or PDF they send is its receipt. */
 export async function pendingOrderFor(userId: number): Promise<ClubManualOrder | null> {
   await ensureClubSchema();
@@ -795,6 +851,53 @@ export async function takeAbandonedCheckouts(limit = 50): Promise<AbandonedCheck
       ? [{ userId: Number(r.tg_user_id), plan, scope: r.scope }]
       : [];
   });
+}
+
+/**
+ * Orders that lapsed in the last two days without a receipt or a decision,
+ * each returned once, unless the guest has since got access another way.
+ */
+export async function takeLapsedOrders(limit = 50): Promise<ClubManualOrder[]> {
+  await ensureClubSchema();
+  const rows = await sql()<(ManualOrderRow & { paid_otherwise: boolean })[]>`
+    UPDATE club_manual_orders o SET lapse_notified_at = now()
+    WHERE o.id IN (
+      SELECT id FROM club_manual_orders
+      WHERE status = 'pending' AND receipt_at IS NULL AND lapse_notified_at IS NULL
+        AND expires_at < now() AND expires_at > now() - interval '2 days'
+      ORDER BY expires_at LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED)
+    RETURNING o.id, o.tg_user_id, o.tg_username, o.plan, o.scope, o.method, o.amount,
+      o.details, o.status, o.created_at, o.expires_at,
+      EXISTS (
+        SELECT 1 FROM club_access a
+        WHERE a.tg_user_id = o.tg_user_id AND a.scope IN (o.scope, 'all')
+          AND a.expires_at > now() AND a.updated_at > o.created_at
+      ) AS paid_otherwise`;
+  return rows
+    .filter((r) => !r.paid_otherwise)
+    .map((r) => mapManualOrder(r))
+    .filter((o): o is ClubManualOrder => !!o);
+}
+
+/** Minutes a guest's receipt may wait for a manager before managers are reminded. */
+export const RECEIPT_WAIT_MIN = 30;
+
+/** Orders whose receipt has waited RECEIPT_WAIT_MIN with no decision; each returned once. */
+export async function takeUncheckedReceipts(limit = 20): Promise<ClubManualOrder[]> {
+  await ensureClubSchema();
+  const rows = await sql()<ManualOrderRow[]>`
+    UPDATE club_manual_orders SET receipt_nudged_at = now()
+    WHERE id IN (
+      SELECT id FROM club_manual_orders
+      WHERE status = 'pending' AND receipt_at IS NOT NULL AND receipt_nudged_at IS NULL
+        AND receipt_at < now() - make_interval(mins => ${RECEIPT_WAIT_MIN})
+        AND expires_at > now()
+      ORDER BY receipt_at LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED)
+    RETURNING id, tg_user_id, tg_username, plan, scope, method, amount, details, status,
+      created_at, expires_at`;
+  return rows.map((r) => mapManualOrder(r)).filter((o): o is ClubManualOrder => !!o);
 }
 
 /** Hours after which an unpaid order with no receipt gets its one reminder. */
@@ -1135,7 +1238,7 @@ export async function listActiveGrants(limit = 30): Promise<ActiveGrantRow[]> {
 }
 
 export type Reminder = {
-  kind: "soon" | "ended";
+  kind: "soon" | "ended" | "winback";
   userId: number;
   scope: AccessScope;
   expiresAt: Date;
@@ -1168,7 +1271,13 @@ export async function takeDueReminders(): Promise<Reminder[]> {
       scope: r.scope,
       expiresAt: new Date(r.expires_at),
     });
-  return [...soon.map(map("soon")), ...ended.map(map("ended"))];
+  // A week after the end, one more note (stage 3), only when nothing renewed it.
+  const winback = await s<{ tg_user_id: number; scope: string; expires_at: Date }[]>`
+    UPDATE club_access SET reminder_stage = 3
+    WHERE reminder_stage = 2 AND expires_at <= now() - interval '7 days'
+      AND expires_at > now() - interval '14 days'
+    RETURNING tg_user_id, scope, expires_at`;
+  return [...soon.map(map("soon")), ...ended.map(map("ended")), ...winback.map(map("winback"))];
 }
 
 export type RecordedPayment = { duplicate: boolean; expiresAt: Date | null };
@@ -1408,6 +1517,26 @@ export async function grantAccess(
 /** A request already approved this recently is not approved a second time. */
 export const REQUEST_GRANT_WINDOW_MIN = 30;
 
+/**
+ * One access request per guest per window reaches the managers. Repeated taps
+ * only flooded every admin with grant buttons, which is how a free access
+ * gets granted by a mis-tap.
+ */
+const accessRequestLocal = fixedWindowLimiter({
+  windowMs: REQUEST_GRANT_WINDOW_MIN * 60_000,
+  max: 1,
+  maxKeys: 10_000,
+});
+
+export async function allowAccessRequest(userId: number, now = Date.now()): Promise<boolean> {
+  const key = String(userId);
+  if (!accessRequestLocal(key, now)) return false;
+  return allowDistributedRateLimit("club-access-request", key, {
+    windowMs: REQUEST_GRANT_WINDOW_MIN * 60_000,
+    max: 1,
+  });
+}
+
 export type RequestGrant =
   { granted: true; expiresAt: Date } | { granted: false; by: string; expiresAt: Date | null };
 
@@ -1598,6 +1727,64 @@ export async function getClubFunnel(): Promise<ClubFunnel> {
       (SELECT COUNT(*) FROM club_checkout_intents
         WHERE nudged_at > now() - interval '30 days')::int AS "abandonedNudged"`;
   return f;
+}
+
+/** The last 24 hours of closed-catalogue money, for the owner's morning summary. */
+export type ClubDigest = {
+  starsPayments: number;
+  stars: number;
+  cryptoPayments: number;
+  cryptoAmounts: string[];
+  manualPaid: number;
+  manualAmounts: string[];
+  waitingReceipts: number;
+  endingSoon: number;
+};
+
+export async function getClubDigest(): Promise<ClubDigest> {
+  await ensureClubSchema();
+  const s = sql();
+  const [st] = await s<{ n: number; stars: number }[]>`
+    SELECT COUNT(*)::int AS n, COALESCE(SUM(stars), 0)::int AS stars FROM club_payments
+    WHERE provider = 'stars' AND status = 'paid' AND created_at > now() - interval '24 hours'`;
+  const crypto = await s<{ amount: string | null }[]>`
+    SELECT amount FROM club_payments
+    WHERE provider <> 'stars' AND status = 'paid' AND created_at > now() - interval '24 hours'`;
+  const manual = await s<{ amount: string }[]>`
+    SELECT amount FROM club_manual_orders
+    WHERE status = 'paid' AND updated_at > now() - interval '24 hours'`;
+  const [w] = await s<{ n: number }[]>`
+    SELECT COUNT(*)::int AS n FROM club_manual_orders
+    WHERE status = 'pending' AND receipt_at IS NOT NULL AND expires_at > now()`;
+  const [e] = await s<{ n: number }[]>`
+    SELECT COUNT(DISTINCT tg_user_id)::int AS n FROM club_access
+    WHERE expires_at > now() AND expires_at <= now() + interval '3 days'`;
+  return {
+    starsPayments: st?.n ?? 0,
+    stars: st?.stars ?? 0,
+    cryptoPayments: crypto.length,
+    cryptoAmounts: crypto.map((r) => r.amount ?? "крипта"),
+    manualPaid: manual.length,
+    manualAmounts: manual.map((r) => r.amount),
+    waitingReceipts: w?.n ?? 0,
+    endingSoon: e?.n ?? 0,
+  };
+}
+
+/** The summary text; null when the day had no money and nothing waits. */
+export function clubDigestText(d: ClubDigest): string | null {
+  const paid = d.starsPayments + d.cryptoPayments + d.manualPaid;
+  if (paid === 0 && d.waitingReceipts === 0 && d.endingSoon === 0) return null;
+  const lines = ["☀️ <b>Закрытый каталог за сутки</b>"];
+  lines.push(paid ? `Оплат: ${paid}` : "Оплат не было.");
+  if (d.starsPayments) lines.push(`• звёздами: ${d.starsPayments}, ${d.stars} ⭐`);
+  if (d.cryptoPayments) lines.push(`• криптой онлайн: ${d.cryptoAmounts.join(", ")}`);
+  if (d.manualPaid) lines.push(`• через менеджера: ${d.manualAmounts.join(", ")}`);
+  if (d.waitingReceipts) {
+    lines.push(`⏳ Ждут проверки квитанции: ${d.waitingReceipts}. Клиенты уже оплатили.`);
+  }
+  if (d.endingSoon) lines.push(`Доступ заканчивается в ближайшие 3 дня у ${d.endingSoon} чел.`);
+  return lines.join("\n");
 }
 
 export type ClubStats = {

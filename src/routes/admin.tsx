@@ -88,6 +88,7 @@ import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
 import { HealthPanel } from "@/components/admin/HealthPanel";
 import { PlacementPanel } from "@/components/admin/PlacementPanel";
+import { ClubPaymentsPanel } from "@/components/admin/ClubPaymentsPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
@@ -316,7 +317,10 @@ function AdminWorkspace({
             ) : current === "geo" ? (
               <GeographyPanel owner={owner} />
             ) : current === "placement" ? (
-              <PlacementPanel initData={initData} />
+              <div className="space-y-10">
+                <ClubPaymentsPanel initData={initData} />
+                <PlacementPanel initData={initData} />
+              </div>
             ) : current === "chats" ? (
               <ChatsPanel initData={initData} />
             ) : current === "trust" ? (

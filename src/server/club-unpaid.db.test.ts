@@ -83,6 +83,68 @@ describe.skipIf(!BASE)("unpaid order reminders (real DB)", () => {
     expect(f.abandonedNudged).toBe(1);
   });
 
+  it("reminds managers once about a receipt nobody checked", async () => {
+    const at = (min: number) => new Date(Date.now() - min * 60_000);
+    await order(21, 5, { receipt_at: at(45) }); // waiting too long
+    await order(22, 5, { receipt_at: at(10) }); // still fresh
+    await order(23, 5, { receipt_at: at(45), status: "paid" }); // already decided
+    const due = await club.takeUncheckedReceipts();
+    expect(due.map((o) => o.userId)).toEqual([21]);
+    expect(await club.takeUncheckedReceipts()).toEqual([]);
+  });
+
+  it("tells the guest once that an unpaid order lapsed", async () => {
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
+    await order(31, 30, { expires_at: hoursAgo(5) }); // lapsed
+    await order(32, 30, { expires_at: hoursAgo(5), receipt_at: hoursAgo(6) }); // had a receipt
+    await order(33, 80, { expires_at: hoursAgo(60) }); // lapsed too long ago
+    const due = await club.takeLapsedOrders();
+    expect(due.map((o) => o.userId)).toEqual([31]);
+    expect(await club.takeLapsedOrders()).toEqual([]);
+  });
+
+  it("sends one win-back note a week after access ended", async () => {
+    await sql()`
+      INSERT INTO club_access (tg_user_id, scope, expires_at, reminder_stage)
+      VALUES (41, 'all', now() - interval '8 days', 2),
+             (42, 'all', now() - interval '3 days', 2),
+             (43, 'all', now() - interval '20 days', 2)`;
+    const due = (await club.takeDueReminders()).filter((r) => r.kind === "winback");
+    expect(due.map((r) => r.userId)).toEqual([41]);
+    expect((await club.takeDueReminders()).filter((r) => r.kind === "winback")).toEqual([]);
+  });
+
+  it("lists pending orders for the web admin, receipts first, hashes shown", async () => {
+    await order(51, 1, { receipt_at: new Date(), receipt_kind: "tx", receipt_file_id: "tx:abc" });
+    const rows = await club.listPendingOrdersForAdmin();
+    const mine = rows.find((r) => r.userId === 51)!;
+    expect(mine).toMatchObject({ receiptKind: "tx", receiptRef: "abc" });
+    // Orders with a receipt come before those without.
+    const firstWithout = rows.findIndex((r) => !r.receiptAt);
+    expect(rows.slice(firstWithout).every((r) => !r.receiptAt)).toBe(true);
+    expect(rows.every((r) => r.status === "pending")).toBe(true);
+    expect(await club.receiptFileId(mine.id)).toBeNull();
+  });
+
+  it("sums the last day for the owner's morning summary", async () => {
+    const d = await club.getClubDigest();
+    expect(d.starsPayments).toBe(1);
+    expect(d.manualPaid).toBe(2); // the paid orders of users 4 and 23
+    expect(d.waitingReceipts).toBeGreaterThan(0);
+    const text = club.clubDigestText(d)!;
+    expect(text).toContain("Оплат: 3");
+    expect(text).toContain("Ждут проверки квитанции");
+    expect(
+      club.clubDigestText({
+        ...d,
+        starsPayments: 0,
+        manualPaid: 0,
+        waitingReceipts: 0,
+        endingSoon: 0,
+      }),
+    ).toBeNull();
+  });
+
   it("flags a receipt or hash already sent with another order", async () => {
     const add = async (user: number, status = "pending") => {
       const [r] = await sql()<{ id: string }[]>`

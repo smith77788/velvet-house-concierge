@@ -384,6 +384,7 @@ export const ru = {
   "premium.plan.month": "30 дней",
   "premium.plan.year": "12 месяцев",
   "premium.plan.yearNote": "Выгоднее помесячной оплаты",
+  "premium.promo": "Промокод {code}: −{pct}%",
   "premium.plan.best": "Выгоднее всего",
   "premium.plan.save": "≈ {perMonth} в месяц · выгода {pct}%",
   "premium.trust.private":
