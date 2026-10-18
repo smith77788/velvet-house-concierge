@@ -304,8 +304,8 @@ export async function sendGuestMenu(ctx: Context, webAppUrl: string, edit = fals
       stored = "client";
     }
     if (!stored) {
-      // A guest with paid or gifted access is already a client: asking which
-      // path fits would hide the access they came to see.
+      // Someone with closed-catalogue access is a client already: a paying
+      // guest who opens the menu sees their access, not a "who are you" quiz.
       const access = await getAccess(ctx.from.id).catch(() => []);
       if (!access.length) return sendPersonaPicker(ctx, edit);
       stored = "client";

@@ -188,7 +188,7 @@ type RoomRow = {
   actor_tg_id: number | string;
   state: RequestRoomState;
   version: number;
-  snapshot: RequestSnapshot | string;
+  snapshot: RequestSnapshot;
   current_commitment_version: number | null;
   created_at: Date | string;
   updated_at: Date | string;
@@ -198,8 +198,8 @@ type CommitmentRow = {
   room_id: string;
   version: number;
   status: "active" | "superseded";
-  conditions: CommitmentConditions | string;
-  diff: CommitmentDiff | string;
+  conditions: CommitmentConditions;
+  diff: CommitmentDiff;
   created_by: number | string;
   created_at: Date | string;
 };
@@ -339,6 +339,20 @@ export function ensureRequestRoomSchema(): Promise<void> {
       )
     `;
     await s`CREATE INDEX IF NOT EXISTS idx_request_room_analytics_created ON request_room_analytics(created_at DESC)`;
+    // Rows written before the sqlJson fix hold double-encoded JSON strings.
+    await s`UPDATE request_rooms SET snapshot = (snapshot #>> '{}')::jsonb WHERE jsonb_typeof(snapshot) = 'string'`;
+    await s`UPDATE request_room_events SET metadata = (metadata #>> '{}')::jsonb WHERE jsonb_typeof(metadata) = 'string'`;
+    await s`
+      UPDATE request_room_commitments
+      SET conditions = CASE WHEN jsonb_typeof(conditions) = 'string' THEN (conditions #>> '{}')::jsonb ELSE conditions END,
+          diff = CASE WHEN jsonb_typeof(diff) = 'string' THEN (diff #>> '{}')::jsonb ELSE diff END
+      WHERE jsonb_typeof(conditions) = 'string' OR jsonb_typeof(diff) = 'string'`;
+    await s`
+      UPDATE request_room_availability_holds
+      SET reservation_keys = CASE WHEN jsonb_typeof(reservation_keys) = 'string' THEN (reservation_keys #>> '{}')::jsonb ELSE reservation_keys END,
+          reservation_ids = CASE WHEN jsonb_typeof(reservation_ids) = 'string' THEN (reservation_ids #>> '{}')::jsonb ELSE reservation_ids END,
+          leg_snapshots = CASE WHEN jsonb_typeof(leg_snapshots) = 'string' THEN (leg_snapshots #>> '{}')::jsonb ELSE leg_snapshots END
+      WHERE jsonb_typeof(reservation_keys) = 'string' OR jsonb_typeof(reservation_ids) = 'string' OR jsonb_typeof(leg_snapshots) = 'string'`;
   })().catch((error) => {
     schemaReady = null;
     throw error;
@@ -360,8 +374,42 @@ function asIdempotencyKey(value: string): string {
   return key;
 }
 
+// Keys are sorted: Postgres JSONB does not keep key order, so a snapshot read
+// back from the database must hash the same as the one that was written.
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v as Record<string, unknown>).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        )
+      : v,
+  );
+}
+
 function hashPayload(payload: unknown): string {
-  return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+  return createHash("sha256").update(canonicalJson(payload)).digest("hex");
+}
+
+/** A hold left in "preparing" this long belongs to a process that died. */
+const PREPARING_STALE_MS = 60_000;
+
+// JSONB values go to postgres.js as JSON, not as a pre-serialized string:
+// a string bound to a jsonb parameter is stored as a JSON *string* scalar,
+// which left room snapshots unreadable (snapshot.city undefined).
+function sqlJson(value: unknown) {
+  return sql().json(value as never);
+}
+
+/** Read a JSONB object, including rows written as a JSON string before the fix. */
+function jsonObject<T>(value: T | string | null | undefined): T {
+  if (typeof value !== "string") return (value ?? {}) as T;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return {} as T;
+  }
 }
 
 function jsonArray<T>(value: T[] | string | null | undefined): T[] {
@@ -373,12 +421,6 @@ function jsonArray<T>(value: T[] | string | null | undefined): T[] {
   } catch {
     return [];
   }
-}
-
-// JSONB columns are written with JSON.stringify, which Postgres stores as a
-// JSON string and returns as text; rows written either way read the same.
-function jsonObject<T>(value: T | string): T {
-  return typeof value === "string" ? (JSON.parse(value) as T) : value;
 }
 
 function commitmentBinding(commitment: RequestRoomCommitment): string {
@@ -519,7 +561,7 @@ async function availabilityHoldWithTx(
         min(r.expires_at) FILTER (
           WHERE r.state IN ('held', 'confirmed') AND r.expires_at > now()
         ) AS min_expires_at
-      FROM jsonb_array_elements_text(${JSON.stringify(reservationIds)}::text::jsonb) AS requested(id)
+      FROM jsonb_array_elements_text(${sqlJson(reservationIds)}) AS requested(id)
       LEFT JOIN availability_integrity_reservations r ON r.id = requested.id::uuid`;
     if (
       (summary?.total ?? 0) !== reservationIds.length ||
@@ -634,18 +676,17 @@ function mapRoom(
   commitments: RequestRoomCommitment[] = [],
   availabilityHold: RequestRoomAvailabilityHold | null = null,
 ): RequestRoomView {
-  const snapshot = jsonObject(row.snapshot);
   return {
     id: row.id,
     leadId: row.lead_id,
     state: row.state,
     version: row.version,
-    snapshot,
+    snapshot: jsonObject(row.snapshot),
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
     currentCommitmentVersion: row.current_commitment_version,
     commitments,
-    planner: plannerForSnapshot(snapshot),
+    planner: plannerForSnapshot(jsonObject(row.snapshot)),
     availabilityHold,
   };
 }
@@ -876,22 +917,14 @@ function assertLiveHeldReservations(reservations: AvailabilityReservation[]): vo
 async function persistReservationId(groupId: string, reservationIds: string[]): Promise<void> {
   const [updated] = await sql()<AvailabilityHoldRow[]>`
     UPDATE request_room_availability_holds
-    SET reservation_ids = ${JSON.stringify(reservationIds)}::text::jsonb, updated_at = now()
+    SET reservation_ids = ${sqlJson(reservationIds)}, updated_at = now()
     WHERE id = ${groupId}::uuid AND state = 'preparing'
     RETURNING id, room_id, state, idempotency_key, fingerprint,
       confirmation_key, confirmation_fingerprint, commitment_version,
       commitment_hash, planner_snapshot_hash, room_version,
       reservation_keys, reservation_ids, leg_snapshots, expires_at,
       confirmed_at, released_at, created_by, created_at, updated_at`;
-  if (updated) return;
-  // A second caller sharing this preparing group (a double tap) finds the
-  // first one already finished it. That hold is live: report the race rather
-  // than STALE, which would make the caller release the other's hold.
-  const [current] = await sql()<{ state: string }[]>`
-    SELECT state FROM request_room_availability_holds WHERE id = ${groupId}::uuid`;
-  if (current && ["held", "confirming", "confirmed"].includes(current.state))
-    fail("AVAILABILITY_HOLD_IN_PROGRESS");
-  fail("AVAILABILITY_HOLD_STALE");
+  if (!updated) fail("AVAILABILITY_HOLD_STALE");
 }
 
 async function createReservationsForGroup(
@@ -969,7 +1002,7 @@ export async function createRequestRoom(
       SELECT id, lead_id, actor_tg_id, state, version, snapshot, current_commitment_version, created_at, updated_at
       FROM request_rooms WHERE actor_tg_id = ${actorId} AND idempotency_key = ${key} LIMIT 1`;
     if (existing) {
-      if (hashPayload(jsonObject(existing.snapshot)) !== hashPayload(persistedSnapshot))
+      if (hashPayload(existing.snapshot) !== hashPayload(persistedSnapshot))
         fail("IDEMPOTENCY_CONFLICT");
       const room = await roomWithTx(tx, existing.id);
       return { room: room!, replayed: true };
@@ -998,7 +1031,7 @@ export async function createRequestRoom(
         state: "received",
         version: 1,
         idempotency_key: key,
-        snapshot: JSON.stringify(persistedSnapshot),
+        snapshot: sqlJson(persistedSnapshot),
       })}
       RETURNING id, lead_id, actor_tg_id, state, version, snapshot, current_commitment_version, created_at, updated_at`;
     await tx`
@@ -1010,7 +1043,7 @@ export async function createRequestRoom(
         to_state: "received",
         actor_tg_id: actorId,
         actor_role: "client",
-        metadata: JSON.stringify({ event: "created" }),
+        metadata: sqlJson({ event: "created" }),
       })}`;
     await tx`
       INSERT INTO request_room_analytics ${tx({
@@ -1102,6 +1135,11 @@ export async function createRequestRoomAvailabilityHold(
       if (locked.availabilityHold.state === "preparing") {
         const recovery = await availabilityHoldWithTx(tx, roomId, true);
         if (!recovery || recovery.row.state !== "preparing") fail("AVAILABILITY_HOLD_IN_PROGRESS");
+        // Another manager's preparation that is still running is not ours to
+        // take over; only one stuck past PREPARING_STALE_MS (a crashed
+        // process) is recovered under a different idempotency key.
+        if (Date.now() - new Date(recovery.row.updated_at).getTime() < PREPARING_STALE_MS)
+          fail("AVAILABILITY_HOLD_IN_PROGRESS");
         if (locked.version !== recovery.row.room_version) fail("CONCURRENT_UPDATE");
         const binding = assertAvailabilityBinding(locked);
         if (
@@ -1141,9 +1179,9 @@ export async function createRequestRoomAvailabilityHold(
         commitment_hash: binding.commitmentHash,
         planner_snapshot_hash: binding.plannerHash,
         room_version: expectedVersion + 1,
-        reservation_keys: JSON.stringify(reservationKeys),
-        reservation_ids: JSON.stringify([]),
-        leg_snapshots: JSON.stringify(legs),
+        reservation_keys: sqlJson(reservationKeys),
+        reservation_ids: sqlJson([]),
+        leg_snapshots: sqlJson(legs),
         expires_at: expiresAt,
         created_by: actor.id,
       })}
@@ -1215,7 +1253,7 @@ export async function createRequestRoomAvailabilityHold(
         to_state: locked.state,
         actor_tg_id: actor.id,
         actor_role: actor.role,
-        metadata: JSON.stringify({
+        metadata: sqlJson({
           event: "availability_hold_created",
           legCount: reservations.length,
         }),
@@ -1421,7 +1459,7 @@ export async function confirmRequestRoomAvailabilityHold(
         to_state: locked.state,
         actor_tg_id: actor.id,
         actor_role: actor.role,
-        metadata: JSON.stringify({
+        metadata: sqlJson({
           event: "availability_hold_confirmed",
           legCount: reservations.length,
         }),
@@ -1482,7 +1520,7 @@ export async function releaseRequestRoomAvailabilityHold(
         to_state: locked.state,
         actor_tg_id: actor.id,
         actor_role: actor.role,
-        metadata: JSON.stringify({ event: "availability_hold_released" }),
+        metadata: sqlJson({ event: "availability_hold_released" }),
       })}`;
     const room = await roomWithTx(tx, roomId);
     if (!room) fail("NOT_FOUND");
@@ -1544,7 +1582,7 @@ export async function transitionRequestRoom(
         to_state: to,
         actor_tg_id: actor.id,
         actor_role: actor.role,
-        metadata: JSON.stringify({}),
+        metadata: sqlJson({}),
       })}`;
     await tx`
       INSERT INTO request_room_analytics ${tx({
@@ -1651,8 +1689,8 @@ export async function addRequestRoomCommitment(
         version,
         status: "active",
         idempotency_key: key,
-        conditions: JSON.stringify(conditions),
-        diff: JSON.stringify(diffCommitment(previous, conditions)),
+        conditions: sqlJson(conditions),
+        diff: sqlJson(diffCommitment(previous, conditions)),
         created_by: managerId,
       })}
       RETURNING room_id, version, status, conditions, diff, created_by, created_at`;
@@ -1668,7 +1706,7 @@ export async function addRequestRoomCommitment(
         to_state: locked.state,
         actor_tg_id: managerId,
         actor_role: "manager",
-        metadata: JSON.stringify({ event: "commitment_created", version }),
+        metadata: sqlJson({ event: "commitment_created", version }),
       })}`;
     const room = await roomWithTx(tx, roomId);
     return { room: room!, commitment: mapCommitment(row), replayed: false };
@@ -1718,7 +1756,7 @@ export async function updateRequestRoomItinerary(
     const planner = plannerForSnapshot(nextSnapshot);
     const [updated] = await tx<RoomRow[]>`
       UPDATE request_rooms
-      SET snapshot = ${JSON.stringify(nextSnapshot)}, version = version + 1, updated_at = now()
+      SET snapshot = ${sqlJson(nextSnapshot)}, version = version + 1, updated_at = now()
       WHERE id = ${roomId}::uuid AND version = ${expectedVersion}
       RETURNING id, lead_id, actor_tg_id, state, version, snapshot, current_commitment_version, created_at, updated_at`;
     if (!updated) fail("CONCURRENT_UPDATE");
@@ -1735,7 +1773,7 @@ export async function updateRequestRoomItinerary(
         to_state: locked.state,
         actor_tg_id: actor.id,
         actor_role: actor.role,
-        metadata: JSON.stringify({
+        metadata: sqlJson({
           event: "itinerary_updated",
           plannerStatus: planner?.status ?? null,
         }),

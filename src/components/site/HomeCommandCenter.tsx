@@ -212,7 +212,12 @@ export function HomeCommandCenter({
   favoriteCount,
   city,
   pendingReplies,
-}: CommandCenterInput) {
+  embedded = false,
+}: CommandCenterInput & {
+  /** Rendered inside the home concierge card: no card of its own, the card's
+      type and buttons, so the home screen shows one concierge surface. */
+  embedded?: boolean;
+}) {
   const { locale } = useI18n();
   const copy = COPY[locale];
   const model = getHomeCommandModel({ signedIn, leads, favoriteCount, city, pendingReplies });
@@ -231,6 +236,66 @@ export function HomeCommandCenter({
   ]
     .filter(Boolean)
     .join(" · ");
+
+  if (embedded) {
+    return (
+      <div className={`home-command-center is-embedded is-${model.mode}`}>
+        <div className="app-hero-copy">
+          <span className="app-concierge-eyebrow">{copy.eyebrow}</span>
+          <p>
+            <span id="concierge-title">{copy.title[model.mode]}</span>
+          </p>
+          <span>{copy.description[model.mode]}</span>
+        </div>
+        <div className="app-brief-signals">
+          <span>
+            <Heart aria-hidden="true" />
+            {copy.saved}: {favoriteCount}
+          </span>
+          <span>
+            <ClipboardList aria-hidden="true" />
+            {copy.requests}: {leads.length}
+          </span>
+          {pendingReplies > 0 && (
+            <span className="has-value">
+              <MessageCircle aria-hidden="true" />
+              {copy.replies}: {pendingReplies}
+            </span>
+          )}
+        </div>
+        {model.latest && (
+          <div className="home-command-latest">
+            <div className="home-command-latest-label">
+              <span>{copy.latest}</span>
+              <span className="home-command-status">{copy.status[latestStatus]}</span>
+            </div>
+            <strong>{model.latest.profile_name || latestMeta || copy.cityFallback}</strong>
+            <span className="home-command-meta">
+              <MapPin aria-hidden="true" />
+              {latestMeta || copy.cityFallback}
+            </span>
+            <ol className="home-command-progress" aria-label={copy.latest}>
+              {copy.steps.map((step, index) => (
+                <li key={step} className={index <= currentStep ? "is-done" : ""}>
+                  <span aria-hidden="true">{index <= currentStep ? <Check /> : index + 1}</span>
+                  <small>{step}</small>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+
+        <div className="app-brief-actions">
+          <Link to={model.primaryTo} onClick={() => haptic.tap()} className="app-brief-primary">
+            {copy.primary[model.mode]} <ArrowRight aria-hidden="true" />
+          </Link>
+          <Link to={model.secondaryTo} onClick={() => haptic.tap()} className="app-brief-secondary">
+            {copy.secondary[model.mode]} <ChevronRight aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <section

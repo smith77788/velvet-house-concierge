@@ -1072,6 +1072,7 @@ async function launchPolling(b: Bot): Promise<void> {
           attempt = 0;
           markStatus({
             polling: true,
+            conflict: false,
             username: info.username,
             pollingSince: new Date().toISOString(),
           });
@@ -1083,7 +1084,7 @@ async function launchPolling(b: Bot): Promise<void> {
       console.log("[bot] long polling stopped.");
       return;
     } catch (e) {
-      markStatus({ polling: false });
+      markStatus({ polling: false, conflict: isConflict(e) });
       recordBotError(e);
       const delay = pollingRetryDelay(e, attempt);
       if (delay !== null && !stopping && outage.failed()) {
