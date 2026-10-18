@@ -84,7 +84,7 @@ export const minimalDisclosureAuthorize = createServerFn({ method: "POST" })
     ),
   );
 
-export const minimalDisclosureInspect = createServerFn({ method: "GET" })
+export const minimalDisclosureInspect = createServerFn({ method: "POST" })
   .validator((value: unknown) => z.object({ initData, capabilityId }).parse(value))
   .handler(async ({ data }) => {
     requirePerm(data.initData, "moderation");

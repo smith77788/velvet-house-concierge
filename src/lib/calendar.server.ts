@@ -15,7 +15,7 @@ export {
 } from "./calendar.schemas";
 
 /** Public: busy days of a published profile (no reasons, no guests). */
-export const profileBusyDays = createServerFn({ method: "GET" })
+export const profileBusyDays = createServerFn({ method: "POST" })
   .validator((d: unknown) => profileBusyDaysInput.parse(d))
   .handler(async ({ data }): Promise<string[]> => {
     try {
@@ -33,7 +33,7 @@ export const profileBusyDays = createServerFn({ method: "GET" })
   });
 
 /** Public: ids of profiles already booked on a day (catalogue date filter). */
-export const busyProfilesOn = createServerFn({ method: "GET" })
+export const busyProfilesOn = createServerFn({ method: "POST" })
   .validator((d: unknown) => busyProfilesOnInput.parse(d))
   .handler(async ({ data }): Promise<string[]> => {
     try {

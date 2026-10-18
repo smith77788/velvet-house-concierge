@@ -66,7 +66,7 @@ export const availabilityRelease = createServerFn({ method: "POST" })
     return releaseAvailabilityReservation(data.reservationId);
   });
 
-export const availabilitySlot = createServerFn({ method: "GET" })
+export const availabilitySlot = createServerFn({ method: "POST" })
   .validator((value: unknown) =>
     z.object({ initData, resourceKey, startAt: instant, endAt: instant }).parse(value),
   )
@@ -75,7 +75,7 @@ export const availabilitySlot = createServerFn({ method: "GET" })
     return getAvailabilitySlot(data.resourceKey, data.startAt, data.endAt);
   });
 
-export const availabilityReservation = createServerFn({ method: "GET" })
+export const availabilityReservation = createServerFn({ method: "POST" })
   .validator((value: unknown) => z.object({ initData, reservationId }).parse(value))
   .handler(({ data }) => {
     requireAdmin(data.initData);

@@ -58,7 +58,7 @@ function managerActor(init: string): string {
   return `telegram:${requirePerm(init, "moderation").id}`;
 }
 
-export const contradictionLedgerRead = createServerFn({ method: "GET" })
+export const contradictionLedgerRead = createServerFn({ method: "POST" })
   .validator((value: unknown) => readInput.parse(value))
   .handler(async ({ data }) => {
     requirePerm(data.initData, "moderation");
