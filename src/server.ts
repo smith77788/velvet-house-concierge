@@ -17,6 +17,7 @@ import { CRYPTO_IPN_PATH, cryptoIpnResponse } from "./server/crypto-pay";
 import { probeDatabase } from "./server/db";
 import { startGeographySync } from "./server/geography";
 import { startCrmAutomation } from "./server/crm-automation";
+import { startMarketingJobs } from "./server/marketing/module";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -46,6 +47,9 @@ startReminders();
 // Durable SLA/escalation jobs run in their own worker and never sit in the
 // Telegram update/relay path.
 startCrmAutomation();
+// Marketing module: hourly source/attribution sync (only when switched on)
+// and retention of its own tables.
+startMarketingJobs();
 // Countries and cities the owner added in the admin panel (bot, sitemap, pages).
 startGeographySync();
 

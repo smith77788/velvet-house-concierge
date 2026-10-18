@@ -5,7 +5,7 @@ import { adminAudit } from "@/lib/admin-audit.server";
 import { getInitData } from "@/lib/telegram";
 import { Badge, CARD, Empty, INPUT, Section } from "./ui";
 
-const SOURCES = ["all", "profile", "crm", "feature_flag", "trust"] as const;
+const SOURCES = ["all", "profile", "crm", "feature_flag", "trust", "marketing"] as const;
 type Source = (typeof SOURCES)[number];
 
 export function AuditPanel() {

@@ -1,0 +1,172 @@
+import { sql } from "../db";
+import { ensureMarketingSchema } from "./schema";
+import { mktAudit, type MarketingActor } from "./audit";
+import { encryptPii, identityHash, piiKeyVersion } from "./pii";
+import { suppressHashes } from "./consent";
+import { ensureSource, sourceCodeOf } from "./sources";
+
+// Imported contact lists never go straight into the client base. Each upload
+// is a batch with a declared source and legal basis; its rows wait encrypted
+// in quarantine until the owner approves or rejects the batch, and expire
+// after 30 days. A list from a forbidden source (bought, scraped, a
+// competitor's) is not stored at all: only its identifier hashes go on the
+// stop list, so the same people cannot be brought in again that way.
+// Consent dates and notes from a spreadsheet are not accepted: consent cannot
+// be typed into a cell.
+
+export type QuarantineRow = {
+  name?: string;
+  city?: string;
+  phones?: string[];
+  emails?: string[];
+  tg_user_id?: string | number;
+  username?: string;
+};
+
+export type BatchResult = {
+  batchId: string;
+  status: "quarantined" | "rejected";
+  stored: number;
+  suppressed: number;
+};
+
+function hashesOf(r: QuarantineRow) {
+  const out: { kind: "tg_user_id" | "phone" | "email"; hash: Buffer }[] = [];
+  const add = (kind: "tg_user_id" | "phone" | "email", v: string | number | undefined) => {
+    const h = v === undefined ? null : identityHash(kind, v);
+    if (h) out.push({ kind, hash: h });
+  };
+  add("tg_user_id", r.tg_user_id);
+  for (const p of r.phones ?? []) add("phone", p);
+  for (const e of r.emails ?? []) add("email", e);
+  return out;
+}
+
+export async function createImportBatch(input: {
+  source: string;
+  basis: string;
+  rows: QuarantineRow[];
+  actor: MarketingActor;
+}): Promise<BatchResult> {
+  await ensureMarketingSchema();
+  const code = sourceCodeOf(input.source);
+  if (!code) throw new Error("BAD_SOURCE");
+  const basis = input.basis.trim().slice(0, 500);
+  if (basis.length < 3) throw new Error("BASIS_REQUIRED");
+  const src = await ensureSource(code, "import");
+  const rows = input.rows.slice(0, 20000);
+  const s = sql();
+  const forbidden = src.status === "forbidden";
+  const [batch] = await s<{ id: string }[]>`
+    INSERT INTO mkt_import_batches (source_id, declared_basis, status, rows_total, actor, decided_by, decided_at)
+    VALUES (${src.id}, ${basis}, ${forbidden ? "rejected" : "quarantined"}, ${rows.length},
+      ${input.actor.name}, ${forbidden ? "system" : null}, ${forbidden ? new Date() : null})
+    RETURNING id`;
+  let stored = 0;
+  let suppressed = 0;
+  if (forbidden) {
+    for (const r of rows) {
+      const hashes = hashesOf(r);
+      if (!hashes.length) continue;
+      await suppressHashes(hashes, "forbidden_source");
+      suppressed++;
+    }
+  } else {
+    for (const r of rows) {
+      const hashes = hashesOf(r);
+      if (!hashes.length) continue;
+      const [hit] = await s`
+        SELECT 1 FROM mkt_suppression
+        WHERE encode(value_hash, 'hex') = ANY(${hashes.map((h) => h.hash.toString("hex"))}::text[]) LIMIT 1`;
+      if (hit) {
+        suppressed++;
+        continue;
+      }
+      const payload = encryptPii(
+        JSON.stringify({
+          name: r.name?.slice(0, 120),
+          city: r.city?.slice(0, 80),
+          phones: r.phones ?? [],
+          emails: r.emails ?? [],
+          tg_user_id: r.tg_user_id,
+          username: r.username,
+        }),
+      );
+      await s`
+        INSERT INTO mkt_quarantine (batch_id, identity_hashes, payload_enc, key_version)
+        VALUES (${batch.id},
+          ARRAY(SELECT decode(h, 'hex') FROM unnest(${hashes.map((h) => h.hash.toString("hex"))}::text[]) AS h),
+          ${payload}, ${piiKeyVersion(payload)})`;
+      stored++;
+    }
+  }
+  await s`UPDATE mkt_import_batches SET rows_suppressed = ${suppressed} WHERE id = ${batch.id}`;
+  await mktAudit({
+    actor: input.actor,
+    action: forbidden ? "import_rejected_forbidden" : "import_quarantined",
+    entity: "import_batch",
+    entityId: batch.id,
+    reason: `${code}: ${rows.length} строк`,
+  });
+  return { batchId: batch.id, status: forbidden ? "rejected" : "quarantined", stored, suppressed };
+}
+
+/** Owner's decision. A rejected batch's rows are deleted at once. */
+export async function decideImportBatch(
+  id: string,
+  status: "approved" | "rejected",
+  actor: MarketingActor,
+): Promise<boolean> {
+  await ensureMarketingSchema();
+  return await sql().begin(async (tx) => {
+    const rows = await tx`
+      UPDATE mkt_import_batches SET status = ${status}, decided_by = ${actor.name}, decided_at = now()
+      WHERE id = ${id} AND status = 'quarantined' RETURNING id`;
+    if (!rows.length) return false;
+    if (status === "rejected") await tx`DELETE FROM mkt_quarantine WHERE batch_id = ${id}`;
+    await mktAudit({ actor, action: `import_${status}`, entity: "import_batch", entityId: id }, tx);
+    return true;
+  });
+}
+
+/** Undecided batches past their date expire and their rows are deleted. */
+export async function expireImportBatches(): Promise<number> {
+  await ensureMarketingSchema();
+  return await sql().begin(async (tx) => {
+    const rows = await tx<{ id: string }[]>`
+      UPDATE mkt_import_batches SET status = 'expired', decided_by = 'system', decided_at = now()
+      WHERE status = 'quarantined' AND expires_at <= now() RETURNING id`;
+    if (rows.length) {
+      await tx`DELETE FROM mkt_quarantine WHERE batch_id IN ${tx(rows.map((r) => r.id))}`;
+    }
+    return rows.length;
+  });
+}
+
+export type BatchRow = {
+  id: string;
+  source: string | null;
+  declared_basis: string;
+  status: string;
+  rows_total: number;
+  rows_suppressed: number;
+  stored: number;
+  actor: string;
+  expires_at: string;
+  created_at: string;
+};
+
+export async function listImportBatches(limit = 30): Promise<BatchRow[]> {
+  await ensureMarketingSchema();
+  const rows = await sql()<BatchRow[]>`
+    SELECT b.id, s.code AS source, b.declared_basis, b.status, b.rows_total, b.rows_suppressed,
+      (SELECT COUNT(*)::int FROM mkt_quarantine q WHERE q.batch_id = b.id) AS stored,
+      b.actor, b.expires_at, b.created_at
+    FROM mkt_import_batches b LEFT JOIN mkt_sources s ON s.id = b.source_id
+    ORDER BY b.created_at DESC LIMIT ${Math.max(1, Math.min(100, limit))}`;
+  return rows.map((r) => ({
+    ...r,
+    expires_at: new Date(r.expires_at).toISOString(),
+    created_at: new Date(r.created_at).toISOString(),
+  }));
+}

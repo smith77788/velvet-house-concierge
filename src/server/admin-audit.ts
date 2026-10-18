@@ -2,7 +2,7 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 import { ensureCrmSchema } from "./crm";
 import { ensureFeatureFlagSchema } from "./feature-flags";
 
-export type AdminAuditSource = "profile" | "crm" | "feature_flag" | "trust";
+export type AdminAuditSource = "profile" | "crm" | "feature_flag" | "trust" | "marketing";
 
 export type AdminAuditEvent = {
   id: string;
@@ -69,7 +69,8 @@ export async function listUnifiedAudit(limit = 200): Promise<AdminAuditEvent[]> 
              reason AS detail, at
       FROM feature_flag_audit
       ORDER BY at DESC LIMIT ${safeLimit}`,
-    database<{ trust: string | null }[]>`SELECT to_regclass('public.trust_audit') AS trust`,
+    database<{ trust: string | null; marketing: string | null }[]>`
+      SELECT to_regclass('public.trust_audit') AS trust, to_regclass('public.mkt_audit') AS marketing`,
   ]);
   const trust = trustTables[0]?.trust
     ? await database<AuditRow[]>`
@@ -78,11 +79,18 @@ export async function listUnifiedAudit(limit = 200): Promise<AdminAuditEvent[]> 
         FROM trust_audit
         ORDER BY created_at DESC LIMIT ${safeLimit}`
     : [];
+  const marketing = trustTables[0]?.marketing
+    ? await database<AuditRow[]>`
+        SELECT id::text, action, actor, entity_id, (entity || ' ' || reason) AS detail, created_at AS at
+        FROM mkt_audit
+        ORDER BY created_at DESC LIMIT ${safeLimit}`
+    : [];
   return [
     ...mapRows("profile", profiles),
     ...mapRows("crm", crm),
     ...mapRows("feature_flag", flags),
     ...mapRows("trust", trust),
+    ...mapRows("marketing", marketing),
   ]
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .slice(0, safeLimit);

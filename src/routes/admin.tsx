@@ -87,6 +87,7 @@ import { photoSrc } from "@/lib/image";
 import { errorText } from "@/lib/error-text";
 import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
+import { MarketingPanel } from "@/components/admin/MarketingPanel";
 import { HealthPanel } from "@/components/admin/HealthPanel";
 import { PlacementPanel } from "@/components/admin/PlacementPanel";
 import { ClubPaymentsPanel } from "@/components/admin/ClubPaymentsPanel";
@@ -331,6 +332,8 @@ function AdminWorkspace({
               </div>
             ) : current === "stats" ? (
               <AnalyticsPanel initData={initData} />
+            ) : current === "marketing" ? (
+              <MarketingPanel owner={owner} perms={perms} />
             ) : current === "health" ? (
               <HealthPanel initData={initData} />
             ) : current === "reviews" ? (

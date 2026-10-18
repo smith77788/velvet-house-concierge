@@ -11,6 +11,7 @@ import {
   Inbox,
   LayoutDashboard,
   MapPin,
+  Megaphone,
   MessageCircle,
   Settings2,
   ShieldCheck,
@@ -45,7 +46,8 @@ export type Tab =
   | "geo"
   | "flags"
   | "audit"
-  | "drops";
+  | "drops"
+  | "marketing";
 
 type Group = "home" | "work" | "catalog" | "manage";
 
@@ -148,6 +150,14 @@ export const TABS: TabDef[] = [
     icon: BarChart3,
     group: "manage",
     perm: "stats",
+  },
+  {
+    id: "marketing",
+    label: "Маркетинг",
+    desc: "Источники клиентов, кампании, CAC и маржа, согласия и стоп-лист.",
+    icon: Megaphone,
+    group: "manage",
+    perm: "marketing_view",
   },
   {
     id: "health",

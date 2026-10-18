@@ -12,6 +12,9 @@ export const STAFF_PERMS = [
   "texts",
   "settings",
   "stats",
+  "marketing_view",
+  "marketing_manage",
+  "marketing_consent",
 ] as const;
 
 export type StaffPerm = (typeof STAFF_PERMS)[number];
@@ -27,6 +30,9 @@ export const STAFF_PERM_LABEL: Record<StaffPerm, string> = {
   texts: "Тексты сайта и бренд",
   settings: "Настройки и цены",
   stats: "Отчёты и аналитика",
+  marketing_view: "Маркетинг: отчёты",
+  marketing_manage: "Маркетинг: кампании и расходы",
+  marketing_consent: "Маркетинг: согласия и дубли",
 };
 
 export const STAFF_PERM_HINT: Record<StaffPerm, string> = {
@@ -37,6 +43,9 @@ export const STAFF_PERM_HINT: Record<StaffPerm, string> = {
   texts: "Правит тексты сайта и бренд.",
   settings: "Контакты, цены, реквизиты оплаты, канал и прочие настройки.",
   stats: "Видит отчёты и аналитику.",
+  marketing_view: "Видит CAC, маржу и источники без контактов клиентов.",
+  marketing_manage: "Заводит кампании и ссылки, вносит расходы.",
+  marketing_consent: "Записывает согласие и отзыв, разбирает возможные дубли клиентов.",
 };
 
 export const isStaffPerm = (v: unknown): v is StaffPerm =>
