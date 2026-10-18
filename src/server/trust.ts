@@ -775,7 +775,9 @@ export async function revokeTrustConsent(tgUserId: number, profileId: string): P
     >`
       SELECT pt.status, pt.state, pt.subject_role AS role FROM profile_representatives pr
       JOIN profile_trust pt ON pt.profile_id = pr.profile_id
-      WHERE pr.profile_id = ${profileId} AND pr.tg_user_id = ${tgUserId} LIMIT 1`;
+      WHERE pr.profile_id = ${profileId} AND pr.tg_user_id = ${tgUserId}
+        AND pr.status IN ('pending', 'active') LIMIT 1`;
+    // A revoked representative can no longer reset the profile's verification.
     if (!current) return false;
     await tx`UPDATE profile_representatives SET status = 'revoked', revoked_at = now(), consent_withdrawn_at = now(), updated_at = now()
       WHERE profile_id = ${profileId} AND tg_user_id = ${tgUserId}`;

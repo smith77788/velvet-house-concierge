@@ -448,7 +448,18 @@ export const adminSetSettings = createServerFn({ method: "POST" })
       if (v && !(/^\d{1,8}$/.test(v) && Number(v) > 0 && Number(v) <= STARS_PRICE_MAX))
         throw new Error("Цена в звёздах — целое число от 1 до 10 000 000");
     }
+    // Payment details decide where guests send money: only an owner changes them.
+    // The settings form sends every field, so unchanged details pass through.
+    const owner = isOwnerId(user.id);
+    const current = owner ? {} : await getSettings();
     for (const [k, v] of Object.entries(data.values)) {
+      if (SENSITIVE_SETTING_KEYS.has(k) && !owner) {
+        if ((current[k] ?? "").trim() === v.trim()) continue;
+        throw new Error("Реквизиты оплаты может менять только владелец");
+      }
+    }
+    for (const [k, v] of Object.entries(data.values)) {
+      if (SENSITIVE_SETTING_KEYS.has(k) && !owner) continue;
       if (
         ((SETTING_KEYS as readonly string[]).includes(k) && settings) ||
         (isContentSettingKey(k) && texts)

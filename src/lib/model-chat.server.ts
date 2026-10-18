@@ -15,7 +15,13 @@ import {
   type OpenRefusal,
 } from "@/server/model-chat-delivery";
 import { z } from "zod";
-import { isAdminUser, resolveUser, verifyInitData, requirePerm } from "@/server/telegram-auth";
+import {
+  hasPerm,
+  isAdminUser,
+  resolveUser,
+  verifyInitData,
+  requirePerm,
+} from "@/server/telegram-auth";
 import { dbAvailable, getProfileById } from "@/server/db";
 import { getAccess, canView } from "@/server/club";
 import {
@@ -80,7 +86,8 @@ export const revealProfileContacts = createServerFn({ method: "POST" })
     ]);
     if (!c || !prof || prof.status !== "published") return { ok: false, reason: "hidden" };
     const { visibility, ...contacts } = c;
-    if (user && isAdminUser(user)) return { ok: true, contacts };
+    // Staff see them only with the same right the admin contacts card needs.
+    if (user && isAdminUser(user) && hasPerm(user.id, "profiles")) return { ok: true, contacts };
     if (visibility !== "club") return { ok: false, reason: "hidden" };
     if (!user) return { ok: false, reason: "signin" };
     const cities = prof.locations?.length

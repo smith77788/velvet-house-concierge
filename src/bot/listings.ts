@@ -1751,6 +1751,9 @@ export function registerListings(bot: Bot, opts: Options): void {
   bot.callbackQuery(/^ls:r(back|hide|keep|del):([0-9a-f-]{36})$/, async (ctx) => {
     if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, action, id] = ctx.match as RegExpMatchArray;
+    if (action === "del" && !isOwnerId(ctx.from.id)) {
+      return ctx.answerCallbackQuery({ text: "Удалить анкету может только владелец." });
+    }
     const res = await resolveReports(
       id,
       action === "del" ? "delete" : (action as "back" | "hide" | "keep"),

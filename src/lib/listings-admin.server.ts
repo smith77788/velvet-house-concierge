@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requirePerm } from "@/server/telegram-auth";
+import { requireOwner, requirePerm } from "@/server/telegram-auth";
 import { dbAvailable, getProfileById, listPhotos } from "@/server/db";
 import {
   REPORT_REASONS,
@@ -162,7 +162,9 @@ const reportInput = z.object({
 export const adminReportDecide = createServerFn({ method: "POST" })
   .validator((d: unknown) => reportInput.parse(d))
   .handler(async ({ data }) => {
-    requirePerm(data.initData, "placement");
+    // Deleting a profile is owner-only everywhere else (adminDeleteProfile).
+    if (data.action === "delete") requireOwner(data.initData);
+    else requirePerm(data.initData, "placement");
     return resolveReports(data.id, data.action);
   });
 

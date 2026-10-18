@@ -8,6 +8,7 @@ import { htmlToPlain } from "./guest-message";
 import {
   LISTING_PRODUCTS,
   closeReports,
+  hasOpenReports,
   getListing,
   listingPrices,
   patchListing,
@@ -243,6 +244,9 @@ export type ReportAction = "back" | "hide" | "keep" | "delete";
 export async function resolveReports(id: string, action: ReportAction): Promise<Decision> {
   const l = await getListing(id);
   if (!l) return { ok: false, message: "Анкета уже удалена." };
+  // A report decision acts only on a reported profile, so it cannot be used
+  // to hide, republish or delete any profile by id.
+  if (!(await hasOpenReports(id))) return { ok: false, message: "Открытых жалоб на анкету нет." };
   if (action === "back") {
     // Only a profile that may be live goes back: moderated self-placement with
     // paid time left, or one the agency added itself.

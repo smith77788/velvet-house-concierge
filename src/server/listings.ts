@@ -722,6 +722,14 @@ export async function closeReports(profileId: string, status: "resolved" | "dism
     WHERE profile_id = ${profileId} AND status = 'open'`;
 }
 
+/** Whether a profile has a report still waiting for a decision. */
+export async function hasOpenReports(profileId: string): Promise<boolean> {
+  await ensureListingSchema();
+  const [row] = await sql()`
+    SELECT 1 FROM profile_reports WHERE profile_id = ${profileId} AND status = 'open' LIMIT 1`;
+  return !!row;
+}
+
 /** Recent reports from one user, to stop a flood of fake complaints. */
 export async function reportsByUserSince(userId: number, hours: number): Promise<number> {
   await ensureListingSchema();
