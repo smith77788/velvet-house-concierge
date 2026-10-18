@@ -72,11 +72,15 @@ const FORM_COPY: Record<
     budget: string;
     budgetPh: string;
     track: string;
+    trackTg: string;
+    trackTgNote: string;
     freeDay: string;
   }
 > = {
   ru: {
     track: "Следить за заявкой",
+    trackTg: "Следить за заявкой в Telegram",
+    trackTgNote: "Статус заявки и ответ консьержа придут в бот. Номер телефона для этого не нужен.",
     freeDay: "Ближайший свободный день:",
     guide: "Ориентир",
     restored: "Мы сохранили то, что вы начали заполнять.",
@@ -85,6 +89,9 @@ const FORM_COPY: Record<
   },
   en: {
     track: "Track my request",
+    trackTg: "Follow my request in Telegram",
+    trackTgNote:
+      "The status and the concierge's reply will arrive in the bot. No phone number needed.",
     freeDay: "Nearest free day:",
     guide: "Guide price",
     restored: "We kept what you had started to fill in.",
@@ -93,6 +100,8 @@ const FORM_COPY: Record<
   },
   ar: {
     track: "تابع طلبي",
+    trackTg: "تابع طلبي في تيليجرام",
+    trackTgNote: "ستصلك حالة الطلب ورد الكونسيرج في البوت. لا حاجة لرقم الهاتف.",
     freeDay: "أقرب يوم متاح:",
     guide: "سعر استرشادي",
     restored: "احتفظنا بما بدأت في تعبئته.",
@@ -152,6 +161,8 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
   // Sent with the guest's Telegram identity: the request then shows, with its
   // status, in "My profile".
   const [trackable, setTrackable] = useState(false);
+  // Website guests: a one-time link that ties the request to their Telegram.
+  const [trackUrl, setTrackUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Synchronous guard: a double tap fires twice before `busy` re-renders.
   const submitting = useRef(false);
@@ -288,6 +299,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
       const res = await submitInquiry({ data: { ...fields, initData, website } });
       if (res.ok) {
         setTrackable(!!initData);
+        setTrackUrl(res.track ?? null);
         haptic.success();
         saveContact({
           name: payload.name,
@@ -356,13 +368,29 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
         </p>
         <VerifyShield className="mt-2 max-w-sm mx-auto text-start" />
         {/* Not a dead end: the guest keeps browsing while the concierge replies. */}
+        {!trackable && trackUrl && (
+          <p className="mt-6 max-w-sm mx-auto text-[12.5px] leading-relaxed text-ink-2">
+            {(FORM_COPY[locale] ?? FORM_COPY.en).trackTgNote}
+          </p>
+        )}
         <div className="mt-8 flex flex-wrap justify-center gap-3">
+          {!trackable && trackUrl && (
+            <a
+              href={trackUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => haptic.tap()}
+              className="btn-primary"
+            >
+              {(FORM_COPY[locale] ?? FORM_COPY.en).trackTg}
+            </a>
+          )}
           {trackable && (
             <Link to="/me" hash="requests" className="btn-primary">
               {(FORM_COPY[locale] ?? FORM_COPY.en).track}
             </Link>
           )}
-          <Link to="/profiles" className={trackable ? "btn-secondary" : "btn-primary"}>
+          <Link to="/profiles" className={trackable || trackUrl ? "btn-secondary" : "btn-primary"}>
             {t("confirm.catalog")}
           </Link>
           {!trackable && (

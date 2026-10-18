@@ -415,6 +415,8 @@ export type DeliveryResult = {
   duplicate?: boolean;
   /** Managers whose copy failed now but is queued for a background retry. */
   queued?: number;
+  /** The stored request (server-side only: never sent to the browser). */
+  leadId?: string;
 };
 
 const recentIdempotency = new Map<string, number>();
@@ -614,7 +616,13 @@ export async function deliverInquiry(
   }
   if (d.idempotencyKey && accepted)
     recentIdempotency.set(d.idempotencyKey, Date.now() + IDEMPOTENCY_TTL_MS);
-  return { ok: accepted, stored, notified, ...(queued ? { queued } : {}) };
+  return {
+    ok: accepted,
+    stored,
+    notified,
+    ...(queued ? { queued } : {}),
+    ...(leadId ? { leadId } : {}),
+  };
 }
 
 // ---- rate limiting (per process, fixed window) ----
