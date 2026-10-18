@@ -198,12 +198,45 @@ export function getPlan(id: string): ClubPlan | undefined {
   return CLUB_PLANS.find((p) => p.id === id);
 }
 
-export function invoiceTitle(plan: ClubPlan, scope: AccessScope): string {
-  const where = scope === ALL_CITIES ? "все города" : scopeLabel(scope);
+export function invoiceTitle(
+  plan: ClubPlan,
+  scope: AccessScope,
+  lang: "ru" | "en" | "ar" = "ru",
+): string {
   // Telegram limits invoice titles to 32 characters. Keep the plan visible
   // while using a compact label so the longest supported city still fits.
+  if (lang !== "ru") {
+    const where =
+      scope === ALL_CITIES
+        ? { en: "all cities", ar: "كل المدن" }[lang]
+        : (getCity(scope)?.[lang] ?? scope);
+    const duration = { en: { month: "month", year: "year" }, ar: { month: "شهر", year: "سنة" } }[
+      lang
+    ][plan.id === "month" ? "month" : "year"];
+    return `${lang === "en" ? "Access" : "الوصول"} · ${where} · ${duration}`.slice(0, 32);
+  }
+  const where = scope === ALL_CITIES ? "все города" : scopeLabel(scope);
   const duration = plan.id === "month" ? "мес" : "год";
   return `Каталог · ${where} · ${duration}`;
+}
+
+/** Invoice description in the guest's language (same meaning as CLUB_DESCRIPTION). */
+export function clubDescription(lang: "ru" | "en" | "ar" = "ru"): string {
+  if (lang === "en") {
+    return (
+      "Access to the TRUMP CURVES private catalogue: top models, public figures and bloggers " +
+      "not shown in the open catalogue. You pay only for viewing profiles, not for meetings " +
+      "or any services of the models. 18+."
+    );
+  }
+  if (lang === "ar") {
+    return (
+      "الوصول إلى الكتالوج الخاص لدى TRUMP CURVES: عارضات بارزات وشخصيات عامة ومدوّنات " +
+      "غير موجودات في الكتالوج المفتوح. تدفع مقابل مشاهدة الملفات فقط، لا مقابل لقاءات " +
+      "أو أي خدمات من العارضات. ‎18+‎."
+    );
+  }
+  return CLUB_DESCRIPTION;
 }
 
 /**
