@@ -711,7 +711,7 @@ async function mutateEntitlement(command: EntitlementCommand): Promise<Entitleme
       }
       await tx`
         INSERT INTO paid_entitlement_events (id, idempotency_key, user_id, scope, action, result)
-        VALUES (${result.audit.eventId}::uuid, ${input.idempotencyKey}, ${input.userId}, ${input.scope}, ${input.action}, ${JSON.stringify(result)}::jsonb)`;
+        VALUES (${result.audit.eventId}::uuid, ${input.idempotencyKey}, ${input.userId}, ${input.scope}, ${input.action}, ${sql().json(result as never)}::jsonb)`;
       return result;
     });
   } catch (error) {

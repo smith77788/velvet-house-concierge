@@ -163,8 +163,19 @@ function fingerprint(value: unknown): string {
   return crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
+  );
+}
+
+// Sorted keys: the snapshot comes back from JSONB with its keys reordered.
 export function quoteSnapshotHash(snapshot: QuoteSnapshot): string {
-  return fingerprint(snapshot);
+  return fingerprint(canonical(snapshot));
 }
 
 export function canQuoteTransition(from: QuoteLockState, to: QuoteLockState): boolean {
@@ -445,7 +456,7 @@ async function expireIfNeeded(
       to_state: "expired",
       actor_tg_id: 0,
       event: "expired",
-      metadata: JSON.stringify({ reason: "valid_until_elapsed" }),
+      metadata: sql().json({ reason: "valid_until_elapsed" } as never),
     })}`;
   return (await quoteRow(tx, row.id, true)) ?? row;
 }
@@ -502,7 +513,7 @@ export async function createQuoteLock(
         state: "locked",
         version: 1,
         idempotency_key: key,
-        snapshot: JSON.stringify(snapshot),
+        snapshot: sql().json(snapshot as never),
         snapshot_hash: snapshotHash,
         created_by: managerId,
         updated_by: managerId,
@@ -522,7 +533,10 @@ export async function createQuoteLock(
         to_state: "locked",
         actor_tg_id: managerId,
         event: "created",
-        metadata: JSON.stringify({ snapshotHash, sourceRoomVersion: snapshot.sourceRoomVersion }),
+        metadata: sql().json({
+          snapshotHash,
+          sourceRoomVersion: snapshot.sourceRoomVersion,
+        } as never),
       })}`;
     return { quote: mapQuote(row, "manager"), replayed: false };
   });
@@ -606,10 +620,10 @@ export async function saveQuoteStarsInvoice(
         to_state: fresh.state,
         actor_tg_id: managerId,
         event: "stars_invoice_created",
-        metadata: JSON.stringify({
+        metadata: sql().json({
           payerTgId: input.payerTgId,
           expiresAt: expiresAt.toISOString(),
-        }),
+        } as never),
       })}`;
     const updated = await quoteRow(tx, quoteId, true);
     if (!updated) fail("NOT_FOUND");
@@ -666,7 +680,13 @@ export async function bindQuoteStarsPayment(
         payment_reference_hash = ${referenceHash}, payment_reference_last4 = ${referenceLast4(chargeId)},
         payment_bound_at = now(), stars_payer_tg_id = ${payerTgId},
         stars_payment_charge_id = ${chargeId}, stars_payment_bound_at = now(), updated_at = now()
-      WHERE id = ${quoteId}::uuid AND version = ${fresh.version}`;
+      WHERE id = ${quoteId}::uuid AND version = ${fresh.version}`.catch(
+      (error: { code?: string }) => {
+        // The same charge already paid another quote.
+        if (error?.code === "23505") fail("STARS_PAYMENT_REUSED");
+        throw error;
+      },
+    );
     await tx`
       INSERT INTO quote_lock_events ${tx({
         quote_id: quoteId,
@@ -676,7 +696,7 @@ export async function bindQuoteStarsPayment(
         to_state: "paid",
         actor_tg_id: payerTgId,
         event: "stars_payment_bound",
-        metadata: JSON.stringify({ totalAmount: input.totalAmount, currency: input.currency }),
+        metadata: sql().json({ totalAmount: input.totalAmount, currency: input.currency } as never),
       })}`;
     const updated = await quoteRow(tx, quoteId, true);
     if (!updated) fail("NOT_FOUND");
@@ -722,7 +742,7 @@ export async function markQuoteStarsRefunded(
           to_state: "refund_pending",
           actor_tg_id: actorId,
           event: "stars_refund_requested",
-          metadata: JSON.stringify({ source: "telegram_refunded_payment" }),
+          metadata: sql().json({ source: "telegram_refunded_payment" } as never),
         })}`;
     }
     const current = (await quoteRow(tx, quoteId, true)) ?? fail("NOT_FOUND");
@@ -741,7 +761,7 @@ export async function markQuoteStarsRefunded(
         to_state: "refunded",
         actor_tg_id: actorId,
         event: "stars_refund_completed",
-        metadata: JSON.stringify({ source: "telegram_stars" }),
+        metadata: sql().json({ source: "telegram_stars" } as never),
       })}`;
     const updated = await quoteRow(tx, quoteId, true);
     if (!updated) fail("NOT_FOUND");
@@ -789,7 +809,7 @@ async function transitionQuote(
         to_state: to,
         actor_tg_id: actor.id,
         event,
-        metadata: JSON.stringify(metadata),
+        metadata: sql().json(metadata as never),
       })}`;
     const updated = await quoteRow(tx, quoteId, true);
     if (!updated) fail("NOT_FOUND");

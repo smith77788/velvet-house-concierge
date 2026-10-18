@@ -572,7 +572,7 @@ export function createProfileAuditDuplicateReviewStore(): DuplicateReviewStateAd
               event: DUPLICATE_REVIEW_EVENT,
               actor: state.actor.slice(0, 120),
               idempotency_key: state.idempotencyKey.slice(0, 200),
-              payload: JSON.stringify(state),
+              payload: sql().json(state as never),
             })}
             RETURNING payload, actor, idempotency_key, created_at::text AS created_at`;
           if (!inserted) throw new Error("REVIEW_NOT_PERSISTED");

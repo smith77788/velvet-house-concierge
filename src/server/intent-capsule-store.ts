@@ -308,7 +308,7 @@ export async function createPersistedIntentCapsule(input: {
       INSERT INTO intent_capsule_revisions
         (capsule_id, revision, payload, fingerprint, operation_key, actor_kind, created_at)
       VALUES
-        (${capsule.id}, ${capsule.revision}, ${JSON.stringify(payload)}::jsonb,
+        (${capsule.id}, ${capsule.revision}, ${sql().json(payload as never)}::jsonb,
          ${intentCapsuleFingerprint(capsule)}, ${`create:${capsule.id}`}, 'system', ${capsule.createdAt})
     `;
   });
@@ -444,7 +444,7 @@ export async function appendPersistedIntentCapsuleRevision(input: {
       INSERT INTO intent_capsule_revisions
         (capsule_id, revision, payload, fingerprint, operation_key, actor_kind, created_at)
       VALUES
-        (${id}, ${input.next.revision}, ${JSON.stringify(payload)}::jsonb,
+        (${id}, ${input.next.revision}, ${sql().json(payload as never)}::jsonb,
          ${intentCapsuleFingerprint(input.next)}, ${operationKeyValue}, 'owner',
          ${input.now ?? new Date()})
     `;

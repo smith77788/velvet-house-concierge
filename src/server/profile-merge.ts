@@ -254,13 +254,13 @@ export async function mergeProfiles(input: MergeProfileInput): Promise<MergeProf
         actor,
         reason,
         idempotency_key: idempotencyKey,
-        survivor_snapshot: JSON.stringify(survivorSnapshot),
-        source_snapshot: JSON.stringify(sourceSnapshot),
+        survivor_snapshot: sql().json(survivorSnapshot as never),
+        source_snapshot: sql().json(sourceSnapshot as never),
       })}
       RETURNING *`;
     if (!inserted) throw new Error("PROFILE_MERGE_NOT_PERSISTED");
     const reviewKey = duplicateReviewKey(source.id, survivor.id);
-    const payload = JSON.stringify({
+    const payload = sql().json({
       schemaVersion: 1,
       event: "duplicate_intelligence.review",
       reviewKey,
@@ -269,7 +269,7 @@ export async function mergeProfiles(input: MergeProfileInput): Promise<MergeProf
       autoMerged: false,
       execution: "executed",
       mergeId: inserted.id,
-    });
+    } as never);
     await tx`INSERT INTO profile_audit_events ${tx({
       profile_id: survivor.id,
       event: "duplicate_intelligence.review",
@@ -282,12 +282,12 @@ export async function mergeProfiles(input: MergeProfileInput): Promise<MergeProf
       event: "profile.merge",
       actor,
       idempotency_key: idempotencyKey,
-      payload: JSON.stringify({
+      payload: sql().json({
         sourceId: source.id,
         survivorId: survivor.id,
         reason,
         mergeId: inserted.id,
-      }),
+      } as never),
     })}`;
     return result(inserted, false);
   });
@@ -333,11 +333,11 @@ export async function undoProfileMerge(input: {
       event: "profile.merge_undone",
       actor: input.actor.trim().slice(0, 120) || "system",
       idempotency_key: `undo:${merge.id}`,
-      payload: JSON.stringify({
+      payload: sql().json({
         mergeId: merge.id,
         sourceId: merge.source_profile_id,
         reason: input.reason.trim().slice(0, 300),
-      }),
+      } as never),
     })}`;
     return { ok: true as const, mergeId: merge.id };
   });

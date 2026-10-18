@@ -493,14 +493,14 @@ export function createProfileAuditDisclosureStore(): DisclosureStore {
             event: MINIMAL_DISCLOSURE_CLAIM_EVENT,
             actor: claim.issuerRef.slice(0, 120),
             idempotency_key: claim.idempotencyKey.slice(0, 200),
-            payload: JSON.stringify({ kind: "claim", ...claim }),
+            payload: sql().json({ kind: "claim", ...claim } as never),
           })}`;
           await tx`INSERT INTO profile_audit_events ${tx({
             profile_id: null,
             event: MINIMAL_DISCLOSURE_CAPABILITY_EVENT,
             actor: claim.issuerRef.slice(0, 120),
             idempotency_key: claim.idempotencyKey.slice(0, 200),
-            payload: JSON.stringify({ kind: "capability", ...capability }),
+            payload: sql().json({ kind: "capability", ...capability } as never),
           })}`;
           return { claim, capability, replayed: false };
         });
@@ -527,7 +527,7 @@ export function createProfileAuditDisclosureStore(): DisclosureStore {
             event: MINIMAL_DISCLOSURE_REVOCATION_EVENT,
             actor: revocation.actor.slice(0, 120),
             idempotency_key: revocation.idempotencyKey.slice(0, 200),
-            payload: JSON.stringify({ kind: "revocation", ...revocation }),
+            payload: sql().json({ kind: "revocation", ...revocation } as never),
           })}`;
           return { revocation, replayed: false };
         });
