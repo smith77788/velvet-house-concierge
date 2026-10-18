@@ -290,6 +290,11 @@ export type AppChatView = {
   title: string;
   status: ChatStatus;
   contactsShared: boolean;
+  /**
+   * Client side, once the model shared her contacts in this chat: the current
+   * ones, so the app can show them as buttons (null otherwise).
+   */
+  sharedContacts: ProfileContacts | null;
   /** Model side: contacts are saved and can be shared. */
   canShare: boolean;
   /** Why writing is impossible now (shown above the input), or null. */
@@ -339,6 +344,14 @@ export const appChatThread = createServerFn({ method: "POST" })
         title: peerTitle(chat, role),
         status: chat.status,
         contactsShared: !!chat.contacts_shared_at,
+        sharedContacts:
+          role === "client" && chat.contacts_shared_at
+            ? await getContacts(chat.profile_id).then((c) =>
+                c
+                  ? { telegram: c.telegram, phone: c.phone, whatsapp: c.whatsapp, other: c.other }
+                  : null,
+              )
+            : null,
         canShare: role === "model" && !!(await getContacts(chat.profile_id)),
         blocker: await sendBlocker(chat, role),
         peerReadId: await chatReadId(chat.id, role === "client" ? "model" : "client"),

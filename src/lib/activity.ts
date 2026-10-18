@@ -22,10 +22,16 @@ export function trackActivity(
 
 let favTimer: number | undefined;
 
-export function syncFavorites(ids: string[]): void {
+/**
+ * Mirror the saved profiles to the guest's client card. Inside the Mini App
+ * always; on the website (a Telegram sign-in session, no initData) only with
+ * `session`, once the card's own list has been merged in, so a partial list
+ * from this browser never overwrites it.
+ */
+export function syncFavorites(ids: string[], session = false): void {
   if (typeof window === "undefined") return;
   const initData = getInitData();
-  if (!initData) return;
+  if (!initData && !session) return;
   window.clearTimeout(favTimer);
   favTimer = window.setTimeout(() => {
     void meSyncFavorites({ data: { initData, ids } }).catch(() => {});

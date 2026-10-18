@@ -11,7 +11,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { filterProfiles, isPlaceholderProfile } from "@/lib/profiles";
+import { filterProfiles, isPlaceholderProfile, swapKeyboardLayout } from "@/lib/profiles";
 import { sortByPriceGuide } from "@/lib/price-guide";
 import { useCatalog } from "@/lib/useCatalog";
 import { ProfileCard, ProfileCardSkeleton, type CardLayout } from "@/components/site/ProfileCard";
@@ -90,6 +90,25 @@ const COMPARE_LABEL: Record<string, string> = {
   en: "Compare saved",
   ar: "قارن المحفوظات",
 };
+
+const SEARCH_HELP = {
+  ru: {
+    swapped: (q: string) =>
+      `Показаны анкеты по запросу «${q}»: похоже, была включена другая раскладка.`,
+    useIt: "Исправить запрос",
+    without: "Без условия",
+  },
+  en: {
+    swapped: (q: string) => `Showing profiles for “${q}”: the keyboard layout looked switched.`,
+    useIt: "Fix the query",
+    without: "Without",
+  },
+  ar: {
+    swapped: (q: string) => `نعرض الملفات لـ «${q}»: يبدو أن لغة لوحة المفاتيح كانت مختلفة.`,
+    useIt: "تصحيح البحث",
+    without: "بدون",
+  },
+} as const;
 
 const PRICE_SORT_LABEL: Record<string, string> = {
   ru: "Сначала доступнее",
@@ -272,11 +291,21 @@ function ProfilesPage() {
   const canRecommend = hasRecommendationSignals(recommendationContext);
   // Price guide sort, offered only when the agency has set guides.
   const hasPrices = useMemo(() => all.some((p) => p.priceGuide), [all]);
+  const towerActive =
+    towerResult?.query === search.trim() && towerResult.status === "ready" ? towerResult : null;
+  // Typed in the wrong keyboard layout ("vjcrdf"): when the query finds nothing
+  // as typed but finds profiles retyped, the catalogue shows those and says so.
+  const layoutFix = useMemo(() => {
+    if (towerActive || !search.trim()) return null;
+    const opts = { city, language, availability, travel };
+    if (filterProfiles(all, { ...opts, search }).length > 0) return null;
+    const alt = swapKeyboardLayout(search);
+    return alt && filterProfiles(all, { ...opts, search: alt }).length > 0 ? alt : null;
+  }, [all, search, city, language, availability, travel, towerActive]);
   const ranked = useMemo(() => {
-    const tower =
-      towerResult?.query === search.trim() && towerResult.status === "ready" ? towerResult : null;
+    const tower = towerActive;
     let list = filterProfiles(all, {
-      search: tower ? undefined : search,
+      search: tower ? undefined : (layoutFix ?? search),
       city,
       citySlugs: city === "all" ? tower?.filters.citySlugs : undefined,
       language,
@@ -310,7 +339,8 @@ function ProfilesPage() {
     sortMode,
     recommendationContext,
     priceSort,
-    towerResult,
+    towerActive,
+    layoutFix,
   ]);
   const profiles = ranked.map((item) => item.profile);
   const recommendationExplanations = new Map(
@@ -373,6 +403,47 @@ function ProfilesPage() {
   if (favOnly) chips.push({ key: "fav", label: t("fav.filter"), clear: () => setFavOnly(false) });
 
   const activeFilters = chips.length;
+
+  // Nothing found: which single condition, taken away, would bring profiles
+  // back ("Without: English · 4 profiles"), so the guest is one tap from results.
+  const relaxations: { key: string; label: string; count: number; clear: () => void }[] = [];
+  if (profiles.length === 0 && all.length > 0 && !towerActive && !favOnly) {
+    const busy = new Set(busyOnDay ?? []);
+    const countWith = (o: {
+      search: string;
+      city: string;
+      language: string;
+      availability: string;
+      travel: boolean;
+      freeOn: string;
+    }) =>
+      filterProfiles(all, o).filter(
+        (p) => !o.freeOn || (p.availability !== "unavailable" && !busy.has(p.id)),
+      ).length;
+    const now = { search: layoutFix ?? search, city, language, availability, travel, freeOn };
+    const without: Record<string, Partial<typeof now>> = {
+      city: { city: "all" },
+      lang: { language: "all" },
+      avail: { availability: "all" },
+      travel: { travel: false },
+      date: { freeOn: "" },
+    };
+    for (const c of chips) {
+      if (!without[c.key]) continue;
+      const n = countWith({ ...now, ...without[c.key] });
+      if (n > 0) relaxations.push({ key: c.key, label: c.label, count: n, clear: c.clear });
+    }
+    if (search.trim()) {
+      const n = countWith({ ...now, search: "" });
+      if (n > 0)
+        relaxations.push({
+          key: "q",
+          label: `«${search.trim()}»`,
+          count: n,
+          clear: () => setSearchText(""),
+        });
+    }
+  }
   const hasAnyCriteria = activeFilters > 0 || search.trim() !== "";
   const loading = isLoading && all.length === 0;
   const countLabel = loading
@@ -659,6 +730,25 @@ function ProfilesPage() {
           </div>
         )}
 
+        {layoutFix && !loading && (
+          <p
+            className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink-2"
+            role="status"
+          >
+            <span>{SEARCH_HELP[locale].swapped(layoutFix)}</span>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.select();
+                setSearchText(layoutFix);
+              }}
+              className="link-line text-ink"
+            >
+              {SEARCH_HELP[locale].useIt}
+            </button>
+          </p>
+        )}
+
         {loading ? (
           <div
             className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14"
@@ -744,6 +834,28 @@ function ProfilesPage() {
                 ? t("fav.empty.lede")
                 : t("catalog.empty.lede")}
             </p>
+            {relaxations.length > 0 && (
+              <ul className="mt-6 flex flex-wrap gap-2 justify-center">
+                {relaxations.map((r) => (
+                  <li key={r.key}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptic.select();
+                        r.clear();
+                      }}
+                      className="chip [--chip-h:2.5rem] gap-1.5"
+                    >
+                      <X className="w-3.5 h-3.5" strokeWidth={1.4} aria-hidden="true" />
+                      {SEARCH_HELP[locale].without} {r.label}
+                      <span className="tabular-nums text-ink-muted">
+                        · {r.count} {t(resultsKey(r.count, locale))}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
               {hasAnyCriteria && (
                 <button type="button" onClick={reset} className="btn-secondary">

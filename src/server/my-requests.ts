@@ -80,7 +80,7 @@ export async function myRequestDetails(
 
 export type LeaveReviewResult =
   | { ok: true; review: MyRequestReview }
-  | { ok: false; reason: "missing" | "not_closed" | "exists" };
+  | { ok: false; reason: "missing" | "not_closed" | "lost" | "exists" };
 
 /**
  * A guest rates their own finished request from the app. Same rules as the bot
@@ -105,6 +105,8 @@ export async function leaveReview(
     })().catch(() => false));
   if (!own) return { ok: false, reason: "missing" };
   if (lead.status !== "closed") return { ok: false, reason: "not_closed" };
+  // A meeting that fell through has nothing to rate (the bot does not invite either).
+  if (lead.outcome === "lost") return { ok: false, reason: "lost" };
   await ensureReviewSchema();
   const s = sql();
   const [existing] = await s<{ id: string }[]>`SELECT id FROM reviews WHERE lead_id = ${leadId}`;

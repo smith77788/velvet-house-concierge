@@ -229,12 +229,65 @@ function searchText(p: ProfileRow): string {
   );
 }
 
+/** Words a guest types around the real criteria ("25 лет", "from Dubai"): ignored. */
+const SEARCH_FILLERS = new Set([
+  "лет",
+  "год",
+  "года",
+  "и",
+  "в",
+  "во",
+  "из",
+  "с",
+  "со",
+  "на",
+  "для",
+  "years",
+  "year",
+  "yo",
+  "old",
+  "and",
+  "in",
+  "from",
+  "with",
+  "the",
+]);
+
+// The same keys on the Russian and the Latin keyboard ("vjcrdf" = "москва").
+const EN_KEYS = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+const RU_KEYS = "йцукенгшщзхъфывапролджэячсмитьбюё";
+
+/**
+ * The query retyped in the other keyboard layout, when it was plainly typed
+ * in the wrong one (only Latin keys or only Cyrillic letters); null otherwise.
+ */
+export function swapKeyboardLayout(query: string): string | null {
+  const q = query.toLowerCase();
+  const letters = q.replace(/[\s\d-]/g, "");
+  if (!letters) return null;
+  const from = [...letters].every((ch) => EN_KEYS.includes(ch))
+    ? EN_KEYS
+    : [...letters].every((ch) => RU_KEYS.includes(ch))
+      ? RU_KEYS
+      : null;
+  if (!from) return null;
+  const to = from === EN_KEYS ? RU_KEYS : EN_KEYS;
+  const out = [...q].map((ch) => {
+    const i = from.indexOf(ch);
+    return i < 0 ? ch : to[i];
+  });
+  const swapped = out.join("").trim();
+  return swapped && swapped !== q.trim() ? swapped : null;
+}
+
 /**
  * Free-text search: every word must match somewhere in the name, city,
  * languages, interests or intro ("Дубай английский" = both at once).
  */
 export function matchesSearch(p: ProfileRow, query: string): boolean {
-  const words = normalizeSearch(query).split(" ").filter(Boolean);
+  const words = normalizeSearch(query)
+    .split(" ")
+    .filter((w) => w && !SEARCH_FILLERS.has(w));
   if (!words.length) return true;
   const text = searchText(p);
   return words.every((w) => text.includes(searchStem(w)));

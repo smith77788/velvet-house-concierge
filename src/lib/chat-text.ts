@@ -5,6 +5,8 @@ import type { LocaleCode } from "./site";
 
 export const CHAT_TEXT = {
   ru: {
+    sharedContacts: "Контакты модели",
+    offline: "Нет связи. Новые сообщения появятся, как только связь вернётся.",
     undelivered:
       "Сообщение сохранено в переписке, но уведомление в Telegram сейчас не дошло. Его увидят, открыв чат.",
     today: "Сегодня",
@@ -48,6 +50,8 @@ export const CHAT_TEXT = {
     error: "Не удалось отправить. Попробуйте ещё раз.",
   },
   en: {
+    sharedContacts: "The model's contacts",
+    offline: "No connection. New messages will appear as soon as it is back.",
     undelivered:
       "The message is saved in the conversation, but the Telegram notification did not get through. It will be seen when the chat is opened.",
     today: "Today",
@@ -90,6 +94,8 @@ export const CHAT_TEXT = {
     error: "Could not send. Please try again.",
   },
   ar: {
+    sharedContacts: "جهات اتصال العارضة",
+    offline: "لا يوجد اتصال. ستظهر الرسائل الجديدة فور عودته.",
     undelivered:
       "حُفظت الرسالة في المحادثة، لكن إشعار تيليجرام لم يصل الآن. ستُرى عند فتح المحادثة.",
     today: "اليوم",

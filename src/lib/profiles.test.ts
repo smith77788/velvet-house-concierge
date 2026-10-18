@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { filterProfiles, matchesSearch, PLACEHOLDER_PROFILES } from "./profiles";
+import {
+  filterProfiles,
+  matchesSearch,
+  PLACEHOLDER_PROFILES,
+  swapKeyboardLayout,
+} from "./profiles";
 
 describe("filterProfiles ordering", () => {
   it("lists top profiles first, then featured, keeping the server order", () => {
@@ -84,5 +89,20 @@ describe("catalogue search", () => {
     expect(filterProfiles(PLACEHOLDER_PROFILES, { search: "балет" }).map((p) => p.id)).toEqual([
       "p3",
     ]);
+  });
+});
+
+describe("search help", () => {
+  const [alisa] = PLACEHOLDER_PROFILES;
+  it("ignores filler words around the criteria", () => {
+    expect(matchesSearch(alisa, `${alisa.age} лет`)).toBe(true);
+    expect(matchesSearch(alisa, "из Москвы")).toBe(true);
+    expect(matchesSearch(alisa, `${alisa.age} years old`)).toBe(true);
+  });
+  it("retypes a query typed in the wrong keyboard layout", () => {
+    expect(swapKeyboardLayout("vjcrdf")).toBe("москва");
+    expect(swapKeyboardLayout("ьщысщц")).toBe("moscow");
+    expect(swapKeyboardLayout("Москва moscow")).toBeNull();
+    expect(swapKeyboardLayout("25")).toBeNull();
   });
 });

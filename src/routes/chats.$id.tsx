@@ -1,10 +1,22 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, Ban, Check, CheckCheck, Flag, IdCard } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Ban,
+  Check,
+  CheckCheck,
+  Flag,
+  IdCard,
+  MessageCircle,
+  Phone,
+  WifiOff,
+} from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { appChatAction, appChatSend, appChatThread, type AppThread } from "@/lib/model-chat.server";
-import { confirmAction, haptic } from "@/lib/telegram";
+import { confirmAction, haptic, isTelegram, openExternal } from "@/lib/telegram";
+import { contactLinks } from "@/lib/contacts";
 import { useI18n } from "@/lib/i18n";
 import { BRAND, localeFromSearch } from "@/lib/site";
 import { CHAT_TEXT } from "@/lib/chat-text";
@@ -193,7 +205,8 @@ function ChatThreadPage() {
         haptic.error();
         toast.error(r.error);
         if (ctx?.prev) qc.setQueryData(key, ctx.prev);
-        setText(ctx?.t ?? "");
+        // Back into the field, unless something new has been typed meanwhile.
+        setText((cur) => (cur.trim() ? cur : (ctx?.t ?? "")));
       }
       void qc.invalidateQueries({ queryKey: key });
       void qc.invalidateQueries({ queryKey: ["app-chats"] });
@@ -202,7 +215,7 @@ function ChatThreadPage() {
       haptic.error();
       toast.error(T.error);
       if (ctx?.prev) qc.setQueryData(key, ctx.prev);
-      setText(ctx?.t ?? "");
+      setText((cur) => (cur.trim() ? cur : (ctx?.t ?? "")));
     },
   });
 
@@ -324,7 +337,20 @@ function ChatThreadPage() {
             {T.inBot}
           </button>
         </div>
+        {chat.sharedContacts && (
+          <SharedContacts contacts={chat.sharedContacts} title={T.sharedContacts} />
+        )}
       </header>
+
+      {q.isRefetchError && (
+        <p
+          role="status"
+          className="mt-3 flex items-center gap-2 text-[12px] text-ink-muted border border-line px-3 py-2"
+        >
+          <WifiOff className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+          {T.offline}
+        </p>
+      )}
 
       <ol className="flex-1 py-5 space-y-3" aria-live="polite">
         {messages.map((m, i) => (
@@ -455,5 +481,56 @@ function ChatThreadPage() {
         )}
       </div>
     </section>
+  );
+}
+
+/** The model's contacts, once she shared them here: one tap opens each. */
+function SharedContacts({
+  contacts,
+  title,
+}: {
+  contacts: Parameters<typeof contactLinks>[0];
+  title: string;
+}) {
+  const links = contactLinks(contacts);
+  if (!links.length) return null;
+  return (
+    <div className="mt-4 border border-gold-line bg-paper-2/40 px-4 py-3">
+      <p className="meta-xs text-ink-muted flex items-center gap-1.5">
+        <IdCard className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+        {title}
+      </p>
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {links.map((c) => (
+          <li key={c.kind}>
+            {c.href ? (
+              <a
+                href={c.href}
+                target={c.href.startsWith("https://") ? "_blank" : undefined}
+                rel="noopener noreferrer"
+                onClick={(e) => {
+                  haptic.tap();
+                  // Inside Telegram an external link must leave the Mini App.
+                  if (isTelegram() && c.href!.startsWith("https://")) {
+                    e.preventDefault();
+                    openExternal(c.href!);
+                  }
+                }}
+                className="chip [--chip-h:2.25rem] inline-flex items-center gap-1.5"
+              >
+                {c.kind === "phone" ? (
+                  <Phone className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                ) : (
+                  <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                )}
+                {c.kind === "whatsapp" ? `WhatsApp ${c.label}` : c.label}
+              </a>
+            ) : (
+              <span className="text-[13px] text-ink-2">{c.label}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

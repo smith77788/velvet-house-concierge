@@ -30,7 +30,7 @@ import { PrivacyControlCenter } from "@/components/site/PrivacyControlCenter";
 import { SafetyCheckinPanel } from "@/components/site/SafetyCheckinPanel";
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
-import { useFavorites } from "@/lib/favorites";
+import { adoptServerFavorites, favoriteRemoved, useFavorites } from "@/lib/favorites";
 import { cityName } from "@/lib/cities";
 import {
   confirmAction,
@@ -609,7 +609,9 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   const [compactProfile, setCompactProfile] = useState(compactProfileEnabled);
   const [haptics, setHaptics] = useState(hapticEnabled);
   const [reducedMotion, setReducedMotion] = useState(reducedMotionEnabled);
-  const favIds = [...new Set([...localFav, ...c.favorites])];
+  useEffect(() => adoptServerFavorites(c.favorites), [c.favorites]);
+  // The card's copy may lag behind a removal made here (or "clear" just now).
+  const favIds = [...new Set([...localFav, ...c.favorites.filter((id) => !favoriteRemoved(id))])];
   const favProfiles = favIds.map((id) => profiles.find((p) => p.id === id)).filter(Boolean);
   const [form, setForm] = useState({
     display_name: c.display_name,

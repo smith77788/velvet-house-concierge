@@ -20,6 +20,8 @@ export type HomeCommandLead = {
   city: string;
   date: string | null;
   status: string;
+  /** "lost": closed because the meeting did not take place. */
+  outcome?: string | null;
   created_at: string;
 };
 
@@ -77,7 +79,7 @@ const COPY: Record<
     latest: string;
     cityFallback: string;
     private: string;
-    status: Record<"new" | "in_progress" | "closed", string>;
+    status: Record<"new" | "in_progress" | "closed" | "lost", string>;
   }
 > = {
   ru: {
@@ -114,7 +116,12 @@ const COPY: Record<
     latest: "Последний запрос",
     cityFallback: "Любой город",
     private: "Приватный контур",
-    status: { new: "Принята", in_progress: "В работе", closed: "Завершена" },
+    status: {
+      new: "Принята",
+      in_progress: "В работе",
+      closed: "Завершена",
+      lost: "Не состоялась",
+    },
   },
   en: {
     eyebrow: "Your private desk",
@@ -150,7 +157,12 @@ const COPY: Record<
     latest: "Latest request",
     cityFallback: "Any city",
     private: "Private by design",
-    status: { new: "Received", in_progress: "In progress", closed: "Completed" },
+    status: {
+      new: "Received",
+      in_progress: "In progress",
+      closed: "Completed",
+      lost: "Did not happen",
+    },
   },
   ar: {
     eyebrow: "مساحتك الخاصة",
@@ -186,13 +198,16 @@ const COPY: Record<
     latest: "آخر طلب",
     cityFallback: "أي مدينة",
     private: "خصوصية افتراضية",
-    status: { new: "تم الاستلام", in_progress: "قيد التنفيذ", closed: "مكتمل" },
+    status: { new: "تم الاستلام", in_progress: "قيد التنفيذ", closed: "مكتمل", lost: "لم يتم" },
   },
 };
 
-function statusKey(status: string): "new" | "in_progress" | "closed" {
+function statusKey(
+  status: string,
+  outcome?: string | null,
+): "new" | "in_progress" | "closed" | "lost" {
   if (status === "in_progress") return status;
-  if (status === "closed") return status;
+  if (status === "closed") return outcome === "lost" ? "lost" : status;
   return "new";
 }
 
@@ -221,9 +236,9 @@ export function HomeCommandCenter({
   const { locale } = useI18n();
   const copy = COPY[locale];
   const model = getHomeCommandModel({ signedIn, leads, favoriteCount, city, pendingReplies });
-  const latestStatus = model.latest ? statusKey(model.latest.status) : "new";
+  const latestStatus = model.latest ? statusKey(model.latest.status, model.latest.outcome) : "new";
   const currentStep = model.latest
-    ? latestStatus === "closed"
+    ? latestStatus === "closed" || latestStatus === "lost"
       ? 2
       : latestStatus === "in_progress"
         ? 1

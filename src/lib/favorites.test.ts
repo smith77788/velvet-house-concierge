@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { chunkFavorites, liveFavorites, mergeFavorites, parseFavorites } from "./favorites";
 
 const T = Math.floor(Date.now() / 1000);
@@ -37,5 +37,32 @@ describe("favourites merge", () => {
     const chunks = chunkFavorites(m);
     for (const c of chunks) expect(c.length).toBeLessThanOrEqual(4096);
     expect(mergeFavorites(...chunks.map(parseFavorites))).toEqual(mergeFavorites(m));
+  });
+});
+
+describe("favourites from the client card", () => {
+  it("adds the card's saves and keeps a removal made on this device", async () => {
+    const store = new Map<string, string>();
+    const g = globalThis as unknown as { window?: unknown; localStorage?: unknown };
+    g.window = {};
+    g.localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    store.set("vh:favorites:v2", JSON.stringify({ local: T, gone: -T }));
+    vi.resetModules();
+    const sync = vi.fn();
+    vi.doMock("./activity", () => ({ syncFavorites: sync }));
+    const fav = await import("./favorites");
+    fav.adoptServerFavorites(["card", "gone"]);
+    const ids = liveFavorites(parseFavorites(store.get("vh:favorites:v2")));
+    expect(ids).toEqual(["local", "card"]);
+    expect(fav.favoriteRemoved("gone")).toBe(true);
+    // "local" is missing on the card: the union goes back to it.
+    expect(sync).toHaveBeenCalledWith(["local", "card"], true);
+    vi.doUnmock("./activity");
+    delete g.window;
+    delete g.localStorage;
   });
 });

@@ -29,6 +29,8 @@ let changes: Changes = {};
 let ids: string[] = [];
 let loaded = false;
 let cloudLoaded = false;
+// The signed-in guest's list from their client card has been merged in.
+let serverMerged = false;
 const listeners = new Set<() => void>();
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -209,7 +211,34 @@ export function toggleFavorite(id: string) {
   apply(mergeFavorites({ ...changes, [id]: ids.includes(id) ? -t : t }));
   persist();
   emit();
-  syncFavorites(ids);
+  syncFavorites(ids, serverMerged);
+}
+
+/**
+ * Merge the list saved on the guest's client card (from the Mini App or another
+ * device) into this browser's. A card id this device never touched comes in as
+ * "saved long ago", so a removal recorded here still wins. If this device holds
+ * saves the card lacks, the union goes back to the card.
+ */
+export function adoptServerFavorites(serverIds: readonly string[]) {
+  load();
+  const add: Changes = {};
+  serverIds.forEach((id, i) => {
+    if (!(id in changes)) add[id] = serverIds.length - i;
+  });
+  const first = !serverMerged;
+  serverMerged = true;
+  if (Object.keys(add).length && apply(mergeFavorites(changes, add))) {
+    persist();
+    emit();
+  }
+  if (first && ids.some((id) => !serverIds.includes(id))) syncFavorites(ids, true);
+}
+
+/** This device recorded the profile as removed (so a stale server copy must not show it). */
+export function favoriteRemoved(id: string): boolean {
+  load();
+  return (changes[id] ?? 0) < 0;
 }
 
 /** Remove every saved profile while preserving synced tombstones on other devices. */
@@ -224,7 +253,7 @@ export function clearFavorites() {
   apply(mergeFavorites(next));
   persist();
   emit();
-  syncFavorites(ids);
+  syncFavorites(ids, serverMerged);
 }
 
 /** The saved profile ids (newest first) and helpers. Empty during SSR. */

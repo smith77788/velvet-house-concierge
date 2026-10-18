@@ -8,6 +8,7 @@ import { getInitData, haptic, isTelegram, openExternal, waitForInitData } from "
 import { formatDay, isDayKey, todayKey } from "@/lib/calendar";
 import { buildIcs, googleCalendarUrl, type CalendarEvent } from "@/lib/ics";
 import { LOCALE_REGISTRY, type LocaleCode } from "@/lib/site";
+import { CITIES } from "@/lib/cities";
 import type { MyRequestDetails, MyRequestReview } from "@/server/my-requests";
 
 // "My requests" in the member centre: where each request stands (received →
@@ -22,6 +23,8 @@ type Lead = {
   date: string | null;
   duration: string | null;
   status: string;
+  /** How a closed request ended: "lost" = the meeting did not take place. */
+  outcome?: string | null;
   created_at: string;
 };
 
@@ -64,6 +67,9 @@ const TEXT = {
         "Менеджер уточняет детали и условия. Если хотите что-то добавить, откройте закреплённый чат менеджера в разделе «Чаты».",
     },
     again: "Повторить",
+    lost: "Не состоялась",
+    lostNext: "Эта встреча не сложилась. Подберём другой вариант на те же даты.",
+    alternatives: "Похожие анкеты",
     rate: "Оценить встречу",
     yourRating: "Ваша оценка",
     review: { pending: "на проверке", approved: "опубликована", rejected: "не опубликована" },
@@ -86,6 +92,9 @@ const TEXT = {
         "A manager is confirming the details and terms. To add something, open the pinned manager chat in Chats.",
     },
     again: "Book again",
+    lost: "Did not happen",
+    lostNext: "This meeting did not work out. We can find another option for the same dates.",
+    alternatives: "Similar profiles",
     rate: "Rate the meeting",
     yourRating: "Your rating",
     review: { pending: "under review", approved: "published", rejected: "not published" },
@@ -108,6 +117,9 @@ const TEXT = {
         "يتحقق المدير من التفاصيل والشروط. لإضافة شيء، افتح محادثة المدير المثبتة في قسم المحادثات.",
     },
     again: "احجز مجدداً",
+    lost: "لم يتم",
+    lostNext: "لم يتم هذا اللقاء. سنجد خياراً آخر للمواعيد نفسها.",
+    alternatives: "ملفات مشابهة",
     rate: "قيّم اللقاء",
     yourRating: "تقييمك",
     review: { pending: "قيد المراجعة", approved: "منشور", rejected: "غير منشور" },
@@ -121,6 +133,13 @@ const TEXT = {
     stars: "التقييم",
   },
 } satisfies Record<LocaleCode, unknown>;
+
+/** The catalogue city of a request ("Москва", "Dubai" or a slug), if it is one we list. */
+function citySlugOf(city: string): string | undefined {
+  const c = city.trim().toLowerCase();
+  if (!c) return undefined;
+  return CITIES.find((x) => [x.slug, x.ru, x.en, x.ar].some((v) => v.toLowerCase() === c))?.slug;
+}
 
 const stepTime = (iso: string, locale: LocaleCode) =>
   iso
@@ -165,6 +184,8 @@ function RequestItem({
     ? (l.status as (typeof STEPS)[number])
     : "new";
   const current = STEPS.indexOf(status);
+  // Closed as "did not work out": no rating, the last step reads as such.
+  const lost = status === "closed" && l.outcome === "lost";
   const reached = new Map((detail?.steps ?? []).map((s) => [s.status, s.at]));
   const meeting = l.date ? (isDayKey(l.date) ? formatDay(l.date, locale, true) : l.date) : "";
   const title = l.profile_name || l.city;
@@ -184,7 +205,7 @@ function RequestItem({
         <span
           className={`shrink-0 text-[12px] uppercase tracking-[0.12em] ${status === "closed" ? "text-ink-muted" : "text-brand"}`}
         >
-          {T.steps[status]}
+          {lost ? T.lost : T.steps[status]}
         </span>
       </div>
       <div className="mt-1 text-[13px] text-ink-muted">
@@ -198,20 +219,20 @@ function RequestItem({
       </div>
 
       {/* Progress: every step with the time it was reached. */}
-      <ol className="mt-4 grid grid-cols-3 gap-2" aria-label={T.steps[status]}>
+      <ol className="mt-4 grid grid-cols-3 gap-2" aria-label={lost ? T.lost : T.steps[status]}>
         {STEPS.map((step, i) => {
           const done = i <= current;
           const at = reached.get(step) ?? (i === 0 ? l.created_at : "");
           return (
             <li key={step} className="min-w-0" aria-current={i === current ? "step" : undefined}>
               <span
-                className={`block h-[3px] rounded-full ${done ? "bg-brand" : "bg-line"}`}
+                className={`block h-[3px] rounded-full ${done ? (lost && step === "closed" ? "bg-ink-muted" : "bg-brand") : "bg-line"}`}
                 aria-hidden="true"
               />
               <span
                 className={`mt-2 block text-[12px] leading-tight ${done ? "text-ink" : "text-ink-muted"}`}
               >
-                {T.steps[step]}
+                {lost && step === "closed" ? T.lost : T.steps[step]}
               </span>
               {done && at && (
                 <span className="block text-[11px] text-ink-muted tabular-nums">
@@ -246,7 +267,29 @@ function RequestItem({
         </button>
       )}
 
-      {status === "closed" && (
+      {lost && (
+        <div className="mt-3 space-y-2">
+          <p className="text-[13px] leading-relaxed text-ink-2">{T.lostNext}</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Link
+              to="/profiles"
+              search={citySlugOf(l.city) ? { city: citySlugOf(l.city) } : {}}
+              onClick={() => haptic.tap()}
+              className="link-line text-[13px] text-ink"
+            >
+              {T.alternatives}
+            </Link>
+            <Link
+              to="/contact"
+              onClick={() => haptic.tap()}
+              className="link-line text-[13px] text-ink"
+            >
+              {T.again}
+            </Link>
+          </div>
+        </div>
+      )}
+      {status === "closed" && !lost && (
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           {review ? (
             <span className="text-[13px] text-ink-2">
@@ -303,7 +346,7 @@ function ReviewForm({
         haptic.success();
         toast.success(T.thanks);
         onDone(r.review);
-      } else if (r.reason === "exists") {
+      } else if (r.reason === "exists" || r.reason === "lost") {
         toast.message(T.exists);
       } else {
         haptic.error();
