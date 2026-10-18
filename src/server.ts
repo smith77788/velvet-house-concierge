@@ -91,14 +91,17 @@ function healthzResponse(): Response {
 async function readyzResponse(): Promise<Response> {
   const bot = getBotStatus();
   const database = await probeDatabase();
-  const botReady = !bot.enabled || bot.polling;
+  // A 409 means the previous deployment still polls: the bot is served, and
+  // it hands over only once this instance passes this check. Requiring our own
+  // polling here would deadlock every rollout.
+  const botReady = !bot.enabled || bot.polling || bot.conflict;
   const ok = database.ok && botReady;
   return new Response(
     JSON.stringify({
       ok,
       checks: {
         database: { ok: database.ok, latencyMs: database.latencyMs },
-        bot: { ok: botReady, enabled: bot.enabled, polling: bot.polling },
+        bot: { ok: botReady, enabled: bot.enabled, polling: bot.polling, conflict: bot.conflict },
       },
     }),
     {

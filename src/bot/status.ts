@@ -9,6 +9,12 @@ export type BotStatus = {
   started: boolean;
   /** grammY onStart fired — getUpdates long polling is live. */
   polling: boolean;
+  /**
+   * Telegram answers 409: another process polls this token. During a Railway
+   * rollout that is the previous deployment, which keeps serving guests until
+   * this one is healthy, so readiness must not wait for polling here.
+   */
+  conflict: boolean;
   /** Bot username reported by Telegram (without "@"). */
   username: string | null;
   /** ISO timestamp of when startBot() created the bot. */
@@ -29,6 +35,7 @@ const state: BotStatus = (g.__velvetHouseBotStatus ??= {
   enabled: false,
   started: false,
   polling: false,
+  conflict: false,
   username: null,
   startedAt: null,
   pollingSince: null,
