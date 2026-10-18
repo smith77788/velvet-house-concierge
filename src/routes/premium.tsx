@@ -10,15 +10,7 @@ import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { CITIES, cityName } from "@/lib/cities";
-import {
-  getInitData,
-  haptic,
-  isTelegram,
-  openExternal,
-  tg,
-  useBackButton,
-  waitForInitData,
-} from "@/lib/telegram";
+import { getInitData, haptic, isTelegram, openExternal, tg, waitForInitData } from "@/lib/telegram";
 import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import {
@@ -37,6 +29,7 @@ import {
 import { fetchBotUsername } from "@/lib/catalog.server";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
 import { fmtParts, parsePrice, splitStarsBy } from "@/lib/club-price-sync";
+import { useAppBack } from "@/lib/use-app-back";
 
 export const Route = createFileRoute("/premium")({
   head: ({ match }) =>
@@ -51,7 +44,7 @@ const ALL = "all";
 function PremiumPage() {
   const { t, locale } = useI18n();
   const nav = useNavigate();
-  useBackButton(() => nav({ to: "/" }));
+  useAppBack(() => nav({ to: "/" }));
 
   const [inTelegram, setInTelegram] = useState(false);
   useEffect(() => setInTelegram(isTelegram()), []);

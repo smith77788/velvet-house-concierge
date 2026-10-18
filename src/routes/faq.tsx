@@ -6,9 +6,10 @@ import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
 import { translate, useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
-import { useBackButton, haptic } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
 import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
+import { useAppBack } from "@/lib/use-app-back";
 
 const FAQ_KEYS: Array<[DictKey, DictKey]> = [
   ["faq.q1", "faq.a1"],
@@ -47,7 +48,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 function FaqPage() {
   const { t } = useI18n();
   const nav = useNavigate();
-  useBackButton(() => nav({ to: "/" }));
+  useAppBack(() => nav({ to: "/" }));
 
   const qa = FAQ_KEYS.map(([q, a]) => ({ q, a }));
 

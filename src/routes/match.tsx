@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { RequestMission } from "@/components/site/RequestMission";
 import { useI18n } from "@/lib/i18n";
-import { haptic, useBackButton } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
 import { BRAND, localeFromSearch } from "@/lib/site";
 import { CITIES, cityName } from "@/lib/cities";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
@@ -16,6 +16,7 @@ import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
 import { fetchServiceCatalog } from "@/lib/catalog.server";
 import { SmartAvailabilityGraph } from "@/components/site/SmartAvailabilityGraph";
 import { IntentCapsuleOnboarding } from "@/components/site/IntentCapsuleOnboarding";
+import { useAppBack } from "@/lib/use-app-back";
 
 const TXT = {
   ru: {
@@ -217,7 +218,7 @@ function MatchPage() {
   const { locale } = useI18n();
   const T = TXT[locale as keyof typeof TXT] ?? TXT.en;
   const nav = useNavigate();
-  useBackButton(() => nav({ to: "/" }));
+  useAppBack(() => nav({ to: "/" }));
   const { profiles, isLoading } = useCatalogWithClosed();
   const serviceCatalog = useQuery({
     queryKey: ["service-catalog"],

@@ -31,8 +31,9 @@ import { addDays, formatDay, todayKey } from "@/lib/calendar";
 import { useChatAuth } from "@/lib/use-chat-auth";
 import { useI18n } from "@/lib/i18n";
 import { BRAND, localeFromSearch } from "@/lib/site";
-import { confirmAction, haptic, useBackButton } from "@/lib/telegram";
+import { confirmAction, haptic } from "@/lib/telegram";
 import { CHAT_TEXT } from "@/lib/chat-text";
+import { useAppBack } from "@/lib/use-app-back";
 
 export const Route = createFileRoute("/studio")({
   head: ({ match }) => ({
@@ -341,7 +342,7 @@ function StudioPage() {
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [today] = useState(todayKey);
   const uploadRef = useRef<HTMLInputElement>(null);
-  useBackButton(() => nav({ to: "/me" }));
+  useAppBack(() => nav({ to: "/me" }));
 
   const queryKey = ["studio", profileId ?? "default"];
   const q = useQuery({

@@ -3,9 +3,9 @@ import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
-import { useBackButton } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
+import { useAppBack } from "@/lib/use-app-back";
 
 export const Route = createFileRoute("/legal")({
   head: ({ match }) =>
@@ -77,7 +77,7 @@ function LegalPage() {
   const { t, locale } = useI18n();
   const tx = (x: Text) => (typeof x === "string" ? t(x) : x[locale]);
   const nav = useNavigate();
-  useBackButton(() => nav({ to: "/" }));
+  useAppBack(() => nav({ to: "/" }));
 
   return (
     <>

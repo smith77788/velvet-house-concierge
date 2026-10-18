@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { appChatAction, appChatSend, appChatThread, type AppThread } from "@/lib/model-chat.server";
-import { confirmAction, haptic, useBackButton } from "@/lib/telegram";
+import { confirmAction, haptic } from "@/lib/telegram";
 import { useI18n } from "@/lib/i18n";
 import { BRAND, localeFromSearch } from "@/lib/site";
 import { CHAT_TEXT } from "@/lib/chat-text";
@@ -12,6 +12,7 @@ import { useChatAuth } from "@/lib/use-chat-auth";
 import { LOCALE_REGISTRY, type LocaleCode } from "@/lib/site";
 import { useBotLink } from "@/components/site/use-bot-link";
 import { ManagerChatThread } from "@/components/site/ManagerChatThread";
+import { useAppBack } from "@/lib/use-app-back";
 
 // One anonymous client ⇄ model conversation inside the app. New messages are
 // polled every few seconds; what is written here also reaches the other side
@@ -104,7 +105,7 @@ function ChatThreadPage() {
   const T = CHAT_TEXT[locale];
   const nav = useNavigate();
   const qc = useQueryClient();
-  useBackButton(() => nav({ to: "/chats" }));
+  useAppBack(() => nav({ to: "/chats" }));
   const { initData, ready } = useChatAuth();
   const key = ["app-chat", id];
   const q = useQuery({

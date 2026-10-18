@@ -4,11 +4,12 @@ import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
-import { useBackButton, haptic } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { ArrowRight, Gem, Lock, ShieldCheck, type LucideIcon } from "lucide-react";
 import { TrustNotes } from "@/components/site/TrustNotes";
+import { useAppBack } from "@/lib/use-app-back";
 
 export const Route = createFileRoute("/about")({
   head: ({ match }) =>
@@ -19,7 +20,7 @@ export const Route = createFileRoute("/about")({
 function AboutPage() {
   const { t } = useI18n();
   const nav = useNavigate();
-  useBackButton(() => nav({ to: "/" }));
+  useAppBack(() => nav({ to: "/" }));
 
   const principles: { title: DictKey; desc: DictKey; icon: LucideIcon }[] = [
     { title: "about.p1.title", desc: "about.p1.desc", icon: Lock },

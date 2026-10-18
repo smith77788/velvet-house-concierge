@@ -5,12 +5,13 @@ import { SectionTitle } from "@/components/site/SectionTitle";
 import { ProfileCard, ProfileCardSkeleton } from "@/components/site/ProfileCard";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
-import { haptic, useBackButton } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
 import { BRAND, localeFromSearch } from "@/lib/site";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { toggleFavorite, useFavorites } from "@/lib/favorites";
 import { formatDay, todayKey } from "@/lib/calendar";
 import { parseShortlist, validateShortlistSearch } from "@/lib/shortlist";
+import { useAppBack } from "@/lib/use-app-back";
 
 // Opens a shortlist someone shared (see compare.tsx). Profiles are read from
 // the same access-checked catalogue as everywhere else: a closed profile the
@@ -84,7 +85,7 @@ function ShortlistPage() {
   const T = TXT[locale as keyof typeof TXT] ?? TXT.en;
   const search = Route.useSearch();
   const nav = useNavigate();
-  useBackButton(() => nav({ to: "/profiles" }));
+  useAppBack(() => nav({ to: "/profiles" }));
   // "Today" depends on the viewer's clock: decide after mount, not on the server.
   const [today, setToday] = useState<string | null>(null);
   useEffect(() => setToday(todayKey()), []);

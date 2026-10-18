@@ -3,7 +3,7 @@ import { ArrowRight, Heart, Share2, X } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
-import { haptic, useBackButton } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { useFavorites } from "@/lib/favorites";
@@ -16,6 +16,7 @@ import type { ProfileRow } from "@/lib/profiles";
 import { buildShortlistSearch, SHORTLIST_DAYS } from "@/lib/shortlist";
 import { shareLink } from "@/lib/share";
 import { todayKey } from "@/lib/calendar";
+import { useAppBack } from "@/lib/use-app-back";
 
 // Side-by-side comparison of saved profiles: a guest torn between two or three
 // stops scrolling back and forth and asks for one of them.
@@ -120,7 +121,7 @@ function ComparePage() {
   const { t, locale } = useI18n();
   const T = TXT[locale as keyof typeof TXT] ?? TXT.en;
   const nav = useNavigate();
-  useBackButton(() => nav({ to: "/profiles" }));
+  useAppBack(() => nav({ to: "/profiles" }));
   const favorites = useFavorites();
   const { profiles: all } = useCatalogWithClosed();
   const picked = favorites.ids

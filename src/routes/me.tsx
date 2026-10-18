@@ -1,6 +1,6 @@
 import { CHAT_TEXT } from "@/lib/chat-text";
 import { plainText, readableDetail } from "@/lib/plain-text";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -42,7 +42,6 @@ import {
   openExternal,
   tg,
   setHapticEnabled,
-  useBackButton,
   waitForInitData,
 } from "@/lib/telegram";
 import { BRAND, LOCALE_REGISTRY, localeFromSearch, type LocaleCode } from "@/lib/site";
@@ -391,10 +390,8 @@ declare global {
 }
 
 function MePage() {
-  const nav = useNavigate();
   const { locale, t } = useI18n();
   const T = TXT[locale];
-  useBackButton(() => nav({ to: "/" }));
 
   const me = useQuery({
     queryKey: ["me"],

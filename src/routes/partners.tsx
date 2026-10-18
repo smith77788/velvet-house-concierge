@@ -4,9 +4,10 @@ import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
-import { haptic, isTelegram, tg, useBackButton } from "@/lib/telegram";
+import { haptic, isTelegram, tg } from "@/lib/telegram";
 import { BRAND, localeFromSearch, seo } from "@/lib/site";
 import { fetchPlacementOffer } from "@/lib/listings.server";
+import { useAppBack } from "@/lib/use-app-back";
 
 // For models and partner agencies: what placement gives, how it works, what it
 // costs and the rules. Everything happens in the bot (src/bot/listings.ts);
@@ -222,7 +223,7 @@ function PartnersPage() {
   const { locale } = useI18n();
   const c = COPY[locale];
   const nav = useNavigate();
-  useBackButton(() => nav({ to: "/" }));
+  useAppBack(() => nav({ to: "/" }));
   const { data } = useQuery({
     queryKey: ["placement-offer"],
     queryFn: () => fetchPlacementOffer(),

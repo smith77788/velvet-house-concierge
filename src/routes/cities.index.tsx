@@ -7,9 +7,10 @@ import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
-import { haptic, useBackButton } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
+import { useAppBack } from "@/lib/use-app-back";
 
 export const Route = createFileRoute("/cities/")({
   head: ({ match }) =>
@@ -23,7 +24,7 @@ function CitiesPage() {
   const { t, locale } = useI18n();
   const nav = useNavigate();
   const { profiles, isLoading, isError, refetch } = useCatalog();
-  useBackButton(() => nav({ to: "/" }));
+  useAppBack(() => nav({ to: "/" }));
   const loading = isLoading && profiles.length === 0;
   const groups = (Object.keys(COUNTRIES) as Country[])
     .map((code) => ({

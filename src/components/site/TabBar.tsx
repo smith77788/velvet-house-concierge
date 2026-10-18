@@ -101,9 +101,6 @@ export function TabBar({ embedded = false }: { embedded?: boolean }) {
                 >
                   <span className="app-tab-icon">
                     <Icon aria-hidden="true" />
-                    {tab.key === "profile" && (
-                      <span className="app-tab-status" aria-hidden="true" />
-                    )}
                     {tab.key === "chats" && unread > 0 && (
                       <span className="app-chat-badge app-tab-badge" aria-hidden="true">
                         {unread > 99 ? "99+" : unread}

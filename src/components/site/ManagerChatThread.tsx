@@ -7,16 +7,17 @@ import { getManagerChatThread, readManagerChat } from "@/lib/manager-chat.server
 import { meSendMessage } from "@/lib/me.server";
 import { MANAGER_CHAT_TEXT } from "@/lib/manager-chat-text";
 import { chatTime, useChatAuth } from "@/lib/use-chat-auth";
-import { haptic, useBackButton } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
 import { useI18n } from "@/lib/i18n";
 import { plainText } from "@/lib/plain-text";
+import { useAppBack } from "@/lib/use-app-back";
 
 export function ManagerChatThread() {
   const { locale } = useI18n();
   const t = MANAGER_CHAT_TEXT[locale];
   const { initData, ready } = useChatAuth();
   const nav = useNavigate();
-  useBackButton(() => nav({ to: "/chats" }));
+  useAppBack(() => nav({ to: "/chats" }));
   const qc = useQueryClient();
   const key = ["manager-chat-thread", initData];
   const q = useInfiniteQuery({

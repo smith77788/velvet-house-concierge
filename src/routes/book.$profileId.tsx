@@ -6,13 +6,13 @@ import { InquiryForm } from "@/components/site/InquiryForm";
 import { TrustNotes } from "@/components/site/TrustNotes";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
-import { useBackButton } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { track } from "@/lib/track";
 import { useEffect } from "react";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 import { isDayKey } from "@/lib/calendar";
+import { useAppBack } from "@/lib/use-app-back";
 
 export const Route = createFileRoute("/book/$profileId")({
   head: ({ params, match }) =>
@@ -36,7 +36,7 @@ function BookPage() {
   const { profiles } = useCatalogWithClosed();
   const profile = getProfile(profiles, profileId);
 
-  useBackButton(() => nav({ to: "/profiles/$id", params: { id: profileId } }));
+  useAppBack(() => nav({ to: "/profiles/$id", params: { id: profileId } }));
   useEffect(() => {
     track("book_open", { profileId, onceKey: `b:${profileId}` });
   }, [profileId]);

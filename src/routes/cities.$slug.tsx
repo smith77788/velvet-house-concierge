@@ -11,7 +11,7 @@ import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { Reveal } from "@/components/site/Reveal";
 import { useI18n } from "@/lib/i18n";
-import { useBackButton, useMainButton, haptic } from "@/lib/telegram";
+import { useMainButton, haptic } from "@/lib/telegram";
 import {
   LOCALE_REGISTRY,
   siteUrl,
@@ -23,6 +23,7 @@ import {
 } from "@/lib/site";
 import { CITY_TITLE, CRUMB, SEO_COPY } from "@/lib/locales/seo";
 import { CITY_FAQ_TITLE, cityFaq } from "@/lib/locales/city-faq";
+import { useAppBack } from "@/lib/use-app-back";
 
 const CITY_PRICE_LABEL: Record<string, string> = {
   ru: "Стоимость",
@@ -105,7 +106,7 @@ function CityPage() {
   const { t, locale } = useI18n();
   const city = getCity(slug);
 
-  useBackButton(() => nav({ to: "/cities" }));
+  useAppBack(() => nav({ to: "/cities" }));
   useMainButton(t("cta.inquiry"), () => {
     haptic.tap();
     nav({ to: "/contact" });

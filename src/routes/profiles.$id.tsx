@@ -1,5 +1,12 @@
 import { CityClock } from "@/components/site/CityClock";
-import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  notFound,
+  useCanGoBack,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import { addRecent } from "@/lib/recent";
 import { ArrowRight, ArrowUpRight, ChevronDown, Lock, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -26,6 +33,7 @@ import {
   useMainButton,
   haptic,
   isTelegram,
+  launchContext,
   tg,
   waitForInitData,
 } from "@/lib/telegram";
@@ -142,7 +150,13 @@ function ProfileDetail() {
   // Inside Telegram the native MainButton is the CTA; elsewhere we render our
   // own sticky bar. Resolved after mount to keep SSR deterministic.
   const [tgClient, setTgClient] = useState<boolean | null>(null);
-  useEffect(() => setTgClient(isTelegram()), []);
+  // The native button also shows in a Telegram launch without signed data (a
+  // reply-keyboard button), so the page bar follows the client, not the login.
+  const [nativeCta, setNativeCta] = useState<boolean | null>(null);
+  useEffect(() => {
+    setTgClient(isTelegram());
+    setNativeCta(launchContext() === "telegram");
+  }, []);
 
   // "Ask for rates" opens a chat with the manager with the profile already
   // named in the draft. Without a configured channel the request form is used.
@@ -264,9 +278,12 @@ function ProfileDetail() {
   useEffect(() => {
     fromCatalog.current = cameFromCatalog();
   }, []);
+  // Any other in-app screen (home, favourites, a chat) is stepped back to as
+  // well; only a profile that opened the app falls back to the catalogue.
+  const canGoBack = useCanGoBack();
   useBackButton(() => {
     if (profile?.closed) return void nav({ to: "/premium" });
-    if (fromCatalog.current) return router.history.back();
+    if (fromCatalog.current || canGoBack) return router.history.back();
     nav({ to: "/profiles", search: lastCatalogSearch() as never });
   });
   useMainButton(
@@ -378,7 +395,7 @@ function ProfileDetail() {
 
   // Key facts under the name: the city is already in the eyebrow above it.
   const params = details.slice(1);
-  const showStickyCta = tgClient === false;
+  const showStickyCta = nativeCta === false;
   let n = 0;
   const num = () => String(++n).padStart(2, "0");
   // The short intro and the bio are often the same text; show it once.

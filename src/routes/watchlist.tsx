@@ -3,11 +3,12 @@ import { ArrowUpRight, Bell, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getMyAvailabilityWatches, cancelMyAvailabilityWatch } from "@/lib/watchlist.server";
-import { haptic, openExternal, useBackButton, waitForInitData } from "@/lib/telegram";
+import { haptic, openExternal, waitForInitData } from "@/lib/telegram";
 import { fetchBotUsername } from "@/lib/catalog.server";
 import { useI18n } from "@/lib/i18n";
 import { formatDay } from "@/lib/calendar";
 import { BRAND, localeFromSearch, type LocaleCode } from "@/lib/site";
+import { useAppBack } from "@/lib/use-app-back";
 
 export const Route = createFileRoute("/watchlist")({
   head: ({ match }) => ({
@@ -60,7 +61,7 @@ function WatchlistPage() {
   const qc = useQueryClient();
   const nav = useNavigate();
   // Reached from a profile's availability panel: Telegram's native back.
-  useBackButton(() => nav({ to: "/profiles" }));
+  useAppBack(() => nav({ to: "/profiles" }));
   const [initData, setInitData] = useState("");
   // Until the launch data is read, show neither the "open from Telegram" hint
   // nor the empty state: inside the Mini App both would flash before the list.

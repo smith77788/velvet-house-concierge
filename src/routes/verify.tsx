@@ -4,10 +4,11 @@ import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
-import { haptic, useBackButton } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { verifyOfficial, type VerifyResult } from "@/lib/verify.server";
 import { VERIFY_TEXT } from "@/lib/verify-text";
+import { useAppBack } from "@/lib/use-app-back";
 
 // "Is this really Trump Curves?" A guest pastes the account, number, site or
 // payment details someone gave them in our name and sees at once whether it is
@@ -38,7 +39,7 @@ function VerifyPage() {
   const { locale } = useI18n();
   const T = VERIFY_TEXT[locale] ?? VERIFY_TEXT.en;
   const nav = useNavigate();
-  useBackButton(() => nav({ to: "/" }));
+  useAppBack(() => nav({ to: "/" }));
   const { q } = Route.useSearch();
   const [value, setValue] = useState(q ?? "");
   const [busy, setBusy] = useState(false);

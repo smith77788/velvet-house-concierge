@@ -6,11 +6,12 @@ import { toast } from "sonner";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
-import { haptic, isTelegram, openExternal, useBackButton, waitForInitData } from "@/lib/telegram";
+import { haptic, isTelegram, openExternal, waitForInitData } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { getLoyaltyPage, type LadderStep } from "@/lib/loyalty.server";
 import type { LoyaltyState } from "@/server/loyalty";
+import { useAppBack } from "@/lib/use-app-back";
 
 // Guest privileges: the public ladder of statuses and, inside Telegram, the
 // guest's own status, progress and personal invitation link.
@@ -24,7 +25,7 @@ export const Route = createFileRoute("/privileges")({
 function PrivilegesPage() {
   const { t, locale } = useI18n();
   const nav = useNavigate();
-  useBackButton(() => nav({ to: "/" }));
+  useAppBack(() => nav({ to: "/" }));
   const [inTelegram, setInTelegram] = useState(false);
   useEffect(() => setInTelegram(isTelegram()), []);
 

@@ -1,11 +1,11 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { appChatList } from "@/lib/model-chat.server";
 import { useManagerChatSummary } from "@/lib/use-chat-unread";
 import { MANAGER_CHAT_TEXT } from "@/lib/manager-chat-text";
 import { ManagerChatCard } from "@/components/site/ManagerChatCard";
-import { haptic, useBackButton } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
 import { chatTime, useChatAuth } from "@/lib/use-chat-auth";
 import { useI18n } from "@/lib/i18n";
 import { BRAND, localeFromSearch } from "@/lib/site";
@@ -27,8 +27,6 @@ export const Route = createFileRoute("/chats/")({
 function ChatsPage() {
   const { locale } = useI18n();
   const T = CHAT_TEXT[locale];
-  const nav = useNavigate();
-  useBackButton(() => nav({ to: "/me" }));
   const { initData, ready } = useChatAuth();
   const q = useQuery({
     queryKey: ["app-chats"],
