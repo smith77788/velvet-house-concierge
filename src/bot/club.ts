@@ -101,6 +101,7 @@ import {
   parseQuoteStarsPayload,
   quoteStarsPreCheckoutError,
 } from "@/server/quote-lock-stars";
+import { quoteStarsPayable } from "@/server/quote-lock";
 
 type ClubOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
 
@@ -1841,12 +1842,20 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   bot.on("pre_checkout_query", async (ctx) => {
     const q = ctx.preCheckoutQuery;
     if (parseQuoteStarsPayload(q.invoice_payload)) {
-      const error = quoteStarsPreCheckoutError(
+      let error = quoteStarsPreCheckoutError(
         q.invoice_payload,
         q.from.id,
         q.currency,
         q.total_amount,
       );
+      try {
+        const quoteId = parseQuoteStarsPayload(q.invoice_payload)!.quoteId;
+        if (!error && !(await quoteStarsPayable(quoteId, q.invoice_payload)))
+          error = "Этот quote уже оплачен или закрыт. Откройте его заново.";
+      } catch (e) {
+        console.error("[quote-lock] pre-checkout state check failed:", e);
+        error = "Не удалось проверить quote. Попробуйте ещё раз через минуту.";
+      }
       try {
         await (error
           ? ctx.answerPreCheckoutQuery(false, { error_message: error })

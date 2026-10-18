@@ -564,6 +564,24 @@ export type QuoteStarsPaymentContext = {
 };
 
 /** Internal payment context. Raw charge ids never leave server-side code. */
+/**
+ * Whether a Stars payment for this quote may still go through: the quote is
+ * open, nothing is charged for it yet, and the invoice is the current one.
+ * Invoice links stay payable after a quote is paid, so without this check a
+ * second tap would charge the guest again and only fail after the money moved.
+ */
+export async function quoteStarsPayable(quoteId: string, invoicePayload: string): Promise<boolean> {
+  if (!dbAvailable()) return false;
+  await ensureQuoteLockSchema();
+  const row = await quoteRow(sql(), quoteId);
+  return (
+    !!row &&
+    (row.state === "locked" || row.state === "payment_pending") &&
+    !row.stars_payment_charge_id &&
+    row.stars_invoice_payload === invoicePayload
+  );
+}
+
 export async function getQuoteStarsPaymentContext(
   quoteId: string,
   actor: QuoteActor,

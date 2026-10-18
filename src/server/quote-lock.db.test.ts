@@ -159,4 +159,26 @@ describe.skipIf(!BASE)("Quote Lock database workflow", () => {
       ),
     ).rejects.toMatchObject({ code: "STARS_PAYMENT_REUSED" });
   });
+
+  it("lets a Stars invoice be paid only while the quote is open and unpaid", async () => {
+    // The second quote above is still open and unpaid.
+    const open = await quote.getQuoteLock(roomId, { id: 9001, role: "manager" });
+    const id = open!.id;
+    expect(open!.state).toBe("locked");
+    await quote.saveQuoteStarsInvoice(
+      id,
+      9001,
+      { payerTgId: 42, payload: "qs-payload-3", link: "https://t.me/$x", expiresAt: expiry },
+      "db-quote-invoice-3",
+    );
+    expect(await quote.quoteStarsPayable(id, "qs-payload-3")).toBe(true);
+    expect(await quote.quoteStarsPayable(id, "qs-old-payload")).toBe(false);
+    await quote.bindQuoteStarsPayment(
+      id,
+      42,
+      { currency: "XTR", totalAmount: 150, chargeId: "telegram-charge-43" },
+      "db-quote-paid-3",
+    );
+    expect(await quote.quoteStarsPayable(id, "qs-payload-3")).toBe(false);
+  });
 });
