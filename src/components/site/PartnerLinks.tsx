@@ -1,9 +1,8 @@
 import { Flag } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { fetchBotUsername } from "@/lib/catalog.server";
 import { useI18n } from "@/lib/i18n";
-import { haptic, isTelegram, tg } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
+import { useBotLink } from "./use-bot-link";
 
 // Paid self-placement entry points (src/bot/listings.ts): a report button on
 // every profile, which opens the bot with a deep link, and a footer link to the
@@ -14,23 +13,6 @@ const TEXT = {
   en: { report: "Report this profile", join: "Place a profile" },
   ar: { report: "الإبلاغ عن الملف", join: "نشر ملف" },
 } as const;
-
-/** Opens the bot with a ?start= payload (inside Telegram without leaving the app). */
-export function useBotLink() {
-  const { data: bot } = useQuery({
-    queryKey: ["bot-username"],
-    queryFn: () => fetchBotUsername(),
-    staleTime: Infinity,
-  });
-  return (start: string) => {
-    if (!bot) return;
-    haptic.tap();
-    const url = `https://t.me/${bot}?start=${start}`;
-    const w = tg();
-    if (isTelegram() && w) w.openTelegramLink(url);
-    else window.open(url, "_blank", "noopener");
-  };
-}
 
 function useText() {
   const { locale } = useI18n();

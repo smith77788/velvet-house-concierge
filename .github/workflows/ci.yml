@@ -55,6 +55,8 @@ jobs:
         run: bun run test -- --project=db
       - name: Build
         run: bun run build
+      - name: Static accessibility gate
+        run: node qa/accessibility-static.mjs
       - name: Smoke test
         run: |
           PORT=4173 node dist/server/index.mjs > server.log 2>&1 &
@@ -83,7 +85,7 @@ jobs:
         run: cat server.log || true
       - name: Visual/layout smoke matrix
         run: |
-          mkdir -p /tmp/shot && cd /tmp/shot && npm init -y >/dev/null && npm i --no-save playwright@1.48.2 >/dev/null
+          mkdir -p /tmp/shot && cd /tmp/shot && npm init -y >/dev/null && npm i --no-save --ignore-scripts playwright@1.48.2 >/dev/null
           npx playwright install --with-deps chromium >/dev/null
           node "$GITHUB_WORKSPACE/scripts/screenshots.mjs" http://localhost:4173 "$GITHUB_WORKSPACE/shots" --assert --rtl
       - name: Stop smoke server
@@ -93,3 +95,13 @@ jobs:
             kill "$(cat "$RUNNER_TEMP/vhc-server.pid")" 2>/dev/null || true
             rm -f "$RUNNER_TEMP/vhc-server.pid"
           fi
+      - name: Upload CI smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-smoke-artifacts
+          path: |
+            server.log
+            shots/
+          if-no-files-found: ignore
+          retention-days: 7

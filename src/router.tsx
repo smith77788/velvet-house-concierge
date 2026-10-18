@@ -21,9 +21,7 @@ export const getRouter = () => {
     // Client only, awaited before React hydrates: fetch the dictionary chunk of
     // the URL language so the first client render matches the server HTML.
     hydrate: () =>
-      loadLocale(
-        localeFromSearch(Object.fromEntries(new URLSearchParams(window.location.search))),
-      ),
+      loadLocale(localeFromSearch(Object.fromEntries(new URLSearchParams(window.location.search)))),
   });
 
   return router;

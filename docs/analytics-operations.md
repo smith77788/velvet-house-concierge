@@ -23,3 +23,15 @@ Operational interpretation:
 - a growing high-latency bucket indicates database pressure. There is no
   automatic retry in the analytics writer, so retry policy remains explicit at
   the caller boundary rather than duplicating events silently.
+
+## Paid-catalogue refund cohort
+
+The paid-catalogue summary includes `refunds` and `refundedStars` alongside
+successful `payments` and `stars`. These are aggregate values only: no Telegram
+IDs, charge codes, contacts, or payment text is returned to analytics.
+
+The payment table currently stores the payment creation time but not a separate
+refund time. Therefore these two refund values describe payments created during
+the selected analytics period that are now marked `refunded`; they must not be
+read as refunds issued during that period. This avoids presenting a false
+refund-rate timeline until a dedicated refund timestamp is available.

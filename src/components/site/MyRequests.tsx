@@ -2,10 +2,11 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Star } from "lucide-react";
+import { CalendarPlus, Star } from "lucide-react";
 import { meReview } from "@/lib/me.server";
-import { getInitData, haptic, waitForInitData } from "@/lib/telegram";
-import { formatDay, isDayKey } from "@/lib/calendar";
+import { getInitData, haptic, isTelegram, openExternal, waitForInitData } from "@/lib/telegram";
+import { formatDay, isDayKey, todayKey } from "@/lib/calendar";
+import { buildIcs, googleCalendarUrl, type CalendarEvent } from "@/lib/ics";
 import { LOCALE_REGISTRY, type LocaleCode } from "@/lib/site";
 import type { MyRequestDetails, MyRequestReview } from "@/server/my-requests";
 
@@ -26,6 +27,32 @@ type Lead = {
 
 const STEPS = ["new", "in_progress", "closed"] as const;
 
+const CALENDAR = {
+  ru: { add: "В календарь", title: "Частная встреча", hint: "Без имён и названия сервиса" },
+  en: { add: "Add to calendar", title: "Private meeting", hint: "No names, no service name" },
+  ar: { add: "أضف إلى التقويم", title: "موعد خاص", hint: "بلا أسماء ولا اسم الخدمة" },
+} as const;
+
+/** Discreet calendar entry: .ics file in a browser, Google Calendar inside Telegram. */
+function addToCalendar(event: CalendarEvent) {
+  haptic.tap();
+  if (isTelegram()) {
+    const url = googleCalendarUrl(event);
+    if (url) openExternal(url);
+    return;
+  }
+  const ics = buildIcs(event);
+  if (!ics) return;
+  const href = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = "meeting.ics";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
 const TEXT = {
   ru: {
     steps: { new: "Принята", in_progress: "В работе", closed: "Завершена" },
@@ -34,7 +61,7 @@ const TEXT = {
     next: {
       new: "Менеджер уже видит заявку и напишет вам в выбранный канал.",
       in_progress:
-        "Менеджер уточняет детали и условия. Если хотите что-то добавить, напишите в переписку с менеджером выше.",
+        "Менеджер уточняет детали и условия. Если хотите что-то добавить, откройте закреплённый чат менеджера в разделе «Чаты».",
     },
     again: "Повторить",
     rate: "Оценить встречу",
@@ -56,7 +83,7 @@ const TEXT = {
     next: {
       new: "A manager already sees your request and will write to you on the channel you chose.",
       in_progress:
-        "A manager is confirming the details and terms. To add something, write in the conversation with the manager above.",
+        "A manager is confirming the details and terms. To add something, open the pinned manager chat in Chats.",
     },
     again: "Book again",
     rate: "Rate the meeting",
@@ -78,7 +105,7 @@ const TEXT = {
     next: {
       new: "يرى المدير طلبك الآن وسيكتب إليك عبر القناة التي اخترتها.",
       in_progress:
-        "يتحقق المدير من التفاصيل والشروط. لإضافة شيء، اكتب في المحادثة مع المدير أعلاه.",
+        "يتحقق المدير من التفاصيل والشروط. لإضافة شيء، افتح محادثة المدير المثبتة في قسم المحادثات.",
     },
     again: "احجز مجدداً",
     rate: "قيّم اللقاء",
@@ -198,6 +225,25 @@ function RequestItem({
 
       {status !== "closed" && (
         <p className="mt-3 text-[13px] leading-relaxed text-ink-2">{T.next[status]}</p>
+      )}
+      {status !== "closed" && l.date && isDayKey(l.date) && l.date >= todayKey() && (
+        <button
+          type="button"
+          onClick={() =>
+            addToCalendar({
+              uid: `request-${l.id}@concierge`,
+              day: l.date!,
+              title: CALENDAR[locale].title,
+              location: l.city || undefined,
+            })
+          }
+          title={CALENDAR[locale].hint}
+          className="mt-3 inline-flex items-center gap-1.5 min-h-11 text-[13px] text-ink link-line"
+        >
+          <CalendarPlus className="w-4 h-4 text-brand" strokeWidth={1.5} aria-hidden="true" />
+          {CALENDAR[locale].add}
+          <span className="text-ink-muted"> · {CALENDAR[locale].hint}</span>
+        </button>
       )}
 
       {status === "closed" && (

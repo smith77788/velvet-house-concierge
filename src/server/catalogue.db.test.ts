@@ -93,6 +93,24 @@ describe.skipIf(!url)("catalogue, requests and reminders on Postgres", () => {
     expect(JSON.stringify(rows)).not.toContain("closed-1.webp");
   });
 
+  it("stores concurrent inquiry retries once at the database boundary", async () => {
+    const input = {
+      name: "Идемпотентный гость",
+      city: "Дубай",
+      method: "telegram",
+      contact: "@retry_guest",
+      locale: "ru",
+      idempotency_key: "inquiry:test-concurrent-retry-001",
+      intent_brief: { city: "dubai", services: ["social-companionship"], locale: "ru" as const },
+    };
+    const results = await Promise.all([
+      db.insertLeadIdempotent(input),
+      db.insertLeadIdempotent(input),
+    ]);
+    expect(new Set(results.map((result) => result.id)).size).toBe(1);
+    expect(results.map((result) => result.created).sort()).toEqual([false, true]);
+  });
+
   it("stores a request even when its profile was deleted meanwhile", async () => {
     const { deliverInquiry, inquirySchema } = await import("./inquiry");
     const gone = await profile({ name: "Удалённая" });

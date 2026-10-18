@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
-import { readSession, SESSION_COOKIE } from "@/server/client-session";
+import { getChatTtl } from "@/server/privacy";
+import { verifiedGuests } from "@/server/studio";
 import type { TgProfile } from "@/server/crm";
 import { fixedWindowLimiter } from "./rate-limit";
 import {
@@ -15,7 +15,7 @@ import {
   type OpenRefusal,
 } from "@/server/model-chat-delivery";
 import { z } from "zod";
-import { isAdminUser, verifyInitData, requirePerm } from "@/server/telegram-auth";
+import { isAdminUser, resolveUser, verifyInitData, requirePerm } from "@/server/telegram-auth";
 import { dbAvailable, getProfileById } from "@/server/db";
 import { getAccess, canView } from "@/server/club";
 import {
@@ -52,6 +52,7 @@ import { getListing } from "@/server/listings";
 import { botSend } from "@/server/listing-actions";
 import { escapeHtml } from "@/server/inquiry";
 import { getBotStatus } from "@/bot/status";
+import { allowDistributedRateLimit } from "@/server/distributed-rate-limit";
 
 // Server functions for profile contacts and the client ⇄ model chat
 // (src/server/model-chat.ts): the guest-facing contacts reveal and the admin
@@ -241,17 +242,18 @@ export const adminSetChatStatus = createServerFn({ method: "POST" })
 
 /** The signed-in person: Mini App initData, or the website's Login Widget session. */
 function appUser(initData: string): TgProfile | null {
-  if (initData) {
-    const u = verifyInitData(initData);
-    if (u) return u;
-  }
-  return readSession(getCookie(SESSION_COOKIE));
+  return resolveUser(initData);
 }
 
 const appAuth = z.object({ initData: INIT_DATA.default("") });
 
 /** At most 30 app messages a minute per person, on top of the chat's own rules. */
 const allowAppSend = fixedWindowLimiter({ windowMs: 60_000, max: 30, maxKeys: 5_000 });
+
+async function allowAppSendDistributed(key: string): Promise<boolean> {
+  if (!allowAppSend(key)) return false;
+  return allowDistributedRateLimit("model-chat", key, { windowMs: 60_000, max: 30 });
+}
 
 export type AppOpenResult =
   | { ok: true; chatId: string }
@@ -294,6 +296,10 @@ export type AppChatView = {
   blocker: string | null;
   /** Newest message the other side has opened in the app ("seen" marks). */
   peerReadId: number;
+  /** Days the guest's messages live before they disappear (0: kept). */
+  ttlDays: number;
+  /** Model side: the guest is known to the agency (paid or completed a request). */
+  verifiedGuest: boolean;
 };
 
 export type AppChatMessage = {
@@ -336,6 +342,12 @@ export const appChatThread = createServerFn({ method: "POST" })
         canShare: role === "model" && !!(await getContacts(chat.profile_id)),
         blocker: await sendBlocker(chat, role),
         peerReadId: await chatReadId(chat.id, role === "client" ? "model" : "client"),
+        ttlDays: await getChatTtl(chat.client_tg_id).catch(() => 0),
+        verifiedGuest:
+          role === "model" &&
+          (await verifiedGuests([chat.client_tg_id]).catch(() => new Set<number>())).has(
+            chat.client_tg_id,
+          ),
       },
       messages: msgs.map((m) => ({
         id: m.id,
@@ -356,7 +368,7 @@ export const appChatSend = createServerFn({ method: "POST" })
     async ({ data }): Promise<{ ok: true; delivered: boolean } | { ok: false; error: string }> => {
       const u = appUser(data.initData);
       if (!u || !dbAvailable()) return { ok: false, error: "Войдите через Telegram." };
-      if (!allowAppSend(`chat:${u.id}`))
+      if (!(await allowAppSendDistributed(`chat:${u.id}`)))
         return { ok: false, error: "Слишком много сообщений. Подождите минуту." };
       const chat = await getChat(data.chatId);
       const role = chat ? actorSide(chat, u.id) : null;

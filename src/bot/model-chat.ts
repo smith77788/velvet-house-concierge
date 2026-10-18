@@ -183,7 +183,8 @@ async function relay(ctx: any, chat: ModelChat, side: Side): Promise<void> {
   }
 }
 
-async function openFromProfile(ctx: any, profileId: string): Promise<void> {
+/** Open (or resume) the guest's anonymous chat with a profile: the deep link, browse cards. */
+export async function openFromProfile(ctx: any, profileId: string): Promise<void> {
   const uid = ctx.from.id as number;
   if (!dbAvailable()) {
     await ctx.reply("Чат временно недоступен. Напишите консьержу прямо сюда.");
@@ -230,7 +231,7 @@ async function openFromProfile(ctx: any, profileId: string): Promise<void> {
   });
 }
 
-async function sendChatList(ctx: any): Promise<void> {
+export async function sendChatList(ctx: any): Promise<void> {
   const uid = ctx.from.id as number;
   const rows = (await chatsOf(uid, 20)).filter((c) => c.status === "open");
   const active = await activeChat(uid);

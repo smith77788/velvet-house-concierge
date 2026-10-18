@@ -13,9 +13,12 @@ import {
 import { lazy, Suspense, useEffect } from "react";
 import { LazyMotion, MotionConfig } from "framer-motion";
 import { TopBar } from "@/components/site/TopBar";
-import { TabBar } from "@/components/site/TabBar";
+import { shouldRenderTabBar, TabBar } from "@/components/site/TabBar";
+import { AppShell } from "@/components/site/AppShell";
 import { AgeGate } from "@/components/site/AgeGate";
 import { PrivacyShield } from "@/components/site/PrivacyShield";
+import { CommandPalette } from "@/components/site/CommandPalette";
+import { NetworkStatus } from "@/components/site/NetworkStatus";
 import { BackToTop, NavProgress } from "@/components/site/PageChrome";
 import { ArrowRight } from "lucide-react";
 import { useActiveLocale, useTranslate } from "@/lib/i18n";
@@ -297,6 +300,8 @@ function RootShell({ children }: { children: React.ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const bottomBar = shouldRenderTabBar(pathname) ? <TabBar embedded /> : undefined;
   useEffect(() => {
     // From here on photos may wait invisible for their bytes and fade in.
     document.documentElement.setAttribute("data-hydrated", "");
@@ -328,14 +333,14 @@ function RootComponent() {
         <MotionConfig reducedMotion="user">
           <I18nProvider>
             <NavProgress />
-            <TopBar />
-            <main className="app-shell-main">
+            <NetworkStatus />
+            <AppShell className="app-root-shell" topBar={<TopBar />} bottomBar={bottomBar}>
               <Outlet />
-            </main>
-            <TabBar />
+            </AppShell>
             <BackToTop />
             <AgeGate />
             <PrivacyShield />
+            <CommandPalette />
             <Suspense fallback={null}>
               <Toaster position="top-center" />
             </Suspense>

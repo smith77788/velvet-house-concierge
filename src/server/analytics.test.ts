@@ -5,6 +5,7 @@ import {
   assertPrivacySafeEvent,
   EMPTY_ANALYTICS,
   EVENT_KINDS,
+  summarizeCataloguePayments,
 } from "./analytics";
 
 describe("analytics contract", () => {
@@ -15,9 +16,22 @@ describe("analytics contract", () => {
       available: false,
       stars: 0,
       payments: 0,
+      refunds: 0,
+      refundedStars: 0,
       activeAccess: 0,
       pendingManualOrders: 0,
     });
+  });
+
+  it("reports refunds for the payment cohort without retaining identifiers", () => {
+    expect(
+      summarizeCataloguePayments([
+        { status: "paid", stars: 900 },
+        { status: "refunded", stars: 900 },
+        { status: "refunded", stars: null },
+        { status: "pending", stars: 1000 },
+      ]),
+    ).toEqual({ stars: 900, payments: 1, refunds: 2, refundedStars: 900 });
   });
 
   it("exposes the privacy-safe paid funnel contract", () => {

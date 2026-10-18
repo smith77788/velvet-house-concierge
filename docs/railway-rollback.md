@@ -5,7 +5,7 @@ Use this procedure when a release causes an outage, bot conflict, broken migrati
 ## Triage first
 
 1. Open the current Railway deployment and Deploy Logs.
-2. Check `https://<domain>/healthz`.
+2. Check `https://<domain>/healthz` for process liveness and `https://<domain>/readyz` for release readiness.
 3. If the web server is healthy but the bot is not, inspect `bot.started`, `bot.polling`, `lastError`, `BOT_TOKEN`, and replica count before rolling back.
 4. If the service is repeatedly restarting, stop making admin data changes and record the deployment commit and time.
 5. For a payment or data-integrity incident, preserve charge IDs, profile IDs, lead IDs, and relevant log timestamps before changing anything.
@@ -16,7 +16,7 @@ Use this procedure when a release causes an outage, bot conflict, broken migrati
 2. In Railway, redeploy that known-good commit or roll back the deployment through the Railway deployment controls.
 3. Keep exactly one replica while the bot uses long polling.
 4. Watch the new deployment until the healthcheck passes and the logs show webhook cleared, polling started, and the bot username.
-5. Re-run `/healthz`, `/status`, `/start`, a harmless catalogue read, and (if relevant) the affected payment/import workflow.
+5. Re-run `/healthz`, `/readyz`, `/status`, `/start`, a harmless catalogue read, and (if relevant) the affected payment/import workflow.
 6. Record the rollback commit, reason, time, and follow-up issue. Do not force-push or rewrite history to hide the failed release.
 
 ## Database and uploads

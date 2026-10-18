@@ -1,0 +1,82 @@
+import type { Bot, Context } from "grammy";
+import { dbAvailable } from "@/server/db";
+import { escapeHtml as esc } from "@/server/inquiry";
+import { backupPassword } from "@/server/backup-crypto";
+import { formatDate } from "@/server/club";
+import { lastBackupDate, makeAndSendBackup } from "@/server/backup";
+import { isOwnerId } from "@/server/telegram-auth";
+import { recordBotError } from "./status";
+
+// An owner makes the database backup on demand (/backup or the admin-menu
+// button) and sees at once whether Telegram took the file, and if not, why.
+// The daily backup keeps running on its own (src/server/backup.ts).
+
+/** One manual run at a time, and not more often than this. */
+const COOLDOWN_MS = 2 * 60 * 1000;
+let lastRun = 0;
+let running = false;
+
+const time = (d: Date) =>
+  `${formatDate(d)} ${d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow" })}`;
+
+/** "Последняя копия: …" for the bot status. */
+export async function backupStatusLine(): Promise<string> {
+  if (!dbAvailable()) return "Резервная копия: — (БД не подключена)";
+  if (!backupPassword()) return "Резервная копия: отключена (нет BACKUP_PASSWORD)";
+  try {
+    const at = await lastBackupDate();
+    return at
+      ? `Последняя резервная копия: ${time(at)} (МСК)`
+      : "Резервная копия: ещё не доставлялась (/backup)";
+  } catch {
+    return "Резервная копия: не удалось прочитать журнал";
+  }
+}
+
+export async function backupNow(ctx: Context): Promise<void> {
+  if (!isOwnerId(ctx.from?.id)) return;
+  if (!dbAvailable()) return void (await ctx.reply("База данных не подключена."));
+  if (!backupPassword()) {
+    await ctx.reply(
+      "Резервные копии отключены: задайте в Railway переменную BACKUP_PASSWORD " +
+        "(не короче 12 символов). Копия шифруется этим паролем.",
+    );
+    return;
+  }
+  if (running || Date.now() - lastRun < COOLDOWN_MS) {
+    await ctx.reply("Копия уже делается или только что сделана. Попробуйте через пару минут.");
+    return;
+  }
+  running = true;
+  lastRun = Date.now();
+  await ctx.reply("💾 Делаю резервную копию базы…");
+  try {
+    const { sent, failed, bytes } = await makeAndSendBackup();
+    const size = `${Math.max(1, Math.round(bytes / 1024))} КБ`;
+    const lines = sent
+      ? [`✅ Копия отправлена (${size}). Файл выше: сохраните его.`]
+      : ["❌ Telegram не принял файл."];
+    if (failed.length) {
+      lines.push("", "Не доставлено:", ...failed.map((f) => `• <code>${esc(f)}</code>`));
+    }
+    await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
+  } catch (e) {
+    recordBotError(e);
+    await ctx.reply(`❌ Копию сделать не удалось:\n<code>${esc((e as Error).message)}</code>`, {
+      parse_mode: "HTML",
+    });
+  } finally {
+    running = false;
+  }
+}
+
+export function registerBackup(bot: Bot): void {
+  bot.command("backup", async (ctx, next) => {
+    if (!isOwnerId(ctx.from?.id)) return next();
+    await backupNow(ctx);
+  });
+  bot.callbackQuery("bk:now", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await backupNow(ctx);
+  });
+}

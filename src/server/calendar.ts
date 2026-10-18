@@ -119,10 +119,19 @@ export async function setBusyDays(
       INSERT INTO profile_busy_days (profile_id, day)
       SELECT ${profileId}::uuid, d::date FROM unnest(${add}::text[]) AS d
       ON CONFLICT DO NOTHING`;
-  if (remove.length)
-    await s`
+  if (remove.length) {
+    const released = await s<{ day: string }[]>`
       DELETE FROM profile_busy_days
-      WHERE profile_id = ${profileId} AND day = ANY(${remove}::date[])`;
+      WHERE profile_id = ${profileId} AND day = ANY(${remove}::date[])
+      RETURNING to_char(day, 'YYYY-MM-DD') AS day`;
+    if (released.length) {
+      const { notifyAvailabilityWatchers } = await import("./watchlists");
+      void notifyAvailabilityWatchers(
+        profileId,
+        released.map((row) => row.day),
+      ).catch((error) => console.error("[calendar] watcher notification failed:", error));
+    }
+  }
 }
 
 /** Past days carry no information; the daily retention sweep drops them. */

@@ -59,4 +59,44 @@ describe("preview release smoke coverage", () => {
     assert.ok(smokeIndex >= 0, "preview must run the HTTP smoke contract");
     assert.ok(smokeIndex < screenshotsIndex, "HTTP smoke must pass before screenshots");
   });
+
+  it("serializes publication to the shared preview branch", () => {
+    const source = readWorkflow(".github/workflows/preview.yml");
+    assert.match(source, /concurrency:\s+group: preview-ci-preview\s+cancel-in-progress: true/);
+  });
+});
+
+describe("release browser dependency installation", () => {
+  for (const path of [".github/workflows/ci.yml", ".github/workflows/preview.yml"]) {
+    it(`does not run third-party install scripts in ${path}`, () => {
+      const source = readWorkflow(path);
+      assert.match(
+        source,
+        /npm i --no-save --ignore-scripts playwright@1\.48\.2/,
+        `${path}: Playwright install must ignore package scripts`,
+      );
+    });
+  }
+});
+
+describe("Docker build context", () => {
+  it("keeps environment files out of the production image context", () => {
+    const source = readFileSync(new URL("../.dockerignore", import.meta.url), "utf8");
+    assert.match(source, /^\.env$/m);
+    assert.match(source, /^\.env\.\*$/m);
+    assert.match(source, /^!\.env\.example$/m);
+  });
+});
+
+describe("CI smoke diagnostics", () => {
+  it("uploads logs and screenshots even when smoke fails", () => {
+    const source = readWorkflow(".github/workflows/ci.yml");
+    const stopIndex = source.indexOf("name: Stop smoke server");
+    const artifactIndex = source.indexOf("name: Upload CI smoke artifacts");
+    assert.match(source, /uses: actions\/upload-artifact@v4/);
+    assert.match(source, /name: ci-smoke-artifacts/);
+    assert.match(source, /server\.log\s+shots\//);
+    assert.match(source, /retention-days: 7/);
+    assert.ok(artifactIndex > stopIndex, "artifacts must upload after server cleanup");
+  });
 });

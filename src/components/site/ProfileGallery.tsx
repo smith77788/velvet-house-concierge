@@ -109,7 +109,7 @@ export function ProfileGallery({
           {images.map((src, i) => (
             <div
               key={`${src}-${i}`}
-              className="relative h-full"
+              className="relative h-full overflow-hidden"
               role={count > 1 ? "group" : undefined}
               aria-roledescription={count > 1 ? "slide" : undefined}
               aria-label={count > 1 ? slideLabel(i) : undefined}
@@ -124,14 +124,25 @@ export function ProfileGallery({
                 className="absolute inset-0 z-[1] cursor-zoom-in"
                 tabIndex={-1}
               />
+              {/* The small copy (usually cached from the catalogue card or the
+                  thumbnails) shows at once; the sharp one fades in over it. */}
+              {photoSrcSet(src) && (
+                <div
+                  className="absolute inset-0 bg-cover bg-[50%_28%] blur-[2px] scale-[1.02]"
+                  style={{ backgroundImage: `url("${photoSrc(src, 480)}")` }}
+                  aria-hidden="true"
+                />
+              )}
               <img
                 {...fadeIn}
                 src={photoSrc(src, 960)}
                 srcSet={photoSrcSet(src)}
                 sizes="(min-width: 1024px) 50vw, 100vw"
                 alt={i === 0 ? name : `${name} — ${slideLabel(i)}`}
-                loading={i === 0 ? "eager" : "lazy"}
-                fetchPriority={i === 0 ? "high" : "auto"}
+                // The photo in view and its neighbours load right away, so a
+                // swipe never lands on an empty slide.
+                loading={Math.abs(i - index) <= 1 ? "eager" : "lazy"}
+                fetchPriority={i === index ? "high" : "auto"}
                 decoding="async"
                 draggable={false}
                 width={800}

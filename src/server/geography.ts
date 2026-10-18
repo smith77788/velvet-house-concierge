@@ -1,6 +1,7 @@
 import { applyGeography, EMPTY_GEOGRAPHY, type GeographyExtra } from "@/lib/cities";
 import { parseGeography } from "@/lib/geography";
 import { dbAvailable, ensureSchema, getSettings, setSetting, sql } from "./db";
+import { withDistributedJobLock } from "./distributed-job-lock";
 
 // Countries and cities the owner added in the admin panel. One settings row
 // (JSON), merged into CITIES/COUNTRIES of this process on every read.
@@ -38,7 +39,10 @@ let timer: ReturnType<typeof setInterval> | null = null;
 /** Load at boot and keep fresh (the bot reads CITIES too; another instance may edit). */
 export function startGeographySync(): void {
   if (timer || !dbAvailable()) return;
-  const load = () => void loadGeography().catch((e) => console.error("[geo] load failed:", e));
+  const load = () =>
+    void withDistributedJobLock("job:geography-sync", loadGeography).catch((e) =>
+      console.error("[geo] load failed:", e),
+    );
   load();
   timer = setInterval(load, 60_000);
   timer.unref?.();

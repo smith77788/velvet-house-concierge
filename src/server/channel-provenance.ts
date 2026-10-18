@@ -103,7 +103,7 @@ export function updateChannelSource(
 export function channelSourceLabel(source: ChannelSourceProvenance | null | undefined): string {
   if (!source) return "Источник: —";
   const chat = source.username ? `@${source.username.replace(/^@/, "")}` : String(source.chatId);
-  const album = source.albumId ? ` · альбом ${source.albumId}` : "";
+  const album = source.albumId ? `альбом ${source.albumId}` : "";
   const messages = source.messageIds.join(", ");
   return `Источник: ${escapeHtml(chat)}${album ? ` · ${escapeHtml(album)}` : ""} · сообщения ${escapeHtml(messages)}`;
 }

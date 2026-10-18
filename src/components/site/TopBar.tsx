@@ -1,15 +1,14 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { MessageCircle, Search, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { appChatList } from "@/lib/model-chat.server";
-import { useChatAuth } from "@/lib/use-chat-auth";
+import { useChatUnread } from "@/lib/use-chat-unread";
 import { CHAT_TEXT } from "@/lib/chat-text";
 import { useI18n } from "@/lib/i18n";
 import { Wordmark } from "./Wordmark";
 import { BrandMark } from "./BrandMark";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { ShieldButton } from "./PrivacyShield";
+import { openCommandPalette } from "@/lib/command-palette";
 import type { DictKey } from "@/lib/locales/ru";
 import { applyBrandChrome, getTelegramUser, haptic, tg } from "@/lib/telegram";
 
@@ -33,19 +32,6 @@ function useChromeColor() {
   }, []);
 }
 
-/** Unread messages across the person's chats with models (0 when signed out). */
-function useChatUnread(): number {
-  const { initData, ready } = useChatAuth();
-  const { data } = useQuery({
-    queryKey: ["app-chats"],
-    queryFn: () => appChatList({ data: { initData } }),
-    enabled: ready,
-    refetchInterval: 30_000,
-    refetchIntervalInBackground: false,
-  });
-  return data?.chats.reduce((n, c) => n + c.unread, 0) ?? 0;
-}
-
 export function TopBar() {
   const { brand, t, locale } = useI18n();
   const unread = useChatUnread();
@@ -66,7 +52,7 @@ export function TopBar() {
   const initials = user?.first_name?.trim().slice(0, 1).toUpperCase();
 
   return (
-    <header className="app-topbar safe-top">
+    <header className="app-topbar">
       <div className="container-page app-topbar-inner">
         <Link
           to="/me"
@@ -122,7 +108,14 @@ export function TopBar() {
           <ShieldButton />
           <Link
             to="/profiles"
-            onClick={() => haptic.tap()}
+            onClick={(e) => {
+              haptic.tap();
+              // Desktop: quick search over profiles, cities and pages (also ⌘K / Ctrl+K).
+              if (window.matchMedia("(min-width: 1024px)").matches) {
+                e.preventDefault();
+                openCommandPalette();
+              }
+            }}
             aria-label={t("catalog.search")}
             className={`app-icon-button app-search-button ${path === "/profiles" ? "is-active" : ""}`}
           >

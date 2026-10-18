@@ -1,9 +1,11 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { LaunchPanel } from "@/components/admin/LaunchPanel";
+import { OverviewPanel } from "@/components/admin/OverviewPanel";
+import { AdminNav, SectionHead } from "@/components/admin/AdminShell";
+import { TABS, TAB_IDS, useAttention, type Tab } from "@/components/admin/admin-shell-model";
 import { rememberAdmin } from "@/lib/admin-hint";
 import { PRICE_CURRENCIES, PRICE_MAX, PRICE_UNITS, PRICE_UNIT_ADMIN } from "@/lib/price-guide";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import {
   Star,
@@ -13,28 +15,22 @@ import {
   Pencil,
   Save,
   X,
-  Settings2,
   Users,
-  BadgeCheck,
-  Inbox,
   Plus,
   ArrowUp,
   ArrowDown,
   ImagePlus,
   Phone,
   Clock3,
-  Type,
   Crown,
   Megaphone,
   Lock,
   LockOpen,
-  BarChart3,
-  ShieldCheck,
-  MessageCircle,
-  MapPin,
-  UserCog,
 } from "lucide-react";
 import { TeamPanel } from "@/components/admin/TeamPanel";
+import { FeatureFlagsPanel } from "@/components/admin/FeatureFlagsPanel";
+import { AuditPanel } from "@/components/admin/AuditPanel";
+import { CuratedDropsPanel } from "@/components/admin/CuratedDropsPanel";
 import type { StaffPerm } from "@/lib/staff-perms";
 import {
   checkAdmin,
@@ -47,7 +43,8 @@ import {
   adminGetSettings,
   adminPreviewSettings,
   adminSetSettings,
-  adminStats,
+  adminListSettingAudit,
+  adminRollbackSetting,
   adminListPhotos,
   adminAddPhotoUrl,
   adminDeletePhoto,
@@ -64,8 +61,10 @@ import {
   type AdminLead,
   type LeadStatus,
   type AdminSettingsPreview,
+  type AdminSettingAudit,
 } from "@/lib/admin.server";
 import { CITIES, getCity } from "@/lib/cities";
+import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
 import { isTopNow } from "@/lib/profile-top";
 import { BRAND } from "@/lib/site";
 import {
@@ -86,15 +85,22 @@ import {
 import { photoSrc } from "@/lib/image";
 import { errorText } from "@/lib/error-text";
 import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
-import { Contact } from "lucide-react";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
+import { HealthPanel } from "@/components/admin/HealthPanel";
 import { PlacementPanel } from "@/components/admin/PlacementPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
+import { TrustToolsPanel } from "@/components/admin/TrustToolsPanel";
+import { TrustPassportAdminPanel } from "@/components/admin/TrustPassportAdminPanel";
 import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 import { ChatsPanel } from "@/components/admin/ChatsPanel";
-import { CityForm, GeographyPanel, useAdminGeography } from "@/components/admin/GeographyPanel";
+import { ClubPricesEditor } from "@/components/admin/ClubPricesEditor";
+import { ServicesAdmin } from "@/components/admin/ServicesAdmin";
+import { ImportQueuePanel } from "@/components/admin/ImportQueuePanel";
+import { CLUB_PRICE_EDITOR_KEYS } from "@/lib/club-price-sync";
+import { CityForm, GeographyPanel } from "@/components/admin/GeographyPanel";
+import { useAdminGeography } from "@/components/admin/use-admin-geography";
 import { Badge, CARD, Empty, Field, INPUT } from "@/components/admin/ui";
 import { isUrgent, leadContactLinks, waitingFor } from "@/lib/lead-contact";
 import {
@@ -110,20 +116,6 @@ import {
   checkContacts,
   type ContactVisibility,
 } from "@/lib/contacts";
-
-type Tab =
-  | "clients"
-  | "profiles"
-  | "leads"
-  | "placement"
-  | "chats"
-  | "trust"
-  | "stats"
-  | "reviews"
-  | "settings"
-  | "texts"
-  | "team"
-  | "geo";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -161,8 +153,6 @@ function AdminPage() {
   // Opened from the bot's "client card" button: /admin?client=<id>.
   const [openClient] = useState(() => launchParams.get("client"));
   const [openProfile] = useState(() => launchParams.get("profile"));
-  // Bot links can open a specific workspace directly.
-  const [tab, setTab] = useState<Tab>(() => initialTab(launchParams));
   useBackButton(() => nav({ to: "/" }));
 
   const {
@@ -220,25 +210,54 @@ function AdminPage() {
     );
   }
 
+  return (
+    <AdminWorkspace
+      access={access}
+      launchParams={launchParams}
+      openClient={openClient}
+      openProfile={openProfile}
+    />
+  );
+}
+
+function AdminWorkspace({
+  access,
+  launchParams,
+  openClient,
+  openProfile,
+}: {
+  access: Extract<AccessView, { admin: true }>;
+  launchParams: URLSearchParams;
+  openClient: string | null;
+  openProfile: string | null;
+}) {
+  // Bot links can open a specific workspace directly.
+  const [tab, setTab] = useState<Tab>(() => initialTab(launchParams));
+  const [newProfile, setNewProfile] = useState(0);
+
   // Managers see only the sections the owner gave them permissions for.
   const owner = access.owner !== false;
   const perms = new Set<StaffPerm>(access.perms ?? []);
 
   const tabs = TABS.filter((t) => (t.ownerOnly ? owner : t.perm ? perms.has(t.perm) : true));
+  const allowed = new Set(tabs.map((t) => t.id));
   const current = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id;
+  const currentDef = tabs.find((t) => t.id === current);
+  const counts = useAttention(initData, access.dbReady ? allowed : new Set());
   const go = (next: Tab) => {
     haptic.tap();
     setTab(next);
     rememberTab(next);
   };
+  const onlyOverview = tabs.length <= 1;
 
   return (
-    <section className="pt-5 pb-12">
+    <section className="pt-4 pb-12">
       <div className="container-luxe">
-        <header className="flex items-end justify-between gap-3 mb-5">
+        <header className="flex items-center justify-between gap-3 mb-4">
           <div className="min-w-0">
             <p className="meta text-brand">{BRAND.name}</p>
-            <h1 className="font-serif text-[1.875rem] leading-tight text-ink mt-1">
+            <h1 className="font-serif text-[1.5rem] sm:text-[1.875rem] leading-tight text-ink mt-0.5">
               {owner ? "Кабинет владельца" : "Кабинет менеджера"}
             </h1>
           </div>
@@ -257,101 +276,81 @@ function AdminPage() {
           </p>
         )}
 
-        {access.dbReady && <StatsRow onOpen={go} />}
-        <nav
-          className="sticky z-30 -mx-5 md:-mx-8 px-5 md:px-8 py-2.5 mt-5 mb-5 surface-blur border-b border-line"
-          style={{ top: "calc(var(--topbar-h) + var(--safe-top))" }}
-          aria-label="Разделы админки"
-        >
-          <div
-            className="flex gap-1.5 overflow-x-auto no-scrollbar lg:flex-wrap lg:overflow-visible"
-            role="tablist"
-          >
-            {tabs.map((t, i) => (
-              <Fragment key={t.id}>
-                {i > 0 && tabs[i - 1].group !== t.group && (
-                  <span className="shrink-0 w-px my-2 bg-line-strong" aria-hidden="true" />
-                )}
-                <TabBtn
-                  active={current === t.id}
-                  onClick={() => go(t.id)}
-                  icon={t.icon}
-                  label={t.label}
+        <div className="lg:grid lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-8">
+          {!onlyOverview && <AdminNav tabs={tabs} current={current} counts={counts} onGo={go} />}
+          <div className="min-w-0 lg:col-start-2">
+            {currentDef && <SectionHead tab={currentDef} />}
+            {onlyOverview && (
+              <p className={`${CARD} px-4 py-6 mb-4 text-center text-ink-muted`}>
+                Владелец пока не выдал вам ни одного права. Попросите его включить нужные разделы в
+                «Команде».
+              </p>
+            )}
+            {current === "overview" ? (
+              onlyOverview ? null : (
+                <OverviewPanel
+                  counts={counts}
+                  allowed={allowed}
+                  owner={owner}
+                  initData={initData}
+                  onGo={go}
+                  onNewProfile={() => {
+                    setNewProfile((n) => n + 1);
+                    go("profiles");
+                  }}
                 />
-              </Fragment>
-            ))}
+              )
+            ) : current === "clients" ? (
+              <ClientsAdmin openId={openClient} />
+            ) : current === "profiles" ? (
+              <ProfilesAdmin
+                key={newProfile}
+                initialProfileId={openProfile}
+                startCreating={newProfile > 0}
+              />
+            ) : current === "imports" ? (
+              <ImportQueuePanel />
+            ) : current === "leads" ? (
+              <LeadsAdmin />
+            ) : current === "geo" ? (
+              <GeographyPanel owner={owner} />
+            ) : current === "placement" ? (
+              <PlacementPanel initData={initData} />
+            ) : current === "chats" ? (
+              <ChatsPanel initData={initData} />
+            ) : current === "trust" ? (
+              <div className="space-y-4">
+                <TrustToolsPanel initData={initData} />
+                <TrustReviewPanel initData={initData} />
+              </div>
+            ) : current === "stats" ? (
+              <AnalyticsPanel initData={initData} />
+            ) : current === "health" ? (
+              <HealthPanel initData={initData} />
+            ) : current === "reviews" ? (
+              <ReviewsAdmin />
+            ) : current === "texts" ? (
+              <TextsAdmin />
+            ) : current === "team" ? (
+              <TeamPanel initData={initData} />
+            ) : current === "flags" ? (
+              <FeatureFlagsPanel />
+            ) : current === "audit" ? (
+              <AuditPanel />
+            ) : current === "drops" ? (
+              <CuratedDropsPanel />
+            ) : current === "settings" ? (
+              <SettingsAdmin />
+            ) : current === "services" ? (
+              <ServicesAdmin />
+            ) : null}
           </div>
-        </nav>
-
-        {/* The launch checklist is long: shown on the start tab only, above the work. */}
-        {owner && current === "clients" && (
-          <div className="mb-5">
-            <LaunchPanel initData={initData} />
-          </div>
-        )}
-
-        {!current ? (
-          <p className={`${CARD} px-4 py-6 text-center text-ink-muted`}>
-            Владелец пока не выдал вам ни одного права. Попросите его включить нужные разделы в
-            «Команде».
-          </p>
-        ) : current === "clients" ? (
-          <ClientsAdmin openId={openClient} />
-        ) : current === "profiles" ? (
-          <ProfilesAdmin initialProfileId={openProfile} />
-        ) : current === "leads" ? (
-          <LeadsAdmin />
-        ) : current === "geo" ? (
-          <GeographyPanel owner={owner} />
-        ) : current === "placement" ? (
-          <PlacementPanel initData={initData} />
-        ) : current === "chats" ? (
-          <ChatsPanel initData={initData} />
-        ) : current === "trust" ? (
-          <TrustReviewPanel initData={initData} />
-        ) : current === "stats" ? (
-          <AnalyticsPanel initData={initData} />
-        ) : current === "reviews" ? (
-          <ReviewsAdmin />
-        ) : current === "texts" ? (
-          <TextsAdmin />
-        ) : current === "team" ? (
-          <TeamPanel initData={initData} />
-        ) : (
-          <SettingsAdmin />
-        )}
+        </div>
       </div>
     </section>
   );
 }
 
-type TabDef = {
-  id: Tab;
-  label: string;
-  icon: typeof Users;
-  group: "work" | "catalog" | "manage";
-  /** Permission a manager needs to see the tab. */
-  perm?: StaffPerm;
-  ownerOnly?: boolean;
-};
-
-// Grouped by what the owner does: daily work, the catalogue, running the business.
-const TABS: TabDef[] = [
-  { id: "clients", label: "Клиенты", icon: Contact, group: "work", perm: "leads" },
-  { id: "leads", label: "Заявки", icon: Inbox, group: "work", perm: "leads" },
-  { id: "chats", label: "Чаты", icon: MessageCircle, group: "work", perm: "leads" },
-  { id: "profiles", label: "Анкеты", icon: Users, group: "catalog", perm: "profiles" },
-  { id: "geo", label: "Города", icon: MapPin, group: "catalog", perm: "profiles" },
-  { id: "placement", label: "Размещение", icon: BadgeCheck, group: "catalog", perm: "placement" },
-  { id: "trust", label: "Доверие", icon: ShieldCheck, group: "catalog", perm: "moderation" },
-  { id: "reviews", label: "Отзывы", icon: Star, group: "catalog", perm: "moderation" },
-  { id: "stats", label: "Отчёты", icon: BarChart3, group: "manage", perm: "stats" },
-  { id: "settings", label: "Настройки", icon: Settings2, group: "manage", perm: "settings" },
-  { id: "texts", label: "Тексты", icon: Type, group: "manage", perm: "texts" },
-  { id: "team", label: "Команда", icon: UserCog, group: "manage", ownerOnly: true },
-];
-
-const TAB_IDS = new Set<string>(TABS.map((t) => t.id));
 const TAB_KEY = "tc:admin-tab";
 
 /** Tab to open: a bot link (?tab=, ?profile=) first, then the last one used. */
@@ -366,7 +365,7 @@ function initialTab(params: URLSearchParams): Tab {
   } catch {
     /* storage blocked */
   }
-  return "clients";
+  return "overview";
 }
 
 function rememberTab(tab: Tab) {
@@ -375,42 +374,6 @@ function rememberTab(tab: Tab) {
   } catch {
     /* storage blocked */
   }
-}
-
-function StatsRow({ onOpen }: { onOpen: (tab: Tab) => void }) {
-  const { data } = useQuery({
-    queryKey: ["admin-stats"],
-    queryFn: () => adminStats({ data: { initData: initData() } }),
-    staleTime: 30_000,
-  });
-  const newLeads = data?.leadsNew ?? 0;
-  const cells: { label: string; value: number | string; tab: Tab; accent?: boolean }[] = [
-    { label: "Новые заявки", value: data?.leadsNew ?? "—", tab: "leads", accent: newLeads > 0 },
-    { label: "Анкет на сайте", value: data?.profilesPublished ?? "—", tab: "profiles" },
-    { label: "Скрытых анкет", value: data?.profilesDrafts ?? "—", tab: "profiles" },
-    { label: "Всего анкет", value: data?.profilesTotal ?? "—", tab: "profiles" },
-  ];
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-      {cells.map((c) => (
-        <button
-          key={c.label}
-          type="button"
-          onClick={() => onOpen(c.tab)}
-          className={`${CARD} text-start px-4 py-3.5 transition-colors hover:border-gold-line ${
-            c.accent ? "border-gold-line bg-brand-tint" : ""
-          }`}
-        >
-          <div
-            className={`font-serif text-[1.75rem] leading-none tabular-nums ${c.accent ? "text-brand-2" : "text-ink"}`}
-          >
-            {c.value}
-          </div>
-          <div className="mt-1.5 text-[0.75rem] text-ink-muted">{c.label}</div>
-        </button>
-      ))}
-    </div>
-  );
 }
 
 function describeDenial(a: AccessView | undefined): { lines: React.ReactNode[]; code?: string } {
@@ -543,43 +506,20 @@ function AccessDenied({
   );
 }
 
-function TabBtn({
-  active,
-  onClick,
-  icon: Icon,
-  label,
+function ProfilesAdmin({
+  initialProfileId = null,
+  startCreating = false,
 }: {
-  active: boolean;
-  onClick: () => void;
-  icon: typeof Users;
-  label: string;
+  initialProfileId?: string | null;
+  startCreating?: boolean;
 }) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
-      className={`shrink-0 inline-flex items-center gap-2 h-10 px-3.5 rounded-full border text-[0.8125rem] font-medium transition-colors duration-300 ${
-        active
-          ? "border-gold-line bg-brand-tint text-brand-2"
-          : "border-transparent text-ink-muted hover:text-ink hover:bg-paper-2"
-      }`}
-    >
-      <Icon className="w-4 h-4" strokeWidth={1.6} aria-hidden="true" />
-      {label}
-    </button>
-  );
-}
-
-function ProfilesAdmin({ initialProfileId = null }: { initialProfileId?: string | null }) {
   const qc = useQueryClient();
   const { data: profiles, isLoading } = useQuery({
     queryKey: ["admin-profiles"],
     queryFn: () => adminListProfiles({ data: { initData: initData() } }),
   });
   const [editing, setEditing] = useState<string | null>(initialProfileId);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(startCreating);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["admin-profiles"] });
@@ -694,7 +634,7 @@ function ProfilesAdmin({ initialProfileId = null }: { initialProfileId?: string 
             }
           />
         ) : (
-          <div key={p.id} className={`${CARD} flex gap-3.5 p-3.5`}>
+          <div key={p.id} className={`${CARD} flex flex-wrap gap-3.5 p-3.5`}>
             <div className="w-[4.5rem] h-24 shrink-0 rounded-xl bg-paper-2 overflow-hidden">
               {p.cover ? (
                 <img src={photoSrc(p.cover, 480)} alt="" className="w-full h-full object-cover" />
@@ -758,72 +698,61 @@ function ProfilesAdmin({ initialProfileId = null }: { initialProfileId?: string 
                   );
                 })}
               </div>
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                <IconBtn
-                  title="Избранное"
-                  onClick={() => patch.mutate({ id: p.id, patch: { featured: !p.featured } })}
-                >
-                  <Star className="w-3.5 h-3.5" />
-                </IconBtn>
-                <IconBtn
-                  title={inTop(p) ? "Убрать из топа" : "В топ на 7 дней"}
-                  onClick={() => top.mutate({ id: p.id, days: inTop(p) ? 0 : 7 })}
-                >
-                  <Crown className={`w-3.5 h-3.5 ${inTop(p) ? "text-gold" : ""}`} />
-                </IconBtn>
-                {p.status === "published" && !p.private && !p.channel_message_id && (
-                  <IconBtn title="Опубликовать в канале" onClick={() => announce.mutate(p.id)}>
-                    <Megaphone className="w-3.5 h-3.5" />
-                  </IconBtn>
-                )}
-                <IconBtn
-                  title={p.private ? "В открытый каталог" : "В закрытый (платный) каталог"}
-                  onClick={() => {
-                    // Opening a paid profile to everyone (and announcing it in
-                    // the channel) is not undoable for those who saw it.
-                    const toggle = () => patch.mutate({ id: p.id, patch: { private: !p.private } });
-                    if (!p.private) return toggle();
-                    void confirmAction(
-                      `Перенести «${p.name}» в открытый каталог? Анкету увидят все гости сайта, а опубликованная — уйдёт и в инфо-канал.`,
-                    ).then((ok) => ok && toggle());
-                  }}
-                >
-                  {p.private ? (
-                    <LockOpen className="w-3.5 h-3.5" />
-                  ) : (
-                    <Lock className="w-3.5 h-3.5" />
-                  )}
-                </IconBtn>
-                <IconBtn
-                  title={p.status === "published" ? "Скрыть" : "Показать"}
-                  onClick={() =>
-                    patch.mutate({
-                      id: p.id,
-                      patch: { status: p.status === "published" ? "draft" : "published" },
-                    })
-                  }
-                >
-                  {p.status === "published" ? (
-                    <EyeOff className="w-3.5 h-3.5" />
-                  ) : (
-                    <Eye className="w-3.5 h-3.5" />
-                  )}
-                </IconBtn>
-                <IconBtn title="Изменить" onClick={() => setEditing(p.id)}>
-                  <Pencil className="w-3.5 h-3.5" />
-                </IconBtn>
-                <IconBtn
-                  title="Удалить"
-                  danger
-                  onClick={() => {
-                    void confirmAction(`Удалить анкету «${p.name}»?`).then(
-                      (ok) => ok && del.mutate(p.id),
-                    );
-                  }}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </IconBtn>
-              </div>
+            </div>
+            <div className="basis-full flex flex-wrap gap-1.5">
+              <ActBtn primary icon={Pencil} label="Изменить" onClick={() => setEditing(p.id)} />
+              <ActBtn
+                icon={p.status === "published" ? EyeOff : Eye}
+                label={p.status === "published" ? "Скрыть" : "Показать на сайте"}
+                onClick={() =>
+                  patch.mutate({
+                    id: p.id,
+                    patch: { status: p.status === "published" ? "draft" : "published" },
+                  })
+                }
+              />
+              <ActBtn
+                icon={Star}
+                on={p.featured}
+                label={p.featured ? "В избранном" : "В избранное"}
+                onClick={() => patch.mutate({ id: p.id, patch: { featured: !p.featured } })}
+              />
+              <ActBtn
+                icon={Crown}
+                on={inTop(p)}
+                label={inTop(p) ? "Убрать из топа" : "В топ на 7 дней"}
+                onClick={() => top.mutate({ id: p.id, days: inTop(p) ? 0 : 7 })}
+              />
+              {p.status === "published" && !p.private && !p.channel_message_id && (
+                <ActBtn
+                  icon={Megaphone}
+                  label="Опубликовать в канале"
+                  onClick={() => announce.mutate(p.id)}
+                />
+              )}
+              <ActBtn
+                icon={p.private ? LockOpen : Lock}
+                label={p.private ? "В открытый каталог" : "В закрытый каталог"}
+                onClick={() => {
+                  // Opening a paid profile to everyone (and announcing it in
+                  // the channel) is not undoable for those who saw it.
+                  const toggle = () => patch.mutate({ id: p.id, patch: { private: !p.private } });
+                  if (!p.private) return toggle();
+                  void confirmAction(
+                    `Перенести «${p.name}» в открытый каталог? Анкету увидят все гости сайта, а опубликованная — уйдёт и в инфо-канал.`,
+                  ).then((ok) => ok && toggle());
+                }}
+              />
+              <ActBtn
+                icon={Trash2}
+                danger
+                label="Удалить"
+                onClick={() => {
+                  void confirmAction(`Удалить анкету «${p.name}»?`).then(
+                    (ok) => ok && del.mutate(p.id),
+                  );
+                }}
+              />
             </div>
           </div>
         ),
@@ -843,6 +772,49 @@ const AVAILABILITY_OPTIONS: { value: AdminProfile["availability"]; label: string
 
 const topDay = (iso: string) =>
   new Date(iso).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+
+/** A small labelled action: on a phone there is no hover, so icons alone are guesswork. */
+function ActBtn({
+  icon: Icon,
+  label,
+  onClick,
+  on,
+  primary,
+  danger,
+}: {
+  icon: typeof Users;
+  label: string;
+  onClick: () => void;
+  on?: boolean;
+  primary?: boolean;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        haptic.tap();
+        onClick();
+      }}
+      className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-full border text-[0.75rem] font-medium transition-colors ${
+        primary
+          ? "border-gold-line bg-brand-tint text-brand-2 hover:bg-brand/20"
+          : on
+            ? "border-gold-line text-brand-2"
+            : danger
+              ? "border-line text-ink-muted hover:text-rose-300 hover:border-rose-300/40"
+              : "border-line text-ink-2 hover:text-ink hover:border-gold-line"
+      }`}
+    >
+      <Icon
+        className="w-3.5 h-3.5"
+        fill={on && Icon === Star ? "currentColor" : "none"}
+        aria-hidden="true"
+      />
+      {label}
+    </button>
+  );
+}
 
 function IconBtn({
   children,
@@ -1249,6 +1221,7 @@ function ProfileForm({
       {profile && <CalendarManager profileId={profile.id} />}
       {profile && <PhotoManager profileId={profile.id} />}
       {profile && <ContactsManager profileId={profile.id} />}
+      {profile && <TrustPassportAdminPanel profileId={profile.id} initData={initData} />}
     </div>
   );
 }
@@ -1634,11 +1607,16 @@ function PhotoManager({ profileId }: { profileId: string }) {
   );
 }
 
-const LEAD_STATUS: { value: LeadStatus; label: string; cls: string }[] = [
+/** "lost" is a closed request that fell through: no review or "book again" for it. */
+type LeadChoice = LeadStatus | "lost";
+const LEAD_STATUS: { value: LeadChoice; label: string; cls: string }[] = [
   { value: "new", label: "Новая", cls: "text-gold" },
   { value: "in_progress", label: "В работе", cls: "text-sky-400" },
-  { value: "closed", label: "Закрыта", cls: "text-ivory/60" },
+  { value: "closed", label: "Состоялась", cls: "text-ivory/60" },
+  { value: "lost", label: "Не вышло", cls: "text-ivory/60" },
 ];
+const leadChoice = (l: { status: LeadStatus; outcome?: string | null }): LeadChoice =>
+  l.status === "closed" && l.outcome === "lost" ? "lost" : l.status;
 
 const REVIEW_STATUS: Record<string, { label: string; cls: string }> = {
   pending: { label: "ждёт проверки", cls: "text-amber-400" },
@@ -1754,7 +1732,7 @@ function LeadsAdmin() {
   const onErr = (e: unknown) => toast.error(errorText(e));
 
   const setStatus = useMutation({
-    mutationFn: (v: { id: string; status: LeadStatus }) =>
+    mutationFn: (v: { id: string; status: LeadChoice }) =>
       adminSetLeadStatus({ data: { initData: initData(), id: v.id, status: v.status } }),
     onSuccess: invalidate,
     onError: onErr,
@@ -1865,7 +1843,7 @@ function LeadCard({
   onDelete,
 }: {
   lead: AdminLead;
-  onStatus: (status: LeadStatus) => void;
+  onStatus: (status: LeadChoice) => void;
   onDelete: () => void;
 }) {
   const when = new Date(lead.created_at).toLocaleString("ru-RU", {
@@ -1882,6 +1860,14 @@ function LeadCard({
     lead.duration && `формат: ${lead.duration}`,
     lead.language && `язык: ${lead.language}`,
   ].filter(Boolean);
+  const briefServices = (lead.intent_brief?.services ?? [])
+    .map(
+      (slug) => DEFAULT_PROFILE_SERVICES.find((service) => service.slug === slug)?.title.ru ?? slug,
+    )
+    .join(" · ");
+  const briefRoute = (lead.intent_brief?.legs ?? [])
+    .map((leg) => `${getCity(leg.city)?.ru ?? leg.city} · ${leg.date}`)
+    .join(" → ");
   const copy = () => {
     void navigator.clipboard?.writeText(lead.contact).then(
       () => toast.success("Контакт скопирован"),
@@ -1926,6 +1912,22 @@ function LeadCard({
       {details.length > 0 && (
         <div className="text-[0.8125rem] text-ink-muted">{details.join(" · ")}</div>
       )}
+      {lead.intent_brief && (
+        <div className="rounded-xl border border-gold-line/40 bg-gold/5 px-3 py-2 text-[0.8125rem] text-ink-2">
+          <div className="text-[0.6875rem] uppercase tracking-[0.14em] text-brand-2">
+            Контекст подбора
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1">
+            {lead.intent_brief.city && (
+              <span>{getCity(lead.intent_brief.city)?.ru ?? lead.intent_brief.city}</span>
+            )}
+            {lead.intent_brief.date && <span>дата: {lead.intent_brief.date}</span>}
+            {briefRoute && <span>маршрут: {briefRoute}</span>}
+            {lead.intent_brief.budget && <span>бюджет: {lead.intent_brief.budget}</span>}
+            {briefServices && <span>услуги: {briefServices}</span>}
+          </div>
+        </div>
+      )}
       {lead.notes && (
         <p className="text-[0.875rem] text-ink-2 whitespace-pre-wrap rounded-xl bg-paper-2 px-3 py-2">
           {lead.notes}
@@ -1967,7 +1969,7 @@ function LeadCard({
       )}
 
       <div
-        className="grid grid-cols-3 p-0.5 rounded-full border border-line"
+        className="grid grid-cols-4 p-0.5 rounded-full border border-line"
         role="radiogroup"
         aria-label="Статус заявки"
       >
@@ -1976,14 +1978,16 @@ function LeadCard({
             key={st.value}
             type="button"
             role="radio"
-            aria-checked={lead.status === st.value}
+            aria-checked={leadChoice(lead) === st.value}
             onClick={() => {
-              if (lead.status === st.value) return;
+              if (leadChoice(lead) === st.value) return;
               haptic.select();
               onStatus(st.value);
             }}
             className={`h-8 rounded-full text-[0.75rem] transition-colors ${
-              lead.status === st.value ? "bg-brand-tint text-ink" : "text-ink-muted hover:text-ink"
+              leadChoice(lead) === st.value
+                ? "bg-brand-tint text-ink"
+                : "text-ink-muted hover:text-ink"
             }`}
           >
             {st.label}
@@ -2012,6 +2016,60 @@ const PERKS = LEVELS.map((l) => ({
   placeholder: DEFAULT_PERKS[l.id].ru,
 }));
 
+const SETTINGS_PARTS = [
+  ["set-contacts", "Контакты"],
+  ["set-brand", "Бренд"],
+  ["set-prices", "Цены клуба"],
+  ["set-payment", "Оплата"],
+  ["set-channels", "Каналы"],
+  ["set-perks", "Привилегии"],
+] as const;
+
+function SettingsPart({
+  id,
+  title,
+  hint,
+  children,
+}: {
+  id: string;
+  title: string;
+  hint: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section id={id} className="scroll-mt-32 pt-4 border-t border-gold/10 first-of-type:border-0">
+      <h3 className="font-serif text-xl text-ink">{title}</h3>
+      <p className="mt-0.5 mb-3 text-[0.75rem] text-ink-muted">{hint}</p>
+      {children}
+    </section>
+  );
+}
+
+/** A settings key as the owner knows it, for the "what changes" list. */
+function settingLabel(key: string, fields: { key: string; label: string }[]): string {
+  const field = fields.find((f) => f.key === key);
+  if (field) return field.label;
+  const perk = PERKS.find((l) => l.key === key);
+  if (perk) return `Привилегии: ${perk.name}`;
+  if (key === "source_channel") return "Канал-источник";
+  if (key === "info_channel") return "Информационный канал";
+  const pay: Record<string, string> = {
+    rub: "Реквизиты RUB",
+    usdt: "Кошелёк USDT",
+    usdc: "Кошелёк USDC",
+    btc: "Кошелёк Bitcoin",
+    eth: "Кошелёк Ethereum",
+    crypto: "Другая криптовалюта",
+  };
+  const m = /^club_payment_(\w+)_details$/.exec(key);
+  if (m && pay[m[1]]) return pay[m[1]];
+  const price = /^club_price_(\w+?)_(all|city)_(month|year)$/.exec(key);
+  if (price)
+    return `Цена клуба · ${price[1].toUpperCase()} · ${price[2] === "all" ? "все города" : "один город"} · ${price[3] === "month" ? "30 дней" : "12 месяцев"}`;
+  if (key.startsWith("club_")) return `Цены клуба (${key.replace(/^club_/, "")})`;
+  return key;
+}
+
 function SettingsAdmin() {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({
@@ -2020,6 +2078,10 @@ function SettingsAdmin() {
   });
   const [form, setForm] = useState<Record<string, string> | null>(null);
   const [preview, setPreview] = useState<AdminSettingsPreview | null>(null);
+  const audit = useQuery({
+    queryKey: ["admin-settings-audit"],
+    queryFn: () => adminListSettingAudit({ data: { initData: initData() } }),
+  });
   const values = form ?? {
     telegram: data?.telegram ?? "",
     whatsapp: data?.whatsapp ?? "",
@@ -2049,6 +2111,7 @@ function SettingsAdmin() {
     club_payment_usdc_details: data?.club_payment_usdc_details ?? "",
     club_payment_btc_details: data?.club_payment_btc_details ?? "",
     club_payment_eth_details: data?.club_payment_eth_details ?? "",
+    ...Object.fromEntries(CLUB_PRICE_EDITOR_KEYS.map((k) => [k, data?.[k] ?? ""])),
     ...Object.fromEntries(PERKS.map((l) => [l.key, data?.[l.key] ?? ""])),
   };
 
@@ -2066,8 +2129,39 @@ function SettingsAdmin() {
 
   const previewMutation = useMutation({
     mutationFn: () => adminPreviewSettings({ data: { initData: initData(), values } }),
-    onSuccess: setPreview,
+    onSuccess: (r) => {
+      setPreview(r);
+      // The list of changes sits at the end of the long form: bring it into view.
+      setTimeout(
+        () =>
+          document
+            .getElementById("settings-preview")
+            ?.scrollIntoView({ block: "center", behavior: "smooth" }),
+        50,
+      );
+    },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Не удалось проверить"),
+  });
+
+  const rollback = useMutation({
+    mutationFn: (item: AdminSettingAudit) =>
+      adminRollbackSetting({
+        data: {
+          initData: initData(),
+          id: item.id,
+          reason: "owner requested last-change rollback",
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Последнее изменение отменено");
+      setForm(null);
+      setPreview(null);
+      void qc.invalidateQueries({ queryKey: ["admin-settings"] });
+      void qc.invalidateQueries({ queryKey: ["admin-settings-audit"] });
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+      void qc.invalidateQueries({ queryKey: ["site-content"] });
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   const updateForm = (next: Record<string, string>) => {
@@ -2089,27 +2183,59 @@ function SettingsAdmin() {
     { key: "brand_tagline_en", label: "Слоган (EN)", ph: BRAND.taglineEn },
   ];
 
-  return (
-    <div className="space-y-3">
-      {fields.map((fl) => (
-        <div key={fl.key}>
-          <label className="block text-[0.75rem] font-medium text-gold mb-1.5">{fl.label}</label>
-          <input
-            className={inp}
-            value={values[fl.key] ?? ""}
-            placeholder={fl.ph}
-            onChange={(e) => updateForm({ ...values, [fl.key]: e.target.value })}
-          />
-        </div>
-      ))}
+  const fieldInput = (fl: (typeof fields)[number]) => (
+    <div key={fl.key}>
+      <label className="block text-[0.75rem] font-medium text-gold mb-1.5">{fl.label}</label>
+      <input
+        className={inp}
+        value={values[fl.key] ?? ""}
+        placeholder={fl.ph}
+        onChange={(e) => updateForm({ ...values, [fl.key]: e.target.value })}
+      />
+    </div>
+  );
+  const dirty = form !== null;
 
-      <div className="pt-4 border-t border-gold/10 space-y-3">
+  return (
+    <div className="space-y-4">
+      <nav className="flex flex-wrap gap-1.5" aria-label="Части настроек">
+        {SETTINGS_PARTS.map(([id, label]) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            className="inline-flex items-center h-8 px-3 rounded-full border border-line text-[0.75rem] text-ink-2 hover:text-ink hover:border-gold-line"
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+      <SettingsPart
+        id="set-contacts"
+        title="Контакты агентства"
+        hint="Кнопки связи на сайте и в боте."
+      >
+        <div className="grid sm:grid-cols-2 gap-3">{fields.slice(0, 5).map(fieldInput)}</div>
+      </SettingsPart>
+      <SettingsPart id="set-brand" title="Бренд" hint="Название и слоган в шапке и в поисковиках.">
+        <div className="space-y-3">{fields.slice(5).map(fieldInput)}</div>
+      </SettingsPart>
+
+      <div id="set-prices" className="scroll-mt-32">
+        <ClubPricesEditor
+          initData={initData}
+          values={values}
+          onChange={updateForm}
+          inputClass={inp}
+        />
+      </div>
+
+      <div id="set-payment" className="scroll-mt-32 pt-4 border-t border-gold/10 space-y-3">
         <div>
-          <p className="text-[0.75rem] font-medium text-gold">Ручная оплата</p>
+          <p className="font-serif text-xl text-ink">Ручная оплата</p>
           <p className="mt-1 text-[11px] leading-relaxed text-ivory/50">
-            Заполните цены и реквизиты. Цена в USD действует для USDT и USDC один к одному, для
-            Bitcoin и Ethereum сумма считается по текущему курсу. Способ появится у клиента, когда у
-            него есть и цена, и кошелёк. Доступ откроется после подтверждения менеджером в боте.
+            Цены в рублях и USD задаются выше, в «Ценах закрытого каталога». Здесь реквизиты: способ
+            появится у клиента, когда для него есть и цена, и кошелёк. Доступ откроется после
+            подтверждения менеджером в боте.
           </p>
           <p className="mt-1 text-[11px] leading-relaxed text-ivory/50">
             Автоматическая криптооплата (без менеджера): заведите кабинет NOWPayments и добавьте в
@@ -2120,14 +2246,6 @@ function SettingsAdmin() {
         <div className="grid sm:grid-cols-2 gap-3">
           {(
             [
-              ["club_price_rub_all_month", "RUB · все города · 30 дней"],
-              ["club_price_rub_all_year", "RUB · все города · 12 месяцев"],
-              ["club_price_rub_city_month", "RUB · один город · 30 дней"],
-              ["club_price_rub_city_year", "RUB · один город · 12 месяцев"],
-              ["club_price_usd_all_month", "USD (USDT/USDC/BTC/ETH) · все города · 30 дней"],
-              ["club_price_usd_all_year", "USD (USDT/USDC/BTC/ETH) · все города · 12 месяцев"],
-              ["club_price_usd_city_month", "USD (USDT/USDC/BTC/ETH) · один город · 30 дней"],
-              ["club_price_usd_city_year", "USD (USDT/USDC/BTC/ETH) · один город · 12 месяцев"],
               ["club_price_crypto_all_month", "Crypto · все города · 30 дней"],
               ["club_price_crypto_all_year", "Crypto · все города · 12 месяцев"],
               ["club_price_crypto_city_month", "Crypto · один город · 30 дней"],
@@ -2185,7 +2303,8 @@ function SettingsAdmin() {
         ))}
       </div>
 
-      <div className="pt-2 border-t border-gold/10">
+      <div id="set-channels" className="scroll-mt-32 pt-4 border-t border-gold/10">
+        <p className="font-serif text-xl text-ink mb-3">Каналы Telegram</p>
         <label className="block text-[0.75rem] font-medium text-gold mb-1.5">
           Канал-источник (необязательно)
         </label>
@@ -2211,8 +2330,8 @@ function SettingsAdmin() {
         </p>
       </div>
 
-      <div className="pt-2 border-t border-gold/10">
-        <div className="text-[0.75rem] font-medium text-gold mb-1">Привилегии гостей</div>
+      <div id="set-perks" className="scroll-mt-32 pt-4 border-t border-gold/10">
+        <div className="font-serif text-xl text-ink mb-1">Привилегии гостей</div>
         <p className="mb-3 text-[11px] text-ivory/50">
           Статус растёт с выполненными заявками и рекомендациями друзей. Текст виден гостю в боте
           (/bonus) и на странице «Привилегии». Пусто — стандартный текст.
@@ -2233,15 +2352,21 @@ function SettingsAdmin() {
         ))}
       </div>
       {preview && (
-        <div className="border border-gold/25 bg-gold/5 p-3 text-xs text-ivory/70" role="status">
+        <div
+          id="settings-preview"
+          className="rounded-xl border border-gold/25 bg-gold/5 p-3 text-xs text-ivory/70"
+          role="status"
+        >
           <p className="text-gold font-medium">
-            Изменений: {preview.changedCount}. Проверьте diff перед сохранением.
+            Изменений: {preview.changedCount}. Проверьте их и нажмите «Сохранить».
           </p>
           {preview.changes.length > 0 ? (
             <ul className="mt-2 space-y-1">
               {preview.changes.map((change) => (
                 <li key={change.key} className="flex flex-wrap gap-x-2">
-                  <code className="text-ivory/90">{change.key}</code>
+                  <span className="text-ivory/90 font-medium">
+                    {settingLabel(change.key, fields)}:
+                  </span>
                   <span>{change.before}</span>
                   <span aria-hidden="true">→</span>
                   <span>{change.after}</span>
@@ -2254,29 +2379,95 @@ function SettingsAdmin() {
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={() => {
-          haptic.tap();
-          previewMutation.mutate();
-        }}
-        disabled={previewMutation.isPending || save.isPending}
-        className="w-full py-3 rounded-full border border-gold-line text-gold text-[0.8125rem] font-medium disabled:opacity-60"
+      <SettingsPart
+        id="set-audit"
+        title="История изменений и откат"
+        hint="Значения показываются в безопасном виде. Откат сработает только если настройку после этой записи никто не менял."
       >
-        {previewMutation.isPending ? "Проверка…" : "Проверить изменения"}
-      </button>
+        {audit.isLoading ? (
+          <p className="text-sm text-ivory/50">Загрузка журнала…</p>
+        ) : (audit.data ?? []).length === 0 ? (
+          <p className="text-sm text-ivory/50">Изменений настроек пока нет.</p>
+        ) : (
+          <div className="space-y-2">
+            {(audit.data ?? []).map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 text-xs text-ivory/70"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-ivory">
+                    {settingLabel(item.key, fields)}
+                  </p>
+                  <p className="mt-1 break-words">
+                    {item.before} → {item.after}
+                  </p>
+                  <p className="mt-1 text-[11px] text-ivory/45">
+                    {new Date(item.createdAt).toLocaleString()} · {item.reason}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="px-3 py-2 rounded-full border border-gold-line text-gold hover:bg-gold/10 disabled:opacity-50"
+                  disabled={rollback.isPending || item.reason.startsWith("rollback:")}
+                  onClick={() => rollback.mutate(item)}
+                >
+                  {rollback.isPending ? "Откат…" : "Откатить"}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </SettingsPart>
 
-      <button
-        type="button"
-        onClick={() => {
-          haptic.tap();
-          save.mutate();
-        }}
-        disabled={save.isPending || !preview || preview.changedCount === 0}
-        className="w-full py-3 rounded-full bg-brand text-paper font-medium text-[0.8125rem] font-medium disabled:opacity-60"
+      {dirty && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/20 bg-gold/5 px-3 py-2 text-xs text-ivory/70">
+          <span>Есть несохранённые изменения настроек.</span>
+          <button
+            type="button"
+            className="px-3 py-2 rounded-full border border-line text-ivory/80 hover:border-gold-line hover:text-ivory"
+            onClick={() => {
+              setForm(null);
+              setPreview(null);
+            }}
+            disabled={save.isPending || previewMutation.isPending}
+          >
+            Отменить изменения
+          </button>
+        </div>
+      )}
+
+      <div
+        className="sticky z-20 -mx-1 px-1 py-2.5 surface-blur border-t border-line grid grid-cols-2 gap-2"
+        style={{ bottom: "calc(var(--safe-bottom) + 0.5rem)" }}
       >
-        {save.isPending ? "Сохранение…" : "Подтвердить и сохранить"}
-      </button>
+        <button
+          type="button"
+          onClick={() => {
+            haptic.tap();
+            previewMutation.mutate();
+          }}
+          disabled={!dirty || previewMutation.isPending || save.isPending}
+          className="py-3 rounded-full border border-gold-line text-gold text-[0.8125rem] font-medium disabled:opacity-50"
+        >
+          {previewMutation.isPending
+            ? "Проверка…"
+            : dirty
+              ? "1. Проверить изменения"
+              : "Изменений нет"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            haptic.tap();
+            save.mutate();
+          }}
+          disabled={save.isPending || !preview || preview.changedCount === 0}
+          className="py-3 rounded-full bg-brand text-paper text-[0.8125rem] font-medium disabled:opacity-50"
+        >
+          {save.isPending ? "Сохранение…" : "2. Сохранить"}
+        </button>
+      </div>
     </div>
   );
 }

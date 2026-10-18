@@ -10,6 +10,7 @@ describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
   let db: typeof import("./db");
   let trust: typeof import("./trust");
   let listings: typeof import("./listings");
+  let compliance: typeof import("./compliance");
   const MODEL = 1001;
   const AGENCY = 2002;
   const STRANGER = 3003;
@@ -41,6 +42,7 @@ describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
     process.env.BOT_TOKEN = "123:fake";
     db = await import("./db");
     listings = await import("./listings");
+    compliance = await import("./compliance");
     trust = await import("./trust");
     await db.ensureSchema();
   });
@@ -109,6 +111,8 @@ describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
   it("publishes review evidence only while verification is effective", async () => {
     const id = await profile(MODEL, "model");
     await trust.requestTrustClaim({ id: MODEL }, id, "owner");
+    await compliance.setAgeCheck(id, "passport", "manager");
+    await compliance.setConsent(id, true, "manager");
     expect(await trust.reviewTrustClaim(999, id, "verified", "manual_review")).toEqual({
       ok: true,
       status: "verified",
@@ -123,6 +127,49 @@ describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
     expect(expired).toMatchObject({ status: "pending", reviewedAt: null, validUntil: null });
   });
 
+  it("refuses a verified model claim until age and consent evidence are both current", async () => {
+    const id = await profile(MODEL, "model");
+    await trust.requestTrustClaim({ id: MODEL }, id, "owner");
+    expect(await trust.reviewTrustClaim(999, id, "verified", "manual_review")).toEqual({
+      ok: false,
+      reason: "evidence_missing",
+    });
+    await compliance.setAgeCheck(id, "passport", "manager");
+    expect(await trust.reviewTrustClaim(999, id, "verified", "manual_review")).toEqual({
+      ok: false,
+      reason: "evidence_missing",
+    });
+    await compliance.setConsent(id, true, "manager");
+    expect(await trust.reviewTrustClaim(999, id, "verified", "manual_review")).toEqual({
+      ok: true,
+      status: "verified",
+    });
+  });
+
+  it("keeps guest verification separate, expiring, and auditable", async () => {
+    const guest = 5005;
+    expect(await trust.requestGuestVerification(guest)).toEqual({ ok: true, status: "pending" });
+    expect((await trust.getGuestVerificationBadge(guest)).status).toBe("pending");
+    expect(
+      await trust.reviewGuestVerification(999, guest, "verified", null, "manual_review"),
+    ).toEqual({ ok: false, reason: "method_required" });
+    expect(
+      await trust.reviewGuestVerification(
+        999,
+        guest,
+        "verified",
+        "telegram_account",
+        "manual_review",
+      ),
+    ).toEqual({ ok: true, status: "verified" });
+    const badge = await trust.getGuestVerificationBadge(guest);
+    expect(badge).toMatchObject({ status: "verified", reviewerRole: "trust_team" });
+    expect(badge).not.toHaveProperty("reviewedBy");
+    expect(
+      (await trust.getGuestVerificationBadge(guest, new Date("2099-01-01T00:00:00.000Z"))).status,
+    ).toBe("expired");
+  });
+
   it("copies only trust-relevant bot reports on profiles with a trust record", async () => {
     const plain = await profile(MODEL, "model");
     expect(await trust.mirrorReportToTrust(GUEST, plain, "consent")).toBe(false);
@@ -135,5 +182,53 @@ describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
       "no_consent",
     ]);
     expect(reports.some((r) => r.profileId === plain)).toBe(false);
+  });
+
+  it("lets a manager confirm and revoke the relationship and video directly", async () => {
+    const ADMIN = 9009;
+    const { getTrustPassport } = await import("./trust-passport");
+    const { adminSetVideoCheck } = await import("./video-check");
+    const status = async (id: string, kind: string) =>
+      (await getTrustPassport(id)).checks.find((c) => c.kind === kind)?.status;
+
+    // House profile with no claim: age and consent come first.
+    const house = await profile(null, null);
+    expect(await trust.adminSetRelationship(ADMIN, house, true)).toEqual({
+      ok: false,
+      reason: "evidence_missing",
+    });
+    await compliance.setAgeCheck(house, "passport", "admin");
+    await compliance.setConsent(house, true, "admin");
+    expect(await trust.adminSetRelationship(ADMIN, house, true)).toEqual({ ok: true });
+    expect(await status(house, "profile_relationship")).toBe("confirmed");
+    expect((await trust.listPublicTrust([house])).get(house)?.status).toBe("verified");
+    expect(await trust.adminSetRelationship(ADMIN, house, false)).toEqual({ ok: true });
+    expect(await status(house, "profile_relationship")).toBe("unavailable");
+
+    // A pending claim from the model is activated as hers, not replaced.
+    const OWNER = 5005;
+    const placed = await profile(OWNER, "model");
+    expect(await trust.requestTrustClaim({ id: OWNER }, placed)).toEqual({
+      ok: true,
+      status: "pending",
+    });
+    await compliance.setAgeCheck(placed, "passport", "admin");
+    await compliance.setConsent(placed, true, "admin");
+    expect(await trust.adminSetRelationship(ADMIN, placed, true)).toEqual({ ok: true });
+    const [claim] = (await trust.listMyTrustClaims(OWNER)).filter((c) => c.profileId === placed);
+    expect(claim).toMatchObject({ representativeStatus: "active", status: "verified" });
+    expect(await status(placed, "profile_relationship")).toBe("confirmed");
+    expect(await trust.adminSetRelationship(ADMIN, placed, false)).toEqual({ ok: true });
+    expect(await status(placed, "profile_relationship")).toBe("revoked");
+    expect(await trust.adminSetRelationship(ADMIN, placed, true)).toEqual({ ok: true });
+    expect(await status(placed, "profile_relationship")).toBe("confirmed");
+
+    expect(await status(house, "video_presence")).toBe("unavailable");
+    await adminSetVideoCheck(house, true, ADMIN, "admin");
+    const video = (await getTrustPassport(house)).checks.find((c) => c.kind === "video_presence");
+    expect(video?.status).toBe("confirmed");
+    expect(video?.expiresAt).not.toBeNull();
+    await adminSetVideoCheck(house, false, ADMIN, "admin");
+    expect(await status(house, "video_presence")).toBe("unavailable");
   });
 });

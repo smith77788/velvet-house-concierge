@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import postgres from "postgres";
 import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/profile-locations";
 import type { Availability } from "@/lib/cities";
+import type { ConciergeBrief } from "@/lib/concierge-brief";
+import { normalizeConciergeBrief } from "@/lib/concierge-brief";
 
 // Postgres data layer (Railway Postgres). Lazy singleton connection.
 // When DATABASE_URL is unset (e.g. local dev without a DB) the app falls back
@@ -82,12 +84,18 @@ export type DBLead = {
   method: string;
   contact: string;
   notes: string | null;
+  intent_brief: ConciergeBrief | null;
   locale: string;
   tg_user_id: number | null;
   tg_username: string | null;
   status: LeadStatus;
+  /** How a closed request ended: "done" (or null, older rows) or "lost". */
+  outcome?: LeadOutcome | null;
   created_at: string;
 };
+
+/** A closed request either took place or fell through ("не договорились"). */
+export type LeadOutcome = "done" | "lost";
 
 const DATABASE_URL = process.env.DATABASE_URL;
 
@@ -208,6 +216,19 @@ export function ensureSchema(): Promise<void> {
         )
       `;
       await s`
+        CREATE TABLE IF NOT EXISTS settings_audit (
+          id BIGSERIAL PRIMARY KEY,
+          setting_key TEXT NOT NULL,
+          before_value TEXT,
+          after_value TEXT NOT NULL,
+          actor TEXT NOT NULL DEFAULT 'system',
+          reason TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_settings_audit_created ON settings_audit(created_at DESC)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_settings_audit_key ON settings_audit(setting_key, created_at DESC)`;
+      await s`
         CREATE TABLE IF NOT EXISTS leads (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           profile_id UUID REFERENCES profiles(id) ON DELETE SET NULL,
@@ -220,6 +241,8 @@ export function ensureSchema(): Promise<void> {
           method TEXT NOT NULL DEFAULT '',
           contact TEXT NOT NULL DEFAULT '',
           notes TEXT,
+          intent_brief JSONB,
+          idempotency_key TEXT,
           locale TEXT NOT NULL DEFAULT 'ru',
           tg_user_id BIGINT,
           tg_username TEXT,
@@ -242,6 +265,13 @@ export function ensureSchema(): Promise<void> {
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS measurements TEXT NOT NULL DEFAULT ''`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_from INT`;
+      await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS outcome TEXT`;
+      await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS intent_brief JSONB`;
+      await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS idempotency_key TEXT`;
+      await s`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_leads_idempotency_key
+        ON leads(idempotency_key) WHERE idempotency_key IS NOT NULL
+      `;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_currency TEXT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_unit TEXT`;
       await s`CREATE INDEX IF NOT EXISTS idx_profiles_fingerprint ON profiles(canonical_fingerprint)`;
@@ -529,28 +559,25 @@ export async function recordProfileAuditEvent(event: ProfileAuditEvent): Promise
 export type InsertProfileResult = { id: string; created: boolean };
 
 /**
- * Insert a profile exactly once for both its import event and canonical
- * fingerprint. The fingerprint lock closes the race where two operators
- * confirm equivalent previews created from different Telegram posts.
+ * Insert a profile exactly once for its import event.
+ *
+ * The canonical profile fingerprint is retained as an informational index for
+ * audit/search, but it is deliberately not an identity key: different models
+ * may legitimately share a city, language, age, or description. Duplicate
+ * identity is decided by source idempotency, photo evidence, or contacts.
  */
 export async function insertProfileResult(p: NewProfile): Promise<InsertProfileResult> {
   const s = sql();
   await ensureSchema();
   const locations = normalizeProfileLocations(p.locations, p.city_slug);
   const idempotencyKey = profileImportIdempotencyKey(p);
-  const fingerprint = canonicalProfileFingerprint(p);
   const [row] = await s.begin(async (tx) => {
-    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`fingerprint:${fingerprint}`}, 0))`;
     if (idempotencyKey) {
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${idempotencyKey}, 0))`;
       const [existing] = await tx<{ id: string }[]>`
         SELECT id FROM profiles WHERE import_idempotency_key = ${idempotencyKey} LIMIT 1`;
       if (existing) return [{ id: existing.id, created: false }];
     }
-    const [duplicate] = await tx<{ id: string }[]>`
-      SELECT id FROM profiles WHERE canonical_fingerprint = ${fingerprint}
-      ORDER BY updated_at DESC, created_at ASC LIMIT 1`;
-    if (duplicate) return [{ id: duplicate.id, created: false }];
     const [created] = await tx<{ id: string }[]>`
       INSERT INTO profiles ${tx({
         name: p.name,
@@ -772,13 +799,32 @@ export async function findProfileBySource(
   return row ?? null;
 }
 
-/**
- * Find an exact duplicate after the importer has normalised the profile.
+/** Find an imported profile by the stable source event key.
  *
- * This deliberately compares the canonical fields rather than the raw
- * Telegram caption: contacts, prices, emoji and formatting are intentionally
- * removed by the parser, so reposting the same profile cannot create a second
- * catalogue entry just because the caption was rewritten.
+ * For a single Telegram post this is `chatId:messageId`; for an album it is
+ * `chatId:mediaGroupId`. The latter is important because Telegram can deliver
+ * only a different item of the same forwarded album on a retry.
+ */
+export async function findProfileByImportKey(key: string): Promise<DBProfile | null> {
+  const normalized = key.trim();
+  if (!normalized) return null;
+  const s = sql();
+  await ensureSchema();
+  const [row] = await s<DBProfile[]>`
+    SELECT * FROM profiles
+    WHERE import_idempotency_key = ${normalized}
+    LIMIT 1`;
+  return row ?? null;
+}
+
+/**
+ * Legacy compatibility lookup.
+ *
+ * Textual profile fields are intentionally not duplicate evidence. The same
+ * city, languages, age, name, and description can belong to different people,
+ * so this function no longer returns a match from those fields. Source-event
+ * idempotency is handled by `profileImportIdempotencyKey`; photo and contact
+ * evidence are handled by their dedicated trust pipelines.
  */
 export async function findDuplicateProfile(
   p: Pick<
@@ -786,24 +832,8 @@ export async function findDuplicateProfile(
     "name" | "age" | "city_slug" | "languages" | "interests" | "short_intro" | "bio" | "height_cm"
   >,
 ): Promise<DBProfile | null> {
-  const s = sql();
-  await ensureSchema();
-  const fingerprint = canonicalProfileFingerprint(p);
-  const [row] = await s<DBProfile[]>`
-    SELECT * FROM profiles
-    WHERE canonical_fingerprint = ${fingerprint}
-       OR (canonical_fingerprint IS NULL
-        AND lower(trim(name)) = lower(trim(${p.name}))
-      AND age = ${p.age}
-      AND city_slug = ${p.city_slug}
-      AND languages = ${p.languages}
-      AND interests = ${p.interests}
-      AND short_intro = ${p.short_intro}
-      AND bio = ${p.bio}
-      AND height_cm IS NOT DISTINCT FROM ${p.height_cm})
-    ORDER BY updated_at DESC, created_at ASC
-    LIMIT 1`;
-  return row ?? null;
+  void p;
+  return null;
 }
 
 /**
@@ -942,6 +972,89 @@ export async function setSetting(key: string, value: string): Promise<void> {
   cacheHolder.__velvetHouseSettings = null;
 }
 
+export type SettingAuditRow = {
+  id: string;
+  setting_key: string;
+  before_value: string | null;
+  after_value: string;
+  actor: string;
+  reason: string;
+  created_at: string;
+};
+
+/** Owner/admin mutations use this wrapper so the last change can be recovered safely. */
+export async function setSettingWithAudit(
+  key: string,
+  value: string,
+  actor: string,
+  reason: string,
+): Promise<void> {
+  const cleanKey = key.trim();
+  const cleanActor = actor.trim();
+  const cleanReason = reason.trim();
+  if (!cleanKey || !cleanActor || !cleanReason) throw new Error("invalid settings audit input");
+  const s = sql();
+  await ensureSchema();
+  await s.begin(async (tx) => {
+    const [current] = await tx<{ value: string }[]>`
+      SELECT value FROM settings WHERE key = ${cleanKey} FOR UPDATE`;
+    if ((current?.value ?? "") === value) return;
+    await tx`
+      INSERT INTO settings (key, value) VALUES (${cleanKey}, ${value})
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+    await tx`
+      INSERT INTO settings_audit (setting_key, before_value, after_value, actor, reason)
+      VALUES (${cleanKey}, ${current?.value ?? null}, ${value}, ${cleanActor}, ${cleanReason})`;
+  });
+  cacheHolder.__velvetHouseSettings = null;
+}
+
+export async function listSettingAudit(limit = 50): Promise<SettingAuditRow[]> {
+  const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)));
+  const s = sql();
+  await ensureSchema();
+  return s<SettingAuditRow[]>`
+    SELECT id::text, setting_key, before_value, after_value, actor, reason, created_at::text
+    FROM settings_audit ORDER BY created_at DESC, id DESC LIMIT ${safeLimit}`;
+}
+
+/** Revert exactly one audit row, only when the current value is still its recorded after-value. */
+export async function rollbackSettingAudit(
+  id: string,
+  actor: string,
+  reason: string,
+): Promise<{ key: string; value: string | null }> {
+  if (!/^\d+$/.test(id)) throw new Error("invalid settings audit id");
+  const cleanActor = actor.trim();
+  const cleanReason = reason.trim();
+  if (!cleanActor || !cleanReason) throw new Error("invalid settings rollback input");
+  const s = sql();
+  await ensureSchema();
+  const result = await s.begin(async (tx) => {
+    const [audit] = await tx<SettingAuditRow[]>`
+      SELECT id::text, setting_key, before_value, after_value, actor, reason, created_at::text
+      FROM settings_audit WHERE id = ${id}::bigint FOR UPDATE`;
+    if (!audit) throw new Error("settings audit record not found");
+    const [current] = await tx<{ value: string }[]>`
+      SELECT value FROM settings WHERE key = ${audit.setting_key} FOR UPDATE`;
+    if ((current?.value ?? "") !== audit.after_value)
+      throw new Error("setting changed after this audit record; reload before rollback");
+    if (audit.before_value === null) {
+      await tx`DELETE FROM settings WHERE key = ${audit.setting_key}`;
+    } else {
+      await tx`
+        INSERT INTO settings (key, value) VALUES (${audit.setting_key}, ${audit.before_value})
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+    }
+    await tx`
+      INSERT INTO settings_audit (setting_key, before_value, after_value, actor, reason)
+      VALUES (${audit.setting_key}, ${audit.after_value}, ${audit.before_value ?? ""}, ${cleanActor}, ${`rollback:${id}:${cleanReason}`})`;
+    return { key: audit.setting_key, value: audit.before_value };
+  });
+  cacheHolder.__velvetHouseSettings = null;
+  return result;
+}
+
 // ---------- Leads (inquiries) ----------
 
 export type NewLead = {
@@ -955,6 +1068,8 @@ export type NewLead = {
   method: string;
   contact: string;
   notes?: string | null;
+  intent_brief?: ConciergeBrief | null;
+  idempotency_key?: string | null;
   locale: string;
   tg_user_id?: number | null;
   tg_username?: string | null;
@@ -975,6 +1090,8 @@ export async function insertLead(l: NewLead): Promise<string> {
       method: l.method,
       contact: l.contact,
       notes: l.notes ?? null,
+      intent_brief: l.intent_brief ? s.json(l.intent_brief as never) : null,
+      idempotency_key: l.idempotency_key?.trim() || null,
       locale: l.locale,
       tg_user_id: l.tg_user_id ?? null,
       tg_username: l.tg_username ?? null,
@@ -983,6 +1100,47 @@ export async function insertLead(l: NewLead): Promise<string> {
     RETURNING id
   `;
   return row.id;
+}
+
+export type InsertLeadResult = { id: string; created: boolean };
+
+/**
+ * Insert one inquiry exactly once. The unique partial index is the durable
+ * boundary; process-local maps and pre-insert reads are only optimisations.
+ */
+export async function insertLeadIdempotent(l: NewLead): Promise<InsertLeadResult> {
+  const s = sql();
+  await ensureSchema();
+  const key = l.idempotency_key?.trim() || null;
+  if (!key) return { id: await insertLead(l), created: true };
+  const [row] = await s<{ id: string }[]>`
+    INSERT INTO leads ${s({
+      profile_id: l.profile_id ?? null,
+      profile_name: l.profile_name ?? null,
+      name: l.name,
+      city: l.city,
+      date: l.date ?? null,
+      duration: l.duration ?? null,
+      language: l.language ?? null,
+      method: l.method,
+      contact: l.contact,
+      notes: l.notes ?? null,
+      intent_brief: l.intent_brief ? s.json(l.intent_brief as never) : null,
+      idempotency_key: key,
+      locale: l.locale,
+      tg_user_id: l.tg_user_id ?? null,
+      tg_username: l.tg_username ?? null,
+      status: "new",
+    })}
+    ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+    RETURNING id
+  `;
+  if (row) return { id: row.id, created: true };
+  const [existing] = await s<{ id: string }[]>`
+    SELECT id FROM leads WHERE idempotency_key = ${key} LIMIT 1
+  `;
+  if (!existing) throw new Error("idempotent lead insert did not return a row");
+  return { id: existing.id, created: false };
 }
 
 /** Find a request that is being retried, without exposing any contact data. */
@@ -1001,6 +1159,7 @@ export async function findRecentDuplicateLead(l: NewLead): Promise<string | null
       AND method = ${l.method}
       AND lower(trim(contact)) = lower(trim(${l.contact}))
       AND COALESCE(notes, '') = COALESCE(${l.notes ?? null}, '')
+      AND COALESCE(intent_brief, '{}'::jsonb) = COALESCE(${l.intent_brief ? s.json(l.intent_brief as never) : null}, '{}'::jsonb)
       AND COALESCE(tg_user_id, 0) = COALESCE(${l.tg_user_id ?? null}, 0)
     ORDER BY created_at DESC
     LIMIT 1`;
@@ -1010,13 +1169,22 @@ export async function findRecentDuplicateLead(l: NewLead): Promise<string | null
 export async function listLeads(limit = 200): Promise<DBLead[]> {
   const s = sql();
   await ensureSchema();
-  return await s<DBLead[]>`SELECT * FROM leads ORDER BY created_at DESC LIMIT ${limit}`;
+  const rows = await s<DBLead[]>`SELECT * FROM leads ORDER BY created_at DESC LIMIT ${limit}`;
+  return rows.map((row) => ({
+    ...row,
+    intent_brief: normalizeConciergeBrief(row.intent_brief),
+  }));
 }
 
-export async function updateLeadStatus(id: string, status: LeadStatus): Promise<void> {
+export async function updateLeadStatus(
+  id: string,
+  status: LeadStatus,
+  outcome: LeadOutcome = "done",
+): Promise<void> {
   const s = sql();
   await ensureSchema();
-  await s`UPDATE leads SET status = ${status} WHERE id = ${id}`;
+  const o = status === "closed" ? outcome : null;
+  await s`UPDATE leads SET status = ${status}, outcome = ${o} WHERE id = ${id}`;
 }
 
 export async function getLeadById(id: string): Promise<DBLead | null> {

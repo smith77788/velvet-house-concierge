@@ -7,7 +7,7 @@ import { getInitData, haptic, isTelegram, waitForInitData } from "@/lib/telegram
 import { contactLinks, type ProfileContacts } from "@/lib/contacts";
 import { appChatOpen, revealProfileContacts } from "@/lib/model-chat.server";
 import type { ProfileRow } from "@/lib/profiles";
-import { useBotLink } from "./PartnerLinks";
+import { useBotLink } from "./use-bot-link";
 
 // Profile page: the anonymous chat with the model (in the bot, see
 // src/bot/model-chat.ts) and the private contacts block when the profile shows

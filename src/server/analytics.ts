@@ -1,3 +1,4 @@
+import { EVENT_KINDS, type EventKind } from "@/lib/analytics-kinds";
 import { dbAvailable, ensureSchema, sql } from "./db";
 
 // Owner analytics: a small first-party event log plus the leads table.
@@ -5,20 +6,7 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 // only by a random id the browser keeps for the tab session, so the owner sees
 // how guests move from a profile to a request without tracking anyone.
 
-export const EVENT_KINDS = [
-  "profile_view",
-  "price_click",
-  "book_open",
-  "share",
-  "favorite",
-  // Paid catalogue funnel. These events intentionally carry no user payload.
-  "paywall_view",
-  "access_request",
-  "payment_started",
-  "payment_approved",
-  "catalogue_view",
-] as const;
-export type EventKind = (typeof EVENT_KINDS)[number];
+export { EVENT_KINDS, type EventKind };
 
 export const FUNNEL_EVENT_KINDS = [
   "paywall_view",
@@ -153,6 +141,8 @@ export function ensureAnalyticsSchema(): Promise<void> {
       )
     `;
     await s`CREATE INDEX IF NOT EXISTS idx_lead_status_log_lead ON lead_status_log(lead_id)`;
+    // Who changed the status (the manager's name): reply time per manager.
+    await s`ALTER TABLE lead_status_log ADD COLUMN IF NOT EXISTS actor TEXT`;
   })().catch((e) => {
     _ready = null;
     throw e;
@@ -177,11 +167,17 @@ export async function recordEvent(e: TrackedEvent): Promise<void> {
   }
 }
 
-export async function recordLeadStatus(leadId: string, status: string): Promise<void> {
+export async function recordLeadStatus(
+  leadId: string,
+  status: string,
+  actor?: string | null,
+): Promise<void> {
   if (!dbAvailable()) return;
   try {
     await ensureAnalyticsSchema();
-    await sql()`INSERT INTO lead_status_log (lead_id, status) VALUES (${leadId}, ${status})`;
+    await sql()`
+      INSERT INTO lead_status_log (lead_id, status, actor)
+      VALUES (${leadId}, ${status}, ${actor?.slice(0, 120) || null})`;
   } catch (e) {
     console.error("[analytics] status log failed:", e);
   }
@@ -207,9 +203,48 @@ export type CatalogueRevenue = {
   available: boolean;
   stars: number;
   payments: number;
+  /** Payments in the selected cohort that are currently refunded. */
+  refunds: number;
+  /** Stars attached to refunded payments in the selected payment cohort. */
+  refundedStars: number;
   activeAccess: number;
   pendingManualOrders: number;
 };
+
+export type CataloguePaymentRow = {
+  status: string;
+  stars: number | null;
+};
+
+/**
+ * Aggregate only payment status and amount. The caller deliberately passes no
+ * guest or charge identifiers, keeping refund reporting privacy-safe.
+ *
+ * The payments table has no refund timestamp, so refunds are measured against
+ * the payment cohort (`created_at`) rather than pretending to be refund-date
+ * events. The dashboard documentation calls out this limitation explicitly.
+ */
+export function summarizeCataloguePayments(rows: readonly CataloguePaymentRow[]): {
+  stars: number;
+  payments: number;
+  refunds: number;
+  refundedStars: number;
+} {
+  return rows.reduce(
+    (out, row) => {
+      const stars = Math.max(0, Number(row.stars ?? 0));
+      if (row.status === "paid") {
+        out.payments++;
+        out.stars += stars;
+      } else if (row.status === "refunded") {
+        out.refunds++;
+        out.refundedStars += stars;
+      }
+      return out;
+    },
+    { stars: 0, payments: 0, refunds: 0, refundedStars: 0 },
+  );
+}
 
 /** Published profiles with and without a price guide: does showing a price bring requests? */
 export type PriceSplitSide = { profiles: number; views: number; leads: number };
@@ -232,6 +267,8 @@ export type Analytics = {
   profiles: ProfileRowStat[];
   cities: CityRowStat[];
   response: { taken: number; medianMinutes: number | null; within1h: number };
+  /** Closed requests of the period and how many of them fell through. */
+  outcomes: { closed: number; lost: number };
   sources: { web: number; tg: number };
   /** Distinct anonymous visits reaching each paid-catalogue funnel stage. */
   funnel: FunnelMetrics;
@@ -247,6 +284,7 @@ export const EMPTY_ANALYTICS = (days: number): Analytics => ({
   profiles: [],
   cities: [],
   response: { taken: 0, medianMinutes: null, within1h: 0 },
+  outcomes: { closed: 0, lost: 0 },
   sources: { web: 0, tg: 0 },
   funnel: { ...EMPTY_FUNNEL },
   health: getAnalyticsHealth(false),
@@ -254,6 +292,8 @@ export const EMPTY_ANALYTICS = (days: number): Analytics => ({
     available: false,
     stars: 0,
     payments: 0,
+    refunds: 0,
+    refundedStars: 0,
     activeAccess: 0,
     pendingManualOrders: 0,
   },
@@ -300,8 +340,10 @@ export async function getAnalytics(days: number): Promise<Analytics> {
       COUNT(DISTINCT visit) FILTER (WHERE kind = 'catalogue_view')::int AS catalogue_views
     FROM events WHERE created_at >= ${since}`;
 
-  const [leadTotals] = await s<{ leads: number; tg: number }[]>`
-    SELECT COUNT(*)::int AS leads, COUNT(*) FILTER (WHERE tg_user_id IS NOT NULL)::int AS tg
+  const [leadTotals] = await s<{ leads: number; tg: number; closed: number; lost: number }[]>`
+    SELECT COUNT(*)::int AS leads, COUNT(*) FILTER (WHERE tg_user_id IS NOT NULL)::int AS tg,
+      COUNT(*) FILTER (WHERE status = 'closed')::int AS closed,
+      COUNT(*) FILTER (WHERE status = 'closed' AND outcome = 'lost')::int AS lost
     FROM leads WHERE created_at >= ${since}`;
 
   const daily = await s<{ day: string; views: number; price_clicks: number; leads: number }[]>`
@@ -409,17 +451,30 @@ export async function getAnalytics(days: number): Promise<Analytics> {
     available: false,
     stars: 0,
     payments: 0,
+    refunds: 0,
+    refundedStars: 0,
     activeAccess: 0,
     pendingManualOrders: 0,
   };
   if (catalogueTables?.payments) {
-    const [paid] = await s<{ stars: number; payments: number }[]>`
-      SELECT COALESCE(SUM(stars), 0)::float8 AS stars,
-        COUNT(*)::int AS payments
+    const [paid] = await s<
+      {
+        stars: number;
+        payments: number;
+        refunds: number;
+        refunded_stars: number;
+      }[]
+    >`
+      SELECT COALESCE(SUM(stars) FILTER (WHERE status = 'paid'), 0)::float8 AS stars,
+        COUNT(*) FILTER (WHERE status = 'paid')::int AS payments,
+        COUNT(*) FILTER (WHERE status = 'refunded')::int AS refunds,
+        COALESCE(SUM(stars) FILTER (WHERE status = 'refunded'), 0)::float8 AS refunded_stars
       FROM club_payments
-      WHERE status = 'paid' AND created_at >= ${since}`;
+      WHERE status IN ('paid', 'refunded') AND created_at >= ${since}`;
     catalogue.stars = paid?.stars ?? 0;
     catalogue.payments = paid?.payments ?? 0;
+    catalogue.refunds = paid?.refunds ?? 0;
+    catalogue.refundedStars = paid?.refunded_stars ?? 0;
     catalogue.available = true;
   }
   if (catalogueTables?.access) {
@@ -465,6 +520,7 @@ export async function getAnalytics(days: number): Promise<Analytics> {
       medianMinutes: resp?.median == null ? null : Math.round(resp.median),
       within1h: resp?.within1h ?? 0,
     },
+    outcomes: { closed: leadTotals?.closed ?? 0, lost: leadTotals?.lost ?? 0 },
     sources: { web: totals?.web ?? 0, tg: totals?.tg ?? 0 },
     funnel: {
       paywall_view: totals?.paywall_views ?? 0,

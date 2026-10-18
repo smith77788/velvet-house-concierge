@@ -3,6 +3,7 @@ import { Api } from "grammy";
 import type { TransactionSql } from "postgres";
 import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
 import { escapeHtml } from "./html";
+import { fmtParts, fmtThousands, splitStarsBy } from "@/lib/club-price-sync";
 import { CITIES, getCity } from "@/lib/cities";
 import {
   MANUAL_PAYMENT_METHODS,
@@ -61,6 +62,9 @@ export {
   MANUAL_METHOD_LABEL,
   type ManualPaymentMethod,
 } from "@/lib/payment-methods";
+export function isCryptoMethod(method: ManualPaymentMethod): boolean {
+  return method !== "rub";
+}
 
 export type ManualClubOptions = {
   [method in ManualPaymentMethod]: Record<"all" | "city", Record<ClubPlanId, string | null>>;
@@ -75,6 +79,16 @@ const manualPriceKey = (method: "rub" | "crypto" | "usd", plan: ClubPlan, scope:
   `club_price_${method}_${tier(scope)}_${plan.id}`;
 
 const manualDetailsKey = (method: ManualPaymentMethod) => `club_payment_${method}_details`;
+
+/** Every settings key the manual methods read, for the admin form and /set. */
+export const MANUAL_SETTING_KEYS: string[] = [
+  ...MANUAL_PAYMENT_METHODS.map(manualDetailsKey),
+  ...(["rub", "usd", "crypto"] as const).flatMap((m) =>
+    (["all", "city"] as const).flatMap((t) =>
+      (["month", "year"] as const).map((p) => `club_price_${m}_${t}_${p}`),
+    ),
+  ),
+];
 
 function validManualAmount(raw: string | undefined): string | null {
   const value = raw?.trim() ?? "";
@@ -192,6 +206,27 @@ export function invoiceTitle(plan: ClubPlan, scope: AccessScope): string {
   return `Каталог · ${where} · ${duration}`;
 }
 
+/**
+ * The largest amount Telegram accepts in one Stars invoice. A dearer plan is
+ * paid in several invoices of at most this much each (see splitStars), and
+ * access opens with the last one. STARS_INVOICE_MAX adjusts it if Telegram
+ * changes the limit.
+ */
+export const STARS_INVOICE_MAX = Number(process.env.STARS_INVOICE_MAX) || 100_000;
+
+/** Whether a Stars price fits in one invoice. */
+export function starsPayable(stars: number, max = STARS_INVOICE_MAX): boolean {
+  return Number.isInteger(stars) && stars > 0 && stars <= max;
+}
+
+/** Largest Stars price the owner may set (up to 100 invoices at the current limit). */
+export const STARS_PRICE_MAX = 10_000_000;
+
+/** A Stars price as invoice amounts of at most STARS_INVOICE_MAX each (see splitStarsBy). */
+export function splitStars(total: number, max = STARS_INVOICE_MAX): number[] {
+  return splitStarsBy(total, max);
+}
+
 /** Current price in Stars, honouring a positive integer override. */
 export function planPrice(
   plan: ClubPlan,
@@ -200,7 +235,7 @@ export function planPrice(
 ): number {
   const raw = settings[priceKey(plan, scope)]?.trim();
   const n = raw ? Number(raw) : NaN;
-  return Number.isInteger(n) && n > 0 && n <= 100_000
+  return Number.isInteger(n) && n > 0 && n <= STARS_PRICE_MAX
     ? n
     : DEFAULT_PRICES[scope === ALL_CITIES ? "all" : "city"][plan.id];
 }
@@ -291,6 +326,42 @@ export function parsePayload(raw: string | undefined): ClubPayload | null {
   return { plan, scope, userId, stars };
 }
 
+// A price above one invoice's limit is paid in parts:
+// clubx:<plan>:<scope>:<telegram user id>:<total stars>:<part>:<parts>.
+// Each invoice carries the whole price, so the amount of every part follows
+// from it, and the set stays the same even if the owner changes the price.
+
+export type ClubPartPayload = ClubPayload & { part: number; parts: number };
+
+export function encodePartPayload(
+  plan: ClubPlan,
+  scope: AccessScope,
+  userId: number,
+  total: number,
+  part: number,
+  parts: number,
+): string {
+  return `clubx:${plan.id}:${scope}:${userId}:${total}:${part}:${parts}`;
+}
+
+export function parsePartPayload(raw: string | undefined): ClubPartPayload | null {
+  const m = /^clubx:([a-z]+):([a-z][a-z-]{0,40}):(\d{1,20}):(\d{1,9}):(\d{1,3}):(\d{1,3})$/.exec(
+    raw ?? "",
+  );
+  if (!m) return null;
+  const plan = getPlan(m[1]);
+  const [scope, userId, stars, part, parts] = [m[2], Number(m[3]), Number(m[4]), +m[5], +m[6]];
+  if (!plan || !isValidScope(scope) || !Number.isSafeInteger(userId) || userId <= 0) return null;
+  if (stars <= 0 || part < 1 || part > parts || parts < 2) return null;
+  return { plan, scope, userId, stars, part, parts };
+}
+
+/** What one part of a split price costs; null when the part doesn't belong to that price. */
+export function partAmount(p: { stars: number; part: number; parts: number }): number | null {
+  const amounts = splitStars(p.stars);
+  return amounts.length === p.parts ? (amounts[p.part - 1] ?? null) : null;
+}
+
 /** New expiry: paid days are added on top of any time still left. */
 export function extendExpiry(current: Date | null, days: number, now = new Date()): Date {
   const from = current && current.getTime() > now.getTime() ? current : now;
@@ -354,6 +425,9 @@ export function ensureClubSchema(): Promise<void> {
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_file_id TEXT`;
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_kind TEXT`;
       await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_at TIMESTAMPTZ`;
+      // The same file or transaction across orders (Telegram's file_unique_id, or tx:<hash>).
+      await s`ALTER TABLE club_manual_orders ADD COLUMN IF NOT EXISTS receipt_unique TEXT`;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_manual_orders_receipt ON club_manual_orders(receipt_unique)`;
       // A guest opened a Stars invoice; used to follow up once when it went unpaid.
       await s`
         CREATE TABLE IF NOT EXISTS club_checkout_intents (
@@ -376,6 +450,28 @@ export function ensureClubSchema(): Promise<void> {
       // What was paid outside Stars, e.g. "120 $ · USDTTRC20".
       await s`ALTER TABLE club_payments ADD COLUMN IF NOT EXISTS amount TEXT`;
       await s`CREATE INDEX IF NOT EXISTS idx_club_payments_user ON club_payments(tg_user_id)`;
+      // Parts of a price above one Stars invoice's limit. "paid" waits for the
+      // rest of its set, "used" became one club_payments row (payment_charge),
+      // "extra" paid a part twice, "refunded" went back to the guest.
+      await s`
+        CREATE TABLE IF NOT EXISTS club_payment_parts (
+          id BIGSERIAL PRIMARY KEY,
+          tg_user_id BIGINT NOT NULL,
+          tg_username TEXT,
+          plan TEXT NOT NULL,
+          scope TEXT NOT NULL,
+          total INT NOT NULL,
+          part INT NOT NULL,
+          parts INT NOT NULL,
+          stars INT NOT NULL,
+          charge_id TEXT NOT NULL UNIQUE,
+          status TEXT NOT NULL DEFAULT 'paid',
+          payment_charge TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_payment_parts_user ON club_payment_parts(tg_user_id, status)`;
+      await s`CREATE INDEX IF NOT EXISTS idx_club_payment_parts_payment ON club_payment_parts(payment_charge)`;
       // 0 = nothing sent, 1 = "ends soon" sent, 2 = "ended" sent. Reset on extension.
       await s`ALTER TABLE club_access ADD COLUMN IF NOT EXISTS reminder_stage INT NOT NULL DEFAULT 0`;
       await s`CREATE INDEX IF NOT EXISTS idx_club_access_expires ON club_access(expires_at)`;
@@ -652,6 +748,9 @@ export async function takeAbandonedCheckouts(limit = 50): Promise<AbandonedCheck
         AND NOT EXISTS (
           SELECT 1 FROM club_manual_orders m
           WHERE m.tg_user_id = l.tg_user_id AND m.created_at > l.created_at - interval '1 hour')
+        AND NOT EXISTS (
+          SELECT 1 FROM club_payment_parts pp
+          WHERE pp.tg_user_id = l.tg_user_id AND pp.created_at > l.created_at - interval '1 hour')
       ORDER BY l.created_at LIMIT ${limit}
     )
     UPDATE club_checkout_intents c SET nudged_at = now()
@@ -702,15 +801,49 @@ export async function attachReceipt(
   orderId: string,
   fileId: string,
   kind: string,
+  unique: string | null = null,
 ): Promise<boolean> {
   await ensureClubSchema();
   const rows = await sql()`
     UPDATE club_manual_orders
     SET receipt_file_id = ${fileId}, receipt_kind = ${kind}, receipt_at = now(),
+        receipt_unique = ${unique},
         expires_at = GREATEST(expires_at, now() + interval '24 hours'), updated_at = now()
     WHERE id = ${orderId} AND status = 'pending'
     RETURNING id`;
   return rows.length > 0;
+}
+
+export type ReceiptReuse = { orderId: string; userId: number; status: ManualOrderStatus };
+
+/**
+ * Other orders that carry the very same receipt file or transaction hash. A
+ * screenshot of one real transfer forwarded by a friend, or one hash sent
+ * from two accounts, would otherwise open access twice for one payment.
+ */
+export async function findReceiptReuse(orderId: string, unique: string): Promise<ReceiptReuse[]> {
+  await ensureClubSchema();
+  const rows = await sql()<{ id: string; tg_user_id: string; status: ManualOrderStatus }[]>`
+    SELECT id, tg_user_id, status FROM club_manual_orders
+    WHERE receipt_unique = ${unique} AND id <> ${orderId}
+    ORDER BY (status = 'paid') DESC, created_at DESC
+    LIMIT 3`;
+  return rows.map((r) => ({ orderId: r.id, userId: Number(r.tg_user_id), status: r.status }));
+}
+
+/** Manager-facing warning for a reused receipt, or null when it is new. */
+export function receiptReuseWarning(reuse: ReceiptReuse[], kind: "tx" | "file"): string | null {
+  if (!reuse.length) return null;
+  const what = kind === "tx" ? "Этот хеш транзакции" : "Эта же квитанция (тот же файл)";
+  const list = reuse
+    .map(
+      (r) =>
+        `${orderCode(r.orderId)} от ${r.userId} (${
+          r.status === "paid" ? "уже подтверждён" : r.status === "pending" ? "ждёт" : "закрыт"
+        })`,
+    )
+    .join(", ");
+  return `⚠️ ${what} уже приходил(а) к другому заказу: ${list}. Одна оплата не открывает доступ дважды: сверьте поступление по сумме и времени.`;
 }
 
 /** Short code for the transfer comment, e.g. RP-3F9A1C. */
@@ -1011,7 +1144,7 @@ export type RecordedPayment = { duplicate: boolean; expiresAt: Date | null };
  * Store a successful payment and extend that scope's access in one transaction.
  * Idempotent on Telegram's charge id: a re-delivered update changes nothing.
  */
-export async function recordPayment(p: {
+type PaymentInput = {
   userId: number;
   username?: string | null;
   plan: ClubPlan;
@@ -1020,35 +1153,199 @@ export async function recordPayment(p: {
   chargeId: string;
   provider?: "stars" | "nowpayments";
   amount?: string | null;
-}): Promise<RecordedPayment> {
+};
+
+export async function recordPayment(p: PaymentInput): Promise<RecordedPayment> {
   await ensureClubSchema();
-  return await sql().begin(async (tx) => {
+  return await sql().begin((tx) => recordPaymentTx(tx, p));
+}
+
+async function recordPaymentTx(tx: TransactionSql, p: PaymentInput): Promise<RecordedPayment> {
+  await lockScope(tx, p.userId, p.scope);
+  const [cur] = await tx<{ expires_at: Date }[]>`
+    SELECT expires_at FROM club_access
+    WHERE tg_user_id = ${p.userId} AND scope = ${p.scope} FOR UPDATE`;
+  const inserted = await tx`
+    INSERT INTO club_payments ${tx({
+      tg_user_id: p.userId,
+      tg_username: p.username ?? null,
+      plan: p.plan.id,
+      scope: p.scope,
+      days: p.plan.days,
+      stars: p.stars,
+      charge_id: p.chargeId,
+      provider: p.provider ?? "stars",
+      amount: p.amount ?? null,
+      access_before_expires_at: cur?.expires_at ?? null,
+    })}
+    ON CONFLICT (charge_id) DO NOTHING
+    RETURNING id`;
+  if (inserted.length === 0) return { duplicate: true, expiresAt: null };
+  const expires = await extendAccess(tx, p.userId, p.scope, p.plan.days, p.username);
+  await tx`
+    UPDATE club_payments SET access_after_expires_at = ${expires}
+    WHERE charge_id = ${p.chargeId}`;
+  return { duplicate: false, expiresAt: expires };
+}
+
+// ---- prices paid in several Stars invoices ----
+
+/** Charge id of the club_payments row a completed set of parts became. */
+export const SPLIT_CHARGE_PREFIX = "split:";
+
+export type PartProgress = {
+  plan: ClubPlan;
+  scope: AccessScope;
+  /** The whole price in Stars. */
+  total: number;
+  parts: number;
+  /** Part numbers already paid, ascending. */
+  paid: number[];
+};
+
+/** The first part still to pay in a set. */
+export function nextPart(p: Pick<PartProgress, "parts" | "paid">): number {
+  for (let i = 1; i <= p.parts; i++) if (!p.paid.includes(i)) return i;
+  return p.parts;
+}
+
+/** Sets a guest started paying and hasn't finished, newest first. */
+export async function openPartSets(userId: number): Promise<PartProgress[]> {
+  await ensureClubSchema();
+  const rows = await sql()<
+    { plan: string; scope: string; total: number; parts: number; paid: number[] }[]
+  >`
+    SELECT plan, scope, total, parts, array_agg(DISTINCT part ORDER BY part) AS paid
+    FROM club_payment_parts
+    WHERE tg_user_id = ${userId} AND status = 'paid'
+    GROUP BY plan, scope, total, parts
+    ORDER BY max(created_at) DESC`;
+  return rows.flatMap((r) => {
+    const plan = getPlan(r.plan);
+    return plan && isValidScope(r.scope)
+      ? [{ plan, scope: r.scope, total: r.total, parts: r.parts, paid: r.paid.map(Number) }]
+      : [];
+  });
+}
+
+/** The unfinished set for this plan and scope, if any: the guest goes on with it. */
+export async function openPartSet(
+  userId: number,
+  plan: ClubPlan,
+  scope: AccessScope,
+): Promise<PartProgress | null> {
+  return (
+    (await openPartSets(userId)).find((s) => s.plan.id === plan.id && s.scope === scope) ?? null
+  );
+}
+
+export type RecordedPart =
+  | { kind: "duplicate" }
+  /** That part was already paid: the second payment should go back. */
+  | { kind: "extra" }
+  | { kind: "partial"; paid: number[]; parts: number; next: number }
+  | { kind: "complete"; expiresAt: Date; chargeId: string };
+
+/**
+ * Store one paid part. The last part of a set turns the whole set into one
+ * payment (stars = the whole price) and opens access, in the same transaction.
+ * Idempotent on Telegram's charge id.
+ */
+export async function recordPaymentPart(p: {
+  userId: number;
+  username?: string | null;
+  plan: ClubPlan;
+  scope: AccessScope;
+  total: number;
+  part: number;
+  parts: number;
+  stars: number;
+  chargeId: string;
+}): Promise<RecordedPart> {
+  await ensureClubSchema();
+  return await sql().begin(async (tx): Promise<RecordedPart> => {
     await lockScope(tx, p.userId, p.scope);
-    const [cur] = await tx<{ expires_at: Date }[]>`
-      SELECT expires_at FROM club_access
-      WHERE tg_user_id = ${p.userId} AND scope = ${p.scope} FOR UPDATE`;
+    const set = () => tx`
+      tg_user_id = ${p.userId} AND plan = ${p.plan.id} AND scope = ${p.scope}
+      AND total = ${p.total} AND parts = ${p.parts} AND status = 'paid'`;
+    const [already] = await tx<{ n: number }[]>`
+      SELECT COUNT(*)::int AS n FROM club_payment_parts WHERE ${set()} AND part = ${p.part}`;
     const inserted = await tx`
-      INSERT INTO club_payments ${tx({
+      INSERT INTO club_payment_parts ${tx({
         tg_user_id: p.userId,
         tg_username: p.username ?? null,
         plan: p.plan.id,
         scope: p.scope,
-        days: p.plan.days,
+        total: p.total,
+        part: p.part,
+        parts: p.parts,
         stars: p.stars,
         charge_id: p.chargeId,
-        provider: p.provider ?? "stars",
-        amount: p.amount ?? null,
-        access_before_expires_at: cur?.expires_at ?? null,
+        status: already?.n ? "extra" : "paid",
       })}
       ON CONFLICT (charge_id) DO NOTHING
       RETURNING id`;
-    if (inserted.length === 0) return { duplicate: true, expiresAt: null };
-    const expires = await extendAccess(tx, p.userId, p.scope, p.plan.days, p.username);
+    if (inserted.length === 0) return { kind: "duplicate" };
+    if (already?.n) return { kind: "extra" };
+    const rows = await tx<{ part: number }[]>`
+      SELECT DISTINCT part FROM club_payment_parts WHERE ${set()} ORDER BY part`;
+    const paid = rows.map((r) => Number(r.part));
+    if (paid.length < p.parts) {
+      return { kind: "partial", paid, parts: p.parts, next: nextPart({ parts: p.parts, paid }) };
+    }
+    const chargeId = SPLIT_CHARGE_PREFIX + p.chargeId;
     await tx`
-      UPDATE club_payments SET access_after_expires_at = ${expires}
-      WHERE charge_id = ${p.chargeId}`;
-    return { duplicate: false, expiresAt: expires };
+      UPDATE club_payment_parts SET status = 'used', payment_charge = ${chargeId}
+      WHERE ${set()}`;
+    const res = await recordPaymentTx(tx, {
+      userId: p.userId,
+      username: p.username,
+      plan: p.plan,
+      scope: p.scope,
+      stars: p.total,
+      chargeId,
+      amount: `${fmtParts(p.parts)} ⭐`,
+    });
+    return { kind: "complete", expiresAt: res.expiresAt ?? new Date(), chargeId };
   });
+}
+
+export type PaymentPartRow = {
+  tg_user_id: number;
+  plan: string;
+  scope: string;
+  total: number;
+  part: number;
+  parts: number;
+  stars: number;
+  charge_id: string;
+  status: "paid" | "used" | "extra" | "refunded";
+  payment_charge: string | null;
+};
+
+/** One part by its Telegram charge id. */
+export async function findPaymentPart(chargeId: string): Promise<PaymentPartRow | null> {
+  await ensureClubSchema();
+  const [row] = await sql()<PaymentPartRow[]>`
+    SELECT * FROM club_payment_parts WHERE charge_id = ${chargeId} LIMIT 1`;
+  return row ? { ...row, tg_user_id: Number(row.tg_user_id) } : null;
+}
+
+/** The parts a completed split payment was made of. */
+export async function partsOfPayment(paymentCharge: string): Promise<PaymentPartRow[]> {
+  await ensureClubSchema();
+  const rows = await sql()<PaymentPartRow[]>`
+    SELECT * FROM club_payment_parts WHERE payment_charge = ${paymentCharge} ORDER BY part`;
+  return rows.map((r) => ({ ...r, tg_user_id: Number(r.tg_user_id) }));
+}
+
+/** Mark one part's Stars as returned; false when unknown or already returned. */
+export async function markPartRefunded(chargeId: string): Promise<boolean> {
+  await ensureClubSchema();
+  const rows = await sql()`
+    UPDATE club_payment_parts SET status = 'refunded'
+    WHERE charge_id = ${chargeId} AND status <> 'refunded' RETURNING id`;
+  return rows.length > 0;
 }
 
 /** Grant (or extend) access by hand, e.g. a manager's /grant. Logged with who did it. */
@@ -1367,6 +1664,47 @@ export async function createClubInvoiceLink(
   // serializes the positional provider_token, so use the raw method here.
   // This is the invoice path used by WebApp.openInvoice in the Mini App.
   return await new Api(token).raw.createInvoiceLink(clubInvoicePayload(plan, scope, userId, stars));
+}
+
+/**
+ * One part of a price above the Stars limit. The title stays within Telegram's
+ * 32 characters; the description names what the whole set buys.
+ */
+export function clubPartInvoicePayload(
+  plan: ClubPlan,
+  scope: AccessScope,
+  userId: number,
+  total: number,
+  part: number,
+) {
+  const amounts = splitStars(total);
+  const stars = amounts[part - 1];
+  if (!stars) throw new Error(`no part ${part} of ${total} stars`);
+  const title = `Каталог · платёж ${part} из ${amounts.length}`;
+  return {
+    title,
+    description:
+      `Закрытый каталог TRUMP CURVES: ${scopeLabel(scope)}, ${plan.label}. Платёж ${part} из ` +
+      `${amounts.length}, всего ${fmtThousands(total)} ⭐: доступ откроется после последнего. ` +
+      "Оплачивается только просмотр анкет, 18+.",
+    payload: encodePartPayload(plan, scope, userId, total, part, amounts.length),
+    currency: "XTR",
+    prices: [{ label: title, amount: stars }],
+  };
+}
+
+export async function createClubPartInvoiceLink(
+  plan: ClubPlan,
+  scope: AccessScope,
+  userId: number,
+  total: number,
+  part: number,
+): Promise<string> {
+  const token = process.env.BOT_TOKEN?.trim();
+  if (!token) throw new Error("BOT_TOKEN is not set");
+  return await new Api(token).raw.createInvoiceLink(
+    clubPartInvoicePayload(plan, scope, userId, total, part),
+  );
 }
 
 export function describeGrants(grants: AccessGrant[]): string {
