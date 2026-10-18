@@ -78,7 +78,7 @@ import { fmtParts, fmtThousands } from "@/lib/club-price-sync";
 import { CITIES, cityName } from "@/lib/cities";
 import { isListingPayload, markListingRefunded } from "@/server/listings";
 import { agencyHour, guestHoursNow } from "@/server/reminders";
-import { adminIdsWith, isOwnerId } from "@/server/telegram-auth";
+import { adminIdsWith, hasPerm, isOwnerId } from "@/server/telegram-auth";
 import { logClubHistory } from "@/server/club-history";
 import {
   claimPromo,
@@ -1754,7 +1754,8 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   );
 
   bot.callbackQuery(/^club:order:(approve|deny):([0-9a-f-]{36})$/, async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) {
+    // The same right the admin panel requires to open paid access by hand.
+    if (!opts.isAdmin(ctx.from?.id) || !hasPerm(ctx.from?.id, "placement")) {
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     }
     const [, action, orderId] = ctx.match as RegExpMatchArray;
@@ -1950,13 +1951,6 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         stars: sp.total_amount,
         chargeId: sp.telegram_payment_charge_id,
       });
-      // Paid below the list price: the guest's promo code is now used up.
-      if (
-        !res.duplicate &&
-        sp.total_amount < priceFor(await clubPrices(), payload.plan, payload.scope)
-      ) {
-        await consumePromo(from.id).catch((e) => console.warn("[promo] not consumed:", e));
-      }
     } catch (e) {
       // The money is taken: never stay silent. Admins get the charge id to fix it by hand.
       console.error("[club] recordPayment failed:", e);
@@ -1971,6 +1965,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     }
 
     if (res.duplicate) return;
+    // After the payment is saved, so a price lookup failure here can no longer
+    // be reported as an unsaved payment or skip the guest's confirmation.
+    await consumePromoIfDiscounted(from.id, sp.total_amount, payload.plan, payload.scope);
     await announcePaid(ctx, {
       scope: payload.scope,
       plan: payload.plan,
@@ -1979,6 +1976,27 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       chargeId: sp.telegram_payment_charge_id,
     });
   });
+
+  /**
+   * Paid below the list price: the guest's promo code is now used up. Never
+   * throws; a failure is reported, since the code would otherwise stay usable.
+   */
+  async function consumePromoIfDiscounted(
+    userId: number,
+    paid: number,
+    plan: ClubPlan,
+    scope: AccessScope,
+  ): Promise<void> {
+    try {
+      if (paid < priceFor(await clubPrices(), plan, scope)) await consumePromo(userId);
+    } catch (e) {
+      console.warn("[promo] not consumed:", e);
+      await notifyAdmins(
+        `⚠️ Промокод гостя <code>${userId}</code> не списан после оплаты. ` +
+          "Проверьте его вручную (/promo).",
+      ).catch(() => undefined);
+    }
+  }
 
   /** The guest's confirmation and the managers' notice of a paid access. */
   async function announcePaid(
@@ -2096,9 +2114,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       ).catch(() => undefined);
       return;
     }
-    if (p.stars < priceFor(await clubPrices(), p.plan, p.scope)) {
-      await consumePromo(from.id).catch((e) => console.warn("[promo] not consumed:", e));
-    }
+    await consumePromoIfDiscounted(from.id, p.stars, p.plan, p.scope);
     await announcePaid(ctx, {
       scope: p.scope,
       plan: p.plan,

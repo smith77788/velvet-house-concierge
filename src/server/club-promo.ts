@@ -178,9 +178,10 @@ export async function consumePromo(userId: number): Promise<void> {
     const [c] = await tx<{ code: string }[]>`
       DELETE FROM club_promo_claims WHERE tg_user_id = ${userId} RETURNING code`;
     if (!c) return;
-    await tx`UPDATE club_promo_codes SET used = used + 1 WHERE code = ${c.code}`;
-    await tx`
+    // Count a guest once per code, even if the claim was somehow re-created.
+    const fresh = await tx`
       INSERT INTO club_promo_uses (code, tg_user_id) VALUES (${c.code}, ${userId})
-      ON CONFLICT DO NOTHING`;
+      ON CONFLICT DO NOTHING RETURNING code`;
+    if (fresh.length) await tx`UPDATE club_promo_codes SET used = used + 1 WHERE code = ${c.code}`;
   });
 }

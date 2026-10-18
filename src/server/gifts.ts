@@ -381,12 +381,15 @@ export async function markGiftRefunded(
   chargeId: string,
 ): Promise<{ found: boolean; wasRedeemed: boolean; code: string | null }> {
   await ensureGiftSchema();
+  // One conditional update, so a redemption landing at the same moment is
+  // reported as redeemed instead of "cancelled" while the access stays open.
+  const [cancelled] = await sql()<{ code: string }[]>`
+    UPDATE club_gifts SET status = 'refunded'
+    WHERE charge_id = ${chargeId} AND status = 'open' RETURNING code`;
+  if (cancelled) return { found: true, wasRedeemed: false, code: cancelled.code };
   const [row] = await sql()<{ code: string; status: GiftStatus }[]>`
     SELECT code, status FROM club_gifts WHERE charge_id = ${chargeId} LIMIT 1`;
   if (!row) return { found: false, wasRedeemed: false, code: null };
-  if (row.status === "open") {
-    await sql()`UPDATE club_gifts SET status = 'refunded' WHERE code = ${row.code} AND status = 'open'`;
-  }
   return { found: true, wasRedeemed: row.status === "redeemed", code: row.code };
 }
 
