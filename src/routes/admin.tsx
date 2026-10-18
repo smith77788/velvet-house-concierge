@@ -81,6 +81,7 @@ import {
   waitForInitData,
   launchContext,
   confirmAction,
+  openExternal,
 } from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
 import { errorText } from "@/lib/error-text";
@@ -2153,10 +2154,13 @@ function LeadCard({
               href={link.href}
               target="_blank"
               rel="noreferrer"
-              onClick={() => {
+              onClick={(e) => {
+                e.preventDefault();
                 haptic.tap();
                 // Answering the client takes the request into work.
                 if (lead.status === "new") onStatus("in_progress");
+                // Inside Telegram, t.me opens in the app, not in a browser tab.
+                openExternal(link.href);
               }}
               className={`${i === 0 ? "btn-primary" : "btn-secondary"} btn-compact`}
             >
