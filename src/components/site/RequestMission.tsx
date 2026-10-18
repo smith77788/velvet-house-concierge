@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Check, Circle, LoaderCircle, Plane, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Circle, LoaderCircle, Plane, Sparkles, UsersRound } from "lucide-react";
 import { haptic } from "@/lib/telegram";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -31,6 +31,7 @@ const COPY = {
     requestAction: "Передать консьержу",
     profilesAction: "Открыть совпадения",
     travel: (n: number) => `Готовы приехать из других городов: ${n}`,
+    here: (n: number) => `Подходящих анкет: ${n}`,
     noProfiles: "Прямого сигнала нет — запрос всё равно можно передать консьержу.",
     loading: "Считаем…",
   },
@@ -55,6 +56,7 @@ const COPY = {
     requestAction: "Send to concierge",
     profilesAction: "Open matches",
     travel: (n: number) => `Ready to travel from other cities: ${n}`,
+    here: (n: number) => `Matching profiles: ${n}`,
     noProfiles: "There is no direct signal — you can still send the request to the concierge.",
     loading: "Counting…",
   },
@@ -78,6 +80,7 @@ const COPY = {
     requestAction: "إرسال إلى الكونسيرج",
     profilesAction: "فتح المطابقات",
     travel: (n: number) => `مستعدات للسفر من مدن أخرى: ${n}`,
+    here: (n: number) => `الملفات المطابقة: ${n}`,
     noProfiles: "لا توجد إشارة مباشرة — يمكنك مع ذلك إرسال الطلب إلى الكونسيرج.",
     loading: "جارٍ الحساب…",
   },
@@ -163,10 +166,17 @@ export function RequestMission(props: RequestMissionInput) {
         </p>
         {mission.canShowCatalog ? (
           <p className="mt-2 inline-flex items-center gap-2 text-xs text-ink-muted">
-            <Plane className="h-3.5 w-3.5" aria-hidden="true" />
-            {props.travelCount > 0 && props.hereCount === 0
-              ? T.travel(props.travelCount)
-              : `${props.hereCount} ${T.signal.toLowerCase()}`}
+            {props.travelCount > 0 && props.hereCount === 0 ? (
+              <>
+                <Plane className="h-3.5 w-3.5" aria-hidden="true" />
+                {T.travel(props.travelCount)}
+              </>
+            ) : (
+              <>
+                <UsersRound className="h-3.5 w-3.5" aria-hidden="true" />
+                {T.here(props.hereCount)}
+              </>
+            )}
           </p>
         ) : (
           <p className="mt-2 text-xs text-ink-muted">{T.noProfiles}</p>

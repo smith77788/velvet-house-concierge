@@ -28,6 +28,7 @@ import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { FavoriteButton } from "@/components/site/ProfileActions";
 import { LanguageSwitcher } from "@/components/site/LanguageSwitcher";
+import { MoreLinks } from "@/components/site/MoreLinks";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { Reviews } from "@/components/site/Reviews";
 import { BrandLockup, BrandMark } from "@/components/site/BrandMark";
@@ -535,14 +536,21 @@ function HomePage() {
         </div>
       </section>
 
-      <div className="app-home-crest">
-        <span aria-hidden="true" />
-        <BrandLockup className="w-[10.5rem]" />
-        <span aria-hidden="true" />
-      </div>
+      {/* Phones and the Mini App close on the crest; a desktop visitor gets the
+          same footer as every other page (sections, company, legal). */}
+      <div className="lg:hidden">
+        <div className="app-home-crest">
+          <span aria-hidden="true" />
+          <BrandLockup className="w-[10.5rem]" />
+          <span aria-hidden="true" />
+        </div>
 
-      <div className="app-home-lang">
-        <LanguageSwitcher />
+        <div className="app-home-lang">
+          <LanguageSwitcher />
+        </div>
+      </div>
+      <div className="hidden lg:block [&_.container-page]:px-0">
+        <MoreLinks />
       </div>
     </div>
   );

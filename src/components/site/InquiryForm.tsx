@@ -94,7 +94,7 @@ const FORM_COPY: Record<
     guide: "Ориентир",
     restored: "Мы сохранили то, что вы начали заполнять.",
     budget: "Бюджет",
-    budgetPh: "Например, до 50 000 ₽ — так консьерж сразу предложит подходящее",
+    budgetPh: "Например, до 50 000 ₽",
   },
   en: {
     track: "Track my request",
@@ -105,7 +105,7 @@ const FORM_COPY: Record<
     guide: "Guide price",
     restored: "We kept what you had started to fill in.",
     budget: "Budget",
-    budgetPh: "E.g. up to $700, so the concierge suggests the right match at once",
+    budgetPh: "E.g. up to $700",
   },
   ar: {
     track: "تابع طلبي",
@@ -115,7 +115,7 @@ const FORM_COPY: Record<
     guide: "سعر استرشادي",
     restored: "احتفظنا بما بدأت في تعبئته.",
     budget: "الميزانية",
-    budgetPh: "مثلاً حتى 2500 درهم، ليقترح الكونسيرج الأنسب فوراً",
+    budgetPh: "مثلاً حتى 2500 درهم",
   },
 };
 
