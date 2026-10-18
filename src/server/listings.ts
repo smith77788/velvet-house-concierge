@@ -543,30 +543,29 @@ export async function markListingRefunded(chargeId: string): Promise<boolean> {
         days: number;
         access_before_expires_at: Date | null;
         access_after_expires_at: Date | null;
+        created_at: Date;
       }[]
     >`
       UPDATE listing_payments SET status = 'refunded'
       WHERE charge_id = ${chargeId} AND status = 'paid'
-      RETURNING profile_id, product, days, access_before_expires_at, access_after_expires_at`;
+      RETURNING profile_id, product, days, access_before_expires_at, access_after_expires_at,
+        created_at`;
     if (!pay) return false;
     if (!pay.profile_id) return true;
-    const before = pay.access_before_expires_at ?? new Date();
     if (pay.access_after_expires_at) {
+      // Take back exactly the interval this payment added, never below now,
+      // so refunding stacked payments in any order removes all of them.
+      const granted = tx`(
+        ${pay.access_after_expires_at}::timestamptz
+        - GREATEST(COALESCE(${pay.access_before_expires_at}::timestamptz, ${pay.created_at}::timestamptz), ${pay.created_at}::timestamptz)
+      )`;
       if (getProduct(pay.product)?.kind === "place") {
         await tx`
-          UPDATE profiles SET listed_until = CASE
-            WHEN listed_until > ${pay.access_after_expires_at}
-              THEN listed_until - make_interval(days => ${pay.days})
-            ELSE ${before}
-          END
+          UPDATE profiles SET listed_until = GREATEST(now(), listed_until - ${granted})
           WHERE id = ${pay.profile_id} AND listed_until > now()`;
       } else {
         await tx`
-          UPDATE profiles SET top_until = CASE
-            WHEN top_until > ${pay.access_after_expires_at}
-              THEN top_until - make_interval(days => ${pay.days})
-            ELSE ${before}
-          END
+          UPDATE profiles SET top_until = GREATEST(now(), top_until - ${granted})
           WHERE id = ${pay.profile_id} AND top_until > now()`;
       }
       return true;

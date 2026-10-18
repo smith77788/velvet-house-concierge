@@ -1639,27 +1639,31 @@ export async function markRefunded(chargeId: string, actor: Actor = null): Promi
         scope: string;
         access_before_expires_at: Date | null;
         access_after_expires_at: Date | null;
+        created_at: Date;
       }[]
     >`
       UPDATE club_payments SET status = 'refunded'
       WHERE charge_id = ${chargeId} AND status = 'paid'
-      RETURNING tg_user_id, days, scope, access_before_expires_at, access_after_expires_at`;
+      RETURNING tg_user_id, days, scope, access_before_expires_at, access_after_expires_at,
+        created_at`;
     if (!pay) return false;
     const userId = Number(pay.tg_user_id);
     await lockScope(tx, userId, pay.scope);
     let acc: { expires_at: Date } | undefined;
     if (pay.access_after_expires_at) {
-      // Remove this payment's interval while preserving any later extension.
-      // When there is no later extension, restore the exact previous expiry;
-      // for a brand-new grant, `now()` removes it entirely.
-      const previous = pay.access_before_expires_at ?? new Date();
+      // Take back exactly the interval this payment added (from the later of
+      // the previous expiry and the payment time to its new expiry), never
+      // below now. Restoring the stored previous expiry instead would hand
+      // days back when an earlier stacked payment was refunded first.
       [acc] = await tx<{ expires_at: Date }[]>`
         UPDATE club_access
-        SET expires_at = CASE
-          WHEN expires_at > ${pay.access_after_expires_at}
-            THEN expires_at - make_interval(days => ${pay.days})
-          ELSE ${previous}
-        END,
+        SET expires_at = GREATEST(
+          now(),
+          expires_at - (
+            ${pay.access_after_expires_at}::timestamptz
+            - GREATEST(COALESCE(${pay.access_before_expires_at}::timestamptz, ${pay.created_at}::timestamptz), ${pay.created_at}::timestamptz)
+          )
+        ),
         updated_at = now()
         WHERE tg_user_id = ${userId} AND scope = ${pay.scope}
           AND expires_at > now()
