@@ -51,7 +51,7 @@ import {
 import { track } from "@/lib/track";
 import { trackActivity } from "@/lib/activity";
 import { profileBusyDays } from "@/lib/calendar.server";
-import { formatDay, nextFreeDay, todayKey } from "@/lib/calendar";
+import { formatDay, isDayKey, nextFreeDay, todayKey } from "@/lib/calendar";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
@@ -66,6 +66,11 @@ import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/component
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
 export const Route = createFileRoute("/profiles/$id")({
+  // ?date= arrives from the catalogue's "free on a date" filter.
+  validateSearch: (s: Record<string, unknown>): { lang?: string; date?: string } => ({
+    ...(typeof s.lang === "string" ? { lang: s.lang } : {}),
+    ...(typeof s.date === "string" && isDayKey(s.date) ? { date: s.date } : {}),
+  }),
   loader: async ({ context, params }) => {
     const profile = getProfile(await context.queryClient.ensureQueryData(catalogQuery), params.id);
     // Closed profiles are deliberately fetched only in the browser after a
@@ -155,7 +160,11 @@ function ProfileDetail() {
 
   // Availability calendar: busy days come from the managers; the guest may
   // pick a free day, which then travels with every request below.
-  const [date, setDate] = useState<string | null>(null);
+  // A date chosen in the catalogue comes along, unless it is past or booked.
+  const { date: wantedDate } = Route.useSearch();
+  const [date, setDate] = useState<string | null>(() =>
+    wantedDate && wantedDate >= todayKey() ? wantedDate : null,
+  );
   const { data: busyList } = useQuery({
     queryKey: ["busy-days", id],
     queryFn: async () =>
@@ -164,6 +173,9 @@ function ProfileDetail() {
     staleTime: 60_000,
   });
   const busy = useMemo(() => new Set(busyList ?? []), [busyList]);
+  useEffect(() => {
+    if (date && busy.has(date)) setDate(null);
+  }, [busy, date]);
   const dateLabel = date ? formatDay(date, locale, true) : undefined;
 
   const openDraft = () => {

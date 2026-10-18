@@ -733,6 +733,7 @@ function ProfilesPage() {
                 layout={view}
                 sizes={VIEW_SIZES[view]}
                 recommendationReason={recommendationExplanations.get(p.id)}
+                date={freeOn || undefined}
               />
             ))}
           </div>

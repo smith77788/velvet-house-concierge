@@ -136,9 +136,12 @@ export function ProfileCard({
   headingLevel = "h3",
   layout = "grid",
   recommendationReason,
+  date,
 }: {
   profile: ProfileRow;
   index?: number;
+  /** Day picked in the catalogue's date filter; the profile opens with it chosen. */
+  date?: string;
   /** Eager-load the image (first row above the fold). */
   priority?: boolean;
   sizes?: string;
@@ -172,6 +175,10 @@ export function ProfileCard({
       <Link
         to="/profiles/$id"
         params={{ id: profile.id }}
+        search={(prev) => ({
+          ...(typeof prev.lang === "string" ? { lang: prev.lang } : {}),
+          ...(date ? { date } : {}),
+        })}
         onClick={() => haptic.tap()}
         className={`group focus-visible:outline-offset-4 ${list ? "flex gap-4 sm:gap-6 py-4 sm:py-5 pe-12" : "block"}`}
       >
