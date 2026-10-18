@@ -148,6 +148,17 @@ export async function maybeSendWeeklyDigest(now = new Date(), hour: number): Pro
   const claimed = await sql()`
     INSERT INTO owner_digests (week) VALUES (${from}) ON CONFLICT DO NOTHING RETURNING week`;
   if (!claimed.length) return false;
+  try {
+    await sendDigest(today, from);
+  } catch (e) {
+    // Release the claim so the next pass retries instead of losing the week.
+    await sql()`DELETE FROM owner_digests WHERE week = ${from}`.catch(() => undefined);
+    throw e;
+  }
+  return true;
+}
+
+async function sendDigest(today: string, from: string): Promise<void> {
   // getAnalytics counts back from now; Monday 10:00 is close enough to the week's edge.
   const [cur, two, sources, demand] = await Promise.all([
     getAnalytics(7),
@@ -170,5 +181,4 @@ export async function maybeSendWeeklyDigest(now = new Date(), hour: number): Pro
     demand,
   });
   await notifyAdmins(text);
-  return true;
 }

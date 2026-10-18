@@ -63,7 +63,8 @@ async function sweep(days: number): Promise<void> {
 export function startLeadRetention(): void {
   const days = retentionDays();
   if (timer || !dbAvailable()) return;
-  void sweep(days);
-  timer = setInterval(() => void sweep(days), DAY_MS);
+  const run = () => void sweep(days).catch((e) => console.error("[retention] pass failed:", e));
+  run();
+  timer = setInterval(run, DAY_MS);
   timer.unref?.();
 }

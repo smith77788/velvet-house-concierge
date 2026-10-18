@@ -330,6 +330,9 @@ export function ensureSchema(): Promise<void> {
         INSERT INTO profile_locations (profile_id, city_slug, is_primary, sort_order)
         SELECT id, city_slug, true, 0 FROM profiles
         WHERE city_slug <> ''
+          -- Only profiles with no locations yet: one whose city differs from
+          -- its primary location would hit the one-primary index and fail boot.
+          AND NOT EXISTS (SELECT 1 FROM profile_locations pl WHERE pl.profile_id = profiles.id)
         ON CONFLICT (profile_id, city_slug) DO NOTHING
       `;
       await s`CREATE INDEX IF NOT EXISTS idx_photos_profile ON photos(profile_id)`;

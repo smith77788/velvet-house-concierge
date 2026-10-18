@@ -85,6 +85,17 @@ export type TrustReport = {
 
 let schemaReady: Promise<void> | null = null;
 
+/**
+ * Re-create a CHECK constraint in one transaction, so two instances booting
+ * together cannot leave a table without it or fail on "already exists".
+ */
+async function replaceCheck(s: ReturnType<typeof sql>, drop: string, add: string): Promise<void> {
+  await s.begin(async (tx) => {
+    await tx.unsafe(drop);
+    await tx.unsafe(add);
+  });
+}
+
 export function ensureTrustSchema(): Promise<void> {
   if (!dbAvailable()) return Promise.resolve();
   if (!schemaReady) {
@@ -185,14 +196,26 @@ export function ensureTrustSchema(): Promise<void> {
       await s`ALTER TABLE trust_audit ADD COLUMN IF NOT EXISTS from_state TEXT`;
       await s`ALTER TABLE trust_audit ADD COLUMN IF NOT EXISTS to_state TEXT`;
       await s`ALTER TABLE trust_audit ADD COLUMN IF NOT EXISTS correlation_id UUID`;
-      await s`ALTER TABLE profile_trust DROP CONSTRAINT IF EXISTS profile_trust_subject_role_check`;
-      await s`ALTER TABLE profile_trust ADD CONSTRAINT profile_trust_subject_role_check CHECK (subject_role IN ('owner','agency','manager'))`;
-      await s`ALTER TABLE profile_trust DROP CONSTRAINT IF EXISTS profile_trust_state_check`;
-      await s`ALTER TABLE profile_trust ADD CONSTRAINT profile_trust_state_check CHECK (state IN ('individual_model','verified_agency','agency_manager','pending_review','suspended','blocked') OR state IS NULL)`;
-      await s`ALTER TABLE profile_representatives DROP CONSTRAINT IF EXISTS profile_representatives_role_check`;
-      await s`ALTER TABLE profile_representatives ADD CONSTRAINT profile_representatives_role_check CHECK (role IN ('owner','agency','manager'))`;
-      await s`ALTER TABLE trust_audit DROP CONSTRAINT IF EXISTS trust_audit_action_check`;
-      await s`ALTER TABLE trust_audit ADD CONSTRAINT trust_audit_action_check CHECK (action IN ('request','review','revoke_consent','report','moderate'))`;
+      await replaceCheck(
+        s,
+        `ALTER TABLE profile_trust DROP CONSTRAINT IF EXISTS profile_trust_subject_role_check`,
+        `ALTER TABLE profile_trust ADD CONSTRAINT profile_trust_subject_role_check CHECK (subject_role IN ('owner','agency','manager'))`,
+      );
+      await replaceCheck(
+        s,
+        `ALTER TABLE profile_trust DROP CONSTRAINT IF EXISTS profile_trust_state_check`,
+        `ALTER TABLE profile_trust ADD CONSTRAINT profile_trust_state_check CHECK (state IN ('individual_model','verified_agency','agency_manager','pending_review','suspended','blocked') OR state IS NULL)`,
+      );
+      await replaceCheck(
+        s,
+        `ALTER TABLE profile_representatives DROP CONSTRAINT IF EXISTS profile_representatives_role_check`,
+        `ALTER TABLE profile_representatives ADD CONSTRAINT profile_representatives_role_check CHECK (role IN ('owner','agency','manager'))`,
+      );
+      await replaceCheck(
+        s,
+        `ALTER TABLE trust_audit DROP CONSTRAINT IF EXISTS trust_audit_action_check`,
+        `ALTER TABLE trust_audit ADD CONSTRAINT trust_audit_action_check CHECK (action IN ('request','review','revoke_consent','report','moderate'))`,
+      );
       await s`
         UPDATE profile_trust
         SET state = CASE

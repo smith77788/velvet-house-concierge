@@ -51,7 +51,12 @@ describe.skipIf(!BASE)("backup on demand (real DB)", () => {
     vi.unstubAllGlobals();
   });
 
-  const press = (from: number) =>
+  // The copy is made in the background; wait for it like the owner would.
+  const press = async (from: number) => {
+    await pressOnly(from);
+    await (await import("./backup")).backupSettled();
+  };
+  const pressOnly = (from: number) =>
     bot.handleUpdate({
       update_id: upd++,
       callback_query: {

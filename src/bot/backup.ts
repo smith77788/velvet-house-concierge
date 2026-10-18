@@ -33,6 +33,13 @@ export async function backupStatusLine(): Promise<string> {
   }
 }
 
+let inFlight: Promise<void> = Promise.resolve();
+
+/** Resolves when the backup started last has finished (for tests). */
+export function backupSettled(): Promise<void> {
+  return inFlight;
+}
+
 export async function backupNow(ctx: Context): Promise<void> {
   if (!isOwnerId(ctx.from?.id)) return;
   if (!dbAvailable()) return void (await ctx.reply("База данных не подключена."));
@@ -50,6 +57,12 @@ export async function backupNow(ctx: Context): Promise<void> {
   running = true;
   lastRun = Date.now();
   await ctx.reply("💾 Делаю резервную копию базы…");
+  // In the background: the bot handles one update at a time, and a dump plus
+  // upload would keep every guest waiting until it is done.
+  inFlight = finishBackup(ctx).catch((e) => recordBotError(e));
+}
+
+async function finishBackup(ctx: Context): Promise<void> {
   try {
     const { sent, failed, bytes } = await makeAndSendBackup();
     const size = `${Math.max(1, Math.round(bytes / 1024))} КБ`;
