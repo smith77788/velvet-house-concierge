@@ -13,6 +13,7 @@ import {
   type DuplicateRecord,
 } from "@/server/duplicate-intelligence";
 import { ensurePhotoHashSchema } from "@/server/photo-hash";
+import { getContacts } from "@/server/model-chat";
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
 const profileId = z.string().uuid();
@@ -23,6 +24,7 @@ export type AdminDuplicateCandidate = {
   score: number;
   reviewThreshold: number;
   contentFingerprintMatch: boolean;
+  contactsMatch: boolean;
   photo: {
     leftIndex: number;
     rightIndex: number;
@@ -60,7 +62,11 @@ type AdminDuplicateProfile = {
 
 type PhotoHashRow = { profile_id: string; hash: string };
 
-function asDuplicateRecord(profile: DBProfile, photoFingerprints: string[]): DuplicateRecord {
+function asDuplicateRecord(
+  profile: DBProfile,
+  photoFingerprints: string[],
+  contacts: readonly string[] = [],
+): DuplicateRecord {
   return {
     id: profile.id,
     name: profile.name,
@@ -70,6 +76,7 @@ function asDuplicateRecord(profile: DBProfile, photoFingerprints: string[]): Dup
     interests: profile.interests,
     shortIntro: profile.short_intro,
     bio: profile.bio,
+    contacts,
     photoFingerprints,
   };
 }
@@ -107,7 +114,17 @@ async function photoHashesByProfile(profileIds: readonly string[]): Promise<Map<
 
 async function recordsForProfiles(profiles: readonly DBProfile[]): Promise<DuplicateRecord[]> {
   const hashes = await photoHashesByProfile(profiles.map((profile) => profile.id));
-  return profiles.map((profile) => asDuplicateRecord(profile, hashes.get(profile.id) ?? []));
+  const contacts = await Promise.all(
+    profiles.map(async (profile) => {
+      const stored = await getContacts(profile.id);
+      return [stored?.telegram, stored?.phone, stored?.whatsapp, stored?.other].filter(
+        (value): value is string => Boolean(value?.trim()),
+      );
+    }),
+  );
+  return profiles.map((profile, index) =>
+    asDuplicateRecord(profile, hashes.get(profile.id) ?? [], contacts[index]),
+  );
 }
 
 async function reviewedDuplicateKeys(): Promise<Set<string>> {
@@ -134,6 +151,7 @@ function toCandidate(
     score: assessment.score,
     reviewThreshold: assessment.reviewThreshold,
     contentFingerprintMatch: assessment.contentFingerprintMatch,
+    contactsMatch: assessment.contactsMatch,
     photo: assessment.photo,
     reasons: assessment.reasons,
     left: publicProfile(left),

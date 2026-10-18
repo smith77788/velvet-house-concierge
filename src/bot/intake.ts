@@ -17,7 +17,6 @@ import {
   updateProfile,
   addPhoto,
   deletePhotosOf,
-  findDuplicateProfile,
   findProfileByImportKey,
   type DBProfile,
 } from "@/server/db";
@@ -595,33 +594,6 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
     recordBotError(e);
   }
 
-  // A repost with different formatting or from another channel message must
-  // still resolve to the same catalogue record once canonical fields match.
-  // This closes the gap left by source-message dedupe alone and also makes a
-  // retry safe when Telegram delivers the same post more than once.
-  if (dbAvailable() && !d.existing && d.check.errors.length === 0) {
-    try {
-      const duplicate = await findDuplicateProfile({
-        name: d.check.profile.name,
-        age: d.check.profile.age,
-        city_slug: d.check.profile.citySlug,
-        languages: d.check.profile.languages,
-        interests: d.check.profile.interests,
-        short_intro: d.check.profile.shortIntro,
-        bio: d.check.profile.bio,
-        height_cm: d.check.profile.heightCm,
-      });
-      if (duplicate) {
-        d.existing = { id: duplicate.id, name: duplicate.name };
-        d.private = duplicate.private;
-      }
-    } catch (e) {
-      // Duplicate protection is important, but an unavailable lookup must not
-      // make the preview unusable. Publishing still reports the DB failure.
-      console.error("[intake] content duplicate lookup failed:", e);
-      recordBotError(e);
-    }
-  }
   drafts.set(d.id, d);
   await sendPreview(ctx, d);
   remember(d);

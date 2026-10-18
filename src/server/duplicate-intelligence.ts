@@ -16,6 +16,8 @@ export type DuplicateRecord = {
   interests?: readonly string[] | null;
   shortIntro?: string | null;
   bio?: string | null;
+  /** Normalized private contact values; never shown in the admin candidate. */
+  contacts?: readonly string[] | null;
   /** Existing dHash/pHash-style hexadecimal fingerprints, not image bytes. */
   photoFingerprints?: readonly string[] | null;
 };
@@ -49,6 +51,7 @@ export type DuplicateAssessment = {
   leftContentFingerprint: string;
   rightContentFingerprint: string;
   contentFingerprintMatch: boolean;
+  contactsMatch: boolean;
   photo: PhotoFingerprintComparison | null;
   score: number;
   reviewThreshold: number;
@@ -68,6 +71,7 @@ export type DuplicateAuditPayload = {
   score: number;
   recommendation: DuplicateRecommendation;
   contentFingerprintMatch: boolean;
+  contactsMatch: boolean;
   photoSimilarity: number | null;
   photoDistance: number | null;
   fields: Array<Pick<DuplicateFieldDiff, "field" | "similarity" | "weight">>;
@@ -141,6 +145,13 @@ export function normalizeDuplicateList(
 ): string[] {
   const values = Array.isArray(value) ? value : value == null ? [] : [value];
   return [...new Set(values.map(normalizeDuplicateText).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b, "en"),
+  );
+}
+
+/** Normalize contact values for exact identity checks without persisting them. */
+export function normalizeDuplicateContacts(value: readonly string[] | null | undefined): string[] {
+  return [...new Set((value ?? []).map(normalizeDuplicateText).filter(Boolean))].sort((a, b) =>
     a.localeCompare(b, "en"),
   );
 }
@@ -265,6 +276,15 @@ function listSimilarity(left: string[], right: string[]): number {
   return [...a].filter((item) => b.has(item)).length / new Set([...a, ...b]).size;
 }
 
+function contactsMatch(
+  left: readonly string[] | null | undefined,
+  right: readonly string[] | null | undefined,
+): boolean {
+  const a = new Set(normalizeDuplicateContacts(left));
+  if (!a.size) return false;
+  return normalizeDuplicateContacts(right).some((value) => a.has(value));
+}
+
 function ageSimilarity(left: number | null | undefined, right: number | null | undefined): number {
   if (left == null || right == null || !Number.isFinite(left) || !Number.isFinite(right)) return 0;
   if (left === right) return 1;
@@ -310,6 +330,7 @@ export function assessDuplicate(
   const photo = comparePhotoFingerprints(left.photoFingerprints, right.photoFingerprints);
   const contentFingerprintMatch =
     duplicateContentFingerprint(left) === duplicateContentFingerprint(right);
+  const contactsMatchResult = contactsMatch(left.contacts, right.contacts);
   const fieldDiffs = [
     field("name", a.name, b.name, textSimilarity(a.name, b.name), "normalized name similarity"),
     field("age", display(a.age), display(b.age), ageSimilarity(a.age, b.age), "age proximity"),
@@ -356,17 +377,12 @@ export function assessDuplicate(
     fieldDiffs.reduce((total, item) => total + item.similarity * item.weight, 0).toFixed(4),
   );
   const recommendation: DuplicateRecommendation =
-    contentFingerprintMatch ||
-    score >= DUPLICATE_REVIEW_THRESHOLD ||
-    (photo?.similarity ?? 0) >= 0.9
-      ? "review"
-      : "no_match";
+    contactsMatchResult || (photo?.similarity ?? 0) >= 0.9 ? "review" : "no_match";
   const reasons = [
-    contentFingerprintMatch ? "exact normalized content fingerprint" : null,
+    contactsMatchResult ? "matching model contact" : null,
     photo && photo.similarity >= 0.9
       ? `near-identical photo (${photo.distance}/${photo.bits} bits)`
       : null,
-    score >= DUPLICATE_REVIEW_THRESHOLD ? `weighted score ${score}` : null,
   ].filter((reason): reason is string => Boolean(reason));
   return {
     leftId,
@@ -375,6 +391,7 @@ export function assessDuplicate(
     leftContentFingerprint: duplicateContentFingerprint(left),
     rightContentFingerprint: duplicateContentFingerprint(right),
     contentFingerprintMatch,
+    contactsMatch: contactsMatchResult,
     photo,
     score,
     reviewThreshold: DUPLICATE_REVIEW_THRESHOLD,
@@ -407,7 +424,7 @@ export function reviewableDuplicatePairs(
   return assessments
     .sort(
       (a, b) =>
-        Number(b.contentFingerprintMatch) - Number(a.contentFingerprintMatch) ||
+        Number(b.contactsMatch) - Number(a.contactsMatch) ||
         Number(b.photo?.similarity ?? 0) - Number(a.photo?.similarity ?? 0) ||
         b.score - a.score ||
         a.reviewKey.localeCompare(b.reviewKey),
@@ -428,6 +445,7 @@ export function duplicateAuditPayload(
     score: assessment.score,
     recommendation: assessment.recommendation,
     contentFingerprintMatch: assessment.contentFingerprintMatch,
+    contactsMatch: assessment.contactsMatch,
     photoSimilarity: assessment.photo?.similarity ?? null,
     photoDistance: assessment.photo?.distance ?? null,
     fields: assessment.fieldDiffs.map(({ field, similarity, weight }) => ({

@@ -7,6 +7,7 @@ import {
   duplicateContentFingerprint,
   duplicateReviewKey,
   hammingDistanceHex,
+  normalizeDuplicateContacts,
   normalizeDuplicateList,
   normalizeDuplicateText,
   recordDuplicateDecision,
@@ -47,6 +48,12 @@ describe("duplicate intelligence normalization and fingerprints", () => {
     expect(duplicateContentFingerprint(base)).toBe(duplicateContentFingerprint(equivalent));
   });
 
+  it("normalizes contact values for exact identity checks", () => {
+    expect(
+      normalizeDuplicateContacts([" @Model_Name ", "+971 50 123 4567", "@model_name"]),
+    ).toEqual(["971 50 123 4567", "model name"]);
+  });
+
   it("does not include IDs or photos in the content fingerprint", () => {
     expect(duplicateContentFingerprint(base)).toBe(
       duplicateContentFingerprint({ ...base, id: "another", photoFingerprints: ["f"] }),
@@ -70,6 +77,27 @@ describe("duplicate intelligence normalization and fingerprints", () => {
 });
 
 describe("duplicate assessment", () => {
+  it("does not flag matching text alone as a duplicate", () => {
+    const assessment = assessDuplicate(
+      { ...base, id: "profile-a", photoFingerprints: [] },
+      { ...base, id: "profile-b", photoFingerprints: [] },
+    );
+    expect(assessment.contentFingerprintMatch).toBe(true);
+    expect(assessment.contactsMatch).toBe(false);
+    expect(assessment.recommendation).toBe("no_match");
+    expect(assessment.reasons).toEqual([]);
+  });
+
+  it("flags an exact contact match even when profile text differs", () => {
+    const assessment = assessDuplicate(
+      { id: "profile-a", name: "One", contacts: ["@same_model"] },
+      { id: "profile-b", name: "Two", contacts: ["same_model"] },
+    );
+    expect(assessment.contactsMatch).toBe(true);
+    expect(assessment.recommendation).toBe("review");
+    expect(assessment.reasons).toContain("matching model contact");
+  });
+
   it("creates a bounded deterministic review queue without mutating records", () => {
     const records = [
       { ...base, id: "profile-c" },

@@ -559,28 +559,25 @@ export async function recordProfileAuditEvent(event: ProfileAuditEvent): Promise
 export type InsertProfileResult = { id: string; created: boolean };
 
 /**
- * Insert a profile exactly once for both its import event and canonical
- * fingerprint. The fingerprint lock closes the race where two operators
- * confirm equivalent previews created from different Telegram posts.
+ * Insert a profile exactly once for its import event.
+ *
+ * The canonical profile fingerprint is retained as an informational index for
+ * audit/search, but it is deliberately not an identity key: different models
+ * may legitimately share a city, language, age, or description. Duplicate
+ * identity is decided by source idempotency, photo evidence, or contacts.
  */
 export async function insertProfileResult(p: NewProfile): Promise<InsertProfileResult> {
   const s = sql();
   await ensureSchema();
   const locations = normalizeProfileLocations(p.locations, p.city_slug);
   const idempotencyKey = profileImportIdempotencyKey(p);
-  const fingerprint = canonicalProfileFingerprint(p);
   const [row] = await s.begin(async (tx) => {
-    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`fingerprint:${fingerprint}`}, 0))`;
     if (idempotencyKey) {
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${idempotencyKey}, 0))`;
       const [existing] = await tx<{ id: string }[]>`
         SELECT id FROM profiles WHERE import_idempotency_key = ${idempotencyKey} LIMIT 1`;
       if (existing) return [{ id: existing.id, created: false }];
     }
-    const [duplicate] = await tx<{ id: string }[]>`
-      SELECT id FROM profiles WHERE canonical_fingerprint = ${fingerprint}
-      ORDER BY updated_at DESC, created_at ASC LIMIT 1`;
-    if (duplicate) return [{ id: duplicate.id, created: false }];
     const [created] = await tx<{ id: string }[]>`
       INSERT INTO profiles ${tx({
         name: p.name,
@@ -821,12 +818,13 @@ export async function findProfileByImportKey(key: string): Promise<DBProfile | n
 }
 
 /**
- * Find an exact duplicate after the importer has normalised the profile.
+ * Legacy compatibility lookup.
  *
- * This deliberately compares the canonical fields rather than the raw
- * Telegram caption: contacts, prices, emoji and formatting are intentionally
- * removed by the parser, so reposting the same profile cannot create a second
- * catalogue entry just because the caption was rewritten.
+ * Textual profile fields are intentionally not duplicate evidence. The same
+ * city, languages, age, name, and description can belong to different people,
+ * so this function no longer returns a match from those fields. Source-event
+ * idempotency is handled by `profileImportIdempotencyKey`; photo and contact
+ * evidence are handled by their dedicated trust pipelines.
  */
 export async function findDuplicateProfile(
   p: Pick<
@@ -834,24 +832,8 @@ export async function findDuplicateProfile(
     "name" | "age" | "city_slug" | "languages" | "interests" | "short_intro" | "bio" | "height_cm"
   >,
 ): Promise<DBProfile | null> {
-  const s = sql();
-  await ensureSchema();
-  const fingerprint = canonicalProfileFingerprint(p);
-  const [row] = await s<DBProfile[]>`
-    SELECT * FROM profiles
-    WHERE canonical_fingerprint = ${fingerprint}
-       OR (canonical_fingerprint IS NULL
-        AND lower(trim(name)) = lower(trim(${p.name}))
-      AND age = ${p.age}
-      AND city_slug = ${p.city_slug}
-      AND languages = ${p.languages}
-      AND interests = ${p.interests}
-      AND short_intro = ${p.short_intro}
-      AND bio = ${p.bio}
-      AND height_cm IS NOT DISTINCT FROM ${p.height_cm})
-    ORDER BY updated_at DESC, created_at ASC
-    LIMIT 1`;
-  return row ?? null;
+  void p;
+  return null;
 }
 
 /**

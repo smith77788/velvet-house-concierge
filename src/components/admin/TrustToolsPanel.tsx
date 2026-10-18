@@ -341,6 +341,7 @@ function DuplicateCandidateCard({
     }
     onDecision(decision);
   };
+  const photoSimilarity = candidate.photo?.similarity ?? 0;
   return (
     <li className="rounded-xl border border-line p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -349,8 +350,12 @@ function DuplicateCandidateCard({
           <span className="text-ink-muted">↔</span>
           <span className="font-medium text-ink">{candidate.right.name}</span>
         </div>
-        <Badge tone={candidate.contentFingerprintMatch ? "warn" : "muted"}>
-          {candidate.contentFingerprintMatch ? "точный дубль" : `сходство ${score}%`}
+        <Badge tone={candidate.contactsMatch || photoSimilarity >= 0.9 ? "warn" : "muted"}>
+          {candidate.contactsMatch
+            ? "совпали контакты"
+            : photoSimilarity >= 0.9
+              ? "совпадают фото"
+              : `сигнал ${score}%`}
         </Badge>
       </div>
       <p className="mt-1 text-[12px] text-ink-muted">
