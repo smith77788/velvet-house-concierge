@@ -4831,3 +4831,19 @@ textarea.inq-input {
     min-height: var(--topbar-h);
   }
 }
+
+/* The member desk inside the home concierge card: it takes the card's own
+   rhythm (no second card), and the request status sits above the crest. */
+.home-command-center.is-embedded {
+  display: contents;
+}
+.app-concierge-card .home-command-latest {
+  position: relative;
+  z-index: 2;
+  margin-top: 0.25rem;
+  background: rgb(9 8 7 / 0.32);
+}
+.app-concierge-card .app-brief-signals .has-value {
+  border-color: var(--gold-line);
+  color: var(--ink);
+}
