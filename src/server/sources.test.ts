@@ -32,3 +32,20 @@ describe("sources", () => {
     ]);
   });
 });
+
+describe("ad costs", () => {
+  it("reads amounts the way people type them", async () => {
+    const { parseRub, perHead } = await import("./sources");
+    expect(parseRub("5000")).toBe(5000);
+    expect(parseRub("5 000 ₽")).toBe(5000);
+    expect(parseRub("5000р.")).toBe(5000);
+    expect(parseRub("2,5к")).toBe(2500);
+    expect(parseRub("1.5k")).toBe(1500);
+    expect(parseRub("3000 руб.")).toBe(3000);
+    expect(parseRub("0")).toBe(0);
+    expect(parseRub("много")).toBeNull();
+    expect(parseRub("-5")).toBeNull();
+    expect(perHead(5000, 4)).toMatch(/^1\s250 ₽$/);
+    expect(perHead(5000, 0)).toBe("—");
+  });
+});

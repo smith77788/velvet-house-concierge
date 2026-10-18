@@ -1,12 +1,21 @@
 import type { Bot } from "grammy";
 import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
-import { sourceLink, sourceName, sourceReport } from "@/server/sources";
+import {
+  parseRub,
+  perHead,
+  setSourceCost,
+  sourceCosts,
+  sourceLink,
+  sourceName,
+  sourceReport,
+} from "@/server/sources";
 
 // /sources for admins: which links bring people, requests and payments.
 //   /sources            the last 30 days
 //   /sources 7          another period
 //   /sources new lux    a tracked link for a channel or ad placement
+//   /sources cost lux 5000   what the placement cost in total (0 removes it)
 
 const pct = (part: number, whole: number) =>
   whole > 0 ? `${Math.round((part / whole) * 100)}%` : "—";
@@ -38,6 +47,24 @@ export function registerSources(bot: Bot, opts: { isAdmin: (id?: number) => bool
       await ctx.reply("База не подключена, отчёт недоступен.");
       return;
     }
+    const cost = /^cost\s+(\S+)\s+(.+)$/i.exec(arg);
+    if (/^cost\b/i.test(arg)) {
+      const name = cost ? sourceName(cost[1]) : null;
+      const rub = cost ? parseRub(cost[2]) : null;
+      if (!name || rub === null) {
+        await ctx.reply(
+          "Сколько всего заплатили за рекламу по ссылке, например: /sources cost lux_moscow 5000",
+        );
+        return;
+      }
+      await setSourceCost(name, rub);
+      await ctx.reply(
+        rub === 0
+          ? `Стоимость для «${name}» удалена.`
+          : `Записал: «${name}» стоила ${rub.toLocaleString("ru-RU")} ₽. Цена заявки и оплаты видна в /sources.`,
+      );
+      return;
+    }
     const days = Math.min(366, Math.max(1, Number.parseInt(arg, 10) || 30));
     const rows = await sourceReport(days);
     const lines = [`<b>📈 Откуда пришли люди, ${days} дн.</b>`, ""];
@@ -50,7 +77,20 @@ export function registerSources(bot: Bot, opts: { isAdmin: (id?: number) => bool
         );
       }
     }
-    lines.push("", "🔗 ваши ссылки для рекламы. Новая ссылка: /sources new название_канала");
+    const costs = await sourceCosts();
+    if (costs.length) {
+      lines.push("", "<b>💰 Во что обошлась реклама (за всё время)</b>");
+      for (const c of costs) {
+        lines.push(
+          `<b>${esc(c.name)}</b>: ${c.rub.toLocaleString("ru-RU")} ₽ · человек ${perHead(c.rub, c.people)} · заявка ${perHead(c.rub, c.requested)} · оплата ${perHead(c.rub, c.paid)}`,
+        );
+      }
+    }
+    lines.push(
+      "",
+      "🔗 ваши ссылки для рекламы. Новая ссылка: /sources new название_канала",
+      "Записать, сколько заплатили: /sources cost название_канала 5000",
+    );
     await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
   });
 }

@@ -52,4 +52,16 @@ describe.skipIf(!BASE)("source report (real DB)", () => {
       { label: "без метки (сами нашли бота)", own: false, people: 1, requested: 0, paid: 0 },
     ]);
   });
+
+  it("divides what a link cost by everyone it ever brought", async () => {
+    await src.setSourceCost("lux", 6000);
+    await src.setSourceCost("ghost", 1000);
+    const rows = await src.sourceCosts();
+    expect(rows).toEqual([
+      { name: "lux", rub: 6000, people: 3, requested: 1, paid: 1 },
+      { name: "ghost", rub: 1000, people: 0, requested: 0, paid: 0 },
+    ]);
+    await src.setSourceCost("ghost", 0);
+    expect((await src.sourceCosts()).map((r) => r.name)).toEqual(["lux"]);
+  });
 });

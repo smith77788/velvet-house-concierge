@@ -90,3 +90,88 @@ export async function sourceReport(days = 30): Promise<SourceRow[]> {
     GROUP BY c.start_param`;
   return groupSources(rows);
 }
+
+// What each ad link cost: the owner enters the total paid for a placement
+// (/sources cost lux 5000), and the report divides it by everyone that link
+// has ever brought, so it is clear which channel is worth paying again.
+
+let _costReady: Promise<void> | null = null;
+
+function ensureCostSchema(): Promise<void> {
+  _costReady ??= (async () => {
+    await sql()`
+      CREATE TABLE IF NOT EXISTS source_costs (
+        name TEXT PRIMARY KEY,
+        rub INT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `;
+  })().catch((e) => {
+    _costReady = null;
+    throw e;
+  });
+  return _costReady;
+}
+
+/** "5000", "5 000", "5000₽", "5к" → roubles; null when unreadable. */
+export function parseRub(raw: string): number | null {
+  const s = raw
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/(₽|руб\.?|р\.?)$/, "")
+    .replace(",", ".");
+  const m = /^(\d+(?:\.\d+)?)(к|k)?$/.exec(s);
+  if (!m) return null;
+  const n = Math.round(Number(m[1]) * (m[2] ? 1000 : 1));
+  return Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000_000 ? n : null;
+}
+
+/** Set the total spent on a link; 0 removes it. */
+export async function setSourceCost(name: string, rub: number): Promise<void> {
+  await ensureCostSchema();
+  if (rub === 0) {
+    await sql()`DELETE FROM source_costs WHERE name = ${name}`;
+    return;
+  }
+  await sql()`
+    INSERT INTO source_costs (name, rub) VALUES (${name}, ${rub})
+    ON CONFLICT (name) DO UPDATE SET rub = EXCLUDED.rub, updated_at = now()`;
+}
+
+export type SourceCostRow = {
+  name: string;
+  rub: number;
+  people: number;
+  requested: number;
+  paid: number;
+};
+
+/** Every priced link with all-time results; cost per head is computed by the caller. */
+export async function sourceCosts(): Promise<SourceCostRow[]> {
+  if (!dbAvailable()) return [];
+  await ensureClubSchema();
+  await ensureCostSchema();
+  const rows = await sql()<SourceCostRow[]>`
+    SELECT s.name, s.rub,
+      COUNT(c.tg_user_id)::int AS people,
+      COUNT(c.tg_user_id) FILTER (WHERE EXISTS (
+        SELECT 1 FROM leads l WHERE l.tg_user_id = c.tg_user_id))::int AS requested,
+      COUNT(c.tg_user_id) FILTER (WHERE EXISTS (
+          SELECT 1 FROM club_payments p WHERE p.tg_user_id = c.tg_user_id AND p.status = 'paid')
+        OR EXISTS (
+          SELECT 1 FROM club_manual_orders o WHERE o.tg_user_id = c.tg_user_id AND o.status = 'paid')
+      )::int AS paid
+    FROM source_costs s
+    LEFT JOIN clients c
+      ON lower(c.start_param) = ${SOURCE_PREFIX} || s.name AND c.tg_user_id IS NOT NULL
+    GROUP BY s.name, s.rub
+    ORDER BY s.rub DESC`;
+  return rows.map((r) => ({ ...r, rub: Number(r.rub) }));
+}
+
+const rubFmt = new Intl.NumberFormat("ru-RU");
+
+/** "1 250 ₽" per unit, or "—" when there is nothing to divide by. */
+export function perHead(rub: number, n: number): string {
+  return n > 0 ? `${rubFmt.format(Math.round(rub / n))} ₽` : "—";
+}
