@@ -522,6 +522,14 @@ function ProfileDetail() {
               </button>
             )}
 
+            {/* The desktop identity block (with the checks) is hidden on a
+                phone, so the guest there sees what the profile was verified
+                by right under the summary. */}
+            <div className="md:hidden">
+              <TrustPassport profile={profile} locale={locale} />
+              <ProfileChecks checks={profile.checks} locale={locale} />
+            </div>
+
             {/* Info */}
             <div className="profile-detail-info mt-5 lg:mt-0 lg:flex-1 lg:min-w-0 lg:max-w-[34rem]">
               <div className="profile-desktop-identity animate-fade-up">

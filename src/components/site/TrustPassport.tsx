@@ -236,9 +236,13 @@ export function TrustPassport({ profile, locale }: { profile: ProfileRow; locale
     );
   }
 
-  if (live.isError) return <StateCard message={copy.error} locale={locale} />;
-  if (live.isLoading || live.isFetching || !live.data || !isFresh(live.data, 30_000)) {
-    return <StateCard message={copy.loading} locale={locale} />;
+  // Keep the last answer on screen while the 30-second refresh runs, so the
+  // card does not blink into "loading" for a guest who is reading it.
+  if (live.data && isFresh(live.data, 120_000)) {
+    return <PassportCard passport={live.data} locale={locale} />;
   }
-  return <PassportCard passport={live.data} locale={locale} />;
+  // A draft or closed profile has no public passport: show nothing.
+  if (live.data === null) return null;
+  if (live.isError) return <StateCard message={copy.error} locale={locale} />;
+  return <StateCard message={copy.loading} locale={locale} />;
 }
