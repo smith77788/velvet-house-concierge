@@ -27,6 +27,8 @@ import { clearDraft, loadDraft, notesWithBudget, saveDraft } from "@/lib/inquiry
 import { profileBusyDays } from "@/lib/calendar.server";
 import { addDays, formatDay, nextFreeDay, nextSaturday, todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
+import { DEFAULT_PROFILE_SERVICES, type ProfileServiceDefinition } from "@/lib/profile-services";
+import type { ConciergeBrief } from "@/lib/concierge-brief";
 
 type Props = {
   profileId?: string;
@@ -34,6 +36,13 @@ type Props = {
   /** City of the profile being booked: the form starts with it selected. */
   citySlug?: string;
   initialDate?: string;
+  /** Answers carried over from the quick-match flow. */
+  initialBudget?: string;
+  initialNotes?: string;
+  /** Matching context carried from the quick-match flow. */
+  initialBrief?: ConciergeBrief | null;
+  /** Owner-edited service definitions used to label the matching context. */
+  serviceDefinitions?: readonly ProfileServiceDefinition[];
   /** The booked profile's price guide, shown above the form. */
   priceGuide?: PriceGuide | null;
 };
@@ -72,11 +81,15 @@ const FORM_COPY: Record<
     budget: string;
     budgetPh: string;
     track: string;
+    trackTg: string;
+    trackTgNote: string;
     freeDay: string;
   }
 > = {
   ru: {
     track: "Следить за заявкой",
+    trackTg: "Следить за заявкой в Telegram",
+    trackTgNote: "Статус заявки и ответ консьержа придут в бот. Номер телефона для этого не нужен.",
     freeDay: "Ближайший свободный день:",
     guide: "Ориентир",
     restored: "Мы сохранили то, что вы начали заполнять.",
@@ -85,6 +98,9 @@ const FORM_COPY: Record<
   },
   en: {
     track: "Track my request",
+    trackTg: "Follow my request in Telegram",
+    trackTgNote:
+      "The status and the concierge's reply will arrive in the bot. No phone number needed.",
     freeDay: "Nearest free day:",
     guide: "Guide price",
     restored: "We kept what you had started to fill in.",
@@ -93,6 +109,8 @@ const FORM_COPY: Record<
   },
   ar: {
     track: "تابع طلبي",
+    trackTg: "تابع طلبي في تيليجرام",
+    trackTgNote: "ستصلك حالة الطلب ورد الكونسيرج في البوت. لا حاجة لرقم الهاتف.",
     freeDay: "أقرب يوم متاح:",
     guide: "سعر استرشادي",
     restored: "احتفظنا بما بدأت في تعبئته.",
@@ -132,7 +150,17 @@ const NEXT_STEPS: Record<string, (withProfile: boolean) => string[]> = {
   ],
 };
 
-export function InquiryForm({ profileId, profileName, citySlug, initialDate, priceGuide }: Props) {
+export function InquiryForm({
+  profileId,
+  profileName,
+  citySlug,
+  initialDate,
+  initialBudget,
+  initialNotes,
+  initialBrief,
+  serviceDefinitions,
+  priceGuide,
+}: Props) {
   const { t, locale } = useI18n();
   const replyPromise = useReplyPromise();
   const [form, setForm] = useState({
@@ -144,14 +172,16 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
     language: "",
     method: "telegram",
     contact: "",
-    notes: "",
-    budget: "",
+    notes: initialNotes ?? "",
+    budget: initialBudget ?? "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
   // Sent with the guest's Telegram identity: the request then shows, with its
   // status, in "My profile".
   const [trackable, setTrackable] = useState(false);
+  // Website guests: a one-time link that ties the request to their Telegram.
+  const [trackUrl, setTrackUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Synchronous guard: a double tap fires twice before `busy` re-renders.
   const submitting = useRef(false);
@@ -180,6 +210,38 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
   );
 
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  const brief = useMemo<ConciergeBrief | null>(() => {
+    if (!initialBrief) return null;
+    const legs = (initialBrief.legs ?? []).length
+      ? (initialBrief.legs ?? []).map((leg, index) =>
+          index === 0
+            ? {
+                city: form.city || leg.city,
+                date: form.date || leg.date,
+              }
+            : leg,
+        )
+      : [];
+    return {
+      ...initialBrief,
+      city: form.city || initialBrief.city || null,
+      date: form.date || initialBrief.date || null,
+      budget: form.budget.trim() || initialBrief.budget || null,
+      legs,
+      locale: locale === "ru" || locale === "en" || locale === "ar" ? locale : "en",
+    };
+  }, [form.budget, form.city, form.date, initialBrief, locale]);
+  const briefServices = useMemo(
+    () =>
+      (brief?.services ?? []).map((slug) => {
+        const service = (serviceDefinitions ?? DEFAULT_PROFILE_SERVICES).find(
+          (item) => item.slug === slug,
+        );
+        return service?.title[locale === "ru" || locale === "ar" ? locale : "en"] ?? slug;
+      }),
+    [brief?.services, locale, serviceDefinitions],
+  );
 
   // Start from what we already know (last request on this device, Telegram
   // profile) — after mount, so the server-rendered form stays identical.
@@ -277,6 +339,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
       method: form.method,
       contact,
       notes: notesWithBudget(form.notes, form.budget, locale) || undefined,
+      brief,
       locale,
     };
     payload.idempotencyKey = inquiryPayloadKey(payload);
@@ -288,6 +351,7 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
       const res = await submitInquiry({ data: { ...fields, initData, website } });
       if (res.ok) {
         setTrackable(!!initData);
+        setTrackUrl(res.track ?? null);
         haptic.success();
         saveContact({
           name: payload.name,
@@ -356,13 +420,29 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
         </p>
         <VerifyShield className="mt-2 max-w-sm mx-auto text-start" />
         {/* Not a dead end: the guest keeps browsing while the concierge replies. */}
+        {!trackable && trackUrl && (
+          <p className="mt-6 max-w-sm mx-auto text-[12.5px] leading-relaxed text-ink-2">
+            {(FORM_COPY[locale] ?? FORM_COPY.en).trackTgNote}
+          </p>
+        )}
         <div className="mt-8 flex flex-wrap justify-center gap-3">
+          {!trackable && trackUrl && (
+            <a
+              href={trackUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => haptic.tap()}
+              className="btn-primary"
+            >
+              {(FORM_COPY[locale] ?? FORM_COPY.en).trackTg}
+            </a>
+          )}
           {trackable && (
             <Link to="/me" hash="requests" className="btn-primary">
               {(FORM_COPY[locale] ?? FORM_COPY.en).track}
             </Link>
           )}
-          <Link to="/profiles" className={trackable ? "btn-secondary" : "btn-primary"}>
+          <Link to="/profiles" className={trackable || trackUrl ? "btn-secondary" : "btn-primary"}>
             {t("confirm.catalog")}
           </Link>
           {!trackable && (
@@ -394,6 +474,32 @@ export function InquiryForm({ profileId, profileName, citySlug, initialDate, pri
               {priceGuideLabel(priceGuide, locale)}
             </span>
           </p>
+        )}
+        {brief && (
+          <div className="mt-3 rounded-xl border border-line bg-paper-2 px-3.5 py-3">
+            <p className="meta text-ink-muted">{t("brief.title")}</p>
+            <div className="mt-2 flex flex-wrap gap-1.5 text-[12px] text-ink-2">
+              {brief.city && (
+                <span className="chip chip-static">{cityName(brief.city, locale)}</span>
+              )}
+              {brief.date && (
+                <span className="chip chip-static">{formatDay(brief.date, locale, true)}</span>
+              )}
+              {(brief.legs ?? []).length > 1 &&
+                (brief.legs ?? []).slice(1).map((leg, index) => (
+                  <span key={`${leg.city}-${leg.date}-${index}`} className="chip chip-static">
+                    {cityName(leg.city, locale)} · {formatDay(leg.date, locale, true)}
+                  </span>
+                ))}
+              {brief.budget && <span className="chip chip-static">{brief.budget}</span>}
+              {briefServices.map((service) => (
+                <span key={service} className="chip chip-static">
+                  {service}
+                </span>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-ink-muted">{t("brief.handoff")}</p>
+          </div>
         )}
         {restored && (
           <p className="mt-2 text-[12px] text-ink-muted">

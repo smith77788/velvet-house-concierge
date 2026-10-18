@@ -144,4 +144,32 @@ describe.skipIf(!BASE)("unpaid order reminders (real DB)", () => {
       }),
     ).toBeNull();
   });
+
+  it("flags a receipt or hash already sent with another order", async () => {
+    const add = async (user: number, status = "pending") => {
+      const [r] = await sql()<{ id: string }[]>`
+        INSERT INTO club_manual_orders ${sql()({
+          tg_user_id: user,
+          plan: "month",
+          scope: "all",
+          method: "usdt",
+          amount: "120 USDT",
+          details: "TRC20: T...",
+          status,
+        })} RETURNING id`;
+      return r.id;
+    };
+    const paid = await add(20);
+    await club.attachReceipt(paid, "file-a", "photo", "uniq-a");
+    await sql()`UPDATE club_manual_orders SET status = 'paid' WHERE id = ${paid}`;
+    const copy = await add(21);
+    expect(await club.attachReceipt(copy, "file-b", "photo", "uniq-a")).toBe(true);
+    const reuse = await club.findReceiptReuse(copy, "uniq-a");
+    expect(reuse).toEqual([{ orderId: paid, userId: 20, status: "paid" }]);
+    expect(club.receiptReuseWarning(reuse, "file")).toContain(club.orderCode(paid));
+    expect(club.receiptReuseWarning(reuse, "file")).toContain("уже подтверждён");
+    // A fresh receipt raises nothing.
+    expect(await club.findReceiptReuse(copy, "uniq-new")).toEqual([]);
+    expect(club.receiptReuseWarning([], "tx")).toBeNull();
+  });
 });

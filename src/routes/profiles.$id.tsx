@@ -1,4 +1,6 @@
+import { CityClock } from "@/components/site/CityClock";
 import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tanstack/react-router";
+import { addRecent } from "@/lib/recent";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -51,7 +53,7 @@ import {
 import { track } from "@/lib/track";
 import { trackActivity } from "@/lib/activity";
 import { profileBusyDays } from "@/lib/calendar.server";
-import { formatDay, nextFreeDay, todayKey } from "@/lib/calendar";
+import { formatDay, isDayKey, nextFreeDay, todayKey } from "@/lib/calendar";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
@@ -61,11 +63,18 @@ import { priceGuideLabel, priceGuideShort } from "@/lib/price-guide";
 import { freshnessLabel } from "@/lib/freshness";
 import { cameFromCatalog, lastCatalogSearch } from "@/lib/catalog-return";
 import { TrustPassport } from "@/components/site/TrustPassport";
+import { ProfileChecks } from "@/components/site/ProfileChecks";
 import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
+import { IncludedServices } from "@/components/site/IncludedServices";
 
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
 export const Route = createFileRoute("/profiles/$id")({
+  // ?date= arrives from the catalogue's "free on a date" filter.
+  validateSearch: (s: Record<string, unknown>): { lang?: string; date?: string } => ({
+    ...(typeof s.lang === "string" ? { lang: s.lang } : {}),
+    ...(typeof s.date === "string" && isDayKey(s.date) ? { date: s.date } : {}),
+  }),
   loader: async ({ context, params }) => {
     const profile = getProfile(await context.queryClient.ensureQueryData(catalogQuery), params.id);
     // Closed profiles are deliberately fetched only in the browser after a
@@ -155,7 +164,11 @@ function ProfileDetail() {
 
   // Availability calendar: busy days come from the managers; the guest may
   // pick a free day, which then travels with every request below.
-  const [date, setDate] = useState<string | null>(null);
+  // A date chosen in the catalogue comes along, unless it is past or booked.
+  const { date: wantedDate } = Route.useSearch();
+  const [date, setDate] = useState<string | null>(() =>
+    wantedDate && wantedDate >= todayKey() ? wantedDate : null,
+  );
   const { data: busyList } = useQuery({
     queryKey: ["busy-days", id],
     queryFn: async () =>
@@ -164,6 +177,9 @@ function ProfileDetail() {
     staleTime: 60_000,
   });
   const busy = useMemo(() => new Set(busyList ?? []), [busyList]);
+  useEffect(() => {
+    if (date && busy.has(date)) setDate(null);
+  }, [busy, date]);
   const dateLabel = date ? formatDay(date, locale, true) : undefined;
 
   const openDraft = () => {
@@ -280,6 +296,12 @@ function ProfileDetail() {
   useEffect(() => {
     if (viewedName && viewedId) trackActivity("profile_view", { id: viewedId, name: viewedName });
   }, [id, viewedId, viewedName]);
+
+  // "Recently viewed" on the home screen: public profiles only, this device only.
+  const viewedClosed = profile?.closed;
+  useEffect(() => {
+    if (viewedId && !viewedClosed) addRecent(viewedId);
+  }, [viewedId, viewedClosed]);
 
   const similar = useMemo(
     () => (profile ? similarProfiles(profiles, profile, 4) : []),
@@ -419,7 +441,7 @@ function ProfileDetail() {
                 the details scroll, so it is sized to fit the screen height
                 (4:5 photo + thumbnail row ≈ 6rem) and the details sit right
                 beside it instead of across an empty gutter. */}
-            <div className="-mx-5 md:mx-0 lg:shrink-0 lg:w-[min(calc((100svh-var(--topbar-h)-9rem)*0.8),52%)] lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] animate-fade-in">
+            <div className="profile-detail-gallery -mx-5 md:mx-0 lg:shrink-0 lg:w-[min(calc((100svh-var(--topbar-h)-9rem)*0.8),52%)] lg:sticky lg:top-[calc(var(--topbar-h)+1.5rem)] animate-fade-in">
               <ProfileGallery
                 images={images}
                 name={profile.name}
@@ -433,12 +455,80 @@ function ProfileDetail() {
               />
             </div>
 
+            {/* On a phone the gallery is the first thing the guest sees. Keep
+                the decision-making facts directly under it instead of making
+                the guest scroll past a second editorial header. The desktop
+                layout keeps its larger identity block beside the gallery. */}
+            <div
+              className="profile-mobile-summary md:hidden animate-fade-up"
+              aria-label={profile.name}
+            >
+              <div className="min-w-0">
+                <p className="meta text-ink-muted truncate">
+                  {countryName ? `${cityName} · ${countryName}` : cityName}
+                </p>
+                <div className="mt-1.5 flex items-baseline gap-2.5 min-w-0">
+                  <h1 className="serif text-[2rem] leading-none tracking-[-0.025em] text-ink truncate">
+                    {profile.name}
+                  </h1>
+                  <span className="shrink-0 text-[0.9375rem] text-ink-muted tabular-nums [unicode-bidi:isolate]">
+                    {profile.age}
+                  </span>
+                </div>
+                <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.8125rem] text-ink-2">
+                  <AvailabilityMark value={profile.availability} />
+                  {profile.travelAvailable && (
+                    <span className="text-ink-muted">{t("common.travels")}</span>
+                  )}
+                  {profile.priceGuide && (
+                    <span className="text-ink tabular-nums [unicode-bidi:isolate]">
+                      {priceGuideShort(profile.priceGuide, locale)}
+                    </span>
+                  )}
+                </div>
+                {(profile.trustStatus !== "unverified" || freshness) && (
+                  <p className="mt-2 text-[11px] text-ink-muted">
+                    {profile.trustStatus !== "unverified" &&
+                      publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
+                    {profile.trustStatus !== "unverified" && freshness ? " · " : ""}
+                    {freshness}
+                  </p>
+                )}
+              </div>
+              <div className="profile-mobile-summary-actions">
+                <FavoriteButton id={profile.id} />
+                <ShareButton id={profile.id} name={profile.name} />
+              </div>
+            </div>
+            {tgClient === true && (
+              <button
+                type="button"
+                onClick={() => void askPrice()}
+                disabled={asking}
+                className="profile-mobile-summary-cta btn-primary md:hidden"
+              >
+                {asking ? t("common.loading") : t("cta.askPrice")}
+                <ArrowUpRight
+                  className="h-4 w-4 rtl:-scale-x-100"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
+
             {/* Info */}
-            <div className="mt-8 lg:mt-0 lg:flex-1 lg:min-w-0 lg:max-w-[34rem]">
-              <div className="animate-fade-up">
+            <div className="profile-detail-info mt-5 lg:mt-0 lg:flex-1 lg:min-w-0 lg:max-w-[34rem]">
+              <div className="profile-desktop-identity animate-fade-up">
                 <p className="meta text-ink-muted">
                   {countryName ? `${cityName} · ${countryName}` : cityName}
                 </p>
+                {city && (
+                  <CityClock
+                    timezone={city.timezone}
+                    place={locale === "ru" ? city.ruIn : localCityName(city.slug, locale)}
+                    className="mt-2"
+                  />
+                )}
                 {profile.closed && (
                   <p className="mt-3 inline-flex items-center gap-1.5 meta-xs text-brand">
                     <Lock className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
@@ -464,6 +554,7 @@ function ProfileDetail() {
                   </p>
                 )}
                 <TrustPassport profile={profile} locale={locale} />
+                <ProfileChecks checks={profile.checks} locale={locale} />
                 {freshness && <p className="mt-2 text-[12px] text-ink-muted">{freshness}</p>}
                 <div className="mt-5 flex items-center gap-3">
                   <FavoriteButton id={profile.id} />
@@ -505,6 +596,8 @@ function ProfileDetail() {
                   {introText}
                 </p>
               )}
+
+              <IncludedServices services={profile.includedServices} locale={locale} />
 
               {profile.priceGuide && (
                 <p className="mt-7 flex flex-wrap items-baseline gap-x-3 gap-y-1 animate-fade-up delay-1">

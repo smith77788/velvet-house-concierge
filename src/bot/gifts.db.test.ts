@@ -137,6 +137,8 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
       return { ok: true, result } as never;
     });
     const opts = { isAdmin: (id?: number) => id === ADMIN, webAppUrl: "https://app.test" };
+    const { registerGuestMenu } = await import("./guest-menu");
+    registerGuestMenu(bot, { ...opts, askForget: async () => {} });
     registerGifts(bot, opts);
     registerClub(bot, opts);
   });
@@ -233,6 +235,17 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     expect(q.left).toBe(0);
   });
 
+  it("shows the guest's access and offers the gift menu in the bot menu", async () => {
+    await text(PAYER, "☰ Меню");
+    const menu = sent(PAYER).at(-1)!.payload;
+    expect(String(menu.text)).toContain("открыт до");
+    expect(String(menu.text)).toContain("все города");
+    await text(6100, "/menu");
+    expect(lastText(6100)).toContain("не подключён");
+    await press(PAYER, "gm:gift");
+    expect(lastText(PAYER)).toContain("Гостевые пропуска");
+  });
+
   it("doesn't let access from a gift or a pass be handed on", async () => {
     // FRIEND opened a gift, NEW and GIVER opened passes: none of them paid.
     for (const id of [FRIEND, 6200, GIVER]) {
@@ -255,12 +268,26 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     // Gifts are still for everyone: they are paid for.
     expect((await preCheckout(FRIEND, `gift:month:${FRIEND}:1500`, 1500)).ok).toBe(true);
 
+    // A pass link FRIEND got before this rule doesn't open either.
+    await sql()`
+      INSERT INTO club_gifts (code, kind, giver_id, scope, days, link_expires_at)
+      VALUES ('oldchain22', 'pass', ${FRIEND}, 'all', 2, now() + interval '7 days')`;
+    const LATE = 6300;
+    await text(LATE, "/start g_oldchain22");
+    expect(lastText(LATE)).toContain("больше не действует");
+    await press(LATE, "gift:open:oldchain22");
+    expect(lastText(LATE)).toContain("больше не действует");
+    expect(await daysLeft(LATE)).toBeNull();
+
     // Once FRIEND gets access of their own (here from a manager), passes open.
     await club.grantAccess(FRIEND, "all", 30);
+    await press(LATE, "gift:open:oldchain22");
+    expect(await daysLeft(LATE)).toBeCloseTo(2, 1);
     const q = await gifts.passQuota(FRIEND);
     expect(q.scope).toBe("all");
     expect(q.blocked).toBeUndefined();
-    expect(q.left).toBe(3);
+    // The old link LATE opened counts towards FRIEND's month.
+    expect(q.left).toBe(2);
   });
 
   it("returns an unopened pass to the pool once its link expires", async () => {
@@ -290,6 +317,16 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     );
     expect(await daysLeft(FRIEND + 6)).toBeCloseTo(30, 1);
     expect(lastText(FRIEND + 6)).toContain("Гостевых пропусков");
+
+    // Refunded access takes its unopened pass links with it.
+    await text(FRIEND + 6, "/pass");
+    const pass = codeIn(lastText(FRIEND + 6))!;
+    expect(pass).toBeTruthy();
+    await service(FRIEND + 6, "refunded_payment", `club:month:all:${FRIEND + 6}:1500`, 1500, "c-1");
+    expect(await daysLeft(FRIEND + 6)).toBeLessThanOrEqual(0);
+    await press(FRIEND + 7, `gift:open:${pass}`);
+    expect(lastText(FRIEND + 7)).toContain("больше не действует");
+    expect(await daysLeft(FRIEND + 7)).toBeNull();
   });
 
   it("refunds an unopened gift by admin command, and never an opened one", async () => {
@@ -305,6 +342,6 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     const stats = await gifts.giftStats(30);
     expect(stats.sold).toBe(1);
     expect(stats.giftsRedeemed).toBe(1);
-    expect(stats.passesRedeemed).toBe(2);
+    expect(stats.passesRedeemed).toBe(3);
   });
 });

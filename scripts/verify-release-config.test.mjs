@@ -6,7 +6,7 @@ const validConfig = {
   build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
   deploy: {
     startCommand: "node dist/server/index.mjs",
-    healthcheckPath: "/healthz",
+    healthcheckPath: "/readyz",
     healthcheckTimeout: 120,
     restartPolicyType: "ON_FAILURE",
     restartPolicyMaxRetries: 5,
@@ -29,12 +29,12 @@ describe("Railway release config assertions", () => {
     );
   });
 
-  it("rejects a healthcheck that does not target the public liveness route", () => {
+  it("rejects a healthcheck that does not target the public readiness route", () => {
     assert.throws(
       () =>
         assertRailwayReleaseConfig({
           ...validConfig,
-          deploy: { ...validConfig.deploy, healthcheckPath: "/" },
+          deploy: { ...validConfig.deploy, healthcheckPath: "/healthz" },
         }),
       /healthcheckPath/,
     );

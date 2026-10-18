@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Lock } from "lucide-react";
+import { Lock, Video } from "lucide-react";
 import { AVAILABILITY_TONE, cityName as cityLabel, languageLabel } from "@/lib/cities";
 import type { ProfileRow } from "@/lib/profiles";
 import type { Availability } from "@/lib/cities";
@@ -11,6 +11,7 @@ import { FavoriteButton } from "./ProfileActions";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { profileCitySlugs } from "@/lib/profile-locations";
 import { priceGuideShort } from "@/lib/price-guide";
+import { checksCopy, videoFresh } from "@/lib/profile-checks";
 
 /* -------------------------------------------------------------------------- */
 /* Placeholder imagery                                                         */
@@ -136,9 +137,12 @@ export function ProfileCard({
   headingLevel = "h3",
   layout = "grid",
   recommendationReason,
+  date,
 }: {
   profile: ProfileRow;
   index?: number;
+  /** Day picked in the catalogue's date filter; the profile opens with it chosen. */
+  date?: string;
   /** Eager-load the image (first row above the fold). */
   priority?: boolean;
   sizes?: string;
@@ -172,6 +176,10 @@ export function ProfileCard({
       <Link
         to="/profiles/$id"
         params={{ id: profile.id }}
+        search={(prev) => ({
+          ...(typeof prev.lang === "string" ? { lang: prev.lang } : {}),
+          ...(date ? { date } : {}),
+        })}
         onClick={() => haptic.tap()}
         className={`group focus-visible:outline-offset-4 ${list ? "flex gap-4 sm:gap-6 py-4 sm:py-5 pe-12" : "block"}`}
       >
@@ -250,6 +258,12 @@ export function ProfileCard({
             )}
             {profile.travelAvailable && (
               <span className="text-ink-muted">{t("common.travels")}</span>
+            )}
+            {videoFresh(profile.checks?.videoAt) && (
+              <span className="inline-flex items-center gap-1 text-brand">
+                <Video className="w-3 h-3" strokeWidth={1.8} aria-hidden="true" />
+                {checksCopy(locale).card}
+              </span>
             )}
           </p>
           {recommendationReason && (

@@ -3,6 +3,7 @@ import {
   ackText,
   describeMessage,
   fitConversation,
+  smartSearchCard,
   taskReminderRecipients,
   taskReminderText,
 } from "./relay";
@@ -41,6 +42,36 @@ describe("describeMessage", () => {
       fileId: "big",
     });
     expect(describeMessage({ voice: { file_id: "v" } }).media).toBe("голосовое");
+  });
+});
+
+describe("bot smart-search parity", () => {
+  it("returns explainable filters and a safe catalogue link for supported queries", () => {
+    const card = smartSearchCard(
+      "брюнетка, Дубай, говорит по-английски завтра",
+      "ru",
+      "https://app.example.com",
+      new Date("2026-10-18T10:00:00.000Z"),
+    );
+    expect(card?.text).toContain("город: Дубай");
+    expect(card?.text).toContain("язык: Английский");
+    expect(card?.catalogUrl).toContain("/profiles?");
+    expect(card?.catalogUrl).toContain("city=dubai");
+    expect(card?.catalogUrl).toContain("speaks=");
+  });
+
+  it("does not create a misleading URL when age or an unknown term is present", () => {
+    const card = smartSearchCard(
+      "Дубай, 25 yo, неизвестный район",
+      "ru",
+      "https://app.example.com",
+    );
+    expect(card).not.toBeNull();
+    expect(card?.catalogUrl).toBeNull();
+  });
+
+  it("keeps a general conversational message on the normal relay path", () => {
+    expect(smartSearchCard("Привет, как дела?", "ru", "https://app.example.com")).toBeNull();
   });
 });
 

@@ -33,6 +33,46 @@ const nitro = {
 };
 
 export default defineConfig({
+  // TanStack Start owns the document shell and injects the hashed hydration
+  // entry from its manifest. Keep the client entry explicit so Vite can build
+  // without a root index.html fallback that would expose /src/client.tsx.
+  vite: {
+    build: {
+      rollupOptions: {
+        input: "src/client.tsx",
+        output: {
+          // Keep the initial Mini App shell small. These dependencies are
+          // shared by many routes and otherwise end up in the generated
+          // client entry, which makes every navigation pay for them again.
+          manualChunks(id) {
+            const normalized = id.replaceAll("\\", "/");
+            if (!normalized.includes("/node_modules/")) return undefined;
+            if (
+              normalized.includes("/node_modules/react/") ||
+              normalized.includes("/node_modules/react-dom/")
+            ) {
+              return "vendor-react";
+            }
+            if (
+              normalized.includes("/node_modules/@tanstack/react-router/") ||
+              normalized.includes("/node_modules/@tanstack/react-query/")
+            ) {
+              return "vendor-tanstack";
+            }
+            if (normalized.includes("/node_modules/framer-motion/")) return "vendor-motion";
+            if (
+              normalized.includes("/node_modules/lucide-react/") ||
+              normalized.includes("/node_modules/sonner/") ||
+              normalized.includes("/node_modules/vaul/")
+            ) {
+              return "vendor-ui";
+            }
+            return undefined;
+          },
+        },
+      },
+    },
+  },
   tanstackStart: {
     server: { entry: "server" },
   },

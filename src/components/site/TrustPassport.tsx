@@ -1,14 +1,93 @@
-import { ShieldCheck } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ShieldCheck, ShieldAlert, ShieldX } from "lucide-react";
 import type { ProfileRow } from "@/lib/profiles";
 import { publicTrustLabel } from "@/lib/trust-policy";
+import { trustPassport } from "@/lib/trust-passport.server";
+import type {
+  TrustPassport as Passport,
+  TrustPassportCheck,
+  TrustPassportStatus,
+} from "@/server/trust-passport";
 
 type Locale = "ru" | "en" | "ar";
 
 const COPY = {
-  ru: { title: "Паспорт доверия", reviewed: "Проверено", valid: "Действует до" },
-  en: { title: "Trust passport", reviewed: "Reviewed", valid: "Valid until" },
-  ar: { title: "جواز الثقة", reviewed: "تمت المراجعة", valid: "صالح حتى" },
-} satisfies Record<Locale, Record<string, string>>;
+  ru: {
+    title: "Паспорт доверия",
+    reviewed: "Проверено",
+    valid: "Действует до",
+    loading: "Загружаем актуальный статус проверки…",
+    error: "Статус проверки временно недоступен",
+    disclaimer: "Это сигнал о проверках, а не гарантия личности или поведения.",
+    checks: {
+      profile_relationship: "Связь с профилем",
+      adult_status: "Возраст 18+",
+      publication_consent: "Согласие на публикацию",
+      video_presence: "Видео-проверка",
+      photo_uniqueness: "Уникальность фото",
+    },
+    statuses: {
+      verified: "Проверено",
+      partial: "Частично проверено",
+      pending: "Проверка продолжается",
+      expired: "Нужна свежая проверка",
+      revoked: "Проверка отозвана",
+      unverified: "Проверка не завершена",
+      confirmed: "Подтверждено",
+      unavailable: "Нет подтверждения",
+    },
+  },
+  en: {
+    title: "Trust passport",
+    reviewed: "Reviewed",
+    valid: "Valid until",
+    loading: "Loading the current review status…",
+    error: "Review status is temporarily unavailable",
+    disclaimer: "This is a review signal, not a guarantee of identity or behaviour.",
+    checks: {
+      profile_relationship: "Profile relationship",
+      adult_status: "18+ status",
+      publication_consent: "Publication consent",
+      video_presence: "Video review",
+      photo_uniqueness: "Photo uniqueness",
+    },
+    statuses: {
+      verified: "Reviewed",
+      partial: "Partly reviewed",
+      pending: "Review in progress",
+      expired: "Fresh review needed",
+      revoked: "Review withdrawn",
+      unverified: "Not reviewed",
+      confirmed: "Confirmed",
+      unavailable: "Not confirmed",
+    },
+  },
+  ar: {
+    title: "جواز الثقة",
+    reviewed: "تمت المراجعة",
+    valid: "صالح حتى",
+    loading: "جارٍ تحميل حالة المراجعة الحالية…",
+    error: "حالة المراجعة غير متاحة مؤقتًا",
+    disclaimer: "هذه إشارة إلى المراجعة وليست ضمانًا للهوية أو السلوك.",
+    checks: {
+      profile_relationship: "صلة الملف",
+      adult_status: "حالة +18",
+      publication_consent: "الموافقة على النشر",
+      video_presence: "مراجعة الفيديو",
+      photo_uniqueness: "تفرد الصور",
+    },
+    statuses: {
+      verified: "تمت المراجعة",
+      partial: "مراجعة جزئية",
+      pending: "المراجعة مستمرة",
+      expired: "تحتاج إلى مراجعة حديثة",
+      revoked: "تم سحب المراجعة",
+      unverified: "لم تكتمل المراجعة",
+      confirmed: "مؤكد",
+      unavailable: "غير مؤكد",
+    },
+  },
+} satisfies Record<Locale, object>;
 
 function safeDate(value: string | null | undefined, locale: Locale): string | null {
   if (!value) return null;
@@ -22,36 +101,144 @@ function safeDate(value: string | null | undefined, locale: Locale): string | nu
   }).format(date);
 }
 
-export function TrustPassport({ profile, locale }: { profile: ProfileRow; locale: Locale }) {
-  if (profile.trustStatus !== "verified") return null;
-  const reviewed = safeDate(profile.trustReviewedAt, locale);
-  const validUntil = safeDate(profile.trustValidUntil, locale);
+const STATUS_TONE: Record<TrustPassportStatus, string> = {
+  verified: "text-emerald-700",
+  partial: "text-amber-700",
+  pending: "text-amber-700",
+  expired: "text-amber-700",
+  revoked: "text-rose-700",
+  unverified: "text-ink-muted",
+};
+
+function StatusIcon({ status }: { status: TrustPassportStatus }) {
+  if (status === "revoked") return <ShieldX className="h-4 w-4 shrink-0" aria-hidden="true" />;
+  if (status === "verified") return <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />;
+  return <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />;
+}
+
+function CheckRow({ check, locale }: { check: TrustPassportCheck; locale: Locale }) {
+  const copy = COPY[locale];
+  const checked = safeDate(check.checkedAt, locale);
+  const expires = safeDate(check.expiresAt, locale);
+  const dates = [
+    checked ? `${copy.reviewed}: ${checked}` : null,
+    expires ? `${copy.valid}: ${expires}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <li className="flex items-start justify-between gap-3 border-t border-gold-line/60 pt-2 text-[11px]">
+      <span className="text-ink-muted">{copy.checks[check.kind]}</span>
+      <span className="text-right">
+        <span
+          className={
+            STATUS_TONE[
+              check.status === "confirmed"
+                ? "verified"
+                : check.status === "unavailable"
+                  ? "unverified"
+                  : check.status
+            ]
+          }
+        >
+          {copy.statuses[check.status]}
+        </span>
+        {dates && <span className="mt-0.5 block text-ink-muted">{dates}</span>}
+      </span>
+    </li>
+  );
+}
+
+function PassportCard({ passport, locale }: { passport: Passport; locale: Locale }) {
   const copy = COPY[locale];
   return (
     <aside className="mt-4 border border-gold-line bg-paper-2/70 px-4 py-3" aria-label={copy.title}>
       <div className="flex items-start gap-3">
-        <ShieldCheck
-          className="mt-0.5 h-4 w-4 shrink-0 text-brand"
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
-        <div className="min-w-0">
+        <span className={`mt-0.5 ${STATUS_TONE[passport.status]}`}>
+          <StatusIcon status={passport.status} />
+        </span>
+        <div className="min-w-0 flex-1">
           <p className="meta-xs text-ink-muted">{copy.title}</p>
-          <p className="mt-1 text-[13px] text-ink">
-            {publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
+          <p className={`mt-1 text-[13px] ${STATUS_TONE[passport.status]}`}>
+            {copy.statuses[passport.status]}
           </p>
-          {(reviewed || validUntil) && (
-            <p className="mt-1.5 text-[11px] leading-relaxed text-ink-muted">
-              {[
-                reviewed ? `${copy.reviewed}: ${reviewed}` : null,
-                validUntil ? `${copy.valid}: ${validUntil}` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-          )}
+          <ul className="mt-3 space-y-2" aria-label={copy.title}>
+            {passport.checks.map((check) => (
+              <CheckRow key={check.kind} check={check} locale={locale} />
+            ))}
+          </ul>
+          <p className="mt-3 text-[10px] leading-relaxed text-ink-muted">{copy.disclaimer}</p>
         </div>
       </div>
     </aside>
   );
+}
+
+function StateCard({ message, locale }: { message: string; locale: Locale }) {
+  return (
+    <aside
+      className="mt-4 border border-gold-line bg-paper-2/70 px-4 py-3 text-[12px] text-ink-muted"
+      aria-label={COPY[locale].title}
+      aria-live="polite"
+    >
+      {message}
+    </aside>
+  );
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isFresh(passport: Passport, maxAgeMs: number): boolean {
+  const generated = Date.parse(passport.generatedAt);
+  return Number.isFinite(generated) && Date.now() - generated <= maxAgeMs;
+}
+
+export function TrustPassport({ profile, locale }: { profile: ProfileRow; locale: Locale }) {
+  const copy = COPY[locale];
+  const live = useQuery({
+    queryKey: ["trust-passport", profile.id],
+    queryFn: () => trustPassport({ data: { profileId: profile.id } }),
+    enabled: UUID.test(profile.id),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    refetchInterval: 30_000,
+    retry: 1,
+  });
+
+  // Local/demo profiles have no server record. Keep their existing compact
+  // rendering, while real UUID profiles always use the current server read.
+  if (!UUID.test(profile.id)) {
+    if (profile.trustStatus !== "verified") return null;
+    const reviewed = safeDate(profile.trustReviewedAt, locale);
+    const validUntil = safeDate(profile.trustValidUntil, locale);
+    return (
+      <aside
+        className="mt-4 border border-gold-line bg-paper-2/70 px-4 py-3"
+        aria-label={copy.title}
+      >
+        <p className="meta-xs text-ink-muted">{copy.title}</p>
+        <p className="mt-1 text-[13px] text-ink">
+          {publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
+        </p>
+        {(reviewed || validUntil) && (
+          <p className="mt-1.5 text-[11px] leading-relaxed text-ink-muted">
+            {[
+              reviewed ? `${copy.reviewed}: ${reviewed}` : null,
+              validUntil ? `${copy.valid}: ${validUntil}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        )}
+      </aside>
+    );
+  }
+
+  if (live.isError) return <StateCard message={copy.error} locale={locale} />;
+  if (live.isLoading || live.isFetching || !live.data || !isFresh(live.data, 30_000)) {
+    return <StateCard message={copy.loading} locale={locale} />;
+  }
+  return <PassportCard passport={live.data} locale={locale} />;
 }

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { InquiryForm } from "@/components/site/InquiryForm";
@@ -11,15 +12,43 @@ import { openExternal, haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { isDayKey } from "@/lib/calendar";
+import { getCity } from "@/lib/cities";
+import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
+import { fetchServiceCatalog } from "@/lib/catalog.server";
+import type { ConciergeBrief, ConciergeLeg } from "@/lib/concierge-brief";
 
 /** A date and city can arrive from the catalogue ("everyone is booked that day"). */
-type ContactSearch = { lang?: string; date?: string; city?: string };
+type ContactSearch = {
+  lang?: string;
+  date?: string;
+  city?: string;
+  budget?: string;
+  services?: string;
+  route?: string;
+};
+
+function parseRoute(value: unknown): ConciergeLeg[] {
+  if (typeof value !== "string") return [];
+  return value
+    .split(",")
+    .map((part) => {
+      const [city, date] = part.split(":");
+      return city && date && getCity(city) && isDayKey(date)
+        ? { city: getCity(city)!.slug, date }
+        : null;
+    })
+    .filter((leg): leg is ConciergeLeg => leg !== null)
+    .slice(0, 6);
+}
 
 export const Route = createFileRoute("/contact")({
   validateSearch: (s: Record<string, unknown>): ContactSearch => ({
     ...(typeof s.lang === "string" ? { lang: s.lang } : {}),
     ...(typeof s.date === "string" && isDayKey(s.date) ? { date: s.date } : {}),
     ...(typeof s.city === "string" ? { city: s.city } : {}),
+    ...(typeof s.budget === "string" ? { budget: s.budget.slice(0, 120) } : {}),
+    ...(typeof s.services === "string" ? { services: s.services.slice(0, 500) } : {}),
+    route: typeof s.route === "string" ? s.route.slice(0, 500) : undefined,
   }),
   head: ({ match }) =>
     seo({ ...SEO_COPY.contact, path: "/contact", locale: localeFromSearch(match.search) }),
@@ -27,9 +56,35 @@ export const Route = createFileRoute("/contact")({
 });
 
 function ContactPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const settings = useSettings();
-  const { date, city } = Route.useSearch();
+  const serviceCatalog = useQuery({
+    queryKey: ["service-catalog"],
+    queryFn: () => fetchServiceCatalog(),
+    staleTime: 60_000,
+  });
+  const { date, city, budget, services, route } = Route.useSearch();
+  const legs = parseRoute(route);
+  const serviceLocale = locale === "ru" || locale === "ar" ? locale : "en";
+  const serviceDefinitions = serviceCatalog.data ?? DEFAULT_PROFILE_SERVICES;
+  const selectedServices = new Set((services ?? "").split(",").filter(Boolean));
+  const serviceLabels = serviceDefinitions
+    .filter((service) => selectedServices.has(service.slug))
+    .map((service) => service.title[serviceLocale]);
+  const initialNotes = serviceLabels.length
+    ? `${locale === "ru" ? "Обязательные услуги" : locale === "ar" ? "الخدمات المطلوبة" : "Required services"}: ${serviceLabels.join(", ")}`
+    : undefined;
+  const initialBrief: ConciergeBrief | null =
+    city || date || budget || selectedServices.size || legs.length
+      ? {
+          city: city || null,
+          date: date || null,
+          budget: budget || null,
+          services: [...selectedServices],
+          legs,
+          locale: serviceLocale,
+        }
+      : null;
 
   // Owner-editable settings (DB) take precedence over static config.
   const c = {
@@ -78,7 +133,14 @@ function ContactPage() {
 
       <section className="container-page grid lg:grid-cols-12 gap-x-12 gap-y-10">
         <div className="lg:col-span-7 lg:order-2">
-          <InquiryForm initialDate={date} citySlug={city} />
+          <InquiryForm
+            initialDate={date}
+            citySlug={city}
+            initialBudget={budget}
+            initialNotes={initialNotes}
+            initialBrief={initialBrief}
+            serviceDefinitions={serviceDefinitions}
+          />
         </div>
 
         {(channels.length > 0 || hours) && (

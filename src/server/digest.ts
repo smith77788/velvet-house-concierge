@@ -2,6 +2,7 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 import { escapeHtml } from "./html";
 import { notifyAdmins } from "./inquiry";
 import { getAnalytics, type Analytics } from "./analytics";
+import { sourceReport, type SourceRow } from "./sources";
 import { addDays, formatDay, todayKey } from "@/lib/calendar";
 import { getDateDemand, type DateDemandRow } from "./calendar";
 
@@ -43,6 +44,8 @@ export type WeekCompare = {
   to: string;
   cur: Analytics;
   prev: { visits: number; leads: number };
+  /** New people in the bot this week, by the link they came with. */
+  sources?: SourceRow[];
   /** The coming week: requests per date against free public profiles. */
   demand?: { profiles: number; rows: DateDemandRow[] };
 };
@@ -105,6 +108,21 @@ export function digestText(w: WeekCompare): string {
     );
   }
   if (a.cities[0]) lines.push("", `Больше всего заявок: ${escapeHtml(a.cities[0].city)}`);
+  const src = (w.sources ?? []).filter((r) => r.people > 0);
+  if (src.length) {
+    lines.push("", "<b>Откуда пришли новые люди в бот</b>");
+    for (const r of src.slice(0, 3)) {
+      lines.push(
+        `${escapeHtml(r.label)}: ${r.people} чел. · заявки ${r.requested} · оплатили ${r.paid}`,
+      );
+    }
+    const wasted = src.find((r) => r.own && r.people >= 10 && r.requested === 0 && r.paid === 0);
+    if (wasted) {
+      lines.push(
+        `⚠️ Ссылка «${escapeHtml(wasted.label)}» привела ${wasted.people} чел., но ни одной заявки. Не продлевайте эту рекламу.`,
+      );
+    }
+  }
   const tight = tightDays(w.demand);
   if (tight.length)
     lines.push(
@@ -131,9 +149,13 @@ export async function maybeSendWeeklyDigest(now = new Date(), hour: number): Pro
     INSERT INTO owner_digests (week) VALUES (${from}) ON CONFLICT DO NOTHING RETURNING week`;
   if (!claimed.length) return false;
   // getAnalytics counts back from now; Monday 10:00 is close enough to the week's edge.
-  const [cur, two, demand] = await Promise.all([
+  const [cur, two, sources, demand] = await Promise.all([
     getAnalytics(7),
     getAnalytics(14),
+    sourceReport(7).catch((e) => {
+      console.error("[digest] sources failed:", e);
+      return [];
+    }),
     getDateDemand(7).catch(() => undefined),
   ]);
   const text = digestText({
@@ -144,6 +166,7 @@ export async function maybeSendWeeklyDigest(now = new Date(), hour: number): Pro
       visits: Math.max(0, two.totals.visits - cur.totals.visits),
       leads: Math.max(0, two.totals.leads - cur.totals.leads),
     },
+    sources,
     demand,
   });
   await notifyAdmins(text);

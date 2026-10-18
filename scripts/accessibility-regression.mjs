@@ -24,7 +24,9 @@ function assert(condition, message) {
 }
 
 function record(variant, route, check, error) {
-  failures.push(`[${variant}] ${route} — ${check}: ${error instanceof Error ? error.message : error}`);
+  failures.push(
+    `[${variant}] ${route} — ${check}: ${error instanceof Error ? error.message : error}`,
+  );
 }
 
 async function evaluateChecks(page, variant, route) {
@@ -32,7 +34,12 @@ async function evaluateChecks(page, variant, route) {
     const visible = (el) => {
       const style = getComputedStyle(el);
       const rect = el.getBoundingClientRect();
-      return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        rect.width > 0 &&
+        rect.height > 0
+      );
     };
     const accessibleName = (el) => {
       const labelledBy = el.getAttribute("aria-labelledby");
@@ -49,33 +56,54 @@ async function evaluateChecks(page, variant, route) {
         (el.labels?.[0]?.textContent ?? "") ||
         el.textContent?.trim() ||
         ""
-      ).replace(/\s+/g, " ").trim();
+      )
+        .replace(/\s+/g, " ")
+        .trim();
     };
-    const interactive = [...document.querySelectorAll(
-      'a, button, input, select, textarea, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="tab"]',
-    )].filter(visible).filter((el) => !el.disabled && el.getAttribute("aria-hidden") !== "true");
+    const interactive = [
+      ...document.querySelectorAll(
+        'a, button, input, select, textarea, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="tab"]',
+      ),
+    ]
+      .filter(visible)
+      .filter((el) => !el.disabled && el.getAttribute("aria-hidden") !== "true");
     const unnamed = interactive
       .filter((el) => !accessibleName(el))
       .map((el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}`);
     const positiveTabIndex = [...document.querySelectorAll("[tabindex]")]
       .map((el) => Number(el.getAttribute("tabindex")))
       .filter((value) => value > 0);
-    const liveRegions = [...document.querySelectorAll('[aria-live], [role="status"], [role="alert"]')]
+    const liveRegions = [
+      ...document.querySelectorAll('[aria-live], [role="status"], [role="alert"]'),
+    ]
       .filter(visible)
       .map((el) => ({ live: el.getAttribute("aria-live"), role: el.getAttribute("role") }));
     const touchTargets = interactive
-      .map((el) => ({ tag: el.tagName.toLowerCase(), rect: el.getBoundingClientRect(), label: accessibleName(el) }))
+      .map((el) => ({
+        tag: el.tagName.toLowerCase(),
+        rect: el.getBoundingClientRect(),
+        label: accessibleName(el),
+      }))
       .filter(({ rect }) => rect.width < 44 || rect.height < 44)
-      .map(({ tag, rect, label }) => `${tag} "${label.slice(0, 40)}" ${Math.round(rect.width)}x${Math.round(rect.height)}`);
+      .map(
+        ({ tag, rect, label }) =>
+          `${tag} "${label.slice(0, 40)}" ${Math.round(rect.width)}x${Math.round(rect.height)}`,
+      );
     const motion = [...document.querySelectorAll("*")]
       .filter(visible)
       .map((el) => getComputedStyle(el))
       .filter((style) => style.animationName !== "none" || style.transitionDuration !== "0s")
       .slice(0, 20)
-      .map((style) => ({ animation: style.animationDuration, transition: style.transitionDuration }));
+      .map((style) => ({
+        animation: style.animationDuration,
+        transition: style.transitionDuration,
+      }));
     const safeAreaHooks = [...document.querySelectorAll(".cta-safe, [class*='safe-area']")]
       .filter(visible)
-      .map((el) => ({ paddingBottom: getComputedStyle(el).paddingBottom, position: getComputedStyle(el).position }));
+      .map((el) => ({
+        paddingBottom: getComputedStyle(el).paddingBottom,
+        position: getComputedStyle(el).position,
+      }));
     const focusStyle = getComputedStyle(document.documentElement);
     return {
       hasMain: Boolean(document.querySelector("main, [role=main]")),
@@ -94,19 +122,35 @@ async function evaluateChecks(page, variant, route) {
 
   assert(result.hasMain, "page has no main landmark");
   assert(result.h1Count === 1, `expected one h1, found ${result.h1Count}`);
-  assert(result.unnamed.length === 0, `interactive elements without accessible names: ${result.unnamed.join(", ")}`);
-  assert(result.positiveTabIndex.length === 0, `positive tabindex values: ${result.positiveTabIndex.join(", ")}`);
-  assert(result.scrollWidth <= result.viewportWidth + 1, `horizontal overflow ${result.scrollWidth}px > ${result.viewportWidth}px`);
+  assert(
+    result.unnamed.length === 0,
+    `interactive elements without accessible names: ${result.unnamed.join(", ")}`,
+  );
+  assert(
+    result.positiveTabIndex.length === 0,
+    `positive tabindex values: ${result.positiveTabIndex.join(", ")}`,
+  );
+  assert(
+    result.scrollWidth <= result.viewportWidth + 1,
+    `horizontal overflow ${result.scrollWidth}px > ${result.viewportWidth}px`,
+  );
   assert(result.focusStyle.color !== "transparent", "document has transparent default text color");
-  if (route === "/profiles") assert(result.liveRegions.length > 0, "catalog route has no live region");
+  if (route === "/profiles")
+    assert(result.liveRegions.length > 0, "catalog route has no live region");
   if (variant.includes("reduced-motion")) {
     const animated = result.motion.filter(({ animation, transition }) =>
       [animation, transition].some((value) => Number.parseFloat(value) > 0.001),
     );
-    assert(animated.length === 0, `reduced-motion left active animations/transitions: ${JSON.stringify(animated)}`);
+    assert(
+      animated.length === 0,
+      `reduced-motion left active animations/transitions: ${JSON.stringify(animated)}`,
+    );
   }
   if (variant.startsWith("mobile")) {
-    assert(result.touchTargets.length === 0, `touch targets below 44px: ${result.touchTargets.join("; ")}`);
+    assert(
+      result.touchTargets.length === 0,
+      `touch targets below 44px: ${result.touchTargets.join("; ")}`,
+    );
   }
 }
 
@@ -124,7 +168,10 @@ async function visit(page, route, variant, options = {}) {
 
     await page.keyboard.press("Tab");
     const firstFocus = await page.evaluate(() => document.activeElement?.tagName ?? "");
-    assert(firstFocus && firstFocus !== "BODY", `Tab did not move focus (active: ${firstFocus || "none"})`);
+    assert(
+      firstFocus && firstFocus !== "BODY",
+      `Tab did not move focus (active: ${firstFocus || "none"})`,
+    );
     for (let i = 0; i < 5; i++) await page.keyboard.press("Tab");
     const focusState = await page.evaluate(() => {
       const el = document.activeElement;
@@ -137,7 +184,10 @@ async function visit(page, route, variant, options = {}) {
         focusRing: style.outlineStyle !== "none" || style.boxShadow !== "none",
       };
     });
-    assert(focusState.focused && focusState.visible, "keyboard focus left the document or landed on an invisible element");
+    assert(
+      focusState.focused && focusState.visible,
+      "keyboard focus left the document or landed on an invisible element",
+    );
     assert(focusState.focusRing, "focused control has no visible focus ring");
   } catch (error) {
     record(variant, route, "accessibility", error);
@@ -158,7 +208,8 @@ for (const viewport of fixture.viewports) {
     localStorage.setItem("vh_cookie_consent", "essential");
   });
   for (const route of fixture.routes) await visit(page, route, viewport.name);
-  for (const route of fixture.routes) await visit(page, route, `${viewport.name}-rtl`, { rtl: true });
+  for (const route of fixture.routes)
+    await visit(page, route, `${viewport.name}-rtl`, { rtl: true });
   await context.close();
 }
 
@@ -168,5 +219,7 @@ if (failures.length) {
   console.error(failures.join("\n"));
   process.exitCode = 1;
 } else {
-  console.log(`Accessibility regression checks passed for ${fixture.routes.length} routes across ${fixture.viewports.length} LTR/RTL viewport variants.`);
+  console.log(
+    `Accessibility regression checks passed for ${fixture.routes.length} routes across ${fixture.viewports.length} LTR/RTL viewport variants.`,
+  );
 }

@@ -10,6 +10,8 @@ export type ProfileFields = {
   name: string;
   age: number;
   citySlug: string;
+  /** Known secondary cities from the same source; citySlug stays primary. */
+  citySlugs?: string[];
   languages: string[];
   interests: string[];
   heightCm: number | null;
@@ -159,6 +161,10 @@ export function normalizeProfile(input: ProfileFields): Normalized {
 
   const city: City | undefined = CITIES.find((c) => c.slug === input.citySlug);
   if (!city) errors.push("город не распознан — выберите из списка");
+  const citySlugs = [input.citySlug, ...(input.citySlugs ?? [])]
+    .map((slug) => slug.trim().toLowerCase())
+    .filter((slug, index, all) => !!slug && all.indexOf(slug) === index)
+    .filter((slug) => CITIES.some((candidate) => candidate.slug === slug));
 
   let languages = normalizeLanguages(input.languages);
   if (languages.length === 0) {
@@ -184,6 +190,7 @@ export function normalizeProfile(input: ProfileFields): Normalized {
       name,
       age,
       citySlug: city ? city.slug : "",
+      citySlugs: city ? citySlugs : [],
       languages,
       interests: normalizeInterests(input.interests),
       heightCm,

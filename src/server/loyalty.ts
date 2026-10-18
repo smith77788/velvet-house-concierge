@@ -230,7 +230,9 @@ export const REFERRAL_TEXT = {
 } as const;
 
 export const referralText = (k: keyof typeof REFERRAL_TEXT, locale?: string | null) => {
-  const l = String(locale ?? "").trim().toLowerCase();
+  const l = String(locale ?? "")
+    .trim()
+    .toLowerCase();
   if (!l || l.startsWith("ru")) return REFERRAL_TEXT[k].ru;
   return l.startsWith("ar") ? REFERRAL_TEXT[k].ar : REFERRAL_TEXT[k].en;
 };

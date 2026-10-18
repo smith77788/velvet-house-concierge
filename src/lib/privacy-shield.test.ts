@@ -11,10 +11,12 @@ describe("privacy shield prefs", () => {
     expect(parsePrefs('{"veil":false,"blurPhotos":true}')).toEqual({
       veil: false,
       blurPhotos: true,
+      discreetTab: false,
     });
+    expect(parsePrefs('{"discreetTab":true}').discreetTab).toBe(true);
   });
   it("veils the app switcher by default, photos stay sharp", () => {
-    expect(DEFAULT_PREFS).toEqual({ veil: true, blurPhotos: false });
+    expect(DEFAULT_PREFS).toEqual({ veil: true, blurPhotos: false, discreetTab: false });
   });
 });
 

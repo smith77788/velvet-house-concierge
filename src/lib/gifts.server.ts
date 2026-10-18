@@ -7,6 +7,8 @@ import {
   ALL_CITIES,
   CLUB_PLANS,
   clubPrices,
+  STARS_INVOICE_MAX,
+  starsPayable,
   getPlan,
   priceFor,
   type ClubPlanId,
@@ -38,6 +40,8 @@ export type GiftState = {
   passesBlocked: boolean;
   passDays: number;
   linkDays: { gift: number; pass: number };
+  /** Telegram's limit for one Stars payment: dearer gifts aren't offered. */
+  starsMax: number;
 };
 
 const authInput = z.object({ initData: z.string().max(8192).default("") });
@@ -72,12 +76,13 @@ export const getGiftState = createServerFn({ method: "POST" })
       passesBlocked,
       passDays: PASS_DAYS,
       linkDays: { gift: GIFT_LINK_DAYS, pass: PASS_LINK_DAYS },
+      starsMax: STARS_INVOICE_MAX,
     };
   });
 
 export type GiftInvoiceResult =
   | { ok: true; link: string }
-  | { ok: false; reason: "unauthorized" | "unavailable" | "bad_plan" | "failed" };
+  | { ok: false; reason: "unauthorized" | "unavailable" | "bad_plan" | "stars_limit" | "failed" };
 
 export const createGiftInvoice = createServerFn({ method: "POST" })
   .validator((d: unknown) => authInput.extend({ plan: z.string().max(16) }).parse(d))
@@ -89,6 +94,8 @@ export const createGiftInvoice = createServerFn({ method: "POST" })
     if (!plan) return { ok: false, reason: "bad_plan" };
     try {
       const stars = priceFor(await clubPrices(), plan, ALL_CITIES);
+      // A gift is one invoice: above Telegram's limit it isn't sold for Stars.
+      if (!starsPayable(stars)) return { ok: false, reason: "stars_limit" };
       const title = `Подарок · все города · ${plan.id === "month" ? "мес" : "год"}`;
       // Stars invoices must omit provider_token: use the raw method (see createClubInvoiceLink).
       const link = await new Api(process.env.BOT_TOKEN!.trim()).raw.createInvoiceLink({

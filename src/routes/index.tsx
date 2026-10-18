@@ -14,9 +14,11 @@ import {
   MessageCircle,
   ShieldCheck,
   Sparkles,
+  Video,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useCatalog } from "@/lib/useCatalog";
+import { DraftResume } from "@/components/site/DraftResume";
 import { filterProfiles, type ProfileRow } from "@/lib/profiles";
 import { CITIES, cityName, countryName } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
@@ -31,6 +33,7 @@ import { Reviews } from "@/components/site/Reviews";
 import { BrandLockup, BrandMark } from "@/components/site/BrandMark";
 import { fadeIn, photoSrc, photoSrcSet } from "@/lib/image";
 import { useFavorites } from "@/lib/favorites";
+import { clearRecent, useRecent } from "@/lib/recent";
 import {
   hasRecommendationSignals,
   rankProfiles,
@@ -39,6 +42,9 @@ import {
 import { useMemberProfile } from "@/lib/useMemberProfile";
 import { profileCitySlugs, profileMatchesCity } from "@/lib/profile-locations";
 import { useViewPref } from "@/lib/useViewPref";
+import { HomeCommandCenter } from "@/components/site/HomeCommandCenter";
+import { publicTrustLabel } from "@/lib/trust-policy";
+import { checksCopy, videoFresh } from "@/lib/profile-checks";
 
 const HOME_VIEWS = ["grid", "rail"] as const;
 
@@ -93,10 +99,69 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
             <i className={`status-${profile.availability}`} />
             {t(`avail.${profile.availability}` as const)}
           </span>
+          {(profile.trustStatus !== "unverified" || videoFresh(profile.checks?.videoAt)) && (
+            <span className="mini-profile-proof" aria-label={checksCopy(locale).title}>
+              {profile.trustStatus !== "unverified" && (
+                <span
+                  className="mini-profile-proof-item"
+                  title={publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
+                  aria-label={publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
+                >
+                  <ShieldCheck aria-hidden="true" />
+                </span>
+              )}
+              {videoFresh(profile.checks?.videoAt) && (
+                <span
+                  className="mini-profile-proof-item"
+                  title={checksCopy(locale).videoToday}
+                  aria-label={checksCopy(locale).videoToday}
+                >
+                  <Video aria-hidden="true" />
+                  <span>{checksCopy(locale).card}</span>
+                </span>
+              )}
+            </span>
+          )}
         </div>
       </Link>
       <FavoriteButton id={profile.id} variant="overlay" className="mini-profile-favorite" />
     </article>
+  );
+}
+
+/** A small round portrait with the name: one step back to a profile seen before. */
+function RecentChip({ profile }: { profile: ProfileRow }) {
+  return (
+    <li>
+      <Link
+        to="/profiles/$id"
+        params={{ id: profile.id }}
+        onClick={() => haptic.tap()}
+        className="recent-chip"
+      >
+        <span className="recent-chip-photo">
+          {profile.heroImageUrl ? (
+            <img
+              src={photoSrc(profile.heroImageUrl, 480)}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              width={120}
+              height={120}
+              {...fadeIn}
+            />
+          ) : (
+            <PortraitPlaceholder name={profile.name} size="sm" />
+          )}
+          <i className={`status-${profile.availability}`} aria-hidden="true" />
+        </span>
+        <span className="recent-chip-name">
+          {profile.name}
+          <span className="sr-only">, </span>
+          <span className="recent-chip-age">{profile.age}</span>
+        </span>
+      </Link>
+    </li>
   );
 }
 
@@ -105,6 +170,15 @@ function HomePage() {
   const replyPromise = useReplyPromise();
   const { profiles, isLoading, isError, refetch } = useCatalog();
   const favorites = useFavorites();
+  const recentIds = useRecent();
+  const recent = useMemo(
+    () =>
+      recentIds
+        .map((id) => profiles.find((p) => p.id === id))
+        .filter((p): p is ProfileRow => !!p)
+        .slice(0, 10),
+    [recentIds, profiles],
+  );
   const member = useMemberProfile();
   // Telegram user only after mount: SSR has none, and greeting by name in the
   // first client render breaks hydration inside the Mini App.
@@ -157,6 +231,7 @@ function HomePage() {
 
   return (
     <div className="app-page app-home-page">
+      <DraftResume profiles={profiles} />
       <section className="app-welcome-row">
         <div>
           <span className="app-eyebrow">{t("home.eyebrow")}</span>
@@ -175,7 +250,7 @@ function HomePage() {
         </div>
       </section>
 
-      <section className="app-hero-card">
+      <section className="app-hero-card app-concierge-card" aria-labelledby="concierge-title">
         <div className="app-hero-top">
           <span>{brand.name} CONCIERGE</span>
           <span className="app-live-mark">
@@ -183,19 +258,53 @@ function HomePage() {
           </span>
         </div>
         <div className="app-hero-copy">
+          <span className="app-concierge-eyebrow">{t("app.brief.eyebrow")}</span>
           <p>
-            {t("app.hero.title")}
-            <br />
-            <em>{t("app.hero.titleEmphasis")}</em>
+            <span id="concierge-title">
+              {t("app.hero.title")}
+              <br />
+              <em>{t("app.hero.titleEmphasis")}</em>
+            </span>
           </p>
-          <span>{t("app.hero.desc")}</span>
+          <span>{t("app.brief.desc")}</span>
         </div>
-        <Link to="/contact" onClick={() => haptic.tap()} className="app-hero-cta">
-          {t("app.hero.cta")} <ArrowUpRight aria-hidden="true" />
-        </Link>
+        <div className="app-brief-signals" aria-label={t("app.brief.signals")}>
+          <span>
+            <MapPin aria-hidden="true" />
+            {signedMember?.client.city
+              ? cityName(signedMember.client.city, locale)
+              : t("app.brief.anyCity")}
+          </span>
+          <span>
+            <Gem aria-hidden="true" />
+            {favoriteProfiles.length > 0
+              ? `${favoriteProfiles.length} ${t("app.brief.saved")}`
+              : t("app.brief.openShortlist")}
+          </span>
+          <span>
+            <ShieldCheck aria-hidden="true" />
+            {t("app.brief.private")}
+          </span>
+        </div>
+        <div className="app-brief-actions">
+          <Link to="/match" onClick={() => haptic.tap()} className="app-brief-primary">
+            {t("app.brief.cta")} <ArrowRight aria-hidden="true" />
+          </Link>
+          <Link to="/contact" onClick={() => haptic.tap()} className="app-brief-secondary">
+            {t("app.brief.concierge")} <MessageCircle aria-hidden="true" />
+          </Link>
+        </div>
         <span className="app-hero-glow" aria-hidden="true" />
         <BrandMark className="app-hero-crest" size={208} />
       </section>
+
+      <HomeCommandCenter
+        signedIn={!!signedMember}
+        leads={signedMember?.leads ?? []}
+        favoriteCount={favoriteProfiles.length}
+        city={signedMember?.client.city}
+        pendingReplies={signedMember?.pendingReplies ?? 0}
+      />
 
       <section className="app-section-block app-featured-block">
         <div className="app-section-heading">
@@ -271,6 +380,33 @@ function HomePage() {
           )}
         </div>
       </section>
+
+      {recent.length > 0 && (
+        <section className="app-section-block app-recent-block" aria-labelledby="recent-title">
+          <div className="app-section-heading">
+            <div>
+              <Clock3 className="app-recent-icon" aria-hidden="true" />
+              <h2 id="recent-title">{t("home.recent.title")}</h2>
+            </div>
+            <button
+              type="button"
+              className="app-recent-clear"
+              aria-label={t("home.recent.clearLabel")}
+              onClick={() => {
+                haptic.select();
+                clearRecent();
+              }}
+            >
+              {t("home.recent.clear")}
+            </button>
+          </div>
+          <ul className="recent-rail">
+            {recent.map((profile) => (
+              <RecentChip key={profile.id} profile={profile} />
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="app-section-block">
         <div className="app-section-heading">

@@ -6,9 +6,12 @@ import {
   clubPrices,
   getPlan,
   parsePayload,
+  parsePartPayload,
   priceFor,
   ALL_CITIES,
   scopeLabel,
+  STARS_INVOICE_MAX,
+  starsPayable,
 } from "@/server/club";
 import {
   GIFT_LINK_DAYS,
@@ -19,6 +22,7 @@ import {
   encodeGiftPayload,
   getGift,
   giftBlocker,
+  passGiverActive,
   giftLink,
   giftShareUrl,
   giftStats,
@@ -88,7 +92,8 @@ export async function giftMenuText(userId: number, bot?: string): Promise<string
 async function giftMenuKeyboard(userId: number): Promise<InlineKeyboard> {
   const prices = await clubPrices();
   const kb = new InlineKeyboard();
-  for (const p of CLUB_PLANS) {
+  // A gift is one invoice: plans above Telegram's Stars limit aren't gifted.
+  for (const p of CLUB_PLANS.filter((p) => starsPayable(priceFor(prices, p, ALL_CITIES)))) {
     kb.text(
       `🎁 ${p.label} · все города · ${priceFor(prices, p, ALL_CITIES)} ⭐`,
       `gift:buy:${p.id}`,
@@ -157,6 +162,7 @@ const BLOCKER_TEXT: Record<Exclude<RedeemResult, { ok: true }>["reason"], string
   not_new:
     "Гостевой пропуск только для тех, кто ещё не пользовался закрытым каталогом. " +
     "Продлить доступ можно здесь: /premium",
+  revoked: "Это приглашение больше не действует. Открыть закрытый каталог: /premium",
 };
 
 /** Someone opened t.me/<bot>?start=g_<code>: show what it is and ask for 18+ first. */
@@ -167,7 +173,9 @@ async function sendGiftOffer(ctx: Context, code: string): Promise<void> {
     return;
   }
   const g = await getGift(code);
-  const blocker = giftBlocker(g, ctx.from.id);
+  const blocker =
+    giftBlocker(g, ctx.from.id) ??
+    (g?.kind === "pass" && !(await passGiverActive(g.giver_id)) ? "revoked" : null);
   if (blocker || !g) {
     await ctx.reply(BLOCKER_TEXT[blocker ?? "unknown"]);
     return;
@@ -316,6 +324,13 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
     }
     await ctx.answerCallbackQuery();
     const stars = priceFor(await clubPrices(), plan, ALL_CITIES);
+    if (!starsPayable(stars)) {
+      await ctx.reply(
+        `Подарок «${plan.label}» стоит ${stars} ⭐, а Telegram принимает звёздами до ` +
+          `${STARS_INVOICE_MAX} ⭐ за один платёж. Напишите сюда в чат: менеджер оформит такой подарок вручную.`,
+      );
+      return;
+    }
     const title = `Подарок · все города · ${plan.id === "month" ? "мес" : "год"}`;
     await ctx.replyWithInvoice(
       title,
@@ -356,7 +371,7 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
     if (!isGiftPayload(sp.invoice_payload)) {
       await next();
       // A guest who just paid for access learns they can invite friends.
-      const club = parsePayload(sp.invoice_payload);
+      const club = parsePayload(sp.invoice_payload) ?? parsePartPayload(sp.invoice_payload);
       if (club && !nudged.has(sp.telegram_payment_charge_id) && dbAvailable()) {
         nudged.add(sp.telegram_payment_charge_id);
         const quota = await passQuota(ctx.from.id).catch(() => null);

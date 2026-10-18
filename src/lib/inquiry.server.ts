@@ -1,22 +1,24 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requestClientIp } from "@/server/client-ip";
 import { z } from "zod";
-import { verifyInitData } from "@/server/telegram-auth";
+import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
 import { isDayKey } from "./calendar";
 import {
-  allowSubmission,
+  allowSubmissionDistributed,
   clientText,
   deliverInquiry,
   getInquiryTimelineForUser,
-  inquirySchema,
   notifyClient,
   escapeHtml,
 } from "@/server/inquiry";
-import { getProfileById } from "@/server/db";
+import { dbAvailable, getProfileById, type DBProfile } from "@/server/db";
+import { canView, getAccess } from "@/server/club";
+import { inquirySchema } from "./inquiry.schemas";
 import { priceGuideLabel, priceGuideOf } from "./price-guide";
 
 export type SubmitInquiryResult =
-  { ok: true } | { ok: false; reason: "rate_limited" | "undeliverable" };
+  /** track: a t.me link that ties a website request to the guest's Telegram. */
+  { ok: true; track?: string } | { ok: false; reason: "rate_limited" | "undeliverable" };
 
 const input = inquirySchema.extend({
   // Signed Telegram initData (empty on the website). Used only to attribute the
@@ -39,7 +41,7 @@ export const submitInquiry = createServerFn({ method: "POST" })
 
     const user = initData ? verifyInitData(initData) : null;
     const ip = requestClientIp();
-    if (!allowSubmission(user ? `tg:${user.id}` : `ip:${ip}`)) {
+    if (!(await allowSubmissionDistributed(user ? `tg:${user.id}` : `ip:${ip}`))) {
       return { ok: false, reason: "rate_limited" };
     }
 
@@ -47,8 +49,23 @@ export const submitInquiry = createServerFn({ method: "POST" })
     // A guest writing from the Mini App also gets a confirmation in the bot chat.
     if (result.ok && user && !result.duplicate)
       await notifyClient(user.id, clientText("received", inquiry.locale));
-    return result.ok ? { ok: true } : { ok: false, reason: "undeliverable" };
+    if (!result.ok) return { ok: false, reason: "undeliverable" };
+    // From the website: offer to follow the request in Telegram.
+    if (!user && result.leadId) {
+      const track = await trackLinkFor(result.leadId).catch(() => null);
+      if (track) return { ok: true, track };
+    }
+    return { ok: true };
   });
+
+async function trackLinkFor(leadId: string): Promise<string | null> {
+  const { createTrackToken, trackLink } = await import("@/server/lead-track");
+  const { getBotStatus } = await import("@/bot/status");
+  const bot = getBotStatus().username;
+  if (!bot) return null;
+  const token = await createTrackToken(leadId);
+  return token ? trackLink(bot, token) : null;
+}
 
 export type RequestPriceResult =
   | { ok: true; reachable: boolean }
@@ -85,10 +102,14 @@ const priceInput = z.object({
  * write first; the client then also opens the chat with a draft.
  */
 /** "\nGuide price: from 30 000 ₽ for 2 hours" for a profile with a guide, else "". */
-async function priceGuideLine(profileId: string, locale: string): Promise<string> {
+async function priceGuideLine(
+  profileId: string,
+  locale: string,
+  knownProfile?: DBProfile | null,
+): Promise<string> {
   try {
     if (!/^[0-9a-f-]{36}$/i.test(profileId)) return "";
-    const p = await getProfileById(profileId);
+    const p = knownProfile === undefined ? await getProfileById(profileId) : knownProfile;
     const guide = p && priceGuideOf(p.price_from, p.price_currency, p.price_unit);
     if (!guide) return "";
     const label = locale === "ru" ? "Ориентир" : locale === "ar" ? "سعر استرشادي" : "Guide price";
@@ -103,14 +124,35 @@ export const requestPrice = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<RequestPriceResult> => {
     const user = verifyInitData(data.initData);
     if (!user) return { ok: false, reason: "not_telegram" };
-    if (!allowSubmission(`tg:${user.id}`)) return { ok: false, reason: "rate_limited" };
+    if (!(await allowSubmissionDistributed(`tg:${user.id}`)))
+      return { ok: false, reason: "rate_limited" };
+
+    // Never trust the profile name/city supplied by the client. When the
+    // database is available, resolve the canonical published profile and
+    // enforce the same paid/private-catalogue boundary as profile viewing.
+    let profile: DBProfile | null = null;
+    let profileName = data.profileName;
+    let city = data.city;
+    if (dbAvailable()) {
+      if (!/^[0-9a-f-]{36}$/i.test(data.profileId)) return { ok: false, reason: "undeliverable" };
+      profile = await getProfileById(data.profileId);
+      if (!profile || profile.status !== "published") return { ok: false, reason: "undeliverable" };
+      if (profile.private && !isAdminUser(user)) {
+        const locations = profile.locations?.map((location) => location.city_slug).filter(Boolean);
+        const citySlugs = [...new Set(locations?.length ? locations : [profile.city_slug])];
+        if (!canView(await getAccess(user.id), citySlugs))
+          return { ok: false, reason: "undeliverable" };
+      }
+      profileName = profile.name;
+      city = profile.city_slug;
+    }
 
     const guest = [user.first_name, user.last_name].filter(Boolean).join(" ").trim().slice(0, 120);
     const inquiry = inquirySchema.parse({
       profileId: data.profileId,
-      profileName: data.profileName,
+      profileName,
       name: guest.length >= 2 ? guest : "Гость",
-      city: data.city.length >= 2 ? data.city : "не указан",
+      city: city.length >= 2 ? city : "не указан",
       date: data.date ?? null,
       method: "telegram",
       contact: user.username ? `@${user.username}` : `Telegram ID ${user.id}`,
@@ -123,7 +165,7 @@ export const requestPrice = createServerFn({ method: "POST" })
       await notifyClient(
         user.id,
         clientText("price_requested", data.locale) +
-          (await priceGuideLine(data.profileId, data.locale)),
+          (await priceGuideLine(data.profileId, data.locale, profile)),
       );
     return { ok: true, reachable: Boolean(user.username) };
   });

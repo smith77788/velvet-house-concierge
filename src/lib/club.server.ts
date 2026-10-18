@@ -1,16 +1,29 @@
 import { Api } from "grammy";
+import { placeManualOrder } from "@/server/manual-order";
+import { loadProfileChecks } from "@/server/profile-checks";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
 import { dbAvailable, listPhotosFor, listPrivateProfiles } from "@/server/db";
-import { allowSubmission, escapeHtml, guestLocale, notifyAdmins } from "@/server/inquiry";
+import {
+  allowSubmissionDistributed,
+  escapeHtml,
+  guestLocale,
+  notifyAdmins,
+} from "@/server/inquiry";
 import { sendToGuest } from "@/server/guest-message";
 import {
   ALL_CITIES,
   CLUB_PLANS,
   canView,
   clubPrices,
-  createManualOrder,
+  STARS_INVOICE_MAX,
+  starsPayable,
+  splitStars,
+  nextPart,
+  openPartSet,
+  openPartSets,
+  createClubPartInvoiceLink,
   createClubInvoiceLink,
   noteCheckout,
   getAccess,
@@ -18,22 +31,23 @@ import {
   isValidScope,
   priceFor,
   manualClubOptions,
-  manualOrderKeyboard,
   manualOrderClientText,
   signedUploadUrl,
-  scopeLabel,
   accessRequestKeyboard,
   accessRequestText,
   type AccessGrant,
   type ClubPlanId,
+  type AccessScope,
   type ClubPrices,
   type ManualClubOptions,
   type ManualPaymentMethod,
 } from "@/server/club";
 import { CITIES } from "@/lib/cities";
 import { mapProfile } from "./catalog.server";
-import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
+import { listEffectiveProfileServices } from "@/server/profile-services";
+import type { EffectiveProfileService } from "./profile-services";
 import { MANUAL_METHOD_LABEL, MANUAL_PAYMENT_METHODS } from "./payment-methods";
+import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { listPublicTrust, type PublicTrust } from "@/server/trust";
 import { createCryptoInvoice, cryptoPrices } from "@/server/crypto-pay";
 import { activeDiscount, priceForGuest } from "@/server/club-promo";
@@ -48,6 +62,10 @@ export type ClubState = {
   plans: { id: ClubPlanId; days: number }[];
   /** Stars per plan: for all cities, and for any single city. */
   prices: ClubPrices;
+  /** Telegram's limit for one Stars payment: a dearer plan is paid in several. */
+  starsMax: number;
+  /** Plans this guest started paying in parts and hasn't finished. */
+  partSets: { plan: ClubPlanId; scope: AccessScope; total: number; parts: number; paid: number }[];
   /** Manager-confirmed payment prices for RUB and crypto. */
   manual: ManualClubOptions;
   /** Dollar prices for automatic crypto payment, per scope tier and plan; empty when off. */
@@ -84,10 +102,18 @@ export const getClubState = createServerFn({ method: "POST" })
     const user = data.initData ? verifyInitData(data.initData) : null;
     let access: AccessGrant[] = [];
     let promo: ClubState["promo"] = null;
+    let partSets: ClubState["partSets"] = [];
     if (user && dbAvailable()) {
       try {
         promo = await activeDiscount(user.id);
         access = await getAccess(user.id);
+        partSets = (await openPartSets(user.id)).map((s) => ({
+          plan: s.plan.id,
+          scope: s.scope,
+          total: s.total,
+          parts: s.parts,
+          paid: s.paid.length,
+        }));
       } catch (e) {
         console.error("[club] getAccess failed:", e);
       }
@@ -95,6 +121,8 @@ export const getClubState = createServerFn({ method: "POST" })
     return {
       plans: CLUB_PLANS.map((p) => ({ id: p.id, days: p.days })),
       prices,
+      starsMax: STARS_INVOICE_MAX,
+      partSets,
       manual,
       crypto,
       promo,
@@ -104,7 +132,8 @@ export const getClubState = createServerFn({ method: "POST" })
   });
 
 export type ClubInvoiceResult =
-  | { ok: true; link: string }
+  /** part/parts: this invoice is one of several (the price is above one invoice's limit). */
+  | { ok: true; link: string; part?: number; parts?: number }
   | { ok: false; reason: "unauthorized" | "unavailable" | "bad_plan" | "failed" };
 
 export const createClubInvoice = createServerFn({ method: "POST" })
@@ -124,6 +153,16 @@ export const createClubInvoice = createServerFn({ method: "POST" })
         user.id,
         priceFor(await clubPrices(), plan, data.scope),
       );
+      if (!starsPayable(stars)) {
+        // Several invoices: go on with an unfinished set, or start one at today's price.
+        const open = await openPartSet(user.id, plan, data.scope);
+        const set = open && splitStars(open.total).length === open.parts ? open : null;
+        if (!set) await noteCheckout(user.id, plan, data.scope);
+        const total = set?.total ?? stars;
+        const part = set ? nextPart(set) : 1;
+        const link = await createClubPartInvoiceLink(plan, data.scope, user.id, total, part);
+        return { ok: true, link, part, parts: splitStars(total).length };
+      }
       await noteCheckout(user.id, plan, data.scope);
       return { ok: true, link: await createClubInvoiceLink(plan, data.scope, user.id, stars) };
     } catch (e) {
@@ -146,7 +185,8 @@ export const createCryptoClubInvoice = createServerFn({ method: "POST" })
     if (!user) return { ok: false, reason: "unauthorized" };
     const plan = getPlan(data.plan);
     if (!plan) return { ok: false, reason: "bad_plan" };
-    if (!allowSubmission(`crypto:${user.id}`)) return { ok: false, reason: "failed" };
+    if (!(await allowSubmissionDistributed(`crypto:${user.id}`)))
+      return { ok: false, reason: "failed" };
     try {
       const res = await createCryptoInvoice({
         userId: user.id,
@@ -187,14 +227,9 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
     const plan = getPlan(data.plan);
     if (!plan) return { ok: false, reason: "bad_plan" };
     try {
-      const order = await createManualOrder({
-        userId: user.id,
-        username: user.username ?? null,
-        plan,
-        scope: data.scope,
-        method: data.method,
-      });
-      if (!order) return { ok: false, reason: "not_configured" };
+      const placed = await placeManualOrder(user, plan, data.scope, data.method, "Mini App");
+      if (!placed) return { ok: false, reason: "not_configured" };
+      const { order, notified: sent } = placed;
       // The same details in the bot chat, so the guest can answer with the receipt there.
       await sendToGuest(
         new Api(process.env.BOT_TOKEN!.trim()),
@@ -202,21 +237,7 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
         manualOrderClientText(order, escapeHtml, guestLocale(user.language_code)),
         { parse_mode: "HTML" },
       ).catch((e) => console.warn("[club] order details not sent to guest:", (e as Error).message));
-      const methodLabel = MANUAL_METHOD_LABEL[data.method];
-      const sent = await notifyAdmins(
-        [
-          "💳 <b>Новая заявка на ручную оплату</b>",
-          `От: ${user.username ? "@" + escapeHtml(user.username) : escapeHtml(user.first_name || "гость")} (<code>${user.id}</code>)`,
-          `Способ: <b>${methodLabel}</b> · ${escapeHtml(order.amount)}`,
-          `Доступ: ${escapeHtml(scopeLabel(order.scope))} · ${escapeHtml(order.plan.label)}`,
-          `Заявка: <code>${escapeHtml(order.id)}</code>`,
-          "",
-          "Клиент пришлёт квитанцию в бот, она придёт вам отдельно. После проверки перевода " +
-            "нажмите «Подтвердить оплату». Кнопка выдаёт доступ один раз.",
-        ].join("\n"),
-        manualOrderKeyboard(order.id),
-      );
-      return sent > 0
+      return sent
         ? {
             ok: true,
             orderId: order.id,
@@ -274,9 +295,22 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
         console.error("[club] listChatFlags failed:", e);
         return new Map<string, PublicChatFlags>();
       });
+      const checks = await loadProfileChecks(open.map((p) => p.id));
+      const services = await listEffectiveProfileServices(open.map((p) => p.id)).catch((e) => {
+        console.error("[club] listEffectiveProfileServices failed:", e);
+        return new Map<string, EffectiveProfileService[]>();
+      });
       return {
         profiles: open.map((p) =>
-          mapProfile(p, photos, signedUploadUrl, trust.get(p.id), flags.get(p.id)),
+          mapProfile(
+            p,
+            photos,
+            signedUploadUrl,
+            trust.get(p.id),
+            flags.get(p.id),
+            checks.get(p.id),
+            services.get(p.id),
+          ),
         ),
         locked,
       };
@@ -292,7 +326,7 @@ export const requestClubAccess = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ ok: boolean }> => {
     const user = verifyInitData(data.initData);
     if (!user) return { ok: false };
-    if (!allowSubmission(`club:${user.id}`)) return { ok: false };
+    if (!(await allowSubmissionDistributed(`club:${user.id}`))) return { ok: false };
     try {
       const sent = await notifyAdmins(
         accessRequestText(user, "Mini App", data.scope),

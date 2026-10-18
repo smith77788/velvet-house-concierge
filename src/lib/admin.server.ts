@@ -1,4 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
+import { usdRubRate } from "@/server/fx";
+import { DEFAULT_STAR_USD, parsePrice } from "./club-price-sync";
 import { z } from "zod";
 import { PRICE_CURRENCIES, PRICE_MAX, PRICE_UNITS } from "./price-guide";
 import {
@@ -26,7 +28,9 @@ import {
   reorderPhotos,
   appendPhoto,
   getSettings,
-  setSetting,
+  setSettingWithAudit,
+  listSettingAudit,
+  rollbackSettingAudit,
   dbAvailable,
   listLeads,
   deleteLead,
@@ -47,11 +51,19 @@ import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 import { PERKS_KEYS } from "@/lib/loyalty-levels";
 import { MANUAL_PAYMENT_METHODS } from "@/lib/payment-methods";
-import { signedUploadUrl } from "@/server/club";
+import { STARS_INVOICE_MAX, STARS_PRICE_MAX, signedUploadUrl } from "@/server/club";
 import { actorName } from "@/server/crm";
 import { CITIES } from "@/lib/cities";
+import {
+  applyProfileServiceOverrides,
+  listEffectiveProfileServices,
+  listProfileServiceCatalog,
+  saveProfileServiceCatalog,
+} from "@/server/profile-services";
+import type { ProfileServiceDefinition } from "@/lib/profile-services";
 
 export type AdminProfile = DBProfile & { photoCount: number; cover: string | null };
+export type AdminServiceDefinition = ProfileServiceDefinition;
 
 /**
  * Photos of closed-catalogue profiles are served only with a signature, so the
@@ -192,6 +204,75 @@ export const adminListProfiles = createServerFn({ method: "POST" })
     });
   });
 
+// ---------- Model service formats ----------
+
+const SERVICE_COPY = z.object({
+  ru: z.string().trim().max(500),
+  en: z.string().trim().max(500),
+  ar: z.string().trim().max(500),
+});
+const SERVICE_DEFINITION = z.object({
+  slug: z.string().regex(/^[a-z][a-z0-9-]{1,63}$/),
+  title: z.object({
+    ru: z.string().trim().min(1).max(140),
+    en: z.string().trim().min(1).max(140),
+    ar: z.string().trim().min(1).max(140),
+  }),
+  description: SERVICE_COPY,
+  includedWithTime: z.boolean(),
+  enabled: z.boolean(),
+  sortOrder: z.number().int().min(0).max(100_000),
+});
+
+export const adminListServiceCatalog = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.parse(d))
+  .handler(async ({ data }): Promise<AdminServiceDefinition[]> => {
+    requirePerm(data.initData, "settings");
+    return listProfileServiceCatalog();
+  });
+
+export const adminSaveServiceCatalog = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput.extend({ services: z.array(SERVICE_DEFINITION).min(1).max(100) }).parse(d),
+  )
+  .handler(async ({ data }): Promise<AdminServiceDefinition[]> => {
+    requirePerm(data.initData, "settings");
+    return saveProfileServiceCatalog(data.services);
+  });
+
+export const adminListEffectiveProfileServices = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput.extend({ profileIds: z.array(ENTITY_ID).min(1).max(100) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    requirePerm(data.initData, "profiles");
+    const services = await listEffectiveProfileServices(data.profileIds);
+    return Object.fromEntries(services);
+  });
+
+export const adminApplyProfileServiceOverrides = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput
+      .extend({
+        profileIds: z.array(ENTITY_ID).min(1).max(100),
+        changes: z
+          .array(
+            z.object({
+              slug: z.string().regex(/^[a-z][a-z0-9-]{1,63}$/),
+              mode: z.enum(["include", "exclude", "default"]),
+            }),
+          )
+          .min(1)
+          .max(100),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    requirePerm(data.initData, "profiles");
+    await applyProfileServiceOverrides(data);
+    return { ok: true };
+  });
+
 /** Agency price guide for the companion's time; null clears it ("on request"). */
 const PRICE_FIELDS_OPTIONAL = {
   price_from: z.number().int().positive().max(PRICE_MAX).nullable().optional(),
@@ -321,20 +402,104 @@ export const adminPreviewSettings = createServerFn({ method: "POST" })
     return previewAdminSettings(await getSettings(), data.values);
   });
 
+const STAR_PRICE_KEYS = [
+  "club_price_month",
+  "club_price_year",
+  "club_price_city_month",
+  "club_price_city_year",
+] as const;
+
+export type AdminClubRates = {
+  /** Dollars per Star used for the price conversion. */
+  starUsd: number;
+  /** Roubles per dollar used for the conversion; null when unknown. */
+  usdRub: number | null;
+  /** The Central Bank rate and its date, for reference; null when unreachable. */
+  cbr: { value: number; date: string } | null;
+  /** Telegram's limit for one Stars invoice: a dearer plan is paid in several. */
+  starsMax: number;
+};
+
+/** Rates for keeping the closed-catalogue prices in Stars, USDT and roubles in step. */
+export const adminClubRates = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.parse(d))
+  .handler(async ({ data }): Promise<AdminClubRates> => {
+    requirePerm(data.initData, "settings");
+    const settings = await getSettings();
+    const cbr = await usdRubRate();
+    return {
+      starUsd: parsePrice(settings.club_star_usd) ?? DEFAULT_STAR_USD,
+      usdRub: parsePrice(settings.club_usd_rub) ?? cbr?.value ?? null,
+      cbr,
+      starsMax: STARS_INVOICE_MAX,
+    };
+  });
+
 export const adminSetSettings = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminSettingsInputSchema.parse(d))
   .handler(async ({ data }) => {
     const user = requirePerm(data.initData, "settings", "texts");
     const settings = hasPerm(user.id, "settings");
     const texts = hasPerm(user.id, "texts");
+    // A Stars price the bot can't use would silently fall back to the default
+    // and stop matching USDT and roubles: refuse it instead.
+    for (const k of STAR_PRICE_KEYS) {
+      const v = data.values[k]?.trim();
+      if (v && !(/^\d{1,8}$/.test(v) && Number(v) > 0 && Number(v) <= STARS_PRICE_MAX))
+        throw new Error("Цена в звёздах — целое число от 1 до 10 000 000");
+    }
     for (const [k, v] of Object.entries(data.values)) {
       if (
         ((SETTING_KEYS as readonly string[]).includes(k) && settings) ||
         (isContentSettingKey(k) && texts)
       )
-        await setSetting(k, v);
+        await setSettingWithAudit(k, v, actorName(user), "admin settings update");
     }
     return { ok: true as const };
+  });
+
+const redactSettingAuditValue = (key: string, value: string | null): string => {
+  if (value == null) return "—";
+  if (SENSITIVE_SETTING_KEYS.has(key)) return `•••• (${value.length} симв.)`;
+  return value.length > 240 ? `${value.slice(0, 240)}…` : value;
+};
+
+export type AdminSettingAudit = {
+  id: string;
+  key: string;
+  before: string;
+  after: string;
+  actor: string;
+  reason: string;
+  createdAt: string;
+};
+
+export const adminListSettingAudit = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.parse(d))
+  .handler(async ({ data }): Promise<AdminSettingAudit[]> => {
+    requireOwner(data.initData);
+    const rows = await listSettingAudit(80);
+    return rows.map((row) => ({
+      id: row.id,
+      key: row.setting_key,
+      before: redactSettingAuditValue(row.setting_key, row.before_value),
+      after: redactSettingAuditValue(row.setting_key, row.after_value),
+      actor: row.actor,
+      reason: row.reason,
+      createdAt: row.created_at,
+    }));
+  });
+
+export const adminRollbackSetting = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput
+      .extend({ id: z.string().regex(/^\d+$/), reason: z.string().trim().min(3).max(300) })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const owner = requireOwner(data.initData);
+    const result = await rollbackSettingAudit(data.id, actorName(owner), data.reason);
+    return { ok: true as const, key: result.key };
   });
 
 // ---------- Top placement and the info channel ----------
@@ -554,13 +719,19 @@ export const adminSetLeadStatus = createServerFn({ method: "POST" })
       .object({
         initData: z.string().max(ADMIN_INIT_DATA_MAX_LENGTH),
         id: ENTITY_ID,
-        status: z.enum(["new", "in_progress", "closed"]),
+        // "lost": closed, the request fell through.
+        status: z.enum(["new", "in_progress", "closed", "lost"]),
       })
       .parse(d),
   )
   .handler(async ({ data }) => {
     const admin = requirePerm(data.initData, "leads");
-    await changeLeadStatus(data.id, data.status as LeadStatus, actorName(admin));
+    await changeLeadStatus(
+      data.id,
+      (data.status === "lost" ? "closed" : data.status) as LeadStatus,
+      actorName(admin),
+      data.status === "lost" ? "lost" : "done",
+    );
     return { ok: true as const };
   });
 
@@ -592,6 +763,15 @@ export const SETTING_KEYS = [
   "club_price_crypto_all_year",
   "club_price_crypto_city_month",
   "club_price_crypto_city_year",
+  // Stars prices (also /set in the bot) and the rates that keep Stars, USDT
+  // and roubles in step in the admin: dollars per Star, roubles per dollar
+  // (empty = the Central Bank rate).
+  "club_price_month",
+  "club_price_year",
+  "club_price_city_month",
+  "club_price_city_year",
+  "club_star_usd",
+  "club_usd_rub",
   // USDT/USDC are billed in dollars 1:1; BTC/ETH by the live rate from the same price.
   "club_price_usd_all_month",
   "club_price_usd_all_year",

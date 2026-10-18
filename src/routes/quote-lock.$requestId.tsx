@@ -1,0 +1,66 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { QuoteLockPanel } from "@/components/site/QuoteLockPanel";
+import { requestRoomGet } from "@/lib/request-room.server";
+import { useChatAuth } from "@/lib/use-chat-auth";
+import { useI18n } from "@/lib/i18n";
+
+export const Route = createFileRoute("/quote-lock/$requestId")({
+  component: QuoteLockRoute,
+});
+
+function QuoteLockRoute() {
+  const { requestId } = Route.useParams();
+  const { initData, ready } = useChatAuth();
+  const { locale } = useI18n();
+  const query = useQuery({
+    queryKey: ["quote-lock-room", requestId],
+    queryFn: () => requestRoomGet({ data: { initData, requestId } }),
+    enabled: ready,
+    retry: false,
+  });
+
+  if (!ready || query.isPending)
+    return (
+      <RouteShell>
+        <div className="h-48 skeleton-luxe" role="status" aria-busy="true" />
+      </RouteShell>
+    );
+  if (query.isError || !query.data?.ok)
+    return (
+      <RouteShell>
+        <div className="rounded-xl border border-red-300/40 bg-red-50/60 p-5 text-sm text-red-900">
+          Quote Lock недоступен. Откройте ссылку из Telegram заново или обновите комнату.
+        </div>
+      </RouteShell>
+    );
+
+  const room = query.data.room;
+  const active = room.commitments.find((commitment) => commitment.status === "active") ?? null;
+  return (
+    <RouteShell>
+      <header>
+        <p className="meta text-brand">Quote Lock</p>
+        <h1 className="mt-3 display-md text-ink">{room.snapshot.profileName}</h1>
+        <p className="mt-2 text-sm text-ink-muted">
+          {room.snapshot.city}
+          {room.snapshot.date ? ` · ${room.snapshot.date}` : ""}
+        </p>
+      </header>
+      <QuoteLockPanel
+        requestId={requestId}
+        initData={initData}
+        ready={ready}
+        room={room}
+        active={active}
+        manager={query.data.viewer === "manager"}
+        locale={locale}
+      />
+    </RouteShell>
+  );
+}
+
+function RouteShell({ children }: { children: ReactNode }) {
+  return <main className="container-luxe pt-8 pb-16">{children}</main>;
+}

@@ -68,6 +68,26 @@ describe("formatInquiry", () => {
       "Дата: на выходных",
     );
   });
+
+  it("renders the structured matching brief separately from free-form notes", () => {
+    const text = formatInquiry(
+      inquirySchema.parse({
+        ...base,
+        brief: {
+          city: "dubai",
+          date: "2026-10-20",
+          budget: "up to 700$",
+          services: ["social-companionship"],
+          locale: "en",
+        },
+        notes: "quiet evening",
+      }),
+    );
+    expect(text).toContain("Контекст подбора:");
+    expect(text).toContain("Город: dubai");
+    expect(text).toContain("Услуги: social-companionship");
+    expect(text).toContain("Комментарий:");
+  });
 });
 
 describe("formatNewBotUser", () => {
@@ -178,6 +198,15 @@ describe("inquiryIdempotencyKey", () => {
     expect(inquiryIdempotencyKey(inquiry, 42)).not.toBe(
       inquiryIdempotencyKey({ ...inquiry, city: "Дубай" }, 42),
     );
+    expect(inquiryIdempotencyKey(inquiry, 42)).not.toBe(
+      inquiryIdempotencyKey(
+        {
+          ...inquiry,
+          brief: { city: "dubai", services: ["social-companionship"], locale: "en" },
+        },
+        42,
+      ),
+    );
     expect(inquiryIdempotencyKey(inquiry, 42)).not.toContain(inquiry.contact);
   });
 });
@@ -186,8 +215,8 @@ describe("leadKeyboard", () => {
   const id = "00000000-0000-4000-8000-000000000000";
   it("offers the next statuses and fits Telegram's 64-byte callback limit", () => {
     const kb = leadKeyboard(id);
-    const data = kb.inline_keyboard[0].map(cb);
-    expect(data).toEqual([`lead:in_progress:${id}`, `lead:closed:${id}`]);
+    const data = kb.inline_keyboard.flat().map(cb);
+    expect(data).toEqual([`lead:in_progress:${id}`, `lead:closed:${id}`, `lead:lost:${id}`]);
     for (const d of data) expect(Buffer.byteLength(d)).toBeLessThanOrEqual(64);
     expect(leadKeyboard(id, "closed").inline_keyboard[0].map(cb)).toEqual([`lead:new:${id}`]);
   });
@@ -224,6 +253,10 @@ describe("clientChatUrl", () => {
     expect(kb.inline_keyboard[0]).toEqual([
       { text: "💬 Написать клиенту", url: "https://t.me/ivan_petrov" },
     ]);
-    expect(kb.inline_keyboard[1].map(cb)).toEqual([`lead:in_progress:${id}`, `lead:closed:${id}`]);
+    expect(kb.inline_keyboard.slice(1).flat().map(cb)).toEqual([
+      `lead:in_progress:${id}`,
+      `lead:closed:${id}`,
+      `lead:lost:${id}`,
+    ]);
   });
 });

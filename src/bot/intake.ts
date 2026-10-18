@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import type { Message } from "grammy/types";
-import { parseProfileCaption, resolveCity, splitList, toLanguages } from "./parser";
+import { parseProfileCaption, resolveCities, splitList, toLanguages } from "./parser";
 import {
   AVAILABILITY_RU,
   normalizeProfile,
@@ -17,16 +17,22 @@ import {
   updateProfile,
   addPhoto,
   deletePhotosOf,
-  findDuplicateProfile,
-  findProfileBySource,
+  findProfileByImportKey,
   type DBProfile,
 } from "@/server/db";
 import { savePhoto, deletePhotoFiles } from "@/server/uploads";
 import { recordBotError } from "./status";
 import { deleteIntakeDraft, loadIntakeDraft, saveIntakeDraft } from "@/server/intake-drafts";
+import { updateImportJob, upsertImportJob } from "@/server/import-queue";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { announceProfile, retractAnnouncement } from "@/server/channel";
 import { downloadTelegramFile } from "@/server/telegram-file";
+import {
+  channelSourceKey,
+  channelSourceLabel,
+  channelSourceProvenance,
+  type ChannelSourceProvenance,
+} from "@/server/channel-provenance";
 
 // Profile intake: an admin forwards a post from the channel (text, a photo, or
 // a whole album) → the bot parses it into the canonical profile format, shows
@@ -50,7 +56,7 @@ type Draft = {
   media: MediaItem[];
   skippedMedia: number;
   audit: IntakeAudit;
-  source: { chatId: number; messageId: number; title: string } | null;
+  source: ChannelSourceProvenance | null;
   /** The profile this draft overwrites; `hidden` when it is not on the site now. */
   existing: { id: string; name: string; hidden?: boolean } | null;
   /** Goes to the closed (paid) catalogue, never the public one. */
@@ -191,11 +197,14 @@ function scrubImportedFields(fields: ProfileFields): ProfileFields {
 
 /** The canonical profile card, identical for every profile. */
 export function renderProfileCard(p: ProfileFields, bioLimit = Infinity): string {
-  const city = CITIES.find((c) => c.slug === p.citySlug);
+  const cities = (p.citySlugs?.length ? p.citySlugs : [p.citySlug])
+    .map((slug) => CITIES.find((c) => c.slug === slug)?.ru ?? slug)
+    .filter(Boolean)
+    .join(" · ");
   const bio =
     p.bio.length > bioLimit ? p.bio.slice(0, Math.max(0, bioLimit - 1)).trimEnd() + "…" : p.bio;
   return [
-    `<b>${esc(p.name || "Без имени")}</b>, ${p.age || "—"} · ${esc(city?.ru ?? "город?")}`,
+    `<b>${esc(p.name || "Без имени")}</b>, ${p.age || "—"} · ${esc(cities || "город?")}`,
     p.shortIntro ? `<i>${esc(p.shortIntro)}</i>` : null,
     "",
     p.heightCm ? `Рост: ${p.heightCm} см` : null,
@@ -229,8 +238,7 @@ function previewText(d: Draft, limit: number): string {
   if (d.skippedMedia) media.push(`видео и файлы пропущены: ${d.skippedMedia}`);
   if (d.private) media.push("🔒 закрытый каталог");
   if (d.source) {
-    const sourceLabel = d.source.title ? `«${esc(d.source.title)}»` : `чат ${d.source.chatId}`;
-    media.push(`Источник: ${sourceLabel} · сообщение #${d.source.messageId}`);
+    media.push(channelSourceLabel(d.source));
   } else if (!d.fromCatalog) {
     media.push("Источник: сообщение не переслано из канала");
   }
@@ -424,27 +432,34 @@ function mediaOf(msg: Message): MediaItem | "skip" | null {
   return null;
 }
 
-function channelSource(messages: Message[]): Draft["source"] {
-  const origins = messages
-    .map((m) => m.forward_origin)
-    .filter(
-      (o): o is Extract<NonNullable<Message["forward_origin"]>, { type: "channel" }> =>
-        o?.type === "channel",
-    );
-  if (!origins.length) return null;
-  return {
-    chatId: origins[0].chat.id,
-    messageId: Math.min(...origins.map((o) => o.message_id)),
-    title: origins[0].chat.title ?? "",
-  };
-}
-
 /** Keep a draft in memory and mirror it to the DB so its card survives a restart. */
 function remember(d: Draft): void {
   drafts.set(d.id, d);
   saveIntakeDraft(d.id, { ...d, busy: false }).catch((e) => {
     console.error("[intake] draft persist failed:", e);
   });
+  if (!d.fromCatalog) {
+    upsertImportJob(importJobInput(d)).catch((e) => {
+      console.error("[intake] import queue refresh failed:", e);
+    });
+  }
+}
+
+function importJobInput(d: Draft, status: "preview" | "draft" = "preview") {
+  return {
+    id: d.id,
+    status,
+    operatorId: d.operatorId,
+    profileId: d.existing?.id ?? d.persistedId ?? null,
+    sourceKey: d.source ? channelSourceKey(d.source) : null,
+    sourceLabel: d.source ? channelSourceLabel(d.source) : null,
+    name: d.check.profile.name,
+    citySlug: d.check.profile.citySlug,
+    recognized: d.audit.recognized,
+    missing: d.audit.missing,
+    warnings: d.audit.suspicious,
+    skippedMedia: d.skippedMedia,
+  } as const;
 }
 
 function forget(id: string): void {
@@ -490,7 +505,7 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
     return;
   }
 
-  const source = channelSource(messages);
+  const source = channelSourceProvenance(messages);
   let existing: Draft["existing"] = null;
   let closed = false;
   if (dbAvailable()) {
@@ -500,16 +515,15 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
       // database round-trip from the admin's preview path.
       const [settings, found] = await Promise.all([
         getSettings(),
-        source ? findProfileBySource(source.chatId, source.messageId) : Promise.resolve(null),
+        source ? findProfileByImportKey(channelSourceKey(source)) : Promise.resolve(null),
       ]);
       const src = (settings.source_channel || "").trim().replace(/^@/, "").toLowerCase();
-      if (src) {
-        const origin = messages[0].forward_origin;
-        const chat = origin?.type === "channel" ? origin.chat : null;
+      if (src && source) {
+        const chat = source;
         const candidates = [
-          chat?.username?.toLowerCase(),
-          String(chat?.id ?? ""),
-          chat?.title?.toLowerCase(),
+          chat.username?.toLowerCase(),
+          String(chat.chatId),
+          chat.title?.toLowerCase(),
         ];
         if (!candidates.includes(src)) {
           await ctx.reply(
@@ -520,6 +534,12 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
           );
           return;
         }
+      } else if (src) {
+        await ctx.reply(
+          `Принимаю анкеты только пересылкой из канала @${esc(src)}. Перешлите пост оттуда.`,
+          { parse_mode: "HTML" },
+        );
+        return;
       }
       if (found) {
         existing = { id: found.id, name: found.name, hidden: found.status !== "published" };
@@ -564,33 +584,16 @@ async function handlePost(ctx: Context, messages: Message[]): Promise<void> {
   };
   recheck(d);
 
-  // A repost with different formatting or from another channel message must
-  // still resolve to the same catalogue record once canonical fields match.
-  // This closes the gap left by source-message dedupe alone and also makes a
-  // retry safe when Telegram delivers the same post more than once.
-  if (dbAvailable() && !d.existing && d.check.errors.length === 0) {
-    try {
-      const duplicate = await findDuplicateProfile({
-        name: d.check.profile.name,
-        age: d.check.profile.age,
-        city_slug: d.check.profile.citySlug,
-        languages: d.check.profile.languages,
-        interests: d.check.profile.interests,
-        short_intro: d.check.profile.shortIntro,
-        bio: d.check.profile.bio,
-        height_cm: d.check.profile.heightCm,
-      });
-      if (duplicate) {
-        d.existing = { id: duplicate.id, name: duplicate.name };
-        d.private = duplicate.private;
-      }
-    } catch (e) {
-      // Duplicate protection is important, but an unavailable lookup must not
-      // make the preview unusable. Publishing still reports the DB failure.
-      console.error("[intake] content duplicate lookup failed:", e);
-      recordBotError(e);
-    }
+  // Keep a durable operator queue entry before sending the preview. The
+  // in-memory/JSON draft still owns Telegram callback state; this record is
+  // the restart-safe audit and dry-run boundary for the admin panel.
+  try {
+    await upsertImportJob(importJobInput(d));
+  } catch (e) {
+    console.error("[intake] import queue persist failed:", e);
+    recordBotError(e);
   }
+
   drafts.set(d.id, d);
   await sendPreview(ctx, d);
   remember(d);
@@ -619,12 +622,17 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     ? {
         kind: d.source ? ("telegram" as const) : ("manual" as const),
         chatId: d.source?.chatId ?? null,
-        messageId: d.source?.messageId ?? null,
+        messageId: d.source?.primaryMessageId ?? null,
         receivedAt: d.sourceReceivedAt ?? new Date().toISOString(),
         rawText: d.sourceText,
         metadata: {
           operatorId: d.operatorId,
           skippedMedia: d.skippedMedia,
+          sourceKey: d.source ? channelSourceKey(d.source) : null,
+          sourceMessageIds: d.source?.messageIds.join(",") ?? null,
+          sourceAlbumId: d.source?.albumId ?? null,
+          sourceTitle: d.source?.title ?? null,
+          sourceUsername: d.source?.username ?? null,
         },
       }
     : undefined;
@@ -648,13 +656,24 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     status,
     ...(carriesSource
       ? {
-          source_message_id: d.source?.messageId ?? null,
+          source_message_id: d.source?.primaryMessageId ?? null,
           source_chat_id: d.source?.chatId ?? null,
         }
       : {}),
     ...(provenance ? { provenance } : {}),
+    ...(d.source ? { idempotencyKey: channelSourceKey(d.source) } : {}),
     auditActor: `telegram:${d.operatorId}`,
-    ...(d.cityChanged ? { locations: [{ citySlug: p.citySlug, primary: true, order: 0 }] } : {}),
+    ...(d.cityChanged
+      ? { locations: [{ citySlug: p.citySlug, primary: true, order: 0 }] }
+      : !d.fromCatalog && p.citySlugs?.length
+        ? {
+            locations: p.citySlugs.map((citySlug, order) => ({
+              citySlug,
+              primary: order === 0,
+              order,
+            })),
+          }
+        : {}),
   };
 
   // Download first, so a failed download never leaves a profile without photos.
@@ -690,6 +709,10 @@ async function publish(ctx: Context, d: Draft, status: "published" | "draft", op
     d.persistedId = id;
   }
   for (let i = 0; i < files.length; i++) await addPhoto(id, files[i], i);
+  // Mark the durable job only after profile and all downloaded photos are
+  // persisted. If a photo write fails, the outer handler can still record a
+  // failed job instead of leaving a falsely published audit state.
+  await updateImportJob(d.id, { status, profileId: id, error: null });
   // Announce a newly published profile in the info channel (once, best effort).
   if (status === "published") void announceProfile(id);
   // A closed-catalogue profile never keeps a post in the public channel
@@ -767,9 +790,11 @@ function applyValue(d: Draft, field: EditableField, raw: string): string | null 
       f.bio = clear ? "" : v;
       break;
     case "city": {
-      const slug = resolveCity(v);
-      if (!slug) return `Не знаю такой город. Доступны: ${CITIES.map((c) => c.ru).join(", ")}.`;
-      f.citySlug = slug;
+      const slugs = resolveCities(v);
+      if (!slugs.length)
+        return `Не знаю такой город. Доступны: ${CITIES.map((c) => c.ru).join(", ")}.`;
+      f.citySlug = slugs[0];
+      f.citySlugs = slugs;
       break;
     }
   }
@@ -794,6 +819,7 @@ export async function startProfileEdit(ctx: Context, p: DBProfile): Promise<void
     name: p.name,
     age: p.age,
     citySlug: p.city_slug,
+    citySlugs: p.locations?.map((location) => location.city_slug),
     languages: p.languages ?? [],
     interests: p.interests ?? [],
     heightCm: p.height_cm,
@@ -969,6 +995,13 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       } catch (e) {
         console.error("[intake] publish failed:", e);
         recordBotError(e);
+        await updateImportJob(d.id, {
+          status: "failed",
+          profileId: d.existing?.id ?? d.persistedId ?? null,
+          error: e instanceof Error ? e.message : "Неизвестная ошибка сохранения",
+        }).catch((queueError) =>
+          console.error("[intake] import queue failure state failed:", queueError),
+        );
         d.busy = false;
         await ctx.reply(
           "❌ Не удалось сохранить анкету. Проверьте БД и логи, затем нажмите кнопку ещё раз.",
@@ -978,6 +1011,11 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
     }
 
     if (action === "cancel") {
+      await updateImportJob(d.id, {
+        status: "cancelled",
+        profileId: d.existing?.id ?? d.persistedId ?? null,
+        error: null,
+      }).catch((e) => console.error("[intake] import queue cancel failed:", e));
       forget(d.id);
       await ctx.answerCallbackQuery({ text: "Отменено" });
       await closePreview(
@@ -1010,6 +1048,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       const slug = action.slice(2);
       if (CITIES.some((c) => c.slug === slug)) {
         d.fields.citySlug = slug;
+        d.fields.citySlugs = [slug];
         d.cityChanged = true;
       }
       recheck(d);

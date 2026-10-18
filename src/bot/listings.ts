@@ -997,7 +997,11 @@ function listingLine(l: ListingRow): string {
   return parts.join("\n");
 }
 
-async function listingKb(l: ListingRow, userId: number): Promise<InlineKeyboard> {
+async function listingKb(
+  l: ListingRow,
+  userId: number,
+  modelCabinetUrl?: string,
+): Promise<InlineKeyboard> {
   const kb = new InlineKeyboard();
   const isModel = l.model_tg_id === userId;
   const isOwner = l.owner_tg_id === userId;
@@ -1017,10 +1021,13 @@ async function listingKb(l: ListingRow, userId: number): Promise<InlineKeyboard>
     kb.row().text("📄 Отправить документ 18+", `ls:doc:${l.id}`);
   if (l.status === "published") kb.row().text("Снять с публикации", `ls:hide:${l.id}`);
   if (isModel || isOwner) kb.row().text("🗑 Удалить анкету и фото", `ls:del:${l.id}`);
+  if (isModel && modelCabinetUrl) {
+    kb.row().webApp("⚙️ Кабинет модели", `${modelCabinetUrl.replace(/\/+$/, "")}/studio`);
+  }
   return kb;
 }
 
-async function sendMyListings(ctx: Context): Promise<void> {
+export async function sendMyListings(ctx: Context, modelCabinetUrl?: string): Promise<void> {
   const uid = ctx.from!.id;
   const rows = await listOwnListings(uid);
   if (!rows.length) {
@@ -1028,7 +1035,7 @@ async function sendMyListings(ctx: Context): Promise<void> {
     return;
   }
   for (const l of rows) {
-    const kb = await listingKb(l, uid);
+    const kb = await listingKb(l, uid, modelCabinetUrl);
     const lines = [listingLine(l)];
     if (l.listed_until) {
       const reach = reachLine(await profileReach(l.id));
@@ -1079,21 +1086,33 @@ function reportAdminKb(id: string, hidden: boolean): InlineKeyboard {
 
 // ---------- registration ----------
 
+/** Start the placement form (/join, ?start=join, the guest menu). */
+export async function startJoin(ctx: Context): Promise<void> {
+  if (!ctx.from) return;
+  if (!dbAvailable()) {
+    await ctx.reply("Размещение анкет временно недоступно.");
+    return;
+  }
+  const partner = await getPartner(ctx.from.id);
+  if (partner?.blocked) {
+    await ctx.reply("Размещение анкет для вас закрыто. Вопросы: напишите агентству.");
+    return;
+  }
+  const w = fresh();
+  wizards.set(ctx.from.id, w);
+  await ask(ctx, w, "kind");
+}
+
 export function registerListings(bot: Bot, opts: Options): void {
-  const startJoin = async (ctx: Context) => {
-    if (!ctx.from) return;
-    if (!dbAvailable()) {
-      await ctx.reply("Размещение анкет временно недоступно.");
+  const startAgeDocument = async (ctx: Context, id: string) => {
+    const l = dbAvailable() ? await getListing(id) : null;
+    if (!l || l.model_tg_id !== ctx.from?.id || l.moderation !== "awaiting_age") {
+      await ctx.reply("Эта анкета уже не ждёт документа или ссылка устарела.");
       return;
     }
-    const partner = await getPartner(ctx.from.id);
-    if (partner?.blocked) {
-      await ctx.reply("Размещение анкет для вас закрыто. Вопросы: напишите агентству.");
-      return;
-    }
-    const w = fresh();
-    wizards.set(ctx.from.id, w);
-    await ask(ctx, w, "kind");
+    const w = { ...fresh(), profileId: l.id };
+    wizards.set(ctx.from!.id, w);
+    await ask(ctx, w, "age_doc");
   };
 
   const startConsent = async (ctx: Context, token: string) => {
@@ -1146,12 +1165,15 @@ export function registerListings(bot: Bot, opts: Options): void {
     });
   };
 
-  // Deep links: ?start=join, ?start=c_<token> (model consent), ?start=r_<id> (report).
+  // Deep links: ?start=join, ?start=c_<token> (model consent),
+  // ?start=doc_<id> (age document), ?start=r_<id> (report).
   bot.command("start", async (ctx, next) => {
     const arg = String(ctx.match ?? "");
     if (arg === "join") return startJoin(ctx);
     const c = /^c_([A-Za-z0-9_-]{16})$/.exec(arg);
     if (c) return startConsent(ctx, c[1]);
+    const d = /^doc_([0-9a-f-]{36})$/i.exec(arg);
+    if (d) return startAgeDocument(ctx, d[1].toLowerCase());
     const r = /^r_([0-9a-f-]{36})$/i.exec(arg);
     if (r) return startReport(ctx, r[1].toLowerCase());
     return next();
@@ -1161,7 +1183,7 @@ export function registerListings(bot: Bot, opts: Options): void {
 
   bot.command("my", async (ctx) => {
     if (!dbAvailable()) return ctx.reply("Сервис временно недоступен.");
-    await sendMyListings(ctx);
+    await sendMyListings(ctx, opts.webAppUrl);
   });
 
   bot.command("cancel", async (ctx, next) => {
@@ -1430,14 +1452,13 @@ export function registerListings(bot: Bot, opts: Options): void {
   });
 
   bot.callbackQuery(/^ls:doc:([0-9a-f-]{36})$/, async (ctx) => {
-    const l = await getListing((ctx.match as RegExpMatchArray)[1]);
+    const id = (ctx.match as RegExpMatchArray)[1];
+    const l = await getListing(id);
     await ctx.answerCallbackQuery();
     if (!l || l.model_tg_id !== ctx.from.id || l.moderation !== "awaiting_age") {
       return ctx.reply("Эта анкета уже не ждёт документа.");
     }
-    const w = { ...fresh(), profileId: l.id };
-    wizards.set(ctx.from.id, w);
-    await ask(ctx, w, "age_doc");
+    await startAgeDocument(ctx, id);
   });
 
   // Admin decisions on a moderation card (same logic as the web admin panel).
