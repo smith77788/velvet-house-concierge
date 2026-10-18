@@ -1,22 +1,33 @@
 import { CHAT_TEXT } from "@/lib/chat-text";
+import { plainText, readableDetail } from "@/lib/plain-text";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import {
-  meDelete,
-  meGet,
-  meLogin,
-  meLogout,
-  meSendMessage,
-  meUpdate,
-  type MeState,
-} from "@/lib/me.server";
+  Check,
+  ChevronDown,
+  ClipboardList,
+  Heart,
+  History,
+  KeyRound,
+  LogOut,
+  MessageCircle,
+  Settings,
+  ShieldCheck,
+  Trash2,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
+import { useChatUnread } from "@/lib/use-chat-unread";
+import { meDelete, meGet, meLogin, meLogout, meUpdate, type MeState } from "@/lib/me.server";
 import { rememberAdmin } from "@/lib/admin-hint";
 import { MyTrustClaims } from "@/components/site/MyTrustClaims";
 import { MyRequests } from "@/components/site/MyRequests";
+import { ConciergeMemory } from "@/components/site/ConciergeMemory";
 import { ShieldSettings } from "@/components/site/PrivacyShield";
+import { PrivacyControlCenter } from "@/components/site/PrivacyControlCenter";
+import { SafetyCheckinPanel } from "@/components/site/SafetyCheckinPanel";
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
 import { useFavorites } from "@/lib/favorites";
@@ -25,10 +36,12 @@ import {
   confirmAction,
   getInitData,
   haptic,
+  hapticEnabled,
   isTelegram,
   launchContext,
   openExternal,
   tg,
+  setHapticEnabled,
   useBackButton,
   waitForInitData,
 } from "@/lib/telegram";
@@ -44,6 +57,49 @@ const COMPARE_ME: Record<string, string> = {
   en: "Compare",
   ar: "قارن",
 };
+
+const COMPACT_PROFILE_KEY = "vh:preference:compact-profile";
+const REDUCED_MOTION_KEY = "vh:preference:reduced-motion";
+
+function compactProfileEnabled(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(COMPACT_PROFILE_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function setCompactProfileEnabled(enabled: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    if (enabled) window.localStorage.setItem(COMPACT_PROFILE_KEY, "on");
+    else window.localStorage.removeItem(COMPACT_PROFILE_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+
+function reducedMotionEnabled(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const saved = window.localStorage.getItem(REDUCED_MOTION_KEY);
+    if (saved === "on") return true;
+    if (saved === "off") return false;
+    return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  } catch {
+    return false;
+  }
+}
+
+function setReducedMotionEnabled(enabled: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(REDUCED_MOTION_KEY, enabled ? "on" : "off");
+  } catch {
+    /* private mode */
+  }
+}
 
 export const Route = createFileRoute("/me")({
   head: ({ match }) => ({
@@ -71,6 +127,8 @@ const TXT = {
     newRequest: "Новый запрос",
     saved: "Сохранённые анкеты",
     noSaved: "Вы ещё ничего не сохранили.",
+    clearSaved: "Очистить сохранённые",
+    clearSavedConfirm: "Удалить все сохранённые анкеты с этого устройства и из облака Telegram?",
     access: "Закрытый каталог",
     accessActive: "Доступ открыт до",
     accessExpired: "Доступ закончился",
@@ -98,6 +156,11 @@ const TXT = {
     paid: "подтверждена",
     rejected: "отклонена",
     expired: "истекла",
+    leadNew: "принята",
+    leadWork: "в работе",
+    leadDone: "завершена",
+    leadLost: "не состоялась",
+    unreadChats: "непрочитанных сообщений",
     replyHint: "Менеджер увидит ваше сообщение и ответит в Telegram.",
     data: "Мои данные",
     name: "Как к вам обращаться",
@@ -110,7 +173,21 @@ const TXT = {
     save: "Сохранить",
     saved_ok: "Сохранено",
     settings: "Настройки",
+    profileSavedSection: "Сохранённые и история",
+    profileDataSection: "Личные данные",
+    profilePrivacySection: "Приватность и безопасность",
     language: "Язык",
+    languageHint: "Язык интерфейса приложения",
+    appearance: "Внешний вид и отклик",
+    appearanceHint: "Настройте плотность профиля и отклик Telegram",
+    compactProfile: "Компактный вид профиля",
+    compactProfileHint: "Меньше отступов и быстрее обзор разделов",
+    haptic: "Тактильный отклик",
+    hapticHint: "Лёгкая вибрация при нажатиях и выборе",
+    reducedMotion: "Уменьшить анимации",
+    reducedMotionHint: "Меньше движения, мягче для глаз и батареи",
+    notifications: "Уведомления",
+    notificationsHint: "Что присылать вам в Telegram",
     notifyStatus: "Сообщать в боте о ходе моих заявок",
     notifyNews: "Присылать новости и приглашения",
     logout: "Выйти",
@@ -140,6 +217,8 @@ const TXT = {
     newRequest: "New request",
     saved: "Saved profiles",
     noSaved: "You have not saved anything yet.",
+    clearSaved: "Clear saved profiles",
+    clearSavedConfirm: "Remove all saved profiles from this device and Telegram Cloud?",
     access: "Private catalogue",
     accessActive: "Access open until",
     accessExpired: "Access has ended",
@@ -167,6 +246,11 @@ const TXT = {
     paid: "confirmed",
     rejected: "rejected",
     expired: "expired",
+    leadNew: "received",
+    leadWork: "in progress",
+    leadDone: "completed",
+    leadLost: "did not take place",
+    unreadChats: "unread messages",
     replyHint: "The manager will see your message and reply in Telegram.",
     data: "My details",
     name: "How to address you",
@@ -179,7 +263,21 @@ const TXT = {
     save: "Save",
     saved_ok: "Saved",
     settings: "Settings",
+    profileSavedSection: "Saved and history",
+    profileDataSection: "Personal details",
+    profilePrivacySection: "Privacy and security",
     language: "Language",
+    languageHint: "App interface language",
+    appearance: "Appearance and feedback",
+    appearanceHint: "Adjust profile density and Telegram feedback",
+    compactProfile: "Compact profile",
+    compactProfileHint: "Less spacing for a faster overview",
+    haptic: "Haptic feedback",
+    hapticHint: "Light vibration on taps and selections",
+    reducedMotion: "Reduce motion",
+    reducedMotionHint: "Less movement, easier on the eyes and battery",
+    notifications: "Notifications",
+    notificationsHint: "What to send you in Telegram",
     notifyStatus: "Tell me in the bot how my requests are going",
     notifyNews: "Send me news and invitations",
     logout: "Sign out",
@@ -208,6 +306,8 @@ const TXT = {
     newRequest: "طلب جديد",
     saved: "الملفات المحفوظة",
     noSaved: "لم تحفظ أي شيء بعد.",
+    clearSaved: "مسح الملفات المحفوظة",
+    clearSavedConfirm: "هل تريد حذف كل الملفات المحفوظة من هذا الجهاز وسحابة تيليجرام؟",
     access: "الكتالوج الخاص",
     accessActive: "الوصول متاح حتى",
     accessExpired: "انتهى الوصول",
@@ -257,9 +357,28 @@ const TXT = {
     paid: "مؤكد",
     rejected: "مرفوض",
     expired: "منتهي",
+    leadNew: "مستلم",
+    leadWork: "قيد التنفيذ",
+    leadDone: "مكتمل",
+    leadLost: "لم يتم",
+    unreadChats: "رسائل غير مقروءة",
     replyHint: "سيرى المدير رسالتك ويرد عليك في تيليجرام.",
     since: "معنا منذ",
     error: "حدث خطأ. يُرجى المحاولة مرة أخرى.",
+    profileSavedSection: "المحفوظات والسجل",
+    profileDataSection: "البيانات الشخصية",
+    profilePrivacySection: "الخصوصية والأمان",
+    languageHint: "لغة واجهة التطبيق",
+    appearance: "المظهر والاستجابة",
+    appearanceHint: "اضبط كثافة الملف واستجابة تيليجرام",
+    compactProfile: "ملف شخصي مضغوط",
+    compactProfileHint: "مسافات أقل لمراجعة أسرع للأقسام",
+    haptic: "الاستجابة اللمسية",
+    hapticHint: "اهتزاز خفيف عند النقر والاختيار",
+    reducedMotion: "تقليل الحركة",
+    reducedMotionHint: "حركة أقل وراحة أكبر للعين والبطارية",
+    notifications: "الإشعارات",
+    notificationsHint: "ما سيتم إرساله إليك في تيليجرام",
   },
 };
 
@@ -323,7 +442,8 @@ function MePage() {
         <SignIn state={me.data} T={T} onDone={() => void me.refetch()} />
       )}
       {me.data?.signedIn && <Profile data={me.data} T={T} />}
-      <ShieldSettings />
+      {/* Signed in, it sits inside the profile, above the danger zone. */}
+      {!me.data?.signedIn && <ShieldSettings />}
     </section>
   );
 }
@@ -419,12 +539,55 @@ function AdminEntry({ owner }: { owner: boolean }) {
   );
 }
 
-function Block({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
+/** A section of the profile: its own card, so sections never run together. */
+function Block({
+  title,
+  id,
+  icon: Icon,
+  accent = false,
+  children,
+}: {
+  title: string;
+  id?: string;
+  icon?: LucideIcon;
+  /** Gold frame for what the guest should notice first. */
+  accent?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <div id={id} className="pt-8 mt-8 border-t border-line scroll-mt-24">
-      <h2 className="meta text-ink-muted mb-4">{title}</h2>
+    <section id={id} className={`me-card ${accent ? "is-accent" : ""}`}>
+      <h2 className="me-card-title meta">
+        {Icon && <Icon aria-hidden="true" strokeWidth={1.5} />}
+        {title}
+      </h2>
       {children}
-    </div>
+    </section>
+  );
+}
+
+/** A compact profile section that keeps secondary information out of the first viewport. */
+function ProfileDisclosure({
+  title,
+  icon: Icon,
+  children,
+}: {
+  title: string;
+  icon: LucideIcon;
+  children: React.ReactNode;
+}) {
+  return (
+    <details className="me-card profile-disclosure group">
+      <summary className="me-card-title meta mb-0 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+        <Icon aria-hidden="true" strokeWidth={1.5} />
+        <span className="min-w-0 flex-1">{title}</span>
+        <ChevronDown
+          className="profile-disclosure-chevron !ml-auto !w-4 !h-4 transition-transform duration-200 group-open:rotate-180"
+          aria-hidden="true"
+          strokeWidth={1.5}
+        />
+      </summary>
+      <div className="mt-4">{children}</div>
+    </details>
   );
 }
 
@@ -440,13 +603,15 @@ const fmtDateTime = (v: string, locale: LocaleCode) =>
   });
 
 function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
+  const unread = useChatUnread();
   const qc = useQueryClient();
   const { locale, setLocale } = useI18n();
   const { profiles } = useCatalog();
-  const { ids: localFav } = useFavorites();
+  const { ids: localFav, clear: clearFavorites } = useFavorites();
   const c = data.client;
-  const [message, setMessage] = useState("");
-  const messageRetryKey = useRef<string | null>(null);
+  const [compactProfile, setCompactProfile] = useState(compactProfileEnabled);
+  const [haptics, setHaptics] = useState(hapticEnabled);
+  const [reducedMotion, setReducedMotion] = useState(reducedMotionEnabled);
   const favIds = [...new Set([...localFav, ...c.favorites])];
   const favProfiles = favIds.map((id) => profiles.find((p) => p.id === id)).filter(Boolean);
   const [form, setForm] = useState({
@@ -484,28 +649,6 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
     mutationFn: () => meLogout(),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
   });
-  const sendMessage = useMutation({
-    mutationFn: async (text: string) =>
-      meSendMessage({
-        data: {
-          initData: getInitData() || (await waitForInitData(5000)),
-          text,
-          idempotencyKey: (messageRetryKey.current ??= crypto.randomUUID()),
-        },
-      }),
-    onSuccess: (result) => {
-      if (!result.ok) {
-        toast.error(T.messageRateLimit);
-        return;
-      }
-      setMessage("");
-      messageRetryKey.current = null;
-      toast.success(T.messageSent);
-      qc.invalidateQueries({ queryKey: ["me"] });
-    },
-    onError: () => toast.error(T.error),
-  });
-
   // "Track my request" after sending one lands here: the profile loads after
   // the page, so the browser's own jump to #requests would miss it.
   useEffect(() => {
@@ -515,6 +658,8 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
   if (erased) return <p className="mt-6 text-ink-2">{T.erased}</p>;
 
+  // Requests and payments; messages have their own block, not repeated here.
+  const events = data.activity.filter((item) => item.kind !== "message");
   const memberActive = data.memberUntil && new Date(data.memberUntil) > new Date();
   const name = c.display_name || [c.first_name, c.last_name].filter(Boolean).join(" ");
 
@@ -529,19 +674,27 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
           ? T.starsEvent
           : T.manualEvent;
 
-  const statusLabel = (status: string | null) =>
-    status === "pending"
-      ? T.pending
-      : status === "paid"
-        ? T.paid
-        : status === "rejected"
-          ? T.rejected
-          : status === "expired"
-            ? T.expired
-            : status;
+  // Readable words only: technical values ("out", "closed") are never shown.
+  const STATUS: Record<string, string> = {
+    pending: T.pending,
+    paid: T.paid,
+    rejected: T.rejected,
+    expired: T.expired,
+    new: T.leadNew,
+    in_progress: T.leadWork,
+    closed: T.leadDone,
+    lost: T.leadLost,
+  };
+  const statusLabel = (status: string | null) => (status && STATUS[status]) || null;
 
   return (
-    <div>
+    <div
+      className={
+        [compactProfile && "compact-profile", reducedMotion && "reduced-motion"]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
+    >
       <div className="mt-4 text-ink-2">
         {name}
         {c.tg_username ? <span className="text-ink-muted"> · @{c.tg_username}</span> : null}
@@ -552,7 +705,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
       {data.staff && <AdminEntry owner={data.staff.owner} />}
 
-      <Block title={T.requests} id="requests">
+      <Block title={T.requests} id="requests" icon={ClipboardList}>
         {data.leads.length === 0 ? (
           <p className="text-ink-muted">{T.noRequests}</p>
         ) : (
@@ -563,126 +716,23 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         </Link>
       </Block>
 
-      <Block title={T.activity}>
-        {data.activity.length === 0 ? (
-          <p className="text-ink-muted">{T.noRequests}</p>
-        ) : (
-          <ol className="relative ml-2 border-l border-line">
-            {data.activity.slice(0, 8).map((item) => (
-              <li key={item.id} className="relative pl-5 pb-5 last:pb-0">
-                <span className="absolute -left-[5px] top-1.5 h-2 w-2 rounded-full bg-ink" />
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <span className="text-[13px] uppercase tracking-[0.1em] text-ink-muted">
-                    {activityTitle(item.kind, item.status)}
-                  </span>
-                  <time className="text-[12px] text-ink-muted" dateTime={item.created_at}>
-                    {fmtDateTime(item.created_at, locale)}
-                  </time>
-                </div>
-                {item.label !== activityTitle(item.kind, item.status) && (
-                  <div className="mt-1 text-ink">{item.label}</div>
-                )}
-                {(item.detail || statusLabel(item.status)) && (
-                  <div className="mt-1 text-[13px] text-ink-2 leading-relaxed">
-                    {[item.detail, statusLabel(item.status)].filter(Boolean).join(" · ")}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
+      <Block title={CHAT_TEXT[locale].title} icon={MessageCircle} accent={unread > 0}>
+        <p className="text-ink-2">{CHAT_TEXT[locale].lede}</p>
+        {unread > 0 && (
+          <p className="mt-3 inline-flex items-center gap-2 text-[14px] text-brand-2">
+            <span className="app-chat-badge static" aria-hidden="true">
+              {unread > 99 ? "99+" : unread}
+            </span>
+            {T.unreadChats}
+          </p>
         )}
-      </Block>
-
-      <Block title={T.messages}>
-        {data.messages.length === 0 ? (
-          <p className="text-ink-muted">{T.noMessages}</p>
-        ) : (
-          <ul className="divide-y divide-line">
-            {data.messages
-              .slice(-6)
-              .reverse()
-              .map((message) => (
-                <li key={message.id} className="py-3 first:pt-0">
-                  <div className="flex justify-between gap-3">
-                    <span className="text-[13px] text-ink-muted">
-                      {message.direction === "out" ? T.managerMessage : T.yourMessage}
-                    </span>
-                    <time className="text-[12px] text-ink-muted" dateTime={message.created_at}>
-                      {fmtDateTime(message.created_at, locale)}
-                    </time>
-                  </div>
-                  <p className="mt-1 text-[14px] text-ink-2 whitespace-pre-wrap break-words">
-                    {message.text || (message.media ? "Media" : "—")}
-                  </p>
-                </li>
-              ))}
-          </ul>
-        )}
-        <p className="mt-3 text-[13px] text-ink-muted">
-          {data.pendingReplies > 0 ? `${data.pendingReplies} ${T.pendingReplies}` : T.replyHint}
-        </p>
-        <form
-          className="mt-5 border-t border-line pt-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const text = message.trim();
-            if (text && !sendMessage.isPending) sendMessage.mutate(text);
-          }}
-        >
-          <textarea
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-            placeholder={T.messagePlaceholder}
-            maxLength={2000}
-            rows={3}
-            className="field resize-none leading-relaxed"
-            aria-label={T.messagePlaceholder}
-            aria-busy={sendMessage.isPending}
-          />
-          {sendMessage.isError && (
-            <p role="alert" className="mt-2 text-[13px] text-rose-700">
-              {T.error}
-            </p>
-          )}
-          <button
-            type="submit"
-            className="btn-secondary btn-compact mt-3"
-            disabled={!message.trim() || sendMessage.isPending}
-          >
-            {sendMessage.isPending ? `${T.sendMessage}…` : T.sendMessage}
-          </button>
-        </form>
-      </Block>
-
-      <Block title={CHAT_TEXT[locale].title}>
-        <p className="text-ink-muted">{CHAT_TEXT[locale].lede}</p>
-        <Link to="/chats" className="btn-secondary btn-compact mt-4">
+        <Link to="/chats" className="btn-primary btn-compact mt-4 inline-flex items-center gap-2">
+          <MessageCircle className="h-4 w-4" aria-hidden="true" strokeWidth={1.5} />
           {CHAT_TEXT[locale].title}
         </Link>
       </Block>
 
-      <Block title={T.saved}>
-        {favProfiles.length === 0 ? (
-          <p className="text-ink-muted">{T.noSaved}</p>
-        ) : (
-          <ul className="flex flex-wrap gap-2">
-            {favProfiles.map((p) => (
-              <li key={p!.id}>
-                <Link to="/profiles/$id" params={{ id: p!.id }} className="chip [--chip-h:2.5rem]">
-                  {p!.name}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-        {favProfiles.length >= 2 && (
-          <Link to="/compare" className="btn-secondary btn-compact mt-4">
-            {COMPARE_ME[locale] ?? COMPARE_ME.en}
-          </Link>
-        )}
-      </Block>
-
-      <Block title={T.access}>
+      <Block title={T.access} icon={KeyRound}>
         <p className="text-ink-2">
           {data.memberUntil
             ? memberActive
@@ -748,8 +798,84 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
       <MyTrustClaims />
 
-      <Block title={T.data}>
-        <div className="grid sm:grid-cols-2 gap-x-8 gap-y-6">
+      <ProfileDisclosure title={T.profileSavedSection} icon={Heart}>
+        <div className="me-card-title meta">{T.saved}</div>
+        {favProfiles.length === 0 ? (
+          <p className="text-ink-muted">{T.noSaved}</p>
+        ) : (
+          <ul className="flex flex-wrap gap-2">
+            {favProfiles.map((p) => (
+              <li key={p!.id}>
+                <Link to="/profiles/$id" params={{ id: p!.id }} className="chip [--chip-h:2.5rem]">
+                  {p!.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        {favProfiles.length >= 2 && (
+          <Link to="/compare" className="btn-secondary btn-compact mt-4">
+            {COMPARE_ME[locale] ?? COMPARE_ME.en}
+          </Link>
+        )}
+        {favProfiles.length > 0 && (
+          <button
+            type="button"
+            className="btn-secondary btn-compact mt-3 text-[var(--destructive)]"
+            onClick={() => {
+              void confirmAction(T.clearSavedConfirm).then((ok) => {
+                if (!ok) return;
+                clearFavorites();
+                haptic.success();
+              });
+            }}
+          >
+            {T.clearSaved}
+          </button>
+        )}
+      </ProfileDisclosure>
+
+      {events.length > 0 && (
+        <>
+          <ProfileDisclosure title={T.activity} icon={History}>
+            {events.length === 0 ? (
+              <p className="text-ink-muted">{T.noRequests}</p>
+            ) : (
+              <ol className="relative ml-2 border-l border-line">
+                {events.slice(0, 8).map((item) => (
+                  <li key={item.id} className="relative pl-5 pb-5 last:pb-0">
+                    <span className="absolute -left-[5px] top-1.5 h-2 w-2 rounded-full bg-ink" />
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <span className="text-[13px] uppercase tracking-[0.1em] text-ink-muted">
+                        {activityTitle(item.kind, item.status)}
+                      </span>
+                      <time className="text-[12px] text-ink-muted" dateTime={item.created_at}>
+                        {fmtDateTime(item.created_at, locale)}
+                      </time>
+                    </div>
+                    {item.label !== activityTitle(item.kind, item.status) && (
+                      <div className="mt-1 text-ink">{plainText(item.label)}</div>
+                    )}
+                    {(item.detail || statusLabel(item.status)) && (
+                      <div className="mt-1 text-[13px] text-ink-2 leading-relaxed">
+                        {[
+                          item.detail && readableDetail(item.detail, locale),
+                          statusLabel(item.status),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </ProfileDisclosure>
+        </>
+      )}
+      <ProfileDisclosure title={T.profileDataSection} icon={UserRound}>
+        <div className="me-card-title meta">{T.data}</div>
+        <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
           {(
             [
               ["display_name", T.name],
@@ -759,23 +885,23 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             ] as const
           ).map(([k, label]) => (
             <label key={k} className="block">
-              <span className="block text-[13px] text-ink-muted mb-2">{label}</span>
+              <span className="block text-[13px] text-ink-muted mb-1">{label}</span>
               <input
                 value={form[k]}
                 onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-                className="field"
+                className="field min-h-11 py-2"
                 inputMode={k === "phone" ? "tel" : k === "email" ? "email" : undefined}
               />
             </label>
           ))}
           <label className="block">
-            <span className="block text-[13px] text-ink-muted mb-2">{T.birthday}</span>
+            <span className="block text-[13px] text-ink-muted mb-1">{T.birthday}</span>
             <input
               type="date"
               value={form.birthday}
               max={new Date().toISOString().slice(0, 10)}
               onChange={(e) => setForm({ ...form, birthday: e.target.value })}
-              className="field"
+              className="field min-h-11 py-2"
             />
           </label>
           <div className="sm:col-span-2">
@@ -814,7 +940,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             </div>
           </div>
           <label className="block sm:col-span-2">
-            <span className="block text-[13px] text-ink-muted mb-2">{T.about}</span>
+            <span className="block text-[13px] text-ink-muted mb-1">{T.about}</span>
             <textarea
               value={form.about}
               onChange={(e) => setForm({ ...form, about: e.target.value })}
@@ -830,80 +956,188 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         >
           {T.save}
         </button>
-      </Block>
+      </ProfileDisclosure>
 
-      <Block title={T.settings}>
-        <div className="space-y-4">
-          <div
-            className="flex items-center gap-3"
-            role="radiogroup"
-            aria-labelledby="me-lang-label"
-            onKeyDown={onRadioGroupKeyDown}
-          >
-            <span id="me-lang-label" className="text-[14px] text-ink-2 w-24">
-              {T.language}
-            </span>
-            {(["ru", "en", "ar"] as const).map((l, i, all) => (
+      <ProfileDisclosure title={T.settings} icon={Settings}>
+        <div className="space-y-5">
+          <section>
+            <h3 className="meta text-ink-muted mb-2">{T.language}</h3>
+            <div className="profile-settings-group">
+              <div className="profile-settings-row items-start gap-4">
+                <div className="min-w-0">
+                  <div className="text-[14px] text-ink">{T.language}</div>
+                  <div className="mt-0.5 text-[13px] text-ink-muted">{T.languageHint}</div>
+                </div>
+                <div
+                  className="flex flex-wrap justify-end gap-1.5"
+                  role="radiogroup"
+                  aria-label={T.language}
+                  onKeyDown={onRadioGroupKeyDown}
+                >
+                  {(["ru", "en", "ar"] as const).map((l, i, all) => (
+                    <button
+                      key={l}
+                      type="button"
+                      role="radio"
+                      aria-checked={locale === l}
+                      tabIndex={radioTabIndex(
+                        locale === l,
+                        i,
+                        all.includes(locale as (typeof all)[number]),
+                      )}
+                      className="chip [--chip-h:2.25rem]"
+                      onClick={() => {
+                        setLocale(l);
+                        update.mutate({ locale: l });
+                      }}
+                    >
+                      {l.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section>
+            <h3 className="meta text-ink-muted mb-2">{T.appearance}</h3>
+            <div className="profile-settings-group">
+              <div className="profile-settings-row text-[13px] text-ink-muted">
+                {T.appearanceHint}
+              </div>
               <button
-                key={l}
                 type="button"
-                role="radio"
-                aria-checked={locale === l}
-                tabIndex={radioTabIndex(
-                  locale === l,
-                  i,
-                  all.includes(locale as (typeof all)[number]),
-                )}
-                className="chip [--chip-h:2.25rem]"
+                className="profile-settings-row w-full text-start text-[14px] text-ink-2 hover:bg-paper-3"
+                role="switch"
+                aria-checked={compactProfile}
                 onClick={() => {
-                  setLocale(l);
-                  update.mutate({ locale: l });
+                  const next = !compactProfile;
+                  setCompactProfile(next);
+                  setCompactProfileEnabled(next);
+                  haptic.tap();
                 }}
               >
-                {l.toUpperCase()}
+                <span className="min-w-0 flex-1">
+                  <span className="block">{T.compactProfile}</span>
+                  <span className="mt-0.5 block text-[13px] text-ink-muted">
+                    {T.compactProfileHint}
+                  </span>
+                </span>
+                <span
+                  className={`w-5 h-5 shrink-0 border grid place-items-center ${compactProfile ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                  aria-hidden="true"
+                >
+                  {compactProfile && <Check className="w-3.5 h-3.5" />}
+                </span>
               </button>
-            ))}
-          </div>
-          {(
-            [
-              ["notify_status", T.notifyStatus],
-              ["notify_news", T.notifyNews],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              onClick={() => update.mutate({ [k]: !c[k] })}
-              className="flex items-center gap-3 text-start text-[14px] text-ink-2"
-              role="switch"
-              aria-checked={c[k]}
-            >
-              <span
-                className={`w-5 h-5 shrink-0 border grid place-items-center ${c[k] ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+              <button
+                type="button"
+                className="profile-settings-row w-full text-start text-[14px] text-ink-2 hover:bg-paper-3"
+                role="switch"
+                aria-checked={haptics}
+                onClick={() => {
+                  const next = !haptics;
+                  setHaptics(next);
+                  setHapticEnabled(next);
+                  if (next) haptic.tap();
+                }}
               >
-                {c[k] && <Check className="w-3.5 h-3.5" />}
-              </span>
-              {label}
-            </button>
-          ))}
-        </div>
-      </Block>
+                <span className="min-w-0 flex-1">
+                  <span className="block">{T.haptic}</span>
+                  <span className="mt-0.5 block text-[13px] text-ink-muted">{T.hapticHint}</span>
+                </span>
+                <span
+                  className={`w-5 h-5 shrink-0 border grid place-items-center ${haptics ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                  aria-hidden="true"
+                >
+                  {haptics && <Check className="w-3.5 h-3.5" />}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="profile-settings-row w-full text-start text-[14px] text-ink-2 hover:bg-paper-3"
+                role="switch"
+                aria-checked={reducedMotion}
+                onClick={() => {
+                  const next = !reducedMotion;
+                  setReducedMotion(next);
+                  setReducedMotionEnabled(next);
+                  haptic.tap();
+                }}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block">{T.reducedMotion}</span>
+                  <span className="mt-0.5 block text-[13px] text-ink-muted">
+                    {T.reducedMotionHint}
+                  </span>
+                </span>
+                <span
+                  className={`w-5 h-5 shrink-0 border grid place-items-center ${reducedMotion ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                  aria-hidden="true"
+                >
+                  {reducedMotion && <Check className="w-3.5 h-3.5" />}
+                </span>
+              </button>
+            </div>
+          </section>
 
-      <div className="pt-8 mt-8 border-t border-line flex flex-wrap gap-3">
-        {!isTelegram() && (
-          <button className="btn-secondary btn-compact" onClick={() => logout.mutate()}>
-            <LogOut className="w-4 h-4" /> {T.logout}
+          <section>
+            <h3 className="meta text-ink-muted mb-2">{T.notifications}</h3>
+            <div className="profile-settings-group">
+              <div className="profile-settings-row text-[13px] text-ink-muted">
+                {T.notificationsHint}
+              </div>
+              {(
+                [
+                  ["notify_status", T.notifyStatus],
+                  ["notify_news", T.notifyNews],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => update.mutate({ [k]: !c[k] })}
+                  className="profile-settings-row w-full text-start text-[14px] text-ink-2 hover:bg-paper-3"
+                  role="switch"
+                  aria-checked={c[k]}
+                >
+                  <span className="min-w-0 flex-1">{label}</span>
+                  <span
+                    className={`w-5 h-5 shrink-0 border grid place-items-center ${c[k] ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                    aria-hidden="true"
+                  >
+                    {c[k] && <Check className="w-3.5 h-3.5" />}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+      </ProfileDisclosure>
+
+      <ProfileDisclosure title={T.profilePrivacySection} icon={ShieldCheck}>
+        <ShieldSettings />
+        <PrivacyControlCenter />
+        <ConciergeMemory locale={locale} />
+        <SafetyCheckinPanel locale={locale} />
+
+        <div className="mt-6 flex flex-wrap gap-3">
+          {!isTelegram() && (
+            <button className="btn-secondary btn-compact" onClick={() => logout.mutate()}>
+              <LogOut className="w-4 h-4" /> {T.logout}
+            </button>
+          )}
+          <button
+            className="btn-secondary btn-compact text-[var(--destructive)]"
+            disabled={erase.isPending}
+            onClick={() => {
+              void confirmAction(T.eraseConfirm).then((ok) => ok && erase.mutate());
+            }}
+          >
+            <Trash2 className="w-4 h-4" /> {T.erase}
           </button>
-        )}
-        <button
-          className="btn-secondary btn-compact text-[var(--destructive)]"
-          disabled={erase.isPending}
-          onClick={() => {
-            void confirmAction(T.eraseConfirm).then((ok) => ok && erase.mutate());
-          }}
-        >
-          <Trash2 className="w-4 h-4" /> {T.erase}
-        </button>
-      </div>
+        </div>
+      </ProfileDisclosure>
     </div>
   );
 }

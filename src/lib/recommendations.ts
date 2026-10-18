@@ -2,6 +2,7 @@ import { CITIES, type Availability } from "./cities";
 import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calendar";
 import { profileCitySlugs } from "./profile-locations";
 import type { ProfileRow } from "./profiles";
+import type { ProfileQualitySignal } from "./product-signals";
 
 /** The small, explainable set of signals used by the personal catalogue. */
 export type RecommendationReason =
@@ -13,6 +14,7 @@ export type RecommendationReason =
   | "preference"
   | "availability"
   | "travel"
+  | "quality"
   | "catalogue";
 
 export type RecommendationRequest = {
@@ -30,6 +32,8 @@ export type RecommendationContext = {
   history?: RecommendationRequest[];
   requestedDay?: string | null;
   busyDaysByProfile?: BusyDaysByProfile;
+  /** Optional server-produced public quality signals. Missing means no boost. */
+  qualitySignals?: Readonly<Record<string, ProfileQualitySignal>>;
 };
 
 export type RankedProfile = {
@@ -118,6 +122,11 @@ const REASON_COPY: Record<RecommendationReason, Record<string, string>> = {
     en: "Open to travel — the concierge confirms details",
     ar: "متاحة للسفر — يؤكد الكونسيرج التفاصيل",
   },
+  quality: {
+    ru: "По проверяемым сигналам качества профиля",
+    en: "Based on reviewable profile quality signals",
+    ar: "حسب مؤشرات جودة الملف القابلة للمراجعة",
+  },
   catalogue: { ru: "В порядке каталога", en: "Catalogue order", ar: "حسب ترتيب الكتالوج" },
 };
 
@@ -176,6 +185,12 @@ export function rankProfiles(
     .map((profile, index): RankedProfile & { index: number } => {
       let score = availabilityScore(profile.availability);
       const reasons: RecommendationReason[] = [];
+
+      const quality = context.qualitySignals?.[profile.id];
+      if (quality) {
+        score += quality.routingBoost;
+        if (quality.routingBoost > 0) addReason(reasons, "quality");
+      }
 
       const profileCities = profileCitySlugs(profile);
       if (uniquePreferredCities.some((city) => profileCities.includes(city))) {

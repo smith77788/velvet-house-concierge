@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { isAdminUser, isOwnerId, verifyInitData } from "@/server/telegram-auth";
+import { isAdminUser, isOwnerId, resolveUser, verifyInitData } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import {
   audit,
@@ -28,6 +28,8 @@ import { escapeHtml, notifyAdmins } from "@/server/inquiry";
 import { storeClientMessage } from "@/server/dialogs";
 import { getBotStatus } from "@/bot/status";
 import { leaveReview, myRequestDetails, type MyRequestDetails } from "@/server/my-requests";
+import { eraseClientChats } from "@/server/model-chat";
+import { erasePrivacy } from "@/server/privacy";
 
 // The client's own side of the client base: "My profile" in the Mini App and
 // on the website. Identity comes from signed Telegram data only: initData in
@@ -36,11 +38,7 @@ import { leaveReview, myRequestDetails, type MyRequestDetails } from "@/server/m
 const auth = z.object({ initData: z.string().max(8192).default("") });
 
 function currentUser(initData: string): TgProfile | null {
-  if (initData) {
-    const u = verifyInitData(initData);
-    if (u) return u;
-  }
-  return readSession(getCookie(SESSION_COOKIE));
+  return resolveUser(initData);
 }
 
 function requireUser(initData: string): TgProfile {
@@ -204,7 +202,14 @@ export const meDelete = createServerFn({ method: "POST" })
     const u = requireUser(data.initData);
     const id = await findClientIdByTg(u.id);
     const leads = id ? await eraseClient(id) : 0;
-    await audit(u, "client_self_erase", `tg ${u.id}, заявок удалено: ${leads}`);
+    // The chats with models and the privacy choice go too: "delete" means all of it.
+    const chats = await eraseClientChats(u.id).catch(() => 0);
+    await erasePrivacy(u.id).catch(() => undefined);
+    await audit(
+      u,
+      "client_self_erase",
+      `tg ${u.id}, заявок удалено: ${leads}, переписок с моделями: ${chats}`,
+    );
     deleteCookie(SESSION_COOKIE, { path: "/" });
     await notifyAdmins(
       `🗑 Клиент удалил свой аккаунт в приложении (Telegram ID <code>${u.id}</code>, заявок: ${leads}).`,

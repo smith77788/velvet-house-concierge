@@ -4,10 +4,22 @@ import { cityName, countryName, getCity, languageLabel, type Availability } from
 import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calendar";
 import { profileCitySlugs, profileMatchesCity, type ProfileLocation } from "./profile-locations";
 import type { TrustRole, TrustStatus } from "./trust-policy";
+import type { EffectiveProfileService } from "./profile-services";
 
 // Client-facing profile shape. Data comes from the DB at runtime (mapped in
 // catalog.server.ts); when no DB is configured the placeholders below are used
 // so the app still renders in local dev.
+
+export type ProfileChecks = {
+  /** Latest approved video check (ISO), or null. */
+  videoAt: string | null;
+  /** A manager confirmed the age (18+) by a document. */
+  age: boolean;
+  /** Every photo passed the uniqueness check (no copy in another profile). */
+  photosUnique: boolean;
+  /** When the photo uniqueness read-model was last recomputed, or null. */
+  photosCheckedAt?: string | null;
+};
 
 export type ProfileRow = {
   id: string;
@@ -44,10 +56,14 @@ export type ProfileRow = {
   trustRole: TrustRole | null;
   trustReviewedAt?: string | null;
   trustValidUntil?: string | null;
+  /** Checks a guest can see: video check date, age confirmed, unique photos. */
+  checks?: ProfileChecks;
   /** A client can write to the model in the anonymous bot chat. */
   chat?: boolean;
   /** The profile has private contacts shown under this rule (never the data itself). */
   contactsVisibility?: ContactVisibility | null;
+  /** Neutral service formats separately confirmed for the companion's time. */
+  includedServices?: EffectiveProfileService[];
 };
 
 const mk = (
@@ -73,6 +89,7 @@ const mk = (
   trustRole: null,
   trustReviewedAt: null,
   trustValidUntil: null,
+  includedServices: [],
   ...p,
 });
 
@@ -160,7 +177,10 @@ export function isPlaceholderProfile(id: string): boolean {
 
 export type ProfileFilter = {
   city?: string;
+  citySlugs?: readonly string[];
   language?: string;
+  languages?: readonly string[];
+  age?: { min: number; max: number } | null;
   availability?: string;
   travel?: boolean;
   search?: string;
@@ -226,6 +246,9 @@ export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): Pr
   // hands them to the client. Rows without status are legacy/public fixtures.
   let out = list.filter((profile) => profile.status !== "draft");
   if (opts.city && opts.city !== "all") out = out.filter((p) => profileMatchesCity(p, opts.city!));
+  if (opts.citySlugs?.length)
+    out = out.filter((p) => opts.citySlugs!.some((slug) => profileMatchesCity(p, slug)));
+  if (opts.age) out = out.filter((p) => p.age >= opts.age!.min && p.age <= opts.age!.max);
   if (opts.availability && opts.availability !== "all")
     out = out.filter((p) => p.availability === opts.availability);
   if (opts.travel) out = out.filter((p) => p.travelAvailable);
@@ -236,6 +259,8 @@ export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): Pr
   if (opts.featuredOnly) out = out.filter((p) => p.top || p.featured);
   if (opts.language && opts.language !== "all")
     out = out.filter((p) => p.languages.includes(opts.language!));
+  if (opts.languages?.length)
+    out = out.filter((p) => opts.languages!.some((language) => p.languages.includes(language)));
   if (opts.search?.trim()) out = out.filter((p) => matchesSearch(p, opts.search!));
   // Stable sort: the server order (newest raise first) is kept within each group.
   out.sort((a, b) => Number(b.top) - Number(a.top) || Number(b.featured) - Number(a.featured));

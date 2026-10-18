@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { isOwnerId, setStaffIds } from "./telegram-auth";
 import { DEFAULT_STAFF_PERMS, normalizePerms, type StaffPerm } from "@/lib/staff-perms";
+import { withDistributedJobLock } from "./distributed-job-lock";
 
 // Managers. An owner (ADMIN_IDS) adds a manager by Telegram id or invites one
 // with a one-time link t.me/<bot>?start=staff_<token>; whoever opens it within
@@ -73,9 +74,13 @@ export async function refreshStaff(): Promise<number[]> {
 /** Load managers now and keep them fresh (another instance may change them). */
 export function startStaffSync(): void {
   if (timer || !dbAvailable()) return;
-  void refreshStaff().catch((e) => console.error("[staff] load failed:", e));
+  void withDistributedJobLock("job:staff-sync", refreshStaff).catch((e) =>
+    console.error("[staff] load failed:", e),
+  );
   timer = setInterval(() => {
-    void refreshStaff().catch((e) => console.error("[staff] refresh failed:", e));
+    void withDistributedJobLock("job:staff-sync", refreshStaff).catch((e) =>
+      console.error("[staff] refresh failed:", e),
+    );
   }, 60_000);
   timer.unref?.();
 }

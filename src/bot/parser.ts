@@ -43,8 +43,11 @@ const KEY_ALIASES: Record<string, string> = {
   лет: "age",
   "сколько лет": "age",
   город: "city",
+  города: "city",
   city: "city",
+  cities: "city",
   المدينة: "city",
+  المدن: "city",
   مدينة: "city",
   локация: "city",
   location: "city",
@@ -153,9 +156,11 @@ const KEY_ALIASES: Record<string, string> = {
 // on every call: the owner can add cities from the admin panel at runtime.
 const cityNameAliases = (): [RegExp, string][] =>
   CITIES.flatMap((c): [RegExp, string][] => [
+    [wordRe(c.slug), c.slug],
     [wordRe(c.ru), c.slug],
     [wordRe(c.en), c.slug],
     ...(c.ar ? ([[wordRe(c.ar), c.slug]] as [RegExp, string][]) : []),
+    ...(c.ruIn ? ([[wordRe(c.ruIn), c.slug]] as [RegExp, string][]) : []),
   ]);
 const CITY_SHORTHANDS: [RegExp, string][] = [
   [wordRe("мск"), "moscow"],
@@ -249,10 +254,65 @@ const FALSE_RE =
 const TRUE_RE = /^(да|yes|true|1|✓|✅|y|есть|возможны?|возможен|available|open|vip|top)$/i;
 
 export function resolveCity(raw: string): string {
-  const v = raw.trim();
+  // Keep the original text for the import audit, but resolve against a
+  // stable representation: forwarded templates often add a marker, a
+  // country, or zero-width formatting characters around the city.
+  const v = raw
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, " ")
+    .replace(/^[\s📍🏙🌆]*(?:г\.?|город|city|location|based\s+in)\s*[:=-]?\s*/iu, "")
+    .trim();
   if (!v) return "";
   for (const [re, slug] of [...cityNameAliases(), ...CITY_SHORTHANDS]) if (re.test(v)) return slug;
   return "";
+}
+
+/** Resolve all known cities in a location value, preserving source order. */
+export function resolveCities(raw: string): string[] {
+  const parts = splitList(raw);
+  const resolved: string[] = [];
+  for (const part of parts) {
+    const city = resolveCity(part);
+    if (city && !resolved.includes(city)) resolved.push(city);
+  }
+  if (resolved.length > 1) return resolved;
+
+  // Some templates omit separators (`Dubai Abu Dhabi`). The fallback scans
+  // configured aliases only, never arbitrary words from the caption.
+  const hits = [...cityNameAliases(), ...CITY_SHORTHANDS]
+    .flatMap(([pattern, slug]) => {
+      const match = raw.match(pattern);
+      return match?.index == null ? [] : [{ slug, index: match.index, length: match[0].length }];
+    })
+    .sort((a, b) => a.index - b.index || b.length - a.length);
+  for (const hit of hits) if (!resolved.includes(hit.slug)) resolved.push(hit.slug);
+  return resolved;
+}
+
+function looksLikeLocationLine(raw: string, cityCount: number): boolean {
+  if (
+    /(?:based\s+in|location|live\s+in|живу\s+(?:в|из|на)|сейчас\s+(?:в|из|на)|нахожусь\s+(?:в|из|на))(?:\s|$)/iu.test(
+      raw,
+    )
+  )
+    return true;
+  if (/^\s*(?:в|из|на|г\.?|город|city)(?:\s|$)/iu.test(raw)) return true;
+  if (cityCount > 1) return true;
+
+  let remainder = raw;
+  for (const [pattern] of [...cityNameAliases(), ...CITY_SHORTHANDS]) {
+    const global = new RegExp(
+      pattern.source,
+      pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`,
+    );
+    remainder = remainder.replace(global, " ");
+  }
+  return (
+    remainder
+      .replace(/[\s,.;:|/\\+&·–—-]+/gu, " ")
+      .replace(/\b(?:и|and|و|центр|center|uae|uae|emirates)\b/giu, " ")
+      .trim().length === 0
+  );
 }
 
 function resolveAvailability(raw: string): Availability {
@@ -269,7 +329,7 @@ function resolveAvailability(raw: string): Availability {
 
 export function splitList(raw: string): string[] {
   return raw
-    .split(/[,;/·|•+&]+|\s+(?:и|and)\s+/i)
+    .split(/[,،;/·|•+&]+|\s+(?:и|and|و)\s+|\n+/iu)
     .map((x) => x.trim())
     .filter(Boolean);
 }
@@ -280,13 +340,13 @@ function detectLanguages(text: string): string[] {
 
 export function toLanguages(raw: string): string[] {
   const detected = detectLanguages(raw);
-  return detected.length ? detected : splitList(raw);
+  return detected.length ? [...new Set(detected)] : [...new Set(splitList(raw))];
 }
 
 function normalizeDigits(text: string): string {
-  return text.replace(/[٠-٩۰-۹]/g, (digit) => {
+  return text.replace(/[０-９٠-٩۰-۹]/g, (digit) => {
     const code = digit.charCodeAt(0);
-    const offset = code >= 0x06f0 ? code - 0x06f0 : code - 0x0660;
+    const offset = code >= 0xff10 ? code - 0xff10 : code >= 0x06f0 ? code - 0x06f0 : code - 0x0660;
     return String(offset);
   });
 }
@@ -332,7 +392,7 @@ const PARAMS_RE =
 const CONTACT_RE =
   /(^|\s)(связь|контакт|запись|пиши(те)?|звони(те)?|бронь|бронирование|whatsapp|telegram|viber|тел\.?)(\s|$|:)/i;
 
-const AGE_MARKER = String.raw`(?:лет(?:него|няя|ний)?|год(?:а|ы)?|л\.?|г\.?|سنة|سنوات|عام(?:ا|ين)?|y(?:\s*[./]?\s*o\.?)?|years?(?:\s*[- ]?\s*old)?|yrs?)`;
+const AGE_MARKER = String.raw`(?:лет(?:него|няя|ний)?|год(?:а|ы|иков?)?|л\.?|г\.?|سنة|سنوات|عام(?:ا|ين)?|y(?:\s*(?:[./]\s*)?o\.?)?|years?(?:\s*[- ]?\s*old)?|yrs?\.?|yo)`;
 const NAME_AGE_RE = new RegExp(
   String.raw`^([\p{L}][\p{L}'’]*(?:[\s-]+[\p{L}][\p{L}'’]*){0,2})\s*[,|–—-]?\s*(\d{2})(?:\s*[-–—]?\s*${AGE_MARKER})?(?![\p{L}\d])`,
   "iu",
@@ -404,7 +464,11 @@ function parseFieldLine(line: string): { key: string; value: string }[] {
 }
 
 function ageFromValue(raw: string): string {
-  return raw.match(/(?<!\d)(\d{2})(?!\d)/)?.[1] ?? "";
+  // A labelled value may contain extra text. Take only a plausible age and
+  // leave the final under-18/implausible decision to normalizeProfile().
+  const value = normalizeDigits(raw).match(/(?<!\d)(\d{1,2})(?!\d)/)?.[1] ?? "";
+  const age = Number(value);
+  return age >= 1 && age <= 99 ? value : "";
 }
 
 function heightFromMatch(match: RegExpMatchArray): string {
@@ -441,12 +505,15 @@ export function parseProfileCaption(caption: string): ParsedProfile {
   const details: { label: string; value: string }[] = [];
 
   const rawLines = caption.replace(/\r/g, "").split("\n");
-  let cityHint = "";
+  const cityHints: string[] = [];
+  const addCityHint = (raw: string) => {
+    for (const city of resolveCities(raw)) if (!cityHints.includes(city)) cityHints.push(city);
+  };
 
   for (const raw of rawLines) {
     // City hashtags (#москва) are a strong hint even though tags are dropped.
     for (const tag of raw.match(/#[\p{L}_]+/gu) ?? []) {
-      cityHint ||= resolveCity(tag.slice(1).replace(/_/g, " "));
+      addCityHint(tag.slice(1).replace(/_/g, " "));
     }
     let line = cleanLine(raw);
     // "…люблю музыку. Связь: @manager" — keep the text, drop the contact tail.
@@ -509,6 +576,10 @@ export function parseProfileCaption(caption: string): ParsedProfile {
           bioLines = value ? [value] : [];
           continue;
         }
+        if (key === "city") {
+          fields.city = fields.city ? `${fields.city}, ${value}` : value;
+          continue;
+        }
         if (key === "age") fields[key] = ageFromValue(value) || value;
         else if (key === "height") {
           fields[key] = heightFromValue(value);
@@ -525,8 +596,9 @@ export function parseProfileCaption(caption: string): ParsedProfile {
       continue;
     }
     // A 📍 pin marks the location line, even for a city we do not serve.
-    if (/^\s*(📍|🏙|🌆|(?:г\.\s*|г\s+))/iu.test(raw) && !fields.city) {
-      fields.city = line.replace(/^г(?:\.\s*|\s+)/iu, "");
+    if (/^\s*(📍|🏙|🌆|(?:г\.\s*|г\s+))/iu.test(raw)) {
+      const location = line.replace(/^г(?:\.\s*|\s+)/iu, "");
+      fields.city = fields.city ? `${fields.city}, ${location}` : location;
       continue;
     }
     if (PRICE_RE.test(line) || PARAMS_RE.test(line) || CONTACT_RE.test(line)) {
@@ -586,10 +658,12 @@ export function parseProfileCaption(caption: string): ParsedProfile {
         rest = rest.slice(bareHeight[0].length);
       }
     }
-    const citySlug = resolveCity(rest);
+    const citySlugs = resolveCities(rest);
     const isShort = rest.replace(/[^\p{L}]/gu, "").length < 40;
     const detectedLanguages = detectLanguages(rest);
-    if (citySlug && !fields.city) fields.city = rest;
+    const locationLike =
+      citySlugs.length > 0 && isShort && looksLikeLocationLine(rest, citySlugs.length);
+    if (locationLike) fields.city = fields.city ? `${fields.city}, ${rest}` : rest;
     if (
       LANGUAGE_HINT_RE.test(rest) ||
       (isShort && (detectedLanguages.length >= 2 || LANGUAGE_ONLY_RE.test(rest)))
@@ -601,7 +675,7 @@ export function parseProfileCaption(caption: string): ParsedProfile {
       fields.travel ||= /нет|не\s|без|no\b|لا|كلا|غير\s+(?:متاح|ممكن)/iu.test(rest) ? "нет" : "да";
       continue;
     }
-    if (citySlug && isShort) continue; // a "📍 Москва, центр" line
+    if (locationLike) continue; // a "📍 Москва, центр" line
     rest = rest.replace(/^[\s,.;:|–—-]+/, "").trim();
     // A bare name on the first line ("Алиса") with the age elsewhere.
     if (!fields.name && bio.every((b) => !b) && /^[A-ZА-ЯЁ][a-zа-яё]{1,15}$/u.test(rest)) {
@@ -616,11 +690,13 @@ export function parseProfileCaption(caption: string): ParsedProfile {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   const cityText = fields.city ?? "";
+  const citySlugs = [...new Set([...resolveCities(cityText), ...cityHints])];
 
   return {
     name: fields.name?.trim() ?? "",
     age: fields.age ? parseInt(fields.age, 10) || 0 : 0,
-    citySlug: resolveCity(cityText) || cityHint,
+    citySlug: citySlugs[0] ?? "",
+    citySlugs,
     cityRaw: cityText.trim(),
     languages: fields.languages ? toLanguages(fields.languages) : [],
     interests: fields.interests ? splitList(fields.interests) : [],

@@ -11,9 +11,9 @@ This queue is the operating backlog for the roadmap. Work moves from `planned` t
 | P1 | Multi-city availability and discovery | In progress | Catalogue owner | City/date fixtures, recommendation reasons, stale-data exclusion, watchlist/request retry evidence | Disable affected discovery surface |
 | P1 | Paid entitlement and placement | In progress | Payments owner | Stars/manual access, scope, expiry, refund, placement moderation and funnel events | Stop approvals; reconcile/refund by charge ID |
 | P1 | Admin control plane | In progress | Admin owner | Server auth, scoped settings preview, audit/export/import, safe bulk procedure | Restore prior setting or revert release |
-| P2 | Similarity duplicate queue | Planned | Import owner | Fingerprint, similarity score, field/photo/source diff, merge/keep audit | Never auto-merge; keep candidate draft |
-| P2 | Feature flags and staged rollout | Planned | Release operator | Server-side flag registry, default-off, audience, metrics, expiry and kill switch | Disable flag; route/draft/private fallback |
-| P2 | Smart availability graph, trust passport, private collections | Planned | Product owners | End-to-end product fixtures, entitlement/privacy checks, explanation and expiry behavior | Disable feature; use manual workflow |
+| P2 | Similarity duplicate queue | Ready for release evidence | Import owner | Fingerprint, similarity score, field/photo/source diff, explicit merge/keep audit, safe merge and 24h undo | Never auto-merge; keep candidate draft; undo only before later edits |
+| P2 | Feature flags and staged rollout | In progress | Release operator | Server-side flag registry, default-off, audience, metrics, expiry and kill switch; route adoption evidence remains | Disable flag; route/draft/private fallback |
+| P2 | Smart availability graph, trust passport, private collections | In progress | Product owners | Graph route, trust passport and expiring private collections are implemented; end-to-end fixtures and smoke evidence remain | Disable feature; use manual workflow |
 
 ## Release gate for every queue item
 

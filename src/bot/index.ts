@@ -25,12 +25,19 @@ import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
 import { WELCOME_SETTING } from "@/server/welcome";
 import { PASSES_SETTING } from "@/server/gifts";
 import { launchChecklist, launchText } from "@/server/launch";
-import { CLUB_PRICE_KEYS } from "@/server/club";
+import { CLUB_PRICE_KEYS, STARS_INVOICE_MAX, STARS_PRICE_MAX, splitStars } from "@/server/club";
+import { fmtParts } from "@/lib/club-price-sync";
+import { registerVideoCheck } from "./video-check";
+import { alignPricesToStars } from "@/server/club-prices";
 import { registerListings } from "./listings";
 import { registerModelChat } from "./model-chat";
 import { eraseClientChats } from "@/server/model-chat";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
+import { guestMenuReplyKeyboard, registerGuestMenu, sendGuestMenu } from "./guest-menu";
+import { registerBrowse, sendProfileCard } from "./browse";
+import { backupStatusLine, registerBackup } from "./backup";
+import { enhanceStatusLine } from "@/server/photo-enhance";
 import { adminIds, hasPerm, isOwnerId } from "@/server/telegram-auth";
 import { BRAND } from "@/lib/site";
 import { normalizeWebAppUrl } from "@/server/webapp-url";
@@ -62,8 +69,11 @@ import { getBotStatus, markStatus, recordBotError } from "./status";
 import { eraseClient, findClientIdByTg, trackTelegram, audit } from "@/server/crm";
 import { notifyAdmins } from "@/server/inquiry";
 import { registerRelay, startTaskReminders } from "./relay";
+import { sendRequestRoomStatus } from "./request-room-status";
+import { registerIntentCapsule } from "./intent-capsule";
 import { isConflict, pollingOutage, pollingRetryDelay } from "./polling";
 import { reportError } from "@/server/alerts";
+import { clearOnboardingPersona } from "@/server/onboarding";
 
 let started = false;
 let bot: Bot | null = null;
@@ -82,13 +92,13 @@ function isAdmin(id?: number): boolean {
 
 // Mini Apps opened from a reply-keyboard button get NO signed initData, so the
 // guest arrived anonymous: profile, payments and the closed catalogue showed
-// "sign in". The app is therefore opened only from signed launch points: an
-// inline button on the welcome message and the chat menu button. Admins keep a
-// reply keyboard, but only with the admin-menu text button; sending it also
-// replaces the old keyboard that carried the unsigned app button.
+// "sign in". The app is therefore opened only from signed launch points: inline
+// buttons (the guest menu) and the chat menu button. The reply keyboard holds
+// only a text button: the admin menu for admins, the guest menu for guests;
+// sending it also replaces the old keyboard that carried the unsigned app button.
 function launchKeyboard(admin: boolean, locale: BotLocale) {
   if (admin) return new Keyboard().text(MENU_BUTTON).resized().persistent(true);
-  return guestAppKeyboard(locale, WEBAPP_URL);
+  return guestMenuReplyKeyboard(locale);
 }
 
 // Reply with a Web App button, falling back to a plain reply if Telegram
@@ -140,12 +150,16 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
         : "Приложение сейчас недоступно. Попробуйте позже или напишите менеджеру прямо сюда.",
       "",
       "<b>Каталог</b>",
+      "/menu — меню бота: все разделы кнопками",
+      "/role — сменить сценарий: клиент, модель или агентство",
+      "/browse — анкеты с фото прямо в чате",
       "/start — открыть приложение",
       "/premium — закрытый каталог",
       "",
       "<b>Общение</b>",
       "/chats — анонимные чаты с моделями",
       "/stop — выйти из чата с моделью и вернуться к консьержу",
+      "/brief — сохранить город и язык для консьержа",
       "",
       "<b>Мой аккаунт</b>",
       "/profile — заявки, доступ, оплаты и настройки",
@@ -168,12 +182,16 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
       : "The app is temporarily unavailable. Please try again later or write to the manager right here.",
     "",
     "<b>Catalogue</b>",
+    "/menu — the bot menu: every section as a button",
+    "/role — change your path: client, model or agency",
+    "/browse — profiles with photos right in the chat",
     "/start — open the app",
     "/premium — private catalogue",
     "",
     "<b>Conversations</b>",
     "/chats — anonymous chats with models",
     "/stop — leave a model chat and return to the concierge",
+    "/brief — save your city and language for the concierge",
     "",
     "<b>My account</b>",
     "/profile — requests, access, payments and settings",
@@ -192,17 +210,11 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
 const GUEST_KB = {
   ru: {
     open: "Открыть",
-    catalogue: "Каталог",
-    premium: "🔒 Закрытый каталог",
-    me: "Мой профиль и заявки",
   },
   en: {
     open: "Open",
-    catalogue: "Catalogue",
-    premium: "🔒 Private catalogue",
-    me: "My profile & requests",
   },
-  ar: { open: "افتح", catalogue: "الكتالوج", premium: "🔒 الكتالوج الخاص", me: "ملفي وطلباتي" },
+  ar: { open: "افتح" },
 } satisfies Record<BotLocale, Record<string, string>>;
 
 /** First lines of the guest's /start, per language. */
@@ -237,20 +249,14 @@ const START_TEXT = {
 } satisfies Record<BotLocale, Record<string, string>>;
 
 /**
- * Buttons under the guest's /start and /help: the app itself plus direct
- * entries to the catalogue, the private catalogue and the guest's profile, so
- * nobody has to look for them inside the app.
+ * The guest's /start and /help need one clear entry into the Mini App. The
+ * catalogue, matching and profile areas are reachable from the app itself;
+ * bot-native actions remain available through /menu and commands.
  */
 export function guestAppKeyboard(locale: BotLocale, webAppUrl: string): InlineKeyboard | undefined {
   if (!webAppUrl) return undefined;
   const l = GUEST_KB[locale];
-  return new InlineKeyboard()
-    .webApp(`✦ ${l.open} ${BRAND.name}`, webAppUrl)
-    .row()
-    .webApp(l.catalogue, `${webAppUrl}/profiles`)
-    .webApp(l.premium, `${webAppUrl}/premium`)
-    .row()
-    .webApp(l.me, `${webAppUrl}/me`);
+  return new InlineKeyboard().webApp(`✦ ${l.open} ${BRAND.name}`, webAppUrl);
 }
 
 /**
@@ -324,6 +330,8 @@ async function buildStatusText(): Promise<string> {
     `WEBAPP_URL: ${WEBAPP_URL ? esc(WEBAPP_URL) : "не задан"}`,
     `БД: ${st.dbAvailable ? "подключена" : "не подключена"}`,
     profilesLine,
+    await backupStatusLine(),
+    await enhanceStatusLine(),
     st.lastError
       ? `Последняя ошибка (${st.lastError.at}):\n<code>${esc(st.lastError.message)}</code>`
       : "Ошибок не зафиксировано.",
@@ -421,26 +429,12 @@ export function startBot(): void {
       await ctx.reply(unavailableDeepLink(localeOf(ctx), "app"));
       return;
     }
-    await sendProfileButton(ctx);
+    await sendRequestRoomStatus(ctx, WEBAPP_URL);
   });
 
-  async function sendProfileButton(ctx: any) {
-    const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
-    await replyWithWebAppFallback(
-      ctx,
-      ru
-        ? "Ваш профиль: заявки, сохранённые анкеты, доступ, оплаты и настройки."
-        : "Your profile: requests, saved profiles, access, payments and settings.",
-      {
-        reply_markup: new InlineKeyboard().webApp(
-          ru ? "✦ Мой профиль" : "✦ My profile",
-          `${WEBAPP_URL}/me`,
-        ),
-      },
-    );
-  }
+  registerIntentCapsule(bot, WEBAPP_URL);
 
-  bot.command("forget", async (ctx) => {
+  async function askForget(ctx: any) {
     const ru = (ctx.from?.language_code ?? "ru").startsWith("ru");
     await ctx.reply(
       ru
@@ -452,7 +446,8 @@ export function startBot(): void {
           .text(ru ? "Отмена" : "Cancel", "forget:no"),
       },
     );
-  });
+  }
+  bot.command("forget", (ctx) => askForget(ctx));
 
   bot.callbackQuery(/^forget:(yes|no)$/, async (ctx) => {
     const ru = (ctx.from.language_code ?? "ru").startsWith("ru");
@@ -472,6 +467,7 @@ export function startBot(): void {
       const id = await findClientIdByTg(ctx.from.id);
       if (id) leads = await eraseClient(id);
       await eraseClientChats(ctx.from.id);
+      await clearOnboardingPersona(ctx.from.id);
       await audit(ctx.from, "client_self_erase", `tg ${ctx.from.id}, заявок удалено: ${leads}`);
     }
     await ctx.answerCallbackQuery();
@@ -486,6 +482,16 @@ export function startBot(): void {
       `🗑 Клиент удалил свои данные по запросу (Telegram ID <code>${ctx.from.id}</code>, заявок: ${leads}).`,
     );
   });
+
+  // The guest's button menu (/menu and the "☰ Menu" button under the message
+  // field). Before model chats and the relay, so the button text is never
+  // forwarded to a model or the concierge.
+  registerGuestMenu(bot, { isAdmin, webAppUrl: WEBAPP_URL, askForget });
+  // Public profiles as photo cards right in the chat (/browse, the menu).
+  registerBrowse(bot, { webAppUrl: WEBAPP_URL });
+  // Video verification of a profile by its model: /videocheck, ?start=vc_<id>
+  // and the recorded video (only while a code is waiting).
+  registerVideoCheck(bot);
 
   // Paid self-placement by models and agencies. First, so its deep links
   // (?start=join / c_ / r_) and form answers win over the generic handlers;
@@ -546,7 +552,9 @@ export function startBot(): void {
       });
     }
     if (admin) await sendAdminMenu(ctx, menuOptions);
-    if (ctx.match === "profile" && WEBAPP_URL) await sendProfileButton(ctx);
+    // A plain /start opens the guest menu; a deep link shows its own message instead.
+    if (!admin && !ctx.match) await sendGuestMenu(ctx, WEBAPP_URL);
+    if (ctx.match === "profile" && WEBAPP_URL) await sendRequestRoomStatus(ctx, WEBAPP_URL);
 
     // Personal invitation link of another guest: t.me/<bot>?start=ref_<code>.
     const ref = REF_RE.exec(String(ctx.match ?? ""));
@@ -564,18 +572,24 @@ export function startBot(): void {
     if (shared && !WEBAPP_URL) {
       await ctx.reply(unavailableDeepLink(locale, "profile"));
     } else if (shared && WEBAPP_URL) {
-      await replyWithWebAppFallback(
-        ctx,
+      const intro =
         shared[0][0].toLowerCase() === "c"
           ? START_TEXT[locale].fromChannel
-          : START_TEXT[locale].shared,
-        {
+          : START_TEXT[locale].shared;
+      // A public profile with a photo: its card right in the chat.
+      const shown = await sendProfileCard(ctx, WEBAPP_URL, shared[1].toLowerCase(), intro).catch(
+        (e) => {
+          console.error("[bot] profile card failed:", e);
+          return false;
+        },
+      );
+      if (!shown)
+        await replyWithWebAppFallback(ctx, intro, {
           reply_markup: new InlineKeyboard().webApp(
             START_TEXT[locale].openProfile,
             `${WEBAPP_URL}/profiles/${shared[1].toLowerCase()}`,
           ),
-        },
-      );
+        });
     }
     // Closed catalogue offer: t.me/<bot>?start=premium;
     // ?start=premium_<city slug> opens that city's prices.
@@ -739,9 +753,33 @@ export function startBot(): void {
     ];
     if (!allowed.includes(key))
       return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
+    const stars = Number(value);
+    if (
+      (CLUB_PRICE_KEYS as readonly string[]).includes(key) &&
+      !(Number.isInteger(stars) && stars > 0 && stars <= STARS_PRICE_MAX)
+    )
+      return ctx.reply("Цена в звёздах — целое число от 1 до 10 000 000.");
     await setSetting(key, value);
+    // A Stars price brings the same plan's USDT and rouble prices along.
+    const aligned = (CLUB_PRICE_KEYS as readonly string[]).includes(key)
+      ? await alignPricesToStars(key, stars).catch((e) => {
+          console.error("[bot] price alignment failed:", e);
+          return null;
+        })
+      : null;
     // Plain text (no parse_mode): escaping here would show "&amp;" literally.
-    await ctx.reply(`✅ ${key} = ${value}`);
+    // Above one invoice's limit guests pay this plan in several Stars payments.
+    const parts = aligned ? splitStars(stars).length : 1;
+    await ctx.reply(
+      (aligned
+        ? `✅ ${key} = ${value} ⭐\nUSDT/USDC: ${aligned.usd} $` +
+          (aligned.rub ? ` · рубли: ${aligned.rub}` : " · рубли не изменены (нет курса)")
+        : `✅ ${key} = ${value}`) +
+        (parts > 1
+          ? `\nЗвёздами гость заплатит в ${fmtParts(parts)}: Telegram принимает до ` +
+            `${STARS_INVOICE_MAX} ⭐ за один счёт.`
+          : ""),
+    );
   });
 
   // Managers: /staff (owner), invitation links handled in /start above.
@@ -762,6 +800,8 @@ export function startBot(): void {
   startTaskReminders(bot, WEBAPP_URL);
   // Button menu first: its pending-input handler must see admin text before intake.
   registerAdminMenu(bot, menuOptions);
+  // Owners: /backup and the admin-menu button make the database copy now.
+  registerBackup(bot);
   // Forwarded channel posts / photos / albums → profile preview → publish.
   // Adding profiles by forwarding a post: only admins allowed to manage profiles.
   registerProfileIntake(bot, {
@@ -929,6 +969,9 @@ async function setCommandMenu(b: Bot): Promise<void> {
   try {
     await b.api.setMyCommands([
       { command: "start", description: `Открыть ${BRAND.name}` },
+      { command: "menu", description: "Меню" },
+      { command: "role", description: "Сменить сценарий" },
+      { command: "browse", description: "Анкеты с фото прямо в чате" },
       { command: "help", description: "Что умеет бот" },
       { command: "premium", description: "Закрытый каталог" },
       { command: "chats", description: "Мои чаты с моделями" },
@@ -946,6 +989,9 @@ async function setCommandMenu(b: Bot): Promise<void> {
     await b.api.setMyCommands(
       [
         { command: "start", description: `Open ${BRAND.name}` },
+        { command: "menu", description: "Menu" },
+        { command: "role", description: "Change your path" },
+        { command: "browse", description: "Profiles with photos right in the chat" },
         { command: "help", description: "What this bot can do" },
         { command: "premium", description: "Private catalogue" },
         { command: "chats", description: "My chats with models" },
@@ -956,6 +1002,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
         { command: "paysupport", description: "Payment support" },
         { command: "check", description: "Verify it is really us" },
         { command: "profile", description: "My profile" },
+        { command: "news", description: "Alert me about new profiles" },
         { command: "forget", description: "Delete my data" },
       ],
       { language_code: "en" },
@@ -978,6 +1025,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
           { command: "listings", description: "Размещение анкет: модерация и оплаты" },
           { command: "sources", description: "Откуда пришли люди и ссылки для рекламы" },
           { command: "launch", description: "Готовность к запуску" },
+          { command: "backup", description: "Резервная копия базы сейчас" },
         ],
         { scope: { type: "chat", chat_id: id } },
       )

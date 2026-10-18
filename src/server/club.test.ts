@@ -13,7 +13,15 @@ import {
   manualClubDetails,
   parsePayload,
   planPrice,
+  splitStars,
+  encodePartPayload,
+  parsePartPayload,
+  partAmount,
+  clubPartInvoicePayload,
+  starsPayable,
+  nextPart,
 } from "./club";
+import { fmtParts, splitStarsBy } from "@/lib/club-price-sync";
 
 const month = getPlan("month")!;
 
@@ -179,5 +187,62 @@ describe("signed closed-catalogue photo URLs", () => {
     expect(verifyUploadToken("a.webp", token, expiry)).toBe(false);
     expect(verifyUploadToken("a.webp", token, now + 3 * 3_600_000)).toBe(false);
     vi.unstubAllEnvs();
+  });
+});
+
+describe("prices above one Stars invoice", () => {
+  const year = getPlan("year")!;
+
+  it("splits into as few nearly equal parts as the limit allows", () => {
+    expect(splitStars(1500)).toEqual([1500]);
+    expect(splitStars(100_000)).toEqual([100_000]);
+    expect(splitStars(100_001)).toEqual([50_001, 50_000]);
+    expect(splitStars(274_890)).toEqual([91_630, 91_630, 91_630]);
+    expect(splitStars(200_002)).toEqual([66_668, 66_667, 66_667]);
+    for (const total of [100_001, 274_890, 999_999, 10_000_000]) {
+      const parts = splitStarsBy(total, 100_000);
+      expect(parts.reduce((a, b) => a + b, 0)).toBe(total);
+      expect(Math.max(...parts)).toBeLessThanOrEqual(100_000);
+      expect(parts).toHaveLength(Math.ceil(total / 100_000));
+    }
+    expect(splitStars(0)).toEqual([]);
+    expect(starsPayable(100_000)).toBe(true);
+    expect(starsPayable(100_001)).toBe(false);
+  });
+
+  it("round-trips a part payload and prices each part from the whole", () => {
+    const raw = encodePartPayload(year, "saint-petersburg", 42, 274_890, 2, 3);
+    const p = parsePartPayload(raw)!;
+    expect(p).toMatchObject({ scope: "saint-petersburg", userId: 42, stars: 274_890, part: 2 });
+    expect(partAmount(p)).toBe(91_630);
+    // A part count that doesn't match the price is not a valid part.
+    expect(partAmount({ stars: 274_890, part: 1, parts: 2 })).toBeNull();
+    expect(parsePartPayload("clubx:year:all:42:274890:4:3")).toBeNull();
+    expect(parsePartPayload("clubx:year:atlantis:42:274890:1:3")).toBeNull();
+    expect(parsePartPayload(encodePayload(year, "all", 42, 1500))).toBeNull();
+    expect(parsePayload(raw)).toBeNull();
+    expect(nextPart({ parts: 3, paid: [1, 3] })).toBe(2);
+  });
+
+  it("keeps every part's invoice title within Telegram's 32 characters", () => {
+    for (let part = 1; part <= 3; part++) {
+      const inv = clubPartInvoicePayload(year, "saint-petersburg", 1, 274_890, part);
+      expect(inv.title.length).toBeLessThanOrEqual(32);
+      expect(inv.description.length).toBeLessThanOrEqual(255);
+      expect(inv.prices[0].amount).toBe(91_630);
+    }
+    expect(() => clubPartInvoicePayload(year, "all", 1, 274_890, 4)).toThrow();
+  });
+
+  it("names the number of payments in Russian", () => {
+    expect([1, 2, 5, 11, 21, 22, 100].map(fmtParts)).toEqual([
+      "1 платёж",
+      "2 платежа",
+      "5 платежей",
+      "11 платежей",
+      "21 платёж",
+      "22 платежа",
+      "100 платежей",
+    ]);
   });
 });

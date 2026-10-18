@@ -23,6 +23,7 @@ import {
 import { uploadUrl } from "./catalog.server";
 import { getContacts } from "@/server/model-chat";
 import { contactLines, VISIBILITY_LABEL } from "./contacts";
+import { readBoundedResponse } from "@/server/bounded-response";
 
 // Web admin panel for paid self-placement: the same moderation and report
 // decisions as the buttons on the bot's admin cards (src/server/listing-actions.ts).
@@ -186,12 +187,16 @@ export const adminAgeDocument = createServerFn({ method: "POST" })
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) return { dataUrl: null };
-    const buf = Buffer.from(await res.arrayBuffer());
     const type = /\.png$/i.test(path)
       ? "image/png"
       : /\.webp$/i.test(path)
         ? "image/webp"
-        : "image/jpeg";
+        : /\.(?:jpe?g)$/i.test(path)
+          ? "image/jpeg"
+          : null;
+    if (!type) return { dataUrl: null };
+    const buf = await readBoundedResponse(res, 10 * 1024 * 1024);
+    if (!buf) return { dataUrl: null };
     return { dataUrl: `data:${type};base64,${buf.toString("base64")}` };
   });
 

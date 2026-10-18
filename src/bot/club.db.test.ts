@@ -132,7 +132,7 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     );
 
     ({ sql } = await import("@/server/db"));
-    await sql()`DROP TABLE IF EXISTS club_access_log, club_payments, club_access, settings CASCADE`;
+    await sql()`DROP TABLE IF EXISTS club_access_log, club_payments, club_payment_parts, club_access, settings CASCADE`;
     club = await import("@/server/club");
 
     const { Bot } = await import("grammy");
@@ -284,6 +284,87 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     expect(String(replies.at(-1)?.payload.text)).toContain("Возвращено");
   });
 
+  it("takes a price above the Stars limit in several invoices, opening access with the last", async () => {
+    const guest = 5200;
+    const { setSetting } = await import("@/server/db");
+    const lastInvoice = () => calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload;
+    const p = (n: number) => `clubx:year:all:${guest}:274890:${n}:3`;
+    await setSetting("club_price_year", "274890");
+    try {
+      await press(guest, "club:buy:year:all");
+      expect(lastInvoice().payload).toBe(p(1));
+      expect(lastInvoice().prices).toEqual([{ label: expect.any(String), amount: 91630 }]);
+      expect(String(lastInvoice().title).length).toBeLessThanOrEqual(32);
+
+      expect((await preCheckout(guest, p(1), 100_000)).ok).toBe(false);
+      expect((await preCheckout(guest + 1, p(1), 91630)).ok).toBe(false);
+      expect((await preCheckout(guest, `clubx:year:all:${guest}:1000:1:3`, 334)).ok).toBe(false);
+      expect((await preCheckout(guest, p(1), 91630)).ok).toBe(true);
+      await paid(guest, p(1), 91630, "sp-1");
+      expect(await daysLeft(guest, "all")).toBeNull();
+      // The next invoice comes by itself; the paid part is refused before charging.
+      expect(lastInvoice().payload).toBe(p(2));
+      expect((await preCheckout(guest, p(1), 91630)).ok).toBe(false);
+
+      // Paid twice anyway (two invoices open at once): flagged for a refund, nothing opened.
+      adminTexts.length = 0;
+      await paid(guest, p(1), 91630, "sp-1b");
+      expect(adminTexts.some((t) => t.includes("/refund sp-1b"))).toBe(true);
+      expect(await daysLeft(guest, "all")).toBeNull();
+
+      // The price changes half-way: the guest goes on at the price they started with.
+      await setSetting("club_price_year", "300000");
+      expect((await preCheckout(guest, p(2), 91630)).ok).toBe(true);
+      await press(guest, "club:buy:year:all");
+      expect(lastInvoice().payload).toBe(p(2));
+      expect(await club.openPartSets(guest)).toEqual([
+        expect.objectContaining({ total: 274890, parts: 3, paid: [1] }),
+      ]);
+
+      await paid(guest, p(2), 91630, "sp-2");
+      await paid(guest, p(2), 91630, "sp-2"); // re-delivered: nothing changes
+      await paid(guest, p(3), 91630, "sp-3");
+      expect(await daysLeft(guest, "all")).toBeCloseTo(365, 1);
+      const rows = await sql()<{ stars: number; charge_id: string }[]>`
+        SELECT stars, charge_id FROM club_payments WHERE tg_user_id = ${guest}`;
+      expect(rows).toEqual([{ stars: 274890, charge_id: "split:sp-3" }]);
+      expect(await club.openPartSets(guest)).toEqual([]);
+
+      // /refund with any part's code returns every part and takes the year back.
+      const before = calls.filter((c) => c.method === "refundStarPayment").length;
+      await text(ADMIN, "/refund sp-2");
+      const refunds = calls
+        .filter((c) => c.method === "refundStarPayment")
+        .slice(before)
+        .map((c) => c.payload.telegram_payment_charge_id);
+      expect(refunds).toEqual(["sp-1", "sp-2", "sp-3"]);
+      expect(await daysLeft(guest, "all")).toBeLessThanOrEqual(0.01);
+      // Telegram's notice afterwards takes nothing back a second time.
+      adminTexts.length = 0;
+      await refunded(guest, p(2), 91630, "sp-2");
+      expect(adminTexts).toEqual([]);
+    } finally {
+      await setSetting("club_price_year", "");
+    }
+  });
+
+  it("returns a part of an unfinished set on its own", async () => {
+    const guest = 5300;
+    const { setSetting } = await import("@/server/db");
+    await setSetting("club_price_city_year", "150000");
+    try {
+      const payload = `clubx:year:dubai:${guest}:150000:1:2`;
+      await paid(guest, payload, 75000, "sq-1");
+      expect(await club.openPartSets(guest)).toHaveLength(1);
+      await text(ADMIN, "/refund sq-1");
+      expect(calls.at(-2)?.payload.telegram_payment_charge_id).toBe("sq-1");
+      expect(await club.openPartSets(guest)).toEqual([]);
+      expect(await daysLeft(guest, "dubai")).toBeNull();
+    } finally {
+      await setSetting("club_price_city_year", "");
+    }
+  });
+
   it("approves an access request once, even when two admins press the button", async () => {
     const guest = 8000;
     await press(ADMIN, `club:grant:${guest}:30:dubai`);
@@ -350,6 +431,45 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     const other = await manualOrderStartText(order!.id, guest + 1, "en");
     expect(other).not.toContain("20 000");
     expect(other).toContain("Manual payment request");
+  });
+
+  it("offers crypto and roubles before Stars, and takes a rouble order from the bot", async () => {
+    // Rouble price and details for all cities were set by the test above.
+    const guest = 8070;
+    const toGuest = () =>
+      calls.filter((c) => c.method === "sendMessage" && c.payload.chat_id === guest).at(-1)!
+        .payload as {
+        text: string;
+        reply_markup: { inline_keyboard: { callback_data?: string }[][] };
+      };
+    const cbs = () =>
+      toGuest()
+        .reply_markup.inline_keyboard.flat()
+        .map((b) => b.callback_data)
+        .filter(Boolean) as string[];
+
+    await text(guest, "/premium");
+    expect(toGuest().text).toContain("20 000 ₽");
+    expect(cbs().indexOf("club:man:rub:all")).toBeGreaterThanOrEqual(0);
+    expect(cbs().indexOf("club:man:rub:all")).toBeLessThan(cbs().indexOf("club:stars:all"));
+    // Stars sit one tap further, not on the first screen.
+    expect(cbs().some((c) => c.startsWith("club:buy:"))).toBe(false);
+
+    await press(guest, "club:man:rub:all");
+    expect(cbs()).toEqual(["club:mo:rub:month:all", "club:stars:all"]);
+
+    adminTexts.length = 0;
+    await press(guest, "club:mo:rub:month:all");
+    expect(toGuest().text).toContain("20 000 ₽");
+    expect(toGuest().text).toContain("СБП: +7 900 000-00-00");
+    expect(cbs()).toContain("club:buy:month:all"); // Stars as the fallback under the details
+    expect(adminTexts.some((t) => t.includes("Новая заявка на ручную оплату"))).toBe(true);
+    const [order] = await sql()<{ method: string; status: string }[]>`
+      SELECT method, status FROM club_manual_orders WHERE tg_user_id = ${guest}`;
+    expect(order).toEqual({ method: "rub", status: "pending" });
+
+    await press(guest, "club:stars:all");
+    expect(cbs()).toEqual(["club:buy:month:all", "club:buy:year:all"]);
   });
 
   it("revokes with an audit entry and sends no reminders to revoked users", async () => {

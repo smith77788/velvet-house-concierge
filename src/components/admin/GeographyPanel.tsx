@@ -2,21 +2,21 @@
 // Russian name and the country are required; Latin name, page address and
 // descriptions are filled in automatically and can be corrected later.
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ChevronDown, ExternalLink, MapPin, Pencil, Plus, Trash2, X } from "lucide-react";
-import { applyGeography, getCity, COUNTRIES } from "@/lib/cities";
+import { getCity, COUNTRIES } from "@/lib/cities";
 import { cityFromDraft, defaultRuIn, geographyGroups } from "@/lib/geography";
 import {
   adminDeleteCity,
   adminDeleteCountry,
-  adminGetGeography,
   adminRenameCountry,
   adminSaveCity,
 } from "@/lib/geography.server";
 import { confirmAction, getInitData, haptic } from "@/lib/telegram";
 import { errorText } from "@/lib/error-text";
 import { Badge, CARD, Empty, Field, INPUT, Section } from "./ui";
+import { useAdminGeography } from "./use-admin-geography";
 
 const NEW_COUNTRY = "__new__";
 const TIMEZONES = [
@@ -35,19 +35,6 @@ const TIMEZONES = [
   "GMT+9",
   "GMT+10",
 ];
-
-/** Admin geography query; also merges the result into this page's CITIES. */
-export function useAdminGeography() {
-  return useQuery({
-    queryKey: ["admin-geo"],
-    queryFn: async () => {
-      const r = await adminGetGeography({ data: { initData: getInitData() } });
-      applyGeography(r.extra);
-      return r;
-    },
-    staleTime: 30_000,
-  });
-}
 
 function useGeoRefresh() {
   const qc = useQueryClient();

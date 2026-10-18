@@ -5,13 +5,15 @@ import { useSyncExternalStore } from "react";
 // - Veil: the screen is blurred while the app is in the background, so the
 //   app switcher and a glance at an unattended phone show nothing.
 // - Discreet photos: profile photos stay blurred until touched (metro, office).
+// - Discreet tab: the browser tab, bookmarks and history show "Notes" with a
+//   plain icon instead of the brand.
 // Everything is local to the device: nothing is sent to the server.
 
-export type ShieldPrefs = { veil: boolean; blurPhotos: boolean };
+export type ShieldPrefs = { veil: boolean; blurPhotos: boolean; discreetTab: boolean };
 export type ShieldState = { panic: boolean; prefs: ShieldPrefs };
 
 export const SHIELD_STORAGE_KEY = "vh_privacy";
-export const DEFAULT_PREFS: ShieldPrefs = { veil: true, blurPhotos: false };
+export const DEFAULT_PREFS: ShieldPrefs = { veil: true, blurPhotos: false, discreetTab: false };
 /** Two Esc presses within this window toggle the cover. */
 export const DOUBLE_PRESS_MS = 600;
 
@@ -22,6 +24,7 @@ export function parsePrefs(raw: string | null | undefined): ShieldPrefs {
     return {
       veil: typeof v?.veil === "boolean" ? v.veil : DEFAULT_PREFS.veil,
       blurPhotos: typeof v?.blurPhotos === "boolean" ? v.blurPhotos : DEFAULT_PREFS.blurPhotos,
+      discreetTab: typeof v?.discreetTab === "boolean" ? v.discreetTab : DEFAULT_PREFS.discreetTab,
     };
   } catch {
     return { ...DEFAULT_PREFS };

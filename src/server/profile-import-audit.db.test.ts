@@ -6,7 +6,7 @@ const url = process.env.TEST_DATABASE_URL;
 describe.skipIf(!url)("profile import provenance and operator audit", () => {
   let db: typeof import("./db");
   let profileId: string;
-  let raceProfileId: string | undefined;
+  let raceProfileIds: string[] = [];
 
   beforeAll(async () => {
     process.env.DATABASE_URL = await freshDatabase(url!, "profile_import_audit");
@@ -40,8 +40,9 @@ describe.skipIf(!url)("profile import provenance and operator audit", () => {
   });
 
   afterAll(async () => {
-    if (profileId) await db.deleteProfile(profileId);
-    if (raceProfileId && raceProfileId !== profileId) await db.deleteProfile(raceProfileId);
+    for (const id of new Set([profileId, ...raceProfileIds])) {
+      if (id) await db.deleteProfile(id);
+    }
     await db?.closeDb();
   });
 
@@ -86,7 +87,7 @@ describe.skipIf(!url)("profile import provenance and operator audit", () => {
     expect(events[0]).toMatchObject({ event: "updated", actor: "telegram:778" });
   });
 
-  it("serializes equivalent imports from different source messages", async () => {
+  it("allows equivalent imports from different source messages", async () => {
     const base: import("./db").NewProfile = {
       name: "Гонка",
       age: 29,
@@ -105,15 +106,16 @@ describe.skipIf(!url)("profile import provenance and operator audit", () => {
       db.insertProfileResult({ ...base, source_chat_id: -100, source_message_id: 51 }),
       db.insertProfileResult({ ...base, source_chat_id: -100, source_message_id: 52 }),
     ]);
-    raceProfileId = first.id;
-    expect(second.id).toBe(first.id);
-    expect([first.created, second.created].sort()).toEqual([false, true]);
+    raceProfileIds = [first.id, second.id];
+    expect(second.id).not.toBe(first.id);
+    expect(first.created).toBe(true);
+    expect(second.created).toBe(true);
     const profile = await db.getProfileById(first.id);
     expect(profile?.canonical_fingerprint).toBeTruthy();
     const sql = db.sql();
     const rows = await sql<{ count: number }[]>`
       SELECT COUNT(*)::int AS count FROM profiles WHERE canonical_fingerprint = ${profile!.canonical_fingerprint}
     `;
-    expect(rows[0]?.count).toBe(1);
+    expect(rows[0]?.count).toBe(2);
   });
 });

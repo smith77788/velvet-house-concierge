@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { BACKUP_FORMAT, backupFileName, orderByDependencies, validateBackup } from "./backup";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  BACKUP_FORMAT,
+  CAPTION_MAX,
+  backupCaption,
+  backupFileName,
+  orderByDependencies,
+  sendToAdmins,
+  validateBackup,
+} from "./backup";
 
 describe("backup branding", () => {
   it("uses the current product name while keeping a stable extension", () => {
@@ -58,5 +66,42 @@ describe("backup envelope", () => {
         ],
       }),
     ).toThrow("duplicate table");
+  });
+});
+
+describe("backup delivery", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps the caption under Telegram's limit however many tables there are", () => {
+    const tables = Array.from({ length: 120 }, (_, i) => ({
+      name: `table_with_a_long_name_${i}`,
+      rows: Array.from({ length: 3 }, () => ({})),
+    }));
+    tables.push({ name: "profiles", rows: [{}, {}] }, { name: "leads", rows: [{}] });
+    const caption = backupCaption("2026-10-13", tables);
+    expect(caption.length).toBeLessThanOrEqual(CAPTION_MAX);
+    expect(caption).toContain("2026-10-13");
+    expect(caption).toContain("Таблиц: 122, записей: 363.");
+    expect(caption).toContain("анкет: 2 · заявок: 1");
+    expect(caption).not.toContain("клиентов");
+  });
+
+  it("sends to every owner and reports Telegram's reason for the ones that failed", async () => {
+    vi.stubEnv("BOT_TOKEN", "1:x");
+    vi.stubEnv("ADMIN_IDS", "11, 22");
+    const fetchMock = vi.fn(async (_url: string, init: { body: FormData }) =>
+      init.body.get("chat_id") === "11"
+        ? new Response(JSON.stringify({ ok: true }), { status: 200 })
+        : new Response(JSON.stringify({ ok: false, description: "Bad Request: chat not found" }), {
+            status: 400,
+          }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await sendToAdmins(Buffer.from("x"), "f.vhb", "caption");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(res).toEqual({ sent: 1, failed: ["22: HTTP 400 (Bad Request: chat not found)"] });
   });
 });

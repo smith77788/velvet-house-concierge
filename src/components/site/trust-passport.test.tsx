@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TrustPassport } from "./TrustPassport";
 import { PLACEHOLDER_PROFILES } from "@/lib/profiles";
 
@@ -13,7 +14,11 @@ const profile = {
 
 describe("TrustPassport", () => {
   it("shows evidence without reviewer identity", () => {
-    const html = renderToStaticMarkup(<TrustPassport profile={profile} locale="en" />);
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <TrustPassport profile={profile} locale="en" />
+      </QueryClientProvider>,
+    );
     expect(html).toContain("Trust passport");
     expect(html).toContain("Reviewed");
     expect(html).toContain("Valid until");
@@ -22,7 +27,9 @@ describe("TrustPassport", () => {
 
   it("does not imply verification for an unreviewed profile", () => {
     const html = renderToStaticMarkup(
-      <TrustPassport profile={{ ...profile, trustStatus: "pending" }} locale="ru" />,
+      <QueryClientProvider client={new QueryClient()}>
+        <TrustPassport profile={{ ...profile, trustStatus: "pending" }} locale="ru" />
+      </QueryClientProvider>,
     );
     expect(html).toBe("");
   });

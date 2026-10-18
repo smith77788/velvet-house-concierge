@@ -3,6 +3,7 @@ import { purgeOldEvents } from "./analytics";
 import { purgePastBusyDays } from "./calendar";
 import { purgeExpiredTrustReports } from "./trust";
 import { localizeClosedProfileLinkPhotos } from "./photo-url-migration";
+import { withDistributedJobLock } from "./distributed-job-lock";
 
 // Guests' contact details should not be kept longer than needed (152-FZ,
 // GDPR). Closed requests are deleted after LEAD_RETENTION_DAYS (default 180);
@@ -23,39 +24,39 @@ export function retentionDays(raw = process.env.LEAD_RETENTION_DAYS): number {
 let timer: ReturnType<typeof setInterval> | undefined;
 
 async function sweep(days: number): Promise<void> {
-  // days = 0 keeps requests forever; the other housekeeping still runs.
-  if (days > 0) {
-    try {
-      const removed = await purgeClosedLeads(days);
-      if (removed)
-        console.log(`[retention] deleted ${removed} closed lead(s) older than ${days} days`);
-    } catch (e) {
-      console.error("[retention] cleanup failed:", e);
+  await withDistributedJobLock("job:lead-retention", async () => {
+    // days = 0 keeps requests forever; the other housekeeping still runs.
+    if (days > 0) {
+      try {
+        const removed = await purgeClosedLeads(days);
+        if (removed)
+          console.log(`[retention] deleted ${removed} closed lead(s) older than ${days} days`);
+      } catch (e) {
+        console.error("[retention] cleanup failed:", e);
+      }
     }
-  }
-  try {
-    await purgeOldEvents(); // anonymous analytics events older than ~13 months
-  } catch (e) {
-    console.error("[retention] event cleanup failed:", e);
-  }
-  try {
-    await purgePastBusyDays(); // past days of the availability calendar
-  } catch (e) {
-    console.error("[retention] calendar cleanup failed:", e);
-  }
-  try {
-    // Trust reports carry an expiry (180 days by default); drop expired ones.
-    const removed = await purgeExpiredTrustReports();
-    if (removed) console.log(`[retention] deleted ${removed} expired trust report(s)`);
-  } catch (e) {
-    console.error("[retention] trust report cleanup failed:", e);
-  }
-  try {
-    // Closed profiles must not expose permanent external photo links.
-    await localizeClosedProfileLinkPhotos();
-  } catch (e) {
-    console.error("[retention] linked photo copy failed:", e);
-  }
+    try {
+      await purgeOldEvents(); // anonymous analytics events older than ~13 months
+    } catch (e) {
+      console.error("[retention] event cleanup failed:", e);
+    }
+    try {
+      await purgePastBusyDays(); // past days of the availability calendar
+    } catch (e) {
+      console.error("[retention] calendar cleanup failed:", e);
+    }
+    try {
+      const removed = await purgeExpiredTrustReports();
+      if (removed) console.log(`[retention] deleted ${removed} expired trust report(s)`);
+    } catch (e) {
+      console.error("[retention] trust report cleanup failed:", e);
+    }
+    try {
+      await localizeClosedProfileLinkPhotos();
+    } catch (e) {
+      console.error("[retention] linked photo copy failed:", e);
+    }
+  });
 }
 
 /** Run the cleanup now and then once a day. Idempotent; no-op without a DB. */

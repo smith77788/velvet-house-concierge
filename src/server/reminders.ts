@@ -11,6 +11,7 @@ import { wantsStatusUpdates } from "./crm";
 import { maybeSendWeeklyDigest } from "./digest";
 import { webAppUrl } from "./webapp-url";
 import { addDays, CALENDAR_TZ, formatDay, todayKey } from "@/lib/calendar";
+import { withDistributedJobLock } from "./distributed-job-lock";
 
 // Reminders so no request is forgotten:
 //  - managers are nudged when a new request waits too long for an answer;
@@ -339,11 +340,11 @@ let timer: ReturnType<typeof setInterval> | undefined;
 export function startReminders(): void {
   if (timer || !dbAvailable()) return;
   const tick = () => {
-    void runReminders().catch((e) => console.error("[reminders] pass failed:", e));
-    // Monday-morning summary for the owner (sent once per week).
-    void maybeSendWeeklyDigest(new Date(), agencyHour()).catch((e) =>
-      console.error("[digest] weekly summary failed:", e),
-    );
+    void withDistributedJobLock("job:reminders", async () => {
+      await runReminders();
+      // Monday-morning summary for the owner (sent once per week).
+      await maybeSendWeeklyDigest(new Date(), agencyHour());
+    }).catch((e) => console.error("[reminders] pass failed:", e));
   };
   timer = setInterval(tick, TICK_MS);
   timer.unref?.();

@@ -5,6 +5,10 @@ on:
     branches-ignore: [main]
   workflow_dispatch:
 
+concurrency:
+  group: preview-ci-preview
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -53,7 +57,7 @@ jobs:
           { echo '== sitemap'; curl -s http://localhost:4173/sitemap.xml | head -40; echo; echo '== robots'; curl -s http://localhost:4173/robots.txt; echo; echo '== healthz'; curl -s http://localhost:4173/healthz; echo; } > shots/report.txt 2>&1
       - name: Screenshots
         run: |
-          mkdir -p /tmp/shot && cd /tmp/shot && npm init -y >/dev/null && npm i --no-save playwright@1.48.2 >/dev/null
+          mkdir -p /tmp/shot && cd /tmp/shot && npm init -y >/dev/null && npm i --no-save --ignore-scripts playwright@1.48.2 >/dev/null
           npx playwright install --with-deps chromium >/dev/null
           node "$GITHUB_WORKSPACE/scripts/screenshots.mjs" http://localhost:4173 "$GITHUB_WORKSPACE/shots" --assert --rtl | tee -a "$GITHUB_WORKSPACE/shots/report.txt"
       - name: Stop preview server

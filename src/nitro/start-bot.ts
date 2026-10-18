@@ -14,7 +14,11 @@ import { startBot } from "../bot";
 import { registerShutdown } from "../server/shutdown";
 import { registerProcessErrorHandlers } from "../server/alerts";
 import { startBackups } from "../server/backup";
+import { startPhotoEnhancer } from "../server/photo-enhance";
 import { prepareSchemasAtBoot } from "../server/schema";
+import { startPhotoHasher } from "../server/photo-hash";
+import { startPrivacySweeper } from "../server/privacy";
+import { startCryptoReconciliation } from "../server/crypto-pay";
 
 export default definePlugin(() => {
   registerShutdown();
@@ -22,6 +26,13 @@ export default definePlugin(() => {
   // Create every table up front (see src/server/schema.ts).
   prepareSchemasAtBoot();
   startBackups();
+  // Neural upscaling of profile photos, one at a time in the background.
+  startPhotoEnhancer();
+  // Fingerprints of new photos: the same picture in two profiles is flagged.
+  startPhotoHasher(process.env.WEBAPP_URL?.trim().replace(/\/+$/, "") ?? "");
+  // Disappearing conversations: messages past each guest's chosen lifetime.
+  startPrivacySweeper();
+  startCryptoReconciliation();
   console.log("[boot] nitro plugin — initializing Telegram bot…");
   try {
     startBot();

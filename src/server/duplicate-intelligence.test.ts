@@ -1,0 +1,261 @@
+import { describe, expect, it } from "vitest";
+import {
+  DUPLICATE_REVIEW_THRESHOLD,
+  assessDuplicate,
+  comparePhotoFingerprints,
+  createInMemoryDuplicateReviewStore,
+  duplicateContentFingerprint,
+  duplicateReviewKey,
+  hammingDistanceHex,
+  normalizeDuplicateContacts,
+  normalizeDuplicateList,
+  normalizeDuplicateText,
+  recordDuplicateDecision,
+  reviewableDuplicatePairs,
+} from "./duplicate-intelligence";
+
+const base = {
+  id: "profile-a",
+  name: "  ÁLИСА   Moon ",
+  age: 25,
+  city: ["Dubai", "Abu Dhabi"],
+  languages: ["English", "Русский"],
+  interests: ["travel", "art"],
+  shortIntro: "Warm, discreet and available this week.",
+  bio: "Private concierge profile with a clear, verified presentation.",
+  photoFingerprints: ["0000000000000000"],
+};
+
+describe("duplicate intelligence normalization and fingerprints", () => {
+  it("normalizes Unicode, punctuation, case and repeated list values", () => {
+    expect(normalizeDuplicateText("  Élan — ДУБАЙ\n")).toBe("elan дубаи");
+    expect(normalizeDuplicateList(["English", " english ", "Русский"])).toEqual([
+      "english",
+      "русскии",
+    ]);
+  });
+
+  it("produces the same content fingerprint when presentation changes", () => {
+    const equivalent = {
+      ...base,
+      id: "profile-b",
+      name: base.name,
+      city: ["abu   dhabi", "DUBAI"],
+      languages: ["русский", "ENGLISH", "english"],
+      interests: ["art", "travel"],
+      shortIntro: "Warm, discreet and available this week.",
+    };
+    expect(duplicateContentFingerprint(base)).toBe(duplicateContentFingerprint(equivalent));
+  });
+
+  it("normalizes contact values for exact identity checks", () => {
+    expect(
+      normalizeDuplicateContacts([" @Model_Name ", "+971 50 123 4567", "@model_name"]),
+    ).toEqual(["971 50 123 4567", "model name"]);
+  });
+
+  it("does not include IDs or photos in the content fingerprint", () => {
+    expect(duplicateContentFingerprint(base)).toBe(
+      duplicateContentFingerprint({ ...base, id: "another", photoFingerprints: ["f"] }),
+    );
+  });
+
+  it("rejects malformed and incompatible photo fingerprints instead of guessing", () => {
+    expect(hammingDistanceHex("not-a-hash", "0000")).toBeNull();
+    expect(hammingDistanceHex("0000", "00000000")).toBeNull();
+    expect(comparePhotoFingerprints(["bad"], ["0000000000000000"])).toBeNull();
+  });
+
+  it("finds the closest valid photo pair and reports a bounded similarity", () => {
+    const match = comparePhotoFingerprints(
+      ["0000000000000000", "ffffffffffffffff"],
+      ["0000000000000001", "1234567890abcdef"],
+    );
+    expect(match).toMatchObject({ distance: 1, bits: 64 });
+    expect(match?.similarity).toBeCloseTo(63 / 64);
+  });
+});
+
+describe("duplicate assessment", () => {
+  it("does not flag matching text alone as a duplicate", () => {
+    const assessment = assessDuplicate(
+      { ...base, id: "profile-a", photoFingerprints: [] },
+      { ...base, id: "profile-b", photoFingerprints: [] },
+    );
+    expect(assessment.contentFingerprintMatch).toBe(true);
+    expect(assessment.contactsMatch).toBe(false);
+    expect(assessment.recommendation).toBe("no_match");
+    expect(assessment.reasons).toEqual([]);
+  });
+
+  it("flags an exact contact match even when profile text differs", () => {
+    const assessment = assessDuplicate(
+      { id: "profile-a", name: "One", contacts: ["@same_model"] },
+      { id: "profile-b", name: "Two", contacts: ["same_model"] },
+    );
+    expect(assessment.contactsMatch).toBe(true);
+    expect(assessment.recommendation).toBe("review");
+    expect(assessment.reasons).toContain("matching model contact");
+  });
+
+  it("creates a bounded deterministic review queue without mutating records", () => {
+    const records = [
+      { ...base, id: "profile-c" },
+      { ...base, id: "profile-b", photoFingerprints: ["0000000000000001"] },
+      { ...base, id: "profile-a" },
+      { id: "unrelated", name: "Zoe", age: 39, city: "Moscow" },
+    ];
+    const first = reviewableDuplicatePairs(records, 2);
+    const second = reviewableDuplicatePairs([...records].reverse(), 2);
+
+    expect(first).toHaveLength(2);
+    expect(first.map((item) => item.reviewKey)).toEqual(second.map((item) => item.reviewKey));
+    expect(first.every((item) => item.recommendation === "review")).toBe(true);
+    expect(records).toHaveLength(4);
+  });
+
+  it("returns explainable field diffs and a review recommendation for equivalent content", () => {
+    const assessment = assessDuplicate(base, {
+      ...base,
+      id: "profile-b",
+      city: "Dubai",
+      photoFingerprints: ["0000000000000001"],
+    });
+    expect(assessment.reviewKey).toBe(duplicateReviewKey("profile-a", "profile-b"));
+    expect(assessment.contentFingerprintMatch).toBe(false);
+    expect(assessment.recommendation).toBe("review");
+    expect(assessment.score).toBeGreaterThanOrEqual(DUPLICATE_REVIEW_THRESHOLD);
+    expect(assessment.fieldDiffs.map((item) => item.field)).toEqual([
+      "name",
+      "age",
+      "city",
+      "languages",
+      "interests",
+      "short_intro",
+      "bio",
+      "photos",
+    ]);
+    expect(
+      assessment.fieldDiffs.every((item) => item.similarity >= 0 && item.similarity <= 1),
+    ).toBe(true);
+  });
+
+  it("raises a review for an identical photo even when text evidence is weak", () => {
+    const assessment = assessDuplicate(
+      { id: "a", name: "One", photoFingerprints: ["0000000000000000"] },
+      { id: "b", name: "Completely different", photoFingerprints: ["0000000000000000"] },
+    );
+    expect(assessment.photo?.similarity).toBe(1);
+    expect(assessment.recommendation).toBe("review");
+    expect(assessment.reasons).toContain("near-identical photo (0/64 bits)");
+  });
+
+  it("fails closed for sparse unrelated records", () => {
+    const assessment = assessDuplicate(
+      { id: "a", name: "Alice", age: 24, city: "Dubai" },
+      { id: "b", name: "Zoe", age: 39, city: "Moscow" },
+    );
+    expect(assessment.recommendation).toBe("no_match");
+    expect(assessment.score).toBeLessThan(DUPLICATE_REVIEW_THRESHOLD);
+    expect(assessment.photo).toBeNull();
+  });
+
+  it("rejects self-comparison and gives a stable order-independent review key", () => {
+    expect(() => duplicateReviewKey("same", "same")).toThrow("DUPLICATE_PAIR_INVALID");
+    expect(duplicateReviewKey("z", "a")).toBe(duplicateReviewKey("a", "z"));
+  });
+});
+
+describe("human review state and idempotency", () => {
+  it("records merge intent without ever executing a merge", async () => {
+    const store = createInMemoryDuplicateReviewStore();
+    const result = await recordDuplicateDecision(
+      {
+        left: base,
+        right: { ...base, id: "profile-b" },
+        decision: "merge",
+        actor: "manager-7",
+        idempotencyKey: "review-1",
+        confirmedByHuman: true,
+        now: new Date("2026-10-15T10:00:00.000Z"),
+      },
+      store,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.autoMerged).toBe(false);
+    expect(result.execution).toBe("not_executed");
+    expect(result.state.audit.autoMerged).toBe(false);
+    expect(result.state.audit.decision).toBe("merge");
+  });
+
+  it("replays the same idempotency key without changing the original decision", async () => {
+    const store = createInMemoryDuplicateReviewStore();
+    const input = {
+      left: base,
+      right: { ...base, id: "profile-b" },
+      decision: "keep" as const,
+      actor: "manager-7",
+      idempotencyKey: "same-key",
+      confirmedByHuman: true,
+      now: new Date("2026-10-15T10:00:00.000Z"),
+    };
+    const first = await recordDuplicateDecision(input, store);
+    const replay = await recordDuplicateDecision(
+      { ...input, decision: "reject", actor: "different-manager" },
+      store,
+    );
+    expect(first.replayed).toBe(false);
+    expect(replay.replayed).toBe(true);
+    expect(replay.decision).toBe("keep");
+    expect(replay.state.createdAt).toBe(first.state.createdAt);
+  });
+
+  it("allows a new explicit idempotency key to record a later decision", async () => {
+    const store = createInMemoryDuplicateReviewStore();
+    const first = await recordDuplicateDecision(
+      {
+        left: base,
+        right: { ...base, id: "profile-b" },
+        decision: "keep",
+        actor: "manager-7",
+        idempotencyKey: "first",
+        confirmedByHuman: true,
+      },
+      store,
+    );
+    const second = await recordDuplicateDecision(
+      {
+        left: base,
+        right: { ...base, id: "profile-b" },
+        decision: "reject",
+        actor: "manager-8",
+        idempotencyKey: "second",
+        confirmedByHuman: true,
+      },
+      store,
+    );
+    expect(first.replayed).toBe(false);
+    expect(second.replayed).toBe(false);
+    expect((await store.getLatest(first.reviewKey))?.decision).toBe("reject");
+  });
+
+  it("requires explicit human confirmation and a non-empty audit identity", async () => {
+    const store = createInMemoryDuplicateReviewStore();
+    const common = {
+      left: base,
+      right: { ...base, id: "profile-b" },
+      decision: "merge" as const,
+      actor: "manager-7",
+      idempotencyKey: "review-1",
+    };
+    await expect(
+      recordDuplicateDecision({ ...common, confirmedByHuman: false }, store),
+    ).rejects.toThrow("DUPLICATE_HUMAN_CONFIRMATION_REQUIRED");
+    await expect(
+      recordDuplicateDecision({ ...common, actor: "", confirmedByHuman: true }, store),
+    ).rejects.toThrow("DUPLICATE_ACTOR_REQUIRED");
+    await expect(
+      recordDuplicateDecision({ ...common, idempotencyKey: "", confirmedByHuman: true }, store),
+    ).rejects.toThrow("DUPLICATE_IDEMPOTENCY_REQUIRED");
+  });
+});

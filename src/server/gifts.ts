@@ -246,6 +246,16 @@ export async function passQuota(userId: number): Promise<PassQuota> {
   };
 }
 
+/**
+ * Whether this guest's pass links still work: they have access now, and of
+ * their own. Checked when a pass opens, so links handed out before access
+ * ended (or was refunded) and links from handed-down access don't open.
+ */
+export async function passGiverActive(giverId: number): Promise<boolean> {
+  if (!passScope(await getAccess(giverId))) return false;
+  return !(await accessIsHandedDown(giverId));
+}
+
 export type PassResult =
   | { ok: true; code: string; scope: AccessScope; left: number }
   | { ok: false; reason: "no_access" | "not_paid" | "limit" };
@@ -295,7 +305,7 @@ export type RedeemResult =
     }
   | {
       ok: false;
-      reason: "unknown" | "used" | "expired" | "refunded" | "own" | "not_new";
+      reason: "unknown" | "used" | "expired" | "refunded" | "own" | "not_new" | "revoked";
     };
 
 /** Why a gift can't be opened, or null if it can (read-only, for the offer screen). */
@@ -314,7 +324,8 @@ export function giftBlocker(
 
 /**
  * Open a gift or a pass for this user, once. A pass is only for someone who
- * has never had closed-catalogue access or used another pass.
+ * has never had closed-catalogue access or used another pass, and only while
+ * its giver still has access of their own.
  */
 export async function redeemGift(
   code: string,
@@ -336,6 +347,7 @@ export async function redeemGift(
       const [hadPass] = await tx`
         SELECT 1 FROM club_gifts WHERE redeemed_by = ${userId} AND kind = 'pass' LIMIT 1`;
       if (hadAccess || hadPass) return { ok: false, reason: "not_new" };
+      if (!(await passGiverActive(g.giver_id))) return { ok: false, reason: "revoked" };
     }
     const expiresAt = await extendAccess(tx, userId, g.scope, g.days, username);
     if (g.kind === "pass") {

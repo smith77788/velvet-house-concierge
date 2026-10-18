@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Heart, X } from "lucide-react";
+import { ArrowRight, Heart, Share2, X } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { useI18n } from "@/lib/i18n";
@@ -13,6 +13,9 @@ import { priceGuideLabel } from "@/lib/price-guide";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { photoSrc } from "@/lib/image";
 import type { ProfileRow } from "@/lib/profiles";
+import { buildShortlistSearch, SHORTLIST_DAYS } from "@/lib/shortlist";
+import { shareLink } from "@/lib/share";
+import { todayKey } from "@/lib/calendar";
 
 // Side-by-side comparison of saved profiles: a guest torn between two or three
 // stops scrolling back and forth and asks for one of them.
@@ -40,6 +43,10 @@ const TXT = {
     request: "Отправить запрос",
     remove: "Убрать из сравнения",
     cm: "см",
+    share: "Поделиться подборкой",
+    shareTitle: "Подборка анкет",
+    shareCopied: "Ссылка на подборку скопирована",
+    shareHint: (d: number) => `Без ваших данных · ссылка действует ${d} дней`,
   },
   en: {
     eyebrow: "Saved",
@@ -61,6 +68,10 @@ const TXT = {
     request: "Send a request",
     remove: "Remove from comparison",
     cm: "cm",
+    share: "Share the shortlist",
+    shareTitle: "A shortlist of profiles",
+    shareCopied: "Shortlist link copied",
+    shareHint: (d: number) => `Nothing about you is in it · the link works for ${d} days`,
   },
   ar: {
     eyebrow: "المحفوظات",
@@ -82,6 +93,10 @@ const TXT = {
     request: "أرسل طلباً",
     remove: "إزالة من المقارنة",
     cm: "سم",
+    share: "شارك القائمة",
+    shareTitle: "قائمة ملفات مختارة",
+    shareCopied: "تم نسخ رابط القائمة",
+    shareHint: (d: number) => `لا تحتوي على بياناتك · الرابط صالح ${d} أيام`,
   },
 } as const;
 
@@ -200,6 +215,18 @@ function ComparePage() {
           : publicTrustLabel(p.trustStatus, p.trustRole, locale as "ru" | "en" | "ar"),
     },
   ];
+  const share = () => {
+    haptic.tap();
+    const shareable = favorites.ids.filter((id) =>
+      all.some((p) => p.id === id && p.status !== "draft"),
+    );
+    const params = new URLSearchParams(buildShortlistSearch(shareable, todayKey()));
+    void shareLink({
+      url: `${window.location.origin}/shortlist?${params}`,
+      title: T.shareTitle,
+      copied: T.shareCopied,
+    });
+  };
   const cols = { gridTemplateColumns: `5.5rem repeat(${picked.length}, minmax(8rem, 1fr))` };
 
   return (
@@ -208,6 +235,13 @@ function ComparePage() {
         <SectionTitle as="h1" size="lg" eyebrow={T.eyebrow} title={T.title} rule={false}>
           {T.lede}
         </SectionTitle>
+        <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button type="button" onClick={share} className="btn-secondary btn-compact">
+            <Share2 className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+            {T.share}
+          </button>
+          <span className="text-[12px] text-ink-muted">{T.shareHint(SHORTLIST_DAYS)}</span>
+        </div>
       </section>
 
       <section className="container-page pb-8">

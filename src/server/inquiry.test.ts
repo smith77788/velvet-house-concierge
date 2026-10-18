@@ -68,6 +68,26 @@ describe("formatInquiry", () => {
       "Дата: на выходных",
     );
   });
+
+  it("renders the structured matching brief separately from free-form notes", () => {
+    const text = formatInquiry(
+      inquirySchema.parse({
+        ...base,
+        brief: {
+          city: "dubai",
+          date: "2026-10-20",
+          budget: "up to 700$",
+          services: ["social-companionship"],
+          locale: "en",
+        },
+        notes: "quiet evening",
+      }),
+    );
+    expect(text).toContain("Контекст подбора:");
+    expect(text).toContain("Город: dubai");
+    expect(text).toContain("Услуги: social-companionship");
+    expect(text).toContain("Комментарий:");
+  });
 });
 
 describe("formatNewBotUser", () => {
@@ -177,6 +197,15 @@ describe("inquiryIdempotencyKey", () => {
     expect(inquiryIdempotencyKey(inquiry, 42)).toBe(inquiryIdempotencyKey(inquiry, 42));
     expect(inquiryIdempotencyKey(inquiry, 42)).not.toBe(
       inquiryIdempotencyKey({ ...inquiry, city: "Дубай" }, 42),
+    );
+    expect(inquiryIdempotencyKey(inquiry, 42)).not.toBe(
+      inquiryIdempotencyKey(
+        {
+          ...inquiry,
+          brief: { city: "dubai", services: ["social-companionship"], locale: "en" },
+        },
+        42,
+      ),
     );
     expect(inquiryIdempotencyKey(inquiry, 42)).not.toContain(inquiry.contact);
   });

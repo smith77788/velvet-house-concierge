@@ -2,6 +2,9 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { appChatList } from "@/lib/model-chat.server";
+import { useManagerChatSummary } from "@/lib/use-chat-unread";
+import { MANAGER_CHAT_TEXT } from "@/lib/manager-chat-text";
+import { ManagerChatCard } from "@/components/site/ManagerChatCard";
 import { haptic, useBackButton } from "@/lib/telegram";
 import { chatTime, useChatAuth } from "@/lib/use-chat-auth";
 import { useI18n } from "@/lib/i18n";
@@ -33,6 +36,7 @@ function ChatsPage() {
     enabled: ready,
     refetchInterval: 10_000,
   });
+  const manager = useManagerChatSummary();
 
   return (
     <section className="container-narrow pt-10 md:pt-20 pb-20">
@@ -51,57 +55,77 @@ function ChatsPage() {
             {T.signinCta}
           </Link>
         </div>
-      ) : q.data.chats.length === 0 ? (
-        <div className="mt-10 border border-line bg-paper-2/40 p-6">
-          <span className="grid h-11 w-11 place-items-center rounded-full border border-gold-line text-brand">
-            <MessageCircle className="h-4 w-4" strokeWidth={1.25} aria-hidden="true" />
-          </span>
-          <p className="mt-5 text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">{T.empty}</p>
-          <Link to="/profiles" className="btn-secondary btn-compact mt-5">
-            {T.catalog}
-          </Link>
-        </div>
       ) : (
-        <ul className="mt-10 divide-y divide-line border-y border-line">
-          {q.data.chats.map((c) => (
-            <li key={c.id}>
-              <Link
-                to="/chats/$id"
-                params={{ id: c.id }}
-                onClick={() => haptic.tap()}
-                className="flex items-center gap-4 py-4 min-h-16 hover:bg-paper-2/40 transition-colors"
+        <>
+          {manager.isPending ? (
+            <div className="mt-8 h-32 skeleton-luxe" aria-busy="true" />
+          ) : manager.isError ? (
+            <div className="mt-8 border border-line p-4" role="alert">
+              <p>{MANAGER_CHAT_TEXT[locale].error}</p>
+              <button
+                className="btn-secondary btn-compact mt-3"
+                onClick={() => void manager.refetch()}
               >
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line-strong serif text-lg text-ink">
-                  {c.title.replace(/^Гость [0-9A-F]{4} · /, "").slice(0, 1)}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="truncate text-ink">{c.title}</span>
-                    <span className="shrink-0 text-[12px] text-ink-muted">
-                      {chatTime(c.lastAt, locale)}
-                    </span>
-                  </span>
-                  <span className="mt-1 flex items-center justify-between gap-3">
-                    <span className="truncate text-[13px] text-ink-muted">
-                      {c.status !== "open" && (
-                        <span className="me-1 uppercase tracking-[0.1em] text-[11px]">
-                          {c.status === "blocked" ? T.blocked : T.closed} ·
-                        </span>
-                      )}
-                      {c.lastSender === (c.role === "client" ? "client" : "model") && `${T.you}: `}
-                      {c.lastText || "—"}
-                    </span>
-                    {c.unread > 0 && (
-                      <span className="shrink-0 min-w-6 h-6 px-2 grid place-items-center rounded-full bg-ink text-paper text-[12px] tabular-nums">
-                        {c.unread}
-                      </span>
-                    )}
-                  </span>
-                </span>
+                {MANAGER_CHAT_TEXT[locale].retry}
+              </button>
+            </div>
+          ) : manager.data?.signedIn ? (
+            <ManagerChatCard data={manager.data} locale={locale} />
+          ) : null}
+          {q.data.chats.length === 0 ? (
+            <div className="mt-10 border border-line bg-paper-2/40 p-6">
+              <span className="grid h-11 w-11 place-items-center rounded-full border border-gold-line text-brand">
+                <MessageCircle className="h-4 w-4" strokeWidth={1.25} aria-hidden="true" />
+              </span>
+              <p className="mt-5 text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">{T.empty}</p>
+              <Link to="/profiles" className="btn-secondary btn-compact mt-5">
+                {T.catalog}
               </Link>
-            </li>
-          ))}
-        </ul>
+            </div>
+          ) : (
+            <ul className="mt-10 divide-y divide-line border-y border-line">
+              {q.data.chats.map((c) => (
+                <li key={c.id}>
+                  <Link
+                    to="/chats/$id"
+                    params={{ id: c.id }}
+                    onClick={() => haptic.tap()}
+                    className="flex items-center gap-4 py-4 min-h-16 hover:bg-paper-2/40 transition-colors"
+                  >
+                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line-strong serif text-lg text-ink">
+                      {c.title.replace(/^Гость [0-9A-F]{4} · /, "").slice(0, 1)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline justify-between gap-3">
+                        <span className="truncate text-ink">{c.title}</span>
+                        <span className="shrink-0 text-[12px] text-ink-muted">
+                          {chatTime(c.lastAt, locale)}
+                        </span>
+                      </span>
+                      <span className="mt-1 flex items-center justify-between gap-3">
+                        <span className="truncate text-[13px] text-ink-muted">
+                          {c.status !== "open" && (
+                            <span className="me-1 uppercase tracking-[0.1em] text-[11px]">
+                              {c.status === "blocked" ? T.blocked : T.closed} ·
+                            </span>
+                          )}
+                          {c.lastSender === (c.role === "client" ? "client" : "model") &&
+                            `${T.you}: `}
+                          {c.lastText || "—"}
+                        </span>
+                        {c.unread > 0 && (
+                          <span className="shrink-0 min-w-6 h-6 px-2 grid place-items-center rounded-full bg-ink text-paper text-[12px] tabular-nums">
+                            {c.unread}
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </section>
   );

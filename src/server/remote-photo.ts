@@ -25,8 +25,7 @@ export type RemotePhotoFailure =
   | "too-large";
 
 export type RemotePhotoResult =
-  | { ok: true; buffer: Buffer }
-  | { ok: false; reason: RemotePhotoFailure };
+  { ok: true; buffer: Buffer } | { ok: false; reason: RemotePhotoFailure };
 
 type LookupFn = (
   hostname: string,
@@ -140,11 +139,7 @@ function guardedLookup(base: LookupFn) {
   };
 }
 
-function requestOnce(
-  url: URL,
-  lookup: LookupFn,
-  signal: AbortSignal,
-): Promise<IncomingMessage> {
+function requestOnce(url: URL, lookup: LookupFn, signal: AbortSignal): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
       // Never route through a proxy agent or reuse sockets across hosts.

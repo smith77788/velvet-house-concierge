@@ -38,5 +38,47 @@
       "age": 24,
       "citySlug": "dubai"
     }
+  },
+  {
+    "name": "Persian digits with mixed Arabic and Latin labels",
+    "input": "Name — Alina\nAge: ۲۴ y.o.\nLocation: دبي / UAE\nHeight: ۱۷۵ سم\nLanguages: English، العربية و RU",
+    "expect": {
+      "name": "Alina",
+      "age": 24,
+      "citySlug": "dubai",
+      "heightCm": 175,
+      "languages": ["Русский", "Английский", "Арабский"]
+    }
+  },
+  {
+    "name": "Fullwidth digits and city slug",
+    "input": "Имя: София\nВозраст: ２５ лет\nГород: abu-dhabi\nРост: １７２ cm",
+    "expect": {
+      "name": "София",
+      "age": 25,
+      "citySlug": "abu-dhabi",
+      "heightCm": 172
+    }
+  },
+  {
+    "name": "Mixed city marker and locative spelling",
+    "input": "Алина, 26-yo\nCity: в Дубае\n175 cm\nSpoken: English + Arabic",
+    "expect": {
+      "name": "Алина",
+      "age": 26,
+      "citySlug": "dubai",
+      "heightCm": 175,
+      "languages": ["Английский", "Арабский"]
+    }
+  },
+  {
+    "name": "Arabic age marker with Abu Dhabi code",
+    "input": "الاسم: نور\nالعمر: ٢٧ سنة\nالمدينة: AUH\nاللغات: العربية، English",
+    "expect": {
+      "name": "نور",
+      "age": 27,
+      "citySlug": "abu-dhabi",
+      "languages": ["Английский", "Арабский"]
+    }
   }
 ]

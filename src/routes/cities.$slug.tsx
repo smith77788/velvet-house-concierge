@@ -1,6 +1,7 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { ArrowRight, ArrowUpRight, Plus } from "lucide-react";
+import { CityClock } from "@/components/site/CityClock";
 import { getCity, CITIES, cityIntro, cityName, countryName } from "@/lib/cities";
 import { filterProfiles, travelReadyFrom } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
@@ -182,6 +183,11 @@ function CityPage() {
             </p>
             <h1 className="mt-5 display-lg text-ink animate-fade-up delay-1">{heading}</h1>
             <p className="mt-7 lede max-w-xl animate-fade-up delay-2">{intro}</p>
+            <CityClock
+              timezone={city.timezone}
+              place={locale === "ru" ? city.ruIn : name}
+              className="mt-5"
+            />
           </div>
           <dl className="md:col-span-4 border-t border-line animate-fade-up delay-3">
             {facts.map((f) => (
