@@ -4265,3 +4265,207 @@ textarea.inq-input {
     margin-top: 1.7rem;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Final app density pass
+   --------------------------------------------------------------------------
+   The Mini App is navigated with a thumb, not read like a marketing site.
+   Keep one compact rhythm at the shell level so new routes inherit the same
+   proportions instead of re-introducing large editorial gaps.
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 1023.98px) {
+  :root {
+    --topbar-h: 3.35rem;
+    --tabbar-h: 4.15rem;
+  }
+
+  .container-page,
+  .container-narrow {
+    padding-inline: 1rem;
+  }
+
+  .app-root-shell [data-app-shell-main] {
+    padding-bottom: 5.35rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --topbar-h: 3.75rem;
+  }
+
+  .app-root-shell [data-app-shell-main] {
+    padding-bottom: 2.25rem;
+  }
+}
+
+.app-root-shell [data-app-shell-main] > .container-page[class*="pt-"],
+.app-root-shell [data-app-shell-main] > .container-narrow[class*="pt-"] {
+  padding-top: clamp(1.2rem, 2.6vw, 2.2rem) !important;
+}
+
+.app-root-shell [data-app-shell-main] > .container-page[class*="pb-"],
+.app-root-shell [data-app-shell-main] > .container-narrow[class*="pb-"] {
+  padding-bottom: clamp(1.35rem, 2.8vw, 2.4rem) !important;
+}
+
+.app-root-shell [data-app-shell-main] > .container-page[class*="mt-20"],
+.app-root-shell [data-app-shell-main] > .container-page[class*="mt-24"],
+.app-root-shell [data-app-shell-main] > .container-page[class*="mt-28"] {
+  margin-top: clamp(1.25rem, 3vw, 2.5rem) !important;
+}
+
+.app-root-shell [data-app-shell-main] > .container-page + .container-page,
+.app-root-shell [data-app-shell-main] > .container-narrow + .container-narrow {
+  margin-top: 0.35rem;
+}
+
+.app-page {
+  width: min(100%, 42rem);
+  padding-top: 1rem;
+  padding-bottom: 0.75rem;
+}
+
+.app-section-block {
+  margin-top: 1.65rem;
+}
+
+.app-section-heading {
+  margin-bottom: 0.6rem;
+}
+
+.app-quick-grid {
+  gap: 0.5rem;
+}
+
+.app-quick-card {
+  min-height: 5.75rem;
+  padding: 0.7rem 0.78rem;
+}
+
+.app-quick-icon {
+  width: 1.8rem;
+  height: 1.8rem;
+}
+
+.app-quick-card strong {
+  margin-top: 0.45rem;
+  font-size: 0.98rem;
+}
+
+.mini-profile-rail.is-grid {
+  gap: 0.8rem 0.6rem;
+}
+
+.mini-profile-image {
+  aspect-ratio: 3 / 3.85;
+  height: auto;
+}
+
+.mini-profile-copy {
+  padding-top: 0.45rem;
+}
+
+.mini-profile-meta,
+.mini-profile-status {
+  margin-top: 0.26rem;
+}
+
+.app-event-card {
+  gap: 0.65rem;
+  margin-top: 1rem;
+  padding: 0.78rem;
+}
+
+.app-event-copy strong {
+  font-size: 1rem;
+}
+
+.app-trust-row {
+  margin-top: 1rem;
+  padding-bottom: 0.4rem;
+}
+
+.me-card,
+.svc-card,
+.app-brief-card,
+.inq-panel {
+  border-radius: 0.95rem;
+}
+
+.me-card {
+  margin-top: 0.75rem;
+  padding: 0.95rem 1rem 1.05rem;
+}
+
+.me-card-title {
+  margin-bottom: 0.65rem;
+}
+
+.svc-card {
+  padding: 1rem !important;
+}
+
+.app-tabbar-list {
+  padding-inline: 0.25rem;
+}
+
+.app-tab {
+  gap: 0.18rem;
+  font-size: 0.59rem;
+}
+
+.app-tab-icon {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+.app-tab-icon svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.app-tab.is-center .app-tab-icon {
+  width: 2.65rem;
+  height: 2.65rem;
+  border-radius: 0.9rem;
+}
+
+@media (max-width: 640px) {
+  .app-page {
+    padding-inline: 0.82rem;
+  }
+
+  .app-welcome-row {
+    padding-top: 0.15rem;
+    padding-bottom: 0.55rem;
+  }
+
+  .app-section-block {
+    margin-top: 1.35rem;
+  }
+
+  .mini-profile-image {
+    aspect-ratio: 3 / 3.7;
+  }
+
+  .app-tabbar {
+    background: color-mix(in srgb, var(--paper) 97%, transparent);
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-page {
+    width: min(100%, 74rem);
+    padding-top: 1.75rem;
+  }
+
+  .app-section-block {
+    margin-top: 2rem;
+  }
+
+  .app-topbar-inner {
+    min-height: var(--topbar-h);
+  }
+}
