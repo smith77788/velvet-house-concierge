@@ -306,7 +306,12 @@ export async function runReminders(now = new Date()): Promise<number> {
       LEFT JOIN profiles p ON p.id = l.profile_id AND p.status = 'published'
       WHERE l.status = 'closed' AND l.tg_user_id IS NOT NULL
         AND COALESCE(l.outcome, 'done') = 'done'
-        AND (CASE WHEN l.date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN l.date::date ELSE l.created_at::date END)
+        -- The date is free text: "2026-02-30" passes a plain digit pattern and
+        -- would make ::date throw, stopping every later pass. Build it from
+        -- the first of the month plus the day instead, which never throws.
+        AND (CASE WHEN l.date ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+              THEN (substr(l.date, 1, 8) || '01')::date + (substr(l.date, 9, 2)::int - 1)
+              ELSE l.created_at::date END)
           BETWEEN ${addDays(today, -REBOOK_AFTER_DAYS - 7)}::date AND ${addDays(today, -REBOOK_AFTER_DAYS)}::date
         AND NOT EXISTS (
           SELECT 1 FROM leads n WHERE n.tg_user_id = l.tg_user_id AND n.created_at > l.created_at)
@@ -341,9 +346,12 @@ export function startReminders(): void {
   if (timer || !dbAvailable()) return;
   const tick = () => {
     void withDistributedJobLock("job:reminders", async () => {
-      await runReminders();
+      // Separate catches: one bad lead must not cost the owner the digest.
+      await runReminders().catch((e) => console.error("[reminders] pass failed:", e));
       // Monday-morning summary for the owner (sent once per week).
-      await maybeSendWeeklyDigest(new Date(), agencyHour());
+      await maybeSendWeeklyDigest(new Date(), agencyHour()).catch((e) =>
+        console.error("[reminders] weekly digest failed:", e),
+      );
     }).catch((e) => console.error("[reminders] pass failed:", e));
   };
   timer = setInterval(tick, TICK_MS);

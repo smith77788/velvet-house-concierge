@@ -57,6 +57,8 @@ describe.skipIf(!BASE)("rebook invitation (real DB)", () => {
     await lead(3, "2026-10-09"); // too fresh
     await lead(4, "2026-09-27"); // opted out of bot messages
     await sql()`INSERT INTO clients (tg_user_id, notify_status) VALUES (4, false)`;
+    // Free-text date that is not a real day: must not break the whole pass.
+    await lead(5, "2026-02-30", { created_at: new Date("2026-02-01T10:00:00Z") });
 
     await reminders.runReminders(now);
     const invites = sent.filter((m) => /Повторить/.test(JSON.stringify(m.reply_markup ?? "")));
