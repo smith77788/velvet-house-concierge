@@ -20,6 +20,7 @@ import {
   ArrowUp,
   ArrowDown,
   ImagePlus,
+  Upload,
   Phone,
   Clock3,
   Crown,
@@ -47,6 +48,7 @@ import {
   adminRollbackSetting,
   adminListPhotos,
   adminAddPhotoUrl,
+  adminUploadPhoto,
   adminDeletePhoto,
   adminReorderPhotos,
   adminListLeads,
@@ -1645,6 +1647,41 @@ function PhotoManager({ profileId }: { profileId: string }) {
     },
     onError: onErr,
   });
+  const upload = useMutation({
+    mutationFn: (dataUrl: string) =>
+      adminUploadPhoto({ data: { initData: initData(), profileId, dataUrl } }),
+    onSuccess: invalidate,
+    onError: onErr,
+  });
+
+  // Read picked files one by one as data URLs (base64) and upload in order, so
+  // the gallery keeps the selection order. Files over ~20 MB are refused here
+  // before the round-trip; the server re-checks and re-encodes anyway.
+  const onFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith("image/")) {
+        toast.error(`«${file.name}» — не изображение`);
+        continue;
+      }
+      if (file.size > 20 * 1024 * 1024) {
+        toast.error(`«${file.name}» больше 20 МБ`);
+        continue;
+      }
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(reader.error ?? new Error("read failed"));
+          reader.readAsDataURL(file);
+        });
+        await upload.mutateAsync(dataUrl);
+      } catch (e) {
+        toast.error(errorText(e));
+      }
+    }
+  };
+
   const del = useMutation({
     mutationFn: (photoId: string) => adminDeletePhoto({ data: { initData: initData(), photoId } }),
     onSuccess: invalidate,
@@ -1716,12 +1753,34 @@ function PhotoManager({ profileId }: { profileId: string }) {
           ))}
         </div>
       )}
+      <label
+        className={`w-full py-2.5 rounded-xl border border-line-strong inline-flex items-center justify-center gap-2 text-[0.8125rem] font-medium cursor-pointer ${
+          upload.isPending
+            ? "text-ink-muted pointer-events-none"
+            : "text-gold hover:border-gold-line"
+        }`}
+      >
+        <Upload className="w-4 h-4" />
+        {upload.isPending ? "Загрузка…" : "Загрузить с устройства"}
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          multiple
+          className="hidden"
+          disabled={upload.isPending}
+          onChange={(e) => {
+            void onFiles(e.target.files);
+            e.target.value = ""; // allow re-picking the same file
+          }}
+        />
+      </label>
+
       <div className="flex gap-2">
         <input
           className={FIELD}
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://… ссылка на фото"
+          placeholder="или ссылка https://…"
         />
         <button
           onClick={() => {
@@ -1733,12 +1792,14 @@ function PhotoManager({ profileId }: { profileId: string }) {
           }}
           disabled={add.isPending || !url.trim()}
           className="px-3 rounded-xl border border-line-strong text-gold inline-flex items-center gap-1.5 text-[0.8125rem] font-medium disabled:opacity-50"
+          title="Добавить по ссылке"
         >
           <ImagePlus className="w-4 h-4" />
         </button>
       </div>
       <p className="text-[10px] text-ivory/60">
-        Фото по ссылке (только https://). Загрузка файлов с телефона — пересылкой поста боту.
+        Файлом с телефона/компьютера (JPEG, PNG, WebP, GIF до 20 МБ) или по ссылке https://.
+        Метаданные (EXIF/GPS) удаляются автоматически, фото пережимается для сайта.
       </p>
     </div>
   );

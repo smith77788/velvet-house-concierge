@@ -682,6 +682,45 @@ export const adminAddPhotoUrl = createServerFn({ method: "POST" })
     }
   });
 
+// data:image/<fmt>;base64,<payload> — the formats savePhotoDetailed accepts.
+// A 20 MB photo is ~27 MB of base64, so the string cap sits a little above that.
+const PHOTO_DATA_URL = z
+  .string()
+  .max(28_000_000)
+  .regex(
+    /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+=*$/,
+    "Ожидается изображение JPEG, PNG, WebP или GIF",
+  );
+
+/** Upload a photo file (sent from the admin as a data URL) into a profile. */
+export const adminUploadPhoto = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z
+      .object({
+        initData: z.string().max(ADMIN_INIT_DATA_MAX_LENGTH),
+        profileId: ENTITY_ID,
+        dataUrl: PHOTO_DATA_URL,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<{ id: string }> => {
+    requireAdmin(data.initData);
+    const comma = data.dataUrl.indexOf(",");
+    const mime = data.dataUrl.slice(5, data.dataUrl.indexOf(";")); // image/<fmt>
+    const buffer = Buffer.from(data.dataUrl.slice(comma + 1), "base64");
+    // Re-encode and strip metadata (EXIF/GPS) exactly like a forwarded photo,
+    // so manual uploads also go through the signed /uploads route.
+    const saved = await savePhotoDetailed(buffer, mime);
+    if (!saved.ok) throw new Error(`Файл не принят как фото (${saved.reason})`);
+    try {
+      const id = await appendPhoto(data.profileId, saved.name);
+      return { id };
+    } catch (e) {
+      await deletePhotoFile(saved.name);
+      throw e;
+    }
+  });
+
 export const adminDeletePhoto = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.extend({ photoId: ENTITY_ID }).parse(d))
   .handler(async ({ data }) => {
