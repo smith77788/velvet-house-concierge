@@ -164,6 +164,12 @@ export const meUpdate = createServerFn({ method: "POST" })
       "клиент",
       "self_edit",
     );
+    // The guest's own tap on «Присылать новости и приглашения» is marketing
+    // consent with evidence; turning it off is a withdrawal.
+    if (data.patch.notify_news !== undefined) {
+      const { recordNewsConsent } = await import("@/server/marketing/consent");
+      await recordNewsConsent(id, data.patch.notify_news, u.id);
+    }
     return { ok: true as const };
   });
 
@@ -201,6 +207,10 @@ export const meDelete = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const u = requireUser(data.initData);
     const id = await findClientIdByTg(u.id);
+    if (id) {
+      const { suppressBeforeErase } = await import("@/server/marketing/consent");
+      await suppressBeforeErase(id, { id: u.id, name: "клиент" });
+    }
     const leads = id ? await eraseClient(id) : 0;
     // The chats with models and the privacy choice go too: "delete" means all of it.
     const chats = await eraseClientChats(u.id).catch(() => 0);
@@ -252,6 +262,10 @@ export const meTrack = createServerFn({ method: "POST" })
           ? `Смотрел анкету: ${data.profileName}`
           : undefined,
     });
+    if (data.kind === "app_open") {
+      const { recordTouch, startParamOf } = await import("@/server/marketing/touch");
+      void recordTouch({ tgUserId: u.id }, startParamOf(data.initData), "mini_app");
+    }
     if (data.kind === "profile_view" && data.profileId)
       await recordInterest(u, data.profileId, "view", data.via ?? null);
     return { ok: true as const };

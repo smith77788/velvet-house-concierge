@@ -20,6 +20,7 @@ import {
 import { contactPrefill, loadSavedContact, saveContact } from "@/lib/inquiry-prefill";
 import { normalizeContact } from "@/lib/contact";
 import { submitInquiry } from "@/lib/inquiry.server";
+import { getCampaignRef } from "@/lib/campaign-ref";
 import { EASE } from "./Reveal";
 import { VerifyShield } from "./VerifyShield";
 import { priceGuideLabel, type PriceGuide } from "@/lib/price-guide";
@@ -348,7 +349,9 @@ export function InquiryForm({
       // Works on the website and in every Mini App launch mode.
       const { type: _type, ...fields } = payload;
       const initData = getInitData();
-      const res = await submitInquiry({ data: { ...fields, initData, website } });
+      const res = await submitInquiry({
+        data: { ...fields, initData, website, campaign: getCampaignRef() },
+      });
       if (res.ok) {
         setTrackable(!!initData);
         setTrackUrl(res.track ?? null);

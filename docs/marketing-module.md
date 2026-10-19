@@ -1,4 +1,4 @@
-# Marketing module (stage 1)
+# Marketing module
 
 Admin tab «Маркетинг». Code: `src/server/marketing/`, API: `src/lib/marketing.server.ts`,
 UI: `src/components/admin/MarketingPanel.tsx`. Plan and audit: project file
@@ -30,10 +30,31 @@ UI: `src/components/admin/MarketingPanel.tsx`. Plan and audit: project file
   Google Ads, Meta Ads, Telegram Ads, Yandex Direct and TikTok Ads are refused
   in code: their rules ban escort advertising.
 
-Stage 1 does not change the existing CRM, bot or booking logic. Stage 2
-(recording every touch, candidates instead of auto-linking in `attachLead`,
-import through quarantine, the opt-out button feeding the stop list) needs
-separate approval.
+## Stage 2: hooks into the live flows (only while the module is on)
+
+- **Every arrival is a touch**, not only the first: bot `/start <param>`
+  (`src/bot/index.ts`), Mini App `start_param` from signed initData
+  (`meTrack`), and website campaign links `?c=<code>` / `?src=<code>`
+  remembered for 30 days in the browser (`src/lib/campaign-ref.ts`) and
+  credited when the visitor sends a request. Same source from the same guest
+  counts once per 24 hours. `src/server/marketing/touch.ts`.
+- **Safe linking of website requests** (`attachLead`): a phone, e-mail or
+  @username typed into the form no longer attaches the request to the card of
+  a signed-in Telegram guest. It joins a website-only card with the same
+  contact or starts a new one; the hourly pass offers the pair to a manager
+  as a possible duplicate. With the module off the old linking stays.
+- **Stop list on erasure**: owner's «Удалить», the guest's «Удалить мои
+  данные» in the app and `/forget` in the bot put the guest's identifier
+  hashes on the stop list first. The inactivity sweep does not.
+- **CRM import** skips people on the stop list (shown as row errors).
+- **News consent**: the guest's switch «Присылать новости и приглашения» in
+  «Мой профиль» records marketing consent (or withdrawal) with evidence and
+  text version `me-notify-news-2026-10`.
+- **Quarantine upload** in the tab: CSV/XLSX with the CRM export's columns,
+  a source code and a stated basis. «Одобрить» runs the regular CRM import
+  with that source (stop-listed people skipped again) and deletes the
+  quarantined copy.
+- **Merge log**: a manual merge in the CRM writes `mkt_merge_log`.
 
 ## Switching on
 

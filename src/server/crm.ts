@@ -632,25 +632,39 @@ const EVENT_SUMMARY: Record<TrackKind, string> = {
 
 // ---------- requests → clients ----------
 
-async function findClientByContacts(c: ContactParts): Promise<string | null> {
+/**
+ * A card the contacts typed into a request belong to. With `typedOnly`, cards
+ * of a signed-in Telegram user are skipped: a phone or @username anyone can
+ * type must not attach a stranger's request to that person's history (the
+ * marketing module then offers the two cards to a manager as a duplicate).
+ */
+async function findClientByContacts(
+  c: ContactParts,
+  opts: { typedOnly?: boolean } = {},
+): Promise<string | null> {
   const s = sql();
+  const typed = opts.typedOnly ? s`AND tg_user_id IS NULL` : s``;
   if (c.username) {
     const [r] = await s<{ id: string }[]>`
-      SELECT id FROM clients WHERE lower(tg_username) = ${c.username} ORDER BY last_seen_at DESC LIMIT 1`;
+      SELECT id FROM clients WHERE lower(tg_username) = ${c.username} ${typed}
+      ORDER BY last_seen_at DESC LIMIT 1`;
     if (r) return r.id;
   }
   if (c.phone) {
     const [r] = await s<{ id: string }[]>`
-      SELECT id FROM clients WHERE ${c.phone} = ANY(phones) ORDER BY last_seen_at DESC LIMIT 1`;
+      SELECT id FROM clients WHERE ${c.phone} = ANY(phones) ${typed} ORDER BY last_seen_at DESC LIMIT 1`;
     if (r) return r.id;
   }
   if (c.email) {
     const [r] = await s<{ id: string }[]>`
-      SELECT id FROM clients WHERE ${c.email} = ANY(emails) ORDER BY last_seen_at DESC LIMIT 1`;
+      SELECT id FROM clients WHERE ${c.email} = ANY(emails) ${typed} ORDER BY last_seen_at DESC LIMIT 1`;
     if (r) return r.id;
   }
   return null;
 }
+
+/** Same key as MARKETING_SETTING in marketing/module.ts (not imported: cycle). */
+const MARKETING_ON_KEY = "marketing_module";
 
 /**
  * Link a stored request to its client (creating the card when needed), copy
@@ -672,7 +686,8 @@ async function attachLeadInner(lead: DBLead, opts: { from?: TgProfile } = {}): P
       await upsertTg(opts.from ?? { id: tgId, username: lead.tg_username ?? undefined }, "заявка")
     ).id;
   } else {
-    clientId = await findClientByContacts(parts);
+    const typedOnly = (await getSettings())[MARKETING_ON_KEY] === "1";
+    clientId = await findClientByContacts(parts, { typedOnly });
     if (!clientId) {
       const [row] = await s<{ id: string }[]>`
         INSERT INTO clients ${s({
@@ -1554,8 +1569,13 @@ export async function importClients(
   let created = 0;
   let updated = 0;
   const s = sql();
+  const onStopList = await stopListChecker();
   for (const rec of records) {
     try {
+      if (onStopList && (await onStopList(rec))) {
+        errors.push({ line: rec.line, error: "В стоп-листе: человек отказался или просил удалить данные" });
+        continue;
+      }
       const existing = await matchRecord(rec);
       if (opts.dryRun) {
         if (existing) updated++;
@@ -1626,6 +1646,33 @@ export async function importClients(
     }
   }
   return { created, updated, errors: errors.slice(0, 200), dryRun: opts.dryRun };
+}
+
+/**
+ * While the marketing module is on, rows whose Telegram ID, phone or e-mail
+ * is on its stop list (erased at their request, complaint, forbidden list…)
+ * are not imported back. null when the module is off or has no keys.
+ */
+async function stopListChecker(): Promise<((rec: ImportRecord) => Promise<boolean>) | null> {
+  if ((await getSettings())[MARKETING_ON_KEY] !== "1") return null;
+  const { identityHash, piiKeysReady } = await import("./marketing/pii");
+  if (!piiKeysReady()) return null;
+  const s = sql();
+  const [t] = await s<{ t: string | null }[]>`SELECT to_regclass('mkt_suppression')::text AS t`;
+  if (!t?.t) return null;
+  return async (rec) => {
+    const hashes = [
+      rec.tg_user_id ? identityHash("tg_user_id", rec.tg_user_id) : null,
+      ...rec.phones.map((p) => identityHash("phone", p)),
+      ...rec.emails.map((e) => identityHash("email", e)),
+    ]
+      .filter((h): h is Buffer => !!h)
+      .map((h) => h.toString("hex"));
+    if (!hashes.length) return false;
+    const [hit] = await s`
+      SELECT 1 FROM mkt_suppression WHERE encode(value_hash, 'hex') = ANY(${hashes}::text[]) LIMIT 1`;
+    return !!hit;
+  };
 }
 
 // ---------- the client's own profile ----------
@@ -1979,6 +2026,13 @@ export async function mergeClients(
         app_opens = app_opens + ${src.app_opens},
         updated_at = now()
       WHERE id = ${targetId}`;
+    // The marketing module's merge log (when its tables exist): who merged
+    // which cards, so the decision can be traced later.
+    const [mlog] = await tx<{ t: string | null }[]>`SELECT to_regclass('mkt_merge_log')::text AS t`;
+    if (mlog?.t) {
+      await tx`INSERT INTO mkt_merge_log (target_id, source_id, moved, actor)
+        VALUES (${targetId}, ${sourceId}, ${tx.json({ source_tg: src.tg_user_id ? 1 : 0 })}, ${actor})`;
+    }
     await tx`INSERT INTO client_events ${tx({
       client_id: targetId,
       kind: "merge",

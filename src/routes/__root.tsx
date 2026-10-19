@@ -21,6 +21,7 @@ import { CommandPalette } from "@/components/site/CommandPalette";
 import { NetworkStatus } from "@/components/site/NetworkStatus";
 import { BackToTop, NavProgress } from "@/components/site/PageChrome";
 import { ArrowRight } from "lucide-react";
+import { captureCampaignRef } from "@/lib/campaign-ref";
 import { useActiveLocale, useTranslate } from "@/lib/i18n";
 import { loadLocale } from "@/lib/locales/load";
 import { I18nProvider } from "@/lib/i18n-provider";
@@ -318,6 +319,7 @@ function RootComponent() {
     // From here on photos may wait invisible for their bytes and fade in.
     document.documentElement.setAttribute("data-hydrated", "");
     initTelegram();
+    captureCampaignRef();
     trackActivity("app_open");
     // Opened from a shared link (t.me/<bot>/<app>?startapp=p_<id>): go to that profile.
     // Once per launch: the SDK restores the same start_param after an in-app

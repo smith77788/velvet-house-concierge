@@ -17,6 +17,7 @@ import {
   mktSetPolicy,
   mktSetRevenue,
   mktSetSourceStatus,
+  mktUploadBatch,
 } from "@/lib/marketing.server";
 import type { StaffPerm } from "@/lib/staff-perms";
 import { getInitData, haptic } from "@/lib/telegram";
@@ -750,11 +751,78 @@ function Batches({ run, busy }: { run: Run; busy: boolean }) {
     queryFn: () => mktBatches({ data: { initData: getInitData() } }),
     staleTime: 30_000,
   });
-  if (!batches.data?.length) return null;
+  const [file, setFile] = useState<{ name: string; base64: string } | null>(null);
+  const [source, setSource] = useState("");
+  const [basis, setBasis] = useState("");
+  const pick = async (f: File | undefined) => {
+    if (!f) return setFile(null);
+    if (f.size > 5 * 1024 * 1024) return toast.error("Файл больше 5 МБ");
+    const buf = new Uint8Array(await f.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000)
+      bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    setFile({ name: f.name, base64: btoa(bin) });
+  };
+  const STATUS: Record<string, string> = {
+    approved: "перенесена в CRM",
+    rejected: "отклонена",
+    expired: "истекла",
+  };
   return (
-    <Section title="Карантин импорта" hint="Партии без решения удаляются через 30 дней.">
-      <div className="space-y-2 text-[0.8125rem]">
-        {batches.data.map((b) => (
+    <Section
+      title="Карантин импорта"
+      hint="Список контактов из другой базы сначала ждёт здесь в зашифрованном виде. После «Одобрить» он попадает в «Клиенты», люди из стоп-листа пропускаются. Без решения партия удаляется через 30 дней."
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Файл (CSV или XLSX)" hint="Колонки как в экспорте клиентов">
+          <input
+            className={INPUT}
+            type="file"
+            accept=".csv,.xlsx,.txt"
+            onChange={(e) => void pick(e.target.files?.[0])}
+          />
+        </Field>
+        <Field label="Источник" hint="Например old_crm. Латиница, цифры, _ и -">
+          <input className={INPUT} value={source} onChange={(e) => setSource(e.target.value)} />
+        </Field>
+        <Field
+          label="Откуда контакты и на каком основании"
+          hint="Например: наши клиенты из старой CRM, оставляли заявки сами"
+          className="sm:col-span-2"
+        >
+          <input className={INPUT} value={basis} onChange={(e) => setBasis(e.target.value)} />
+        </Field>
+        <button
+          type="button"
+          className="btn-primary sm:col-span-2"
+          disabled={busy || !file || !source.trim() || basis.trim().length < 3}
+          onClick={() =>
+            run(() =>
+              mktUploadBatch({
+                data: {
+                  initData: getInitData(),
+                  fileName: file!.name,
+                  base64: file!.base64,
+                  source,
+                  basis,
+                },
+              }).then((r) => {
+                toast.success(
+                  r.status === "rejected"
+                    ? "Источник запрещён: строки не сохранены, люди внесены в стоп-лист"
+                    : `В карантине: ${r.stored}, в стоп-листе: ${r.suppressed}`,
+                );
+                setFile(null);
+                setBasis("");
+              }),
+            )
+          }
+        >
+          Загрузить в карантин
+        </button>
+      </div>
+      <div className="mt-4 space-y-2 text-[0.8125rem]">
+        {(batches.data ?? []).map((b) => (
           <div
             key={b.id}
             className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-3"
@@ -796,7 +864,7 @@ function Batches({ run, busy }: { run: Run; busy: boolean }) {
                 </button>
               </span>
             ) : (
-              <Badge>{b.status}</Badge>
+              <Badge>{STATUS[b.status] ?? b.status}</Badge>
             )}
           </div>
         ))}

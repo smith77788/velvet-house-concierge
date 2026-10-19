@@ -26,6 +26,9 @@ function friendly(e: unknown): never {
       "Сначала добавьте в Railway секреты MKT_PII_KEYS и MKT_PII_PEPPER (не короче 32 символов)",
     );
   }
+  if (msg === "BAD_SOURCE") throw new Error("Источник: латиница, цифры, _ и -");
+  if (msg === "BASIS_REQUIRED")
+    throw new Error("Укажите, откуда эти контакты и на каком основании");
   throw e;
 }
 
@@ -263,5 +266,52 @@ export const mktDecideBatch = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const user = requireOwner(data.initData);
     const { decideImportBatch } = await import("@/server/marketing/quarantine");
-    return { ok: await decideImportBatch(data.id, data.status, actorOf(user)) };
+    return await decideImportBatch(data.id, data.status, actorOf(user)).catch(friendly);
+  });
+
+/** Upload a contact list into quarantine (CSV or XLSX, the CRM export's columns). */
+export const mktUploadBatch = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z
+      .object({
+        initData: init,
+        fileName: z.string().max(200),
+        base64: z.string().max(7_000_000),
+        source: z.string().min(1).max(64),
+        basis: z.string().min(3).max(500),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const user = requireOwner(data.initData);
+    const [{ parseTable }, { parseImportRows }, q] = await Promise.all([
+      import("@/server/sheets"),
+      import("@/server/crm"),
+      import("@/server/marketing/quarantine"),
+    ]);
+    let table;
+    try {
+      table = parseTable(data.fileName, new Uint8Array(Buffer.from(data.base64, "base64")));
+    } catch (e) {
+      throw new Error(`Не удалось прочитать файл: ${(e as Error).message}`);
+    }
+    const { records, errors } = parseImportRows(table.header, table.rows.slice(0, 20000));
+    if (!records.length) throw new Error(errors[0]?.error ?? "В файле нет строк с контактами");
+    const res = await q
+      .createImportBatch({
+        source: data.source,
+        basis: data.basis,
+        actor: actorOf(user),
+        rows: records.map((r) => ({
+          name:
+            r.display_name ?? ([r.first_name, r.last_name].filter(Boolean).join(" ") || undefined),
+          city: r.city,
+          phones: r.phones,
+          emails: r.emails,
+          tg_user_id: r.tg_user_id,
+          username: r.tg_username,
+        })),
+      })
+      .catch(friendly);
+    return { ...res, unreadable: errors.length };
   });

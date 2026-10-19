@@ -26,6 +26,11 @@ const input = inquirySchema.extend({
   initData: z.string().max(8192).default(""),
   // Honeypot: hidden from people, filled in by naive bots.
   website: z.string().max(200).default(""),
+  // Campaign code the website visitor arrived with (?c=…), for attribution.
+  campaign: z
+    .string()
+    .regex(/^[a-z0-9_-]{1,40}$/)
+    .nullish(),
 });
 
 /**
@@ -35,7 +40,7 @@ const input = inquirySchema.extend({
 export const submitInquiry = createServerFn({ method: "POST" })
   .validator((d: unknown) => input.parse(d))
   .handler(async ({ data }): Promise<SubmitInquiryResult> => {
-    const { initData, website, ...inquiry } = data;
+    const { initData, website, campaign, ...inquiry } = data;
     // Pretend success to bots so they don't retry with a different payload.
     if (website.trim()) return { ok: true };
 
@@ -50,6 +55,10 @@ export const submitInquiry = createServerFn({ method: "POST" })
     if (result.ok && user && !result.duplicate)
       await notifyClient(user.id, clientText("received", inquiry.locale));
     if (!result.ok) return { ok: false, reason: "undeliverable" };
+    if (campaign && result.leadId) {
+      const { recordLeadTouch } = await import("@/server/marketing/touch");
+      await recordLeadTouch(result.leadId, campaign);
+    }
     // From the website: offer to follow the request in Telegram.
     if (!user && result.leadId) {
       const track = await trackLinkFor(result.leadId).catch(() => null);

@@ -1,7 +1,7 @@
 import { sql } from "../db";
 import { ensureMarketingSchema } from "./schema";
 import { mktAudit, type MarketingActor } from "./audit";
-import { encryptPii, identityHash, piiKeyVersion } from "./pii";
+import { decryptPii, encryptPii, identityHash, piiKeyVersion } from "./pii";
 import { suppressHashes } from "./consent";
 import { ensureSource, sourceCodeOf } from "./sources";
 
@@ -111,22 +111,73 @@ export async function createImportBatch(input: {
   return { batchId: batch.id, status: forbidden ? "rejected" : "quarantined", stored, suppressed };
 }
 
-/** Owner's decision. A rejected batch's rows are deleted at once. */
+/** Header of the table an approved batch is handed to the CRM import with. */
+const PROMOTE_HEADER = [
+  "Как обращаться",
+  "Город",
+  "Телефоны",
+  "E-mail",
+  "Telegram ID",
+  "Username",
+  "Источник",
+];
+
+type Payload = Omit<QuarantineRow, "tg_user_id"> & { tg_user_id?: string | number };
+
+/**
+ * Owner's decision. A rejected batch's rows are deleted at once. An approved
+ * batch goes into the client base through the regular CRM import (which
+ * skips stop-listed people again), tagged with the batch's source, and its
+ * quarantine rows are deleted.
+ */
 export async function decideImportBatch(
   id: string,
   status: "approved" | "rejected",
   actor: MarketingActor,
-): Promise<boolean> {
+): Promise<{ ok: boolean; created?: number; updated?: number; skipped?: number }> {
   await ensureMarketingSchema();
-  return await sql().begin(async (tx) => {
-    const rows = await tx`
-      UPDATE mkt_import_batches SET status = ${status}, decided_by = ${actor.name}, decided_at = now()
-      WHERE id = ${id} AND status = 'quarantined' RETURNING id`;
-    if (!rows.length) return false;
+  const s = sql();
+  const claimed = await s.begin(async (tx) => {
+    const rows = await tx<{ id: string; source: string | null }[]>`
+      UPDATE mkt_import_batches b SET status = ${status}, decided_by = ${actor.name}, decided_at = now()
+      WHERE b.id = ${id} AND b.status = 'quarantined'
+      RETURNING b.id, (SELECT code FROM mkt_sources WHERE id = b.source_id) AS source`;
+    if (!rows.length) return null;
     if (status === "rejected") await tx`DELETE FROM mkt_quarantine WHERE batch_id = ${id}`;
     await mktAudit({ actor, action: `import_${status}`, entity: "import_batch", entityId: id }, tx);
-    return true;
+    return rows[0];
   });
+  if (!claimed) return { ok: false };
+  if (status === "rejected") return { ok: true };
+
+  const stored = await s<{ id: string; payload_enc: Buffer }[]>`
+    SELECT id, payload_enc FROM mkt_quarantine WHERE batch_id = ${id} ORDER BY id`;
+  const table = stored.map(({ payload_enc }) => {
+    const p = JSON.parse(decryptPii(payload_enc)) as Payload;
+    return [
+      p.name ?? "",
+      p.city ?? "",
+      (p.phones ?? []).join(", "),
+      (p.emails ?? []).join(", "),
+      p.tg_user_id != null ? String(p.tg_user_id) : "",
+      p.username ?? "",
+      claimed.source ?? "импорт",
+    ];
+  });
+  const { importClients } = await import("../crm");
+  const res = await importClients(PROMOTE_HEADER, table, {
+    dryRun: false,
+    actor: `${actor.name} (карантин)`,
+  });
+  await s`DELETE FROM mkt_quarantine WHERE batch_id = ${id}`;
+  await mktAudit({
+    actor,
+    action: "import_promoted",
+    entity: "import_batch",
+    entityId: id,
+    reason: `добавлено ${res.created}, обновлено ${res.updated}, пропущено ${res.errors.length}`,
+  });
+  return { ok: true, created: res.created, updated: res.updated, skipped: res.errors.length };
 }
 
 /** Undecided batches past their date expire and their rows are deleted. */

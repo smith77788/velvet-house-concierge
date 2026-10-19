@@ -217,3 +217,43 @@ export async function canContact(
     sourceStatus: src?.status ?? null,
   });
 }
+
+/**
+ * Before a guest's data is erased at their request (or by the owner), keep
+ * their identifier hashes on the stop list so they are never written to or
+ * re-imported again. Best effort; skipped until encryption keys exist.
+ * Not used by the inactivity sweep: that is housekeeping, not a request.
+ */
+export async function suppressBeforeErase(clientId: string, actor: MarketingActor): Promise<void> {
+  const { piiKeysReady } = await import("./pii");
+  if (!piiKeysReady()) return;
+  try {
+    await suppressClient(clientId, "erased", actor);
+  } catch (e) {
+    console.error("[marketing] stop list before erase failed:", e);
+  }
+}
+
+export const NEWS_CONSENT_TEXT_VERSION = "me-notify-news-2026-10";
+
+/** The Mini App switch «Присылать новости и приглашения». Best effort. */
+export async function recordNewsConsent(
+  clientId: string,
+  on: boolean,
+  tgUserId: number,
+): Promise<void> {
+  const { piiKeysReady } = await import("./pii");
+  if (!piiKeysReady()) return;
+  try {
+    await recordConsent({
+      clientId,
+      channel: "tg_bot",
+      action: on ? "granted" : "withdrawn",
+      evidence: `Mini App, мой профиль: переключатель «Присылать новости и приглашения» ${on ? "включён" : "выключен"} (tg ${tgUserId})`,
+      actor: { id: tgUserId, name: "клиент" },
+      textVersion: NEWS_CONSENT_TEXT_VERSION,
+    });
+  } catch (e) {
+    console.error("[marketing] news consent failed:", e);
+  }
+}

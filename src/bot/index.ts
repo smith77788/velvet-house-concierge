@@ -68,6 +68,8 @@ import { deletePhotoFiles } from "@/server/uploads";
 import { announceProfile, retractOrAlert } from "@/server/channel";
 import { getBotStatus, markStatus, recordBotError } from "./status";
 import { eraseClient, findClientIdByTg, trackTelegram, audit } from "@/server/crm";
+import { recordTouch } from "@/server/marketing/touch";
+import { suppressBeforeErase } from "@/server/marketing/consent";
 import { notifyAdmins } from "@/server/inquiry";
 import { registerRelay, startTaskReminders } from "./relay";
 import { sendRequestRoomStatus } from "./request-room-status";
@@ -475,6 +477,7 @@ export function startBot(): void {
         if (firstStartForLink) {
           void trackTelegram(from, "bot_start", { startParam: param }).then((newBotUser) => {
             if (newBotUser) void notifyAdmins(formatNewBotUser(from, param));
+            void recordTouch({ tgUserId: from.id }, param, "bot");
           });
         }
       }
@@ -520,7 +523,10 @@ export function startBot(): void {
     let leads = 0;
     if (dbAvailable()) {
       const id = await findClientIdByTg(ctx.from.id);
-      if (id) leads = await eraseClient(id);
+      if (id) {
+        await suppressBeforeErase(id, { id: ctx.from.id, name: "клиент (бот)" });
+        leads = await eraseClient(id);
+      }
       await eraseClientChats(ctx.from.id);
       await clearOnboardingPersona(ctx.from.id);
       await audit(ctx.from, "client_self_erase", `tg ${ctx.from.id}, заявок удалено: ${leads}`);
