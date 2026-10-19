@@ -43,7 +43,8 @@ import {
 } from "@/server/db";
 import { deletePhotoFile, deletePhotoFiles, savePhotoDetailed } from "@/server/uploads";
 import { downloadRemotePhoto } from "@/server/remote-photo";
-import { changeLeadStatus } from "@/server/inquiry";
+import { changeLeadStatus, LEAD_STATUS_LABEL } from "@/server/inquiry";
+import { toCsv, toXlsx } from "@/server/sheets";
 import { publishBlocker } from "@/server/listings";
 import { announceProfile, retractOrAlert } from "@/server/channel";
 import { deleteReview, listReviews, setReviewStatus, type DBReview } from "@/server/reviews";
@@ -794,6 +795,74 @@ export const adminDeleteLead = createServerFn({ method: "POST" })
     await deleteLead(data.id);
     return { ok: true as const };
   });
+
+const LEAD_METHOD_LABEL: Record<string, string> = {
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+  phone: "Телефон",
+  email: "Email",
+};
+
+/** Download all inquiries as a spreadsheet (CSV or XLSX). Contact data included. */
+export const adminExportLeads = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput.extend({ format: z.enum(["csv", "xlsx"]).default("csv") }).parse(d),
+  )
+  .handler(
+    async ({
+      data,
+    }): Promise<{ fileName: string; mime: string; base64: string | null; count: number }> => {
+      requirePerm(data.initData, "leads");
+      const stamp = new Date().toISOString().slice(0, 10);
+      const fileName = `leads-${stamp}.${data.format}`;
+      const mime =
+        data.format === "xlsx"
+          ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          : "text/csv;charset=utf-8";
+      if (!dbAvailable()) return { fileName, mime, base64: null, count: 0 };
+      const leads = await listLeads();
+      const table = {
+        header: [
+          "Дата",
+          "Имя",
+          "Статус",
+          "Способ связи",
+          "Контакт",
+          "Город",
+          "Анкета",
+          "Дата визита",
+          "Формат",
+          "Язык",
+          "Комментарий",
+          "Telegram ID",
+          "Telegram username",
+        ],
+        rows: leads.map((l) => [
+          new Date(l.created_at).toISOString(),
+          l.name ?? "",
+          LEAD_STATUS_LABEL[l.status] ?? l.status,
+          LEAD_METHOD_LABEL[l.method] ?? l.method ?? "",
+          l.contact ?? "",
+          l.city ?? "",
+          l.profile_name ?? "",
+          l.date ?? "",
+          l.duration ?? "",
+          l.language ?? "",
+          l.notes ?? "",
+          l.tg_user_id != null ? String(l.tg_user_id) : "",
+          l.tg_username ? "@" + l.tg_username : "",
+        ]),
+      };
+      const bytes =
+        data.format === "xlsx" ? toXlsx(table, "Заявки") : new TextEncoder().encode(toCsv(table));
+      return {
+        fileName,
+        mime,
+        base64: Buffer.from(bytes).toString("base64"),
+        count: table.rows.length,
+      };
+    },
+  );
 
 // All owner-editable settings keys (contacts + moderation/source controls).
 export const SETTING_KEYS = [

@@ -21,6 +21,7 @@ import {
   ArrowDown,
   ImagePlus,
   Upload,
+  Download,
   Phone,
   Clock3,
   Crown,
@@ -52,6 +53,7 @@ import {
   adminDeletePhoto,
   adminReorderPhotos,
   adminListLeads,
+  adminExportLeads,
   adminListReviews,
   adminSetReviewStatus,
   adminDeleteReview,
@@ -2028,6 +2030,17 @@ function LeadsAdmin() {
   const [filter, setFilter] = useState<LeadFilter>("open");
   const [q, setQ] = useState("");
 
+  const exportLeads = useMutation({
+    mutationFn: (format: "csv" | "xlsx") =>
+      adminExportLeads({ data: { initData: initData(), format } }),
+    onSuccess: (r) => {
+      if (!r.base64 || r.count === 0) return void toast.error("Нет заявок для выгрузки");
+      downloadBase64(r.base64, r.fileName, r.mime);
+      toast.success(`Выгружено заявок: ${r.count}`);
+    },
+    onError: onErr,
+  });
+
   if (isLoading) return <div className={`${CARD} h-40 animate-pulse`} />;
   if (!leads?.length)
     return <Empty>Заявок пока нет. Они появятся здесь, как только клиент отправит форму.</Empty>;
@@ -2085,6 +2098,31 @@ function LeadsAdmin() {
           aria-label="Поиск по заявкам"
         />
       )}
+      <div className="flex items-center justify-end gap-2">
+        <span className="text-[11px] text-ink-muted me-auto">Выгрузка в таблицу:</span>
+        <button
+          type="button"
+          onClick={() => {
+            haptic.tap();
+            exportLeads.mutate("csv");
+          }}
+          disabled={exportLeads.isPending}
+          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line text-[0.8125rem] text-ink-2 hover:text-ink hover:border-gold-line disabled:opacity-50"
+        >
+          <Download className="w-3.5 h-3.5" /> CSV
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            haptic.tap();
+            exportLeads.mutate("xlsx");
+          }}
+          disabled={exportLeads.isPending}
+          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line text-[0.8125rem] text-ink-2 hover:text-ink hover:border-gold-line disabled:opacity-50"
+        >
+          <Download className="w-3.5 h-3.5" /> Excel
+        </button>
+      </div>
       {shown.length === 0 ? (
         <Empty>
           {filter === "open" && !needle
@@ -2105,6 +2143,21 @@ function LeadsAdmin() {
       )}
     </div>
   );
+}
+
+/** Turn a base64 payload from a server function into a browser download. */
+function downloadBase64(base64: string, fileName: string, mime: string) {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 type LeadFilter = "open" | "new" | "in_progress" | "closed" | "all";
