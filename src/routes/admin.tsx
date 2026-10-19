@@ -2438,15 +2438,55 @@ function SettingsAdmin() {
   if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;
   const inp =
     "w-full px-3 py-2.5 rounded-2xl border border-line bg-card text-ivory text-sm focus:outline-none focus:border-gold";
-  const fields: { key: string; label: string; ph: string; multiline?: boolean }[] = [
-    { key: "telegram", label: "Telegram", ph: "https://t.me/username" },
-    { key: "whatsapp", label: "WhatsApp", ph: "https://wa.me/000…" },
-    { key: "email", label: "Email", ph: "concierge@…" },
-    { key: "phone", label: "Телефон", ph: "+000 00 000 00 00" },
-    { key: "hours", label: "Часы работы", ph: "10:00 – 22:00" },
-    { key: "brand_name", label: "Название бренда", ph: BRAND.name },
-    { key: "brand_tagline_ru", label: "Слоган (RU)", ph: BRAND.taglineRu },
-    { key: "brand_tagline_en", label: "Слоган (EN)", ph: BRAND.taglineEn },
+  const fields: { key: string; label: string; ph: string; help?: string; multiline?: boolean }[] = [
+    {
+      key: "telegram",
+      label: "Telegram",
+      ph: "https://t.me/username",
+      help: "Полная ссылка на чат консьержа. Пусто — кнопка «Telegram» на сайте не показывается.",
+    },
+    {
+      key: "whatsapp",
+      label: "WhatsApp",
+      ph: "https://wa.me/79990000000",
+      help: "Ссылка wa.me с номером без «+» и пробелов. Пусто — кнопка скрыта.",
+    },
+    {
+      key: "email",
+      label: "Email",
+      ph: "concierge@domain.com",
+      help: "Адрес для писем. Пусто — кнопка «Email» скрыта.",
+    },
+    {
+      key: "phone",
+      label: "Телефон",
+      ph: "+7 999 000 00 00",
+      help: "Номер для звонка. Пусто — кнопка «Позвонить» скрыта.",
+    },
+    {
+      key: "hours",
+      label: "Часы работы",
+      ph: "10:00 – 22:00",
+      help: "Текст рядом с контактами. Произвольный, напр. «Ежедневно 10:00–22:00».",
+    },
+    {
+      key: "brand_name",
+      label: "Название бренда",
+      ph: BRAND.name,
+      help: `Имя в шапке, заголовках и поисковиках. Пусто — по умолчанию «${BRAND.name}».`,
+    },
+    {
+      key: "brand_tagline_ru",
+      label: "Слоган (RU)",
+      ph: BRAND.taglineRu,
+      help: "Короткая подпись под названием на русском. Пусто — стандартная.",
+    },
+    {
+      key: "brand_tagline_en",
+      label: "Слоган (EN)",
+      ph: BRAND.taglineEn,
+      help: "То же для английской версии сайта.",
+    },
   ];
 
   const fieldInput = (fl: (typeof fields)[number]) => (
@@ -2458,6 +2498,7 @@ function SettingsAdmin() {
         placeholder={fl.ph}
         onChange={(e) => updateForm({ ...values, [fl.key]: e.target.value })}
       />
+      {fl.help && <p className="mt-1.5 text-[11px] leading-relaxed text-ivory/50">{fl.help}</p>}
     </div>
   );
   const dirty = form !== null;
@@ -2478,11 +2519,15 @@ function SettingsAdmin() {
       <SettingsPart
         id="set-contacts"
         title="Контакты агентства"
-        hint="Кнопки связи на сайте и в боте."
+        hint="Куда клиент пишет и звонит. Каждое поле — отдельная кнопка на сайте и в боте; пустое поле просто прячет свою кнопку, ничего не ломая."
       >
         <div className="grid sm:grid-cols-2 gap-3">{fields.slice(0, 5).map(fieldInput)}</div>
       </SettingsPart>
-      <SettingsPart id="set-brand" title="Бренд" hint="Название и слоган в шапке и в поисковиках.">
+      <SettingsPart
+        id="set-brand"
+        title="Бренд"
+        hint="Название и слоган видны в шапке сайта, в заголовке вкладки и в результатах поиска. Меняются сразу на всех страницах."
+      >
         <div className="space-y-3">{fields.slice(5).map(fieldInput)}</div>
       </SettingsPart>
 
@@ -2570,16 +2615,24 @@ function SettingsAdmin() {
       </div>
 
       <div id="set-channels" className="scroll-mt-32 pt-4 border-t border-gold/10">
-        <p className="font-serif text-xl text-ink mb-3">Каналы Telegram</p>
+        <p className="font-serif text-xl text-ink mb-1">Каналы Telegram</p>
+        <p className="mb-3 text-[11px] leading-relaxed text-ivory/50">
+          Два разных канала и обе настройки необязательны — без них бот и сайт работают как обычно.
+        </p>
         <label className="block text-[0.75rem] font-medium text-gold mb-1.5">
           Канал-источник (необязательно)
         </label>
         <input
           className={inp}
           value={values.source_channel ?? ""}
-          placeholder="@mychannel — принимать пересылки только отсюда"
+          placeholder="@mychannel"
           onChange={(e) => updateForm({ ...values, source_channel: e.target.value })}
         />
+        <p className="mt-1.5 text-[11px] leading-relaxed text-ivory/50">
+          Откуда вы пересылаете боту посты-анкеты. Если указан — бот принимает анкеты только из
+          этого канала и игнорирует пересылки из других (защита от случайного добавления). Пусто —
+          принимается пересылка из любого чата.
+        </p>
       </div>
       <div>
         <label className="block text-[0.75rem] font-medium text-gold mb-1.5">
@@ -2588,11 +2641,13 @@ function SettingsAdmin() {
         <input
           className={inp}
           value={values.info_channel ?? ""}
-          placeholder="@mychannel — сюда уходят новые анкеты"
+          placeholder="@mychannel"
           onChange={(e) => updateForm({ ...values, info_channel: e.target.value })}
         />
-        <p className="mt-1.5 text-[11px] text-ivory/50">
-          Бот должен быть администратором канала с правом публикации.
+        <p className="mt-1.5 text-[11px] leading-relaxed text-ivory/50">
+          Витрина для публики: когда вы публикуете анкету, бот сам постит её анонс сюда. Бот должен
+          быть администратором этого канала с правом публикации. Ссылка на канал показывается гостям
+          на сайте.
         </p>
       </div>
 
