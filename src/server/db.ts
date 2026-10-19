@@ -11,6 +11,8 @@ import { normalizeConciergeBrief } from "@/lib/concierge-brief";
 
 export type { Availability } from "@/lib/cities";
 export type ProfileStatus = "draft" | "published";
+/** Who placed the profile: the model herself or an agency. */
+export type OwnerKind = "model" | "agency";
 
 export type DBProfile = {
   id: string;
@@ -35,6 +37,8 @@ export type DBProfile = {
   featured: boolean;
   /** Closed catalogue: visible only to club members, never on the public site. */
   private: boolean;
+  /** Who placed the profile (model / agency); null = not set. */
+  owner_kind?: OwnerKind | null;
   status: ProfileStatus;
   source_message_id: number | null;
   /** Telegram channel the profile was forwarded from (re-forward = update). */
@@ -271,6 +275,9 @@ export function ensureSchema(): Promise<void> {
       `;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS source_chat_id BIGINT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS private BOOLEAN NOT NULL DEFAULT false`;
+      // Placement type (model / agency). Also created by the listings module; the
+      // idempotent add here keeps manual admin create/edit working on its own.
+      await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS owner_kind TEXT`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_at TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS top_until TIMESTAMPTZ`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS channel_message_id BIGINT`;
@@ -457,6 +464,7 @@ export type NewProfile = {
   travel_available: boolean;
   featured: boolean;
   private?: boolean;
+  owner_kind?: OwnerKind | null;
   status: ProfileStatus;
   source_message_id?: number | null;
   source_chat_id?: number | null;
@@ -621,6 +629,7 @@ export async function insertProfileResult(p: NewProfile): Promise<InsertProfileR
         travel_available: p.travel_available,
         featured: p.featured,
         private: p.private ?? false,
+        owner_kind: p.owner_kind ?? null,
         status: p.status,
         source_message_id: p.source_message_id ?? null,
         source_chat_id: p.source_chat_id ?? null,
@@ -677,6 +686,7 @@ const EDITABLE = [
   "travel_available",
   "featured",
   "private",
+  "owner_kind",
   "status",
   "source_message_id",
   "source_chat_id",

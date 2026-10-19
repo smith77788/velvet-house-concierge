@@ -55,6 +55,7 @@ import { profileBusyDays } from "@/lib/calendar.server";
 import { formatDay, isDayKey, nextFreeDay, todayKey } from "@/lib/calendar";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
 import { publicTrustLabel } from "@/lib/trust-policy";
+import { ownerKindLabel } from "@/lib/owner-kind";
 import { AvailabilityWatch } from "@/components/site/AvailabilityWatch";
 import { profileCitySlugs } from "@/lib/profile-locations";
 import { TrustNotes } from "@/components/site/TrustNotes";
@@ -500,6 +501,11 @@ function ProfileDetail() {
                       {priceGuideShort(profile.priceGuide, locale)}
                     </span>
                   )}
+                  {ownerKindLabel(profile.ownerKind, locale) && (
+                    <span className="text-ink-muted">
+                      {ownerKindLabel(profile.ownerKind, locale)}
+                    </span>
+                  )}
                 </div>
                 {(profile.trustStatus !== "unverified" || freshness) && (
                   <p className="mt-2 text-[11px] text-ink-muted">
@@ -556,6 +562,11 @@ function ProfileDetail() {
                   <AvailabilityMark value={profile.availability} />
                   {profile.travelAvailable && (
                     <span className="text-ink-muted">{t("common.travels")}</span>
+                  )}
+                  {ownerKindLabel(profile.ownerKind, locale) && (
+                    <span className="text-ink-muted">
+                      {ownerKindLabel(profile.ownerKind, locale)}
+                    </span>
                   )}
                 </p>
                 {profile.trustStatus !== "unverified" && (

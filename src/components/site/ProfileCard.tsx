@@ -9,6 +9,7 @@ import { fadeIn, photoSrc, photoSrcSet } from "@/lib/image";
 import { Reveal } from "./Reveal";
 import { FavoriteButton } from "./ProfileActions";
 import { publicTrustLabel } from "@/lib/trust-policy";
+import { ownerKindLabel } from "@/lib/owner-kind";
 import { profileCitySlugs } from "@/lib/profile-locations";
 import { priceGuideShort } from "@/lib/price-guide";
 import { checksCopy, videoFresh } from "@/lib/profile-checks";
@@ -258,6 +259,9 @@ export function ProfileCard({
             )}
             {profile.travelAvailable && (
               <span className="text-ink-muted">{t("common.travels")}</span>
+            )}
+            {ownerKindLabel(profile.ownerKind, locale) && (
+              <span className="text-ink-muted">{ownerKindLabel(profile.ownerKind, locale)}</span>
             )}
             {videoFresh(profile.checks?.videoAt) && (
               <span className="inline-flex items-center gap-1 text-brand">

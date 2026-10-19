@@ -1025,6 +1025,7 @@ function ProfileForm({
     price_unit: profile?.price_unit || "2h",
     travel_available: profile?.travel_available ?? true,
     featured: profile?.featured ?? false,
+    owner_kind: (profile?.owner_kind ?? "") as "" | "model" | "agency",
     status: profile?.status ?? ("draft" as AdminProfile["status"]),
   });
   const [err, setErr] = useState<string | null>(null);
@@ -1066,6 +1067,7 @@ function ProfileForm({
       price_unit: f.price_unit,
       travel_available: f.travel_available,
       featured: f.featured,
+      owner_kind: f.owner_kind === "" ? null : f.owner_kind,
       status: f.status,
     });
   };
@@ -1226,6 +1228,20 @@ function ProfileForm({
           >
             <option value="draft">Черновик (скрыта)</option>
             <option value="published">Опубликована</option>
+          </select>
+        </Field>
+        <Field
+          label="Тип анкеты"
+          hint="Нейтральная метка на карточке. Не влияет на знак «проверено» (он выдаётся только после проверки)."
+        >
+          <select
+            className={FIELD}
+            value={f.owner_kind}
+            onChange={(e) => setF({ ...f, owner_kind: e.target.value as "" | "model" | "agency" })}
+          >
+            <option value="">Не указывать</option>
+            <option value="model">Личная (модель сама)</option>
+            <option value="agency">От агентства</option>
           </select>
         </Field>
         <Field label="Языки" hint="Через запятую">

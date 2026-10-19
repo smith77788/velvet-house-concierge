@@ -79,6 +79,7 @@ export function mapProfile(
       p.city_slug,
     ),
     ...(p.private ? { closed: true } : {}),
+    ownerKind: p.owner_kind ?? null,
     trustStatus: trust.status,
     trustRole: trust.role,
     trustReviewedAt: trust.reviewedAt ?? null,
