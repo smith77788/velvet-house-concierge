@@ -126,14 +126,24 @@ export async function syncTouches(): Promise<number> {
     FROM clients c
     WHERE NOT EXISTS (SELECT 1 FROM mkt_source_touches t WHERE t.client_id = c.id)
     LIMIT 2000`;
+  // A card whose source is a registered code (an approved import batch sets
+  // it) keeps that source instead of falling into "unknown".
+  const known = new Map(
+    (await s<{ code: string; kind: SourceKind }[]>`SELECT code, kind FROM mkt_sources`).map((r) => [
+      r.code,
+      r.kind,
+    ]),
+  );
   let n = 0;
   for (const c of clients) {
-    const code = sourceCodeForClient(c.start_param, c.source);
+    const card = (c.source ?? "").trim().toLowerCase();
+    const registered = !c.start_param && known.has(card) && !BUILTIN_SOURCES[card];
+    const code = registered ? card : sourceCodeForClient(c.start_param, c.source);
     const src = await ensureSource(code, "unknown");
     const surface =
       code === "site"
         ? "site"
-        : !c.bot && (code === "legacy_import" || code === "unknown")
+        : !c.bot && (code === "legacy_import" || code === "unknown" || known.get(code) === "import")
           ? "import"
           : "bot";
     n += (

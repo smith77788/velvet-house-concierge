@@ -9,7 +9,7 @@ import {
   policyVerdict,
   type ChannelPolicy,
 } from "./policy";
-import { ensureSource } from "./sources";
+import { BUILTIN_SOURCES, ensureSource } from "./sources";
 
 // Campaigns: a named placement with its own link, spend and results. The code
 // is the link: t.me/<bot>?start=src_<code>, so the existing /sources links
@@ -69,11 +69,16 @@ export async function createCampaign(
   const currency = input.currency?.trim().toUpperCase() || null;
   if (currency && !CURRENCY_RE.test(currency))
     throw new CampaignError("Валюта: три буквы, например RUB");
+  // Built-in codes ("unknown", "legacy_import"…) collect people from many
+  // places; a campaign named after one would approve them all at once.
+  if (BUILTIN_SOURCES[code]) throw new CampaignError("Этот код занят системой, выберите другой");
   const src = await ensureSource(code, "partner");
   const s = sql();
-  // A campaign's own link is a deliberate source: approve it.
+  // A campaign's own link is a deliberate source: approve it. Only a link
+  // label (kind partner/unknown), never an uploaded batch: approving an
+  // import source stays the owner's decision.
   await s`UPDATE mkt_sources SET status = 'approved', kind = CASE WHEN kind = 'unknown' THEN 'partner' ELSE kind END,
-    updated_at = now() WHERE id = ${src.id} AND status = 'quarantined'`;
+    updated_at = now() WHERE id = ${src.id} AND status = 'quarantined' AND kind IN ('unknown', 'partner')`;
   const [row] = await s<{ id: string }[]>`
     INSERT INTO mkt_campaigns (code, name, channel, country, source_id, budget_minor, currency, starts_on, ends_on)
     VALUES (${code}, ${name}, ${input.channel}, ${country}, ${src.id}, ${input.budgetMinor ?? null},

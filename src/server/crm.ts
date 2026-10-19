@@ -1530,7 +1530,7 @@ export function parseImportRows(
   return { records, errors };
 }
 
-async function matchRecord(rec: ImportRecord): Promise<string | null> {
+async function matchRecord(rec: ImportRecord, untrusted: boolean): Promise<string | null> {
   const s = sql();
   if (rec.tg_user_id) {
     const [r] = await s<
@@ -1538,14 +1538,28 @@ async function matchRecord(rec: ImportRecord): Promise<string | null> {
     >`SELECT id FROM clients WHERE tg_user_id = ${rec.tg_user_id}`;
     if (r) return r.id;
   }
-  if (rec.id) {
+  if (rec.id && !untrusted) {
     const [r] = await s<{ id: string }[]>`SELECT id FROM clients WHERE id = ${rec.id}`;
     if (r) return r.id;
   }
   const phone = rec.phones.map((p) => normPhone(p)).find(Boolean) ?? null;
   const email = rec.emails.map((e) => normEmail(e)).find(Boolean) ?? null;
-  return await findClientByContacts({ username: rec.tg_username ?? null, phone, email });
+  const username = rec.tg_username?.replace(/^@/, "").toLowerCase() || null;
+  // A third-party list never lands on a card a guest signed in to: a typed
+  // phone or e-mail proves nothing about who that guest is.
+  return await findClientByContacts({ username, phone, email }, { typedOnly: untrusted });
 }
+
+// Card fields an untrusted list may only fill in, never overwrite.
+const UNTRUSTED_FILL_ONLY = new Set([
+  "tg_username",
+  "first_name",
+  "last_name",
+  "display_name",
+  "city",
+  "locale",
+  "source",
+]);
 
 export type ImportResult = {
   created: number;
@@ -1562,8 +1576,18 @@ export type ImportResult = {
 export async function importClients(
   header: string[],
   rows: string[][],
-  opts: { dryRun: boolean; actor: string },
+  opts: {
+    dryRun: boolean;
+    actor: string;
+    /**
+     * A list from outside (the marketing quarantine): it only matches typed
+     * cards, fills empty fields and never sets status, manager, consent or
+     * notes on an existing card.
+     */
+    untrusted?: boolean;
+  },
 ): Promise<ImportResult> {
+  const untrusted = opts.untrusted === true;
   await ensureCrmSchema();
   const { records, errors } = parseImportRows(header, rows.slice(0, 20000));
   let created = 0;
@@ -1579,7 +1603,23 @@ export async function importClients(
         });
         continue;
       }
-      const existing = await matchRecord(rec);
+      const existing = await matchRecord(rec, untrusted);
+      let current: Record<string, unknown> | null = null;
+      if (existing) {
+        [current] = await s<
+          Record<string, unknown>[]
+        >`SELECT * FROM clients WHERE id = ${existing}`;
+        // A phone or e-mail that matches someone else's Telegram card must not
+        // rebind that card (and its requests and history) to another account.
+        const bound = current?.tg_user_id != null ? Number(current.tg_user_id) : null;
+        if (bound !== null && rec.tg_user_id && bound !== rec.tg_user_id) {
+          errors.push({
+            line: rec.line,
+            error: "Контакт уже принадлежит другому клиенту с Telegram: строка пропущена",
+          });
+          continue;
+        }
+      }
       if (opts.dryRun) {
         if (existing) updated++;
         else created++;
@@ -1617,10 +1657,16 @@ export async function importClients(
         "consent_at",
         "birthday",
       ] as const) {
-        if (rec[f] !== undefined) set[f] = rec[f];
+        if (rec[f] === undefined) continue;
+        if (untrusted && current) {
+          if (!UNTRUSTED_FILL_ONLY.has(f)) continue;
+          const was = current[f];
+          if (was !== null && was !== undefined && String(was).trim() !== "") continue;
+        }
+        set[f] = rec[f];
       }
-      if (rec.tg_user_id) set.tg_user_id = rec.tg_user_id;
-      if (rec.tags) set.tags = rec.tags;
+      if (rec.tg_user_id && current?.tg_user_id == null) set.tg_user_id = rec.tg_user_id;
+      if (rec.tags && !(untrusted && current)) set.tags = rec.tags;
       if (Object.keys(set).length)
         await s`UPDATE clients SET ${s(set, ...Object.keys(set))}, updated_at = now() WHERE id = ${id}`;
       if (rec.phones.length || rec.emails.length)
@@ -1628,7 +1674,7 @@ export async function importClients(
             phones = ARRAY(SELECT DISTINCT unnest(phones || ${rec.phones}::text[])),
             emails = ARRAY(SELECT DISTINCT unnest(emails || ${rec.emails}::text[]))
           WHERE id = ${id}`;
-      if (rec.note) {
+      if (rec.note && !(untrusted && current)) {
         for (const text of rec.note
           .split(/\n---\n/)
           .map((x) => x.trim())
@@ -1652,28 +1698,37 @@ export async function importClients(
 }
 
 /**
- * While the marketing module is on, rows whose Telegram ID, phone or e-mail
- * is on its stop list (erased at their request, complaint, forbidden list…)
- * are not imported back. null when the module is off or has no keys.
+ * Rows whose Telegram ID, phone or e-mail is on the marketing stop list
+ * (erased at their request, complaint, forbidden list…) are not imported
+ * back. null when the module was never set up (no keys or no stop list).
  */
 async function stopListChecker(): Promise<((rec: ImportRecord) => Promise<boolean>) | null> {
-  if ((await getSettings())[MARKETING_ON_KEY] !== "1") return null;
+  // Honoured whether or not the module is switched on right now: someone who
+  // asked to be erased must not come back with an import made after the
+  // owner switched the module off.
   const { identityHash, piiKeysReady } = await import("./marketing/pii");
   if (!piiKeysReady()) return null;
   const s = sql();
   const [t] = await s<{ t: string | null }[]>`SELECT to_regclass('mkt_suppression')::text AS t`;
   if (!t?.t) return null;
   return async (rec) => {
-    const hashes = [
-      rec.tg_user_id ? identityHash("tg_user_id", rec.tg_user_id) : null,
-      ...rec.phones.map((p) => identityHash("phone", p)),
-      ...rec.emails.map((e) => identityHash("email", e)),
-    ]
-      .filter((h): h is Buffer => !!h)
-      .map((h) => h.toString("hex"));
-    if (!hashes.length) return false;
+    const pairs: [string, Buffer][] = [];
+    const add = (kind: "tg_user_id" | "phone" | "email", raw: string | number) => {
+      const h = identityHash(kind, raw);
+      if (h) pairs.push([kind, h]);
+    };
+    if (rec.tg_user_id) add("tg_user_id", rec.tg_user_id);
+    rec.phones.forEach((p) => add("phone", p));
+    rec.emails.forEach((e) => add("email", e));
+    if (!pairs.length) return false;
+    // Matched on the (kind, value_hash) primary key: a 20k-row import against
+    // a long stop list used to be a full scan per row.
     const [hit] = await s`
-      SELECT 1 FROM mkt_suppression WHERE encode(value_hash, 'hex') = ANY(${hashes}::text[]) LIMIT 1`;
+      SELECT 1 FROM mkt_suppression
+      WHERE (kind, value_hash) IN (
+        SELECT k, decode(h, 'hex')
+        FROM unnest(${pairs.map((p) => p[0])}::text[], ${pairs.map((p) => p[1].toString("hex"))}::text[]) AS t(k, h))
+      LIMIT 1`;
     return !!hit;
   };
 }
@@ -2006,6 +2061,25 @@ export async function mergeClients(
       "client_dates",
     ]) {
       await tx`UPDATE ${tx(table)} SET client_id = ${targetId} WHERE client_id = ${sourceId}`;
+    }
+    // Marketing history follows the person too: their first touch (deleted
+    // with the card otherwise) and their consent decisions (a withdrawal
+    // made on the merged-away card must still count).
+    const [mkt] = await tx<{ touches: string | null; consent: string | null }[]>`
+      SELECT to_regclass('mkt_source_touches')::text AS touches,
+        to_regclass('mkt_consent_events')::text AS consent`;
+    if (mkt?.touches) {
+      await tx`UPDATE mkt_source_touches t SET client_id = ${targetId}
+        WHERE t.client_id = ${sourceId} AND NOT EXISTS (
+          SELECT 1 FROM mkt_source_touches o WHERE o.client_id = ${targetId}
+            AND o.source_id = t.source_id AND o.surface = t.surface AND o.touched_at = t.touched_at)`;
+    }
+    if (mkt?.consent) {
+      const { piiKeysReady, subjectHash } = await import("./marketing/pii");
+      if (piiKeysReady()) {
+        await tx`UPDATE mkt_consent_events SET client_id = ${targetId}, subject_hash = ${subjectHash(targetId)}
+          WHERE client_id = ${sourceId} OR subject_hash = ${subjectHash(sourceId)}`;
+      }
     }
     await tx`DELETE FROM clients WHERE id = ${sourceId}`;
     await tx`UPDATE clients SET

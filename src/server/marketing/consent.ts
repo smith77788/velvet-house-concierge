@@ -114,19 +114,27 @@ export function clientIdentityHashes(
 export async function suppressHashes(
   hashes: { kind: "tg_user_id" | "phone" | "email"; hash: Buffer }[],
   reason: SuppressionReason,
+  /** When it happened (a bot block's own time); defaults to now. */
+  at?: Date,
 ): Promise<number> {
   if (!hashes.length) return 0;
   await ensureMarketingSchema();
   const s = sql();
+  const when = at ?? new Date();
   let added = 0;
   for (const h of hashes) {
-    // A final reason replaces a liftable one; never the other way round.
+    // A final reason replaces a liftable one; never the other way round. A
+    // liftable reason that happened again later (blocked the bot, came back
+    // and opted in, blocked again) moves its date forward, so the newer
+    // event wins over the opt-in in between.
     const rows = await s`
-      INSERT INTO mkt_suppression (kind, value_hash, reason)
-      VALUES (${h.kind}, ${h.hash}, ${reason})
-      ON CONFLICT (kind, value_hash) DO UPDATE SET reason = EXCLUDED.reason, created_at = now()
+      INSERT INTO mkt_suppression (kind, value_hash, reason, created_at)
+      VALUES (${h.kind}, ${h.hash}, ${reason}, ${when})
+      ON CONFLICT (kind, value_hash) DO UPDATE SET reason = EXCLUDED.reason,
+        created_at = GREATEST(mkt_suppression.created_at, EXCLUDED.created_at)
         WHERE mkt_suppression.reason = ANY(${[...LIFTABLE]}::text[])
-          AND NOT (EXCLUDED.reason = ANY(${[...LIFTABLE]}::text[]))
+          AND (NOT (EXCLUDED.reason = ANY(${[...LIFTABLE]}::text[]))
+            OR EXCLUDED.created_at > mkt_suppression.created_at)
       RETURNING kind`;
     added += rows.length;
   }
@@ -237,11 +245,7 @@ export async function suppressBeforeErase(clientId: string, actor: MarketingActo
 export const NEWS_CONSENT_TEXT_VERSION = "me-notify-news-2026-10";
 
 /** The Mini App switch «Присылать новости и приглашения». Best effort. */
-export async function recordNewsConsent(
-  clientId: string,
-  on: boolean,
-  tgUserId: number,
-): Promise<void> {
+export async function recordNewsConsent(clientId: string, on: boolean): Promise<void> {
   const { piiKeysReady } = await import("./pii");
   if (!piiKeysReady()) return;
   try {
@@ -249,8 +253,10 @@ export async function recordNewsConsent(
       clientId,
       channel: "tg_bot",
       action: on ? "granted" : "withdrawn",
-      evidence: `Mini App, мой профиль: переключатель «Присылать новости и приглашения» ${on ? "включён" : "выключен"} (tg ${tgUserId})`,
-      actor: { id: tgUserId, name: "клиент" },
+      // The guest's Telegram ID stays out of the log: it outlives an erasure
+      // (kept for years as proof), and the subject hash already says who.
+      evidence: `Mini App, мой профиль: переключатель «Присылать новости и приглашения» ${on ? "включён" : "выключен"} (подписанный вход Telegram)`,
+      actor: { id: null, name: "клиент" },
       textVersion: NEWS_CONSENT_TEXT_VERSION,
     });
   } catch (e) {

@@ -26,7 +26,7 @@ type ClientIdRow = {
   tg_username: string | null;
   phones: string[];
   emails: string[];
-  touched: Date;
+  touched: string;
 };
 
 export type IdentityEntry = {
@@ -61,13 +61,19 @@ export function identitiesOf(c: Omit<ClientIdRow, "id" | "touched">): IdentityEn
 export async function syncIdentities(): Promise<number> {
   await ensureMarketingSchema();
   const s = sql();
-  const cursor = (await getSettings())[CURSOR_KEY] || "1970-01-01T00:00:00Z";
+  // Keyset cursor "<timestamp>|<card id>", the timestamp as Postgres prints
+  // it (microseconds). A millisecond cursor alone stalled for good once more
+  // than one batch of cards shared a timestamp (a bulk edit of 500 cards).
+  // Sent as text: a timestamptz parameter goes through a JS Date and loses
+  // the microseconds again.
+  const [cursorTs, cursorId] = parseCursor((await getSettings())[CURSOR_KEY]);
   const rows = await s<ClientIdRow[]>`
-    SELECT id, tg_user_id::text, tg_username, phones, emails,
-      GREATEST(created_at, updated_at, last_seen_at) AS touched
-    FROM clients
-    WHERE GREATEST(created_at, updated_at, last_seen_at) > ${cursor}::timestamptz
-    ORDER BY touched ASC LIMIT ${BATCH}`;
+    SELECT id, tg_user_id::text, tg_username, phones, emails, touched::text AS touched
+    FROM (
+      SELECT *, GREATEST(created_at, updated_at, last_seen_at) AS touched FROM clients
+    ) c
+    WHERE (touched, id) > (${cursorTs}::text::timestamptz, ${cursorId}::uuid)
+    ORDER BY touched ASC, id ASC LIMIT ${BATCH}`;
   for (const c of rows) {
     const ids = identitiesOf(c);
     await s.begin(async (tx) => {
@@ -83,9 +89,25 @@ export async function syncIdentities(): Promise<number> {
       }
     });
   }
-  if (rows.length)
-    await setSetting(CURSOR_KEY, new Date(rows[rows.length - 1].touched).toISOString());
+  if (rows.length) {
+    const last = rows[rows.length - 1];
+    await setSetting(CURSOR_KEY, `${last.touched}|${last.id}`);
+  }
   return rows.length;
+}
+
+const ZERO_ID = "00000000-0000-0000-0000-000000000000";
+
+/** Read the stored cursor; an older timestamp-only value starts that instant. */
+export function parseCursor(raw: string | undefined): [string, string] {
+  const [ts, id] = (raw ?? "").split("|");
+  // Postgres prints "2026-10-19 19:00:00.123456+00"; older cursors were ISO.
+  const okTs =
+    ts && /^\d{4}-\d{2}-\d{2}[ T][\d:.]+(?:Z|[+-]\d{2}(?::?\d{2})?)?$/.test(ts)
+      ? ts
+      : "1970-01-01T00:00:00Z";
+  const okId = id && /^[0-9a-f-]{36}$/i.test(id) ? id : ZERO_ID;
+  return [okTs, okId];
 }
 
 /** Queue a candidate for every pair of cards sharing an unverified identifier. */

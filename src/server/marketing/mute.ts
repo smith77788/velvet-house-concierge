@@ -13,6 +13,6 @@ export async function muteClient(tgUserId: number): Promise<void> {
   await stopWelcome(tgUserId).catch((e) => console.error("[marketing] mute welcome:", e));
   if (!id) return;
   await sql()`UPDATE clients SET notify_news = false, updated_at = now() WHERE id = ${id}`;
-  await recordNewsConsent(id, false, tgUserId);
+  await recordNewsConsent(id, false);
   await audit({ id: tgUserId }, "client_mute", `tg ${tgUserId}: только отписка, данные сохранены`);
 }

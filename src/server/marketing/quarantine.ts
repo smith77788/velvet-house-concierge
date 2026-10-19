@@ -150,26 +150,37 @@ export async function decideImportBatch(
   if (!claimed) return { ok: false };
   if (status === "rejected") return { ok: true };
 
-  const stored = await s<{ id: string; payload_enc: Buffer }[]>`
-    SELECT id, payload_enc FROM mkt_quarantine WHERE batch_id = ${id} ORDER BY id`;
-  const table = stored.map(({ payload_enc }) => {
-    const p = JSON.parse(decryptPii(payload_enc)) as Payload;
-    return [
-      p.name ?? "",
-      p.city ?? "",
-      (p.phones ?? []).join(", "),
-      (p.emails ?? []).join(", "),
-      p.tg_user_id != null ? String(p.tg_user_id) : "",
-      p.username ?? "",
-      claimed.source ?? "импорт",
-    ];
-  });
-  const { importClients } = await import("../crm");
-  const res = await importClients(PROMOTE_HEADER, table, {
-    dryRun: false,
-    actor: `${actor.name} (карантин)`,
-  });
-  await s`DELETE FROM mkt_quarantine WHERE batch_id = ${id}`;
+  let res: Awaited<ReturnType<typeof import("../crm").importClients>>;
+  try {
+    const stored = await s<{ id: string; payload_enc: Buffer }[]>`
+      SELECT id, payload_enc FROM mkt_quarantine WHERE batch_id = ${id} ORDER BY id`;
+    const table = stored.map(({ payload_enc }) => {
+      const p = JSON.parse(decryptPii(payload_enc)) as Payload;
+      return [
+        p.name ?? "",
+        p.city ?? "",
+        (p.phones ?? []).join(", "),
+        (p.emails ?? []).join(", "),
+        p.tg_user_id != null ? String(p.tg_user_id) : "",
+        p.username ?? "",
+        claimed.source ?? "импорт",
+      ];
+    });
+    const { importClients } = await import("../crm");
+    res = await importClients(PROMOTE_HEADER, table, {
+      dryRun: false,
+      actor: `${actor.name} (карантин)`,
+      untrusted: true,
+    });
+    await s`DELETE FROM mkt_quarantine WHERE batch_id = ${id}`;
+  } catch (e) {
+    // A failed promotion (a rotated key, a timeout mid-import) goes back to
+    // quarantine: it can be approved again, and the expiry job still deletes
+    // its rows. Left "approved", the contacts would be stored for ever.
+    await s`UPDATE mkt_import_batches SET status = 'quarantined', decided_by = NULL, decided_at = NULL
+      WHERE id = ${id} AND status = 'approved'`;
+    throw e;
+  }
   await mktAudit({
     actor,
     action: "import_promoted",

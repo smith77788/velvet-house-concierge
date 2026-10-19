@@ -149,9 +149,9 @@ describe.skipIf(!BASE)("marketing live hooks (real DB)", () => {
     await crm.trackTelegram({ id: 703 }, "bot_start", { startParam: "src_lux" });
     const id = (await crm.findClientIdByTg(703))!;
     await touch.recordTouch({ tgUserId: 703 }, "src_lux", "bot");
-    await consent.recordNewsConsent(id, true, 703);
+    await consent.recordNewsConsent(id, true);
     expect(await consent.canContact(id, "tg_bot", "RU")).toEqual({ ok: true });
-    await consent.recordNewsConsent(id, false, 703);
+    await consent.recordNewsConsent(id, false);
     expect((await consent.canContact(id, "tg_bot", "RU")).ok).toBe(false);
   });
 
@@ -198,6 +198,127 @@ describe.skipIf(!BASE)("marketing live hooks (real DB)", () => {
       SELECT COUNT(*)::int AS n FROM mkt_quarantine WHERE batch_id = ${batch.batchId}`;
     expect(left.n).toBe(0);
     expect((await quarantine.decideImportBatch(batch.batchId, "approved", OWNER)).ok).toBe(false);
+    // Reports credit them to the batch's source, not to "unknown".
+    const { syncTouches } = await import("./sources");
+    await syncTouches();
+    const [one] = await sql()<
+      { id: string }[]
+    >`SELECT id FROM clients WHERE display_name = 'Old One'`;
+    expect(await touches(one.id)).toEqual([{ code: "old_crm", surface: "import" }]);
+  });
+
+  it("never lets an outside list take over a signed-in guest's card", async () => {
+    await crm.trackTelegram({ id: 706, username: "real_guest" }, "bot_start");
+    const id = (await crm.findClientIdByTg(706))!;
+    await sql()`UPDATE clients SET phones = '{+79005550001}', display_name = 'Real', city = ''
+      WHERE id = ${id}`;
+    const batch = await quarantine.createImportBatch({
+      source: "partner_list",
+      basis: "список партнёра",
+      rows: [
+        // Same phone, someone else's Telegram ID: would rebind the card.
+        { name: "Impostor", phones: ["+7 900 555-00-01"], tg_user_id: 999_706 },
+        // Same phone, no Telegram ID: a typed list may not edit a signed-in card.
+        { name: "Renamed", city: "Сочи", phones: ["+7 900 555-00-01"] },
+      ],
+      actor: OWNER,
+    });
+    const res = await quarantine.decideImportBatch(batch.batchId, "approved", OWNER);
+    expect(res.ok).toBe(true);
+    const [card] = await sql()<{ tg_user_id: string; display_name: string; city: string | null }[]>`
+      SELECT tg_user_id::text, display_name, city FROM clients WHERE id = ${id}`;
+    expect(card).toEqual({ tg_user_id: "706", display_name: "Real", city: "" });
+    expect(await crm.findClientIdByTg(999_706)).not.toBe(id);
+  });
+
+  it("does not rebind a Telegram card from the owner's own import either", async () => {
+    await crm.trackTelegram({ id: 707 }, "bot_start");
+    const id = (await crm.findClientIdByTg(707))!;
+    await sql()`UPDATE clients SET phones = '{+79005550002}' WHERE id = ${id}`;
+    const res = await crm.importClients(
+      ["Как обращаться", "Телефоны", "Telegram ID"],
+      [["Other", "+7 900 555-00-02", "999707"]],
+      { dryRun: false, actor: "owner" },
+    );
+    expect(res.errors).toHaveLength(1);
+    const [card] = await sql()<
+      { tg: string }[]
+    >`SELECT tg_user_id::text AS tg FROM clients WHERE id = ${id}`;
+    expect(card.tg).toBe("707");
+  });
+
+  it("keeps honouring the stop list after the module is switched off", async () => {
+    await crm.trackTelegram({ id: 708 }, "bot_start");
+    const id = (await crm.findClientIdByTg(708))!;
+    await sql()`UPDATE clients SET phones = '{+79005550003}' WHERE id = ${id}`;
+    await consent.suppressBeforeErase(id, OWNER);
+    await crm.eraseClient(id);
+    await m.setMarketingEnabled(false, OWNER);
+    try {
+      const res = await crm.importClients(
+        ["Как обращаться", "Телефоны"],
+        [["Back again", "+7 900 555-00-03"]],
+        { dryRun: false, actor: "owner" },
+      );
+      expect(res.created).toBe(0);
+    } finally {
+      await m.setMarketingEnabled(true, OWNER);
+    }
+  });
+
+  it("refuses a campaign named after a built-in source", async () => {
+    const { createCampaign } = await import("./campaigns");
+    await expect(
+      createCampaign({ code: "unknown", name: "x", channel: "seo", country: "RU" }, OWNER),
+    ).rejects.toThrow(/занят системой/);
+    const [u] = await sql()<
+      { status: string }[]
+    >`SELECT status FROM mkt_sources WHERE code = 'unknown'`;
+    expect(u?.status ?? "quarantined").toBe("quarantined");
+  });
+
+  it("syncs past a bulk edit that gave more cards one timestamp than one pass reads", async () => {
+    const { syncIdentities } = await import("./identity");
+    while ((await syncIdentities()) > 0);
+    await sql()`
+      INSERT INTO clients (display_name, phones, created_at, updated_at, last_seen_at)
+      SELECT 'Bulk ' || g, ARRAY['+7955' || lpad(g::text, 7, '0')],
+        '2030-01-01T00:00:00.123456Z', '2030-01-01T00:00:00.123456Z', '2030-01-01T00:00:00.123456Z'
+      FROM generate_series(1, 501) g`;
+    for (let i = 0; i < 5 && (await syncIdentities()) > 0; i++);
+    const [{ n }] = await sql()<{ n: number }[]>`
+      SELECT COUNT(DISTINCT i.client_id)::int AS n FROM mkt_identities i
+      JOIN clients c ON c.id = i.client_id WHERE c.display_name LIKE 'Bulk %'`;
+    expect(n).toBe(501);
+    await sql()`DELETE FROM clients WHERE display_name LIKE 'Bulk %'`;
+  }, 60_000);
+
+  it("a guest who blocks the bot again after opting in is stopped again", async () => {
+    await crm.trackTelegram({ id: 709 }, "bot_start");
+    const id = (await crm.findClientIdByTg(709))!;
+    const t1 = new Date(Date.now() - 60_000);
+    await sql()`UPDATE clients SET bot_blocked_at = ${t1} WHERE id = ${id}`;
+    await m.syncSuppression();
+    await sql()`UPDATE clients SET bot_blocked_at = NULL WHERE id = ${id}`;
+    await consent.recordNewsConsent(id, true);
+    const t3 = new Date(Date.now() + 1_000);
+    await sql()`UPDATE clients SET bot_blocked_at = ${t3} WHERE id = ${id}`;
+    await m.syncSuppression();
+    const hits = await consent.suppressionFor(id);
+    expect(hits.map((h) => h.reason)).toEqual(["bot_blocked"]);
+    expect(hits[0].at.getTime()).toBeGreaterThanOrEqual(t3.getTime() - 1);
+    // A second pass with nothing new keeps the date (no hourly re-dating).
+    await m.syncSuppression();
+    expect((await consent.suppressionFor(id))[0].at.getTime()).toBe(hits[0].at.getTime());
+  });
+
+  it("keeps the guest's Telegram ID out of the consent log", async () => {
+    await crm.trackTelegram({ id: 710 }, "bot_start");
+    const id = (await crm.findClientIdByTg(710))!;
+    await consent.recordNewsConsent(id, true);
+    const rows = await sql()<{ evidence: string }[]>`
+      SELECT evidence FROM mkt_consent_events ORDER BY created_at DESC LIMIT 1`;
+    expect(rows[0].evidence).not.toContain("710");
   });
 
   it("logs a manual merge", async () => {
@@ -207,16 +328,20 @@ describe.skipIf(!BASE)("marketing live hooks (real DB)", () => {
     const [b] = await sql()<
       { id: string }[]
     >`INSERT INTO clients (display_name) VALUES ('B') RETURNING id`;
+    // B withdrew; after the merge that withdrawal belongs to A.
+    await consent.recordNewsConsent(a.id, true);
+    await consent.recordNewsConsent(b.id, false);
     await crm.mergeClients(a.id, b.id, "owner");
     const [log] = await sql()<{ actor: string }[]>`
       SELECT actor FROM mkt_merge_log WHERE target_id = ${a.id} AND source_id = ${b.id}`;
     expect(log.actor).toBe("owner");
+    expect((await consent.consentState(a.id, "tg_bot")).action).toBe("withdrawn");
   });
 
   it("unsubscribes without erasing when the guest only wants fewer messages", async () => {
     await crm.trackTelegram({ id: 705 }, "bot_start", { startParam: "src_lux" });
     const id = (await crm.findClientIdByTg(705))!;
-    await consent.recordNewsConsent(id, true, 705);
+    await consent.recordNewsConsent(id, true);
     await sql()`UPDATE clients SET notify_news = true WHERE id = ${id}`;
     const { muteClient } = await import("./mute");
     await muteClient(705);

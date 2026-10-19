@@ -14,9 +14,23 @@ export type TouchSurface = "bot" | "mini_app" | "site";
 /** The same source from the same guest within this window counts once. */
 const DEDUPE_HOURS = 24;
 
+/**
+ * Anyone can type `/start src_<anything>`, so the registry of link labels is
+ * not allowed to grow without end: past this many sources a new label is
+ * counted as "unknown" instead of getting a row of its own.
+ */
+export const MAX_SOURCES = 1000;
+
 async function sourceFor(param: string | null): Promise<{ id: string; code: string } | null> {
   const p = (param ?? "").trim().toLowerCase();
-  const code = sourceCodeForClient(p || null, p ? null : "бот");
+  let code = sourceCodeForClient(p || null, p ? null : "бот");
+  if (code !== "unknown") {
+    const [known] = await sql()`SELECT 1 FROM mkt_sources WHERE code = ${code}`;
+    if (!known) {
+      const [{ n }] = await sql()<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM mkt_sources`;
+      if (n >= MAX_SOURCES) code = "unknown";
+    }
+  }
   const src = await ensureSource(code, "unknown");
   // A src_ link is one the owner made with /sources or a campaign: approved.
   if (p.startsWith(SOURCE_PREFIX) && code !== "unknown" && src.status === "quarantined") {

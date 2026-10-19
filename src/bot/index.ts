@@ -548,7 +548,7 @@ export function startBot(): void {
     if (dbAvailable()) {
       const id = await findClientIdByTg(ctx.from.id);
       if (id) {
-        await suppressBeforeErase(id, { id: ctx.from.id, name: "клиент (бот)" });
+        await suppressBeforeErase(id, { id: null, name: "клиент (бот)" });
         leads = await eraseClient(id);
       }
       await eraseClientChats(ctx.from.id);

@@ -41,17 +41,17 @@ export async function syncSuppression(): Promise<number> {
   const s = sql();
   const [t] = await s<{ welcome: string | null; erased: string | null }[]>`
     SELECT to_regclass('welcome_series')::text AS welcome, to_regclass('privacy_erase_receipts')::text AS erased`;
-  const groups: [string, "bot_blocked" | "opt_out_button" | "erased"][] = [];
+  const groups: [string, "bot_blocked" | "opt_out_button" | "erased", Date | undefined][] = [];
   const collect = async (
-    rows: { id: string }[],
+    rows: { id: string; at?: Date }[],
     reason: "bot_blocked" | "opt_out_button" | "erased",
   ) => {
-    for (const r of rows) groups.push([r.id, reason]);
+    for (const r of rows) groups.push([r.id, reason, r.at ? new Date(r.at) : undefined]);
   };
   await collect(
-    await s<
-      { id: string }[]
-    >`SELECT tg_user_id::text AS id FROM clients WHERE bot_blocked_at IS NOT NULL AND tg_user_id IS NOT NULL`,
+    await s<{ id: string; at: Date }[]>`
+      SELECT tg_user_id::text AS id, bot_blocked_at AS at FROM clients
+      WHERE bot_blocked_at IS NOT NULL AND tg_user_id IS NOT NULL`,
     "bot_blocked",
   );
   if (t.welcome) {
@@ -71,13 +71,16 @@ export async function syncSuppression(): Promise<number> {
     );
   }
   let n = 0;
-  for (const [id, reason] of groups) {
+  for (const [id, reason, at] of groups) {
     const hash = identityHash("tg_user_id", id);
     if (!hash) continue;
-    const [known] =
-      await s`SELECT 1 FROM mkt_suppression WHERE kind = 'tg_user_id' AND value_hash = ${hash}`;
-    if (known && reason !== "erased") continue;
-    n += await suppressHashes([{ kind: "tg_user_id", hash }], reason);
+    const [known] = await s<{ created_at: Date }[]>`
+      SELECT created_at FROM mkt_suppression WHERE kind = 'tg_user_id' AND value_hash = ${hash}`;
+    // Known and nothing newer: skip. A bot block dated after the row (the
+    // guest blocked again) goes through and moves the row's date forward.
+    const newer = !!at && !!known && at > new Date(known.created_at);
+    if (known && reason !== "erased" && !newer) continue;
+    n += await suppressHashes([{ kind: "tg_user_id", hash }], reason, at);
   }
   return n;
 }
