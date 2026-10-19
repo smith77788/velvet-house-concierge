@@ -2570,6 +2570,12 @@ function SettingsAdmin() {
             USD ниже, доступ открывается сам после подтверждения сети.
           </p>
         </div>
+        <p className="text-[0.75rem] font-medium text-gold">Фиксированные крипто-цены (запасные)</p>
+        <p className="-mt-1 text-[11px] leading-relaxed text-ivory/50">
+          Если заполнить — именно эти суммы в USDT показываются при ручной криптооплате вместо
+          пересчёта от цен выше. Оставьте пустыми, чтобы использовать общие цены из «Цен закрытого
+          каталога».
+        </p>
         <div className="grid sm:grid-cols-2 gap-3">
           {(
             [
@@ -2602,22 +2608,40 @@ function SettingsAdmin() {
               "club_payment_rub_details",
               "Реквизиты для RUB",
               "Карта/СБП, получатель, комментарий к переводу…",
+              "Что клиент видит, когда выбирает оплату рублями. Укажите номер карты или СБП, имя получателя и что написать в комментарии.",
             ],
             [
               "club_payment_usdt_details",
               "Кошелёк USDT",
               "TRC20: T…\nERC20: 0x… (укажите сеть для каждого адреса)",
+              "Обязательно укажите сеть у каждого адреса (TRC20, ERC20…). Перевод в чужой сети теряется безвозвратно.",
             ],
-            ["club_payment_usdc_details", "Кошелёк USDC", "ERC20: 0x…\nили другая сеть с адресом"],
-            ["club_payment_btc_details", "Кошелёк Bitcoin", "bc1…"],
-            ["club_payment_eth_details", "Кошелёк Ethereum", "0x… (сеть Ethereum)"],
+            [
+              "club_payment_usdc_details",
+              "Кошелёк USDC",
+              "ERC20: 0x…\nили другая сеть с адресом",
+              "Та же логика, что и у USDT: адрес + сеть. Сеть обязательно подписать.",
+            ],
+            [
+              "club_payment_btc_details",
+              "Кошелёк Bitcoin",
+              "bc1…",
+              "Адрес сети Bitcoin. Клиент платит сумму в BTC, пересчитанную от цены в USD по текущему курсу.",
+            ],
+            [
+              "club_payment_eth_details",
+              "Кошелёк Ethereum",
+              "0x… (сеть Ethereum)",
+              "Адрес сети Ethereum. Сумма в ETH считается от цены в USD по текущему курсу.",
+            ],
             [
               "club_payment_crypto_details",
               "Другая криптовалюта (по желанию)",
               "Сеть, адрес кошелька, memo/tag и что прислать менеджеру…",
+              "Запасной вариант для монет, которых нет выше. Клиент отправляет чек менеджеру, доступ открывается вручную.",
             ],
           ] as const
-        ).map(([key, label, placeholder]) => (
+        ).map(([key, label, placeholder, help]) => (
           <div key={key}>
             <label className="block text-[0.75rem] font-medium text-gold mb-1.5">{label}</label>
             <textarea
@@ -2626,6 +2650,7 @@ function SettingsAdmin() {
               placeholder={placeholder}
               onChange={(e) => updateForm({ ...values, [key]: e.target.value })}
             />
+            <p className="mt-1.5 text-[11px] leading-relaxed text-ivory/50">{help}</p>
           </div>
         ))}
       </div>
