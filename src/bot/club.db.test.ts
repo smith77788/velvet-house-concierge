@@ -25,7 +25,15 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
   // that was already refunded (e.g. through Telegram support).
   let alreadyRefunded = false;
 
-  const user = (id: number) => ({ id, is_bot: false, first_name: `u${id}`, username: `u${id}` });
+  // Telegram language per test user (none means Russian).
+  const LANG: Record<number, string> = { 9201: "en" };
+  const user = (id: number) => ({
+    id,
+    is_bot: false,
+    first_name: `u${id}`,
+    username: `u${id}`,
+    ...(LANG[id] ? { language_code: LANG[id] } : {}),
+  });
   const chat = (id: number) => ({ id, type: "private" as const, first_name: `u${id}` });
 
   async function text(from: number, t: string) {
@@ -498,5 +506,29 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     const ended = (await club.takeDueReminders()).filter((r) => r.userId === guest);
     expect(ended.map((r) => r.kind)).toEqual(["ended"]);
     expect((await club.takeDueReminders()).filter((r) => r.userId === guest)).toEqual([]);
+  });
+
+  it("reminds and refuses payments in the guest's own language", async () => {
+    const EN = 9201;
+    const crm = await import("@/server/crm");
+    await crm.upsertTelegramClient({ id: EN, language_code: "en" }, "test");
+    await club.grantAccess(EN, "sochi", 2);
+    const [soon] = (await club.takeDueReminders()).filter((r) => r.userId === EN);
+    const { sendReminder } = await import("./club");
+    await sendReminder(bot.api, soon, "https://app.test");
+    const msg = calls.filter((c) => c.method === "sendMessage" && c.payload.chat_id === EN).at(-1)!;
+    expect(String(msg.payload.text)).toContain("ends on");
+    expect(String(msg.payload.text)).toContain("Sochi");
+    expect(JSON.stringify(msg.payload.reply_markup)).not.toMatch(/[А-Яа-я]/);
+
+    const refused = await preCheckout(EN, `club:month:moscow:${EN}:900`, 1);
+    expect(refused.ok).toBe(false);
+    expect(refused.error_message).toBe("Wrong amount.");
+
+    await text(EN, "/promo NOSUCHCODE");
+    const promo = calls
+      .filter((c) => c.method === "sendMessage" && c.payload.chat_id === EN)
+      .at(-1)!;
+    expect(String(promo.payload.text)).toContain("no such promo code");
   });
 });

@@ -92,6 +92,7 @@ import {
 import { createCryptoInvoice, cryptoPayEnabled, cryptoPrices } from "@/server/crypto-pay";
 import { htmlToPlain, sendToGuest } from "@/server/guest-message";
 import { recordBotError } from "./status";
+import { storedGuestLang } from "./guest-lang";
 import { placeManualOrder } from "@/server/manual-order";
 import { reportError } from "@/server/alerts";
 import { asSendError, retryInBackground } from "@/server/send-retry";
@@ -416,6 +417,155 @@ const PAY = {
   },
 } satisfies Record<Lang, Record<string, unknown>>;
 
+/** What the bot tells a guest on its own or when a step fails, per language. */
+const LIFE = {
+  ru: {
+    soon: (where: string, date: string) =>
+      `⏳ Доступ к закрытому каталогу (${where}) заканчивается <b>${date}</b>.\n` +
+      "Продлите сейчас: новый срок добавится к текущему.",
+    ended: (where: string) =>
+      `🔒 Доступ к закрытому каталогу (${where}) закончился.\n` +
+      "Продлите, чтобы снова видеть закрытые анкеты.",
+    winback: (where: string, n: number) =>
+      `✨ С тех пор как закончился ваш доступ (${where}), в закрытом каталоге ` +
+      `появилось новых анкет: <b>${n}</b>.\nПродлите доступ, чтобы их увидеть.`,
+    yearHint: (pct: number, year: number, months: number) =>
+      `\nГод выгоднее помесячной оплаты на ${pct}%: ${year} ⭐ вместо ${months} ⭐.`,
+    renew: (plan: string, stars: number) => `Продлить · ${plan} · ${stars} ⭐`,
+    allAtOnce: "Все города сразу",
+    payStars: "⭐ Оплатить звёздами",
+    viaManager: "🔑 Через менеджера",
+    abandoned: (where: string) =>
+      `Оплата доступа к закрытому каталогу (${where}) не завершилась.\n` +
+      "Если звёзд не хватило или что-то пошло не так, можно оплатить другим способом " +
+      "или получить доступ через менеджера. Анкеты откроются сразу после оплаты.",
+    unpaid:
+      "⏳ Ваша заявка на закрытый каталог ещё ждёт оплаты. Напоминаем сумму и реквизиты. " +
+      "Если есть вопрос или передумали, просто напишите сюда.\n\n",
+    lapsed: (code: string, where: string, plan: string) =>
+      `Заявка ${code} на закрытый каталог (${where}, ${plan}) закрылась: оплата по ней не поступила.\n` +
+      "Если вы уже перевели деньги, пришлите квитанцию сюда или напишите /paysupport, " +
+      "менеджер проверит. Оформить доступ заново можно кнопкой ниже.",
+    payOnline: "⚡ Оплатить онлайн, доступ откроется сам",
+    orStars: "⭐ Или оплатить звёздами сразу",
+    methodOff: "Этот способ сейчас недоступен. Оплатите звёздами или через менеджера.",
+    paidLater: "Оплата получена. Менеджер откроет доступ лично в ближайшее время.",
+    partLater: "Платёж получен. Менеджер свяжется с вами в ближайшее время.",
+    stale: "Этот счёт устарел. Откройте закрытый каталог заново.",
+    payOff: "Оплата временно недоступна. Попробуйте позже.",
+    wrongSum: "Неверная сумма.",
+    otherAccount: "Этот счёт выписан на другой аккаунт.",
+    partPaid: "Этот платёж уже получен. Оплатите следующий счёт.",
+    priceChanged: "Цена изменилась. Откройте закрытый каталог заново, чтобы увидеть новую.",
+    promoOff: "Промокоды сейчас недоступны.",
+    promoHow: "Отправьте промокод так: /promo КОД",
+    promoExpired: "Срок действия этого промокода закончился.",
+    promoExhausted: "Этот промокод уже использован максимальное число раз.",
+    promoUsed: "Вы уже воспользовались этим промокодом: скидка по нему действует один раз.",
+    promoUnknown: "Такого промокода нет. Проверьте написание.",
+    promoOn: (pct: number) =>
+      `🎟 Промокод активирован: −${pct}% на оплату доступа звёздами. ` +
+      "Скидка применится к следующей оплате в течение недели.",
+  },
+  en: {
+    soon: (where: string, date: string) =>
+      `⏳ Your private catalogue access (${where}) ends on <b>${date}</b>.\n` +
+      "Renew now: the new term is added to the current one.",
+    ended: (where: string) =>
+      `🔒 Your private catalogue access (${where}) has ended.\n` +
+      "Renew it to see the private profiles again.",
+    winback: (where: string, n: number) =>
+      `✨ Since your access (${where}) ended, the private catalogue has ` +
+      `<b>${n}</b> new profiles.\nRenew your access to see them.`,
+    yearHint: (pct: number, year: number, months: number) =>
+      `\nA year costs ${pct}% less than paying monthly: ${year} ⭐ instead of ${months} ⭐.`,
+    renew: (plan: string, stars: number) => `Renew · ${plan} · ${stars} ⭐`,
+    allAtOnce: "All cities at once",
+    payStars: "⭐ Pay with Stars",
+    viaManager: "🔑 Through a manager",
+    abandoned: (where: string) =>
+      `Your payment for private catalogue access (${where}) wasn't completed.\n` +
+      "If you ran short of Stars or something went wrong, you can pay another way " +
+      "or get access through a manager. The profiles open right after payment.",
+    unpaid:
+      "⏳ Your private catalogue request is still waiting for payment. Here are the amount and details again. " +
+      "If you have a question or changed your mind, just write here.\n\n",
+    lapsed: (code: string, where: string, plan: string) =>
+      `Request ${code} for the private catalogue (${where}, ${plan}) has closed: no payment arrived.\n` +
+      "If you have already sent the money, send the receipt here or write /paysupport " +
+      "and a manager will check. You can start again with the buttons below.",
+    payOnline: "⚡ Pay online, access opens by itself",
+    orStars: "⭐ Or pay with Stars right away",
+    methodOff: "This method is unavailable right now. Pay with Stars or through a manager.",
+    paidLater: "Payment received. A manager will open your access personally very soon.",
+    partLater: "Payment received. A manager will contact you very soon.",
+    stale: "This invoice is out of date. Open the private catalogue again.",
+    payOff: "Payment is temporarily unavailable. Please try again later.",
+    wrongSum: "Wrong amount.",
+    otherAccount: "This invoice was issued to another account.",
+    partPaid: "This payment has already been received. Please pay the next invoice.",
+    priceChanged: "The price has changed. Open the private catalogue again to see the new one.",
+    promoOff: "Promo codes are unavailable right now.",
+    promoHow: "Send your promo code like this: /promo CODE",
+    promoExpired: "This promo code has expired.",
+    promoExhausted: "This promo code has reached its usage limit.",
+    promoUsed: "You've already used this promo code: its discount applies once.",
+    promoUnknown: "There's no such promo code. Please check the spelling.",
+    promoOn: (pct: number) =>
+      `🎟 Promo code activated: −${pct}% on access paid with Stars. ` +
+      "The discount applies to your next payment within a week.",
+  },
+  ar: {
+    soon: (where: string, date: string) =>
+      `⏳ ينتهي وصولك إلى الكتالوج الخاص (${where}) في <b>${date}</b>.\n` +
+      "جدّد الآن: تُضاف المدة الجديدة إلى الحالية.",
+    ended: (where: string) =>
+      `🔒 انتهى وصولك إلى الكتالوج الخاص (${where}).\n` + "جدّده لترى الملفات الخاصة من جديد.",
+    winback: (where: string, n: number) =>
+      `✨ منذ انتهاء وصولك (${where}) أُضيف إلى الكتالوج الخاص ` +
+      `<b>${n}</b> ملفات جديدة.\nجدّد وصولك لتراها.`,
+    yearHint: (pct: number, year: number, months: number) =>
+      `\nالسنة أوفر من الدفع الشهري بنسبة ${pct}%: ${year} ⭐ بدلًا من ${months} ⭐.`,
+    renew: (plan: string, stars: number) => `جدّد · ${plan} · ${stars} ⭐`,
+    allAtOnce: "كل المدن دفعة واحدة",
+    payStars: "⭐ ادفع بالنجوم",
+    viaManager: "🔑 عبر المدير",
+    abandoned: (where: string) =>
+      `لم يكتمل دفع الوصول إلى الكتالوج الخاص (${where}).\n` +
+      "إذا لم تكفِ النجوم أو حدث خطأ ما، يمكنك الدفع بطريقة أخرى " +
+      "أو الحصول على الوصول عبر المدير. تُفتح الملفات فور الدفع.",
+    unpaid:
+      "⏳ طلبك للكتالوج الخاص ما زال بانتظار الدفع. نذكّرك بالمبلغ وبيانات التحويل. " +
+      "إن كان لديك سؤال أو غيّرت رأيك فاكتب هنا فقط.\n\n",
+    lapsed: (code: string, where: string, plan: string) =>
+      `أُغلق الطلب ${code} للكتالوج الخاص (${where}، ${plan}): لم يصل الدفع.\n` +
+      "إذا كنت قد حوّلت المال بالفعل فأرسل الإيصال هنا أو اكتب /paysupport " +
+      "وسيتحقق المدير. يمكنك البدء من جديد بالأزرار أدناه.",
+    payOnline: "⚡ ادفع عبر الإنترنت، يُفتح الوصول تلقائيًا",
+    orStars: "⭐ أو ادفع بالنجوم فورًا",
+    methodOff: "هذه الطريقة غير متاحة الآن. ادفع بالنجوم أو عبر المدير.",
+    paidLater: "تم استلام الدفع. سيفتح لك المدير الوصول شخصيًا قريبًا جدًا.",
+    partLater: "تم استلام الدفعة. سيتواصل معك المدير قريبًا جدًا.",
+    stale: "هذه الفاتورة قديمة. افتح الكتالوج الخاص من جديد.",
+    payOff: "الدفع غير متاح مؤقتًا. حاول لاحقًا.",
+    wrongSum: "المبلغ غير صحيح.",
+    otherAccount: "هذه الفاتورة صادرة لحساب آخر.",
+    partPaid: "تم استلام هذه الدفعة بالفعل. ادفع الفاتورة التالية.",
+    priceChanged: "تغيّر السعر. افتح الكتالوج الخاص من جديد لترى السعر الجديد.",
+    promoOff: "رموز الخصم غير متاحة الآن.",
+    promoHow: "أرسل رمز الخصم هكذا: /promo الرمز",
+    promoExpired: "انتهت صلاحية رمز الخصم هذا.",
+    promoExhausted: "استُخدم رمز الخصم هذا الحد الأقصى من المرات.",
+    promoUsed: "لقد استخدمت رمز الخصم هذا بالفعل: خصمه يسري مرة واحدة.",
+    promoUnknown: "لا يوجد رمز خصم كهذا. تحقّق من كتابته.",
+    promoOn: (pct: number) =>
+      `🎟 فُعّل رمز الخصم: ‎−${pct}%‎ على الوصول المدفوع بالنجوم. ` +
+      "يُطبَّق الخصم على دفعتك التالية خلال أسبوع.",
+  },
+} satisfies Record<Lang, Record<string, unknown>>;
+
+export const lifeText = (lang: Lang) => LIFE[lang];
+
 async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<string> {
   const o = OFFER[lang];
   const prices = await clubPrices();
@@ -447,8 +597,6 @@ async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<
   lines.push("", payNote(all, lang));
   return lines.join("\n");
 }
-
-const CRYPTO_BUTTON = "₿ Криптой: USDT, USDC, BTC, ETH";
 
 /** Plans with dollar prices for automatic crypto payment; null when it is off or unpriced. */
 /** Coins a manager can take by transfer; "crypto" is the older catch-all. */
@@ -678,35 +826,31 @@ export async function sendClubOffer(
 }
 
 /** "Год выгоднее…" when the yearly plan really saves at least 10% over 12 months. */
-async function yearHint(scope: string): Promise<string> {
+async function yearHint(scope: string, lang: Lang = "ru"): Promise<string> {
   const prices = await clubPrices();
   const tier = scope === ALL_CITIES ? prices.all : prices.city;
   const pct = Math.round((1 - tier.year / (12 * tier.month)) * 100);
-  return pct >= 10
-    ? `\nГод выгоднее помесячной оплаты на ${pct}%: ${tier.year} ⭐ вместо ${12 * tier.month} ⭐.`
-    : "";
+  return pct >= 10 ? LIFE[lang].yearHint(pct, tier.year, 12 * tier.month) : "";
 }
 
 /** Activate a guest's code and show the closed catalogue offer with the new prices. */
 export async function applyPromo(ctx: Context, webAppUrl: string, code: string): Promise<void> {
   if (!ctx.from) return;
+  const t = LIFE[guestLocale(ctx.from.language_code)];
   const res = await claimPromo(ctx.from.id, code);
   if (!res.ok) {
     await ctx.reply(
       res.reason === "expired"
-        ? "Срок действия этого промокода закончился."
+        ? t.promoExpired
         : res.reason === "exhausted"
-          ? "Этот промокод уже использован максимальное число раз."
+          ? t.promoExhausted
           : res.reason === "used"
-            ? "Вы уже воспользовались этим промокодом: скидка по нему действует один раз."
-            : "Такого промокода нет. Проверьте написание.",
+            ? t.promoUsed
+            : t.promoUnknown,
     );
     return;
   }
-  await ctx.reply(
-    `🎟 Промокод активирован: −${res.pct}% на оплату доступа звёздами. ` +
-      "Скидка применится к следующей оплате в течение недели.",
-  );
+  await ctx.reply(t.promoOn(res.pct));
   await sendClubOffer(ctx, webAppUrl);
 }
 
@@ -714,11 +858,13 @@ async function renewKeyboard(
   scope: string,
   webAppUrl: string,
   stillOpen: boolean,
+  lang: Lang = "ru",
 ): Promise<InlineKeyboard> {
+  const t = LIFE[lang];
   const kb = new InlineKeyboard();
-  await addPayButtons(kb, scope, "ru", (p, stars) => `Продлить · ${p.label} · ${stars} ⭐`);
-  if (scope !== ALL_CITIES) kb.text("Все города сразу", "club:home").row();
-  if (webAppUrl && stillOpen) kb.webApp("Открыть закрытый каталог", `${webAppUrl}/premium`);
+  await addPayButtons(kb, scope, lang, (p, stars) => t.renew(planLabel(p, lang), stars));
+  if (scope !== ALL_CITIES) kb.text(t.allAtOnce, "club:home").row();
+  if (webAppUrl && stillOpen) kb.webApp(OFFER[lang].open, `${webAppUrl}/premium`);
   return kb;
 }
 
@@ -737,7 +883,7 @@ async function newClosedSince(scope: string, since: Date): Promise<number> {
   }
 }
 
-async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<void> {
+export async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<void> {
   // A user who also holds a longer grant that covers this scope needs no nudge.
   const covered = (await getAccess(r.userId)).some(
     (g) =>
@@ -745,50 +891,47 @@ async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Promise<v
       new Date(g.expiresAt).getTime() > r.expiresAt.getTime() + 60_000,
   );
   if (covered) return;
-  const where = esc(scopeLabel(r.scope));
+  const lang = await storedGuestLang(r.userId);
+  const t = LIFE[lang];
+  const where = esc(placeLabel(r.scope, lang));
   if (r.kind === "winback") {
     // Only with a real reason to come back: closed profiles added since the access ended.
     const fresh = await newClosedSince(r.scope, r.expiresAt);
     if (fresh === 0) return;
-    await sendToGuest(
-      api,
-      r.userId,
-      `✨ С тех пор как закончился ваш доступ (${where}), в закрытом каталоге ` +
-        `появилось новых анкет: <b>${fresh}</b>.\nПродлите доступ, чтобы их увидеть.`,
-      { parse_mode: "HTML", reply_markup: await renewKeyboard(r.scope, webAppUrl, false) },
-    );
+    await sendToGuest(api, r.userId, t.winback(where, fresh), {
+      parse_mode: "HTML",
+      reply_markup: await renewKeyboard(r.scope, webAppUrl, false, lang),
+    });
     return;
   }
   const text =
     r.kind === "soon"
-      ? `⏳ Доступ к закрытому каталогу (${where}) заканчивается <b>${formatDate(r.expiresAt)}</b>.\n` +
-        "Продлите сейчас: новый срок добавится к текущему." +
-        (await yearHint(r.scope))
-      : `🔒 Доступ к закрытому каталогу (${where}) закончился.\n` +
-        "Продлите, чтобы снова видеть закрытые анкеты.";
+      ? t.soon(where, formatDate(r.expiresAt)) + (await yearHint(r.scope, lang))
+      : t.ended(where);
   await sendToGuest(api, r.userId, text, {
     parse_mode: "HTML",
-    reply_markup: await renewKeyboard(r.scope, webAppUrl, r.kind === "soon"),
+    reply_markup: await renewKeyboard(r.scope, webAppUrl, r.kind === "soon", lang),
   });
 }
 
-function abandonedText(scope: string): string {
-  return (
-    `Оплата доступа к закрытому каталогу (${esc(scopeLabel(scope))}) не завершилась.\n` +
-    "Если звёзд не хватило или что-то пошло не так, можно оплатить другим способом " +
-    "или получить доступ через менеджера. Анкеты откроются сразу после оплаты."
-  );
+function abandonedText(scope: string, lang: Lang = "ru"): string {
+  return LIFE[lang].abandoned(esc(placeLabel(scope, lang)));
 }
 
 /** Crypto and roubles first, then this plan in Stars again, then a manager. */
-async function abandonedKeyboard(planId: string, scope: string): Promise<InlineKeyboard> {
+async function abandonedKeyboard(
+  planId: string,
+  scope: string,
+  lang: Lang = "ru",
+): Promise<InlineKeyboard> {
   const opts = await payOptions(scope);
   const kb = new InlineKeyboard();
-  if (hasAutoCrypto(opts)) kb.text(CRYPTO_BUTTON, `club:cry:${scope}`).row();
-  else if (manualCoins(opts).length) kb.text(CRYPTO_BUTTON, `club:man:coin:${scope}`).row();
-  if (hasRub(opts)) kb.text(OFFER.ru.rub, `club:man:rub:${scope}`).row();
-  kb.text("⭐ Оплатить звёздами", `club:buy:${planId}:${scope}`).row();
-  return kb.text("🔑 Через менеджера", `club:ask:${scope}`);
+  const o = OFFER[lang];
+  if (hasAutoCrypto(opts)) kb.text(o.crypto, `club:cry:${scope}`).row();
+  else if (manualCoins(opts).length) kb.text(o.crypto, `club:man:coin:${scope}`).row();
+  if (hasRub(opts)) kb.text(o.rub, `club:man:rub:${scope}`).row();
+  kb.text(LIFE[lang].payStars, `club:buy:${planId}:${scope}`).row();
+  return kb.text(LIFE[lang].viaManager, `club:ask:${scope}`);
 }
 
 let reminderTimer: ReturnType<typeof setInterval> | null = null;
@@ -808,12 +951,8 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
       }
       // A guest who asked for payment details and went quiet gets them once more.
       for (const order of await takeUnpaidOrders()) {
-        const sent = await sendOrderToGuest(
-          api,
-          order,
-          "⏳ Ваша заявка на закрытый каталог ещё ждёт оплаты. Напоминаем сумму и реквизиты. " +
-            "Если есть вопрос или передумали, просто напишите сюда.\n\n",
-        );
+        const lang = await storedGuestLang(order.userId);
+        const sent = await sendOrderToGuest(api, order, LIFE[lang].unpaid, lang);
         if (sent) {
           await logClubHistory(
             { id: order.userId, username: order.username ?? undefined },
@@ -825,27 +964,31 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
       }
       // An unpaid order lapsed: tell the guest once, with a way to start again.
       for (const order of await takeLapsedOrders()) {
+        const lang = await storedGuestLang(order.userId);
+        const t = LIFE[lang];
         await sendToGuest(
           api,
           order.userId,
-          `Заявка ${orderCode(order.id)} на закрытый каталог (${esc(scopeLabel(order.scope))}, ` +
-            `${esc(order.plan.label)}) закрылась: оплата по ней не поступила.\n` +
-            "Если вы уже перевели деньги, пришлите квитанцию сюда или напишите /paysupport, " +
-            "менеджер проверит. Оформить доступ заново можно кнопкой ниже.",
+          t.lapsed(
+            orderCode(order.id),
+            esc(placeLabel(order.scope, lang)),
+            esc(planLabel(order.plan, lang)),
+          ),
           {
             parse_mode: "HTML",
             reply_markup: new InlineKeyboard()
-              .text("⭐ Оплатить звёздами", `club:buy:${order.plan.id}:${order.scope}`)
+              .text(t.payStars, `club:buy:${order.plan.id}:${order.scope}`)
               .row()
-              .text("🔑 Через менеджера", `club:ask:${order.scope}`),
+              .text(t.viaManager, `club:ask:${order.scope}`),
           },
         ).catch((e) => console.warn("[club] lapse notice not delivered:", (e as Error).message));
       }
       // An invoice opened and left unpaid: once, offer the other ways to pay.
       for (const c of await takeAbandonedCheckouts()) {
-        await sendToGuest(api, c.userId, abandonedText(c.scope), {
+        const lang = await storedGuestLang(c.userId);
+        await sendToGuest(api, c.userId, abandonedText(c.scope, lang), {
           parse_mode: "HTML",
-          reply_markup: await abandonedKeyboard(c.plan.id, c.scope),
+          reply_markup: await abandonedKeyboard(c.plan.id, c.scope, lang),
         }).catch((e) => console.warn("[club] checkout nudge not delivered:", (e as Error).message));
       }
     } catch (e) {
@@ -996,23 +1139,20 @@ export async function sendOrderToGuest(
   api: Api,
   order: ClubManualOrder,
   intro = "",
+  lang?: Lang,
 ): Promise<boolean> {
   try {
-    await sendToGuest(api, order.userId, intro + manualOrderClientText(order, esc), {
+    const l = lang ?? (await storedGuestLang(order.userId));
+    const t = LIFE[l];
+    await sendToGuest(api, order.userId, intro + manualOrderClientText(order, esc, l), {
       parse_mode: "HTML",
       reply_markup: (() => {
         const kb = new InlineKeyboard();
         // A crypto bill can be paid online instead: the access then opens by itself.
         if (order.method !== "rub" && cryptoPayEnabled()) {
-          kb.text(
-            "⚡ Оплатить онлайн, доступ откроется сам",
-            `club:crypay:${order.plan.id}:${order.scope}`,
-          ).row();
+          kb.text(t.payOnline, `club:crypay:${order.plan.id}:${order.scope}`).row();
         }
-        return kb.text(
-          "⭐ Или оплатить звёздами сразу",
-          `club:buy:${order.plan.id}:${order.scope}`,
-        );
+        return kb.text(t.orStars, `club:buy:${order.plan.id}:${order.scope}`);
       })(),
     });
     return true;
@@ -1185,28 +1325,27 @@ async function sendNextPart(
 
 /** Why a part's invoice can't be paid now, or null when it can. */
 async function partCheckoutError(
-  q: { from: { id: number }; currency: string; total_amount: number },
+  q: { from: { id: number; language_code?: string }; currency: string; total_amount: number },
   p: ClubPartPayload,
 ): Promise<string | null> {
-  if (!dbAvailable()) return "Оплата временно недоступна. Попробуйте позже.";
-  if (q.currency !== "XTR" || q.total_amount !== partAmount(p)) return "Неверная сумма.";
-  if (p.userId !== q.from.id) return "Этот счёт выписан на другой аккаунт.";
+  const t = LIFE[guestLocale(q.from.language_code)];
+  if (!dbAvailable()) return t.payOff;
+  if (q.currency !== "XTR" || q.total_amount !== partAmount(p)) return t.wrongSum;
+  if (p.userId !== q.from.id) return t.otherAccount;
   const open = await openPartSet(p.userId, p.plan, p.scope);
   if (open && open.total === p.stars && open.parts === p.parts) {
-    return open.paid.includes(p.part) ? "Этот платёж уже получен. Оплатите следующий счёт." : null;
+    return open.paid.includes(p.part) ? t.partPaid : null;
   }
   // A new set: only at the current price (or this guest's promo price).
   const base = priceFor(await clubPrices(), p.plan, p.scope);
   const promo = (await priceForGuest(q.from.id, base)).stars;
-  return [base, promo].includes(p.stars)
-    ? null
-    : "Цена изменилась. Откройте закрытый каталог заново, чтобы увидеть новую.";
+  return [base, promo].includes(p.stars) ? null : t.priceChanged;
 }
 
 export function registerClub(bot: Bot, opts: ClubOptions): void {
   // Promo codes. Guests: /promo CODE. Admins: /promo, /promo new CODE PCT [uses] [days], /promo off CODE.
   bot.command("promo", async (ctx) => {
-    if (!dbAvailable()) return ctx.reply("Промокоды сейчас недоступны.");
+    if (!dbAvailable()) return ctx.reply(LIFE[guestLocale(ctx.from?.language_code)].promoOff);
     const args = (ctx.match?.toString() ?? "").trim().split(/\s+/).filter(Boolean);
     const admin = opts.isAdmin(ctx.from?.id);
     if (admin && (args.length === 0 || args[0] === "new" || args[0] === "off")) {
@@ -1254,7 +1393,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
           : "Промокодов пока нет. Новый: /promo new КОД ПРОЦЕНТ [раз] [дней]",
       );
     }
-    if (!ctx.from || !args[0]) return ctx.reply("Отправьте промокод так: /promo КОД");
+    if (!ctx.from || !args[0]) {
+      return ctx.reply(LIFE[guestLocale(ctx.from?.language_code)].promoHow);
+    }
     await applyPromo(ctx, opts.webAppUrl, args[0]);
   });
 
@@ -1388,7 +1529,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   bot.callbackQuery(/^club:city:([a-z][a-z-]{0,40})$/, async (ctx) => {
     const slug = (ctx.match as RegExpMatchArray)[1];
-    if (!isValidScope(slug)) return ctx.answerCallbackQuery({ text: "Город не найден." });
+    if (!isValidScope(slug)) {
+      return ctx.answerCallbackQuery({ text: PAY[guestLocale(ctx.from.language_code)].noCity });
+    }
     await ctx.answerCallbackQuery();
     await ctx
       .editMessageText(await cityText(slug, guestLocale(ctx.from.language_code)), {
@@ -1454,8 +1597,8 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   // and a manager confirms the receipt.
   bot.callbackQuery(/^club:man:(rub|coin):([a-z][a-z-]{0,40})$/, async (ctx) => {
     const [, kind, scope] = ctx.match as RegExpMatchArray;
-    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Город не найден." });
     const lang = guestLocale(ctx.from.language_code);
+    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: PAY[lang].noCity });
     const o = OFFER[lang];
     const opts = await payOptions(scope);
     const methods: ManualPaymentMethod[] = kind === "rub" ? ["rub"] : manualCoins(opts);
@@ -1469,10 +1612,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       }
     }
     if (!kb.inline_keyboard.length) {
-      return ctx.answerCallbackQuery({
-        text: "Этот способ сейчас недоступен. Оплатите звёздами или через менеджера.",
-        show_alert: true,
-      });
+      return ctx.answerCallbackQuery({ text: LIFE[lang].methodOff, show_alert: true });
     }
     kb.text(o.stars, `club:stars:${scope}`);
     await ctx.answerCallbackQuery();
@@ -1488,18 +1628,16 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const method = (MANUAL_PAYMENT_METHODS as readonly string[]).includes(m)
       ? (m as ManualPaymentMethod)
       : null;
+    const lang = guestLocale(ctx.from.language_code);
     if (!plan || !method || !isValidScope(scope)) {
-      return ctx.answerCallbackQuery({ text: "Тариф не найден." });
+      return ctx.answerCallbackQuery({ text: PAY[lang].noPlan });
     }
     if (!dbAvailable()) {
-      return ctx.answerCallbackQuery({ text: "Оплата временно недоступна.", show_alert: true });
+      return ctx.answerCallbackQuery({ text: PAY[lang].payOff, show_alert: true });
     }
     const placed = await placeManualOrder(ctx.from, plan, scope, method, "бот");
     if (!placed) {
-      return ctx.answerCallbackQuery({
-        text: "Этот способ сейчас недоступен. Оплатите звёздами или через менеджера.",
-        show_alert: true,
-      });
+      return ctx.answerCallbackQuery({ text: LIFE[lang].methodOff, show_alert: true });
     }
     await ctx.answerCallbackQuery();
     await logClubHistory(
@@ -1509,14 +1647,14 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         `${placed.order.amount} (${orderCode(placed.order.id)})`,
       "бот",
     ).catch(() => undefined);
-    await sendOrderToGuest(ctx.api, placed.order);
+    await sendOrderToGuest(ctx.api, placed.order, "", lang);
   });
 
   // Telegram Stars: the fallback, one tap further.
   bot.callbackQuery(/^club:stars:([a-z][a-z-]{0,40})$/, async (ctx) => {
     const [, scope] = ctx.match as RegExpMatchArray;
-    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Город не найден." });
     const lang = guestLocale(ctx.from.language_code);
+    if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: PAY[lang].noCity });
     const o = OFFER[lang];
     const prices = await clubPrices();
     const kb = new InlineKeyboard();
@@ -1869,20 +2007,25 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     }
     const payload = parsePayload(q.invoice_payload);
     const part = payload ? null : parsePartPayload(q.invoice_payload);
+    const t = LIFE[guestLocale(q.from.language_code)];
     let error: string | null = null;
-    if (part) error = await partCheckoutError(q, part);
-    else if (!payload) error = "Этот счёт устарел. Откройте закрытый каталог заново.";
-    else if (!dbAvailable()) error = "Оплата временно недоступна. Попробуйте позже.";
-    else if (q.currency !== "XTR" || q.total_amount !== payload.stars) error = "Неверная сумма.";
-    else if (payload.userId !== q.from.id) error = "Этот счёт выписан на другой аккаунт.";
-    else if (
-      ![
-        priceFor(await clubPrices(), payload.plan, payload.scope),
-        (await priceForGuest(q.from.id, priceFor(await clubPrices(), payload.plan, payload.scope)))
-          .stars,
-      ].includes(payload.stars)
-    ) {
-      error = "Цена изменилась. Откройте закрытый каталог заново, чтобы увидеть новую.";
+    try {
+      if (part) error = await partCheckoutError(q, part);
+      else if (!payload) error = t.stale;
+      else if (!dbAvailable()) error = t.payOff;
+      else if (q.currency !== "XTR" || q.total_amount !== payload.stars) error = t.wrongSum;
+      else if (payload.userId !== q.from.id) error = t.otherAccount;
+      else {
+        const base = priceFor(await clubPrices(), payload.plan, payload.scope);
+        const promo = (await priceForGuest(q.from.id, base)).stars;
+        if (![base, promo].includes(payload.stars)) error = t.priceChanged;
+      }
+    } catch (e) {
+      // Unanswered, Telegram cancels the payment after 10 seconds with a vague
+      // error: a failed check still answers, with a clear "try later".
+      console.error("[club] pre-checkout check failed:", e);
+      recordBotError(e);
+      error = t.payOff;
     }
     try {
       await (error
@@ -1939,6 +2082,8 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         `⚠️ Оплата с неизвестным счётом от <code>${from.id}</code>: ${sp.total_amount} ` +
           `${esc(sp.currency)}\n<code>${esc(sp.telegram_payment_charge_id)}</code>`,
       );
+      // The guest paid: they hear that a person will sort it out, not silence.
+      await ctx.reply(LIFE[guestLocale(from.language_code)].paidLater).catch(() => undefined);
       return;
     }
     let res: Awaited<ReturnType<typeof recordPayment>>;
@@ -1960,7 +2105,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
           `${sp.total_amount} ⭐, код <code>${esc(sp.telegram_payment_charge_id)}</code>. ` +
           "Проверьте БД; при необходимости верните оплату командой /refund.",
       );
-      await ctx.reply("Оплата получена. Менеджер откроет доступ лично в ближайшее время.");
+      await ctx.reply(LIFE[guestLocale(from.language_code)].paidLater);
       return;
     }
 
@@ -2085,7 +2230,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
           `<code>${from.id}</code>, платёж ${p.part} из ${p.parts}, ${sp.total_amount} ⭐, код ` +
           `<code>${esc(code)}</code>. Проверьте БД; при необходимости верните командой /refund.`,
       );
-      await ctx.reply("Платёж получен. Менеджер свяжется с вами в ближайшее время.");
+      await ctx.reply(LIFE[guestLocale(from.language_code)].partLater);
       return;
     }
     if (res.kind === "duplicate") return;

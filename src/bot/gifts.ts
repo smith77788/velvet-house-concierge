@@ -1,5 +1,5 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
-import { dbAvailable, sql } from "@/server/db";
+import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc, guestLocale, notifyAdmins } from "@/server/inquiry";
 import { cityName } from "@/lib/cities";
 import {
@@ -42,6 +42,7 @@ import {
 } from "@/server/gifts";
 import { acceptReferral, ensureMember } from "@/server/loyalty";
 import { recordBotError } from "./status";
+import { storedGuestLang } from "./guest-lang";
 import { sendToGuest } from "@/server/guest-message";
 
 type GiftOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
@@ -527,19 +528,8 @@ async function sendGiftOffer(ctx: Context, code: string): Promise<void> {
   });
 }
 
-/** The language the giver last used with us (CRM), Russian when unknown. */
-async function giverLang(giverId: number): Promise<GiftLang> {
-  try {
-    const [row] = await sql()<{ locale: string | null }[]>`
-      SELECT COALESCE(locale, language_code) AS locale FROM clients WHERE tg_user_id = ${giverId}`;
-    return guestLocale(row?.locale);
-  } catch {
-    return "ru";
-  }
-}
-
 async function thankGiver(giverId: number, kind: GiftKind, ctx: Context): Promise<void> {
-  const t = GT[await giverLang(giverId)];
+  const t = GT[await storedGuestLang(giverId)];
   await sendToGuest(ctx.api, giverId, kind === "gift" ? t.thankGift : t.thankPass).catch((e) => {
     console.warn("[gifts] giver not notified:", (e as Error).message);
   });
@@ -877,7 +867,7 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
     const told = await sendToGuest(
       ctx.api,
       g.giver_id,
-      GT[await giverLang(g.giver_id)].refunded(g.stars ?? 0),
+      GT[await storedGuestLang(g.giver_id)].refunded(g.stars ?? 0),
     ).then(
       () => true,
       () => false,
