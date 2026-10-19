@@ -1573,7 +1573,10 @@ export async function importClients(
   for (const rec of records) {
     try {
       if (onStopList && (await onStopList(rec))) {
-        errors.push({ line: rec.line, error: "В стоп-листе: человек отказался или просил удалить данные" });
+        errors.push({
+          line: rec.line,
+          error: "В стоп-листе: человек отказался или просил удалить данные",
+        });
         continue;
       }
       const existing = await matchRecord(rec);

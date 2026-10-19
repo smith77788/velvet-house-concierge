@@ -786,6 +786,7 @@ function ImportPanel() {
 const AUDIT_LABEL: Record<string, string> = {
   export: "Скачал выгрузку",
   export_telegram: "Выгрузка в Telegram",
+  export_leads: "Скачал выгрузку заявок",
   import: "Импорт",
   erase: "Удалил клиента",
   client_self_erase: "Клиент удалил свои данные",

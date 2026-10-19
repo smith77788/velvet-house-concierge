@@ -18,6 +18,7 @@ import { probeDatabase } from "./server/db";
 import { startGeographySync } from "./server/geography";
 import { startCrmAutomation } from "./server/crm-automation";
 import { startMarketingJobs } from "./server/marketing/module";
+import { bodyOverflowed, limitRequestBody, tooLarge } from "./server/request-limit";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -254,8 +255,13 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
     if (url.pathname === "/readyz" && (request.method === "GET" || request.method === "HEAD")) {
       return await readyzResponse();
     }
+    // Server functions read the whole body before any validator runs.
+    const limited = limitRequestBody(request);
+    if (limited instanceof Response) return limited;
     const handler = await getServerEntry();
-    const response = await handler.fetch(request, env, ctx);
+    const response = await handler.fetch(limited, env, ctx);
+    // A chunked body cut off mid-stream is the client's fault, not an outage.
+    if (bodyOverflowed(limited)) return tooLarge();
     return await normalizeCatastrophicSsrResponse(response, request.signal);
   } catch (error) {
     if (isClientDisconnect(error, request.signal)) {

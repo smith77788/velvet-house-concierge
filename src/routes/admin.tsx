@@ -319,7 +319,7 @@ function AdminWorkspace({
             ) : current === "imports" ? (
               <ImportQueuePanel />
             ) : current === "leads" ? (
-              <LeadsAdmin />
+              <LeadsAdmin owner={owner} />
             ) : current === "geo" ? (
               <GeographyPanel owner={owner} />
             ) : current === "placement" ? (
@@ -1998,7 +1998,7 @@ function ReviewsAdmin() {
   );
 }
 
-function LeadsAdmin() {
+function LeadsAdmin({ owner }: { owner: boolean }) {
   const qc = useQueryClient();
   const { data: leads, isLoading } = useQuery({
     queryKey: ["admin-leads"],
@@ -2098,31 +2098,34 @@ function LeadsAdmin() {
           aria-label="Поиск по заявкам"
         />
       )}
-      <div className="flex items-center justify-end gap-2">
-        <span className="text-[11px] text-ink-muted me-auto">Выгрузка в таблицу:</span>
-        <button
-          type="button"
-          onClick={() => {
-            haptic.tap();
-            exportLeads.mutate("csv");
-          }}
-          disabled={exportLeads.isPending}
-          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line text-[0.8125rem] text-ink-2 hover:text-ink hover:border-gold-line disabled:opacity-50"
-        >
-          <Download className="w-3.5 h-3.5" /> CSV
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            haptic.tap();
-            exportLeads.mutate("xlsx");
-          }}
-          disabled={exportLeads.isPending}
-          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line text-[0.8125rem] text-ink-2 hover:text-ink hover:border-gold-line disabled:opacity-50"
-        >
-          <Download className="w-3.5 h-3.5" /> Excel
-        </button>
-      </div>
+      {/* Bulk export of contacts is the owner's call, like the client base. */}
+      {owner && (
+        <div className="flex items-center justify-end gap-2">
+          <span className="text-[11px] text-ink-muted me-auto">Выгрузка в таблицу:</span>
+          <button
+            type="button"
+            onClick={() => {
+              haptic.tap();
+              exportLeads.mutate("csv");
+            }}
+            disabled={exportLeads.isPending}
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line text-[0.8125rem] text-ink-2 hover:text-ink hover:border-gold-line disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" /> CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              haptic.tap();
+              exportLeads.mutate("xlsx");
+            }}
+            disabled={exportLeads.isPending}
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line text-[0.8125rem] text-ink-2 hover:text-ink hover:border-gold-line disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" /> Excel
+          </button>
+        </div>
+      )}
       {shown.length === 0 ? (
         <Empty>
           {filter === "open" && !needle

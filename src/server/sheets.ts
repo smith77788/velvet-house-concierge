@@ -188,9 +188,36 @@ function texts(fragment: string): string {
   return out;
 }
 
+// An .xlsx is a zip, and a few kilobytes of zip can claim gigabytes once
+// unpacked. Only the workbook parts we read are unpacked, and only while
+// their declared sizes stay sane (fflate unpacks into a buffer of exactly the
+// declared size, so the declaration bounds memory).
+export const XLSX_PART_MAX_BYTES = 64 * 1024 * 1024;
+export const XLSX_TOTAL_MAX_BYTES = 128 * 1024 * 1024;
+
+function unzipWorkbook(data: Uint8Array): Record<string, Uint8Array> {
+  let total = 0;
+  let tooBig = false;
+  const files = unzipSync(data, {
+    filter: (f) => {
+      if (
+        !/^xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/.test(
+          f.name,
+        )
+      )
+        return false;
+      total += f.originalSize;
+      if (f.originalSize > XLSX_PART_MAX_BYTES || total > XLSX_TOTAL_MAX_BYTES) tooBig = true;
+      return !tooBig;
+    },
+  });
+  if (tooBig) throw new Error("Файл слишком большой после распаковки");
+  return files;
+}
+
 /** Read the first sheet of an .xlsx file. */
 export function parseXlsx(data: Uint8Array): Table {
-  const files = unzipSync(data);
+  const files = unzipWorkbook(data);
   const read = (p: string) => (files[p] ? strFromU8(files[p]) : "");
 
   let sheetPath = "xl/worksheets/sheet1.xml";

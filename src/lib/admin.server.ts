@@ -53,7 +53,7 @@ import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 import { PERKS_KEYS } from "@/lib/loyalty-levels";
 import { MANUAL_PAYMENT_METHODS } from "@/lib/payment-methods";
 import { STARS_INVOICE_MAX, STARS_PRICE_MAX, signedUploadUrl } from "@/server/club";
-import { actorName } from "@/server/crm";
+import { actorName, audit } from "@/server/crm";
 import { CITIES } from "@/lib/cities";
 import {
   applyProfileServiceOverrides,
@@ -707,7 +707,9 @@ export const adminUploadPhoto = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }): Promise<{ id: string }> => {
-    requireAdmin(data.initData);
+    // Same right as adding a photo by link: a manager without "profiles"
+    // must not change anyone's gallery.
+    requirePerm(data.initData, "profiles");
     const comma = data.dataUrl.indexOf(",");
     const mime = data.dataUrl.slice(5, data.dataUrl.indexOf(";")); // image/<fmt>
     const buffer = Buffer.from(data.dataUrl.slice(comma + 1), "base64");
@@ -803,7 +805,15 @@ const LEAD_METHOD_LABEL: Record<string, string> = {
   email: "Email",
 };
 
-/** Download all inquiries as a spreadsheet (CSV or XLSX). Contact data included. */
+// A spreadsheet export is bulk personal data, so it is capped well above any
+// real base (a silent cut at the on-screen 200 would look like "all").
+const LEADS_EXPORT_MAX = 50_000;
+
+/**
+ * Download all inquiries as a spreadsheet (CSV or XLSX). Contact data
+ * included, so — like the client-base export — it is owner-only and written
+ * to the CRM audit log.
+ */
 export const adminExportLeads = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     adminAuthInput.extend({ format: z.enum(["csv", "xlsx"]).default("csv") }).parse(d),
@@ -812,7 +822,7 @@ export const adminExportLeads = createServerFn({ method: "POST" })
     async ({
       data,
     }): Promise<{ fileName: string; mime: string; base64: string | null; count: number }> => {
-      requirePerm(data.initData, "leads");
+      const owner = requireOwner(data.initData);
       const stamp = new Date().toISOString().slice(0, 10);
       const fileName = `leads-${stamp}.${data.format}`;
       const mime =
@@ -820,7 +830,7 @@ export const adminExportLeads = createServerFn({ method: "POST" })
           ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           : "text/csv;charset=utf-8";
       if (!dbAvailable()) return { fileName, mime, base64: null, count: 0 };
-      const leads = await listLeads();
+      const leads = await listLeads(LEADS_EXPORT_MAX);
       const table = {
         header: [
           "Дата",
@@ -855,6 +865,11 @@ export const adminExportLeads = createServerFn({ method: "POST" })
       };
       const bytes =
         data.format === "xlsx" ? toXlsx(table, "Заявки") : new TextEncoder().encode(toCsv(table));
+      await audit(
+        owner,
+        "export_leads",
+        `${data.format.toUpperCase()}, заявок: ${table.rows.length}`,
+      );
       return {
         fileName,
         mime,
