@@ -22,7 +22,15 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
   let upd = 1;
   let msgId = 1;
 
-  const user = (id: number) => ({ id, is_bot: false, first_name: `u${id}`, username: `u${id}` });
+  // Telegram language per test user (none means Russian).
+  const LANG: Record<number, string> = { 6500: "en", 6501: "ar-SA" };
+  const user = (id: number) => ({
+    id,
+    is_bot: false,
+    first_name: `u${id}`,
+    username: `u${id}`,
+    ...(LANG[id] ? { language_code: LANG[id] } : {}),
+  });
   const chat = (id: number) => ({ id, type: "private" as const, first_name: `u${id}` });
   const sent = (to?: number) =>
     calls.filter(
@@ -344,5 +352,69 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     expect(stats.sold).toBe(1);
     expect(stats.giftsRedeemed).toBe(1);
     expect(stats.passesRedeemed).toBe(3);
+  });
+
+  it("speaks the buyer's and the friend's own language, and knows a second tap", async () => {
+    const EN = 6500;
+    const AR = 6501;
+    const ARABIC = /[\u0600-\u06FF]/;
+    const crm = await import("@/server/crm");
+    await crm.upsertTelegramClient({ id: EN, language_code: "en" }, "test");
+
+    await text(EN, "/gift");
+    const menu = sent(EN).at(-1)!.payload;
+    expect(String(menu.text)).toContain("anonymous gift");
+    expect(JSON.stringify(menu.reply_markup)).toContain("all cities");
+
+    await press(EN, "gift:buy:month");
+    const inv = calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload;
+    expect(String(inv.title)).toBe("Gift · all cities · month");
+    expect(String(inv.title).length).toBeLessThanOrEqual(32);
+    expect(String(inv.description).length).toBeLessThanOrEqual(255);
+    // A refused pre-checkout explains itself in the payer's language.
+    await preCheckout(EN, `gift:month:${EN}:1500`, 1);
+    expect(
+      String(
+        calls.filter((c) => c.method === "answerPreCheckoutQuery").at(-1)!.payload.error_message,
+      ),
+    ).toContain("Wrong amount");
+
+    await service(EN, "successful_payment", `gift:month:${EN}:1500`, 1500, "g-en");
+    expect(lastText(EN)).toContain("Your gift is ready");
+    const code = codeIn(lastText(EN))!;
+    expect(decodeURIComponent(JSON.stringify(sent(EN).at(-1)!.payload.reply_markup))).toContain(
+      "A gift for you",
+    );
+
+    await text(AR, `/start g_${code}`);
+    expect(lastText(AR)).toMatch(ARABIC);
+    expect(lastText(AR)).toContain("كل المدن");
+    await press(AR, `gift:open:${code}`);
+    expect(lastText(AR)).toMatch(ARABIC);
+    expect(await daysLeft(AR)).toBeCloseTo(30, 1);
+    // The 18+ button goes away once the gift is opened.
+    expect(calls.some((c) => c.method === "editMessageReplyMarkup")).toBe(true);
+    // The giver hears it in the language we know them by, still without names.
+    expect(lastText(EN)).toContain("Your gift has been opened");
+    expect(lastText(EN)).not.toContain(String(AR));
+
+    // Tapping the same button again: "it's yours already", not "someone opened it".
+    await press(AR, `gift:open:${code}`);
+    expect(lastText(AR)).toContain("/profile");
+    await text(AR, `/start g_${code}`);
+    expect(lastText(AR)).toContain("/profile");
+    await press(FRIEND + 9, `gift:open:${code}`);
+    expect(lastText(FRIEND + 9)).toContain("уже открыт");
+  });
+
+  it("tells the buyer when a manager refunds their unopened gift", async () => {
+    const EN = 6500;
+    await service(EN, "successful_payment", `gift:month:${EN}:1500`, 1500, "g-en-2");
+    const code = codeIn(lastText(EN))!;
+    await text(ADMIN, `/giftrefund ${code}`);
+    expect(lastText(EN)).toContain("cancelled");
+    expect(lastText(ADMIN)).toContain("Покупатель уведомлён");
+    await text(ADMIN, "/giftrefund");
+    expect(lastText(ADMIN)).toContain("Укажите код");
   });
 });

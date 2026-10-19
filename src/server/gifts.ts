@@ -51,12 +51,28 @@ export const GIFT_START_RE = /^g_([a-z2-9]{10})$/;
 
 export const giftLink = (bot: string, code: string) => `https://t.me/${bot}?start=g_${code}`;
 
+const SHARE_TEXT: Record<"ru" | "en" | "ar", Record<GiftKind, string>> = {
+  ru: {
+    gift: "🎁 Для вас подарок. Откройте ссылку, чтобы активировать (18+).",
+    pass: "🎟 Для вас приглашение. Откройте ссылку, чтобы активировать (18+).",
+  },
+  en: {
+    gift: "🎁 A gift for you. Open the link to activate it (18+).",
+    pass: "🎟 An invitation for you. Open the link to activate it (18+).",
+  },
+  ar: {
+    gift: "🎁 هدية لك. افتح الرابط لتفعيلها (‎18+‎).",
+    pass: "🎟 دعوة لك. افتح الرابط لتفعيلها (‎18+‎).",
+  },
+};
+
 /** A share sheet with a neutral text: nothing in the chat preview names the agency. */
-export function giftShareUrl(link: string, kind: GiftKind): string {
-  const text =
-    kind === "gift"
-      ? "🎁 Для вас подарок. Откройте ссылку, чтобы активировать (18+)."
-      : "🎟 Для вас приглашение. Откройте ссылку, чтобы активировать (18+).";
+export function giftShareUrl(
+  link: string,
+  kind: GiftKind,
+  lang: "ru" | "en" | "ar" = "ru",
+): string {
+  const text = SHARE_TEXT[lang][kind];
   return `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
 }
 

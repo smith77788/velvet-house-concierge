@@ -95,4 +95,36 @@ describe.skipIf(!BASE)("inline invitations (real DB)", () => {
     expect((await press(7200, data, "card-3")).text).toContain("только для тех");
     expect((await gifts.passQuota(GIVER)).left).toBe(2);
   });
+
+  it("spends one pass per card even when two people tap it at the same moment", async () => {
+    const before = (await gifts.passQuota(GIVER)).left;
+    const data = (await inline(GIVER))[0].reply_markup.inline_keyboard[0][0].callback_data!;
+    const tap = (from: number) =>
+      bot.handleUpdate({
+        update_id: upd++,
+        callback_query: {
+          id: `cb${upd}`,
+          from: user(from),
+          chat_instance: "x",
+          data,
+          inline_message_id: "card-race",
+        },
+      } as never);
+    await Promise.all([tap(7300), tap(7301)]);
+    expect((await gifts.passQuota(GIVER)).left).toBe(before - 1);
+  });
+
+  it("writes the card in the sender's language", async () => {
+    await bot.handleUpdate({
+      update_id: upd++,
+      inline_query: {
+        id: `iq${upd}`,
+        from: { ...user(GIVER), language_code: "en" },
+        query: "",
+        offset: "",
+      },
+    } as never);
+    const res = last("answerInlineQuery").results as Array<{ title: string }>;
+    expect(res.map((r) => r.title).join(" ")).toContain("guest pass");
+  });
 });

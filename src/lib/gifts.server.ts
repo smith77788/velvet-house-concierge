@@ -26,6 +26,8 @@ import {
   type GiftStats,
 } from "@/server/gifts";
 import { getBotStatus } from "@/bot/status";
+import { GT } from "@/bot/gifts";
+import { guestLocale } from "@/server/inquiry";
 
 // Mini App side of anonymous gifts and guest passes (see src/server/gifts.ts).
 
@@ -96,13 +98,12 @@ export const createGiftInvoice = createServerFn({ method: "POST" })
       const stars = priceFor(await clubPrices(), plan, ALL_CITIES);
       // A gift is one invoice: above Telegram's limit it isn't sold for Stars.
       if (!starsPayable(stars)) return { ok: false, reason: "stars_limit" };
-      const title = `Подарок · все города · ${plan.id === "month" ? "мес" : "год"}`;
+      const t = GT[guestLocale(user.language_code)];
+      const title = t.invoiceTitle(plan.id !== "month");
       // Stars invoices must omit provider_token: use the raw method (see createClubInvoiceLink).
       const link = await new Api(process.env.BOT_TOKEN!.trim()).raw.createInvoiceLink({
         title,
-        description:
-          "Подарочный доступ к закрытому каталогу TRUMP CURVES для другого человека. Ссылка-подарок " +
-          "придёт в чат с ботом, имя дарителя не раскрывается. Только просмотр анкет, 18+.",
+        description: t.invoiceAboutApp,
         payload: encodeGiftPayload(plan, user.id, stars),
         currency: "XTR",
         prices: [{ label: title, amount: stars }],
@@ -135,14 +136,17 @@ export const createGuestPass = createServerFn({ method: "POST" })
       // The same link in the bot chat, so it isn't lost when the app is closed.
       if (link) {
         await new Api(process.env.BOT_TOKEN!.trim())
-          .sendMessage(
-            user.id,
-            `🎟 Гостевой пропуск на ${PASS_DAYS * 24} часов. Перешлите ссылку другу, она срабатывает один раз:\n${link}`,
-            { link_preview_options: { is_disabled: true } },
-          )
+          .sendMessage(user.id, GT[guestLocale(user.language_code)].passFromApp(link), {
+            link_preview_options: { is_disabled: true },
+          })
           .catch((e) => console.warn("[gifts] pass link not sent:", (e as Error).message));
       }
-      return { ok: true, link, share: link ? giftShareUrl(link, "pass") : null, left: res.left };
+      return {
+        ok: true,
+        link,
+        share: link ? giftShareUrl(link, "pass", guestLocale(user.language_code)) : null,
+        left: res.left,
+      };
     } catch (e) {
       console.error("[gifts] createPass failed:", e);
       return { ok: false, reason: "failed" };
