@@ -713,6 +713,7 @@ export function RequestRoomEntry() {
           </label>
           <label className="flex items-center gap-3 border border-line bg-paper p-4 text-sm text-ink-2">
             <input
+              className="h-5 w-5 shrink-0 accent-[var(--brand)]"
               type="checkbox"
               checked={plannerEnabled}
               onChange={(event) => setPlannerEnabled(event.target.checked)}

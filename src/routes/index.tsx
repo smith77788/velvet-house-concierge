@@ -82,7 +82,7 @@ function MiniProfileCard({ profile, index }: { profile: ProfileRow; index: numbe
               {...fadeIn}
             />
           ) : (
-            <PortraitPlaceholder name={profile.name} size="sm" />
+            <PortraitPlaceholder name={profile.name} size="card" />
           )}
           {profile.top && <span className="mini-profile-top">{t("home.featured.eyebrow")}</span>}
         </div>
@@ -340,6 +340,7 @@ function HomePage() {
                 <button
                   key={id}
                   type="button"
+                  className="relative hit-44"
                   aria-pressed={homeView === id}
                   aria-label={t(label)}
                   title={t(label)}

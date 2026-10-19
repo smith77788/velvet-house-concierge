@@ -594,7 +594,7 @@ export function InquiryForm({
                     set("date", day);
                     if (errors.date) setErrors(({ date: _date, ...rest }) => rest);
                   }}
-                  className="chip inq-chip [--chip-h:2.25rem] text-[12.5px]"
+                  className="chip inq-chip relative hit-44 [--chip-h:2.25rem] text-[12.5px]"
                 >
                   {(QUICK_DAY[locale] ?? QUICK_DAY.en)[key]}
                 </button>

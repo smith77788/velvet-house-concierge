@@ -152,7 +152,8 @@ const COPY = {
     published: "Published",
     draft: "Hidden until review",
     availability: "General availability",
-    availabilityHint: "This is a catalogue signal. A manager confirms a specific date separately.",
+    availabilityHint:
+      "This is a guide for the catalogue. A manager confirms a specific date separately.",
     available: "Available",
     limited: "Limited",
     unavailable: "Not accepting requests",

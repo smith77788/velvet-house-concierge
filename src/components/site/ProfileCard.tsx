@@ -46,7 +46,8 @@ export function PortraitPlaceholder({
   caption,
 }: {
   name: string;
-  size?: "sm" | "md" | "lg";
+  /** sm: thumbnail chip; card: compact grid card without the inner frame. */
+  size?: "sm" | "card" | "md" | "lg";
   caption?: string;
 }) {
   const [a, b] = toneFor(name);
@@ -56,10 +57,12 @@ export function PortraitPlaceholder({
       ? "text-[9rem] md:text-[12rem]"
       : size === "sm"
         ? "text-3xl"
-        : "text-[5.5rem] md:text-[7rem]";
+        : size === "card"
+          ? "text-[4.5rem] md:text-[5.5rem]"
+          : "text-[5.5rem] md:text-[7rem]";
   return (
     <div
-      className={`portrait-placeholder absolute inset-0 grain flex items-center justify-center ${size === "sm" ? "" : "frame-inset"}`}
+      className={`portrait-placeholder absolute inset-0 grain flex items-center justify-center ${size === "sm" || size === "card" ? "" : "frame-inset"}`}
       style={{
         backgroundImage: `radial-gradient(90% 55% at 50% 42%, rgb(196 165 107 / 0.10), transparent 70%), radial-gradient(120% 70% at 50% 18%, rgb(238 233 225 / 0.06), transparent 60%), linear-gradient(172deg, ${a} 0%, ${b} 100%)`,
       }}

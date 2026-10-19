@@ -118,11 +118,25 @@ function StatusPage({
   );
 }
 
+let titleBeforeNotFound = "";
+
 function NotFoundComponent() {
   const t = useTranslate();
   const navigate = useNavigate();
   // In Telegram there is no tab bar here: Back must still lead somewhere.
   useAppBack(() => navigate({ to: "/" }));
+  const title = `${t("notFound.title")} — ${BRAND.name}`;
+  // Route heads never match here, so the tab would keep the home title.
+  useEffect(() => {
+    // The effect can run again without a cleanup in between (remount), so the
+    // title to restore is the last one that was not ours.
+    if (document.title !== title) titleBeforeNotFound = document.title;
+    document.title = title;
+    return () => {
+      // Restore only if the next page's head did not already set its own title.
+      if (document.title === title && titleBeforeNotFound) document.title = titleBeforeNotFound;
+    };
+  }, [title]);
   return (
     <StatusPage
       eyebrow={t("notFound.eyebrow")}

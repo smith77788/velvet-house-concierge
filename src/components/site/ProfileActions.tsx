@@ -26,7 +26,7 @@ export function FavoriteButton({
   const label = on ? t("fav.remove") : t("fav.add");
   const shape =
     variant === "overlay"
-      ? "w-10 h-10 rounded-full bg-paper/70 backdrop-blur-sm text-ink hover:bg-paper/90"
+      ? "hit-44 w-10 h-10 rounded-full bg-paper/70 backdrop-blur-sm text-ink hover:bg-paper/90"
       : "w-11 h-11 rounded-full border border-line-strong text-ink hover:bg-paper-2";
   return (
     <button

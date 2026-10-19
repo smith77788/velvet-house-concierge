@@ -1191,7 +1191,7 @@ function ViewSwitch({ value, onChange }: { value: CardLayout; onChange: (v: Card
               haptic.select();
               onChange(id);
             }}
-            className={`w-10 h-10 grid place-items-center rounded-full transition-colors duration-300 ${on ? "bg-[image:var(--gold-metal)] text-paper" : "text-ink-muted hover:text-ink"}`}
+            className={`relative hit-44 w-10 h-10 grid place-items-center rounded-full transition-colors duration-300 ${on ? "bg-[image:var(--gold-metal)] text-paper" : "text-ink-muted hover:text-ink"}`}
           >
             <Icon className="w-4 h-4" strokeWidth={1.4} aria-hidden="true" />
           </button>

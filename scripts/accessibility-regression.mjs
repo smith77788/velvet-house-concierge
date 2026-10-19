@@ -66,7 +66,8 @@ async function evaluateChecks(page, variant, route) {
       ),
     ]
       .filter(visible)
-      .filter((el) => !el.disabled && el.getAttribute("aria-hidden") !== "true");
+      // An aria-hidden ancestor (e.g. the off-screen form honeypot) hides it too.
+      .filter((el) => !el.disabled && !el.closest('[aria-hidden="true"]'));
     const unnamed = interactive
       .filter((el) => !accessibleName(el))
       .map((el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}`);
@@ -78,10 +79,39 @@ async function evaluateChecks(page, variant, route) {
     ]
       .filter(visible)
       .map((el) => ({ live: el.getAttribute("aria-live"), role: el.getAttribute("role") }));
+    // The tappable area: the box itself, grown by an absolutely positioned
+    // ::before/::after hit area (the shell's icon buttons use inset: -0.19rem).
+    const hitRect = (el) => {
+      const rect = el.getBoundingClientRect();
+      let { left, top, right, bottom } = rect;
+      if (getComputedStyle(el).position !== "static") {
+        for (const pseudo of ["::before", "::after"]) {
+          const ps = getComputedStyle(el, pseudo);
+          if (ps.content === "none" || ps.position !== "absolute" || ps.pointerEvents === "none")
+            continue;
+          const px = (v) => (v.endsWith("px") ? Number.parseFloat(v) : 0);
+          left = Math.min(left, rect.left + Math.min(0, px(ps.left)));
+          top = Math.min(top, rect.top + Math.min(0, px(ps.top)));
+          right = Math.max(right, rect.right - Math.min(0, px(ps.right)));
+          bottom = Math.max(bottom, rect.bottom - Math.min(0, px(ps.bottom)));
+        }
+      }
+      return { width: right - left, height: bottom - top };
+    };
+    // WCAG 2.5.8 exempts a link inside a sentence: its size is set by the text.
+    const inSentence = (el) => {
+      const parent = el.parentElement;
+      if (el.tagName !== "A" || !parent) return false;
+      if (!getComputedStyle(el).display.startsWith("inline")) return false;
+      // Text flows around it (not a row of flex/grid items).
+      if (/flex|grid/.test(getComputedStyle(parent).display)) return false;
+      return (parent.textContent ?? "").trim().length > (el.textContent ?? "").trim().length;
+    };
     const touchTargets = interactive
+      .filter((el) => !inSentence(el))
       .map((el) => ({
         tag: el.tagName.toLowerCase(),
-        rect: el.getBoundingClientRect(),
+        rect: hitRect(el),
         label: accessibleName(el),
       }))
       .filter(({ rect }) => rect.width < 44 || rect.height < 44)

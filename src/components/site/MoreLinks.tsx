@@ -46,10 +46,10 @@ export function MoreLinks() {
   ];
 
   const linkCls =
-    "inline-flex items-center min-h-10 md:min-h-9 text-[0.875rem] md:text-[0.9375rem] text-ink-2 hover:text-ink transition-colors";
+    "relative hit-44 inline-flex items-center min-h-11 md:min-h-9 text-[0.875rem] md:text-[0.9375rem] text-ink-2 hover:text-ink transition-colors";
   // On phones the cities flow as one quiet line instead of a tall column.
   const cityCls =
-    "inline-flex items-center min-h-9 text-[13px] md:text-[0.9375rem] text-ink-2 hover:text-ink transition-colors";
+    "relative hit-44 inline-flex items-center min-h-11 md:min-h-9 text-[13px] md:text-[0.9375rem] text-ink-2 hover:text-ink transition-colors";
 
   return (
     <footer className="mt-10 md:mt-24 border-t border-line">

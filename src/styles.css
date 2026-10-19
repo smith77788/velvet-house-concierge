@@ -386,6 +386,8 @@
   display: inline-flex;
   align-items: center;
   justify-self: center;
+  /* 44px tap height; the wordmark itself stays the same size. */
+  min-height: 2.75rem;
   max-width: 100%;
   min-width: 0;
   gap: 0.48rem;
@@ -709,9 +711,18 @@
 }
 .app-concierge-card .app-brief-primary,
 .app-concierge-card .app-brief-secondary {
+  position: relative;
   min-height: 2.15rem;
   padding: 0.42rem 0.5rem;
   font-size: 0.68rem;
+}
+/* The compact buttons keep a 44px tap height (same trick as hit-44). */
+.app-concierge-card .app-brief-primary::before,
+.app-concierge-card .app-brief-secondary::before {
+  content: "";
+  position: absolute;
+  inset-block: min(0px, calc(50% - 1.4rem));
+  inset-inline: 0;
 }
 
 [dir="rtl"] .app-hero-crest {
@@ -1811,6 +1822,17 @@
 /* ---------------------------------------------------------------------------
    Typography scale
    --------------------------------------------------------------------------- */
+/* Grows the tappable area to at least 44×44px without changing the look:
+   an invisible ::before centred on the control. The element must already be
+   positioned (relative / absolute) and must not use its own ::before. */
+@utility hit-44 {
+  &::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc(50% - 1.4rem));
+  }
+}
+
 @utility display-xl {
   font-family: var(--font-serif);
   font-weight: 300;
@@ -2026,10 +2048,12 @@
   white-space: normal;
   text-align: center;
 }
+/* Up to 60% so "Оставить запрос" stays on one line on a 360px phone; longer
+   labels (Arabic) still wrap instead of pushing the name off screen. */
 .profile-sticky-action {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 48%;
+  max-width: 60%;
   white-space: normal;
   text-align: center;
 }
