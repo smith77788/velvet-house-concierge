@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { hasPerm } from "@/server/telegram-auth";
 import { InlineKeyboard, type Bot } from "grammy";
 import { dbAvailable } from "@/server/db";
 import { webAppUrl } from "@/server/webapp-url";
@@ -664,7 +665,10 @@ export function registerModelChat(bot: Bot, opts: Options): void {
 
   // Admin decisions on a complaint.
   bot.callbackQuery(/^mc:(aclose|aok):([0-9a-f-]{36})$/, async (ctx: any) => {
-    if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    // The complaint card went to "leads" holders; an old copy must not keep
+    // working after the right is taken away.
+    if (!opts.isAdmin(ctx.from.id) || !hasPerm(ctx.from.id, "leads"))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const chat = await getChat(ctx.match[2]);
     if (!chat) return ctx.answerCallbackQuery({ text: "Переписка уже удалена." });
     const close = ctx.match[1] === "aclose";

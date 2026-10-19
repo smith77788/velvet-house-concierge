@@ -3,7 +3,7 @@ import { InlineKeyboard, type Bot, type Context } from "grammy";
 import type { InputMediaPhoto } from "grammy/types";
 import { CITIES } from "@/lib/cities";
 import { LIMITS, MIN_AGE, normalizeProfile, type ProfileFields } from "@/lib/profile-format";
-import { adminIdsWith, isOwnerId } from "@/server/telegram-auth";
+import { adminIdsWith, hasPerm, isOwnerId } from "@/server/telegram-auth";
 import {
   addPhoto,
   dbAvailable,
@@ -908,7 +908,14 @@ async function ownerLine(l: ListingRow): Promise<string> {
 }
 
 /** Card for every admin: photos, the profile, the 18+ document, decision buttons. */
-async function sendModerationCard(ctx: Context, id: string, edited = false): Promise<void> {
+async function sendModerationCard(
+  ctx: Context,
+  id: string,
+  edited = false,
+  // Re-sends from /listings go to whoever asked, not again to every manager
+  // (each copy carries the ID document and contacts).
+  only?: number,
+): Promise<void> {
   const l = await getListing(id);
   const prof = await getProfileById(id);
   if (!l || !prof) return;
@@ -948,7 +955,7 @@ async function sendModerationCard(ctx: Context, id: string, edited = false): Pro
   ]
     .filter((x) => x !== "")
     .join("\n");
-  for (const admin of adminIdsWith("placement")) {
+  for (const admin of only !== undefined ? [only] : adminIdsWith("placement")) {
     try {
       if (base && photos.length) {
         const media: InputMediaPhoto[] = photos.slice(0, 10).map((ph) => ({
@@ -1104,6 +1111,10 @@ export async function startJoin(ctx: Context): Promise<void> {
 }
 
 export function registerListings(bot: Bot, opts: Options): void {
+  // Moderation and free grants need "placement", as in the panel; re-checked
+  // on every tap because old cards outlive a right the owner took away.
+  const canPlace = (id?: number) => opts.isAdmin(id) && hasPerm(id!, "placement");
+
   const startAgeDocument = async (ctx: Context, id: string) => {
     const l = dbAvailable() ? await getListing(id) : null;
     if (!l || l.model_tg_id !== ctx.from?.id || l.moderation !== "awaiting_age") {
@@ -1356,7 +1367,7 @@ export function registerListings(bot: Bot, opts: Options): void {
   });
 
   bot.callbackQuery(/^ls:grant:(place|vip|top):(\d{1,3}):([0-9a-f-]{36})$/, async (ctx) => {
-    if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    if (!canPlace(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, kind, rawDays, id] = ctx.match as RegExpMatchArray;
     const res = await grantListing(id, kind as "place" | "vip" | "top", Number(rawDays));
     await ctx.answerCallbackQuery({ text: res.message });
@@ -1463,7 +1474,7 @@ export function registerListings(bot: Bot, opts: Options): void {
 
   // Admin decisions on a moderation card (same logic as the web admin panel).
   bot.callbackQuery(/^ls:(ok|free|rej:(?:photo|text|age)):([0-9a-f-]{36})$/, async (ctx) => {
-    if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    if (!canPlace(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, action, id] = ctx.match as RegExpMatchArray;
     const res =
       action === "ok" || action === "free"
@@ -1475,7 +1486,7 @@ export function registerListings(bot: Bot, opts: Options): void {
   });
 
   bot.callbackQuery(/^ls:block:(\d{1,20})$/, async (ctx) => {
-    if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    if (!canPlace(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     await setPartnerBlocked(Number((ctx.match as RegExpMatchArray)[1]), true);
     await ctx.answerCallbackQuery({
       text: "Автор заблокирован: новые анкеты он отправить не сможет.",
@@ -1749,7 +1760,7 @@ export function registerListings(bot: Bot, opts: Options): void {
   });
 
   bot.callbackQuery(/^ls:r(back|hide|keep|del):([0-9a-f-]{36})$/, async (ctx) => {
-    if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    if (!canPlace(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, action, id] = ctx.match as RegExpMatchArray;
     if (action === "del" && !isOwnerId(ctx.from.id)) {
       return ctx.answerCallbackQuery({ text: "Удалить анкету может только владелец." });
@@ -1765,13 +1776,14 @@ export function registerListings(bot: Bot, opts: Options): void {
 
   // Admin overview: /listings shows numbers and re-sends waiting moderation cards.
   bot.callbackQuery("ls:menu", async (ctx) => {
-    if (!opts.isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    if (!canPlace(ctx.from.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     await ctx.answerCallbackQuery();
     await sendSummary(ctx);
   });
 
   bot.command("listings", async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!canPlace(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
     await sendSummary(ctx);
   });
 
@@ -1810,7 +1822,8 @@ async function sendSummary(ctx: Context): Promise<void> {
     ].join("\n"),
     { parse_mode: "HTML" },
   );
-  for (const l of await listPendingListings()) await sendModerationCard(ctx, l.id);
+  const me = ctx.from?.id;
+  for (const l of await listPendingListings()) await sendModerationCard(ctx, l.id, false, me);
 }
 
 /** Append the decision to an admin card and drop its buttons. */

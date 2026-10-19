@@ -13,6 +13,7 @@ type Call = { method: string; payload: Record<string, unknown> };
 describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
   const ADMIN = 1;
   const ADMIN2 = 2;
+  const MANAGER = 3;
   const GUEST = 5000;
   const calls: Call[] = [];
   const adminTexts: string[] = [];
@@ -173,7 +174,7 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
       return { ok: true, result } as never;
     });
     registerClub(bot, {
-      isAdmin: (id) => id === ADMIN || id === ADMIN2,
+      isAdmin: (id) => id === ADMIN || id === ADMIN2 || id === MANAGER,
       webAppUrl: "https://app.test",
     });
   });
@@ -493,6 +494,25 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     await text(GUEST, `/grant ${GUEST} 365 all`);
     await press(GUEST, `club:grant:${GUEST}:365:all`);
     expect(await club.getAccess(GUEST)).toEqual([]);
+    // Nor can a manager without "placement", from a command or an old card.
+    const { setStaffIds } = await import("@/server/telegram-auth");
+    setStaffIds([MANAGER], new Map([[MANAGER, ["leads"]]]));
+    try {
+      await text(MANAGER, `/grant ${MANAGER} 3660 all`);
+      await press(MANAGER, `club:grant:${MANAGER}:365:all`);
+      await text(MANAGER, `/promo new FREE90 90`);
+      expect(await club.getAccess(MANAGER)).toEqual([]);
+      const [{ t }] = await sql()`SELECT to_regclass('club_promo_codes')::text AS t`;
+      if (t) {
+        // Only codes made after this test's commands count (the table outlives runs).
+        const rows = await sql()`
+          SELECT 1 FROM club_promo_codes
+          WHERE upper(code) = 'FREE90' AND created_at > now() - interval '1 minute'`;
+        expect(rows).toHaveLength(0);
+      }
+    } finally {
+      setStaffIds([]);
+    }
   });
 
   it("reminds once before the end, and once after it", async () => {

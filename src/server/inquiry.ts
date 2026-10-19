@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { adminIdsWith } from "./telegram-auth";
+import type { StaffPerm } from "@/lib/staff-perms";
 import { escapeHtml } from "./html";
 import { requestReview } from "./reviews";
 import { retryInBackground, SendError } from "./send-retry";
@@ -235,16 +236,23 @@ async function sendMessage(chatId: number, text: string, replyMarkup?: unknown):
  * on the first try; a temporary failure (network, 429, 5xx) is retried in the
  * background so a request is never lost to a Telegram hiccup.
  */
-export async function notifyAdmins(text: string, replyMarkup?: unknown): Promise<number> {
-  return (await notifyAdminsQueued(text, replyMarkup)).sent;
+export async function notifyAdmins(
+  text: string,
+  replyMarkup?: unknown,
+  perm: StaffPerm = "leads",
+): Promise<number> {
+  return (await notifyAdminsQueued(text, replyMarkup, perm)).sent;
 }
 
 /** Like notifyAdmins, also counting managers whose copy is queued for a retry. */
 export async function notifyAdminsQueued(
   text: string,
   replyMarkup?: unknown,
+  // Who can act on the card: a card whose buttons need "placement" goes to
+  // those who hold it, not to everyone who reads requests.
+  perm: StaffPerm = "leads",
 ): Promise<{ sent: number; queued: number }> {
-  const ids = adminIdsWith("leads");
+  const ids = adminIdsWith(perm);
   if (!process.env.BOT_TOKEN?.trim() || ids.length === 0) return { sent: 0, queued: 0 };
   const results = await Promise.allSettled(
     ids.map((chatId) => sendMessage(chatId, text, replyMarkup)),

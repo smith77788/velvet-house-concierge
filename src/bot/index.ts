@@ -40,6 +40,7 @@ import { registerBrowse, sendProfileCard } from "./browse";
 import { backupStatusLine, registerBackup } from "./backup";
 import { enhanceStatusLine } from "@/server/photo-enhance";
 import { adminIds, hasPerm, isOwnerId } from "@/server/telegram-auth";
+import { pickByShortId, SHORT_ID_ERROR } from "./short-id";
 import { BRAND } from "@/lib/site";
 import { normalizeWebAppUrl } from "@/server/webapp-url";
 import {
@@ -386,8 +387,7 @@ export function unavailableDeepLink(locale: BotLocale, kind: "profile" | "app"):
 const seenStarts = new Set<string>();
 
 async function resolveByShortId(short: string) {
-  const all = await listProfiles();
-  return all.find((p) => p.id === short || p.id.startsWith(short));
+  return pickByShortId(await listProfiles(), short);
 }
 
 async function buildStatusText(): Promise<string> {
@@ -752,6 +752,7 @@ export function startBot(): void {
 
   bot.command("list", async (ctx, next) => {
     if (!isAdmin(ctx.from?.id)) return next();
+    if (!hasPerm(ctx.from!.id, "profiles")) return ctx.reply("Нет прав на это действие.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const all = await listProfiles();
     if (!all.length) return ctx.reply("Анкет пока нет. Перешлите пост из канала.");
@@ -765,33 +766,39 @@ export function startBot(): void {
     await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
   });
 
-  const adminAction = (name: string, fn: (id: string, ctx: any) => Promise<string>) =>
+  // Same rights as the panel: deleting is the owner's, the rest need "profiles".
+  const canEditProfiles = (id?: number) => isAdmin(id) && hasPerm(id!, "profiles");
+  const adminAction = (
+    name: string,
+    allowed: (id?: number) => boolean,
+    fn: (p: Awaited<ReturnType<typeof listProfiles>>[number], ctx: any) => Promise<string>,
+  ) =>
     bot!.command(name, async (ctx, next) => {
       if (!isAdmin(ctx.from?.id)) return next();
+      if (!allowed(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
       if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
       const arg = ctx.match?.toString().trim();
       if (!arg) return ctx.reply(`Укажите id: /${name} <id>`);
-      const p = await resolveByShortId(arg);
-      if (!p) return ctx.reply("Анкета не найдена.");
-      const msg = await fn(p.id, ctx);
+      const pick = await resolveByShortId(arg);
+      if (!pick.ok) return ctx.reply(SHORT_ID_ERROR[pick.reason]);
+      const msg = await fn(pick.profile, ctx);
       await ctx.reply(msg, { parse_mode: "HTML" });
     });
 
-  adminAction("delete", async (id) => {
+  adminAction("delete", isOwnerId, async ({ id }) => {
     await retractOrAlert(id, "deleted");
     await deletePhotoFiles(await deleteProfile(id));
     return "🗑 Удалено.";
   });
-  adminAction("feature", async (id, ctx) => {
-    const p = await resolveByShortId(id);
-    await updateProfile(id, { featured: !p!.featured });
-    return p!.featured ? "Снято с «избранного»." : "⭐ Добавлено в «избранное».";
+  adminAction("feature", canEditProfiles, async (p) => {
+    await updateProfile(p.id, { featured: !p.featured });
+    return p.featured ? "Снято с «избранного»." : "⭐ Добавлено в «избранное».";
   });
-  adminAction("hide", async (id) => {
+  adminAction("hide", canEditProfiles, async ({ id }) => {
     await updateProfile(id, { status: "draft" });
     return "Скрыто из каталога.";
   });
-  adminAction("show", async (id) => {
+  adminAction("show", canEditProfiles, async ({ id }) => {
     const blocked = await publishBlocker(id);
     if (blocked) return esc(blocked);
     await updateProfile(id, { status: "published" });
@@ -888,7 +895,11 @@ export function startBot(): void {
   // Client ⇄ manager conversation through the bot (admin replies and guest
   // messages); before the menu so a reply to a relayed message is never taken
   // as menu input.
-  registerRelay(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+  registerRelay(bot, {
+    isAdmin,
+    canAnswer: (id) => isAdmin(id) && hasPerm(id!, "leads"),
+    webAppUrl: WEBAPP_URL,
+  });
   startTaskReminders(bot, WEBAPP_URL);
   // Button menu first: its pending-input handler must see admin text before intake.
   registerAdminMenu(bot, menuOptions);
@@ -906,8 +917,10 @@ export function startBot(): void {
   registerClub(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   // Three useful messages over three days for people who haven't written yet.
   registerWelcome(bot, { webAppUrl: WEBAPP_URL, isAdmin });
-  registerSources(bot, { isAdmin });
-  registerAlternatives(bot, { isAdmin });
+  // Link stats are "stats" and offering alternatives answers a guest
+  // ("leads"), as the same actions in the panel.
+  registerSources(bot, { isAdmin: (id) => isAdmin(id) && hasPerm(id!, "stats") });
+  registerAlternatives(bot, { isAdmin: (id) => isAdmin(id) && hasPerm(id!, "leads") });
   registerProfileAlerts(bot);
   startProfileAlerts(bot.api, WEBAPP_URL);
   startFormFollowups(bot.api, WEBAPP_URL);
@@ -926,7 +939,8 @@ export function startBot(): void {
 
   // Lead status buttons attached to every new-inquiry notification.
   bot.callbackQuery(/^lead:(new|in_progress|closed|lost):([0-9a-f-]{36})$/, async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) {
+    // Re-checked on every tap: the card outlives a right the owner took away.
+    if (!isAdmin(ctx.from?.id) || !hasPerm(ctx.from.id, "leads")) {
       await ctx.answerCallbackQuery({ text: "Недостаточно прав." });
       return;
     }
@@ -972,6 +986,7 @@ export function startBot(): void {
 
   bot.command("leads", async (ctx, next) => {
     if (!isAdmin(ctx.from?.id)) return next();
+    if (!hasPerm(ctx.from!.id, "leads")) return ctx.reply("Нет прав на это действие.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const open = (await listLeads(100)).filter((l) => l.status !== "closed").slice(0, 20);
     if (!open.length) return ctx.reply("Открытых заявок нет. 🎉");

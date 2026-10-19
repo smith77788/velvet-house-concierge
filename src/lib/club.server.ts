@@ -337,6 +337,7 @@ export const requestClubAccess = createServerFn({ method: "POST" })
       const sent = await notifyAdmins(
         accessRequestText(user, "Mini App", data.scope),
         accessRequestKeyboard(user.id, data.scope),
+        "placement",
       );
       return { ok: sent > 0 };
     } catch (e) {

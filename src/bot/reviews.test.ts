@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { setStaffIds } from "@/server/telegram-auth";
 import { Bot } from "grammy";
 
 const LEAD = "33333333-3333-4333-8333-333333333333";
@@ -131,11 +132,18 @@ describe("guest review", () => {
   });
 });
 
+afterAll(() => setStaffIds([]));
+
 describe("moderation", () => {
-  test("only admins publish", async () => {
+  test("only admins with the moderation right publish", async () => {
     await press(`rv:4:${LEAD}`);
     await press(`rvm:a:${REV}`);
     expect(store.review.status).toBe("pending");
+    // A manager whose "moderation" was taken away still holds the old card.
+    setStaffIds([5], new Map([[5, ["leads"]]]));
+    await press(`rvm:a:${REV}`, admin);
+    expect(store.review.status).toBe("pending");
+    setStaffIds([5], new Map([[5, ["moderation"]]]));
     await press(`rvm:a:${REV}`, admin);
     expect(store.review.status).toBe("approved");
     expect(last("editMessageText").payload.text).toContain("опубликован");

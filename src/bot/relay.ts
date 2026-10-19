@@ -48,7 +48,12 @@ import {
 // guest. Nobody is handed a personal contact until a manager taps "Allow a
 // private chat". Everything is stored in the dialog archive (see dialogs.ts).
 
-type RelayOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
+type RelayOptions = {
+  isAdmin: (id?: number) => boolean;
+  /** Reading and answering guests needs the "leads" right, as in the panel. */
+  canAnswer: (id?: number) => boolean;
+  webAppUrl: string;
+};
 
 type SmartSearchCard = { text: string; catalogUrl: string | null; openLabel: string };
 
@@ -340,6 +345,10 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       return next();
     const client = await clientForRelay(ctx.chat.id, replyTo.message_id);
     if (!client) return next();
+    if (!opts.canAnswer(from.id)) {
+      await ctx.reply("Нет прав отвечать клиентам.");
+      return;
+    }
     if (!client.tg_user_id) {
       await ctx.reply("У этого клиента нет Telegram — ответить через бота нельзя.");
       return;
@@ -570,6 +579,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
   // /inbox: unanswered conversations right in the bot.
   bot.command("inbox", async (ctx: any) => {
     if (!opts.isAdmin(ctx.from?.id) || !dbAvailable()) return;
+    if (!opts.canAnswer(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
     void touchAdmin(ctx.from);
     const rows = await unreadInbox(10);
     if (!rows.length) {
@@ -589,7 +599,8 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
   });
 
   bot.callbackQuery(/^inbox:(show|read):([0-9a-f-]{36})$/, async (ctx: any) => {
-    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    if (!opts.canAnswer(ctx.from?.id))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, action, clientId] = ctx.match;
     if (action === "read") {
       await markRead(clientId);
@@ -626,7 +637,8 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
 
   // A manager lets the guest move to a private chat.
   bot.callbackQuery(/^dlg:allow:([0-9a-f-]{36})$/, async (ctx: any) => {
-    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    if (!opts.canAnswer(ctx.from?.id))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const clientId = ctx.match[1];
     const c = await clientBrief(clientId);
     if (!c?.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });

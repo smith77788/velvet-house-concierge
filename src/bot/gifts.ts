@@ -44,6 +44,7 @@ import { acceptReferral, ensureMember } from "@/server/loyalty";
 import { recordBotError } from "./status";
 import { storedGuestLang } from "./guest-lang";
 import { sendToGuest } from "@/server/guest-message";
+import { hasPerm, isOwnerId } from "@/server/telegram-auth";
 
 type GiftOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
 export type GiftLang = "ru" | "en" | "ar";
@@ -820,6 +821,7 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
   // Managers: gifts and passes at a glance; refund an unopened gift by its code.
   bot.command("gifts", async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!hasPerm(ctx.from!.id, "placement")) return ctx.reply("Нет прав на это действие.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const s = await giftStats(30);
     await ctx.reply(
@@ -837,6 +839,8 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
   });
   bot.command("giftrefund", async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) return;
+    // Money goes back only by the owner's decision, as with /refund.
+    if (!isOwnerId(ctx.from?.id)) return ctx.reply("Возврат делает только владелец.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const code = ctx.match?.toString().trim().replace(/^.*g_/, "") ?? "";
     if (!/^[a-z2-9]{10}$/.test(code)) {

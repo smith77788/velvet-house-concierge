@@ -1,4 +1,5 @@
 import type { Bot, Context } from "grammy";
+import { hasPerm } from "@/server/telegram-auth";
 import { dbAvailable, getLeadById } from "@/server/db";
 import {
   findByPrompt,
@@ -63,7 +64,8 @@ export function registerReviews(bot: Bot, opts: { isAdmin: (id?: number) => bool
   });
 
   bot.callbackQuery(new RegExp(`^rvm:([ar]):(${UUID})$`), async (ctx: Context) => {
-    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    if (!opts.isAdmin(ctx.from?.id) || !hasPerm(ctx.from!.id, "moderation"))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, action, id] = ctx.match as RegExpMatchArray;
     const review = await getReviewById(id);
     if (!review) return ctx.answerCallbackQuery({ text: "Отзыв не найден (удалён?)." });

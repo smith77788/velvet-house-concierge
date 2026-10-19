@@ -1343,12 +1343,16 @@ async function partCheckoutError(
 }
 
 export function registerClub(bot: Bot, opts: ClubOptions): void {
+  // Access, discounts and billing are "placement", exactly as in the panel.
+  const canPlace = (id?: number) => opts.isAdmin(id) && hasPerm(id!, "placement");
+
   // Promo codes. Guests: /promo CODE. Admins: /promo, /promo new CODE PCT [uses] [days], /promo off CODE.
   bot.command("promo", async (ctx) => {
     if (!dbAvailable()) return ctx.reply(LIFE[guestLocale(ctx.from?.language_code)].promoOff);
     const args = (ctx.match?.toString() ?? "").trim().split(/\s+/).filter(Boolean);
     const admin = opts.isAdmin(ctx.from?.id);
     if (admin && (args.length === 0 || args[0] === "new" || args[0] === "off")) {
+      if (!canPlace(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
       if (args[0] === "new") {
         const [, code, pct, uses, days] = args;
         const ok =
@@ -1400,7 +1404,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   });
 
   bot.command(["premium", "club"], async (ctx) => {
-    if (opts.isAdmin(ctx.from?.id)) {
+    if (canPlace(ctx.from?.id)) {
       await ctx.reply(await statsText(), { parse_mode: "HTML" });
     }
     await sendClubOffer(ctx, opts.webAppUrl);
@@ -1410,6 +1414,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   bot.command("grant", async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!canPlace(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const [rawId, rawDays, rawScope] = (ctx.match?.toString() ?? "").trim().split(/\s+/);
     const userId = Number(rawId);
@@ -1445,6 +1450,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   bot.command("revoke", async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!canPlace(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const [rawId, rawScope] = (ctx.match?.toString() ?? "").trim().split(/\s+/);
     const userId = Number(rawId);
@@ -1460,6 +1466,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   bot.command("members", async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!canPlace(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const rows = await listActiveGrants(40);
     if (!rows.length) return ctx.reply("Сейчас ни у кого нет доступа к закрытому каталогу.");
@@ -1487,6 +1494,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   bot.command("manual", async (ctx) => {
     if (!opts.isAdmin(ctx.from?.id)) return;
+    if (!canPlace(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const orders = await listManualOrders("pending", 30);
     if (!orders.length) return ctx.reply("Ожидающих ручных оплат нет.");
@@ -1729,6 +1737,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const sent = await notifyAdmins(
       accessRequestText(ctx.from, "бот", scope),
       accessRequestKeyboard(ctx.from.id, scope),
+      "placement",
     );
     await ctx.answerCallbackQuery({
       text: sent ? o.askSent : o.askFailed,
@@ -1739,7 +1748,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   bot.callbackQuery(
     /^club:(grant|deny):(\d{1,20})(?::(\d{1,4}))?(?::([a-z][a-z-]{0,40}))?$/,
     async (ctx) => {
-      if (!opts.isAdmin(ctx.from?.id)) {
+      if (!canPlace(ctx.from?.id)) {
         return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
       }
       const [, action, rawId, rawDays, rawScope] = ctx.match as RegExpMatchArray;
@@ -1801,7 +1810,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   // Manager bills a guest from the access request: pick method, plan and city.
   bot.callbackQuery(/^club:bill:(\d{1,20}):([a-z][a-z-]{0,40})$/, async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    if (!canPlace(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, rawId, scope] = ctx.match as RegExpMatchArray;
     if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: "Город не найден." });
     if (!dbAvailable())
@@ -1820,7 +1829,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   });
 
   bot.callbackQuery(/^club:billm:(\d{1,20}):([a-z]{3,6}):([a-z][a-z-]{0,40})$/, async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    if (!canPlace(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, rawId, m, scope] = ctx.match as RegExpMatchArray;
     if (!isValidScope(scope) || !(MANUAL_PAYMENT_METHODS as readonly string[]).includes(m)) {
       return ctx.answerCallbackQuery({ text: "Способ не найден." });
@@ -1837,7 +1846,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   });
 
   bot.callbackQuery(/^club:billx:(\d{1,20}):([a-z][a-z-]{0,40})$/, async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    if (!canPlace(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, rawId, scope] = ctx.match as RegExpMatchArray;
     await ctx.answerCallbackQuery();
     await ctx
@@ -1848,8 +1857,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   bot.callbackQuery(
     /^club:billp:(\d{1,20}):([a-z]{3,6}):([a-z]+):([a-z][a-z-]{0,40})$/,
     async (ctx) => {
-      if (!opts.isAdmin(ctx.from?.id))
-        return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+      if (!canPlace(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
       const [, rawId, m, planId, scope] = ctx.match as RegExpMatchArray;
       const plan = getPlan(planId);
       const method = (MANUAL_PAYMENT_METHODS as readonly string[]).includes(m)
