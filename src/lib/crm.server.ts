@@ -186,8 +186,6 @@ export const crmErase = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const admin = requireOwner(data.initData);
     needDb();
-    const { suppressBeforeErase } = await import("@/server/marketing/consent");
-    await suppressBeforeErase(data.id, { id: admin.id, name: actorName(admin) });
     const leads = await eraseClient(data.id);
     await audit(admin, "erase", `клиент ${data.id}, заявок удалено: ${leads}`);
     return { ok: true as const, leads };

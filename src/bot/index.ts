@@ -70,6 +70,7 @@ import { getBotStatus, markStatus, recordBotError } from "./status";
 import { eraseClient, findClientIdByTg, trackTelegram, audit } from "@/server/crm";
 import { recordTouch } from "@/server/marketing/touch";
 import { suppressBeforeErase } from "@/server/marketing/consent";
+import { muteClient } from "@/server/marketing/mute";
 import { notifyAdmins } from "@/server/inquiry";
 import { registerRelay, startTaskReminders } from "./relay";
 import { sendRequestRoomStatus } from "./request-room-status";
@@ -333,21 +334,30 @@ export function unknownCommandText(locale: BotLocale, command: string, admin = f
 /** /forget: the confirmation, both answers and their buttons, per language. */
 export const FORGET_TEXT = {
   ru: {
-    ask: "Удалить все ваши данные у нас: профиль, заявки и историю? Это нельзя отменить.",
+    ask: "Удалить все ваши данные у нас: профиль, заявки и историю? Это нельзя отменить.\n\nЕсли вам просто мешают сообщения, можно только отписаться: профиль и заявки останутся.",
+    mute: "Только не присылать сообщения",
+    muted:
+      "Готово: новостей и предложений больше не будет, сообщения по вашим заявкам приходят как раньше. Профиль и заявки сохранены. Удалить всё можно той же командой /forget.",
     yes: "Да, удалить",
     no: "Отмена",
     kept: "Хорошо, ничего не удаляем: ваши данные и заявки на месте.",
     done: "Готово: ваш профиль, заявки и история удалены. Если захотите вернуться, просто отправьте /start.",
   },
   en: {
-    ask: "Delete all your data with us: profile, requests and history? This cannot be undone.",
+    ask: "Delete all your data with us: profile, requests and history? This cannot be undone.\n\nIf you just want fewer messages, you can unsubscribe instead: your profile and requests stay.",
+    mute: "Just stop the messages",
+    muted:
+      "Done: no more news or offers; updates on your requests still come as before. Your profile and requests are kept. To delete everything, send /forget again.",
     yes: "Yes, delete",
     no: "Cancel",
     kept: "Okay, nothing was deleted: your data and requests are kept.",
     done: "Done: your profile, requests and history have been deleted. To come back any time, send /start.",
   },
   ar: {
-    ask: "هل تريد حذف كل بياناتك لدينا: الملف الشخصي والطلبات والسجل؟ لا يمكن التراجع عن ذلك.",
+    ask: "هل تريد حذف كل بياناتك لدينا: الملف الشخصي والطلبات والسجل؟ لا يمكن التراجع عن ذلك.\n\nإذا كانت الرسائل فقط تزعجك، يمكنك إلغاء الاشتراك: يبقى ملفك وطلباتك.",
+    mute: "أوقف الرسائل فقط",
+    muted:
+      "تم: لن تصلك أخبار أو عروض، وتستمر تحديثات طلباتك كالمعتاد. ملفك وطلباتك محفوظة. لحذف كل شيء أرسل /forget مرة أخرى.",
     yes: "نعم، احذف",
     no: "إلغاء",
     kept: "حسنًا، لم نحذف شيئًا: بياناتك وطلباتك محفوظة.",
@@ -508,13 +518,25 @@ export function startBot(): void {
   async function askForget(ctx: any) {
     const t = FORGET_TEXT[localeOf(ctx)];
     await ctx.reply(t.ask, {
-      reply_markup: new InlineKeyboard().text(t.yes, "forget:yes").text(t.no, "forget:no"),
+      reply_markup: new InlineKeyboard()
+        .text(t.mute, "forget:mute")
+        .row()
+        .text(t.yes, "forget:yes")
+        .text(t.no, "forget:no"),
     });
   }
   bot.command("forget", (ctx) => askForget(ctx));
 
-  bot.callbackQuery(/^forget:(yes|no)$/, async (ctx) => {
+  bot.callbackQuery(/^forget:(yes|no|mute)$/, async (ctx) => {
     const t = FORGET_TEXT[localeOf(ctx)];
+    if (ctx.match[1] === "mute") {
+      // Unsubscribe instead of erasure: the guest stays in the base, with no
+      // news, offers or welcome messages until they turn news back on.
+      if (dbAvailable()) await muteClient(ctx.from.id);
+      await ctx.answerCallbackQuery();
+      await ctx.editMessageText(t.muted).catch(() => {});
+      return;
+    }
     if (ctx.match[1] === "no") {
       await ctx.answerCallbackQuery();
       await ctx.editMessageText(t.kept).catch(() => {});

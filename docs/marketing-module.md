@@ -43,9 +43,13 @@ UI: `src/components/admin/MarketingPanel.tsx`. Plan and audit: project file
   a signed-in Telegram guest. It joins a website-only card with the same
   contact or starts a new one; the hourly pass offers the pair to a manager
   as a possible duplicate. With the module off the old linking stays.
-- **Stop list on erasure**: owner's «Удалить», the guest's «Удалить мои
-  данные» in the app and `/forget` in the bot put the guest's identifier
-  hashes on the stop list first. The inactivity sweep does not.
+- **Stop list on erasure at the guest's request**: «Удалить мои данные» in
+  the app and `/forget` in the bot put the guest's identifier hashes on the
+  stop list first. The owner's «Удалить» in the CRM and the inactivity sweep
+  do not, so those people can come back through a later import.
+- **Unsubscribe instead of erasure**: `/forget` first offers «Только не
+  присылать сообщения» (`marketing/mute.ts`): news off, welcome series
+  stopped, consent withdrawn, profile and requests kept.
 - **CRM import** skips people on the stop list (shown as row errors).
 - **News consent**: the guest's switch «Присылать новости и приглашения» in
   «Мой профиль» records marketing consent (or withdrawal) with evidence and
