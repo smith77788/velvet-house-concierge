@@ -3,6 +3,7 @@ import { chatFlag } from "./listings";
 import { webAppUrl } from "./webapp-url";
 import { adminIdsWith } from "./telegram-auth";
 import { contactLines, type ProfileContacts } from "@/lib/contacts";
+import { chatProblemText, type ChatProblem } from "@/lib/chat-text";
 import {
   MAX_NEW_CHATS_PER_DAY,
   MAX_UNANSWERED,
@@ -105,20 +106,25 @@ export function relayHeader(chat: ModelChat, from: Side, to?: number): string {
   );
 }
 
-/** Why this side cannot write now, or null. */
-export async function sendBlocker(chat: ModelChat, side: Side): Promise<string | null> {
-  if (chat.status === "blocked")
-    return side === "client"
-      ? "Модель завершила переписку с вами."
-      : "Вы заблокировали этого клиента. Разблокируйте, чтобы написать.";
-  if (chat.status !== "open") return "Эта переписка закрыта модератором.";
+/** Why this side cannot write now (as a code for the app's language), or null. */
+export async function sendBlockReason(
+  chat: ModelChat,
+  side: Side,
+): Promise<{ code: ChatProblem; n?: number } | null> {
+  if (chat.status === "blocked") return { code: side === "client" ? "blocked" : "blockedByMe" };
+  if (chat.status !== "open") return { code: "closed" };
   if (side === "client") {
     const t = await chatTarget(chat.profile_id);
-    if (!t.ok) return "Модель сейчас не принимает сообщения в чате.";
-    if (chat.unanswered >= MAX_UNANSWERED)
-      return `Вы отправили ${chat.unanswered} сообщений подряд. Дождитесь ответа, затем пишите дальше.`;
+    if (!t.ok) return { code: "off" };
+    if (chat.unanswered >= MAX_UNANSWERED) return { code: "unanswered", n: chat.unanswered };
   }
   return null;
+}
+
+/** Why this side cannot write now, or null (Russian, as the bot and admins read it). */
+export async function sendBlocker(chat: ModelChat, side: Side): Promise<string | null> {
+  const r = await sendBlockReason(chat, side);
+  return r ? chatProblemText(r.code, "ru", r.n) : null;
 }
 
 /** One Bot API call; returns the sent message id or null. */
@@ -157,11 +163,14 @@ export async function sendFromApp(
   chat: ModelChat,
   side: Side,
   text: string,
-): Promise<{ ok: true; delivered: boolean } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; delivered: boolean } | { ok: false; error: string; code: ChatProblem; n?: number }
+> {
   const t = text.trim().slice(0, MAX_APP_TEXT);
-  if (!t) return { ok: false, error: "Пустое сообщение." };
-  const blocker = await sendBlocker(chat, side);
-  if (blocker) return { ok: false, error: blocker };
+  if (!t) return { ok: false, error: chatProblemText("empty", "ru"), code: "empty" };
+  const blocked = await sendBlockReason(chat, side);
+  if (blocked)
+    return { ok: false, error: chatProblemText(blocked.code, "ru", blocked.n), ...blocked };
   let delivered = false;
   const sendTo = async (to: number, header: string) => {
     const sent = await tgCall("sendMessage", {
@@ -231,12 +240,12 @@ export async function shareContacts(
 export type OpenRefusal = "missing" | "off" | "own" | "blocked" | "closed" | "limit";
 
 export const OPEN_REFUSAL_TEXT: Record<OpenRefusal, string> = {
-  missing: "Анкета не найдена или скрыта.",
-  off: "Эта модель не принимает сообщения в чате. Напишите консьержу: менеджер поможет.",
-  own: "Это ваша анкета: писать самой себе нельзя.",
-  blocked: "Модель завершила переписку с вами. Можно написать консьержу.",
-  closed: "Эта переписка закрыта модератором. Вопросы: напишите консьержу.",
-  limit: "Сегодня вы уже начали много новых чатов. Продолжите существующие или попробуйте завтра.",
+  missing: chatProblemText("missing", "ru"),
+  off: chatProblemText("off", "ru"),
+  own: chatProblemText("own", "ru"),
+  blocked: chatProblemText("blocked", "ru"),
+  closed: chatProblemText("closed", "ru"),
+  limit: chatProblemText("limit", "ru"),
 };
 
 /** The client's conversation about a profile (existing or new), or why not. */

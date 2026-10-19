@@ -9,7 +9,7 @@ import { haptic } from "@/lib/telegram";
 import { chatTime, useChatAuth } from "@/lib/use-chat-auth";
 import { useI18n } from "@/lib/i18n";
 import { BRAND, localeFromSearch } from "@/lib/site";
-import { CHAT_TEXT } from "@/lib/chat-text";
+import { CHAT_TEXT, systemNoteText } from "@/lib/chat-text";
 
 // In-app list of the person's anonymous chats with models (as a client) and
 // with clients (as a model or agency). The same conversations live in the bot.
@@ -109,7 +109,9 @@ function ChatsPage() {
                           )}
                           {c.lastSender === (c.role === "client" ? "client" : "model") &&
                             `${T.you}: `}
-                          {c.lastText || "—"}
+                          {c.lastSender === "system"
+                            ? systemNoteText(c.lastText, locale) || "—"
+                            : c.lastText || "—"}
                         </span>
                         {c.unread > 0 && (
                           <span className="shrink-0 min-w-6 h-6 px-2 grid place-items-center rounded-full bg-ink text-paper text-[12px] tabular-nums">

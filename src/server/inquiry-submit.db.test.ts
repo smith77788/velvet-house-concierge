@@ -1,0 +1,124 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { freshDatabase } from "@/test-utils/fresh-db";
+import { addDays, todayKey } from "@/lib/calendar";
+
+// The request form's server function against a real Postgres: what reaches
+// the managers and whether the guest can follow the request afterwards.
+
+vi.mock("@tanstack/react-start", async (orig) => {
+  type Validate = (d: unknown) => unknown;
+  const make = (validate?: Validate): any => ({
+    validator: (v: Validate) => make(v),
+    inputValidator: (v: Validate) => make(v),
+    handler: (fn: (ctx: { data: unknown }) => unknown) => async (opts?: { data?: unknown }) =>
+      fn({ data: validate ? validate(opts?.data) : opts?.data }),
+  });
+  return { ...(await orig<object>()), createServerFn: () => make() };
+});
+const site = vi.hoisted(() => ({ cookie: undefined as string | undefined, ip: "203.0.113.1" }));
+vi.mock("@tanstack/react-start/server", async (orig) => ({
+  ...(await orig<object>()),
+  getCookie: () => site.cookie,
+}));
+vi.mock("@/server/client-ip", () => ({ requestClientIp: () => site.ip }));
+
+const BASE = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!BASE)("request form submission (real DB)", () => {
+  let sql: typeof import("./db").sql;
+  let db: typeof import("./db");
+  let fns: typeof import("@/lib/inquiry.server");
+  let profileId = "";
+  const sent: Array<{ chat_id: number; text: string }> = [];
+  const form = (extra: Record<string, unknown> = {}) => ({
+    name: "Гость",
+    city: "Москва",
+    method: "telegram",
+    contact: "@guest",
+    locale: "en",
+    ...extra,
+  });
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = await freshDatabase(BASE!, "inquiry_submit");
+    process.env.BOT_TOKEN = "123:test";
+    process.env.ADMIN_IDS = "999";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: { body?: string }) => {
+        if (init?.body) sent.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), {
+          status: 200,
+        });
+      }),
+    );
+    db = await import("./db");
+    ({ sql } = db);
+    await (await import("./crm")).ensureCrmSchema();
+    fns = await import("@/lib/inquiry.server");
+    profileId = await db.insertProfile({
+      name: "Anna",
+      age: 25,
+      languages: ["ru"],
+      interests: [],
+      short_intro: "",
+      bio: "",
+      height_cm: null,
+      availability: "available",
+      travel_available: false,
+      featured: false,
+      city_slug: "moscow",
+      status: "published",
+    });
+  });
+
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+    await sql().end();
+  });
+
+  it("refuses a day already gone, with a day of slack for midnight", async () => {
+    site.ip = "203.0.113.2";
+    const today = todayKey();
+    expect(
+      await fns.submitInquiry({ data: form({ date: addDays(today, -2), contact: "@late" }) }),
+    ).toEqual({ ok: false, reason: "bad_date" });
+    const ok = await fns.submitInquiry({
+      data: form({ date: addDays(today, -1), contact: "@midnight" }),
+    });
+    expect(ok.ok).toBe(true);
+  });
+
+  it("names the profile as stored, whatever the page sent", async () => {
+    site.ip = "203.0.113.3";
+    sent.length = 0;
+    const res = await fns.submitInquiry({
+      data: form({ profileId, profileName: "Someone Else", contact: "@named" }),
+    });
+    expect(res.ok).toBe(true);
+    const [row] = await sql()`SELECT profile_name FROM leads WHERE contact = '@named'`;
+    expect(row.profile_name).toBe("Anna");
+    const card = sent.find((m) => m.chat_id === 999)!;
+    expect(card.text).toContain("Anna");
+    expect(card.text).not.toContain("Someone Else");
+  });
+
+  it("ties a website request to the guest signed in with Telegram", async () => {
+    const { signSession } = await import("./client-session");
+    site.ip = "203.0.113.4";
+    site.cookie = signSession({ id: 4343, first_name: "Member", username: "member" })!;
+    try {
+      const res = await fns.submitInquiry({ data: form({ contact: "@member" }) });
+      expect(res).toEqual({ ok: true, tracked: true });
+      const [row] = await sql()`SELECT tg_user_id FROM leads WHERE contact = '@member'`;
+      expect(Number(row.tg_user_id)).toBe(4343);
+    } finally {
+      site.cookie = undefined;
+    }
+    // Without the sign-in it stays anonymous and offers the Telegram link instead.
+    site.ip = "203.0.113.5";
+    const anon = await fns.submitInquiry({ data: form({ contact: "@anon" }) });
+    expect(anon.ok && anon.tracked).toBeFalsy();
+  });
+});

@@ -221,6 +221,8 @@ export const ar: Partial<Record<DictKey, string>> = {
   "form.privacy": "تُرسل بياناتك عبر قناة آمنة وتُستخدم فقط لمعالجة الطلب.",
   "form.errName": "أدخل الاسم",
   "form.err.contact": "أدخل بيانات التواصل",
+  "form.err.datePast": "هذا التاريخ قد مضى. اختر اليوم أو يومًا لاحقًا",
+  "form.err.dateFar": "تحقق من السنة: التاريخ بعيد جدًا",
   "form.err.city": "أدخل المدينة",
   "form.err.contact.telegram": "أدخل اسم المستخدم في تيليجرام ‎@username أو رقم الهاتف",
   "form.err.contact.phone": "أدخل رقم الهاتف مع رمز الدولة، مثل ‎+971 50 123 4567",

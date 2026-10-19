@@ -8,7 +8,8 @@ import { getInitData, haptic, isTelegram, openExternal, waitForInitData } from "
 import { formatDay, isDayKey, todayKey } from "@/lib/calendar";
 import { buildIcs, googleCalendarUrl, type CalendarEvent } from "@/lib/ics";
 import { LOCALE_REGISTRY, type LocaleCode } from "@/lib/site";
-import { CITIES } from "@/lib/cities";
+import { CITIES, cityName } from "@/lib/cities";
+import { durationLabel } from "@/lib/durations";
 import type { MyRequestDetails, MyRequestReview } from "@/server/my-requests";
 
 // "My requests" in the member centre: where each request stands (received →
@@ -188,7 +189,10 @@ function RequestItem({
   const lost = status === "closed" && l.outcome === "lost";
   const reached = new Map((detail?.steps ?? []).map((s) => [s.status, s.at]));
   const meeting = l.date ? (isDayKey(l.date) ? formatDay(l.date, locale, true) : l.date) : "";
-  const title = l.profile_name || l.city;
+  // Requests store the Russian city and duration; read them in the guest's language.
+  const slug = citySlugOf(l.city);
+  const city = slug ? cityName(slug, locale) : l.city;
+  const title = l.profile_name || city;
 
   return (
     <li className="py-4">
@@ -211,8 +215,8 @@ function RequestItem({
       <div className="mt-1 text-[13px] text-ink-muted">
         {[
           meeting ? `${T.meeting}: ${meeting}` : "",
-          l.duration ?? "",
-          l.profile_name && l.city ? l.city : "",
+          l.duration ? durationLabel(l.duration, locale) : "",
+          l.profile_name && city ? city : "",
         ]
           .filter(Boolean)
           .join(" · ") || `${T.sent} ${stepTime(l.created_at, locale)}`}
@@ -273,7 +277,7 @@ function RequestItem({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Link
               to="/profiles"
-              search={citySlugOf(l.city) ? { city: citySlugOf(l.city) } : {}}
+              search={slug ? { city: slug } : {}}
               onClick={() => haptic.tap()}
               className="link-line text-[13px] text-ink"
             >

@@ -476,6 +476,8 @@ function ProfilesPage() {
                 autoComplete="off"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                // The address keeps 80 characters; a longer query would be cut mid-typing.
+                maxLength={80}
                 placeholder={t("catalog.search")}
                 aria-label={t("catalog.search")}
                 className="field [--field-ps:1.75rem] [--field-line:transparent] min-h-11"

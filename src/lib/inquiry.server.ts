@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requestClientIp } from "@/server/client-ip";
 import { z } from "zod";
-import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
-import { isDayKey } from "./calendar";
+import { isAdminUser, sessionUser, verifyInitData } from "@/server/telegram-auth";
+import { isDayKey, todayKey } from "./calendar";
+import { inquiryDateProblem } from "./inquiry-date";
 import {
   allowSubmissionDistributed,
   clientText,
@@ -17,8 +18,13 @@ import { inquirySchema } from "./inquiry.schemas";
 import { priceGuideLabel, priceGuideOf } from "./price-guide";
 
 export type SubmitInquiryResult =
-  /** track: a t.me link that ties a website request to the guest's Telegram. */
-  { ok: true; track?: string } | { ok: false; reason: "rate_limited" | "undeliverable" };
+  /**
+   * track: a t.me link that ties a website request to the guest's Telegram.
+   * tracked: the request is already tied to the guest's Telegram (Mini App, or
+   * signed in on the website) and shows in "My requests".
+   */
+  | { ok: true; track?: string; tracked?: boolean }
+  | { ok: false; reason: "rate_limited" | "undeliverable" | "bad_date" };
 
 const input = inquirySchema.extend({
   // Signed Telegram initData (empty on the website). Used only to attribute the
@@ -44,13 +50,20 @@ export const submitInquiry = createServerFn({ method: "POST" })
     // Pretend success to bots so they don't retry with a different payload.
     if (website.trim()) return { ok: true };
 
-    const user = initData ? verifyInitData(initData) : null;
+    // Mini App launch data, else the website's Telegram sign-in: either way
+    // the request lands in the guest's "My requests" and its updates reach them.
+    const user = initData ? verifyInitData(initData) : sessionUser();
     const ip = requestClientIp();
     if (!(await allowSubmissionDistributed(user ? `tg:${user.id}` : `ip:${ip}`))) {
       return { ok: false, reason: "rate_limited" };
     }
+    // A day already gone (typed by hand, or a stale draft) would have managers
+    // chase a meeting that cannot happen; one day of slack covers midnight.
+    if (inquiryDateProblem(inquiry.date, todayKey(), 1)) return { ok: false, reason: "bad_date" };
+    // The managers see the profile's real name, not whatever the page sent.
+    inquiry.profileName = await canonicalProfileName(inquiry.profileId, inquiry.profileName);
 
-    const result = await deliverInquiry(inquiry, user ?? undefined, user ? "Mini App" : "сайт");
+    const result = await deliverInquiry(inquiry, user ?? undefined, initData ? "Mini App" : "сайт");
     // A guest writing from the Mini App also gets a confirmation in the bot chat.
     if (result.ok && user && !result.duplicate)
       await notifyClient(user.id, clientText("received", inquiry.locale));
@@ -59,13 +72,28 @@ export const submitInquiry = createServerFn({ method: "POST" })
       const { recordLeadTouch } = await import("@/server/marketing/touch");
       await recordLeadTouch(result.leadId, campaign);
     }
+    if (user) return { ok: true, tracked: true };
     // From the website: offer to follow the request in Telegram.
-    if (!user && result.leadId) {
+    if (result.leadId) {
       const track = await trackLinkFor(result.leadId).catch(() => null);
       if (track) return { ok: true, track };
     }
     return { ok: true };
   });
+
+/**
+ * The booked profile's name as stored, when the id points at one; otherwise
+ * (placeholder catalogue, profile deleted meanwhile, no database) the name the
+ * page sent, so the request still says who it was about.
+ */
+async function canonicalProfileName(
+  profileId: string | null | undefined,
+  sent: string | null | undefined,
+): Promise<string | null> {
+  if (!profileId || !dbAvailable() || !/^[0-9a-f-]{36}$/i.test(profileId)) return sent ?? null;
+  const profile = await getProfileById(profileId).catch(() => null);
+  return profile?.name || sent || null;
+}
 
 async function trackLinkFor(leadId: string): Promise<string | null> {
   const { createTrackToken, trackLink } = await import("@/server/lead-track");

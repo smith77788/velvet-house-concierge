@@ -235,6 +235,8 @@ export const en: Partial<Record<DictKey, string>> = {
     "By sending a request you agree to the processing of your data under our privacy policy. Data is sent over a secure channel.",
   "form.errName": "Enter a name",
   "form.err.contact": "Enter a contact",
+  "form.err.datePast": "This date has passed. Pick today or a later day",
+  "form.err.dateFar": "Check the year: this date is too far ahead",
   "form.err.city": "Enter a city",
   "form.err.contact.telegram": "Enter your Telegram @username or phone number",
   "form.err.contact.phone": "Enter a phone number with the country code, e.g. +971 50 123 4567",

@@ -20,6 +20,13 @@ vi.mock("@tanstack/react-start", async (orig) => {
   return { ...(await orig<object>()), createServerFn: () => make() };
 });
 
+// The website's Telegram sign-in cookie, as the request would carry it.
+const site = vi.hoisted(() => ({ cookie: undefined as string | undefined }));
+vi.mock("@tanstack/react-start/server", async (orig) => ({
+  ...(await orig<object>()),
+  getCookie: () => site.cookie,
+}));
+
 // Regression test for the paid closed catalogue against a real Postgres: a
 // closed profile must never reach the open catalogue, the sitemap or the SSR
 // profile page, and the closed catalogue opens only for a verified Telegram
@@ -190,6 +197,29 @@ describe.skipIf(!DB)("closed catalogue isolation (real DB)", () => {
     await db.sql()`UPDATE club_access SET expires_at = now() - interval '1 minute'
                    WHERE tg_user_id = 555`;
     expect((await fetchClosed()).profiles).toEqual([]);
+  });
+
+  it("opens the paid city to a member signed in on the website", async () => {
+    const { signSession } = await import("./client-session");
+    const fetchSite = () => clubFns.fetchClosedCatalog({ data: { initData: "" } });
+    await club.grantAccess(557, "dubai", 30);
+    try {
+      site.cookie = signSession({ id: 557, first_name: "Member" })!;
+      const res = await fetchSite();
+      expect(res.profiles.map((p) => p.id)).toEqual([ids.dubai]);
+      expect(res.locked).toEqual({ moscow: 1 });
+      const state = await clubFns.getClubState({ data: { initData: "" } });
+      expect(state.access.map((g) => g.scope)).toEqual(["dubai"]);
+
+      // A forged cookie or no cookie: counts only.
+      site.cookie = `${site.cookie}x`;
+      expect((await fetchSite()).profiles).toEqual([]);
+      site.cookie = undefined;
+      expect((await fetchSite()).profiles).toEqual([]);
+      expect((await clubFns.getClubState({ data: { initData: "" } })).access).toEqual([]);
+    } finally {
+      site.cookie = undefined;
+    }
   });
 
   it("serves closed photos only through a valid signed link", async () => {

@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Lock, MessageCircle } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { chatProblemText } from "@/lib/chat-text";
 import { getInitData, haptic, isTelegram, waitForInitData } from "@/lib/telegram";
 import { contactLinks, type ProfileContacts } from "@/lib/contacts";
 import { appChatOpen, revealProfileContacts } from "@/lib/model-chat.server";
@@ -77,7 +78,7 @@ export function ChatWithModelButton({
       });
       if (r.ok) return void nav({ to: "/chats/$id", params: { id: r.chatId } });
       if (r.reason === "signin" || r.reason === "unavailable") return openBot(`m_${profile.id}`);
-      toast.error(r.message);
+      toast.error(chatProblemText(r.reason, locale));
     } catch {
       openBot(`m_${profile.id}`);
     } finally {

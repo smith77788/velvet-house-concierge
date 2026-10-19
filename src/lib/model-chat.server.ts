@@ -9,19 +9,13 @@ import {
   openChatFor,
   peerTitle,
   reportChatToAdmins,
-  sendBlocker,
+  sendBlockReason,
   sendFromApp,
   shareContacts,
   type OpenRefusal,
 } from "@/server/model-chat-delivery";
 import { z } from "zod";
-import {
-  hasPerm,
-  isAdminUser,
-  resolveUser,
-  verifyInitData,
-  requirePerm,
-} from "@/server/telegram-auth";
+import { hasPerm, isAdminUser, resolveUser, requirePerm } from "@/server/telegram-auth";
 import { dbAvailable, getProfileById } from "@/server/db";
 import { getAccess, canView } from "@/server/club";
 import {
@@ -58,6 +52,7 @@ import { getListing } from "@/server/listings";
 import { botSend } from "@/server/listing-actions";
 import { escapeHtml } from "@/server/inquiry";
 import { getBotStatus } from "@/bot/status";
+import { chatProblemText, type ChatProblem } from "./chat-text";
 import { allowDistributedRateLimit } from "@/server/distributed-rate-limit";
 
 // Server functions for profile contacts and the client ⇄ model chat
@@ -79,7 +74,7 @@ export const revealProfileContacts = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ initData: INIT_DATA.default(""), profileId: ID }).parse(d))
   .handler(async ({ data }): Promise<ContactsReveal> => {
     if (!dbAvailable()) return { ok: false, reason: "hidden" };
-    const user = data.initData ? verifyInitData(data.initData) : null;
+    const user = resolveUser(data.initData);
     const [c, prof] = await Promise.all([
       getContacts(data.profileId),
       getProfileById(data.profileId),
@@ -306,6 +301,9 @@ export type AppChatView = {
   canShare: boolean;
   /** Why writing is impossible now (shown above the input), or null. */
   blocker: string | null;
+  /** The same reason as a code, for the reader's language; `blockerN` is its count. */
+  blockerCode: ChatProblem | null;
+  blockerN?: number;
   /** Newest message the other side has opened in the app ("seen" marks). */
   peerReadId: number;
   /** Days the guest's messages live before they disappear (0: kept). */
@@ -360,7 +358,11 @@ export const appChatThread = createServerFn({ method: "POST" })
               )
             : null,
         canShare: role === "model" && !!(await getContacts(chat.profile_id)),
-        blocker: await sendBlocker(chat, role),
+        ...(await sendBlockReason(chat, role).then((b) => ({
+          blocker: b ? chatProblemText(b.code, "ru", b.n) : null,
+          blockerCode: b?.code ?? null,
+          ...(b?.n !== undefined ? { blockerN: b.n } : {}),
+        }))),
         peerReadId: await chatReadId(chat.id, role === "client" ? "model" : "client"),
         ttlDays: await getChatTtl(chat.client_tg_id).catch(() => 0),
         verifiedGuest:
@@ -380,25 +382,36 @@ export const appChatThread = createServerFn({ method: "POST" })
     };
   });
 
+export type AppSendResult =
+  | { ok: true; delivered: boolean }
+  /** error: Russian text; code (+ n) for the reader's language. */
+  | { ok: false; error: string; code: ChatProblem; n?: number };
+
+const problem = (code: ChatProblem) => ({
+  ok: false as const,
+  error: chatProblemText(code, "ru"),
+  code,
+});
+
 export const appChatSend = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     appAuth.extend({ chatId: ID, text: z.string().min(1).max(MAX_APP_TEXT) }).parse(d),
   )
-  .handler(
-    async ({ data }): Promise<{ ok: true; delivered: boolean } | { ok: false; error: string }> => {
-      const u = appUser(data.initData);
-      if (!u || !dbAvailable()) return { ok: false, error: "Войдите через Telegram." };
-      if (!(await allowAppSendDistributed(`chat:${u.id}`)))
-        return { ok: false, error: "Слишком много сообщений. Подождите минуту." };
-      const chat = await getChat(data.chatId);
-      const role = chat ? actorSide(chat, u.id) : null;
-      if (!chat || !role) return { ok: false, error: "Переписка не найдена." };
-      const r = await sendFromApp(chat, role, data.text);
-      if (!r.ok) return r;
-      await markChatRead(chat.id, role);
-      return { ok: true, delivered: r.delivered };
-    },
-  );
+  .handler(async ({ data }): Promise<AppSendResult> => {
+    const u = appUser(data.initData);
+    if (!u) return problem("signin");
+    if (!dbAvailable()) return problem("unavailable");
+    if (!(await allowAppSendDistributed(`chat:${u.id}`))) return problem("rate");
+    const chat = await getChat(data.chatId);
+    const role = chat ? actorSide(chat, u.id) : null;
+    if (!chat || !role) return problem("notFound");
+    const r = await sendFromApp(chat, role, data.text);
+    if (!r.ok) return r;
+    await markChatRead(chat.id, role);
+    return { ok: true, delivered: r.delivered };
+  });
+
+export type AppActionResult = { ok: boolean; message: string; code: ChatProblem };
 
 export const appChatAction = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
@@ -406,27 +419,35 @@ export const appChatAction = createServerFn({ method: "POST" })
       .extend({ chatId: ID, action: z.enum(["share", "block", "unblock", "report"]) })
       .parse(d),
   )
-  .handler(async ({ data }): Promise<{ ok: boolean; message: string }> => {
+  .handler(async ({ data }): Promise<AppActionResult> => {
+    const say = (ok: boolean, code: ChatProblem): AppActionResult => ({
+      ok,
+      message: chatProblemText(code, "ru"),
+      code,
+    });
     const u = appUser(data.initData);
-    if (!u || !dbAvailable()) return { ok: false, message: "Войдите через Telegram." };
+    if (!u) return say(false, "signin");
+    if (!dbAvailable()) return say(false, "unavailable");
     const chat = await getChat(data.chatId);
     const role = chat ? actorSide(chat, u.id) : null;
-    if (!chat || !role) return { ok: false, message: "Переписка не найдена." };
+    if (!chat || !role) return say(false, "notFound");
     if (data.action === "report") {
       const fresh = await recordChatReport(chat.id, u.id, role);
       if (fresh) await reportChatToAdmins(chat, role);
-      return {
-        ok: true,
-        message: fresh ? "Жалоба отправлена модератору." : "Жалоба уже у модератора.",
-      };
+      return say(true, fresh ? "reported" : "alreadyReported");
     }
-    if (role !== "model") return { ok: false, message: "Недоступно." };
+    if (role !== "model") return say(false, "notAllowed");
     if (data.action === "share") {
+      if (chat.status !== "open") return say(false, "closed");
       const r = await shareContacts(chat);
-      return r.ok ? { ok: true, message: "Контакты отправлены." } : { ok: false, message: r.error };
+      return r.ok ? say(true, "contactsSent") : say(false, "noContacts");
     }
-    if (chat.status === "closed") return { ok: false, message: "Переписка закрыта модератором." };
+    if (chat.status === "closed") return say(false, "closed");
     const block = data.action === "block";
+    // A second tap (or a second open tab) changes nothing: no repeated note
+    // in the conversation and no second "conversation ended" to the guest.
+    if (chat.status === (block ? "blocked" : "open"))
+      return say(true, block ? "clientBlocked" : "clientUnblocked");
     await setChatStatus(chat.id, block ? "blocked" : "open");
     await storeChatMessage({
       chatId: chat.id,
@@ -438,5 +459,5 @@ export const appChatAction = createServerFn({ method: "POST" })
         chat.client_tg_id,
         `Модель ${escapeHtml(chat.profile_name)} завершила переписку. Консьерж по-прежнему на связи: просто напишите в бот.`,
       );
-    return { ok: true, message: block ? "Клиент заблокирован." : "Клиент разблокирован." };
+    return say(true, block ? "clientBlocked" : "clientUnblocked");
   });

@@ -3,7 +3,7 @@ import { placeManualOrder } from "@/server/manual-order";
 import { loadProfileChecks } from "@/server/profile-checks";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { isAdminUser, verifyInitData } from "@/server/telegram-auth";
+import { isAdminUser, resolveUser, verifyInitData } from "@/server/telegram-auth";
 import { dbAvailable, listPhotosFor, listPrivateProfiles } from "@/server/db";
 import {
   allowSubmissionDistributed,
@@ -100,7 +100,9 @@ export const getClubState = createServerFn({ method: "POST" })
       all: await cryptoPrices(ALL_CITIES).catch(() => ({})),
       city: firstCity ? await cryptoPrices(firstCity).catch(() => ({})) : {},
     };
-    const user = data.initData ? verifyInitData(data.initData) : null;
+    // Mini App launch data, or the website's Telegram sign-in: a member who
+    // signed in on the site sees the access they paid for in the bot.
+    const user = resolveUser(data.initData);
     let access: AccessGrant[] = [];
     let promo: ClubState["promo"] = null;
     let partSets: ClubState["partSets"] = [];
@@ -272,7 +274,8 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
     if (!dbAvailable()) return empty;
     try {
       const all = await listPrivateProfiles();
-      const user = data.initData ? verifyInitData(data.initData) : null;
+      // Same identity as getClubState: Mini App launch data or the site sign-in.
+      const user = resolveUser(data.initData);
       const grants: AccessGrant[] = !user
         ? []
         : isAdminUser(user)

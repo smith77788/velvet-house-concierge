@@ -46,6 +46,7 @@ import {
 } from "@/lib/telegram";
 import { BRAND, LOCALE_REGISTRY, localeFromSearch, type LocaleCode } from "@/lib/site";
 import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
+import { resetSessionQueries } from "@/lib/session-reset";
 
 // "My profile": the client's own view of what we keep about them. In the Mini
 // App identity comes from Telegram automatically; on the website the client
@@ -390,6 +391,7 @@ declare global {
 }
 
 function MePage() {
+  const qc = useQueryClient();
   const { locale, t } = useI18n();
   const T = TXT[locale];
 
@@ -436,7 +438,7 @@ function MePage() {
         </div>
       )}
       {me.data && !me.data.signedIn && (
-        <SignIn state={me.data} T={T} onDone={() => void me.refetch()} />
+        <SignIn state={me.data} T={T} onDone={() => void resetSessionQueries(qc)} />
       )}
       {me.data?.signedIn && <Profile data={me.data} T={T} />}
       {/* Signed in, it sits inside the profile, above the danger zone. */}
@@ -646,7 +648,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
   });
   const logout = useMutation({
     mutationFn: () => meLogout(),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
+    onSuccess: () => resetSessionQueries(qc),
   });
   // "Track my request" after sending one lands here: the profile loads after
   // the page, so the browser's own jump to #requests would miss it.

@@ -28,6 +28,8 @@ import { clearDraft, loadDraft, notesWithBudget, saveDraft } from "@/lib/inquiry
 import { profileBusyDays } from "@/lib/calendar.server";
 import { addDays, formatDay, nextFreeDay, nextSaturday, todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
+import { DURATIONS, DURATION_LABEL } from "@/lib/durations";
+import { INQUIRY_MAX_DAYS_AHEAD, inquiryDateProblem } from "@/lib/inquiry-date";
 import { DEFAULT_PROFILE_SERVICES, type ProfileServiceDefinition } from "@/lib/profile-services";
 import type { ConciergeBrief } from "@/lib/concierge-brief";
 
@@ -46,17 +48,6 @@ type Props = {
   serviceDefinitions?: readonly ProfileServiceDefinition[];
   /** The booked profile's price guide, shown above the form. */
   priceGuide?: PriceGuide | null;
-};
-
-const DURATIONS = ["2h", "3h", "evening", "dinner", "24h", "weekend", "travel"] as const;
-const DURATION_LABEL: Record<string, { ru: string; en: string; ar: string }> = {
-  "2h": { ru: "2 часа", en: "2 hours", ar: "ساعتان" },
-  "3h": { ru: "3 часа", en: "3 hours", ar: "3 ساعات" },
-  evening: { ru: "Вечер", en: "Evening", ar: "أمسية" },
-  dinner: { ru: "Ужин", en: "Dinner", ar: "عشاء" },
-  "24h": { ru: "24 часа", en: "24 hours", ar: "24 ساعة" },
-  weekend: { ru: "Уикенд", en: "Weekend", ar: "عطلة نهاية الأسبوع" },
-  travel: { ru: "Поездка", en: "Travel", ar: "سفر" },
 };
 
 /** What to fix when the contact cannot reach the guest on the chosen channel. */
@@ -315,6 +306,10 @@ export function InquiryForm({
     const contact = normalizeContact(form.method, form.contact);
     if (!form.contact.trim()) errs.contact = t("form.err.contact");
     else if (!contact) errs.contact = t(CONTACT_ERROR[form.method] ?? "form.err.contact");
+    // Typed by hand past the picker's minimum, or kept from yesterday's tab.
+    const dateProblem = inquiryDateProblem(form.date, todayKey());
+    if (dateProblem)
+      errs.date = t(dateProblem === "past" ? "form.err.datePast" : "form.err.dateFar");
     setErrors(errs);
     setSendError(null);
     if (Object.keys(errs).length || !city || !contact) {
@@ -353,7 +348,7 @@ export function InquiryForm({
         data: { ...fields, initData, website, campaign: getCampaignRef() },
       });
       if (res.ok) {
-        setTrackable(!!initData);
+        setTrackable(!!initData || !!res.tracked);
         setTrackUrl(res.track ?? null);
         haptic.success();
         saveContact({
@@ -366,7 +361,13 @@ export function InquiryForm({
         setSent(true);
       } else {
         haptic.error();
-        setSendError(res.reason === "rate_limited" ? "form.err.rate" : "form.err.send");
+        if (res.reason === "bad_date") {
+          // The day passed while the form stayed open (or the clocks disagree).
+          setErrors((cur) => ({ ...cur, date: t("form.err.datePast") }));
+          requestAnimationFrame(() =>
+            formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+          );
+        } else setSendError(res.reason === "rate_limited" ? "form.err.rate" : "form.err.send");
       }
     } catch {
       // Server unreachable: inside Telegram fall back to WebApp.sendData (the
@@ -556,17 +557,24 @@ export function InquiryForm({
           </SelectWrap>
         )}
       </Field>
-      <Field label={t("form.date")}>
-        {(id) => (
+      <Field label={t("form.date")} error={errors.date}>
+        {(id, describedBy) => (
           <>
             <input
               id={id}
               type="date"
               value={form.date}
               min={today}
-              onChange={(e) => set("date", e.target.value)}
-              aria-describedby={dateBusy ? `${id}-busy` : undefined}
-              className={inp()}
+              max={addDays(today, INQUIRY_MAX_DAYS_AHEAD)}
+              onChange={(e) => {
+                set("date", e.target.value);
+                if (errors.date) setErrors(({ date: _date, ...rest }) => rest);
+              }}
+              aria-invalid={!!errors.date}
+              aria-describedby={
+                [describedBy, dateBusy ? `${id}-busy` : ""].filter(Boolean).join(" ") || undefined
+              }
+              className={inp(errors.date)}
             />
             {/* Most guests mean "tonight" or "this weekend": one tap instead of a calendar. */}
             <div className="mt-2 flex flex-wrap gap-2">
@@ -584,6 +592,7 @@ export function InquiryForm({
                   onClick={() => {
                     haptic.select();
                     set("date", day);
+                    if (errors.date) setErrors(({ date: _date, ...rest }) => rest);
                   }}
                   className="chip inq-chip [--chip-h:2.25rem] text-[12.5px]"
                 >

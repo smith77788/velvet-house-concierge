@@ -19,7 +19,7 @@ import { confirmAction, haptic, isTelegram, openExternal } from "@/lib/telegram"
 import { contactLinks } from "@/lib/contacts";
 import { useI18n } from "@/lib/i18n";
 import { BRAND, localeFromSearch } from "@/lib/site";
-import { CHAT_TEXT } from "@/lib/chat-text";
+import { CHAT_TEXT, chatProblemText, systemNoteText } from "@/lib/chat-text";
 import { useChatAuth } from "@/lib/use-chat-auth";
 import { LOCALE_REGISTRY, type LocaleCode } from "@/lib/site";
 import { useBotLink } from "@/components/site/use-bot-link";
@@ -120,11 +120,14 @@ function ChatThreadPage() {
   useAppBack(() => nav({ to: "/chats" }));
   const { initData, ready } = useChatAuth();
   const key = ["app-chat", id];
+  // While a message is on its way, a poll answered before the server stored it
+  // would wipe the "sending" bubble and bring it back a moment later.
+  const sending = useRef(false);
   const q = useQuery({
     queryKey: key,
     queryFn: () => appChatThread({ data: { initData, chatId: id, after: 0 } }),
     enabled: ready,
-    refetchInterval: 4_000,
+    refetchInterval: () => (sending.current ? false : 4_000),
     refetchIntervalInBackground: false,
   });
   const [text, setText] = useState("");
@@ -148,7 +151,7 @@ function ChatThreadPage() {
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [text]);
 
-  const endRef = useRef<HTMLDivElement>(null);
+  const endRef = useRef<HTMLLIElement>(null);
   const messagesNow = q.data?.ok ? q.data.messages : [];
   const lastId = messagesNow.at(-1)?.id ?? 0;
   const lastMine = !!messagesNow.at(-1)?.mine;
@@ -174,7 +177,9 @@ function ChatThreadPage() {
 
   const send = useMutation({
     mutationFn: (t: string) => appChatSend({ data: { initData, chatId: id, text: t } }),
-    onMutate: (t) => {
+    onMutate: async (t) => {
+      sending.current = true;
+      await qc.cancelQueries({ queryKey: key });
       // Shown at once; replaced by the stored message on the next poll.
       const prev = qc.getQueryData<AppThread>(key);
       if (prev?.ok)
@@ -203,13 +208,18 @@ function ChatThreadPage() {
         if (!r.delivered) toast.message(T.undelivered);
       } else {
         haptic.error();
-        toast.error(r.error);
+        toast.error(r.code ? chatProblemText(r.code, locale, r.n) : r.error);
         if (ctx?.prev) qc.setQueryData(key, ctx.prev);
         // Back into the field, unless something new has been typed meanwhile.
         setText((cur) => (cur.trim() ? cur : (ctx?.t ?? "")));
       }
-      void qc.invalidateQueries({ queryKey: key });
       void qc.invalidateQueries({ queryKey: ["app-chats"] });
+    },
+    onSettled: () => {
+      // Back to polling: this fetch also brings the stored message (or, after
+      // a failure, whatever arrived meanwhile) and restarts the interval.
+      sending.current = false;
+      void qc.invalidateQueries({ queryKey: key });
     },
     onError: (_e, _t, ctx) => {
       haptic.error();
@@ -223,7 +233,7 @@ function ChatThreadPage() {
     mutationFn: (a: "share" | "block" | "unblock" | "report") =>
       appChatAction({ data: { initData, chatId: id, action: a } }),
     onSuccess: (r) => {
-      (r.ok ? toast.success : toast.error)(r.message);
+      (r.ok ? toast.success : toast.error)(r.code ? chatProblemText(r.code, locale) : r.message);
       void qc.invalidateQueries({ queryKey: key });
     },
     onError: () => toast.error(T.error),
@@ -254,6 +264,9 @@ function ChatThreadPage() {
 
   const { chat, messages } = q.data;
   const model = chat.role === "model";
+  const blocker = chat.blockerCode
+    ? chatProblemText(chat.blockerCode, locale, chat.blockerN)
+    : chat.blocker;
   // "Seen" under my latest message: the other side opened it in the app, or
   // has answered since (in the app or in the bot).
   const myLast = [...messages].reverse().find((m) => m.mine && m.id !== OPTIMISTIC_ID);
@@ -261,10 +274,10 @@ function ChatThreadPage() {
     !!myLast &&
     (chat.peerReadId >= myLast.id ||
       messages.some((m) => !m.mine && m.sender !== "system" && m.id > myLast.id));
-  const showStarters = !model && !chat.blocker && !text.trim() && !messages.some((m) => m.mine);
+  const showStarters = !model && !blocker && !text.trim() && !messages.some((m) => m.mine);
   const submit = () => {
     const t = text.trim();
-    if (!t || send.isPending || chat.blocker) return;
+    if (!t || send.isPending || blocker) return;
     send.mutate(t);
   };
 
@@ -366,7 +379,7 @@ function ChatThreadPage() {
                 key={m.id}
                 className="text-center text-[12px] text-ink-muted whitespace-pre-line px-6"
               >
-                {m.text}
+                {systemNoteText(m.text, locale)}
               </li>
             ) : (
               <li key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
@@ -405,7 +418,7 @@ function ChatThreadPage() {
             )}
           </Fragment>
         ))}
-        <div ref={endRef} />
+        <li ref={endRef} aria-hidden="true" />
       </ol>
 
       <div className="sticky bottom-0 bg-paper border-t border-line pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -444,8 +457,8 @@ function ChatThreadPage() {
             </div>
           </div>
         )}
-        {chat.blocker ? (
-          <p className="text-[13px] text-ink-muted py-2">{chat.blocker}</p>
+        {blocker ? (
+          <p className="text-[13px] text-ink-muted py-2">{blocker}</p>
         ) : (
           <form
             className="flex items-end gap-2"
