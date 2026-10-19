@@ -26,6 +26,8 @@ import { useActiveLocale, useTranslate } from "@/lib/i18n";
 import { loadLocale } from "@/lib/locales/load";
 import { I18nProvider } from "@/lib/i18n-provider";
 import { initTelegram, tg } from "@/lib/telegram";
+import { trackTextEntry } from "@/lib/text-entry";
+import { useAppBack } from "@/lib/use-app-back";
 import { INTRO_SPLASH_SCRIPT } from "@/lib/intro-splash";
 import { trackActivity } from "@/lib/activity";
 import {
@@ -118,6 +120,9 @@ function StatusPage({
 
 function NotFoundComponent() {
   const t = useTranslate();
+  const navigate = useNavigate();
+  // In Telegram there is no tab bar here: Back must still lead somewhere.
+  useAppBack(() => navigate({ to: "/" }));
   return (
     <StatusPage
       eyebrow={t("notFound.eyebrow")}
@@ -139,6 +144,9 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
   console.error(error);
   const router = useRouter();
   const t = useTranslate();
+  const navigate = useNavigate();
+  // The failed screen took its Back handler down with it; give one back.
+  useAppBack(() => navigate({ to: "/" }));
   // Tell the owner a guest hit this screen (message and page only, no data).
   useEffect(() => {
     try {
@@ -275,14 +283,6 @@ function RootShell({ children }: { children: React.ReactNode }) {
   return (
     <html lang={meta.htmlLang} dir={meta.dir} className="dark" suppressHydrationWarning>
       <head>
-        {/* Telegram SDK: rendered once in the shell, not via route `scripts`. The
-            router re-injects route scripts on every client-side navigation, which
-            re-ran the SDK and replaced window.Telegram.WebApp — dropping the
-            BackButton/MainButton handlers registered by the page.
-            Inside Telegram it loads blocking, as before, so pages can rely on
-            window.Telegram at once. In a plain browser it loads async: a slow or
-            blocked telegram.org must never hold the page on a blank screen. */}
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: TELEGRAM_SDK_LOADER }} />
         {/* The site address the server used for canonical links; the client reuses it. */}
         <script
           nonce={nonce}
@@ -298,11 +298,28 @@ function RootShell({ children }: { children: React.ReactNode }) {
         <noscript>
           <style>{`[style*="opacity:0"]{opacity:1!important;transform:none!important}`}</style>
         </noscript>
+        {/* Telegram SDK: rendered once in the shell, not via route `scripts`. The
+            router re-injects route scripts on every client-side navigation, which
+            re-ran the SDK and replaced window.Telegram.WebApp — dropping the
+            BackButton/MainButton handlers registered by the page.
+            Inside Telegram it loads blocking, as before, so pages can rely on
+            window.Telegram at once. In a plain browser it loads async: a slow or
+            blocked telegram.org must never hold the page on a blank screen.
+            Last in <head> on purpose: inside Telegram document.write puts the SDK
+            <script> right after the loader. Mid-head, hydration paired it with the
+            next server-rendered <script>; as the trailing node it is left alone. */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: TELEGRAM_SDK_LOADER }} />
       </head>
       <body className="bg-paper text-ink">
         {/* Launch intro (src/lib/intro-splash.ts): first in <body> so it paints
             before the page content and runs before the bundle loads. */}
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: INTRO_SPLASH_SCRIPT }} />
+        {/* Its text is the server build's Function#toString, which the client
+            bundle prints differently; it has already run, so skip the compare. */}
+        <script
+          nonce={nonce}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: INTRO_SPLASH_SCRIPT }}
+        />
         {children}
         <Scripts />
       </body>
@@ -319,6 +336,7 @@ function RootComponent() {
     // From here on photos may wait invisible for their bytes and fade in.
     document.documentElement.setAttribute("data-hydrated", "");
     initTelegram();
+    trackTextEntry();
     captureCampaignRef();
     trackActivity("app_open");
     // Opened from a shared link (t.me/<bot>/<app>?startapp=p_<id>): go to that profile.

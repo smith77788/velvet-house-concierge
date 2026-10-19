@@ -60,13 +60,9 @@ export default defineConfig({
               return "vendor-tanstack";
             }
             if (normalized.includes("/node_modules/framer-motion/")) return "vendor-motion";
-            if (
-              normalized.includes("/node_modules/lucide-react/") ||
-              normalized.includes("/node_modules/sonner/") ||
-              normalized.includes("/node_modules/vaul/")
-            ) {
-              return "vendor-ui";
-            }
+            // Icons only. vaul (the filter sheet) and sonner (toasts) load on
+            // demand; grouping them here put them into every first paint.
+            if (normalized.includes("/node_modules/lucide-react/")) return "vendor-ui";
             return undefined;
           },
         },

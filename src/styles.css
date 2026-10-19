@@ -4851,3 +4851,16 @@ textarea.inq-input {
   padding-top: var(--safe-top);
   border-bottom: 0;
 }
+
+/* Typing on a phone (src/lib/text-entry.ts): the keyboard shrinks the
+   viewport, so bars pinned to its bottom would ride on the keyboard and cover
+   the field. They step aside until the field loses focus. */
+@media (hover: none) and (pointer: coarse) and (max-width: 63.99rem) {
+  html[data-typing] [data-app-shell-bottom],
+  html[data-typing] [data-tabbar]:not(.app-tabbar--embedded),
+  html[data-typing] [data-bottom-bar],
+  html[data-typing] .back-to-top {
+    visibility: hidden;
+    pointer-events: none;
+  }
+}

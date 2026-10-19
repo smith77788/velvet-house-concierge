@@ -1,8 +1,9 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { LockKeyhole, ShieldCheck } from "lucide-react";
 import { curatedCollectionGet } from "@/lib/curated-collections.server";
 import { getInitData } from "@/lib/telegram";
+import { useAppBack } from "@/lib/use-app-back";
 import { useI18n } from "@/lib/i18n";
 import { BRAND } from "@/lib/site";
 
@@ -22,6 +23,9 @@ export const Route = createFileRoute("/drop")({
 function DropPage() {
   const { locale } = useI18n();
   const search = Route.useSearch();
+  const nav = useNavigate();
+  // Opened from a bot message: no tab bar here, so Back leads to the catalogue.
+  useAppBack(() => nav({ to: "/profiles" }));
   const query = useQuery({
     queryKey: ["curated-drop", search.token],
     queryFn: () => curatedCollectionGet({ data: { token: search.token, initData: getInitData() } }),
@@ -30,19 +34,17 @@ function DropPage() {
   });
   if (!search.token || query.isError || (!query.isPending && !query.data))
     return (
-      <main className="container-page py-16">
+      <div className="container-page py-16">
         <h1 className="display-md text-ink">Подборка недоступна</h1>
         <p className="mt-3 text-ink-muted">Ссылка неверна или срок действия закончился.</p>
-      </main>
+      </div>
     );
   if (query.isPending)
-    return (
-      <main className="container-page py-16 text-ink-muted">Открываем приватную подборку…</main>
-    );
+    return <div className="container-page py-16 text-ink-muted">Открываем приватную подборку…</div>;
   const drop = query.data!;
   const locked = drop.access !== "granted";
   return (
-    <main className="container-page py-10 pb-20">
+    <div className="container-page py-10 pb-20">
       <p className="meta text-brand">PRIVATE DROP</p>
       <h1 className="mt-3 display-md text-ink">{drop.title}</h1>
       <p className="mt-3 max-w-xl text-ink-2">
@@ -84,6 +86,6 @@ function DropPage() {
           </p>
         </>
       )}
-    </main>
+    </div>
   );
 }

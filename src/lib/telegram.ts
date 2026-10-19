@@ -380,6 +380,23 @@ function useMainButtonBlocked(): boolean {
   );
 }
 
+const MAIN_BUTTON_MAX = 64;
+
+/**
+ * A label Telegram accepts: trimmed, never empty, at most 64 UTF-16 units (the
+ * SDK checks String#length). Cut on whole characters, so an emoji is never split.
+ */
+export function mainButtonLabel(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= MAIN_BUTTON_MAX) return clean;
+  let out = "";
+  for (const ch of clean) {
+    if (out.length + ch.length > MAIN_BUTTON_MAX - 1) break;
+    out += ch;
+  }
+  return out.trimEnd() + "…";
+}
+
 /**
  * Drive the native Telegram MainButton. Renders nothing; controls the button
  * for the lifetime of the calling component.
@@ -405,9 +422,12 @@ export function useMainButton(
     } catch {
       /* older clients keep the theme colour */
     }
-    mb.setText(text);
+    // Telegram throws on an empty label or one over 64 characters, and a throw
+    // here would take the whole screen down with it.
+    const label = mainButtonLabel(text);
+    if (label) mb.setText(label);
     mb.onClick(handler);
-    if (visible) mb.show();
+    if (visible && label) mb.show();
     else mb.hide();
     if (active) mb.enable();
     else mb.disable();
@@ -495,22 +515,29 @@ export function useBackButton(onClick: () => void, active = true) {
   }, [active]);
 }
 
+// Several surfaces can hold the lock at once (a filter sheet, then the photo
+// viewer): swipes come back only when the last of them lets go.
+let swipeLocks = 0;
+
+function syncVerticalSwipes(w: TelegramWebApp) {
+  try {
+    if (swipeLocks > 0) w.disableVerticalSwipes?.();
+    else w.enableVerticalSwipes?.();
+  } catch {
+    /* older clients */
+  }
+}
+
 /** Keep Telegram's swipe-to-minimise off while `active` (own swipe gestures). */
 export function useVerticalSwipesLock(active: boolean) {
   useEffect(() => {
     const w = tg();
     if (!w || !active || !w.isVersionAtLeast?.("7.7")) return;
-    try {
-      w.disableVerticalSwipes?.();
-    } catch {
-      return;
-    }
+    swipeLocks++;
+    syncVerticalSwipes(w);
     return () => {
-      try {
-        w.enableVerticalSwipes?.();
-      } catch {
-        /* older clients */
-      }
+      swipeLocks = Math.max(0, swipeLocks - 1);
+      syncVerticalSwipes(w);
     };
   }, [active]);
 }

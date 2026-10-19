@@ -1,10 +1,11 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { QuoteLockPanel } from "@/components/site/QuoteLockPanel";
 import { requestRoomGet } from "@/lib/request-room.server";
 import { useChatAuth } from "@/lib/use-chat-auth";
 import { useI18n } from "@/lib/i18n";
+import { useAppBack } from "@/lib/use-app-back";
 
 export const Route = createFileRoute("/quote-lock/$requestId")({
   component: QuoteLockRoute,
@@ -14,6 +15,8 @@ function QuoteLockRoute() {
   const { requestId } = Route.useParams();
   const { initData, ready } = useChatAuth();
   const { locale } = useI18n();
+  const nav = useNavigate();
+  useAppBack(() => nav({ to: "/request-room/$requestId", params: { requestId } }));
   const query = useQuery({
     queryKey: ["quote-lock-room", requestId],
     queryFn: () => requestRoomGet({ data: { initData, requestId } }),
@@ -62,5 +65,6 @@ function QuoteLockRoute() {
 }
 
 function RouteShell({ children }: { children: ReactNode }) {
-  return <main className="container-luxe pt-8 pb-16">{children}</main>;
+  // The app shell already provides <main>; a second one confuses screen readers.
+  return <div className="container-luxe pt-8 pb-16">{children}</div>;
 }

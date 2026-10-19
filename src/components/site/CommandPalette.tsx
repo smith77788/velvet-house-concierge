@@ -2,7 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { FileText, MapPin, Search, UserRound } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
-import { haptic } from "@/lib/telegram";
+import { haptic, useBackButton } from "@/lib/telegram";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { useRecent } from "@/lib/recent";
 import { PALETTE_OPEN_EVENT, paletteResults, type PaletteItem } from "@/lib/command-palette";
@@ -83,6 +83,8 @@ function Palette({ onClose }: { onClose: () => void }) {
     return () => previous?.focus?.();
   }, []);
   useEffect(() => setActive(0), [query]);
+  // Telegram's Back closes the search instead of leaving the screen under it.
+  useBackButton(onClose);
 
   const go = (item: PaletteItem) => {
     haptic.tap();

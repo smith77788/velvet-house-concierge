@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
+import { useBackButton, useVerticalSwipesLock } from "@/lib/telegram";
 
 // The catalogue's mobile filter sheet. Kept in its own module and loaded on
 // demand (see profiles.index.tsx): vaul + Radix Dialog + tailwind-merge are
@@ -24,6 +25,10 @@ export default function FilterSheet({
   returnFocusTo?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
+  // Inside Telegram: Back closes the sheet rather than leaving the catalogue,
+  // and dragging the sheet down must not also minimise the Mini App.
+  useBackButton(() => onOpenChange(false), open);
+  useVerticalSwipesLock(open);
   return (
     <Drawer open={open} onOpenChange={onOpenChange} shouldScaleBackground={false}>
       <DrawerContent

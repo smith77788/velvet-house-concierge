@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   getInitData,
+  mainButtonLabel,
   inquiryPayloadKey,
   sendInquiry,
   serializeInquiry,
@@ -97,5 +98,23 @@ describe("Telegram WebApp payloads", () => {
     expect(key).toBe(inquiryPayloadKey({ ...payload }));
     expect(key).not.toContain(payload.contact);
     expect(key).not.toBe(inquiryPayloadKey({ ...payload, city: "Дубай" }));
+  });
+});
+
+describe("mainButtonLabel", () => {
+  it("keeps a short label as is, trimmed", () => {
+    expect(mainButtonLabel("  Оставить запрос ")).toBe("Оставить запрос");
+  });
+
+  it("is empty for a blank label, so the button stays hidden", () => {
+    expect(mainButtonLabel("   ")).toBe("");
+  });
+
+  it("caps a long label at Telegram's 64 characters without splitting emoji", () => {
+    const label = mainButtonLabel("🌹".repeat(80));
+    expect(label.length).toBeLessThanOrEqual(64);
+    expect(label.endsWith("…")).toBe(true);
+    expect(label.startsWith("🌹")).toBe(true);
+    expect(label.slice(0, -1)).toBe("🌹".repeat(31));
   });
 });

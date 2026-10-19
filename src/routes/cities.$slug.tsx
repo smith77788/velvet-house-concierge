@@ -107,10 +107,15 @@ function CityPage() {
   const city = getCity(slug);
 
   useAppBack(() => nav({ to: "/cities" }));
-  useMainButton(t("cta.inquiry"), () => {
-    haptic.tap();
-    nav({ to: "/contact" });
-  });
+  useMainButton(
+    t("cta.inquiry"),
+    () => {
+      haptic.tap();
+      nav({ to: "/contact" });
+    },
+    // An unknown city shows a 404, not a screen to send a request from.
+    { visible: !!city },
+  );
 
   const { profiles: all, isLoading, isError, refetch } = useCatalog();
   const loading = isLoading && all.length === 0;
