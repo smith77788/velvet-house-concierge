@@ -59,3 +59,36 @@ export const URGENT_AFTER_MIN = 15;
 
 export const isUrgent = (createdAt: string | Date, now = Date.now()) =>
   now - new Date(createdAt).getTime() > URGENT_AFTER_MIN * 60_000;
+
+export type FirstReplyInput = {
+  name?: string | null;
+  profile_name?: string | null;
+  city?: string | null;
+  date?: string | null;
+  locale?: string | null;
+};
+
+/**
+ * A ready first message to the client: polite, discreet, no prices. The
+ * manager copies it (or WhatsApp opens with it) and sends it in seconds.
+ */
+export function firstReply(l: FirstReplyInput, brand: string, cityLabel?: string | null): string {
+  const name = l.name?.trim();
+  const where = [cityLabel || l.city, l.date].filter(Boolean).join(", ");
+  if (l.locale === "en" || l.locale === "ar") {
+    return [
+      `Hello${name ? `, ${name}` : ""}! This is ${brand}.`,
+      `We have received your request${l.profile_name ? ` for ${l.profile_name}` : ""}${where ? ` (${where})` : ""}.`,
+      "I will confirm the details and come back to you shortly. Everything stays strictly confidential.",
+    ].join(" ");
+  }
+  return [
+    `Здравствуйте${name ? `, ${name}` : ""}! Это ${brand}.`,
+    `Получили вашу заявку${l.profile_name ? ` по анкете «${l.profile_name}»` : ""}${where ? ` (${where})` : ""}.`,
+    "Уточню детали и вернусь к вам в ближайшее время. Всё строго конфиденциально.",
+  ].join(" ");
+}
+
+/** WhatsApp opens with the first message already typed in. */
+export const withWhatsAppText = (href: string, text: string): string =>
+  href.startsWith("https://wa.me/") ? `${href}?text=${encodeURIComponent(text)}` : href;
