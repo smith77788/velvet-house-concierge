@@ -2,7 +2,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireOwner, requirePerm } from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
-import { loadGeography, profilesPerCity, saveGeography } from "@/server/geography";
+import {
+  loadGeography,
+  liveProfilesPerCity,
+  profilesPerCity,
+  saveGeography,
+} from "@/server/geography";
 import { CITIES, COUNTRIES, isBuiltinCity, isBuiltinCountry, type GeographyExtra } from "./cities";
 import { cityFromDraft, citySchema, countryCode, transliterate } from "./geography";
 import { adminAuthInput } from "./admin.server";
@@ -24,14 +29,20 @@ export type AdminGeography = {
   extra: GeographyExtra;
   /** Profiles per city slug. */
   counts: Record<string, number>;
+  /** Published, open-catalogue profiles per city slug. */
+  live: Record<string, number>;
 };
 
 export const adminGetGeography = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.parse(d))
   .handler(async ({ data }): Promise<AdminGeography> => {
     requirePerm(data.initData, "profiles");
-    const [extra, counts] = await Promise.all([loadGeography(), profilesPerCity()]);
-    return { extra, counts };
+    const [extra, counts, live] = await Promise.all([
+      loadGeography(),
+      profilesPerCity(),
+      liveProfilesPerCity(),
+    ]);
+    return { extra, counts, live };
   });
 
 const TEXT = z.string().trim().max(80).optional();

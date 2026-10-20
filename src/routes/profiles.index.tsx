@@ -34,7 +34,14 @@ import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 import { SEO_COPY } from "@/lib/locales/seo";
 import { useQuery } from "@tanstack/react-query";
 import { busyProfilesOn } from "@/lib/calendar.server";
-import { addDays, CALENDAR_HORIZON_DAYS, formatDay, isDayKey, todayKey } from "@/lib/calendar";
+import {
+  addDays,
+  CALENDAR_HORIZON_DAYS,
+  formatDay,
+  inHorizon,
+  isDayKey,
+  todayKey,
+} from "@/lib/calendar";
 import { getInitData } from "@/lib/telegram";
 import { rememberCatalogExit } from "@/lib/catalog-return";
 import { ConciergeControlTower } from "@/components/site/ConciergeControlTower";
@@ -170,7 +177,10 @@ function ProfilesPage() {
   const availability = searchParams.avail ?? "all";
   const travel = !!searchParams.travel;
   // "Free on a date": hides profiles already booked that day (from their calendars).
-  const freeOn = searchParams.date ?? "";
+  // A past day (an old link or a remembered filter) means no date filter at all,
+  // rather than a chip that filters nothing.
+  const freeOn =
+    searchParams.date && inHorizon(searchParams.date, todayKey()) ? searchParams.date : "";
   const favOnly = !!searchParams.fav;
   const sortMode = searchParams.sort === "recommended" ? "recommended" : "catalog";
   const priceSort = searchParams.sort === "price";

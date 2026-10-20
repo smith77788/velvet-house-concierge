@@ -1,6 +1,7 @@
 import { dbAvailable, getSettings, sql } from "./db";
 import { adminIds } from "./telegram-auth";
 import { ensureClubSchema } from "./club";
+import { outreachBlocked } from "./outreach-guard";
 
 // Welcome series: a person who opened the bot but has not sent a request yet
 // gets three short, useful messages over three days, then nothing more.
@@ -108,6 +109,7 @@ export async function takeDueWelcome(limit = 50): Promise<WelcomeDue[]> {
   for (const r of rows) {
     const step = dueStep(r.sent, Number(r.h_start), r.h_last === null ? null : Number(r.h_last));
     if (!step) continue;
+    if (await outreachBlocked(Number(r.tg_user_id), "unsolicited")) continue;
     const claimed = await s`
       INSERT INTO welcome_series (tg_user_id, step, last_sent_at)
       VALUES (${r.tg_user_id}, ${step}, now())
