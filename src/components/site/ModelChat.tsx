@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { Lock, MessageCircle } from "lucide-react";
+import { Lock, MessageCircle, Video } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { chatProblemText } from "@/lib/chat-text";
 import { getInitData, haptic, isTelegram, waitForInitData } from "@/lib/telegram";
@@ -30,6 +30,9 @@ const TEXT = {
     passLimit:
       "По гостевому пропуску контакты открываются у 3 анкет в сутки. С полным доступом этого ограничения нет.",
     loading: "Загрузка…",
+    proof: "Попросить живой кружок с вашим кодовым словом",
+    proofNote:
+      "Модель запишет видео прямо в Telegram и назовёт слово, которое знаете только вы. Так видно, что она настоящая.",
   },
   en: {
     write: "Message the model",
@@ -45,6 +48,9 @@ const TEXT = {
       "You have opened many contacts today. More will open tomorrow, and a manager can connect you right now.",
     passLimit: "A guest pass opens contacts for 3 profiles a day. Full access has no such limit.",
     loading: "Loading…",
+    proof: "Ask for a live video with your code word",
+    proofNote:
+      "The model records a video right in Telegram and says a word only you know. That's how you see she is real.",
   },
   ar: {
     write: "راسل العارضة",
@@ -60,6 +66,8 @@ const TEXT = {
       "لقد فتحت جهات اتصال كثيرة اليوم. ستُفتح المزيد غدًا، ويمكن للمدير مساعدتك في التواصل الآن.",
     passLimit: "تفتح التذكرة الضيف جهات اتصال 3 ملفات يوميًا. لا يوجد هذا الحد مع الوصول الكامل.",
     loading: "جارٍ التحميل…",
+    proof: "اطلب فيديو حيًّا بكلمتك السرية",
+    proofNote: "تسجّل العارضة فيديو داخل تيليجرام وتنطق كلمة لا يعرفها سواك. هكذا ترى أنها حقيقية.",
   },
 } as const;
 
@@ -100,6 +108,31 @@ export function ChatWithModelButton({
       <MessageCircle className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
       {TEXT[locale].write}
     </button>
+  );
+}
+
+/**
+ * "Живое доказательство": the bot asks the model for a кружок saying the
+ * guest's personal code word (src/bot/live-proof.ts). Only where the chat is
+ * on, since whoever answers the chat records it.
+ */
+export function LiveProofLink({ profile }: { profile: Pick<ProfileRow, "id" | "chat"> }) {
+  const { locale } = useI18n();
+  const openBot = useBotLink();
+  if (!profile.chat) return null;
+  const t = TEXT[locale];
+  return (
+    <div className="mt-3">
+      <button
+        type="button"
+        onClick={() => openBot(`lp_${profile.id}`)}
+        className="inline-flex items-center gap-2 text-[13px] text-ink underline underline-offset-4"
+      >
+        <Video className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+        {t.proof}
+      </button>
+      <p className="mt-1 text-[12px] text-ink-muted">{t.proofNote}</p>
+    </div>
   );
 }
 

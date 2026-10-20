@@ -65,7 +65,12 @@ import { cameFromCatalog, lastCatalogSearch } from "@/lib/catalog-return";
 import { TrustPassport } from "@/components/site/TrustPassport";
 import { ProfileChecks } from "@/components/site/ProfileChecks";
 import { hasLivePassport } from "@/lib/profile-checks";
-import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
+import {
+  ChatNote,
+  ChatWithModelButton,
+  LiveProofLink,
+  ProfileContactsBlock,
+} from "@/components/site/ModelChat";
 import { IncludedServices } from "@/components/site/IncludedServices";
 
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
@@ -773,6 +778,7 @@ function ProfileDetail() {
                     : t("profile.priceNote")}
                 </p>
                 <ChatNote profile={profile} />
+                <LiveProofLink profile={profile} />
                 <ProfileContactsBlock profile={profile} />
                 <TrustNotes className="mt-4" privacy={false} />
               </div>

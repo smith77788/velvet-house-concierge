@@ -7,6 +7,7 @@ import { escapeHtml as esc, guestLocale } from "@/server/inquiry";
 import { listChatFlags } from "@/server/model-chat";
 import { openFromProfile } from "./model-chat";
 import { recordBotError } from "./status";
+import { deliveredCounts } from "@/server/live-proof";
 
 // Profiles right in the chat: a guest picks a city and leafs through photo
 // cards with ◀ ▶ without opening the app. One card message is edited in place.
@@ -28,6 +29,9 @@ const T = {
     ask: "Узнать стоимость",
     other: "🏙 Другой город",
     chat: "💬 Написать модели",
+    proof: "🎥 Живое доказательство",
+    proofs: (n: number) =>
+      `🎥 Подтвердила себя вживую: ${n} ${n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "раза" : "раз"} за месяц`,
     more: (city: string) => `📸 Другие анкеты · ${city}`,
     onlyFree: "🟢 Только свободные",
     showAll: "Показать всех",
@@ -45,6 +49,9 @@ const T = {
     ask: "Ask for rates",
     other: "🏙 Another city",
     chat: "💬 Message the model",
+    proof: "🎥 Live proof",
+    proofs: (n: number) =>
+      `🎥 Proved she is real on video: ${n} ${n === 1 ? "time" : "times"} this month`,
     more: (city: string) => `📸 More profiles · ${city}`,
     onlyFree: "🟢 Available only",
     showAll: "Show everyone",
@@ -62,6 +69,8 @@ const T = {
     ask: "الاستفسار عن الأسعار",
     other: "🏙 مدينة أخرى",
     chat: "💬 راسل العارضة",
+    proof: "🎥 دليل حيّ",
+    proofs: (n: number) => `🎥 أثبتت أنها حقيقية بالفيديو: ${n} مرة هذا الشهر`,
     more: (city: string) => `📸 ملفات أخرى · ${city}`,
     onlyFree: "🟢 المتاحات فقط",
     showAll: "عرض الجميع",
@@ -79,6 +88,8 @@ export type BrowseCard = {
   cover: string;
   /** The guest can write to the model in the anonymous bot chat. */
   chat?: boolean;
+  /** Live proofs (кружки with a guest's code word) delivered in the last 30 days. */
+  proofs?: number;
 };
 
 /** Every city a profile works in (primary first). */
@@ -151,6 +162,7 @@ export function cardCaption(
     ...(intro ? [`<i>${esc(intro)}</i>`, ""] : []),
     `<b>${esc(p.name)}</b>, ${p.age} · ${esc(where)}${isTopNow(p) ? ` · ✦ ${t.top}` : ""}`,
     ...(about ? [`<i>${esc(about.length > 280 ? `${about.slice(0, 277)}…` : about)}</i>`] : []),
+    ...(c.proofs ? [t.proofs(c.proofs)] : []),
     "",
     [t.avail[p.availability] ?? "", price ? priceGuideLabel(price, lang) : ""]
       .filter(Boolean)
@@ -187,7 +199,7 @@ export function cardKeyboard(
       .webApp(t.ask, `${app}/book/${profileId}`)
       .row();
   }
-  if (card.chat) kb.text(t.chat, `gc:${profileId}`).row();
+  if (card.chat) kb.text(t.chat, `gc:${profileId}`).text(t.proof, `lp:ask:${profileId}`).row();
   return kb
     .text(freeOnly ? t.showAll : t.onlyFree, freeOnly ? `gb:${city}:0` : `gb:${city}:0:f`)
     .text(t.other, "gb:home");
@@ -214,7 +226,11 @@ async function loadDeck(): Promise<BrowseCard[]> {
   const photos = profiles.length ? await listPhotosFor(profiles.map((p) => p.id)) : [];
   const deck = buildDeck(profiles, photos);
   const flags = await listChatFlags(deck.map((c) => c.profile.id)).catch(() => null);
-  for (const c of deck) c.chat = !!flags?.get(c.profile.id)?.chat;
+  const proofs = await deliveredCounts(deck.map((c) => c.profile.id)).catch(() => null);
+  for (const c of deck) {
+    c.chat = !!flags?.get(c.profile.id)?.chat;
+    c.proofs = proofs?.get(c.profile.id) ?? 0;
+  }
   cache = { at: Date.now(), deck };
   return deck;
 }
@@ -252,7 +268,8 @@ export async function sendProfileCard(
     .webApp(T[lang].open, `${app}/profiles/${profileId}`)
     .webApp(T[lang].ask, `${app}/book/${profileId}`)
     .row();
-  if (card.chat) kb.text(T[lang].chat, `gc:${profileId}`).row();
+  if (card.chat)
+    kb.text(T[lang].chat, `gc:${profileId}`).text(T[lang].proof, `lp:ask:${profileId}`).row();
   if (inCity.length > 1) kb.text(T[lang].more(cityName(city, lang)), `gb:${city}:${at}:n`);
   await ctx.replyWithPhoto(url, {
     caption: cardCaption(card, lang, 0, 0, intro),

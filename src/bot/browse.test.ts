@@ -160,6 +160,7 @@ describe("browse in the bot", () => {
       "gb:moscow:0",
       "gb:moscow:1",
       "gc:a",
+      "lp:ask:a",
       "gb:moscow:0:f",
       "gb:home",
     ]);
@@ -193,7 +194,12 @@ describe("browse in the bot", () => {
     await press("gb:moscow:0:f");
     const filtered = last("editMessageMedia");
     expect(filtered.media.caption).toContain("1 / 1");
-    expect(callbacks(filtered.reply_markup)).toEqual(["gc:a", "gb:moscow:0", "gb:home"]);
+    expect(callbacks(filtered.reply_markup)).toEqual([
+      "gc:a",
+      "lp:ask:a",
+      "gb:moscow:0",
+      "gb:home",
+    ]);
 
     // Nobody available in the city: offer to show everyone.
     store.profiles = store.profiles.map((p) => ({ ...p, availability: "limited" }));

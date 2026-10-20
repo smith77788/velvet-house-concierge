@@ -16,6 +16,8 @@ import { registerLoyalty, sendBonus } from "./loyalty";
 import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
+import { registerLiveProof, startLiveProofSweep } from "./live-proof";
+import { eraseClientProofs } from "@/server/live-proof";
 import { registerWelcome, startWelcomeSeries } from "./welcome";
 import { registerAlternatives } from "./alternatives";
 import { announceTrackedLead, linkTrackedLead, TRACK_RE, trackReply } from "@/server/lead-track";
@@ -589,6 +591,7 @@ export function startBot(): void {
         existed = !!id;
         if (id) leads = await eraseClient(id);
         await eraseClientChats(ctx.from.id);
+        await eraseClientProofs(ctx.from.id);
         await clearOnboardingPersona(ctx.from.id);
         await audit(ctx.from, "client_self_erase", `tg ${ctx.from.id}, заявок удалено: ${leads}`);
       }
@@ -631,6 +634,10 @@ export function startBot(): void {
   // @<bot> in any chat: send a friend a guest pass or a recommendation.
   registerInline(bot);
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+  // A кружок with the guest's code word, proving the model is real. Before
+  // the model chat, which would otherwise relay the кружок as a message.
+  registerLiveProof(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+  startLiveProofSweep(bot.api);
   // Anonymous client ⇄ model chat: its deep link (?start=m_<profile>), /chats,
   // /stop, and messages of anyone with an open chat — before the concierge relay.
   registerModelChat(bot, { isAdmin, webAppUrl: WEBAPP_URL });
