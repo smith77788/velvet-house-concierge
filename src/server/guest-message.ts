@@ -1,5 +1,6 @@
 import type { Api } from "grammy";
 import { logBotMessage } from "./dialogs";
+import { noteBotSend } from "./vanish";
 
 // Messages the bot sends a guest (or a model / agency) on its own: payment
 // confirmations, gift notices, listing updates. Each one is archived in the
@@ -28,7 +29,8 @@ export async function sendToGuest(
 ): Promise<void> {
   const plain = other?.parse_mode === "HTML" ? htmlToPlain(text) : text;
   try {
-    await api.sendMessage(userId, text, other);
+    const sent = await api.sendMessage(userId, text, other);
+    noteBotSend("sendMessage", userId, sent);
   } catch (e) {
     await logBotMessage(userId, plain, false);
     throw e;

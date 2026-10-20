@@ -18,6 +18,8 @@ import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerLiveProof, startLiveProofSweep } from "./live-proof";
+import { registerVanish, startVanishSweep } from "./vanish";
+import { offerUsernameMatch, registerRecognition } from "./recognition";
 import { registerWelcome, startWelcomeSeries } from "./welcome";
 import { registerAlternatives } from "./alternatives";
 import { announceTrackedLead, linkTrackedLead, TRACK_RE, trackReply } from "@/server/lead-track";
@@ -538,7 +540,10 @@ export function startBot(): void {
         if (seenStarts.size > 10_000) seenStarts.delete(seenStarts.keys().next().value!);
         if (firstStartForLink) {
           void trackTelegram(from, "bot_start", { startParam: param }).then((newBotUser) => {
-            if (newBotUser) void notifyAdmins(formatNewBotUser(from, param));
+            if (newBotUser) {
+              void notifyAdmins(formatNewBotUser(from, param));
+              void offerUsernameMatch(from);
+            }
             void recordTouch({ tgUserId: from.id }, param, "bot");
           });
         }
@@ -546,6 +551,13 @@ export function startBot(): void {
     }
     await next();
   });
+
+  // Vanishing chat: remembers the messages of guests who switched it on, from
+  // here on, so every later handler's messages are covered.
+  registerVanish(bot, { isAdmin });
+  // "I've been your guest before": contact button and manager confirmations,
+  // before model chats and the relay, so a shared contact isn't forwarded.
+  registerRecognition(bot, { isAdmin });
 
   // A guest stopped (blocked) the bot or allowed it again.
   bot.on("my_chat_member", async (ctx) => {
@@ -628,7 +640,7 @@ export function startBot(): void {
   // invoices are handled here; club and listing payments pass through.
   registerGifts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   // @<bot> in any chat: send a friend a guest pass or a recommendation.
-  registerInline(bot);
+  registerInline(bot, WEBAPP_URL);
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   // A кружок with the guest's code word, proving the model is real. Before
   // the model chat, which would otherwise relay the кружок as a message.
@@ -978,6 +990,7 @@ export function startBot(): void {
   startProfileAlerts(bot.api, WEBAPP_URL);
   startFormFollowups(bot.api, WEBAPP_URL);
   startWelcomeSeries(bot.api, WEBAPP_URL);
+  startVanishSweep(bot.api);
 
   // Without a database there is no dialog archive: plain text from non-admins
   // gets a polite pointer to the Mini App instead of being relayed.
@@ -1149,6 +1162,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       { command: "check", description: "Проверить, что это действительно мы" },
       { command: "profile", description: "Мой профиль" },
       { command: "news", description: "Сообщать о новых анкетах" },
+      { command: "vanish", description: "Исчезающий чат" },
       { command: "forget", description: "Удалить мои данные" },
     ]);
     // Guests with an English Telegram see the same menu in English.
@@ -1170,6 +1184,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
         { command: "check", description: "Verify it is really us" },
         { command: "profile", description: "My profile" },
         { command: "news", description: "Alert me about new profiles" },
+        { command: "vanish", description: "Vanishing chat" },
         { command: "forget", description: "Delete my data" },
       ],
       { language_code: "en" },
@@ -1193,6 +1208,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
         { command: "check", description: "تحقّق من أنه نحن فعلًا" },
         { command: "profile", description: "ملفي الشخصي" },
         { command: "news", description: "أخبروني بالملفات الجديدة" },
+        { command: "vanish", description: "المحادثة المختفية" },
         { command: "forget", description: "حذف بياناتي" },
       ],
       { language_code: "ar" },

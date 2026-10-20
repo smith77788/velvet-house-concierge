@@ -1,6 +1,7 @@
 import { InlineKeyboard, type Bot } from "grammy";
 import type { InlineQueryResult } from "grammy/types";
-import { dbAvailable } from "@/server/db";
+import { dbAvailable, sql } from "@/server/db";
+import { vanishTimerOf } from "@/server/vanish";
 import { ensureMember, refLink } from "@/server/loyalty";
 import { PASS_DAYS, createPass, inviteSig, isNewToClub, passQuota } from "@/server/gifts";
 import { guestLocale } from "@/server/inquiry";
@@ -13,6 +14,11 @@ import { recordBotError } from "./status";
 //   the card closes after one use, so a group chat can't drain it.
 // • A personal recommendation card with the guest's referral link.
 // The card texts are neutral: nothing in the chat names the agency.
+// • The private console: the button above the results shows the guest their
+//   own request status and opens their room in the Mini App. Inline results
+//   are visible only to the person typing, so in the middle of any chat the
+//   guest checks on their evening and nobody else sees a thing until they
+//   send something themselves.
 // Requires inline mode to be switched on for the bot in @BotFather (/setinline).
 
 const CLAIM_RE = /^ip:(\d{1,20}):([0-9a-f]{12})$/;
@@ -85,11 +91,59 @@ export const IT = {
   },
 };
 
-export function registerInline(bot: Bot): void {
+type Lang = keyof typeof IT;
+
+const CONSOLE = {
+  ru: {
+    status: { new: "принят", in_progress: "в работе", done: "состоялся", lost: "закрыт" },
+    request: (st: string) => `🔒 Ваш запрос: ${st} · открыть`,
+    room: "🔒 Мой приватный кабинет",
+    vanish: "🫥 ",
+  },
+  en: {
+    status: { new: "received", in_progress: "in progress", done: "took place", lost: "closed" },
+    request: (st: string) => `🔒 Your request: ${st} · open`,
+    room: "🔒 My private room",
+    vanish: "🫥 ",
+  },
+  ar: {
+    status: { new: "مستلم", in_progress: "قيد التنفيذ", done: "تم", lost: "مغلق" },
+    request: (st: string) => `🔒 طلبك: ${st} · افتح`,
+    room: "🔒 غرفتي الخاصة",
+    vanish: "🫥 ",
+  },
+} satisfies Record<Lang, unknown>;
+
+/** The guest's latest request status in the last 30 days, or null. */
+async function latestRequestStatus(
+  userId: number,
+): Promise<"new" | "in_progress" | "done" | "lost" | null> {
+  const [r] = await sql()<{ status: string; outcome: string | null }[]>`
+    SELECT status, outcome FROM leads
+    WHERE tg_user_id = ${userId} AND created_at > now() - interval '30 days'
+    ORDER BY created_at DESC LIMIT 1`;
+  if (!r) return null;
+  if (r.status === "closed") return r.outcome === "lost" ? "lost" : "done";
+  return r.status === "in_progress" ? "in_progress" : "new";
+}
+
+/** Text of the private console button above the inline results. */
+export function consoleButtonText(
+  lang: Lang,
+  status: "new" | "in_progress" | "done" | "lost" | null,
+  vanishing: boolean,
+): string {
+  const c = CONSOLE[lang];
+  return (vanishing ? c.vanish : "") + (status ? c.request(c.status[status]) : c.room);
+}
+
+export function registerInline(bot: Bot, webAppUrl = ""): void {
+  const app = webAppUrl.startsWith("https://") ? webAppUrl : "";
   bot.on("inline_query", async (ctx) => {
     const from = ctx.inlineQuery.from;
     const t = IT[guestLocale(from.language_code)];
     const results: InlineQueryResult[] = [];
+    let status: Awaited<ReturnType<typeof latestRequestStatus>> = null;
     try {
       if (dbAvailable()) {
         const quota = await passQuota(from.id).catch(() => null);
@@ -106,6 +160,7 @@ export function registerInline(bot: Bot): void {
             ),
           });
         }
+        status = await latestRequestStatus(from.id).catch(() => null);
         const member = await ensureMember(from.id);
         results.push({
           type: "article",
@@ -124,7 +179,16 @@ export function registerInline(bot: Bot): void {
       .answerInlineQuery(results, {
         cache_time: 10,
         is_personal: true,
-        button: { text: t.openBot, start_parameter: "gift" },
+        button: app
+          ? {
+              text: consoleButtonText(
+                guestLocale(from.language_code),
+                status,
+                vanishTimerOf(from.id) > 0,
+              ),
+              web_app: { url: `${app}/me` },
+            }
+          : { text: t.openBot, start_parameter: "gift" },
       })
       .catch((e) => console.warn("[inline] answer failed:", (e as Error).message));
   });

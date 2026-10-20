@@ -27,6 +27,7 @@ import { webAppUrl } from "./webapp-url";
 import { formatAlternatives, offerRow, requestedProfileState } from "./alternatives";
 import { hasConciergeBrief, normalizeConciergeBrief } from "@/lib/concierge-brief";
 import { allowDistributedRateLimit } from "./distributed-rate-limit";
+import { noteBotSend, vanishTimerOf } from "./vanish";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -228,6 +229,10 @@ async function sendMessage(chatId: number, text: string, replyMarkup?: unknown):
       res.status,
       body?.parameters?.retry_after,
     );
+  }
+  if (vanishTimerOf(chatId)) {
+    const body = (await res.json().catch(() => null)) as { result?: unknown } | null;
+    noteBotSend("sendMessage", chatId, body?.result);
   }
 }
 

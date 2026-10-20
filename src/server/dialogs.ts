@@ -1,5 +1,6 @@
 import { dbAvailable, sql } from "./db";
 import { addEvent, ensureCrmSchema, upsertTelegramClient, type TgProfile } from "./crm";
+import { noteBotSend } from "./vanish";
 
 // Dialog archive: every message between a client and the managers goes
 // through the bot and is stored here, so the conversation stays available in
@@ -231,6 +232,7 @@ export async function sendToClient(
       result?: { message_id?: number };
     } | null;
     messageId = body?.result?.message_id ?? null;
+    noteBotSend("sendMessage", c.tg_user_id, body?.result);
   }
   await storeMessage({
     clientId,

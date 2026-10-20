@@ -57,7 +57,7 @@ describe("guest menu screens", () => {
 
   it("keeps one main Mini App entry and bot-native sections separate", () => {
     const kb = guestMenuKeyboard("ru", APP, { access: [], level: null, news: false });
-    expect(callbacks(kb)).toEqual(["gm:club", "gm:browse", "gm:chats", "gm:more"]);
+    expect(callbacks(kb)).toEqual(["gm:club", "gm:browse", "gm:vanish", "gm:chats", "gm:more"]);
     const apps = buttons(kb)
       .filter((b) => b.web_app)
       .map((b) => b.web_app.url);
@@ -173,6 +173,7 @@ describe("guest menu in the bot", () => {
       "gm:bonus",
       "gm:gift",
       "gm:news",
+      "gm:recall",
       "gm:check",
       "gm:pay",
       "gm:persona",

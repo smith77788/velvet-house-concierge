@@ -26,6 +26,8 @@ export const GUEST_ERASE_TABLES = [
   "client_availability_watches",
   "client_privacy",
   "bot_onboarding",
+  "vanish_settings",
+  "recognition_offers",
 ] as const;
 
 export type GuestEraseResult = {

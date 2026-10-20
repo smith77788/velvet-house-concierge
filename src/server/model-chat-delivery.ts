@@ -24,6 +24,7 @@ import {
   type ChatMessage,
   type ModelChat,
 } from "./model-chat";
+import { noteBotSend } from "./vanish";
 
 // Delivery rules shared by both ways into the client ⇄ model chat: the bot
 // (src/bot/model-chat.ts) and the in-app chat (src/routes/chats.*). Whatever
@@ -151,6 +152,7 @@ export async function tgCall(
     const json = (await res.json().catch(() => null)) as {
       result?: { message_id?: number };
     } | null;
+    noteBotSend(method, body.chat_id, json?.result);
     const id = json?.result?.message_id;
     return typeof id === "number" ? { message_id: id } : { message_id: 0 };
   } catch (e) {
