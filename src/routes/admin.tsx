@@ -28,6 +28,7 @@ import {
   Megaphone,
   Lock,
   LockOpen,
+  ExternalLink,
 } from "lucide-react";
 import { TeamPanel } from "@/components/admin/TeamPanel";
 import { FeatureFlagsPanel } from "@/components/admin/FeatureFlagsPanel";
@@ -525,7 +526,10 @@ function AccessDenied({
   );
 }
 
-type ProfileFilter = "all" | "published" | "draft" | "closed" | "top" | "nophoto";
+/** Below this a profile looks thin to a guest choosing whom to request. */
+const FEW_PHOTOS = 3;
+
+type ProfileFilter = "all" | "published" | "draft" | "closed" | "top" | "nophoto" | "fewphoto";
 const PROFILE_FILTERS: Record<
   ProfileFilter,
   { label: string; test: (p: AdminProfile) => boolean }
@@ -536,6 +540,10 @@ const PROFILE_FILTERS: Record<
   closed: { label: "Закрытый каталог", test: (p) => p.private },
   top: { label: "В топе", test: (p) => isTopNow(p) },
   nophoto: { label: "Без фото", test: (p) => p.photoCount === 0 },
+  fewphoto: {
+    label: `Меньше ${FEW_PHOTOS} фото`,
+    test: (p) => p.photoCount > 0 && p.photoCount < FEW_PHOTOS,
+  },
 };
 
 /**
@@ -809,7 +817,11 @@ function ProfilesAdmin({
                 )
                   .map((slug) => getCity(slug)?.ru ?? slug)
                   .join(" · ")}{" "}
-                · фото: {p.photoCount} ·{" "}
+                ·{" "}
+                <span className={p.photoCount < FEW_PHOTOS ? "text-amber-300" : undefined}>
+                  фото: {p.photoCount}
+                </span>{" "}
+                ·{" "}
                 <span className={p.status === "published" ? "text-emerald-300" : "text-amber-300"}>
                   {p.status === "published" ? "на сайте" : "скрыта"}
                 </span>
@@ -867,6 +879,13 @@ function ProfilesAdmin({
                 label={inTop(p) ? "Убрать из топа" : "В топ на 7 дней"}
                 onClick={() => top.mutate({ id: p.id, days: inTop(p) ? 0 : 7 })}
               />
+              {p.status === "published" && !p.private && (
+                <ActBtn
+                  icon={ExternalLink}
+                  label="Как видит гость"
+                  onClick={() => openExternal(`/profiles/${encodeURIComponent(p.id)}`)}
+                />
+              )}
               {p.status === "published" && !p.private && !p.channel_message_id && (
                 <ActBtn
                   icon={Megaphone}
