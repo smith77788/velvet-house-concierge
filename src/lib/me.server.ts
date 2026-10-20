@@ -5,8 +5,6 @@ import { isAdminUser, isOwnerId, resolveUser, verifyInitData } from "@/server/te
 import { dbAvailable } from "@/server/db";
 import {
   audit,
-  eraseClient,
-  findClientIdByTg,
   getMyProfile,
   setFavorites,
   trackTelegram,
@@ -28,8 +26,7 @@ import { escapeHtml, notifyAdmins } from "@/server/inquiry";
 import { storeClientMessage } from "@/server/dialogs";
 import { getBotStatus } from "@/bot/status";
 import { leaveReview, myRequestDetails, type MyRequestDetails } from "@/server/my-requests";
-import { eraseClientChats } from "@/server/model-chat";
-import { erasePrivacy } from "@/server/privacy";
+import { eraseGuest } from "@/server/guest-erase";
 
 // The client's own side of the client base: "My profile" in the Mini App and
 // on the website. Identity comes from signed Telegram data only: initData in
@@ -206,11 +203,8 @@ export const meDelete = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.parse(d))
   .handler(async ({ data }) => {
     const u = requireUser(data.initData);
-    const id = await findClientIdByTg(u.id);
-    const leads = id ? await eraseClient(id) : 0;
-    // The chats with models and the privacy choice go too: "delete" means all of it.
-    const chats = await eraseClientChats(u.id).catch(() => 0);
-    await erasePrivacy(u.id).catch(() => undefined);
+    // "Delete" means all of it: card, requests, chats, alerts, follow-ups.
+    const { leads, chats } = await eraseGuest(u.id);
     await audit(
       u,
       "client_self_erase",

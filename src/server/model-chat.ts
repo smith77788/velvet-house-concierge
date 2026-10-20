@@ -305,7 +305,9 @@ export function roleOf(
 ): "client" | "model" | null {
   if (chat.client_tg_id === userId) return "client";
   if (chat.recipient_tg_id === userId) return "model";
-  if (chat.recipient_tg_id === TEAM && adminIds().includes(userId)) return "model";
+  // Agency-handled chats belong to the team that works the leads, not to every
+  // staff member: a manager who only edits texts must not read guests' chats.
+  if (chat.recipient_tg_id === TEAM && chatTeam().includes(userId)) return "model";
   return null;
 }
 
@@ -599,7 +601,7 @@ export async function chatsOf(userId: number, limit = 20): Promise<ModelChat[]> 
   const rows = await sql()<ModelChat[]>`
     SELECT ${chatCols()} FROM model_chats c JOIN profiles p ON p.id = c.profile_id
     WHERE c.client_tg_id = ${userId} OR c.recipient_tg_id = ${userId}
-      OR (c.recipient_tg_id = ${TEAM} AND ${adminIds().includes(userId)})
+      OR (c.recipient_tg_id = ${TEAM} AND ${chatTeam().includes(userId)})
     ORDER BY c.last_at DESC LIMIT ${limit}`;
   return rows.map(normChat);
 }
@@ -647,7 +649,7 @@ export async function appChatList(userId: number, limit = 50): Promise<AppChatRo
       WHERE m.chat_id = c.id ORDER BY m.id DESC LIMIT 1
     ) lm ON true
     WHERE c.client_tg_id = ${userId} OR c.recipient_tg_id = ${userId}
-      OR (c.recipient_tg_id = ${TEAM} AND ${adminIds().includes(userId)})
+      OR (c.recipient_tg_id = ${TEAM} AND ${chatTeam().includes(userId)})
     ORDER BY c.last_at DESC LIMIT ${limit}`;
   return rows.map((r) => {
     const role = Number(r.client_tg_id) === userId ? "client" : "model";

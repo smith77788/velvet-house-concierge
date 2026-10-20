@@ -207,7 +207,7 @@ export async function updateStudioAvailability(
     }
 
     const [managed] = await tx<{ id: string; actor_role: string }[]>`
-      SELECT p.id, COALESCE(r.role, 'model') AS actor_role
+      SELECT p.id, COALESCE(r.role, CASE WHEN p.owner_tg_id = ${userId} AND p.owner_kind = 'agency' THEN 'agency' ELSE 'model' END) AS actor_role
       FROM profiles p
       LEFT JOIN profile_representatives r
         ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
@@ -371,7 +371,7 @@ export async function updateStudioProfile(
         actor_role: string;
       }[]
     >`
-      SELECT p.id, p.city_slug, p.updated_at, COALESCE(r.role, 'model') AS actor_role
+      SELECT p.id, p.city_slug, p.updated_at, COALESCE(r.role, CASE WHEN p.owner_tg_id = ${userId} AND p.owner_kind = 'agency' THEN 'agency' ELSE 'model' END) AS actor_role
       FROM profiles p
       LEFT JOIN profile_representatives r
         ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
@@ -741,7 +741,7 @@ export async function submitPhoto(
     const row = await sql().begin(async (tx) => {
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`studio-photo:${profileId}`}, 0))`;
       const [managed] = await tx<{ id: string; actor_role: string }[]>`
-        SELECT p.id, COALESCE(r.role, 'model') AS actor_role
+        SELECT p.id, COALESCE(r.role, CASE WHEN p.owner_tg_id = ${userId} AND p.owner_kind = 'agency' THEN 'agency' ELSE 'model' END) AS actor_role
         FROM profiles p
         LEFT JOIN profile_representatives r
           ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'

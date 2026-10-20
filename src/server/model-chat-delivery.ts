@@ -292,10 +292,27 @@ export function historyLines(msgs: ChatMessage[], chat: ModelChat, forSide: Side
   });
 }
 
+/**
+ * The newest whole lines that fit in `max` characters. Cutting the joined HTML
+ * at a character count can split a tag or an entity, and Telegram then rejects
+ * the whole message.
+ */
+export function lastLinesWithin(lines: string[], max: number): string {
+  const kept: string[] = [];
+  let size = 0;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const extra = lines[i].length + (kept.length ? 1 : 0);
+    if (size + extra > max) break;
+    kept.unshift(lines[i]);
+    size += extra;
+  }
+  return kept.join("\n");
+}
+
 /** Complaint card for every admin: the last messages and decision buttons. */
 export async function reportChatToAdmins(chat: ModelChat, side: Side): Promise<void> {
   const msgs = await chatMessages(chat.id, 15);
-  const body = historyLines(msgs, chat, "model").join("\n").slice(-3000);
+  const body = lastLinesWithin(historyLines(msgs, chat, "model"), 3000);
   const text = [
     `⚠️ <b>Жалоба на переписку</b> от ${side === "client" ? "клиента" : "владельца анкеты"}`,
     `Анкета: <b>${esc(chat.profile_name)}</b> · отвечает ${

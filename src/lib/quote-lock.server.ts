@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { hasPerm, isAdminUser, resolveUser } from "@/server/telegram-auth";
+import { hasPerm, isAdminUser, isOwnerId, resolveUser } from "@/server/telegram-auth";
 import {
   createQuoteLock,
   getQuoteLock,
@@ -193,6 +193,8 @@ export const quoteLockRefund = createServerFn({ method: "POST" })
     const actor = viewer(data.initData);
     if (!actor) return { ok: false, reason: "unauthorized" };
     if (actor.role !== "manager") return { ok: false, reason: "forbidden" };
+    // Money goes back only by the owner's decision, as in every bot refund.
+    if (!isOwnerId(actor.id)) return { ok: false, reason: "forbidden" };
     try {
       const result = await refundQuoteStarsPayment(data.quoteId, actor.id, data.idempotencyKey);
       return { ok: true, quote: result.quote, viewer: "manager", replayed: result.replayed };

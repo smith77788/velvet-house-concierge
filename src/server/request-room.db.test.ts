@@ -512,4 +512,75 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
       ),
     ).rejects.toMatchObject({ code: "AVAILABILITY_HOLD_STALE" });
   });
+
+  it("keeps the itinerary fixed once a quote is offered, and holds the confirmed slot", async () => {
+    const prepared = await preparedMultiCityRoom(516, "itinerary-locked", "2026-12-21");
+    const held = await rooms.createRequestRoomAvailabilityHold(
+      prepared.room.id,
+      { id: 950, role: "manager" },
+      5,
+      prepared.room.version,
+      "itinerary-locked-hold",
+    );
+    const confirmed = await rooms.confirmRequestRoomAvailabilityHold(
+      prepared.room.id,
+      { id: 950, role: "manager" },
+      15,
+      held.room.version,
+      "itinerary-locked-confirm",
+    );
+    const quote = await rooms.transitionRequestRoom(
+      prepared.room.id,
+      { id: 950, role: "manager" },
+      "quote",
+      confirmed.room.version,
+      "itinerary-locked-quote",
+    );
+    await expect(
+      rooms.updateRequestRoomItinerary(
+        prepared.room.id,
+        { id: 516, role: "client" },
+        null,
+        quote.room.version,
+        "itinerary-locked-client-edit",
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_TRANSITION" });
+    const after = await rooms.getRequestRoom(prepared.room.id, { id: 516, role: "client" });
+    expect(after?.availabilityHold?.state).toBe("confirmed");
+    expect(after?.snapshot.itinerary?.legs).toHaveLength(2);
+  });
+
+  it("replays a double-tapped transition instead of reporting a conflict", async () => {
+    const created = await rooms.createRequestRoom(514, snapshot, "room-db-double-tap");
+    const [a, b] = await Promise.all([
+      rooms.transitionRequestRoom(
+        created.room.id,
+        { id: 900, role: "manager" },
+        "matching",
+        1,
+        "transition-double-tap",
+      ),
+      rooms.transitionRequestRoom(
+        created.room.id,
+        { id: 900, role: "manager" },
+        "matching",
+        1,
+        "transition-double-tap",
+      ),
+    ]);
+    expect([a.replayed, b.replayed].sort()).toEqual([false, true]);
+    expect(b.room.state).toBe("matching");
+  });
+
+  it("names the linked profile as stored, not as the page sent it", async () => {
+    const created = await rooms.createRequestRoom(
+      515,
+      { ...snapshot, profileId, profileName: "<b>Someone else</b>" },
+      "room-db-canonical-name",
+    );
+    expect(created.room.snapshot.profileName).toBe("Hold test profile");
+    const [lead] = await sql()<{ profile_name: string }[]>`
+      SELECT profile_name FROM leads WHERE id = ${created.room.leadId}::uuid`;
+    expect(lead.profile_name).toBe("Hold test profile");
+  });
 });

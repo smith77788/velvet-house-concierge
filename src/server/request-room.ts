@@ -4,6 +4,7 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 import { changeLeadStatus } from "./inquiry";
 import { notifyAdminsQueued } from "./inquiry";
 import { webAppUrl } from "./webapp-url";
+import { escapeHtml } from "./html";
 import { ensureCalendarSchema, getBusyDays } from "./calendar";
 import {
   confirmAvailability,
@@ -58,6 +59,14 @@ export const REQUEST_ROOM_TRANSITIONS: Record<RequestRoomState, readonly Request
   completed: [],
   cancelled: [],
 };
+
+/** States in which the guest (or a manager) may still change the itinerary. */
+export const ITINERARY_EDITABLE_STATES: ReadonlySet<RequestRoomState> = new Set([
+  "received",
+  "clarification",
+  "matching",
+  "availability",
+]);
 
 export type RequestSnapshot = {
   profileId: string | null;
@@ -986,16 +995,21 @@ export async function createRequestRoom(
 ): Promise<{ room: RequestRoomView; replayed: boolean }> {
   await ensureRequestRoomSchema();
   const key = asIdempotencyKey(idempotencyKey);
-  const persistedSnapshot = snapshotWithItinerary(snapshot, snapshot.itinerary);
+  const sentSnapshot = snapshotWithItinerary(snapshot, snapshot.itinerary);
   const profileId =
-    persistedSnapshot.profileId && /^[0-9a-f-]{36}$/i.test(persistedSnapshot.profileId)
-      ? persistedSnapshot.profileId
+    sentSnapshot.profileId && /^[0-9a-f-]{36}$/i.test(sentSnapshot.profileId)
+      ? sentSnapshot.profileId
       : null;
   const [profile] = profileId
-    ? await sql()<{ id: string }[]>`
-        SELECT id FROM profiles WHERE id = ${profileId}::uuid LIMIT 1`
+    ? await sql()<{ id: string; name: string | null }[]>`
+        SELECT id, name FROM profiles WHERE id = ${profileId}::uuid LIMIT 1`
     : [];
   const linkedProfileId = profile?.id ?? null;
+  // The page sends the profile name; when it points at a real profile the
+  // stored name wins, so managers never see a name the guest typed in.
+  const persistedSnapshot: RequestSnapshot = profile?.name
+    ? { ...sentSnapshot, profileName: profile.name }
+    : sentSnapshot;
   const started = Date.now();
   const result = await sql().begin(async (tx) => {
     const [existing] = await tx<RoomRow[]>`
@@ -1067,9 +1081,9 @@ export async function createRequestRoom(
     await notifyAdminsQueued(
       [
         "🔐 <b>Новая Private Request Room</b>",
-        `Профиль: <b>${persistedSnapshot.profileName}</b>`,
-        `Город: ${persistedSnapshot.city}`,
-        persistedSnapshot.date ? `Дата: ${persistedSnapshot.date}` : null,
+        `Профиль: <b>${escapeHtml(persistedSnapshot.profileName)}</b>`,
+        `Город: ${escapeHtml(persistedSnapshot.city)}`,
+        persistedSnapshot.date ? `Дата: ${escapeHtml(persistedSnapshot.date)}` : null,
         "Цена и наличие не определялись автоматически — подтвердите условия в комнате.",
       ]
         .filter(Boolean)
@@ -1542,11 +1556,13 @@ export async function transitionRequestRoom(
   const payloadFingerprint = hashPayload({ to, expectedVersion, actor: actor.role });
   let releaseIds: string[] = [];
   const result = await sql().begin(async (tx) => {
+    // Lock the room before looking up the key: a double-tap waiting on this
+    // lock must see the first request's committed event and replay it.
+    const locked = await roomWithTx(tx, roomId, true);
+    if (!locked) fail("NOT_FOUND");
     const [event] = await tx<{ fingerprint: string }[]>`
       SELECT fingerprint FROM request_room_events
       WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key} LIMIT 1`;
-    const locked = await roomWithTx(tx, roomId, true);
-    if (!locked) fail("NOT_FOUND");
     if (event) {
       if (event.fingerprint !== payloadFingerprint) fail("IDEMPOTENCY_CONFLICT");
       return { room: locked, replayed: true, releaseIds: [] };
@@ -1635,11 +1651,11 @@ export async function addRequestRoomCommitment(
   }
   let releaseIds: string[] = [];
   const result = await sql().begin(async (tx) => {
+    const locked = await roomWithTx(tx, roomId, true);
+    if (!locked) fail("NOT_FOUND");
     const [existing] = await tx<CommitmentRow[]>`
       SELECT room_id, version, status, conditions, diff, created_by, created_at
       FROM request_room_commitments WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key} LIMIT 1`;
-    const locked = await roomWithTx(tx, roomId, true);
-    if (!locked) fail("NOT_FOUND");
     const plannerHash = plannerSnapshotHash(locked.snapshot);
     if (existing) {
       const existingConditions = normalizeConditions(jsonObject(existing.conditions));
@@ -1729,11 +1745,13 @@ export async function updateRequestRoomItinerary(
   const payloadFingerprint = hashPayload({ itinerary, expectedVersion, actor: actor.role });
   let releaseIds: string[] = [];
   const result = await sql().begin(async (tx) => {
+    // Lock the room before looking up the key: a double-tap waiting on this
+    // lock must see the first request's committed event and replay it.
+    const locked = await roomWithTx(tx, roomId, true);
+    if (!locked) fail("NOT_FOUND");
     const [event] = await tx<{ fingerprint: string }[]>`
       SELECT fingerprint FROM request_room_events
       WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key} LIMIT 1`;
-    const locked = await roomWithTx(tx, roomId, true);
-    if (!locked) fail("NOT_FOUND");
     if (event) {
       if (event.fingerprint !== payloadFingerprint) fail("IDEMPOTENCY_CONFLICT");
       return { room: locked, replayed: true, releaseIds: [] };
@@ -1742,7 +1760,11 @@ export async function updateRequestRoomItinerary(
       SELECT actor_tg_id FROM request_rooms WHERE id = ${roomId}::uuid FOR UPDATE`;
     if (actor.role === "client" && Number(owner?.actor_tg_id) !== actor.id) fail("FORBIDDEN");
     if (locked.version !== expectedVersion) fail("CONCURRENT_UPDATE");
-    if (locked.state === "completed" || locked.state === "cancelled") fail("INVALID_TRANSITION");
+    // Once a quote is on the table the itinerary is part of what was offered
+    // and paid for: changing it here would void the quote, free a confirmed
+    // hold and leave a paid room with no booking. Later changes go through a
+    // manager, who moves the room back to availability first.
+    if (!ITINERARY_EDITABLE_STATES.has(locked.state)) fail("INVALID_TRANSITION");
     const hold = await availabilityHoldWithTx(tx, roomId, true);
     if (hold && holdIsActive(hold.row.state)) {
       releaseIds = jsonArray<string>(hold.row.reservation_ids);

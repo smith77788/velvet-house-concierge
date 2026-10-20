@@ -356,6 +356,18 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
     expect(lastText(GUEST)).not.toMatch(/u2\b/);
     // The team sees the conversation in /chats and the app list.
     expect((await chatsOf(ADMIN)).map((x) => x.id)).toContain(c.id);
+    // A manager without the leads right (texts only) neither sees nor answers it.
+    const TEXTS_ONLY = 3200;
+    const staff = await import("@/server/staff");
+    const { roleOf, appChatList } = await import("@/server/model-chat");
+    await staff.addStaff(ADMIN, { id: TEXTS_ONLY, name: "Тексты", perms: ["texts"] });
+    try {
+      expect((await chatsOf(TEXTS_ONLY)).map((x) => x.id)).not.toContain(c.id);
+      expect((await appChatList(TEXTS_ONLY)).map((x) => x.id)).not.toContain(c.id);
+      expect(roleOf(c, TEXTS_ONLY)).toBeNull();
+    } finally {
+      await staff.removeStaff(TEXTS_ONLY);
+    }
 
     // The model joins by the admin's invite link and answers from now on.
     const token = await createChatInvite(agencyProfile);

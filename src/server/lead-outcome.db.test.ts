@@ -66,6 +66,17 @@ describe.skipIf(!BASE)("lead outcome (real DB)", () => {
     expect((await row(lost)).outcome).toBeNull();
   });
 
+  it("tells the guest once when two managers close the request at the same moment", async () => {
+    const id = await lead(12);
+    sent.length = 0;
+    await Promise.all([
+      inquiry.changeLeadStatus(id, "closed", "a", "lost"),
+      inquiry.changeLeadStatus(id, "closed", "b", "lost"),
+    ]);
+    expect(sent.filter((m) => m.chat_id === 12)).toHaveLength(1);
+    expect((await row(id)).status).toBe("closed");
+  });
+
   it("offers both endings on the manager's card", () => {
     const kb = inquiry.leadKeyboard("00000000-0000-0000-0000-000000000000", "in_progress");
     const data = kb.inline_keyboard

@@ -394,16 +394,12 @@ export async function changeLeadStatus(
   outcome: LeadOutcome = "done",
 ): Promise<void> {
   const before = await getLeadById(id);
-  await updateLeadStatus(id, status, outcome);
-  if (before && before.status !== status) {
+  const changed = (await updateLeadStatus(id, status, outcome)) && !!before;
+  if (changed) {
     await recordLeadStatus(id, status, actor);
     await recordLeadStatusEvent(id, status, actor);
   }
-  if (
-    before?.tg_user_id &&
-    before.status !== status &&
-    (await wantsStatusUpdates(Number(before.tg_user_id)))
-  ) {
+  if (changed && before?.tg_user_id && (await wantsStatusUpdates(Number(before.tg_user_id)))) {
     const kind =
       status === "in_progress"
         ? "in_progress"
@@ -416,7 +412,7 @@ export async function changeLeadStatus(
     await notifyClient(Number(before.tg_user_id), msg.text, msg.replyMarkup);
   }
   // A closed request: invite the guest to leave a (moderated) review, once.
-  if (before && before.status !== "closed" && status === "closed" && outcome === "done") {
+  if (changed && before && status === "closed" && outcome === "done") {
     await requestReview(before);
     // Loyalty: one more fulfilled request; thank the friend who recommended us.
     try {

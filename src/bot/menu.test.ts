@@ -32,7 +32,10 @@ vi.mock("@/server/db", () => ({
   listLeads: async () => store.leads,
   getLeadById: async (id: string) => store.leads.find((l) => l.id === id) ?? null,
   updateLeadStatus: async (id: string, status: string) => {
-    store.leads.find((l) => l.id === id).status = status;
+    const lead = store.leads.find((l) => l.id === id);
+    const changed = lead.status !== status;
+    lead.status = status;
+    return changed;
   },
   getSettings: async () => store.settings,
   setSetting: async (k: string, v: string) => {

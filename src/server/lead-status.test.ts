@@ -15,7 +15,10 @@ vi.mock("./db", () => ({
   insertLead: async () => "id",
   getLeadById: async (id: string) => (leads.has(id) ? { id, ...leads.get(id) } : null),
   updateLeadStatus: async (id: string, status: string) => {
-    leads.get(id)!.status = status;
+    const lead = leads.get(id)!;
+    const changed = lead.status !== status;
+    lead.status = status;
+    return changed;
   },
 }));
 

@@ -156,4 +156,55 @@ describe.skipIf(!url)("model cabinet durable profile controls", () => {
     expect(audit.some((event) => event.event === "studio.availability_updated")).toBe(true);
     expect(await studio.studioAuditEvents(modelId + 1, profileId)).toEqual([]);
   });
+
+  it("lets a self-placing agency edit the profile it pays for, with its own audit trail", async () => {
+    const agencyId = 71_002;
+    const ownProfile = await db.insertProfile({
+      name: "Агентство тест",
+      age: 26,
+      city_slug: "dubai",
+      languages: ["English"],
+      interests: [],
+      short_intro: "",
+      bio: "Анкета агентства",
+      height_cm: 168,
+      availability: "available",
+      travel_available: true,
+      featured: false,
+      status: "published",
+      source_chat_id: null,
+      source_message_id: null,
+    });
+    try {
+      await db.sql()`
+        UPDATE profiles SET owner_tg_id = ${agencyId}, owner_kind = 'agency' WHERE id = ${ownProfile}`;
+      const updated = await studio.updateStudioProfile(
+        agencyId,
+        ownProfile,
+        {
+          availability: "limited",
+          travelAvailable: true,
+          locations: [{ citySlug: "dubai", primary: true, order: 0 }],
+        },
+        "studio-agency-owner-1",
+      );
+      expect(updated).toMatchObject({ ok: true, availability: "limited" });
+      const audits = await studio.studioAuditEvents(agencyId, ownProfile);
+      expect(audits.map((event) => event.actor)).toContain(`agency:${agencyId}`);
+      await expect(
+        studio.updateStudioProfile(
+          modelId,
+          ownProfile,
+          {
+            availability: "available",
+            travelAvailable: true,
+            locations: [{ citySlug: "dubai", primary: true, order: 0 }],
+          },
+          "studio-agency-owner-idor",
+        ),
+      ).rejects.toThrow("FORBIDDEN");
+    } finally {
+      await db.deleteProfile(ownProfile);
+    }
+  });
 });

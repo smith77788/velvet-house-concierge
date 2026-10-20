@@ -18,7 +18,6 @@ import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerLiveProof, startLiveProofSweep } from "./live-proof";
-import { eraseClientProofs } from "@/server/live-proof";
 import { registerWelcome, startWelcomeSeries } from "./welcome";
 import { registerAlternatives } from "./alternatives";
 import { announceTrackedLead, linkTrackedLead, TRACK_RE, trackReply } from "@/server/lead-track";
@@ -35,7 +34,6 @@ import { registerVideoCheck } from "./video-check";
 import { alignPricesToStars } from "@/server/club-prices";
 import { registerListings } from "./listings";
 import { registerModelChat } from "./model-chat";
-import { eraseClientChats } from "@/server/model-chat";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
 import { guestMenuReplyKeyboard, registerGuestMenu, sendGuestMenu } from "./guest-menu";
@@ -71,7 +69,7 @@ import {
 import { deletePhotoFiles } from "@/server/uploads";
 import { announceProfile, retractOrAlert } from "@/server/channel";
 import { getBotStatus, markStatus, recordBotError } from "./status";
-import { eraseClient, findClientIdByTg, trackTelegram, audit } from "@/server/crm";
+import { trackTelegram, audit } from "@/server/crm";
 import { recordTouch } from "@/server/marketing/touch";
 import { notifyAdmins } from "@/server/inquiry";
 import { registerRelay, startTaskReminders } from "./relay";
@@ -79,8 +77,8 @@ import { sendRequestRoomStatus } from "./request-room-status";
 import { registerIntentCapsule } from "./intent-capsule";
 import { isConflict, pollingOutage, pollingRetryDelay } from "./polling";
 import { reportError } from "@/server/alerts";
-import { clearOnboardingPersona } from "@/server/onboarding";
 import { apologizeForFailure, FAILURE_TEXT, fallbackLocale } from "./fallback";
+import { eraseGuest } from "@/server/guest-erase";
 
 let started = false;
 let bot: Bot | null = null;
@@ -588,12 +586,9 @@ export function startBot(): void {
     let existed = false;
     try {
       if (dbAvailable()) {
-        const id = await findClientIdByTg(ctx.from.id);
-        existed = !!id;
-        if (id) leads = await eraseClient(id);
-        await eraseClientChats(ctx.from.id);
-        await eraseClientProofs(ctx.from.id);
-        await clearOnboardingPersona(ctx.from.id);
+        const erased = await eraseGuest(ctx.from.id);
+        leads = erased.leads;
+        existed = erased.existed;
         await audit(ctx.from, "client_self_erase", `tg ${ctx.from.id}, заявок удалено: ${leads}`);
       }
     } catch (e) {

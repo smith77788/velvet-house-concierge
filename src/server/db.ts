@@ -1253,11 +1253,19 @@ export async function updateLeadStatus(
   id: string,
   status: LeadStatus,
   outcome: LeadOutcome = "done",
-): Promise<void> {
+): Promise<boolean> {
   const s = sql();
   await ensureSchema();
   const o = status === "closed" ? outcome : null;
-  await s`UPDATE leads SET status = ${status}, outcome = ${o} WHERE id = ${id}`;
+  // Conditional on the old status, so of two managers pressing the same
+  // button at once exactly one sees `true` and tells the guest.
+  const changed = await s`
+    UPDATE leads SET status = ${status}, outcome = ${o}
+    WHERE id = ${id} AND status IS DISTINCT FROM ${status}
+    RETURNING id`;
+  if (changed.length) return true;
+  await s`UPDATE leads SET outcome = ${o} WHERE id = ${id} AND outcome IS DISTINCT FROM ${o}`;
+  return false;
 }
 
 export async function getLeadById(id: string): Promise<DBLead | null> {

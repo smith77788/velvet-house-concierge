@@ -68,6 +68,7 @@ const COPY = {
     polling: "Обновляем статус…",
     retry: "Повторить",
     error: "Комната временно недоступна.",
+    rateLimited: "Слишком много новых запросов подряд. Попробуйте через несколько минут.",
     disabled: "Private Request Room пока включается поэтапно.",
     manager: "Режим менеджера",
     transition: "Перевести в",
@@ -173,6 +174,7 @@ const COPY = {
     polling: "Refreshing status…",
     retry: "Retry",
     error: "The room is temporarily unavailable.",
+    rateLimited: "Too many new requests in a row. Please try again in a few minutes.",
     disabled: "Private Request Room is rolling out gradually.",
     manager: "Manager mode",
     transition: "Move to",
@@ -277,6 +279,7 @@ const COPY = {
     polling: "يتم تحديث الحالة…",
     retry: "إعادة المحاولة",
     error: "الغرفة غير متاحة مؤقتاً.",
+    rateLimited: "طلبات جديدة كثيرة متتالية. حاول مرة أخرى بعد بضع دقائق.",
     disabled: "يتم تشغيل الغرفة الخاصة تدريجياً.",
     manager: "وضع المدير",
     transition: "الانتقال إلى",
@@ -510,6 +513,15 @@ type ManagerForm = {
   plannerAcknowledged: boolean;
 };
 
+// Mirrors ITINERARY_EDITABLE_STATES on the server: after a quote the route is
+// part of what was offered, so the editor is not offered any more.
+const ITINERARY_EDITABLE: readonly RequestRoomState[] = [
+  "received",
+  "clarification",
+  "matching",
+  "availability",
+];
+
 type ItineraryDraftLeg = {
   citySlug: string;
   startAt: string;
@@ -571,6 +583,7 @@ function errorText(result: RequestRoomResult, T: Copy): string {
   if (result.ok) return "";
   if (result.reason === "disabled") return T.disabled;
   if (result.reason === "unauthorized") return T.signin;
+  if (result.reason === "rate_limited") return T.rateLimited;
   if (result.reason === "planner_conflict") return T.plannerConflictBeforeQuote;
   if (result.reason === "planner_needs_concierge") return T.plannerNeedsConciergeBeforeQuote;
   if (result.reason === "planner_commitment_stale") return T.plannerCommitmentStale;
@@ -996,7 +1009,7 @@ export function RequestRoom({ requestId }: { requestId: string }) {
       {(room.planner || plannerEditorOpen) && (
         <section className="mt-8 border border-line bg-paper-2/40 p-5 md:p-7">
           {room.planner && <PlannerStatus planner={room.planner} T={T} locale={locale} />}
-          {room.state !== "completed" && room.state !== "cancelled" && (
+          {ITINERARY_EDITABLE.includes(room.state) && (
             <button
               className="btn-secondary mt-5"
               onClick={() => setPlannerEditorOpen((open) => !open)}

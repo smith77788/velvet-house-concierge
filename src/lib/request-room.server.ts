@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isAdminUser, hasPerm, resolveUser } from "@/server/telegram-auth";
+import { allowSubmissionDistributed } from "@/server/inquiry";
 import {
   addRequestRoomCommitment,
   confirmRequestRoomAvailabilityHold,
@@ -163,6 +164,7 @@ export type RequestRoomResult =
       ok: false;
       reason:
         | "unauthorized"
+        | "rate_limited"
         | "forbidden"
         | "not_found"
         | "disabled"
@@ -400,6 +402,10 @@ export const requestRoomCreate = createServerFn({ method: "POST" })
     if (!requestRoomEnabled()) return { ok: false, reason: "disabled" };
     const actor = viewer(data.initData);
     if (!actor) return { ok: false, reason: "unauthorized" };
+    // Every new room creates a lead and pings every manager: cap it like the
+    // request form. Its own key, so a room does not eat the form's allowance.
+    if (!(await allowSubmissionDistributed(`room:${actor.id}`)))
+      return { ok: false, reason: "rate_limited" };
     try {
       const result = await createRequestRoom(actor.id, data.snapshot, data.idempotencyKey);
       const response = await roomForResponse(result.room, actor.role);
