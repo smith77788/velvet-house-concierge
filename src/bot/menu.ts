@@ -38,6 +38,7 @@ import { STAFF_PERMS, type StaffPerm } from "@/lib/staff-perms";
 import {
   announceProfile,
   channelChatId,
+  hasChannelPost,
   retractAnnouncement,
   retractOrAlert,
 } from "@/server/channel";
@@ -282,7 +283,7 @@ async function profileScreen(id: string, opts: MenuOptions): Promise<Screen> {
     "",
     `<i>${visible ? (p.private ? "🔒 В закрытом (платном) каталоге" : "👁 На сайте и в приложении") : "🙈 Скрыта"} · фото: ${photos.length}</i>`,
     top ? `<i>🔝 В топе до ${formatDay(p.top_until!)}</i>` : null,
-    p.channel_message_id ? "<i>📣 Опубликована в канале</i>" : null,
+    hasChannelPost(p) ? "<i>📣 Опубликована в канале</i>" : null,
   ]
     .filter((x) => x !== null)
     .join("\n");
@@ -299,7 +300,7 @@ async function profileScreen(id: string, opts: MenuOptions): Promise<Screen> {
   if (top) kb.text("⬆️ Поднять первой", `m:pt:r:${id}`).text("✖️ Убрать из топа", `m:pt:0:${id}`);
   else kb.text("🔝 В топ на 7 дней", `m:pt:7:${id}`).text("🔝 На 30 дней", `m:pt:30:${id}`);
   kb.row();
-  if (visible && !p.private && !p.channel_message_id)
+  if (visible && !p.private && !hasChannelPost(p))
     kb.text("📣 Опубликовать в канале", `m:pa:${id}`).row();
   kb.text("✏️ Редактировать анкету", `m:pe:${id}`).text("🗑 Удалить", `m:pd:${id}`).row();
   if (opts.webAppUrl) {

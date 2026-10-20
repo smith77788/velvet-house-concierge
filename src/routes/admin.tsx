@@ -886,7 +886,7 @@ function ProfilesAdmin({
                   onClick={() => openExternal(`/profiles/${encodeURIComponent(p.id)}`)}
                 />
               )}
-              {p.status === "published" && !p.private && !p.channel_message_id && (
+              {p.status === "published" && !p.private && !(Number(p.channel_message_id) > 0) && (
                 <ActBtn
                   icon={Megaphone}
                   label="Опубликовать в канале"
@@ -1132,6 +1132,8 @@ function ProfileForm({
             className={FIELD}
             type="number"
             inputMode="numeric"
+            min={100}
+            max={250}
             value={f.height_cm}
             onChange={(e) =>
               setF({ ...f, height_cm: e.target.value === "" ? "" : Number(e.target.value) })

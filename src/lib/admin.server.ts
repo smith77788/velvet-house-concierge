@@ -281,6 +281,13 @@ const PRICE_FIELDS_OPTIONAL = {
   price_unit: z.enum(PRICE_UNITS).optional(),
 };
 
+// Shown on the public profile, so an obvious typo (17 or 1700) is refused.
+const PROFILE_HEIGHT = z
+  .number()
+  .int("Рост: целое число сантиметров")
+  .min(100, "Рост: от 100 до 250 см")
+  .max(250, "Рост: от 100 до 250 см");
+
 export const adminProfilePatchSchema = adminAuthInput.extend({
   id: ENTITY_ID,
   patch: z.object({
@@ -291,7 +298,7 @@ export const adminProfilePatchSchema = adminAuthInput.extend({
     interests: PROFILE_INTERESTS.optional(),
     short_intro: PROFILE_SHORT_INTRO.optional(),
     bio: PROFILE_BIO.optional(),
-    height_cm: z.number().int().nullable().optional(),
+    height_cm: PROFILE_HEIGHT.nullable().optional(),
     ...PRICE_FIELDS_OPTIONAL,
     availability: z.enum(["available", "limited", "unavailable"]).optional(),
     travel_available: z.boolean().optional(),
@@ -400,8 +407,13 @@ export function previewAdminSettings(
 export const adminPreviewSettings = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminSettingsInputSchema.parse(d))
   .handler(async ({ data }): Promise<AdminSettingsPreview> => {
-    requirePerm(data.initData, "settings", "texts");
-    return previewAdminSettings(await getSettings(), data.values);
+    const user = requirePerm(data.initData, "settings", "texts");
+    // Texts-only managers see the "before" of texts only, as in adminGetSettings:
+    // otherwise naming any key here would read its current value back.
+    const values = hasPerm(user.id, "settings")
+      ? data.values
+      : Object.fromEntries(Object.entries(data.values).filter(([k]) => isContentSettingKey(k)));
+    return previewAdminSettings(await getSettings(), values);
   });
 
 const STAR_PRICE_KEYS = [
@@ -603,7 +615,7 @@ export const adminCreateProfileSchema = adminAuthInput.extend({
     interests: PROFILE_INTERESTS.default([]),
     short_intro: PROFILE_SHORT_INTRO.default(""),
     bio: PROFILE_BIO.default(""),
-    height_cm: z.number().int().nullable().default(null),
+    height_cm: PROFILE_HEIGHT.nullable().default(null),
     ...PRICE_FIELDS_OPTIONAL,
     availability: z.enum(["available", "limited", "unavailable"]).default("available"),
     travel_available: z.boolean().default(true),

@@ -70,6 +70,30 @@ describe.skipIf(!url)("model cabinet durable profile controls", () => {
     expect(audits).toHaveLength(1);
   });
 
+  it("lets the author of a self-placed listing save what the cabinet shows them", async () => {
+    const author = modelId + 500;
+    await db.sql()`UPDATE profiles SET owner_tg_id = ${author} WHERE id = ${profileId}`;
+    try {
+      expect(await studio.canManageProfile(author, profileId)).toBe(true);
+      const day = new Date(Date.now() + 9 * 86_400_000).toISOString().slice(0, 10);
+      const result = await studio.updateStudioAvailability(
+        author,
+        profileId,
+        { busy: [day], free: [] },
+        "studio-owner-busy-1",
+      );
+      expect(result).toMatchObject({ ok: true, busy: [day] });
+      await studio.updateStudioAvailability(
+        author,
+        profileId,
+        { busy: [], free: [day] },
+        "studio-owner-free-1",
+      );
+    } finally {
+      await db.sql()`UPDATE profiles SET owner_tg_id = NULL WHERE id = ${profileId}`;
+    }
+  });
+
   it("rejects IDOR, stale writes, and idempotency payload reuse", async () => {
     await expect(
       studio.updateStudioProfile(

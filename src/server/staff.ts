@@ -2,7 +2,6 @@ import crypto from "node:crypto";
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { isOwnerId, setStaffIds } from "./telegram-auth";
 import { DEFAULT_STAFF_PERMS, normalizePerms, type StaffPerm } from "@/lib/staff-perms";
-import { withDistributedJobLock } from "./distributed-job-lock";
 
 // Managers. An owner (ADMIN_IDS) adds a manager by Telegram id or invites one
 // with a one-time link t.me/<bot>?start=staff_<token>; whoever opens it within
@@ -71,16 +70,17 @@ export async function refreshStaff(): Promise<number[]> {
   return ids;
 }
 
-/** Load managers now and keep them fresh (another instance may change them). */
+/**
+ * Load managers now and keep them fresh (another instance may change them).
+ * The cache is per process, so every process refreshes its own: under a
+ * shared job lock only one instance did, and the other kept stale rights (or
+ * none at all) during a rolling deploy.
+ */
 export function startStaffSync(): void {
   if (timer || !dbAvailable()) return;
-  void withDistributedJobLock("job:staff-sync", refreshStaff).catch((e) =>
-    console.error("[staff] load failed:", e),
-  );
+  void refreshStaff().catch((e) => console.error("[staff] load failed:", e));
   timer = setInterval(() => {
-    void withDistributedJobLock("job:staff-sync", refreshStaff).catch((e) =>
-      console.error("[staff] refresh failed:", e),
-    );
+    void refreshStaff().catch((e) => console.error("[staff] refresh failed:", e));
   }, 60_000);
   timer.unref?.();
 }

@@ -4,10 +4,13 @@ import { CITIES } from "@/lib/cities";
 import { priceGuideLabel, priceGuideOf } from "@/lib/price-guide";
 import { getBotStatus } from "@/bot/status";
 import {
+  claimChannelPost as claimAnnouncement,
+  confirmChannelPost as confirmAnnouncement,
   dbAvailable,
   getProfileById,
   getSettings,
   listPhotos,
+  releaseChannelPost as releaseAnnouncement,
   setChannelMessage,
   type DBProfile,
 } from "./db";
@@ -109,6 +112,11 @@ async function botApi(method: string, body: FormData | Record<string, unknown>) 
   return json.result;
 }
 
+/** A real post id (not empty and not a claim in progress). */
+export function hasChannelPost(p: { channel_message_id: number | string | null }): boolean {
+  return Number(p.channel_message_id ?? 0) > 0;
+}
+
 /**
  * Post a published profile to the info channel once. Best effort: any failure
  * is logged and never breaks publishing. Returns true when a post was made.
@@ -120,7 +128,12 @@ export async function announceProfile(id: string): Promise<boolean> {
     if (!chatId) return false;
     const p = await getProfileById(id);
     // Closed-catalogue (paid) profiles are never shown in the public channel.
-    if (!p || p.status !== "published" || p.private || p.channel_message_id) return false;
+    if (!p || p.status !== "published" || p.private) return false;
+    // Claim the post before sending, so "publish" and "announce" pressed
+    // together (or two managers) post once, and a take-down that lands while
+    // the photo uploads is not lost (see confirmAnnouncement).
+    const claim = await claimAnnouncement(p.id);
+    if (claim === null) return false;
 
     const bot = getBotStatus().username;
     const markup = bot
@@ -130,32 +143,48 @@ export async function announceProfile(id: string): Promise<boolean> {
     const [cover] = await listPhotos(p.id);
 
     let result: { message_id?: number } | undefined;
-    if (cover && /^https:\/\//i.test(cover.file_name)) {
-      result = await botApi("sendPhoto", {
-        chat_id: chatId,
-        photo: cover.file_name,
-        caption,
-        parse_mode: "HTML",
-        ...(markup ? { reply_markup: markup } : {}),
-      });
-    } else if (cover) {
-      const file = await fs.readFile(path.join(UPLOAD_DIR, path.basename(cover.file_name)));
-      const form = new FormData();
-      form.set("chat_id", chatId);
-      form.set("caption", caption);
-      form.set("parse_mode", "HTML");
-      if (markup) form.set("reply_markup", JSON.stringify(markup));
-      form.set("photo", new Blob([new Uint8Array(file)]), path.basename(cover.file_name));
-      result = await botApi("sendPhoto", form);
-    } else {
-      result = await botApi("sendMessage", {
-        chat_id: chatId,
-        text: caption,
-        parse_mode: "HTML",
-        ...(markup ? { reply_markup: markup } : {}),
-      });
+    try {
+      if (cover && /^https:\/\//i.test(cover.file_name)) {
+        result = await botApi("sendPhoto", {
+          chat_id: chatId,
+          photo: cover.file_name,
+          caption,
+          parse_mode: "HTML",
+          ...(markup ? { reply_markup: markup } : {}),
+        });
+      } else if (cover) {
+        const file = await fs.readFile(path.join(UPLOAD_DIR, path.basename(cover.file_name)));
+        const form = new FormData();
+        form.set("chat_id", chatId);
+        form.set("caption", caption);
+        form.set("parse_mode", "HTML");
+        if (markup) form.set("reply_markup", JSON.stringify(markup));
+        form.set("photo", new Blob([new Uint8Array(file)]), path.basename(cover.file_name));
+        result = await botApi("sendPhoto", form);
+      } else {
+        result = await botApi("sendMessage", {
+          chat_id: chatId,
+          text: caption,
+          parse_mode: "HTML",
+          ...(markup ? { reply_markup: markup } : {}),
+        });
+      }
+    } catch (e) {
+      await releaseAnnouncement(p.id, claim);
+      throw e;
     }
-    if (result?.message_id) await setChannelMessage(p.id, result.message_id);
+    if (!result?.message_id) {
+      await releaseAnnouncement(p.id, claim);
+      return false;
+    }
+    if (!(await confirmAnnouncement(p.id, claim, result.message_id))) {
+      // Deleted, hidden or moved into the closed catalogue while posting:
+      // the post must not stay public.
+      await botApi("deleteMessage", { chat_id: chatId, message_id: result.message_id }).catch((e) =>
+        console.error(`[channel] could not undo the post of ${p.id}:`, (e as Error).message),
+      );
+      return false;
+    }
     console.log(`[channel] profile ${p.id} announced in ${chatId}`);
     return true;
   } catch (e) {
@@ -175,6 +204,12 @@ export async function retractAnnouncement(id: string): Promise<boolean> {
   try {
     const p = await getProfileById(id);
     if (!p?.channel_message_id) return true;
+    if (!hasChannelPost(p)) {
+      // A post is being sent right now: dropping the claim makes the sender
+      // delete it as soon as it lands.
+      await setChannelMessage(p.id, null);
+      return true;
+    }
     if (!process.env.BOT_TOKEN?.trim()) return false;
     const chatId = channelChatId((await getSettings()).info_channel);
     if (!chatId) return false;
@@ -219,6 +254,7 @@ export async function retractOrAlert(id: string, reason: "deleted" | "closed"): 
   }
   if (!p?.channel_message_id) return true;
   if (await retractAnnouncement(id)) return true;
+  if (!hasChannelPost(p)) return true;
   const settings = await getSettings().catch(() => ({}) as Record<string, string>);
   const url = channelPostUrl(settings.info_channel, p.channel_message_id);
   const what = reason === "deleted" ? "удалена" : "перенесена в закрытый каталог";

@@ -23,6 +23,14 @@ vi.mock("./db", () => ({
   setChannelMessage: async (id: string, mid: number) => {
     store.posted.push([id, mid]);
   },
+  // The claim/confirm steps are covered against Postgres in
+  // channel-announce.db.test.ts; here a free profile can always be claimed.
+  claimChannelPost: async () => (store.profile.channel_message_id ? null : -1),
+  confirmChannelPost: async (id: string, _claim: number, mid: number) => {
+    store.posted.push([id, mid]);
+    return true;
+  },
+  releaseChannelPost: async () => {},
 }));
 vi.mock("@/bot/status", () => ({ getBotStatus: () => ({ username: "rasputin_bot" }) }));
 

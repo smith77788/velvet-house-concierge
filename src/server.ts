@@ -19,6 +19,7 @@ import { startGeographySync } from "./server/geography";
 import { startCrmAutomation } from "./server/crm-automation";
 import { startMarketingJobs } from "./server/marketing/module";
 import { bodyOverflowed, limitRequestBody, tooLarge } from "./server/request-limit";
+import { startStaffSync } from "./server/staff";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -34,6 +35,13 @@ try {
   startBot();
 } catch (e) {
   console.error("[bot] startBot() threw synchronously:", e);
+}
+// Managers and their rights: the panel needs them even when the bot is off
+// (no BOT_TOKEN); idempotent with the bot's own start.
+try {
+  startStaffSync();
+} catch (e) {
+  console.error("[staff] sync start failed:", e);
 }
 // Delete old closed requests (guests' contact details) on a daily schedule.
 startLeadRetention();

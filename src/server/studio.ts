@@ -212,7 +212,8 @@ export async function updateStudioAvailability(
       LEFT JOIN profile_representatives r
         ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
       WHERE p.id = ${profileId}
-        AND (p.chat_tg_id = ${userId} OR r.profile_id IS NOT NULL)
+        AND (p.chat_tg_id = ${userId} OR p.owner_tg_id = ${userId} OR p.model_tg_id = ${userId}
+            OR r.profile_id IS NOT NULL)
       LIMIT 1`;
     if (!managed) throw new Error("FORBIDDEN");
 
@@ -375,7 +376,8 @@ export async function updateStudioProfile(
       LEFT JOIN profile_representatives r
         ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
       WHERE p.id = ${profileId}
-        AND (p.chat_tg_id = ${userId} OR r.profile_id IS NOT NULL)
+        AND (p.chat_tg_id = ${userId} OR p.owner_tg_id = ${userId} OR p.model_tg_id = ${userId}
+            OR r.profile_id IS NOT NULL)
       LIMIT 1
       FOR UPDATE OF p`;
     if (!managed) throw new Error("FORBIDDEN");
@@ -485,7 +487,8 @@ export async function studioAuditEvents(
         LEFT JOIN profile_representatives r
           ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
         WHERE p.id = e.profile_id
-          AND (p.chat_tg_id = ${userId} OR r.profile_id IS NOT NULL)
+          AND (p.chat_tg_id = ${userId} OR p.owner_tg_id = ${userId} OR p.model_tg_id = ${userId}
+            OR r.profile_id IS NOT NULL)
       )
     ORDER BY e.id DESC
     LIMIT ${Math.min(Math.max(limit, 1), 100)}`;
@@ -743,7 +746,8 @@ export async function submitPhoto(
         LEFT JOIN profile_representatives r
           ON r.profile_id = p.id AND r.tg_user_id = ${userId} AND r.status = 'active'
         WHERE p.id = ${profileId}
-          AND (p.chat_tg_id = ${userId} OR r.profile_id IS NOT NULL)
+          AND (p.chat_tg_id = ${userId} OR p.owner_tg_id = ${userId} OR p.model_tg_id = ${userId}
+            OR r.profile_id IS NOT NULL)
         LIMIT 1`;
       if (!managed) throw new Error("FORBIDDEN");
       const [{ n }] = await tx<{ n: number }[]>`

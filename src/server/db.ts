@@ -820,6 +820,44 @@ export async function setChannelMessage(id: string, messageId: number | null): P
   await s`UPDATE profiles SET channel_message_id = ${messageId} WHERE id = ${id}`;
 }
 
+// While a channel post is being sent, channel_message_id holds a claim: minus
+// the Unix second it was taken (see announceProfile). A claim older than this
+// (the process died while posting) may be taken again.
+const CHANNEL_CLAIM_STALE_SECONDS = 300;
+
+/** Take the right to post this profile; the claim value, or null if taken. */
+export async function claimChannelPost(id: string): Promise<number | null> {
+  const now = Math.floor(Date.now() / 1000);
+  await ensureSchema();
+  const [row] = await sql()<{ id: string }[]>`
+    UPDATE profiles SET channel_message_id = ${-now}
+    WHERE id = ${id} AND status = 'published' AND NOT private
+      AND (channel_message_id IS NULL
+        OR (channel_message_id < 0 AND channel_message_id > ${-(now - CHANNEL_CLAIM_STALE_SECONDS)}))
+    RETURNING id`;
+  return row ? -now : null;
+}
+
+export async function releaseChannelPost(id: string, claim: number): Promise<void> {
+  await sql()`UPDATE profiles SET channel_message_id = NULL
+    WHERE id = ${id} AND channel_message_id = ${claim}`.catch(() => {});
+}
+
+/** Store the sent post's id unless the profile stopped being public meanwhile. */
+export async function confirmChannelPost(
+  id: string,
+  claim: number,
+  messageId: number,
+): Promise<boolean> {
+  const [row] = await sql()<{ id: string }[]>`
+    UPDATE profiles SET channel_message_id = ${messageId}
+    WHERE id = ${id} AND channel_message_id = ${claim} AND status = 'published' AND NOT private
+    RETURNING id`;
+  if (row) return true;
+  await releaseChannelPost(id, claim);
+  return false;
+}
+
 /** A profile previously imported from this channel post, if any. */
 export async function findProfileBySource(
   chatId: number,
