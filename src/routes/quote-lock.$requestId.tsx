@@ -6,8 +6,22 @@ import { requestRoomGet } from "@/lib/request-room.server";
 import { useChatAuth } from "@/lib/use-chat-auth";
 import { useI18n } from "@/lib/i18n";
 import { useAppBack } from "@/lib/use-app-back";
+import { BRAND, type LocaleCode } from "@/lib/site";
+
+// A guest's own price hold: private, never for search engines.
+const UNAVAILABLE: Record<LocaleCode, string> = {
+  ru: "Quote Lock недоступен. Откройте ссылку из Telegram заново или обновите комнату.",
+  en: "Quote Lock is unavailable. Open the link from Telegram again or refresh the request room.",
+  ar: "خدمة Quote Lock غير متاحة. افتح الرابط من Telegram مجددًا أو حدّث غرفة الطلب.",
+};
 
 export const Route = createFileRoute("/quote-lock/$requestId")({
+  head: () => ({
+    meta: [
+      { title: `Quote Lock — ${BRAND.name}` },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+  }),
   component: QuoteLockRoute,
 });
 
@@ -34,7 +48,7 @@ function QuoteLockRoute() {
     return (
       <RouteShell>
         <div className="rounded-xl border border-red-300/40 bg-red-50/60 p-5 text-sm text-red-900">
-          Quote Lock недоступен. Откройте ссылку из Telegram заново или обновите комнату.
+          {UNAVAILABLE[locale]}
         </div>
       </RouteShell>
     );

@@ -2,8 +2,6 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
   ArrowUpRight,
-  CalendarDays,
-  ChevronRight,
   Clock3,
   Gem,
   GalleryHorizontal,
@@ -319,6 +317,11 @@ function HomePage() {
             embedded
           />
         )}
+        {/* The reply promise lives here, so the concierge is offered once. */}
+        <p className="app-concierge-reply">
+          <Clock3 aria-hidden="true" />
+          {replyPromise}
+        </p>
         <span className="app-hero-glow" aria-hidden="true" />
         <BrandMark className="app-hero-crest" size={208} />
       </section>
@@ -474,23 +477,6 @@ function HomePage() {
             <small>{t("app.quick.privateNote")}</small>
           </Link>
         </div>
-      </section>
-
-      <section className="app-event-card">
-        <div className="app-event-icon">
-          <CalendarDays aria-hidden="true" />
-        </div>
-        <div className="app-event-copy">
-          <span className="app-eyebrow">{t("app.event.eyebrow")}</span>
-          <strong>{t("app.event.title")}</strong>
-          <div>
-            <Clock3 aria-hidden="true" />
-            {replyPromise}
-          </div>
-        </div>
-        <Link to="/contact" onClick={() => haptic.tap()} aria-label={t("cta.inquiry")}>
-          <ChevronRight aria-hidden="true" />
-        </Link>
       </section>
 
       <section className="app-section-block app-locations-block">
