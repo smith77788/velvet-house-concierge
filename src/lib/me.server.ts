@@ -207,10 +207,6 @@ export const meDelete = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const u = requireUser(data.initData);
     const id = await findClientIdByTg(u.id);
-    if (id) {
-      const { suppressBeforeErase } = await import("@/server/marketing/consent");
-      await suppressBeforeErase(id, { id: null, name: "клиент" });
-    }
     const leads = id ? await eraseClient(id) : 0;
     // The chats with models and the privacy choice go too: "delete" means all of it.
     const chats = await eraseClientChats(u.id).catch(() => 0);
