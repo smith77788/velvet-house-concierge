@@ -50,7 +50,8 @@ import {
 } from "./contacts";
 import { getListing } from "@/server/listings";
 import { botSend } from "@/server/listing-actions";
-import { escapeHtml } from "@/server/inquiry";
+import { escapeHtml, notifyAdmins } from "@/server/inquiry";
+import { claimContactReveal, MEMBER_REVEALS_PER_DAY } from "@/server/contact-reveals";
 import { getBotStatus } from "@/bot/status";
 import { chatProblemText, type ChatProblem } from "./chat-text";
 import { allowDistributedRateLimit } from "@/server/distributed-rate-limit";
@@ -63,7 +64,11 @@ const INIT_DATA = z.string().max(16_384);
 const ID = z.string().uuid();
 
 export type ContactsReveal =
-  { ok: true; contacts: ProfileContacts } | { ok: false; reason: "signin" | "club" | "hidden" };
+  | { ok: true; contacts: ProfileContacts }
+  | { ok: false; reason: "signin" | "club" | "hidden" | "limit" | "pass_limit" };
+
+// One heads-up per guest per day to managers when someone hits the cap.
+const revealAlertOnce = fixedWindowLimiter({ windowMs: 86_400_000, max: 1, maxKeys: 5_000 });
 
 /**
  * Contacts of a profile for the person looking at it. Shown only when the
@@ -89,7 +94,26 @@ export const revealProfileContacts = createServerFn({ method: "POST" })
       ? prof.locations.map((l) => l.city_slug)
       : [prof.city_slug];
     const grants = await getAccess(user.id);
-    return canView(grants, cities) ? { ok: true, contacts } : { ok: false, reason: "club" };
+    if (!canView(grants, cities)) return { ok: false, reason: "club" };
+    const claim = await claimContactReveal(user.id, prof.id).catch((e) => {
+      // The allowance is a guard, not the paywall: a broken table must not
+      // hide contacts a member paid for.
+      console.error("[contacts] reveal allowance failed:", e);
+      return { ok: true } as const;
+    });
+    if (!claim.ok) {
+      if (claim.reason === "limit" && revealAlertOnce(String(user.id))) {
+        void notifyAdmins(
+          `👁 Гость <code>${user.id}</code>${user.username ? ` (@${escapeHtml(user.username)})` : ""} ` +
+            `за сутки открыл контакты ${MEMBER_REVEALS_PER_DAY} анкет и упёрся в лимит. ` +
+            "Возможно, собирает контакты моделей.",
+          undefined,
+          "profiles",
+        ).catch(() => {});
+      }
+      return { ok: false, reason: claim.reason };
+    }
+    return { ok: true, contacts };
   });
 
 // ---------- admin ----------
