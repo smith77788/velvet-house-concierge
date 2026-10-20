@@ -1,19 +1,25 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { MansionGate } from "@/components/mansion/MansionGate";
-import { MansionHall } from "@/components/mansion/MansionHall";
+import { MansionHall, type Wing } from "@/components/mansion/MansionHall";
+import { getLoyaltyPage } from "@/lib/loyalty.server";
+import { LEVELS } from "@/lib/loyalty-levels";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { useFavorites } from "@/lib/favorites";
 import { rankProfiles } from "@/lib/recommendations";
 import { useI18n } from "@/lib/i18n";
 import { BRAND, localeFromSearch } from "@/lib/site";
 import { PRIVATE_TITLE } from "@/lib/locales/seo";
-import { getTelegramUser } from "@/lib/telegram";
+import { getTelegramUser, tg, waitForInitData } from "@/lib/telegram";
 import { useAppBack } from "@/lib/use-app-back";
 import { useFullscreen } from "@/lib/telegram-sensors";
 import {
+  MANSION_TEXT,
   arrangeDoors,
+  freshDoors,
   mansionLang,
+  wingAccess,
   readVisited,
   saveVisit,
   timePhase,
@@ -27,6 +33,11 @@ import {
 const OPEN_KEY = "mansion:open";
 
 export const Route = createFileRoute("/mansion")({
+  // ?wing=new|study|night: an invitation from the chat opens the hall at that wing.
+  validateSearch: (search: Record<string, unknown>): { wing?: string } => {
+    const wing = typeof search.wing === "string" ? search.wing : "";
+    return ["new", "study", "night"].includes(wing) ? { wing } : {};
+  },
   head: ({ match }) => ({
     meta: [
       { title: `${PRIVATE_TITLE.mansion[localeFromSearch(match.search)]} — ${BRAND.name}` },
@@ -48,6 +59,17 @@ function MansionPage() {
   const { locale } = useI18n();
   const lang = mansionLang(locale);
   const nav = useNavigate();
+  const search = Route.useSearch();
+  const t = MANSION_TEXT[lang];
+  const loyalty = useQuery({
+    queryKey: ["loyalty-page", locale],
+    queryFn: async () =>
+      getLoyaltyPage({ data: { initData: await waitForInitData(1500), locale } }),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const me = loyalty.data?.me.ok ? loyalty.data.me.state : null;
+  const bot = loyalty.data?.bot ?? null;
   const { profiles } = useCatalogWithClosed();
   const favorites = useFavorites();
   const [stage, setStage] = useState<"gate" | "hall">("gate");
@@ -68,7 +90,7 @@ function MansionPage() {
     return () => window.clearInterval(id);
   }, []);
 
-  const { hall, nightWing } = useMemo(() => {
+  const { hall, nightWing, all } = useMemo(() => {
     const favoriteProfiles = profiles.filter((p) => favorites.ids.includes(p.id));
     const ranked = rankProfiles(profiles, { locale, favoriteProfiles }).map((r) => r.profile);
     return arrangeDoors(ranked, { visited, favorites: favorites.ids, hour });
@@ -83,6 +105,59 @@ function MansionPage() {
     setStage("hall");
   };
 
+  const access = wingAccess(me?.level ?? null);
+  const goldNeed =
+    me && !access.gallery
+      ? Math.max(0, (LEVELS.find((l) => l.id === "gold")?.min ?? 3) - me.score)
+      : 0;
+  const fresh = freshDoors(all);
+  const phase = timePhase(hour);
+  const wings: Wing[] = [];
+  if (fresh.length)
+    wings.push({
+      key: "new",
+      icon: "star",
+      title: t.gallery,
+      doors: access.gallery ? fresh : [],
+      sealed: access.gallery
+        ? undefined
+        : {
+            label: t.gallery,
+            note: t.galleryLocked(goldNeed),
+            onOpen: () => void nav({ to: "/privileges" }),
+          },
+    });
+  wings.push({
+    key: "study",
+    icon: "crown",
+    title: t.cabinet,
+    doors: [],
+    sealed: access.cabinet
+      ? {
+          label: t.cabinet,
+          note: t.cabinetNote,
+          locked: false,
+          onOpen: () => {
+            if (!bot) return;
+            const url = `https://t.me/${bot}`;
+            const app = tg();
+            if (app) app.openTelegramLink(url);
+            else window.open(url, "_blank", "noopener");
+          },
+        }
+      : { label: t.cabinet, note: t.cabinetLocked, onOpen: () => void nav({ to: "/privileges" }) },
+  });
+  if (phase === "night")
+    wings.push({
+      key: "night",
+      icon: "moon",
+      title: t.nightWing,
+      doors: nightWing,
+      sealed: nightWing.length
+        ? undefined
+        : { label: t.sealed, onOpen: () => void nav({ to: "/premium" }) },
+    });
+
   const enter = (door: Door) => {
     saveVisit(door.profile.id);
     void nav({ to: "/profiles/$id", params: { id: door.profile.id } });
@@ -95,14 +170,15 @@ function MansionPage() {
       ) : (
         <MansionHall
           lang={lang}
-          phase={timePhase(hour)}
+          phase={phase}
           name={name}
+          status={me ? t.status(me.levelName) : null}
           hall={hall}
-          nightWing={nightWing}
+          wings={wings}
+          focusWing={search.wing}
           onEnter={enter}
           onLeave={() => void nav({ to: "/" })}
           onCatalogue={() => void nav({ to: "/profiles" })}
-          onNightWing={() => void nav({ to: "/premium" })}
         />
       )}
     </div>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { Lock, Moon } from "lucide-react";
+import { Crown, Lock, Moon, Sparkles } from "lucide-react";
 import { haptic } from "@/lib/telegram";
 import { useTilt } from "@/lib/telegram-sensors";
 import { photoSrc } from "@/lib/image";
@@ -18,6 +18,57 @@ import {
 // profile opens.
 
 const DOOR_OPEN_MS = 700;
+
+/** A wing of the hall: a sign, its doors, or one sealed door when it is closed to the guest. */
+export type Wing = {
+  key: string;
+  icon: "moon" | "star" | "crown";
+  title: string;
+  doors: Door[];
+  /** One special door: sealed (locked) for the guest, or a room without a profile. */
+  sealed?: { label: string; note?: string; locked?: boolean; onOpen: () => void };
+};
+
+const WING_ICON = { moon: Moon, star: Sparkles, crown: Crown } as const;
+
+function SealedDoor({
+  label,
+  note,
+  locked = true,
+  onOpen,
+}: {
+  label: string;
+  note?: string;
+  locked?: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`mansion-door ${locked ? "is-night" : "is-gold"}`}
+      onClick={() => {
+        haptic.heavy();
+        onOpen();
+      }}
+      aria-label={note ? `${label}. ${note}` : label}
+    >
+      <span className="mansion-door-arch">
+        <span className="mansion-door-room mansion-door-room-empty" />
+        <span className="mansion-door-leaf mansion-door-leaf-left" />
+        <span className="mansion-door-leaf mansion-door-leaf-right" />
+        <span className={`mansion-door-seal${locked ? "" : " is-gold"}`}>
+          {locked ? (
+            <Lock className="w-3.5 h-3.5" aria-hidden />
+          ) : (
+            <Crown className="w-3.5 h-3.5" aria-hidden />
+          )}
+        </span>
+      </span>
+      <span className="mansion-door-plaque">{label}</span>
+      {note && <span className="mansion-door-note">{note}</span>}
+    </button>
+  );
+}
 
 function Typed({ text }: { text: string }) {
   // The concierge's line appears letter by letter, as if written now.
@@ -100,23 +151,26 @@ export function MansionHall({
   lang,
   phase,
   name,
+  status,
   hall,
-  nightWing,
+  wings,
+  focusWing,
   onEnter,
   onLeave,
   onCatalogue,
-  onNightWing,
 }: {
   lang: MansionLang;
   phase: TimePhase;
   name: string;
+  /** "Your status: Gold", when known. */
+  status: string | null;
   hall: Door[];
-  nightWing: Door[];
+  wings: Wing[];
+  /** Open the hall looking at this wing (an invitation from the chat). */
+  focusWing?: string;
   onEnter: (door: Door) => void;
   onLeave: () => void;
   onCatalogue: () => void;
-  /** At night, for a guest without the private catalogue: the sealed wing. */
-  onNightWing: () => void;
 }) {
   const t = MANSION_TEXT[lang];
   const { tilt, base, source } = useTilt(true);
@@ -125,6 +179,16 @@ export function MansionHall({
   const mid = tiltShift(tilt, base, 0.6);
   const near = tiltShift(tilt, base, 1, 40);
   const greeting = useMemo(() => t.greet[phase](name), [t, phase, name]);
+
+  useEffect(() => {
+    if (!focusWing) return;
+    const id = window.setTimeout(() => {
+      document
+        .querySelector(`[data-wing="${focusWing}"]`)
+        ?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }, 600);
+    return () => window.clearTimeout(id);
+  }, [focusWing]);
 
   const enter = (door: Door) => {
     if (opening) return;
@@ -158,12 +222,13 @@ export function MansionHall({
       <p className="mansion-greeting">
         <Typed text={greeting} />
       </p>
+      {status && <p className="mansion-status">{status}</p>}
 
       <div
         className="mansion-layer mansion-mid"
         style={{ transform: `translate3d(${mid.x}px, ${mid.y}px, 0)` }}
       >
-        {hall.length === 0 && nightWing.length === 0 && phase !== "night" ? (
+        {hall.length === 0 && wings.length === 0 ? (
           <p className="mansion-empty">{t.empty}</p>
         ) : (
           <div className="mansion-doors" role="list">
@@ -177,45 +242,35 @@ export function MansionHall({
                 />
               </div>
             ))}
-            {phase === "night" && (
-              <div role="listitem" className="mansion-wing-sign">
-                <Moon className="w-4 h-4" aria-hidden />
-                {t.nightWing}
-              </div>
-            )}
-            {phase === "night" && nightWing.length === 0 && (
-              <div role="listitem">
-                <button
-                  type="button"
-                  className="mansion-door is-night"
-                  onClick={() => {
-                    haptic.heavy();
-                    onNightWing();
-                  }}
-                  aria-label={t.sealed}
+            {wings.map((w) => {
+              const Icon = WING_ICON[w.icon];
+              return [
+                <div
+                  role="listitem"
+                  key={`${w.key}:sign`}
+                  className="mansion-wing-sign"
+                  data-wing={w.key}
                 >
-                  <span className="mansion-door-arch">
-                    <span className="mansion-door-room mansion-door-room-empty" />
-                    <span className="mansion-door-leaf mansion-door-leaf-left" />
-                    <span className="mansion-door-leaf mansion-door-leaf-right" />
-                    <span className="mansion-door-seal">
-                      <Lock className="w-3.5 h-3.5" aria-hidden />
-                    </span>
-                  </span>
-                  <span className="mansion-door-plaque">{t.sealed}</span>
-                </button>
-              </div>
-            )}
-            {nightWing.map((d) => (
-              <div role="listitem" key={d.profile.id}>
-                <DoorView
-                  door={d}
-                  lang={lang}
-                  opening={opening === d.profile.id}
-                  onOpen={() => enter(d)}
-                />
-              </div>
-            ))}
+                  <Icon className="w-4 h-4" aria-hidden />
+                  {w.title}
+                </div>,
+                ...w.doors.map((d) => (
+                  <div role="listitem" key={`${w.key}:${d.profile.id}`}>
+                    <DoorView
+                      door={d}
+                      lang={lang}
+                      opening={opening === d.profile.id}
+                      onOpen={() => enter(d)}
+                    />
+                  </div>
+                )),
+                w.sealed ? (
+                  <div role="listitem" key={`${w.key}:sealed`}>
+                    <SealedDoor {...w.sealed} />
+                  </div>
+                ) : null,
+              ];
+            })}
           </div>
         )}
       </div>

@@ -65,3 +65,27 @@ describe("mansion", () => {
     expect(mansionLang("de")).toBe("en");
   });
 });
+
+describe("mansion wings", () => {
+  it("opens the gallery from Gold and the study only for Black", async () => {
+    const { wingAccess, freshDoors, arrangeDoors } = await import("./mansion");
+    expect(wingAccess(null)).toEqual({ gallery: false, cabinet: false });
+    expect(wingAccess("silver")).toEqual({ gallery: false, cabinet: false });
+    expect(wingAccess("gold")).toEqual({ gallery: true, cabinet: false });
+    expect(wingAccess("black")).toEqual({ gallery: true, cabinet: true });
+    const now = Date.parse("2026-10-20T12:00:00Z");
+    const mk = (id: string, daysAgo: number | null) =>
+      ({
+        id,
+        name: id,
+        age: 25,
+        updatedAt: daysAgo === null ? null : new Date(now - daysAgo * 86_400_000).toISOString(),
+      }) as unknown as import("./profiles").ProfileRow;
+    const { all } = arrangeDoors([mk("old", 30), mk("a", 2), mk("b", 1), mk("none", null)], {
+      visited: [],
+      favorites: [],
+      hour: 12,
+    });
+    expect(freshDoors(all, now).map((d) => d.profile.id)).toEqual(["b", "a"]);
+  });
+});

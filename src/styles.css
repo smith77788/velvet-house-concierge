@@ -5465,3 +5465,34 @@ textarea.inq-input {
   height: 1.1rem;
   color: #d8b46a;
 }
+
+.mansion-status {
+  position: relative;
+  z-index: 3;
+  margin-top: 0.15rem;
+  font-family: var(--font-sans);
+  font-size: 0.7rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--m-gold);
+}
+.mansion-door-note {
+  max-width: 12rem;
+  margin-top: -0.35rem;
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  text-align: center;
+  color: var(--m-ink-muted);
+}
+.mansion-door-seal.is-gold {
+  color: #1a120c;
+  background: radial-gradient(circle at 35% 30%, #f1d48f, #a47b32);
+}
+.mansion-door.is-gold .mansion-door-arch {
+  box-shadow:
+    0 30px 60px rgb(0 0 0 / 0.6),
+    0 0 0 6px rgb(0 0 0 / 0.35),
+    0 0 0 7px rgb(216 180 106 / 0.55),
+    0 0 50px rgb(216 180 106 / 0.3);
+}

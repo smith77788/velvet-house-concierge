@@ -21,6 +21,9 @@ const langOf = (locale: string | null | undefined): Lang => guestLocale(locale);
 const T = {
   ru: {
     title: "Новые анкеты",
+    seal: "✉️ Запечатанное письмо",
+    sealHint: "Коснитесь текста, чтобы сломать печать.",
+    mansion: "🏛 Войти в особняк",
     all: "Весь каталог",
     unsubscribe: "Отписаться",
     on: (city: string) =>
@@ -34,6 +37,9 @@ const T = {
   },
   en: {
     title: "New profiles",
+    seal: "✉️ A sealed letter",
+    sealHint: "Touch the text to break the seal.",
+    mansion: "🏛 Enter the mansion",
     all: "Full catalogue",
     unsubscribe: "Unsubscribe",
     on: (city: string) =>
@@ -47,6 +53,9 @@ const T = {
   },
   ar: {
     title: "ملفات جديدة",
+    seal: "✉️ رسالة مختومة",
+    sealHint: "المس النص لكسر الختم.",
+    mansion: "🏛 ادخل القصر",
     all: "الكتالوج كاملًا",
     unsubscribe: "إلغاء الاشتراك",
     on: (city: string) =>
@@ -61,6 +70,9 @@ const T = {
 };
 
 export const ALERTS_ON = "alerts:on";
+
+/** Telegram's 🎉 message effect for private chats (Bot API 7.4). */
+export const SEAL_EFFECT_ID = "5046509860389126442";
 export const ALERTS_OFF = "alerts:off";
 
 export const alertButtonText = (lang: Lang | "ar") =>
@@ -80,16 +92,23 @@ export function alertMessage(
   const t = T[lang];
   const kb = new InlineKeyboard();
   for (const p of d.profiles) kb.webApp(`✦ ${p.name}`, `${app}/profiles/${p.id}`).row();
+  kb.webApp(t.mansion, `${app}/mansion`).row();
   kb.webApp(t.all, `${app}/profiles`).row();
   kb.text(t.unsubscribe, ALERTS_OFF);
   const where = d.city ? ` · ${esc(cityName(d.city, lang))}` : "";
   return {
+    // A sealed letter: the names stay under Telegram's spoiler until the
+    // guest touches them, so a glance at the screen reveals nothing.
     text: [
-      `<b>${t.title}${where}</b>`,
+      `<b>${t.seal} · ${t.title}${where}</b>`,
       "",
-      ...d.profiles.map(
-        (p) => `✦ <b>${esc(p.name)}</b>, ${p.age} · ${esc(cityName(p.city_slug, lang))}`,
-      ),
+      "<tg-spoiler>" +
+        d.profiles
+          .map((p) => `✦ <b>${esc(p.name)}</b>, ${p.age} · ${esc(cityName(p.city_slug, lang))}`)
+          .join("\n") +
+        "</tg-spoiler>",
+      "",
+      `<i>${t.sealHint}</i>`,
     ].join("\n"),
     kb,
   };
@@ -106,12 +125,18 @@ export function startProfileAlerts(api: Api, webAppUrl: string): void {
       for (const d of await takeDueAlerts()) {
         const msg = alertMessage(d, webAppUrl);
         if (!msg) continue;
+        const other = {
+          parse_mode: "HTML" as const,
+          link_preview_options: { is_disabled: true },
+          reply_markup: msg.kb,
+        };
+        // The letter arrives with Telegram's message effect; a client or bot
+        // that refuses the effect still gets the letter without it.
         await api
-          .sendMessage(d.userId, msg.text, {
-            parse_mode: "HTML",
-            link_preview_options: { is_disabled: true },
-            reply_markup: msg.kb,
-          })
+          .sendMessage(d.userId, msg.text, { ...other, message_effect_id: SEAL_EFFECT_ID })
+          .catch((e: { error_code?: number }) =>
+            e?.error_code === 400 ? api.sendMessage(d.userId, msg.text, other) : Promise.reject(e),
+          )
           .catch((e) => console.warn("[alerts] not delivered:", (e as Error).message));
       }
     } catch (e) {

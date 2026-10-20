@@ -53,6 +53,14 @@ export const MANSION_TEXT = {
     leave: "Выйти",
     empty: "Двери скоро откроются: залы готовят.",
     toCatalogue: "Обычный каталог",
+    gallery: "Галерея новых",
+    galleryNote: "Новые анкеты, первыми",
+    galleryLocked: (need: number) =>
+      need > 0 ? `Откроется на статусе Gold · осталось ${need}` : "Откроется на статусе Gold",
+    cabinet: "Чёрный кабинет",
+    cabinetNote: "Ваш личный менеджер",
+    cabinetLocked: "Только для статуса Black",
+    status: (name: string) => `Ваш статус: ${name}`,
   },
   en: {
     title: "The Mansion",
@@ -79,6 +87,14 @@ export const MANSION_TEXT = {
     leave: "Leave",
     empty: "The doors will open soon: the rooms are being prepared.",
     toCatalogue: "Plain catalogue",
+    gallery: "Gallery of the new",
+    galleryNote: "New profiles, first",
+    galleryLocked: (need: number) =>
+      need > 0 ? `Opens at Gold status · ${need} to go` : "Opens at Gold status",
+    cabinet: "The black study",
+    cabinetNote: "Your personal manager",
+    cabinetLocked: "Black status only",
+    status: (name: string) => `Your status: ${name}`,
   },
   ar: {
     title: "القصر",
@@ -105,6 +121,14 @@ export const MANSION_TEXT = {
     leave: "خروج",
     empty: "ستُفتح الأبواب قريبًا: القاعات قيد التحضير.",
     toCatalogue: "الكتالوج العادي",
+    gallery: "معرض الجديد",
+    galleryNote: "الملفات الجديدة أولًا",
+    galleryLocked: (need: number) =>
+      need > 0 ? `يُفتح بمستوى Gold · متبقٍ ${need}` : "يُفتح بمستوى Gold",
+    cabinet: "المكتب الأسود",
+    cabinetNote: "مديرك الشخصي",
+    cabinetLocked: "لمستوى Black فقط",
+    status: (name: string) => `مستواك: ${name}`,
   },
 } as const;
 
@@ -126,7 +150,7 @@ export const MAX_DOORS = 14;
 export function arrangeDoors(
   ranked: ProfileRow[],
   opts: { visited: readonly string[]; favorites: readonly string[]; hour: number },
-): { hall: Door[]; nightWing: Door[] } {
+): { hall: Door[]; nightWing: Door[]; all: Door[] } {
   const visited = new Set(opts.visited);
   const favorites = new Set(opts.favorites);
   const doors = ranked.map((profile, i) => ({
@@ -142,8 +166,10 @@ export function arrangeDoors(
   const sorted = doors
     .sort((a, b) => weight(a.door) - weight(b.door) || a.i - b.i)
     .map((x) => x.door);
+  const publicDoors = sorted.filter((d) => !d.night);
   return {
-    hall: sorted.filter((d) => !d.night).slice(0, MAX_DOORS),
+    all: publicDoors,
+    hall: publicDoors.slice(0, MAX_DOORS),
     nightWing: nightWingOpen(opts.hour) ? sorted.filter((d) => d.night).slice(0, MAX_DOORS) : [],
   };
 }
@@ -195,4 +221,29 @@ export function saveVisit(id: string): void {
   } catch {
     /* private mode or blocked storage: the hall simply won't remember */
   }
+}
+
+// ---------- wings by guest status ----------
+
+export type GuestLevel = "guest" | "silver" | "gold" | "black";
+
+/** Gold and Black see new profiles first; only Black has the study. */
+export function wingAccess(level: GuestLevel | null): { gallery: boolean; cabinet: boolean } {
+  return {
+    gallery: level === "gold" || level === "black",
+    cabinet: level === "black",
+  };
+}
+
+/** Profiles added or refreshed within this many days fill the gallery. */
+export const FRESH_DAYS = 14;
+
+/** Public profiles updated within FRESH_DAYS, newest first. */
+export function freshDoors(doors: Door[], now = Date.now()): Door[] {
+  const since = now - FRESH_DAYS * 86_400_000;
+  const at = (d: Door) => Date.parse(d.profile.updatedAt ?? "") || 0;
+  return doors
+    .filter((d) => at(d) >= since)
+    .sort((a, b) => at(b) - at(a))
+    .slice(0, MAX_DOORS);
 }

@@ -18,3 +18,22 @@ The catalogue as a place. Entry: the card «Войти в особняк» on th
 
 Code: `src/lib/mansion.ts` (pure logic, tested), `src/lib/telegram-sensors.ts`,
 `src/components/mansion/`, styles under «Особняк» in `src/styles.css`.
+
+## Wings by status (part 2)
+
+- **Галерея новых** — public profiles updated within 14 days, newest first. Open
+  from Gold (`wingAccess`); below Gold a sealed door says how much is left and
+  leads to `/privileges`.
+- **Чёрный кабинет** — Black only: a gold door that opens the bot chat with the
+  guest's manager. Others see it sealed.
+- **Ночное крыло** — as before, 22:00–05:00.
+- `/mansion?wing=new|study|night` opens the hall looking at that wing.
+- Status comes from `getLoyaltyPage` (signed initData); without it all wings stay
+  sealed.
+
+## Sealed letters
+
+The opt-in new-profile alert (`src/bot/profile-alerts.ts`) now arrives as a sealed
+letter: the names sit under Telegram's spoiler until touched, the message comes
+with the 🎉 effect (`SEAL_EFFECT_ID`; resent without it on a 400), and a button
+leads into the mansion. Nobody new is written to.
