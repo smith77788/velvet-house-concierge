@@ -92,6 +92,7 @@ import { photoSrc } from "@/lib/image";
 import { errorText } from "@/lib/error-text";
 import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
+import { BaseReturnPanel } from "@/components/admin/BaseReturnPanel";
 import { MarketingPanel } from "@/components/admin/MarketingPanel";
 import { HealthPanel } from "@/components/admin/HealthPanel";
 import { PlacementPanel } from "@/components/admin/PlacementPanel";
@@ -323,6 +324,8 @@ function AdminWorkspace({
                 initialProfileId={openProfile}
                 startCreating={newProfile > 0}
               />
+            ) : current === "base" ? (
+              <BaseReturnPanel />
             ) : current === "imports" ? (
               <ImportQueuePanel />
             ) : current === "leads" ? (

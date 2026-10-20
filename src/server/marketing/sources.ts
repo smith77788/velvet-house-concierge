@@ -44,6 +44,7 @@ export const BUILTIN_SOURCES: Record<
     note: "Импорт до модуля, источник не указан",
   },
   manual: { kind: "manual", status: "approved", note: "Добавлен менеджером" },
+  base_return: { kind: "bot_link", status: "approved", note: "Личный вход клиенту из базы" },
   unknown: { kind: "unknown", status: "quarantined", note: "Неизвестная метка" },
 };
 
@@ -58,6 +59,7 @@ export function sourceCodeForClient(startParam: string | null, cardSource: strin
     if (p.startsWith("c_")) return "own_channel";
     if (p.startsWith("premium")) return "premium_link";
     if (p.startsWith("manual_")) return "payment_link";
+    if (p.startsWith("hi_")) return "base_return";
     return "unknown";
   }
   const src = (cardSource ?? "").trim().toLowerCase();

@@ -3,6 +3,7 @@ import {
   Activity,
   BadgeCheck,
   BarChart3,
+  KeyRound,
   ClipboardList,
   Contact,
   FileClock,
@@ -30,6 +31,7 @@ import { adminPlacementOverview } from "@/lib/listings-admin.server";
 export type Tab =
   | "overview"
   | "clients"
+  | "base"
   | "profiles"
   | "imports"
   | "leads"
@@ -84,6 +86,14 @@ export const TABS: TabDef[] = [
     label: "Клиенты",
     desc: "База гостей: история заявок, заметки, статусы и напоминания.",
     icon: Contact,
+    group: "work",
+    perm: "leads",
+  },
+  {
+    id: "base",
+    label: "Возврат из базы",
+    desc: "Личный вход в бота каждому клиенту из базы: кому писать сегодня и кто вернулся.",
+    icon: KeyRound,
     group: "work",
     perm: "leads",
   },
