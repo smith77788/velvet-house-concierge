@@ -11,7 +11,7 @@ import { telegramUrl, whatsappUrl } from "@/lib/site-content";
 import { openExternal, haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
-import { isDayKey } from "@/lib/calendar";
+import { inHorizon, isDayKey, todayKey } from "@/lib/calendar";
 import { getCity } from "@/lib/cities";
 import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
 import { fetchServiceCatalog } from "@/lib/catalog.server";
@@ -134,7 +134,7 @@ function ContactPage() {
       <section className="container-page grid lg:grid-cols-12 gap-x-12 gap-y-10">
         <div className="lg:col-span-7 lg:order-2">
           <InquiryForm
-            initialDate={date}
+            initialDate={date && inHorizon(date, todayKey()) ? date : undefined}
             citySlug={city}
             initialBudget={budget}
             initialNotes={initialNotes}
