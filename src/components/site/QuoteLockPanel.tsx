@@ -18,7 +18,7 @@ import {
 } from "@/lib/quote-lock.server";
 import type { QuoteLockState } from "@/server/quote-lock";
 import type { RequestRoomView } from "@/server/request-room";
-import { haptic } from "@/lib/telegram";
+import { haptic, invoiceIsOpen, openInvoice } from "@/lib/telegram";
 
 type Commitment = RequestRoomView["commitments"][number];
 
@@ -390,6 +390,22 @@ export function QuoteLockPanel({
               href={quote.starsInvoiceLink ?? undefined}
               target="_blank"
               rel="noreferrer"
+              onClick={(e) => {
+                const link = quote.starsInvoiceLink;
+                if (!link) return;
+                // The sheet is already up: a second one would not open.
+                if (invoiceIsOpen()) return void e.preventDefault();
+                haptic.tap();
+                // Inside Telegram the native payment sheet opens over the room,
+                // and the state is re-read the moment it closes instead of on
+                // the next 5-second poll. Elsewhere the t.me link opens as is.
+                try {
+                  if (!openInvoice(link, () => invalidate())) return;
+                  e.preventDefault();
+                } catch {
+                  /* the client rejected the link: follow it instead */
+                }
+              }}
             >
               <CheckCircle2 className="h-4 w-4" />
               {T.openInvoice}

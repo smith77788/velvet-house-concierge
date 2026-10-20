@@ -92,6 +92,32 @@ export function parseQuoteStarsPayload(
   return { quoteId, userId, stars, expiresAt };
 }
 
+export type QuoteStarsCheckoutProblem = "stale" | "other_account" | "expired" | "amount_changed";
+
+/** Why a Quote Lock invoice can't be paid right now, as a code the bot words in the guest's language. */
+export function quoteStarsPreCheckoutProblem(
+  value: string,
+  fromId: number,
+  currency: string,
+  totalAmount: number,
+  now = Date.now(),
+  signingSecret = process.env.BOT_TOKEN?.trim() ?? "",
+): QuoteStarsCheckoutProblem | null {
+  const payload = parseQuoteStarsPayload(value, signingSecret);
+  if (!payload) return "stale";
+  if (payload.userId !== fromId) return "other_account";
+  if (payload.expiresAt * 1000 <= now) return "expired";
+  if (currency !== QUOTE_STARS_CURRENCY || totalAmount !== payload.stars) return "amount_changed";
+  return null;
+}
+
+const PRE_CHECKOUT_RU: Record<QuoteStarsCheckoutProblem, string> = {
+  stale: "Этот счёт устарел. Откройте quote заново.",
+  other_account: "Этот счёт выписан на другой аккаунт.",
+  expired: "Срок quote истёк. Запросите новый счёт.",
+  amount_changed: "Сумма quote изменилась. Запросите новый счёт.",
+};
+
 export function quoteStarsPreCheckoutError(
   value: string,
   fromId: number,
@@ -100,13 +126,15 @@ export function quoteStarsPreCheckoutError(
   now = Date.now(),
   signingSecret = process.env.BOT_TOKEN?.trim() ?? "",
 ): string | null {
-  const payload = parseQuoteStarsPayload(value, signingSecret);
-  if (!payload) return "Этот счёт устарел. Откройте quote заново.";
-  if (payload.userId !== fromId) return "Этот счёт выписан на другой аккаунт.";
-  if (payload.expiresAt * 1000 <= now) return "Срок quote истёк. Запросите новый счёт.";
-  if (currency !== QUOTE_STARS_CURRENCY || totalAmount !== payload.stars)
-    return "Сумма quote изменилась. Запросите новый счёт.";
-  return null;
+  const problem = quoteStarsPreCheckoutProblem(
+    value,
+    fromId,
+    currency,
+    totalAmount,
+    now,
+    signingSecret,
+  );
+  return problem ? PRE_CHECKOUT_RU[problem] : null;
 }
 
 export async function retryTelegram<T>(operation: () => Promise<T>): Promise<T> {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ShieldCheck } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { applyBrandChrome, haptic, setMainButtonBlocked, tg } from "@/lib/telegram";
+import { haptic, setChromeTone, setMainButtonBlocked, tg } from "@/lib/telegram";
 import {
   doublePressDetector,
   setPanic,
@@ -126,14 +126,10 @@ function Cover() {
     setMainButtonBlocked(true, "shield");
     try {
       w?.BackButton.hide();
-      if (w?.isVersionAtLeast?.("6.1")) {
-        w.setHeaderColor(COVER_BG);
-        w.setBackgroundColor(COVER_BG);
-        w.setBottomBarColor?.(COVER_BG);
-      }
     } catch {
       /* older clients */
     }
+    setChromeTone(COVER_BG);
     const theme = document.querySelector('meta[name="theme-color"]');
     const prevTheme = theme?.getAttribute("content");
     theme?.setAttribute("content", COVER_BG);
@@ -147,7 +143,7 @@ function Cover() {
       document.body.style.overflow = prevOverflow;
       if (prevTheme) theme?.setAttribute("content", prevTheme);
       setMainButtonBlocked(false, "shield");
-      applyBrandChrome();
+      setChromeTone(null);
       try {
         if (back) w?.BackButton.show();
       } catch {

@@ -10,11 +10,13 @@ import {
   clientBrief,
   clientForRelay,
   logBotMessage,
+  relayedIncoming,
   rememberRelay,
   storeIncoming,
   storeMessage,
 } from "@/server/dialogs";
 import { markRead } from "@/server/dialogs";
+import { storedGuestLang } from "./guest-lang";
 import { takeDueTasks, type DueTask } from "@/server/crm";
 import { reportError } from "@/server/alerts";
 import {
@@ -258,9 +260,30 @@ const PROGRESS = {
 } as const;
 
 function progressText(languageCode?: string): string {
-  const l = (languageCode || "ru").toLowerCase();
-  return l.startsWith("ru") ? PROGRESS.ru : l.startsWith("ar") ? PROGRESS.ar : PROGRESS.en;
+  return PROGRESS[botLocale(languageCode)];
 }
+
+/**
+ * What the guest reads when their message hit a snag on our side. It used to
+ * be Russian for everyone and mentioned the managers' "inbox".
+ */
+export const RELAY_TROUBLE = {
+  ru: {
+    notStored: "⚠️ Не удалось принять сообщение. Отправьте его ещё раз через минуту.",
+    delayed: "⌛ Сообщение сохранено. Консьерж увидит его в ближайшее время.",
+    slow: "⌛ Сообщение сохранено, но передача консьержу задерживается. Он увидит его и ответит здесь.",
+  },
+  en: {
+    notStored: "⚠️ We couldn't take your message. Please send it again in a minute.",
+    delayed: "⌛ Your message is saved. The concierge will see it shortly.",
+    slow: "⌛ Your message is saved, but passing it to the concierge is taking longer. They will see it and reply here.",
+  },
+  ar: {
+    notStored: "⚠️ تعذّر استلام رسالتك. أرسلها مرة أخرى بعد دقيقة.",
+    delayed: "⌛ تم حفظ رسالتك. سيراها الكونسيرج قريبًا.",
+    slow: "⌛ تم حفظ رسالتك، لكن تسليمها إلى الكونسيرج يتأخر. سيراها ويرد هنا.",
+  },
+} as const;
 
 type ApiTask = () => Promise<void>;
 
@@ -309,7 +332,12 @@ async function sendProgress(ctx: any, languageCode?: string): Promise<any | null
 }
 
 function editProgress(ctx: any, message: any, text: string): void {
-  if (!message?.message_id || !ctx.chat?.id) return;
+  if (!ctx.chat?.id) return;
+  // The progress line never arrived (slow Telegram): say it in a new message.
+  if (!message?.message_id) {
+    void ctx.reply(text).catch((e: Error) => console.warn("[relay] notice failed:", e.message));
+    return;
+  }
   enqueueDelivery("progress update", async () => {
     await withTimeout(
       ctx.api.editMessageText(ctx.chat.id, message.message_id, text),
@@ -418,13 +446,15 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       (m.text ?? "").startsWith("/") ||
       m.web_app_data ||
       m.successful_payment ||
-      m.refunded_payment ||
-      m.forward_origin?.type === "channel"
+      m.refunded_payment
     )
       return next();
+    // A post forwarded from a channel (often one of our profiles: "is she free?")
+    // goes to the concierge like any message; it used to get no answer at all.
     if (!dbAvailable()) return next();
 
     const info = describeMessage(m);
+    const trouble = RELAY_TROUBLE[botLocale(from.language_code)];
     // A short progress message is attempted before any database or manager
     // work. It is bounded so a slow Telegram API cannot hold the update open.
     const progress = await sendProgress(ctx, from.language_code);
@@ -433,13 +463,10 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       clientId = await storeIncoming(from, { ...info, messageId: m.message_id });
     } catch (e) {
       console.error("[relay] storing guest message failed:", e);
-      if (progress)
-        editProgress(
-          ctx,
-          progress,
-          "⚠️ Не удалось принять сообщение. Повторите попытку через минуту.",
-        );
-      return next();
+      // The guest hears exactly once that it failed (not a generic "hello"
+      // from the handlers below as well).
+      editProgress(ctx, progress, trouble.notStored);
+      return;
     }
     const queued = relayWork.enqueue(async () => {
       const brief = await clientBrief(clientId);
@@ -551,29 +578,75 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     void queued.catch((error) => {
       if (error instanceof QueueFullError) {
         logRelayMetrics("work-backpressure", true);
-        editProgress(
-          ctx,
-          progress,
-          "⌛ Сообщение сохранено. Консьерж увидит его в ближайшее время.",
-        );
+        editProgress(ctx, progress, trouble.delayed);
         return;
       }
       if (error instanceof QueueClosedError) {
         logRelayMetrics("work-closed", true);
-        editProgress(
-          ctx,
-          progress,
-          "⌛ Сообщение сохранено. Консьерж увидит его в ближайшее время.",
-        );
+        editProgress(ctx, progress, trouble.delayed);
         return;
       }
       console.error("[relay] guest work failed:", error);
-      editProgress(
-        ctx,
-        progress,
-        "⚠️ Сообщение сохранено, но обработка задерживается. Консьерж увидит его в inbox.",
-      );
+      editProgress(ctx, progress, trouble.slow);
     });
+  });
+
+  // The guest corrected a message the concierge already has (a time, a date,
+  // a typo in the address): managers get the new wording, otherwise they
+  // would act on the old one. Edits of messages that went elsewhere are left alone.
+  bot.on("edited_message", async (ctx: any, next) => {
+    const m = ctx.editedMessage;
+    const from = ctx.from;
+    const text = (m?.text ?? m?.caption ?? "").trim();
+    if (
+      !from ||
+      from.is_bot ||
+      ctx.chat?.type !== "private" ||
+      opts.isAdmin(from.id) ||
+      !text ||
+      text.startsWith("/") ||
+      !dbAvailable()
+    )
+      return next();
+    // Best effort: a failure here is logged, the guest is not bothered over an edit.
+    const clientId = await relayedIncoming(from.id, m.message_id).catch((e) => {
+      console.error("[relay] edit lookup failed:", e);
+      return null;
+    });
+    if (!clientId) return next();
+    const stored = await storeMessage({
+      clientId,
+      direction: "in",
+      text: `✏️ Исправлено: ${text}`,
+      media: null,
+      fileId: null,
+    }).catch((e) => {
+      console.error("[relay] storing guest edit failed:", e);
+      return false;
+    });
+    if (!stored) return;
+    const brief = await clientBrief(clientId).catch(() => null);
+    const name = brief?.display_name || from.first_name || "гость";
+    const card = editedRelayText(name, from.username, from.id, text);
+    const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief?.direct_allowed_at);
+    for (const adminId of adminIdsWith("leads")) {
+      let sentId: number | null = null;
+      enqueueDelivery(`guest edit ${adminId}`, async () => {
+        if (!sentId) {
+          const sent = await withTimeout<any>(
+            ctx.api.sendMessage(adminId, card, { parse_mode: "HTML", reply_markup: kb }),
+            TELEGRAM_CALL_TIMEOUT_MS,
+            "manager edit relay",
+          );
+          sentId = sent.message_id;
+        }
+        await withTimeout(
+          rememberRelay(adminId, sentId!, clientId),
+          TELEGRAM_CALL_TIMEOUT_MS,
+          "edit relay archive",
+        );
+      });
+    }
   });
 
   // /inbox: unanswered conversations right in the bot.
@@ -642,30 +715,99 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     const clientId = ctx.match[1];
     const c = await clientBrief(clientId);
     if (!c?.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
-    const who = ctx.from.username ? `@${ctx.from.username}` : ctx.from.first_name || "менеджер";
-    const link = ctx.from.username
-      ? `https://t.me/${ctx.from.username}`
-      : `tg://user?id=${ctx.from.id}`;
-    const text =
-      `✦ Консьерж ${ctx.from.first_name ?? ""} готов продолжить с вами в личном чате: ${link}`.replace(
-        /\s+:/,
-        ":",
-      );
-    try {
-      await ctx.api.sendMessage(Number(c.tg_user_id), text);
-      await allowDirect(clientId, who);
-      await storeMessage({ clientId, direction: "out", text, author: who });
-      await ctx.answerCallbackQuery({ text: "Клиенту отправлена ссылка на личный чат." });
+    // Allowed already (a second tap, another manager): don't send the link twice.
+    if (c.direct_allowed_at) {
+      await ctx.answerCallbackQuery({ text: "Личный диалог уже разрешён." });
       await ctx
-        .editMessageReplyMarkup({
-          reply_markup: adminKeyboard(clientId, opts.webAppUrl, true),
-        })
+        .editMessageReplyMarkup({ reply_markup: adminKeyboard(clientId, opts.webAppUrl, true) })
         .catch(() => {});
+      return;
+    }
+    const who = ctx.from.username ? `@${ctx.from.username}` : ctx.from.first_name || "менеджер";
+    const invite = directChatInvite(
+      await storedGuestLang(Number(c.tg_user_id)),
+      ctx.from.first_name ?? "",
+      ctx.from.username,
+      ctx.from.id,
+    );
+    try {
+      await ctx.api.sendMessage(Number(c.tg_user_id), invite.html, {
+        parse_mode: "HTML",
+        link_preview_options: { is_disabled: true },
+      });
     } catch (e) {
       console.warn("[relay] allow direct failed:", (e as Error).message);
       await ctx.answerCallbackQuery({ text: "Не удалось написать клиенту (остановил бота?)." });
+      return;
     }
+    try {
+      await allowDirect(clientId, who);
+      await storeMessage({ clientId, direction: "out", text: invite.plain, author: who });
+    } catch (e) {
+      // The guest has the link; only the card's note is missing.
+      console.error("[relay] allow direct not saved:", e);
+      await ctx.answerCallbackQuery({
+        text: "Ссылка клиенту отправлена, но в карточке не сохранилась.",
+      });
+      return;
+    }
+    await ctx.answerCallbackQuery({ text: "Клиенту отправлена ссылка на личный чат." });
+    await ctx
+      .editMessageReplyMarkup({ reply_markup: adminKeyboard(clientId, opts.webAppUrl, true) })
+      .catch(() => {});
   });
+}
+
+const DIRECT_INVITE = {
+  ru: (name: string) => `✦ Консьерж ${name} готов продолжить с вами в личном чате:`,
+  en: (name: string) => `✦ Concierge ${name} is ready to continue with you in a private chat:`,
+  ar: (name: string) => `✦ الكونسيرج ${name} مستعد لمتابعة الحديث معك في محادثة خاصة:`,
+} as const;
+
+/**
+ * The guest's invitation to a manager's private chat, in the guest's language.
+ * A manager without a username gets a tappable mention: a bare tg://user link
+ * in plain text is not clickable in Telegram.
+ */
+export function directChatInvite(
+  locale: "ru" | "en" | "ar",
+  firstName: string,
+  username: string | undefined,
+  userId: number,
+): { html: string; plain: string } {
+  const lead = DIRECT_INVITE[locale](firstName.trim())
+    .replace(/\s+:$/, ":")
+    .replace(/\s{2,}/g, " ");
+  if (username) {
+    const url = `https://t.me/${username}`;
+    return { html: `${esc(lead)} ${url}`, plain: `${lead} ${url}` };
+  }
+  const label =
+    firstName.trim() || (locale === "ru" ? "написать" : locale === "ar" ? "مراسلة" : "message");
+  return {
+    html: `${esc(lead)} <a href="tg://user?id=${userId}">${esc(label)}</a>`,
+    plain: `${lead} tg://user?id=${userId}`,
+  };
+}
+
+/** The managers' card for a guest's corrected message; fits one Telegram message. */
+export function editedRelayText(
+  name: string,
+  username: string | undefined,
+  userId: number,
+  text: string,
+): string {
+  const head =
+    `✏️ <b>${esc(name)}</b>` +
+    (username ? ` @${esc(username)}` : "") +
+    ` · <code>${userId}</code> исправил(а) сообщение:`;
+  const foot = "<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>";
+  const room = MAX_TEXT - head.length - foot.length - 8;
+  // Cut the guest's text, not its escaped form: half an "&amp;" breaks the HTML.
+  let raw = text;
+  while (raw.length > 0 && esc(raw).length > room) raw = raw.slice(0, Math.floor(raw.length * 0.9));
+  const body = esc(raw) + (raw.length < text.length ? "…" : "");
+  return `${head}\n\n${body}\n\n${foot}`;
 }
 
 /** "5 мин назад", "3 ч назад", "12.10". */

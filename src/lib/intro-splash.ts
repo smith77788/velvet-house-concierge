@@ -21,11 +21,15 @@ export function introSplash(): void {
     isVersionAtLeast?: (v: string) => boolean;
     setHeaderColor?: (c: string) => void;
     setBackgroundColor?: (c: string) => void;
+    platform?: string;
   };
   const d = document;
   const html = d.documentElement;
   const tgw = (window as Window & { Telegram?: { WebApp?: TgWebApp } }).Telegram?.WebApp;
-  const inTelegram = !!tgw?.initData;
+  // A reply-keyboard launch carries no initData but is still a Telegram launch:
+  // the client is what counts (a browser's SDK reports "unknown"), so the
+  // intro plays once per launch there too, not once per device.
+  const inTelegram = !!tgw?.initData || (!!tgw?.platform && tgw.platform !== "unknown");
   const PAPER = "#090807";
 
   if (

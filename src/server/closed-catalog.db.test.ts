@@ -210,13 +210,19 @@ describe.skipIf(!DB)("closed catalogue isolation (real DB)", () => {
       expect(res.locked).toEqual({ moscow: 1 });
       const state = await clubFns.getClubState({ data: { initData: "" } });
       expect(state.access.map((g) => g.scope)).toEqual(["dubai"]);
+      // The page then offers crypto and transfer right there, not only the bot.
+      expect(state.siteSignedIn).toBe(true);
+      const app = await clubFns.getClubState({ data: { initData: signedInitData(557) } });
+      expect(app.siteSignedIn).toBe(false);
 
       // A forged cookie or no cookie: counts only.
       site.cookie = `${site.cookie}x`;
       expect((await fetchSite()).profiles).toEqual([]);
       site.cookie = undefined;
       expect((await fetchSite()).profiles).toEqual([]);
-      expect((await clubFns.getClubState({ data: { initData: "" } })).access).toEqual([]);
+      const anon = await clubFns.getClubState({ data: { initData: "" } });
+      expect(anon.access).toEqual([]);
+      expect(anon.siteSignedIn).toBe(false);
     } finally {
       site.cookie = undefined;
     }

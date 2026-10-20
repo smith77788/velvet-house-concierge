@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  confirmAction,
+  externalLinkTarget,
   getInitData,
+  invoiceIsOpen,
+  openExternal,
+  openInvoice,
   mainButtonLabel,
   inquiryPayloadKey,
   sendInquiry,
@@ -116,5 +121,135 @@ describe("mainButtonLabel", () => {
     expect(label.endsWith("…")).toBe(true);
     expect(label.startsWith("🌹")).toBe(true);
     expect(label.slice(0, -1)).toBe("🌹".repeat(31));
+  });
+});
+
+describe("Telegram-native links, popups and invoices", () => {
+  const originalWindow = (globalThis as typeof globalThis & { window?: unknown }).window;
+  afterEach(() => {
+    if (originalWindow === undefined) Reflect.deleteProperty(globalThis, "window");
+    else Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
+  });
+
+  function install(webApp: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+    const opened: string[] = [];
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        location: { href: "https://example.com/profiles", origin: "https://example.com" },
+        open: (u: string) => opened.push(`window:${u}`),
+        confirm: () => {
+          opened.push("window.confirm");
+          return true;
+        },
+        Telegram: { WebApp: webApp },
+        ...extra,
+      },
+    });
+    return opened;
+  }
+
+  it("opens t.me natively in a reply-keyboard launch (no initData)", () => {
+    const calls: string[] = [];
+    const opened = install({
+      initData: "",
+      platform: "ios",
+      openTelegramLink: (u: string) => calls.push(`tg:${u}`),
+      openLink: (u: string) => calls.push(`link:${u}`),
+    });
+    openExternal("https://telegram.me/some_bot?start=x");
+    openExternal("https://example.org/page");
+    expect(calls).toEqual(["tg:https://t.me/some_bot?start=x", "link:https://example.org/page"]);
+    expect(opened).toEqual([]);
+  });
+
+  it("uses a new tab in a plain browser with the SDK loaded", () => {
+    const calls: string[] = [];
+    const opened = install({ initData: "", platform: "unknown", openLink: () => calls.push("x") });
+    openExternal("https://t.me/some_bot");
+    expect(calls).toEqual([]);
+    expect(opened).toEqual(["window:https://t.me/some_bot"]);
+  });
+
+  it("picks which link clicks leave for the native opener", () => {
+    const click = (href: string | null, attrs: Record<string, string> = {}, init = {}) => {
+      const anchor = {
+        getAttribute: (k: string) => (k === "href" ? href : (attrs[k] ?? null)),
+        hasAttribute: (k: string) => k in attrs,
+      };
+      return externalLinkTarget(
+        {
+          defaultPrevented: false,
+          button: 0,
+          metaKey: false,
+          ctrlKey: false,
+          shiftKey: false,
+          altKey: false,
+          target: { closest: () => (href === null ? null : anchor) },
+          ...init,
+        } as unknown as MouseEvent,
+        "https://example.com",
+      );
+    };
+    expect(click("https://t.me/bot")).toBe("https://t.me/bot");
+    expect(click("https://instagram.com/x")).toBe("https://instagram.com/x");
+    expect(click("/cities/dubai", { target: "_blank" })).toBe("https://example.com/cities/dubai");
+    expect(click("/profiles/p1")).toBeNull();
+    expect(click("#top")).toBeNull();
+    expect(click("tel:+100")).toBeNull();
+    expect(click("mailto:a@b.c")).toBeNull();
+    expect(click("https://x.org/file.pdf", { download: "" })).toBeNull();
+    expect(click("https://t.me/bot", {}, { defaultPrevented: true })).toBeNull();
+    expect(click("https://t.me/bot", {}, { metaKey: true })).toBeNull();
+    expect(click(null)).toBeNull();
+  });
+
+  it("asks one native question at a time and fits Telegram's 256 characters", async () => {
+    const shown: string[] = [];
+    let answer: ((ok: boolean) => void) | undefined;
+    const opened = install({
+      initData: "",
+      platform: "android",
+      isVersionAtLeast: () => true,
+      showConfirm: (m: string, cb: (ok: boolean) => void) => {
+        shown.push(m);
+        answer = cb;
+      },
+    });
+    const first = confirmAction("Удалить?".repeat(60));
+    // A double tap while the popup is up neither stacks a browser dialog nor confirms.
+    await expect(confirmAction("Удалить?")).resolves.toBe(false);
+    expect(shown).toHaveLength(1);
+    expect(shown[0].length).toBeLessThanOrEqual(256);
+    answer!(true);
+    await expect(first).resolves.toBe(true);
+    // The next question opens again once the first one closed.
+    void confirmAction("Ещё?");
+    expect(shown).toHaveLength(2);
+    expect(opened).toEqual([]);
+  });
+
+  it("opens one invoice at a time and never in a plain browser", () => {
+    let close: ((s: string) => void) | undefined;
+    const opens: string[] = [];
+    const webApp = {
+      initData: "user=%7B%7D&hash=x",
+      platform: "tdesktop",
+      openInvoice: (u: string, cb: (s: string) => void) => {
+        opens.push(u);
+        close = cb;
+      },
+    };
+    install(webApp);
+    const statuses: string[] = [];
+    expect(openInvoice("https://t.me/$abc", (s) => statuses.push(s))).toBe(true);
+    expect(invoiceIsOpen()).toBe(true);
+    expect(openInvoice("https://t.me/$abc", () => {})).toBe(false);
+    close!("paid");
+    expect(statuses).toEqual(["paid"]);
+    expect(invoiceIsOpen()).toBe(false);
+    webApp.platform = "unknown";
+    expect(openInvoice("https://t.me/$abc", () => {})).toBe(false);
+    expect(opens).toHaveLength(1);
   });
 });

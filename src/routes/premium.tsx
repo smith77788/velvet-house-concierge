@@ -10,8 +10,17 @@ import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { CITIES, cityName } from "@/lib/cities";
-import { getInitData, haptic, isTelegram, openExternal, tg, waitForInitData } from "@/lib/telegram";
-import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
+import {
+  getInitData,
+  haptic,
+  invoiceIsOpen,
+  isTelegram,
+  openExternal,
+  openInvoice,
+  tg,
+  waitForInitData,
+} from "@/lib/telegram";
+import { LOCALE_REGISTRY, localeFromSearch, seo, type LocaleCode } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import {
   createClubInvoice,
@@ -39,6 +48,26 @@ export const Route = createFileRoute("/premium")({
 
 type Notice = { tone: "ok" | "warn"; key: DictKey } | null;
 
+/**
+ * Signed in with Telegram on the website: crypto, transfer and the manager
+ * request work right here; only Stars need the bot. The crypto invoice is a
+ * link to tap (a tab opened after a network round trip is blocked as a pop-up).
+ */
+const SITE_COPY: Record<LocaleCode, { hint: string; goPay: string }> = {
+  ru: {
+    hint: "Криптой и переводом можно оплатить прямо здесь. Звёздами Telegram оплата проходит в боте: кнопка откроет его.",
+    goPay: "Перейти к оплате",
+  },
+  en: {
+    hint: "You can pay by crypto or transfer right here. Telegram Stars are paid in the bot: the button opens it.",
+    goPay: "Go to payment",
+  },
+  ar: {
+    hint: "يمكنك الدفع بالعملات الرقمية أو بالتحويل هنا مباشرة. الدفع بنجوم تيليجرام يتم في البوت: الزر يفتحه.",
+    goPay: "الانتقال إلى الدفع",
+  },
+};
+
 const ALL = "all";
 
 function PremiumPage() {
@@ -58,6 +87,8 @@ function PremiumPage() {
   } | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [askState, setAskState] = useState<"idle" | "busy" | "sent" | "error">("idle");
+  // Website: the crypto invoice to open with a tap.
+  const [payUrl, setPayUrl] = useState<string | null>(null);
   // What the buyer unlocks: "all" cities, or one city slug.
   const [pickedMode, setMode] = useState<"all" | "city">("all");
   const [city, setCity] = useState<string>(CITIES[0].slug);
@@ -109,6 +140,8 @@ function PremiumPage() {
     return [...CITIES].sort((a, b) => (counts[b.slug] ?? 0) - (counts[a.slug] ?? 0));
   }, [closed.data]);
   const canBuy = data?.available !== false;
+  const siteSignedIn = !inTelegram && !!data?.siteSignedIn;
+  const S = SITE_COPY[locale as LocaleCode] ?? SITE_COPY.en;
   const currentGrant = grants.find((g) => g.scope === scope);
 
   const priceOf = (plan: "month" | "year") =>
@@ -173,7 +206,7 @@ function PremiumPage() {
   const askManager = async () => {
     haptic.tap();
     const initData = await waitForInitData(5000);
-    if (!initData) {
+    if (!initData && !siteSignedIn) {
       if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
       return;
     }
@@ -192,6 +225,9 @@ function PremiumPage() {
   };
 
   const buy = async (plan: string) => {
+    // A second tap while Telegram's payment sheet is up would mint a second
+    // invoice and then fail to open it ("payment error" under an open sheet).
+    if (invoiceIsOpen()) return;
     haptic.tap();
     setNotice(null);
     // Telegram may inject WebApp.initData a moment after the SDK object. Do
@@ -227,7 +263,7 @@ function PremiumPage() {
         return;
       }
       const more = !!res.part && !!res.parts && res.part < res.parts;
-      w.openInvoice(res.link, (status) => {
+      openInvoice(res.link, (status) => {
         if (status === "paid") {
           haptic.success();
           // One of several payments: the button now continues with the next.
@@ -254,8 +290,9 @@ function PremiumPage() {
   const payCrypto = async (plan: string) => {
     haptic.tap();
     setNotice(null);
+    setPayUrl(null);
     const initData = await waitForInitData(5000);
-    if (!initData) {
+    if (!initData && !siteSignedIn) {
       if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
       return;
     }
@@ -270,7 +307,8 @@ function PremiumPage() {
         });
         return;
       }
-      openExternal(res.url);
+      if (initData) openExternal(res.url);
+      else setPayUrl(res.url);
       setNotice({ tone: "ok", key: "premium.crypto.opened" });
       // The provider confirms on-chain payments in minutes: look again a few times.
       for (const ms of [60_000, 180_000, 420_000, 900_000]) window.setTimeout(refresh, ms);
@@ -285,8 +323,9 @@ function PremiumPage() {
   const requestManual = async (plan: string, method: ManualPaymentMethod) => {
     haptic.tap();
     setNotice(null);
+    setPayUrl(null);
     const initData = await waitForInitData(5000);
-    if (!initData) {
+    if (!initData && !siteSignedIn) {
       if (!openBot()) setNotice({ tone: "warn", key: "premium.onlyTelegram" });
       return;
     }
@@ -713,10 +752,21 @@ function PremiumPage() {
           <div aria-live="polite" className="mt-6 max-w-3xl space-y-2 text-[0.9375rem]">
             {!canBuy && <p className="text-ink-muted">{t("premium.unavailable")}</p>}
             {canBuy && !inTelegram && !notice && (
-              <p className="text-ink-muted">{t("premium.onlyTelegram")}</p>
+              <p className="text-ink-muted">{siteSignedIn ? S.hint : t("premium.onlyTelegram")}</p>
             )}
             {notice && (
               <p className={notice.tone === "ok" ? "text-ink" : "text-ink-2"}>{t(notice.key)}</p>
+            )}
+            {payUrl && (
+              <a
+                href={payUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => haptic.tap()}
+                className="btn-primary"
+              >
+                {S.goPay}
+              </a>
             )}
             {askState === "sent" && <p className="text-ink">{t("premium.ask.sent")}</p>}
             {askState === "error" && <p className="text-ink-2">{t("premium.ask.error")}</p>}
