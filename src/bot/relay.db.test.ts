@@ -1,0 +1,155 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { freshDatabase } from "@/test-utils/fresh-db";
+
+// The concierge relay against a real Postgres, with the Telegram API faked:
+// a guest's corrected message reaches the managers, and "allow a private
+// chat" sends the guest one invitation in their language.
+
+const DB = process.env.TEST_DATABASE_URL;
+
+type Call = { method: string; payload: Record<string, unknown>; id: number };
+
+describe.skipIf(!DB)("concierge relay (real DB)", () => {
+  const ADMIN = 1;
+  const GUEST = 5000;
+  const calls: Call[] = [];
+  let bot: import("grammy").Bot;
+  let upd = 1;
+  let msgId = 100;
+
+  const to = (chat: number) => calls.filter((c) => c.payload.chat_id === chat);
+  const sent = (chat: number) =>
+    to(chat)
+      .filter((c) => c.method === "sendMessage")
+      .map((c) => String(c.payload.text ?? ""));
+  const user = (id: number, lang = "en") => ({
+    id,
+    is_bot: false,
+    first_name: `u${id}`,
+    username: id === ADMIN ? undefined : `u${id}`,
+    language_code: lang,
+  });
+  const chat = (id: number) => ({ id, type: "private" as const, first_name: `u${id}` });
+
+  async function text(from: number, t: string, messageId = msgId++) {
+    await bot.handleUpdate({
+      update_id: upd++,
+      message: { message_id: messageId, date: 0, chat: chat(from), from: user(from), text: t },
+    } as never);
+    return messageId;
+  }
+  async function edit(from: number, messageId: number, t: string) {
+    await bot.handleUpdate({
+      update_id: upd++,
+      edited_message: {
+        message_id: messageId,
+        date: 0,
+        edit_date: 1,
+        chat: chat(from),
+        from: user(from),
+        text: t,
+      },
+    } as never);
+  }
+  async function press(from: number, data: string) {
+    await bot.handleUpdate({
+      update_id: upd++,
+      callback_query: {
+        id: String(upd),
+        from: user(from, "ru"),
+        chat_instance: "x",
+        data,
+        message: { message_id: msgId++, date: 0, chat: chat(from), text: "card" },
+      },
+    } as never);
+  }
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = await freshDatabase(DB!, "relay");
+    process.env.ADMIN_IDS = String(ADMIN);
+    process.env.BOT_TOKEN = "123:fake";
+    const { Bot } = await import("grammy");
+    const { registerRelay } = await import("./relay");
+    bot = new Bot("123:fake", {
+      botInfo: {
+        id: 99,
+        is_bot: true,
+        first_name: "Bot",
+        username: "test_bot",
+        can_join_groups: false,
+        can_read_all_group_messages: false,
+        supports_inline_queries: false,
+        can_connect_to_business: false,
+        has_main_web_app: false,
+      } as never,
+    });
+    bot.api.config.use(async (_prev, method, payload) => {
+      const id = msgId++;
+      calls.push({ method, payload: payload as Record<string, unknown>, id });
+      const result =
+        method.startsWith("send") || method === "copyMessage"
+          ? { message_id: id, date: 0, chat: { id: 0, type: "private" } }
+          : true;
+      return { ok: true, result } as never;
+    });
+    registerRelay(bot, {
+      isAdmin: (id) => id === ADMIN,
+      canAnswer: (id) => id === ADMIN,
+      webAppUrl: "",
+    });
+  });
+
+  afterAll(async () => {
+    const { sql } = await import("@/server/db");
+    await sql().end();
+  });
+
+  it("a corrected message reaches the managers, and a Reply to it answers the guest", async () => {
+    const original = await text(GUEST, "Tomorrow at 8 pm, please");
+    await vi.waitFor(() => expect(sent(ADMIN).join("\n")).toMatch(/Tomorrow at 8 pm/));
+    await edit(GUEST, original, "Tomorrow at 9 pm, please");
+    await vi.waitFor(() => expect(sent(ADMIN).at(-1)).toMatch(/✏️.*\n\nTomorrow at 9 pm/s));
+    // The managers' Reply to the correction card goes to the guest.
+    const card = to(ADMIN)
+      .filter((c) => c.method === "sendMessage")
+      .at(-1)!;
+    const { clientForRelay } = await import("@/server/dialogs");
+    await vi.waitFor(async () =>
+      expect(Number((await clientForRelay(ADMIN, card.id))?.tg_user_id)).toBe(GUEST),
+    );
+    // The archive keeps the new wording.
+    const { sql } = await import("@/server/db");
+    const rows = await sql()<{ text: string }[]>`
+      SELECT text FROM client_messages WHERE direction = 'in' ORDER BY id`;
+    expect(rows.map((r) => r.text)).toEqual([
+      "Tomorrow at 8 pm, please",
+      "✏️ Исправлено: Tomorrow at 9 pm, please",
+    ]);
+  });
+
+  it("an edit of a message the concierge never got is not passed on", async () => {
+    const before = sent(ADMIN).length;
+    await edit(GUEST, 99_999, "something else");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent(ADMIN).length).toBe(before);
+  });
+
+  it("a private-chat invitation goes once, in the guest's language, with a tappable link", async () => {
+    const { findClientIdByTg } = await import("@/server/crm");
+    const clientId = (await findClientIdByTg(GUEST))!;
+    await press(ADMIN, `dlg:allow:${clientId}`);
+    const invites = () => sent(GUEST).filter((t) => /private chat/.test(t));
+    expect(invites()).toHaveLength(1);
+    // The manager has no username: a mention link, not plain "tg://" text.
+    const invite = to(GUEST).find((c) => /private chat/.test(String(c.payload.text)))!;
+    expect(invite.payload.parse_mode).toBe("HTML");
+    expect(String(invite.payload.text)).toContain(`<a href="tg://user?id=${ADMIN}">`);
+    // A second tap (or another manager) doesn't send it again.
+    await press(ADMIN, `dlg:allow:${clientId}`);
+    expect(invites()).toHaveLength(1);
+    const toasts = calls
+      .filter((c) => c.method === "answerCallbackQuery")
+      .map((c) => String(c.payload.text ?? ""));
+    expect(toasts.at(-1)).toMatch(/уже разрешён/);
+  });
+});

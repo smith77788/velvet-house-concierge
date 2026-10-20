@@ -77,6 +77,7 @@ import { registerIntentCapsule } from "./intent-capsule";
 import { isConflict, pollingOutage, pollingRetryDelay } from "./polling";
 import { reportError } from "@/server/alerts";
 import { clearOnboardingPersona } from "@/server/onboarding";
+import { apologizeForFailure, FAILURE_TEXT, fallbackLocale } from "./fallback";
 
 let started = false;
 let bot: Bot | null = null;
@@ -340,6 +341,8 @@ export const FORGET_TEXT = {
     no: "Отмена",
     kept: "Хорошо, ничего не удаляем: ваши данные и заявки на месте.",
     done: "Готово: ваш профиль, заявки и история удалены. Если захотите вернуться, просто отправьте /start.",
+    failed:
+      "Не получилось удалить данные: сервис временно недоступен. Попробуйте ещё раз через минуту, кнопкой ниже.",
   },
   en: {
     ask: "Delete all your data with us: profile, requests and history? This cannot be undone.",
@@ -347,6 +350,8 @@ export const FORGET_TEXT = {
     no: "Cancel",
     kept: "Okay, nothing was deleted: your data and requests are kept.",
     done: "Done: your profile, requests and history have been deleted. To come back any time, send /start.",
+    failed:
+      "We couldn't delete your data: the service is temporarily unavailable. Please try again in a minute with the button below.",
   },
   ar: {
     ask: "هل تريد حذف كل بياناتك لدينا: الملف الشخصي والطلبات والسجل؟ لا يمكن التراجع عن ذلك.",
@@ -354,6 +359,7 @@ export const FORGET_TEXT = {
     no: "إلغاء",
     kept: "حسنًا، لم نحذف شيئًا: بياناتك وطلباتك محفوظة.",
     done: "تم: حُذف ملفك الشخصي وطلباتك وسجلك. للعودة في أي وقت أرسل /start.",
+    failed: "تعذّر حذف بياناتك: الخدمة غير متاحة مؤقتًا. حاول مجددًا بعد دقيقة بالزر أدناه.",
   },
 } satisfies Record<BotLocale, Record<string, string>>;
 
@@ -373,7 +379,61 @@ export function unavailableDeepLink(locale: BotLocale, kind: "profile" | "app"):
     : "The app is temporarily unavailable. Send /help or try again later.";
 }
 
+/**
+ * Something a person wrote or sent (text, media, a location, a contact), as
+ * opposed to a service message (a payment, Mini App data, a pinned message).
+ */
+export function isGuestContent(message: object): boolean {
+  const m = message as Record<string, unknown>;
+  return [
+    "text",
+    "photo",
+    "video",
+    "voice",
+    "video_note",
+    "audio",
+    "document",
+    "sticker",
+    "animation",
+    "location",
+    "venue",
+    "contact",
+    "poll",
+    "dice",
+  ].some((k) => m[k] !== undefined);
+}
+
 const seenStarts = new Set<string>();
+
+/** The label of the button left of the message field, per language. */
+export const MENU_BUTTON_LABEL = { ru: "Открыть", en: "Open", ar: "افتح" } as const;
+const menuButtonLocale = new Map<number, BotLocale>();
+
+/**
+ * The bot-wide menu button is labelled in Russian; a guest whose Telegram is in
+ * English or Arabic gets their own label in their chat, set once per process.
+ */
+async function localizeMenuButton(ctx: any, locale: BotLocale): Promise<void> {
+  const chatId = ctx.chat?.id;
+  if (!WEBAPP_URL || !chatId || ctx.chat.type !== "private") return;
+  const had = menuButtonLocale.get(chatId);
+  if (had === locale || (had === undefined && locale === "ru")) return;
+  menuButtonLocale.set(chatId, locale);
+  if (menuButtonLocale.size > 20_000) menuButtonLocale.clear();
+  await ctx.api
+    .setChatMenuButton({
+      chat_id: chatId,
+      menu_button: {
+        type: "web_app",
+        text: MENU_BUTTON_LABEL[locale],
+        web_app: { url: WEBAPP_URL },
+      },
+    })
+    .catch((e: Error) => {
+      menuButtonLocale.delete(chatId);
+      console.warn("[bot] per-chat menu button failed:", e.message);
+    });
+}
 
 async function resolveByShortId(short: string) {
   return pickByShortId(await listProfiles(), short);
@@ -506,11 +566,11 @@ export function startBot(): void {
 
   registerIntentCapsule(bot, WEBAPP_URL);
 
+  const forgetKeyboard = (t: (typeof FORGET_TEXT)[BotLocale]) =>
+    new InlineKeyboard().text(t.yes, "forget:yes").text(t.no, "forget:no");
   async function askForget(ctx: any) {
     const t = FORGET_TEXT[localeOf(ctx)];
-    await ctx.reply(t.ask, {
-      reply_markup: new InlineKeyboard().text(t.yes, "forget:yes").text(t.no, "forget:no"),
-    });
+    await ctx.reply(t.ask, { reply_markup: forgetKeyboard(t) });
   }
   bot.command("forget", (ctx) => askForget(ctx));
 
@@ -522,18 +582,31 @@ export function startBot(): void {
       return;
     }
     let leads = 0;
-    if (dbAvailable()) {
-      const id = await findClientIdByTg(ctx.from.id);
-      if (id) leads = await eraseClient(id);
-      await eraseClientChats(ctx.from.id);
-      await clearOnboardingPersona(ctx.from.id);
-      await audit(ctx.from, "client_self_erase", `tg ${ctx.from.id}, заявок удалено: ${leads}`);
+    let existed = false;
+    try {
+      if (dbAvailable()) {
+        const id = await findClientIdByTg(ctx.from.id);
+        existed = !!id;
+        if (id) leads = await eraseClient(id);
+        await eraseClientChats(ctx.from.id);
+        await clearOnboardingPersona(ctx.from.id);
+        await audit(ctx.from, "client_self_erase", `tg ${ctx.from.id}, заявок удалено: ${leads}`);
+      }
+    } catch (e) {
+      // Never say "deleted" when it wasn't: the guest keeps the buttons to retry.
+      console.error("[bot] self-erase failed:", e);
+      recordBotError(e);
+      await ctx.answerCallbackQuery();
+      await ctx.editMessageText(t.failed, { reply_markup: forgetKeyboard(t) }).catch(() => {});
+      return;
     }
     await ctx.answerCallbackQuery();
     await ctx.editMessageText(t.done).catch(() => {});
-    await notifyAdmins(
-      `🗑 Клиент удалил свои данные по запросу (Telegram ID <code>${ctx.from.id}</code>, заявок: ${leads}).`,
-    );
+    // A second tap on the same question finds nothing left: no second alert.
+    if (existed)
+      await notifyAdmins(
+        `🗑 Клиент удалил свои данные по запросу (Telegram ID <code>${ctx.from.id}</code>, заявок: ${leads}).`,
+      );
   });
 
   // The guest's button menu (/menu and the "☰ Menu" button under the message
@@ -593,6 +666,7 @@ export function startBot(): void {
       );
       return;
     }
+    if (!admin) void localizeMenuButton(ctx, locale);
     const text = [
       `<b>${BRAND.name}</b>`,
       START_TEXT[locale].tagline,
@@ -902,8 +976,10 @@ export function startBot(): void {
 
   // Without a database there is no dialog archive: plain text from non-admins
   // gets a polite pointer to the Mini App instead of being relayed.
-  bot.on("message:text", async (ctx, next) => {
-    if (ctx.message.text?.startsWith("/")) return next();
+  // Photos, voice notes, stickers and the like too: they used to get silence.
+  bot.on("message", async (ctx, next) => {
+    const m = ctx.message;
+    if (m.text?.startsWith("/") || ctx.chat.type !== "private" || !isGuestContent(m)) return next();
     if (isAdmin(ctx.from?.id)) return;
     const locale = localeOf(ctx);
     await replyWithWebAppFallback(ctx, nonAdminHint(locale), {
@@ -999,16 +1075,19 @@ export function startBot(): void {
 
   // Any button no handler claimed (an old message after a deploy, a stale
   // draft, crafted data) still gets an answer: no endless spinner.
+  // The guest is told the button is out of date and how to get a fresh menu.
   bot.on("callback_query", async (ctx) => {
-    await ctx.answerCallbackQuery().catch(() => {});
+    const text = FAILURE_TEXT[fallbackLocale(ctx.from?.language_code)].stale;
+    await ctx.answerCallbackQuery({ text }).catch(() => {});
   });
 
   bot.catch((err) => {
     const e = err.error;
     recordBotError(e);
-    // A handler that failed before answering its button: stop the spinner.
+    // A handler that failed: stop a button's spinner, answer a pending payment
+    // check, and tell the person it didn't work instead of leaving silence.
     // (Telegram rejects a second answer, which is harmless and ignored.)
-    if (err.ctx.callbackQuery) void err.ctx.answerCallbackQuery().catch(() => {});
+    void apologizeForFailure(err.ctx, e);
     if (e instanceof GrammyError) {
       console.error(`[bot] API error (${e.error_code}):`, e.description);
       // 409 Conflict surfaces here (not as a bot.start() rejection) when the
@@ -1043,7 +1122,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
   if (WEBAPP_URL) {
     await b.api
       .setChatMenuButton({
-        menu_button: { type: "web_app", text: "Открыть", web_app: { url: WEBAPP_URL } },
+        menu_button: { type: "web_app", text: MENU_BUTTON_LABEL.ru, web_app: { url: WEBAPP_URL } },
       })
       .catch((e) => console.warn("[bot] setChatMenuButton failed:", (e as Error).message));
   }

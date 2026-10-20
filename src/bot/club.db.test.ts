@@ -551,4 +551,31 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
       .at(-1)!;
     expect(String(promo.payload.text)).toContain("no such promo code");
   });
+
+  it("paying a request's quote in Stars: checkout and payment answered in the guest's language", async () => {
+    const EN = 9201;
+    const { encodeQuoteStarsPayload } = await import("@/server/quote-lock-stars");
+    const quoteId = "11111111-1111-4111-8111-111111111111";
+    const expired = encodeQuoteStarsPayload(
+      { quoteId, userId: EN, stars: 150, expiresAt: Math.floor(Date.now() / 1000) - 60 },
+      "123:fake",
+    );
+    const refused = await preCheckout(EN, expired, 150);
+    expect(refused.ok).toBe(false);
+    expect(refused.error_message).toBe(
+      "This invoice has expired. Please ask the manager to send a new one.",
+    );
+
+    // Telegram took the Stars but the quote can't be bound (here: it doesn't
+    // exist): the guest hears the money is safe, the managers get the charge.
+    const live = encodeQuoteStarsPayload(
+      { quoteId, userId: EN, stars: 150, expiresAt: Math.floor(Date.now() / 1000) + 3600 },
+      "123:fake",
+    );
+    adminTexts.length = 0;
+    await paid(EN, live, 150, "ql-charge-1");
+    const toGuest = calls.filter((c) => c.method === "sendMessage" && c.payload.chat_id === EN);
+    expect(String(toGuest.at(-1)!.payload.text)).toMatch(/no need to pay again/);
+    expect(adminTexts.join("\n")).toMatch(/ql-charge-1/);
+  });
 });

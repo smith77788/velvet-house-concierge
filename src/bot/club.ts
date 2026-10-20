@@ -100,9 +100,52 @@ import {
   applyQuoteStarsPayment,
   applyQuoteStarsRefundNotice,
   parseQuoteStarsPayload,
-  quoteStarsPreCheckoutError,
+  quoteStarsPreCheckoutProblem,
+  type QuoteStarsCheckoutProblem,
 } from "@/server/quote-lock-stars";
 import { quoteStarsPayable } from "@/server/quote-lock";
+
+/**
+ * Paying a request's locked quote in Stars (the manager sends the invoice from
+ * the panel): what the guest hears at checkout and after paying, per language.
+ * It used to be Russian with the internal word "quote", and nothing at all
+ * once the money was taken.
+ */
+export const QUOTE_PAY_TEXT = {
+  ru: {
+    stale: "Этот счёт устарел. Попросите менеджера прислать новый.",
+    other_account: "Этот счёт выписан на другой аккаунт Telegram.",
+    expired: "Срок этого счёта истёк. Попросите менеджера прислать новый.",
+    amount_changed: "Сумма изменилась. Попросите менеджера прислать новый счёт.",
+    closed: "Этот счёт уже оплачен или закрыт. Статус запроса: /profile",
+    checkFailed: "Не удалось проверить счёт. Попробуйте ещё раз через минуту.",
+    paid: "✅ Оплата получена. Условия по вашему запросу зафиксированы, менеджер подтвердит детали здесь. Статус: /profile",
+    paidLater:
+      "Оплата получена, но не привязалась к запросу автоматически. Менеджер уже видит её и всё проверит, платить повторно не нужно.",
+  },
+  en: {
+    stale: "This invoice is out of date. Please ask the manager to send a new one.",
+    other_account: "This invoice was issued to another Telegram account.",
+    expired: "This invoice has expired. Please ask the manager to send a new one.",
+    amount_changed: "The amount has changed. Please ask the manager to send a new invoice.",
+    closed: "This invoice has already been paid or closed. Request status: /profile",
+    checkFailed: "We couldn't check the invoice. Please try again in a minute.",
+    paid: "✅ Payment received. The terms of your request are locked in, and the manager will confirm the details here. Status: /profile",
+    paidLater:
+      "Payment received, but it wasn't linked to your request automatically. The manager already sees it and will sort it out; there is no need to pay again.",
+  },
+  ar: {
+    stale: "هذه الفاتورة قديمة. اطلب من المدير إرسال فاتورة جديدة.",
+    other_account: "هذه الفاتورة صادرة لحساب Telegram آخر.",
+    expired: "انتهت صلاحية هذه الفاتورة. اطلب من المدير إرسال فاتورة جديدة.",
+    amount_changed: "تغيّر المبلغ. اطلب من المدير إرسال فاتورة جديدة.",
+    closed: "هذه الفاتورة مدفوعة أو مغلقة بالفعل. حالة الطلب: /profile",
+    checkFailed: "تعذّر التحقق من الفاتورة. حاول مجددًا بعد دقيقة.",
+    paid: "✅ تم استلام الدفع. شروط طلبك مثبّتة، وسيؤكد المدير التفاصيل هنا. الحالة: /profile",
+    paidLater:
+      "تم استلام الدفع لكنه لم يُربط بطلبك تلقائيًا. المدير يراه بالفعل وسيتولى الأمر، ولا حاجة للدفع مرة أخرى.",
+  },
+} satisfies Record<"ru" | "en" | "ar", Record<QuoteStarsCheckoutProblem | string, string>>;
 
 type ClubOptions = { isAdmin: (id?: number) => boolean; webAppUrl: string };
 
@@ -1989,19 +2032,20 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   bot.on("pre_checkout_query", async (ctx) => {
     const q = ctx.preCheckoutQuery;
     if (parseQuoteStarsPayload(q.invoice_payload)) {
-      let error = quoteStarsPreCheckoutError(
+      const qt = QUOTE_PAY_TEXT[guestLocale(q.from.language_code)];
+      const problem = quoteStarsPreCheckoutProblem(
         q.invoice_payload,
         q.from.id,
         q.currency,
         q.total_amount,
       );
+      let error: string | null = problem ? qt[problem] : null;
       try {
         const quoteId = parseQuoteStarsPayload(q.invoice_payload)!.quoteId;
-        if (!error && !(await quoteStarsPayable(quoteId, q.invoice_payload)))
-          error = "Этот quote уже оплачен или закрыт. Откройте его заново.";
+        if (!error && !(await quoteStarsPayable(quoteId, q.invoice_payload))) error = qt.closed;
       } catch (e) {
         console.error("[quote-lock] pre-checkout state check failed:", e);
-        error = "Не удалось проверить quote. Попробуйте ещё раз через минуту.";
+        error = qt.checkFailed;
       }
       try {
         await (error
@@ -2048,6 +2092,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   bot.on("message:successful_payment", async (ctx) => {
     const sp = ctx.message.successful_payment;
     if (parseQuoteStarsPayload(sp.invoice_payload)) {
+      const qt = QUOTE_PAY_TEXT[guestLocale(ctx.from.language_code)];
       try {
         const result = await applyQuoteStarsPayment(
           sp.invoice_payload,
@@ -2056,7 +2101,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
           sp.total_amount,
           sp.telegram_payment_charge_id,
         );
-        if (result) {
+        // A repeated update (Telegram retries, a restart) was bound already: no second message.
+        if (result && !result.replayed) {
+          await ctx.reply(qt.paid).catch(() => undefined);
           await notifyAdmins(
             `✅ Quote Lock оплачен через Telegram Stars: <code>${esc(result.quote.id)}</code>, ` +
               `charge <code>${esc(sp.telegram_payment_charge_id)}</code>.`,
@@ -2064,14 +2111,17 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         }
       } catch (e) {
         // Telegram has already charged the user. Keep the event visible to an
-        // owner instead of pretending that the quote was paid.
+        // owner instead of pretending that the quote was paid, and tell the
+        // guest the money is not lost, so they don't pay twice.
         console.error("[quote-lock] successful_payment binding failed:", e);
+        recordBotError(e);
+        await ctx.reply(qt.paidLater).catch(() => undefined);
         await notifyAdmins(
           `⚠️ Stars списаны, но Quote Lock не привязан автоматически. ` +
             `Проверьте quote <code>${esc(sp.invoice_payload.slice(0, 80))}</code>, ` +
-            `charge <code>${esc(sp.telegram_payment_charge_id)}</code>.`,
+            `charge <code>${esc(sp.telegram_payment_charge_id)}</code>, ` +
+            `гость <code>${ctx.from.id}</code>.`,
         );
-        recordBotError(e);
       }
       return;
     }

@@ -57,6 +57,20 @@ export async function storeIncoming(
   return clientId;
 }
 
+/**
+ * The guest's client id when the concierge received this message of theirs
+ * (so an edit of it is worth passing on); null for messages that went
+ * elsewhere (a model chat, a form answer) or were never stored.
+ */
+export async function relayedIncoming(tgUserId: number, messageId: number): Promise<string | null> {
+  await ensureCrmSchema();
+  const [r] = await sql()<{ client_id: string }[]>`
+    SELECT m.client_id FROM client_messages m JOIN clients c ON c.id = m.client_id
+    WHERE c.tg_user_id = ${tgUserId} AND m.direction = 'in' AND m.tg_message_id = ${messageId}
+    LIMIT 1`;
+  return r?.client_id ?? null;
+}
+
 /** Store a message composed in the signed-in Mini App. A small server-side
  * limit keeps the concierge inbox useful even if a client retries rapidly. */
 export type StoreClientMessageResult =
