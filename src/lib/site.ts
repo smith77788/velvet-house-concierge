@@ -133,7 +133,15 @@ export const SITEMAP_STATIC_ROUTES: SitemapEntry[] = [
  * `/_serverFn/` is intentionally NOT blocked: the catalogue is fetched client-side
  * through server functions, and Googlebot must reach them to render listings.
  */
-export const ROBOTS_DISALLOW = ["/admin", "/book/", "/me", "/watchlist"];
+export const ROBOTS_DISALLOW = [
+  "/admin",
+  "/book/",
+  "/me",
+  "/watchlist",
+  "/chats",
+  "/request-room",
+  "/quote-lock/",
+];
 
 export const BRAND = {
   name: "TRUMP CURVES",
