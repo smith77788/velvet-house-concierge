@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isUrgent, leadContactLinks, waitingFor } from "./lead-contact";
+import {
+  firstReply,
+  isUrgent,
+  leadContactLinks,
+  waitingFor,
+  withWhatsAppText,
+} from "./lead-contact";
 
 describe("lead contact links", () => {
   it("opens Telegram by @username", () => {
@@ -34,5 +40,28 @@ describe("lead contact links", () => {
     expect(waitingFor("2026-10-10T12:00:00Z", now)).toBe("3 дн");
     expect(isUrgent("2026-10-13T11:50:00Z", now)).toBe(false);
     expect(isUrgent("2026-10-13T11:40:00Z", now)).toBe(true);
+  });
+});
+
+describe("first reply", () => {
+  it("greets by name, names the request and promises discretion", () => {
+    const ru = firstReply(
+      { name: "Алексей", profile_name: "Анна", city: "moscow", date: "Сегодня", locale: "ru" },
+      "TRUMP CURVES",
+      "Москва",
+    );
+    expect(ru).toBe(
+      "Здравствуйте, Алексей! Это TRUMP CURVES. Получили вашу заявку по анкете «Анна» (Москва, Сегодня). Уточню детали и вернусь к вам в ближайшее время. Всё строго конфиденциально.",
+    );
+    expect(firstReply({ locale: "en" }, "TC")).toMatch(
+      /^Hello! This is TC\. We have received your request\./,
+    );
+  });
+
+  it("pre-fills WhatsApp only", () => {
+    expect(withWhatsAppText("https://wa.me/79991234567", "Привет")).toBe(
+      "https://wa.me/79991234567?text=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82",
+    );
+    expect(withWhatsAppText("tel:+7999", "x")).toBe("tel:+7999");
   });
 });
