@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import {
   Outlet,
   Link,
@@ -26,7 +26,7 @@ import { LOCALE_STORAGE_KEY, useActiveLocale, useTranslate } from "@/lib/i18n";
 import { localeRedirectScript } from "@/lib/locale-redirect";
 import { loadLocale } from "@/lib/locales/load";
 import { I18nProvider } from "@/lib/i18n-provider";
-import { initTelegram, tg } from "@/lib/telegram";
+import { initTelegram, onTelegramFocus, tg } from "@/lib/telegram";
 import { trackTextEntry } from "@/lib/text-entry";
 import { useAppBack } from "@/lib/use-app-back";
 import { INTRO_SPLASH_SCRIPT } from "@/lib/intro-splash";
@@ -376,6 +376,8 @@ function RootComponent() {
         navigate({ to: "/profiles/$id", params: { id: m[1].toLowerCase() }, replace: true });
     }
   }, [navigate]);
+  // Back from Telegram's minimised state: refresh what went stale meanwhile.
+  useEffect(() => onTelegramFocus((focused) => focusManager.setFocused(focused)), []);
   return (
     <QueryClientProvider client={queryClient}>
       {/* Light `m` components; DOM animation features load asynchronously. */}

@@ -4,7 +4,15 @@ import { Gift, Link2, Star, Ticket } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { LOCALE_REGISTRY } from "@/lib/site";
 import { cityName } from "@/lib/cities";
-import { getInitData, haptic, openExternal, tg, waitForInitData } from "@/lib/telegram";
+import {
+  getInitData,
+  haptic,
+  invoiceIsOpen,
+  openExternal,
+  openInvoice,
+  tg,
+  waitForInitData,
+} from "@/lib/telegram";
 import { createGiftInvoice, createGuestPass, getGiftState } from "@/lib/gifts.server";
 import { fetchBotUsername } from "@/lib/catalog.server";
 import { telegramUserCacheKey } from "@/lib/useClosedCatalog";
@@ -139,6 +147,8 @@ export function GiftPanel() {
   };
 
   const give = async (plan: "month" | "year") => {
+    // Telegram's payment sheet is already up: a second invoice could not open.
+    if (invoiceIsOpen()) return;
     haptic.tap();
     setNotice(null);
     const initData = getInitData() || (await waitForInitData(5000));
@@ -156,7 +166,7 @@ export function GiftPanel() {
         setNotice(res.reason === "unauthorized" ? c.onlyTelegram : c.error);
         return;
       }
-      w.openInvoice(res.link, (status) => {
+      openInvoice(res.link, (status) => {
         if (status === "paid") {
           haptic.success();
           setNotice(c.paid);

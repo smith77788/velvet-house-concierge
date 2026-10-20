@@ -10,7 +10,16 @@ import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/locales/ru";
 import { CITIES, cityName } from "@/lib/cities";
-import { getInitData, haptic, isTelegram, openExternal, tg, waitForInitData } from "@/lib/telegram";
+import {
+  getInitData,
+  haptic,
+  invoiceIsOpen,
+  isTelegram,
+  openExternal,
+  openInvoice,
+  tg,
+  waitForInitData,
+} from "@/lib/telegram";
 import { LOCALE_REGISTRY, localeFromSearch, seo } from "@/lib/site";
 import { SEO_COPY } from "@/lib/locales/seo";
 import {
@@ -192,6 +201,9 @@ function PremiumPage() {
   };
 
   const buy = async (plan: string) => {
+    // A second tap while Telegram's payment sheet is up would mint a second
+    // invoice and then fail to open it ("payment error" under an open sheet).
+    if (invoiceIsOpen()) return;
     haptic.tap();
     setNotice(null);
     // Telegram may inject WebApp.initData a moment after the SDK object. Do
@@ -227,7 +239,7 @@ function PremiumPage() {
         return;
       }
       const more = !!res.part && !!res.parts && res.part < res.parts;
-      w.openInvoice(res.link, (status) => {
+      openInvoice(res.link, (status) => {
         if (status === "paid") {
           haptic.success();
           // One of several payments: the button now continues with the next.

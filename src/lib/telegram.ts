@@ -202,6 +202,16 @@ const PAPER = "#090807";
 const BUTTON_COLOR = "#c4a56b";
 const BUTTON_TEXT = "#090807";
 
+// A screen that must not look like the app (the privacy cover) holds its own
+// tone here, so a repaint after a theme change cannot give it away.
+let chromeTone: string | null = null;
+
+/** Hold Telegram's chrome in `tone` until called again with null. */
+export function setChromeTone(tone: string | null) {
+  chromeTone = tone;
+  applyBrandChrome();
+}
+
 /**
  * Paint Telegram's native chrome (header, background, bottom bar) in the brand
  * tone. Each call is guarded on its own: older clients reject some of them
@@ -211,10 +221,11 @@ const BUTTON_TEXT = "#090807";
 export function applyBrandChrome() {
   const w = tg();
   if (!w) return;
+  const tone = chromeTone ?? PAPER;
   const calls: [string, () => void][] = [
-    ["6.1", () => w.setHeaderColor(PAPER)],
-    ["6.1", () => w.setBackgroundColor(PAPER)],
-    ["7.10", () => w.setBottomBarColor?.(PAPER)],
+    ["6.1", () => w.setHeaderColor(tone)],
+    ["6.1", () => w.setBackgroundColor(tone)],
+    ["7.10", () => w.setBottomBarColor?.(tone)],
   ];
   for (const [v, call] of calls) {
     if (!w.isVersionAtLeast?.(v)) continue;
@@ -246,7 +257,51 @@ function trackFullscreen(w: TelegramWebApp) {
   }
 }
 
-/** Initialise the WebApp: expand, brand colors. */
+let themeTracked = false;
+
+/**
+ * Some clients repaint the header and background in the guest's Telegram theme
+ * when it changes (night mode at sunset): paint the brand tone back on.
+ */
+function trackTheme(w: TelegramWebApp) {
+  if (themeTracked) return;
+  themeTracked = true;
+  try {
+    w.onEvent("themeChanged", applyBrandChrome);
+  } catch {
+    /* older clients */
+  }
+}
+
+/**
+ * Report Telegram's own minimise/restore (Bot API 8.0 "deactivated" and
+ * "activated") as focus changes: a minimised Mini App can stay "visible" to
+ * the page, so without this a guest coming back would look at stale chats and
+ * request states until the next poll. `undefined` hands focus back to the
+ * page's visibility once the app is restored.
+ */
+export function onTelegramFocus(setFocused: (focused: boolean | undefined) => void): () => void {
+  const w = tg();
+  if (!w) return () => {};
+  const off = () => setFocused(false);
+  const on = () => setFocused(undefined);
+  try {
+    w.onEvent("deactivated", off);
+    w.onEvent("activated", on);
+  } catch {
+    return () => {};
+  }
+  return () => {
+    try {
+      w.offEvent("deactivated", off);
+      w.offEvent("activated", on);
+    } catch {
+      /* ignore */
+    }
+  };
+}
+
+/** Initialise the WebApp: expand, brand colors, native link handling. */
 export function initTelegram() {
   const w = tg();
   if (!w) return;
@@ -258,7 +313,13 @@ export function initTelegram() {
   }
   applyBrandChrome();
   trackFullscreen(w);
+  trackTheme(w);
+  interceptExternalLinks();
 }
+
+// Hosts whose links Telegram opens natively (a chat, a channel, an invoice).
+// openTelegramLink accepts t.me only, so the old aliases are rewritten to it.
+const TG_HOSTS = new Set(["t.me", "www.t.me", "telegram.me", "www.telegram.me"]);
 
 /**
  * Open a link the way the current client expects. Inside Telegram, t.me links
@@ -266,6 +327,10 @@ export function initTelegram() {
  * openLink; both throw on any other scheme, so mailto:/tel: are opened by
  * navigation. In a plain browser (where telegram-web-app.js is loaded too but
  * cannot open anything natively) web links open in a new tab.
+ *
+ * The native route is chosen by the client, not by signed launch data: a Mini
+ * App opened from a reply-keyboard button has no initData, yet window.open
+ * there leaves the guest in a bare webview with no way back to the app.
  */
 export function openExternal(url: string) {
   let parsed: URL;
@@ -276,10 +341,13 @@ export function openExternal(url: string) {
   }
   const web = parsed.protocol === "https:" || parsed.protocol === "http:";
   const w = tg();
-  if (w && web && isTelegram()) {
+  if (w && web && launchContext() === "telegram") {
     try {
-      if (parsed.hostname === "t.me") w.openTelegramLink(parsed.href);
-      else w.openLink(parsed.href);
+      if (TG_HOSTS.has(parsed.hostname.toLowerCase())) {
+        parsed.protocol = "https:";
+        parsed.hostname = "t.me";
+        w.openTelegramLink(parsed.href);
+      } else w.openLink(parsed.href);
       return;
     } catch {
       /* fall back to the browser below */
@@ -290,25 +358,126 @@ export function openExternal(url: string) {
 }
 
 /**
+ * The link a click inside the Mini App should hand to openExternal, or null to
+ * let the browser follow it: a t.me link, another site, or a page meant for a
+ * new tab. In-app routes, downloads, mailto:/tel: and clicks a handler already
+ * took care of keep their default behaviour.
+ */
+export function externalLinkTarget(e: MouseEvent, origin: string): string | null {
+  if (e.defaultPrevented || e.button !== 0) return null;
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return null;
+  const target = e.target as Element | null;
+  const el = typeof target?.closest === "function" ? target.closest("a[href]") : null;
+  if (!el || el.hasAttribute("download")) return null;
+  const raw = el.getAttribute("href") ?? "";
+  if (!raw || raw.startsWith("#")) return null;
+  let url: URL;
+  try {
+    url = new URL(raw, origin);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const newTab = (el.getAttribute("target") ?? "").toLowerCase() === "_blank";
+  if (url.origin === origin && !TG_HOSTS.has(url.hostname.toLowerCase()) && !newTab) return null;
+  return url.href;
+}
+
+let linksIntercepted = false;
+
+/**
+ * Inside Telegram, route plain <a> clicks to other sites and t.me through the
+ * native openers. A bare link there either navigates the Mini App itself away
+ * (the guest loses the app and its Back button) or does nothing at all for
+ * target="_blank". Registered once; runs after React's handlers, so a link
+ * whose onClick already prevented the default is left alone.
+ */
+export function interceptExternalLinks() {
+  if (linksIntercepted || typeof document === "undefined") return;
+  if (launchContext() !== "telegram") return;
+  linksIntercepted = true;
+  document.addEventListener("click", (e) => {
+    const href = externalLinkTarget(e, window.location.origin);
+    if (!href) return;
+    e.preventDefault();
+    openExternal(href);
+  });
+}
+
+// Telegram shows one popup at a time and throws on a second; its text is
+// capped at 256 characters.
+const POPUP_MESSAGE_MAX = 256;
+let popupOpen = false;
+
+function popupMessage(text: string): string {
+  if (text.length <= POPUP_MESSAGE_MAX) return text;
+  let out = "";
+  for (const ch of text) {
+    if (out.length + ch.length > POPUP_MESSAGE_MAX - 1) break;
+    out += ch;
+  }
+  return out.trimEnd() + "…";
+}
+
+/**
  * Ask a yes/no question. Inside the Telegram client the native popup is used
  * (window.confirm is blocked or looks foreign in some clients); everywhere
- * else, or if the popup cannot open, it falls back to window.confirm.
+ * else, or if the popup cannot open, it falls back to window.confirm. A second
+ * question while the first popup is still open (a double tap on "Delete")
+ * resolves false instead of stacking a foreign browser dialog on top.
  */
 export function confirmAction(message: string): Promise<boolean> {
   const w = tg();
   if (typeof window === "undefined") return Promise.resolve(false);
   const show = w?.showConfirm;
-  if (show && isTelegram() && w.isVersionAtLeast?.("6.2")) {
+  if (show && launchContext() === "telegram" && w.isVersionAtLeast?.("6.2")) {
+    if (popupOpen) return Promise.resolve(false);
     return new Promise((resolve) => {
+      popupOpen = true;
       try {
-        show.call(w, message, (ok) => resolve(!!ok));
+        show.call(w, popupMessage(message), (ok) => {
+          popupOpen = false;
+          resolve(!!ok);
+        });
       } catch {
-        // Another popup is open or the client refused: use the browser dialog.
+        // The client refused the popup: use the browser dialog.
+        popupOpen = false;
         resolve(window.confirm(message));
       }
     });
   }
   return Promise.resolve(window.confirm(message));
+}
+
+let invoiceOpen = false;
+
+/** True while a Telegram Stars invoice opened by openInvoice is on screen. */
+export function invoiceIsOpen(): boolean {
+  return invoiceOpen;
+}
+
+/**
+ * Open a Stars invoice once. Returns false when another invoice is still on
+ * screen (a double tap: Telegram would throw) or this client cannot open one;
+ * `onStatus` gets "paid" | "cancelled" | "failed" | "pending" when it closes.
+ * Throws only if the client rejects the link itself, as before.
+ */
+export function openInvoice(url: string, onStatus: (status: string) => void): boolean {
+  const w = tg();
+  // A plain browser has the SDK too, but nothing there would ever close the
+  // sheet: the guard would stay up for good.
+  if (!w?.openInvoice || invoiceOpen || launchContext() !== "telegram") return false;
+  invoiceOpen = true;
+  try {
+    w.openInvoice(url, (status) => {
+      invoiceOpen = false;
+      onStatus(status);
+    });
+    return true;
+  } catch (e) {
+    invoiceOpen = false;
+    throw e;
+  }
 }
 
 const HAPTIC_PREFERENCE_KEY = "vh:preference:haptic";
