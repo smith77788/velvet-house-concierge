@@ -15,6 +15,8 @@ import {
   waitForInitData,
   haptic,
   useClosingConfirmation,
+  useMainButton,
+  isTelegram,
   getTelegramUser,
   type InquiryPayload,
 } from "@/lib/telegram";
@@ -395,6 +397,18 @@ export function InquiryForm({
     }
   };
 
+  // Native Telegram bottom button drives the send on the money path: always
+  // under the thumb, with a progress spinner while sending. The in-page button
+  // stays for the website; inside Telegram it is hidden to avoid two CTAs.
+  // Resolved after mount (SDK data isn't ready during SSR/hydration), so the
+  // button and the native MainButton always agree.
+  const [inTelegram, setInTelegram] = useState(false);
+  useEffect(() => setInTelegram(isTelegram()), []);
+  useMainButton(busy ? t("form.sending") : t("cta.send"), () => formRef.current?.requestSubmit(), {
+    visible: inTelegram && !sent,
+    progress: busy,
+  });
+
   if (sent) {
     return (
       <m.div
@@ -751,7 +765,11 @@ export function InquiryForm({
       </div>
 
       <div className="sm:col-span-2 pt-2">
-        <button type="submit" disabled={busy} className="btn-primary inq-submit w-full">
+        <button
+          type="submit"
+          disabled={busy}
+          className={`btn-primary inq-submit w-full ${inTelegram ? "hidden" : ""}`}
+        >
           {busy ? t("form.sending") : t("cta.send")}
         </button>
         {sendError && (
