@@ -154,7 +154,7 @@ async function enqueueJob(kind: AutomationKind, row: SlaPayload): Promise<boolea
       (kind, dedupe_key, client_id, message_id, payload, available_at)
     VALUES (
       ${kind}, ${key}, ${row.clientId}::uuid, ${row.messageId}::bigint,
-      ${JSON.stringify(row)}::jsonb, now()
+      ${sql().json(row as never)}, now()
     )
     ON CONFLICT (dedupe_key) DO NOTHING
     RETURNING id`;
@@ -286,7 +286,9 @@ async function retryJob(job: AutomationJob, error: unknown): Promise<void> {
 }
 
 async function deliver(job: AutomationJob): Promise<void> {
-  const row = job.payload;
+  // Jobs queued before the JSONB fix hold the payload as a JSON string.
+  const row: SlaPayload =
+    typeof job.payload === "string" ? (JSON.parse(job.payload) as SlaPayload) : job.payload;
   const { sent, queued } = await notifyAdminsQueued(formatSlaAlert(row, job.kind === "escalation"));
   if (sent === 0 && queued === 0) throw new Error("no manager notification accepted");
 }
