@@ -77,6 +77,11 @@ export type ClubState = {
   promo: { code: string; pct: number } | null;
   /** The verified Telegram user's active access ("all" or city slugs). */
   access: AccessGrant[];
+  /**
+   * Signed in on the website with Telegram (no Mini App): crypto, transfer and
+   * "ask a manager" work right on the page; only Stars need the bot.
+   */
+  siteSignedIn: boolean;
 };
 
 const authInput = z.object({ initData: z.string().max(8192).default("") });
@@ -131,6 +136,7 @@ export const getClubState = createServerFn({ method: "POST" })
       promo,
       available: paymentsConfigured(),
       access,
+      siteSignedIn: !!user && !data.initData,
     };
   });
 
@@ -184,7 +190,9 @@ export const createCryptoClubInvoice = createServerFn({ method: "POST" })
     authInput.extend({ plan: z.string().max(16), scope: scopeField }).parse(d),
   )
   .handler(async ({ data }): Promise<CryptoClubInvoiceResult> => {
-    const user = verifyInitData(data.initData);
+    // The provider's page works in any browser: a member signed in on the
+    // website pays there too (the grant is tied to the Telegram id either way).
+    const user = resolveUser(data.initData);
     if (!user) return { ok: false, reason: "unauthorized" };
     const plan = getPlan(data.plan);
     if (!plan) return { ok: false, reason: "bad_plan" };
@@ -224,13 +232,20 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }): Promise<ManualClubOrderResult> => {
-    const user = verifyInitData(data.initData);
+    // Mini App launch data, or the website's Telegram sign-in.
+    const user = resolveUser(data.initData);
     if (!user) return { ok: false, reason: "unauthorized" };
     if (!paymentsConfigured()) return { ok: false, reason: "unavailable" };
     const plan = getPlan(data.plan);
     if (!plan) return { ok: false, reason: "bad_plan" };
     try {
-      const placed = await placeManualOrder(user, plan, data.scope, data.method, "Mini App");
+      const placed = await placeManualOrder(
+        user,
+        plan,
+        data.scope,
+        data.method,
+        data.initData ? "Mini App" : "сайт",
+      );
       if (!placed) return { ok: false, reason: "not_configured" };
       const { order, notified: sent } = placed;
       // The same details in the bot chat, so the guest can answer with the receipt there.
@@ -328,14 +343,15 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
 export const requestClubAccess = createServerFn({ method: "POST" })
   .validator((d: unknown) => authInput.extend({ scope: scopeField }).parse(d))
   .handler(async ({ data }): Promise<{ ok: boolean }> => {
-    const user = verifyInitData(data.initData);
+    // Mini App launch data, or the website's Telegram sign-in.
+    const user = resolveUser(data.initData);
     if (!user) return { ok: false };
     if (!(await allowSubmissionDistributed(`club:${user.id}`))) return { ok: false };
     // Already with the managers: the guest sees "sent", admins get no duplicate.
     if (!(await allowAccessRequest(user.id))) return { ok: true };
     try {
       const sent = await notifyAdmins(
-        accessRequestText(user, "Mini App", data.scope),
+        accessRequestText(user, data.initData ? "Mini App" : "сайт", data.scope),
         accessRequestKeyboard(user.id, data.scope),
         "placement",
       );

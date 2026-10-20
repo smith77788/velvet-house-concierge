@@ -12,8 +12,9 @@ export const getRouter = () => {
     routeTree,
     context: { queryClient },
     scrollRestoration: true,
-    // Soft cross-fade between pages (View Transitions API; no-op where unsupported).
-    defaultViewTransition: true,
+    // Page transitions are driven by RouteTransition (__root) so they also work
+    // in Telegram's iOS WebView, where the View Transitions API is unsupported.
+    defaultViewTransition: false,
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
     // Per-response CSP nonce for the router's inline hydration scripts.

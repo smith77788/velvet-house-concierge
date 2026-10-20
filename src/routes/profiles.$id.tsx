@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { getProfile, isPlaceholderProfile, similarProfiles } from "@/lib/profiles";
 import { catalogQuery, useSettings } from "@/lib/useCatalog";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
+import { useMemberProfile } from "@/lib/useMemberProfile";
 import { managerChatLink, priceRequestText } from "@/lib/site-content";
 import {
   getCity,
@@ -173,6 +174,10 @@ function ProfileDetail() {
   };
   const hasChat = managerChatLink(managerContacts, "") !== null;
   const [asking, setAsking] = useState(false);
+  // Signed in with Telegram on the website: the server knows who asks, so the
+  // request reaches the managers directly, as it does from the Mini App.
+  const member = useMemberProfile();
+  const siteSignedIn = tgClient === false && member.data?.signedIn === true;
 
   // Availability calendar: busy days come from the managers; the guest may
   // pick a free day, which then travels with every request below.
@@ -225,7 +230,7 @@ function ProfileDetail() {
     haptic.tap();
     track("price_click", { profileId: profile.id, citySlug: profile.citySlug });
     const initData = isTelegram() ? getInitData() : "";
-    if (initData) {
+    if (initData || siteSignedIn) {
       setAsking(true);
       try {
         const city = getCity(profile.citySlug);
@@ -241,9 +246,18 @@ function ProfileDetail() {
         });
         if (r.ok) {
           haptic.success();
-          toast(t("price.sent"));
           // A guest without @username cannot be written to first.
-          if (!r.reachable) openDraft();
+          if (r.reachable || !hasChat) toast(t("price.sent"));
+          else if (initData) {
+            toast(t("price.sent"));
+            openDraft();
+          } else
+            // On the website a new tab opened after a network round trip is
+            // blocked as a pop-up: the guest opens the chat with one tap.
+            toast(t("price.sent"), {
+              action: { label: t("premium.manual.openBot"), onClick: openDraft },
+              duration: 15_000,
+            });
           return;
         }
       } catch (e) {
@@ -260,7 +274,7 @@ function ProfileDetail() {
         search: { date: date ?? undefined },
       });
   };
-  const canAskPrice = hasChat || tgClient === true;
+  const canAskPrice = hasChat || tgClient === true || siteSignedIn;
 
   // Computed after mount: a relative date must not differ between SSR and client.
   const [freshness, setFreshness] = useState<string | null>(null);

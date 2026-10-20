@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { registerBaseReturn } from "./base-return";
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
 import { registerProfileIntake } from "./intake";
 import { registerVerify } from "./verify";
@@ -641,6 +642,8 @@ export function startBot(): void {
   // Anonymous client ⇄ model chat: its deep link (?start=m_<profile>), /chats,
   // /stop, and messages of anyone with an open chat — before the concierge relay.
   registerModelChat(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+  // Personal links for people from the agency's base: ?start=hi_<token>.
+  registerBaseReturn(bot);
 
   bot.command("start", async (ctx) => {
     // A manager invitation from the owner: t.me/<bot>?start=staff_<token>.

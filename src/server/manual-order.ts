@@ -21,7 +21,7 @@ export async function placeManualOrder(
   plan: ClubPlan,
   scope: AccessScope,
   method: ManualPaymentMethod,
-  source: "бот" | "Mini App",
+  source: "бот" | "Mini App" | "сайт",
 ): Promise<PlacedOrder> {
   const order = await createManualOrder({
     userId: user.id,

@@ -10,7 +10,7 @@ import {
   Scripts,
   retainSearchParams,
 } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { LazyMotion, MotionConfig } from "framer-motion";
 import { TopBar } from "@/components/site/TopBar";
 import { shouldRenderTabBar, TabBar } from "@/components/site/TabBar";
@@ -19,6 +19,7 @@ import { AgeGate } from "@/components/site/AgeGate";
 import { PrivacyShield } from "@/components/site/PrivacyShield";
 import { CommandPalette } from "@/components/site/CommandPalette";
 import { NetworkStatus } from "@/components/site/NetworkStatus";
+import { PullToRefresh } from "@/components/site/PullToRefresh";
 import { BackToTop, NavProgress } from "@/components/site/PageChrome";
 import { ArrowRight } from "lucide-react";
 import { captureCampaignRef } from "@/lib/campaign-ref";
@@ -346,6 +347,35 @@ function RootShell({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * Soft page transition that works in every WebView. The router's
+ * View Transitions API is a no-op in Telegram's iOS WebView, which left page
+ * changes feeling like an instant swap; this replays a short enter animation
+ * on the content wrapper whenever the path changes (never on first paint, so
+ * there is no hydration flash). Honours prefers-reduced-motion via CSS.
+ */
+function RouteTransition({ pathname, children }: { pathname: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const el = ref.current;
+    if (!el) return;
+    el.classList.remove("route-anim");
+    // Force a reflow so the animation restarts on each navigation.
+    void el.offsetWidth;
+    el.classList.add("route-anim");
+  }, [pathname]);
+  return (
+    <div ref={ref} className="route-view">
+      {children}
+    </div>
+  );
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const navigate = useNavigate();
@@ -387,8 +417,11 @@ function RootComponent() {
           <I18nProvider>
             <NavProgress />
             <NetworkStatus />
+            {shouldRenderTabBar(pathname) ? <PullToRefresh /> : null}
             <AppShell className="app-root-shell" topBar={<TopBar />} bottomBar={bottomBar}>
-              <Outlet />
+              <RouteTransition pathname={pathname}>
+                <Outlet />
+              </RouteTransition>
             </AppShell>
             <BackToTop />
             <AgeGate />

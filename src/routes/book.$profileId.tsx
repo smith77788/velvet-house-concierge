@@ -13,6 +13,30 @@ import { useEffect } from "react";
 import { photoSrc, photoSrcSet } from "@/lib/image";
 import { isDayKey } from "@/lib/calendar";
 import { useAppBack } from "@/lib/use-app-back";
+import type { LocaleCode } from "@/lib/site";
+
+/**
+ * The booked profile is gone from the catalogue (hidden, deleted, or a closed
+ * profile this guest cannot open): the request still goes through, and the
+ * guest knows a manager will offer someone similar instead.
+ */
+const UNAVAILABLE: Record<LocaleCode, { title: string; text: string; browse: string }> = {
+  ru: {
+    title: "Эта анкета сейчас недоступна",
+    text: "Заявку всё равно можно отправить: менеджер уточнит детали и предложит похожую модель на вашу дату.",
+    browse: "Посмотреть каталог",
+  },
+  en: {
+    title: "This profile is not available right now",
+    text: "You can still send the request: a manager will confirm the details and suggest a similar model for your date.",
+    browse: "Browse the catalogue",
+  },
+  ar: {
+    title: "هذا الملف غير متاح حالياً",
+    text: "لا يزال بإمكانك إرسال الطلب: سيؤكد المدير التفاصيل ويقترح عارضة مشابهة لموعدك.",
+    browse: "تصفح الكتالوج",
+  },
+};
 
 export const Route = createFileRoute("/book/$profileId")({
   head: ({ params, match }) =>
@@ -33,8 +57,12 @@ function BookPage() {
   const { date } = Route.useSearch();
   const nav = useNavigate();
   const { t, locale } = useI18n();
-  const { profiles } = useCatalogWithClosed();
+  const { profiles, isLoading } = useCatalogWithClosed();
   const profile = getProfile(profiles, profileId);
+  // Decided only once both catalogues have loaded, so a closed profile does
+  // not flash "unavailable" while the member's catalogue is on its way.
+  const unavailable = !profile && !isLoading;
+  const U = UNAVAILABLE[locale as LocaleCode] ?? UNAVAILABLE.en;
 
   useAppBack(() => nav({ to: "/profiles/$id", params: { id: profileId } }));
   useEffect(() => {
@@ -81,6 +109,15 @@ function BookPage() {
                   </span>
                 </span>
               </Link>
+            )}
+            {unavailable && (
+              <div role="status" className="mt-8 border-y border-line py-4 animate-fade-up delay-3">
+                <p className="text-ink">{U.title}</p>
+                <p className="mt-1 text-[13px] leading-relaxed text-ink-2">{U.text}</p>
+                <Link to="/profiles" className="mt-2 inline-block link-line text-[13px] text-ink">
+                  {U.browse}
+                </Link>
+              </div>
             )}
             <TrustNotes className="mt-6 animate-fade-up delay-3" />
           </div>

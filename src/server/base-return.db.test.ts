@@ -1,0 +1,160 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Api } from "grammy";
+import { freshDatabase } from "@/test-utils/fresh-db";
+
+// «Именной ключ»: personal links for people of the agency's base, against a
+// real Postgres. Who may be written to, the manager's daily queue, the bot
+// path, opening a link (also a forwarded one) and the results.
+
+const BASE = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!BASE)("return from the base (real DB)", () => {
+  let sql: typeof import("./db").sql;
+  let m: typeof import("./base-return");
+  const sent: Array<{ chat_id?: number; text?: string }> = [];
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = await freshDatabase(BASE!, "base_return");
+    process.env.BOT_TOKEN = "123:test";
+    process.env.ADMIN_IDS = "999";
+    process.env.WEBAPP_URL = "https://app.example.com";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: { body?: string }) => {
+        const body = init?.body ? JSON.parse(init.body) : {};
+        sent.push(body);
+        if (body.chat_id === 303)
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              error_code: 403,
+              description: "Forbidden: bot was blocked by the user",
+            }),
+            { status: 403 },
+          );
+        return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+      }),
+    );
+    ({ sql } = await import("./db"));
+    m = await import("./base-return");
+    await (await import("./crm")).ensureCrmSchema();
+    await m.ensureBaseReturnSchema();
+    const s = sql();
+    // Old bot guests (the bot may write), one of them blocked the bot later
+    // in Telegram without us knowing, one active yesterday.
+    await s`INSERT INTO clients (tg_user_id, display_name, first_name, bot_started_at, last_seen_at)
+      VALUES (301, 'Андрей Петров', 'Андрей', now() - interval '200 days', now() - interval '100 days'),
+             (303, 'Борис', 'Борис', now() - interval '200 days', now() - interval '100 days'),
+             (304, 'Активный', 'Активный', now() - interval '20 days', now() - interval '1 day')`;
+    // Imported base: username, phone only, and nothing to reach them by.
+    await s`INSERT INTO clients (display_name, tg_username, phones, source)
+      VALUES ('Виктор', 'victor_k', '{}', 'импорт'),
+             ('Глеб', NULL, '{"+79991234567"}', 'импорт'),
+             ('Без контактов', NULL, '{}', 'импорт')`;
+  });
+
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+    await sql().end();
+  });
+
+  it("splits the base: the bot writes only to its old guests, a manager to the rest", async () => {
+    expect(await m.eligibleCounts()).toEqual({ bot: 2, manual: 2 });
+  });
+
+  it("prepares a manager's personal messages with a ready chat link", async () => {
+    const q = await m.manualQueue({ key: "1", firstName: "Анна" }, "TrumpBot");
+    expect(q.items).toHaveLength(2);
+    const victor = q.items.find((i) => i.username === "victor_k")!;
+    expect(victor.text).toContain("Здравствуйте, Виктор! Это Анна из Trump Curves.");
+    expect(victor.link).toMatch(/^https:\/\/t\.me\/TrumpBot\?start=hi_[A-Za-z0-9_-]{16}$/);
+    expect(victor.text).toContain(victor.link);
+    expect(victor.text).toContain("ответьте «нет»");
+    expect(victor.chatUrl).toBe(`https://t.me/victor_k?text=${encodeURIComponent(victor.text)}`);
+    const gleb = q.items.find((i) => i.phone)!;
+    expect(gleb.chatUrl).toBe("https://t.me/+79991234567");
+    // Asking again gives the same links, not new ones.
+    const again = await m.manualQueue({ key: "1", firstName: "Анна" }, "TrumpBot");
+    expect(again.items.map((i) => i.link).sort()).toEqual(q.items.map((i) => i.link).sort());
+    expect(await m.eligibleCounts()).toEqual({ bot: 2, manual: 0 });
+  });
+
+  it("«Ответил нет» ends it for good; «Отправил» counts", async () => {
+    const q = await m.manualQueue({ key: "1", firstName: "Анна" }, "TrumpBot");
+    const victor = q.items.find((i) => i.username === "victor_k")!;
+    const gleb = q.items.find((i) => i.phone)!;
+    expect(await m.markInvite(victor.id, "sent", "@anna")).toBe(true);
+    expect(await m.markInvite(gleb.id, "declined", "@anna")).toBe(true);
+    const after = await m.manualQueue({ key: "1", firstName: "Анна" }, "TrumpBot");
+    expect(after.items).toHaveLength(0);
+    expect(after.doneToday).toBe(1);
+    // Even after the repeat window Глеб is never offered again.
+    await sql()`UPDATE base_invites SET created_at = now() - interval '200 days'`;
+    const later = await m.manualQueue({ key: "2", firstName: "Ольга" }, "TrumpBot");
+    expect(later.items.map((i) => i.name)).toEqual(["Виктор"]);
+    await sql()`DELETE FROM base_invites WHERE sent_by = '2'`;
+    await sql()`UPDATE base_invites SET created_at = now()`;
+  });
+
+  it("opening the link greets by name only the right person, once", async () => {
+    const [inv] = await sql()<{ token: string }[]>`
+      SELECT i.token FROM base_invites i JOIN clients c ON c.id = i.client_id
+      WHERE c.tg_username = 'victor_k'`;
+    // Forwarded to someone else: no name, the managers are warned.
+    sent.length = 0;
+    const other = await m.openInvite(inv.token, { id: 777, username: "someone" });
+    expect(other).toMatchObject({
+      status: "opened",
+      recognized: false,
+      firstName: "",
+      firstOpen: true,
+    });
+    expect(m.openReply(other, "ru").text).toContain("Добро пожаловать");
+    await m.announceReturn(other, { id: 777, username: "someone" });
+    expect(sent.some((b) => String(b.text).includes("возможно, переслали"))).toBe(true);
+    // The person themselves: Telegram vouches for the @username.
+    const own = await m.openInvite(inv.token, { id: 778, username: "Victor_K" });
+    expect(own).toMatchObject({ recognized: true, firstName: "Виктор", firstOpen: false });
+    expect(m.openReply(own, "ru").text).toContain("С возвращением, Виктор");
+    expect((await m.openInvite("nope_nope_nope", { id: 1 })).status).toBe("unknown");
+  });
+
+  it("the bot path: sends to old guests, marks blocked chats, stops on «Не писать мне»", async () => {
+    sent.length = 0;
+    const api = {
+      sendMessage: async (chat_id: number, text: string, other?: object) => {
+        sent.push({ chat_id, text, ...other });
+        if (chat_id === 303) throw new Error("Forbidden: bot was blocked by the user");
+        return {};
+      },
+    } as unknown as Api;
+    const res = await m.sendBotInvites(api, "TrumpBot", "@owner", { pauseMs: 0 });
+    expect(res).toEqual({ sent: 1, failed: 1, left: 0 });
+    const msg = sent.find((b) => b.chat_id === 301) as {
+      text: string;
+      reply_markup: { inline_keyboard: { text: string; url?: string; callback_data?: string }[][] };
+    };
+    expect(msg.text).toContain("Здравствуйте, Андрей.");
+    const [open] = msg.reply_markup.inline_keyboard[0];
+    expect(open.url).toMatch(/\?start=hi_/);
+    const stop = msg.reply_markup.inline_keyboard[1][0].callback_data!;
+    const [blocked] = await sql()<{ bot_blocked_at: Date | null }[]>`
+      SELECT bot_blocked_at FROM clients WHERE tg_user_id = 303`;
+    expect(blocked.bot_blocked_at).not.toBeNull();
+    // Someone else cannot press it for them.
+    const token = stop.replace("hi_stop:", "");
+    expect(await m.declineByToken(token, 999)).toBe(false);
+    expect(await m.declineByToken(token, 301)).toBe(true);
+    // The bot's own guest is recognised by their Telegram ID.
+    const opened = await m.openInvite(token, { id: 301 });
+    expect(opened.status).toBe("unknown");
+  });
+
+  it("counts results from link to request", async () => {
+    await sql()`INSERT INTO leads (name, city, method, contact, tg_user_id, status)
+      VALUES ('Виктор', 'Москва', 'telegram', '@victor_k', 777, 'new')`;
+    const r = await m.returnReport();
+    expect(r.manual).toMatchObject({ sent: 1, opened: 1, requests: 1, declined: 1 });
+    expect(r.bot).toMatchObject({ sent: 1, declined: 1, blocked: 1, opened: 0 });
+  });
+});

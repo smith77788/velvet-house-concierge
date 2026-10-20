@@ -12,8 +12,11 @@ import {
   sendInquiry,
   inquiryPayloadKey,
   getInitData,
+  waitForInitData,
   haptic,
   useClosingConfirmation,
+  useMainButton,
+  isTelegram,
   getTelegramUser,
   type InquiryPayload,
 } from "@/lib/telegram";
@@ -183,9 +186,12 @@ export function InquiryForm({
   const formRef = useRef<HTMLFormElement>(null);
 
   // Warn (without blocking) when the chosen day is already booked.
+  // Signed like the profile page's query (same cache key): a closed-catalogue
+  // profile shows its booked days only to a guest the server recognises.
   const { data: busyList } = useQuery({
     queryKey: ["busy-days", profileId],
-    queryFn: () => profileBusyDays({ data: { profileId: profileId! } }),
+    queryFn: async () =>
+      profileBusyDays({ data: { profileId: profileId!, initData: await waitForInitData(1500) } }),
     enabled: !!profileId,
     staleTime: 60_000,
   });
@@ -362,8 +368,13 @@ export function InquiryForm({
       } else {
         haptic.error();
         if (res.reason === "bad_date") {
-          // The day passed while the form stayed open (or the clocks disagree).
-          setErrors((cur) => ({ ...cur, date: t("form.err.datePast") }));
+          // The day passed while the form stayed open (or the clocks disagree),
+          // or it is further ahead than a request may be dated.
+          const far = inquiryDateProblem(form.date, todayKey()) === "far";
+          setErrors((cur) => ({
+            ...cur,
+            date: t(far ? "form.err.dateFar" : "form.err.datePast"),
+          }));
           requestAnimationFrame(() =>
             formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
           );
@@ -385,6 +396,18 @@ export function InquiryForm({
       setBusy(false);
     }
   };
+
+  // Native Telegram bottom button drives the send on the money path: always
+  // under the thumb, with a progress spinner while sending. The in-page button
+  // stays for the website; inside Telegram it is hidden to avoid two CTAs.
+  // Resolved after mount (SDK data isn't ready during SSR/hydration), so the
+  // button and the native MainButton always agree.
+  const [inTelegram, setInTelegram] = useState(false);
+  useEffect(() => setInTelegram(isTelegram()), []);
+  useMainButton(busy ? t("form.sending") : t("cta.send"), () => formRef.current?.requestSubmit(), {
+    visible: inTelegram && !sent,
+    progress: busy,
+  });
 
   if (sent) {
     return (
@@ -742,7 +765,11 @@ export function InquiryForm({
       </div>
 
       <div className="sm:col-span-2 pt-2">
-        <button type="submit" disabled={busy} className="btn-primary inq-submit w-full">
+        <button
+          type="submit"
+          disabled={busy}
+          className={`btn-primary inq-submit w-full ${inTelegram ? "hidden" : ""}`}
+        >
           {busy ? t("form.sending") : t("cta.send")}
         </button>
         {sendError && (
