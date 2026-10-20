@@ -109,7 +109,13 @@ import { CLUB_PRICE_EDITOR_KEYS } from "@/lib/club-price-sync";
 import { CityForm, GeographyPanel } from "@/components/admin/GeographyPanel";
 import { useAdminGeography } from "@/components/admin/use-admin-geography";
 import { Badge, CARD, Empty, Field, INPUT } from "@/components/admin/ui";
-import { isUrgent, leadContactLinks, waitingFor } from "@/lib/lead-contact";
+import {
+  firstReply,
+  isUrgent,
+  leadContactLinks,
+  waitingFor,
+  withWhatsAppText,
+} from "@/lib/lead-contact";
 import {
   adminChatInvite,
   adminGetContacts,
@@ -2209,6 +2215,14 @@ function LeadCard({
       () => toast.error("Не удалось скопировать"),
     );
   };
+  const reply = firstReply(lead, BRAND.name, lead.city ? getCity(lead.city)?.ru : null);
+  const copyReply = () => {
+    haptic.tap();
+    void navigator.clipboard?.writeText(reply).then(
+      () => toast.success("Ответ скопирован — вставьте его в чат с клиентом"),
+      () => toast.error("Не удалось скопировать"),
+    );
+  };
   return (
     <article
       className={`${CARD} p-4 space-y-3 ${lead.status === "closed" ? "opacity-60" : ""} ${
@@ -2296,13 +2310,17 @@ function LeadCard({
                 // Answering the client takes the request into work.
                 if (lead.status === "new") onStatus("in_progress");
                 // Inside Telegram, t.me opens in the app, not in a browser tab.
-                openExternal(link.href);
+                // WhatsApp opens with the first reply already typed in.
+                openExternal(withWhatsAppText(link.href, reply));
               }}
               className={`${i === 0 ? "btn-primary" : "btn-secondary"} btn-compact`}
             >
               {link.label}
             </a>
           ))}
+          <button type="button" onClick={copyReply} className="btn-secondary btn-compact">
+            Скопировать ответ
+          </button>
         </div>
       )}
 
