@@ -518,6 +518,11 @@ export const haptic = {
     if (!hapticEnabled()) return;
     tg()?.HapticFeedback?.selectionChanged();
   },
+  /** A heavy thud: a door swinging open, a lock giving way. */
+  heavy() {
+    if (!hapticEnabled()) return;
+    tg()?.HapticFeedback?.impactOccurred("heavy");
+  },
 };
 
 // A full-screen overlay (the 18+ gate, the privacy cover) hides the native

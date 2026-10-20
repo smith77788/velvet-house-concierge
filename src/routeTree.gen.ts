@@ -17,6 +17,7 @@ import { Route as ContactRouteImport } from './routes/contact'
 import { Route as DropRouteImport } from './routes/drop'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as LegalRouteImport } from './routes/legal'
+import { Route as MansionRouteImport } from './routes/mansion'
 import { Route as MatchRouteImport } from './routes/match'
 import { Route as MeRouteImport } from './routes/me'
 import { Route as PartnersRouteImport } from './routes/partners'
@@ -78,6 +79,11 @@ const FaqRoute = FaqRouteImport.update({
 const LegalRoute = LegalRouteImport.update({
   id: '/legal',
   path: '/legal',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MansionRoute = MansionRouteImport.update({
+  id: '/mansion',
+  path: '/mansion',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MatchRoute = MatchRouteImport.update({
@@ -200,6 +206,7 @@ export interface FileRoutesByFullPath {
   '/drop': typeof DropRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
+  '/mansion': typeof MansionRoute
   '/match': typeof MatchRoute
   '/me': typeof MeRoute
   '/partners': typeof PartnersRoute
@@ -232,6 +239,7 @@ export interface FileRoutesByTo {
   '/drop': typeof DropRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
+  '/mansion': typeof MansionRoute
   '/match': typeof MatchRoute
   '/me': typeof MeRoute
   '/partners': typeof PartnersRoute
@@ -265,6 +273,7 @@ export interface FileRoutesById {
   '/drop': typeof DropRoute
   '/faq': typeof FaqRoute
   '/legal': typeof LegalRoute
+  '/mansion': typeof MansionRoute
   '/match': typeof MatchRoute
   '/me': typeof MeRoute
   '/partners': typeof PartnersRoute
@@ -299,6 +308,7 @@ export interface FileRouteTypes {
     | '/drop'
     | '/faq'
     | '/legal'
+    | '/mansion'
     | '/match'
     | '/me'
     | '/partners'
@@ -331,6 +341,7 @@ export interface FileRouteTypes {
     | '/drop'
     | '/faq'
     | '/legal'
+    | '/mansion'
     | '/match'
     | '/me'
     | '/partners'
@@ -363,6 +374,7 @@ export interface FileRouteTypes {
     | '/drop'
     | '/faq'
     | '/legal'
+    | '/mansion'
     | '/match'
     | '/me'
     | '/partners'
@@ -396,6 +408,7 @@ export interface RootRouteChildren {
   DropRoute: typeof DropRoute
   FaqRoute: typeof FaqRoute
   LegalRoute: typeof LegalRoute
+  MansionRoute: typeof MansionRoute
   MatchRoute: typeof MatchRoute
   MeRoute: typeof MeRoute
   PartnersRoute: typeof PartnersRoute
@@ -476,6 +489,13 @@ declare module '@tanstack/react-router' {
       path: '/legal'
       fullPath: '/legal'
       preLoaderRoute: typeof LegalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mansion': {
+      id: '/mansion'
+      path: '/mansion'
+      fullPath: '/mansion'
+      preLoaderRoute: typeof MansionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/match': {
@@ -644,6 +664,7 @@ const rootRouteChildren: RootRouteChildren = {
   DropRoute: DropRoute,
   FaqRoute: FaqRoute,
   LegalRoute: LegalRoute,
+  MansionRoute: MansionRoute,
   MatchRoute: MatchRoute,
   MeRoute: MeRoute,
   PartnersRoute: PartnersRoute,
