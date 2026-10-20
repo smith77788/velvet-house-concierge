@@ -272,7 +272,7 @@ const topicName = (ask: EveningAsk, lang: Lang) =>
 
 /**
  * Its own topic in the guest's chat, when the bot has topics switched on
- * (BotFather → Bot Settings → Threads): every evening keeps its answers,
+ * (BotFather Mini App → bot → Bot Settings → Threaded Mode): every evening keeps its answers,
  * choice and confirmation together. Null means the main chat.
  */
 async function openTopic(ctx: any, ask: EveningAsk, lang: Lang): Promise<number | null> {
