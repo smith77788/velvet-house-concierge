@@ -4888,3 +4888,18 @@ textarea.inq-input {
     pointer-events: none;
   }
 }
+.app-concierge-reply {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.1rem;
+  color: var(--ink-muted);
+  font-size: 0.68rem;
+}
+.app-concierge-reply svg {
+  width: 0.75rem;
+  height: 0.75rem;
+  color: var(--brand);
+}
