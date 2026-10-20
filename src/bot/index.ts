@@ -20,6 +20,7 @@ import { registerInline } from "./inline";
 import { registerLiveProof, startLiveProofSweep } from "./live-proof";
 import { registerVanish, startVanishSweep } from "./vanish";
 import { registerModelAgent, startModelAgent } from "./model-agent";
+import { registerEvening } from "./evening";
 import { offerUsernameMatch, registerRecognition } from "./recognition";
 import { registerWelcome, startWelcomeSeries } from "./welcome";
 import { registerAlternatives } from "./alternatives";
@@ -557,6 +558,7 @@ export function startBot(): void {
   // here on, so every later handler's messages are covered.
   registerVanish(bot, { isAdmin });
   registerModelAgent(bot);
+  registerEvening(bot);
   // "I've been your guest before": contact button and manager confirmations,
   // before model chats and the relay, so a shared contact isn't forwarded.
   registerRecognition(bot, { isAdmin });
@@ -1151,6 +1153,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
     await b.api.setMyCommands([
       { command: "start", description: `Открыть ${BRAND.name}` },
       { command: "menu", description: "Меню" },
+      { command: "evening", description: "Вечер одной фразой" },
       { command: "role", description: "Сменить сценарий" },
       { command: "browse", description: "Анкеты с фото прямо в чате" },
       { command: "help", description: "Что умеет бот" },
@@ -1161,6 +1164,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       { command: "gift", description: "Подарить доступ к закрытому каталогу" },
       { command: "join", description: "Разместить анкету (модели и агентства)" },
       { command: "my", description: "Мои анкеты" },
+      { command: "agent", description: "Мой агент (для моделей)" },
       { command: "paysupport", description: "Поддержка по оплате" },
       { command: "check", description: "Проверить, что это действительно мы" },
       { command: "profile", description: "Мой профиль" },
@@ -1183,6 +1187,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
         { command: "gift", description: "Give access as a gift" },
         { command: "join", description: "Submit a profile (models and agencies)" },
         { command: "my", description: "My profiles" },
+        { command: "evening", description: "An evening in one sentence" },
         { command: "paysupport", description: "Payment support" },
         { command: "check", description: "Verify it is really us" },
         { command: "profile", description: "My profile" },
@@ -1207,6 +1212,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
         { command: "gift", description: "أهدِ الوصول" },
         { command: "join", description: "إضافة ملف (للعارضات والوكالات)" },
         { command: "my", description: "ملفاتي" },
+        { command: "evening", description: "أمسية بجملة واحدة" },
         { command: "paysupport", description: "دعم الدفع" },
         { command: "check", description: "تحقّق من أنه نحن فعلًا" },
         { command: "profile", description: "ملفي الشخصي" },

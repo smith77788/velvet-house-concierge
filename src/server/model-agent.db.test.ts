@@ -44,7 +44,7 @@ describe.skipIf(!BASE)("model agent (real DB)", () => {
       travel_available: false,
       featured: false,
       city_slug: "moscow",
-      status: "published",
+      status: "published" as const,
     };
     profileId = await db.insertProfile({ ...base, name: "Diana" });
     agencyProfileId = await db.insertProfile({ ...base, name: "Agency" });

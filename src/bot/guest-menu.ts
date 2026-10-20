@@ -1,4 +1,5 @@
 import { InlineKeyboard, Keyboard, type Bot, type Context } from "grammy";
+import { eveningButtonText } from "./evening";
 import { BRAND } from "@/lib/site";
 import { cityName } from "@/lib/cities";
 import { dbAvailable } from "@/server/db";
@@ -250,6 +251,7 @@ export function guestMenuKeyboard(
   const kb = new InlineKeyboard();
   if (persona === "client") {
     if (app) kb.webApp(t.open, app).row();
+    kb.text(eveningButtonText(lang), "ev:start").row();
     kb.text(t.club, "gm:club").row();
     kb.text(t.browse, "gm:browse").row();
     kb.text(t.vanish, "gm:vanish").row();

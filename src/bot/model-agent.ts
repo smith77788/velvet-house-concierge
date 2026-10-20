@@ -28,6 +28,7 @@ import {
 import { DURATIONS, DURATION_LABEL } from "@/lib/durations";
 import { addDays, todayKey } from "@/lib/calendar";
 import { recordBotError } from "./status";
+import { refreshEvening } from "./evening";
 
 // «Агент модели» in Telegram (rules in src/lib/model-agent.ts, storage in
 // src/server/model-agent.ts). The model sets her rules once with /agent; from
@@ -176,8 +177,10 @@ async function sweep(api: Api): Promise<void> {
             console.error("[model-agent] act failed:", e);
             recordBotError(e);
           });
+          await refreshEvening(api, t.leadId);
         }
         for (const x of await expireAgentAsks()) {
+          await refreshEvening(api, x.leadId);
           if (x.messageId)
             await api
               .editMessageText(
@@ -239,6 +242,7 @@ export function registerModelAgent(bot: Bot): void {
     await ctx.answerCallbackQuery({
       text: yes ? "Передал менеджеру: берёте" : "Передал: не можете",
     });
+    await refreshEvening(ctx.api, r.leadId);
     await ctx
       .editMessageText(
         yes
