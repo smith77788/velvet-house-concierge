@@ -253,13 +253,13 @@ export async function pickEvening(
   profileId: string,
 ): Promise<{ view: EveningView; name: string } | null> {
   const view = await eveningById(id);
-  if (!view || view.tgUserId !== tgUserId || view.state === "picked") return null;
+  if (!view || view.tgUserId !== tgUserId || view.state !== "open") return null;
   const row = view.rows.find((r) => r.id === profileId && r.state === "yes");
   if (!row) return null;
   const s = sql();
   const done = await s`
     UPDATE agent_evenings SET state = 'picked', picked_profile_id = ${profileId}
-    WHERE id = ${id} AND state <> 'picked' RETURNING id`;
+    WHERE id = ${id} AND state = 'open' RETURNING id`;
   if (!done.length) return null;
   await s`UPDATE leads SET profile_id = ${profileId}, profile_name = ${row.name} WHERE id = ${view.leadId}`;
   return { view: { ...view, state: "picked", pickedProfileId: profileId }, name: row.name };
@@ -271,4 +271,30 @@ export async function publicProfileName(id: string): Promise<string | null> {
   const [p] = await sql()<{ name: string }[]>`
     SELECT name FROM profiles WHERE id = ${id} AND status = 'published' AND NOT private`;
   return p?.name ?? null;
+}
+
+export type ConfirmedEvening = {
+  view: EveningView;
+  name: string;
+  /** The model's own account, when linked: she hears it is confirmed. */
+  modelTgId: number | null;
+};
+
+/** A manager confirmed the guest's pick. Null when it was not waiting for that. */
+export async function confirmEvening(id: string): Promise<ConfirmedEvening | null> {
+  if (!dbAvailable()) return null;
+  await ensureEveningSchema();
+  const [r] = await sql()<{ lead_id: string; picked_profile_id: string }[]>`
+    UPDATE agent_evenings SET state = 'confirmed'
+    WHERE id = ${id} AND state = 'picked' RETURNING lead_id, picked_profile_id`;
+  if (!r) return null;
+  const view = await eveningForLead(r.lead_id);
+  if (!view) return null;
+  const [p] = await sql()<{ name: string; chat_tg_id: string | null }[]>`
+    SELECT name, chat_tg_id FROM profiles WHERE id = ${r.picked_profile_id}`;
+  return {
+    view,
+    name: p?.name ?? "",
+    modelTgId: p?.chat_tg_id ? Number(p.chat_tg_id) : null,
+  };
 }

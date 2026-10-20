@@ -558,7 +558,7 @@ export function startBot(): void {
   // here on, so every later handler's messages are covered.
   registerVanish(bot, { isAdmin });
   registerModelAgent(bot);
-  registerEvening(bot);
+  registerEvening(bot, { isAdmin });
   // "I've been your guest before": contact button and manager confirmations,
   // before model chats and the relay, so a shared contact isn't forwarded.
   registerRecognition(bot, { isAdmin });

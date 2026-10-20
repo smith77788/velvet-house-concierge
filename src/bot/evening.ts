@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { InlineKeyboard, type Api, type Bot } from "grammy";
 import { dbAvailable } from "@/server/db";
-import { escapeHtml as esc, guestLocale, notifyAdmins } from "@/server/inquiry";
+import { changeLeadStatus, escapeHtml as esc, guestLocale, notifyAdmins } from "@/server/inquiry";
+import { hasPerm } from "@/server/telegram-auth";
 import {
   askLineRu,
   eveningForLead,
@@ -9,6 +10,7 @@ import {
   pickCandidates,
   pickEvening,
   publicProfileName,
+  confirmEvening,
   readEvening,
   setEveningMessage,
   startEvening,
@@ -61,6 +63,8 @@ const T = {
     pickBtn: (n: string) => `Выбрать: ${n}`,
     nobody: "Пока никто не подтвердил. Менеджер уже видит запрос и подберёт вариант.",
     picked: (n: string) => `Вы выбрали: <b>${n}</b>. Менеджер подтвердит и напишет вам.`,
+    confirmed: (when: string, n: string) =>
+      `✅ Вечер подтверждён: ${when}, <b>${n}</b>. Менеджер напишет детали в этом чате.`,
     stale: "Этот выбор уже недоступен.",
     foresightOffer: "🔮 Готовить такой вечер заранее",
     foresightOn:
@@ -97,6 +101,8 @@ const T = {
     nobody:
       "No one has confirmed yet. The manager already sees your request and will find an option.",
     picked: (n: string) => `You chose <b>${n}</b>. The manager will confirm and write to you.`,
+    confirmed: (when: string, n: string) =>
+      `✅ Your evening is confirmed: ${when}, <b>${n}</b>. The manager will send the details in this chat.`,
     stale: "This choice is no longer available.",
     foresightOffer: "🔮 Prepare an evening like this in advance",
     foresightOn:
@@ -132,6 +138,8 @@ const T = {
     pickBtn: (n: string) => `اختيار ${n}`,
     nobody: "لم يؤكد أحد بعد. المدير يرى طلبك وسيجد خيارًا.",
     picked: (n: string) => `اخترت <b>${n}</b>. سيؤكد المدير ويكتب إليك.`,
+    confirmed: (when: string, n: string) =>
+      `✅ تم تأكيد أمسيتك: ${when}، <b>${n}</b>. سيرسل المدير التفاصيل في هذه المحادثة.`,
     stale: "هذا الاختيار لم يعد متاحًا.",
     foresightOffer: "🔮 حضّر أمسية كهذه مسبقًا",
     foresightOn:
@@ -169,7 +177,7 @@ export function renderEvening(v: EveningView, lang: Lang): { text: string; kb?: 
   if (!v.rows.length) return { text: [...lines, t.none].join("\n") };
   lines.push(t.asking);
   for (const r of v.rows) lines.push(`${ICON[r.state]} ${esc(r.name)}: ${t[r.state]}`);
-  if (v.state === "picked") {
+  if (v.state === "picked" || v.state === "confirmed") {
     const name = v.rows.find((r) => r.id === v.pickedProfileId)?.name ?? "";
     return { text: [...lines, "", t.picked(esc(name))].join("\n") };
   }
@@ -315,7 +323,7 @@ export function startForesight(api: Api): void {
   foresightTimer.unref?.();
 }
 
-export function registerEvening(bot: Bot): void {
+export function registerEvening(bot: Bot, opts: { isAdmin: (id?: number) => boolean }): void {
   bot.command("evening", async (ctx) => {
     if (!ctx.from || ctx.chat?.type !== "private" || !dbAvailable()) return;
     await promptEvening(ctx);
@@ -379,6 +387,9 @@ export function registerEvening(bot: Bot): void {
     await notifyAdmins(
       `🤖 Вечер одной фразой: гость выбрал <b>${esc(r.name)}</b> (${esc(askLineRu(r.view.ask))}). ` +
         "Она уже согласилась, подтвердите гостю.",
+      {
+        inline_keyboard: [[{ text: "✅ Подтвердить гостю", callback_data: `ev:ok:${r.view.id}` }]],
+      },
     );
   });
 
@@ -425,4 +436,45 @@ export function registerEvening(bot: Bot): void {
       await launchEvening(ctx, ask, "🔮 вечер заранее, как обычно", lang, messageId);
     },
   );
+
+  // The manager's one tap: the guest and the model hear the evening is on.
+  bot.callbackQuery(/^ev:ok:([0-9a-f-]{36})$/, async (ctx) => {
+    if (!opts.isAdmin(ctx.from.id) || !hasPerm(ctx.from.id, "leads")) {
+      await ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+      return;
+    }
+    const c = await confirmEvening(ctx.match[1]);
+    if (!c) {
+      await ctx.answerCallbackQuery({ text: "Уже подтверждено или выбор отменён." });
+      return;
+    }
+    const who = ctx.from.username ? `@${ctx.from.username}` : ctx.from.first_name;
+    await ctx.answerCallbackQuery({ text: "Подтверждено" });
+    await changeLeadStatus(c.view.leadId, "in_progress", who).catch((e) =>
+      console.error("[evening] status failed:", e),
+    );
+    const lang = c.view.locale;
+    await ctx.api
+      .sendMessage(
+        c.view.tgUserId,
+        T[lang].confirmed(esc(askLine(c.view.ask, lang)), esc(c.name)),
+        {
+          parse_mode: "HTML",
+        },
+      )
+      .catch(() => {});
+    if (c.modelTgId)
+      await ctx.api
+        .sendMessage(
+          c.modelTgId,
+          `✅ Вечер подтверждён: ${esc(askLineRu(c.view.ask))}. Менеджер пришлёт детали.`,
+          { parse_mode: "HTML" },
+        )
+        .catch(() => {});
+    const msg = ctx.callbackQuery.message;
+    const base = msg && "text" in msg ? (msg.text ?? "") : "";
+    await ctx
+      .editMessageText(`${esc(base)}\n\n✅ Подтвердил ${esc(who)}`, { parse_mode: "HTML" })
+      .catch(() => {});
+  });
 }

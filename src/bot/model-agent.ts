@@ -28,6 +28,9 @@ import {
 import { DURATIONS, DURATION_LABEL } from "@/lib/durations";
 import { addDays, todayKey } from "@/lib/calendar";
 import { recordBotError } from "./status";
+import { rulesFromText } from "@/lib/agent-rules-text";
+import { normalizeRules } from "@/lib/model-agent";
+import { llmAvailable, llmJson } from "@/server/llm";
 import { refreshEvening } from "./evening";
 
 // «Агент модели» in Telegram (rules in src/lib/model-agent.ts, storage in
@@ -83,22 +86,57 @@ function settingsKeyboard(pid: string, r: AgentRules): InlineKeyboard {
     r.autoConfirm ? "Спрашивать меня о каждом запросе" : "Подтверждать подходящие за меня",
     `ag:auto:${pid}`,
   );
+  kb.row().text("✍️ Написать правила своими словами", `ag:words:${pid}`);
   return kb;
 }
 
-async function showSettings(ctx: any, pid: string, edit: boolean): Promise<void> {
+async function showSettings(ctx: any, pid: string, edit: boolean, note?: string): Promise<void> {
   const profiles = await agentProfiles(ctx.from.id);
   const p = profiles.find((x) => x.id === pid);
   if (!p) return;
   const rules = await getAgentRules(pid);
   const opts = { parse_mode: "HTML" as const, reply_markup: settingsKeyboard(pid, rules) };
-  const text = settingsText(p.name, rules);
+  const text = (note ? `${note}\n\n` : "") + settingsText(p.name, rules);
   if (edit) await ctx.editMessageText(text, opts).catch(() => {});
   else await ctx.reply(text, opts);
 }
 
 function toggle<T>(list: readonly T[], v: T): T[] {
   return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+}
+
+// Models the bot waits on for rules in their own words, by profile.
+const awaitingWords = new Map<number, { pid: string; until: number }>();
+const WORDS_MS = 10 * 60_000;
+
+const RULES_AI = (today: string) =>
+  [
+    "A model tells her booking assistant her working rules. Return ONLY a JSON object with the keys she spoke about:",
+    '"days": weekdays she works, 0 = Monday … 6 = Sunday;',
+    '"durations": formats she takes, from "2h","3h","evening","dinner","24h","weekend","travel";',
+    `"pausedUntil": "YYYY-MM-DD" when she is away until a day (today is ${today}), or null when she is back.`,
+    "Omit keys she did not mention. No prose.",
+  ].join("\n");
+
+/** Her words → rules: the rule reader first, a free AI model over it when configured. */
+async function rulesFromWords(text: string, current: AgentRules): Promise<AgentRules> {
+  const today = todayKey();
+  const base = rulesFromText(text, current, today);
+  if (!llmAvailable()) return base;
+  const ai = await llmJson(RULES_AI(today), text);
+  if (!ai) return base;
+  const merged = normalizeRules({
+    ...base,
+    ...("days" in ai ? { days: ai.days } : {}),
+    ...("durations" in ai ? { durations: ai.durations } : {}),
+    ...("pausedUntil" in ai ? { pausedUntil: ai.pausedUntil } : {}),
+  });
+  // The AI may not empty what she has: a list it could not read stays as read by rules.
+  return {
+    ...merged,
+    days: merged.days.length ? merged.days : base.days,
+    durations: merged.durations.length ? merged.durations : base.durations,
+  };
 }
 
 // ---------- the agent at work ----------
@@ -230,6 +268,32 @@ export function registerModelAgent(bot: Bot): void {
     const kb = new InlineKeyboard();
     for (const p of profiles) kb.text(p.name, `ag:open:${p.id}`).row();
     await ctx.reply("🤖 Для какой анкеты настроить агента?", { reply_markup: kb });
+  });
+
+  bot.callbackQuery(/^ag:words:([0-9a-f-]{36})$/, async (ctx) => {
+    const pid = ctx.match[1];
+    if (!(await canSetAgent(ctx.from.id, pid))) {
+      await ctx.answerCallbackQuery({ text: "Нет доступа к этой анкете." });
+      return;
+    }
+    await ctx.answerCallbackQuery();
+    awaitingWords.set(ctx.from.id, { pid, until: Date.now() + WORDS_MS });
+    await ctx.reply(
+      "Напишите правила одним сообщением, как удобно. Например: «Работаю пт–вс, только вечер и ужин, " +
+        "без суток. С 1 по 7 ноября в отпуске». Я поменяю только то, о чём вы написали.",
+    );
+  });
+
+  // Only claims a message while the bot waits for this model's rules.
+  bot.on("message:text", async (ctx, next) => {
+    const w = awaitingWords.get(ctx.from.id);
+    if (!w || ctx.chat.type !== "private" || ctx.message.text.startsWith("/")) return next();
+    awaitingWords.delete(ctx.from.id);
+    if (w.until < Date.now() || !(await canSetAgent(ctx.from.id, w.pid))) return next();
+    const current = await getAgentRules(w.pid);
+    const next_ = await rulesFromWords(ctx.message.text, current);
+    await saveAgentRules(w.pid, next_);
+    await showSettings(ctx, w.pid, false, "✅ Понял так. Если что-то не так, поправьте кнопками.");
   });
 
   bot.callbackQuery(/^ag:(y|n):([0-9a-f-]{36})$/, async (ctx) => {

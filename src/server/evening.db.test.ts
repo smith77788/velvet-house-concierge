@@ -121,6 +121,11 @@ describe.skipIf(!BASE)("evening in one sentence (real DB)", () => {
     const [after] = await sql()`SELECT profile_id FROM leads WHERE id = ${started!.leadId}`;
     expect(after.profile_id).toBe(ids["Диана"]);
     expect(await ev.pickEvening(started!.id, GUEST, ids["Диана"])).toBeNull(); // once
+
+    const ok = await ev.confirmEvening(started!.id);
+    expect(ok).toMatchObject({ name: "Диана", modelTgId: 501 });
+    expect(ok!.view.state).toBe("confirmed");
+    expect(await ev.confirmEvening(started!.id)).toBeNull(); // once
   });
 
   it("is erased with the guest", async () => {
