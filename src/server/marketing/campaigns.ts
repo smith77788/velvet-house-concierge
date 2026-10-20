@@ -2,13 +2,7 @@ import { sql } from "../db";
 import { SOURCE_PREFIX, sourceName } from "../sources";
 import { ensureMarketingSchema } from "./schema";
 import { mktAudit, type MarketingActor } from "./audit";
-import {
-  bannedReason,
-  COUNTRY_RE,
-  isMarketingChannel,
-  policyVerdict,
-  type ChannelPolicy,
-} from "./policy";
+import { COUNTRY_RE, isMarketingChannel, policyVerdict, type ChannelPolicy } from "./policy";
 import { BUILTIN_SOURCES, ensureSource } from "./sources";
 
 // Campaigns: a named placement with its own link, spend and results. The code
@@ -56,8 +50,6 @@ export async function createCampaign(
   actor: MarketingActor,
 ): Promise<string> {
   await ensureMarketingSchema();
-  const banned = bannedReason(input.channel);
-  if (banned) throw new CampaignError(banned);
   if (!isMarketingChannel(input.channel)) throw new CampaignError("Неизвестный канал");
   const country = input.country.trim().toUpperCase();
   if (!COUNTRY_RE.test(country))

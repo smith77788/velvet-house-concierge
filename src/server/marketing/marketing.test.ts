@@ -8,7 +8,7 @@ import {
   piiKeysReady,
   piiKeyVersion,
 } from "./pii";
-import { bannedReason, policyVerdict } from "./policy";
+import { PLATFORM_WARNINGS, policyVerdict } from "./policy";
 import { contactVerdict } from "./consent";
 import { parseAmount } from "./attribution";
 import { cacOf, hideSmall, marginOf } from "./reports";
@@ -75,25 +75,17 @@ describe("marketing PII", () => {
 });
 
 describe("marketing channel rules", () => {
-  it("refuses the platforms that ban escort advertising whatever the database says", () => {
+  it("opens the ad platforms, keeping their rules as a reminder only", () => {
     for (const ch of [
       "whatsapp_business",
       "google_ads",
       "meta_ads",
       "telegram_ads",
       "yandex_direct",
-    ]) {
-      expect(bannedReason(ch)).toBeTruthy();
-      const v = policyVerdict(ch, "RU", {
-        channel: ch,
-        country: "RU",
-        status: "allowed",
-        rule_ref: "x",
-        reviewed_by: "owner",
-        reviewed_at: null,
-        review_due: null,
-      });
-      expect(v.ok).toBe(false);
+      "tiktok_ads",
+    ] as const) {
+      expect(PLATFORM_WARNINGS[ch]).toBeTruthy();
+      expect(policyVerdict(ch, "RU", null)).toEqual({ ok: true });
     }
   });
 

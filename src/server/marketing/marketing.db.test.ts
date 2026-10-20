@@ -286,19 +286,12 @@ describe.skipIf(!BASE)("marketing module (real DB)", () => {
     expect(left.n).toBe(0);
   });
 
-  it("refuses campaigns on banned platforms", async () => {
-    await expect(
-      campaigns.createCampaign(
-        { code: "wa", name: "WA", channel: "whatsapp_business", country: "RU" },
-        OWNER,
-      ),
-    ).rejects.toThrow(/WhatsApp/);
-    await expect(
-      campaigns.createCampaign(
-        { code: "ga", name: "GA", channel: "google_ads", country: "RU" },
-        OWNER,
-      ),
-    ).rejects.toThrow(/Google/);
+  it("accepts campaigns on ad platforms", async () => {
+    const id = await campaigns.createCampaign(
+      { code: "ga", name: "GA", channel: "google_ads", country: "RU" },
+      OWNER,
+    );
+    expect(id).toBeTruthy();
   });
 
   it("marks the old news toggle as needing reconfirmation, not consent", async () => {

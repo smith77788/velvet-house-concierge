@@ -295,10 +295,10 @@ export function MarketingPanel({ owner, perms }: { owner: boolean; perms: Set<St
             </div>
           ))}
           <div className="pt-3">
-            <p className="mb-1 font-medium text-ink-2">Заблокировано всегда (правила площадок)</p>
+            <p className="mb-1 font-medium text-ink-2">Учтите (правила площадок)</p>
             <ul className="space-y-1 text-ink-muted">
-              {d.banned.map((b) => (
-                <li key={b.id}>{b.reason}</li>
+              {d.warnings.map((w) => (
+                <li key={w}>{w}</li>
               ))}
             </ul>
           </div>

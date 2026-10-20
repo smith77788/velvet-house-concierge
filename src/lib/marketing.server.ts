@@ -79,7 +79,7 @@ export const mktOverview = createServerFn({ method: "POST" })
         note: p.rule_ref,
       })),
       channels: policy.MARKETING_CHANNELS.map((c) => ({ id: c, label: policy.CHANNEL_LABEL[c] })),
-      banned: Object.entries(policy.BANNED_CHANNELS).map(([id, reason]) => ({ id, reason })),
+      warnings: Object.values(policy.PLATFORM_WARNINGS),
       countries: [...policy.MARKETING_COUNTRIES],
       noRevenue,
     };
