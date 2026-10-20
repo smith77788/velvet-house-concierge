@@ -25,6 +25,10 @@ const TEXT = {
     join: "Вступить в клуб",
     signin: "Откройте анкету в приложении в Telegram, чтобы увидеть контакты.",
     hidden: "Контакты сейчас недоступны.",
+    limit:
+      "Сегодня вы уже открыли контакты многих анкет. Новые откроются завтра, а менеджер поможет связаться прямо сейчас.",
+    passLimit:
+      "По гостевому пропуску контакты открываются у 3 анкет в сутки. С полным доступом этого ограничения нет.",
     loading: "Загрузка…",
   },
   en: {
@@ -37,6 +41,9 @@ const TEXT = {
     join: "Join the club",
     signin: "Open this profile in the Telegram app to see the contacts.",
     hidden: "Contacts are not available right now.",
+    limit:
+      "You have opened many contacts today. More will open tomorrow, and a manager can connect you right now.",
+    passLimit: "A guest pass opens contacts for 3 profiles a day. Full access has no such limit.",
     loading: "Loading…",
   },
   ar: {
@@ -49,6 +56,9 @@ const TEXT = {
     join: "انضم إلى النادي",
     signin: "افتح هذا الملف في تطبيق تيليجرام لرؤية جهات الاتصال.",
     hidden: "جهات الاتصال غير متاحة الآن.",
+    limit:
+      "لقد فتحت جهات اتصال كثيرة اليوم. ستُفتح المزيد غدًا، ويمكن للمدير مساعدتك في التواصل الآن.",
+    passLimit: "تفتح التذكرة الضيف جهات اتصال 3 ملفات يوميًا. لا يوجد هذا الحد مع الوصول الكامل.",
     loading: "جارٍ التحميل…",
   },
 } as const;
@@ -111,7 +121,7 @@ export function ProfileContactsBlock({
     | { kind: "idle" }
     | { kind: "loading" }
     | { kind: "shown"; contacts: ProfileContacts }
-    | { kind: "denied"; reason: "signin" | "club" | "hidden" }
+    | { kind: "denied"; reason: "signin" | "club" | "hidden" | "limit" | "pass_limit" }
   >({ kind: "idle" });
   if (profile.contactsVisibility !== "club") return null;
 
@@ -158,9 +168,17 @@ export function ProfileContactsBlock({
       ) : state.kind === "denied" ? (
         <div className="text-[13px] text-ink-muted space-y-3">
           <p>
-            {state.reason === "club" ? t.club : state.reason === "signin" ? t.signin : t.hidden}
+            {state.reason === "club"
+              ? t.club
+              : state.reason === "signin"
+                ? t.signin
+                : state.reason === "limit"
+                  ? t.limit
+                  : state.reason === "pass_limit"
+                    ? t.passLimit
+                    : t.hidden}
           </p>
-          {state.reason === "club" && (
+          {(state.reason === "club" || state.reason === "pass_limit") && (
             <Link
               to="/premium"
               onClick={() => haptic.tap()}
