@@ -1,5 +1,6 @@
 import { InlineKeyboard, type Api, type Bot, type Context } from "grammy";
-import { dbAvailable, getSettings, listPrivateProfiles, setSetting } from "@/server/db";
+import { claimSetting, dbAvailable, listPrivateProfiles } from "@/server/db";
+import { todayKey } from "@/lib/calendar";
 import { escapeHtml as esc, guestLocale, notifyAdmins } from "@/server/inquiry";
 import {
   ALL_CITIES,
@@ -1067,9 +1068,8 @@ export function startClubReminders(api: Api, webAppUrl: string): void {
   const digest = async () => {
     try {
       if (agencyHour() !== 10) return;
-      const today = new Date().toISOString().slice(0, 10);
-      if ((await getSettings()).club_digest_day === today) return;
-      await setSetting("club_digest_day", today);
+      // Claimed atomically and keyed by the agency's date, like the hour check.
+      if (!(await claimSetting("club_digest_day", todayKey()))) return;
       const text = clubDigestText(await getClubDigest());
       if (text) await notifyAdmins(text);
     } catch (e) {

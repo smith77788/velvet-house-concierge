@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   asSendError,
+  flushPendingRetries,
   MAX_PENDING_RETRIES,
   resetRetryStateForTest,
   retryDelay,
@@ -39,6 +40,23 @@ describe("retryInBackground", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(send).toHaveBeenCalledTimes(2);
     expect(giveUp).not.toHaveBeenCalled();
+  });
+
+  it("tries queued deliveries once at shutdown and gives up on what still fails", async () => {
+    const delivered = vi.fn(async () => {});
+    const stillDown = vi.fn(async () => {
+      throw new SendError("busy", 503);
+    });
+    const giveUpA = vi.fn();
+    const giveUpB = vi.fn();
+    retryInBackground(delivered, new SendError("busy", 503), giveUpA);
+    retryInBackground(stillDown, new SendError("busy", 503), giveUpB);
+    expect(await flushPendingRetries(1_000)).toBe(2);
+    expect(delivered).toHaveBeenCalledTimes(1);
+    expect(giveUpA).not.toHaveBeenCalled();
+    expect(giveUpB).toHaveBeenCalledTimes(1);
+    // Nothing left waiting: a second flush and the old timers do nothing.
+    expect(await flushPendingRetries(1_000)).toBe(0);
   });
 
   it("turns a synchronous callback throw into a background retry", async () => {

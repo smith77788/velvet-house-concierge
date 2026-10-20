@@ -65,4 +65,29 @@ describe.skipIf(!url)("copying linked photos of closed profiles", () => {
       "https://img.example/open.jpg",
     ]);
   });
+
+  it("does not let dead links block the photos behind them", async () => {
+    const closed = await profile("Очередь", true);
+    await db.appendPhoto(closed, "https://img.example/dead-1.jpg");
+    await db.appendPhoto(closed, "https://img.example/dead-2.jpg");
+    await db.appendPhoto(closed, "https://img.example/fine.jpg");
+    const tried: string[] = [];
+    const deps = {
+      download: async (link: string) => {
+        tried.push(link);
+        return link.includes("dead")
+          ? { ok: false as const, reason: "http-status" as const }
+          : ({ ok: true, buffer: Buffer.from("img") } as never);
+      },
+      save: async () => ({ ok: true as const, name: `queued-${tried.length}.webp` }),
+      removeFile: async () => {},
+    };
+    // A run with room for two tries only the oldest links, which are dead…
+    await migrate.localizeClosedProfileLinkPhotos(deps, 2);
+    // …and the next run starts with the link not tried yet.
+    tried.length = 0;
+    const second = await migrate.localizeClosedProfileLinkPhotos(deps, 1);
+    expect(tried).toEqual(["https://img.example/fine.jpg"]);
+    expect(second.copied).toBe(1);
+  });
 });

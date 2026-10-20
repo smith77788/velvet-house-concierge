@@ -119,7 +119,26 @@ export function orderByDependencies(tables: string[], refs: [string, string][]):
   return out;
 }
 
-export async function createBackup(): Promise<Backup> {
+/** Short-lived rate-limit windows: nothing to restore, so never backed up. */
+const NEVER_BACKED_UP = new Set(["app_rate_limits"]);
+/**
+ * Bulky tables a restore can do without (analytics events). Left out only
+ * when the full copy would not fit in one Telegram file, so the profiles,
+ * requests and payments are still saved every day.
+ */
+export const DROPPABLE_WHEN_LARGE = ["events"] as const;
+
+export class BackupTooLargeError extends Error {
+  constructor(bytes: number) {
+    super(
+      `резервная копия весит ${Math.round(bytes / 1048576)} МБ даже без аналитики, ` +
+        "а Telegram принимает файлы до 50 МБ",
+    );
+    this.name = "BackupTooLargeError";
+  }
+}
+
+export async function createBackup(skip: readonly string[] = []): Promise<Backup> {
   await ensureSchema();
   const s = sql();
   const tables = await s<{ name: string }[]>`
@@ -130,8 +149,9 @@ export async function createBackup(): Promise<Backup> {
     FROM pg_constraint c
     JOIN pg_namespace n ON n.oid = c.connamespace
     WHERE c.contype = 'f' AND n.nspname = 'public'`;
+  const leftOut = new Set([...NEVER_BACKED_UP, ...skip]);
   const order = orderByDependencies(
-    tables.map((t) => t.name),
+    tables.map((t) => t.name).filter((name) => !leftOut.has(name)),
     refs.map((r) => [r.child, r.parent]),
   );
   const out: Backup = {
@@ -232,19 +252,23 @@ export type BackupDelivery = { sent: number; failed: string[]; bytes: number };
  * logged as done. Throws when it can't be made (no password, too large).
  */
 export async function makeAndSendBackup(): Promise<BackupDelivery> {
-  const backup = await createBackup();
   const password = backupPassword();
   if (!password) throw new Error("BACKUP_PASSWORD is not set");
-  const file = encryptBackup(gzipSync(JSON.stringify(backup)), password);
-  const day = backup.createdAt.slice(0, 10);
+  let backup = await createBackup();
+  let file = encryptBackup(gzipSync(JSON.stringify(backup)), password);
+  let note = "";
   if (file.length > MAX_BYTES) {
-    throw new Error(`backup is ${Math.round(file.length / 1048576)} MB, over Telegram's limit`);
+    // Too big for Telegram: save what matters without the analytics events.
+    backup = await createBackup(DROPPABLE_WHEN_LARGE);
+    file = encryptBackup(gzipSync(JSON.stringify(backup)), password);
+    note = "Без истории аналитики (events): полная копия не помещается в 50 МБ.";
   }
-  const { sent, failed } = await sendToAdmins(
-    file,
-    backupFileName(day),
-    backupCaption(day, backup.tables),
-  );
+  if (file.length > MAX_BYTES) throw new BackupTooLargeError(file.length);
+  const day = backup.createdAt.slice(0, 10);
+  const caption = note
+    ? `${backupCaption(day, backup.tables)}\n${note}`.slice(0, CAPTION_MAX)
+    : backupCaption(day, backup.tables);
+  const { sent, failed } = await sendToAdmins(file, backupFileName(day), caption);
   if (sent > 0) {
     await lastBackupAt(); // makes sure backup_log exists
     await sql()`
@@ -283,6 +307,8 @@ async function lastBackupAt(): Promise<number> {
 
 let timer: ReturnType<typeof setInterval> | undefined;
 let running = false;
+/** After a copy too large to send, the next try waits a day, not an hour. */
+let tooLargeUntil = 0;
 
 async function tick(): Promise<void> {
   if (running) return;
@@ -299,9 +325,13 @@ async function tick(): Promise<void> {
       }
       // The time of the last backup is kept in the database, so redeploys do
       // not cause extra backups: at most one a day.
+      if (Date.now() < tooLargeUntil) return;
       if (Date.now() - (await lastBackupAt()) >= DAY_MS) await runBackup();
     });
   } catch (e) {
+    // Rebuilding a copy that cannot be sent every hour only loads the server
+    // and repeats the same alert.
+    if (e instanceof BackupTooLargeError) tooLargeUntil = Date.now() + DAY_MS;
     reportError("backup", e);
   } finally {
     running = false;

@@ -295,6 +295,12 @@ export function ensureSchema(): Promise<void> {
       await s`UPDATE profiles SET details = (details #>> '{}')::jsonb WHERE jsonb_typeof(details) = 'string'`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_from INT`;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS outcome TEXT`;
+      // When the request was closed: retention counts from here, not from
+      // when it was sent (a long request closed today is not "old").
+      await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ`;
+      // Last failed attempt to copy a linked photo locally: dead links go to
+      // the back of the queue instead of blocking the ones behind them.
+      await s`ALTER TABLE photos ADD COLUMN IF NOT EXISTS link_copy_failed_at TIMESTAMPTZ`;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS intent_brief JSONB`;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS idempotency_key TEXT`;
       await s`
@@ -1045,6 +1051,23 @@ export async function setSetting(key: string, value: string): Promise<void> {
   cacheHolder.__velvetHouseSettings = null;
 }
 
+/**
+ * Set `key` to `value` unless it already holds it; true only for the caller
+ * that changed it. Lets a once-a-day job claim its day atomically, so two
+ * instances ticking together (a deploy overlap) do not both send.
+ */
+export async function claimSetting(key: string, value: string): Promise<boolean> {
+  const s = sql();
+  await ensureSchema();
+  const rows = await s`
+    INSERT INTO settings ${s({ key, value })}
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+    WHERE settings.value IS DISTINCT FROM EXCLUDED.value
+    RETURNING key`;
+  cacheHolder.__velvetHouseSettings = null;
+  return rows.length > 0;
+}
+
 export type SettingAuditRow = {
   id: string;
   setting_key: string;
@@ -1260,7 +1283,9 @@ export async function updateLeadStatus(
   // Conditional on the old status, so of two managers pressing the same
   // button at once exactly one sees `true` and tells the guest.
   const changed = await s`
-    UPDATE leads SET status = ${status}, outcome = ${o}
+    UPDATE leads
+    SET status = ${status}, outcome = ${o},
+        closed_at = ${status === "closed" ? s`now()` : null}
     WHERE id = ${id} AND status IS DISTINCT FROM ${status}
     RETURNING id`;
   if (changed.length) return true;
@@ -1281,14 +1306,40 @@ export async function deleteLead(id: string): Promise<void> {
   await s`DELETE FROM leads WHERE id = ${id}`;
 }
 
-/** Delete closed leads older than `days`. Returns how many were removed. */
+/**
+ * Delete leads closed more than `days` ago. Returns how many were removed.
+ * Age counts from the close (closed_at; for leads closed before that column
+ * existed, the latest status change, else when it was sent). Leads with
+ * recorded agency revenue stay: deleting them would take the revenue out of
+ * the marketing reports.
+ */
 export async function purgeClosedLeads(days: number): Promise<number> {
   const s = sql();
   await ensureSchema();
+  const present = await s<{ name: string }[]>`
+    SELECT c.relname AS name FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = current_schema()
+      AND c.relname IN ('lead_status_log', 'mkt_booking_financials')`;
+  const has = new Set(present.map((row) => row.name));
+  const cutoff = s`now() - make_interval(days => ${days}::int)`;
   const rows = await s`
-    DELETE FROM leads
-    WHERE status = 'closed' AND created_at < now() - make_interval(days => ${days}::int)
-    RETURNING id
+    DELETE FROM leads l
+    WHERE l.status = 'closed'
+      AND COALESCE(l.closed_at, l.created_at) < ${cutoff}
+      ${
+        has.has("lead_status_log")
+          ? s`AND (l.closed_at IS NOT NULL OR NOT EXISTS (
+                SELECT 1 FROM lead_status_log g
+                WHERE g.lead_id = l.id AND g.created_at >= ${cutoff}))`
+          : s``
+      }
+      ${
+        has.has("mkt_booking_financials")
+          ? s`AND NOT EXISTS (SELECT 1 FROM mkt_booking_financials f WHERE f.lead_id = l.id)`
+          : s``
+      }
+    RETURNING l.id
   `;
   return rows.length;
 }

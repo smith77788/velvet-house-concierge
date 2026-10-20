@@ -108,6 +108,12 @@ describe.skipIf(!url)("schema and restore on Postgres", () => {
     await m.crm.addEvent(client, "note", "первое");
     await m.crm.addEvent(client, "note", "второе");
     const backup = await m.backup.createBackup();
+    const names = backup.tables.map((t) => t.name);
+    expect(names).toContain("events");
+    expect(names).not.toContain("app_rate_limits");
+    const slim = await m.backup.createBackup(m.backup.DROPPABLE_WHEN_LARGE);
+    expect(slim.tables.map((t) => t.name)).not.toContain("events");
+    expect(slim.tables.map((t) => t.name)).toContain("leads");
     const file = path.join(dir, "b.vhb");
     writeFileSync(
       file,

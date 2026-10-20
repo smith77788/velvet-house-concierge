@@ -153,10 +153,13 @@ describe.skipIf(!url)("catalogue, requests and reminders on Postgres", () => {
     const freshClosed = await mk("closed", 10);
     const oldOpen = await mk("new", 200);
     const oldWorking = await mk("in_progress", 200);
+    // Sent 200 days ago, closed today: retention counts from the close.
+    const closedToday = await mk("in_progress", 200);
+    expect(await db.updateLeadStatus(closedToday, "closed")).toBe(true);
 
     expect(await db.purgeClosedLeads(180)).toBe(1);
     expect(await db.getLeadById(oldClosed)).toBeNull();
-    for (const id of [freshClosed, oldOpen, oldWorking])
+    for (const id of [freshClosed, oldOpen, oldWorking, closedToday])
       expect(await db.getLeadById(id)).not.toBeNull();
   });
 
@@ -218,5 +221,14 @@ describe.skipIf(!url)("catalogue, requests and reminders on Postgres", () => {
     await lead({ name: "Ночью", status: "in_progress", date: addDays(todayKey(now), 1) }, 600);
     const night = new Date("2026-10-11T20:00:00Z"); // 23:00 Moscow
     expect(await runReminders(night)).toBe(0);
+  });
+  it("lets exactly one of two instances claim a once-a-day job", async () => {
+    const claims = await Promise.all([
+      db.claimSetting("test_daily_claim", "2026-10-20"),
+      db.claimSetting("test_daily_claim", "2026-10-20"),
+    ]);
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    expect(await db.claimSetting("test_daily_claim", "2026-10-20")).toBe(false);
+    expect(await db.claimSetting("test_daily_claim", "2026-10-21")).toBe(true);
   });
 });

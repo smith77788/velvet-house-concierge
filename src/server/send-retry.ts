@@ -40,6 +40,14 @@ export const MAX_PENDING_RETRIES = 1_000;
 
 let pendingRetries = 0;
 
+type PendingRetry = {
+  timer: ReturnType<typeof setTimeout>;
+  send: () => Promise<void>;
+  onGiveUp: (error: unknown) => void;
+};
+/** Retries waiting for their timer: they live only in this process. */
+const waiting = new Set<PendingRetry>();
+
 export function isTransient(error: unknown): boolean {
   if (!(error instanceof SendError) || error.status === undefined) return true; // network
   return error.status === 429 || error.status >= 500;
@@ -74,19 +82,54 @@ export function retryInBackground(
     return false;
   }
   pendingRetries++;
-  const t = setTimeout(() => {
-    pendingRetries--;
-    // Promise.resolve().then() also captures an accidental synchronous throw
-    // from a callback, keeping the "never throws" contract of this helper.
-    Promise.resolve()
-      .then(send)
-      .catch((e) => retryInBackground(send, e, onGiveUp, attempt + 1));
-  }, delay);
-  t.unref?.();
+  const entry: PendingRetry = {
+    send,
+    onGiveUp,
+    timer: setTimeout(() => {
+      waiting.delete(entry);
+      pendingRetries--;
+      // Promise.resolve().then() also captures an accidental synchronous throw
+      // from a callback, keeping the "never throws" contract of this helper.
+      Promise.resolve()
+        .then(send)
+        .catch((e) => retryInBackground(send, e, onGiveUp, attempt + 1));
+    }, delay),
+  };
+  waiting.add(entry);
+  entry.timer.unref?.();
   return true;
+}
+
+/**
+ * At shutdown: try every waiting retry once, right now, instead of letting
+ * the process exit with them (a redeploy would otherwise drop a new-request
+ * card mid-outage without a word). What still fails is given up on, so its
+ * owner hears about it. Resolves within `timeoutMs`; never throws.
+ */
+export async function flushPendingRetries(timeoutMs: number): Promise<number> {
+  const due = [...waiting];
+  waiting.clear();
+  for (const entry of due) clearTimeout(entry.timer);
+  pendingRetries = Math.max(0, pendingRetries - due.length);
+  if (!due.length) return 0;
+  console.log(`[send-retry] shutdown: trying ${due.length} queued delivery(ies) once more`);
+  const attempts = due.map((entry) =>
+    Promise.resolve()
+      .then(entry.send)
+      .catch((e) => entry.onGiveUp(e)),
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.allSettled(attempts),
+    new Promise((resolve) => (timer = setTimeout(resolve, timeoutMs))),
+  ]);
+  clearTimeout(timer);
+  return due.length;
 }
 
 /** Test-only cleanup for fake timers; production code never resets this state. */
 export function resetRetryStateForTest(): void {
+  for (const entry of waiting) clearTimeout(entry.timer);
+  waiting.clear();
   pendingRetries = 0;
 }
