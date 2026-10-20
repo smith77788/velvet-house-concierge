@@ -5237,6 +5237,11 @@ textarea.inq-input {
   padding: 1rem 18vw 2.5rem;
   scrollbar-width: none;
 }
+/* While the phone moves the hall, snapping would fight it; it settles on
+   the nearest door once the phone is still. */
+.mansion-doors.is-steering {
+  scroll-snap-type: none;
+}
 .mansion-doors::-webkit-scrollbar {
   display: none;
 }
@@ -5248,7 +5253,9 @@ textarea.inq-input {
   display: grid;
   justify-items: center;
   gap: 0.6rem;
-  width: min(56vw, 15rem);
+  /* In landscape the door's height, not the screen's width, is the limit. */
+  width: min(56vw, 15rem, calc((100dvh - 15rem) * 0.6));
+  min-width: 7rem;
   perspective: 900px;
 }
 .mansion-door-arch {
@@ -5496,4 +5503,14 @@ textarea.inq-input {
     0 0 0 6px rgb(0 0 0 / 0.35),
     0 0 0 7px rgb(216 180 106 / 0.55),
     0 0 50px rgb(216 180 106 / 0.3);
+}
+
+/* «Особняк» on a phone turned sideways: room for the doors over the hint. */
+@media (max-height: 460px) {
+  .mansion-hint-bottom {
+    display: none;
+  }
+  .mansion-doors {
+    padding-bottom: 1rem;
+  }
 }

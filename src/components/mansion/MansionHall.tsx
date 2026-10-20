@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Crown, Lock, Moon, Sparkles } from "lucide-react";
 import { haptic } from "@/lib/telegram";
-import { useTilt } from "@/lib/telegram-sensors";
+import { useLookAround, useTilt } from "@/lib/telegram-sensors";
 import { photoSrc } from "@/lib/image";
 import {
   MANSION_TEXT,
@@ -179,6 +179,17 @@ export function MansionHall({
   const mid = tiltShift(tilt, base, 0.6);
   const near = tiltShift(tilt, base, 1, 40);
   const greeting = useMemo(() => t.greet[phase](name), [t, phase, name]);
+  const doorsRef = useRef<HTMLDivElement>(null);
+  const [steering, setSteering] = useState(false);
+  // Turning with the phone walks along the doors; tilting it glides the hall.
+  useLookAround(
+    doorsRef,
+    () => {
+      const door = doorsRef.current?.querySelector<HTMLElement>(".mansion-door");
+      return door ? door.offsetWidth + 18 : 240;
+    },
+    setSteering,
+  );
 
   useEffect(() => {
     if (!focusWing) return;
@@ -231,7 +242,11 @@ export function MansionHall({
         {hall.length === 0 && wings.length === 0 ? (
           <p className="mansion-empty">{t.empty}</p>
         ) : (
-          <div className="mansion-doors" role="list">
+          <div
+            ref={doorsRef}
+            className={`mansion-doors${steering ? " is-steering" : ""}`}
+            role="list"
+          >
             {hall.map((d) => (
               <div role="listitem" key={d.profile.id}>
                 <DoorView
