@@ -19,6 +19,7 @@ import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerLiveProof, startLiveProofSweep } from "./live-proof";
 import { registerVanish, startVanishSweep } from "./vanish";
+import { registerModelAgent, startModelAgent } from "./model-agent";
 import { offerUsernameMatch, registerRecognition } from "./recognition";
 import { registerWelcome, startWelcomeSeries } from "./welcome";
 import { registerAlternatives } from "./alternatives";
@@ -555,6 +556,7 @@ export function startBot(): void {
   // Vanishing chat: remembers the messages of guests who switched it on, from
   // here on, so every later handler's messages are covered.
   registerVanish(bot, { isAdmin });
+  registerModelAgent(bot);
   // "I've been your guest before": contact button and manager confirmations,
   // before model chats and the relay, so a shared contact isn't forwarded.
   registerRecognition(bot, { isAdmin });
@@ -991,6 +993,7 @@ export function startBot(): void {
   startFormFollowups(bot.api, WEBAPP_URL);
   startWelcomeSeries(bot.api, WEBAPP_URL);
   startVanishSweep(bot.api);
+  startModelAgent(bot.api);
 
   // Without a database there is no dialog archive: plain text from non-admins
   // gets a polite pointer to the Mini App instead of being relayed.

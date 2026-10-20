@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { kickAgent, queueAgentForLead } from "./model-agent";
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { adminIdsWith } from "./telegram-auth";
 import type { StaffPerm } from "@/lib/staff-perms";
@@ -618,6 +619,12 @@ export async function deliverInquiry(
   }
   if (d.idempotencyKey && accepted)
     recentIdempotency.set(d.idempotencyKey, Date.now() + IDEMPOTENCY_TTL_MS);
+  // The model's own agent answers for her or asks her (src/bot/model-agent.ts).
+  if (leadId && profileId) {
+    await queueAgentForLead(leadId, profileId)
+      .then((queued) => queued && kickAgent())
+      .catch((e) => console.error("[inquiry] model agent:", e instanceof Error ? e.message : e));
+  }
   return {
     ok: accepted,
     stored,
