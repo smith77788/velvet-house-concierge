@@ -2565,6 +2565,21 @@
   }
 }
 
+/* Page transition that works in every WebView (the View Transitions API is a
+   no-op in Telegram's iOS WebView). The class is added on each navigation by
+   RouteTransition in __root; it replays a short fade-up of the new page. */
+.route-view {
+  transform-origin: top center;
+}
+.route-anim {
+  animation: vh-vt-in 0.34s var(--ease-editorial) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-anim {
+    animation: none;
+  }
+}
+
 @keyframes vh-fade-up {
   from {
     opacity: 0;
