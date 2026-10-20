@@ -323,6 +323,7 @@ export function GeographyPanel({ owner }: { owner: boolean }) {
   });
 
   const counts = data?.counts ?? {};
+  const live = data?.live ?? {};
   // Recomputed from CITIES, which the query above keeps current.
   const groups = geographyGroups();
 
@@ -430,9 +431,18 @@ export function GeographyPanel({ owner }: { owner: boolean }) {
                       <div className="min-w-0 flex-1">
                         <div className="text-[0.9375rem] text-ink truncate">{c.ru}</div>
                         <div className="text-[0.75rem] text-ink-muted">
-                          {counts[c.slug] ? `${counts[c.slug]} анк.` : "анкет нет"}
+                          {live[c.slug]
+                            ? `на сайте: ${live[c.slug]}`
+                            : counts[c.slug]
+                              ? `${counts[c.slug]} анк., на сайте нет`
+                              : "анкет нет"}
                           {c.builtin && " · встроенный"}
                         </div>
+                        {!live[c.slug] && (
+                          <div className="mt-1">
+                            <Badge tone="warn">Гость увидит пустую страницу</Badge>
+                          </div>
+                        )}
                       </div>
                       <a
                         href={`/cities/${c.slug}`}
