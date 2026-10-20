@@ -28,19 +28,15 @@ export async function outreachBlocked(
   if (!piiKeysReady()) return false;
   const [c] = await sql()<{ phones: string[] | null; emails: string[] | null }[]>`
     SELECT phones, emails FROM clients WHERE tg_user_id = ${userId} LIMIT 1`;
-  return identitiesBlocked(
-    { tgUserId: userId, phones: c?.phones ?? [], emails: c?.emails ?? [] },
-    kind,
-    requestedAt,
-  );
+  return identitiesBlocked({ tgUserId: userId, phones: c?.phones ?? [], emails: c?.emails ?? [] });
 }
 
 /** The same check for any set of identifiers (a card without Telegram too). */
-export async function identitiesBlocked(
-  who: { tgUserId?: number | null; phones?: string[] | null; emails?: string[] | null },
-  kind: OutreachKind,
-  requestedAt?: Date | null,
-): Promise<boolean> {
+export async function identitiesBlocked(who: {
+  tgUserId?: number | null;
+  phones?: string[] | null;
+  emails?: string[] | null;
+}): Promise<boolean> {
   const { identityHash, piiKeysReady } = await import("./marketing/pii");
   if (!piiKeysReady()) return false;
   const s = sql();

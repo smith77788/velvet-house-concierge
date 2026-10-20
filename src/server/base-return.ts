@@ -142,7 +142,7 @@ type Candidate = {
 /**
  * People of the base who may get a personal link now, best first: past
  * clients with requests before cold imports. Never: stopped the bot, said
- * «не писать» (here, in the welcome series or on the stop list), offered in
+ * «не писать» (here or in the welcome series), may be under 18 (stop list), offered in
  * the last REPEAT_DAYS days, active lately, or with a request in progress.
  */
 async function candidates(
@@ -178,10 +178,11 @@ async function candidates(
   const out: Candidate[] = [];
   for (const r of rows) {
     if (out.length >= limit) break;
-    const blocked = await identitiesBlocked(
-      { tgUserId: r.tg_user_id ? Number(r.tg_user_id) : null, phones: r.phones, emails: r.emails },
-      "unsolicited",
-    ).catch(() => true);
+    const blocked = await identitiesBlocked({
+      tgUserId: r.tg_user_id ? Number(r.tg_user_id) : null,
+      phones: r.phones,
+      emails: r.emails,
+    }).catch(() => true);
     if (!blocked) out.push(r);
   }
   return out;
