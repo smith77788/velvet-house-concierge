@@ -8,6 +8,7 @@ import {
   lastCityOf,
   pickCandidates,
   pickEvening,
+  publicProfileName,
   readEvening,
   setEveningMessage,
   startEvening,
@@ -16,10 +17,18 @@ import {
 import { sttAvailable, transcribe } from "@/server/llm";
 import { downloadTelegramFile } from "@/server/telegram-file";
 import { EMPTY_ASK, type EveningAsk } from "@/lib/evening-parse";
-import { formatDay, todayKey } from "@/lib/calendar";
+import { CALENDAR_TZ, formatDay, todayKey } from "@/lib/calendar";
 import { cityName } from "@/lib/cities";
 import { durationLabel, DURATION_LABEL } from "@/lib/durations";
 import { recordBotError } from "./status";
+import {
+  foresightOn,
+  setForesight,
+  takeForesightOffers,
+  type ForesightOffer,
+} from "@/server/foresight";
+import { withDistributedJobLock } from "@/server/distributed-job-lock";
+import { durationKey } from "@/lib/model-agent";
 
 // «Вечер одной фразой» in the bot (reading and storage in src/server/evening.ts).
 // The guest taps the button or sends /evening, then one sentence or a voice
@@ -53,6 +62,17 @@ const T = {
     nobody: "Пока никто не подтвердил. Менеджер уже видит запрос и подберёт вариант.",
     picked: (n: string) => `Вы выбрали: <b>${n}</b>. Менеджер подтвердит и напишет вам.`,
     stale: "Этот выбор уже недоступен.",
+    foresightOffer: "🔮 Готовить такой вечер заранее",
+    foresightOn:
+      "Включено. Когда у вас сложится привычка, например пятница и та же модель, я накануне предложу такой вечер готовым. Выключить можно одной кнопкой.",
+    foresightOff: "Выключено. Больше не предлагаю вечер заранее.",
+    offerTitle: "🔮 <b>Ваш вечер на завтра</b>",
+    offerBody: (when: string, who: string | null) =>
+      `${when}${who ? `, ${who}` : ""}, как обычно. Собрать? Я сразу спрошу${who ? " её" : " подходящих"} и покажу ответ здесь.`,
+    offerGo: "✨ Да, собрать",
+    offerSkip: "Не в этот раз",
+    offerStop: "Больше не предлагать",
+    skipped: "Хорошо, не в этот раз.",
   },
   en: {
     button: "🤖 An evening in one sentence",
@@ -78,6 +98,17 @@ const T = {
       "No one has confirmed yet. The manager already sees your request and will find an option.",
     picked: (n: string) => `You chose <b>${n}</b>. The manager will confirm and write to you.`,
     stale: "This choice is no longer available.",
+    foresightOffer: "🔮 Prepare an evening like this in advance",
+    foresightOn:
+      "On. When a habit forms, say Friday with the same model, I'll offer that evening ready the day before. One button turns it off.",
+    foresightOff: "Off. I won't offer evenings in advance any more.",
+    offerTitle: "🔮 <b>Your evening tomorrow</b>",
+    offerBody: (when: string, who: string | null) =>
+      `${when}${who ? `, ${who}` : ""}, as usual. Shall I set it up? I'll ask${who ? " her" : " those who fit"} right away and show the answer here.`,
+    offerGo: "✨ Yes, set it up",
+    offerSkip: "Not this time",
+    offerStop: "Stop offering",
+    skipped: "All right, not this time.",
   },
   ar: {
     button: "🤖 أمسية بجملة واحدة",
@@ -102,6 +133,17 @@ const T = {
     nobody: "لم يؤكد أحد بعد. المدير يرى طلبك وسيجد خيارًا.",
     picked: (n: string) => `اخترت <b>${n}</b>. سيؤكد المدير ويكتب إليك.`,
     stale: "هذا الاختيار لم يعد متاحًا.",
+    foresightOffer: "🔮 حضّر أمسية كهذه مسبقًا",
+    foresightOn:
+      "مفعّل. عندما تتكوّن عادة، كالجمعة مع العارضة نفسها، سأعرض الأمسية جاهزة في اليوم السابق. يمكن الإيقاف بزر واحد.",
+    foresightOff: "متوقف. لن أعرض أمسيات مسبقًا بعد الآن.",
+    offerTitle: "🔮 <b>أمسيتك غدًا</b>",
+    offerBody: (when: string, who: string | null) =>
+      `${when}${who ? `، ${who}` : ""}، كالمعتاد. هل أرتبها؟ سأسأل فورًا وأعرض الرد هنا.`,
+    offerGo: "✨ نعم، رتّبها",
+    offerSkip: "ليس هذه المرة",
+    offerStop: "توقف عن العرض",
+    skipped: "حسنًا، ليس هذه المرة.",
   },
 } as const;
 
@@ -184,6 +226,18 @@ async function handleSentence(ctx: any, raw: string): Promise<void> {
     return;
   }
   awaiting.delete(uid);
+  await launchEvening(ctx, ask, text, lang, status.message_id);
+}
+
+/** Ask the candidates' agents and turn `messageId` into the live evening message. */
+async function launchEvening(
+  ctx: any,
+  ask: EveningAsk,
+  text: string,
+  lang: Lang,
+  messageId: number,
+): Promise<void> {
+  const uid = ctx.from.id as number;
   const candidates = await pickCandidates(ask, uid);
   const started = await startEvening({
     text,
@@ -193,11 +247,72 @@ async function handleSentence(ctx: any, raw: string): Promise<void> {
     locale: lang,
   });
   if (!started) {
-    await ctx.api.editMessageText(ctx.chat.id, status.message_id, t.failed).catch(() => {});
+    await ctx.api.editMessageText(uid, messageId, T[lang].failed).catch(() => {});
     return;
   }
-  await setEveningMessage(started.id, status.message_id);
+  await setEveningMessage(started.id, messageId);
   await refreshEvening(ctx.api, started.leadId);
+}
+
+// ---------- «Вечер заранее» ----------
+
+/** The day before a guest's habit: the evening, ready to start with one tap. */
+async function sendForesightOffer(api: Api, o: ForesightOffer): Promise<void> {
+  const t = T[o.locale];
+  const when = [
+    formatDay(o.habit.day, o.locale, true),
+    o.habit.duration ? durationLabel(DURATION_LABEL[o.habit.duration].ru, o.locale) : null,
+    cityName(o.citySlug, o.locale),
+  ]
+    .filter(Boolean)
+    .join(", ");
+  await api.sendMessage(
+    o.tgUserId,
+    [t.offerTitle, "", t.offerBody(esc(when), o.profile ? esc(o.profile.name) : null)].join("\n"),
+    {
+      parse_mode: "HTML",
+      reply_markup: new InlineKeyboard()
+        .text(
+          t.offerGo,
+          `ev:fs:go:${o.habit.day}:${o.habit.duration ?? "-"}:${o.profile?.id ?? "-"}`,
+        )
+        .row()
+        .text(t.offerSkip, "ev:fs:skip")
+        .text(t.offerStop, "ev:fs:off"),
+    },
+  );
+}
+
+let foresightTimer: ReturnType<typeof setInterval> | null = null;
+
+/** Hourly; offers go out between 12:00 and 20:00 Moscow time, once per habit day. */
+export function startForesight(api: Api): void {
+  if (foresightTimer || !dbAvailable()) return;
+  const sweep = async () => {
+    const hour = Number(
+      new Intl.DateTimeFormat("en-GB", {
+        hour: "2-digit",
+        hour12: false,
+        timeZone: CALENDAR_TZ,
+      }).format(new Date()),
+    );
+    if (hour < 12 || hour >= 20) return;
+    try {
+      await withDistributedJobLock("job:evening-foresight", async () => {
+        for (const o of await takeForesightOffers()) {
+          await sendForesightOffer(api, o).catch((e) =>
+            console.warn("[evening] foresight offer failed:", (e as Error).message),
+          );
+        }
+      });
+    } catch (e) {
+      console.error("[evening] foresight sweep failed:", e);
+      recordBotError(e);
+    }
+  };
+  void sweep();
+  foresightTimer = setInterval(sweep, 60 * 60_000);
+  foresightTimer.unref?.();
 }
 
 export function registerEvening(bot: Bot): void {
@@ -257,10 +372,57 @@ export function registerEvening(bot: Bot): void {
     }
     await ctx.answerCallbackQuery();
     const { text } = renderEvening(r.view, lang);
-    await ctx.editMessageText(text, { parse_mode: "HTML" }).catch(() => {});
+    const kb = (await foresightOn(ctx.from.id))
+      ? undefined
+      : new InlineKeyboard().text(T[lang].foresightOffer, "ev:fs:on");
+    await ctx.editMessageText(text, { parse_mode: "HTML", reply_markup: kb }).catch(() => {});
     await notifyAdmins(
       `🤖 Вечер одной фразой: гость выбрал <b>${esc(r.name)}</b> (${esc(askLineRu(r.view.ask))}). ` +
         "Она уже согласилась, подтвердите гостю.",
     );
   });
+
+  bot.callbackQuery(/^ev:fs:(on|off|skip)$/, async (ctx) => {
+    const lang = guestLocale(ctx.from.language_code) as Lang;
+    await ctx.answerCallbackQuery();
+    const action = ctx.match[1];
+    if (action === "skip") {
+      await ctx.editMessageText(T[lang].skipped).catch(() => {});
+      return;
+    }
+    await setForesight(ctx.from.id, action === "on", lang);
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    await ctx.reply(action === "on" ? T[lang].foresightOn : T[lang].foresightOff);
+  });
+
+  bot.callbackQuery(
+    /^ev:fs:go:(\d{4}-\d{2}-\d{2}):([a-z0-9]+|-):([0-9a-f-]{36}|-)$/,
+    async (ctx) => {
+      const lang = guestLocale(ctx.from.language_code) as Lang;
+      await ctx.answerCallbackQuery();
+      const [, day, dur, pid] = ctx.match;
+      if (day < todayKey()) {
+        await ctx.editMessageText(T[lang].stale).catch(() => {});
+        return;
+      }
+      const citySlug = await lastCityOf(ctx.from.id);
+      const name = pid !== "-" ? await publicProfileName(pid) : null;
+      const ask: EveningAsk = {
+        ...EMPTY_ASK,
+        day,
+        duration: durationKey(dur),
+        citySlug,
+        names: name ? [name] : [],
+        likeBefore: true,
+      };
+      if (!ask.citySlug) {
+        await ctx.editMessageText(T[lang].failed).catch(() => {});
+        return;
+      }
+      await ctx.editMessageText(T[lang].reading).catch(() => {});
+      const messageId = ctx.callbackQuery.message?.message_id;
+      if (!messageId) return;
+      await launchEvening(ctx, ask, "🔮 вечер заранее, как обычно", lang, messageId);
+    },
+  );
 }

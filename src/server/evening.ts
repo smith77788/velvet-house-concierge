@@ -264,3 +264,11 @@ export async function pickEvening(
   await s`UPDATE leads SET profile_id = ${profileId}, profile_name = ${row.name} WHERE id = ${view.leadId}`;
   return { view: { ...view, state: "picked", pickedProfileId: profileId }, name: row.name };
 }
+
+/** A profile's name, while it is published and public. */
+export async function publicProfileName(id: string): Promise<string | null> {
+  if (!dbAvailable()) return null;
+  const [p] = await sql()<{ name: string }[]>`
+    SELECT name FROM profiles WHERE id = ${id} AND status = 'published' AND NOT private`;
+  return p?.name ?? null;
+}
