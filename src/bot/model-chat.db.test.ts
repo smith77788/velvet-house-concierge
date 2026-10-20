@@ -510,6 +510,26 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
     expect(to(EN).length).toBe(before);
   });
 
+  it("a private profile opens a chat only for club members and staff", async () => {
+    const { openChatFor } = await import("@/server/model-chat-delivery");
+    const { updateProfile } = await import("@/server/db");
+    const { grantAccess } = await import("@/server/club");
+    const OUTSIDER = 6100;
+    const MEMBER = 6101;
+    await updateProfile(profileId, { private: true });
+    try {
+      expect(await openChatFor({ id: OUTSIDER, name: "" }, profileId)).toEqual({
+        ok: false,
+        reason: "missing",
+      });
+      await grantAccess(MEMBER, "all", 30);
+      expect((await openChatFor({ id: MEMBER, name: "" }, profileId)).ok).toBe(true);
+      expect((await openChatFor({ id: ADMIN2, name: "" }, profileId)).ok).toBe(true);
+    } finally {
+      await updateProfile(profileId, { private: false });
+    }
+  });
+
   it("/forget erases the client's conversations", async () => {
     const { eraseClientChats, chatsOf } = await import("@/server/model-chat");
     expect(await eraseClientChats(CLIENT)).toBe(1);

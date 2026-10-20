@@ -611,7 +611,7 @@ export async function createManualOrder(input: {
   plan: ClubPlan;
   scope: AccessScope;
   method: ManualPaymentMethod;
-}): Promise<ClubManualOrder | null> {
+}): Promise<(ClubManualOrder & { created: boolean }) | null> {
   await ensureClubSchema();
   const settings = dbAvailable() ? await getSettings() : {};
   const rates =
@@ -636,7 +636,11 @@ export async function createManualOrder(input: {
       WHERE tg_user_id = ${input.userId} AND plan = ${input.plan.id} AND scope = ${input.scope}
         AND method = ${input.method} AND status = 'pending' AND expires_at > now()
       ORDER BY created_at DESC LIMIT 1`;
-    if (existing) return mapManualOrder(existing);
+    // created: false tells the caller the managers already have this order.
+    if (existing) {
+      const order = mapManualOrder(existing);
+      return order && { ...order, created: false };
+    }
     const [row] = await tx<ManualOrderRow[]>`
       INSERT INTO club_manual_orders ${tx({
         tg_user_id: input.userId,
@@ -648,7 +652,8 @@ export async function createManualOrder(input: {
         details,
       })}
       RETURNING id, tg_user_id, tg_username, plan, scope, method, amount, details, status, expires_at`;
-    return row ? mapManualOrder(row) : null;
+    const order = row ? mapManualOrder(row) : null;
+    return order && { ...order, created: true };
   });
 }
 

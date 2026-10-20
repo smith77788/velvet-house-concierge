@@ -1,7 +1,9 @@
 import { escapeHtml as esc } from "./inquiry";
 import { chatFlag } from "./listings";
 import { webAppUrl } from "./webapp-url";
-import { adminIdsWith } from "./telegram-auth";
+import { adminIds, adminIdsWith } from "./telegram-auth";
+import { getProfileById } from "./db";
+import { canView, getAccess } from "./club";
 import { contactLines, type ProfileContacts } from "@/lib/contacts";
 import { chatProblemText, type ChatProblem } from "@/lib/chat-text";
 import { GUEST_CHAT_NOTICE, guestChatLocale, type GuestLang } from "./chat-client-notice";
@@ -259,6 +261,14 @@ export const OPEN_REFUSAL_TEXT: Record<OpenRefusal, string> = {
   limit: chatProblemText("limit", "ru"),
 };
 
+async function mayReachProfile(clientId: number, profileId: string): Promise<boolean> {
+  const profile = await getProfileById(profileId);
+  if (!profile?.private || adminIds().includes(clientId)) return true;
+  const locations = profile.locations?.map((l) => l.city_slug).filter(Boolean);
+  const cities = [...new Set(locations?.length ? locations : [profile.city_slug])];
+  return canView(await getAccess(clientId), cities);
+}
+
 /** The client's conversation about a profile (existing or new), or why not. */
 export async function openChatFor(
   client: { id: number; name: string },
@@ -272,6 +282,11 @@ export async function openChatFor(
   );
   if (existing?.status === "blocked") return { ok: false, reason: "blocked" };
   if (existing?.status === "closed") return { ok: false, reason: "closed" };
+  // A private profile is for club members only, as when viewing it: a bare id
+  // or an old link must not start a chat with it. A conversation already
+  // going on stays reachable; staff are exempt.
+  if (!existing && !(await mayReachProfile(client.id, profileId)))
+    return { ok: false, reason: "missing" };
   if (!existing && (await newChatsToday(client.id)) >= MAX_NEW_CHATS_PER_DAY)
     return { ok: false, reason: "limit" };
   const { chat } = await openChat(t.target, client);

@@ -4,7 +4,8 @@ import { z } from "zod";
 import { dbAvailable } from "@/server/db";
 import { readSession, SESSION_COOKIE } from "@/server/client-session";
 import { verifyInitData, type TgUser } from "@/server/telegram-auth";
-import { notifyAdminsQueued } from "@/server/inquiry";
+import { allowSubmissionDistributed, notifyAdminsQueued } from "@/server/inquiry";
+import { escapeHtml } from "@/server/html";
 import {
   confirmSafetyCheckin,
   expireSafetyCheckin,
@@ -85,8 +86,18 @@ export const safetyCheckinRequestHelp = createServerFn({ method: "POST" })
         sessionId: data.sessionId,
         idempotencyKey: data.idempotencyKey,
       });
-      if (result.ok && !result.replayed) {
-        const notification = `🛡️ <b>Safety check-in</b>\nСигнал связи: <code>${result.session.id.slice(0, 8)}</code>\nПользователь запросил контакт консьержа. Геолокация и текст сообщения не передавались.`;
+      // Start, ask for help, start again: a loop must not page every manager
+      // without end. Five alerts in ten minutes is far past any real need.
+      if (
+        result.ok &&
+        !result.replayed &&
+        (await allowSubmissionDistributed(`safety:${user.id}`))
+      ) {
+        // Who asked: without it a manager has nobody to contact.
+        const who = user.username
+          ? `@${escapeHtml(user.username)}`
+          : `<a href="tg://user?id=${user.id}">${escapeHtml(user.first_name || "гость")}</a>`;
+        const notification = `🛡️ <b>Safety check-in</b>\nСигнал связи: <code>${result.session.id.slice(0, 8)}</code>\nГость: ${who} (<code>${user.id}</code>)\nГость запросил контакт консьержа. Геолокация и текст сообщения не передавались.`;
         void notifyAdminsQueued(notification).catch((error) =>
           console.error("[safety-checkin] operator notification failed:", error),
         );

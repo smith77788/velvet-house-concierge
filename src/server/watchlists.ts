@@ -1,6 +1,6 @@
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { canView, getAccess, type AccessGrant } from "./club";
-import { escapeHtml, notifyAdmins, notifyClient } from "./inquiry";
+import { allowSubmissionDistributed, escapeHtml, notifyAdmins, notifyClient } from "./inquiry";
 import { formatDay, inHorizon, isDayKey, todayKey } from "@/lib/calendar";
 import { webAppUrl } from "./webapp-url";
 
@@ -165,6 +165,9 @@ async function canWatchProfile(
   return profile;
 }
 
+/** Active watches one guest may keep; each one is a manager alert when it opens. */
+export const MAX_ACTIVE_WATCHES = 20;
+
 /** Save one private profile/date watch, idempotently. */
 export async function saveAvailabilityWatch(input: {
   userId: number;
@@ -179,9 +182,16 @@ export async function saveAvailabilityWatch(input: {
   const profile = await canWatchProfile(input.profileId, input.userId);
   if (!profile) throw new Error("PROFILE_UNAVAILABLE");
   const s = sql();
+  // Over the cap nothing is inserted; a watch already saved for this slot is
+  // still returned below. Two parallel taps at the edge may both get in,
+  // which is harmless: the cap is about runaway lists, not one extra row.
   const [inserted] = await s<{ id: string }[]>`
     INSERT INTO client_availability_watches (tg_user_id, profile_id, requested_day)
-    VALUES (${input.userId}, ${input.profileId}, ${day})
+    SELECT ${input.userId}, ${input.profileId}, ${day}
+    WHERE (
+      SELECT count(*) FROM client_availability_watches
+      WHERE tg_user_id = ${input.userId} AND status = 'active'
+    ) < ${MAX_ACTIVE_WATCHES}
     ON CONFLICT DO NOTHING
     RETURNING id::text`;
   const [row] = await s<WatchRow[]>`
@@ -201,9 +211,10 @@ export async function saveAvailabilityWatch(input: {
       AND w.requested_day IS NOT DISTINCT FROM ${day}::date
     GROUP BY w.id, p.id
     LIMIT 1`;
-  if (!row) throw new Error("WATCH_SAVE_FAILED");
+  if (!row) throw new Error(inserted ? "WATCH_SAVE_FAILED" : "WATCH_LIMIT");
   const watch = mapWatch(row);
-  if (inserted) {
+  // Watch, cancel, watch again must not page the managers without end.
+  if (inserted && (await allowSubmissionDistributed(`watch:${input.userId}`))) {
     const who = input.username
       ? `@${escapeHtml(input.username)}`
       : escapeHtml(input.firstName || "гость");

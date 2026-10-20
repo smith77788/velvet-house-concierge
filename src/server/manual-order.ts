@@ -31,6 +31,8 @@ export async function placeManualOrder(
     method,
   });
   if (!order) return null;
+  // A repeat tap returns the open order: the managers already have its card.
+  if (!order.created) return { order, notified: true };
   const who = user.username
     ? "@" + escapeHtml(user.username)
     : escapeHtml(user.first_name || "гость");

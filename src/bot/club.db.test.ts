@@ -400,6 +400,7 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     await setSetting("club_price_rub_city_month", "12 000 ₽");
     await setSetting("club_payment_rub_details", "СБП: test");
     const guest = 8050;
+    await sql()`DELETE FROM club_manual_orders WHERE tg_user_id = ${guest}`;
     const order = await club.createManualOrder({
       userId: guest,
       username: "manual",
@@ -407,7 +408,16 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
       scope: "abu-dhabi",
       method: "rub",
     });
-    expect(order).not.toBeNull();
+    expect(order?.created).toBe(true);
+    // A second tap returns the same open order, so the managers are not paged again.
+    const again = await club.createManualOrder({
+      userId: guest,
+      username: "manual",
+      plan: club.getPlan("month")!,
+      scope: "abu-dhabi",
+      method: "rub",
+    });
+    expect(again).toMatchObject({ id: order!.id, created: false });
 
     const first = await club.approveManualOrder(order!.id, ADMIN);
     const second = await club.approveManualOrder(order!.id, ADMIN2);
@@ -445,6 +455,8 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
   it("offers crypto and roubles before Stars, and takes a rouble order from the bot", async () => {
     // Rouble price and details for all cities were set by the test above.
     const guest = 8070;
+    // The table outlives runs; an order left open by an earlier run would be reused.
+    await sql()`DELETE FROM club_manual_orders WHERE tg_user_id = ${guest}`;
     const toGuest = () =>
       calls.filter((c) => c.method === "sendMessage" && c.payload.chat_id === guest).at(-1)!
         .payload as {

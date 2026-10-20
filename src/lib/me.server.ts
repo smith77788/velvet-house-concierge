@@ -204,16 +204,18 @@ export const meDelete = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const u = requireUser(data.initData);
     // "Delete" means all of it: card, requests, chats, alerts, follow-ups.
-    const { leads, chats } = await eraseGuest(u.id);
+    const { leads, chats, existed } = await eraseGuest(u.id);
     await audit(
       u,
       "client_self_erase",
       `tg ${u.id}, заявок удалено: ${leads}, переписок с моделями: ${chats}`,
     );
     deleteCookie(SESSION_COOKIE, { path: "/" });
-    await notifyAdmins(
-      `🗑 Клиент удалил свой аккаунт в приложении (Telegram ID <code>${u.id}</code>, заявок: ${leads}).`,
-    );
+    // A repeat tap (or a guest with nothing stored) erases nothing: no page.
+    if (existed || chats > 0)
+      await notifyAdmins(
+        `🗑 Клиент удалил свой аккаунт в приложении (Telegram ID <code>${u.id}</code>, заявок: ${leads}).`,
+      );
     return { ok: true as const };
   });
 
