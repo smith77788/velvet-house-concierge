@@ -18,6 +18,7 @@ const COLUMNS: [table: string, column: string][] = [
   ["profile_merge_records", "source_snapshot"],
   ["profile_audit_events", "payload"],
   ["studio_profile_mutations", "locations"],
+  ["crm_automation_jobs", "payload"],
 ];
 
 async function tableExists(table: string): Promise<boolean> {
