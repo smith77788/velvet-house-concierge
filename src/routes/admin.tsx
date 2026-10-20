@@ -2031,6 +2031,12 @@ function LeadsAdmin({ owner }: { owner: boolean }) {
     // A new request shows up without a reload while the list is open.
     refetchInterval: 30_000,
   });
+  // Shared with the profiles tab; a manager without profile rights just gets no hint.
+  const { data: profiles } = useQuery({
+    queryKey: ["admin-profiles"],
+    queryFn: () => adminListProfiles({ data: { initData: initData() } }),
+    retry: false,
+  });
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["admin-leads"] });
     qc.invalidateQueries({ queryKey: ["admin-stats"] });
@@ -2162,6 +2168,7 @@ function LeadsAdmin({ owner }: { owner: boolean }) {
           <LeadCard
             key={l.id}
             lead={l}
+            profileNote={leadProfileNote(l, profiles)}
             onStatus={(status) => setStatus.mutate({ id: l.id, status })}
             onDelete={() => {
               void confirmAction("Удалить заявку?").then((ok) => ok && del.mutate(l.id));
@@ -2197,12 +2204,27 @@ const LEAD_FILTERS: Record<LeadFilter, { label: string; test: (s: LeadStatus) =>
   all: { label: "Все", test: () => true },
 };
 
+/**
+ * The requested profile can no longer be booked as asked (busy, hidden or
+ * deleted): the manager should offer a similar one rather than promise it.
+ */
+function leadProfileNote(lead: AdminLead, profiles: AdminProfile[] | undefined): string | null {
+  if (!lead.profile_id || !profiles || lead.status === "closed") return null;
+  const p = profiles.find((x) => x.id === lead.profile_id);
+  if (!p) return "Анкета удалена — предложите похожую";
+  if (p.status !== "published") return "Анкета скрыта с сайта — уточните, актуальна ли она";
+  if (p.availability === "unavailable") return "Анкета сейчас «Занята» — предложите похожую";
+  return null;
+}
+
 function LeadCard({
   lead,
+  profileNote,
   onStatus,
   onDelete,
 }: {
   lead: AdminLead;
+  profileNote?: string | null;
   onStatus: (status: LeadChoice) => void;
   onDelete: () => void;
 }) {
@@ -2275,6 +2297,11 @@ function LeadCard({
       {lead.profile_name && (
         <div className="text-[0.875rem] text-ink-2">
           Анкета: <span className="text-brand-2">{lead.profile_name}</span>
+          {profileNote && (
+            <span className="ml-2 align-middle">
+              <Badge tone="warn">{profileNote}</Badge>
+            </span>
+          )}
         </div>
       )}
       {details.length > 0 && (
