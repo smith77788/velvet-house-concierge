@@ -19,6 +19,7 @@ import { AgeGate } from "@/components/site/AgeGate";
 import { PrivacyShield } from "@/components/site/PrivacyShield";
 import { CommandPalette } from "@/components/site/CommandPalette";
 import { NetworkStatus } from "@/components/site/NetworkStatus";
+import { PullToRefresh } from "@/components/site/PullToRefresh";
 import { BackToTop, NavProgress } from "@/components/site/PageChrome";
 import { ArrowRight } from "lucide-react";
 import { captureCampaignRef } from "@/lib/campaign-ref";
@@ -416,6 +417,7 @@ function RootComponent() {
           <I18nProvider>
             <NavProgress />
             <NetworkStatus />
+            {shouldRenderTabBar(pathname) ? <PullToRefresh /> : null}
             <AppShell className="app-root-shell" topBar={<TopBar />} bottomBar={bottomBar}>
               <RouteTransition pathname={pathname}>
                 <Outlet />
