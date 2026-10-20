@@ -213,70 +213,118 @@ export function ProfileCard({
           )}
           {profile.trustStatus !== "unverified" && (
             <span
-              className={`absolute z-[3] badge-gold bg-paper/90 text-ink border-transparent ${list ? "bottom-2 start-2 max-sm:hidden" : "bottom-5 start-5"}`}
+              className={`absolute z-[3] badge-gold bg-paper/90 text-ink border-transparent ${list ? "bottom-2 start-2 max-sm:hidden" : "top-4 start-4"}`}
             >
               {publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
             </span>
           )}
+          {/* Grid card: editorial overlay — the name and status sit over the
+              photo on a gradient scrim, the way modern luxury apps present a
+              portrait. List and large layouts keep their text block below. */}
+          {!list && !large && (
+            <div className="absolute inset-x-0 bottom-0 z-[2] p-4 pt-12 bg-gradient-to-t from-black/85 via-black/35 to-transparent">
+              <Heading className="serif text-white leading-tight text-[1.4rem] md:text-2xl truncate drop-shadow-sm">
+                {profile.closed && (
+                  <Lock
+                    className="inline w-3.5 h-3.5 me-1.5 text-brand-2 align-[0.05em]"
+                    strokeWidth={1.5}
+                    aria-label={t("premium.badge")}
+                  />
+                )}
+                {profile.name}
+                <span className="sr-only">, </span>
+                <span className="ms-2 font-sans text-sm text-white/65 tabular-nums align-[0.15em] [unicode-bidi:isolate]">
+                  {profile.age}
+                </span>
+              </Heading>
+              <p className="mt-1 text-[12.5px] text-white/75 truncate">
+                {city}
+                {langs && <span className="hidden sm:inline"> · {langs}</span>}
+              </p>
+              <p className="mt-2 text-[12px] text-white/85 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <AvailabilityMark value={profile.availability} />
+                {profile.priceGuide && (
+                  <span className="text-white tabular-nums [unicode-bidi:isolate]">
+                    {priceGuideShort(profile.priceGuide, locale)}
+                  </span>
+                )}
+                {videoFresh(profile.checks?.videoAt) && (
+                  <span className="inline-flex items-center gap-1 text-brand-2">
+                    <Video className="w-3 h-3" strokeWidth={1.8} aria-hidden="true" />
+                    {checksCopy(locale).card}
+                  </span>
+                )}
+              </p>
+              {recommendationReason && (
+                <p className="mt-1.5 text-[11px] leading-relaxed text-brand-2/90">
+                  {recommendationReason}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
-        <div
-          className={
-            list ? "min-w-0 flex-1 flex flex-col justify-center" : large ? "pt-4" : "pt-3.5"
-          }
-        >
-          <Heading
-            className={`serif leading-tight text-ink truncate transition-colors duration-700 group-hover:text-brand-2 ${large ? "text-[1.75rem] md:text-[2rem]" : list ? "text-[1.5rem] md:text-[1.75rem]" : "text-[1.375rem] md:text-2xl"}`}
+        {(list || large) && (
+          <div
+            className={
+              list ? "min-w-0 flex-1 flex flex-col justify-center" : large ? "pt-4" : "pt-3.5"
+            }
           >
-            {profile.closed && (
-              <Lock
-                className="inline w-3.5 h-3.5 me-1.5 text-brand align-[0.05em]"
-                strokeWidth={1.5}
-                aria-label={t("premium.badge")}
-              />
-            )}
-            {profile.name}
-            <span className="sr-only">, </span>
-            <span className="ms-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em] [unicode-bidi:isolate]">
-              {profile.age}
-            </span>
-          </Heading>
-          <p className={`mt-1 text-[13px] text-ink-muted ${list ? "line-clamp-2" : "truncate"}`}>
-            {city}
-            {langs && <span className={list || large ? "" : "hidden sm:inline"}> · {langs}</span>}
-          </p>
-          {(large || list) && profile.shortIntro && (
-            <p
-              dir="auto"
-              className={`serif italic font-light text-ink-2 ${large ? "mt-2.5 text-[1.0625rem] leading-snug line-clamp-2" : "mt-2 text-[0.9375rem] leading-snug line-clamp-2 max-sm:hidden"}`}
+            <Heading
+              className={`serif leading-tight text-ink truncate transition-colors duration-700 group-hover:text-brand-2 ${large ? "text-[1.75rem] md:text-[2rem]" : list ? "text-[1.5rem] md:text-[1.75rem]" : "text-[1.375rem] md:text-2xl"}`}
             >
-              {profile.shortIntro}
+              {profile.closed && (
+                <Lock
+                  className="inline w-3.5 h-3.5 me-1.5 text-brand align-[0.05em]"
+                  strokeWidth={1.5}
+                  aria-label={t("premium.badge")}
+                />
+              )}
+              {profile.name}
+              <span className="sr-only">, </span>
+              <span className="ms-2 font-sans text-sm text-ink-muted tabular-nums align-[0.15em] [unicode-bidi:isolate]">
+                {profile.age}
+              </span>
+            </Heading>
+            <p className={`mt-1 text-[13px] text-ink-muted ${list ? "line-clamp-2" : "truncate"}`}>
+              {city}
+              {langs && <span className={list || large ? "" : "hidden sm:inline"}> · {langs}</span>}
             </p>
-          )}
-          <p className="mt-1.5 text-[12px] text-ink-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <AvailabilityMark value={profile.availability} />
-            {profile.priceGuide && (
-              <span className="text-ink tabular-nums [unicode-bidi:isolate]">
-                {priceGuideShort(profile.priceGuide, locale)}
-              </span>
+            {(large || list) && profile.shortIntro && (
+              <p
+                dir="auto"
+                className={`serif italic font-light text-ink-2 ${large ? "mt-2.5 text-[1.0625rem] leading-snug line-clamp-2" : "mt-2 text-[0.9375rem] leading-snug line-clamp-2 max-sm:hidden"}`}
+              >
+                {profile.shortIntro}
+              </p>
             )}
-            {profile.travelAvailable && (
-              <span className="text-ink-muted">{t("common.travels")}</span>
+            <p className="mt-1.5 text-[12px] text-ink-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <AvailabilityMark value={profile.availability} />
+              {profile.priceGuide && (
+                <span className="text-ink tabular-nums [unicode-bidi:isolate]">
+                  {priceGuideShort(profile.priceGuide, locale)}
+                </span>
+              )}
+              {profile.travelAvailable && (
+                <span className="text-ink-muted">{t("common.travels")}</span>
+              )}
+              {ownerKindLabel(profile.ownerKind, locale) && (
+                <span className="text-ink-muted">{ownerKindLabel(profile.ownerKind, locale)}</span>
+              )}
+              {videoFresh(profile.checks?.videoAt) && (
+                <span className="inline-flex items-center gap-1 text-brand">
+                  <Video className="w-3 h-3" strokeWidth={1.8} aria-hidden="true" />
+                  {checksCopy(locale).card}
+                </span>
+              )}
+            </p>
+            {recommendationReason && (
+              <p className="mt-1 text-[11px] leading-relaxed text-brand/80">
+                {recommendationReason}
+              </p>
             )}
-            {ownerKindLabel(profile.ownerKind, locale) && (
-              <span className="text-ink-muted">{ownerKindLabel(profile.ownerKind, locale)}</span>
-            )}
-            {videoFresh(profile.checks?.videoAt) && (
-              <span className="inline-flex items-center gap-1 text-brand">
-                <Video className="w-3 h-3" strokeWidth={1.8} aria-hidden="true" />
-                {checksCopy(locale).card}
-              </span>
-            )}
-          </p>
-          {recommendationReason && (
-            <p className="mt-1 text-[11px] leading-relaxed text-brand/80">{recommendationReason}</p>
-          )}
-        </div>
+          </div>
+        )}
       </Link>
       {/* Outside the link: a button may not be nested inside an <a>. */}
       <FavoriteButton

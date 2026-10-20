@@ -1024,6 +1024,41 @@
   width: 0.9rem !important;
   height: 0.9rem !important;
 }
+
+/* Editorial overlay: the name and status sit over the photo on a gradient
+   scrim (matches the catalogue ProfileCard), instead of a text block below. */
+.mini-profile-link {
+  position: relative;
+}
+.mini-profile-copy {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 2.4rem 0.75rem 0.7rem;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.86), rgb(0 0 0 / 0.4) 42%, transparent 85%);
+  border-end-start-radius: 0.9rem;
+  border-end-end-radius: 0.9rem;
+  pointer-events: none;
+}
+.mini-profile-name-row strong {
+  color: #fff;
+  font-size: 1.2rem;
+}
+.mini-profile-name-row span {
+  color: rgb(255 255 255 / 0.66);
+}
+.mini-profile-meta,
+.mini-profile-status {
+  margin-top: 0.3rem;
+  color: rgb(255 255 255 / 0.82);
+}
+.mini-profile-status {
+  color: rgb(255 255 255 / 0.9);
+}
+.mini-profile-proof {
+  color: rgb(255 255 255 / 0.9);
+}
 .mini-profile-skeleton {
   width: 9.7rem;
   height: 14.4rem;
