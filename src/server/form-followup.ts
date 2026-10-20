@@ -1,6 +1,7 @@
 import { dbAvailable, sql } from "./db";
 import { adminIds } from "./telegram-auth";
 import { ensureWelcomeSchema } from "./welcome";
+import { outreachBlocked } from "./outreach-guard";
 
 // A Telegram guest who opened the request form and left without sending it
 // gets one gentle note in the bot a couple of hours later: the profile they
@@ -58,7 +59,7 @@ export async function takeDueFollowups(limit = 50): Promise<DueFollowup[]> {
   if (!dbAvailable()) return [];
   await ensureFollowupSchema();
   const admins = adminIds();
-  return (
+  const claimed = (
     await sql()<
       {
         tg_user_id: number;
@@ -98,4 +99,10 @@ export async function takeDueFollowups(limit = 50): Promise<DueFollowup[]> {
     profileName: r.name,
     locale: r.locale,
   }));
+  // Claimed either way: someone on the marketing stop list is simply skipped.
+  const due: DueFollowup[] = [];
+  for (const d of claimed) {
+    if (!(await outreachBlocked(d.userId, "unsolicited"))) due.push(d);
+  }
+  return due;
 }

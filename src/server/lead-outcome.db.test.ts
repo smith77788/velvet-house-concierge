@@ -45,7 +45,10 @@ describe.skipIf(!BASE)("lead outcome (real DB)", () => {
 
   it("closes a lost request without a review invitation", async () => {
     const lost = await lead(10);
+    sent.length = 0;
     await inquiry.changeLeadStatus(lost, "closed", "test", "lost");
+    // The guest hears it did not work out, with a way back to the catalogue.
+    expect(sent.find((m) => m.chat_id === 10)?.text).toContain("не получилось");
     expect(await row(lost)).toMatchObject({
       status: "closed",
       outcome: "lost",
