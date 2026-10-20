@@ -5,15 +5,16 @@ import { curatedCollectionGet } from "@/lib/curated-collections.server";
 import { getInitData } from "@/lib/telegram";
 import { useAppBack } from "@/lib/use-app-back";
 import { useI18n } from "@/lib/i18n";
-import { BRAND } from "@/lib/site";
+import { BRAND, localeFromSearch } from "@/lib/site";
+import { PRIVATE_TITLE } from "@/lib/locales/seo";
 
 export const Route = createFileRoute("/drop")({
   validateSearch: (search: Record<string, unknown>) => ({
     token: typeof search.token === "string" ? search.token : "",
   }),
-  head: () => ({
+  head: ({ match }) => ({
     meta: [
-      { title: `Private drop — ${BRAND.name}` },
+      { title: `${PRIVATE_TITLE.drop[localeFromSearch(match.search)]} — ${BRAND.name}` },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),

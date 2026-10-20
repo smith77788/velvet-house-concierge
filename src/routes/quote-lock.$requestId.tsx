@@ -6,7 +6,8 @@ import { requestRoomGet } from "@/lib/request-room.server";
 import { useChatAuth } from "@/lib/use-chat-auth";
 import { useI18n } from "@/lib/i18n";
 import { useAppBack } from "@/lib/use-app-back";
-import { BRAND, type LocaleCode } from "@/lib/site";
+import { BRAND, localeFromSearch, type LocaleCode } from "@/lib/site";
+import { PRIVATE_TITLE } from "@/lib/locales/seo";
 
 // A guest's own price hold: private, never for search engines.
 const UNAVAILABLE: Record<LocaleCode, string> = {
@@ -16,9 +17,9 @@ const UNAVAILABLE: Record<LocaleCode, string> = {
 };
 
 export const Route = createFileRoute("/quote-lock/$requestId")({
-  head: () => ({
+  head: ({ match }) => ({
     meta: [
-      { title: `Quote Lock — ${BRAND.name}` },
+      { title: `${PRIVATE_TITLE.quoteLock[localeFromSearch(match.search)]} — ${BRAND.name}` },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),

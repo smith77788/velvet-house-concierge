@@ -1,12 +1,15 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RequestRoom } from "@/components/site/RequestRoom";
-import { BRAND } from "@/lib/site";
+import { BRAND, localeFromSearch } from "@/lib/site";
 import { useAppBack } from "@/lib/use-app-back";
+import { PRIVATE_TITLE } from "@/lib/locales/seo";
 
 export const Route = createFileRoute("/request-room/$requestId")({
-  head: () => ({
+  head: ({ match }) => ({
     meta: [
-      { title: `Private Request Room — ${BRAND.name}` },
+      {
+        title: `${PRIVATE_TITLE.requestRoom[localeFromSearch(match.search)]} — ${BRAND.name}`,
+      },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),
