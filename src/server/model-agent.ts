@@ -41,6 +41,8 @@ export function ensureModelAgentSchema(): Promise<void> {
         answered_at TIMESTAMPTZ,
         UNIQUE (lead_id, profile_id)
       )`;
+    // The guest's hour, when they named one («в девять вечера»): she sees it.
+    await s`ALTER TABLE model_agent_asks ADD COLUMN IF NOT EXISTS time TEXT`;
     await s`CREATE INDEX IF NOT EXISTS model_agent_asks_state ON model_agent_asks (state, created_at)`;
   })().catch((e) => {
     _ready = null;
@@ -79,12 +81,17 @@ export async function canSetAgent(userId: number, profileId: string): Promise<bo
  * Queue a new request for the model's agent. Only profiles whose model linked
  * her own account have an agent: the agency's own profiles stay with managers.
  */
-export async function queueAgentForLead(leadId: string, profileId: string): Promise<boolean> {
+export async function queueAgentForLead(
+  leadId: string,
+  profileId: string,
+  time: string | null = null,
+): Promise<boolean> {
   if (!dbAvailable()) return false;
   await ensureModelAgentSchema();
+  const hhmm = time && /^\d{2}:\d{2}$/.test(time) ? time : null;
   const rows = await sql()<{ id: string }[]>`
-    INSERT INTO model_agent_asks (lead_id, profile_id, responder_tg_id)
-    SELECT ${leadId}, p.id, p.chat_tg_id FROM profiles p
+    INSERT INTO model_agent_asks (lead_id, profile_id, responder_tg_id, time)
+    SELECT ${leadId}, p.id, p.chat_tg_id, ${hhmm} FROM profiles p
     WHERE p.id = ${profileId} AND p.chat_tg_id IS NOT NULL
     ON CONFLICT (lead_id, profile_id) DO NOTHING
     RETURNING id`;
@@ -98,6 +105,7 @@ export type AgentTask = {
   profileName: string;
   responder: number;
   day: string | null;
+  time: string | null;
   duration: string | null;
   city: string;
   guestName: string;
@@ -119,6 +127,7 @@ export async function takeAgentTasks(limit = 20): Promise<AgentTask[]> {
       responder_tg_id: string;
       profile_name: string;
       date: string | null;
+      time: string | null;
       duration: string | null;
       city: string;
       name: string;
@@ -130,9 +139,9 @@ export async function takeAgentTasks(limit = 20): Promise<AgentTask[]> {
       WHERE id IN (
         SELECT id FROM model_agent_asks WHERE state = 'queued'
         ORDER BY created_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
-      RETURNING id, lead_id, profile_id, responder_tg_id)
+      RETURNING id, lead_id, profile_id, responder_tg_id, time)
     SELECT c.id, c.lead_id, c.profile_id, c.responder_tg_id, p.name AS profile_name,
-      l.date, l.duration, l.city, l.name, r.rules
+      l.date, c.time, l.duration, l.city, l.name, r.rules
     FROM claimed c
     JOIN leads l ON l.id = c.lead_id
     JOIN profiles p ON p.id = c.profile_id
@@ -148,6 +157,7 @@ export async function takeAgentTasks(limit = 20): Promise<AgentTask[]> {
       profileName: r.profile_name,
       responder: Number(r.responder_tg_id),
       day,
+      time: r.time,
       duration: r.duration,
       city: r.city,
       guestName: r.name,
@@ -176,6 +186,7 @@ export type AnsweredAsk = {
   profileName: string;
   guestName: string;
   day: string | null;
+  time: string | null;
   duration: string | null;
   messageId: number | null;
 };
@@ -193,6 +204,7 @@ export async function answerAgentAsk(
       profile_name: string;
       name: string;
       date: string | null;
+      time: string | null;
       duration: string | null;
       message_id: string | null;
     }[]
@@ -201,13 +213,14 @@ export async function answerAgentAsk(
     FROM leads l, profiles p
     WHERE a.id = ${askId} AND a.responder_tg_id = ${userId} AND a.state = 'asked'
       AND l.id = a.lead_id AND p.id = a.profile_id
-    RETURNING a.lead_id, p.name AS profile_name, l.name, l.date, l.duration, a.message_id`;
+    RETURNING a.lead_id, p.name AS profile_name, l.name, l.date, a.time, l.duration, a.message_id`;
   return r
     ? {
         leadId: r.lead_id,
         profileName: r.profile_name,
         guestName: r.name,
         day: r.date,
+        time: r.time,
         duration: r.duration,
         messageId: r.message_id ? Number(r.message_id) : null,
       }
@@ -224,6 +237,7 @@ export async function expireAgentAsks(): Promise<(AnsweredAsk & { responder: num
       profile_name: string;
       name: string;
       date: string | null;
+      time: string | null;
       duration: string | null;
       message_id: string | null;
       responder_tg_id: string;
@@ -233,13 +247,14 @@ export async function expireAgentAsks(): Promise<(AnsweredAsk & { responder: num
     FROM leads l, profiles p
     WHERE a.state = 'asked' AND a.asked_at < now() - make_interval(mins => ${ASK_TTL_MIN})
       AND l.id = a.lead_id AND p.id = a.profile_id
-    RETURNING a.lead_id, p.name AS profile_name, l.name, l.date, l.duration, a.message_id,
+    RETURNING a.lead_id, p.name AS profile_name, l.name, l.date, a.time, l.duration, a.message_id,
       a.responder_tg_id`;
   return rows.map((r) => ({
     leadId: r.lead_id,
     profileName: r.profile_name,
     guestName: r.name,
     day: r.date,
+    time: r.time,
     duration: r.duration,
     messageId: r.message_id ? Number(r.message_id) : null,
     responder: Number(r.responder_tg_id),

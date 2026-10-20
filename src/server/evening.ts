@@ -7,6 +7,7 @@ import { parseEvening, mergeAsk, type EveningAsk } from "@/lib/evening-parse";
 import { CITIES, getCity } from "@/lib/cities";
 import { DURATION_LABEL } from "@/lib/durations";
 import { ruDay } from "@/lib/model-agent";
+import { priceGuideOf, type PriceGuide } from "@/lib/price-guide";
 
 // «Вечер одной фразой» (bot side in src/bot/evening.ts). The guest says what
 // they want in one sentence; the request is read (rules, plus a free AI model
@@ -17,7 +18,13 @@ import { ruDay } from "@/lib/model-agent";
 
 export const MAX_CANDIDATES = 4;
 
-export type Candidate = { id: string; name: string; agent: boolean };
+export type Candidate = {
+  id: string;
+  name: string;
+  agent: boolean;
+  /** Her price guide when the profile shows one: the guest sees it next to «yes». */
+  price?: PriceGuide | null;
+};
 
 let _ready: Promise<void> | null = null;
 
@@ -39,6 +46,8 @@ export function ensureEveningSchema(): Promise<void> {
         picked_profile_id UUID,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
+    // The evening's own topic in the guest's chat, when the bot has topics on.
+    await sql()`ALTER TABLE agent_evenings ADD COLUMN IF NOT EXISTS topic_id BIGINT`;
   })().catch((e) => {
     _ready = null;
     throw e;
@@ -93,8 +102,18 @@ export async function pickCandidates(ask: EveningAsk, tgUserId: number): Promise
   if (!dbAvailable() || !ask.citySlug) return [];
   await ensureEveningSchema();
   const names = ask.names.map((n) => n.toLowerCase());
-  const rows = await sql()<{ id: string; name: string; agent: boolean }[]>`
-    SELECT p.id, p.name, (p.chat_tg_id IS NOT NULL) AS agent
+  const rows = await sql()<
+    {
+      id: string;
+      name: string;
+      agent: boolean;
+      price_from: number | null;
+      price_currency: string | null;
+      price_unit: string | null;
+    }[]
+  >`
+    SELECT p.id, p.name, (p.chat_tg_id IS NOT NULL) AS agent,
+      p.price_from, p.price_currency, p.price_unit
     FROM profiles p
     WHERE p.status = 'published' AND NOT p.private AND p.city_slug = ${ask.citySlug}
       AND p.availability <> 'unavailable'
@@ -107,7 +126,12 @@ export async function pickCandidates(ask: EveningAsk, tgUserId: number): Promise
       (p.chat_tg_id IS NOT NULL) DESC,
       p.featured DESC, p.updated_at DESC
     LIMIT ${MAX_CANDIDATES}`;
-  return rows.map((r) => ({ id: r.id, name: r.name, agent: r.agent }));
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    agent: r.agent,
+    price: priceGuideOf(r.price_from, r.price_currency, r.price_unit),
+  }));
 }
 
 /** "завтра, 21:00, 3 часа, Москва" for the managers (Russian). */
@@ -163,13 +187,19 @@ export async function startEvening(input: {
     VALUES (${res.leadId}, ${tg.id}, ${sql().json(ask)}, ${sql().json(candidates)}, ${input.locale})
     RETURNING id`;
   let queued = false;
-  for (const c of candidates) if (await queueAgentForLead(res.leadId, c.id)) queued = true;
+  for (const c of candidates)
+    if (await queueAgentForLead(res.leadId, c.id, ask.time)) queued = true;
   if (queued) kickAgent();
   return { id: row.id, leadId: res.leadId, candidates };
 }
 
-export async function setEveningMessage(id: string, messageId: number): Promise<void> {
-  await sql()`UPDATE agent_evenings SET message_id = ${messageId} WHERE id = ${id}`;
+export async function setEveningMessage(
+  id: string,
+  messageId: number,
+  topicId: number | null = null,
+): Promise<void> {
+  await sql()`
+    UPDATE agent_evenings SET message_id = ${messageId}, topic_id = ${topicId} WHERE id = ${id}`;
 }
 
 export type CandidateState = "waiting" | "yes" | "no" | "manager";
@@ -179,6 +209,8 @@ export type EveningView = {
   leadId: string;
   tgUserId: number;
   messageId: number | null;
+  /** The evening's topic in the guest's chat, or null for the main chat. */
+  topicId: number | null;
   ask: EveningAsk;
   state: string;
   locale: "ru" | "en" | "ar";
@@ -207,6 +239,7 @@ export async function eveningForLead(leadId: string): Promise<EveningView | null
       lead_id: string;
       tg_user_id: string;
       message_id: string | null;
+      topic_id: string | null;
       ask: EveningAsk;
       candidates: Candidate[];
       state: string;
@@ -223,6 +256,7 @@ export async function eveningForLead(leadId: string): Promise<EveningView | null
     leadId: e.lead_id,
     tgUserId: Number(e.tg_user_id),
     messageId: e.message_id ? Number(e.message_id) : null,
+    topicId: e.topic_id ? Number(e.topic_id) : null,
     ask: e.ask,
     state: e.state,
     locale: e.locale === "en" || e.locale === "ar" ? e.locale : "ru",

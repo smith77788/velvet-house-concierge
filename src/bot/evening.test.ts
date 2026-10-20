@@ -8,6 +8,7 @@ const view = (rows: EveningView["rows"], extra: Partial<EveningView> = {}): Even
   leadId: "l",
   tgUserId: 1,
   messageId: 1,
+  topicId: null,
   ask: { ...EMPTY_ASK, day: "2026-10-23", time: "21:00", duration: "3h", citySlug: "moscow" },
   state: "open",
   locale: "ru",
@@ -48,5 +49,18 @@ describe("the guest's live evening message", () => {
         "en",
       ).text,
     ).toContain("You chose <b>Диана</b>");
+  });
+
+  it("shows the price guide next to those who said yes", () => {
+    const price = { from: 30000, currency: "RUB" as const, unit: "2h" as const };
+    const text = renderEvening(
+      view([
+        { ...row("a", "Диана", "yes"), price },
+        { ...row("b", "Ника", "no"), price },
+      ]),
+      "ru",
+    ).text;
+    expect(text).toContain("✅ Диана: свободна и согласна · от 30 000 ₽");
+    expect(text).toContain("❌ Ника: не сможет\n");
   });
 });

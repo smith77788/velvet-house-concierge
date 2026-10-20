@@ -117,6 +117,10 @@ export const ru = {
   "app.brief.saved": "сохранённых",
   "app.brief.private": "Только для консьержа",
   "app.brief.cta": "Собрать подбор",
+  "home.evening.title": "Вечер одной фразой",
+  "home.evening.desc":
+    "Напишите или наговорите в боте, что хотите. Агенты свободных моделей ответят за минуты, вы выберете из согласившихся.",
+  "home.evening.cta": "Описать вечер",
   "app.brief.concierge": "Спросить консьержа",
   "brief.title": "Ваш сценарий подбора",
   "brief.handoff":

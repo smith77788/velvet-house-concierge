@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   MapPin,
   MessageCircle,
+  Mic,
   ShieldCheck,
   Sparkles,
   Video,
@@ -28,6 +29,7 @@ import { FavoriteButton } from "@/components/site/ProfileActions";
 import { LanguageSwitcher } from "@/components/site/LanguageSwitcher";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
+import { useBotLink } from "@/components/site/use-bot-link";
 import { Reviews } from "@/components/site/Reviews";
 import { BrandLockup, BrandMark } from "@/components/site/BrandMark";
 import { fadeIn, photoSrc, photoSrcSet } from "@/lib/image";
@@ -167,6 +169,7 @@ function RecentChip({ profile }: { profile: ProfileRow }) {
 function HomePage() {
   const { t, locale, brand } = useI18n();
   const replyPromise = useReplyPromise();
+  const openBot = useBotLink();
   const { profiles, isLoading, isError, refetch } = useCatalog();
   const favorites = useFavorites();
   const recentIds = useRecent();
@@ -325,6 +328,21 @@ function HomePage() {
         <span className="app-hero-glow" aria-hidden="true" />
         <BrandMark className="app-hero-crest" size={208} />
       </section>
+
+      {/* «Вечер одной фразой» lives in the bot (src/bot/evening.ts): one
+          sentence or voice message, the models' agents answer, the guest picks. */}
+      <button type="button" className="app-evening-card" onClick={() => openBot("evening")}>
+        <span className="app-evening-icon" aria-hidden="true">
+          <Mic />
+        </span>
+        <span className="app-evening-copy">
+          <strong>{t("home.evening.title")}</strong>
+          <small>{t("home.evening.desc")}</small>
+        </span>
+        <span className="app-evening-cta">
+          {t("home.evening.cta")} <ArrowUpRight aria-hidden="true" />
+        </span>
+      </button>
 
       <section className="app-section-block app-featured-block">
         <div className="app-section-heading">

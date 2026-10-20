@@ -107,6 +107,10 @@ export const ar: Partial<Record<DictKey, string>> = {
   "app.brief.saved": "محفوظ",
   "app.brief.private": "للكونسيرج فقط",
   "app.brief.cta": "أنشئ قائمتي",
+  "home.evening.title": "أمسية بجملة واحدة",
+  "home.evening.desc":
+    "اكتب أو قل ما تريد في البوت. يرد وكلاء العارضات المتاحات خلال دقائق، وتختار ممن وافقن.",
+  "home.evening.cta": "صف الأمسية",
   "app.brief.concierge": "اسأل الكونسيرج",
   "brief.title": "ملخص الاختيار",
   "brief.handoff": "نرسل هذا السياق إلى الكونسيرج بشكل منفصل عن ملاحظتك حتى لا يضيع شيء.",

@@ -43,8 +43,8 @@ import { refreshEvening } from "./evening";
 
 const SWEEP_MS = 30_000;
 
-const when = (t: { day: string | null; duration: string | null }) =>
-  [t.day ? ruDay(t.day) : "дата не указана", t.duration].filter(Boolean).join(", ");
+const when = (t: { day: string | null; time?: string | null; duration: string | null }) =>
+  [t.day ? ruDay(t.day) : "дата не указана", t.time, t.duration].filter(Boolean).join(", ");
 
 // ---------- settings ----------
 

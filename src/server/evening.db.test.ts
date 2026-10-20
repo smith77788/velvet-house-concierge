@@ -54,6 +54,9 @@ describe.skipIf(!BASE)("evening in one sentence (real DB)", () => {
     await ev.ensureEveningSchema();
     await sql()`UPDATE profiles SET chat_tg_id = 501 WHERE id = ${ids["Диана"]}`;
     await sql()`UPDATE profiles SET chat_tg_id = 502 WHERE id = ${ids["Алиса"]}`;
+    await sql()`
+      UPDATE profiles SET price_from = 30000, price_currency = 'RUB', price_unit = '2h'
+      WHERE id = ${ids["Диана"]}`;
     await sql()`INSERT INTO profile_busy_days (profile_id, day) VALUES (${ids["Ника"]}, ${tomorrow})`;
   });
 
@@ -81,13 +84,19 @@ describe.skipIf(!BASE)("evening in one sentence (real DB)", () => {
     const c = await ev.pickCandidates(ask, GUEST);
     expect(c.map((x) => x.name)).toEqual(["Алиса", "Диана"]); // Ника busy, Мира elsewhere
     expect(c.every((x) => x.agent)).toBe(true);
+    expect(c.find((x) => x.name === "Диана")?.price).toEqual({
+      from: 30000,
+      currency: "RUB",
+      unit: "2h",
+    });
+    expect(c.find((x) => x.name === "Алиса")?.price).toBeNull();
   });
 
   it("files one request, asks each agent and lets the guest pick only a yes", async () => {
-    const ask = await ev.readEvening("завтра в Москве на 3 часа", todayKey());
+    const ask = await ev.readEvening("завтра в 21:00 в Москве на 3 часа", todayKey());
     const candidates = await ev.pickCandidates(ask, GUEST);
     const started = await ev.startEvening({
-      text: "завтра в Москве на 3 часа",
+      text: "завтра в 21:00 в Москве на 3 часа",
       ask,
       candidates,
       tg: { id: GUEST, first_name: "Иван", username: "ivan" },
@@ -100,9 +109,15 @@ describe.skipIf(!BASE)("evening in one sentence (real DB)", () => {
 
     const tasks = await agent.takeAgentTasks();
     expect(tasks).toHaveLength(2);
+    expect(tasks.map((t) => t.time)).toEqual(["21:00", "21:00"]); // she sees the guest's hour
     for (const t of tasks) await agent.settleAgentTask(t.askId, "asked", { messageId: 1 });
     let view = await ev.eveningForLead(started!.leadId);
     expect(view!.rows.map((r) => r.state)).toEqual(["waiting", "waiting"]);
+    await ev.setEveningMessage(started!.id, 77, 9);
+    expect((await ev.eveningForLead(started!.leadId))!).toMatchObject({
+      messageId: 77,
+      topicId: 9,
+    });
 
     const diana = tasks.find((t) => t.profileName === "Диана")!;
     const alisa = tasks.find((t) => t.profileName === "Алиса")!;
@@ -116,6 +131,7 @@ describe.skipIf(!BASE)("evening in one sentence (real DB)", () => {
 
     expect(await ev.pickEvening(started!.id, GUEST, ids["Алиса"])).toBeNull(); // said no
     expect(await ev.pickEvening(started!.id, 1, ids["Диана"])).toBeNull(); // not theirs
+    expect((await agent.answerAgentAsk(diana.askId, 501, true)) ?? null).toBeNull();
     const picked = await ev.pickEvening(started!.id, GUEST, ids["Диана"]);
     expect(picked?.name).toBe("Диана");
     const [after] = await sql()`SELECT profile_id FROM leads WHERE id = ${started!.leadId}`;

@@ -22,6 +22,7 @@ import { EMPTY_ASK, type EveningAsk } from "@/lib/evening-parse";
 import { CALENDAR_TZ, formatDay, todayKey } from "@/lib/calendar";
 import { cityName } from "@/lib/cities";
 import { durationLabel, DURATION_LABEL } from "@/lib/durations";
+import { priceGuideLabel } from "@/lib/price-guide";
 import { recordBotError } from "./status";
 import {
   foresightOn,
@@ -77,6 +78,7 @@ const T = {
     offerSkip: "Не в этот раз",
     offerStop: "Больше не предлагать",
     skipped: "Хорошо, не в этот раз.",
+    topic: "Вечер",
   },
   en: {
     button: "🤖 An evening in one sentence",
@@ -115,6 +117,7 @@ const T = {
     offerSkip: "Not this time",
     offerStop: "Stop offering",
     skipped: "All right, not this time.",
+    topic: "Evening",
   },
   ar: {
     button: "🤖 أمسية بجملة واحدة",
@@ -152,6 +155,7 @@ const T = {
     offerSkip: "ليس هذه المرة",
     offerStop: "توقف عن العرض",
     skipped: "حسنًا، ليس هذه المرة.",
+    topic: "أمسية",
   },
 } as const;
 
@@ -176,7 +180,10 @@ export function renderEvening(v: EveningView, lang: Lang): { text: string; kb?: 
   const lines = [t.title, "", `${t.understood}: ${esc(askLine(v.ask, lang))}.`, ""];
   if (!v.rows.length) return { text: [...lines, t.none].join("\n") };
   lines.push(t.asking);
-  for (const r of v.rows) lines.push(`${ICON[r.state]} ${esc(r.name)}: ${t[r.state]}`);
+  for (const r of v.rows) {
+    const price = r.state === "yes" && r.price ? ` · ${esc(priceGuideLabel(r.price, lang))}` : "";
+    lines.push(`${ICON[r.state]} ${esc(r.name)}: ${t[r.state]}${price}`);
+  }
   if (v.state === "picked" || v.state === "confirmed") {
     const name = v.rows.find((r) => r.id === v.pickedProfileId)?.name ?? "";
     return { text: [...lines, "", t.picked(esc(name))].join("\n") };
@@ -222,28 +229,74 @@ async function handleSentence(ctx: any, raw: string): Promise<void> {
   const lang = pending.lang;
   const t = T[lang];
   const text = [pending.text, raw].filter(Boolean).join(". ");
-  const status = await ctx.reply(t.reading);
+  // While it reads, the guest sees a live draft (Telegram's streaming
+  // preview); clients without it get an ordinary message that is edited.
+  const draftId = (Date.now() % 1_000_000_000) + 1;
+  const drafted = await showDraft(ctx.api, uid, draftId, t.reading);
+  const status = drafted ? null : await ctx.reply(t.reading);
   await ctx.replyWithChatAction?.("typing").catch(() => {});
   const read = await readEvening(text, todayKey());
   const ask: EveningAsk = { ...read, citySlug: read.citySlug ?? (await lastCityOf(uid)) };
   if (!ask.citySlug || !ask.day) {
     awaiting.set(uid, { ...pending, until: Date.now() + WAIT_MS, ask, text });
-    await ctx.api
-      .editMessageText(ctx.chat.id, status.message_id, ask.citySlug ? t.needDay : t.needCity)
-      .catch(() => {});
+    const question = ask.citySlug ? t.needDay : t.needCity;
+    if (status)
+      await ctx.api.editMessageText(ctx.chat.id, status.message_id, question).catch(() => {});
+    else await ctx.reply(question);
     return;
   }
   awaiting.delete(uid);
-  await launchEvening(ctx, ask, text, lang, status.message_id);
+  if (drafted)
+    await showDraft(
+      ctx.api,
+      uid,
+      draftId,
+      [t.title, "", `${t.understood}: ${esc(askLine(ask, lang))}.`, "", t.asking].join("\n"),
+    );
+  await launchEvening(ctx, ask, text, lang, status?.message_id ?? null);
 }
 
-/** Ask the candidates' agents and turn `messageId` into the live evening message. */
+/** A streamed draft in the guest's chat; false when the client or API can't show one. */
+async function showDraft(api: Api, uid: number, draftId: number, text: string): Promise<boolean> {
+  try {
+    await api.sendMessageDraft(uid, draftId, text, { parse_mode: "HTML" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The evening's name in the guest's topic list: «Вечер · пт, 24 окт., 21:00, Москва». */
+const topicName = (ask: EveningAsk, lang: Lang) =>
+  `${T[lang].topic} · ${askLine(ask, lang)}`.slice(0, 128);
+
+/**
+ * Its own topic in the guest's chat, when the bot has topics switched on
+ * (BotFather → Bot Settings → Threads): every evening keeps its answers,
+ * choice and confirmation together. Null means the main chat.
+ */
+async function openTopic(ctx: any, ask: EveningAsk, lang: Lang): Promise<number | null> {
+  if (!ctx.me?.has_topics_enabled) return null;
+  try {
+    const topic = await ctx.api.createForumTopic(ctx.from.id, topicName(ask, lang));
+    return topic.message_thread_id ?? null;
+  } catch (e) {
+    console.warn("[evening] topic not created:", (e as Error).message);
+    return null;
+  }
+}
+
+/**
+ * Ask the candidates' agents and show the live evening message: in the
+ * evening's own topic when there is one, otherwise in `placeholderId` (edited)
+ * or a new message.
+ */
 async function launchEvening(
   ctx: any,
   ask: EveningAsk,
   text: string,
   lang: Lang,
-  messageId: number,
+  placeholderId: number | null,
 ): Promise<void> {
   const uid = ctx.from.id as number;
   const candidates = await pickCandidates(ask, uid);
@@ -255,10 +308,27 @@ async function launchEvening(
     locale: lang,
   });
   if (!started) {
-    await ctx.api.editMessageText(uid, messageId, T[lang].failed).catch(() => {});
+    if (placeholderId)
+      await ctx.api.editMessageText(uid, placeholderId, T[lang].failed).catch(() => {});
+    else await ctx.reply(T[lang].failed).catch(() => {});
     return;
   }
-  await setEveningMessage(started.id, messageId);
+  const topicId = await openTopic(ctx, ask, lang);
+  if (placeholderId && !topicId) {
+    await setEveningMessage(started.id, placeholderId);
+    await refreshEvening(ctx.api, started.leadId);
+    return;
+  }
+  const v = await eveningForLead(started.leadId);
+  const { text: body, kb } = v ? renderEvening(v, lang) : { text: T[lang].title, kb: undefined };
+  const sent = await ctx.api.sendMessage(uid, body, {
+    parse_mode: "HTML",
+    reply_markup: kb,
+    ...(topicId ? { message_thread_id: topicId } : {}),
+  });
+  await setEveningMessage(started.id, sent.message_id, topicId);
+  if (placeholderId) await ctx.api.deleteMessage(uid, placeholderId).catch(() => {});
+  // Answers that came in before the message was stored.
   await refreshEvening(ctx.api, started.leadId);
 }
 
@@ -325,6 +395,12 @@ export function startForesight(api: Api): void {
 
 export function registerEvening(bot: Bot, opts: { isAdmin: (id?: number) => boolean }): void {
   bot.command("evening", async (ctx) => {
+    if (!ctx.from || ctx.chat?.type !== "private" || !dbAvailable()) return;
+    await promptEvening(ctx);
+  });
+  // From the website or the Mini App: t.me/<bot>?start=evening.
+  bot.command("start", async (ctx, next) => {
+    if (ctx.match !== "evening") return next();
     if (!ctx.from || ctx.chat?.type !== "private" || !dbAvailable()) return;
     await promptEvening(ctx);
   });
@@ -454,15 +530,20 @@ export function registerEvening(bot: Bot, opts: { isAdmin: (id?: number) => bool
       console.error("[evening] status failed:", e),
     );
     const lang = c.view.locale;
+    const topic = c.view.topicId;
     await ctx.api
       .sendMessage(
         c.view.tgUserId,
         T[lang].confirmed(esc(askLine(c.view.ask, lang)), esc(c.name)),
-        {
-          parse_mode: "HTML",
-        },
+        { parse_mode: "HTML", ...(topic ? { message_thread_id: topic } : {}) },
       )
       .catch(() => {});
+    if (topic)
+      await ctx.api
+        .editForumTopic(c.view.tgUserId, topic, {
+          name: `✅ ${topicName(c.view.ask, lang)}`.slice(0, 128),
+        })
+        .catch(() => {});
     if (c.modelTgId)
       await ctx.api
         .sendMessage(
