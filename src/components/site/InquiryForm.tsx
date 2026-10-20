@@ -12,6 +12,7 @@ import {
   sendInquiry,
   inquiryPayloadKey,
   getInitData,
+  waitForInitData,
   haptic,
   useClosingConfirmation,
   getTelegramUser,
@@ -183,9 +184,12 @@ export function InquiryForm({
   const formRef = useRef<HTMLFormElement>(null);
 
   // Warn (without blocking) when the chosen day is already booked.
+  // Signed like the profile page's query (same cache key): a closed-catalogue
+  // profile shows its booked days only to a guest the server recognises.
   const { data: busyList } = useQuery({
     queryKey: ["busy-days", profileId],
-    queryFn: () => profileBusyDays({ data: { profileId: profileId! } }),
+    queryFn: async () =>
+      profileBusyDays({ data: { profileId: profileId!, initData: await waitForInitData(1500) } }),
     enabled: !!profileId,
     staleTime: 60_000,
   });
@@ -362,8 +366,13 @@ export function InquiryForm({
       } else {
         haptic.error();
         if (res.reason === "bad_date") {
-          // The day passed while the form stayed open (or the clocks disagree).
-          setErrors((cur) => ({ ...cur, date: t("form.err.datePast") }));
+          // The day passed while the form stayed open (or the clocks disagree),
+          // or it is further ahead than a request may be dated.
+          const far = inquiryDateProblem(form.date, todayKey()) === "far";
+          setErrors((cur) => ({
+            ...cur,
+            date: t(far ? "form.err.dateFar" : "form.err.datePast"),
+          }));
           requestAnimationFrame(() =>
             formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
           );

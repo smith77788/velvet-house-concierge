@@ -4,6 +4,7 @@ import { webAppUrl } from "./webapp-url";
 import { adminIdsWith } from "./telegram-auth";
 import { contactLines, type ProfileContacts } from "@/lib/contacts";
 import { chatProblemText, type ChatProblem } from "@/lib/chat-text";
+import { GUEST_CHAT_NOTICE, guestChatLocale, type GuestLang } from "./chat-client-notice";
 import {
   MAX_NEW_CHATS_PER_DAY,
   MAX_UNANSWERED,
@@ -57,18 +58,23 @@ export function modelKeyboard(chatId: string): InlineKb {
   return { inline_keyboard: rows };
 }
 
-/** Buttons under a model's message in the client's bot chat. */
-export function clientKeyboard(chat: ModelChat, active: boolean): InlineKb | undefined {
+/** Buttons under a model's message in the client's bot chat, in the client's language. */
+export function clientKeyboard(
+  chat: ModelChat,
+  active: boolean,
+  lang: GuestLang = "ru",
+): InlineKb | undefined {
+  const L = GUEST_CHAT_NOTICE[lang];
   const rows: Button[][] = [];
   if (!active)
     rows.push([
       {
-        text: `↩️ Ответить: ${chat.profile_name}`.slice(0, 60),
+        text: L.reply(chat.profile_name).slice(0, 60),
         callback_data: `mc:act:${chat.id}`,
       },
     ]);
   const app = appChatUrl(chat.id);
-  if (app) rows.push([{ text: "💬 Открыть чат в приложении", web_app: { url: app } }]);
+  if (app) rows.push([{ text: L.openApp, web_app: { url: app } }]);
   return rows.length ? { inline_keyboard: rows } : undefined;
 }
 
@@ -172,13 +178,17 @@ export async function sendFromApp(
   if (blocked)
     return { ok: false, error: chatProblemText(blocked.code, "ru", blocked.n), ...blocked };
   let delivered = false;
+  const keyboard =
+    side === "client"
+      ? modelKeyboard(chat.id)
+      : clientKeyboard(chat, false, await guestChatLocale(chat.client_tg_id));
   const sendTo = async (to: number, header: string) => {
     const sent = await tgCall("sendMessage", {
       chat_id: to,
       text: `${header}\n\n${esc(t)}`,
       parse_mode: "HTML",
       link_preview_options: { is_disabled: true },
-      reply_markup: side === "client" ? modelKeyboard(chat.id) : clientKeyboard(chat, false),
+      reply_markup: keyboard,
     });
     if (!sent?.message_id) return false;
     // A Reply to it speaks for the other side of the conversation.
@@ -220,11 +230,10 @@ export async function shareContacts(
   if (c.telegram) buttons.push([{ text: `@${c.telegram}`, url: `https://t.me/${c.telegram}` }]);
   if (c.whatsapp)
     buttons.push([{ text: `WhatsApp ${c.whatsapp}`, url: `https://wa.me/${c.whatsapp.slice(1)}` }]);
+  const L = GUEST_CHAT_NOTICE[await guestChatLocale(chat.client_tg_id)];
   await tgCall("sendMessage", {
     chat_id: chat.client_tg_id,
-    text: [`📇 <b>${esc(chat.profile_name)}</b> поделилась контактами:`, ...lines.map(esc)].join(
-      "\n",
-    ),
+    text: [esc(L.contacts(chat.profile_name)), ...lines.map(esc)].join("\n"),
     parse_mode: "HTML",
     ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}),
   });

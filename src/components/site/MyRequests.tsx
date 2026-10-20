@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CalendarPlus, Star } from "lucide-react";
 import { meReview } from "@/lib/me.server";
@@ -80,6 +80,8 @@ const TEXT = {
     cancel: "Не сейчас",
     thanks: "Спасибо! Отзыв появится на сайте после проверки.",
     exists: "Отзыв на эту заявку уже есть.",
+    lostNoRate: "Эта встреча не состоялась, оценивать нечего.",
+    reopened: "Заявка снова в работе. Оценить встречу можно будет после неё.",
     error: "Не удалось отправить. Попробуйте ещё раз.",
     stars: "Оценка",
   },
@@ -105,6 +107,8 @@ const TEXT = {
     cancel: "Not now",
     thanks: "Thank you! Your review will appear on the site after moderation.",
     exists: "This request already has a review.",
+    lostNoRate: "This meeting did not take place, so there is nothing to rate.",
+    reopened: "The request is back in progress. You can rate the meeting once it has happened.",
     error: "Could not send. Please try again.",
     stars: "Rating",
   },
@@ -130,6 +134,8 @@ const TEXT = {
     cancel: "ليس الآن",
     thanks: "شكراً! سيظهر تقييمك على الموقع بعد المراجعة.",
     exists: "يوجد تقييم لهذا الطلب بالفعل.",
+    lostNoRate: "لم يتم هذا اللقاء، فلا يوجد ما يُقيَّم.",
+    reopened: "عاد الطلب قيد التنفيذ. يمكنك تقييم اللقاء بعد حدوثه.",
     error: "تعذّر الإرسال. حاول مرة أخرى.",
     stars: "التقييم",
   },
@@ -180,7 +186,9 @@ function RequestItem({
   locale: LocaleCode;
 }) {
   const T = TEXT[locale];
-  const [review, setReview] = useState<MyRequestReview | null>(detail?.review ?? null);
+  // Left here just now, else as loaded (a reload after "already rated" brings it).
+  const [justLeft, setReview] = useState<MyRequestReview | null>(null);
+  const review = justLeft ?? detail?.review ?? null;
   const status = (STEPS as readonly string[]).includes(l.status)
     ? (l.status as (typeof STEPS)[number])
     : "new";
@@ -332,6 +340,7 @@ function ReviewForm({
   onDone: (r: MyRequestReview) => void;
 }) {
   const T = TEXT[locale];
+  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [rating, setRating] = useState(0);
   const [text, setText] = useState("");
@@ -350,8 +359,15 @@ function ReviewForm({
         haptic.success();
         toast.success(T.thanks);
         onDone(r.review);
-      } else if (r.reason === "exists" || r.reason === "lost") {
-        toast.message(T.exists);
+      } else if (r.reason === "exists" || r.reason === "lost" || r.reason === "not_closed") {
+        // The request changed since the page loaded (rated in the bot, marked
+        // as not taking place, or reopened by a manager): say which, and
+        // reload the list so it shows the request as it is now.
+        toast.message(
+          r.reason === "exists" ? T.exists : r.reason === "lost" ? T.lostNoRate : T.reopened,
+        );
+        setOpen(false);
+        void qc.invalidateQueries({ queryKey: ["me"] });
       } else {
         haptic.error();
         toast.error(T.error);

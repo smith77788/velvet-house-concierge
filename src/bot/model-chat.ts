@@ -36,6 +36,7 @@ import {
   type ModelChat,
 } from "@/server/model-chat";
 import { describeMessage } from "./relay";
+import { GUEST_CHAT_NOTICE, guestChatLocale } from "@/server/chat-client-notice";
 import {
   clientKeyboard,
   modelKeyboard,
@@ -280,7 +281,7 @@ async function relay(ctx: any, chat: ModelChat, side: Side): Promise<void> {
   if (side === "client") kb = modelKb(chat);
   else {
     const peerActive = await activeChat(chat.client_tg_id).catch(() => null);
-    kb = clientKb(chat, peerActive?.id === chat.id);
+    kb = clientKb(chat, peerActive?.id === chat.id, await guestChatLocale(chat.client_tg_id));
   }
   // A Reply to what we relay speaks for the other side of the conversation.
   const answerAs: Side = side === "client" ? "model" : "client";
@@ -588,7 +589,11 @@ export function registerModelChat(bot: Bot, opts: Options): void {
       await ctx.api.sendMessage(
         p.chat.client_tg_id,
         [
-          `📇 <b>${esc(p.chat.profile_name)}</b> поделилась контактами:`,
+          esc(
+            GUEST_CHAT_NOTICE[await guestChatLocale(p.chat.client_tg_id)].contacts(
+              p.chat.profile_name,
+            ),
+          ),
           ...contactLines(c).map(esc),
         ].join("\n"),
         { parse_mode: "HTML", reply_markup: kb.inline_keyboard.length ? kb : undefined },
@@ -622,12 +627,16 @@ export function registerModelChat(bot: Bot, opts: Options): void {
     if (p.chat.status === "closed") {
       return ctx.answerCallbackQuery({ text: "Переписка закрыта модератором." });
     }
-    await setChatStatus(p.chat.id, block ? "blocked" : "open");
-    await storeChatMessage({
-      chatId: p.chat.id,
-      sender: "system",
-      text: block ? "Модель заблокировала клиента" : "Модель разблокировала клиента",
-    });
+    // A second tap on an old card (or after blocking in the app) changes
+    // nothing: no repeated note and no second "conversation ended" to the guest.
+    const already = p.chat.status === (block ? "blocked" : "open");
+    if (!already) await setChatStatus(p.chat.id, block ? "blocked" : "open");
+    if (!already)
+      await storeChatMessage({
+        chatId: p.chat.id,
+        sender: "system",
+        text: block ? "Модель заблокировала клиента" : "Модель разблокировала клиента",
+      });
     await ctx.answerCallbackQuery({
       text: block
         ? "Клиент заблокирован: он больше не сможет вам писать."
@@ -641,11 +650,13 @@ export function registerModelChat(bot: Bot, opts: Options): void {
           : modelKb(p.chat),
       })
       .catch(() => {});
-    if (block) {
+    if (block && !already) {
       await ctx.api
         .sendMessage(
           p.chat.client_tg_id,
-          `Модель ${p.chat.profile_name} завершила переписку. Консьерж по-прежнему на связи: просто напишите сюда.`,
+          GUEST_CHAT_NOTICE[await guestChatLocale(p.chat.client_tg_id)].blocked(
+            p.chat.profile_name,
+          ),
         )
         .catch(() => {});
     }
@@ -685,7 +696,9 @@ export function registerModelChat(bot: Bot, opts: Options): void {
         await ctx.api
           .sendMessage(
             to,
-            `Переписка «${peerTitle(chat, to === chat.client_tg_id ? "client" : "model")}» закрыта модератором.`,
+            to === chat.client_tg_id
+              ? GUEST_CHAT_NOTICE[await guestChatLocale(to)].closed(chat.profile_name)
+              : `Переписка «${peerTitle(chat, "model")}» закрыта модератором.`,
           )
           .catch(() => {});
       }

@@ -53,13 +53,15 @@ export const submitInquiry = createServerFn({ method: "POST" })
     // Mini App launch data, else the website's Telegram sign-in: either way
     // the request lands in the guest's "My requests" and its updates reach them.
     const user = initData ? verifyInitData(initData) : sessionUser();
+    // A day already gone (typed by hand, or a stale draft) would have managers
+    // chase a meeting that cannot happen; one day of slack covers midnight.
+    // Checked before the rate limit: fixing the date must not use up the
+    // guest's few attempts and end in "too many requests".
+    if (inquiryDateProblem(inquiry.date, todayKey(), 1)) return { ok: false, reason: "bad_date" };
     const ip = requestClientIp();
     if (!(await allowSubmissionDistributed(user ? `tg:${user.id}` : `ip:${ip}`))) {
       return { ok: false, reason: "rate_limited" };
     }
-    // A day already gone (typed by hand, or a stale draft) would have managers
-    // chase a meeting that cannot happen; one day of slack covers midnight.
-    if (inquiryDateProblem(inquiry.date, todayKey(), 1)) return { ok: false, reason: "bad_date" };
     // The managers see the profile's real name, not whatever the page sent.
     inquiry.profileName = await canonicalProfileName(inquiry.profileId, inquiry.profileName);
 
@@ -132,9 +134,10 @@ const priceInput = z.object({
 });
 
 /**
- * "Узнать стоимость" from the Mini App: the request reaches the managers at
- * once, with no message for the guest to confirm. Needs a signed Telegram user
- * (on the website the guest is unknown, so the client opens a chat instead).
+ * "Узнать стоимость" from the Mini App (or the website, signed in with
+ * Telegram): the request reaches the managers at once, with no message for
+ * the guest to confirm. Needs a known Telegram user (an anonymous website
+ * guest is unknown, so the client opens a chat instead).
  * `reachable` is false when the guest has no @username, i.e. a manager cannot
  * write first; the client then also opens the chat with a draft.
  */
@@ -159,7 +162,8 @@ async function priceGuideLine(
 export const requestPrice = createServerFn({ method: "POST" })
   .validator((d: unknown) => priceInput.parse(d))
   .handler(async ({ data }): Promise<RequestPriceResult> => {
-    const user = verifyInitData(data.initData);
+    // Mini App launch data, else the website's Telegram sign-in.
+    const user = data.initData ? verifyInitData(data.initData) : sessionUser();
     if (!user) return { ok: false, reason: "not_telegram" };
     if (!(await allowSubmissionDistributed(`tg:${user.id}`)))
       return { ok: false, reason: "rate_limited" };
@@ -196,7 +200,11 @@ export const requestPrice = createServerFn({ method: "POST" })
       notes: "Запрос стоимости по анкете (кнопка «Узнать стоимость»).",
       locale: data.locale,
     });
-    const result = await deliverInquiry(inquiry, user, "Mini App · Узнать стоимость");
+    const result = await deliverInquiry(
+      inquiry,
+      user,
+      `${data.initData ? "Mini App" : "сайт"} · Узнать стоимость`,
+    );
     if (!result.ok) return { ok: false, reason: "undeliverable" };
     if (!result.duplicate)
       await notifyClient(
