@@ -167,7 +167,10 @@ export async function suppressionFor(clientId: string): Promise<SuppressionHit[]
   if (!hashes.length) return [];
   const rows = await sql()<{ reason: SuppressionReason; created_at: Date }[]>`
     SELECT reason, created_at FROM mkt_suppression
-    WHERE encode(value_hash, 'hex') = ANY(${hashes.map((h) => h.hash.toString("hex"))}::text[])`;
+    WHERE (kind, value_hash) IN (
+      SELECT k, decode(h, 'hex')
+      FROM unnest(${hashes.map((h) => h.kind)}::text[],
+        ${hashes.map((h) => h.hash.toString("hex"))}::text[]) AS t(k, h))`;
   return rows.map((r) => ({ reason: r.reason, at: new Date(r.created_at) }));
 }
 

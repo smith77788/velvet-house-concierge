@@ -57,47 +57,62 @@ export async function createImportBatch(input: {
   const rows = input.rows.slice(0, 20000);
   const s = sql();
   const forbidden = src.status === "forbidden";
-  const [batch] = await s<{ id: string }[]>`
-    INSERT INTO mkt_import_batches (source_id, declared_basis, status, rows_total, actor, decided_by, decided_at)
-    VALUES (${src.id}, ${basis}, ${forbidden ? "rejected" : "quarantined"}, ${rows.length},
-      ${input.actor.name}, ${forbidden ? "system" : null}, ${forbidden ? new Date() : null})
-    RETURNING id`;
+  // Hash and encrypt every row before writing anything: a missing key or a
+  // bad row then fails the upload whole, instead of leaving a half-filled
+  // batch that could still be approved.
+  const prepared = rows
+    .map((r) => ({ hashes: hashesOf(r), row: r }))
+    .filter((x) => x.hashes.length > 0)
+    .map((x) => ({
+      ...x,
+      payload: forbidden
+        ? null
+        : encryptPii(
+            JSON.stringify({
+              name: x.row.name?.slice(0, 120),
+              city: x.row.city?.slice(0, 80),
+              phones: x.row.phones ?? [],
+              emails: x.row.emails ?? [],
+              tg_user_id: x.row.tg_user_id,
+              username: x.row.username,
+            }),
+          ),
+    }));
   let stored = 0;
   let suppressed = 0;
+  const batch = await s.begin(async (tx) => {
+    const [row] = await tx<{ id: string }[]>`
+      INSERT INTO mkt_import_batches (source_id, declared_basis, status, rows_total, actor, decided_by, decided_at)
+      VALUES (${src.id}, ${basis}, ${forbidden ? "rejected" : "quarantined"}, ${rows.length},
+        ${input.actor.name}, ${forbidden ? "system" : null}, ${forbidden ? new Date() : null})
+      RETURNING id`;
+    if (!forbidden) {
+      for (const { hashes, payload } of prepared) {
+        const [hit] = await tx`
+          SELECT 1 FROM mkt_suppression
+          WHERE (kind, value_hash) IN (
+            SELECT k, decode(h, 'hex')
+            FROM unnest(${hashes.map((h) => h.kind)}::text[],
+              ${hashes.map((h) => h.hash.toString("hex"))}::text[]) AS t(k, h))
+          LIMIT 1`;
+        if (hit) {
+          suppressed++;
+          continue;
+        }
+        await tx`
+          INSERT INTO mkt_quarantine (batch_id, identity_hashes, payload_enc, key_version)
+          VALUES (${row.id},
+            ARRAY(SELECT decode(h, 'hex') FROM unnest(${hashes.map((h) => h.hash.toString("hex"))}::text[]) AS h),
+            ${payload!}, ${piiKeyVersion(payload!)})`;
+        stored++;
+      }
+    }
+    return row;
+  });
   if (forbidden) {
-    for (const r of rows) {
-      const hashes = hashesOf(r);
-      if (!hashes.length) continue;
+    for (const { hashes } of prepared) {
       await suppressHashes(hashes, "forbidden_source");
       suppressed++;
-    }
-  } else {
-    for (const r of rows) {
-      const hashes = hashesOf(r);
-      if (!hashes.length) continue;
-      const [hit] = await s`
-        SELECT 1 FROM mkt_suppression
-        WHERE encode(value_hash, 'hex') = ANY(${hashes.map((h) => h.hash.toString("hex"))}::text[]) LIMIT 1`;
-      if (hit) {
-        suppressed++;
-        continue;
-      }
-      const payload = encryptPii(
-        JSON.stringify({
-          name: r.name?.slice(0, 120),
-          city: r.city?.slice(0, 80),
-          phones: r.phones ?? [],
-          emails: r.emails ?? [],
-          tg_user_id: r.tg_user_id,
-          username: r.username,
-        }),
-      );
-      await s`
-        INSERT INTO mkt_quarantine (batch_id, identity_hashes, payload_enc, key_version)
-        VALUES (${batch.id},
-          ARRAY(SELECT decode(h, 'hex') FROM unnest(${hashes.map((h) => h.hash.toString("hex"))}::text[]) AS h),
-          ${payload}, ${piiKeyVersion(payload)})`;
-      stored++;
     }
   }
   await s`UPDATE mkt_import_batches SET rows_suppressed = ${suppressed} WHERE id = ${batch.id}`;
