@@ -44,7 +44,6 @@ import { useViewPref } from "@/lib/useViewPref";
 import { HomeCommandCenter, getHomeCommandModel } from "@/components/site/HomeCommandCenter";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { checksCopy, videoFresh } from "@/lib/profile-checks";
-import { MANSION_TEXT, mansionLang } from "@/lib/mansion";
 
 const HOME_VIEWS = ["grid", "rail"] as const;
 
@@ -440,16 +439,6 @@ function HomePage() {
             {t("app.quick.all")} <ArrowRight aria-hidden="true" />
           </Link>
         </div>
-        <Link to="/mansion" onClick={() => haptic.tap()} className="app-mansion-entry">
-          <span className="app-mansion-arch" aria-hidden="true">
-            <KeyRound />
-          </span>
-          <span>
-            <strong>{MANSION_TEXT[mansionLang(locale)].entry}</strong>
-            <small>{MANSION_TEXT[mansionLang(locale)].entryNote}</small>
-          </span>
-          <ArrowRight className="app-mansion-arrow" aria-hidden="true" />
-        </Link>
         <div className="app-quick-grid">
           <Link
             to="/profiles"

@@ -137,5 +137,4 @@ export const PRIVATE_TITLE = {
   quoteLock: { ru: "Фиксация цены", en: "Quote Lock", ar: "تثبيت السعر" },
   drop: { ru: "Частная подборка", en: "Private selection", ar: "مجموعة خاصة" },
   studio: { ru: "Кабинет модели", en: "Model cabinet", ar: "لوحة العارضة" },
-  mansion: { ru: "Особняк", en: "The Mansion", ar: "القصر" },
 } satisfies Record<string, Localized>;

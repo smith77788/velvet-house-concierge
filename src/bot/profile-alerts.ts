@@ -23,7 +23,6 @@ const T = {
     title: "Новые анкеты",
     seal: "✉️ Запечатанное письмо",
     sealHint: "Коснитесь текста, чтобы сломать печать.",
-    mansion: "🏛 Войти в особняк",
     all: "Весь каталог",
     unsubscribe: "Отписаться",
     on: (city: string) =>
@@ -39,7 +38,6 @@ const T = {
     title: "New profiles",
     seal: "✉️ A sealed letter",
     sealHint: "Touch the text to break the seal.",
-    mansion: "🏛 Enter the mansion",
     all: "Full catalogue",
     unsubscribe: "Unsubscribe",
     on: (city: string) =>
@@ -55,7 +53,6 @@ const T = {
     title: "ملفات جديدة",
     seal: "✉️ رسالة مختومة",
     sealHint: "المس النص لكسر الختم.",
-    mansion: "🏛 ادخل القصر",
     all: "الكتالوج كاملًا",
     unsubscribe: "إلغاء الاشتراك",
     on: (city: string) =>
@@ -92,7 +89,6 @@ export function alertMessage(
   const t = T[lang];
   const kb = new InlineKeyboard();
   for (const p of d.profiles) kb.webApp(`✦ ${p.name}`, `${app}/profiles/${p.id}`).row();
-  kb.webApp(t.mansion, `${app}/mansion`).row();
   kb.webApp(t.all, `${app}/profiles`).row();
   kb.text(t.unsubscribe, ALERTS_OFF);
   const where = d.city ? ` · ${esc(cityName(d.city, lang))}` : "";
