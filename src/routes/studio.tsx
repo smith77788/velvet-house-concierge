@@ -34,11 +34,12 @@ import { BRAND, localeFromSearch } from "@/lib/site";
 import { confirmAction, haptic } from "@/lib/telegram";
 import { CHAT_TEXT } from "@/lib/chat-text";
 import { useAppBack } from "@/lib/use-app-back";
+import { PRIVATE_TITLE } from "@/lib/locales/seo";
 
 export const Route = createFileRoute("/studio")({
   head: ({ match }) => ({
     meta: [
-      { title: `Model Cabinet — ${BRAND.name}` },
+      { title: `${PRIVATE_TITLE.studio[localeFromSearch(match.search)]} — ${BRAND.name}` },
       { name: "robots", content: "noindex, nofollow" },
       { name: "description", content: "Private model profile controls." },
       { property: "og:locale", content: localeFromSearch(match.search) },
