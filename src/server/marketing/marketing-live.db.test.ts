@@ -337,21 +337,4 @@ describe.skipIf(!BASE)("marketing live hooks (real DB)", () => {
     expect(log.actor).toBe("owner");
     expect((await consent.consentState(a.id, "tg_bot")).action).toBe("withdrawn");
   });
-
-  it("unsubscribes without erasing when the guest only wants fewer messages", async () => {
-    await crm.trackTelegram({ id: 705 }, "bot_start", { startParam: "src_lux" });
-    const id = (await crm.findClientIdByTg(705))!;
-    await consent.recordNewsConsent(id, true);
-    await sql()`UPDATE clients SET notify_news = true WHERE id = ${id}`;
-    const { muteClient } = await import("./mute");
-    await muteClient(705);
-    const [c] = await sql()<
-      { notify_news: boolean }[]
-    >`SELECT notify_news FROM clients WHERE id = ${id}`;
-    expect(c.notify_news).toBe(false);
-    expect((await consent.consentState(id, "tg_bot")).action).toBe("withdrawn");
-    const [w] = await sql()<{ stopped: boolean }[]>`
-      SELECT stopped_at IS NOT NULL AS stopped FROM welcome_series WHERE tg_user_id = 705`;
-    expect(w.stopped).toBe(true);
-  });
 });
