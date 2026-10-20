@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { MansionGate } from "@/components/mansion/MansionGate";
 import { MansionHall, type Wing } from "@/components/mansion/MansionHall";
@@ -76,6 +77,8 @@ function MansionPage() {
   const [hour, setHour] = useState(() => new Date().getHours());
   const [visited, setVisited] = useState<string[]>([]);
   const [name, setName] = useState("");
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   useAppBack(() => nav({ to: "/" }));
   useFullscreen(true);
@@ -163,7 +166,11 @@ function MansionPage() {
     void nav({ to: "/profiles/$id", params: { id: door.profile.id } });
   };
 
-  return (
+  // Rendered straight into <body>: inside the app shell the page wrapper's
+  // fade-in transform and the shell's stacking contexts would trap this fixed
+  // overlay under the top bar (a black screen in Telegram).
+  if (!mounted) return null;
+  return createPortal(
     <div className="mansion" dir={lang === "ar" ? "rtl" : "ltr"}>
       {stage === "gate" ? (
         <MansionGate lang={lang} name={name} onOpen={opened} />
@@ -181,6 +188,7 @@ function MansionPage() {
           onCatalogue={() => void nav({ to: "/profiles" })}
         />
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

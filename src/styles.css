@@ -5129,8 +5129,9 @@ textarea.inq-input {
   display: flex;
   flex-direction: column;
   background: linear-gradient(180deg, var(--m-wall-top) 0%, var(--m-wall-bottom) 78%);
-  padding-top: max(env(safe-area-inset-top, 0px), var(--tg-content-safe-area-inset-top, 0px));
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  /* In Telegram's full screen, below the status bar and the close/menu controls. */
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
 }
 .mansion-layer {
   will-change: transform;
