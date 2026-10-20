@@ -291,6 +291,12 @@ export const CLIENT_TEXT = {
     en: "✦ The concierge is now handling your request and will be in touch shortly.",
     ar: "✦ يعمل الكونسيرج الآن على طلبك وسيتواصل معك قريبًا.",
   },
+  // Closed without a meeting: a guest who is still interested, not a lost one.
+  lost: {
+    ru: "✦ В этот раз не получилось договориться. Если захотите, консьерж подберёт другую модель или другую дату: загляните в каталог или просто напишите.",
+    en: "✦ It did not work out this time. If you like, the concierge will suggest another model or another date: browse the catalogue or just write to us.",
+    ar: "✦ لم يتم الاتفاق هذه المرة. إذا رغبت، سيقترح الكونسيرج عارضة أخرى أو موعداً آخر: تصفح الكتالوج أو راسلنا فحسب.",
+  },
   closed: {
     ru: "✦ Запрос закрыт. Если понадобится продолжить, просто напишите консьержу снова.",
     en: "✦ Your request is now closed. If you need anything else, just message the concierge again.",
@@ -334,10 +340,14 @@ export function leadStatusMessage(
     : clientText(kind, locale);
   if (!appUrl) return { text };
   const button = { ru: "✦ Мои заявки", en: "✦ My requests", ar: "✦ طلباتي" }[locale];
-  return {
-    text,
-    replyMarkup: { inline_keyboard: [[{ text: button, web_app: { url: `${appUrl}/me` } }]] },
-  };
+  const rows: InlineKeyboardMarkup["inline_keyboard"] = [
+    [{ text: button, web_app: { url: `${appUrl}/me` } }],
+  ];
+  if (kind === "lost") {
+    const browse = { ru: "Подобрать другую", en: "Find another", ar: "اختر أخرى" }[locale];
+    rows.unshift([{ text: browse, web_app: { url: `${appUrl}/profiles` } }]);
+  }
+  return { text, replyMarkup: { inline_keyboard: rows } };
 }
 
 /**
@@ -395,7 +405,13 @@ export async function changeLeadStatus(
     (await wantsStatusUpdates(Number(before.tg_user_id)))
   ) {
     const kind =
-      status === "in_progress" ? "in_progress" : status === "closed" ? "closed" : "received";
+      status === "in_progress"
+        ? "in_progress"
+        : status === "closed"
+          ? outcome === "lost"
+            ? "lost"
+            : "closed"
+          : "received";
     const msg = leadStatusMessage(kind, before, webAppUrl());
     await notifyClient(Number(before.tg_user_id), msg.text, msg.replyMarkup);
   }
