@@ -16,6 +16,7 @@ describe.skipIf(!BASE)("string JSONB repair (real DB)", () => {
     const s = sql();
     await s`CREATE TABLE quote_locks (id UUID PRIMARY KEY, snapshot JSONB NOT NULL, snapshot_hash TEXT NOT NULL)`;
     await s`CREATE TABLE paid_entitlement_events (id SERIAL PRIMARY KEY, result JSONB NOT NULL)`;
+    await s`CREATE TABLE crm_automation_jobs (id SERIAL PRIMARY KEY, payload JSONB NOT NULL)`;
   });
 
   afterAll(async () => {
@@ -35,6 +36,7 @@ describe.skipIf(!BASE)("string JSONB repair (real DB)", () => {
     await s`INSERT INTO quote_locks VALUES (${tampered}, ${text}::jsonb, ${"0".repeat(64)})`;
     await s`INSERT INTO paid_entitlement_events (result) VALUES (${JSON.stringify({ ok: true })}::jsonb)`;
     await s`INSERT INTO paid_entitlement_events (result) VALUES (${s.json({ ok: false } as never)})`;
+    await s`INSERT INTO crm_automation_jobs (payload) VALUES (${JSON.stringify({ minutes: 15 })}::jsonb)`;
 
     await repairStringJsonb();
     await repairStringJsonb();
@@ -61,5 +63,7 @@ describe.skipIf(!BASE)("string JSONB repair (real DB)", () => {
     const results = await s<{ result: unknown }[]>`
       SELECT result FROM paid_entitlement_events ORDER BY id`;
     expect(results.map((r) => r.result)).toEqual([{ ok: true }, { ok: false }]);
+    const [job] = await s<{ payload: unknown }[]>`SELECT payload FROM crm_automation_jobs`;
+    expect(job.payload).toEqual({ minutes: 15 });
   });
 });

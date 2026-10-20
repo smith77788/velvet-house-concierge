@@ -1,5 +1,6 @@
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { ensureCrmSchema } from "./crm";
+import { outreachBlocked } from "./outreach-guard";
 
 // "New profiles" alerts: a guest who asks for it gets a short note when new
 // profiles appear in their city, at most once every GAP_DAYS days, with up to
@@ -27,6 +28,8 @@ export function ensureAlertSchema(): Promise<void> {
         stopped_at TIMESTAMPTZ
       )
     `;
+    // When the guest last asked for alerts (the stop list honours later opt-outs).
+    await sql()`ALTER TABLE profile_alerts ADD COLUMN IF NOT EXISTS requested_at TIMESTAMPTZ NOT NULL DEFAULT now()`;
     await sql()`
       CREATE TABLE IF NOT EXISTS profile_alerts_sent (
         tg_user_id BIGINT NOT NULL,
@@ -50,7 +53,7 @@ export async function subscribeAlerts(userId: number): Promise<{ city: string }>
   const city = (c?.city ?? "").trim();
   await sql()`
     INSERT INTO profile_alerts (tg_user_id, city) VALUES (${userId}, ${city})
-    ON CONFLICT (tg_user_id) DO UPDATE SET stopped_at = NULL, city = EXCLUDED.city`;
+    ON CONFLICT (tg_user_id) DO UPDATE SET stopped_at = NULL, city = EXCLUDED.city, requested_at = now()`;
   return { city };
 }
 
@@ -83,8 +86,10 @@ export type DueAlert = {
 export async function takeDueAlerts(limit = 100): Promise<DueAlert[]> {
   if (!dbAvailable()) return [];
   await ensureAlertSchema();
-  const subs = await sql()<{ tg_user_id: number; city: string; locale: string | null }[]>`
-    SELECT a.tg_user_id, a.city,
+  const subs = await sql()<
+    { tg_user_id: number; city: string; locale: string | null; requested_at: Date }[]
+  >`
+    SELECT a.tg_user_id, a.city, a.requested_at,
       (SELECT COALESCE(c.locale, c.language_code) FROM clients c
         WHERE c.tg_user_id = a.tg_user_id LIMIT 1) AS locale
     FROM profile_alerts a
@@ -96,6 +101,8 @@ export async function takeDueAlerts(limit = 100): Promise<DueAlert[]> {
     LIMIT ${limit}`;
   const due: DueAlert[] = [];
   for (const s of subs) {
+    if (await outreachBlocked(Number(s.tg_user_id), "requested", new Date(s.requested_at)))
+      continue;
     const out = await sql().begin(async (tx) => {
       const profiles = await tx<AlertProfile[]>`
         SELECT p.id, p.name, p.age, p.city_slug
