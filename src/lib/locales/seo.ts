@@ -135,6 +135,6 @@ export const CRUMB = {
 export const PRIVATE_TITLE = {
   requestRoom: { ru: "Комната запроса", en: "Private request room", ar: "غرفة الطلب الخاصة" },
   quoteLock: { ru: "Фиксация цены", en: "Quote Lock", ar: "تثبيت السعر" },
-  drop: { ru: "Частная подборка", en: "Private drop", ar: "مجموعة خاصة" },
+  drop: { ru: "Частная подборка", en: "Private selection", ar: "مجموعة خاصة" },
   studio: { ru: "Кабинет модели", en: "Model cabinet", ar: "لوحة العارضة" },
 } satisfies Record<string, Localized>;

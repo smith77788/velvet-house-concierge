@@ -500,4 +500,19 @@ export const en: Partial<Record<DictKey, string>> = {
   "shield.blurPhotos": "Blur photos until touched (for the metro or office)",
   "shield.discreetTab": "Discreet tab: the browser tab, bookmarks and history read “Notes”",
   "shield.try": "Try it now",
+
+  // private selection (/drop)
+  "drop.eyebrow": "Private selection",
+  "drop.loading": "Opening your private selection…",
+  "drop.unavailableTitle": "This selection is unavailable",
+  "drop.unavailableDesc":
+    "The link is invalid or has expired. Message the concierge and they will send a new one.",
+  "drop.defaultDesc": "A personal selection from your concierge.",
+  "drop.until": "Available until {date}",
+  "drop.lockedTitle": "This selection is private",
+  "drop.lockedDesc":
+    "It opens with active access or a personal invitation. Message the concierge and they will open it for you.",
+  "drop.contact": "Message the concierge",
+  "drop.empty": "The profiles in this selection are not published right now.",
+  "drop.serverNote": "Access is checked on the server: without it the link shows no profiles.",
 };

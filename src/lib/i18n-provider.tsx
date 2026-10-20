@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { DEFAULT_LOCALE, isEnabledLocale, localeDir, type LocaleCode } from "./site";
 import { useSiteContent } from "./useCatalog";
+import { isAutomatedAgent } from "./locale-redirect";
 import {
   I18nContext,
   LOCALE_STORAGE_KEY,
@@ -45,6 +46,8 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (new URLSearchParams(window.location.search).has("lang")) return;
+    // Crawlers index the language of the URL they fetched, not their own.
+    if (isAutomatedAgent()) return;
     const detected = detectLocale();
     if (detected !== DEFAULT_LOCALE) switchTo(detected);
     // Only on first load: later navigation keeps ?lang via the root search middleware.

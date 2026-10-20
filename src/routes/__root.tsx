@@ -22,7 +22,8 @@ import { NetworkStatus } from "@/components/site/NetworkStatus";
 import { BackToTop, NavProgress } from "@/components/site/PageChrome";
 import { ArrowRight } from "lucide-react";
 import { captureCampaignRef } from "@/lib/campaign-ref";
-import { useActiveLocale, useTranslate } from "@/lib/i18n";
+import { LOCALE_STORAGE_KEY, useActiveLocale, useTranslate } from "@/lib/i18n";
+import { localeRedirectScript } from "@/lib/locale-redirect";
 import { loadLocale } from "@/lib/locales/load";
 import { I18nProvider } from "@/lib/i18n-provider";
 import { initTelegram, tg } from "@/lib/telegram";
@@ -280,6 +281,7 @@ const TELEGRAM_SDK = "https://telegram.org/js/telegram-web-app.js";
 // Telegram opens the app with tgWebApp* launch params in the URL; on a reload
 // the SDK has saved them to sessionStorage; mobile clients inject a proxy; Web
 // Telegram embeds the app in a frame.
+const LOCALE_REDIRECT = localeRedirectScript(LOCALE_STORAGE_KEY);
 const TELEGRAM_SDK_LOADER = `(function(){var s="${TELEGRAM_SDK}",t=/tgWebApp/.test(location.hash+location.search)||!!window.TelegramWebviewProxy||window.parent!==window;if(!t)try{t=!!sessionStorage.getItem("__telegram__initParams")}catch(e){}if(t){document.write('<script src="'+s+'"><\\/script>')}else{var e=document.createElement("script");e.src=s;e.async=true;document.head.appendChild(e)}})()`;
 
 function RootShell({ children }: { children: React.ReactNode }) {
@@ -297,6 +299,9 @@ function RootShell({ children }: { children: React.ReactNode }) {
   return (
     <html lang={meta.htmlLang} dir={meta.dir} className="dark" suppressHydrationWarning>
       <head>
+        {/* First in <head>: a visitor whose language is not Russian leaves for
+            ?lang=xx before anything else loads or paints. */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: LOCALE_REDIRECT }} />
         {/* The site address the server used for canonical links; the client reuses it. */}
         <script
           nonce={nonce}

@@ -486,4 +486,18 @@ export const ar: Partial<Record<DictKey, string>> = {
   "shield.blurPhotos": "تمويه الصور حتى تلمسها (للمترو أو المكتب)",
   "shield.discreetTab": "تبويب متحفّظ: يظهر التبويب والإشارات المرجعية والسجل باسم «الملاحظات»",
   "shield.try": "جرّب الآن",
+
+  // private selection (/drop)
+  "drop.eyebrow": "مجموعة خاصة",
+  "drop.loading": "نفتح مجموعتك الخاصة…",
+  "drop.unavailableTitle": "هذه المجموعة غير متاحة",
+  "drop.unavailableDesc":
+    "الرابط غير صالح أو انتهت صلاحيته. راسل الكونسيرج وسيرسل لك رابطًا جديدًا.",
+  "drop.defaultDesc": "مجموعة شخصية من الكونسيرج.",
+  "drop.until": "متاحة حتى {date}",
+  "drop.lockedTitle": "هذه المجموعة خاصة",
+  "drop.lockedDesc": "تُفتح بوصول نشط أو بدعوة شخصية. راسل الكونسيرج وسيفتحها لك.",
+  "drop.contact": "راسل الكونسيرج",
+  "drop.empty": "الملفات في هذه المجموعة غير منشورة حاليًا.",
+  "drop.serverNote": "يتم التحقق من الوصول على الخادم: بدونه لا يعرض الرابط أي ملفات.",
 };
