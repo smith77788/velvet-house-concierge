@@ -2565,6 +2565,56 @@
   }
 }
 
+/* Pull-to-refresh indicator (see PullToRefresh.tsx). Fixed just under the
+   Telegram safe area; the component drives its offset/opacity inline. */
+.ptr-root {
+  position: fixed;
+  top: calc(var(--safe-top, 0px) - 2.6rem);
+  left: 0;
+  right: 0;
+  z-index: 45;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.ptr-spinner {
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--brand);
+  background: color-mix(in srgb, var(--paper) 80%, transparent);
+  box-shadow: 0 0.4rem 1rem rgb(0 0 0 / 0.3);
+}
+.ptr-spinner.is-spinning {
+  animation: vh-ptr-spin 0.7s linear infinite;
+}
+@keyframes vh-ptr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ptr-spinner.is-spinning {
+    animation-duration: 1.4s;
+  }
+}
+
+/* Page transition that works in every WebView (the View Transitions API is a
+   no-op in Telegram's iOS WebView). The class is added on each navigation by
+   RouteTransition in __root; it replays a short fade-up of the new page. */
+.route-view {
+  transform-origin: top center;
+}
+.route-anim {
+  animation: vh-vt-in 0.34s var(--ease-editorial) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-anim {
+    animation: none;
+  }
+}
+
 @keyframes vh-fade-up {
   from {
     opacity: 0;
