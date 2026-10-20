@@ -394,10 +394,18 @@ function mapQuote(row: QuoteRow, role: QuoteLockRole): QuoteLockView {
   return quote;
 }
 
-async function roomForActor(roomId: string, actor: QuoteActor): Promise<RequestRoomView> {
+async function roomForActor(
+  roomId: string,
+  actor: QuoteActor,
+  // Settling money that already moved (recording a charge, refunding it,
+  // closing the quote) must still work once the room is cancelled or done;
+  // only new commercial steps need an open room.
+  opts: { allowClosed?: boolean } = {},
+): Promise<RequestRoomView> {
   const room = await getRequestRoom(roomId, actor);
   if (!room) fail("NOT_FOUND");
-  if (room.state === "cancelled" || room.state === "completed") fail("QUOTE_NOT_READY");
+  if (!opts.allowClosed && (room.state === "cancelled" || room.state === "completed"))
+    fail("QUOTE_NOT_READY");
   return room;
 }
 
@@ -574,12 +582,17 @@ export async function quoteStarsPayable(quoteId: string, invoicePayload: string)
   if (!dbAvailable()) return false;
   await ensureQuoteLockSchema();
   const row = await quoteRow(sql(), quoteId);
-  return (
-    !!row &&
-    (row.state === "locked" || row.state === "payment_pending") &&
-    !row.stars_payment_charge_id &&
-    row.stars_invoice_payload === invoicePayload
-  );
+  if (
+    !row ||
+    !(row.state === "locked" || row.state === "payment_pending") ||
+    row.stars_payment_charge_id ||
+    row.stars_invoice_payload !== invoicePayload
+  )
+    return false;
+  // A cancelled or finished room takes no money, even through an old invoice.
+  const [room] = await sql()<{ state: string }[]>`
+    SELECT state FROM request_rooms WHERE id = ${row.room_id}::uuid`;
+  return !!room && room.state !== "cancelled" && room.state !== "completed";
 }
 
 export async function getQuoteStarsPaymentContext(
@@ -589,7 +602,7 @@ export async function getQuoteStarsPaymentContext(
   await ensureQuoteLockSchema();
   const row = await quoteRow(sql(), quoteId);
   if (!row) fail("NOT_FOUND");
-  await roomForActor(row.room_id, actor);
+  await roomForActor(row.room_id, actor, { allowClosed: true });
   const [owner] = await sql()<{ actor_tg_id: number | string }[]>`
     SELECT actor_tg_id FROM request_rooms WHERE id = ${row.room_id}::uuid LIMIT 1`;
   if (!owner) fail("NOT_FOUND");
@@ -670,7 +683,9 @@ export async function bindQuoteStarsPayment(
   await ensureQuoteLockSchema();
   const row = await quoteRow(sql(), quoteId);
   if (!row) fail("NOT_FOUND");
-  await roomForActor(row.room_id, { id: payerTgId, role: "client" });
+  // The Stars are already charged: record it even if the room was closed in
+  // the meantime, or the payment could never be refunded from the app.
+  await roomForActor(row.room_id, { id: payerTgId, role: "client" }, { allowClosed: true });
   const key = idempotencyKey(keyInput);
   const chargeId = input.chargeId.trim();
   if (!chargeId) fail("STARS_PAYMENT_REQUIRED");
@@ -811,7 +826,10 @@ async function transitionQuote(
   await ensureQuoteLockSchema();
   const initial = await quoteRow(sql(), quoteId);
   if (!initial) fail("NOT_FOUND");
-  await roomForActor(initial.room_id, actor);
+  await roomForActor(initial.room_id, actor, {
+    allowClosed:
+      to === "refund_pending" || to === "refunded" || to === "cancelled" || to === "expired",
+  });
   const key = idempotencyKey(keyInput);
   const payloadFingerprint = fingerprint({ quoteId, to, metadata });
   return await sql().begin(async (tx) => {

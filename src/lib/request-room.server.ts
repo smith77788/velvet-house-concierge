@@ -221,6 +221,7 @@ function reason(
       PLANNER_NEEDS_CONCIERGE: "planner_needs_concierge",
       INVALID_ITINERARY: "invalid_commitment",
       PLANNER_COMMITMENT_STALE: "planner_commitment_stale",
+      PAYMENT_IN_PROGRESS: "invalid_transition",
     };
   // A client must not be able to distinguish an absent room from another
   // client's room by probing a caller-controlled UUID.

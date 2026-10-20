@@ -181,4 +181,77 @@ describe.skipIf(!BASE)("Quote Lock database workflow", () => {
     );
     expect(await quote.quoteStarsPayable(id, "qs-payload-3")).toBe(false);
   });
+
+  it("keeps a paid room open to the guest and refundable once the manager closes it", async () => {
+    const rooms = await import("./request-room");
+    const version = async () =>
+      Number(
+        (
+          await sql()<
+            { version: number }[]
+          >`SELECT version FROM request_rooms WHERE id = ${roomId}::uuid`
+        )[0].version,
+      );
+    // The third quote above is paid: the guest cannot walk away from it alone.
+    await expect(
+      rooms.transitionRequestRoom(
+        roomId,
+        { id: 42, role: "client" },
+        "cancelled",
+        await version(),
+        "db-room-cancel-guest",
+      ),
+    ).rejects.toMatchObject({ code: "PAYMENT_IN_PROGRESS" });
+    // Another guest cannot even replay someone else's key.
+    await expect(
+      rooms.transitionRequestRoom(
+        roomId,
+        { id: 43, role: "client" },
+        "cancelled",
+        await version(),
+        "db-room-cancel-guest",
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    const paid = await quote.getQuoteLock(roomId, { id: 9001, role: "manager" });
+    expect(paid!.state).toBe("paid");
+    await rooms.transitionRequestRoom(
+      roomId,
+      { id: 9001, role: "manager" },
+      "cancelled",
+      await version(),
+      "db-room-cancel-mgr",
+    );
+
+    // The money that already moved can still be returned from the app.
+    expect(
+      (await quote.startQuoteRefund(paid!.id, 9001, "db-quote-refund-closed")).quote.state,
+    ).toBe("refund_pending");
+    expect(
+      (
+        await quote.markQuoteStarsRefunded(
+          paid!.id,
+          9001,
+          "telegram-charge-43",
+          "db-quote-refund-closed-done",
+        )
+      ).quote.state,
+    ).toBe("refunded");
+  });
+
+  it("takes no new Stars on a cancelled room, even through an invoice sent earlier", async () => {
+    const [row] = await sql()<{ id: string }[]>`
+      INSERT INTO quote_locks ${sql()({
+        room_id: roomId,
+        state: "locked",
+        idempotency_key: "db-quote-stale-invoice",
+        snapshot: JSON.stringify({}),
+        snapshot_hash: "x",
+        stars_invoice_payload: "qs-payload-stale",
+        created_by: 9001,
+        updated_by: 9001,
+      })}
+      RETURNING id`;
+    expect(await quote.quoteStarsPayable(row.id, "qs-payload-stale")).toBe(false);
+  });
 });

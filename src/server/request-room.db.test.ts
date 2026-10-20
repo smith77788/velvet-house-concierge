@@ -583,4 +583,44 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
       SELECT profile_name FROM leads WHERE id = ${created.room.leadId}::uuid`;
     expect(lead.profile_name).toBe("Hold test profile");
   });
+
+  it("does not hand a room to another guest replaying its owner's key", async () => {
+    const created = await rooms.createRequestRoom(560, snapshot, "room-db-itinerary-quote");
+    const legs = {
+      legs: [
+        {
+          citySlug: "dubai",
+          startAt: "2026-10-20T10:00:00+04:00",
+          endAt: "2026-10-20T14:00:00+04:00",
+        },
+      ],
+    };
+    const early = await rooms.updateRequestRoomItinerary(
+      created.room.id,
+      { id: 560, role: "client" },
+      legs,
+      created.room.version,
+      "room-db-itinerary-early",
+    );
+    // Someone else's key replay does not hand them the room.
+    await expect(
+      rooms.updateRequestRoomItinerary(
+        created.room.id,
+        { id: 561, role: "client" },
+        legs,
+        created.room.version,
+        "room-db-itinerary-early",
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await sql()`UPDATE request_rooms SET state = 'quote' WHERE id = ${created.room.id}::uuid`;
+    await expect(
+      rooms.updateRequestRoomItinerary(
+        created.room.id,
+        { id: 560, role: "client" },
+        null,
+        early.room.version,
+        "room-db-itinerary-late",
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_TRANSITION" });
+  });
 });

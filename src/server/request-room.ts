@@ -46,6 +46,7 @@ export const REQUEST_ROOM_STATES = [
 ] as const;
 
 export type RequestRoomState = (typeof REQUEST_ROOM_STATES)[number];
+
 export type RequestRoomRole = "client" | "manager";
 
 export const REQUEST_ROOM_TRANSITIONS: Record<RequestRoomState, readonly RequestRoomState[]> = {
@@ -184,7 +185,8 @@ export class RequestRoomError extends Error {
       | "PLANNER_CONFLICT"
       | "PLANNER_NEEDS_CONCIERGE"
       | "INVALID_ITINERARY"
-      | "PLANNER_COMMITMENT_STALE",
+      | "PLANNER_COMMITMENT_STALE"
+      | "PAYMENT_IN_PROGRESS",
   ) {
     super(code);
     this.name = "RequestRoomError";
@@ -367,6 +369,17 @@ export function ensureRequestRoomSchema(): Promise<void> {
     throw error;
   });
   return schemaReady;
+}
+
+/** A quote on the room is being paid, is paid or is being refunded. */
+async function moneyInFlight(tx: TransactionSql, roomId: string): Promise<boolean> {
+  const [t] = await tx<{ t: string | null }[]>`SELECT to_regclass('quote_locks')::text AS t`;
+  if (!t?.t) return false;
+  const [row] = await tx`
+    SELECT 1 FROM quote_locks
+    WHERE room_id = ${roomId}::uuid AND state IN ('payment_pending', 'paid', 'refund_pending')
+    LIMIT 1`;
+  return !!row;
 }
 
 function fail(code: ConstructorParameters<typeof RequestRoomError>[0]): never {
@@ -1563,14 +1576,20 @@ export async function transitionRequestRoom(
     const [event] = await tx<{ fingerprint: string }[]>`
       SELECT fingerprint FROM request_room_events
       WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key} LIMIT 1`;
+    // Ownership before the replay: a replay returns the whole room.
+    const [owner] = await tx<{ actor_tg_id: number | string }[]>`
+      SELECT actor_tg_id FROM request_rooms WHERE id = ${roomId}::uuid FOR UPDATE`;
+    if (actor.role === "client" && Number(owner?.actor_tg_id) !== actor.id) fail("FORBIDDEN");
     if (event) {
       if (event.fingerprint !== payloadFingerprint) fail("IDEMPOTENCY_CONFLICT");
       return { room: locked, replayed: true, releaseIds: [] };
     }
-    const [owner] = await tx<{ actor_tg_id: number | string }[]>`
-      SELECT actor_tg_id FROM request_rooms WHERE id = ${roomId}::uuid FOR UPDATE`;
-    if (actor.role === "client" && Number(owner?.actor_tg_id) !== actor.id) fail("FORBIDDEN");
     if (actor.role === "client" && to !== "cancelled") fail("FORBIDDEN");
+    if (actor.role === "client" && (await moneyInFlight(tx, roomId))) {
+      // Paid, being paid or being refunded: cancelling now would strand the
+      // money (no refund path on a cancelled room). The manager settles it.
+      fail("PAYMENT_IN_PROGRESS");
+    }
     if (locked.version !== expectedVersion) fail("CONCURRENT_UPDATE");
     assertTransition(locked, to);
     if (to === "cancelled" || to === "completed" || to === "matching") {
@@ -1752,13 +1771,14 @@ export async function updateRequestRoomItinerary(
     const [event] = await tx<{ fingerprint: string }[]>`
       SELECT fingerprint FROM request_room_events
       WHERE room_id = ${roomId}::uuid AND idempotency_key = ${key} LIMIT 1`;
+    // Ownership before the replay: a replay returns the whole room.
+    const [owner] = await tx<{ actor_tg_id: number | string }[]>`
+      SELECT actor_tg_id FROM request_rooms WHERE id = ${roomId}::uuid FOR UPDATE`;
+    if (actor.role === "client" && Number(owner?.actor_tg_id) !== actor.id) fail("FORBIDDEN");
     if (event) {
       if (event.fingerprint !== payloadFingerprint) fail("IDEMPOTENCY_CONFLICT");
       return { room: locked, replayed: true, releaseIds: [] };
     }
-    const [owner] = await tx<{ actor_tg_id: number | string }[]>`
-      SELECT actor_tg_id FROM request_rooms WHERE id = ${roomId}::uuid FOR UPDATE`;
-    if (actor.role === "client" && Number(owner?.actor_tg_id) !== actor.id) fail("FORBIDDEN");
     if (locked.version !== expectedVersion) fail("CONCURRENT_UPDATE");
     // Once a quote is on the table the itinerary is part of what was offered
     // and paid for: changing it here would void the quote, free a confirmed
