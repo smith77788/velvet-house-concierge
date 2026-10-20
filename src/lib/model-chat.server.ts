@@ -53,6 +53,7 @@ import { botSend } from "@/server/listing-actions";
 import { escapeHtml, notifyAdmins } from "@/server/inquiry";
 import { claimContactReveal, MEMBER_REVEALS_PER_DAY } from "@/server/contact-reveals";
 import { getBotStatus } from "@/bot/status";
+import { GUEST_CHAT_NOTICE, guestChatLocale } from "@/server/chat-client-notice";
 import { chatProblemText, type ChatProblem } from "./chat-text";
 import { allowDistributedRateLimit } from "@/server/distributed-rate-limit";
 
@@ -253,7 +254,9 @@ export const adminSetChatStatus = createServerFn({ method: "POST" })
     if (data.status === "closed" && chat.status !== "closed") {
       await botSend(
         chat.client_tg_id,
-        `Переписка с ${escapeHtml(chat.profile_name)} закрыта модератором.`,
+        escapeHtml(
+          GUEST_CHAT_NOTICE[await guestChatLocale(chat.client_tg_id)].closed(chat.profile_name),
+        ),
       );
       if (chat.recipient_tg_id)
         await botSend(
@@ -481,7 +484,9 @@ export const appChatAction = createServerFn({ method: "POST" })
     if (block)
       await botSend(
         chat.client_tg_id,
-        `Модель ${escapeHtml(chat.profile_name)} завершила переписку. Консьерж по-прежнему на связи: просто напишите в бот.`,
+        escapeHtml(
+          GUEST_CHAT_NOTICE[await guestChatLocale(chat.client_tg_id)].blocked(chat.profile_name),
+        ),
       );
     return say(true, block ? "clientBlocked" : "clientUnblocked");
   });

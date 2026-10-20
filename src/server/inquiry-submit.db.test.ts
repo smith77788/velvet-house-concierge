@@ -121,4 +121,37 @@ describe.skipIf(!BASE)("request form submission (real DB)", () => {
     const anon = await fns.submitInquiry({ data: form({ contact: "@anon" }) });
     expect(anon.ok && anon.tracked).toBeFalsy();
   });
+
+  it("does not spend the guest's attempts on a date the form refuses", async () => {
+    site.ip = "203.0.113.6";
+    const gone = addDays(todayKey(), -5);
+    for (let i = 0; i < 6; i++)
+      expect(
+        await fns.submitInquiry({ data: form({ date: gone, contact: `@retry${i}` }) }),
+      ).toEqual({ ok: false, reason: "bad_date" });
+    const fixed = await fns.submitInquiry({ data: form({ date: todayKey(), contact: "@fixed" }) });
+    expect(fixed.ok).toBe(true);
+  });
+
+  it("asks the price for a guest signed in on the website", async () => {
+    const { signSession } = await import("./client-session");
+    const ask = () =>
+      fns.requestPrice({
+        data: { initData: "", profileId, profileName: "Wrong", city: "", locale: "en" },
+      });
+    expect(await ask()).toEqual({ ok: false, reason: "not_telegram" });
+    site.cookie = signSession({ id: 5151, first_name: "Site", username: "siteguest" })!;
+    sent.length = 0;
+    try {
+      expect(await ask()).toEqual({ ok: true, reachable: true });
+    } finally {
+      site.cookie = undefined;
+    }
+    const [row] = await sql()`SELECT profile_name, tg_user_id, contact FROM leads
+                              WHERE tg_user_id = 5151`;
+    expect(row.profile_name).toBe("Anna");
+    expect(row.contact).toBe("@siteguest");
+    const card = sent.find((m) => m.chat_id === 999)!;
+    expect(card.text).toContain("сайт · Узнать стоимость");
+  });
 });

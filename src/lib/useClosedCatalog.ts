@@ -55,7 +55,10 @@ export function useClosedCatalog(): {
     // Never rendered on the server: closed profiles must not end up in SSR HTML.
     enabled: typeof window !== "undefined" && session.ready,
   });
-  return { data, isLoading, refetch };
+  // Until the session is known the query is disabled, which TanStack reports
+  // as "not loading": a closed profile would read as missing for that moment
+  // ("not found", "unavailable") although it is about to arrive.
+  return { data, isLoading: isLoading || !session.ready, refetch };
 }
 
 /**

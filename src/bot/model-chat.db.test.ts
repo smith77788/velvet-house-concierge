@@ -473,6 +473,31 @@ describe.skipIf(!DB)("client ⇄ model chat (real DB)", () => {
     await eraseClientChats(GUEST);
   });
 
+  it("tells an English-speaking guest about the chat in English, once", async () => {
+    const EN = 7000;
+    const { upsertTelegramClient } = await import("@/server/crm");
+    await upsertTelegramClient({ id: EN, first_name: "Guest", language_code: "en-GB" }, "bot");
+    const { openChatFor, sendFromApp, shareContacts } =
+      await import("@/server/model-chat-delivery");
+    const { getChat } = await import("@/server/model-chat");
+    const opened = await openChatFor({ id: EN, name: "Guest" }, profileId);
+    if (!opened.ok) throw new Error(opened.reason);
+    await sendFromApp(opened.chat, "client", "Hello");
+    const chat = (await getChat(opened.chat.id))!;
+    // The model's answer arrives with buttons in the guest's language.
+    await sendFromApp(chat, "model", "Здравствуйте");
+    expect(JSON.stringify(to(EN).at(-1)!.payload.reply_markup)).toMatch(/Reply: Анна/);
+    await shareContacts(chat);
+    expect(lastText(EN)).toMatch(/^📇 Анна shared her contacts:/);
+
+    await press(MODEL, `mc:block:${chat.id}`);
+    expect(lastText(EN)).toMatch(/Анна has ended the conversation/);
+    // A second tap on the same card sends nothing more to the guest.
+    const before = to(EN).length;
+    await press(MODEL, `mc:block:${chat.id}`);
+    expect(to(EN).length).toBe(before);
+  });
+
   it("/forget erases the client's conversations", async () => {
     const { eraseClientChats, chatsOf } = await import("@/server/model-chat");
     expect(await eraseClientChats(CLIENT)).toBe(1);
