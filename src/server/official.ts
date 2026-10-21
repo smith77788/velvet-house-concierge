@@ -12,7 +12,14 @@ import { normalizePhone, normalizeTelegram } from "@/lib/contacts";
 
 export type CheckKind = "telegram" | "phone" | "email" | "site" | "payment";
 export type OfficialRole =
-  "manager" | "bot" | "channel" | "site" | "phone" | "whatsapp" | "email" | "payment";
+  | "manager"
+  | "bot"
+  | "channel"
+  | "site"
+  | "phone"
+  | "whatsapp"
+  | "email"
+  | "payment";
 
 export type ParsedCheck = { kind: CheckKind; value: string };
 
@@ -25,6 +32,8 @@ export type OfficialSources = {
   channel?: string;
   /** The bot's @username (without @). */
   bot?: string | null;
+  /** Extra @usernames of the same bot (BotFather "Usernames"), without @. */
+  botAliases?: Array<string | undefined | null>;
   /** Site addresses (SITE_URL, WEBAPP_URL…). */
   sites?: Array<string | undefined | null>;
   /** Free-text payment details (card, SBP phone, wallet) sent for club access. */
@@ -128,6 +137,7 @@ export function checkOfficial(raw: string, src: OfficialSources): CheckResult {
   if (input.kind === "telegram") {
     if (input.value === tgOf(src.telegram)) return yes("manager");
     if (src.bot && input.value === src.bot.replace(/^@/, "").toLowerCase()) return yes("bot");
+    if ((src.botAliases ?? []).some((a) => tgOf(a) === input.value)) return yes("bot");
     if (input.value === tgOf(src.channel)) return yes("channel");
   }
   if (input.kind === "phone") {
@@ -168,6 +178,7 @@ export async function loadOfficialSources(): Promise<OfficialSources> {
     email: settings.email || CONTACTS.email,
     channel: settings.info_channel,
     bot: getBotStatus().username,
+    botAliases: (env.BOT_ALIASES ?? "").split(/[\s,]+/),
     sites: [env.SITE_URL, env.VITE_SITE_URL, env.WEBAPP_URL, env.PUBLIC_URL],
     payments: Object.entries(settings)
       .filter(([k]) => /^club_payment_[a-z]+_details$/.test(k))

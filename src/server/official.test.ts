@@ -46,6 +46,13 @@ describe("checkOfficial", () => {
       role: "manager",
     });
     expect(checkOfficial("t.me/trumpcurvesbot", src)).toEqual({ status: "official", role: "bot" });
+    const withAliases = { ...src, botAliases: ["TrumpCurvesApp", "@trumpcurves_ai", "", null] };
+    expect(checkOfficial("@trumpcurvesapp", withAliases)).toEqual({
+      status: "official",
+      role: "bot",
+    });
+    expect(checkOfficial("t.me/TrumpCurves_AI", withAliases).status).toBe("official");
+    expect(checkOfficial("@trumpcurvesapp", src).status).toBe("unknown");
     expect(checkOfficial("https://t.me/trumpcurves_news", src).status).toBe("official");
     expect(checkOfficial("+7 999 123-45-67", src)).toEqual({ status: "official", role: "phone" });
     expect(checkOfficial("+971 50 123 4567", src)).toEqual({
