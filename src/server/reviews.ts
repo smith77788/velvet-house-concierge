@@ -1,6 +1,7 @@
 import { adminIdsWith } from "./telegram-auth";
 import { escapeHtml } from "./html";
 import { dbAvailable, ensureSchema, sql, type DBLead } from "./db";
+import { quietBody } from "./quiet";
 
 // Verified guest reviews. Only a guest whose request was closed by the agency
 // is invited (in the bot chat they sent the request from), so every review
@@ -174,7 +175,7 @@ async function botCall(method: string, body: Record<string, unknown>) {
   const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify(quietBody(method, body)),
     signal: AbortSignal.timeout(10_000),
   });
   const json = (await res.json().catch(() => null)) as {

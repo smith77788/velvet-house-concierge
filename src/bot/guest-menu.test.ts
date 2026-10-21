@@ -183,6 +183,7 @@ describe("guest menu in the bot", () => {
       "gm:recall",
       "gm:check",
       "gm:pay",
+      "gm:quiet",
       "gm:persona",
       "gm:forget",
       "gm:home",

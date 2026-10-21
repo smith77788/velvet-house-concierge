@@ -5,6 +5,7 @@ import { renderErrorPage } from "./lib/error-page";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { contentSecurityPolicy, CSP_DEV_FALLBACK, CSP_NONCE_STORE, randomNonce } from "./lib/csp";
 import { serveUpload } from "./server/uploads";
+import { STORY_PATH, serveStoryCard } from "./server/story-card";
 import { CLIENT_ERROR_PATH, clientErrorResponse } from "./server/client-errors";
 import { startBot } from "./bot";
 import { getBotStatus } from "./bot/status";
@@ -249,6 +250,10 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
     const url = new URL(request.url);
     if (url.pathname.startsWith("/uploads/")) {
       return await serveUpload(url.pathname, url.search);
+    }
+    // A model's profile as a story picture (WebApp.shareToStory in /studio).
+    if (STORY_PATH.test(url.pathname) && request.method === "GET") {
+      return await serveStoryCard(url.pathname);
     }
     // Crypto payment provider confirms a paid invoice (signed; see crypto-pay.ts).
     if (url.pathname === CRYPTO_IPN_PATH && request.method === "POST") {

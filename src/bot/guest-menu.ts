@@ -81,6 +81,7 @@ const T = {
     vanish: "🫥 Исчезающий чат",
     recall: "↩ Я уже был вашим гостем",
     forget: "🗑 Удалить мои данные",
+    quiet: "🔕 Тихие уведомления",
     back: "← Назад",
     unavailable: "Раздел временно недоступен. Попробуйте позже.",
   },
@@ -125,6 +126,7 @@ const T = {
     vanish: "🫥 Vanishing chat",
     recall: "↩ I've been your guest before",
     forget: "🗑 Delete my data",
+    quiet: "🔕 Quiet notifications",
     back: "← Back",
     unavailable: "This section is temporarily unavailable. Please try later.",
   },
@@ -168,6 +170,7 @@ const T = {
     vanish: "🫥 المحادثة المختفية",
     recall: "↩ كنت ضيفكم من قبل",
     forget: "🗑 احذف بياناتي",
+    quiet: "🔕 إشعارات صامتة",
     back: "→ رجوع",
     unavailable: "هذا القسم غير متاح مؤقتًا. حاول لاحقًا.",
   },
@@ -280,6 +283,7 @@ export function guestMoreKeyboard(
     kb.text(t.recall, "gm:recall").row();
   }
   kb.text(t.check, "gm:check").text(t.pay, "gm:pay").row();
+  kb.text(t.quiet, "gm:quiet").row();
   kb.text(t.changePersona, "gm:persona").row();
   kb.text(t.forget, "gm:forget").row();
   kb.text(t.back, "gm:home");

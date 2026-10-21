@@ -1,6 +1,7 @@
 import { dbAvailable, sql } from "./db";
 import { addEvent, ensureCrmSchema, upsertTelegramClient, type TgProfile } from "./crm";
 import { noteBotSend } from "./vanish";
+import { quietBody } from "./quiet";
 
 // Dialog archive: every message between a client and the managers goes
 // through the bot and is stored here, so the conversation stays available in
@@ -222,7 +223,7 @@ export async function sendToClient(
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: Number(c.tg_user_id), text }),
+    body: JSON.stringify(quietBody("sendMessage", { chat_id: Number(c.tg_user_id), text })),
     signal: AbortSignal.timeout(10_000),
   }).catch(() => null);
   const ok = !!res?.ok;

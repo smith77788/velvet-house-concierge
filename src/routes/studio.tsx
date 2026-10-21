@@ -34,6 +34,7 @@ import { BRAND, localeFromSearch } from "@/lib/site";
 import { confirmAction, haptic } from "@/lib/telegram";
 import { CHAT_TEXT } from "@/lib/chat-text";
 import { useAppBack } from "@/lib/use-app-back";
+import { StoryShareButton } from "@/components/site/StoryShare";
 import { PRIVATE_TITLE } from "@/lib/locales/seo";
 
 export const Route = createFileRoute("/studio")({
@@ -587,6 +588,14 @@ function StudioPage() {
               <p className="mt-1 text-xs text-ink-muted">
                 {T.role[profile.link]} · {profile.status === "published" ? T.published : T.draft}
               </p>
+              {profile.status === "published" && (
+                <StoryShareButton
+                  profileId={profile.id}
+                  name={profile.name}
+                  botUsername={state.botUsername ?? null}
+                  locale={locale}
+                />
+              )}
             </div>
             <div className="border border-line bg-paper-2/50 p-4">
               <p className="meta-xs text-ink-muted">{T.chats}</p>

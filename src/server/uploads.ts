@@ -61,7 +61,7 @@ const CONTENT_TYPES: Record<string, string> = {
   ".gif": "image/gif",
 };
 
-function safeStoredName(value: string): string | null {
+export function safeStoredName(value: string): string | null {
   const base = path.basename(value);
   const ext = path.extname(base).toLowerCase();
   return base === value && base && !base.startsWith(".") && CONTENT_TYPES[ext] ? base : null;
@@ -85,7 +85,7 @@ export type PhotoRejectReason =
 export type PhotoSaveResult = { ok: true; name: string } | { ok: false; reason: PhotoRejectReason };
 
 /** sharp is a native module; an unavailable decoder fails the upload closed. */
-function loadSharp(): Promise<Sharp | null> {
+export function loadSharp(): Promise<Sharp | null> {
   sharpPromise ??= import("sharp")
     .then((m) => m.default)
     .catch((e) => {

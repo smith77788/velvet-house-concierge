@@ -17,6 +17,7 @@ import { shouldRenderTabBar, TabBar } from "@/components/site/TabBar";
 import { AppShell } from "@/components/site/AppShell";
 import { AgeGate } from "@/components/site/AgeGate";
 import { PrivacyShield } from "@/components/site/PrivacyShield";
+import { BIO_LOCK_SCRIPT } from "@/lib/biometric-lock";
 import { CommandPalette } from "@/components/site/CommandPalette";
 import { NetworkStatus } from "@/components/site/NetworkStatus";
 import { PullToRefresh } from "@/components/site/PullToRefresh";
@@ -340,6 +341,8 @@ function RootShell({ children }: { children: React.ReactNode }) {
           suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: INTRO_SPLASH_SCRIPT }}
         />
+        {/* Face ID lock (src/lib/biometric-lock.ts): cover before the first paint. */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: BIO_LOCK_SCRIPT }} />
         {children}
         <Scripts />
       </body>

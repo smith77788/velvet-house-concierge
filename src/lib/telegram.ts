@@ -38,6 +38,30 @@ type BackButton = {
   offClick: (cb: () => void) => void;
 };
 
+/** Bot API 7.2+: the device's Face ID / fingerprint, as Telegram exposes it. */
+export type TelegramBiometricManager = {
+  isInited: boolean;
+  isBiometricAvailable: boolean;
+  biometricType: "finger" | "face" | "unknown";
+  isAccessRequested: boolean;
+  isAccessGranted: boolean;
+  init: (cb?: () => void) => void;
+  requestAccess: (p: { reason?: string }, cb?: (granted: boolean) => void) => void;
+  authenticate: (p: { reason?: string }, cb?: (ok: boolean, token?: string) => void) => void;
+  openSettings: () => void;
+};
+
+/** Bot API 8.0+: coarse device location, after Telegram asks the guest. */
+export type TelegramLocationManager = {
+  isInited: boolean;
+  isLocationAvailable: boolean;
+  isAccessRequested: boolean;
+  isAccessGranted: boolean;
+  init: (cb?: () => void) => void;
+  getLocation: (cb: (data: { latitude: number; longitude: number } | null) => void) => void;
+  openSettings: () => void;
+};
+
 export type TelegramWebApp = {
   initData: string;
   initDataUnsafe: { user?: TelegramUser; [k: string]: unknown };
@@ -87,6 +111,13 @@ export type TelegramWebApp = {
       cb: (err: unknown, values?: Record<string, string>) => void,
     ) => void;
   };
+  BiometricManager?: TelegramBiometricManager;
+  LocationManager?: TelegramLocationManager;
+  /** Bot API 7.8+: post a story with this picture (and a link for Premium users). */
+  shareToStory?: (
+    mediaUrl: string,
+    params?: { text?: string; widget_link?: { url: string; name?: string } },
+  ) => void;
   isVersionAtLeast?: (v: string) => boolean;
   onEvent: (e: string, cb: () => void) => void;
   offEvent: (e: string, cb: () => void) => void;

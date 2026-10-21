@@ -19,6 +19,7 @@ import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerLiveProof, startLiveProofSweep } from "./live-proof";
 import { registerVanish, startVanishSweep } from "./vanish";
+import { registerQuiet } from "./quiet";
 import { registerModelAgent, startModelAgent } from "./model-agent";
 import { registerEvening, startForesight } from "./evening";
 import { offerUsernameMatch, registerRecognition } from "./recognition";
@@ -557,6 +558,8 @@ export function startBot(): void {
   // Vanishing chat: remembers the messages of guests who switched it on, from
   // here on, so every later handler's messages are covered.
   registerVanish(bot, { isAdmin });
+  // Quiet notifications: sends to whoever asked for it arrive without sound.
+  registerQuiet(bot, { isAdmin });
   registerModelAgent(bot);
   registerEvening(bot, { isAdmin });
   // "I've been your guest before": contact button and manager confirmations,
@@ -1171,6 +1174,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       { command: "profile", description: "Мой профиль" },
       { command: "news", description: "Сообщать о новых анкетах" },
       { command: "vanish", description: "Исчезающий чат" },
+      { command: "quiet", description: "Тихие уведомления" },
       { command: "forget", description: "Удалить мои данные" },
     ]);
     // Guests with an English Telegram see the same menu in English.
@@ -1194,6 +1198,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
         { command: "profile", description: "My profile" },
         { command: "news", description: "Alert me about new profiles" },
         { command: "vanish", description: "Vanishing chat" },
+        { command: "quiet", description: "Quiet notifications" },
         { command: "forget", description: "Delete my data" },
       ],
       { language_code: "en" },
@@ -1219,6 +1224,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
         { command: "profile", description: "ملفي الشخصي" },
         { command: "news", description: "أخبروني بالملفات الجديدة" },
         { command: "vanish", description: "المحادثة المختفية" },
+        { command: "quiet", description: "إشعارات صامتة" },
         { command: "forget", description: "حذف بياناتي" },
       ],
       { language_code: "ar" },

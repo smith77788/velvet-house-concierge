@@ -14,6 +14,7 @@ import {
   patchListing,
   type ListingRow,
 } from "./listings";
+import { quietBody } from "./quiet";
 
 // Moderation decisions shared by the bot (buttons on admin cards) and the web
 // admin panel, so both behave the same and tell the model/owner the same thing.
@@ -54,13 +55,15 @@ export async function botSend(chatId: number, text: string, kb?: InlineKb): Prom
     const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text,
-        parse_mode: "HTML",
-        link_preview_options: { is_disabled: true },
-        ...(kb ? { reply_markup: kb } : {}),
-      }),
+      body: JSON.stringify(
+        quietBody("sendMessage", {
+          chat_id: chatId,
+          text,
+          parse_mode: "HTML",
+          link_preview_options: { is_disabled: true },
+          ...(kb ? { reply_markup: kb } : {}),
+        }),
+      ),
       signal: AbortSignal.timeout(10_000),
     });
     // Archived in the person's CRM conversation, delivered or not.

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ShieldCheck } from "lucide-react";
+import { Check, Fingerprint, ScanFace, ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { haptic, setChromeTone, setMainButtonBlocked, tg } from "@/lib/telegram";
 import {
@@ -9,6 +10,15 @@ import {
   useShield,
   type ShieldPrefs,
 } from "@/lib/privacy-shield";
+import {
+  disableBiometricLock,
+  enableBiometricLock,
+  openBiometricSettings,
+  setBiometricReason,
+  startBiometricLock,
+  unlock,
+  useBioLock,
+} from "@/lib/biometric-lock";
 import type { DictKey } from "@/lib/locales/ru";
 
 const COVER_BG = "#f2f2f7";
@@ -80,7 +90,148 @@ export function PrivacyShield() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  return panic ? <Cover /> : null;
+  return (
+    <>
+      <BiometricLock />
+      {panic ? <Cover /> : null}
+    </>
+  );
+}
+
+/** Face ID / fingerprint cover (src/lib/biometric-lock.ts). */
+function BiometricLock() {
+  const { t } = useI18n();
+  const bio = useBioLock();
+  const reason = t("lock.reason");
+  useEffect(() => setBiometricReason(reason), [reason]);
+  useEffect(() => startBiometricLock(), []);
+
+  useEffect(() => {
+    if (!bio.locked) return;
+    setMainButtonBlocked(true, "lock");
+    const w = tg();
+    const back = w?.BackButton.isVisible ?? false;
+    try {
+      w?.BackButton.hide();
+    } catch {
+      /* older clients */
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      setMainButtonBlocked(false, "lock");
+      try {
+        if (back) w?.BackButton.show();
+      } catch {
+        /* ignore */
+      }
+    };
+  }, [bio.locked]);
+
+  if (!bio.locked) return null;
+  const stuck = bio.available === false || bio.denied;
+  const Icon = bio.kind === "finger" ? Fingerprint : ScanFace;
+  return (
+    <div className="bio-lock" role="dialog" aria-modal="true" aria-label={t("lock.title")}>
+      <button
+        type="button"
+        className="bio-lock-key"
+        onClick={() => {
+          haptic.tap();
+          void unlock().then((ok) => ok && haptic.success());
+        }}
+        aria-label={t("lock.open")}
+        disabled={stuck}
+      >
+        <Icon aria-hidden="true" strokeWidth={1.2} />
+      </button>
+      <p className="bio-lock-title">{t("lock.title")}</p>
+      {stuck ? (
+        <div className="bio-lock-stuck">
+          <p>{t(bio.denied ? "lock.denied" : "lock.unavailable")}</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            {bio.denied && (
+              <button
+                type="button"
+                className="btn-secondary btn-compact"
+                onClick={openBiometricSettings}
+              >
+                {t("lock.settings")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={() => {
+                disableBiometricLock();
+                toast(t("lock.offToast"));
+              }}
+            >
+              {t("lock.off")}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="btn-primary btn-compact"
+          onClick={() => {
+            haptic.tap();
+            void unlock().then((ok) => ok && haptic.success());
+          }}
+        >
+          {t("lock.open")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Settings row: shown only where Telegram can ask the device. */
+function BiometricLockSetting() {
+  const { t } = useI18n();
+  const bio = useBioLock();
+  const [busy, setBusy] = useState(false);
+  if (!bio.available && !bio.enabled) return null;
+  const toggle = async () => {
+    haptic.select();
+    if (bio.enabled) {
+      disableBiometricLock();
+      toast(t("lock.offToast"));
+      return;
+    }
+    setBusy(true);
+    const res = await enableBiometricLock(t("lock.reason")).finally(() => setBusy(false));
+    if (res === "on") {
+      haptic.success();
+      toast(t("lock.on"));
+    } else if (res === "denied") {
+      toast(t("lock.denyToast"), {
+        action: { label: t("lock.settings"), onClick: openBiometricSettings },
+      });
+    } else toast(t("lock.failToast"));
+  };
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={toggle}
+        disabled={busy}
+        className="flex items-center gap-3 text-start text-[14px] text-ink-2"
+        role="switch"
+        aria-checked={bio.enabled}
+      >
+        <span
+          className={`w-5 h-5 shrink-0 border grid place-items-center ${bio.enabled ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+        >
+          {bio.enabled && <Check className="w-3.5 h-3.5" />}
+        </span>
+        {t("lock.toggle")}
+      </button>
+      <p className="ms-8 mt-1 text-[12px] text-ink-muted leading-relaxed">{t("lock.hint")}</p>
+    </div>
+  );
 }
 
 // A plain grey note icon, so the tab strip shows nothing recognisable.
@@ -254,6 +405,7 @@ export function ShieldSettings() {
             {t(label)}
           </button>
         ))}
+        <BiometricLockSetting />
         <button
           type="button"
           className="btn-secondary btn-compact"

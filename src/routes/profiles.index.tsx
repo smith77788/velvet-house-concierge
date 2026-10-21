@@ -20,6 +20,7 @@ import { CITIES, LANGUAGES, getCity, cityName, languageLabel } from "@/lib/citie
 import { useI18n } from "@/lib/i18n";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { haptic } from "@/lib/telegram";
+import { NearMeButton } from "@/components/site/NearMeButton";
 import { useFavorites } from "@/lib/favorites";
 import { useViewPref } from "@/lib/useViewPref";
 import {
@@ -535,6 +536,8 @@ function ProfilesPage() {
             >
               {countLabel}
             </span>
+
+            <NearMeButton onCity={setCity} />
 
             {/* Mobile filter trigger */}
             <button

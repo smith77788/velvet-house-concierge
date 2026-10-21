@@ -2,6 +2,7 @@ import { dbAvailable, sql } from "./db";
 import { eraseClient, findClientIdByTg } from "./crm";
 import { eraseClientChats } from "./model-chat";
 import { eraseClientProofs } from "./live-proof";
+import { forgetQuiet } from "./quiet";
 
 /**
  * Per-guest tables keyed by the guest's Telegram id that hold nothing anyone
@@ -27,6 +28,7 @@ export const GUEST_ERASE_TABLES = [
   "client_privacy",
   "bot_onboarding",
   "vanish_settings",
+  "quiet_settings",
   "recognition_offers",
   "agent_evenings",
   "evening_foresight",
@@ -54,6 +56,7 @@ export async function eraseGuest(tgUserId: number): Promise<GuestEraseResult> {
   let leads = clientId ? await eraseClient(clientId) : 0;
   const chats = await eraseClientChats(tgUserId);
   await eraseClientProofs(tgUserId);
+  forgetQuiet(tgUserId);
   await sql().begin(async (tx) => {
     const present = await tx<{ name: string }[]>`
       SELECT c.relname AS name FROM pg_class c

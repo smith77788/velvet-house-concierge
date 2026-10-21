@@ -2767,6 +2767,53 @@ html.shield-blur-photos .app-shell-main img:not([src^="/brand/"]):active {
     display: none;
   }
 }
+/* Biometric lock (src/lib/biometric-lock.ts): covered from the first paint. */
+html.bio-locked body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 2147483645;
+  background: var(--paper, #090807);
+}
+.bio-lock {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  padding: 2rem 1rem calc(env(safe-area-inset-bottom) + 2rem);
+  background: var(--paper, #090807);
+  text-align: center;
+}
+.bio-lock-key {
+  width: 5.5rem;
+  height: 5.5rem;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  border: 1px solid var(--gold-line, rgb(196 165 107 / 0.4));
+  color: var(--brand, #c4a56b);
+}
+.bio-lock-key svg {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.bio-lock-title {
+  font-size: 0.8125rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink-2, #b9b2a6);
+}
+.bio-lock-stuck {
+  max-width: 20rem;
+  display: grid;
+  gap: 1rem;
+  font-size: 0.875rem;
+  color: var(--ink-2, #b9b2a6);
+}
 .shield-cover {
   position: fixed;
   inset: 0;

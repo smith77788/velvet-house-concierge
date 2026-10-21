@@ -5,6 +5,7 @@ import { adminIdsWith } from "./telegram-auth";
 import { escapeHtml } from "./html";
 import { webAppUrl } from "./webapp-url";
 import { noteBotSend } from "./vanish";
+import { quietBody } from "./quiet";
 
 // The "smart" layer of the client base: what a client likes (from what they
 // viewed, saved and asked about), personal selections a manager sends through
@@ -214,7 +215,7 @@ async function botCall(
   const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify(quietBody(method, body as Record<string, unknown>)),
     signal: AbortSignal.timeout(15_000),
   }).catch(() => null);
   if (!res) return { ok: false, status: 0 };

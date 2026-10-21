@@ -29,6 +29,7 @@ import { formatAlternatives, offerRow, requestedProfileState } from "./alternati
 import { hasConciergeBrief, normalizeConciergeBrief } from "@/lib/concierge-brief";
 import { allowDistributedRateLimit } from "./distributed-rate-limit";
 import { noteBotSend, vanishTimerOf } from "./vanish";
+import { quietBody } from "./quiet";
 
 // Inquiry (lead) intake shared by every entry point: the website / Mini App
 // server function (src/lib/inquiry.server.ts) and the bot's web_app_data
@@ -212,13 +213,15 @@ async function sendMessage(chatId: number, text: string, replyMarkup?: unknown):
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text,
-      parse_mode: "HTML",
-      disable_web_page_preview: true,
-      ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-    }),
+    body: JSON.stringify(
+      quietBody("sendMessage", {
+        chat_id: chatId,
+        text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      }),
+    ),
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) {

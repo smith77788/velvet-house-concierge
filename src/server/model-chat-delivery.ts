@@ -27,6 +27,7 @@ import {
   type ModelChat,
 } from "./model-chat";
 import { noteBotSend } from "./vanish";
+import { quietBody } from "./quiet";
 
 // Delivery rules shared by both ways into the client ⇄ model chat: the bot
 // (src/bot/model-chat.ts) and the in-app chat (src/routes/chats.*). Whatever
@@ -147,7 +148,7 @@ export async function tgCall(
     const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(quietBody(method, body)),
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) return null;
