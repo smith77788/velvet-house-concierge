@@ -44,6 +44,7 @@ import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from 
 import { guestMenuReplyKeyboard, registerGuestMenu, sendGuestMenu } from "./guest-menu";
 import { registerBrowse, sendProfileCard } from "./browse";
 import { backupStatusLine, registerBackup } from "./backup";
+import { registerUsernames } from "./usernames";
 import { enhanceStatusLine } from "@/server/photo-enhance";
 import { adminIds, hasPerm, isOwnerId } from "@/server/telegram-auth";
 import { pickByShortId, SHORT_ID_ERROR } from "./short-id";
@@ -977,6 +978,7 @@ export function startBot(): void {
   registerAdminMenu(bot, menuOptions);
   // Owners: /backup and the admin-menu button make the database copy now.
   registerBackup(bot);
+  registerUsernames(bot);
   // Forwarded channel posts / photos / albums → profile preview → publish.
   // Adding profiles by forwarding a post: only admins allowed to manage profiles.
   registerProfileIntake(bot, {
