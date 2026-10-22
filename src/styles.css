@@ -5036,59 +5036,21 @@ textarea.inq-input {
   color: var(--brand);
 }
 
-/* «Вечер одной фразой»: opens the bot (?start=evening). */
-.app-evening-card {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.35rem 0.75rem;
-  align-items: center;
-  width: 100%;
-  padding: 0.9rem 1rem;
-  border: 1px solid var(--gold-line);
-  border-radius: 1rem;
-  background: var(--card);
-  color: var(--ink);
-  text-align: start;
-  transition: transform 0.25s var(--ease-editorial);
-}
-.app-evening-card:active {
-  transform: scale(0.98);
-}
-.app-evening-icon {
-  display: grid;
-  place-items: center;
-  width: 2.4rem;
-  height: 2.4rem;
-  border-radius: 50%;
-  background: var(--gold-metal);
-  color: var(--paper);
-}
-.app-evening-icon svg {
-  width: 1.1rem;
-  height: 1.1rem;
-}
-.app-evening-copy {
-  display: grid;
-  gap: 0.2rem;
-  min-width: 0;
-}
-.app-evening-copy strong {
-  font-size: 0.9rem;
-}
-.app-evening-copy small {
-  color: var(--ink-muted);
-  font-size: 0.7rem;
-  line-height: 1.35;
-}
-.app-evening-cta {
-  grid-column: 2;
+/* «Вечер одной фразой»: one line in the concierge card, opens the bot (?start=evening). */
+.app-concierge-evening {
+  position: relative;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.4rem;
+  align-self: flex-start;
+  padding: 0.2rem 0;
   color: var(--brand);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
+  text-align: start;
 }
-.app-evening-cta svg {
-  width: 0.8rem;
-  height: 0.8rem;
+.app-concierge-evening svg {
+  flex: none;
+  width: 0.85rem;
+  height: 0.85rem;
 }

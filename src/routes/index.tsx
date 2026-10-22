@@ -320,6 +320,15 @@ function HomePage() {
             embedded
           />
         )}
+        {/* «Вечер одной фразой» is another way into the same concierge, so it is
+            one line in this card, not a card of its own. It lives in the bot
+            (src/bot/evening.ts): one sentence or voice message, the models'
+            agents answer, the guest picks. */}
+        <button type="button" className="app-concierge-evening" onClick={() => openBot("evening")}>
+          <Mic aria-hidden="true" />
+          <span>{t("home.evening.inline")}</span>
+          <ArrowUpRight aria-hidden="true" />
+        </button>
         {/* The reply promise lives here, so the concierge is offered once. */}
         <p className="app-concierge-reply">
           <Clock3 aria-hidden="true" />
@@ -328,21 +337,6 @@ function HomePage() {
         <span className="app-hero-glow" aria-hidden="true" />
         <BrandMark className="app-hero-crest" size={208} />
       </section>
-
-      {/* «Вечер одной фразой» lives in the bot (src/bot/evening.ts): one
-          sentence or voice message, the models' agents answer, the guest picks. */}
-      <button type="button" className="app-evening-card" onClick={() => openBot("evening")}>
-        <span className="app-evening-icon" aria-hidden="true">
-          <Mic />
-        </span>
-        <span className="app-evening-copy">
-          <strong>{t("home.evening.title")}</strong>
-          <small>{t("home.evening.desc")}</small>
-        </span>
-        <span className="app-evening-cta">
-          {t("home.evening.cta")} <ArrowUpRight aria-hidden="true" />
-        </span>
-      </button>
 
       <section className="app-section-block app-featured-block">
         <div className="app-section-heading">

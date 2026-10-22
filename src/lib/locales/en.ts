@@ -114,10 +114,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "app.brief.saved": "saved",
   "app.brief.private": "Concierge-only",
   "app.brief.cta": "Build my shortlist",
-  "home.evening.title": "An evening in one sentence",
-  "home.evening.desc":
-    "Type or say what you want in the bot. Free models' agents answer within minutes, and you choose among those who said yes.",
-  "home.evening.cta": "Describe the evening",
+  "home.evening.inline": "Or describe the evening in one sentence in the bot",
   "app.brief.concierge": "Ask the concierge",
   "brief.title": "Your matching brief",
   "brief.handoff":
