@@ -74,13 +74,15 @@ export function BaseReturnPanel() {
   const rows = [
     { label: "Через бота", r: d.report.bot },
     { label: "Лично от менеджера", r: d.report.manual },
+    { label: "Повтор через бота", r: d.report.repeat.bot },
+    { label: "Повтор лично", r: d.report.repeat.manual },
   ];
 
   return (
     <div className="space-y-4">
       <Section
         title="Возврат клиентов из базы"
-        hint="Каждый человек из базы получает свой личный вход в бота. Когда он его открывает, бот узнаёт его, а вам сразу приходит уведомление. Без рекламы и без массовых рассылок: пишем только там, где Telegram это разрешает."
+        hint="Каждый человек из базы получает свой личный вход в бота. Когда он его открывает, бот узнаёт его, а вам сразу приходит уведомление. Без рекламы и без массовых рассылок: пишем только там, где Telegram это разрешает. Первыми идут постоянные гости, у которых по их обычному ритму подошло время следующего вечера."
       >
         {!d.botReady && (
           <p className="mb-3 text-sm text-amber-300">
@@ -133,9 +135,11 @@ export function BaseReturnPanel() {
             <button
               type="button"
               className="btn-primary"
-              disabled={sendBot.isPending || !d.botReady || d.eligible.bot === 0}
+              disabled={
+                sendBot.isPending || !d.botReady || d.eligible.bot + d.eligible.repeatBot === 0
+              }
               onClick={async () => {
-                const n = Math.min(d.eligible.bot, d.botDaily);
+                const n = Math.min(d.eligible.bot + d.eligible.repeatBot, d.botDaily);
                 if (await confirmAction(`Бот отправит личный вход ${n} гостям. Продолжить?`))
                   sendBot.mutate();
               }}
@@ -145,9 +149,14 @@ export function BaseReturnPanel() {
             </button>
           }
         >
-          <Badge tone={d.eligible.bot ? "brand" : "muted"}>
-            Можно написать: {nf.format(d.eligible.bot)}
-          </Badge>
+          <div className="flex flex-wrap gap-2">
+            <Badge tone={d.eligible.repeatBot ? "brand" : "muted"}>
+              Пора повторить: {nf.format(d.eligible.repeatBot)}
+            </Badge>
+            <Badge tone={d.eligible.bot ? "brand" : "muted"}>
+              Давно не были: {nf.format(d.eligible.bot)}
+            </Badge>
+          </div>
         </Section>
       )}
 
@@ -157,7 +166,7 @@ export function BaseReturnPanel() {
         actions={
           <Badge tone="muted">
             Сегодня: {d.queue.doneToday} из {d.queue.cap} · в базе ещё{" "}
-            {nf.format(d.eligible.manual)}
+            {nf.format(d.eligible.manual + d.eligible.repeatManual)}
           </Badge>
         }
       >
@@ -174,6 +183,7 @@ export function BaseReturnPanel() {
                 <div className="flex flex-wrap items-center gap-2">
                   <KeyRound className="h-4 w-4 text-brand-2" aria-hidden="true" />
                   <span className="font-medium text-ink">{it.name || "Без имени"}</span>
+                  {it.kind === "repeat" && <Badge tone="brand">Постоянный гость</Badge>}
                   {it.username && <span className="text-ink-muted">@{it.username}</span>}
                   {!it.username && it.phone && <span className="text-ink-muted">{it.phone}</span>}
                 </div>

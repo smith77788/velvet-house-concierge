@@ -95,6 +95,8 @@ export type DBLead = {
   status: LeadStatus;
   /** How a closed request ended: "done" (or null, older rows) or "lost". */
   outcome?: LeadOutcome | null;
+  /** Why a "lost" request fell through (LOSS_REASONS), set by a manager. */
+  loss_reason?: string | null;
   created_at: string;
 };
 
@@ -295,6 +297,7 @@ export function ensureSchema(): Promise<void> {
       await s`UPDATE profiles SET details = (details #>> '{}')::jsonb WHERE jsonb_typeof(details) = 'string'`;
       await s`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS price_from INT`;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS outcome TEXT`;
+      await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS loss_reason TEXT`;
       // When the request was closed: retention counts from here, not from
       // when it was sent (a long request closed today is not "old").
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ`;
@@ -1291,6 +1294,17 @@ export async function updateLeadStatus(
   if (changed.length) return true;
   await s`UPDATE leads SET outcome = ${o} WHERE id = ${id} AND outcome IS DISTINCT FROM ${o}`;
   return false;
+}
+
+/** Only a fell-through request keeps a reason. */
+export async function setLeadLossReason(id: string, reason: string | null): Promise<boolean> {
+  const s = sql();
+  await ensureSchema();
+  const rows = await s`
+    UPDATE leads SET loss_reason = ${reason}
+    WHERE id = ${id} AND status = 'closed' AND outcome = 'lost'
+    RETURNING id`;
+  return rows.length > 0;
 }
 
 export async function getLeadById(id: string): Promise<DBLead | null> {
