@@ -10,6 +10,7 @@ import {
   mktCreateCampaign,
   mktDecideBatch,
   mktDecideCandidate,
+  mktFunnel,
   mktOverview,
   mktRecordConsent,
   mktRunNow,
@@ -145,6 +146,8 @@ export function MarketingPanel({ owner, perms }: { owner: boolean; perms: Set<St
           </p>
         )}
       </Section>
+
+      <Funnel />
 
       <Section
         title="CAC и маржа"
@@ -308,6 +311,111 @@ export function MarketingPanel({ owner, perms }: { owner: boolean; perms: Set<St
       {can("marketing_consent") && <Consent run={run} busy={act.isPending} />}
       {owner && <Batches run={run} busy={act.isPending} />}
     </div>
+  );
+}
+
+const FUNNEL_DAYS = [7, 30, 90] as const;
+
+function Funnel() {
+  const [days, setDays] = useState<(typeof FUNNEL_DAYS)[number]>(30);
+  const q = useQuery({
+    queryKey: ["mkt-funnel", days],
+    queryFn: () => mktFunnel({ data: { initData: getInitData(), days } }),
+    staleTime: 60_000,
+  });
+  const rows = q.data?.rows ?? [];
+  const waiting = rows.reduce((n, r) => n + r.waiting, 0);
+  const cell = (n: number | null) => (
+    <td className="py-2 pe-3 text-end tabular-nums">{count(n)}</td>
+  );
+  return (
+    <Section
+      title="Где теряются заявки"
+      hint="По источнику, откуда пришёл гость. Работает и при выключенном модуле. Сверху источники, где больше всего заявок ждут ответа или сорвались."
+      actions={
+        <div className="flex gap-1" role="group" aria-label="Период">
+          {FUNNEL_DAYS.map((d) => (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={days === d}
+              onClick={() => setDays(d)}
+              className={`rounded-full border px-3 py-1 text-[0.8125rem] ${days === d ? "border-gold-line text-ink" : "border-line text-ink-muted"}`}
+            >
+              {d} дн.
+            </button>
+          ))}
+        </div>
+      }
+    >
+      {q.isLoading ? (
+        <p className="text-sm text-ink-muted">Считаем…</p>
+      ) : q.isError ? (
+        <p className="text-sm text-ink-2" role="alert">
+          Не удалось посчитать.{" "}
+          <button type="button" className="underline" onClick={() => void q.refetch()}>
+            Повторить
+          </button>
+        </p>
+      ) : !rows.length ? (
+        <Empty>За этот период заявок и новых людей нет.</Empty>
+      ) : (
+        <>
+          {waiting > 0 && (
+            <p className="mb-3 text-[0.8125rem] text-[var(--destructive)]" role="status">
+              {waiting} {waiting === 1 ? "заявка ждёт" : "заявок ждут"} ответа дольше{" "}
+              {q.data!.waitingMinutes} мин. Это самые дорогие потери: человек уже написал.
+            </p>
+          )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-[0.8125rem]">
+              <thead>
+                <tr className="text-ink-muted">
+                  <th className="text-start font-normal pb-2 pe-3">Источник</th>
+                  <th className="text-end font-normal pb-2 pe-3">Новых людей</th>
+                  <th className="text-end font-normal pb-2 pe-3">Заявок</th>
+                  <th className="text-end font-normal pb-2 pe-3">Ответили</th>
+                  <th className="text-end font-normal pb-2 pe-3">Ждут ответа</th>
+                  <th className="text-end font-normal pb-2 pe-3">Оплачено</th>
+                  <th className="text-end font-normal pb-2 pe-3">Сорвалось</th>
+                  <th className="text-end font-normal pb-2 pe-3">Состоялось</th>
+                  <th className="text-end font-normal pb-2">Первый ответ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.source} className="border-t border-line">
+                    <td className="py-2 pe-3 text-ink">
+                      {r.note || r.source}
+                      {r.note && <span className="block text-ink-muted">{r.source}</span>}
+                    </td>
+                    {cell(r.people)}
+                    {cell(r.requests)}
+                    {cell(r.answered)}
+                    <td
+                      className={`py-2 pe-3 text-end tabular-nums ${r.waiting ? "text-[var(--destructive)] font-medium" : ""}`}
+                    >
+                      {r.waiting}
+                    </td>
+                    {cell(r.paid)}
+                    {cell(r.lost)}
+                    <td className="py-2 pe-3 text-end tabular-nums">
+                      {count(r.done)}
+                      {r.doneRate != null && (
+                        <span className="block text-ink-muted">{r.doneRate}%</span>
+                      )}
+                    </td>
+                    <td className="py-2 text-end tabular-nums">
+                      {r.medianAnswerMinutes == null ? "—" : `${r.medianAnswerMinutes} мин`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </Section>
   );
 }
 

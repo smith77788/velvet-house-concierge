@@ -34,6 +34,7 @@ import {
   dbAvailable,
   listLeads,
   deleteLead,
+  setLeadLossReason,
   getStats,
   getProfileById,
   setProfileTop,
@@ -41,6 +42,7 @@ import {
   type DBLead,
   type LeadStatus,
 } from "@/server/db";
+import { LOSS_REASON_VALUES } from "./lead-contact";
 import { deletePhotoFile, deletePhotoFiles, savePhotoDetailed } from "@/server/uploads";
 import { downloadRemotePhoto } from "@/server/remote-photo";
 import { changeLeadStatus, LEAD_STATUS_LABEL } from "@/server/inquiry";
@@ -798,6 +800,19 @@ export const adminSetLeadStatus = createServerFn({ method: "POST" })
       actorName(admin),
       data.status === "lost" ? "lost" : "done",
     );
+    return { ok: true as const };
+  });
+
+export const adminSetLeadLossReason = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput
+      .extend({ id: ENTITY_ID, reason: z.enum(LOSS_REASON_VALUES).nullable() })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    requirePerm(data.initData, "leads");
+    if (!(await setLeadLossReason(data.id, data.reason)))
+      throw new Error("Причину можно указать только у заявки «Не вышло»");
     return { ok: true as const };
   });
 

@@ -52,6 +52,7 @@ import { getListing } from "@/server/listings";
 import { botSend } from "@/server/listing-actions";
 import { escapeHtml, notifyAdmins } from "@/server/inquiry";
 import { claimContactReveal, MEMBER_REVEALS_PER_DAY } from "@/server/contact-reveals";
+import { onStoplist } from "@/server/client-stoplist";
 import { getBotStatus } from "@/bot/status";
 import { GUEST_CHAT_NOTICE, guestChatLocale } from "@/server/chat-client-notice";
 import { chatProblemText, type ChatProblem } from "./chat-text";
@@ -91,6 +92,7 @@ export const revealProfileContacts = createServerFn({ method: "POST" })
     if (user && isAdminUser(user) && hasPerm(user.id, "profiles")) return { ok: true, contacts };
     if (visibility !== "club") return { ok: false, reason: "hidden" };
     if (!user) return { ok: false, reason: "signin" };
+    if (await onStoplist(user.id)) return { ok: false, reason: "hidden" };
     const cities = prof.locations?.length
       ? prof.locations.map((l) => l.city_slug)
       : [prof.city_slug];

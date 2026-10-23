@@ -129,6 +129,7 @@ function PremiumPage() {
   const mode = hasAll ? "all" : pickedMode;
   const scope = mode === "all" ? ALL : city;
   const profiles = closed.data?.profiles ?? [];
+  const teasers = closed.data?.teasers ?? [];
   const locked = useMemo(
     () => Object.entries(closed.data?.locked ?? {}).sort((a, b) => b[1] - a[1]),
     [closed.data],
@@ -406,14 +407,54 @@ function PremiumPage() {
 
       {!hasAll && (
         <section className={`container-page ${profiles.length ? "mt-12" : ""}`}>
-          <div className="border border-line p-6 max-w-2xl flex gap-4">
-            <Lock
-              className="w-5 h-5 shrink-0 mt-0.5 text-ink-muted"
-              strokeWidth={1.25}
-              aria-hidden="true"
-            />
-            <div>
-              <p className="text-[1.0625rem] leading-relaxed text-ink">{t("premium.locked")}</p>
+          {/* The vault: sealed portraits make "closed" something to see,
+              not only a sentence, and lead straight to the plans. */}
+          <div className={`premium-vault ${teasers.length > 0 ? "max-w-3xl" : "max-w-2xl"}`}>
+            {teasers.length > 0 ? (
+              <>
+                <p className="meta text-ink-muted">{t("premium.teaser.title")}</p>
+                {/* The real locked profiles, sealed: age, city, height,
+                    languages, never a name or a photo. */}
+                <ul className="premium-vault-row is-teasers mt-3">
+                  {teasers.map((p, i) => (
+                    <li key={i} className="premium-vault-card is-teaser">
+                      <Lock className="premium-vault-lock" strokeWidth={1.25} aria-hidden="true" />
+                      {(p.top || p.isNew) && (
+                        <span className="premium-vault-badge">
+                          {t(p.top ? "premium.teaser.top" : "premium.teaser.new")}
+                        </span>
+                      )}
+                      <span className="premium-vault-info">
+                        <span className="serif text-[1.0625rem] leading-none text-ink tabular-nums">
+                          {t("premium.teaser.age").replace("{age}", String(p.age))}
+                        </span>
+                        <span className="mt-1 block truncate">
+                          {cityName(p.city, locale)}
+                          {p.heightCm ? ` · ${p.heightCm} ${locale === "ru" ? "см" : "cm"}` : ""}
+                        </span>
+                        {p.languages.length > 0 && (
+                          <span className="mt-0.5 block truncate uppercase tracking-wide max-sm:hidden">
+                            {p.languages.join(" · ")}
+                          </span>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <div className="premium-vault-row" aria-hidden="true">
+                {[0, 1, 2].map((i) => (
+                  <span key={i} className="premium-vault-card">
+                    <Lock strokeWidth={1.25} />
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="mt-5">
+              <p className="serif text-[1.25rem] md:text-[1.5rem] leading-snug text-ink text-pretty">
+                {t("premium.locked")}
+              </p>
               {lockedTotal > 0 && (
                 <p className="mt-2 text-[13px] text-ink-muted">
                   {t("premium.lockedIn")}:{" "}
@@ -440,6 +481,23 @@ function PremiumPage() {
                 </p>
               )}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                document
+                  .getElementById("premium-plans")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+              className="btn-primary mt-5 w-full sm:w-auto"
+            >
+              {t("premium.buy")}
+            </button>
+            {teasers.length > 0 && (
+              <p className="mt-4 text-[12px] leading-relaxed text-ink-muted">
+                {t("premium.teaser.note")}
+              </p>
+            )}
           </div>
         </section>
       )}

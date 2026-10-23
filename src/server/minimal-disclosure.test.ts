@@ -70,10 +70,18 @@ describe("minimal disclosure exchange", () => {
         "request-room",
         store,
         trusted,
+        new Date("2026-10-17T11:00:00.000Z"),
       ),
     ).resolves.toEqual({ ok: false, reason: "AUDIENCE_MISMATCH" });
     await expect(
-      authorizeDisclosure(issued.capability.capabilityId, "guest", "quote-review", store, trusted),
+      authorizeDisclosure(
+        issued.capability.capabilityId,
+        "guest",
+        "quote-review",
+        store,
+        trusted,
+        new Date("2026-10-17T11:00:00.000Z"),
+      ),
     ).resolves.toEqual({ ok: false, reason: "PURPOSE_MISMATCH" });
   });
 
@@ -161,7 +169,12 @@ describe("minimal disclosure exchange", () => {
     expect(replay.replayed).toBe(true);
     expect(replay.capability.capabilityId).toBe(first.capability.capabilityId);
     await expect(
-      issueDisclosureCapability({ ...base, purpose: "quote-review" }, store, trusted),
+      issueDisclosureCapability(
+        { ...base, purpose: "quote-review" },
+        store,
+        trusted,
+        new Date("2026-10-17T12:00:00.000Z"),
+      ),
     ).rejects.toThrow("DISCLOSURE_IDEMPOTENCY_CONFLICT");
   });
 });

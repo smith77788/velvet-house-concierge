@@ -61,6 +61,7 @@ import {
   type AdminReview,
   adminSetLeadStatus,
   adminDeleteLead,
+  adminSetLeadLossReason,
   type AdminProfile,
   type AdminAccess,
   type AdminLead,
@@ -98,7 +99,7 @@ import { HealthPanel } from "@/components/admin/HealthPanel";
 import { PlacementPanel } from "@/components/admin/PlacementPanel";
 import { ClubPaymentsPanel } from "@/components/admin/ClubPaymentsPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
-import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
+import { adminBusyDays, adminCalendarCheckedAt, adminSetBusyDays } from "@/lib/calendar.server";
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
 import { TrustToolsPanel } from "@/components/admin/TrustToolsPanel";
 import { TrustPassportAdminPanel } from "@/components/admin/TrustPassportAdminPanel";
@@ -115,6 +116,9 @@ import {
   firstReply,
   isUrgent,
   leadContactLinks,
+  lossBreakdown,
+  LOSS_REASONS,
+  type LossReason,
   waitingFor,
   withWhatsAppText,
 } from "@/lib/lead-contact";
@@ -1450,6 +1454,26 @@ function CalendarManager({ profileId }: { profileId: string }) {
     },
   });
   const busy = new Set(days ?? []);
+  // "Checked" = any save; a manager with nothing to change confirms with one tap,
+  // so stale calendars (guests see "free", then get a refusal) stand out.
+  const checkedKey = ["admin-calendar-checked", profileId];
+  const { data: checkedAt } = useQuery({
+    queryKey: checkedKey,
+    queryFn: () => adminCalendarCheckedAt({ data: { initData: initData(), profileId } }),
+  });
+  const confirm = useMutation({
+    mutationFn: () =>
+      adminSetBusyDays({ data: { initData: initData(), profileId, busy: [], free: [] } }),
+    onSuccess: () => {
+      toast.success("Отмечено: календарь актуален");
+      qc.invalidateQueries({ queryKey: checkedKey });
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
+  });
+  const checkedDays = checkedAt
+    ? Math.floor((Date.now() - new Date(checkedAt).getTime()) / 86_400_000)
+    : null;
+  const stale = checkedDays === null || checkedDays >= 7;
 
   return (
     <div className="pt-3 mt-1 border-t border-gold/10 space-y-2.5">
@@ -1480,6 +1504,26 @@ function CalendarManager({ profileId }: { profileId: string }) {
         видят только «свободна» или «занята», без подробностей. Прошедшие дни удаляются
         автоматически.
       </p>
+      <div className="flex items-center justify-between gap-3">
+        <span className={`text-[10.5px] ${stale ? "text-gold" : "text-ivory/60"}`}>
+          {checkedDays === null
+            ? "Календарь ещё не проверяли"
+            : checkedDays === 0
+              ? "Проверен сегодня"
+              : `Проверен ${checkedDays} дн. назад`}
+        </span>
+        <button
+          type="button"
+          disabled={confirm.isPending}
+          onClick={() => {
+            haptic.select();
+            confirm.mutate();
+          }}
+          className="min-h-9 px-3 rounded-full border border-gold/40 text-[11px] text-gold hover:bg-gold/10 disabled:opacity-50"
+        >
+          Календарь актуален
+        </button>
+      </div>
     </div>
   );
 }
@@ -2062,6 +2106,12 @@ function LeadsAdmin({ owner }: { owner: boolean }) {
     },
     onError: onErr,
   });
+  const setReason = useMutation({
+    mutationFn: (v: { id: string; reason: LossReason | null }) =>
+      adminSetLeadLossReason({ data: { initData: initData(), ...v } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-leads"] }),
+    onError: onErr,
+  });
 
   const [filter, setFilter] = useState<LeadFilter>("open");
   const [q, setQ] = useState("");
@@ -2124,6 +2174,7 @@ function LeadsAdmin({ owner }: { owner: boolean }) {
           </button>
         ))}
       </div>
+      {(filter === "closed" || filter === "all") && <LossSummary leads={leads} />}
       {leads.length > 5 && (
         <input
           className={INPUT}
@@ -2174,6 +2225,7 @@ function LeadsAdmin({ owner }: { owner: boolean }) {
             key={l.id}
             lead={l}
             profileNote={leadProfileNote(l, profiles)}
+            onReason={(reason) => setReason.mutate({ id: l.id, reason })}
             onStatus={(status) => setStatus.mutate({ id: l.id, status })}
             onDelete={() => {
               void confirmAction("Удалить заявку?").then((ok) => ok && del.mutate(l.id));
@@ -2225,11 +2277,13 @@ function leadProfileNote(lead: AdminLead, profiles: AdminProfile[] | undefined):
 function LeadCard({
   lead,
   profileNote,
+  onReason,
   onStatus,
   onDelete,
 }: {
   lead: AdminLead;
   profileNote?: string | null;
+  onReason: (reason: LossReason | null) => void;
   onStatus: (status: LeadChoice) => void;
   onDelete: () => void;
 }) {
@@ -2401,7 +2455,64 @@ function LeadCard({
           </button>
         ))}
       </div>
+      {leadChoice(lead) === "lost" && (
+        <div className="space-y-1.5">
+          <div className="text-[0.75rem] text-ink-muted">
+            {lead.loss_reason
+              ? "Почему не вышло:"
+              : "Почему не вышло? Отметьте, чтобы видеть, где теряются заявки"}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {LOSS_REASONS.map((r) => {
+              const on = lead.loss_reason === r.value;
+              return (
+                <button
+                  key={r.value}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => {
+                    haptic.select();
+                    onReason(on ? null : r.value);
+                  }}
+                  className={`h-8 px-3 rounded-full border text-[0.75rem] transition-colors ${
+                    on
+                      ? "border-gold-line bg-brand-tint text-brand-2"
+                      : "border-line text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {r.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </article>
+  );
+}
+
+/** Where requests leaked in the last 30 days, from the managers' marks. */
+function LossSummary({ leads }: { leads: AdminLead[] }) {
+  const b = lossBreakdown(leads);
+  if (!b.total) return null;
+  return (
+    <div className={`${CARD} p-3.5 text-[0.8125rem] text-ink-2`}>
+      <div className="font-medium text-ink">Не вышло за 30 дней: {b.total}</div>
+      {b.reasons.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {b.reasons.map((r) => (
+            <Badge key={r.value} tone={r.value === "slow" || r.value === "busy" ? "warn" : "muted"}>
+              {r.label}: {r.n}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {b.unmarked > 0 && (
+        <div className="mt-1.5 text-[0.75rem] text-ink-muted">
+          Без причины: {b.unmarked}. Отметьте причину в карточке заявки.
+        </div>
+      )}
+    </div>
   );
 }
 
