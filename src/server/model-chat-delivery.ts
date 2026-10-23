@@ -1,4 +1,5 @@
 import { escapeHtml as esc } from "./inquiry";
+import { onStoplist } from "./client-stoplist";
 import { chatFlag } from "./listings";
 import { webAppUrl } from "./webapp-url";
 import { adminIds, adminIdsWith } from "./telegram-auth";
@@ -278,6 +279,8 @@ export async function openChatFor(
   const t = await chatTarget(profileId);
   if (!t.ok) return { ok: false, reason: t.reason };
   if (t.target.recipient === client.id) return { ok: false, reason: "own" };
+  // The agency stopped working with this client: models aren't exposed to them.
+  if (await onStoplist(client.id)) return { ok: false, reason: "off" };
   const existing = (await chatsOf(client.id, 100)).find(
     (c) => c.profile_id === profileId && c.client_tg_id === client.id,
   );

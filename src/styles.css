@@ -5055,6 +5055,14 @@ textarea.inq-input {
   height: 0.85rem;
 }
 
+/* Outside working hours the status says when we reply: a quiet, still dot. */
+.app-brand-status[data-off] i,
+.app-live-mark[data-off] i {
+  background: var(--ink-muted);
+  box-shadow: none;
+  animation: none;
+}
+
 /* Private catalogue: three sealed portraits above the "closed" promise. */
 .premium-vault {
   padding: 1.25rem;
