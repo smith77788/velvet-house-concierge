@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { stoplistBadge, stoplistEntry } from "./client-stoplist";
 import { kickAgent, queueAgentForLead } from "./model-agent";
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { adminIdsWith } from "./telegram-auth";
@@ -581,8 +582,12 @@ export async function deliverInquiry(
   }
 
   // Club members are handled first: flag them at the top of the admin card.
+  // A client on the agency's stop list is flagged above everything else.
+  const stop = await stoplistEntry(from?.id);
   const badge =
-    [await memberBadge(from?.id), await loyaltyBadge(from?.id)].filter(Boolean).join("\n") || null;
+    [stop ? stoplistBadge(stop) : null, await memberBadge(from?.id), await loyaltyBadge(from?.id)]
+      .filter(Boolean)
+      .join("\n") || null;
   // The model is booked that day or away: free alternatives in the same city
   // go into the card so the manager offers one in the first reply.
   const state = await requestedProfileState(d.profileId, d.date).catch((e) => {
