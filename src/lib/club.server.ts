@@ -275,7 +275,23 @@ export type ClosedCatalog = {
   profiles: ProfileRow[];
   /** Locked profiles per city slug: only counts, never names or photos. */
   locked: Record<string, number>;
+  /**
+   * A glimpse of locked profiles without anything that identifies a person:
+   * no name, photo, link or description; only age, city, height and languages.
+   */
+  teasers: LockedTeaser[];
 };
+
+export type LockedTeaser = {
+  age: number;
+  city: string;
+  heightCm: number | null;
+  languages: string[];
+  isNew: boolean;
+  top: boolean;
+};
+
+const TEASER_LIMIT = 12;
 
 /**
  * The closed catalogue: profiles that never appear on the public site. A user
@@ -285,7 +301,7 @@ export type ClosedCatalog = {
 export const fetchClosedCatalog = createServerFn({ method: "POST" })
   .validator((d: unknown) => authInput.parse(d))
   .handler(async ({ data }): Promise<ClosedCatalog> => {
-    const empty: ClosedCatalog = { profiles: [], locked: {} };
+    const empty: ClosedCatalog = { profiles: [], locked: {}, teasers: [] };
     if (!dbAvailable()) return empty;
     try {
       const all = await listPrivateProfiles();
@@ -303,6 +319,18 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
           if (!canView(grants, city)) locked[city] = (locked[city] ?? 0) + 1;
         }
       }
+      const now = Date.now();
+      const teasers: LockedTeaser[] = all
+        .filter((p) => !canView(grants, dbProfileCitySlugs(p)))
+        .slice(0, TEASER_LIMIT)
+        .map((p) => ({
+          age: p.age,
+          city: dbProfileCitySlugs(p).find((c) => !canView(grants, c)) ?? p.city_slug,
+          heightCm: p.height_cm,
+          languages: (p.languages ?? []).slice(0, 3),
+          isNew: now - new Date(p.created_at).getTime() < 7 * 86_400_000,
+          top: !!p.top_until && new Date(p.top_until).getTime() > now,
+        }));
       const photos = open.length ? await listPhotosFor(open.map((p) => p.id)) : [];
       // A failing trust table shows badges as unverified, never an empty
       // closed catalogue to a guest who has paid for it.
@@ -332,6 +360,7 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
           ),
         ),
         locked,
+        teasers,
       };
     } catch (e) {
       console.error("[club] fetchClosedCatalog failed:", e);
