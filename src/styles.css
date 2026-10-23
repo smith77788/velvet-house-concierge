@@ -5105,3 +5105,51 @@ textarea.inq-input {
   width: 1.1rem;
   height: 1.1rem;
 }
+
+/* With real locked profiles the vault shows them sealed, three across on
+   phones, details along the bottom edge. */
+.premium-vault-row.is-teasers {
+  max-width: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (min-width: 640px) {
+  .premium-vault-row.is-teasers {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.premium-vault-card.is-teaser {
+  aspect-ratio: 3 / 4;
+  place-items: end stretch;
+  padding: 0.55rem;
+  transform: none;
+}
+.premium-vault-card.is-teaser::before {
+  inset: 6% 18% 30%;
+}
+.premium-vault-lock {
+  position: absolute !important;
+  top: 0.5rem;
+  inset-inline-start: 0.5rem;
+  width: 0.8rem !important;
+  height: 0.8rem !important;
+}
+.premium-vault-badge {
+  position: absolute;
+  top: 0.4rem;
+  inset-inline-end: 0.4rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: 999px;
+  background: var(--gold-metal);
+  color: var(--paper);
+  font-size: 0.5625rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.premium-vault-info {
+  position: relative;
+  min-width: 0;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  line-height: 1.3;
+}
