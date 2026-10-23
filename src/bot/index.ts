@@ -11,6 +11,7 @@ import {
   sendClubOffer,
 } from "./club";
 import { registerReviews } from "./reviews";
+import { registerStoplist } from "./stoplist";
 import { handleStaffStart, registerStaff } from "./staff";
 import { startStaffSync } from "@/server/staff";
 import { registerLoyalty, sendBonus } from "./loyalty";
@@ -972,6 +973,7 @@ export function startBot(): void {
   // reply to the review prompt is never mistaken for admin input (owners test
   // the flow from their own account).
   registerReviews(bot, { isAdmin });
+  registerStoplist(bot, { isAdmin });
 
   // Client ⇄ manager conversation through the bot (admin replies and guest
   // messages); before the menu so a reply to a relayed message is never taken

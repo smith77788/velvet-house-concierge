@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freshDatabase } from "@/test-utils/fresh-db";
+import { addDays, todayKey } from "@/lib/calendar";
+
+/** A calendar day `n` days from today, so future-dated holds never go stale. */
+const ahead = (n: number) => addDays(todayKey(), n);
 
 const BASE = process.env.TEST_DATABASE_URL;
 
@@ -226,13 +230,13 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
           legs: [
             {
               citySlug: "dubai",
-              startAt: "2026-10-22T10:00:00+04:00",
-              endAt: "2026-10-22T12:00:00+04:00",
+              startAt: `${ahead(30)}T10:00:00+04:00`,
+              endAt: `${ahead(30)}T12:00:00+04:00`,
             },
             {
               citySlug: "abu-dhabi",
-              startAt: "2026-10-22T14:30:00+04:00",
-              endAt: "2026-10-22T16:30:00+04:00",
+              startAt: `${ahead(30)}T14:30:00+04:00`,
+              endAt: `${ahead(30)}T16:30:00+04:00`,
             },
           ],
         },
@@ -246,11 +250,11 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
         902,
         {
           city: "Dubai → Abu Dhabi",
-          date: "2026-10-22",
+          date: ahead(30),
           availability: "confirmed",
           amountMinor: 1400,
           currency: "AED",
-          validUntil: "2026-10-23T00:00:00.000Z",
+          validUntil: `${ahead(31)}T00:00:00.000Z`,
         },
         created.room.version,
         "commitment-db-planner-concierge-1",
@@ -262,11 +266,11 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
       902,
       {
         city: "Dubai → Abu Dhabi",
-        date: "2026-10-22",
+        date: ahead(30),
         availability: "confirmed",
         amountMinor: 1400,
         currency: "AED",
-        validUntil: "2026-10-23T00:00:00.000Z",
+        validUntil: `${ahead(31)}T00:00:00.000Z`,
         plannerAcknowledged: true,
       },
       created.room.version,
@@ -367,7 +371,7 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
   }
 
   it("requires manager confirmation for every itinerary leg and blocks client IDOR", async () => {
-    const prepared = await preparedMultiCityRoom(509, "hold-required", "2026-11-10");
+    const prepared = await preparedMultiCityRoom(509, "hold-required", ahead(40));
     await expect(
       rooms.createRequestRoomAvailabilityHold(
         prepared.room.id,
@@ -397,7 +401,7 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
   });
 
   it("releases a hold when the itinerary changes and rejects the stale commitment", async () => {
-    const prepared = await preparedMultiCityRoom(510, "hold-stale", "2026-11-12");
+    const prepared = await preparedMultiCityRoom(510, "hold-stale", ahead(42));
     const held = await rooms.createRequestRoomAvailabilityHold(
       prepared.room.id,
       { id: 950, role: "manager" },
@@ -412,13 +416,13 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
         legs: [
           {
             citySlug: "dubai",
-            startAt: "2026-11-12T11:00:00+04:00",
-            endAt: "2026-11-12T13:00:00+04:00",
+            startAt: `${ahead(42)}T11:00:00+04:00`,
+            endAt: `${ahead(42)}T13:00:00+04:00`,
           },
           {
             citySlug: "abu-dhabi",
-            startAt: "2026-11-12T15:30:00+04:00",
-            endAt: "2026-11-12T17:30:00+04:00",
+            startAt: `${ahead(42)}T15:30:00+04:00`,
+            endAt: `${ahead(42)}T17:30:00+04:00`,
           },
         ],
       },
@@ -438,7 +442,7 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
   });
 
   it("allows only one hold preparation for a room version", async () => {
-    const prepared = await preparedMultiCityRoom(511, "hold-race", "2026-11-14");
+    const prepared = await preparedMultiCityRoom(511, "hold-race", ahead(44));
     const attempts = await Promise.allSettled([
       rooms.createRequestRoomAvailabilityHold(
         prepared.room.id,
@@ -462,8 +466,8 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
   });
 
   it("rejects a route that overlaps a known busy calendar day", async () => {
-    const prepared = await preparedMultiCityRoom(513, "hold-busy", "2026-11-18");
-    await sql()`INSERT INTO profile_busy_days (profile_id, day) VALUES (${profileId}::uuid, '2026-11-18'::date) ON CONFLICT DO NOTHING`;
+    const prepared = await preparedMultiCityRoom(513, "hold-busy", ahead(48));
+    await sql()`INSERT INTO profile_busy_days (profile_id, day) VALUES (${profileId}::uuid, ${ahead(48)}::date) ON CONFLICT DO NOTHING`;
     await expect(
       rooms.createRequestRoomAvailabilityHold(
         prepared.room.id,
@@ -476,7 +480,7 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
   });
 
   it("fails closed when an underlying reservation expires", async () => {
-    const prepared = await preparedMultiCityRoom(512, "hold-expiry", "2026-11-16");
+    const prepared = await preparedMultiCityRoom(512, "hold-expiry", ahead(46));
     const held = await rooms.createRequestRoomAvailabilityHold(
       prepared.room.id,
       { id: 950, role: "manager" },
@@ -514,7 +518,7 @@ describe.skipIf(!BASE)("private request room (real DB)", () => {
   });
 
   it("keeps the itinerary fixed once a quote is offered, and holds the confirmed slot", async () => {
-    const prepared = await preparedMultiCityRoom(516, "itinerary-locked", "2026-12-21");
+    const prepared = await preparedMultiCityRoom(516, "itinerary-locked", ahead(81));
     const held = await rooms.createRequestRoomAvailabilityHold(
       prepared.room.id,
       { id: 950, role: "manager" },
