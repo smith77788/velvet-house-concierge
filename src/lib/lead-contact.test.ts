@@ -6,6 +6,7 @@ import {
   waitingFor,
   withWhatsAppText,
 } from "./lead-contact";
+import { lossBreakdown } from "./lead-contact";
 
 describe("lead contact links", () => {
   it("opens Telegram by @username", () => {
@@ -63,5 +64,35 @@ describe("first reply", () => {
       "https://wa.me/79991234567?text=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82",
     );
     expect(withWhatsAppText("tel:+7999", "x")).toBe("tel:+7999");
+  });
+});
+
+describe("lossBreakdown", () => {
+  const now = Date.parse("2026-10-20T12:00:00Z");
+  const lost = (reason: string | null, daysAgo = 1) => ({
+    status: "closed",
+    outcome: "lost",
+    loss_reason: reason,
+    created_at: new Date(now - daysAgo * 86_400_000).toISOString(),
+  });
+  it("counts recent fell-through requests by reason, most frequent first", () => {
+    const b = lossBreakdown(
+      [
+        lost("slow"),
+        lost("busy"),
+        lost("slow"),
+        lost(null),
+        lost("price", 40),
+        { ...lost("busy"), outcome: "done" },
+      ],
+      30,
+      now,
+    );
+    expect(b.total).toBe(4);
+    expect(b.unmarked).toBe(1);
+    expect(b.reasons.map((r) => [r.value, r.n])).toEqual([
+      ["slow", 2],
+      ["busy", 1],
+    ]);
   });
 });

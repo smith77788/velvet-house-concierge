@@ -92,3 +92,44 @@ export function firstReply(l: FirstReplyInput, brand: string, cityLabel?: string
 /** WhatsApp opens with the first message already typed in. */
 export const withWhatsAppText = (href: string, text: string): string =>
   href.startsWith("https://wa.me/") ? `${href}?text=${encodeURIComponent(text)}` : href;
+
+/** Why a request fell through: the owner sees where requests leak. */
+export const LOSS_REASONS = [
+  { value: "busy", label: "Анкета была занята" },
+  { value: "price", label: "Не устроил бюджет" },
+  { value: "silent", label: "Клиент пропал" },
+  { value: "slow", label: "Долго отвечали" },
+  { value: "other", label: "Другое" },
+] as const;
+export type LossReason = (typeof LOSS_REASONS)[number]["value"];
+export const LOSS_REASON_VALUES = LOSS_REASONS.map((r) => r.value) as [LossReason, ...LossReason[]];
+
+/** Fell-through requests of the last `days` days by reason, most frequent first. */
+export function lossBreakdown(
+  leads: {
+    status: string;
+    outcome?: string | null;
+    loss_reason?: string | null;
+    created_at: string | Date;
+  }[],
+  days = 30,
+  now = Date.now(),
+): { total: number; unmarked: number; reasons: { value: LossReason; label: string; n: number }[] } {
+  const since = now - days * 86_400_000;
+  const lost = leads.filter(
+    (l) =>
+      l.status === "closed" && l.outcome === "lost" && new Date(l.created_at).getTime() >= since,
+  );
+  const reasons = LOSS_REASONS.map((r) => ({
+    value: r.value,
+    label: r.label,
+    n: lost.filter((l) => l.loss_reason === r.value).length,
+  }))
+    .filter((r) => r.n > 0)
+    .sort((a, b) => b.n - a.n);
+  return {
+    total: lost.length,
+    unmarked: lost.filter((l) => !l.loss_reason).length,
+    reasons,
+  };
+}
