@@ -4,7 +4,13 @@ import { notifyAdmins } from "./inquiry";
 import { getAnalytics, type Analytics } from "./analytics";
 import { sourceReport, type SourceRow } from "./sources";
 import { addDays, formatDay, todayKey } from "@/lib/calendar";
-import { getDateDemand, type DateDemandRow } from "./calendar";
+import {
+  CALENDAR_STALE_DAYS,
+  getDateDemand,
+  getStaleCalendars,
+  type DateDemandRow,
+  type StaleCalendar,
+} from "./calendar";
 
 // Monday morning summary for the owner in the bot: how the past week went
 // (visitors, requests, conversion, manager speed, paid access, best profiles)
@@ -181,4 +187,43 @@ async function sendDigest(today: string, from: string): Promise<void> {
     demand,
   });
   await notifyAdmins(text);
+}
+
+/** Days the calendar check goes out: Monday and Thursday, before the weekend. */
+export const CALENDAR_CHECK_WEEKDAYS = [1, 4] as const;
+
+export function staleCalendarsText(list: StaleCalendar[]): string {
+  return [
+    "🗓 <b>Проверьте календари анкет</b>",
+    "",
+    `Гости спрашивают об этих анкетах, а календарь не открывали больше ${CALENDAR_STALE_DAYS} дней:`,
+    ...list.map(
+      (p) =>
+        `• ${escapeHtml(p.name)}: ${p.leads} заяв. за 2 недели${p.checkedAt ? "" : ", календарь ещё ни разу не заполняли"}`,
+    ),
+    "",
+    "Если дни не отмечены, гость видит «свободна» и получает отказ. Админка → «Анкеты» → календарь: отметьте занятые дни или нажмите «Календарь актуален».",
+  ].join("\n");
+}
+
+/** Twice a week, after DIGEST_HOUR: name the busy profiles whose calendars went stale. */
+export async function maybeSendCalendarCheck(now = new Date(), hour: number): Promise<boolean> {
+  if (!dbAvailable()) return false;
+  const today = todayKey(now);
+  if (!(CALENDAR_CHECK_WEEKDAYS as readonly number[]).includes(weekday(today))) return false;
+  if (hour < DIGEST_HOUR) return false;
+  await ensureDigestSchema();
+  const key = `calendars:${today}`;
+  const claimed = await sql()`
+    INSERT INTO owner_digests (week) VALUES (${key}) ON CONFLICT DO NOTHING RETURNING week`;
+  if (!claimed.length) return false;
+  try {
+    const stale = await getStaleCalendars(now);
+    if (!stale.length) return false;
+    await notifyAdmins(staleCalendarsText(stale));
+    return true;
+  } catch (e) {
+    await sql()`DELETE FROM owner_digests WHERE week = ${key}`.catch(() => undefined);
+    throw e;
+  }
 }

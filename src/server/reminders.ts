@@ -8,7 +8,7 @@ import {
   notifyClient,
 } from "./inquiry";
 import { wantsStatusUpdates } from "./crm";
-import { maybeSendWeeklyDigest } from "./digest";
+import { maybeSendCalendarCheck, maybeSendWeeklyDigest } from "./digest";
 import { webAppUrl } from "./webapp-url";
 import { addDays, CALENDAR_TZ, formatDay, todayKey } from "@/lib/calendar";
 import { withDistributedJobLock } from "./distributed-job-lock";
@@ -351,6 +351,10 @@ export function startReminders(): void {
       // Monday-morning summary for the owner (sent once per week).
       await maybeSendWeeklyDigest(new Date(), agencyHour()).catch((e) =>
         console.error("[reminders] weekly digest failed:", e),
+      );
+      // Monday and Thursday: profiles in demand whose calendars nobody checked.
+      await maybeSendCalendarCheck(new Date(), agencyHour()).catch((e) =>
+        console.error("[reminders] calendar check failed:", e),
       );
     }).catch((e) => console.error("[reminders] pass failed:", e));
   };

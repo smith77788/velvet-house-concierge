@@ -99,7 +99,7 @@ import { HealthPanel } from "@/components/admin/HealthPanel";
 import { PlacementPanel } from "@/components/admin/PlacementPanel";
 import { ClubPaymentsPanel } from "@/components/admin/ClubPaymentsPanel";
 import { AvailabilityCalendar } from "@/components/site/AvailabilityCalendar";
-import { adminBusyDays, adminSetBusyDays } from "@/lib/calendar.server";
+import { adminBusyDays, adminCalendarCheckedAt, adminSetBusyDays } from "@/lib/calendar.server";
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
 import { TrustToolsPanel } from "@/components/admin/TrustToolsPanel";
 import { TrustPassportAdminPanel } from "@/components/admin/TrustPassportAdminPanel";
@@ -1454,6 +1454,26 @@ function CalendarManager({ profileId }: { profileId: string }) {
     },
   });
   const busy = new Set(days ?? []);
+  // "Checked" = any save; a manager with nothing to change confirms with one tap,
+  // so stale calendars (guests see "free", then get a refusal) stand out.
+  const checkedKey = ["admin-calendar-checked", profileId];
+  const { data: checkedAt } = useQuery({
+    queryKey: checkedKey,
+    queryFn: () => adminCalendarCheckedAt({ data: { initData: initData(), profileId } }),
+  });
+  const confirm = useMutation({
+    mutationFn: () =>
+      adminSetBusyDays({ data: { initData: initData(), profileId, busy: [], free: [] } }),
+    onSuccess: () => {
+      toast.success("Отмечено: календарь актуален");
+      qc.invalidateQueries({ queryKey: checkedKey });
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
+  });
+  const checkedDays = checkedAt
+    ? Math.floor((Date.now() - new Date(checkedAt).getTime()) / 86_400_000)
+    : null;
+  const stale = checkedDays === null || checkedDays >= 7;
 
   return (
     <div className="pt-3 mt-1 border-t border-gold/10 space-y-2.5">
@@ -1484,6 +1504,26 @@ function CalendarManager({ profileId }: { profileId: string }) {
         видят только «свободна» или «занята», без подробностей. Прошедшие дни удаляются
         автоматически.
       </p>
+      <div className="flex items-center justify-between gap-3">
+        <span className={`text-[10.5px] ${stale ? "text-gold" : "text-ivory/60"}`}>
+          {checkedDays === null
+            ? "Календарь ещё не проверяли"
+            : checkedDays === 0
+              ? "Проверен сегодня"
+              : `Проверен ${checkedDays} дн. назад`}
+        </span>
+        <button
+          type="button"
+          disabled={confirm.isPending}
+          onClick={() => {
+            haptic.select();
+            confirm.mutate();
+          }}
+          className="min-h-9 px-3 rounded-full border border-gold/40 text-[11px] text-gold hover:bg-gold/10 disabled:opacity-50"
+        >
+          Календарь актуален
+        </button>
+      </div>
     </div>
   );
 }
