@@ -71,6 +71,13 @@ export function ensureCalendarSchema(): Promise<void> {
         PRIMARY KEY (profile_id, day)
       )
     `;
+    // When a manager last looked at (changed or confirmed) a profile's calendar.
+    await sql()`
+      CREATE TABLE IF NOT EXISTS profile_calendar_checks (
+        profile_id UUID PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+        checked_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `;
   })().catch((e) => {
     _ready = null;
     throw e;
@@ -114,6 +121,10 @@ export async function setBusyDays(
   const add = [...new Set(busy)].filter((d) => inHorizon(d, today));
   const remove = [...new Set(free)].filter((d) => inHorizon(d, today));
   const s = sql();
+  // Any save counts as "the calendar was checked", even one with no changes.
+  await s`
+    INSERT INTO profile_calendar_checks (profile_id) VALUES (${profileId})
+    ON CONFLICT (profile_id) DO UPDATE SET checked_at = now()`;
   if (add.length)
     await s`
       INSERT INTO profile_busy_days (profile_id, day)
@@ -207,4 +218,45 @@ export async function getDateDemand(
     profiles: count?.n ?? 0,
     rows: keys.map((day) => ({ day, requests: req.get(day) ?? 0, busy: bus.get(day) ?? 0 })),
   };
+}
+
+/** When a manager last saved or confirmed this profile's calendar (ISO), or null. */
+export async function getCalendarCheckedAt(profileId: string): Promise<string | null> {
+  if (!dbAvailable() || !UUID_RE.test(profileId)) return null;
+  await ensureCalendarSchema();
+  const [row] = await sql()<{ at: Date }[]>`
+    SELECT checked_at AS at FROM profile_calendar_checks WHERE profile_id = ${profileId}`;
+  return row ? new Date(row.at).toISOString() : null;
+}
+
+/** A calendar nobody touched for this many days no longer tells guests the truth. */
+export const CALENDAR_STALE_DAYS = 7;
+
+export type StaleCalendar = { id: string; name: string; leads: number; checkedAt: string | null };
+
+/**
+ * Public profiles guests are asking about (requests in the last two weeks)
+ * whose calendar no manager has checked for a week: "free" there is a guess.
+ */
+export async function getStaleCalendars(now = new Date(), limit = 8): Promise<StaleCalendar[]> {
+  if (!dbAvailable()) return [];
+  await ensureCalendarSchema();
+  const rows = await sql()<{ id: string; name: string; leads: number; at: Date | null }[]>`
+    SELECT p.id, p.name, count(l.id)::int AS leads, c.checked_at AS at
+    FROM profiles p
+    JOIN leads l ON l.profile_id = p.id
+      AND l.created_at > ${now}::timestamptz - interval '14 days'
+    LEFT JOIN profile_calendar_checks c ON c.profile_id = p.id
+    WHERE p.status = 'published'
+      AND (c.checked_at IS NULL
+        OR c.checked_at < ${now}::timestamptz - make_interval(days => ${CALENDAR_STALE_DAYS}::int))
+    GROUP BY p.id, p.name, c.checked_at
+    ORDER BY count(l.id) DESC, p.name
+    LIMIT ${limit}`;
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    leads: r.leads,
+    checkedAt: r.at ? new Date(r.at).toISOString() : null,
+  }));
 }
