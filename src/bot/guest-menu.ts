@@ -82,6 +82,7 @@ const T = {
     recall: "↩ Я уже был вашим гостем",
     forget: "🗑 Удалить мои данные",
     quiet: "🔕 Тихие уведомления",
+    signs: "🔣 Язык без слов",
     back: "← Назад",
     unavailable: "Раздел временно недоступен. Попробуйте позже.",
   },
@@ -127,6 +128,7 @@ const T = {
     recall: "↩ I've been your guest before",
     forget: "🗑 Delete my data",
     quiet: "🔕 Quiet notifications",
+    signs: "🔣 A language without words",
     back: "← Back",
     unavailable: "This section is temporarily unavailable. Please try later.",
   },
@@ -171,6 +173,7 @@ const T = {
     recall: "↩ كنت ضيفكم من قبل",
     forget: "🗑 احذف بياناتي",
     quiet: "🔕 إشعارات صامتة",
+    signs: "🔣 لغة بلا كلمات",
     back: "→ رجوع",
     unavailable: "هذا القسم غير متاح مؤقتًا. حاول لاحقًا.",
   },
@@ -281,6 +284,7 @@ export function guestMoreKeyboard(
     kb.text(t.bonus, "gm:bonus").text(t.gift, "gm:gift").row();
     kb.text(news ? t.newsOn : t.newsOff, "gm:news").row();
     kb.text(t.recall, "gm:recall").row();
+    kb.text(t.signs, "sg:open").row();
   }
   kb.text(t.check, "gm:check").text(t.pay, "gm:pay").row();
   kb.text(t.quiet, "gm:quiet").row();

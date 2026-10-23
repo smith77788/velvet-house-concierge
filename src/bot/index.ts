@@ -19,6 +19,7 @@ import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerLiveProof, startLiveProofSweep } from "./live-proof";
+import { dropPack, registerSigns } from "./signs";
 import { registerVanish, startVanishSweep } from "./vanish";
 import { registerQuiet } from "./quiet";
 import { registerModelAgent, startModelAgent } from "./model-agent";
@@ -609,6 +610,7 @@ export function startBot(): void {
     let existed = false;
     try {
       if (dbAvailable()) {
+        await dropPack(ctx.api, ctx.from.id);
         const erased = await eraseGuest(ctx.from.id);
         leads = erased.leads;
         existed = erased.existed;
@@ -655,6 +657,9 @@ export function startBot(): void {
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   // A кружок with the guest's code word, proving the model is real. Before
   // the model chat, which would otherwise relay the кружок as a message.
+  // «Язык без слов»: a sticker from the guest's own pack is a whole request.
+  // Before the model chat and the relay, which would pass the sticker on.
+  registerSigns(bot);
   registerLiveProof(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   startLiveProofSweep(bot.api);
   // Anonymous client ⇄ model chat: its deep link (?start=m_<profile>), /chats,
@@ -1181,6 +1186,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
       { command: "check", description: "Проверить, что это действительно мы" },
       { command: "profile", description: "Мой профиль" },
       { command: "news", description: "Сообщать о новых анкетах" },
+      { command: "signs", description: "Язык без слов: заказ одним стикером" },
       { command: "vanish", description: "Исчезающий чат" },
       { command: "quiet", description: "Тихие уведомления" },
       { command: "forget", description: "Удалить мои данные" },
@@ -1205,6 +1211,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
         { command: "check", description: "Verify it is really us" },
         { command: "profile", description: "My profile" },
         { command: "news", description: "Alert me about new profiles" },
+        { command: "signs", description: "Order with one sticker, no words" },
         { command: "vanish", description: "Vanishing chat" },
         { command: "quiet", description: "Quiet notifications" },
         { command: "forget", description: "Delete my data" },
@@ -1231,6 +1238,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
         { command: "check", description: "تحقّق من أنه نحن فعلًا" },
         { command: "profile", description: "ملفي الشخصي" },
         { command: "news", description: "أخبروني بالملفات الجديدة" },
+        { command: "signs", description: "اطلب بملصق واحد بلا كلمات" },
         { command: "vanish", description: "المحادثة المختفية" },
         { command: "quiet", description: "إشعارات صامتة" },
         { command: "forget", description: "حذف بياناتي" },
