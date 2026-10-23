@@ -30,6 +30,15 @@ UI: `src/components/admin/MarketingPanel.tsx`. Plan and audit: project file
   Google Ads, Meta Ads, Telegram Ads, Yandex Direct and TikTok Ads are refused
   in code: their rules ban escort advertising.
 
+## Где теряются заявки
+
+`marketing/funnel.ts`, top of the tab, works with the module off. Per source
+(first touch, else the card's start link and source) for 7/30/90 days: new
+people, requests, answered, waiting for an answer over 60 minutes, paid
+(request room confirmed or completed), fell through, took place, median
+first answer. Sources with waiting and lost requests come first. Counts only;
+groups under 5 hidden for managers, waiting requests always exact.
+
 ## Stage 2: hooks into the live flows (only while the module is on)
 
 - **Every arrival is a touch**, not only the first: bot `/start <param>`
