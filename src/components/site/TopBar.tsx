@@ -11,6 +11,7 @@ import { ShieldButton } from "./PrivacyShield";
 import { openCommandPalette } from "@/lib/command-palette";
 import type { DictKey } from "@/lib/locales/ru";
 import { applyBrandChrome, getTelegramUser, haptic, tg } from "@/lib/telegram";
+import { useConciergeStatus } from "@/lib/useConciergeStatus";
 
 const PAPER_HEX = "#090807";
 
@@ -34,6 +35,7 @@ function useChromeColor() {
 
 export function TopBar() {
   const { brand, t, locale } = useI18n();
+  const concierge = useConciergeStatus();
   const unread = useChatUnread();
   const path = useRouterState({ select: (s) => s.location.pathname });
   // Read Telegram user only after mount: the server renders without it, and
@@ -78,9 +80,9 @@ export function TopBar() {
             <span className="app-brand-wordmark">
               <Wordmark />
             </span>
-            <span className="app-brand-status">
+            <span className="app-brand-status" data-off={concierge.open ? undefined : ""}>
               <i aria-hidden="true" />
-              {t("app.online")}
+              {concierge.label}
             </span>
           </span>
         </Link>

@@ -5054,3 +5054,11 @@ textarea.inq-input {
   width: 0.85rem;
   height: 0.85rem;
 }
+
+/* Outside working hours the status says when we reply: a quiet, still dot. */
+.app-brand-status[data-off] i,
+.app-live-mark[data-off] i {
+  background: var(--ink-muted);
+  box-shadow: none;
+  animation: none;
+}

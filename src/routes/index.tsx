@@ -46,6 +46,7 @@ import { useViewPref } from "@/lib/useViewPref";
 import { HomeCommandCenter, getHomeCommandModel } from "@/components/site/HomeCommandCenter";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { checksCopy, videoFresh } from "@/lib/profile-checks";
+import { useConciergeStatus } from "@/lib/useConciergeStatus";
 
 const HOME_VIEWS = ["grid", "rail"] as const;
 
@@ -168,6 +169,7 @@ function RecentChip({ profile }: { profile: ProfileRow }) {
 
 function HomePage() {
   const { t, locale, brand } = useI18n();
+  const concierge = useConciergeStatus();
   const replyPromise = useReplyPromise();
   const openBot = useBotLink();
   const { profiles, isLoading, isError, refetch } = useCatalog();
@@ -263,8 +265,8 @@ function HomePage() {
       <section className="app-hero-card app-concierge-card" aria-labelledby="concierge-title">
         <div className="app-hero-top">
           <span>{brand.name} CONCIERGE</span>
-          <span className="app-live-mark">
-            <i /> {t("app.online")}
+          <span className="app-live-mark" data-off={concierge.open ? undefined : ""}>
+            <i /> {concierge.label}
           </span>
         </div>
         {/* One concierge surface: a first visit sees the brief, a member
