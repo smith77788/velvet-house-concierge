@@ -315,3 +315,24 @@ export const mktUploadBatch = createServerFn({ method: "POST" })
       .catch(friendly);
     return { ...res, unreadable: errors.length };
   });
+
+/** Where requests get lost, per source: works with the module off too. */
+export const mktFunnel = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z
+      .object({ initData: init, days: z.union([z.literal(7), z.literal(30), z.literal(90)]) })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const user = requirePerm(
+      data.initData,
+      "marketing_view",
+      "marketing_manage",
+      "marketing_consent",
+    );
+    const { sourceFunnel, WAITING_MINUTES } = await import("@/server/marketing/funnel");
+    return {
+      rows: await sourceFunnel({ days: data.days, exact: isOwnerId(user.id) }),
+      waitingMinutes: WAITING_MINUTES,
+    };
+  });
