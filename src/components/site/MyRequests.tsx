@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { CalendarPlus, Star } from "lucide-react";
 import { meReview } from "@/lib/me.server";
 import { getInitData, haptic, isTelegram, openExternal, waitForInitData } from "@/lib/telegram";

@@ -10,7 +10,7 @@ import {
 } from "@/server/geography";
 import { CITIES, COUNTRIES, isBuiltinCity, isBuiltinCountry, type GeographyExtra } from "./cities";
 import { cityFromDraft, citySchema, countryCode, transliterate } from "./geography";
-import { adminAuthInput } from "./admin.server";
+import { adminAuthInput } from "./admin-auth.schemas";
 
 /** The owner's countries and cities, for every page (root loader). */
 export const fetchGeography = createServerFn({ method: "GET" }).handler(

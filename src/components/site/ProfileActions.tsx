@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Heart, Share2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useFavorites } from "@/lib/favorites";
 import { fetchBotUsername } from "@/lib/catalog.server";
 import { useI18n } from "@/lib/i18n";

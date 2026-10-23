@@ -16,7 +16,7 @@ import {
 } from "@/server/staff";
 import { getBotStatus } from "@/bot/status";
 import { STAFF_PERMS, STAFF_PERM_LABEL } from "./staff-perms";
-import { adminAuthInput } from "./admin.server";
+import { adminAuthInput } from "./admin-auth.schemas";
 
 // The owner's team screen in the web admin: list managers, add one by
 // Telegram id or by invitation link, change their permissions, remove them.

@@ -62,6 +62,9 @@ import {
   saveProfileServiceCatalog,
 } from "@/server/profile-services";
 import type { ProfileServiceDefinition } from "@/lib/profile-services";
+import { ADMIN_INIT_DATA_MAX_LENGTH, adminAuthInput } from "./admin-auth.schemas";
+
+export { ADMIN_INIT_DATA_MAX_LENGTH, adminAuthInput };
 
 export type AdminProfile = DBProfile & { photoCount: number; cover: string | null };
 export type AdminServiceDefinition = ProfileServiceDefinition;
@@ -73,7 +76,6 @@ export type AdminServiceDefinition = ProfileServiceDefinition;
 const photoUrlFor = (isPrivate: boolean) => (isPrivate ? signedUploadUrl : uploadUrl);
 export type { LeadStatus } from "@/server/db";
 
-export const ADMIN_INIT_DATA_MAX_LENGTH = 16_384;
 const ENTITY_ID = z.string().uuid();
 const PROFILE_LANGUAGES = z.array(z.string().max(64)).max(50);
 const PROFILE_INTERESTS = z.array(z.string().max(120)).max(50);
@@ -106,9 +108,6 @@ const PROFILE_BIO = z.string().max(10_000);
 // Keep every admin entry point behind the same practical boundary as the
 // Telegram verifier. This prevents oversized signed data from reaching the
 // validator/handler stack and makes the limit auditable in one place.
-export const adminAuthInput = z.object({
-  initData: z.string().max(ADMIN_INIT_DATA_MAX_LENGTH),
-});
 
 export type AdminDenyReason =
   "no_init_data" | "bad_signature" | "expired" | "not_admin" | "no_bot_token";

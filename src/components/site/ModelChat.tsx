@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Lock, MessageCircle, Video } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { chatProblemText } from "@/lib/chat-text";

@@ -32,11 +32,35 @@ const nitro = {
   },
 };
 
+// Server-function files declare zod schemas at module level. In the browser
+// their validators are stripped, but the schema constants stay, because zod
+// calls look side-effectful to the bundler; that put ~130 KB of zod into the
+// first page load. Building a zod schema has no side effects, so client
+// builds mark those calls pure and unused schemas drop out.
+const ZOD_CALL = /(?<![\w$.])z\.(?=\w+\()/g;
+const DERIVED_SCHEMA =
+  /^((?:export )?const [\w$]+ = )(?=[\w$]+\.(?:extend|merge|pick|omit|partial)\()/gm;
+const pureZodSchemas = {
+  name: "pure-zod-schemas",
+  enforce: "post" as const,
+  applyToEnvironment: (environment: { name: string }) => environment.name === "client",
+  transform(code: string, id: string) {
+    if (!id.includes("/src/") || !/from ["']zod["']/.test(code)) return null;
+    return {
+      code: code
+        .replace(ZOD_CALL, "/* @__PURE__ */ z.")
+        .replace(DERIVED_SCHEMA, "$1/* @__PURE__ */ "),
+      map: null,
+    };
+  },
+};
+
 export default defineConfig({
   // TanStack Start owns the document shell and injects the hashed hydration
   // entry from its manifest. Keep the client entry explicit so Vite can build
   // without a root index.html fallback that would expose /src/client.tsx.
   vite: {
+    plugins: [pureZodSchemas],
     build: {
       rollupOptions: {
         input: "src/client.tsx",

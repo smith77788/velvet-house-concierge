@@ -2,7 +2,7 @@ import { Bell, BellOff } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useI18n } from "@/lib/i18n";
 import type { LocaleCode } from "@/lib/site";
 import {
