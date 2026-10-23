@@ -24,6 +24,8 @@ import {
 import { CITY_TITLE, CRUMB, SEO_COPY } from "@/lib/locales/seo";
 import { CITY_FAQ_TITLE, cityFaq } from "@/lib/locales/city-faq";
 import { useAppBack } from "@/lib/use-app-back";
+import { cityShareImage } from "@/lib/share-image";
+import type { ProfileRow } from "@/lib/profiles";
 
 const CITY_PRICE_LABEL: Record<string, string> = {
   ru: "Стоимость",
@@ -31,12 +33,15 @@ const CITY_PRICE_LABEL: Record<string, string> = {
   ar: "الأسعار",
 };
 
+const absoluteImage = (url?: string) =>
+  !url ? undefined : /^https?:\/\//i.test(url) ? url : `${siteUrl()}${url}`;
+
 export const Route = createFileRoute("/cities/$slug")({
   // Unknown city: a real 404 (not a 200 "soft 404") for search engines.
   loader: ({ params }) => {
     if (!getCity(params.slug)) throw notFound();
   },
-  head: ({ params, match }) => {
+  head: ({ params, match, matches }) => {
     const locale = localeFromSearch(match.search);
     const city = getCity(params.slug);
     if (!city)
@@ -52,6 +57,12 @@ export const Route = createFileRoute("/cities/$slug")({
       description: { ru: city.introRu, en: city.introEn, ar: city.introAr },
       path,
       locale,
+      image: absoluteImage(
+        cityShareImage(
+          (matches[0]?.loaderData as { catalog?: ProfileRow[] } | undefined)?.catalog,
+          city.slug,
+        ),
+      ),
       jsonLd: [
         breadcrumbs(
           [

@@ -1,5 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getBusyDays, getBusyProfilesOn, getDateDemand, setBusyDays } from "@/server/calendar";
+import {
+  getBusyDays,
+  getBusyProfilesOn,
+  getCalendarCheckedAt,
+  getDateDemand,
+  setBusyDays,
+} from "@/server/calendar";
 import { isAdminUser, resolveUser, requirePerm } from "@/server/telegram-auth";
 import {
   adminBusyDaysInput,
@@ -70,4 +76,12 @@ export const adminDateDemand = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     requirePerm(data.initData, "stats");
     return await getDateDemand(14);
+  });
+
+/** When the profile's calendar was last saved or confirmed by a manager. */
+export const adminCalendarCheckedAt = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminBusyDaysInput.parse(d))
+  .handler(async ({ data }): Promise<string | null> => {
+    requirePerm(data.initData, "profiles");
+    return await getCalendarCheckedAt(data.profileId);
   });

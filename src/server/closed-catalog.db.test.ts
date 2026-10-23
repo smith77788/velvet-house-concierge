@@ -174,6 +174,13 @@ describe.skipIf(!DB)("closed catalogue isolation (real DB)", () => {
       expect(res.profiles).toEqual([]);
       expect(res.locked).toEqual({ moscow: 1, dubai: 1 });
       expect(JSON.stringify(res)).not.toMatch(SECRET);
+      // The glimpse carries nothing that identifies a person.
+      expect(res.teasers).toHaveLength(2);
+      for (const t of res.teasers) {
+        expect(Object.keys(t).sort()).toEqual(
+          ["age", "city", "heightCm", "isNew", "languages", "top"].sort(),
+        );
+      }
     }
   });
 

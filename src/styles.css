@@ -5062,3 +5062,54 @@ textarea.inq-input {
   box-shadow: none;
   animation: none;
 }
+
+/* Private catalogue: three sealed portraits above the "closed" promise. */
+.premium-vault {
+  padding: 1.25rem;
+  border: 1px solid var(--gold-line);
+  border-radius: 1.1rem;
+  background:
+    radial-gradient(circle at 50% 0, rgb(196 165 107 / 0.14), transparent 60%),
+    linear-gradient(150deg, rgb(45 39 33 / 0.35), rgb(255 255 255 / 0.015) 70%);
+  box-shadow: var(--edge-light), var(--shadow-glow-gold);
+}
+.premium-vault-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  max-width: 22rem;
+}
+.premium-vault-card {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  display: grid;
+  place-items: end center;
+  padding-bottom: 0.7rem;
+  overflow: hidden;
+  border: 1px solid rgb(196 165 107 / 0.28);
+  border-radius: 0.8rem;
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 32%, rgb(196 165 107 / 0.22), transparent 70%),
+    radial-gradient(ellipse 80% 55% at 50% 100%, rgb(196 165 107 / 0.12), transparent 70%),
+    linear-gradient(170deg, #241e17, #0b0a08);
+  color: var(--brand);
+}
+.premium-vault-card::before {
+  /* A soft head-and-shoulders silhouette behind frosted glass. */
+  content: "";
+  position: absolute;
+  inset: 14% 14% -6%;
+  background:
+    radial-gradient(circle at 50% 21%, rgb(232 214 178 / 0.26) 0 17%, transparent 18.5%),
+    radial-gradient(ellipse 50% 40% at 50% 62%, rgb(232 214 178 / 0.16), transparent 72%);
+  filter: blur(4px);
+}
+.premium-vault-card:nth-child(2) {
+  transform: translateY(-0.4rem);
+  border-color: var(--gold-line);
+}
+.premium-vault-card svg {
+  position: relative;
+  width: 1.1rem;
+  height: 1.1rem;
+}
