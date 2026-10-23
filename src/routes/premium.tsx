@@ -406,14 +406,20 @@ function PremiumPage() {
 
       {!hasAll && (
         <section className={`container-page ${profiles.length ? "mt-12" : ""}`}>
-          <div className="border border-line p-6 max-w-2xl flex gap-4">
-            <Lock
-              className="w-5 h-5 shrink-0 mt-0.5 text-ink-muted"
-              strokeWidth={1.25}
-              aria-hidden="true"
-            />
-            <div>
-              <p className="text-[1.0625rem] leading-relaxed text-ink">{t("premium.locked")}</p>
+          {/* The vault: sealed portraits make "closed" something to see,
+              not only a sentence, and lead straight to the plans. */}
+          <div className="premium-vault max-w-2xl">
+            <div className="premium-vault-row" aria-hidden="true">
+              {[0, 1, 2].map((i) => (
+                <span key={i} className="premium-vault-card">
+                  <Lock strokeWidth={1.25} />
+                </span>
+              ))}
+            </div>
+            <div className="mt-5">
+              <p className="serif text-[1.25rem] md:text-[1.5rem] leading-snug text-ink text-pretty">
+                {t("premium.locked")}
+              </p>
               {lockedTotal > 0 && (
                 <p className="mt-2 text-[13px] text-ink-muted">
                   {t("premium.lockedIn")}:{" "}
@@ -440,6 +446,18 @@ function PremiumPage() {
                 </p>
               )}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                document
+                  .getElementById("premium-plans")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+              className="btn-primary mt-5 w-full sm:w-auto"
+            >
+              {t("premium.buy")}
+            </button>
           </div>
           {(closed.data?.teasers?.length ?? 0) > 0 && (
             <div className="mt-6 max-w-3xl">
