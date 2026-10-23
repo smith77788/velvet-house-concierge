@@ -459,6 +459,47 @@ function PremiumPage() {
               {t("premium.buy")}
             </button>
           </div>
+          {(closed.data?.teasers?.length ?? 0) > 0 && (
+            <div className="mt-6 max-w-3xl">
+              <p className="meta text-ink-muted">{t("premium.teaser.title")}</p>
+              <ul className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {closed.data!.teasers.map((p, i) => (
+                  <li key={i} className="border border-line px-3.5 py-3 text-[13px]">
+                    <p className="flex items-center gap-1.5 text-ink">
+                      <Lock
+                        className="w-3.5 h-3.5 text-ink-muted"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      <span className="tabular-nums">
+                        {t("premium.teaser.age").replace("{age}", String(p.age))}
+                      </span>
+                      {p.top && (
+                        <span className="ms-auto text-[11px] text-brand-2">
+                          {t("premium.teaser.top")}
+                        </span>
+                      )}
+                      {!p.top && p.isNew && (
+                        <span className="ms-auto text-[11px] text-brand-2">
+                          {t("premium.teaser.new")}
+                        </span>
+                      )}
+                    </p>
+                    <p className="mt-1 text-ink-muted">
+                      {cityName(p.city, locale)}
+                      {p.heightCm ? ` · ${p.heightCm} ${locale === "ru" ? "см" : "cm"}` : ""}
+                    </p>
+                    {p.languages.length > 0 && (
+                      <p className="mt-1 text-[12px] text-ink-muted uppercase tracking-wide">
+                        {p.languages.join(" · ")}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-[12px] text-ink-muted">{t("premium.teaser.note")}</p>
+            </div>
+          )}
         </section>
       )}
 
