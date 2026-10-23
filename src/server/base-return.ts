@@ -3,6 +3,7 @@ import type { Api } from "grammy";
 import { InlineKeyboard } from "grammy";
 import { dbAvailable, sql } from "./db";
 import { addEvent, ensureCrmSchema } from "./crm";
+import { ensureAnalyticsSchema } from "./analytics";
 import { escapeHtml, notifyAdmins } from "./inquiry";
 import { identitiesBlocked } from "./outreach-guard";
 import { webAppUrl } from "./webapp-url";
@@ -34,6 +35,22 @@ export const REPEAT_DAYS = 60;
 export const ACTIVE_DAYS = 14;
 
 export type InviteChannel = "bot" | "manual";
+/**
+ * return – someone of the base comes back after a long silence;
+ * repeat – a guest who already had an evening with us, when their own rhythm
+ *          says it is time again (see repeatCandidates).
+ */
+export type InviteKind = "return" | "repeat";
+
+/** A guest with one completed evening is reminded this many days later. */
+export const REPEAT_DEFAULT_DAYS = 30;
+/** Their own rhythm (average gap between evenings) is kept within these bounds. */
+export const REPEAT_MIN_DAYS = 7;
+export const REPEAT_MAX_DAYS = 90;
+/** Two reminders without an open, and we wait for their next evening instead. */
+export const REPEAT_MAX_UNANSWERED = 2;
+/** Between two reminders to the same guest. */
+export const REPEAT_GAP_DAYS = 21;
 
 let _ready: Promise<void> | null = null;
 
@@ -57,6 +74,9 @@ export function ensureBaseReturnSchema(): Promise<void> {
         failed TEXT
       )`;
     await s`CREATE INDEX IF NOT EXISTS idx_base_invites_client ON base_invites(client_id, created_at DESC)`;
+    await s`ALTER TABLE base_invites ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'return'`;
+    // Completed evenings: closed leads and, for when, their status log.
+    await ensureAnalyticsSchema();
     // The welcome series' opt-out is honoured too; make sure its table exists.
     await s`
       CREATE TABLE IF NOT EXISTS welcome_series (
@@ -80,15 +100,39 @@ export function inviteLink(botUsername: string | null | undefined, token: string
 const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 
 /** The personal message a manager sends from their own Telegram. */
-export function manualText(o: { name: string; manager: string; link: string }): string {
+export function manualText(o: {
+  name: string;
+  manager: string;
+  link: string;
+  kind?: InviteKind;
+}): string {
   const hello = firstNameOf(o.name) ? `Здравствуйте, ${firstNameOf(o.name)}!` : "Здравствуйте!";
   const me = o.manager.trim() ? `Это ${o.manager.trim()} из Trump Curves.` : "Это Trump Curves.";
+  // No names of models or details in the text: it shows in the phone's
+  // notification. The details wait behind the personal link.
+  if (o.kind === "repeat")
+    return (
+      `${hello} ${me} Давно вас не было. На этой неделе есть свободные вечера, ` +
+      `а ваш прошлый выбор мы сохранили, повторить можно в два сообщения:\n${o.link}\n\n` +
+      `Если неактуально, просто ответьте «нет», и я больше не напишу.`
+    );
   return (
     `${hello} ${me} Мы обновили сервис: только проверенные анкеты, ответ за несколько минут, ` +
     `всё строго конфиденциально. Для вас личный вход, он откроется прямо в Telegram:\n${o.link}\n\n` +
     `Если неактуально, просто ответьте «нет», и я больше не напишу.`
   );
 }
+
+const BOT_REPEAT_TEXT = {
+  ru: (n: string) =>
+    `${n ? `Здравствуйте, ${escapeHtml(n)}.` : "Здравствуйте."} Давно не виделись. ` +
+    `На этой неделе есть свободные вечера, а ваш прошлый выбор сохранён: повторить можно в два сообщения.\n\n` +
+    `Ниже ваш личный вход. Если такие сообщения не нужны, нажмите «Не писать мне», и мы больше не напишем.`,
+  en: (n: string) =>
+    `${n ? `Hello, ${escapeHtml(n)}.` : "Hello."} It has been a while. ` +
+    `There are free evenings this week and your last choice is saved: repeating it takes two messages.\n\n` +
+    `Your personal entrance is below. If you prefer not to get such messages, tap “Don’t write to me”.`,
+} as const;
 
 const BOT_TEXT = {
   ru: {
@@ -117,10 +161,12 @@ export function botInvite(
   lang: string | null | undefined,
   link: string,
   token: string,
+  kind: InviteKind = "return",
 ): { text: string; reply_markup: InlineKeyboard } {
-  const t = BOT_TEXT[textLocale(lang)];
+  const loc = textLocale(lang);
+  const t = BOT_TEXT[loc];
   return {
-    text: t.body(firstNameOf(name)),
+    text: kind === "repeat" ? BOT_REPEAT_TEXT[loc](firstNameOf(name)) : t.body(firstNameOf(name)),
     reply_markup: new InlineKeyboard().url(t.open, link).row().text(t.stop, `hi_stop:${token}`),
   };
 }
@@ -172,6 +218,10 @@ async function candidates(
         WHERE w.tg_user_id = c.tg_user_id AND w.stopped_at IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM leads l WHERE l.tg_user_id = c.tg_user_id
         AND l.status IN ('new', 'in_progress'))
+      -- A guest with an evening this year is the repeat path's, with its own text.
+      AND NOT EXISTS (SELECT 1 FROM leads l WHERE l.client_id = c.id
+        AND l.status = 'closed' AND l.outcome = 'done'
+        AND l.created_at > now() - interval '365 days')
     ORDER BY leads DESC, c.last_seen_at DESC
     LIMIT ${limit * 3}`;
   if (!checkStopList) return rows.slice(0, limit);
@@ -188,16 +238,113 @@ async function candidates(
   return out;
 }
 
-export async function eligibleCounts(): Promise<{ bot: number; manual: number }> {
-  if (!dbAvailable()) return { bot: 0, manual: 0 };
+/**
+ * Guests who already had an evening with us and whose own rhythm says it is
+ * time again: the average gap between their evenings (REPEAT_DEFAULT_DAYS
+ * after the only one), kept within REPEAT_MIN_DAYS..REPEAT_MAX_DAYS. Longest
+ * overdue relative to their rhythm first. Same «never» rules as the return
+ * path, plus: no reminder in the last REPEAT_GAP_DAYS days and at most
+ * REPEAT_MAX_UNANSWERED unopened reminders since their last evening.
+ */
+async function repeatCandidates(
+  channel: InviteChannel,
+  limit: number,
+  checkStopList = true,
+): Promise<Candidate[]> {
+  if (limit <= 0) return [];
+  const s = sql();
+  const rows = await s<Candidate[]>`
+    WITH done AS (
+      SELECT l.client_id, COALESCE((SELECT max(g.created_at) FROM lead_status_log g
+        WHERE g.lead_id = l.id AND g.status = 'closed'), l.created_at) AS at
+      FROM leads l
+      WHERE l.status = 'closed' AND l.outcome = 'done' AND l.client_id IS NOT NULL
+    ), agg AS (
+      SELECT client_id, max(at) AS last_at,
+        LEAST(GREATEST(CASE WHEN count(*) > 1
+          THEN extract(epoch FROM max(at) - min(at)) / 86400 / (count(*) - 1)
+          ELSE ${REPEAT_DEFAULT_DAYS} END, ${REPEAT_MIN_DAYS}), ${REPEAT_MAX_DAYS}) AS rhythm
+      FROM done GROUP BY client_id
+    )
+    SELECT c.id, c.display_name, c.first_name, c.tg_user_id::text, c.tg_username, c.phones,
+      c.emails, c.language_code, c.city
+    FROM clients c JOIN agg a ON a.client_id = c.id
+    WHERE c.bot_blocked_at IS NULL
+      AND ${
+        channel === "bot"
+          ? s`c.tg_user_id IS NOT NULL AND c.bot_started_at IS NOT NULL`
+          : s`NOT (c.tg_user_id IS NOT NULL AND c.bot_started_at IS NOT NULL)
+              AND (COALESCE(c.tg_username, '') <> '' OR cardinality(c.phones) > 0)`
+      }
+      AND a.last_at > now() - interval '365 days'
+      AND a.last_at < now() - make_interval(secs => a.rhythm * 86400)
+      AND NOT EXISTS (SELECT 1 FROM base_invites i WHERE i.client_id = c.id
+        AND (i.declined_at IS NOT NULL
+          OR i.created_at > now() - make_interval(days => ${REPEAT_GAP_DAYS})))
+      AND (SELECT COUNT(*) FROM base_invites i WHERE i.client_id = c.id AND i.kind = 'repeat'
+        AND i.created_at > a.last_at AND i.opened_at IS NULL
+        AND i.skipped_at IS NULL) < ${REPEAT_MAX_UNANSWERED}
+      AND NOT EXISTS (SELECT 1 FROM welcome_series w
+        WHERE w.tg_user_id = c.tg_user_id AND w.stopped_at IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM leads l
+        WHERE (l.client_id = c.id OR l.tg_user_id = c.tg_user_id)
+          AND l.status IN ('new', 'in_progress'))
+    ORDER BY extract(epoch FROM now() - a.last_at) / 86400 / a.rhythm DESC
+    LIMIT ${limit * 3}`;
+  if (!checkStopList) return rows.slice(0, limit);
+  const out: Candidate[] = [];
+  for (const r of rows) {
+    if (out.length >= limit) break;
+    const blocked = await identitiesBlocked({
+      tgUserId: r.tg_user_id ? Number(r.tg_user_id) : null,
+      phones: r.phones,
+      emails: r.emails,
+    }).catch(() => true);
+    if (!blocked) out.push(r);
+  }
+  return out;
+}
+
+/** Repeat guests first, then the rest of the base, up to `limit`. */
+async function nextPeople(
+  channel: InviteChannel,
+  limit: number,
+): Promise<{ c: Candidate; kind: InviteKind }[]> {
+  const repeat = (await repeatCandidates(channel, limit)).map((c) => ({
+    c,
+    kind: "repeat" as const,
+  }));
+  const rest = (await candidates(channel, limit - repeat.length)).map((c) => ({
+    c,
+    kind: "return" as const,
+  }));
+  return [...repeat, ...rest].slice(0, Math.max(0, limit));
+}
+
+export type EligibleCounts = {
+  bot: number;
+  manual: number;
+  repeatBot: number;
+  repeatManual: number;
+};
+
+export async function eligibleCounts(): Promise<EligibleCounts> {
+  if (!dbAvailable()) return { bot: 0, manual: 0, repeatBot: 0, repeatManual: 0 };
   await ensureBaseReturnSchema();
   // An estimate for the panel: the stop list is checked person by person
   // only when someone is actually offered.
-  const [bot, manual] = await Promise.all([
+  const [bot, manual, repeatBot, repeatManual] = await Promise.all([
     candidates("bot", 10_000, false),
     candidates("manual", 10_000, false),
+    repeatCandidates("bot", 10_000, false),
+    repeatCandidates("manual", 10_000, false),
   ]);
-  return { bot: bot.length, manual: manual.length };
+  return {
+    bot: bot.length,
+    manual: manual.length,
+    repeatBot: repeatBot.length,
+    repeatManual: repeatManual.length,
+  };
 }
 
 async function sentToday(channel: InviteChannel, by: string | null = null): Promise<number> {
@@ -208,11 +355,16 @@ async function sentToday(channel: InviteChannel, by: string | null = null): Prom
   return r?.n ?? 0;
 }
 
-async function createInvite(clientId: string, channel: InviteChannel, by: string) {
+async function createInvite(
+  clientId: string,
+  channel: InviteChannel,
+  by: string,
+  kind: InviteKind = "return",
+) {
   const token = randomBytes(12).toString("base64url");
   const [row] = await sql()<{ id: string; token: string }[]>`
-    INSERT INTO base_invites (client_id, token, channel, sent_by)
-    VALUES (${clientId}, ${token}, ${channel}, ${by}) RETURNING id::text, token`;
+    INSERT INTO base_invites (client_id, token, channel, sent_by, kind)
+    VALUES (${clientId}, ${token}, ${channel}, ${by}, ${kind}) RETURNING id::text, token`;
   return row;
 }
 
@@ -226,6 +378,7 @@ export type QueueItem = {
   phone: string | null;
   link: string;
   text: string;
+  kind: InviteKind;
   /** Opens the chat in the manager's Telegram, with the text typed in when possible. */
   chatUrl: string | null;
 };
@@ -260,9 +413,10 @@ export async function manualQueue(
         display_name: string;
         tg_username: string | null;
         phones: string[];
+        kind: InviteKind;
       }[]
     >`
-      SELECT i.id::text, i.token, i.client_id, c.display_name, c.tg_username, c.phones
+      SELECT i.id::text, i.token, i.client_id, c.display_name, c.tg_username, c.phones, i.kind
       FROM base_invites i JOIN clients c ON c.id = i.client_id
       WHERE i.channel = 'manual' AND i.sent_by = ${manager.key}
         AND i.sent_at IS NULL AND i.skipped_at IS NULL AND i.declined_at IS NULL
@@ -271,8 +425,8 @@ export async function manualQueue(
   const today = await sentToday("manual", manager.key);
   const room = MANUAL_DAILY - today;
   if (rows.length === 0 && room > 0) {
-    for (const c of await candidates("manual", room))
-      await createInvite(c.id, "manual", manager.key);
+    for (const p of await nextPeople("manual", room))
+      await createInvite(p.c.id, "manual", manager.key, p.kind);
     rows = await pending();
   }
   const [done] = await s<{ n: number }[]>`
@@ -281,7 +435,7 @@ export async function manualQueue(
   const items = rows.map((r) => {
     const link = inviteLink(botUsername, r.token)!;
     const name = r.display_name || "";
-    const text = manualText({ name, manager: manager.firstName, link });
+    const text = manualText({ name, manager: manager.firstName, link, kind: r.kind });
     const phone = r.phones[0] ?? null;
     return {
       id: r.id,
@@ -291,6 +445,7 @@ export async function manualQueue(
       phone,
       link,
       text,
+      kind: r.kind,
       chatUrl: chatUrlFor(r.tg_username, phone, text),
     };
   });
@@ -346,21 +501,26 @@ export async function sendBotInvites(
 ): Promise<BotSendResult> {
   await ensureBaseReturnSchema();
   const room = Math.max(0, BOT_DAILY - (await sentToday("bot")));
-  const list = await candidates("bot", room);
+  const list = await nextPeople("bot", room);
   let sent = 0;
   let failed = 0;
   const { sendToGuest } = await import("./guest-message");
-  for (const c of list) {
-    const inv = await createInvite(c.id, "bot", actor);
+  for (const { c, kind } of list) {
+    const inv = await createInvite(c.id, "bot", actor, kind);
     const link = inviteLink(botUsername, inv.token)!;
-    const msg = botInvite(c.first_name || c.display_name, c.language_code, link, inv.token);
+    const msg = botInvite(c.first_name || c.display_name, c.language_code, link, inv.token, kind);
     try {
       await sendToGuest(api, Number(c.tg_user_id), msg.text, {
         parse_mode: "HTML",
         reply_markup: msg.reply_markup,
       });
       await sql()`UPDATE base_invites SET sent_at = now() WHERE id = ${inv.id}::bigint`;
-      await addEvent(c.id, "base_invite", "Бот отправил личную ссылку", actor);
+      await addEvent(
+        c.id,
+        "base_invite",
+        kind === "repeat" ? "Бот напомнил о повторном вечере" : "Бот отправил личную ссылку",
+        actor,
+      );
       sent++;
     } catch (e) {
       failed++;
@@ -371,7 +531,9 @@ export async function sendBotInvites(
     }
     if (opts.pauseMs !== 0) await new Promise((r) => setTimeout(r, opts.pauseMs ?? 120));
   }
-  const left = (await candidates("bot", 10_000, false)).length;
+  const left =
+    (await candidates("bot", 10_000, false)).length +
+    (await repeatCandidates("bot", 10_000, false)).length;
   return { sent, failed, left };
 }
 
@@ -402,7 +564,10 @@ export type OpenResult =
       city: string;
       clientId: string;
       channel: InviteChannel;
+      kind: InviteKind;
       firstOpen: boolean;
+      /** Repeat path, the person themselves: their last evening's profile and city. */
+      last: { profileId: string | null; profileName: string; city: string } | null;
     };
 
 export async function openInvite(
@@ -416,6 +581,7 @@ export async function openInvite(
     {
       client_id: string;
       channel: InviteChannel;
+      kind: InviteKind;
       was_opened: boolean;
       display_name: string;
       first_name: string | null;
@@ -430,7 +596,7 @@ export async function openInvite(
       sent_at = COALESCE(i.sent_at, now())
     FROM prev, clients c
     WHERE i.id = prev.id AND c.id = i.client_id
-    RETURNING i.client_id, i.channel, prev.opened_at IS NOT NULL AS was_opened, c.display_name,
+    RETURNING i.client_id, i.channel, i.kind, prev.opened_at IS NOT NULL AS was_opened, c.display_name,
       c.first_name, c.tg_user_id::text, c.tg_username, c.city`;
   if (!row) return { status: "unknown" };
   // A forwarded link must not show someone else's name: only the same
@@ -449,6 +615,19 @@ export async function openInvite(
         : `Личную ссылку открыл другой аккаунт Telegram (ID ${from.id}${from.username ? `, @${from.username}` : ""})`,
       "клиент",
     );
+  let last: { profileId: string | null; profileName: string; city: string } | null = null;
+  if (recognized && row.kind === "repeat") {
+    // Only a profile guests can see now is offered again.
+    const [l] = await s<{ profile_id: string | null; profile_name: string | null; city: string }[]>`
+      SELECT (SELECT p.id FROM profiles p WHERE p.id = l.profile_id
+          AND p.status = 'published' AND NOT p.private) AS profile_id,
+        l.profile_name, l.city
+      FROM leads l
+      WHERE l.client_id = ${row.client_id} AND l.status = 'closed' AND l.outcome = 'done'
+      ORDER BY l.created_at DESC LIMIT 1`;
+    if (l)
+      last = { profileId: l.profile_id, profileName: l.profile_name ?? "", city: l.city ?? "" };
+  }
   return {
     status: "opened",
     recognized,
@@ -456,7 +635,9 @@ export async function openInvite(
     city: row.city,
     clientId: row.client_id,
     channel: row.channel,
+    kind: row.kind,
     firstOpen: !row.was_opened,
+    last,
   };
 }
 
@@ -471,6 +652,12 @@ const OPEN_TEXT = {
       "Просто напишите, на какой город и день ищете, или откройте каталог кнопкой ниже. " +
       "Всё строго конфиденциально.",
     open: "✦ Открыть каталог",
+    last: (name: string, city: string) =>
+      `В прошлый раз: <b>${escapeHtml(name || "ваш выбор")}</b>${city ? `, ${escapeHtml(city)}` : ""}.`,
+    repeatBody:
+      "Напишите «как в прошлый раз» и день, менеджер проверит, свободна ли она, и всё подготовит. " +
+      "Или выберите кого-то нового в каталоге. Всё строго конфиденциально.",
+    openLast: "✦ Её анкета",
     unknown: "Эта ссылка больше не действует. Просто напишите сюда, и менеджер ответит.",
   },
   en: {
@@ -480,6 +667,12 @@ const OPEN_TEXT = {
       "This is your personal entrance. A manager already sees you are here and will answer in this chat. " +
       "Just write the city and day, or open the catalogue below. Everything stays confidential.",
     open: "✦ Open the catalogue",
+    last: (name: string, city: string) =>
+      `Last time: <b>${escapeHtml(name || "your choice")}</b>${city ? `, ${escapeHtml(city)}` : ""}.`,
+    repeatBody:
+      "Write “same as last time” and the day: a manager checks she is free and arranges everything. " +
+      "Or pick someone new in the catalogue. Everything stays confidential.",
+    openLast: "✦ Her profile",
     unknown: "This link no longer works. Just write here and a manager will answer.",
   },
 } as const;
@@ -491,6 +684,15 @@ export function openReply(
   const t = OPEN_TEXT[textLocale(lang)];
   if (r.status !== "opened") return { text: t.unknown };
   const base = webAppUrl();
+  if (r.last) {
+    const kb = base ? new InlineKeyboard() : undefined;
+    if (kb && r.last.profileId) kb.webApp(t.openLast, `${base}/profiles/${r.last.profileId}`).row();
+    kb?.webApp(t.open, `${base}/profiles`);
+    return {
+      text: `${t.hello(r.firstName)}\n${t.last(r.last.profileName, r.last.city)}\n\n${t.repeatBody}`,
+      reply_markup: kb,
+    };
+  }
   return {
     text: `${t.hello(r.firstName)}\n\n${t.body}`,
     reply_markup: base ? new InlineKeyboard().webApp(t.open, `${base}/profiles`) : undefined,
@@ -508,9 +710,15 @@ export async function announceReturn(
   const who = from.username ? `@${escapeHtml(from.username)}` : `ID ${from.id}`;
   const base = webAppUrl();
   await notifyAdmins(
-    `🔑 <b>Клиент из базы открыл личный вход</b>\n` +
+    (r.kind === "repeat"
+      ? `🔁 <b>Постоянный гость вернулся по напоминанию</b>\n`
+      : `🔑 <b>Клиент из базы открыл личный вход</b>\n`) +
       `${escapeHtml(c?.display_name || "Без имени")} · ${who}` +
       `${r.recognized ? "" : "\n⚠️ Ссылку открыл другой аккаунт Telegram: возможно, переслали."}\n` +
+      (r.last
+        ? `В прошлый раз: ${escapeHtml(r.last.profileName || "—")}${r.last.city ? `, ${escapeHtml(r.last.city)}` : ""}` +
+          `${r.last.profileId ? "" : " (анкета сейчас скрыта, предложите похожую)"}.\n`
+        : "") +
       `${r.channel === "bot" ? "Ссылку прислал бот." : "Ссылку отправил менеджер."} ` +
       `Ответьте в течение нескольких минут, пока гость в чате.`,
     base
@@ -521,22 +729,26 @@ export async function announceReturn(
 
 // ---------- results ----------
 
-export type ReturnReport = Record<
-  InviteChannel,
-  {
-    sent: number;
-    opened: number;
-    requests: number;
-    paid: number;
-    declined: number;
-    blocked: number;
-  }
->;
+type Funnel = {
+  sent: number;
+  opened: number;
+  requests: number;
+  paid: number;
+  declined: number;
+  blocked: number;
+};
+export type ReturnReport = Record<InviteChannel, Funnel> & {
+  repeat: Record<InviteChannel, Funnel>;
+};
 
 /** From link to request and paid access, per path, for the last 90 days. */
 export async function returnReport(): Promise<ReturnReport> {
   const empty = { sent: 0, opened: 0, requests: 0, paid: 0, declined: 0, blocked: 0 };
-  const out: ReturnReport = { bot: { ...empty }, manual: { ...empty } };
+  const out: ReturnReport = {
+    bot: { ...empty },
+    manual: { ...empty },
+    repeat: { bot: { ...empty }, manual: { ...empty } },
+  };
   if (!dbAvailable()) return out;
   await ensureBaseReturnSchema();
   const s = sql();
@@ -552,6 +764,7 @@ export async function returnReport(): Promise<ReturnReport> {
   const rows = await s<
     {
       channel: InviteChannel;
+      kind: InviteKind;
       sent: number;
       opened: number;
       requests: number;
@@ -560,7 +773,7 @@ export async function returnReport(): Promise<ReturnReport> {
       blocked: number;
     }[]
   >`
-    SELECT i.channel,
+    SELECT i.channel, i.kind,
       COUNT(*) FILTER (WHERE i.sent_at IS NOT NULL)::int AS sent,
       COUNT(*) FILTER (WHERE i.opened_at IS NOT NULL)::int AS opened,
       COUNT(*) FILTER (WHERE i.opened_at IS NOT NULL AND EXISTS (
@@ -571,9 +784,9 @@ export async function returnReport(): Promise<ReturnReport> {
       COUNT(*) FILTER (WHERE i.failed = 'blocked')::int AS blocked
     FROM base_invites i
     WHERE i.created_at > now() - interval '90 days'
-    GROUP BY i.channel`;
+    GROUP BY i.channel, i.kind`;
   for (const r of rows) {
-    out[r.channel] = {
+    (r.kind === "repeat" ? out.repeat : out)[r.channel] = {
       sent: r.sent,
       opened: r.opened,
       requests: r.requests,

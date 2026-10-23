@@ -61,6 +61,7 @@ import {
   type AdminReview,
   adminSetLeadStatus,
   adminDeleteLead,
+  adminSetLeadLossReason,
   type AdminProfile,
   type AdminAccess,
   type AdminLead,
@@ -115,6 +116,9 @@ import {
   firstReply,
   isUrgent,
   leadContactLinks,
+  lossBreakdown,
+  LOSS_REASONS,
+  type LossReason,
   waitingFor,
   withWhatsAppText,
 } from "@/lib/lead-contact";
@@ -2062,6 +2066,12 @@ function LeadsAdmin({ owner }: { owner: boolean }) {
     },
     onError: onErr,
   });
+  const setReason = useMutation({
+    mutationFn: (v: { id: string; reason: LossReason | null }) =>
+      adminSetLeadLossReason({ data: { initData: initData(), ...v } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-leads"] }),
+    onError: onErr,
+  });
 
   const [filter, setFilter] = useState<LeadFilter>("open");
   const [q, setQ] = useState("");
@@ -2124,6 +2134,7 @@ function LeadsAdmin({ owner }: { owner: boolean }) {
           </button>
         ))}
       </div>
+      {(filter === "closed" || filter === "all") && <LossSummary leads={leads} />}
       {leads.length > 5 && (
         <input
           className={INPUT}
@@ -2174,6 +2185,7 @@ function LeadsAdmin({ owner }: { owner: boolean }) {
             key={l.id}
             lead={l}
             profileNote={leadProfileNote(l, profiles)}
+            onReason={(reason) => setReason.mutate({ id: l.id, reason })}
             onStatus={(status) => setStatus.mutate({ id: l.id, status })}
             onDelete={() => {
               void confirmAction("Удалить заявку?").then((ok) => ok && del.mutate(l.id));
@@ -2225,11 +2237,13 @@ function leadProfileNote(lead: AdminLead, profiles: AdminProfile[] | undefined):
 function LeadCard({
   lead,
   profileNote,
+  onReason,
   onStatus,
   onDelete,
 }: {
   lead: AdminLead;
   profileNote?: string | null;
+  onReason: (reason: LossReason | null) => void;
   onStatus: (status: LeadChoice) => void;
   onDelete: () => void;
 }) {
@@ -2401,7 +2415,64 @@ function LeadCard({
           </button>
         ))}
       </div>
+      {leadChoice(lead) === "lost" && (
+        <div className="space-y-1.5">
+          <div className="text-[0.75rem] text-ink-muted">
+            {lead.loss_reason
+              ? "Почему не вышло:"
+              : "Почему не вышло? Отметьте, чтобы видеть, где теряются заявки"}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {LOSS_REASONS.map((r) => {
+              const on = lead.loss_reason === r.value;
+              return (
+                <button
+                  key={r.value}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => {
+                    haptic.select();
+                    onReason(on ? null : r.value);
+                  }}
+                  className={`h-8 px-3 rounded-full border text-[0.75rem] transition-colors ${
+                    on
+                      ? "border-gold-line bg-brand-tint text-brand-2"
+                      : "border-line text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {r.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </article>
+  );
+}
+
+/** Where requests leaked in the last 30 days, from the managers' marks. */
+function LossSummary({ leads }: { leads: AdminLead[] }) {
+  const b = lossBreakdown(leads);
+  if (!b.total) return null;
+  return (
+    <div className={`${CARD} p-3.5 text-[0.8125rem] text-ink-2`}>
+      <div className="font-medium text-ink">Не вышло за 30 дней: {b.total}</div>
+      {b.reasons.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {b.reasons.map((r) => (
+            <Badge key={r.value} tone={r.value === "slow" || r.value === "busy" ? "warn" : "muted"}>
+              {r.label}: {r.n}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {b.unmarked > 0 && (
+        <div className="mt-1.5 text-[0.75rem] text-ink-muted">
+          Без причины: {b.unmarked}. Отметьте причину в карточке заявки.
+        </div>
+      )}
+    </div>
   );
 }
 
