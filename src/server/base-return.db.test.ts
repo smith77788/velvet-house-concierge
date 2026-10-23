@@ -59,7 +59,12 @@ describe.skipIf(!BASE)("return from the base (real DB)", () => {
   });
 
   it("splits the base: the bot writes only to its old guests, a manager to the rest", async () => {
-    expect(await m.eligibleCounts()).toEqual({ bot: 2, manual: 2 });
+    expect(await m.eligibleCounts()).toMatchObject({
+      bot: 2,
+      manual: 2,
+      repeatBot: 0,
+      repeatManual: 0,
+    });
   });
 
   it("prepares a manager's personal messages with a ready chat link", async () => {
@@ -76,7 +81,7 @@ describe.skipIf(!BASE)("return from the base (real DB)", () => {
     // Asking again gives the same links, not new ones.
     const again = await m.manualQueue({ key: "1", firstName: "Анна" }, "TrumpBot");
     expect(again.items.map((i) => i.link).sort()).toEqual(q.items.map((i) => i.link).sort());
-    expect(await m.eligibleCounts()).toEqual({ bot: 2, manual: 0 });
+    expect(await m.eligibleCounts()).toMatchObject({ bot: 2, manual: 0 });
   });
 
   it("«Ответил нет» ends it for good; «Отправил» counts", async () => {
@@ -156,5 +161,68 @@ describe.skipIf(!BASE)("return from the base (real DB)", () => {
     const r = await m.returnReport();
     expect(r.manual).toMatchObject({ sent: 1, opened: 1, requests: 1, declined: 1 });
     expect(r.bot).toMatchObject({ sent: 1, declined: 1, blocked: 1, opened: 0 });
+  });
+
+  it("repeat: a guest whose rhythm is due comes first, with a discreet text and their last choice", async () => {
+    const s = sql();
+    const [p] = await s<{ id: string }[]>`
+      INSERT INTO profiles (name, city_slug, status) VALUES ('Анна', 'moscow', 'published') RETURNING id`;
+    // Регулярный гость: evenings every ~20 days, the last one 25 days ago.
+    const [reg] = await s<{ id: string }[]>`
+      INSERT INTO clients (display_name, first_name, tg_username, phones, source)
+      VALUES ('Дмитрий', 'Дмитрий', 'dima_r', '{}', 'импорт') RETURNING id`;
+    // Fresh guest: one evening 5 days ago, not yet due (30 days by default).
+    const [fresh] = await s<{ id: string }[]>`
+      INSERT INTO clients (display_name, tg_username, phones, source)
+      VALUES ('Егор', 'egor_f', '{}', 'импорт') RETURNING id`;
+    for (const [client, days] of [
+      [reg.id, 65],
+      [reg.id, 45],
+      [reg.id, 25],
+      [fresh.id, 5],
+    ] as const) {
+      await s`INSERT INTO leads (name, city, method, contact, status, outcome, client_id, profile_id,
+          profile_name, created_at)
+        VALUES ('x', 'Москва', 'telegram', '@x', 'closed', 'done', ${client}, ${p.id}, 'Анна',
+          now() - make_interval(days => ${days}))`;
+    }
+    const counts = await m.eligibleCounts();
+    expect(counts.repeatManual).toBe(1);
+    const q = await m.manualQueue({ key: "3", firstName: "Ира" }, "TrumpBot");
+    expect(q.items[0]).toMatchObject({ name: "Дмитрий", kind: "repeat" });
+    expect(q.items[0].text).toContain("Давно вас не было");
+    // The phone's notification shows no model's name.
+    expect(q.items[0].text).not.toContain("Анна");
+    // Егор is neither due nor offered the "we renewed the service" text.
+    expect(q.items.some((i) => i.name === "Егор")).toBe(false);
+
+    const [inv] = await s<{ token: string }[]>`
+      SELECT token FROM base_invites WHERE id = ${q.items[0].id}::bigint`;
+    const opened = await m.openInvite(inv.token, { id: 901, username: "dima_r" });
+    expect(opened).toMatchObject({
+      kind: "repeat",
+      last: { profileId: p.id, profileName: "Анна" },
+    });
+    const reply = m.openReply(opened, "ru");
+    expect(reply.text).toContain("В прошлый раз: <b>Анна</b>, Москва");
+    expect(JSON.stringify(reply.reply_markup)).toContain(`/profiles/${p.id}`);
+    // Forwarded: no name, no last choice.
+    const other = await m.openInvite(inv.token, { id: 902, username: "stranger" });
+    expect(other).toMatchObject({ recognized: false, last: null });
+    expect((await m.returnReport()).repeat.manual).toMatchObject({ opened: 1 });
+  });
+
+  it("repeat: stops after two unopened reminders until the next evening", async () => {
+    const s = sql();
+    const [c] = await s<{ id: string }[]>`
+      INSERT INTO clients (display_name, tg_username, phones, source)
+      VALUES ('Жора', 'zhora_q', '{}', 'импорт') RETURNING id`;
+    await s`INSERT INTO leads (name, city, method, contact, status, outcome, client_id, created_at)
+      VALUES ('x', 'Москва', 'telegram', '@x', 'closed', 'done', ${c.id}, now() - interval '100 days')`;
+    const before = (await m.eligibleCounts()).repeatManual;
+    await s`INSERT INTO base_invites (client_id, token, channel, kind, created_at)
+      VALUES (${c.id}, 'tok_zhora_1_aaaa', 'manual', 'repeat', now() - interval '60 days'),
+             (${c.id}, 'tok_zhora_2_aaaa', 'manual', 'repeat', now() - interval '30 days')`;
+    expect((await m.eligibleCounts()).repeatManual).toBe(before - 1);
   });
 });
