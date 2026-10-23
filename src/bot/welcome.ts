@@ -8,6 +8,7 @@ import { isNewToClub } from "@/server/gifts";
 import { recordBotError } from "./status";
 import { ALERTS_ON, alertButtonText } from "./profile-alerts";
 import { alertStats } from "@/server/profile-alerts";
+import { winbackStats } from "@/server/winback";
 
 // Bot side of the welcome series (see src/server/welcome.ts).
 
@@ -180,6 +181,7 @@ export function registerWelcome(
     if (!opts.isAdmin(ctx.from?.id) || !dbAvailable()) return;
     const s = await welcomeStats(30);
     const a = await alertStats();
+    const b = await winbackStats(30);
     await ctx.reply(
       [
         "<b>👋 Приветственная серия, 30 дней</b>",
@@ -187,8 +189,10 @@ export function registerWelcome(
         `Получили подборку: ${s.reached[0]} · «как это работает»: ${s.reached[1]} · про закрытый каталог: ${s.reached[2]}`,
         `Потом оставили заявку: ${s.requested}`,
         `Подписаны на новые анкеты (/news): ${a.subscribed} · получили за 30 дней: ${a.sent30}`,
+        `Вернули давно ушедших: написали ${b.sent}, из них оставили заявку ${b.requested}`,
         "",
         "Выключить серию: /set welcome_series 0 · включить: /set welcome_series 1",
+        "Выключить письма давно ушедшим: /set winback 0",
       ].join("\n"),
       { parse_mode: "HTML" },
     );

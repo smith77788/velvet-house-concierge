@@ -30,6 +30,8 @@ import { announceTrackedLead, linkTrackedLead, TRACK_RE, trackReply } from "@/se
 import { registerSources } from "./sources";
 import { ensureBotProfileTexts } from "./profile-text";
 import { startFormFollowups } from "./form-followup";
+import { startWinback } from "./winback";
+import { WINBACK_SETTING } from "@/server/winback";
 import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
 import { WELCOME_SETTING } from "@/server/welcome";
 import { PASSES_SETTING } from "@/server/gifts";
@@ -923,6 +925,7 @@ export function startBot(): void {
       ...LISTING_PRICE_KEYS,
       PASSES_SETTING,
       WELCOME_SETTING,
+      WINBACK_SETTING,
     ];
     if (!allowed.includes(key))
       return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
@@ -1000,6 +1003,7 @@ export function startBot(): void {
   registerProfileAlerts(bot);
   startProfileAlerts(bot.api, WEBAPP_URL);
   startFormFollowups(bot.api, WEBAPP_URL);
+  startWinback(bot.api, WEBAPP_URL);
   startWelcomeSeries(bot.api, WEBAPP_URL);
   startVanishSweep(bot.api);
   startModelAgent(bot.api);

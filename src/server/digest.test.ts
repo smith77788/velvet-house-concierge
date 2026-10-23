@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_ANALYTICS, type Analytics } from "./analytics";
-import { digestHint, digestText, tightDays, weekday } from "./digest";
+import { digestHint, digestText, staleCalendarsText, tightDays, weekday } from "./digest";
 
 const week = (over: Partial<Analytics> = {}): Analytics => ({ ...EMPTY_ANALYTICS(7), ...over });
 
@@ -91,5 +91,16 @@ describe("weekly digest", () => {
       ),
     ).toContain("«Ника»");
     expect(digestHint(week())).toBeNull();
+  });
+
+  it("names in-demand profiles whose calendars went stale", () => {
+    const t = staleCalendarsText([
+      { id: "a", name: "Алиса <b>", leads: 3, checkedAt: "2026-10-01T10:00:00Z" },
+      { id: "b", name: "Вера", leads: 1, checkedAt: null },
+    ]);
+    expect(t).toContain("Проверьте календари анкет");
+    expect(t).toContain("• Алиса &lt;b&gt;: 3 заяв. за 2 недели");
+    expect(t).toContain("• Вера: 1 заяв. за 2 недели, календарь ещё ни разу не заполняли");
+    expect(t).toContain("«Календарь актуален»");
   });
 });
