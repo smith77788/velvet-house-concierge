@@ -2,7 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { getManagerChatThread, readManagerChat } from "@/lib/manager-chat.server";
 import { meSendMessage } from "@/lib/me.server";
 import { MANAGER_CHAT_TEXT } from "@/lib/manager-chat-text";

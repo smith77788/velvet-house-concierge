@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Fingerprint, ScanFace, ShieldCheck } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useI18n } from "@/lib/i18n";
 import { haptic, setChromeTone, setMainButtonBlocked, tg } from "@/lib/telegram";
 import {

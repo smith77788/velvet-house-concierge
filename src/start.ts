@@ -1,6 +1,5 @@
 import { createStart, createMiddleware } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
-import { ZodError } from "zod";
 
 import { renderErrorPage } from "./lib/error-page";
 import { isClientDisconnect, reportError } from "./server/alerts";
@@ -42,10 +41,9 @@ export const validationErrorMiddleware = createMiddleware({ type: "function" }).
 );
 
 export function isValidationError(error: unknown): boolean {
-  return (
-    error instanceof ZodError ||
-    (error instanceof Error && error.name === "ZodError" && "issues" in error)
-  );
+  // By name, not instanceof: importing ZodError here put zod into the
+  // browser's first load, since this file is shared with the client.
+  return error instanceof Error && error.name === "ZodError" && "issues" in error;
 }
 
 export const startInstance = createStart(() => ({

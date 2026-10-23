@@ -6,7 +6,7 @@ import { rememberAdmin } from "@/lib/admin-hint";
 import { PRICE_CURRENCIES, PRICE_MAX, PRICE_UNITS, PRICE_UNIT_ADMIN } from "@/lib/price-guide";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   Star,
   Eye,

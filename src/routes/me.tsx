@@ -3,7 +3,7 @@ import { plainText, readableDetail } from "@/lib/plain-text";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   Check,
   ChevronDown,

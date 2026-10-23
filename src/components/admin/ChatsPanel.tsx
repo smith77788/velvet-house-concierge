@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { adminChatMessages, adminListChats, adminSetChatStatus } from "@/lib/model-chat.server";
 import type { AdminChatRow } from "@/server/model-chat";
 import { confirmAction, haptic } from "@/lib/telegram";

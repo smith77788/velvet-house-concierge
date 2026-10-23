@@ -3,7 +3,7 @@
 // descriptions are filled in automatically and can be corrected later.
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { ChevronDown, ExternalLink, MapPin, Pencil, Plus, Trash2, X } from "lucide-react";
 import { getCity, COUNTRIES } from "@/lib/cities";
 import { cityFromDraft, defaultRuIn, geographyGroups } from "@/lib/geography";

@@ -9,7 +9,7 @@ import {
   SkipForward,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { baseReturnMark, baseReturnOverview, baseReturnSendBot } from "@/lib/base-return.server";
 import { confirmAction, getInitData, haptic, openExternal } from "@/lib/telegram";
 import { errorText } from "@/lib/error-text";

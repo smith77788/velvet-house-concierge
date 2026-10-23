@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { appChatAction, appChatSend, appChatThread, type AppThread } from "@/lib/model-chat.server";
 import { confirmAction, haptic, isTelegram, openExternal } from "@/lib/telegram";
 import { contactLinks } from "@/lib/contacts";

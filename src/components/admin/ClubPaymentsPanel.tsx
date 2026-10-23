@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { adminClubDecide, adminClubOverview, adminClubReceipt } from "@/lib/club-admin.server";
 import { confirmAction, haptic } from "@/lib/telegram";
 

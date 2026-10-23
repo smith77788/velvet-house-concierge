@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   MinimalDisclosureError,
   authorizeDisclosure,
@@ -21,6 +21,16 @@ const base = {
 };
 
 describe("minimal disclosure exchange", () => {
+  // Calls without an explicit time use "now"; pin it inside the fixtures'
+  // validity window so the suite does not expire with the calendar.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-17T12:00:00.000Z"));
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
   it("issues an opaque capability without source fields", async () => {
     const store = createInMemoryDisclosureStore();
     const result = await issueDisclosureCapability(

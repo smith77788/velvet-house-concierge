@@ -39,7 +39,7 @@ import {
   waitForInitData,
 } from "@/lib/telegram";
 import { requestPrice } from "@/lib/inquiry.server";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { absoluteUrl, breadcrumbs, CONTACTS, localeFromSearch, pick, seo } from "@/lib/site";
 import { CRUMB, SEO_COPY } from "@/lib/locales/seo";
 import { Reviews } from "@/components/site/Reviews";

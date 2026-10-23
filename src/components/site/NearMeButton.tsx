@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { LocateFixed } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { cityName } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
 import { findNearCity, locationManager, openLocationSettings } from "@/lib/near-city";

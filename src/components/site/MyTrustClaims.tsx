@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { trustMyClaims, trustRequest, trustRevokeConsent } from "@/lib/trust.server";
 import { useI18n } from "@/lib/i18n";
 import { LOCALE_REGISTRY } from "@/lib/site";
