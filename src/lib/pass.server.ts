@@ -140,3 +140,50 @@ export const passShowcase = createServerFn({ method: "POST" })
     const { publishShowcase } = await import("@/server/pass");
     return friendly(() => publishShowcase(api, data.chat));
   });
+
+// ---------- bringing back those who left ----------
+
+export const passReturnOverview = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ initData: init }).parse(d))
+  .handler(async ({ data }) => {
+    const user = requirePerm(data.initData, "leads");
+    const m = await import("@/server/pass-return");
+    const api = process.env.BOT_TOKEN?.trim() ? await botApi() : null;
+    const [report, manual] = await Promise.all([
+      m.returnReport(),
+      m.manualReturns(api, { key: String(user.id), firstName: user.first_name ?? "" }),
+    ]);
+    return { owner: isOwnerId(user.id), botDaily: m.RETURN_BOT_DAILY, report, manual };
+  });
+
+export const passFindGone = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ initData: init }).parse(d))
+  .handler(async ({ data }) => {
+    const user = requireOwner(data.initData);
+    const { startScan } = await import("@/server/pass-return");
+    const { audit } = await import("@/server/crm");
+    const started = await friendly(async () => startScan(await botApi()));
+    await audit(user, "pass_find_gone", started ? "запущено" : "уже идёт");
+    return { started };
+  });
+
+export const passSendReturns = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ initData: init }).parse(d))
+  .handler(async ({ data }) => {
+    const user = requireOwner(data.initData);
+    const { sendReturns } = await import("@/server/pass-return");
+    const { audit } = await import("@/server/crm");
+    const r = await friendly(async () => sendReturns(await botApi(), actorName(user)));
+    await audit(user, "pass_returns", `отправлено ${r.sent}, не доставлено ${r.failed}`);
+    return r;
+  });
+
+export const passMarkReturn = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    z.object({ initData: init, id, mark: z.enum(["sent", "skip", "declined"]) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    requirePerm(data.initData, "leads");
+    const { markManual } = await import("@/server/pass-return");
+    return { ok: await markManual(data.id, data.mark) };
+  });
