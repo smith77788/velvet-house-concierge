@@ -60,6 +60,9 @@ const res = (id: string, title: string): Resource => ({
   kind: "channel",
   inviteLink: `https://t.me/+link${id}`,
   active: true,
+  quorum: null,
+  opensAt: null,
+  openedAt: null,
 });
 
 describe("texts", () => {
@@ -70,6 +73,22 @@ describe("texts", () => {
     expect(m.text).toContain("другие наши пространства");
     const buttons = m.reply_markup.inline_keyboard.flat();
     expect(buttons.map((b) => b.text)).toEqual(["✦ Анонсы", "Не писать мне"]);
+  });
+
+  it("a premiere's welcome and button show the live count", () => {
+    const p = { ...res("3", "Дубай"), quorum: 50 };
+    const m = welcomeMessage(p, [], "", "ru", {
+      waiting: 37,
+      cities: [{ slug: "dubai", name: "Дубай" }],
+    });
+    expect(m.text).toContain("премьеру «Дубай»: сейчас 37 из 50");
+    expect(m.text).toContain("какой город вам ближе");
+    expect(m.reply_markup.inline_keyboard.flat()[0]).toMatchObject({
+      callback_data: "pass_city:3:dubai",
+    });
+    const sc = showcaseMessage([p], new Map([["3", 37]]));
+    expect(sc.reply_markup.inline_keyboard.flat()[0].text).toBe("✦ Дубай · 37/50");
+    expect(sc.text).toContain("откроется всем записавшимся одновременно");
   });
 
   it("showcase has one button per resource and no explicit content", () => {

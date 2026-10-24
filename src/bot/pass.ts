@@ -1,8 +1,10 @@
 import type { Bot } from "grammy";
 import { hasPerm, isOwnerId } from "@/server/telegram-auth";
+import { InlineKeyboard } from "grammy";
 import {
   DEFAULT_BASIS,
   addList,
+  answerCity,
   decideHeld,
   handleJoinRequest,
   noteLeft,
@@ -59,6 +61,28 @@ export function registerPass(bot: Bot): void {
     await ctx.answerCallbackQuery();
     await ctx.editMessageReplyMarkup().catch(() => {});
     await ctx.reply(ru ? QUIET.ru : QUIET.en);
+  });
+
+  // Handshake: the city named in the welcome opens that city's catalogue.
+  bot.callbackQuery(/^pass_city:(\d{1,18}):([a-z0-9-]{2,40})$/, async (ctx) => {
+    const r = await answerCity(ctx.from.id, ctx.match[1], ctx.match[2]).catch((e) => {
+      console.error("[pass] city failed:", e);
+      recordBotError(e);
+      return null;
+    });
+    await ctx.answerCallbackQuery(r ? { text: `Запомнили: ${r.city}` } : undefined);
+    if (!r) return;
+    const kb = new InlineKeyboard();
+    if (r.catalogUrl) kb.webApp(`✦ Анкеты ${r.ruIn}`, r.catalogUrl).row();
+    for (const o of r.others) kb.url(`✦ ${o.title}`, o.inviteLink).row();
+    kb.text("Не писать мне", "pass_quiet");
+    await ctx
+      .editMessageText(
+        `✦ Готово. Подборку ${r.ruIn} мы открыли для вас, она в один тап ниже. ` +
+          "Всё строго конфиденциально, менеджер ответит прямо в этом чате.",
+        { reply_markup: kb },
+      )
+      .catch(() => {});
   });
 
   bot.callbackQuery(/^pass_(ok|no):(\d{1,18}):(\d{1,18})$/, async (ctx) => {

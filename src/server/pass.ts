@@ -7,23 +7,36 @@ import { notifyAdmins } from "./inquiry";
 import { identitiesBlocked } from "./outreach-guard";
 import { onStoplist } from "./client-stoplist";
 
-// «Пропуск по списку»: people of our chat who already agreed to invitations
-// get into the agency's other channels and groups by themselves, without a
-// single mailing.
+// «Пропуск по списку» and «Премьера»: people of our chat who already agreed to
+// invitations get into the agency's other channels and groups by themselves,
+// without a single mailing.
 //
 // A mailing is the wrong tool here: Telegram does not let a bot write first
-// to someone who never opened it, and a mass message reads as spam. So it
-// goes the other way round:
+// to someone who never opened it, and a mass message reads as spam. The one
+// moment Telegram does let a bot speak to a stranger is a join request: from
+// the tap until the request is decided. Everything here is built on that
+// moment, the join request as a handshake:
 //   1. The owner sends the list of chat members (Telegram IDs, @usernames)
 //      once, in the admin panel or as a file to the bot.
 //   2. Every resource (a channel or group where the bot is an admin) gets its
-//      own join-request link, and one pinned post in the chat (the showcase)
-//      carries all of them.
-//   3. Whoever is on the list is let in at once, the moment they tap: no
-//      waiting, no manager. Their welcome note offers the resources they are
-//      not in yet, so one entrance leads to the next.
-//   4. Anyone else waits for a manager's «Впустить» / «Отклонить».
-// The owner sees who came, who stayed and who left, per resource.
+//      own join-request link; one pinned post in the chat (the showcase)
+//      carries all of them, with live numbers.
+//   3. Door: whoever is on the list is let in at once. Anyone else waits for
+//      a manager's «Впустить» / «Отклонить».
+//   4. Premiere: a new resource can instead gather its people first ("opens
+//      when 50 are in" and/or at a set time). Requests wait in Telegram's own
+//      queue, the showcase counts up, and at the moment it opens everyone is
+//      let in together, so nobody walks into an empty room (the reason new
+//      channels die) and the counter itself is the social proof that pulls
+//      the next ones in. A premiere nobody joins is a demand test that cost
+//      nothing: the owner sees which resource people want before building it.
+//   5. Handshake: in that same moment the welcome asks one question, «какой
+//      город вам ближе», and the answer opens the catalogue of that city in
+//      the Mini App and lands on the client card. A chat member becomes a
+//      client with a known city in two taps, which no broadcast can do.
+//   6. Chain: the welcome offers the resources they are not in yet, so one
+//      entrance leads to the next.
+// The owner sees who came, who stayed, who left, who answered, per resource.
 // «Не писать мне» under the welcome ends any note from the bot for good.
 
 /** A list's member rows (the personal data) are deleted after this. */
@@ -72,6 +85,10 @@ export function ensurePassSchema(): Promise<void> {
         added_by TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
+    // Premiere: gather people first, open to all of them at once.
+    await s`ALTER TABLE pass_resources ADD COLUMN IF NOT EXISTS quorum INT`;
+    await s`ALTER TABLE pass_resources ADD COLUMN IF NOT EXISTS opens_at TIMESTAMPTZ`;
+    await s`ALTER TABLE pass_resources ADD COLUMN IF NOT EXISTS opened_at TIMESTAMPTZ`;
     await s`
       CREATE TABLE IF NOT EXISTS pass_events (
         id BIGSERIAL PRIMARY KEY,
@@ -86,6 +103,13 @@ export function ensurePassSchema(): Promise<void> {
     await s`
       CREATE TABLE IF NOT EXISTS pass_quiet (
         tg_user_id BIGINT PRIMARY KEY,
+        at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`;
+    await s`
+      CREATE TABLE IF NOT EXISTS pass_handshake (
+        tg_user_id BIGINT PRIMARY KEY,
+        city_slug TEXT NOT NULL,
+        resource_id BIGINT,
         at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
     await s`
@@ -285,36 +309,62 @@ export type Resource = {
   kind: string;
   inviteLink: string;
   active: boolean;
+  /** Premiere: opens when this many people from the list are waiting. */
+  quorum: number | null;
+  /** Premiere: opens at this time (ISO) whatever the count. */
+  opensAt: string | null;
+  openedAt: string | null;
 };
 
-const toResource = (r: {
+type ResourceRow = {
   id: string;
   chat_id: string;
   title: string;
   kind: string;
   invite_link: string;
   active: boolean;
-}): Resource => ({
+  quorum: number | null;
+  opens_at: Date | null;
+  opened_at: Date | null;
+};
+
+const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
+
+const toResource = (r: ResourceRow): Resource => ({
   id: r.id,
   chatId: r.chat_id,
   title: r.title,
   kind: r.kind,
   inviteLink: r.invite_link,
   active: r.active,
+  quorum: r.quorum,
+  opensAt: iso(r.opens_at),
+  openedAt: iso(r.opened_at),
 });
+
+/** Still gathering its people for a premiere. */
+export const gathering = (r: Pick<Resource, "quorum" | "opensAt" | "openedAt">) =>
+  (r.quorum !== null || r.opensAt !== null) && r.openedAt === null;
 
 export async function listResources(onlyActive = false): Promise<Resource[]> {
   await ensurePassSchema();
-  const rows = await sql()<Parameters<typeof toResource>[0][]>`
-    SELECT id::text, chat_id::text, title, kind, invite_link, active FROM pass_resources
-    WHERE ${!onlyActive} OR active ORDER BY id`;
+  const rows = await sql()<ResourceRow[]>`
+    SELECT id::text, chat_id::text, title, kind, invite_link, active, quorum, opens_at, opened_at
+    FROM pass_resources WHERE ${!onlyActive} OR active ORDER BY id`;
   return rows.map(toResource);
 }
 
+async function resourceById(id: string): Promise<Resource | null> {
+  const [r] = await sql()<ResourceRow[]>`
+    SELECT id::text, chat_id::text, title, kind, invite_link, active, quorum, opens_at, opened_at
+    FROM pass_resources WHERE id = ${id}::bigint`;
+  return r ? toResource(r) : null;
+}
+
 async function resourceByChat(chatId: number): Promise<Resource | null> {
-  const [r] = await sql()<Parameters<typeof toResource>[0][]>`
-    SELECT id::text, chat_id::text, title, kind, invite_link, active FROM pass_resources
-    WHERE chat_id = ${chatId} AND active`;
+  const [r] = await sql()<ResourceRow[]>`
+    SELECT id::text, chat_id::text, title, kind, invite_link, active, quorum, opens_at, opened_at
+    FROM pass_resources WHERE chat_id = ${chatId} AND active`;
   return r ? toResource(r) : null;
 }
 
@@ -328,15 +378,35 @@ export function chatRef(raw: string): string | number | null {
 
 export class PassError extends Error {}
 
+export type Premiere = { quorum?: number | null; opensAt?: string | null };
+
+function checkPremiere(p: Premiere): { quorum: number | null; opensAt: Date | null } {
+  const quorum = p.quorum ? Math.round(p.quorum) : null;
+  if (quorum !== null && (quorum < 2 || quorum > 100_000))
+    throw new PassError("Порог премьеры: от 2 до 100 000 человек");
+  const opensAt = p.opensAt ? new Date(p.opensAt) : null;
+  if (opensAt && Number.isNaN(opensAt.getTime())) throw new PassError("Не понял дату открытия");
+  if (opensAt && opensAt.getTime() < Date.now() - 60_000)
+    throw new PassError("Дата открытия уже прошла");
+  return { quorum, opensAt };
+}
+
 /**
  * Register a channel or group. The bot must be its admin with the right to
  * add members; it makes its own join-request link there, so every entry
- * through it comes to the bot first.
+ * through it comes to the bot first. With a quorum or a time it starts as a
+ * premiere.
  */
-export async function addResource(api: Api, raw: string, actor: string): Promise<Resource> {
+export async function addResource(
+  api: Api,
+  raw: string,
+  actor: string,
+  premiere: Premiere = {},
+): Promise<Resource> {
   await ensurePassSchema();
   const ref = chatRef(raw);
   if (ref === null) throw new PassError("Укажите @имя канала или группы, ссылку t.me или ID чата");
+  const p = checkPremiere(premiere);
   const chat = await api.getChat(ref).catch(() => null);
   if (!chat)
     throw new PassError(
@@ -356,12 +426,16 @@ export async function addResource(api: Api, raw: string, actor: string): Promise
     creates_join_request: true,
   });
   const title = ("title" in chat && chat.title) || String(chat.id);
-  const [row] = await sql()<Parameters<typeof toResource>[0][]>`
-    INSERT INTO pass_resources (chat_id, title, kind, invite_link, added_by)
-    VALUES (${chat.id}, ${title.slice(0, 120)}, ${chat.type}, ${link.invite_link}, ${actor})
+  const isPremiere = p.quorum !== null || p.opensAt !== null;
+  const [row] = await sql()<ResourceRow[]>`
+    INSERT INTO pass_resources (chat_id, title, kind, invite_link, added_by, quorum, opens_at)
+    VALUES (${chat.id}, ${title.slice(0, 120)}, ${chat.type}, ${link.invite_link}, ${actor},
+      ${p.quorum}, ${p.opensAt})
     ON CONFLICT (chat_id) DO UPDATE SET title = EXCLUDED.title, kind = EXCLUDED.kind,
-      invite_link = EXCLUDED.invite_link, active = true
-    RETURNING id::text, chat_id::text, title, kind, invite_link, active`;
+      invite_link = EXCLUDED.invite_link, active = true,
+      quorum = EXCLUDED.quorum, opens_at = EXCLUDED.opens_at,
+      opened_at = CASE WHEN ${isPremiere} THEN NULL ELSE pass_resources.opened_at END
+    RETURNING id::text, chat_id::text, title, kind, invite_link, active, quorum, opens_at, opened_at`;
   return toResource(row);
 }
 
@@ -374,20 +448,57 @@ export async function setResourceActive(id: string, active: boolean): Promise<bo
 
 // ---------- the showcase: one pinned post in the chat ----------
 
-export function showcaseMessage(resources: Resource[]): {
-  text: string;
-  reply_markup: InlineKeyboard;
-} {
+const fmtWhen = (isoAt: string) =>
+  new Date(isoAt).toLocaleString("ru-RU", {
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Moscow",
+  });
+
+/** A premiere's button: the live count is the invitation. */
+export function premiereLabel(r: Resource, waiting: number): string {
+  const parts: string[] = [];
+  if (r.quorum) parts.push(`${waiting}/${r.quorum}`);
+  else parts.push(`ждут ${waiting}`);
+  if (r.opensAt) parts.push(`откроется ${fmtWhen(r.opensAt)}`);
+  return `✦ ${r.title} · ${parts.join(" · ")}`;
+}
+
+export function showcaseMessage(
+  resources: Resource[],
+  waiting: Map<string, number> = new Map(),
+): { text: string; reply_markup: InlineKeyboard } {
   const kb = new InlineKeyboard();
-  for (const r of resources) kb.url(`✦ ${r.title}`, r.inviteLink).row();
+  for (const r of resources)
+    kb.url(
+      gathering(r) ? premiereLabel(r, waiting.get(r.id) ?? 0) : `✦ ${r.title}`,
+      r.inviteLink,
+    ).row();
+  const premiere = resources.some(gathering)
+    ? "\n\nГде стоит счётчик, идёт сбор: пространство откроется всем записавшимся одновременно, " +
+      "как только наберётся нужное число, чтобы внутри сразу было живо. Записаться можно уже сейчас."
+    : "";
   return {
     text:
       "✦ <b>Trump Curves: закрытые пространства для участников чата</b>\n\n" +
       "Для вас вход открывается сразу, без ожидания и без вопросов: нажмите на нужное и подтвердите вступление. " +
-      "Никто, кроме администраторов, не видит, куда вы вступили.\n\n" +
-      "Если вы не в списке участников, заявку посмотрит менеджер.",
+      "Никто, кроме администраторов, не видит, куда вы вступили." +
+      premiere +
+      "\n\nЕсли вы не в списке участников, заявку посмотрит менеджер.",
     reply_markup: kb,
   };
+}
+
+/** People from the list waiting for each premiere. */
+async function waitingCounts(): Promise<Map<string, number>> {
+  const rows = await sql()<{ resource_id: string; n: number }[]>`
+    SELECT resource_id::text, COUNT(*)::int AS n FROM (
+      SELECT DISTINCT ON (resource_id, tg_user_id) resource_id, kind FROM pass_events
+      ORDER BY resource_id, tg_user_id, at DESC, id DESC) last
+    WHERE kind = 'waiting' GROUP BY resource_id`;
+  return new Map(rows.map((r) => [r.resource_id, r.n]));
 }
 
 /**
@@ -405,7 +516,7 @@ export async function publishShowcase(
   if (!resources.length) throw new PassError("Сначала добавьте хотя бы один ресурс");
   const chat = await api.getChat(ref).catch(() => null);
   if (!chat) throw new PassError("Бот не видит этот чат: добавьте его туда администратором");
-  const msg = showcaseMessage(resources);
+  const msg = showcaseMessage(resources, await waitingCounts());
   const s = sql();
   const [prev] = await s<{ message_id: string }[]>`
     SELECT message_id::text FROM pass_showcase WHERE chat_id = ${chat.id}`;
@@ -445,6 +556,22 @@ export async function refreshShowcases(api: Api): Promise<void> {
     );
 }
 
+/** A premiere's counter moves with every request; at most every 15 seconds. */
+const SHOWCASE_EVERY_MS = 15_000;
+let lastShowcase = 0;
+let showcaseTimer: ReturnType<typeof setTimeout> | null = null;
+
+function refreshShowcasesSoon(api: Api): void {
+  if (showcaseTimer) return;
+  const wait = Math.max(0, lastShowcase + SHOWCASE_EVERY_MS - Date.now());
+  showcaseTimer = setTimeout(() => {
+    showcaseTimer = null;
+    lastShowcase = Date.now();
+    void refreshShowcases(api).catch(() => {});
+  }, wait);
+  showcaseTimer.unref?.();
+}
+
 // ---------- someone asks to join ----------
 
 type From = { id: number; username?: string; first_name?: string; language_code?: string };
@@ -467,16 +594,45 @@ async function crmNote(userId: number, summary: string) {
 
 const isRu = (lang?: string) => !lang || lang.toLowerCase().startsWith("ru");
 
-/** The note a person on the list gets as they are let in. */
+/** Cities offered in the handshake: those with a catalogue, at most six. */
+export type CityChoice = { slug: string; name: string };
+const CITY_MAX = 6;
+
+async function cityChoices(): Promise<CityChoice[]> {
+  const { CITIES } = await import("@/lib/cities");
+  // Cities with published public profiles first; the built-in order otherwise.
+  const rows = await sql()<{ city_slug: string; n: number }[]>`
+    SELECT city_slug, COUNT(*)::int AS n FROM profiles
+    WHERE status = 'published' AND NOT private GROUP BY city_slug ORDER BY n DESC`.catch(
+    () => [] as { city_slug: string; n: number }[],
+  );
+  const order = new Map(rows.map((r, i) => [r.city_slug, i]));
+  const live = CITIES.filter((c) => order.size === 0 || order.has(c.slug));
+  live.sort((a, b) => (order.get(a.slug) ?? 99) - (order.get(b.slug) ?? 99));
+  return live.slice(0, CITY_MAX).map((c) => ({ slug: c.slug, name: c.ru }));
+}
+
+function handshakeRows(kb: InlineKeyboard, cities: CityChoice[], resourceId: string) {
+  cities.forEach((c, i) => {
+    kb.text(c.name, `pass_city:${resourceId}:${c.slug}`);
+    if (i % 2 === 1) kb.row();
+  });
+  if (cities.length % 2 === 1) kb.row();
+}
+
+/** The note a person on the list gets as they are let in (or join a premiere). */
 export function welcomeMessage(
   r: Resource,
   others: Resource[],
   firstName: string,
   lang?: string,
+  opts: { waiting?: number; cities?: CityChoice[] } = {},
 ): { text: string; reply_markup: InlineKeyboard } {
   const ru = isRu(lang);
   const name = firstName.trim().split(/\s+/)[0] ?? "";
   const kb = new InlineKeyboard();
+  const cities = ru ? (opts.cities ?? []) : [];
+  handshakeRows(kb, cities, r.id);
   for (const o of others.slice(0, OFFER_MAX)) kb.url(`✦ ${o.title}`, o.inviteLink).row();
   kb.text(ru ? "Не писать мне" : "Don’t write to me", "pass_quiet");
   const hello = ru
@@ -486,23 +642,38 @@ export function welcomeMessage(
     : name
       ? `Welcome, ${escapeHtml(name)}.`
       : "Welcome.";
-  const body = ru
-    ? `Вход в «${escapeHtml(r.title)}» открыт сразу, без ожидания: вы участник нашего чата.`
-    : `You are in “${escapeHtml(r.title)}” right away, no waiting: you are a member of our chat.`;
+  const t = escapeHtml(r.title);
+  let body: string;
+  if (gathering(r)) {
+    const count = r.quorum ? `${opts.waiting ?? 0} из ${r.quorum}` : `${opts.waiting ?? 0}`;
+    const when = r.opensAt ? ` Откроется не позже ${fmtWhen(r.opensAt)}.` : "";
+    body = ru
+      ? `Вы записаны на премьеру «${t}»: сейчас ${count}. Как только наберёмся, откроем всем сразу, ` +
+        `чтобы внутри с первой минуты было живо. Ничего делать не нужно, вход появится сам.${when}`
+      : `You are on the list for the premiere of “${t}”. It opens to everyone at once when enough people gather; nothing else to do.`;
+  } else {
+    body = ru
+      ? `Вход в «${t}» открыт сразу, без ожидания: вы участник нашего чата.`
+      : `You are in “${t}” right away, no waiting: you are a member of our chat.`;
+  }
+  const ask = cities.length
+    ? "\n\nОдин вопрос, чтобы показывать вам только нужное: какой город вам ближе?"
+    : "";
   const more = others.length
     ? ru
       ? "\n\nДля вас так же открыты и другие наши пространства, вход в один тап:"
       : "\n\nOur other spaces are open to you the same way, one tap each:"
     : "";
-  return { text: `✦ ${hello} ${body}${more}`, reply_markup: kb };
+  return { text: `✦ ${hello} ${body}${ask}${more}`, reply_markup: kb };
 }
 
-export type JoinOutcome = "ignored" | "approved" | "held" | "blocked";
+export type JoinOutcome = "ignored" | "approved" | "waiting" | "held" | "blocked";
 
 /**
  * A join request in a registered resource. On the list: a welcome (while
- * Telegram still lets the bot write) and instant entry. Not on the list:
- * the managers decide. The agency's stop lists hold anyone at the door.
+ * Telegram still lets the bot write) and instant entry, or a place in the
+ * premiere's queue. Not on the list: the managers decide. The agency's stop
+ * lists hold anyone at the door.
  */
 export async function handleJoinRequest(
   api: Api,
@@ -535,10 +706,17 @@ export async function handleJoinRequest(
   if (u.username)
     await sql()`UPDATE pass_members SET tg_user_id = ${u.id}
       WHERE username = ${u.username.toLowerCase()} AND tg_user_id IS NULL`;
+  const wave = gathering(r);
+  if (wave) await logEvent(r.id, u.id, "waiting", listId);
+  const waiting = wave ? ((await waitingCounts()).get(r.id) ?? 0) : 0;
   const [quiet] = await sql()`SELECT 1 FROM pass_quiet WHERE tg_user_id = ${u.id}`;
   if (!quiet) {
+    const [answered] = await sql()`SELECT 1 FROM pass_handshake WHERE tg_user_id = ${u.id}`;
     const others = await notJoinedYet(u.id, r.id);
-    const msg = welcomeMessage(r, others, u.first_name ?? "", u.language_code);
+    const msg = welcomeMessage(r, others, u.first_name ?? "", u.language_code, {
+      waiting,
+      cities: answered ? [] : await cityChoices(),
+    });
     // Before approving: Telegram lets the bot write to someone who never
     // opened it only while their request is pending.
     await api
@@ -547,6 +725,12 @@ export async function handleJoinRequest(
         reply_markup: msg.reply_markup,
       })
       .catch(() => {});
+  }
+  if (wave) {
+    refreshShowcasesSoon(api);
+    if (r.quorum && waiting >= r.quorum)
+      void openPremiere(api, r.id).catch((e) => console.error("[pass] premiere failed:", e));
+    return "waiting";
   }
   try {
     await api.approveChatJoinRequest(req.chat.id, u.id);
@@ -565,10 +749,149 @@ async function notJoinedYet(userId: number, exceptId: string): Promise<Resource[
   const all = await listResources(true);
   const rows = await sql()<{ resource_id: string; kind: string }[]>`
     SELECT DISTINCT ON (resource_id) resource_id::text, kind FROM pass_events
-    WHERE tg_user_id = ${userId} AND kind IN ('approved', 'approved_manual', 'left')
+    WHERE tg_user_id = ${userId} AND kind IN ('approved', 'approved_manual', 'waiting', 'left')
     ORDER BY resource_id, at DESC, id DESC`;
   const inside = new Set(rows.filter((x) => x.kind !== "left").map((x) => x.resource_id));
   return all.filter((x) => x.id !== exceptId && !inside.has(x.id));
+}
+
+// ---------- premiere: everyone in at once ----------
+
+/** Telegram's bulk pace: well under its 30 requests a second. */
+const OPEN_PAUSE_MS = 60;
+
+export type PremiereResult = { opened: boolean; approved: number; gone: number };
+
+/**
+ * Open a premiere: let in everyone from the list who is waiting, at once, and
+ * greet them inside so the room starts alive. Claimed in the database, so two
+ * triggers (the last request and the timer) never open it twice.
+ */
+export async function openPremiere(
+  api: Api,
+  resourceId: string,
+  opts: { pauseMs?: number } = {},
+): Promise<PremiereResult> {
+  await ensurePassSchema();
+  const s = sql();
+  const [claimed] = await s<{ chat_id: string; title: string }[]>`
+    UPDATE pass_resources SET opened_at = now()
+    WHERE id = ${resourceId}::bigint AND opened_at IS NULL
+      AND (quorum IS NOT NULL OR opens_at IS NOT NULL)
+    RETURNING chat_id::text, title`;
+  if (!claimed) return { opened: false, approved: 0, gone: 0 };
+  const people = await s<{ tg_user_id: string; list_id: string | null }[]>`
+    SELECT tg_user_id::text, list_id::text FROM (
+      SELECT DISTINCT ON (tg_user_id) tg_user_id, list_id, kind FROM pass_events
+      WHERE resource_id = ${resourceId}::bigint ORDER BY tg_user_id, at DESC, id DESC) last
+    WHERE kind = 'waiting'`;
+  let approved = 0;
+  let gone = 0;
+  const chatId = Number(claimed.chat_id);
+  for (const p of people) {
+    const userId = Number(p.tg_user_id);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await api.approveChatJoinRequest(chatId, userId);
+        await logEvent(resourceId, userId, "approved", p.list_id);
+        approved++;
+        break;
+      } catch (e) {
+        const retry = (e as { parameters?: { retry_after?: number } })?.parameters?.retry_after;
+        if (retry && attempt < 2) {
+          await new Promise((r) => setTimeout(r, retry * 1000));
+          continue;
+        }
+        // They cancelled the request or left Telegram meanwhile.
+        await logEvent(resourceId, userId, "gone", p.list_id);
+        gone++;
+        break;
+      }
+    }
+    if (opts.pauseMs !== 0) await new Promise((r) => setTimeout(r, opts.pauseMs ?? OPEN_PAUSE_MS));
+  }
+  if (approved)
+    await api
+      .sendMessage(
+        chatId,
+        `✦ <b>Премьера: «${escapeHtml(claimed.title)}» открыт.</b>\n\n` +
+          `Вместе с вами сейчас вошли ${approved} человек из нашего чата. Добро пожаловать.`,
+        { parse_mode: "HTML" },
+      )
+      .catch(() => {});
+  await refreshShowcases(api).catch(() => {});
+  await notifyAdmins(
+    `🎬 <b>Премьера «${escapeHtml(claimed.title)}» открыта</b>\nВпущено разом: ${approved}` +
+      (gone ? `, не дождались: ${gone}` : ""),
+  ).catch(() => {});
+  return { opened: true, approved, gone };
+}
+
+/** Premieres whose time has come. Called by the scheduler. */
+export async function openDuePremieres(api: Api): Promise<number> {
+  if (!dbAvailable()) return 0;
+  await ensurePassSchema();
+  const due = await sql()<{ id: string }[]>`
+    SELECT id::text FROM pass_resources
+    WHERE active AND opened_at IS NULL AND opens_at IS NOT NULL AND opens_at <= now()`;
+  let n = 0;
+  for (const r of due) if ((await openPremiere(api, r.id)).opened) n++;
+  return n;
+}
+
+let premiereTimer: ReturnType<typeof setInterval> | undefined;
+
+export function startPassJobs(): void {
+  const token = process.env.BOT_TOKEN?.trim();
+  if (premiereTimer || !token || !dbAvailable()) return;
+  const tick = async () => {
+    const { withDistributedJobLock } = await import("./distributed-job-lock");
+    const { Api: BotApi } = await import("grammy");
+    await withDistributedJobLock("pass:premieres", () => openDuePremieres(new BotApi(token)));
+  };
+  premiereTimer = setInterval(
+    () => void tick().catch((e) => console.error("[pass] premiere tick failed:", e)),
+    60_000,
+  );
+  premiereTimer.unref?.();
+}
+
+// ---------- handshake: one question, a city, the catalogue ----------
+
+/**
+ * The answer to «какой город вам ближе». Saved for the client card, and the
+ * welcome turns into the doorway to that city's catalogue in the Mini App.
+ */
+export async function answerCity(
+  userId: number,
+  resourceId: string,
+  slug: string,
+): Promise<{
+  city: string;
+  ruIn: string;
+  catalogUrl: string | null;
+  others: Resource[];
+} | null> {
+  await ensurePassSchema();
+  const { CITIES } = await import("@/lib/cities");
+  const city = CITIES.find((c) => c.slug === slug);
+  if (!city) return null;
+  const s = sql();
+  await s`
+    INSERT INTO pass_handshake (tg_user_id, city_slug, resource_id)
+    VALUES (${userId}, ${slug}, ${resourceId}::bigint)
+    ON CONFLICT (tg_user_id) DO UPDATE SET city_slug = EXCLUDED.city_slug, at = now()`;
+  await s`UPDATE clients SET city = ${city.ru} WHERE tg_user_id = ${userId} AND COALESCE(city, '') = ''`;
+  await crmNote(userId, `Назвал город при входе в ресурс: ${city.ru}`);
+  const { webAppUrl } = await import("./webapp-url");
+  const base = webAppUrl();
+  return {
+    city: city.ru,
+    ruIn: city.ruIn,
+    catalogUrl: base ? `${base}/cities/${slug}` : null,
+    // The chain goes on: the doors they are not behind yet stay under the note.
+    others: (await notJoinedYet(userId, resourceId)).slice(0, OFFER_MAX),
+  };
 }
 
 /** A manager's «Впустить» / «Отклонить» on a held request. */
@@ -580,12 +903,11 @@ export async function decideHeld(
   actor: string,
 ): Promise<"done" | "gone"> {
   await ensurePassSchema();
-  const [r] = await sql()<{ chat_id: string; title: string }[]>`
-    SELECT chat_id::text, title FROM pass_resources WHERE id = ${resourceId}::bigint`;
+  const r = await resourceById(resourceId);
   if (!r) return "gone";
   try {
-    if (ok) await api.approveChatJoinRequest(Number(r.chat_id), userId);
-    else await api.declineChatJoinRequest(Number(r.chat_id), userId);
+    if (ok) await api.approveChatJoinRequest(Number(r.chatId), userId);
+    else await api.declineChatJoinRequest(Number(r.chatId), userId);
   } catch {
     return "gone";
   }
@@ -624,12 +946,14 @@ export async function setQuiet(userId: number): Promise<void> {
 // ---------- results ----------
 
 export type ResourceReport = Resource & {
-  /** Let in at once because they were on the list. */
+  /** Let in because they were on the list (at once or at the premiere). */
   byList: number;
   /** Let in by a manager. */
   byManager: number;
-  /** Waiting for a manager right now. */
-  waiting: number;
+  /** Not on the list, waiting for a manager right now. */
+  held: number;
+  /** On the list, waiting for the premiere. */
+  gatheringNow: number;
   left: number;
   /** Let in and still there. */
   stayed: number;
@@ -651,6 +975,11 @@ export type PassReport = {
   lists: ListReport[];
   quiet: number;
   showcases: number;
+  /** Handshake: who named a city, and which. */
+  answered: number;
+  cities: { city: string; n: number }[];
+  /** Of those who answered, how many opened the bot or the Mini App afterwards. */
+  cameToBot: number;
 };
 
 /** Old personal data goes first, then the numbers. */
@@ -658,10 +987,19 @@ export async function purgePass(): Promise<void> {
   const s = sql();
   await s`DELETE FROM pass_lists WHERE created_at < now() - make_interval(days => ${LIST_KEEP_DAYS})`;
   await s`DELETE FROM pass_events WHERE at < now() - make_interval(days => ${EVENTS_KEEP_DAYS})`;
+  await s`DELETE FROM pass_handshake WHERE at < now() - make_interval(days => ${EVENTS_KEEP_DAYS})`;
 }
 
 export async function passReport(): Promise<PassReport> {
-  const empty: PassReport = { resources: [], lists: [], quiet: 0, showcases: 0 };
+  const empty: PassReport = {
+    resources: [],
+    lists: [],
+    quiet: 0,
+    showcases: 0,
+    answered: 0,
+    cities: [],
+    cameToBot: 0,
+  };
   if (!dbAvailable()) return empty;
   await ensurePassSchema();
   await purgePass().catch((e) => console.error("[pass] purge failed:", e));
@@ -672,7 +1010,8 @@ export async function passReport(): Promise<PassReport> {
       resource_id: string;
       by_list: number;
       by_manager: number;
-      waiting: number;
+      held: number;
+      gathering: number;
       left: number;
       stayed: number;
     }[]
@@ -683,14 +1022,14 @@ export async function passReport(): Promise<PassReport> {
     ), ever AS (
       SELECT resource_id, tg_user_id,
         bool_or(kind = 'approved') AS by_list,
-        bool_or(kind = 'approved_manual') AS by_manager,
-        bool_or(kind = 'left') AS has_left
+        bool_or(kind = 'approved_manual') AS by_manager
       FROM pass_events GROUP BY resource_id, tg_user_id
     )
     SELECT e.resource_id::text,
       COUNT(*) FILTER (WHERE e.by_list)::int AS by_list,
       COUNT(*) FILTER (WHERE e.by_manager AND NOT e.by_list)::int AS by_manager,
-      COUNT(*) FILTER (WHERE l.kind IN ('held', 'blocked'))::int AS waiting,
+      COUNT(*) FILTER (WHERE l.kind IN ('held', 'blocked'))::int AS held,
+      COUNT(*) FILTER (WHERE l.kind = 'waiting')::int AS gathering,
       COUNT(*) FILTER (WHERE l.kind = 'left')::int AS left,
       COUNT(*) FILTER (WHERE l.kind IN ('approved', 'approved_manual'))::int AS stayed
     FROM ever e JOIN last l USING (resource_id, tg_user_id)
@@ -710,11 +1049,17 @@ export async function passReport(): Promise<PassReport> {
     SELECT l.id::text, l.title, l.basis, l.added_by, l.total, l.created_at,
       (SELECT COUNT(DISTINCT m.id)::int FROM pass_members m
         JOIN pass_events e ON e.tg_user_id = m.tg_user_id AND e.list_id = l.id
-          AND e.kind = 'approved'
+          AND e.kind IN ('approved', 'waiting')
         WHERE m.list_id = l.id) AS came
     FROM pass_lists l ORDER BY l.id DESC LIMIT 20`;
   const [q] = await s<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM pass_quiet`;
   const [sc] = await s<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM pass_showcase`;
+  const { CITIES } = await import("@/lib/cities");
+  const cityRows = await s<{ city_slug: string; n: number }[]>`
+    SELECT city_slug, COUNT(*)::int AS n FROM pass_handshake GROUP BY city_slug ORDER BY n DESC`;
+  const [bot] = await s<{ n: number }[]>`
+    SELECT COUNT(*)::int AS n FROM pass_handshake h JOIN clients c ON c.tg_user_id = h.tg_user_id
+    WHERE c.last_seen_at >= h.at`;
   return {
     resources: resources.map((r) => {
       const x = byRes.get(r.id);
@@ -722,7 +1067,8 @@ export async function passReport(): Promise<PassReport> {
         ...r,
         byList: x?.by_list ?? 0,
         byManager: x?.by_manager ?? 0,
-        waiting: x?.waiting ?? 0,
+        held: x?.held ?? 0,
+        gatheringNow: x?.gathering ?? 0,
         left: x?.left ?? 0,
         stayed: x?.stayed ?? 0,
       };
@@ -738,6 +1084,12 @@ export async function passReport(): Promise<PassReport> {
     })),
     quiet: q?.n ?? 0,
     showcases: sc?.n ?? 0,
+    answered: cityRows.reduce((a, r) => a + r.n, 0),
+    cities: cityRows.map((r) => ({
+      city: CITIES.find((c) => c.slug === r.city_slug)?.ru ?? r.city_slug,
+      n: r.n,
+    })),
+    cameToBot: bot?.n ?? 0,
   };
 }
 
@@ -748,15 +1100,28 @@ export function reportText(r: PassReport): string {
   if (!r.resources.length)
     lines.push("\nРесурсов пока нет: добавьте их в админке, раздел «Возврат из базы».");
   for (const x of r.resources) {
-    lines.push(
-      `\n<b>${escapeHtml(x.title)}</b>${x.active ? "" : " (выключен)"}\n` +
-        `Вошли по списку: ${x.byList}, впустил менеджер: ${x.byManager}\n` +
-        `Остались: ${x.stayed}, вышли: ${x.left}, ждут решения: ${x.waiting}`,
-    );
+    const head = `\n<b>${escapeHtml(x.title)}</b>${x.active ? "" : " (выключен)"}`;
+    if (gathering(x))
+      lines.push(
+        `${head} · премьера\nЗаписались: ${x.gatheringNow}${x.quorum ? ` из ${x.quorum}` : ""}` +
+          (x.opensAt ? `, откроется ${fmtWhen(x.opensAt)}` : ""),
+      );
+    else
+      lines.push(
+        `${head}\nВошли по списку: ${x.byList}, впустил менеджер: ${x.byManager}\n` +
+          `Остались: ${x.stayed}, вышли: ${x.left}, ждут решения: ${x.held}`,
+      );
   }
   for (const l of r.lists.slice(0, 5))
     lines.push(
       `\nСписок «${escapeHtml(l.title)}»: пришли ${l.came} из ${l.total}${pct(l.came, l.total)}`,
+    );
+  if (r.answered)
+    lines.push(
+      `\nНазвали город: ${r.answered} (${r.cities
+        .slice(0, 3)
+        .map((c) => `${escapeHtml(c.city)} ${c.n}`)
+        .join(", ")}), потом открыли бота или каталог: ${r.cameToBot}`,
     );
   if (r.quiet) lines.push(`\nПопросили не писать: ${r.quiet}`);
   return lines.join("\n");

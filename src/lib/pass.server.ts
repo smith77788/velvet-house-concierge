@@ -80,14 +80,44 @@ export const passDeleteList = createServerFn({ method: "POST" })
   });
 
 export const passAddResource = createServerFn({ method: "POST" })
-  .validator((d: unknown) => z.object({ initData: init, ref: z.string().min(2).max(200) }).parse(d))
+  .validator((d: unknown) =>
+    z
+      .object({
+        initData: init,
+        ref: z.string().min(2).max(200),
+        // Premiere: open when this many from the list are waiting, and/or at a time.
+        quorum: z.number().int().min(2).max(100_000).nullable().default(null),
+        opensAt: z.string().max(40).nullable().default(null),
+      })
+      .parse(d),
+  )
   .handler(async ({ data }) => {
     const user = requireOwner(data.initData);
     const api = await botApi();
     const { addResource, refreshShowcases } = await import("@/server/pass");
-    const r = await friendly(() => addResource(api, data.ref, actorName(user)));
+    const r = await friendly(() =>
+      addResource(api, data.ref, actorName(user), {
+        quorum: data.quorum,
+        opensAt: data.opensAt,
+      }),
+    );
     await refreshShowcases(api);
     return r;
+  });
+
+/** Open a premiere now, whatever the count. */
+export const passOpenPremiere = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ initData: init, id }).parse(d))
+  .handler(async ({ data }) => {
+    const user = requireOwner(data.initData);
+    const { openPremiere } = await import("@/server/pass");
+    const { audit } = await import("@/server/crm");
+    const api = await botApi();
+    // Letting hundreds in at Telegram's pace takes minutes: it runs on, and
+    // the managers get the total when it is done.
+    void openPremiere(api, data.id).catch((e) => console.error("[pass] premiere failed:", e));
+    await audit(user, "pass_premiere_open", `ресурс ${data.id}`);
+    return { started: true };
   });
 
 export const passToggleResource = createServerFn({ method: "POST" })

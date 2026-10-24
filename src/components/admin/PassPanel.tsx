@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DoorOpen, Pin, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
+import { Clapperboard, DoorOpen, Pin, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
   passAddList,
   passAddResource,
   passDeleteList,
+  passOpenPremiere,
   passOverview,
   passShowcase,
   passToggleResource,
@@ -15,7 +16,9 @@ import { errorText } from "@/lib/error-text";
 import { Badge, Empty, Field, INPUT, Section } from "./ui";
 
 // «Пропуск по списку»: chat members who agreed to invitations get into the
-// agency's channels and groups at once, by themselves, without a mailing.
+// agency's channels and groups by themselves, without a mailing: at once
+// (door), all together when enough have gathered (premiere), and the welcome
+// asks their city and opens that city's catalogue (handshake).
 
 const nf = new Intl.NumberFormat("ru-RU");
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
@@ -33,6 +36,9 @@ export function PassPanel() {
   const [basis, setBasis] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
   const [ref, setRef] = useState("");
+  const [premiere, setPremiere] = useState(false);
+  const [quorum, setQuorum] = useState("");
+  const [opensAt, setOpensAt] = useState("");
   const [chat, setChat] = useState("");
   const fail = (e: unknown) => toast.error(errorText(e));
 
@@ -61,11 +67,25 @@ export function PassPanel() {
     onError: fail,
   });
   const addRes = useMutation({
-    mutationFn: () => passAddResource({ data: { initData: getInitData(), ref } }),
+    mutationFn: () =>
+      passAddResource({
+        data: {
+          initData: getInitData(),
+          ref,
+          quorum: premiere && Number(quorum) >= 2 ? Math.round(Number(quorum)) : null,
+          // datetime-local is the viewer's own time; the server stores the instant.
+          opensAt: premiere && opensAt ? new Date(opensAt).toISOString() : null,
+        },
+      }),
     onSuccess: (r) => {
       haptic.success();
-      toast.success(`«${r.title}» подключён`);
+      toast.success(
+        r.quorum || r.opensAt ? `Премьера «${r.title}»: сбор начался` : `«${r.title}» подключён`,
+      );
       setRef("");
+      setPremiere(false);
+      setQuorum("");
+      setOpensAt("");
       refresh();
     },
     onError: fail,
@@ -82,6 +102,15 @@ export function PassPanel() {
       haptic.success();
       toast.success(r.updated ? "Витрина обновлена" : "Витрина опубликована и закреплена");
       refresh();
+    },
+    onError: fail,
+  });
+  const openNow = useMutation({
+    mutationFn: (id: string) => passOpenPremiere({ data: { initData: getInitData(), id } }),
+    onSuccess: () => {
+      haptic.success();
+      toast.success("Открываем: всех записавшихся впустим за пару минут");
+      setTimeout(refresh, 3000);
     },
     onError: fail,
   });
@@ -119,7 +148,7 @@ export function PassPanel() {
     <div className="space-y-4">
       <Section
         title="Пропуск по списку"
-        hint="Без рассылок. Участники вашего чата, которые уже дали согласие, сами заходят в ваши каналы и группы: один закреплённый пост в чате, и кто из списка нажал, тот сразу внутри, без ожидания и менеджера. В приветствии бот предлагает остальные ресурсы, поэтому один вход ведёт к следующему. Остальных впускает менеджер одной кнопкой."
+        hint="Без рассылок. Единственный момент, когда Telegram разрешает боту написать незнакомому человеку, это его заявка на вступление. На нём всё и построено. Один закреплённый пост в чате: кто из списка нажал, тот сразу внутри. Новый ресурс можно открыть премьерой: заявки копятся, счётчик в посте растёт и сам зовёт остальных, а потом все входят одновременно, и внутри с первой минуты живо. В приветствии один вопрос, город, и ответ сразу открывает анкеты этого города. Остальных впускает менеджер одной кнопкой."
       >
         <div className="flex flex-wrap gap-2">
           <Badge tone={totalList ? "brand" : "muted"}>В списках: {nf.format(totalList)}</Badge>
@@ -130,8 +159,24 @@ export function PassPanel() {
           <Badge tone={r.showcases ? "ok" : "warn"}>
             {r.showcases ? "Витрина в чате есть" : "Витрины в чате нет"}
           </Badge>
+          {r.answered > 0 && (
+            <Badge tone="ok">
+              Назвали город: {nf.format(r.answered)}, потом открыли бота или каталог:{" "}
+              {nf.format(r.cameToBot)}
+            </Badge>
+          )}
           {r.quiet > 0 && <Badge tone="muted">Попросили не писать: {nf.format(r.quiet)}</Badge>}
         </div>
+        {r.cities.length > 0 && (
+          <p className="mt-2 text-[0.75rem] text-ink-muted">
+            Города:{" "}
+            {r.cities
+              .slice(0, 6)
+              .map((c) => `${c.city} ${nf.format(c.n)}`)
+              .join(", ")}
+            . Анкеты в этих городах сейчас нужнее всего.
+          </p>
+        )}
 
         {r.resources.length === 0 ? (
           <div className="mt-4">
@@ -157,6 +202,32 @@ export function PassPanel() {
                     <td className="py-1.5 pr-3">
                       {x.title}
                       {!x.active && <span className="text-ink-muted"> · выключен</span>}
+                      {x.openedAt === null && (x.quorum !== null || x.opensAt !== null) && (
+                        <span className="block text-[0.75rem] text-brand-2">
+                          Премьера: записались {nf.format(x.gatheringNow)}
+                          {x.quorum ? ` из ${nf.format(x.quorum)}` : ""}
+                          {x.opensAt
+                            ? `, откроется ${new Date(x.opensAt).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`
+                            : ""}
+                          {d.owner && (
+                            <button
+                              type="button"
+                              className="ml-2 underline"
+                              disabled={openNow.isPending}
+                              onClick={async () => {
+                                if (
+                                  await confirmAction(
+                                    `Открыть «${x.title}» сейчас и впустить всех ${x.gatheringNow} записавшихся?`,
+                                  )
+                                )
+                                  openNow.mutate(x.id);
+                              }}
+                            >
+                              Открыть сейчас
+                            </button>
+                          )}
+                        </span>
+                      )}
                     </td>
                     <td className="py-1.5 pr-3">{nf.format(x.byList)}</td>
                     <td className="py-1.5 pr-3">{nf.format(x.byManager)}</td>
@@ -165,7 +236,7 @@ export function PassPanel() {
                       {nf.format(x.left)}{" "}
                       <span className="text-ink-muted">{pct(x.left, x.byList + x.byManager)}</span>
                     </td>
-                    <td className="py-1.5 pr-3">{nf.format(x.waiting)}</td>
+                    <td className="py-1.5 pr-3">{nf.format(x.held)}</td>
                     {d.owner && (
                       <td className="py-1.5">
                         <button
@@ -264,8 +335,7 @@ export function PassPanel() {
                     <span className="text-ink">
                       {l.title}{" "}
                       <span className="text-ink-muted">
-                        · пришли {nf.format(l.came)} из {nf.format(l.total)} ({pct(l.came, l.total)}
-                        ) · {new Date(l.createdAt).toLocaleDateString("ru-RU")}
+                        {`· пришли ${nf.format(l.came)} из ${nf.format(l.total)} (${pct(l.came, l.total)}) · ${new Date(l.createdAt).toLocaleDateString("ru-RU")}`}
                       </span>
                     </span>
                     <button
@@ -307,13 +377,52 @@ export function PassPanel() {
               <button
                 type="button"
                 className="btn-primary"
-                disabled={!ref.trim() || addRes.isPending || !d.bot}
+                disabled={
+                  !ref.trim() ||
+                  addRes.isPending ||
+                  !d.bot ||
+                  (premiere && Number(quorum) < 2 && !opensAt)
+                }
                 onClick={() => addRes.mutate()}
               >
                 <DoorOpen className="h-4 w-4" aria-hidden="true" />
-                {addRes.isPending ? "Проверяем…" : "Подключить"}
+                {addRes.isPending ? "Проверяем…" : premiere ? "Начать сбор" : "Подключить"}
               </button>
             </div>
+            <label className="mt-3 flex items-start gap-2 text-[0.8125rem] text-ink-2">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={premiere}
+                onChange={(e) => setPremiere(e.target.checked)}
+              />
+              <span>
+                <Clapperboard className="mr-1 inline h-4 w-4" aria-hidden="true" />
+                Открыть премьерой: сначала собрать людей, потом впустить всех сразу. Подходит для
+                нового ресурса, и как бесплатная проверка спроса до того, как его наполнять.
+              </span>
+            </label>
+            {premiere && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <Field label="Открыть, когда запишутся" hint="Человек из списка. Можно пусто.">
+                  <input
+                    className={INPUT}
+                    inputMode="numeric"
+                    value={quorum}
+                    placeholder="50"
+                    onChange={(e) => setQuorum(e.target.value.replace(/\D/g, ""))}
+                  />
+                </Field>
+                <Field label="Или открыть в это время" hint="Что наступит раньше.">
+                  <input
+                    className={INPUT}
+                    type="datetime-local"
+                    value={opensAt}
+                    onChange={(e) => setOpensAt(e.target.value)}
+                  />
+                </Field>
+              </div>
+            )}
             {!d.bot && (
               <p className="mt-2 text-sm text-amber-300">
                 Бот сейчас не запущен. Проверьте /status.
