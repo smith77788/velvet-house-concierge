@@ -19,6 +19,7 @@ import { probeDatabase } from "./server/db";
 import { startGeographySync } from "./server/geography";
 import { startCrmAutomation } from "./server/crm-automation";
 import { startMarketingJobs } from "./server/marketing/module";
+import { startPassJobs } from "./server/pass";
 import { bodyOverflowed, limitRequestBody, tooLarge } from "./server/request-limit";
 import { startStaffSync } from "./server/staff";
 
@@ -60,6 +61,8 @@ startCrmAutomation();
 // Marketing module: hourly source/attribution sync (only when switched on)
 // and retention of its own tables.
 startMarketingJobs();
+// «Премьера»: open resources whose set time has come.
+startPassJobs();
 // Countries and cities the owner added in the admin panel (bot, sitemap, pages).
 startGeographySync();
 

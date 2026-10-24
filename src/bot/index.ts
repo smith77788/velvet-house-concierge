@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { registerBaseReturn } from "./base-return";
-import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError } from "grammy";
+import { registerPass } from "./pass";
+import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError, API_CONSTANTS } from "grammy";
 import { registerProfileIntake } from "./intake";
 import { registerVerify } from "./verify";
 import {
@@ -565,6 +566,8 @@ export function startBot(): void {
   registerVanish(bot, { isAdmin });
   // Quiet notifications: sends to whoever asked for it arrive without sound.
   registerQuiet(bot, { isAdmin });
+  // «Пропуск по списку»: join requests to our resources, the owner's list file.
+  registerPass(bot);
   registerModelAgent(bot);
   registerEvening(bot, { isAdmin });
   // "I've been your guest before": contact button and manager confirmations,
@@ -1292,6 +1295,8 @@ async function launchPolling(b: Bot): Promise<void> {
   for (let attempt = 0; !stopping; attempt++) {
     try {
       await b.start({
+        // chat_member is off by default; «Пропуск по списку» counts who left.
+        allowed_updates: [...API_CONSTANTS.DEFAULT_UPDATE_TYPES, "chat_member"],
         onStart: (info) => {
           attempt = 0;
           markStatus({
