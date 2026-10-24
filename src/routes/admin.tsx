@@ -95,6 +95,7 @@ import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
 import { BaseReturnPanel } from "@/components/admin/BaseReturnPanel";
 import { PassPanel } from "@/components/admin/PassPanel";
+import { PassReturnPanel } from "@/components/admin/PassReturnPanel";
 import { MarketingPanel } from "@/components/admin/MarketingPanel";
 import { HealthPanel } from "@/components/admin/HealthPanel";
 import { PlacementPanel } from "@/components/admin/PlacementPanel";
@@ -332,6 +333,7 @@ function AdminWorkspace({
             ) : current === "base" ? (
               <div className="space-y-10">
                 <PassPanel />
+                <PassReturnPanel />
                 <BaseReturnPanel />
               </div>
             ) : current === "imports" ? (

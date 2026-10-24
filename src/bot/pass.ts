@@ -12,12 +12,24 @@ import {
   reportText,
   setQuiet,
 } from "@/server/pass";
+import {
+  ANCHOR_RE,
+  EXIT_REASONS,
+  anchor,
+  anchorLink,
+  exitReason,
+  noteExit,
+  noteJoin,
+  type ExitReason,
+} from "@/server/pass-return";
 import { actorName, audit } from "@/server/crm";
 import { recordBotError } from "./status";
 
 // «Пропуск по списку» in the bot: join requests to the agency's resources,
 // people leaving them, «Не писать мне», the managers' decisions, and the owner
-// sending a list as a file (caption /pass) or asking for the results (/pass).
+// sending a list as a file (caption /pass) or asking for the results (/pass);
+// and bringing people back: the anchor (?start=pa_<city>), the soft-exit note
+// when someone leaves, and their return through a personal seat.
 
 const MAX_FILE = 5 * 1024 * 1024;
 const CAPTION = /^\s*(?:\/pass\b|пропуск)/i;
@@ -49,7 +61,42 @@ export function registerPass(bot: Bot): void {
       ["member", "administrator", "creator"].includes(was.status) ||
       (was.status === "restricted" && was.is_member);
     const isOut = now.status === "left" || now.status === "kicked";
-    if (wasIn && isOut) await noteLeft(u.chat.id, now.user.id).catch(() => {});
+    const isIn =
+      ["member", "administrator", "creator"].includes(now.status) ||
+      (now.status === "restricted" && now.is_member);
+    // A removal by an admin is not a goodbye: no note for someone kicked.
+    if (wasIn && isOut) {
+      await noteLeft(u.chat.id, now.user.id).catch(() => {});
+      if (now.status === "left")
+        await noteExit(ctx.api, u.chat, now.user).catch((e) => recordBotError(e));
+    }
+    if (!wasIn && isIn)
+      await noteJoin(u.chat.id, now.user.id, u.invite_link?.invite_link).catch(() => {});
+  });
+
+  // Anchor: Start from the welcome subscribes to new profiles of that city.
+  bot.command("start", async (ctx, next) => {
+    const m = ANCHOR_RE.exec(String(ctx.match ?? ""));
+    if (!m || !ctx.from) return next();
+    try {
+      const r = await anchor(ctx.from.id, m[1]);
+      await ctx.reply(
+        `✦ Готово. Новые анкеты${r.ruIn ? ` ${r.ruIn}` : ""} будут приходить сюда, не чаще раза в несколько дней, ` +
+          "без звука и без лишнего. Отключить в любой момент: /news\n\n" +
+          "Если захотите что-то обсудить, просто напишите здесь, менеджер ответит.",
+      );
+    } catch (e) {
+      console.error("[pass] anchor failed:", e);
+      recordBotError(e);
+      return next();
+    }
+  });
+
+  bot.callbackQuery(/^pass_why:(\d{1,18}):(noise|irrelevant|privacy|other)$/, async (ctx) => {
+    const reason = ctx.match[2] as ExitReason;
+    const reply = await exitReason(ctx.match[1], ctx.from.id, reason).catch(() => null);
+    await ctx.answerCallbackQuery({ text: EXIT_REASONS[reason] });
+    if (reply) await ctx.reply(reply);
   });
 
   bot.callbackQuery("pass_quiet", async (ctx) => {
@@ -74,6 +121,9 @@ export function registerPass(bot: Bot): void {
     if (!r) return;
     const kb = new InlineKeyboard();
     if (r.catalogUrl) kb.webApp(`✦ Анкеты ${r.ruIn}`, r.catalogUrl).row();
+    // The anchor: one tap and the bot may write to them for good.
+    const sub = anchorLink(ctx.me.username, ctx.match[2]);
+    if (sub) kb.url(`🔔 Присылать новые анкеты ${r.ruIn}`, sub).row();
     for (const o of r.others) kb.url(`✦ ${o.title}`, o.inviteLink).row();
     kb.text("Не писать мне", "pass_quiet");
     await ctx
