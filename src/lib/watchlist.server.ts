@@ -6,12 +6,13 @@ import {
   saveAvailabilityWatch,
 } from "@/server/watchlists";
 import { dbAvailable } from "@/server/db";
-import { verifyInitData } from "@/server/telegram-auth";
+import { resolveUser } from "@/server/telegram-auth";
 
 const auth = z.object({ initData: z.string().max(8192).default("") });
 
+// Mini App launch data, or the website's Telegram sign-in session.
 function userFrom(initData: string) {
-  const user = initData ? verifyInitData(initData) : null;
+  const user = resolveUser(initData);
   if (!user) throw new Error("UNAUTHORIZED");
   return user;
 }
@@ -19,8 +20,10 @@ function userFrom(initData: string) {
 export const getMyAvailabilityWatches = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.parse(d))
   .handler(async ({ data }) => {
-    if (!dbAvailable()) return { ok: false as const, watches: [] };
-    const user = userFrom(data.initData);
+    if (!dbAvailable()) return { ok: false as const, reason: "unavailable" as const, watches: [] };
+    // Not signed in is an answer, not an error: the page offers the way in.
+    const user = resolveUser(data.initData);
+    if (!user) return { ok: false as const, reason: "signin" as const, watches: [] };
     return { ok: true as const, watches: await listAvailabilityWatches(user.id) };
   });
 

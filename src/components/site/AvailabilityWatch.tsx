@@ -46,6 +46,8 @@ export function AvailabilityWatch({
   const { locale } = useI18n();
   const qc = useQueryClient();
   const [initData, setInitData] = useState("");
+  // Launch data read (or known absent): the website asks with its session.
+  const [ready, setReady] = useState(false);
   const key = useMemo(() => localKey(profileId, selectedDay), [profileId, selectedDay]);
   const [localSaved, setLocalSaved] = useState(() => readLocal(key));
 
@@ -53,7 +55,9 @@ export function AvailabilityWatch({
   useEffect(() => {
     let alive = true;
     void waitForInitData(1500).then((value) => {
-      if (alive) setInitData(value);
+      if (!alive) return;
+      setInitData(value);
+      setReady(true);
     });
     return () => {
       alive = false;
@@ -63,9 +67,11 @@ export function AvailabilityWatch({
   const watches = useQuery({
     queryKey: ["availability-watches"],
     queryFn: () => getMyAvailabilityWatches({ data: { initData } }),
-    enabled: !!initData,
+    enabled: ready,
     staleTime: 30_000,
   });
+  // Only a guest the server does not know keeps watches on this device alone.
+  const signedOut = watches.data?.ok === false && watches.data.reason === "signin";
   const serverWatch = watches.data?.ok
     ? watches.data.watches.find(
         (watch) => watch.profileId === profileId && watch.requestedDay === selectedDay,
@@ -151,8 +157,13 @@ export function AvailabilityWatch({
               </Link>
             )}
           </div>
-          {!initData && (
-            <p className="mt-2 text-[11px] text-ink-muted">{WATCH_TXT[locale].telegramNote}</p>
+          {signedOut && (
+            <p className="mt-2 text-[11px] text-ink-muted">
+              {WATCH_TXT[locale].telegramNote}{" "}
+              <Link to="/me" className="link-line text-ink">
+                {WATCH_TXT[locale].signin}
+              </Link>
+            </p>
           )}
         </div>
       </div>
@@ -174,7 +185,9 @@ const WATCH_TXT = {
     offDay: "Следить за датой",
     pending: "Сохраняем…",
     list: "Мои наблюдения",
-    telegramNote: "В Telegram наблюдение увидит консьерж.",
+    telegramNote:
+      "Без входа наблюдение хранится только на этом устройстве и консьерж о нём не узнает.",
+    signin: "Войти через Telegram",
   },
   en: {
     saved: "Availability watch saved",
@@ -189,7 +202,9 @@ const WATCH_TXT = {
     offDay: "Watch this date",
     pending: "Saving…",
     list: "My watches",
-    telegramNote: "In Telegram, the concierge will receive your watch.",
+    telegramNote:
+      "Without signing in, the watch stays on this device only and the concierge will not see it.",
+    signin: "Sign in with Telegram",
   },
   ar: {
     saved: "تم حفظ متابعة التوفّر",
@@ -204,6 +219,7 @@ const WATCH_TXT = {
     offDay: "متابعة هذا التاريخ",
     pending: "جارٍ الحفظ…",
     list: "متابعاتي",
-    telegramNote: "في Telegram ستصل متابعتك إلى الكونسيرج.",
+    telegramNote: "دون تسجيل الدخول تبقى المتابعة على هذا الجهاز فقط ولن يراها الكونسيرج.",
+    signin: "تسجيل الدخول عبر Telegram",
   },
 } satisfies Record<LocaleCode, unknown>;

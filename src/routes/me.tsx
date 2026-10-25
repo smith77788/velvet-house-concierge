@@ -122,6 +122,7 @@ const TXT = {
     widgetHint:
       "Если кнопка входа не появилась, откройте профиль в приложении Telegram: команда /profile в боте.",
     noDb: "Профиль временно недоступен. Попробуйте позже.",
+    loginFailed: "Не удалось войти через Telegram. Попробуйте ещё раз.",
     requests: "Мои заявки",
     noRequests: "Заявок пока нет.",
     newRequest: "Новый запрос",
@@ -212,6 +213,7 @@ const TXT = {
     widgetHint:
       "If the sign-in button does not appear, open your profile in the Telegram app: the /profile command in the bot.",
     noDb: "Your profile is temporarily unavailable. Please try again later.",
+    loginFailed: "Could not sign in with Telegram. Please try again.",
     requests: "My requests",
     noRequests: "No requests yet.",
     newRequest: "New request",
@@ -301,6 +303,7 @@ const TXT = {
     widgetHint:
       "إذا لم يظهر زر تسجيل الدخول، افتح ملفك في تطبيق تيليجرام: الأمر ‎/profile‎ في البوت.",
     noDb: "ملفك غير متاح مؤقتًا. يرجى المحاولة لاحقًا.",
+    loginFailed: "تعذّر تسجيل الدخول عبر تيليجرام. حاول مرة أخرى.",
     requests: "طلباتي",
     noRequests: "لا توجد طلبات بعد.",
     newRequest: "طلب جديد",
@@ -460,10 +463,12 @@ function SignIn({
   useEffect(() => {
     if (!state.botUsername || !box.current || isTelegram()) return;
     window.onTelegramAuth = (user) => {
-      void meLogin({ data: user as never }).then((r) => {
-        if (r.ok) onDone();
-        else toast.error("Telegram");
-      });
+      void meLogin({ data: user as never })
+        .then((r) => {
+          if (r.ok) onDone();
+          else toast.error(T.loginFailed);
+        })
+        .catch(() => toast.error(T.loginFailed));
     };
     const s = document.createElement("script");
     s.async = true;
@@ -475,7 +480,7 @@ function SignIn({
     s.setAttribute("data-request-access", "write");
     box.current.innerHTML = "";
     box.current.appendChild(s);
-  }, [state.botUsername, onDone]);
+  }, [state.botUsername, onDone, T.loginFailed]);
 
   if (!state.dbReady) return <p className="mt-6 text-ink-2">{T.noDb}</p>;
   // Inside Telegram but launched from a button that carries no signed data

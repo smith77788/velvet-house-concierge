@@ -57,11 +57,12 @@ function BookPage() {
   const { date } = Route.useSearch();
   const nav = useNavigate();
   const { t, locale } = useI18n();
-  const { profiles, isLoading } = useCatalogWithClosed();
+  const { profiles, isLoading, isError } = useCatalogWithClosed();
   const profile = getProfile(profiles, profileId);
   // Decided only once both catalogues have loaded, so a closed profile does
   // not flash "unavailable" while the member's catalogue is on its way.
-  const unavailable = !profile && !isLoading;
+  // A failed load says nothing about the profile: the form simply goes on.
+  const unavailable = !profile && !isLoading && !isError;
   const U = UNAVAILABLE[locale as LocaleCode] ?? UNAVAILABLE.en;
 
   useAppBack(() => nav({ to: "/profiles/$id", params: { id: profileId } }));

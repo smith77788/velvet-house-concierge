@@ -877,7 +877,13 @@ function ProfilesPage() {
                   {t("cta.reset")}
                 </button>
               )}
-              <Link to="/contact" onClick={() => haptic.tap()} className="btn-primary">
+              {/* The request starts in the city already chosen here. */}
+              <Link
+                to="/contact"
+                search={city !== "all" ? { city } : {}}
+                onClick={() => haptic.tap()}
+                className="btn-primary"
+              >
                 {t("cta.inquiry")}
               </Link>
             </div>

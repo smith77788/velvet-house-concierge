@@ -134,7 +134,12 @@ function ShortlistPage() {
             ))}
           </div>
         ) : found.length === 0 ? (
-          <p className="lede">{T.none}</p>
+          <div>
+            <p className="lede">{T.none}</p>
+            <Link to="/profiles" onClick={() => haptic.tap()} className="btn-secondary mt-6">
+              {T.catalog}
+            </Link>
+          </div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-8">
             {found.map((p, i) => (

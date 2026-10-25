@@ -123,11 +123,20 @@ function ComparePage() {
   const nav = useNavigate();
   useAppBack(() => nav({ to: "/profiles" }));
   const favorites = useFavorites();
-  const { profiles: all } = useCatalogWithClosed();
+  const { profiles: all, isLoading } = useCatalogWithClosed();
   const picked = favorites.ids
     .map((id) => all.find((p) => p.id === id))
     .filter((p): p is ProfileRow => !!p && p.status !== "draft")
     .slice(0, MAX_COMPARE);
+
+  // Saved profiles are still loading: no "add two to compare" flash for a
+  // guest who already has them.
+  if (isLoading && picked.length < 2 && favorites.ids.length >= 2)
+    return (
+      <section className="container-page pt-8 md:pt-16 pb-16 min-h-[50vh]" aria-busy="true">
+        <div className="h-6 w-48 skeleton-luxe" aria-hidden="true" />
+      </section>
+    );
 
   if (picked.length < 2) {
     return (

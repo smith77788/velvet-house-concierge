@@ -45,10 +45,11 @@ function useTelegramSession(): { initData: string; cacheKey: string; ready: bool
 export function useClosedCatalog(): {
   data: ClosedCatalog | undefined;
   isLoading: boolean;
+  isError: boolean;
   refetch: () => Promise<unknown>;
 } {
   const session = useTelegramSession();
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["closed-catalog", session.cacheKey],
     queryFn: async () => fetchClosedCatalog({ data: { initData: session.initData } }),
     staleTime: 60_000,
@@ -58,19 +59,27 @@ export function useClosedCatalog(): {
   // Until the session is known the query is disabled, which TanStack reports
   // as "not loading": a closed profile would read as missing for that moment
   // ("not found", "unavailable") although it is about to arrive.
-  return { data, isLoading: isLoading || !session.ready, refetch };
+  return { data, isLoading: isLoading || !session.ready, isError, refetch };
 }
 
 /**
  * Public catalogue plus the closed profiles this user has access to. Used where a single
  * profile is looked up by id (profile page, booking), never for public lists.
  */
-export function useCatalogWithClosed(): { profiles: ProfileRow[]; isLoading: boolean } {
+export function useCatalogWithClosed(): {
+  profiles: ProfileRow[];
+  isLoading: boolean;
+  /** A catalogue failed to load: a missing profile may only be unreachable. */
+  isError: boolean;
+  refetch: () => Promise<unknown>;
+} {
   const pub = useCatalog();
   const closed = useClosedCatalog();
   const extra = closed.data?.profiles ?? [];
   return {
     profiles: extra.length ? [...pub.profiles, ...extra] : pub.profiles,
     isLoading: pub.isLoading || closed.isLoading,
+    isError: pub.isError || closed.isError,
+    refetch: () => Promise.all([pub.refetch(), closed.refetch()]),
   };
 }

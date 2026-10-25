@@ -1,11 +1,12 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, WifiOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import { getManagerChatThread, readManagerChat } from "@/lib/manager-chat.server";
 import { meSendMessage } from "@/lib/me.server";
 import { MANAGER_CHAT_TEXT } from "@/lib/manager-chat-text";
+import { CHAT_TEXT } from "@/lib/chat-text";
 import { chatTime, useChatAuth } from "@/lib/use-chat-auth";
 import { haptic } from "@/lib/telegram";
 import { useI18n } from "@/lib/i18n";
@@ -125,7 +126,9 @@ export function ManagerChatThread() {
         <p className="mt-6">{t.loading}</p>
       </section>
     );
-  if (!page || q.isError)
+  // Only a failed first load replaces the conversation; a failed poll keeps
+  // it on screen (with what is being typed) under a "no connection" line.
+  if (!page)
     return (
       <section className="container-narrow pt-6 pb-20">
         {back}
@@ -158,6 +161,15 @@ export function ManagerChatThread() {
         <h1 className="mt-3 display-sm text-ink">{t.title}</h1>
         <p className="mt-2 text-[13px] text-ink-muted">{t.intro}</p>
       </header>
+      {q.isRefetchError && (
+        <p
+          role="status"
+          className="mt-3 flex items-center gap-2 text-[12px] text-ink-muted border border-line px-3 py-2"
+        >
+          <WifiOff className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+          {CHAT_TEXT[locale].offline}
+        </p>
+      )}
       {q.hasNextPage && (
         <button
           type="button"
@@ -215,6 +227,13 @@ export function ManagerChatThread() {
           <textarea
             value={text}
             onChange={(event) => setText(event.target.value)}
+            // Enter sends, Shift+Enter breaks the line: as in the model chats.
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
             placeholder={t.placeholder}
             aria-label={t.placeholder}
             rows={2}

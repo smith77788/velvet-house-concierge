@@ -151,7 +151,7 @@ function ProfileDetail() {
   const nav = useNavigate();
   const router = useRouter();
   const { t, locale } = useI18n();
-  const { profiles, isLoading } = useCatalogWithClosed();
+  const { profiles, isLoading, isError, refetch } = useCatalogWithClosed();
   const profile = getProfile(profiles, id);
 
   // Inside Telegram the native MainButton is the CTA; elsewhere we render our
@@ -340,6 +340,34 @@ function ProfileDetail() {
   // Closed (club) profiles load only on the client, so until mount an unknown
   // id renders the skeleton on both sides instead of a 404 that then flips.
   if (!profile && (isLoading || tgClient === null)) return <ProfileSkeleton />;
+
+  // The catalogue did not load: the profile may well exist, so no 404.
+  if (!profile && isError) {
+    return (
+      <div className="container-narrow pt-20 pb-16 text-center" role="alert">
+        <p className="meta text-ink-muted">{t("error.eyebrow")}</p>
+        <h1 className="mt-4 display-md text-ink">{t("error.title")}</h1>
+        <p className="mt-3 text-[0.9375rem] text-ink-2 max-w-sm mx-auto leading-relaxed">
+          {t("error.desc")}
+        </p>
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              haptic.tap();
+              void refetch();
+            }}
+            className="btn-primary"
+          >
+            {t("error.retry")}
+          </button>
+          <Link to="/profiles" className="btn-secondary">
+            {t("profile.toCatalog")}
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (!profile) {
     return (
