@@ -20,6 +20,8 @@ export const LOCK_STORAGE_KEY = "vh_lock";
 export const AWAY_MS = 60_000;
 /** Class on <html> that covers the page until the lock decides. */
 export const LOCKED_CLASS = "bio-locked";
+/** Telegram callbacks must not be allowed to hold the app hostage. */
+export const BIOMETRIC_TIMEOUT_MS = 5_000;
 
 /** Inline script for the root shell: cover the page before the first paint. */
 // Same "is this Telegram" test as the SDK loader in __root.tsx.
@@ -114,17 +116,35 @@ let initPromise: Promise<TelegramBiometricManager | null> | null = null;
 
 /** Initialise Telegram's BiometricManager once; null where there is none. */
 function ready(): Promise<TelegramBiometricManager | null> {
-  initPromise ??= new Promise((resolve) => {
-    const m = manager();
-    if (!m) return resolve(null);
-    if (m.isInited) return resolve(m);
+  if (initPromise) return initPromise;
+  const m = manager();
+  if (!m || m.isInited) return Promise.resolve(m);
+
+  let timedOut = false;
+  const attempt = new Promise<TelegramBiometricManager | null>((resolve) => {
+    let settled = false;
+    const finish = (value: TelegramBiometricManager | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      finish(null);
+    }, BIOMETRIC_TIMEOUT_MS);
     try {
-      m.init(() => resolve(m));
+      m.init(() => finish(m));
     } catch {
-      resolve(null);
+      finish(null);
     }
   });
-  return initPromise;
+  initPromise = attempt;
+  // A timed-out/failed init must not poison every later retry in this visit.
+  void attempt.then((result) => {
+    if (initPromise === attempt && (timedOut || !result)) initPromise = null;
+  });
+  return attempt;
 }
 
 /** Start: read the switch, cover the app if it is on, ask Telegram what the device can do. */
@@ -192,22 +212,37 @@ export function startBiometricLock(): () => void {
 }
 
 function authenticate(m: TelegramBiometricManager, reason: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    try {
-      m.authenticate({ reason }, (ok) => resolve(!!ok));
-    } catch {
-      resolve(false);
-    }
-  });
+  return callbackResult<boolean>((done) => m.authenticate({ reason }, (ok) => done(!!ok)), false);
 }
 
 function requestAccess(m: TelegramBiometricManager, reason: string): Promise<boolean> {
   if (m.isAccessGranted) return Promise.resolve(true);
+  return callbackResult<boolean>(
+    (done) => m.requestAccess({ reason }, (granted) => done(!!granted)),
+    false,
+  );
+}
+
+function callbackResult<T>(
+  invoke: (done: (value: T) => void) => void,
+  timeoutValue: T,
+): Promise<T> {
   return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      resolve(timeoutValue);
+    }, BIOMETRIC_TIMEOUT_MS);
+    const finish = (value: T) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
     try {
-      m.requestAccess({ reason }, (granted) => resolve(!!granted));
+      invoke(finish);
     } catch {
-      resolve(false);
+      finish(timeoutValue);
     }
   });
 }

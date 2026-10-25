@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AWAY_MS,
+  BIOMETRIC_TIMEOUT_MS,
   BIO_LOCK_SCRIPT,
   LOCK_STORAGE_KEY,
   kindOf,
@@ -8,7 +9,51 @@ import {
   shouldRelock,
 } from "./biometric-lock";
 
+async function freshTelegramLock() {
+  vi.resetModules();
+  const values = new Map<string, string>();
+  const manager = {
+    isInited: false,
+    isBiometricAvailable: true,
+    biometricType: "face" as const,
+    isAccessRequested: true,
+    isAccessGranted: true,
+    init: vi.fn<(cb?: () => void) => void>(),
+    requestAccess: vi.fn<(p: { reason?: string }, cb?: (granted: boolean) => void) => void>(),
+    authenticate: vi.fn<(p: { reason?: string }, cb?: (ok: boolean) => void) => void>(),
+    openSettings: vi.fn(),
+  };
+  const webApp = {
+    platform: "ios",
+    isVersionAtLeast: () => true,
+    BiometricManager: manager,
+    onEvent: vi.fn(),
+    offEvent: vi.fn(),
+  };
+  vi.stubGlobal("window", {
+    Telegram: { WebApp: webApp },
+    localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    },
+  });
+  vi.stubGlobal("document", {
+    visibilityState: "visible",
+    documentElement: { classList: { toggle: vi.fn() } },
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  });
+  const lock = await import("./biometric-lock");
+  return { lock, manager, values };
+}
+
 describe("biometric lock", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
   it("asks again only after a real absence, and only when on", () => {
     expect(shouldRelock(true, AWAY_MS + 1)).toBe(true);
     expect(shouldRelock(true, 5_000)).toBe(false);
@@ -52,5 +97,59 @@ describe("biometric lock", () => {
     expect(run("1", "#tgWebAppData=x")).toBe(true);
     expect(run(null, "#tgWebAppData=x")).toBe(false);
     expect(run("1", "")).toBe(false);
+  });
+
+  it("times out a hung init and retries it on the next request", async () => {
+    vi.useFakeTimers();
+    const { lock, manager } = await freshTelegramLock();
+    const first = lock.enableBiometricLock("Unlock");
+    await vi.advanceTimersByTimeAsync(BIOMETRIC_TIMEOUT_MS);
+    await expect(first).resolves.toBe("failed");
+
+    manager.init.mockImplementation((done) => done?.());
+    manager.authenticate.mockImplementation((_params, done) => done?.(true));
+    const second = lock.enableBiometricLock("Unlock");
+    await expect(second).resolves.toBe("on");
+    expect(manager.init).toHaveBeenCalledTimes(2);
+  });
+
+  it("bounds requestAccess and allows a retry without reloading", async () => {
+    vi.useFakeTimers();
+    const { lock, manager } = await freshTelegramLock();
+    manager.isInited = true;
+    manager.isAccessGranted = false;
+    manager.requestAccess.mockImplementation(() => undefined);
+    const first = lock.enableBiometricLock("Unlock");
+    await vi.advanceTimersByTimeAsync(BIOMETRIC_TIMEOUT_MS);
+    await expect(first).resolves.toBe("denied");
+
+    manager.requestAccess.mockImplementation((_params, done) => {
+      manager.isAccessGranted = true;
+      done?.(true);
+    });
+    manager.authenticate.mockImplementation((_params, done) => done?.(true));
+    await expect(lock.enableBiometricLock("Unlock")).resolves.toBe("on");
+  });
+
+  it("resets a hung authenticate so the locked screen can retry", async () => {
+    vi.useFakeTimers();
+    const { lock, manager, values } = await freshTelegramLock();
+    manager.isInited = true;
+    manager.authenticate.mockImplementation((_params, done) => done?.(true));
+    await expect(lock.enableBiometricLock("Unlock")).resolves.toBe("on");
+
+    manager.authenticate.mockImplementation(() => undefined);
+    const cleanup = lock.startBiometricLock();
+    await Promise.resolve();
+    const first = lock.unlock();
+    await vi.advanceTimersByTimeAsync(BIOMETRIC_TIMEOUT_MS);
+    await expect(first).resolves.toBe(false);
+    expect(lock.getBioLock().locked).toBe(true);
+    expect(values.get(LOCK_STORAGE_KEY)).toBe("1");
+
+    manager.authenticate.mockImplementation((_params, done) => done?.(true));
+    await expect(lock.unlock()).resolves.toBe(true);
+    expect(lock.getBioLock().locked).toBe(false);
+    cleanup();
   });
 });
