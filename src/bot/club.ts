@@ -385,6 +385,11 @@ export const ACCESS_DECISION = {
     opened: (where: string, until: string) =>
       `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${where}) до <b>${until}</b>.`,
     open: "Открыть закрытый каталог",
+    paid: (where: string, until: string) =>
+      `✦ <b>Оплата подтверждена. Закрытый каталог TRUMP CURVES открыт</b> (${where}).\n` +
+      `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
+    transferRejected:
+      "Спасибо за обращение. Менеджер не подтвердил этот перевод. Если это ошибка, напишите: /paysupport",
     denied:
       "Спасибо за интерес к закрытому каталогу. Сейчас менеджер не может открыть доступ. " +
       "Оформить его самостоятельно можно здесь: /premium",
@@ -393,6 +398,11 @@ export const ACCESS_DECISION = {
     opened: (where: string, until: string) =>
       `✦ <b>The TRUMP CURVES private catalogue is open</b> (${where}) until <b>${until}</b>.`,
     open: "Open the private catalogue",
+    paid: (where: string, until: string) =>
+      `✦ <b>Payment confirmed. The TRUMP CURVES private catalogue is open</b> (${where}).\n` +
+      `Access is valid until <b>${until}</b>. Everything is strictly confidential.`,
+    transferRejected:
+      "Thank you. A manager did not confirm this transfer. If this is a mistake, write to us: /paysupport",
     denied:
       "Thank you for your interest in the private catalogue. A manager can't open access for you right now. " +
       "You can get it yourself here: /premium",
@@ -401,6 +411,11 @@ export const ACCESS_DECISION = {
     opened: (where: string, until: string) =>
       `✦ <b>الكتالوج الخاص لدى TRUMP CURVES مفتوح</b> (${where}) حتى <b>${until}</b>.`,
     open: "افتح الكتالوج الخاص",
+    paid: (where: string, until: string) =>
+      `✦ <b>تم تأكيد الدفع. الكتالوج الخاص لدى TRUMP CURVES مفتوح</b> (${where}).\n` +
+      `الوصول ساري حتى <b>${until}</b>. كل شيء سرّي تمامًا.`,
+    transferRejected:
+      "شكرًا لك. لم يؤكد المدير هذا التحويل. إن كان ذلك خطأ فاكتب إلينا: /paysupport",
     denied:
       "شكرًا لاهتمامك بالكتالوج الخاص. لا يستطيع المدير فتح الوصول لك الآن. " +
       "يمكنك الحصول عليه بنفسك هنا: /premium",
@@ -2004,20 +2019,14 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const what = `${scopeLabel(order.scope)} · ${order.plan.label}, ${order.amount} (${orderCode(order.id)})`;
     if (decision.kind === "approved") {
       const until = formatDate(decision.expiresAt);
-      await sendToGuest(
-        ctx.api,
-        order.userId,
-        [
-          `✦ <b>Оплата подтверждена. Закрытый каталог TRUMP CURVES открыт</b> (${esc(scopeLabel(order.scope))}).`,
-          `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
-        ].join("\n"),
-        {
-          parse_mode: "HTML",
-          reply_markup: opts.webAppUrl
-            ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
-            : undefined,
-        },
-      ).catch((e) =>
+      const lang = await storedGuestLang(order.userId);
+      const t = ACCESS_DECISION[lang];
+      await sendToGuest(ctx.api, order.userId, t.paid(esc(placeLabel(order.scope, lang)), until), {
+        parse_mode: "HTML",
+        reply_markup: opts.webAppUrl
+          ? new InlineKeyboard().webApp(t.open, `${opts.webAppUrl}/premium`)
+          : undefined,
+      }).catch((e) =>
         console.warn("[club] manual payment user notification failed:", (e as Error).message),
       );
       const outcome = `✅ Оплата подтверждена · ${esc(scopeLabel(order.scope))} · до ${until} · ${esc(admin)}`;
@@ -2034,7 +2043,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     await sendToGuest(
       ctx.api,
       order.userId,
-      "Спасибо за обращение. Менеджер не подтвердил этот перевод. Если это ошибка, напишите в поддержку.",
+      ACCESS_DECISION[await storedGuestLang(order.userId)].transferRejected,
     ).catch((e) =>
       console.warn("[club] manual payment rejection notification failed:", (e as Error).message),
     );
