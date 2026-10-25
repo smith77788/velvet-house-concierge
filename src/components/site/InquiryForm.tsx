@@ -114,6 +114,38 @@ const FORM_COPY: Record<
   },
 };
 
+/** The contact field follows the chosen channel: its hint and the phone keyboard. */
+const CONTACT_PH: Record<string, Record<string, string>> = {
+  ru: {
+    telegram: "@username или телефон",
+    whatsapp: "+7 999 123-45-67",
+    phone: "+7 999 123-45-67",
+    email: "name@example.com",
+  },
+  en: {
+    telegram: "@username or phone",
+    whatsapp: "+44 7700 900123",
+    phone: "+44 7700 900123",
+    email: "name@example.com",
+  },
+  ar: {
+    telegram: "@username أو رقم الهاتف",
+    whatsapp: "+971 50 123 4567",
+    phone: "+971 50 123 4567",
+    email: "name@example.com",
+  },
+};
+
+const CONTACT_INPUT: Record<
+  string,
+  { type: string; inputMode: "text" | "tel" | "email"; autoComplete: string }
+> = {
+  telegram: { type: "text", inputMode: "text", autoComplete: "off" },
+  whatsapp: { type: "tel", inputMode: "tel", autoComplete: "tel" },
+  phone: { type: "tel", inputMode: "tel", autoComplete: "tel" },
+  email: { type: "email", inputMode: "email", autoComplete: "email" },
+};
+
 const QUICK_DAY: Record<string, Record<"today" | "tomorrow" | "weekend", string>> = {
   ru: { today: "Сегодня", tomorrow: "Завтра", weekend: "В субботу" },
   en: { today: "Tonight", tomorrow: "Tomorrow", weekend: "Saturday" },
@@ -207,7 +239,16 @@ export function InquiryForm({
     [busyList, dateBusy, form.date, today],
   );
 
-  const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
+  // Editing a field clears its error: it no longer stays red while being fixed.
+  const set = (k: keyof typeof form, v: string) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    const field = k === "method" ? "contact" : k;
+    setErrors((cur) => {
+      if (!(field in cur)) return cur;
+      const { [field]: _gone, ...rest } = cur;
+      return rest;
+    });
+  };
 
   const brief = useMemo<ConciergeBrief | null>(() => {
     if (!initialBrief) return null;
@@ -385,6 +426,13 @@ export function InquiryForm({
       // bot stores the lead and closes the Mini App); otherwise ask to retry.
       if (sendInquiry(payload)) {
         haptic.success();
+        // The next request starts from these details, as after a normal send.
+        saveContact({
+          name: payload.name,
+          city: city.slug,
+          method: payload.method,
+          contact: payload.contact,
+        });
         clearDraft(profileId);
         setSent(true);
       } else {
@@ -591,7 +639,6 @@ export function InquiryForm({
               max={addDays(today, INQUIRY_MAX_DAYS_AHEAD)}
               onChange={(e) => {
                 set("date", e.target.value);
-                if (errors.date) setErrors(({ date: _date, ...rest }) => rest);
               }}
               aria-invalid={!!errors.date}
               aria-describedby={
@@ -615,7 +662,6 @@ export function InquiryForm({
                   onClick={() => {
                     haptic.select();
                     set("date", day);
-                    if (errors.date) setErrors(({ date: _date, ...rest }) => rest);
                   }}
                   className="chip inq-chip relative hit-44 [--chip-h:2.25rem] text-[12.5px]"
                 >
@@ -723,8 +769,13 @@ export function InquiryForm({
               id={id}
               value={form.contact}
               onChange={(e) => set("contact", e.target.value)}
-              placeholder={t("form.contactPh")}
-              autoComplete="off"
+              placeholder={
+                (CONTACT_PH[locale] ?? CONTACT_PH.en)[form.method] ?? t("form.contactPh")
+              }
+              type={(CONTACT_INPUT[form.method] ?? CONTACT_INPUT.telegram).type}
+              inputMode={(CONTACT_INPUT[form.method] ?? CONTACT_INPUT.telegram).inputMode}
+              autoComplete={(CONTACT_INPUT[form.method] ?? CONTACT_INPUT.telegram).autoComplete}
+              dir={form.method === "telegram" ? undefined : "ltr"}
               maxLength={200}
               aria-invalid={!!errors.contact}
               aria-describedby={describedBy}

@@ -46,6 +46,22 @@ function ChatsPage() {
           <div className="h-5 w-48 skeleton-luxe" aria-hidden="true" />
           <div className="h-3 w-64 max-w-full skeleton-luxe" aria-hidden="true" />
         </div>
+      ) : q.isError && !q.data ? (
+        // A failed load is a connection problem: never ask to sign in again for it.
+        <div className="mt-10 border border-line bg-paper-2/40 p-6" role="alert">
+          <p className="text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">{T.loadError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              haptic.tap();
+              void q.refetch();
+            }}
+            disabled={q.isFetching}
+            className="btn-secondary btn-compact mt-5"
+          >
+            {T.retry}
+          </button>
+        </div>
       ) : !q.data?.signedIn ? (
         <div className="mt-10 border border-line bg-paper-2/40 p-6">
           <p className="text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">{T.signin}</p>

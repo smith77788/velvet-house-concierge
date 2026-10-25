@@ -4,7 +4,7 @@ import { toast } from "@/lib/toast";
 import { Lock, MessageCircle, Video } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { chatProblemText } from "@/lib/chat-text";
-import { getInitData, haptic, isTelegram, waitForInitData } from "@/lib/telegram";
+import { haptic, isTelegram, waitForInitData } from "@/lib/telegram";
 import { contactLinks, type ProfileContacts } from "@/lib/contacts";
 import { appChatOpen, revealProfileContacts } from "@/lib/model-chat.server";
 import type { ProfileRow } from "@/lib/profiles";
@@ -23,13 +23,18 @@ const TEXT = {
     show: "Показать контакты",
     club: "Контакты модели открыты участникам закрытого клуба.",
     join: "Вступить в клуб",
-    signin: "Откройте анкету в приложении в Telegram, чтобы увидеть контакты.",
+    signin: "Войдите через Telegram или откройте анкету в приложении, чтобы увидеть контакты.",
     hidden: "Контакты сейчас недоступны.",
     limit:
       "Сегодня вы уже открыли контакты многих анкет. Новые откроются завтра, а менеджер поможет связаться прямо сейчас.",
     passLimit:
       "По гостевому пропуску контакты открываются у 3 анкет в сутки. С полным доступом этого ограничения нет.",
     loading: "Загрузка…",
+    failed: "Не удалось загрузить контакты. Проверьте связь и попробуйте ещё раз.",
+    retry: "Повторить",
+    signinCta: "Войти через Telegram",
+    openBot: "Открыть в Telegram",
+    manager: "Написать менеджеру",
     proof: "Попросить живой кружок с вашим кодовым словом",
     proofNote:
       "Модель запишет видео прямо в Telegram и назовёт слово, которое знаете только вы. Так видно, что она настоящая.",
@@ -42,12 +47,17 @@ const TEXT = {
     show: "Show contacts",
     club: "The model's contacts are open to members of the private club.",
     join: "Join the club",
-    signin: "Open this profile in the Telegram app to see the contacts.",
+    signin: "Sign in with Telegram or open this profile in the app to see the contacts.",
     hidden: "Contacts are not available right now.",
     limit:
       "You have opened many contacts today. More will open tomorrow, and a manager can connect you right now.",
     passLimit: "A guest pass opens contacts for 3 profiles a day. Full access has no such limit.",
     loading: "Loading…",
+    failed: "Could not load the contacts. Check your connection and try again.",
+    retry: "Try again",
+    signinCta: "Sign in with Telegram",
+    openBot: "Open in Telegram",
+    manager: "Message a manager",
     proof: "Ask for a live video with your code word",
     proofNote:
       "The model records a video right in Telegram and says a word only you know. That's how you see she is real.",
@@ -60,12 +70,17 @@ const TEXT = {
     show: "إظهار جهات الاتصال",
     club: "جهات اتصال العارضة متاحة لأعضاء النادي الخاص.",
     join: "انضم إلى النادي",
-    signin: "افتح هذا الملف في تطبيق تيليجرام لرؤية جهات الاتصال.",
+    signin: "سجّل الدخول عبر تيليجرام أو افتح هذا الملف في التطبيق لرؤية جهات الاتصال.",
     hidden: "جهات الاتصال غير متاحة الآن.",
     limit:
       "لقد فتحت جهات اتصال كثيرة اليوم. ستُفتح المزيد غدًا، ويمكن للمدير مساعدتك في التواصل الآن.",
     passLimit: "تفتح التذكرة الضيف جهات اتصال 3 ملفات يوميًا. لا يوجد هذا الحد مع الوصول الكامل.",
     loading: "جارٍ التحميل…",
+    failed: "تعذّر تحميل جهات الاتصال. تحقّق من الاتصال وحاول مرة أخرى.",
+    retry: "إعادة المحاولة",
+    signinCta: "تسجيل الدخول عبر تيليجرام",
+    openBot: "افتح في تيليجرام",
+    manager: "راسل المدير",
     proof: "اطلب فيديو حيًّا بكلمتك السرية",
     proofNote: "تسجّل العارضة فيديو داخل تيليجرام وتنطق كلمة لا يعرفها سواك. هكذا ترى أنها حقيقية.",
   },
@@ -104,9 +119,15 @@ export function ChatWithModelButton({
     }
   };
   return (
-    <button type="button" onClick={() => void open()} disabled={busy} className={className}>
+    <button
+      type="button"
+      onClick={() => void open()}
+      disabled={busy}
+      aria-busy={busy}
+      className={className}
+    >
       <MessageCircle className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-      {TEXT[locale].write}
+      {busy ? TEXT[locale].loading : TEXT[locale].write}
     </button>
   );
 }
@@ -150,9 +171,11 @@ export function ProfileContactsBlock({
 }) {
   const { locale } = useI18n();
   const t = TEXT[locale];
+  const openBot = useBotLink();
   const [state, setState] = useState<
     | { kind: "idle" }
     | { kind: "loading" }
+    | { kind: "failed" }
     | { kind: "shown"; contacts: ProfileContacts }
     | { kind: "denied"; reason: "signin" | "club" | "hidden" | "limit" | "pass_limit" }
   >({ kind: "idle" });
@@ -163,13 +186,16 @@ export function ProfileContactsBlock({
     setState({ kind: "loading" });
     try {
       const r = await revealProfileContacts({
-        data: { initData: isTelegram() ? getInitData() : "", profileId: profile.id },
+        // Inside Telegram the SDK may still be starting on a quick first tap.
+        data: { initData: isTelegram() ? await waitForInitData(1500) : "", profileId: profile.id },
       });
       setState(
         r.ok ? { kind: "shown", contacts: r.contacts } : { kind: "denied", reason: r.reason },
       );
     } catch {
-      setState({ kind: "denied", reason: "hidden" });
+      // A dropped connection is not "unavailable": offer to try again.
+      haptic.error();
+      setState({ kind: "failed" });
     }
   };
 
@@ -220,6 +246,41 @@ export function ProfileContactsBlock({
               {t.join}
             </Link>
           )}
+          {state.reason === "signin" && (
+            <div className="flex flex-wrap gap-2">
+              <Link to="/me" onClick={() => haptic.tap()} className="profile-action btn-secondary">
+                {t.signinCta}
+              </Link>
+              <button
+                type="button"
+                onClick={() => openBot(`p_${profile.id}`)}
+                className="profile-action btn-secondary"
+              >
+                {t.openBot}
+              </button>
+            </div>
+          )}
+          {state.reason === "limit" && (
+            <Link
+              to="/chats/$id"
+              params={{ id: "manager" }}
+              onClick={() => haptic.tap()}
+              className="profile-action btn-secondary"
+            >
+              {t.manager}
+            </Link>
+          )}
+        </div>
+      ) : state.kind === "failed" ? (
+        <div className="text-[13px] text-ink-muted space-y-3" role="alert">
+          <p>{t.failed}</p>
+          <button
+            type="button"
+            onClick={() => void reveal()}
+            className="profile-action btn-secondary"
+          >
+            {t.retry}
+          </button>
         </div>
       ) : (
         <>

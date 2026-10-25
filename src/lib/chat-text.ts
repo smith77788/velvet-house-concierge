@@ -7,6 +7,8 @@ export const CHAT_TEXT = {
   ru: {
     sharedContacts: "Контакты модели",
     offline: "Нет связи. Новые сообщения появятся, как только связь вернётся.",
+    loadError: "Не удалось загрузить чаты. Проверьте связь и попробуйте ещё раз.",
+    retry: "Повторить",
     undelivered:
       "Сообщение сохранено в переписке, но уведомление в Telegram сейчас не дошло. Его увидят, открыв чат.",
     today: "Сегодня",
@@ -52,6 +54,8 @@ export const CHAT_TEXT = {
   en: {
     sharedContacts: "The model's contacts",
     offline: "No connection. New messages will appear as soon as it is back.",
+    loadError: "Could not load the chats. Check your connection and try again.",
+    retry: "Try again",
     undelivered:
       "The message is saved in the conversation, but the Telegram notification did not get through. It will be seen when the chat is opened.",
     today: "Today",
@@ -96,6 +100,8 @@ export const CHAT_TEXT = {
   ar: {
     sharedContacts: "جهات اتصال العارضة",
     offline: "لا يوجد اتصال. ستظهر الرسائل الجديدة فور عودته.",
+    loadError: "تعذّر تحميل المحادثات. تحقّق من الاتصال وحاول مرة أخرى.",
+    retry: "إعادة المحاولة",
     undelivered:
       "حُفظت الرسالة في المحادثة، لكن إشعار تيليجرام لم يصل الآن. ستُرى عند فتح المحادثة.",
     today: "اليوم",

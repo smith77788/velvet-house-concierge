@@ -249,6 +249,32 @@ function ChatThreadPage() {
         <div className="h-6 w-48 skeleton-luxe" aria-hidden="true" />
       </section>
     );
+  // A failed first load is a connection problem, not a missing conversation.
+  if (q.isError && !q.data)
+    return (
+      <section className="container-narrow pt-10 md:pt-20 pb-20" role="alert">
+        <p className="lede flex items-start gap-3">
+          <WifiOff className="w-5 h-5 shrink-0 mt-1" strokeWidth={1.5} aria-hidden="true" />
+          {T.loadError}
+        </p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              haptic.tap();
+              void q.refetch();
+            }}
+            disabled={q.isFetching}
+            className="btn-primary btn-compact"
+          >
+            {T.retry}
+          </button>
+          <Link to="/chats" className="btn-secondary btn-compact">
+            {T.back}
+          </Link>
+        </div>
+      </section>
+    );
   if (!q.data?.ok)
     return (
       <section className="container-narrow pt-10 md:pt-20 pb-20">
