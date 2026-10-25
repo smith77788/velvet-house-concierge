@@ -1,9 +1,9 @@
 // Navigation of the admin panel: a grouped sidebar on wide screens and, on a
-// phone, a sticky bar with the current section that opens the full list of
-// sections. Each section has a plain one-line description, so the owner and
+// phone, a sticky bar with the current section that drops down the full list
+// of sections. Each section has a plain one-line description, so the owner and
 // managers always see where they are and what a section is for.
-import { useEffect, useState } from "react";
-import { ChevronDown, Users, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { haptic } from "@/lib/telegram";
 import type { Attention, Tab, TabDef } from "./admin-shell-model";
 
@@ -56,15 +56,20 @@ export function AdminNav({
   const groups = grouped(tabs);
   const waiting = tabs.reduce((sum, t) => sum + (t.id === current ? 0 : (counts[t.id] ?? 0)), 0);
 
+  const wrap = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // Close on a tap anywhere outside the bar and its list.
+    const onDown = (e: PointerEvent) => {
+      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
+    };
     window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    document.addEventListener("pointerdown", onDown);
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
+      document.removeEventListener("pointerdown", onDown);
     };
   }, [open]);
 
@@ -112,8 +117,12 @@ export function AdminNav({
 
   return (
     <>
-      {/* Phone and tablet: the current section and a button to every other one. */}
+      {/* Phone and tablet: the current section; tapping it drops the full list
+          right under the bar. The list is positioned against the sticky bar
+          itself, not the viewport, so an ancestor with a transform or a
+          backdrop-filter can't push it to the bottom of the page. */}
       <div
+        ref={wrap}
         className="lg:hidden sticky z-30 -mx-5 md:-mx-8 px-5 md:px-8 py-2.5 mb-4 surface-blur border-b border-line"
         style={{ top: "calc(var(--topbar-h) + var(--safe-top))" }}
       >
@@ -121,10 +130,11 @@ export function AdminNav({
           type="button"
           onClick={() => {
             haptic.tap();
-            setOpen(true);
+            setOpen((v) => !v);
           }}
-          aria-haspopup="dialog"
+          aria-haspopup="true"
           aria-expanded={open}
+          aria-controls="admin-sections"
           className="w-full flex items-center gap-3 h-12 px-3.5 rounded-xl border border-line-strong bg-card text-start"
         >
           {cur && (
@@ -145,52 +155,36 @@ export function AdminNav({
           )}
           <span className="inline-flex items-center gap-1 text-[0.8125rem] text-ink-muted">
             Все
-            <ChevronDown className="w-4 h-4" aria-hidden="true" />
+            <ChevronDown
+              className={`w-4 h-4 transition-transform ${open ? "rotate-180" : ""}`}
+              aria-hidden="true"
+            />
           </span>
         </button>
-      </div>
 
-      {open && (
-        <div
-          className="lg:hidden fixed inset-0 z-[60]"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Разделы админки"
-        >
-          <button
-            type="button"
-            className="absolute inset-0 bg-black/60"
-            aria-label="Закрыть"
-            onClick={() => setOpen(false)}
-          />
-          <div
-            className="absolute inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto rounded-t-3xl border-t border-line-strong bg-paper px-4 pt-3"
-            style={{ paddingBottom: "calc(1rem + var(--safe-bottom, 0px))" }}
+        {open && (
+          <nav
+            id="admin-sections"
+            aria-label="Разделы админки"
+            className="absolute inset-x-5 md:inset-x-8 top-full mt-1.5 overflow-y-auto overscroll-contain rounded-2xl border border-line-strong bg-paper p-2 shadow-[0_24px_48px_-12px_rgb(0_0_0/0.8)]"
+            style={{
+              maxHeight:
+                "calc(100dvh - var(--topbar-h) - var(--safe-top) - var(--safe-bottom, 0px) - 6.5rem)",
+            }}
           >
-            <div className="flex items-center justify-between mb-2">
-              <p className="font-serif text-xl text-ink">Разделы</p>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="w-10 h-10 grid place-items-center rounded-full text-ink-muted hover:text-ink"
-                aria-label="Закрыть"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </div>
             {groups.map((g) => (
-              <div key={g.group} className="mb-3">
+              <div key={g.group} className="mb-2 last:mb-0">
                 {GROUP_LABEL[g.group] && (
-                  <p className="px-3 mb-1 text-[0.6875rem] uppercase tracking-[0.14em] text-ink-muted">
+                  <p className="px-3 pt-1.5 mb-1 text-[0.6875rem] uppercase tracking-[0.14em] text-ink-muted">
                     {GROUP_LABEL[g.group]}
                   </p>
                 )}
                 <ul className="space-y-1">{g.items.map((t) => item(t, true))}</ul>
               </div>
             ))}
-          </div>
-        </div>
-      )}
+          </nav>
+        )}
+      </div>
 
       {/* Wide screens: a sidebar that stays in view. */}
       <nav
