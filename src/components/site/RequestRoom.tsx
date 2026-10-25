@@ -617,7 +617,7 @@ export function RequestRoomEntry() {
   });
   const [plannerEnabled, setPlannerEnabled] = useState(false);
   const [plannerDraft, setPlannerDraft] = useState<ItineraryDraftLeg[]>([
-    { citySlug: "dubai", startAt: "", endAt: "" },
+    { citySlug: CITIES[0]?.slug ?? "dubai", startAt: "", endAt: "" },
   ]);
   const create = useMutation({
     mutationFn: () =>
@@ -729,7 +729,13 @@ export function RequestRoomEntry() {
               className="h-5 w-5 shrink-0 accent-[var(--brand)]"
               type="checkbox"
               checked={plannerEnabled}
-              onChange={(event) => setPlannerEnabled(event.target.checked)}
+              onChange={(event) => {
+                const on = event.target.checked;
+                setPlannerEnabled(on);
+                // Start the route where the request is, not in a fixed city.
+                if (on && plannerDraft.every((leg) => !leg.startAt && !leg.endAt))
+                  setPlannerDraft(plannerDraft.map((leg) => ({ ...leg, citySlug: form.city })));
+              }}
             />
             <span>
               <span className="block font-medium text-ink">{T.multiCity}</span>
@@ -737,7 +743,13 @@ export function RequestRoomEntry() {
             </span>
           </label>
           {plannerEnabled && (
-            <PlannerEditor T={T} locale={locale} draft={plannerDraft} setDraft={setPlannerDraft} />
+            <PlannerEditor
+              T={T}
+              locale={locale}
+              draft={plannerDraft}
+              setDraft={setPlannerDraft}
+              defaultCity={form.city}
+            />
           )}
           {create.data && !create.data.ok && <ErrorBox text={errorText(create.data, T)} />}
           {create.error && <ErrorBox text={T.error} />}
@@ -1024,6 +1036,7 @@ export function RequestRoom({ requestId }: { requestId: string }) {
               locale={locale}
               draft={plannerDraft}
               setDraft={setPlannerDraft}
+              defaultCity={citySlugOf(room.snapshot.city)}
               onSave={() => {
                 const itinerary = draftToItinerary(plannerDraft);
                 if (itinerary) updateItinerary.mutate(itinerary);
@@ -1075,11 +1088,11 @@ export function RequestRoom({ requestId }: { requestId: string }) {
           <p className="mt-7 text-sm leading-relaxed text-ink-muted">{T.emptyCommitments}</p>
         )}
       </div>
-      <section className="mt-8">
-        <h2 className="serif text-2xl text-ink">{T.ledger}</h2>
-        {room.commitments.length === 0 ? (
-          <p className="mt-4 text-sm text-ink-muted">{T.emptyCommitments}</p>
-        ) : (
+      {/* With nothing confirmed yet the card above already says so: an empty
+          ledger under it only repeated the same sentence. */}
+      {room.commitments.length > 0 && (
+        <section className="mt-8">
+          <h2 className="serif text-2xl text-ink">{T.ledger}</h2>
           <div className="mt-4 space-y-3">
             {room.commitments.map((item) => (
               <CommitmentCard
@@ -1091,8 +1104,8 @@ export function RequestRoom({ requestId }: { requestId: string }) {
               />
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
       <div className="mt-8 flex flex-wrap gap-3">
         {room.state !== "completed" && room.state !== "cancelled" && (
           <button
@@ -1405,6 +1418,16 @@ function PlannerStatus({
   );
 }
 
+/** The slug of a city the snapshot stores by its display name (any language). */
+function citySlugOf(name: string | null | undefined): string | null {
+  const key = name?.trim().toLocaleLowerCase();
+  if (!key) return null;
+  const city = CITIES.find((c) =>
+    [c.slug, c.ru, c.en, c.ar].some((v) => v.toLocaleLowerCase() === key),
+  );
+  return city?.slug ?? null;
+}
+
 function PlannerEditor({
   T,
   locale,
@@ -1414,11 +1437,14 @@ function PlannerEditor({
   onClear,
   pending = false,
   canClear = false,
+  defaultCity,
 }: {
   T: Copy;
   locale: keyof typeof COPY;
   draft: ItineraryDraftLeg[];
   setDraft: (value: ItineraryDraftLeg[]) => void;
+  /** City of a first leg: the request's own city. */
+  defaultCity?: string | null;
   onSave?: () => void;
   onClear?: () => void;
   pending?: boolean;
@@ -1496,7 +1522,11 @@ function PlannerEditor({
           onClick={() =>
             setDraft([
               ...draft,
-              { citySlug: draft.at(-1)?.citySlug ?? "dubai", startAt: "", endAt: "" },
+              {
+                citySlug: draft.at(-1)?.citySlug ?? defaultCity ?? CITIES[0]?.slug ?? "dubai",
+                startAt: "",
+                endAt: "",
+              },
             ])
           }
           type="button"

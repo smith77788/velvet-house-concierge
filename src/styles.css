@@ -1560,6 +1560,7 @@
 }
 
 .request-room-entry-form > label > span,
+.request-room-entry-form > div > label > span,
 .request-room-entry-form .request-room-entry-city > span {
   color: var(--ink);
   font-size: 0.72rem;
@@ -2242,6 +2243,47 @@
     border-bottom-color: var(--brand);
     /* Thicken the underline on focus so the change is easy to see. */
     box-shadow: 0 1px 0 var(--brand);
+  }
+}
+
+/* Boxed form control of the request room, quote lock and capsule panels.
+   Without it those inputs had Tailwind's preflight look: no border, no
+   padding, text floating on the dark card with nothing to tap. In the
+   components layer so a utility next to it (w-36, min-h-20) still wins. */
+@layer components {
+  .input,
+  .field-control {
+    display: block;
+    min-height: 2.75rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 0.7rem;
+    background: var(--paper);
+    color: var(--ink);
+    font-size: 1rem;
+    line-height: 1.4;
+    color-scheme: dark;
+    transition:
+      border-color 0.2s var(--ease-editorial),
+      box-shadow 0.2s var(--ease-editorial);
+  }
+  .input::placeholder,
+  .field-control::placeholder {
+    color: color-mix(in oklab, var(--ink-muted) 75%, transparent);
+  }
+  .input:hover,
+  .field-control:hover {
+    border-color: rgb(238 233 225 / 0.36);
+  }
+  .input:focus,
+  .field-control:focus {
+    outline: none;
+    border-color: var(--brand);
+    box-shadow: 0 0 0 1px var(--brand);
+  }
+  .input:disabled,
+  .field-control:disabled {
+    opacity: 0.55;
   }
 }
 
@@ -3091,17 +3133,19 @@ html:lang(ar) .app-hero-copy em {
   .app-intent-capsule {
     padding: 0.8rem;
   }
+  /* On a phone the button squeezed beside the text wrapped into a
+     right-aligned two-line pill; it goes under the text, full width. */
   .intent-capsule-summary {
-    align-items: flex-start;
-  }
-  .intent-capsule-actions {
     flex-direction: column;
-    align-items: flex-end;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+  .intent-capsule-actions > svg {
+    display: none;
   }
   .intent-capsule-actions .btn-compact {
-    max-width: 10rem;
-    white-space: normal;
-    text-align: end;
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }
 .app-section-heading > div > span {

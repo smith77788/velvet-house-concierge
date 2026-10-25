@@ -73,11 +73,13 @@ let _ready: Promise<void> | null = null;
 function ensureQuietSchema(): Promise<void> {
   _ready ??= (async () => {
     await ensureSchema();
+    // A literal default: DDL takes no bind parameters ("could not determine
+    // data type of parameter $1"), and the table was never created. 180 = MSK.
     await sql()`
       CREATE TABLE IF NOT EXISTS quiet_settings (
         tg_user_id BIGINT PRIMARY KEY,
         mode TEXT NOT NULL,
-        utc_offset_min INT NOT NULL DEFAULT ${MSK},
+        utc_offset_min INT NOT NULL DEFAULT 180,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )
     `;

@@ -493,36 +493,39 @@ function HomePage() {
         </div>
       </section>
 
-      <section className="app-section-block app-locations-block">
-        <div className="app-section-heading">
-          <div>
-            <span>03</span>
-            <h2>{t("app.locations")}</h2>
-          </div>
-          <Link to="/cities" onClick={() => haptic.tap()}>
-            {t("app.allCities")} <ArrowRight aria-hidden="true" />
-          </Link>
-        </div>
-        <div className="app-location-list">
-          {cities.map((city, index) => (
-            <Link
-              key={city.slug}
-              to="/cities/$slug"
-              params={{ slug: city.slug }}
-              onClick={() => haptic.tap()}
-            >
-              <span className="app-location-index">0{index + 1}</span>
-              <span>
-                <strong>{cityName(city.slug, locale)}</strong>
-                <small>
-                  {countryName(city.country, locale)} · {city.timezone}
-                </small>
-              </span>
-              <ArrowUpRight aria-hidden="true" />
+      {/* Only cities with someone in them: with none, a bare heading would remain. */}
+      {cities.length > 0 && (
+        <section className="app-section-block app-locations-block">
+          <div className="app-section-heading">
+            <div>
+              <span>03</span>
+              <h2>{t("app.locations")}</h2>
+            </div>
+            <Link to="/cities" onClick={() => haptic.tap()}>
+              {t("app.allCities")} <ArrowRight aria-hidden="true" />
             </Link>
-          ))}
-        </div>
-      </section>
+          </div>
+          <div className="app-location-list">
+            {cities.map((city, index) => (
+              <Link
+                key={city.slug}
+                to="/cities/$slug"
+                params={{ slug: city.slug }}
+                onClick={() => haptic.tap()}
+              >
+                <span className="app-location-index">0{index + 1}</span>
+                <span>
+                  <strong>{cityName(city.slug, locale)}</strong>
+                  <small>
+                    {countryName(city.country, locale)} · {city.timezone}
+                  </small>
+                </span>
+                <ArrowUpRight aria-hidden="true" />
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <Reviews withProfile />
 
