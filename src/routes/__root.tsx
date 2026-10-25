@@ -389,6 +389,8 @@ function RootComponent() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const bottomBar = shouldRenderTabBar(pathname) ? <TabBar embedded /> : undefined;
+  // The shell sets its own dir: without the locale's, Arabic laid out left to right.
+  const direction = LOCALE_REGISTRY[useActiveLocale()].dir;
   useEffect(() => {
     // From here on photos may wait invisible for their bytes and fade in.
     document.documentElement.setAttribute("data-hydrated", "");
@@ -426,7 +428,12 @@ function RootComponent() {
             <NavProgress />
             <NetworkStatus />
             {shouldRenderTabBar(pathname) ? <PullToRefresh /> : null}
-            <AppShell className="app-root-shell" topBar={<TopBar />} bottomBar={bottomBar}>
+            <AppShell
+              className="app-root-shell"
+              direction={direction}
+              topBar={<TopBar />}
+              bottomBar={bottomBar}
+            >
               <RouteTransition pathname={pathname}>
                 <Outlet />
               </RouteTransition>

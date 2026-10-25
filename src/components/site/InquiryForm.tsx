@@ -735,7 +735,7 @@ export function InquiryForm({
       <fieldset className="sm:col-span-2">
         <legend className="inq-label">{t("form.method")}</legend>
         <div
-          className="flex flex-wrap gap-2"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-2"
           role="radiogroup"
           aria-label={t("form.method")}
           onKeyDown={onRadioGroupKeyDown}
@@ -753,7 +753,7 @@ export function InquiryForm({
                   haptic.select();
                   set("method", m.value);
                 }}
-                className="chip inq-chip [--chip-h:2.75rem]"
+                className="chip inq-chip [--chip-h:2.75rem] w-full"
               >
                 {m.key ? t(m.key) : m.label}
               </button>

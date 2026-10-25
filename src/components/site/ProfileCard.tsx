@@ -43,11 +43,14 @@ export function PortraitPlaceholder({
   name,
   size = "md",
   caption,
+  lifted = false,
 }: {
   name: string;
   /** sm: thumbnail chip; card: compact grid card without the inner frame. */
   size?: "sm" | "card" | "md" | "lg";
   caption?: string;
+  /** Raise the initial clear of a name laid over the lower part of the card. */
+  lifted?: boolean;
 }) {
   const [a, b] = toneFor(name);
   const initial = name.trim().slice(0, 1).toUpperCase() || "·";
@@ -61,7 +64,7 @@ export function PortraitPlaceholder({
           : "text-[5.5rem] md:text-[7rem]";
   return (
     <div
-      className={`portrait-placeholder absolute inset-0 grain flex items-center justify-center ${size === "sm" || size === "card" ? "" : "frame-inset"}`}
+      className={`portrait-placeholder absolute inset-0 grain flex items-center justify-center ${size === "sm" || size === "card" ? "" : "frame-inset"} ${lifted ? "pb-[30%]" : ""}`}
       style={{
         backgroundImage: `radial-gradient(90% 55% at 50% 42%, rgb(196 165 107 / 0.10), transparent 70%), radial-gradient(120% 70% at 50% 18%, rgb(238 233 225 / 0.06), transparent 60%), linear-gradient(172deg, ${a} 0%, ${b} 100%)`,
       }}
@@ -204,10 +207,13 @@ export function ProfileCard({
               className="absolute inset-0 w-full h-full object-cover object-[50%_28%] img-zoom group-hover:scale-[1.03]"
             />
           ) : (
+            // Grid cards carry the name and status over the portrait, so the
+            // placeholder drops its inner frame and caption, which ran into them.
             <PortraitPlaceholder
               name={profile.name}
-              size={list ? "sm" : large ? "lg" : "md"}
-              caption={list ? undefined : t("profile.photoSoon")}
+              size={list ? "sm" : large ? "lg" : "card"}
+              caption={large ? t("profile.photoSoon") : undefined}
+              lifted={!list && !large}
             />
           )}
           {/* Grid card: editorial overlay — the name and status sit over the
