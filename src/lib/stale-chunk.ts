@@ -19,8 +19,16 @@ export function isStaleChunkError(error: unknown): boolean {
   return STALE_CHUNK.test(text);
 }
 
+let reloading = false;
+
+/** A reload for a stale chunk is already under way, so later errors on this page are its fallout. */
+export function staleChunkReloadPending(): boolean {
+  return reloading;
+}
+
 /** Reloads the page unless it was already reloaded for this a moment ago. Returns whether it did. */
 export function reloadForStaleChunk(now = Date.now()): boolean {
+  if (reloading) return true;
   try {
     const last = Number(sessionStorage.getItem(RELOAD_KEY));
     if (last && now - last < RELOAD_GUARD_MS) return false;
@@ -30,11 +38,16 @@ export function reloadForStaleChunk(now = Date.now()): boolean {
     // could loop, so leave it to the error screen.
     return false;
   }
+  reloading = true;
   location.reload();
   return true;
 }
 
-/** Client only: recover from Vite's preload failures before they reach the UI. */
+/**
+ * Client only: recover from Vite's preload failures before they reach the UI.
+ * A prevented failure resolves the import to undefined, so the route may still
+ * crash until the reload lands; the error screen checks staleChunkReloadPending.
+ */
 export function installStaleChunkReload(): void {
   window.addEventListener("vite:preloadError", (event) => {
     if (reloadForStaleChunk()) event.preventDefault();

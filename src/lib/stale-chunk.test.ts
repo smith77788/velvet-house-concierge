@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isStaleChunkError, reloadForStaleChunk } from "./stale-chunk";
+import type * as StaleChunk from "./stale-chunk";
+import { isStaleChunkError } from "./stale-chunk";
 
 describe("isStaleChunkError", () => {
   it("recognises missing-chunk errors across browsers", () => {
@@ -26,8 +27,13 @@ describe("isStaleChunkError", () => {
 describe("reloadForStaleChunk", () => {
   const store = new Map<string, string>();
   const reload = vi.fn();
+  let reloadForStaleChunk: typeof StaleChunk.reloadForStaleChunk;
+  let staleChunkReloadPending: typeof StaleChunk.staleChunkReloadPending;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Fresh module each time: the pending flag lives for the page.
+    vi.resetModules();
+    ({ reloadForStaleChunk, staleChunkReloadPending } = await import("./stale-chunk"));
     store.clear();
     reload.mockClear();
     vi.stubGlobal("sessionStorage", {
@@ -38,16 +44,24 @@ describe("reloadForStaleChunk", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("reloads once, not again right after", () => {
+  it("reloads once, then marks the reload as pending on this page", () => {
+    expect(staleChunkReloadPending()).toBe(false);
     expect(reloadForStaleChunk(1_000_000)).toBe(true);
-    expect(reloadForStaleChunk(1_005_000)).toBe(false);
+    expect(staleChunkReloadPending()).toBe(true);
+    expect(reloadForStaleChunk(1_000_100)).toBe(true);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("does not reload again on the page that loaded right after a reload", async () => {
+    store.set("stale-chunk-reload-at", "1000000");
+    expect(reloadForStaleChunk(1_005_000)).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("recovers again after a later deploy", () => {
-    expect(reloadForStaleChunk(1_000_000)).toBe(true);
+    store.set("stale-chunk-reload-at", "1000000");
     expect(reloadForStaleChunk(1_000_000 + 3_600_000)).toBe(true);
-    expect(reload).toHaveBeenCalledTimes(2);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("does not reload without sessionStorage", () => {

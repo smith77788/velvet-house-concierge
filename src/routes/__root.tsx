@@ -33,7 +33,7 @@ import { trackTextEntry } from "@/lib/text-entry";
 import { useAppBack } from "@/lib/use-app-back";
 import { INTRO_SPLASH_SCRIPT } from "@/lib/intro-splash";
 import { trackActivity } from "@/lib/activity";
-import { isStaleChunkError, reloadForStaleChunk } from "@/lib/stale-chunk";
+import { isStaleChunkError, reloadForStaleChunk, staleChunkReloadPending } from "@/lib/stale-chunk";
 import {
   BRAND,
   LOCALES,
@@ -168,7 +168,8 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
   // Tell the owner a guest hit this screen (message and page only, no data).
   useEffect(() => {
     // A chunk of the previous build, gone after a deploy: reload onto the new one.
-    if (isStaleChunkError(error) && reloadForStaleChunk()) return;
+    // Also skip errors that follow from an import already prevented for the reload.
+    if (staleChunkReloadPending() || (isStaleChunkError(error) && reloadForStaleChunk())) return;
     try {
       const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
       navigator.sendBeacon?.(
