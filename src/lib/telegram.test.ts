@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   confirmAction,
   externalLinkTarget,
@@ -8,9 +8,11 @@ import {
   openInvoice,
   mainButtonLabel,
   inquiryPayloadKey,
+  openExternal,
   sendInquiry,
   serializeInquiry,
   type InquiryPayload,
+  waitForInitData,
 } from "./telegram";
 
 const payload: InquiryPayload = {
@@ -55,6 +57,50 @@ describe("Telegram WebApp payloads", () => {
       },
     });
     expect(getInitData()).toBe(raw);
+  });
+
+  it("waits for a lazily populated SDK initData value", async () => {
+    const webApp = { platform: "android", initData: "" };
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        location: { hash: "", search: "" },
+        sessionStorage: { getItem: () => null },
+        Telegram: { WebApp: webApp },
+        setInterval,
+        clearInterval,
+      },
+    });
+
+    const pending = waitForInitData(300, 5);
+    setTimeout(() => {
+      webApp.initData = "auth_date=1700000000&hash=late";
+    }, 15);
+
+    await expect(pending).resolves.toBe("auth_date=1700000000&hash=late");
+  });
+
+  it("uses Telegram's native link opener even when the launch is unsigned", () => {
+    const openTelegramLink = vi.fn();
+    const openLink = vi.fn();
+    const openWindow = vi.fn();
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        location: { href: "https://app.example/" },
+        open: openWindow,
+        Telegram: {
+          WebApp: { platform: "android", initData: "", openTelegramLink, openLink },
+        },
+      },
+    });
+
+    openExternal("https://t.me/velvet_house_bot");
+    openExternal("https://velvet-house.example/terms");
+
+    expect(openTelegramLink).toHaveBeenCalledWith("https://t.me/velvet_house_bot");
+    expect(openLink).toHaveBeenCalledWith("https://velvet-house.example/terms");
+    expect(openWindow).not.toHaveBeenCalled();
   });
 
   it("does not trust launch fallbacks in an ordinary browser", () => {

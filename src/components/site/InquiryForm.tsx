@@ -9,11 +9,10 @@ import { useI18n } from "@/lib/i18n";
 import { useReplyPromise } from "@/lib/useReplyPromise";
 import type { DictKey } from "@/lib/locales/ru";
 import {
-  sendInquiry,
   inquiryPayloadKey,
   getInitData,
-  waitForInitData,
   haptic,
+  waitForInitData,
   useClosingConfirmation,
   useMainButton,
   isTelegram,
@@ -390,7 +389,7 @@ export function InquiryForm({
       // Primary path: the server stores the lead and notifies the concierge.
       // Works on the website and in every Mini App launch mode.
       const { type: _type, ...fields } = payload;
-      const initData = getInitData();
+      const initData = getInitData() || (await waitForInitData(5000));
       const res = await submitInquiry({
         data: { ...fields, initData, website, campaign: getCampaignRef() },
       });
@@ -422,23 +421,12 @@ export function InquiryForm({
         } else setSendError(res.reason === "rate_limited" ? "form.err.rate" : "form.err.send");
       }
     } catch {
-      // Server unreachable: inside Telegram fall back to WebApp.sendData (the
-      // bot stores the lead and closes the Mini App); otherwise ask to retry.
-      if (sendInquiry(payload)) {
-        haptic.success();
-        // The next request starts from these details, as after a normal send.
-        saveContact({
-          name: payload.name,
-          city: city.slug,
-          method: payload.method,
-          contact: payload.contact,
-        });
-        clearDraft(profileId);
-        setSent(true);
-      } else {
-        haptic.error();
-        setSendError("form.err.send");
-      }
+      // Never use WebApp.sendData as a transport fallback here. Telegram
+      // closes the Mini App immediately after sendData, and the call has no
+      // delivery acknowledgement. The draft remains intact so the guest can
+      // retry when the server is reachable again.
+      haptic.error();
+      setSendError("form.err.send");
     } finally {
       submitting.current = false;
       setBusy(false);

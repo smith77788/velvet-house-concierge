@@ -40,7 +40,6 @@ import {
   isTelegram,
   launchContext,
   openExternal,
-  tg,
   setHapticEnabled,
   waitForInitData,
 } from "@/lib/telegram";
@@ -498,7 +497,6 @@ function SignIn({
             onClick={() => {
               haptic.tap();
               openExternal(`https://t.me/${bot}?start=profile`);
-              window.setTimeout(() => tg()?.close(), 300);
             }}
           >
             {T.tgOpen}

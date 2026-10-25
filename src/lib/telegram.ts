@@ -829,10 +829,12 @@ export function serializeInquiry(payload: InquiryPayload): string | null {
 }
 
 /**
- * Send an inquiry to the bot. Uses Telegram WebApp.sendData, which delivers a
+ * @deprecated The inquiry form must not use this transport. Uses Telegram
+ * WebApp.sendData, which delivers a
  * service message to the bot and closes the Mini App. sendData only works when
  * the Mini App was opened from a reply-keyboard button (see /bot/README.md).
- * Returns false when not available so the caller can show a fallback.
+ * Kept only for legacy integrations that explicitly opt into that one-shot
+ * Telegram protocol; it is not a reliable fallback for server actions.
  */
 export function sendInquiry(payload: InquiryPayload): boolean {
   const w = tg();
