@@ -8,7 +8,6 @@ import {
   openInvoice,
   mainButtonLabel,
   inquiryPayloadKey,
-  openExternal,
   sendInquiry,
   serializeInquiry,
   type InquiryPayload,
