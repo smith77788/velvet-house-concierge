@@ -116,6 +116,12 @@ export function PassReturnPanel() {
           <Badge tone="muted">Только через менеджера: {nf.format(r.gone.byUsername)}</Badge>
           <Badge tone="muted">Недоступны: {nf.format(r.gone.unreachable)}</Badge>
           <Badge tone={r.anchors ? "ok" : "muted"}>Якорей: {nf.format(r.anchors)}</Badge>
+          {r.money.people > 0 && (
+            <Badge tone={r.money.paid ? "ok" : "muted"}>
+              Из {nf.format(r.money.people)} вернувшихся: заявки {nf.format(r.money.requests)},
+              оплатили доступ {nf.format(r.money.paid)}
+            </Badge>
+          )}
         </div>
         {r.gone.unreachable > 0 && (
           <p className="mt-2 text-[0.75rem] text-ink-muted">

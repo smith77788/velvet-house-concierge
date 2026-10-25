@@ -5,6 +5,9 @@ import {
   DEFAULT_BASIS,
   addList,
   answerCity,
+  applySetup,
+  botMembershipChanged,
+  type SetupAction,
   decideHeld,
   handleJoinRequest,
   noteLeft,
@@ -50,6 +53,38 @@ export function registerPass(bot: Bot): void {
       console.error("[pass] join request failed:", e);
       recordBotError(e);
     });
+  });
+
+  // Zero setup: the bot made an admin of a channel or group offers the owner
+  // a card there and then. Private chats go on to the bot's own handler.
+  bot.on("my_chat_member", async (ctx, next) => {
+    const u = ctx.myChatMember;
+    if (u.chat.type === "private") return next();
+    await botMembershipChanged(
+      ctx.api,
+      { id: u.chat.id, type: u.chat.type, title: "title" in u.chat ? u.chat.title : undefined },
+      u.old_chat_member as { status: string; can_invite_users?: boolean },
+      u.new_chat_member as { status: string; can_invite_users?: boolean },
+      u.from,
+    ).catch((e) => {
+      console.error("[pass] membership change failed:", e);
+      recordBotError(e);
+    });
+  });
+
+  bot.callbackQuery(/^pass_setup:(res|wave|home|no):(-?\d{5,16})$/, async (ctx) => {
+    if (!isOwnerId(ctx.from.id)) {
+      await ctx.answerCallbackQuery({ text: "Это решает владелец." });
+      return;
+    }
+    await ctx.answerCallbackQuery();
+    const line = await applySetup(
+      ctx.api,
+      ctx.match[1] as SetupAction,
+      Number(ctx.match[2]),
+      actorName(ctx.from),
+    );
+    await ctx.editMessageText(line).catch(() => ctx.reply(line));
   });
 
   // Needs "chat_member" in allowed_updates (see launchPolling).

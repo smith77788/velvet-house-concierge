@@ -5,7 +5,7 @@ import { addEvent } from "./crm";
 import { escapeHtml } from "./html";
 import { identitiesBlocked } from "./outreach-guard";
 import { onStoplist } from "./client-stoplist";
-import { PassError, ensurePassSchema } from "./pass";
+import { PassError, ensurePassSchema, moneyOf, type Money } from "./pass";
 
 // Bringing back people who left the chat and every resource.
 //
@@ -666,6 +666,8 @@ export type ReturnReport = {
     manual: { sent: number; returned: number };
   };
   anchors: number;
+  /** Everyone who came back through a seat: requests and paid access after it. */
+  money: Money;
 };
 
 export async function returnReport(): Promise<ReturnReport> {
@@ -684,6 +686,7 @@ export async function returnReport(): Promise<ReturnReport> {
     exits: { notes: 0, returned: 0, reasons: [] },
     returns: { bot: { sent: 0, returned: 0 }, manual: { sent: 0, returned: 0 } },
     anchors: 0,
+    money: { people: 0, requests: 0, paid: 0 },
   };
   if (!dbAvailable()) return empty;
   await ensureReturnSchema();
@@ -713,6 +716,10 @@ export async function returnReport(): Promise<ReturnReport> {
     WHERE kind = 'exit' AND reason IS NOT NULL AND created_at > now() - interval '90 days'
     GROUP BY reason ORDER BY n DESC`;
   const [a] = await s<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM pass_anchor`;
+  const back = await s<{ tg_user_id: string; since: Date }[]>`
+    SELECT tg_user_id::text, min(returned_at) AS since FROM pass_seats
+    WHERE returned_at IS NOT NULL GROUP BY tg_user_id`;
+  const money = await moneyOf(back);
   const pick = (kind: string, channel: string) =>
     seats.find((x) => x.kind === kind && x.channel === channel) ?? { sent: 0, returned: 0 };
   const exitBot = pick("exit", "bot");
@@ -747,5 +754,6 @@ export async function returnReport(): Promise<ReturnReport> {
       manual: { sent: pick("return", "manual").sent, returned: pick("return", "manual").returned },
     },
     anchors: a?.n ?? 0,
+    money,
   };
 }
