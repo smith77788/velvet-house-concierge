@@ -50,6 +50,11 @@ const APP_SHELL_STYLES = `
   backdrop-filter: blur(18px);
 }
 
+/* Focused only by the skip link: no ring around the whole page. */
+[data-app-shell-main]:focus {
+  outline: none;
+}
+
 [data-app-shell-main] {
   flex: 1 1 auto;
   min-height: max(
@@ -326,6 +331,8 @@ export function AppShell({
       <style data-app-shell-styles>{APP_SHELL_STYLES}</style>
       {topBar && <div data-app-shell-topbar>{topBar}</div>}
       <main
+        id="main-content"
+        tabIndex={-1}
         data-app-shell-main
         aria-busy={stateContract.ariaBusy || undefined}
         aria-live={stateContract.ariaLive}

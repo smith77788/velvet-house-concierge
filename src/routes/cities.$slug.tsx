@@ -248,7 +248,7 @@ function CityPage() {
 
         {loading ? (
           <div
-            className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10"
+            className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-5 md:gap-y-8"
             aria-busy="true"
           >
             {Array.from({ length: 4 }).map((_, i) => (
@@ -274,7 +274,7 @@ function CityPage() {
             </button>
           </div>
         ) : profiles.length ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14">
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-5 md:gap-y-8">
             {profiles.map((p, i) => (
               <ProfileCard key={p.id} profile={p} index={i} />
             ))}
@@ -320,7 +320,7 @@ function CityPage() {
             </h2>
             <p className="mt-3 text-[0.9375rem] text-ink-muted">{t("cities.travelNote")}</p>
           </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-5 md:gap-y-8">
             {travellers.map((p, i) => (
               <ProfileCard key={p.id} profile={p} index={i} />
             ))}

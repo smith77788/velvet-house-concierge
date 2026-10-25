@@ -26,6 +26,9 @@ export function BrandLockup({
   return (
     <img
       src="/brand/trump-curves-lockup.webp"
+      // Shown at 9–13.5rem: phones take the 360px file (23 KB instead of 63 KB).
+      srcSet="/brand/trump-curves-lockup-360.webp 360w, /brand/trump-curves-lockup.webp 640w"
+      sizes="(min-width: 768px) 216px, 168px"
       alt={brand.name}
       width={640}
       height={472}

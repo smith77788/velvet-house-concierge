@@ -119,15 +119,12 @@ export function AvailabilityMark({
 /* Card                                                                        */
 /* -------------------------------------------------------------------------- */
 
-/** Layout-matched placeholder for a ProfileCard (same ratio + text rows → no CLS). */
+/** Layout-matched placeholder for a grid ProfileCard (same ratio → no CLS). */
 export function ProfileCardSkeleton() {
   return (
+    // Grid cards carry their name over the photo, so no text rows below.
     <div aria-hidden="true">
       <div className="aspect-[3/4] skeleton-luxe rounded-[0.9rem]" />
-      <div className="mt-3.5 space-y-2">
-        <span className="block h-4 w-1/2 skeleton-luxe rounded" />
-        <span className="block h-2.5 w-2/3 skeleton-luxe rounded" />
-      </div>
     </div>
   );
 }
@@ -220,8 +217,8 @@ export function ProfileCard({
               photo on a gradient scrim, the way modern luxury apps present a
               portrait. List and large layouts keep their text block below. */}
           {!list && !large && (
-            <div className="absolute inset-x-0 bottom-0 z-[2] p-4 pt-12 bg-gradient-to-t from-black/85 via-black/35 to-transparent">
-              <Heading className="serif text-white leading-tight text-[1.4rem] md:text-2xl truncate drop-shadow-sm">
+            <div className="absolute inset-x-0 bottom-0 z-[2] p-4 md:p-5 pt-12 md:pt-12 bg-gradient-to-t from-black/85 via-black/35 to-transparent">
+              <Heading className="serif text-white leading-tight text-[1.2rem] sm:text-[1.4rem] md:text-2xl truncate drop-shadow-sm">
                 {profile.closed && (
                   <Lock
                     className="inline w-3.5 h-3.5 me-1.5 text-brand-2 align-[0.05em]"

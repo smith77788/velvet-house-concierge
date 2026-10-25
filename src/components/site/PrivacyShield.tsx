@@ -384,7 +384,7 @@ export function ShieldSettings() {
         {t("shield.settings")}
       </h2>
       <p className="text-[14px] text-ink-2 leading-relaxed mb-4">{t("shield.howto")}</p>
-      <div className="space-y-4">
+      <div className="space-y-2">
         {rows.map(([k, label]) => (
           <button
             key={k}
@@ -393,7 +393,7 @@ export function ShieldSettings() {
               haptic.select();
               setShieldPref(k, !prefs[k]);
             }}
-            className="flex items-center gap-3 text-start text-[14px] text-ink-2"
+            className="flex w-full min-h-11 items-center gap-3 text-start text-[14px] text-ink-2"
             role="switch"
             aria-checked={prefs[k]}
           >

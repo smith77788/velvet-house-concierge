@@ -128,7 +128,7 @@ function ShortlistPage() {
       </section>
       <section className="container-page pb-10">
         {isLoading && found.length === 0 ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-8">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-5 md:gap-y-8">
             {list.ids.slice(0, 4).map((id) => (
               <ProfileCardSkeleton key={id} />
             ))}
@@ -141,7 +141,7 @@ function ShortlistPage() {
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-8">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-5 md:gap-y-8">
             {found.map((p, i) => (
               <ProfileCard key={p.id} profile={p} index={i} priority={i < 2} />
             ))}

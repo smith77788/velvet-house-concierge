@@ -8,6 +8,7 @@ type VerifyText = {
   title: string;
   lede: string;
   label: string;
+  /** Fits a 360px phone field; the intro above lists every kind of contact. */
   placeholder: string;
   check: string;
   checking: string;
@@ -34,7 +35,7 @@ export const VERIFY_TEXT: Record<string, VerifyText> = {
     title: "Проверьте, что это действительно мы",
     lede: "Мошенники иногда пишут от имени известных агентств: похожий никнейм, копия сайта, «залог» на карту. Вставьте аккаунт, номер, ссылку или реквизиты — проверка займёт секунду и ни к чему не обязывает.",
     label: "Что проверить",
-    placeholder: "@username, телефон, ссылка, номер карты или кошелёк",
+    placeholder: "@username, телефон, карта…",
     check: "Проверить",
     checking: "Проверяем…",
     official: "Да, это Trump Curves",
@@ -75,7 +76,7 @@ export const VERIFY_TEXT: Record<string, VerifyText> = {
     title: "Check that it is really us",
     lede: "Impostors sometimes write in the name of well-known agencies: a look-alike username, a copy of the site, a “deposit” to a card. Paste the account, number, link or payment details — the check takes a second and commits you to nothing.",
     label: "What to check",
-    placeholder: "@username, phone, link, card number or wallet",
+    placeholder: "@username, phone, card…",
     check: "Check",
     checking: "Checking…",
     official: "Yes, this is Trump Curves",
@@ -116,7 +117,7 @@ export const VERIFY_TEXT: Record<string, VerifyText> = {
     title: "تحقق من أننا نحن فعلاً",
     lede: "يكتب المحتالون أحياناً باسم وكالات معروفة: اسم مستخدم مشابه، نسخة من الموقع، «عربون» إلى بطاقة. الصق الحساب أو الرقم أو الرابط أو بيانات الدفع — يستغرق التحقق ثانية ولا يلزمك بشيء.",
     label: "ما الذي تريد التحقق منه",
-    placeholder: "@username أو هاتف أو رابط أو رقم بطاقة أو محفظة",
+    placeholder: "@username أو هاتف أو بطاقة…",
     check: "تحقق",
     checking: "جارٍ التحقق…",
     official: "نعم، هذه Trump Curves",

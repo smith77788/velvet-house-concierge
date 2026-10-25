@@ -13,6 +13,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "nav.faq": "الأسئلة الشائعة",
   "nav.contact": "تواصل معنا",
   "nav.legal": "المعلومات القانونية",
+  "a11y.skipToContent": "الانتقال إلى المحتوى",
 
   "cta.inquiry": "طلب خاص",
   "cta.catalog": "تصفّح الكتالوج",
@@ -352,7 +353,7 @@ export const ar: Partial<Record<DictKey, string>> = {
     "العملات المشفرة أو الروبل أو نجوم Telegram: بيانات بطاقتك لا تصل إلى الموقع.",
   "premium.trust.instant":
     "بالعملات المشفرة عبر الإنترنت أو بالنجوم يُفتح الوصول فورًا، وبالتحويل بالروبل بعد تحقق المدير.",
-  "premium.trust.refund": "أسئلة الدفع والاسترداد: /paysupport.",
+  "premium.trust.refund": "أسئلة الدفع والاسترداد: الأمر /paysupport في البوت.",
   "premium.buy": "ادفع مقابل الوصول",
   "premium.extend": "تمديد الوصول",
   "premium.ask": "احصل على الوصول عبر المدير",
@@ -434,7 +435,8 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.teaser.age": "{age} سنة",
   "premium.teaser.new": "جديدة",
   "premium.teaser.top": "الأفضل",
-  "premium.teaser.note": "تُفتح الأسماء والصور والملفات الكاملة بعد الدفع. لا نعرضها مسبقًا: هذا كتالوج خاص.",
+  "premium.teaser.note":
+    "تُفتح الأسماء والصور والملفات الكاملة بعد الدفع. لا نعرضها مسبقًا: هذا كتالوج خاص.",
   "premium.lockedIn": "مغلق",
   "premium.profilesShort": "ملف",
   "nav.privileges": "الامتيازات",

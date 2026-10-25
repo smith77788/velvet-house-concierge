@@ -766,7 +766,7 @@ function ProfilesPage() {
 
         {loading ? (
           <div
-            className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14"
+            className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-5 md:gap-y-8"
             aria-busy="true"
           >
             {Array.from({ length: 8 }).map((_, i) => (
@@ -1179,7 +1179,7 @@ const VIEWS: {
   { id: "list", icon: List, label: "catalog.view.list" },
 ];
 const VIEW_GRID: Record<CardLayout, string> = {
-  grid: "grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14",
+  grid: "grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-5 md:gap-y-8",
   large: "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-12 md:gap-y-16",
   list: "grid lg:grid-cols-2 lg:gap-x-12 border-t border-line",
 };

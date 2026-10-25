@@ -10,6 +10,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "nav.faq": "FAQ",
   "nav.contact": "Contact",
   "nav.legal": "Legal",
+  "a11y.skipToContent": "Skip to content",
 
   "cta.inquiry": "Private inquiry",
   "cta.catalog": "View catalogue",
@@ -374,7 +375,7 @@ export const en: Partial<Record<DictKey, string>> = {
     "Anonymous: models and other guests never see who views the private catalogue.",
   "premium.trust.stars":
     "Crypto, roubles or Telegram Stars: your card details never reach the site.",
-  "premium.trust.refund": "Payment questions and refunds: /paysupport.",
+  "premium.trust.refund": "Payment questions and refunds: the /paysupport command in the bot.",
   "premium.trust.instant":
     "With crypto online or Stars access opens at once; a rouble transfer opens after a manager checks it.",
   "premium.buy": "Pay for access",
@@ -414,7 +415,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.teaser.age": "{age} y.o.",
   "premium.teaser.new": "New",
   "premium.teaser.top": "TOP",
-  "premium.teaser.note": "Names, photos and full profiles open after payment. We don't show them in advance: this is a private catalogue.",
+  "premium.teaser.note":
+    "Names, photos and full profiles open after payment. We don't show them in advance: this is a private catalogue.",
   "premium.lockedIn": "Locked",
   "premium.profilesShort": "prof.",
   "premium.badge": "Private catalogue",

@@ -9,6 +9,7 @@ export const ru = {
   "nav.faq": "FAQ",
   "nav.contact": "Контакты",
   "nav.legal": "Правовая информация",
+  "a11y.skipToContent": "Перейти к содержимому",
 
   // common
   "cta.inquiry": "Частный запрос",
@@ -394,7 +395,7 @@ export const ru = {
     "Анонимно: модели и другие гости не видят, кто смотрит закрытый каталог.",
   "premium.trust.stars":
     "Криптовалюта, рубли или Telegram Stars: данные карты сайту не передаются.",
-  "premium.trust.refund": "Вопросы по оплате и возвраты: /paysupport.",
+  "premium.trust.refund": "Вопросы по оплате и возвраты: команда /paysupport в боте.",
   "premium.trust.instant":
     "Криптой онлайн и звёздами доступ открывается сразу, переводом в рублях — после проверки менеджера.",
   "premium.buy": "Оплатить доступ",
@@ -434,7 +435,8 @@ export const ru = {
   "premium.teaser.age": "{age} лет",
   "premium.teaser.new": "Новая",
   "premium.teaser.top": "ТОП",
-  "premium.teaser.note": "Имена, фото и анкеты целиком открываются после оплаты. Мы не показываем их заранее: это закрытый каталог.",
+  "premium.teaser.note":
+    "Имена, фото и анкеты целиком открываются после оплаты. Мы не показываем их заранее: это закрытый каталог.",
   "premium.lockedIn": "Закрыто",
   "premium.profilesShort": "анк.",
   "premium.badge": "Закрытый каталог",

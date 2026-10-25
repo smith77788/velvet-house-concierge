@@ -384,6 +384,26 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
   );
 }
 
+/** First Tab stop: jumps keyboard users past the header to the page itself. */
+function SkipLink() {
+  const t = useTranslate();
+  return (
+    <a
+      href="#main-content"
+      className="skip-link"
+      onClick={(e) => {
+        // Focus by hand: a hash change would go through the router.
+        e.preventDefault();
+        const main = document.getElementById("main-content");
+        main?.focus({ preventScroll: true });
+        main?.scrollIntoView({ block: "start" });
+      }}
+    >
+      {t("a11y.skipToContent")}
+    </a>
+  );
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const navigate = useNavigate();
@@ -425,6 +445,7 @@ function RootComponent() {
         {/* Honour the OS "reduce motion" setting in every framer-motion animation. */}
         <MotionConfig reducedMotion="user">
           <I18nProvider>
+            <SkipLink />
             <NavProgress />
             <NetworkStatus />
             {shouldRenderTabBar(pathname) ? <PullToRefresh /> : null}
