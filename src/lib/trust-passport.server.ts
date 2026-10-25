@@ -4,7 +4,7 @@ import { readPublicTrustPassport, readTrustPassport } from "@/server/trust-passp
 import { requirePerm } from "@/server/telegram-auth";
 import { actorName } from "@/server/crm";
 import { AGE_DOCS, setAgeCheck, setConsent } from "@/server/compliance";
-import { adminSetRelationship } from "@/server/trust";
+import { adminRelationshipRole, adminSetRelationship } from "@/server/trust";
 import { adminSetVideoCheck } from "@/server/video-check";
 import { hashMissingPhotos, resetUniqueCache } from "@/server/photo-hash";
 
@@ -21,7 +21,11 @@ export const adminTrustPassport = createServerFn({ method: "POST" })
   .validator((data: unknown) => adminInput.parse(data))
   .handler(async ({ data }) => {
     const admin = requirePerm(data.initData, "moderation");
-    return readTrustPassport(data.profileId, "admin", admin.id);
+    const [passport, relationshipRole] = await Promise.all([
+      readTrustPassport(data.profileId, "admin", admin.id),
+      adminRelationshipRole(data.profileId).catch(() => null),
+    ]);
+    return { ...passport, relationshipRole };
   });
 
 const setCheckInput = adminInput.extend({
@@ -34,6 +38,7 @@ const setCheckInput = adminInput.extend({
   ]),
   on: z.boolean(),
   doc: z.enum(AGE_DOCS).optional(),
+  role: z.enum(["owner", "agency", "manager"]).optional(),
 });
 
 export type AdminTrustCheckResult =
@@ -47,7 +52,7 @@ export const adminSetTrustCheck = createServerFn({ method: "POST" })
     const by = actorName(admin);
     switch (data.kind) {
       case "profile_relationship":
-        return adminSetRelationship(admin.id, data.profileId, data.on);
+        return adminSetRelationship(admin.id, data.profileId, data.on, data.role);
       case "adult_status":
         if (data.on && !data.doc) return { ok: false, reason: "doc_required" };
         await setAgeCheck(data.profileId, data.on ? (data.doc ?? null) : null, by);

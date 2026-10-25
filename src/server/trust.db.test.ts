@@ -202,6 +202,19 @@ describe.skipIf(!url)("trust intake and report bridge on Postgres", () => {
     expect(await trust.adminSetRelationship(ADMIN, house, true)).toEqual({ ok: true });
     expect(await status(house, "profile_relationship")).toBe("confirmed");
     expect((await trust.listPublicTrust([house])).get(house)?.status).toBe("verified");
+    expect(await trust.adminRelationshipRole(house)).toBe("agency");
+    // The manager switches whose profile it is; the card follows at once.
+    expect(await trust.adminSetRelationship(ADMIN, house, true, "owner")).toEqual({ ok: true });
+    expect(await trust.adminRelationshipRole(house)).toBe("owner");
+    expect((await trust.listPublicTrust([house])).get(house)).toMatchObject({
+      status: "verified",
+      role: "owner",
+    });
+    expect(await trust.adminSetRelationship(ADMIN, house, true, "manager")).toEqual({ ok: true });
+    expect((await trust.listPublicTrust([house])).get(house)?.role).toBe("manager");
+    // Renewing without a choice keeps the last one.
+    expect(await trust.adminSetRelationship(ADMIN, house, true)).toEqual({ ok: true });
+    expect(await trust.adminRelationshipRole(house)).toBe("manager");
     expect(await trust.adminSetRelationship(ADMIN, house, false)).toEqual({ ok: true });
     expect(await status(house, "profile_relationship")).toBe("unavailable");
 

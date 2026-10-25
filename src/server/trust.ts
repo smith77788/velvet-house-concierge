@@ -831,6 +831,8 @@ export async function adminSetRelationship(
   adminTgUserId: number,
   profileId: string,
   on: boolean,
+  /** The relationship the manager chose; without it the existing claim's role is kept. */
+  requestedRole?: TrustRole,
 ): Promise<AdminRelationshipResult> {
   const s = sql();
   await ensureTrustSchema();
@@ -895,9 +897,9 @@ export async function adminSetRelationship(
       return { ok: false as const, reason: "evidence_missing" as const };
 
     const keepClaim = profile.rep_tg_id !== null && !profile.consent_withdrawn_at;
-    const role: TrustRole = keepClaim ? (profile.rep_role ?? "owner") : "agency";
+    const role: TrustRole = requestedRole ?? (keepClaim ? (profile.rep_role ?? "owner") : "agency");
     if (keepClaim) {
-      await tx`UPDATE profile_representatives SET status = 'active', revoked_at = NULL,
+      await tx`UPDATE profile_representatives SET role = ${role}, status = 'active', revoked_at = NULL,
         consent_expires_at = GREATEST(COALESCE(consent_expires_at, now()), now() + interval '180 days'),
         updated_at = now() WHERE profile_id = ${profileId}`;
     } else {
@@ -905,9 +907,9 @@ export async function adminSetRelationship(
         INSERT INTO profile_representatives
           (profile_id, tg_user_id, role, status, consent_at, consent_scope, consent_version,
            consent_expires_at, consent_withdrawn_at, requested_at, revoked_at, updated_at)
-        VALUES (${profileId}, ${adminTgUserId}, 'agency', 'active', now(), ${HOUSE_SCOPE},
+        VALUES (${profileId}, ${adminTgUserId}, ${role}, 'active', now(), ${HOUSE_SCOPE},
           'trust-v1', now() + interval '180 days', NULL, now(), NULL, now())
-        ON CONFLICT (profile_id) DO UPDATE SET tg_user_id = EXCLUDED.tg_user_id, role = 'agency',
+        ON CONFLICT (profile_id) DO UPDATE SET tg_user_id = EXCLUDED.tg_user_id, role = EXCLUDED.role,
           status = 'active', consent_at = now(), consent_scope = EXCLUDED.consent_scope,
           consent_version = 'trust-v1', consent_expires_at = EXCLUDED.consent_expires_at,
           consent_withdrawn_at = NULL, requested_at = now(), revoked_at = NULL, updated_at = now()`;
@@ -924,6 +926,19 @@ export async function adminSetRelationship(
       VALUES (${profileId}, ${adminTgUserId}, 'review', ${fromStatus}, 'verified', ${role}, 'manual_review', ${fromState}, ${targetState})`;
     return { ok: true as const };
   });
+}
+
+/** The relationship currently on record, for the manager's role picker. */
+export async function adminRelationshipRole(profileId: string): Promise<TrustRole | null> {
+  if (!dbAvailable()) return null;
+  await ensureTrustSchema();
+  const [row] = await sql()<{ role: TrustRole | null }[]>`
+    SELECT COALESCE(pt.subject_role, pr.role) AS role
+    FROM profiles p
+      LEFT JOIN profile_trust pt ON pt.profile_id = p.id
+      LEFT JOIN profile_representatives pr ON pr.profile_id = p.id
+    WHERE p.id = ${profileId} LIMIT 1`;
+  return row?.role ?? null;
 }
 
 export type TrustReportResult =

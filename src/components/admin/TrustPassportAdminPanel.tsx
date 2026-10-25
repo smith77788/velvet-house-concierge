@@ -8,6 +8,7 @@ import type {
   TrustPassportCheckStatus,
   TrustPassportStatus,
 } from "@/server/trust-passport";
+import type { TrustRole } from "@/lib/trust-policy";
 
 const STATUS_LABEL: Record<TrustPassportStatus, string> = {
   verified: "Проверено",
@@ -45,7 +46,7 @@ const STATUS_TONE: Record<TrustPassportCheckStatus, string> = {
 /** What «Подтвердить» means for each item, so a manager confirms only what was really checked. */
 const CONFIRM_HINT: Record<TrustPassportCheckKind, string> = {
   profile_relationship:
-    "Связь анкеты с моделью или агентством проверена. Нужны действующие отметки возраста и согласия.",
+    "Выберите, чья это анкета: агентства, самой модели или менеджера агентства, и нажмите «Подтвердить». Связь можно сменить в любой момент. Нужны действующие отметки возраста и согласия.",
   adult_status: "Документ 18+ видели лично. Сам документ не хранится.",
   publication_consent: "Человек согласился на публикацию анкеты.",
   video_presence:
@@ -53,6 +54,12 @@ const CONFIRM_HINT: Record<TrustPassportCheckKind, string> = {
   photo_uniqueness:
     "Проверяется автоматически по отпечаткам фото. Совпадения разбираются в «Одинаковые фото»; фото по внешним ссылкам не проверяются.",
 };
+
+const ROLES: ReadonlyArray<readonly [TrustRole, string]> = [
+  ["agency", "Агентство"],
+  ["owner", "Модель лично"],
+  ["manager", "Менеджер агентства"],
+];
 
 const DOCS = [
   ["passport", "Паспорт"],
@@ -71,9 +78,10 @@ const dateFmt = (value: string | null) =>
       })
     : null;
 
-function isFresh(generatedAt: string, maxAgeMs: number): boolean {
-  const generated = Date.parse(generatedAt);
-  return Number.isFinite(generated) && Date.now() - generated <= maxAgeMs;
+/** Measured by this device's own receive time, so a phone clock that runs
+ *  ahead of the server can no longer hide the panel behind «Обновляем…». */
+function isFresh(receivedAt: number, maxAgeMs: number): boolean {
+  return receivedAt > 0 && Date.now() - receivedAt <= maxAgeMs;
 }
 
 export function TrustPassportAdminPanel({
@@ -95,9 +103,9 @@ export function TrustPassportAdminPanel({
     retry: 1,
   });
   const setCheck = useMutation({
-    mutationFn: (v: { kind: TrustPassportCheckKind; on: boolean; doc?: Doc }) =>
+    mutationFn: (v: { kind: TrustPassportCheckKind; on: boolean; doc?: Doc; role?: TrustRole }) =>
       adminSetTrustCheck({ data: { initData: initData(), profileId, ...v } }),
-    onSuccess: (result, v) => {
+    onSuccess: async (result, v) => {
       if (!result.ok) {
         toast.error(
           result.reason === "evidence_missing"
@@ -111,10 +119,11 @@ export function TrustPassportAdminPanel({
       toast.success(
         v.kind === "photo_uniqueness" ? "Фото перепроверены" : v.on ? "Подтверждено" : "Отозвано",
       );
-      void qc.invalidateQueries({ queryKey: ["admin-trust-passport", profileId] });
       void qc.invalidateQueries({ queryKey: ["trust-passport", profileId] });
       void qc.invalidateQueries({ queryKey: ["admin-compliance"] });
       void qc.invalidateQueries({ queryKey: ["admin-trust-queue"] });
+      // Keep the buttons locked until the panel shows the saved state.
+      await qc.invalidateQueries({ queryKey: ["admin-trust-passport", profileId] });
     },
     onError: () => toast.error("Не удалось сохранить"),
   });
@@ -126,7 +135,7 @@ export function TrustPassportAdminPanel({
     return <div className="text-[11px] text-rose-300">Паспорт доверия временно недоступен.</div>;
   }
   // Never act on a stale snapshot: an older read could hide a revocation.
-  if (!passport.data || !isFresh(passport.data.generatedAt, 30_000)) {
+  if (!passport.data || !isFresh(passport.dataUpdatedAt, 45_000)) {
     return <div className="text-[11px] text-ivory/50">Обновляем актуальный статус…</div>;
   }
 
@@ -144,8 +153,9 @@ export function TrustPassportAdminPanel({
           <CheckRow
             key={check.kind}
             check={check}
-            busy={setCheck.isPending || passport.isFetching}
-            onSet={(on, doc) => setCheck.mutate({ kind: check.kind, on, doc })}
+            currentRole={passport.data.relationshipRole ?? null}
+            busy={setCheck.isPending}
+            onSet={(on, doc, role) => setCheck.mutate({ kind: check.kind, on, doc, role })}
           />
         ))}
       </ul>
@@ -158,22 +168,36 @@ export function TrustPassportAdminPanel({
 
 function CheckRow({
   check,
+  currentRole,
   busy,
   onSet,
 }: {
   check: TrustPassportCheck;
+  currentRole: TrustRole | null;
   busy: boolean;
-  onSet: (on: boolean, doc?: Doc) => void;
+  onSet: (on: boolean, doc?: Doc, role?: TrustRole) => void;
 }) {
   const [doc, setDoc] = useState<Doc>("passport");
+  const [pickedRole, setPickedRole] = useState<TrustRole | null>(null);
+  const role = pickedRole ?? currentRole ?? "agency";
+  const relationship = check.kind === "profile_relationship";
   const confirmed = check.status === "confirmed";
+  const roleChange = relationship && confirmed && currentRole !== null && role !== currentRole;
   const checked = dateFmt(check.checkedAt);
   const expires = dateFmt(check.expiresAt);
   const auto = check.kind === "photo_uniqueness";
   return (
     <li className="py-2 text-[11px] text-ivory/65 space-y-1.5">
       <div className="flex justify-between gap-3">
-        <span>{CHECK_LABEL[check.kind]}</span>
+        <span>
+          {CHECK_LABEL[check.kind]}
+          {relationship && confirmed && currentRole && (
+            <span className="text-ivory/45">
+              {" · "}
+              {ROLES.find(([v]) => v === currentRole)?.[1]}
+            </span>
+          )}
+        </span>
         <span className={STATUS_TONE[check.status]}>{CHECK_STATUS[check.status]}</span>
       </div>
       {(checked || expires) && (
@@ -210,13 +234,33 @@ function CheckRow({
                 ))}
               </select>
             )}
+            {relationship && (
+              <select
+                value={role}
+                onChange={(e) => setPickedRole(e.target.value as TrustRole)}
+                className="rounded-lg bg-paper-2 border border-line-strong px-2 py-1.5 text-[11px] text-ink"
+                aria-label="Чья это анкета"
+              >
+                {ROLES.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               className="border border-emerald-400/40 px-2 py-1.5 text-[11px] text-emerald-300 disabled:opacity-50"
               disabled={busy}
-              onClick={() => onSet(true, check.kind === "adult_status" ? doc : undefined)}
+              onClick={() =>
+                onSet(
+                  true,
+                  check.kind === "adult_status" ? doc : undefined,
+                  relationship ? role : undefined,
+                )
+              }
             >
-              {confirmed ? "Продлить" : "Подтвердить"}
+              {roleChange ? "Сменить связь" : confirmed ? "Продлить" : "Подтвердить"}
             </button>
             {(confirmed || check.status === "expired" || check.status === "pending") && (
               <button
