@@ -8,7 +8,6 @@ import { haptic } from "@/lib/telegram";
 import { fadeIn, photoSrc, photoSrcSet } from "@/lib/image";
 import { Reveal } from "./Reveal";
 import { FavoriteButton } from "./ProfileActions";
-import { publicTrustLabel } from "@/lib/trust-policy";
 import { ownerKindLabel } from "@/lib/owner-kind";
 import { profileCitySlugs } from "@/lib/profile-locations";
 import { priceGuideShort } from "@/lib/price-guide";
@@ -210,13 +209,6 @@ export function ProfileCard({
               size={list ? "sm" : large ? "lg" : "md"}
               caption={list ? undefined : t("profile.photoSoon")}
             />
-          )}
-          {profile.trustStatus !== "unverified" && (
-            <span
-              className={`absolute z-[3] badge-gold bg-paper/90 text-ink border-transparent ${list ? "bottom-2 start-2 max-sm:hidden" : "top-4 start-4"}`}
-            >
-              {publicTrustLabel(profile.trustStatus, profile.trustRole, locale)}
-            </span>
           )}
           {/* Grid card: editorial overlay — the name and status sit over the
               photo on a gradient scrim, the way modern luxury apps present a
