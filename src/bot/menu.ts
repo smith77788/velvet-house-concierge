@@ -16,7 +16,13 @@ import {
   type DBProfile,
   type LeadStatus,
 } from "@/server/db";
-import { changeLeadStatus, escapeHtml as esc, LEAD_STATUS_LABEL } from "@/server/inquiry";
+import {
+  changeLeadStatus,
+  escapeHtml as esc,
+  guestLocale,
+  LEAD_STATUS_LABEL,
+} from "@/server/inquiry";
+import { guestMenuReplyKeyboard } from "./guest-menu";
 import { deletePhotoFiles } from "@/server/uploads";
 import { CITIES } from "@/lib/cities";
 import { BRAND } from "@/lib/site";
@@ -55,6 +61,13 @@ import { LEVELS, perksKey } from "@/lib/loyalty-levels";
 // Callback data: "m:<screen>[:<arg>…]", always under Telegram's 64-byte limit.
 
 export const MENU_BUTTON = "⚙️ Админ-меню";
+
+/** The admin button pressed by someone who is no longer an admin. */
+export const ADMIN_BUTTON_GONE = {
+  ru: "Админ-меню вам больше недоступно. Меню бота — кнопкой «☰ Меню» внизу.",
+  en: "The admin menu is no longer available to you. The bot menu is the «☰ Menu» button below.",
+  ar: "لم تعد قائمة الإدارة متاحة لك. قائمة البوت في زر «☰ القائمة» أدناه.",
+} as const;
 
 export type MenuOptions = {
   isAdmin: (id?: number) => boolean;
@@ -174,6 +187,7 @@ async function homeScreen(
   perms: readonly StaffPerm[] = STAFF_PERMS,
 ): Promise<Screen> {
   const lines = ["<b>Админ-меню</b>"];
+  const can = (p: StaffPerm) => owner || perms.includes(p);
   let profilesLabel = "📋 Анкеты";
   let leadsLabel = "📩 Заявки";
   if (dbAvailable()) {
@@ -183,7 +197,8 @@ async function homeScreen(
       const fresh = leads.filter((l) => l.status === "new").length;
       profilesLabel += ` (${profiles.length})`;
       if (fresh) leadsLabel += ` · новых ${fresh}`;
-      lines.push(`Анкет: ${profiles.length}, на сайте: ${published}`, `Новых заявок: ${fresh}`);
+      if (can("profiles")) lines.push(`Анкет: ${profiles.length}, на сайте: ${published}`);
+      if (can("leads")) lines.push(`Новых заявок: ${fresh}`);
     } catch (e) {
       console.error("[menu] home stats failed:", e);
       lines.push("Не удалось прочитать базу (см. /status).");
@@ -191,11 +206,16 @@ async function homeScreen(
   } else {
     lines.push("База данных не подключена — анкеты и заявки не сохраняются.");
   }
-  lines.push("", "Чтобы добавить анкету, просто перешлите сюда пост из канала.");
+  if (can("profiles"))
+    lines.push("", "Чтобы добавить анкету, просто перешлите сюда пост из канала.");
+  if (!owner && !perms.length)
+    lines.push(
+      "",
+      "Владелец пока не включил вам ни одного раздела. Попросите его выдать права в /staff.",
+    );
 
   if (!owner) {
     // A manager sees only what the owner gave them.
-    const can = (p: StaffPerm) => perms.includes(p);
     const kb = new InlineKeyboard();
     if (can("profiles")) kb.text(profilesLabel, "m:pl:0");
     if (can("leads")) kb.text(leadsLabel, "m:ll");
@@ -576,8 +596,13 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     if (!guard(ctx)) return next();
     await sendAdminMenu(ctx, opts);
   });
-  bot.hears(MENU_BUTTON, async (ctx, next) => {
-    if (!guard(ctx)) return next();
+  bot.hears(MENU_BUTTON, async (ctx) => {
+    // A former manager still has the button: never relay its text to the concierge.
+    if (!guard(ctx)) {
+      const lang = guestLocale(ctx.from?.language_code);
+      await ctx.reply(ADMIN_BUTTON_GONE[lang], { reply_markup: guestMenuReplyKeyboard(lang) });
+      return;
+    }
     await sendAdminMenu(ctx, opts);
   });
 

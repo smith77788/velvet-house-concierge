@@ -312,12 +312,19 @@ async function showCard(
   const cards = cardsIn(deck, city, freeOnly);
   if (freeOnly && !cards.length && cardsIn(deck, city).length) {
     await ctx.reply(T[lang].noneFree, {
-      reply_markup: new InlineKeyboard().text(T[lang].showAll, `gb:${city}:0:n`),
+      reply_markup: new InlineKeyboard()
+        .text(T[lang].showAll, `gb:${city}:0:n`)
+        .text(T[lang].other, "gb:home"),
     });
     return;
   }
   if (!cards.length || !app) {
-    await ctx.reply(app ? T[lang].gone : T[lang].unavailable);
+    // An empty city (its last profile was just hidden) still leads somewhere.
+    if (app && deck.length)
+      await ctx.reply(T[lang].gone, {
+        reply_markup: new InlineKeyboard().text(T[lang].other, "gb:home"),
+      });
+    else await ctx.reply(app ? T[lang].empty : T[lang].unavailable);
     return;
   }
   const i = Math.min(Math.max(index, 0), cards.length - 1);

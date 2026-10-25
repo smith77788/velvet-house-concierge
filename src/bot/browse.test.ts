@@ -206,7 +206,7 @@ describe("browse in the bot", () => {
     resetBrowseCache();
     await press("gb:moscow:0:f");
     expect(last("sendMessage").text).toContain("Свободных сейчас нет");
-    expect(callbacks(last("sendMessage").reply_markup)).toEqual(["gb:moscow:0:n"]);
+    expect(callbacks(last("sendMessage").reply_markup)).toEqual(["gb:moscow:0:n", "gb:home"]);
 
     await press("gc:11111111-2222-3333-4444-555555555555");
     expect(chats.opened).toEqual(["11111111-2222-3333-4444-555555555555"]);

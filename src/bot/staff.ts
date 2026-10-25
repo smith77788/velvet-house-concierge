@@ -1,4 +1,4 @@
-import { InlineKeyboard, type Bot, type Context } from "grammy";
+import { InlineKeyboard, Keyboard, type Bot, type Context } from "grammy";
 import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { audit } from "@/server/crm";
@@ -13,13 +13,48 @@ import {
   setStaffPerms,
   staffInviteLink,
 } from "@/server/staff";
-import { STAFF_PERMS, STAFF_PERM_LABEL, isStaffPerm } from "@/lib/staff-perms";
+import {
+  DEFAULT_STAFF_PERMS,
+  STAFF_PERMS,
+  STAFF_PERM_LABEL,
+  isStaffPerm,
+  type StaffPerm,
+} from "@/lib/staff-perms";
+import { MENU_BUTTON } from "./menu";
+import { guestMenuReplyKeyboard } from "./guest-menu";
 
 // Owner side: /staff lists managers, invites one by a one-time link and
 // removes access. Manager side: opening the link in the bot (handled from
 // /start) grants access at once.
 
 const NO_DB = "Нужна база данных (DATABASE_URL): менеджеры хранятся в ней.";
+
+/** The reply keyboard of an admin: one button that opens the admin menu. */
+const adminKeyboard = () => new Keyboard().text(MENU_BUTTON).resized().persistent(true);
+
+/** "• Заявки…\n• Анкеты…" or a note that nothing is switched on yet. */
+export function permsList(perms: readonly StaffPerm[]): string {
+  return perms.length
+    ? perms.map((p) => `• ${STAFF_PERM_LABEL[p]}`).join("\n")
+    : "Пока ни один раздел не включён: владелец выдаст права в /staff.";
+}
+
+/**
+ * A manager who lost access still has the «Админ-меню» button under the
+ * message field; tell them once and give back the guest keyboard, so the
+ * button text is never sent on to the concierge as a guest's message.
+ */
+async function tellAccessRemoved(ctx: Context, ids: number[]): Promise<void> {
+  for (const id of ids) {
+    await ctx.api
+      .sendMessage(
+        id,
+        "Доступ менеджера отключён владельцем. Бот снова работает для вас как для гостя: меню — кнопкой внизу.",
+        { reply_markup: guestMenuReplyKeyboard("ru") },
+      )
+      .catch(() => {});
+  }
+}
 
 const displayName = (u: { first_name?: string; last_name?: string; username?: string }) =>
   [u.first_name, u.last_name].filter(Boolean).join(" ") || (u.username ? `@${u.username}` : "");
@@ -76,24 +111,41 @@ export async function handleStaffStart(ctx: Context): Promise<boolean> {
   }
   const res = await acceptInvite(m[1], { id: ctx.from.id, name: displayName(ctx.from) });
   if (!res.ok) {
-    await ctx.reply(
-      res.reason === "owner"
-        ? "Вы владелец: у вас и так полный доступ."
-        : res.reason === "already"
-          ? "Вы уже менеджер."
-          : "Ссылка-приглашение недействительна: её уже использовали или прошли сутки. Попросите владельца прислать новую.",
-    );
+    if (res.reason === "invalid") {
+      await ctx.reply(
+        "Ссылка-приглашение недействительна: её уже использовали или прошли сутки. Попросите владельца прислать новую.",
+      );
+    } else {
+      await ctx.reply(
+        res.reason === "owner"
+          ? "Вы владелец: у вас и так полный доступ."
+          : "Вы уже менеджер. Управление — кнопкой «Админ-меню» внизу.",
+        { reply_markup: adminKeyboard() },
+      );
+    }
     return true;
   }
+  const me = (await listStaff()).find((x) => x.tg_user_id === ctx.from!.id);
+  const perms = me?.perms ?? [];
   await ctx.reply(
-    "✅ Вы подключены как менеджер. Новые заявки будут приходить сюда, управление — кнопкой меню внизу.",
+    [
+      "✅ Вы подключены как менеджер. Управление — кнопкой «Админ-меню» внизу.",
+      "",
+      "<b>Вам доступно:</b>",
+      permsList(perms),
+      ...(perms.includes("leads") ? ["", "Новые заявки будут приходить сюда."] : []),
+    ].join("\n"),
+    { parse_mode: "HTML", reply_markup: adminKeyboard() },
   );
   await audit(ctx.from, "Менеджер подключён", `${displayName(ctx.from)} (${ctx.from.id})`);
   const note = `👥 Новый менеджер: <b>${esc(displayName(ctx.from) || String(ctx.from.id))}</b>${
     ctx.from.username ? ` @${esc(ctx.from.username)}` : ""
-  }\nОтключить: /staff`;
+  }\n\n<b>Права:</b>\n${permsList(perms)}`;
+  const manage = new InlineKeyboard().text("⚙️ Права и отключение", `sf:m:${ctx.from.id}`);
   for (const owner of ownerIds()) {
-    await ctx.api.sendMessage(owner, note, { parse_mode: "HTML" }).catch(() => {});
+    await ctx.api
+      .sendMessage(owner, note, { parse_mode: "HTML", reply_markup: manage })
+      .catch(() => {});
   }
   return true;
 }
@@ -130,7 +182,10 @@ export function registerStaff(bot: Bot) {
         "Отправьте эту ссылку менеджеру. Она одноразовая и действует сутки:",
         link,
         "",
-        "Менеджер откроет её в Telegram и сразу получит доступ.",
+        "Менеджер откроет её в Telegram и сразу получит доступ к разделам:",
+        permsList(DEFAULT_STAFF_PERMS),
+        "",
+        "Поменять права можно после подключения: /staff → имя менеджера.",
       ].join("\n"),
       {
         link_preview_options: { is_disabled: true },
@@ -160,8 +215,10 @@ export function registerStaff(bot: Bot) {
 
   bot.callbackQuery("sf:lock:yes", async (ctx) => {
     if (!(await ownerOnly(ctx))) return;
+    const before = (await listStaff()).map((m) => m.tg_user_id);
     const res = await revokeAllStaff();
     await ctx.answerCallbackQuery({ text: "Доступ только у владельца" });
+    await tellAccessRemoved(ctx, before);
     await audit(
       ctx.from,
       "Доступ оставлен только владельцу",
@@ -203,7 +260,10 @@ export function registerStaff(bot: Bot) {
     const id = Number(ctx.match[1]);
     const ok = await removeStaff(id);
     await ctx.answerCallbackQuery({ text: ok ? "Доступ отключён" : "Уже отключён" });
-    if (ok) await audit(ctx.from, "Менеджер отключён", String(id));
+    if (ok) {
+      await audit(ctx.from, "Менеджер отключён", String(id));
+      await tellAccessRemoved(ctx, [id]);
+    }
     const s = await staffScreen();
     await ctx.editMessageText(s.text, { parse_mode: "HTML", reply_markup: s.kb }).catch(() => {});
   });

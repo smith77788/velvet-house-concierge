@@ -57,7 +57,7 @@ vi.mock("@/server/uploads", () => ({
   },
 }));
 
-const { registerAdminMenu, MENU_BUTTON } = await import("./menu");
+const { registerAdminMenu, MENU_BUTTON, ADMIN_BUTTON_GONE } = await import("./menu");
 const { registerProfileIntake } = await import("./intake");
 
 const P1 = "11111111-1111-1111-1111-111111111111";
@@ -155,9 +155,13 @@ describe("admin menu", () => {
     expect(buttons(m)).toContain("📋 Анкеты (1)");
   });
 
-  test("non-admins get no menu", async () => {
+  test("non-admins get no menu, only the guest keyboard back", async () => {
     await say(MENU_BUTTON, { id: 9, is_bot: false, first_name: "X" });
-    expect(calls.length).toBe(0);
+    const sent = calls.filter((c) => c.method === "sendMessage");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].payload.text).toBe(ADMIN_BUTTON_GONE.ru);
+    expect(sent[0].payload.reply_markup.keyboard.flat()[0].text).toBe("☰ Меню");
+    expect(sent[0].payload.text).not.toContain("Анкет");
   });
 
   test("profile list → card → hide → delete with confirmation", async () => {
