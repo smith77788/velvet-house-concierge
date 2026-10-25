@@ -50,7 +50,7 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
       },
     } as never);
   }
-  async function press(from: number, data: string) {
+  async function press(from: number, data: string, card = "request") {
     await bot.handleUpdate({
       update_id: upd++,
       callback_query: {
@@ -58,7 +58,7 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
         from: user(from),
         chat_instance: "x",
         data,
-        message: { message_id: msgId++, date: 0, chat: chat(from), text: "request" },
+        message: { message_id: msgId++, date: 0, chat: chat(from), text: card },
       },
     } as never);
   }
@@ -538,6 +538,27 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     const ended = (await club.takeDueReminders()).filter((r) => r.userId === guest);
     expect(ended.map((r) => r.kind)).toEqual(["ended"]);
     expect((await club.takeDueReminders()).filter((r) => r.userId === guest)).toEqual([]);
+  });
+
+  it("tells the guest about a manager's decision in their language, refusing once", async () => {
+    const EN = 9202;
+    const crm = await import("@/server/crm");
+    await crm.upsertTelegramClient({ id: EN, language_code: "en" }, "test");
+    const toGuest = () =>
+      calls.filter((c) => c.method === "sendMessage" && c.payload.chat_id === EN);
+
+    await press(ADMIN, `club:deny:${EN}`);
+    expect(String(toGuest().at(-1)!.payload.text)).toContain("/premium");
+    expect(String(toGuest().at(-1)!.payload.text)).not.toMatch(/[А-Яа-я]/);
+    // The edited card already says «Отказано»: a second tap sends nothing.
+    await press(ADMIN2, `club:deny:${EN}`, "request\n\n✖ Отказано · @u1");
+    expect(toGuest()).toHaveLength(1);
+
+    await press(ADMIN, `club:grant:${EN}:30:dubai`);
+    const opened = toGuest().at(-1)!.payload;
+    expect(String(opened.text)).toContain("is open");
+    expect(String(opened.text)).toContain("Dubai");
+    expect(JSON.stringify(opened.reply_markup ?? {})).not.toMatch(/[А-Яа-я]/);
   });
 
   it("reminds and refuses payments in the guest's own language", async () => {

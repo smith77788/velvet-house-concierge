@@ -379,6 +379,52 @@ const PLAN_LABEL_I18N: Record<Lang, Record<string, string>> = {
 };
 const planLabel = (p: { id: string; label: string }, lang: Lang) =>
   PLAN_LABEL_I18N[lang][p.id] ?? p.label;
+/** What the guest hears when a manager decides on their access, in their language. */
+export const ACCESS_DECISION = {
+  ru: {
+    opened: (where: string, until: string) =>
+      `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${where}) до <b>${until}</b>.`,
+    open: "Открыть закрытый каталог",
+    denied:
+      "Спасибо за интерес к закрытому каталогу. Сейчас менеджер не может открыть доступ. " +
+      "Оформить его самостоятельно можно здесь: /premium",
+  },
+  en: {
+    opened: (where: string, until: string) =>
+      `✦ <b>The TRUMP CURVES private catalogue is open</b> (${where}) until <b>${until}</b>.`,
+    open: "Open the private catalogue",
+    denied:
+      "Thank you for your interest in the private catalogue. A manager can't open access for you right now. " +
+      "You can get it yourself here: /premium",
+  },
+  ar: {
+    opened: (where: string, until: string) =>
+      `✦ <b>الكتالوج الخاص لدى TRUMP CURVES مفتوح</b> (${where}) حتى <b>${until}</b>.`,
+    open: "افتح الكتالوج الخاص",
+    denied:
+      "شكرًا لاهتمامك بالكتالوج الخاص. لا يستطيع المدير فتح الوصول لك الآن. " +
+      "يمكنك الحصول عليه بنفسك هنا: /premium",
+  },
+} satisfies Record<Lang, unknown>;
+
+/** "Access is open until …" to the guest a manager let in, in the guest's language. */
+async function tellAccessOpened(
+  api: Api,
+  userId: number,
+  scope: string,
+  until: string,
+  webAppUrl: string,
+): Promise<void> {
+  const lang = await storedGuestLang(userId);
+  const t = ACCESS_DECISION[lang];
+  await sendToGuest(api, userId, t.opened(esc(placeLabel(scope, lang)), until), {
+    parse_mode: "HTML",
+    reply_markup: webAppUrl
+      ? new InlineKeyboard().webApp(t.open, `${webAppUrl}/premium`)
+      : undefined,
+  }).catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
+}
+
 const placeLabel = (scope: string, lang: Lang) =>
   lang === "ru"
     ? scopeLabel(scope)
@@ -1477,17 +1523,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     }
     const until = formatDate(await grantAccess(userId, scope, days, null, ctx.from));
     const where = scopeLabel(scope);
-    await sendToGuest(
-      ctx.api,
-      userId,
-      `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(where)}) до <b>${until}</b>.`,
-      {
-        parse_mode: "HTML",
-        reply_markup: opts.webAppUrl
-          ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
-          : undefined,
-      },
-    ).catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
+    await tellAccessOpened(ctx.api, userId, scope, until, opts.webAppUrl);
     await ctx.reply(`✅ Доступ (${where}) для ${userId} до ${until}.`);
   });
 
@@ -1823,23 +1859,16 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         }
         const until = formatDate(res.expiresAt);
         outcome = `✅ Доступ (${where}) выдан до ${until} · ${who}`;
-        await sendToGuest(
-          ctx.api,
-          userId,
-          `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(where)}) до <b>${until}</b>.`,
-          {
-            parse_mode: "HTML",
-            reply_markup: opts.webAppUrl
-              ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
-              : undefined,
-          },
-        ).catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
+        await tellAccessOpened(ctx.api, userId, scope, until, opts.webAppUrl);
       } else {
         outcome = `✖ Отказано · ${who}`;
+        // The card keeps its buttons after a refusal: a second tap must not
+        // send the guest a second refusal.
+        if (/\n\n✖ Отказано/.test(base)) return ctx.answerCallbackQuery({ text: "Уже отказано." });
         await sendToGuest(
           ctx.api,
           userId,
-          "Спасибо за интерес к закрытому каталогу. Сейчас менеджер не может открыть доступ.",
+          ACCESS_DECISION[await storedGuestLang(userId)].denied,
         ).catch((e) => console.warn("[club] could not notify guest:", (e as Error).message));
       }
       await ctx.answerCallbackQuery({ text: outcome });
