@@ -77,4 +77,14 @@ describe.skipIf(!BASE)("profile alerts (real DB)", () => {
     expect(await a.alertsOn(1)).toBe(false);
     expect((await a.alertStats()).subscribed).toBe(1);
   });
+
+  it("a city the guest picked themselves turns alerts back on for that city", async () => {
+    await a.setAlertCity(1, "dubai");
+    expect(await a.alertsOn(1)).toBe(true);
+    await profile("Eva", "dubai");
+    await profile("Fira", "moscow");
+    await db.sql()`UPDATE profile_alerts SET last_sent_at = now() - interval '4 days' WHERE tg_user_id = 1`;
+    // Dubai profiles they were not told about yet; Moscow no longer.
+    expect((await names())[1]).toEqual(["Dina", "Eva"]);
+  });
 });

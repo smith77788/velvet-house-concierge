@@ -264,6 +264,15 @@ const NEXT: Partial<Record<Step, Step>> = {
   contacts_vis: "preview",
 };
 
+/** The questions of a new form, in order: "Шаг 3 из 9" tells how much is left. */
+const FORM_STEPS = Object.keys(NEXT) as Step[];
+
+/** "Шаг 3 из 9 · " before a question of a new form; nothing while editing. */
+export function stepPrefix(step: Step, editing: boolean): string {
+  const i = FORM_STEPS.indexOf(step);
+  return i < 0 || editing ? "" : `Шаг ${i + 1} из ${FORM_STEPS.length} · `;
+}
+
 function currentValue(w: Wizard, step: Step): string | null {
   switch (step) {
     case "name":
@@ -302,6 +311,7 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
   w.touched = Date.now();
   const cur = (w.editId || w.contactsOnly) && NEXT[step] ? currentValue(w, step) : null;
   if (cur) await ctx.reply(`Сейчас: ${cur}`);
+  const n = stepPrefix(step, !!(w.editId || w.contactsOnly));
   switch (step) {
     case "kind": {
       // Prices up front: a surprise at the payment step loses the partner.
@@ -342,18 +352,26 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
       return;
     case "name":
       await ctx.reply(
-        w.kind === "agency" ? "Имя модели, как его показать в анкете:" : "Ваше имя для анкеты:",
+        n +
+          (w.kind === "agency" ? "Имя модели, как его показать в анкете:" : "Ваше имя для анкеты:"),
         { reply_markup: kbFor(w, cancelKb()) },
       );
       return;
     case "age":
-      await ctx.reply("Возраст, числом:", { reply_markup: kbFor(w, cancelKb()) });
+      await ctx.reply(
+        n + (w.kind === "agency" ? "Возраст модели, числом:" : "Ваш возраст, числом:"),
+        {
+          reply_markup: kbFor(w, cancelKb()),
+        },
+      );
       return;
     case "city":
-      await ctx.reply("Город:", { reply_markup: kbFor(w, cityKb()) });
+      await ctx.reply(n + (w.kind === "agency" ? "Город, где работает модель:" : "Ваш город:"), {
+        reply_markup: kbFor(w, cityKb()),
+      });
       return;
     case "height":
-      await ctx.reply("Рост в сантиметрах (например, 172):", {
+      await ctx.reply(n + "Рост в сантиметрах (например, 172):", {
         reply_markup: kbFor(
           w,
           new InlineKeyboard().text("Пропустить", "ls:skip").text("✖ Отменить", "ls:cancel"),
@@ -361,14 +379,14 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
       });
       return;
     case "languages":
-      await ctx.reply("Языки через запятую (например: русский, английский):", {
+      await ctx.reply(n + "Языки через запятую (например: русский, английский):", {
         reply_markup: kbFor(w, cancelKb()),
       });
       return;
     case "bio":
       await ctx.reply(
         [
-          "Короткое описание: характер, увлечения, чем интересно провести вечер.",
+          n + "Короткое описание: характер, увлечения, чем интересно провести вечер.",
           `От 30 до ${LIMITS.bio} символов. Без интим-услуг, цен и контактов.`,
         ].join("\n"),
         { reply_markup: kbFor(w, cancelKb()) },
@@ -377,7 +395,7 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
     case "photos":
       await ctx.reply(
         [
-          `Пришлите от 1 до ${MAX_PHOTOS} фото модели (можно альбомом).`,
+          `${n}Пришлите от 1 до ${MAX_PHOTOS} фото модели (можно альбомом).`,
           "Только настоящие фото, без откровенных снимков. Когда закончите, нажмите «Готово».",
         ].join("\n"),
         {
@@ -395,7 +413,7 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
       kb.text("✖ Отменить", "ls:cancel");
       await ctx.reply(
         [
-          "<b>Контакты для связи</b>",
+          `${n}<b>Контакты для связи</b>`,
           w.kind === "agency"
             ? "Телеграм, телефон или WhatsApp модели либо агентства."
             : "Ваш Telegram, телефон или WhatsApp.",
@@ -418,7 +436,7 @@ async function ask(ctx: Context, w: Wizard, step: Step): Promise<void> {
       kb.text("✖ Отменить", "ls:cancel");
       await ctx.reply(
         [
-          "<b>Кто видит контакты?</b>",
+          `${n}<b>Кто видит контакты?</b>`,
           "Агентство видит их всегда. Для клиентов:",
           "",
           ...CONTACT_VISIBILITY.map(
@@ -615,8 +633,9 @@ async function onPhoto(ctx: Context, w: Wizard, photo: Photo): Promise<void> {
     await ctx.reply("Фото пригодятся чуть позже. Сначала ответьте на вопрос выше.");
     return;
   }
-  if (w.photos.length >= MAX_PHOTOS) return;
-  w.photos.push(photo);
+  // Past the limit the photo is not added; the answer below says so once.
+  const extra = w.photos.length >= MAX_PHOTOS;
+  if (!extra) w.photos.push(photo);
   w.touched = Date.now();
   // An album arrives as several messages: answer once when it has settled.
   if (w.photoTimer) clearTimeout(w.photoTimer);
@@ -626,7 +645,7 @@ async function onPhoto(ctx: Context, w: Wizard, photo: Photo): Promise<void> {
     ctx
       .reply(
         full
-          ? `Фото: ${w.photos.length}, это максимум.`
+          ? `Фото: ${w.photos.length}, это максимум.${extra ? " Лишние фото не добавлены." : ""} Нажмите «Готово».`
           : `Фото: ${w.photos.length}. Пришлите ещё или нажмите «Готово».`,
         { reply_markup: new InlineKeyboard().text("Готово", "ls:photos") },
       )
