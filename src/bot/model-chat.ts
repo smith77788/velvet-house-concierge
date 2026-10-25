@@ -580,7 +580,8 @@ export function registerModelChat(bot: Bot, opts: Options): void {
 
   bot.callbackQuery(/^mc:share2:([0-9a-f-]{36})$/, async (ctx: any) => {
     const p = await participant(ctx, ctx.match[1]);
-    if (!p || p.side !== "model") return;
+    if (!p) return;
+    if (p.side !== "model") return ctx.answerCallbackQuery({ text: "Недоступно." });
     const c = await getContacts(p.chat.profile_id);
     if (!c || p.chat.status !== "open") {
       return ctx.answerCallbackQuery({ text: "Отправить нельзя.", show_alert: true });

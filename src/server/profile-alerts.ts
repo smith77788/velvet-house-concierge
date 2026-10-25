@@ -57,6 +57,14 @@ export async function subscribeAlerts(userId: number): Promise<{ city: string }>
   return { city };
 }
 
+/** The guest picked the city of their alerts themselves ("" = every city); turns them on. */
+export async function setAlertCity(userId: number, city: string): Promise<void> {
+  await ensureAlertSchema();
+  await sql()`
+    INSERT INTO profile_alerts (tg_user_id, city) VALUES (${userId}, ${city})
+    ON CONFLICT (tg_user_id) DO UPDATE SET stopped_at = NULL, city = EXCLUDED.city, requested_at = now()`;
+}
+
 export async function stopAlerts(userId: number): Promise<void> {
   await ensureAlertSchema();
   await sql()`UPDATE profile_alerts SET stopped_at = now() WHERE tg_user_id = ${userId}`;

@@ -49,7 +49,8 @@ const T = {
     level: (name: string) => `✦ Ваш статус: <b>${name}</b>`,
     hint: "Выберите раздел. Вопрос консьержу можно просто написать сюда сообщением.",
     modelHint: "Создайте анкету, следите за проверкой и отвечайте клиентам в анонимных чатах.",
-    agencyHint: "Размещайте анкеты команды, передавайте модели согласие и следите за заявками.",
+    agencyHint:
+      "Размещайте анкеты команды, отправляйте моделям ссылки на согласие и следите за заявками.",
     persona: "Сценарий: приватный подбор",
     pickerTitle: "Какой сценарий вам подходит?",
     pickerHint: "Выберите путь — меню и подсказки подстроятся. Сменить его можно в разделе «Ещё».",
@@ -58,7 +59,7 @@ const T = {
     agencyPath: "🏢 Я агентство",
     managerPath: "🧭 Я менеджер",
     managerLocked:
-      "Доступ менеджера выдаётся по персональной ссылке. Откройте invite-ссылку от владельца команды.",
+      "Доступ менеджера выдаётся по личной ссылке-приглашению. Попросите её у владельца команды и откройте в Telegram.",
     moreTitle: "<b>Ещё</b>",
     moreHint:
       "Проверка подлинности аккаунтов и реквизитов, помощь с оплатой, ваши данные. " +
@@ -104,7 +105,7 @@ const T = {
     agencyPath: "🏢 I’m an agency",
     managerPath: "🧭 I’m a manager",
     managerLocked:
-      "Manager access is issued by personal invite. Open the invite from your team owner.",
+      "Manager access comes with a personal invitation link. Ask your team owner for it and open it in Telegram.",
     moreTitle: "<b>More</b>",
     moreHint:
       "Verify accounts and payment details, payment support, your data. " +
@@ -141,7 +142,7 @@ const T = {
     level: (name: string) => `✦ مستواك: <b>${name}</b>`,
     hint: "اختر قسمًا. ولسؤال الكونسيرج اكتب هنا رسالة عادية.",
     modelHint: "أنشئي ملفك وتابعي التحقق وتواصلي مع العملاء في محادثات مجهولة.",
-    agencyHint: "أديري ملفات فريقك وأرسلي روابط الموافقة وتابعي الطلبات.",
+    agencyHint: "أدِر ملفات فريقك وأرسل روابط الموافقة وتابع الطلبات.",
     persona: "المسار: الاختيار الخاص",
     pickerTitle: "أي مسار يناسبك؟",
     pickerHint: "اختر مسارك وسنكيّف القائمة. يمكنك تغييره لاحقًا من «المزيد».",
