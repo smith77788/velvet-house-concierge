@@ -52,7 +52,12 @@ import {
   cancelMenuPrompt,
   MENU_BUTTON,
 } from "./menu";
-import { guestMenuReplyKeyboard, registerGuestMenu, sendGuestMenu } from "./guest-menu";
+import {
+  GUEST_MENU_BUTTON,
+  guestMenuReplyKeyboard,
+  registerGuestMenu,
+  sendGuestMenu,
+} from "./guest-menu";
 import { registerBrowse, sendProfileCard } from "./browse";
 import { backupStatusLine, registerBackup } from "./backup";
 import { registerUsernames } from "./usernames";
@@ -992,6 +997,9 @@ export function startBot(): void {
     isAdmin,
     canAnswer: (id) => isAdmin(id) && hasPerm(id!, "leads"),
     webAppUrl: WEBAPP_URL,
+    // Telegram sends reply-keyboard taps as message:text. Keep the relay
+    // boundary defensive even if a menu handler is reordered or unavailable.
+    controlTexts: [...Object.values(GUEST_MENU_BUTTON), MENU_BUTTON],
   });
   startTaskReminders(bot, WEBAPP_URL);
   // Button menu first: its pending-input handler must see admin text before intake.

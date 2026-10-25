@@ -55,8 +55,53 @@ type RelayOptions = {
   /** Reading and answering guests needs the "leads" right, as in the panel. */
   canAnswer: (id?: number) => boolean;
   webAppUrl: string;
+  /** Text labels owned by reply keyboards; they are controls, not guest messages. */
+  controlTexts?: readonly string[];
 };
 
+export type RelayMessageGuardInput = {
+  text?: string;
+  web_app_data?: unknown;
+  successful_payment?: unknown;
+  refunded_payment?: unknown;
+  forward_origin?: { type?: string };
+};
+
+export type RelayUpdateGuardInput = {
+  message?: RelayMessageGuardInput;
+  callback_query?: unknown;
+};
+
+/**
+ * Keep the relay boundary explicit. Telegram inline buttons arrive as
+ * callback_query updates and never enter this message predicate; reply
+ * keyboard labels need an exact text check because Telegram sends them back
+ * as ordinary messages. Free-form text and media remain the concierge input.
+ */
+export function isRelayableGuestMessage(
+  message: RelayMessageGuardInput,
+  from: { id?: number; is_bot?: boolean } | undefined,
+  chatType: string | undefined,
+  opts: Pick<RelayOptions, "isAdmin" | "controlTexts">,
+): boolean {
+  if (!from || from.is_bot || chatType !== "private" || opts.isAdmin(from.id)) return false;
+  const text = message.text ?? "";
+  if (text.trimStart().startsWith("/")) return false;
+  if (opts.controlTexts?.some((label) => label.trim() === text.trim())) return false;
+  if (message.web_app_data || message.successful_payment || message.refunded_payment) return false;
+  return true;
+}
+
+/** Inline callbacks are a separate Telegram update family, never relay input. */
+export function isRelayableGuestUpdate(
+  update: RelayUpdateGuardInput,
+  from: { id?: number; is_bot?: boolean } | undefined,
+  chatType: string | undefined,
+  opts: Pick<RelayOptions, "isAdmin" | "controlTexts">,
+): boolean {
+  if (update.callback_query || !update.message) return false;
+  return isRelayableGuestMessage(update.message, from, chatType, opts);
+}
 type SmartSearchCard = { text: string; catalogUrl: string | null; openLabel: string };
 
 function botLocale(languageCode?: string): "ru" | "en" | "ar" {
@@ -438,19 +483,9 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
   bot.on("message", async (ctx: any, next) => {
     const m = ctx.message;
     const from = ctx.from;
-    if (
-      !from ||
-      from.is_bot ||
-      ctx.chat?.type !== "private" ||
-      opts.isAdmin(from.id) ||
-      (m.text ?? "").startsWith("/") ||
-      m.web_app_data ||
-      m.successful_payment ||
-      m.refunded_payment
-    )
-      return next();
     // A post forwarded from a channel (often one of our profiles: "is she free?")
     // goes to the concierge like any message; it used to get no answer at all.
+    if (!isRelayableGuestMessage(m, from, ctx.chat?.type, opts)) return next();
     if (!dbAvailable()) return next();
 
     const info = describeMessage(m);

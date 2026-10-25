@@ -3,6 +3,8 @@ import {
   ackText,
   describeMessage,
   fitConversation,
+  isRelayableGuestMessage,
+  isRelayableGuestUpdate,
   smartSearchCard,
   taskReminderRecipients,
   taskReminderText,
@@ -42,6 +44,39 @@ describe("describeMessage", () => {
       fileId: "big",
     });
     expect(describeMessage({ voice: { file_id: "v" } }).media).toBe("голосовое");
+  });
+});
+
+describe("relay message boundary", () => {
+  const opts = { isAdmin: (id?: number) => id === 7, controlTexts: ["☰ Меню", "⚙ Админка"] };
+  const guest = { id: 42, is_bot: false };
+
+  it("does not treat commands or reply-keyboard labels as concierge messages", () => {
+    expect(isRelayableGuestMessage({ text: "/start" }, guest, "private", opts)).toBe(false);
+    expect(isRelayableGuestMessage({ text: "  /help" }, guest, "private", opts)).toBe(false);
+    expect(isRelayableGuestMessage({ text: "☰ Меню" }, guest, "private", opts)).toBe(false);
+    expect(isRelayableGuestMessage({ text: " ⚙ Админка " }, guest, "private", opts)).toBe(false);
+  });
+
+  it("keeps service updates and inline-button updates outside message relay", () => {
+    expect(isRelayableGuestMessage({ web_app_data: {} }, guest, "private", opts)).toBe(false);
+    expect(isRelayableGuestMessage({ successful_payment: {} }, guest, "private", opts)).toBe(false);
+    // Current main intentionally treats a forwarded channel post as a guest
+    // question (for example, "is she free?"), so keep that path intact.
+    expect(
+      isRelayableGuestMessage({ forward_origin: { type: "channel" } }, guest, "private", opts),
+    ).toBe(true);
+    expect(
+      isRelayableGuestUpdate({ callback_query: { data: "gm:more" } }, guest, "private", opts),
+    ).toBe(false);
+  });
+
+  it("keeps ordinary free text and media on the intentional concierge path", () => {
+    expect(isRelayableGuestMessage({ text: "Нужна помощь с Дубаем" }, guest, "private", opts)).toBe(
+      true,
+    );
+    expect(isRelayableGuestMessage({}, guest, "private", opts)).toBe(true);
+    expect(isRelayableGuestMessage({ text: "hello" }, { id: 7 }, "private", opts)).toBe(false);
   });
 });
 
