@@ -5,6 +5,7 @@ import { dbAvailable, sql } from "./db";
 import { notifyAdminsQueued } from "./inquiry";
 import { loadCrmSettings } from "./crm-plus";
 import { withDistributedJobLock } from "./distributed-job-lock";
+import { noteJob } from "./job-health";
 
 /**
  * Durable CRM automation worker.
@@ -315,9 +316,13 @@ async function runPass(): Promise<void> {
       if (assigned || queued || processed) {
         console.log("[crm-automation] pass", JSON.stringify({ assigned, queued, processed }));
       }
+      noteJob("crm-automation");
     });
   })()
-    .catch((error) => console.error("[crm-automation] pass failed:", error))
+    .catch((error) => {
+      noteJob("crm-automation", error);
+      console.error("[crm-automation] pass failed:", error);
+    })
     .finally(() => {
       activePass = null;
     });

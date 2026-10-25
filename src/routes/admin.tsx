@@ -1933,7 +1933,7 @@ function ReviewsAdmin() {
     qc.invalidateQueries({ queryKey: ["admin-reviews"] });
     qc.invalidateQueries({ queryKey: ["reviews"] });
   };
-  const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+  const onErr = (e: unknown) => toast.error(errorText(e));
   const setStatus = useMutation({
     mutationFn: (v: { id: string; status: "approved" | "rejected" }) =>
       adminSetReviewStatus({ data: { initData: initData(), ...v } }),
@@ -2667,7 +2667,7 @@ function SettingsAdmin() {
         50,
       );
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Не удалось проверить"),
+    onError: (e: unknown) => toast.error(errorText(e, "Не удалось проверить")),
   });
 
   const rollback = useMutation({

@@ -49,8 +49,12 @@ function CheckCard({ item }: { item: HealthCheck }) {
       </div>
       <p className="mt-2 text-[0.8125rem] leading-relaxed text-ink-2">{item.summary}</p>
       <div className="mt-2 flex flex-wrap gap-1.5 text-[0.6875rem] text-ink-muted">
-        <span>timeout {item.timeoutMs} мс</span>
-        <span aria-hidden="true">·</span>
+        {item.timeoutMs > 0 && (
+          <>
+            <span>timeout {item.timeoutMs} мс</span>
+            <span aria-hidden="true">·</span>
+          </>
+        )}
         <span>{ageLabel(item.ageMs)}</span>
         {item.stale && <Badge tone="warn">stale</Badge>}
         {item.timedOut && <Badge tone="warn">timeout</Badge>}
@@ -124,7 +128,7 @@ export function HealthPanel({ initData }: { initData: () => string }) {
   return (
     <Section
       title="Health & release control"
-      hint="Read-only privacy-safe snapshot: база, бот, очереди, уведомления, release и analytics."
+      hint="Read-only privacy-safe snapshot: база, бот, очереди, уведомления, фоновые задачи, release и analytics."
       actions={
         <button
           type="button"

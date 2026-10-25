@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { errorText } from "@/lib/error-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
 import { adminClubDecide, adminClubOverview, adminClubReceipt } from "@/lib/club-admin.server";
@@ -31,7 +32,7 @@ export function ClubPaymentsPanel({ initData }: { initData: () => string }) {
       (r.ok ? toast.success : toast.error)(r.message);
       void qc.invalidateQueries({ queryKey: ["admin-club"] });
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e) => toast.error(errorText(e)),
   });
 
   if (isLoading) return <div className="text-ivory/50 text-sm py-8">Загрузка…</div>;

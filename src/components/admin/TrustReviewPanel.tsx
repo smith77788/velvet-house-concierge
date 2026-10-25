@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { errorTextOr } from "@/lib/error-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, CircleAlert, RotateCcw, ShieldCheck, XCircle } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -63,7 +64,7 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
       toast.success("Решение сохранено");
       void qc.invalidateQueries({ queryKey: ["admin-trust-queue"] });
     },
-    onError: () => toast.error("Не удалось сохранить решение"),
+    onError: (e: unknown) => toast.error(errorTextOr(e, "Не удалось сохранить решение")),
   });
   const moderateReport = useMutation({
     mutationFn: (input: { reportId: string; moderation: "dismiss" | "suspend" | "block" }) =>
@@ -83,7 +84,7 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
       void qc.invalidateQueries({ queryKey: ["admin-trust-reports"] });
       void qc.invalidateQueries({ queryKey: ["admin-trust-queue"] });
     },
-    onError: () => toast.error("Не удалось обработать жалобу"),
+    onError: (e: unknown) => toast.error(errorTextOr(e, "Не удалось обработать жалобу")),
   });
   const reviewGuest = useMutation({
     mutationFn: (input: {
@@ -110,7 +111,7 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
       toast.success("Проверка гостя сохранена");
       void qc.invalidateQueries({ queryKey: ["admin-guest-trust-queue"] });
     },
-    onError: () => toast.error("Не удалось сохранить проверку гостя"),
+    onError: (e: unknown) => toast.error(errorTextOr(e, "Не удалось сохранить проверку гостя")),
   });
 
   const reportReasonLabel: Record<string, string> = {

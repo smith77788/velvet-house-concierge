@@ -2,10 +2,11 @@ import { getBotStatus, type BotStatus } from "@/bot/status";
 import { getRelayMetrics, type RelayMetrics } from "@/bot/relay";
 import { getAnalyticsHealth, type AnalyticsHealth } from "./analytics";
 import { dbAvailable, probeDatabase, sql } from "./db";
+import { getJobHealth, type JobHealth } from "./job-health";
 
 export type HealthSeverity = "ok" | "info" | "warning" | "critical";
 export type HealthCheckKey =
-  "database" | "bot" | "queue" | "notifications" | "imports" | "release" | "analytics";
+  "database" | "bot" | "queue" | "notifications" | "imports" | "jobs" | "release" | "analytics";
 
 export type HealthCheck = {
   key: HealthCheckKey;
@@ -65,6 +66,8 @@ export type HealthPanelInput = {
   relay: RelayMetrics | null;
   notifications: NotificationLag;
   imports: ImportQueueHealth;
+  /** Outcomes of the background jobs this process ran. */
+  jobs: readonly JobHealth[];
   analytics: AnalyticsHealth;
   release: ReleaseMetadata;
 };
@@ -85,6 +88,7 @@ const CHECK_ORDER: readonly HealthCheckKey[] = [
   "queue",
   "notifications",
   "imports",
+  "jobs",
   "release",
   "analytics",
 ];
@@ -96,6 +100,7 @@ const TIMEOUTS = {
   notifications: 1_500,
   release: 500,
   analytics: 500,
+  jobs: 0,
 } as const;
 
 const STALE = {
@@ -401,6 +406,46 @@ function importQueueCheck(input: HealthPanelInput, now: Date): HealthCheck {
   });
 }
 
+/** Failed passes in a row after which a job counts as broken, not unlucky. */
+const JOB_CRITICAL_FAILURES = 3;
+
+function jobsCheck(input: HealthPanelInput, now: Date): HealthCheck {
+  const failing = input.jobs
+    .filter((job) => job.failuresInRow > 0)
+    .sort((a, b) => b.failuresInRow - a.failuresInRow);
+  const broken = failing.some((job) => job.failuresInRow >= JOB_CRITICAL_FAILURES);
+  const latest = input.jobs.reduce<string | undefined>(
+    (at, job) => (!at || job.lastRunAt > at ? job.lastRunAt : at),
+    undefined,
+  );
+  const worst = failing[0];
+  return check({
+    key: "jobs",
+    label: "Фоновые задачи",
+    now,
+    ok: failing.length === 0,
+    severity: broken ? "critical" : failing.length ? "warning" : input.jobs.length ? "ok" : "info",
+    timeoutMs: TIMEOUTS.jobs,
+    observedAt: latest,
+    summary: !input.jobs.length
+      ? "С запуска сервера фоновые задачи ещё не выполнялись на этом экземпляре."
+      : failing.length
+        ? `Сбои: ${failing
+            .map((job) => `${job.label} (${job.failuresInRow} подряд)`)
+            .join(", ")}. Последняя ошибка: ${worst?.lastError ?? "—"}`
+        : `Работают без сбоев: ${input.jobs.map((job) => job.label).join(", ")}.`,
+    remediation:
+      "Откройте логи Railway по названию задачи: чаще всего это база, токен бота или переменная окружения. Задача повторится сама на следующем запуске.",
+    evidence: {
+      observed: input.jobs.length,
+      failing: failing.length,
+      worst: worst?.name ?? null,
+      worstFailuresInRow: worst?.failuresInRow ?? 0,
+      worstLastOkAt: worst?.lastOkAt ?? null,
+    },
+  });
+}
+
 export function summarizeHealthChecks(checks: readonly HealthCheck[]): HealthSummary {
   const critical = checks.filter((item) => item.severity === "critical").length;
   const warnings = checks.filter((item) => item.severity === "warning").length;
@@ -439,6 +484,7 @@ export function buildHealthPanelSnapshot(input: HealthPanelInput): HealthPanelSn
     queue: queueCheck(input, now),
     notifications: notificationCheck(input, now),
     imports: importQueueCheck(input, now),
+    jobs: jobsCheck(input, now),
     release: releaseCheck(input, now),
     analytics: analyticsCheck(input, now),
   };
@@ -628,6 +674,7 @@ export async function collectHealthPanel(now = new Date()): Promise<HealthPanelS
     relay: getRelayMetrics(),
     notifications,
     imports,
+    jobs: getJobHealth(),
     analytics: getAnalyticsHealth(dbAvailable()),
     release: releaseMetadataFromEnv(),
   });

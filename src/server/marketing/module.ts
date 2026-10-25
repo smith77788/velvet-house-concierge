@@ -1,5 +1,6 @@
 import { dbAvailable, getSettings, setSettingWithAudit, sql } from "../db";
 import { withDistributedJobLock } from "../distributed-job-lock";
+import { noteJob } from "../job-health";
 import { ensureMarketingSchema } from "./schema";
 import { mktAudit, type MarketingActor } from "./audit";
 import { identityHash, piiKeysReady, subjectHash } from "./pii";
@@ -170,8 +171,10 @@ export function startMarketingJobs(): void {
   if (timer || !dbAvailable()) return;
   const tick = async () => {
     try {
-      await withDistributedJobLock("job:marketing", runMarketingPass);
+      const result = await withDistributedJobLock("job:marketing", runMarketingPass);
+      if (result.acquired) noteJob("marketing");
     } catch (e) {
+      noteJob("marketing", e);
       console.error("[marketing] pass failed:", e);
     }
   };

@@ -1,7 +1,7 @@
 import { applyGeography, EMPTY_GEOGRAPHY, type GeographyExtra } from "@/lib/cities";
 import { parseGeography } from "@/lib/geography";
 import { dbAvailable, ensureSchema, getSettings, setSetting, sql } from "./db";
-import { withDistributedJobLock } from "./distributed-job-lock";
+import { noteJob } from "./job-health";
 
 // Countries and cities the owner added in the admin panel. One settings row
 // (JSON), merged into CITIES/COUNTRIES of this process on every read.
@@ -52,12 +52,21 @@ export async function liveProfilesPerCity(): Promise<Record<string, number>> {
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
-/** Load at boot and keep fresh (the bot reads CITIES too; another instance may edit). */
+/**
+ * Load at boot and keep fresh (the bot reads CITIES too; another instance may
+ * edit). CITIES is per process, so every process reloads its own: under a
+ * shared job lock an instance that lost the race kept stale cities, and one
+ * that lost it at boot had none of the owner's cities at all.
+ */
 export function startGeographySync(): void {
   if (timer || !dbAvailable()) return;
   const load = () =>
-    void withDistributedJobLock("job:geography-sync", loadGeography).catch((e) =>
-      console.error("[geo] load failed:", e),
+    void loadGeography().then(
+      () => noteJob("geography"),
+      (e) => {
+        noteJob("geography", e);
+        console.error("[geo] load failed:", e);
+      },
     );
   load();
   timer = setInterval(load, 60_000);

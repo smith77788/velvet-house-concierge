@@ -12,14 +12,7 @@ import { normalizePhone, normalizeTelegram } from "@/lib/contacts";
 
 export type CheckKind = "telegram" | "phone" | "email" | "site" | "payment";
 export type OfficialRole =
-  | "manager"
-  | "bot"
-  | "channel"
-  | "site"
-  | "phone"
-  | "whatsapp"
-  | "email"
-  | "payment";
+  "manager" | "bot" | "channel" | "site" | "phone" | "whatsapp" | "email" | "payment";
 
 export type ParsedCheck = { kind: CheckKind; value: string };
 

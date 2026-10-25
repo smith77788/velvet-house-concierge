@@ -1,6 +1,7 @@
 import { dbAvailable, ensureSchema, getSettings, sql, type DBLead } from "./db";
 import { adminIdsWith } from "./telegram-auth";
 import { withDistributedJobLock } from "./distributed-job-lock";
+import { noteJob } from "./job-health";
 
 // Client base (CRM). One card per person, keyed by their Telegram profile when
 // we have it, otherwise by the phone / e-mail / @username they left in a
@@ -1930,8 +1931,10 @@ export function startClientRetention(): void {
           const n = await purgeInactiveClients(days);
           if (n) console.log(`[crm] erased ${n} client(s) inactive for more than ${days} days`);
         }
+        noteJob("client-retention");
       });
     } catch (e) {
+      noteJob("client-retention", e);
       console.error("[crm] retention sweep failed:", e);
     }
   };

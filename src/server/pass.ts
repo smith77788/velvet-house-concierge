@@ -5,6 +5,7 @@ import { addEvent, ensureCrmSchema } from "./crm";
 import { escapeHtml } from "./html";
 import { notifyAdmins } from "./inquiry";
 import { identitiesBlocked } from "./outreach-guard";
+import { noteJob } from "./job-health";
 import { onStoplist } from "./client-stoplist";
 
 // «Пропуск по списку» and «Премьера»: people of our chat who already agreed to
@@ -847,10 +848,17 @@ export function startPassJobs(): void {
   const tick = async () => {
     const { withDistributedJobLock } = await import("./distributed-job-lock");
     const { Api: BotApi } = await import("grammy");
-    await withDistributedJobLock("pass:premieres", () => openDuePremieres(new BotApi(token)));
+    const result = await withDistributedJobLock("pass:premieres", () =>
+      openDuePremieres(new BotApi(token)),
+    );
+    if (result.acquired) noteJob("premieres");
   };
   premiereTimer = setInterval(
-    () => void tick().catch((e) => console.error("[pass] premiere tick failed:", e)),
+    () =>
+      void tick().catch((e) => {
+        noteJob("premieres", e);
+        console.error("[pass] premiere tick failed:", e);
+      }),
     60_000,
   );
   premiereTimer.unref?.();

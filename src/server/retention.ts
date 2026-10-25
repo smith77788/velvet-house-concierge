@@ -4,6 +4,7 @@ import { purgePastBusyDays } from "./calendar";
 import { purgeExpiredTrustReports } from "./trust";
 import { localizeClosedProfileLinkPhotos } from "./photo-url-migration";
 import { withDistributedJobLock } from "./distributed-job-lock";
+import { noteJob } from "./job-health";
 
 // Guests' contact details should not be kept longer than needed (152-FZ,
 // GDPR). Closed requests are deleted after LEAD_RETENTION_DAYS (default 180);
@@ -25,6 +26,7 @@ let timer: ReturnType<typeof setInterval> | undefined;
 
 async function sweep(days: number): Promise<void> {
   await withDistributedJobLock("job:lead-retention", async () => {
+    let failure: unknown;
     // days = 0 keeps requests forever; the other housekeeping still runs.
     if (days > 0) {
       try {
@@ -32,30 +34,36 @@ async function sweep(days: number): Promise<void> {
         if (removed)
           console.log(`[retention] deleted ${removed} closed lead(s) older than ${days} days`);
       } catch (e) {
+        failure ??= e;
         console.error("[retention] cleanup failed:", e);
       }
     }
     try {
       await purgeOldEvents(); // anonymous analytics events older than ~13 months
     } catch (e) {
+      failure ??= e;
       console.error("[retention] event cleanup failed:", e);
     }
     try {
       await purgePastBusyDays(); // past days of the availability calendar
     } catch (e) {
+      failure ??= e;
       console.error("[retention] calendar cleanup failed:", e);
     }
     try {
       const removed = await purgeExpiredTrustReports();
       if (removed) console.log(`[retention] deleted ${removed} expired trust report(s)`);
     } catch (e) {
+      failure ??= e;
       console.error("[retention] trust report cleanup failed:", e);
     }
     try {
       await localizeClosedProfileLinkPhotos();
     } catch (e) {
+      failure ??= e;
       console.error("[retention] linked photo copy failed:", e);
     }
+    noteJob("lead-retention", failure);
   });
 }
 
@@ -63,7 +71,11 @@ async function sweep(days: number): Promise<void> {
 export function startLeadRetention(): void {
   const days = retentionDays();
   if (timer || !dbAvailable()) return;
-  const run = () => void sweep(days).catch((e) => console.error("[retention] pass failed:", e));
+  const run = () =>
+    void sweep(days).catch((e) => {
+      noteJob("lead-retention", e);
+      console.error("[retention] pass failed:", e);
+    });
   run();
   timer = setInterval(run, DAY_MS);
   timer.unref?.();

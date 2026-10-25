@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { errorText } from "@/lib/error-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
 import {
@@ -35,7 +36,7 @@ export function PlacementPanel({ initData }: { initData: () => string }) {
     (r.ok ? toast.success : toast.error)(r.message);
     refresh();
   };
-  const onErr = (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка");
+  const onErr = (e: unknown) => toast.error(errorText(e));
 
   const decide = useMutation({
     mutationFn: (v: { id: string; action: "ok" | "free" | "rej_photo" | "rej_text" | "rej_age" }) =>

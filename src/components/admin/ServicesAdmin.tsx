@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { errorText } from "@/lib/error-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Plus, RotateCcw, Save, Search, SlidersHorizontal } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -78,8 +79,7 @@ export function ServicesAdmin() {
       qc.setQueryData(["admin-service-catalog"], next);
       toast.success("Общие услуги сохранены. Новые анкеты получат эти правила автоматически.");
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Не удалось сохранить услуги"),
+    onError: (error) => toast.error(errorText(error, "Не удалось сохранить услуги")),
   });
   const apply = useMutation({
     mutationFn: () =>
@@ -94,8 +94,7 @@ export function ServicesAdmin() {
       void qc.invalidateQueries({ queryKey: ["admin-effective-services"] });
       toast.success(`Правило применено к анкетам: ${selectedIds.length}`);
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Не удалось применить правило"),
+    onError: (error) => toast.error(errorText(error, "Не удалось применить правило")),
   });
   const syncSelected = useMutation({
     mutationFn: (mode: "copy" | "default") =>
@@ -120,8 +119,7 @@ export function ServicesAdmin() {
           : "Текущие общие правила применены к выбранным анкетам",
       );
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Не удалось синхронизировать услуги"),
+    onError: (error) => toast.error(errorText(error, "Не удалось синхронизировать услуги")),
   });
   const enabledDefaults = useMemo(() => current.filter((service) => service.enabled), [current]);
 

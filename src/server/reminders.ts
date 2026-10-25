@@ -12,6 +12,7 @@ import { maybeSendCalendarCheck, maybeSendWeeklyDigest } from "./digest";
 import { webAppUrl } from "./webapp-url";
 import { addDays, CALENDAR_TZ, formatDay, todayKey } from "@/lib/calendar";
 import { withDistributedJobLock } from "./distributed-job-lock";
+import { noteJob } from "./job-health";
 
 // Reminders so no request is forgotten:
 //  - managers are nudged when a new request waits too long for an answer;
@@ -346,17 +347,22 @@ export function startReminders(): void {
   if (timer || !dbAvailable()) return;
   const tick = () => {
     void withDistributedJobLock("job:reminders", async () => {
+      let failure: unknown;
+      const fail = (what: string) => (e: unknown) => {
+        failure ??= e;
+        console.error(`[reminders] ${what} failed:`, e);
+      };
       // Separate catches: one bad lead must not cost the owner the digest.
-      await runReminders().catch((e) => console.error("[reminders] pass failed:", e));
+      await runReminders().catch(fail("pass"));
       // Monday-morning summary for the owner (sent once per week).
-      await maybeSendWeeklyDigest(new Date(), agencyHour()).catch((e) =>
-        console.error("[reminders] weekly digest failed:", e),
-      );
+      await maybeSendWeeklyDigest(new Date(), agencyHour()).catch(fail("weekly digest"));
       // Monday and Thursday: profiles in demand whose calendars nobody checked.
-      await maybeSendCalendarCheck(new Date(), agencyHour()).catch((e) =>
-        console.error("[reminders] calendar check failed:", e),
-      );
-    }).catch((e) => console.error("[reminders] pass failed:", e));
+      await maybeSendCalendarCheck(new Date(), agencyHour()).catch(fail("calendar check"));
+      noteJob("reminders", failure);
+    }).catch((e) => {
+      noteJob("reminders", e);
+      console.error("[reminders] pass failed:", e);
+    });
   };
   timer = setInterval(tick, TICK_MS);
   timer.unref?.();

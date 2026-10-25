@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { errorText } from "@/lib/error-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
 import { adminChatMessages, adminListChats, adminSetChatStatus } from "@/lib/model-chat.server";
@@ -114,7 +115,7 @@ function ChatRow({
       qc.invalidateQueries({ queryKey: ["admin-chats"] });
       qc.invalidateQueries({ queryKey: ["admin-chat", c.id] });
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Ошибка"),
+    onError: (e: unknown) => toast.error(errorText(e)),
   });
 
   return (

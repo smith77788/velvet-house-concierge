@@ -4,13 +4,33 @@
 
 const CODES: Record<string, string> = {
   UNAUTHORIZED: "Сессия Telegram устарела — закройте приложение и откройте админку заново из бота",
-  FORBIDDEN: "Недостаточно прав: это действие доступно только владельцу",
+  // Thrown both for owner-only actions and for a manager without the section's
+  // right, so the text fits either case.
+  FORBIDDEN: "Недостаточно прав для этого действия: доступ выдаёт владелец в разделе «Команда»",
   NO_DB: "База данных не подключена",
 };
 
 export function errorText(e: unknown, fallback = "Ошибка"): string {
-  const msg = e instanceof Error ? e.message.trim() : typeof e === "string" ? e.trim() : "";
+  const msg = messageOf(e);
   if (!msg) return fallback;
+  return knownText(msg) ?? msg;
+}
+
+/**
+ * Like errorText, but for actions whose failures are not worded for the
+ * owner: a stale session or missing right is still named, anything else
+ * becomes the fallback instead of raw server text.
+ */
+export function errorTextOr(e: unknown, fallback: string): string {
+  const msg = messageOf(e);
+  return (msg && knownText(msg)) || fallback;
+}
+
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message.trim() : typeof e === "string" ? e.trim() : "";
+}
+
+function knownText(msg: string): string | null {
   if (CODES[msg]) return CODES[msg];
   if (msg.startsWith("[")) {
     try {
@@ -26,5 +46,5 @@ export function errorText(e: unknown, fallback = "Ошибка"): string {
       /* not JSON — show as is */
     }
   }
-  return msg;
+  return null;
 }

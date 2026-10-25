@@ -68,6 +68,17 @@ function input(overrides: Partial<HealthPanelInput> = {}): HealthPanelInput {
       oldestPendingAt: null,
       observedAt: NOW.toISOString(),
     },
+    jobs: [
+      {
+        name: "reminders",
+        label: "Напоминания и дайджест",
+        lastRunAt: "2026-10-15T11:58:00.000Z",
+        lastOkAt: "2026-10-15T11:58:00.000Z",
+        lastErrorAt: null,
+        lastError: null,
+        failuresInRow: 0,
+      },
+    ],
     analytics: {
       available: true,
       eventsAccepted: 20,
@@ -97,11 +108,38 @@ describe("health panel contract", () => {
       "queue",
       "notifications",
       "imports",
+      "jobs",
       "release",
       "analytics",
     ]);
     expect(first.summary).toMatchObject({ status: "healthy", severity: "ok", critical: 0 });
     expect(JSON.stringify(first)).not.toMatch(/telegram|contact|guest|email|token/i);
+  });
+
+  it("shows failing background jobs and escalates repeated failures", () => {
+    const failing = (failuresInRow: number) =>
+      buildHealthPanelSnapshot(
+        input({
+          jobs: [
+            {
+              name: "backup",
+              label: "Резервные копии",
+              lastRunAt: "2026-10-15T11:50:00.000Z",
+              lastOkAt: null,
+              lastErrorAt: "2026-10-15T11:50:00.000Z",
+              lastError: "connection refused",
+              failuresInRow,
+            },
+          ],
+        }),
+      ).checks.find((check) => check.key === "jobs");
+    expect(failing(1)).toMatchObject({ severity: "warning", ok: false });
+    expect(failing(1)?.summary).toMatch(/Резервные копии \(1 подряд\).*connection refused/);
+    expect(failing(3)).toMatchObject({ severity: "critical" });
+    const idle = buildHealthPanelSnapshot(input({ jobs: [] })).checks.find(
+      (check) => check.key === "jobs",
+    );
+    expect(idle).toMatchObject({ severity: "info" });
   });
 
   it("marks stale notifications and analytics with operator actions", () => {

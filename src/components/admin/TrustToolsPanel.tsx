@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { errorText, errorTextOr } from "@/lib/error-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
 import {
@@ -79,8 +80,7 @@ function ProfileMergeHistory({ initData }: { initData: () => string }) {
       void qc.invalidateQueries({ queryKey: ["admin-profile-merge-history"] });
       void qc.invalidateQueries({ queryKey: ["admin-duplicate-candidates"] });
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Не удалось отменить объединение"),
+    onError: (error) => toast.error(errorText(error, "Не удалось отменить объединение")),
   });
   const merges = q.data?.merges ?? [];
   return (
@@ -185,7 +185,7 @@ function DuplicateCandidates({ initData }: { initData: () => string }) {
       );
       void qc.invalidateQueries({ queryKey: ["admin-duplicate-candidates"] });
     },
-    onError: () => toast.error("Не удалось сохранить решение"),
+    onError: (e: unknown) => toast.error(errorTextOr(e, "Не удалось сохранить решение")),
   });
   const merge = useMutation({
     mutationFn: (value: { survivorId: string; sourceId: string }) =>
@@ -205,8 +205,7 @@ function DuplicateCandidates({ initData }: { initData: () => string }) {
       void qc.invalidateQueries({ queryKey: ["admin-duplicate-candidates"] });
       void qc.invalidateQueries({ queryKey: ["admin-duplicate-decision-history"] });
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Не удалось объединить анкеты"),
+    onError: (error) => toast.error(errorText(error, "Не удалось объединить анкеты")),
   });
   const items = q.data?.candidates ?? [];
   return (
@@ -446,7 +445,7 @@ function PhotoMatches({ initData }: { initData: () => string }) {
       toast.success("Пара отмечена как нормальная");
       void qc.invalidateQueries({ queryKey: ["admin-photo-matches"] });
     },
-    onError: () => toast.error("Не удалось сохранить"),
+    onError: (e: unknown) => toast.error(errorTextOr(e, "Не удалось сохранить")),
   });
   const items = q.data?.matches ?? [];
   return (
@@ -518,7 +517,7 @@ function PhotoSubmissions({ initData }: { initData: () => string }) {
       void qc.invalidateQueries({ queryKey: ["admin-photo-submissions"] });
       void qc.invalidateQueries({ queryKey: ["admin-photo-matches"] });
     },
-    onError: () => toast.error("Не удалось сохранить решение"),
+    onError: (e: unknown) => toast.error(errorTextOr(e, "Не удалось сохранить решение")),
   });
   const items = q.data?.items ?? [];
   return (
@@ -615,13 +614,13 @@ function Compliance({ initData }: { initData: () => string }) {
     mutationFn: (v: { profileId: string; doc: (typeof DOCS)[number][0] | null }) =>
       adminSetAgeCheck({ data: { initData: initData(), ...v } }),
     onSuccess: refresh,
-    onError: () => toast.error("Не удалось сохранить"),
+    onError: (e: unknown) => toast.error(errorTextOr(e, "Не удалось сохранить")),
   });
   const consent = useMutation({
     mutationFn: (v: { profileId: string; on: boolean }) =>
       adminSetConsent({ data: { initData: initData(), ...v } }),
     onSuccess: refresh,
-    onError: () => toast.error("Не удалось сохранить"),
+    onError: (e: unknown) => toast.error(errorTextOr(e, "Не удалось сохранить")),
   });
   const rows = (q.data?.rows ?? []).filter(
     (r) =>

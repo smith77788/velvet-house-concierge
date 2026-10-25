@@ -4,6 +4,7 @@ import { ownerIds } from "./telegram-auth";
 import { reportError } from "./alerts";
 import { backupPassword, encryptBackup } from "./backup-crypto";
 import { withDistributedJobLock } from "./distributed-job-lock";
+import { noteJob } from "./job-health";
 import { buildPhotoAssetManifest, type PhotoAssetManifest } from "./photo-backup-manifest";
 
 // Daily database backup, sent to the admins in Telegram as a file. Railway's
@@ -327,8 +328,10 @@ async function tick(): Promise<void> {
       // not cause extra backups: at most one a day.
       if (Date.now() < tooLargeUntil) return;
       if (Date.now() - (await lastBackupAt()) >= DAY_MS) await runBackup();
+      noteJob("backup");
     });
   } catch (e) {
+    noteJob("backup", e);
     // Rebuilding a copy that cannot be sent every hour only loads the server
     // and repeats the same alert.
     if (e instanceof BackupTooLargeError) tooLargeUntil = Date.now() + DAY_MS;
