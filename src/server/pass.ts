@@ -943,6 +943,151 @@ export async function setQuiet(userId: number): Promise<void> {
   );
 }
 
+// ---------- zero setup: the bot is made an admin somewhere ----------
+
+/** Default threshold offered for a premiere started from the setup card. */
+export const SETUP_QUORUM = 30;
+
+type ChatLite = { id: number; type: string; title?: string };
+type BotMember = { status: string; can_invite_users?: boolean };
+
+/**
+ * The bot was made an admin of a channel or group: the owner gets one card
+ * there and then: make it a resource, a premiere, or the home chat with the
+ * showcase. Nothing to type in the admin panel. Removed from a resource, it
+ * is switched off so the showcase never carries a dead door.
+ */
+export async function botMembershipChanged(
+  api: Api,
+  chat: ChatLite,
+  was: BotMember,
+  now: BotMember,
+  by: { id: number; username?: string; first_name?: string },
+): Promise<"offered" | "switched_off" | "ignored"> {
+  if (!dbAvailable() || chat.type === "private") return "ignored";
+  await ensurePassSchema();
+  const s = sql();
+  const wasAdmin = was.status === "administrator" || was.status === "creator";
+  const isAdmin = now.status === "administrator" || now.status === "creator";
+  const title = chat.title || String(chat.id);
+  const { ownerIds } = await import("./telegram-auth");
+  const owners = ownerIds();
+  if (!isAdmin && (now.status === "left" || now.status === "kicked" || wasAdmin)) {
+    const off = await s<{ id: string }[]>`
+      UPDATE pass_resources SET active = false WHERE chat_id = ${chat.id} AND active RETURNING id::text`;
+    if (!off.length) return "ignored";
+    await refreshShowcases(api).catch(() => {});
+    for (const id of owners)
+      await api
+        .sendMessage(
+          id,
+          `⚠️ Бот больше не администратор в «${escapeHtml(title)}». Ресурс выключен и убран из витрины, ` +
+            "чтобы гости не упирались в нерабочую ссылку. Верните боту права, и он предложит включить его снова.",
+          { parse_mode: "HTML" },
+        )
+        .catch(() => {});
+    return "switched_off";
+  }
+  if (!isAdmin || wasAdmin) return "ignored";
+  const [known] = await s`SELECT 1 FROM pass_resources WHERE chat_id = ${chat.id} AND active
+    UNION ALL SELECT 1 FROM pass_showcase WHERE chat_id = ${chat.id}`;
+  if (known) return "ignored";
+  const canInvite = now.status === "creator" || !!now.can_invite_users;
+  const kb = new InlineKeyboard();
+  if (canInvite)
+    kb.text("Сделать ресурсом", `pass_setup:res:${chat.id}`)
+      .row()
+      .text(`Премьера: открыть при ${SETUP_QUORUM}`, `pass_setup:wave:${chat.id}`)
+      .row();
+  if (chat.type !== "channel")
+    kb.text("Это наш чат: повесить витрину", `pass_setup:home:${chat.id}`).row();
+  kb.text("Не трогать", `pass_setup:no:${chat.id}`);
+  const who = by.username ? `@${escapeHtml(by.username)}` : escapeHtml(by.first_name || "кто-то");
+  const text =
+    `✦ <b>Бот стал администратором в «${escapeHtml(title)}»</b> (добавил ${who}).\n\n` +
+    "Что с ним сделать?\n" +
+    "• <b>Ресурс</b>: участники из ваших списков будут входить сюда сразу, без ожидания.\n" +
+    `• <b>Премьера</b>: заявки копятся, счётчик в витрине растёт, и при ${SETUP_QUORUM} записавшихся бот впустит всех разом.\n` +
+    (chat.type !== "channel"
+      ? "• <b>Наш чат</b>: бот закрепит здесь витрину со входами во все ресурсы.\n"
+      : "") +
+    (canInvite ? "" : "\nЧтобы сделать его ресурсом, дайте боту право «Добавлять участников».");
+  for (const id of owners)
+    await api.sendMessage(id, text, { parse_mode: "HTML", reply_markup: kb }).catch(() => {});
+  return "offered";
+}
+
+export type SetupAction = "res" | "wave" | "home" | "no";
+
+/** The owner's answer on the setup card. Returns the line that replaces the card. */
+export async function applySetup(
+  api: Api,
+  action: SetupAction,
+  chatId: number,
+  actor: string,
+): Promise<string> {
+  if (action === "no") return "Хорошо, этот чат бот не трогает.";
+  try {
+    if (action === "home") {
+      await publishShowcase(api, String(chatId));
+      return "✦ Витрина опубликована и закреплена. Новые ресурсы будут появляться в ней сами.";
+    }
+    const r = await addResource(
+      api,
+      String(chatId),
+      actor,
+      action === "wave" ? { quorum: SETUP_QUORUM } : {},
+    );
+    await refreshShowcases(api).catch(() => {});
+    const [home] = await sql()`SELECT 1 FROM pass_showcase LIMIT 1`;
+    const tail = home
+      ? " Кнопка уже появилась в витрине."
+      : " Витрины ещё нет: сделайте ботом админа в вашем чате, и он предложит её повесить.";
+    return action === "wave"
+      ? `✦ «${r.title}»: идёт сбор на премьеру, откроем при ${SETUP_QUORUM} записавшихся.${tail}`
+      : `✦ «${r.title}» подключён: участники из списков входят сразу.${tail}`;
+  } catch (e) {
+    if (e instanceof PassError) return e.message;
+    console.error("[pass] setup failed:", e);
+    return "Не получилось. Проверьте права бота и попробуйте ещё раз из админки.";
+  }
+}
+
+// ---------- money: requests and paid access from those who came ----------
+
+export type Money = { people: number; requests: number; paid: number };
+
+/**
+ * Of the people in `since` (user id → the moment they came), how many sent a
+ * request and how many paid for access after that moment.
+ */
+export async function moneyOf(rows: { tg_user_id: string; since: Date }[]): Promise<Money> {
+  if (!rows.length) return { people: 0, requests: 0, paid: 0 };
+  const s = sql();
+  const ids = rows.map((r) => r.tg_user_id);
+  const at = rows.map((r) => new Date(r.since).toISOString());
+  const [pay] = await s<{ a: string | null; b: string | null }[]>`
+    SELECT to_regclass('club_payments')::text AS a, to_regclass('club_manual_orders')::text AS b`;
+  const paid =
+    pay?.a && pay?.b
+      ? s`(EXISTS (SELECT 1 FROM club_payments p WHERE p.tg_user_id = x.uid
+            AND p.status = 'paid' AND p.created_at >= x.since)
+          OR EXISTS (SELECT 1 FROM club_manual_orders o WHERE o.tg_user_id = x.uid
+            AND o.status = 'paid' AND o.updated_at >= x.since))`
+      : s`false`;
+  const [r] = await s<{ requests: number; paid: number }[]>`
+    WITH x AS (
+      SELECT u::bigint AS uid, t::timestamptz AS since
+      FROM unnest(${ids}::text[], ${at}::text[]) AS z(u, t)
+    )
+    SELECT
+      COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM leads l WHERE l.tg_user_id = x.uid
+        AND l.created_at >= x.since))::int AS requests,
+      COUNT(*) FILTER (WHERE ${paid})::int AS paid
+    FROM x`;
+  return { people: rows.length, requests: r?.requests ?? 0, paid: r?.paid ?? 0 };
+}
+
 // ---------- results ----------
 
 export type ResourceReport = Resource & {
@@ -980,6 +1125,8 @@ export type PassReport = {
   cities: { city: string; n: number }[];
   /** Of those who answered, how many opened the bot or the Mini App afterwards. */
   cameToBot: number;
+  /** Everyone let in (by list or by a manager): requests and paid access after entry. */
+  money: Money;
 };
 
 /** Old personal data goes first, then the numbers. */
@@ -999,6 +1146,7 @@ export async function passReport(): Promise<PassReport> {
     answered: 0,
     cities: [],
     cameToBot: 0,
+    money: { people: 0, requests: 0, paid: 0 },
   };
   if (!dbAvailable()) return empty;
   await ensurePassSchema();
@@ -1060,6 +1208,10 @@ export async function passReport(): Promise<PassReport> {
   const [bot] = await s<{ n: number }[]>`
     SELECT COUNT(*)::int AS n FROM pass_handshake h JOIN clients c ON c.tg_user_id = h.tg_user_id
     WHERE c.last_seen_at >= h.at`;
+  const entered = await s<{ tg_user_id: string; since: Date }[]>`
+    SELECT tg_user_id::text, min(at) AS since FROM pass_events
+    WHERE kind IN ('approved', 'approved_manual') GROUP BY tg_user_id`;
+  const money = await moneyOf(entered);
   return {
     resources: resources.map((r) => {
       const x = byRes.get(r.id);
@@ -1090,6 +1242,7 @@ export async function passReport(): Promise<PassReport> {
       n: r.n,
     })),
     cameToBot: bot?.n ?? 0,
+    money,
   };
 }
 
@@ -1122,6 +1275,11 @@ export function reportText(r: PassReport): string {
         .slice(0, 3)
         .map((c) => `${escapeHtml(c.city)} ${c.n}`)
         .join(", ")}), потом открыли бота или каталог: ${r.cameToBot}`,
+    );
+  if (r.money.people)
+    lines.push(
+      `\nИз ${r.money.people} вошедших оставили заявку: ${r.money.requests}${pct(r.money.requests, r.money.people)}, ` +
+        `оплатили доступ: ${r.money.paid}${pct(r.money.paid, r.money.people)}`,
     );
   if (r.quiet) lines.push(`\nПопросили не писать: ${r.quiet}`);
   return lines.join("\n");
