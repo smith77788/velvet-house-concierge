@@ -105,6 +105,7 @@ import { adminBusyDays, adminCalendarCheckedAt, adminSetBusyDays } from "@/lib/c
 import { TrustReviewPanel } from "@/components/admin/TrustReviewPanel";
 import { TrustToolsPanel } from "@/components/admin/TrustToolsPanel";
 import { TrustPassportAdminPanel } from "@/components/admin/TrustPassportAdminPanel";
+import type { OwnerKind } from "@/lib/owner-kind";
 import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 import { ChatsPanel } from "@/components/admin/ChatsPanel";
 import { ClubPricesEditor } from "@/components/admin/ClubPricesEditor";
@@ -1065,7 +1066,7 @@ function ProfileForm({
     price_unit: profile?.price_unit || "2h",
     travel_available: profile?.travel_available ?? true,
     featured: profile?.featured ?? false,
-    owner_kind: (profile?.owner_kind ?? "") as "" | "model" | "agency",
+    owner_kind: (profile?.owner_kind ?? "") as "" | OwnerKind,
     status: profile?.status ?? ("draft" as AdminProfile["status"]),
   });
   const [err, setErr] = useState<string | null>(null);
@@ -1273,17 +1274,19 @@ function ProfileForm({
           </select>
         </Field>
         <Field
-          label="Тип анкеты"
-          hint="Нейтральная метка на карточке. Не влияет на знак «проверено» (он выдаётся только после проверки)."
+          label="С кем работает модель"
+          hint="Сохраняется кнопкой «Сохранить» и сразу видно в анкете на сайте. Ничего подтверждать не нужно."
         >
           <select
             className={FIELD}
             value={f.owner_kind}
-            onChange={(e) => setF({ ...f, owner_kind: e.target.value as "" | "model" | "agency" })}
+            onChange={(e) => setF({ ...f, owner_kind: e.target.value as "" | OwnerKind })}
           >
             <option value="">Не указывать</option>
-            <option value="model">Личная (модель сама)</option>
-            <option value="agency">От агентства</option>
+            <option value="house">С нами</option>
+            <option value="agency">С агентством</option>
+            <option value="manager">С менеджером</option>
+            <option value="model">Одна, сама по себе</option>
           </select>
         </Field>
         <Field label="Языки" hint="Через запятую">

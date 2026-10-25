@@ -52,7 +52,7 @@ export type ProfileRow = {
   /** Closed catalogue (club members only). */
   closed?: boolean;
   /** Who placed the profile (self-declared, not a verification): model / agency. */
-  ownerKind?: "model" | "agency" | null;
+  ownerKind?: "model" | "agency" | "manager" | "house" | null;
   /** Conservative public trust state; never inferred from Telegram login alone. */
   trustStatus: TrustStatus;
   trustRole: TrustRole | null;

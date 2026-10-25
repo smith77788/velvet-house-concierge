@@ -1,6 +1,12 @@
 import { dbAvailable, ensureSchema, getProfileById, sql } from "./db";
 import type { TgUser } from "./telegram-auth";
-import { ensureListingSchema, getListing, type ListingRow, type ReportReason } from "./listings";
+import {
+  ensureListingSchema,
+  getListing,
+  partnerKind,
+  type ListingRow,
+  type ReportReason,
+} from "./listings";
 import { ensureComplianceSchema } from "./compliance";
 import {
   canRequestTrustClaim,
@@ -592,7 +598,7 @@ export function claimableRoles(
   if (!listing) return [];
   if (listing.model_tg_id === tgUserId) return ["owner"];
   if (listing.owner_tg_id !== tgUserId) return [];
-  return listing.owner_kind === "agency" ? ["agency", "manager"] : ["owner"];
+  return partnerKind(listing.owner_kind) === "agency" ? ["agency", "manager"] : ["owner"];
 }
 
 export type MyTrustProfile = { profileId: string; profileName: string; roles: TrustRole[] };

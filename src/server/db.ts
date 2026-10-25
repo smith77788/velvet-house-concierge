@@ -12,7 +12,8 @@ import { normalizeConciergeBrief } from "@/lib/concierge-brief";
 export type { Availability } from "@/lib/cities";
 export type ProfileStatus = "draft" | "published";
 /** Who placed the profile: the model herself or an agency. */
-export type OwnerKind = "model" | "agency";
+/** Who the model works with: alone, a third-party agency, a manager, or with us. */
+export type OwnerKind = "model" | "agency" | "manager" | "house";
 
 export type DBProfile = {
   id: string;

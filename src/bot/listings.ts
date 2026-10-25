@@ -51,6 +51,7 @@ import {
   setPartnerBlocked,
   upsertPartner,
   type ListingRow,
+  partnerKind,
   type PartnerKind,
   type ReportReason,
 } from "@/server/listings";
@@ -791,7 +792,7 @@ async function startEdit(ctx: Context, id: string): Promise<void> {
   }
   const w: Wizard = {
     ...fresh(),
-    kind: l.owner_kind ?? "model",
+    kind: partnerKind(l.owner_kind) ?? "model",
     editId: id,
     name: prof.name,
     age: prof.age,
@@ -1390,7 +1391,7 @@ export function registerListings(bot: Bot, opts: Options): void {
     if (!l || (l.owner_tg_id !== uid && l.model_tg_id !== uid)) {
       return ctx.reply("Анкета не найдена. Список: /my");
     }
-    const w: Wizard = { ...fresh(), kind: l.owner_kind ?? "model", contactsOnly: id };
+    const w: Wizard = { ...fresh(), kind: partnerKind(l.owner_kind) ?? "model", contactsOnly: id };
     const saved = await getContacts(id);
     if (saved) {
       const { visibility, ...c } = saved;

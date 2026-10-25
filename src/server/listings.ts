@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
+import { dbAvailable, ensureSchema, getSettings, sql, type OwnerKind } from "./db";
 
 // Paid self-placement: models and partner agencies submit their own profiles
 // through the bot, pay for placement and for a spot at the top in Telegram
@@ -18,6 +18,12 @@ import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
 // service of the model.
 
 export type PartnerKind = "model" | "agency";
+
+/** A partner flow knows only «модель» and «агентство»; the admin's finer
+ *  choices (менеджер, с нами) read as an agency there. */
+export function partnerKind(kind: OwnerKind | null): PartnerKind | null {
+  return kind === null ? null : kind === "model" ? "model" : "agency";
+}
 
 /** Where a self-submitted profile is in its life cycle. */
 export type Moderation =
@@ -196,7 +202,7 @@ export type ListingRow = {
   city_slug: string;
   status: "draft" | "published";
   owner_tg_id: number | null;
-  owner_kind: PartnerKind | null;
+  owner_kind: OwnerKind | null;
   model_tg_id: number | null;
   moderation: Moderation | null;
   consent_token: string | null;
@@ -413,7 +419,7 @@ export type ListingPatch = Partial<{
   top_at: Date | null;
   status: "draft" | "published";
   owner_tg_id: number | null;
-  owner_kind: PartnerKind | null;
+  owner_kind: OwnerKind | null;
   private: boolean;
 }>;
 
