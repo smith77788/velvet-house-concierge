@@ -43,6 +43,19 @@ export function shouldRelock(enabled: boolean, awayMs: number): boolean {
   return enabled && awayMs > AWAY_MS;
 }
 
+/**
+ * A persisted lock must fail open when Telegram can no longer perform the
+ * check. Keeping the cover in that state would make the app unrecoverable if
+ * the guest removed biometric permission or the device lost biometrics.
+ */
+export function shouldFailOpen(
+  enabled: boolean,
+  available: boolean,
+  accessGranted: boolean,
+): boolean {
+  return enabled && (!available || !accessGranted);
+}
+
 export function kindOf(type: string | undefined): BioKind {
   return type === "face" || type === "finger" ? type : "unknown";
 }
@@ -129,6 +142,10 @@ export function startBiometricLock(): () => void {
       return;
     }
     syncFrom(m);
+    if (shouldFailOpen(state.enabled, m.isBiometricAvailable, m.isAccessGranted)) {
+      disableBiometricLock();
+      return;
+    }
     if (state.locked) void unlock();
   });
 
@@ -149,7 +166,11 @@ export function startBiometricLock(): () => void {
   const w = tg();
   const onUpdated = () => {
     const m = manager();
-    if (m) syncFrom(m);
+    if (!m) return;
+    syncFrom(m);
+    if (shouldFailOpen(state.enabled, m.isBiometricAvailable, m.isAccessGranted)) {
+      disableBiometricLock();
+    }
   };
   try {
     w?.onEvent("deactivated", away);
@@ -208,7 +229,10 @@ export function unlock(): Promise<boolean> {
       return true;
     }
     syncFrom(m);
-    if (!m.isBiometricAvailable || !m.isAccessGranted) return false;
+    if (shouldFailOpen(state.enabled, m.isBiometricAvailable, m.isAccessGranted)) {
+      disableBiometricLock();
+      return false;
+    }
     const ok = await authenticate(m, reasonText);
     if (ok) set({ locked: false });
     return ok;

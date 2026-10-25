@@ -1,11 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { AWAY_MS, BIO_LOCK_SCRIPT, LOCK_STORAGE_KEY, kindOf, shouldRelock } from "./biometric-lock";
+import {
+  AWAY_MS,
+  BIO_LOCK_SCRIPT,
+  LOCK_STORAGE_KEY,
+  kindOf,
+  shouldFailOpen,
+  shouldRelock,
+} from "./biometric-lock";
 
 describe("biometric lock", () => {
   it("asks again only after a real absence, and only when on", () => {
     expect(shouldRelock(true, AWAY_MS + 1)).toBe(true);
     expect(shouldRelock(true, 5_000)).toBe(false);
     expect(shouldRelock(false, AWAY_MS * 10)).toBe(false);
+  });
+
+  it("fails open when an enabled lock loses biometric capability or permission", () => {
+    expect(shouldFailOpen(true, false, true)).toBe(true);
+    expect(shouldFailOpen(true, true, false)).toBe(true);
+    expect(shouldFailOpen(true, true, true)).toBe(false);
+    expect(shouldFailOpen(false, false, false)).toBe(false);
   });
 
   it("knows the kinds Telegram reports", () => {
