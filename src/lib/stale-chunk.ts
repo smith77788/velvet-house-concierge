@@ -44,12 +44,14 @@ export function reloadForStaleChunk(now = Date.now()): boolean {
 }
 
 /**
- * Client only: recover from Vite's preload failures before they reach the UI.
- * A prevented failure resolves the import to undefined, so the route may still
- * crash until the reload lands; the error screen checks staleChunkReloadPending.
+ * Client only: start the reload as soon as Vite reports a failed chunk. The
+ * failure is not prevented: that would resolve the import to undefined and
+ * crash the route with a misleading "reading 'component'" TypeError. The
+ * original error reaches the error screen, which stays blank while the reload
+ * is pending.
  */
 export function installStaleChunkReload(): void {
-  window.addEventListener("vite:preloadError", (event) => {
-    if (reloadForStaleChunk()) event.preventDefault();
+  window.addEventListener("vite:preloadError", () => {
+    reloadForStaleChunk();
   });
 }

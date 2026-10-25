@@ -168,8 +168,7 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
   // Tell the owner a guest hit this screen (message and page only, no data).
   useEffect(() => {
     // A chunk of the previous build, gone after a deploy: reload onto the new one.
-    // Also skip errors that follow from an import already prevented for the reload.
-    if (staleChunkReloadPending() || (isStaleChunkError(error) && reloadForStaleChunk())) return;
+    if (isStaleChunkError(error) && reloadForStaleChunk()) return;
     try {
       const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
       navigator.sendBeacon?.(
@@ -180,6 +179,8 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
       /* reporting must never break the error screen */
     }
   }, [error]);
+  // The new build is on its way: no point flashing the error screen first.
+  if (staleChunkReloadPending()) return null;
   return (
     <StatusPage eyebrow={t("error.eyebrow")} title={t("error.title")} desc={t("error.desc")}>
       <button
