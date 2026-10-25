@@ -24,6 +24,7 @@ import { cityName } from "@/lib/cities";
 import { durationLabel, DURATION_LABEL } from "@/lib/durations";
 import { priceGuideLabel } from "@/lib/price-guide";
 import { recordBotError } from "./status";
+import { unavailableText } from "./fallback";
 import {
   foresightOn,
   setForesight,
@@ -395,18 +396,21 @@ export function startForesight(api: Api): void {
 
 export function registerEvening(bot: Bot, opts: { isAdmin: (id?: number) => boolean }): void {
   bot.command("evening", async (ctx) => {
-    if (!ctx.from || ctx.chat?.type !== "private" || !dbAvailable()) return;
+    if (!ctx.from || ctx.chat?.type !== "private") return;
+    if (!dbAvailable()) return void (await ctx.reply(unavailableText(ctx)));
     await promptEvening(ctx);
   });
   // From the website or the Mini App: t.me/<bot>?start=evening.
   bot.command("start", async (ctx, next) => {
     if (ctx.match !== "evening") return next();
-    if (!ctx.from || ctx.chat?.type !== "private" || !dbAvailable()) return;
+    if (!ctx.from || ctx.chat?.type !== "private") return;
+    if (!dbAvailable()) return void (await ctx.reply(unavailableText(ctx)));
     await promptEvening(ctx);
   });
   bot.callbackQuery("ev:start", async (ctx) => {
+    if (!dbAvailable())
+      return void (await ctx.answerCallbackQuery({ text: unavailableText(ctx), show_alert: true }));
     await ctx.answerCallbackQuery();
-    if (!dbAvailable()) return;
     await promptEvening(ctx);
   });
 

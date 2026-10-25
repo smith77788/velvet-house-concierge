@@ -1782,8 +1782,8 @@ export function registerListings(bot: Bot, opts: Options): void {
     await sendSummary(ctx);
   });
 
-  bot.command("listings", async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) return;
+  bot.command("listings", async (ctx, next) => {
+    if (!opts.isAdmin(ctx.from?.id)) return next();
     if (!canPlace(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
     await sendSummary(ctx);
   });

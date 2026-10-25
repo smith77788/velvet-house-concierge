@@ -1455,8 +1455,8 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   startClubReminders(bot.api, opts.webAppUrl);
 
-  bot.command("grant", async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) return;
+  bot.command("grant", async (ctx, next) => {
+    if (!opts.isAdmin(ctx.from?.id)) return next();
     if (!canPlace(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const [rawId, rawDays, rawScope] = (ctx.match?.toString() ?? "").trim().split(/\s+/);
@@ -1491,8 +1491,8 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     await ctx.reply(`✅ Доступ (${where}) для ${userId} до ${until}.`);
   });
 
-  bot.command("revoke", async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) return;
+  bot.command("revoke", async (ctx, next) => {
+    if (!opts.isAdmin(ctx.from?.id)) return next();
     if (!canPlace(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const [rawId, rawScope] = (ctx.match?.toString() ?? "").trim().split(/\s+/);
@@ -1507,8 +1507,8 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     await ctx.reply(n ? `Доступ закрыт (${n}).` : "Активного доступа не найдено.");
   });
 
-  bot.command("members", async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) return;
+  bot.command("members", async (ctx, next) => {
+    if (!opts.isAdmin(ctx.from?.id)) return next();
     if (!canPlace(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const rows = await listActiveGrants(40);
@@ -1535,8 +1535,8 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     );
   });
 
-  bot.command("manual", async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) return;
+  bot.command("manual", async (ctx, next) => {
+    if (!opts.isAdmin(ctx.from?.id)) return next();
     if (!canPlace(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const orders = await listManualOrders("pending", 30);
@@ -2379,9 +2379,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     }
   });
 
-  bot.command("refund", async (ctx) => {
+  bot.command("refund", async (ctx, next) => {
     // Money goes back only by the owner's decision, never a manager's.
-    if (!isOwnerId(ctx.from?.id)) return;
+    if (!isOwnerId(ctx.from?.id)) return next();
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     let chargeId = ctx.match?.toString().trim();
     if (!chargeId) return ctx.reply("Формат: /refund <код оплаты> (код есть в /premium).");

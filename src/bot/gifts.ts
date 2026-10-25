@@ -819,8 +819,8 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
   });
 
   // Managers: gifts and passes at a glance; refund an unopened gift by its code.
-  bot.command("gifts", async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) return;
+  bot.command("gifts", async (ctx, next) => {
+    if (!opts.isAdmin(ctx.from?.id)) return next();
     if (!hasPerm(ctx.from!.id, "placement")) return ctx.reply("Нет прав на это действие.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const s = await giftStats(30);
@@ -837,8 +837,8 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
       { parse_mode: "HTML" },
     );
   });
-  bot.command("giftrefund", async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) return;
+  bot.command("giftrefund", async (ctx, next) => {
+    if (!opts.isAdmin(ctx.from?.id)) return next();
     // Money goes back only by the owner's decision, as with /refund.
     if (!isOwnerId(ctx.from?.id)) return ctx.reply("Возврат делает только владелец.");
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");

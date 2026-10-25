@@ -16,6 +16,7 @@ export const FAILURE_TEXT = {
       "Оплата прошла, но мы не смогли сразу её обработать. Менеджер уже видит её и всё проверит, платить повторно не нужно.",
     checkout: "Оплата сейчас недоступна. Попробуйте через минуту.",
     stale: "Эта кнопка устарела. Откройте меню заново: /menu",
+    unavailable: "Этот раздел временно недоступен. Попробуйте чуть позже: /menu",
   },
   en: {
     message:
@@ -25,6 +26,7 @@ export const FAILURE_TEXT = {
       "Your payment went through, but we couldn't process it right away. The manager already sees it and will sort it out; there is no need to pay again.",
     checkout: "Payment is unavailable right now. Please try again in a minute.",
     stale: "This button is out of date. Open the menu again: /menu",
+    unavailable: "This section is temporarily unavailable. Please try again a little later: /menu",
   },
   ar: {
     message:
@@ -34,8 +36,14 @@ export const FAILURE_TEXT = {
       "تمّ الدفع لكن تعذّرت معالجته فورًا. المدير يراه بالفعل وسيتولى الأمر، ولا حاجة للدفع مرة أخرى.",
     checkout: "الدفع غير متاح الآن. حاول مجددًا بعد دقيقة.",
     stale: "هذا الزر قديم. افتح القائمة من جديد: /menu",
+    unavailable: "هذا القسم غير متاح مؤقتًا. حاول مجددًا بعد قليل: /menu",
   },
 } satisfies Record<Locale, Record<string, string>>;
+
+/** A section that needs the database while it is down: say so instead of staying silent. */
+export function unavailableText(ctx: { from?: { language_code?: string } }): string {
+  return FAILURE_TEXT[fallbackLocale(ctx.from?.language_code)].unavailable;
+}
 
 export function fallbackLocale(languageCode?: string): Locale {
   const code = String(languageCode ?? "ru").toLowerCase();

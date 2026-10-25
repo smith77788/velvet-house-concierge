@@ -28,6 +28,7 @@ import {
 import { DURATIONS, DURATION_LABEL } from "@/lib/durations";
 import { addDays, todayKey } from "@/lib/calendar";
 import { recordBotError } from "./status";
+import { unavailableText } from "./fallback";
 import { rulesFromText } from "@/lib/agent-rules-text";
 import { normalizeRules } from "@/lib/model-agent";
 import { llmAvailable, llmJson } from "@/server/llm";
@@ -255,7 +256,7 @@ export function startModelAgent(api: Api): void {
 export function registerModelAgent(bot: Bot): void {
   bot.command("agent", async (ctx) => {
     if (!ctx.from || ctx.chat?.type !== "private") return;
-    if (!dbAvailable()) return;
+    if (!dbAvailable()) return void (await ctx.reply(unavailableText(ctx)));
     const profiles = await agentProfiles(ctx.from.id);
     if (!profiles.length) {
       await ctx.reply(

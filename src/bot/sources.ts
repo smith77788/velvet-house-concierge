@@ -21,8 +21,8 @@ const pct = (part: number, whole: number) =>
   whole > 0 ? `${Math.round((part / whole) * 100)}%` : "—";
 
 export function registerSources(bot: Bot, opts: { isAdmin: (id?: number) => boolean }): void {
-  bot.command("sources", async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id)) return;
+  bot.command("sources", async (ctx, next) => {
+    if (!opts.isAdmin(ctx.from?.id)) return next();
     const arg = ctx.match?.toString().trim() ?? "";
     const create = /^new\s+(.+)$/i.exec(arg);
     if (create) {

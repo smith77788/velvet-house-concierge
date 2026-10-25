@@ -17,9 +17,9 @@ const HELP =
   "приходят с красной пометкой, чаты с моделями и контакты для него закрыты.";
 
 export function registerStoplist(bot: Bot, opts: { isAdmin: (id?: number) => boolean }): void {
-  bot.command("stoplist", async (ctx) => {
+  bot.command("stoplist", async (ctx, next) => {
     const from = ctx.from;
-    if (!from || !opts.isAdmin(from.id) || !hasPerm(from.id, "leads")) return;
+    if (!from || !opts.isAdmin(from.id) || !hasPerm(from.id, "leads")) return next();
     const [action, rawId, ...rest] = (ctx.match ?? "").trim().split(/\s+/).filter(Boolean);
     const target = Number(rawId);
     const valid = Number.isSafeInteger(target) && target > 0;

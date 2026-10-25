@@ -45,13 +45,19 @@ import { alignPricesToStars } from "@/server/club-prices";
 import { registerListings } from "./listings";
 import { registerModelChat } from "./model-chat";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
-import { registerAdminMenu, sendAdminMenu, cancelMenuPrompt, MENU_BUTTON } from "./menu";
+import {
+  registerAdminMenu,
+  registerStaleAdminButton,
+  sendAdminMenu,
+  cancelMenuPrompt,
+  MENU_BUTTON,
+} from "./menu";
 import { guestMenuReplyKeyboard, registerGuestMenu, sendGuestMenu } from "./guest-menu";
 import { registerBrowse, sendProfileCard } from "./browse";
 import { backupStatusLine, registerBackup } from "./backup";
 import { registerUsernames } from "./usernames";
 import { enhanceStatusLine } from "@/server/photo-enhance";
-import { adminIds, hasPerm, isOwnerId } from "@/server/telegram-auth";
+import { adminIds, hasPerm, isOwnerId, ownerIds } from "@/server/telegram-auth";
 import { pickByShortId, SHORT_ID_ERROR } from "./short-id";
 import { BRAND } from "@/lib/site";
 import { normalizeWebAppUrl } from "@/server/webapp-url";
@@ -334,8 +340,8 @@ export function unknownCommandText(locale: BotLocale, command: string, admin = f
   }
   if (admin) {
     return ru
-      ? `Команда ${cmd} не найдена. Всё управление — в /menu, справка — /help.`
-      : `Unknown command ${cmd}. Everything is in /menu, help is in /help.`;
+      ? `Команда ${cmd} не найдена или недоступна с вашими правами. Всё управление — в /menu, справка — /help.`
+      : `Unknown command ${cmd}, or your rights don't include it. Everything is in /menu, help is in /help.`;
   }
   if (locale === "ar") {
     return `لا أعرف الأمر ${cmd}. ما يستطيعه البوت: /help. ولسؤال الكونسيرج اكتب هنا رسالة عادية.`;
@@ -640,6 +646,7 @@ export function startBot(): void {
   // field). Before model chats and the relay, so the button text is never
   // forwarded to a model or the concierge.
   registerGuestMenu(bot, { isAdmin, webAppUrl: WEBAPP_URL, askForget });
+  registerStaleAdminButton(bot, isAdmin);
   // Public profiles as photo cards right in the chat (/browse, the menu).
   registerBrowse(bot, { webAppUrl: WEBAPP_URL });
   // Video verification of a profile by its model: /videocheck, ?start=vc_<id>
@@ -1251,7 +1258,9 @@ async function setCommandMenu(b: Bot): Promise<void> {
   } catch (e) {
     console.warn("[bot] setMyCommands failed:", (e as Error).message);
   }
-  for (const id of adminIds()) {
+  // Owners only: managers are loaded from the DB later and get a list that
+  // matches their rights when they join (see staff.ts).
+  for (const id of ownerIds()) {
     await b.api
       .setMyCommands(
         [
@@ -1265,6 +1274,7 @@ async function setCommandMenu(b: Bot): Promise<void> {
           { command: "members", description: "Закрытый каталог: у кого доступ" },
           { command: "listings", description: "Размещение анкет: модерация и оплаты" },
           { command: "sources", description: "Откуда пришли люди и ссылки для рекламы" },
+          { command: "staff", description: "Менеджеры и их права" },
           { command: "launch", description: "Готовность к запуску" },
           { command: "backup", description: "Резервная копия базы сейчас" },
         ],

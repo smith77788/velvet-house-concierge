@@ -177,8 +177,9 @@ export function registerWelcome(
   bot: Bot,
   opts: { webAppUrl: string; isAdmin: (id?: number) => boolean },
 ): void {
-  bot.command("welcome", async (ctx) => {
-    if (!opts.isAdmin(ctx.from?.id) || !dbAvailable()) return;
+  bot.command("welcome", async (ctx, next) => {
+    if (!opts.isAdmin(ctx.from?.id)) return next();
+    if (!dbAvailable()) return void (await ctx.reply("БД не подключена (DATABASE_URL)."));
     const s = await welcomeStats(30);
     const a = await alertStats();
     const b = await winbackStats(30);

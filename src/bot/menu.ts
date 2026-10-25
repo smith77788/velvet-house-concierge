@@ -589,6 +589,19 @@ export async function sendAdminMenu(ctx: Context, opts: MenuOptions): Promise<vo
 
 // ---------- wiring ----------
 
+/**
+ * A former manager still has the «Админ-меню» button under the message field.
+ * Registered before model chats and the concierge relay, so its text is
+ * answered here and never forwarded to a model or the managers.
+ */
+export function registerStaleAdminButton(bot: Bot, isAdmin: (id?: number) => boolean): void {
+  bot.hears(MENU_BUTTON, async (ctx, next) => {
+    if (isAdmin(ctx.from?.id)) return next();
+    const lang = guestLocale(ctx.from?.language_code);
+    await ctx.reply(ADMIN_BUTTON_GONE[lang], { reply_markup: guestMenuReplyKeyboard(lang) });
+  });
+}
+
 export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
   const guard = (ctx: Context) => opts.isAdmin(ctx.from?.id);
 
@@ -596,13 +609,8 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
     if (!guard(ctx)) return next();
     await sendAdminMenu(ctx, opts);
   });
-  bot.hears(MENU_BUTTON, async (ctx) => {
-    // A former manager still has the button: never relay its text to the concierge.
-    if (!guard(ctx)) {
-      const lang = guestLocale(ctx.from?.language_code);
-      await ctx.reply(ADMIN_BUTTON_GONE[lang], { reply_markup: guestMenuReplyKeyboard(lang) });
-      return;
-    }
+  bot.hears(MENU_BUTTON, async (ctx, next) => {
+    if (!guard(ctx)) return next();
     await sendAdminMenu(ctx, opts);
   });
 

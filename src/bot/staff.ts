@@ -39,6 +39,28 @@ export function permsList(perms: readonly StaffPerm[]): string {
     : "Пока ни один раздел не включён: владелец выдаст права в /staff.";
 }
 
+/** The "/" list of a manager: the admin commands their rights let them use. */
+export function managerCommands(
+  perms: readonly StaffPerm[],
+): { command: string; description: string }[] {
+  const has = (p: StaffPerm) => perms.includes(p);
+  return [
+    { command: "menu", description: "Админ-меню" },
+    ...(has("leads") ? [{ command: "inbox", description: "Входящие: кто ждёт ответа" }] : []),
+    { command: "status", description: "Состояние бота" },
+    { command: "help", description: "Справка по админке" },
+    ...(has("placement")
+      ? [
+          { command: "members", description: "Закрытый каталог: у кого доступ" },
+          { command: "listings", description: "Размещение анкет: модерация и оплаты" },
+        ]
+      : []),
+    ...(has("stats")
+      ? [{ command: "sources", description: "Откуда пришли люди и ссылки для рекламы" }]
+      : []),
+  ];
+}
+
 /**
  * A manager who lost access still has the «Админ-меню» button under the
  * message field; tell them once and give back the guest keyboard, so the
@@ -53,6 +75,8 @@ async function tellAccessRemoved(ctx: Context, ids: number[]): Promise<void> {
         { reply_markup: guestMenuReplyKeyboard("ru") },
       )
       .catch(() => {});
+    // Back to the guests' "/" list: the admin commands no longer apply.
+    await ctx.api.deleteMyCommands({ scope: { type: "chat", chat_id: id } }).catch(() => {});
   }
 }
 
@@ -137,6 +161,9 @@ export async function handleStaffStart(ctx: Context): Promise<boolean> {
     ].join("\n"),
     { parse_mode: "HTML", reply_markup: adminKeyboard() },
   );
+  await ctx.api
+    .setMyCommands(managerCommands(perms), { scope: { type: "chat", chat_id: ctx.from.id } })
+    .catch((e) => console.warn("[staff] manager commands failed:", (e as Error).message));
   await audit(ctx.from, "Менеджер подключён", `${displayName(ctx.from)} (${ctx.from.id})`);
   const note = `👥 Новый менеджер: <b>${esc(displayName(ctx.from) || String(ctx.from.id))}</b>${
     ctx.from.username ? ` @${esc(ctx.from.username)}` : ""
@@ -243,7 +270,11 @@ export function registerStaff(bot: Bot) {
     const m = (await listStaff()).find((x) => x.tg_user_id === id);
     if (!m || !isStaffPerm(perm)) return void (await ctx.answerCallbackQuery());
     const on = !m.perms.includes(perm);
-    await setStaffPerms(id, on ? [...m.perms, perm] : m.perms.filter((p) => p !== perm));
+    const next = on ? [...m.perms, perm] : m.perms.filter((p) => p !== perm);
+    await setStaffPerms(id, next);
+    await ctx.api
+      .setMyCommands(managerCommands(next), { scope: { type: "chat", chat_id: id } })
+      .catch(() => {});
     await ctx.answerCallbackQuery({ text: on ? "Включено" : "Выключено" });
     await audit(
       ctx.from,

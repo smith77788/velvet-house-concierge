@@ -650,8 +650,9 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
   });
 
   // /inbox: unanswered conversations right in the bot.
-  bot.command("inbox", async (ctx: any) => {
-    if (!opts.isAdmin(ctx.from?.id) || !dbAvailable()) return;
+  bot.command("inbox", async (ctx: any, next) => {
+    if (!opts.isAdmin(ctx.from?.id)) return next();
+    if (!dbAvailable()) return void (await ctx.reply("БД не подключена (DATABASE_URL)."));
     if (!opts.canAnswer(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
     void touchAdmin(ctx.from);
     const rows = await unreadInbox(10);

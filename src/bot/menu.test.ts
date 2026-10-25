@@ -57,7 +57,8 @@ vi.mock("@/server/uploads", () => ({
   },
 }));
 
-const { registerAdminMenu, MENU_BUTTON, ADMIN_BUTTON_GONE } = await import("./menu");
+const { registerAdminMenu, registerStaleAdminButton, MENU_BUTTON, ADMIN_BUTTON_GONE } =
+  await import("./menu");
 const { registerProfileIntake } = await import("./intake");
 
 const P1 = "11111111-1111-1111-1111-111111111111";
@@ -72,6 +73,7 @@ bot.api.config.use(async (_prev, method, payload) => {
   calls.push({ method, payload });
   return { ok: true, result: method.startsWith("send") ? { message_id: ++mid } : true } as any;
 });
+registerStaleAdminButton(bot, (id) => id === 5);
 registerAdminMenu(bot, {
   isAdmin: (id) => id === 5,
   webAppUrl: "https://app.example",
