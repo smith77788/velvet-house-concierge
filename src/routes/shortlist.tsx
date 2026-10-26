@@ -109,9 +109,7 @@ function ShortlistPage() {
             {T.catalog}
             <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
           </Link>
-          <div className="mt-8 max-w-xl">
-            {privateAccess}
-          </div>
+          <div className="mt-8 max-w-xl">{privateAccess}</div>
         </section>
         <MoreLinks />
       </>
@@ -179,9 +177,7 @@ function ShortlistPage() {
             <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
           </Link>
         </div>
-        <div className="mt-6 max-w-xl">
-          {privateAccess}
-        </div>
+        <div className="mt-6 max-w-xl">{privateAccess}</div>
       </section>
       <MoreLinks />
     </>

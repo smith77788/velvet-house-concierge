@@ -85,9 +85,9 @@ describe("relay message boundary", () => {
     expect(isRelayableGuestMessage({ text: "Нужна помощь с Дубаем" }, guest, "private", opts)).toBe(
       true,
     );
-    expect(
-      isRelayableGuestMessage({ photo: [{ file_id: "x" }] }, guest, "private", opts),
-    ).toBe(true);
+    expect(isRelayableGuestMessage({ photo: [{ file_id: "x" }] }, guest, "private", opts)).toBe(
+      true,
+    );
     expect(isRelayableGuestMessage({}, guest, "private", opts)).toBe(false);
     expect(isRelayableGuestMessage({ text: "hello" }, { id: 7 }, "private", opts)).toBe(false);
   });

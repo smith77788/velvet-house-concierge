@@ -450,8 +450,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
   bot.on("message", async (ctx: any, next) => {
     const from = ctx.from;
     const replyTo = ctx.message?.reply_to_message;
-    if (ctx.chat?.type !== "private" || !replyTo || !dbAvailable())
-      return next();
+    if (ctx.chat?.type !== "private" || !replyTo || !dbAvailable()) return next();
     const client = await clientForRelay(ctx.chat.id, replyTo.message_id);
     if (!client) return next();
     // Resolve the relay before the permission check. This lets a manager

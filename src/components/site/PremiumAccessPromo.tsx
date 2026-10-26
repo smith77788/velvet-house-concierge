@@ -46,11 +46,7 @@ export function PremiumAccessPromo({ compact = false }: PremiumAccessPromoProps)
         <h2 id={titleId}>{t("premium.cta.title")}</h2>
         <p>{t("premium.cta.note")}</p>
       </div>
-      <Link
-        to="/premium"
-        onClick={() => haptic.tap()}
-        className="premium-access-promo-action"
-      >
+      <Link to="/premium" onClick={() => haptic.tap()} className="premium-access-promo-action">
         {t("premium.cta.action")}
         <ArrowUpRight aria-hidden="true" />
       </Link>

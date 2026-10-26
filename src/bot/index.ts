@@ -448,7 +448,9 @@ async function announceNewBotUser(from: any, startParam: string | null): Promise
   const text = formatNewBotUser(from, startParam);
   let result = await notifyAdminsQueued(text);
   if (!result.sent && !result.queued && dbAvailable()) {
-    await refreshStaff().catch((e) => console.warn("[bot] staff refresh for new-user alert failed:", e));
+    await refreshStaff().catch((e) =>
+      console.warn("[bot] staff refresh for new-user alert failed:", e),
+    );
     result = await notifyAdminsQueued(text);
   }
   if (!result.sent && !result.queued) {

@@ -238,6 +238,7 @@ function PremiumPage() {
     haptic.select();
     setAccessRoute(route);
     setAskState("idle");
+    setNotice(null);
     if (route === "all") setMode("all");
     if (route === "city") setMode("city");
   };
@@ -426,7 +427,11 @@ function PremiumPage() {
             <p>{t("premium.value.note")}</p>
           </div>
 
-          <div className="premium-route-options" role="radiogroup" aria-label={t("premium.value.routeLabel")}>
+          <div
+            className="premium-route-options"
+            role="radiogroup"
+            aria-label={t("premium.value.routeLabel")}
+          >
             {(["all", "city", "concierge"] as const).map((route) => (
               <button
                 key={route}
@@ -463,8 +468,26 @@ function PremiumPage() {
             disabled={accessRoute === "concierge" && (askState === "busy" || askState === "sent")}
             onClick={continueAccessRoute}
           >
-            {t(accessRoute === "concierge" ? "premium.value.routeAction.concierge" : "premium.value.action")}
+            {t(
+              accessRoute === "concierge"
+                ? "premium.value.routeAction.concierge"
+                : "premium.value.action",
+            )}
           </button>
+          {/* The manager request's own answer sits far below, next to the
+              plans; without this the button only greys out and the guest
+              cannot tell whether anything was sent. */}
+          <div aria-live="polite" className="mt-3 text-[0.9375rem]">
+            {accessRoute === "concierge" && askState === "sent" && (
+              <p className="text-ink">{t("premium.ask.sent")}</p>
+            )}
+            {accessRoute === "concierge" && askState === "error" && (
+              <p className="text-ink-2">{t("premium.ask.error")}</p>
+            )}
+            {accessRoute === "concierge" && askState === "idle" && notice && (
+              <p className={notice.tone === "ok" ? "text-ink" : "text-ink-2"}>{t(notice.key)}</p>
+            )}
+          </div>
         </div>
       </section>
 

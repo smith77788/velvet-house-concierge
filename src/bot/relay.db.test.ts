@@ -144,9 +144,7 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
         },
       },
     } as never);
-    await vi.waitFor(() =>
-      expect(to(GUEST).some((c) => c.method === "copyMessage")).toBe(true),
-    );
+    await vi.waitFor(() => expect(to(GUEST).some((c) => c.method === "copyMessage")).toBe(true));
   });
 
   it("an edit of a message the concierge never got is not passed on", async () => {
