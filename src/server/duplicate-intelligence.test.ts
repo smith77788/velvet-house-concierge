@@ -8,6 +8,7 @@ import {
   duplicateReviewKey,
   hammingDistanceHex,
   normalizeDuplicateContacts,
+  normalizeDuplicateIdentityLinks,
   normalizeDuplicateList,
   normalizeDuplicateText,
   recordDuplicateDecision,
@@ -54,6 +55,13 @@ describe("duplicate intelligence normalization and fingerprints", () => {
     ).toEqual(["971 50 123 4567", "model name"]);
   });
 
+  it("normalizes opaque confirmed identity links without exposing their values", () => {
+    expect(normalizeDuplicateIdentityLinks([" TG:42 ", "tg:42", "TG:99"])).toEqual([
+      "tg 42",
+      "tg 99",
+    ]);
+  });
+
   it("does not include IDs or photos in the content fingerprint", () => {
     expect(duplicateContentFingerprint(base)).toBe(
       duplicateContentFingerprint({ ...base, id: "another", photoFingerprints: ["f"] }),
@@ -88,6 +96,32 @@ describe("duplicate assessment", () => {
     expect(assessment.reasons).toEqual([]);
   });
 
+  it("does not flag the same city, languages, and description without identity evidence", () => {
+    const assessment = assessDuplicate(
+      {
+        id: "profile-a",
+        name: "Alice",
+        city: ["Dubai"],
+        languages: ["English", "Russian"],
+        shortIntro: "Discreet and available this week.",
+        bio: "A polished private concierge profile.",
+      },
+      {
+        id: "profile-b",
+        name: "Zoe",
+        city: ["Dubai"],
+        languages: ["English", "Russian"],
+        shortIntro: "Discreet and available this week.",
+        bio: "A polished private concierge profile.",
+      },
+    );
+
+    expect(assessment.recommendation).toBe("no_match");
+    expect(assessment.contactsMatch).toBe(false);
+    expect(assessment.confirmedIdentityLinksMatch).toBe(false);
+    expect(assessment.photo).toBeNull();
+  });
+
   it("flags an exact contact match even when profile text differs", () => {
     const assessment = assessDuplicate(
       { id: "profile-a", name: "One", contacts: ["@same_model"] },
@@ -96,6 +130,17 @@ describe("duplicate assessment", () => {
     expect(assessment.contactsMatch).toBe(true);
     expect(assessment.recommendation).toBe("review");
     expect(assessment.reasons).toContain("matching model contact");
+  });
+
+  it("flags a confirmed identity link as duplicate evidence", () => {
+    const assessment = assessDuplicate(
+      { id: "profile-a", name: "One", confirmedIdentityLinks: ["tg:42"] },
+      { id: "profile-b", name: "Two", confirmedIdentityLinks: ["TG 42"] },
+    );
+
+    expect(assessment.confirmedIdentityLinksMatch).toBe(true);
+    expect(assessment.recommendation).toBe("review");
+    expect(assessment.reasons).toContain("matching confirmed identity link");
   });
 
   it("creates a bounded deterministic review queue without mutating records", () => {

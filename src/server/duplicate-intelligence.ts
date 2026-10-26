@@ -18,6 +18,8 @@ export type DuplicateRecord = {
   bio?: string | null;
   /** Normalized private contact values; never shown in the admin candidate. */
   contacts?: readonly string[] | null;
+  /** Confirmed identity-link keys; raw identifiers never leave this module. */
+  confirmedIdentityLinks?: readonly string[] | null;
   /** Existing dHash/pHash-style hexadecimal fingerprints, not image bytes. */
   photoFingerprints?: readonly string[] | null;
 };
@@ -52,6 +54,7 @@ export type DuplicateAssessment = {
   rightContentFingerprint: string;
   contentFingerprintMatch: boolean;
   contactsMatch: boolean;
+  confirmedIdentityLinksMatch: boolean;
   photo: PhotoFingerprintComparison | null;
   score: number;
   reviewThreshold: number;
@@ -72,6 +75,7 @@ export type DuplicateAuditPayload = {
   recommendation: DuplicateRecommendation;
   contentFingerprintMatch: boolean;
   contactsMatch: boolean;
+  confirmedIdentityLinksMatch: boolean;
   photoSimilarity: number | null;
   photoDistance: number | null;
   fields: Array<Pick<DuplicateFieldDiff, "field" | "similarity" | "weight">>;
@@ -151,6 +155,15 @@ export function normalizeDuplicateList(
 
 /** Normalize contact values for exact identity checks without persisting them. */
 export function normalizeDuplicateContacts(value: readonly string[] | null | undefined): string[] {
+  return [...new Set((value ?? []).map(normalizeDuplicateText).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b, "en"),
+  );
+}
+
+/** Normalize opaque, already-confirmed identity-link keys without persisting them. */
+export function normalizeDuplicateIdentityLinks(
+  value: readonly string[] | null | undefined,
+): string[] {
   return [...new Set((value ?? []).map(normalizeDuplicateText).filter(Boolean))].sort((a, b) =>
     a.localeCompare(b, "en"),
   );
@@ -285,6 +298,15 @@ function contactsMatch(
   return normalizeDuplicateContacts(right).some((value) => a.has(value));
 }
 
+function confirmedIdentityLinksMatch(
+  left: readonly string[] | null | undefined,
+  right: readonly string[] | null | undefined,
+): boolean {
+  const a = new Set(normalizeDuplicateIdentityLinks(left));
+  if (!a.size) return false;
+  return normalizeDuplicateIdentityLinks(right).some((value) => a.has(value));
+}
+
 function ageSimilarity(left: number | null | undefined, right: number | null | undefined): number {
   if (left == null || right == null || !Number.isFinite(left) || !Number.isFinite(right)) return 0;
   if (left === right) return 1;
@@ -331,6 +353,10 @@ export function assessDuplicate(
   const contentFingerprintMatch =
     duplicateContentFingerprint(left) === duplicateContentFingerprint(right);
   const contactsMatchResult = contactsMatch(left.contacts, right.contacts);
+  const confirmedIdentityLinksMatchResult = confirmedIdentityLinksMatch(
+    left.confirmedIdentityLinks,
+    right.confirmedIdentityLinks,
+  );
   const fieldDiffs = [
     field("name", a.name, b.name, textSimilarity(a.name, b.name), "normalized name similarity"),
     field("age", display(a.age), display(b.age), ageSimilarity(a.age, b.age), "age proximity"),
@@ -376,10 +402,16 @@ export function assessDuplicate(
   const score = Number(
     fieldDiffs.reduce((total, item) => total + item.similarity * item.weight, 0).toFixed(4),
   );
+  // Text, city and language similarities are context for a human reviewer only.
+  // They are deliberately not duplicate evidence: only a photo match, an exact
+  // contact match, or a confirmed identity link can enter the review queue.
   const recommendation: DuplicateRecommendation =
-    contactsMatchResult || (photo?.similarity ?? 0) >= 0.9 ? "review" : "no_match";
+    contactsMatchResult || confirmedIdentityLinksMatchResult || (photo?.similarity ?? 0) >= 0.9
+      ? "review"
+      : "no_match";
   const reasons = [
     contactsMatchResult ? "matching model contact" : null,
+    confirmedIdentityLinksMatchResult ? "matching confirmed identity link" : null,
     photo && photo.similarity >= 0.9
       ? `near-identical photo (${photo.distance}/${photo.bits} bits)`
       : null,
@@ -392,6 +424,7 @@ export function assessDuplicate(
     rightContentFingerprint: duplicateContentFingerprint(right),
     contentFingerprintMatch,
     contactsMatch: contactsMatchResult,
+    confirmedIdentityLinksMatch: confirmedIdentityLinksMatchResult,
     photo,
     score,
     reviewThreshold: DUPLICATE_REVIEW_THRESHOLD,
@@ -425,6 +458,7 @@ export function reviewableDuplicatePairs(
     .sort(
       (a, b) =>
         Number(b.contactsMatch) - Number(a.contactsMatch) ||
+        Number(b.confirmedIdentityLinksMatch) - Number(a.confirmedIdentityLinksMatch) ||
         Number(b.photo?.similarity ?? 0) - Number(a.photo?.similarity ?? 0) ||
         b.score - a.score ||
         a.reviewKey.localeCompare(b.reviewKey),
@@ -446,6 +480,7 @@ export function duplicateAuditPayload(
     recommendation: assessment.recommendation,
     contentFingerprintMatch: assessment.contentFingerprintMatch,
     contactsMatch: assessment.contactsMatch,
+    confirmedIdentityLinksMatch: assessment.confirmedIdentityLinksMatch,
     photoSimilarity: assessment.photo?.similarity ?? null,
     photoDistance: assessment.photo?.distance ?? null,
     fields: assessment.fieldDiffs.map(({ field, similarity, weight }) => ({

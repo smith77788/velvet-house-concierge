@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
+import { adminProfileQuality, type AdminProfileQuality } from "@/lib/duplicate-intelligence.server";
 import { adminSetTrustCheck, adminTrustPassport } from "@/lib/trust-passport.server";
 import type {
   TrustPassportCheck,
@@ -102,6 +103,13 @@ export function TrustPassportAdminPanel({
     refetchInterval: 15_000,
     retry: 1,
   });
+  const quality = useQuery({
+    queryKey: ["admin-profile-quality", profileId],
+    queryFn: () => adminProfileQuality({ data: { profileId, initData: initData() } }),
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
   const setCheck = useMutation({
     mutationFn: (v: { kind: TrustPassportCheckKind; on: boolean; doc?: Doc; role?: TrustRole }) =>
       adminSetTrustCheck({ data: { initData: initData(), profileId, ...v } }),
@@ -148,6 +156,7 @@ export function TrustPassportAdminPanel({
         <span className="text-[11px] text-ivory/55">Паспорт доверия</span>
         <span className="text-[11px] text-gold">{STATUS_LABEL[passport.data.status]}</span>
       </div>
+      <ProfileQualityAdminSummary quality={quality} />
       <ul className="mt-2 divide-y divide-line">
         {passport.data.checks.map((check) => (
           <CheckRow
@@ -163,6 +172,71 @@ export function TrustPassportAdminPanel({
         Только статусы, даты и безопасные причины. Документы и данные проверяющего не показываются.
       </p>
     </div>
+  );
+}
+
+function ProfileQualityAdminSummary({
+  quality,
+}: {
+  quality: UseQueryResult<AdminProfileQuality, Error>;
+}) {
+  if (quality.isLoading) {
+    return <div className="mt-3 text-[10px] text-ivory/45">Качество анкеты загружается…</div>;
+  }
+  if (quality.isError || !quality.data) {
+    return (
+      <div className="mt-3 text-[10px] text-rose-300">Качество анкеты временно недоступно.</div>
+    );
+  }
+  const freshnessLabel = {
+    fresh: "свежая",
+    due_soon: "скоро перепроверить",
+    stale: "нужна перепроверка",
+    unknown: "срок неизвестен",
+  }[quality.data.freshnessState];
+  const bandLabel = {
+    strong: "сильная",
+    good: "хорошая",
+    needs_review: "нужна доработка",
+    critical: "критичная",
+  }[quality.data.band];
+  return (
+    <section
+      className="mt-3 rounded-lg border border-gold/20 bg-gold/5 p-2.5"
+      aria-label="Качество анкеты"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <span className="text-ivory/70">Внутреннее качество</span>
+        <span className="tabular-nums text-gold">
+          {quality.data.score}/100 · {bandLabel}
+        </span>
+      </div>
+      <div className="mt-1 text-[10px] text-ivory/50">
+        Свежесть: {freshnessLabel}
+        {quality.data.nextReviewAt
+          ? ` · следующая проверка: ${new Date(quality.data.nextReviewAt).toLocaleDateString("ru-RU")}`
+          : " · дата не определена"}
+      </div>
+      <ul className="mt-2 space-y-1.5">
+        {quality.data.components.map((component) => (
+          <li key={component.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 text-[10px]">
+            <div className="min-w-0">
+              <div className="text-ivory/65">
+                {component.label} · {component.reason}
+              </div>
+              <div className="text-ivory/40">Действие: {component.action}</div>
+            </div>
+            <span className="tabular-nums text-ivory/55">
+              {component.score}/{component.maxScore}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-[10px] leading-relaxed text-ivory/40">
+        Счёт — внутренняя объяснимая подсказка для очереди, не публичный рейтинг и не решение о
+        публикации.
+      </p>
+    </section>
   );
 }
 

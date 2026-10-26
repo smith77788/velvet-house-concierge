@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { actorName } from "@/server/crm";
-import { getProfileById, listProfiles, type DBProfile } from "@/server/db";
+import { getProfileById, listPhotos, listProfiles, type DBProfile } from "@/server/db";
 import { requirePerm } from "@/server/telegram-auth";
 import { dbAvailable, ensureSchema, sql } from "@/server/db";
 import {
@@ -14,6 +14,10 @@ import {
 } from "@/server/duplicate-intelligence";
 import { ensurePhotoHashSchema } from "@/server/photo-hash";
 import { getContacts } from "@/server/model-chat";
+import { ensureTrustSchema } from "@/server/trust";
+import { getTrustPassport } from "@/server/trust-passport";
+import { photoTrustFor } from "@/server/photo-trust-status";
+import { calculateProfileQuality, type ProfileQualityInput } from "@/server/profile-checks";
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
 const profileId = z.string().uuid();
@@ -25,6 +29,7 @@ export type AdminDuplicateCandidate = {
   reviewThreshold: number;
   contentFingerprintMatch: boolean;
   contactsMatch: boolean;
+  confirmedIdentityLinksMatch: boolean;
   photo: {
     leftIndex: number;
     rightIndex: number;
@@ -61,11 +66,13 @@ type AdminDuplicateProfile = {
 };
 
 type PhotoHashRow = { profile_id: string; hash: string };
+type IdentityLinkRow = { profile_id: string; tg_user_id: string };
 
 function asDuplicateRecord(
   profile: DBProfile,
   photoFingerprints: string[],
   contacts: readonly string[] = [],
+  confirmedIdentityLinks: readonly string[] = [],
 ): DuplicateRecord {
   return {
     id: profile.id,
@@ -77,6 +84,7 @@ function asDuplicateRecord(
     shortIntro: profile.short_intro,
     bio: profile.bio,
     contacts,
+    confirmedIdentityLinks,
     photoFingerprints,
   };
 }
@@ -114,6 +122,9 @@ async function photoHashesByProfile(profileIds: readonly string[]): Promise<Map<
 
 async function recordsForProfiles(profiles: readonly DBProfile[]): Promise<DuplicateRecord[]> {
   const hashes = await photoHashesByProfile(profiles.map((profile) => profile.id));
+  const identityLinks = await confirmedIdentityLinksByProfile(
+    profiles.map((profile) => profile.id),
+  );
   const contacts = await Promise.all(
     profiles.map(async (profile) => {
       const stored = await getContacts(profile.id);
@@ -123,8 +134,40 @@ async function recordsForProfiles(profiles: readonly DBProfile[]): Promise<Dupli
     }),
   );
   return profiles.map((profile, index) =>
-    asDuplicateRecord(profile, hashes.get(profile.id) ?? [], contacts[index]),
+    asDuplicateRecord(
+      profile,
+      hashes.get(profile.id) ?? [],
+      contacts[index],
+      identityLinks.get(profile.id) ?? [],
+    ),
   );
+}
+
+/**
+ * A representative is identity evidence only after both sides of the trust
+ * link are active/verified. The Telegram id is kept inside this server-only
+ * comparison and is never returned in a candidate or audit payload.
+ */
+async function confirmedIdentityLinksByProfile(
+  profileIds: readonly string[],
+): Promise<Map<string, string[]>> {
+  const result = new Map<string, string[]>();
+  if (!profileIds.length || !dbAvailable()) return result;
+  await ensureTrustSchema();
+  const rows = await sql()<IdentityLinkRow[]>`
+    SELECT pr.profile_id, pr.tg_user_id::text
+    FROM profile_representatives pr
+    JOIN profile_trust pt ON pt.profile_id = pr.profile_id
+    WHERE pr.profile_id IN ${sql()(profileIds)}
+      AND pr.status = 'active'
+      AND pt.status = 'verified'
+      AND pr.consent_withdrawn_at IS NULL
+      AND pr.revoked_at IS NULL
+    ORDER BY pr.profile_id, pr.tg_user_id`;
+  for (const row of rows) {
+    result.set(row.profile_id, [...(result.get(row.profile_id) ?? []), `tg:${row.tg_user_id}`]);
+  }
+  return result;
 }
 
 async function reviewedDuplicateKeys(): Promise<Set<string>> {
@@ -152,6 +195,7 @@ function toCandidate(
     reviewThreshold: assessment.reviewThreshold,
     contentFingerprintMatch: assessment.contentFingerprintMatch,
     contactsMatch: assessment.contactsMatch,
+    confirmedIdentityLinksMatch: assessment.confirmedIdentityLinksMatch,
     photo: assessment.photo,
     reasons: assessment.reasons,
     left: publicProfile(left),
@@ -288,4 +332,89 @@ export const adminDuplicateDecisionHistory = createServerFn({ method: "POST" })
       ];
     });
     return { decisions };
+  });
+
+export type AdminProfileQuality = ReturnType<typeof calculateProfileQuality> & {
+  profileId: string;
+  profileName: string;
+};
+
+function qualityInputFor(
+  profile: DBProfile,
+  photoCount: number,
+  photoDuplicateCount: number,
+  passport: Awaited<ReturnType<typeof getTrustPassport>>,
+  conflictCount: number,
+  now: Date,
+): ProfileQualityInput {
+  const video = passport.checks.find((check) => check.kind === "video_presence");
+  const relationship = passport.checks.find((check) => check.kind === "profile_relationship");
+  const verificationExpiry =
+    passport.checks
+      .map((check) => check.expiresAt)
+      .filter((value): value is string => Boolean(value))
+      .sort()[0] ?? null;
+  const photo = passport.checks.find((check) => check.kind === "photo_uniqueness");
+  return {
+    photoCount,
+    hasCover: photoCount > 0,
+    name: profile.name,
+    shortIntro: profile.short_intro,
+    bio: profile.bio,
+    details: profile.details,
+    cities: [profile.city_slug, ...(profile.locations ?? []).map((location) => location.city_slug)],
+    languages: profile.languages,
+    availability: profile.availability,
+    updatedAt: profile.updated_at,
+    now,
+    trustStatus: passport.status,
+    trustValidUntil: relationship?.expiresAt ?? null,
+    verificationExpiresAt: verificationExpiry,
+    videoStatus: video?.status ?? "unavailable",
+    videoCheckedAt: video?.checkedAt ?? null,
+    videoExpiresAt: video?.expiresAt ?? null,
+    photoCheckedAt: photo?.checkedAt ?? null,
+    conflictCount,
+    photoDuplicateCount,
+  };
+}
+
+/** Admin-only projection. The public profile contracts never include this score. */
+export const adminProfileQuality = createServerFn({ method: "POST" })
+  .validator((d: unknown) => auth.extend({ profileId }).parse(d))
+  .handler(async ({ data }): Promise<AdminProfileQuality> => {
+    requirePerm(data.initData, "moderation", "profiles");
+    const profile = await getProfileById(data.profileId);
+    if (!profile) throw new Error("PROFILE_NOT_FOUND");
+    const now = new Date();
+    if (dbAvailable()) await ensureTrustSchema();
+    const [photos, passport, photoTrust, conflicts] = await Promise.all([
+      listPhotos(profile.id),
+      getTrustPassport(profile.id, now),
+      photoTrustFor([profile.id]),
+      dbAvailable()
+        ? (async () => {
+            await ensureSchema();
+            const [row] = await sql()<Array<{ count: number }>>`
+              SELECT COUNT(*)::int AS count
+              FROM trust_reports
+              WHERE profile_id = ${profile.id} AND status = 'open'`;
+            return row?.count ?? 0;
+          })()
+        : Promise.resolve(0),
+    ]);
+    return {
+      profileId: profile.id,
+      profileName: profile.name,
+      ...calculateProfileQuality(
+        qualityInputFor(
+          profile,
+          photos.length,
+          photoTrust.get(profile.id)?.matchCount ?? 0,
+          passport,
+          conflicts,
+          now,
+        ),
+      ),
+    };
   });
