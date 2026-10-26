@@ -90,7 +90,7 @@ import {
 } from "@/server/inquiry";
 import { deletePhotoFiles } from "@/server/uploads";
 import { announceProfile, retractOrAlert } from "@/server/channel";
-import { getBotStatus, markStatus, recordBotError } from "./status";
+import { getBotStatus, markStatus, recordBotError, recordConflict } from "./status";
 import { trackTelegram, audit } from "@/server/crm";
 import { recordTouch } from "@/server/marketing/touch";
 import { notifyAdmins, notifyAdminsQueued } from "@/server/inquiry";
@@ -101,6 +101,7 @@ import { isConflict, pollingOutage, pollingRetryDelay } from "./polling";
 import { reportError } from "@/server/alerts";
 import { apologizeForFailure, FAILURE_TEXT, fallbackLocale } from "./fallback";
 import { eraseGuest } from "@/server/guest-erase";
+import { releaseMetadataFromEnv } from "@/server/health-panel";
 
 let started = false;
 let bot: Bot | null = null;
@@ -495,6 +496,17 @@ async function resolveByShortId(short: string) {
   return pickByShortId(await listProfiles(), short);
 }
 
+/** Which build answers: the commit and deployment Railway reports for this process. */
+function releaseLine(): string {
+  const r = releaseMetadataFromEnv();
+  const parts = [
+    r.commitSha ? `коммит <code>${esc(r.commitSha.slice(0, 7))}</code>` : "коммит неизвестен",
+    r.deploymentId ? `деплой <code>${esc(r.deploymentId.slice(0, 8))}</code>` : "",
+    r.builtAt ? `собран ${r.builtAt}` : "",
+  ].filter(Boolean);
+  return `Версия: ${parts.join(", ")}`;
+}
+
 async function buildStatusText(): Promise<string> {
   const st = getBotStatus();
   let profilesLine = "Анкет: — (БД не подключена)";
@@ -514,6 +526,12 @@ async function buildStatusText(): Promise<string> {
     `Бот: ${st.username ? "@" + esc(st.username) : "—"}`,
     `Запущен: ${yn(st.started)}${st.startedAt ? ` (${st.startedAt})` : ""}`,
     `Long polling: ${yn(st.polling)}${st.pollingSince ? ` (с ${st.pollingSince})` : ""}`,
+    releaseLine(),
+    st.conflicts
+      ? `⚠️ Конфликт 409: ${st.conflicts} раз, последний ${st.lastConflictAt}. ` +
+        "Если это не момент деплоя, этот же токен опрашивает второй процесс " +
+        "(старый деплой, вторая реплика, локальная копия) и часть гостей получает его ответы."
+      : "Конфликтов 409 нет: токен опрашивает только этот процесс.",
     `WEBAPP_URL: ${WEBAPP_URL ? esc(WEBAPP_URL) : "не задан"}`,
     `БД: ${st.dbAvailable ? "подключена" : "не подключена"}`,
     profilesLine,
@@ -835,7 +853,12 @@ export function startBot(): void {
   bot.command("admin", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) {
       console.log(`[bot] /admin refused for ${ctx.from?.id ?? "?"} (not in ADMIN_IDS)`);
-      await ctx.reply(nonAdminHint(localeOf(ctx)));
+      // The person's own id: an owner the bot doesn't recognise can compare
+      // it with ADMIN_IDS (another account, a typo, another deployment).
+      await ctx.reply(
+        `${nonAdminHint(localeOf(ctx))}\n\nTelegram ID: <code>${ctx.from?.id ?? "—"}</code>`,
+        { parse_mode: "HTML" },
+      );
       return;
     }
     if (!WEBAPP_URL) {
@@ -1385,6 +1408,7 @@ async function launchPolling(b: Bot, staffReady?: Promise<unknown>): Promise<voi
       return;
     } catch (e) {
       markStatus({ polling: false, conflict: isConflict(e) });
+      if (isConflict(e)) recordConflict();
       recordBotError(e);
       const delay = pollingRetryDelay(e, attempt);
       if (delay !== null && !stopping && outage.failed()) {

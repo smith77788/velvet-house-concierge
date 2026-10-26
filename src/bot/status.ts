@@ -15,6 +15,14 @@ export type BotStatus = {
    * this one is healthy, so readiness must not wait for polling here.
    */
   conflict: boolean;
+  /**
+   * How many times Telegram answered 409 since this process started, and when
+   * last. A few during a rollout are normal; more later mean a second process
+   * (an old deployment, a second replica, a local copy) polls this token and
+   * answers part of the guests with its own code and settings.
+   */
+  conflicts: number;
+  lastConflictAt: string | null;
   /** Bot username reported by Telegram (without "@"). */
   username: string | null;
   /** ISO timestamp of when startBot() created the bot. */
@@ -36,6 +44,8 @@ const state: BotStatus = (g.__velvetHouseBotStatus ??= {
   started: false,
   polling: false,
   conflict: false,
+  conflicts: 0,
+  lastConflictAt: null,
   username: null,
   startedAt: null,
   pollingSince: null,
@@ -59,6 +69,12 @@ export function redact(message: string): string {
 
 export function markStatus(patch: Partial<Omit<BotStatus, "lastError">>): void {
   Object.assign(state, patch);
+}
+
+/** Telegram refused getUpdates with 409: someone else polls this token. */
+export function recordConflict(at = new Date()): void {
+  state.conflicts = (state.conflicts ?? 0) + 1;
+  state.lastConflictAt = at.toISOString();
 }
 
 export function recordBotError(error: unknown): void {
