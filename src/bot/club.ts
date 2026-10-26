@@ -225,31 +225,6 @@ export const paysupportText = (languageCode?: string | null) =>
 export const termsText = (languageCode?: string | null) =>
   TERMS_TEXT[guestLocale(languageCode)].join("\n");
 
-let countsCache: { at: number; total: number; byCity: Map<string, number> } | null = null;
-
-/** How many closed profiles there are, in all and per city (cached ten minutes). */
-async function closedCounts(): Promise<{ total: number; byCity: Map<string, number> }> {
-  if (countsCache && Date.now() - countsCache.at < 10 * 60_000) return countsCache;
-  const byCity = new Map<string, number>();
-  let total = 0;
-  if (dbAvailable()) {
-    try {
-      const all = await listPrivateProfiles();
-      total = all.length;
-      for (const p of all) {
-        const cities = new Set(
-          (p.locations?.map((l) => l.city_slug) ?? []).concat(p.city_slug ? [p.city_slug] : []),
-        );
-        for (const c of cities) byCity.set(c, (byCity.get(c) ?? 0) + 1);
-      }
-    } catch (e) {
-      console.warn("[club] closed counts unavailable:", (e as Error).message);
-    }
-  }
-  countsCache = { at: Date.now(), total, byCity };
-  return countsCache;
-}
-
 type Lang = "ru" | "en" | "ar";
 
 // The offer screens in the guest's language. Everything after the purchase
@@ -259,7 +234,6 @@ const OFFER = {
     title: "<b>🔒 Закрытый каталог TRUMP CURVES</b>",
     about: "ТОП-модели, медийные личности и блогеры, которых нет в открытом каталоге.",
     promo: (code: string, pct: number) => `🎟 Ваш промокод ${code}: −${pct}% на оплату звёздами.`,
-    now: (n: number, top: string) => `📍 ${n} анк.${top ? `: ${top}` : ""}`,
     yours: (g: string) => `✅ Ваш доступ: ${g}`,
     from: (price: string) => `${price} за 30 дней`,
     all: "Все города",
@@ -284,7 +258,6 @@ const OFFER = {
     back: "« Все города",
     otherCity: "« Другой город",
     citiesTitle: "<b>🏙 Закрытый каталог одного города</b>\nВыберите город:",
-    cityCount: (n: number) => `Закрытых анкет в этом городе: ${n}.`,
     cityAbout: "Доступ к закрытым анкетам только этого города. Открывается сразу после оплаты.",
     allCities: "все города",
   },
@@ -293,7 +266,6 @@ const OFFER = {
     about: "Top models, public figures and bloggers who are not in the open catalogue.",
     promo: (code: string, pct: number) =>
       `🎟 Your promo code ${code}: −${pct}% when paying with Stars.`,
-    now: (n: number, top: string) => `📍 ${n} profiles${top ? `: ${top}` : ""}`,
     yours: (g: string) => `✅ Your access: ${g}`,
     from: (price: string) => `${price} for 30 days`,
     all: "All cities",
@@ -318,7 +290,6 @@ const OFFER = {
     back: "« All cities",
     otherCity: "« Another city",
     citiesTitle: "<b>🏙 Private catalogue for one city</b>\nChoose a city:",
-    cityCount: (n: number) => `Private profiles in this city: ${n}.`,
     cityAbout: "Access to this city's private profiles only. Opens right after payment.",
     allCities: "all cities",
   },
@@ -327,7 +298,6 @@ const OFFER = {
     about: "عارضات بارزات وشخصيات عامة ومدوّنات غير موجودين في الكتالوج المفتوح.",
     promo: (code: string, pct: number) =>
       `🎟 رمز الخصم الخاص بك ${code}: ‎−${pct}%‎ عند الدفع بالنجوم.`,
-    now: (n: number, top: string) => `📍 ${n} ملفًا${top ? `: ${top}` : ""}`,
     yours: (g: string) => `✅ وصولك: ${g}`,
     from: (price: string) => `${price} لمدة 30 يومًا`,
     all: "كل المدن",
@@ -352,7 +322,6 @@ const OFFER = {
     back: "« كل المدن",
     otherCity: "« مدينة أخرى",
     citiesTitle: "<b>🏙 الكتالوج الخاص لمدينة واحدة</b>\nاختر مدينة:",
-    cityCount: (n: number) => `الملفات الخاصة في هذه المدينة: ${n}.`,
     cityAbout: "وصول إلى الملفات الخاصة لهذه المدينة فقط. يُفتح فور الدفع.",
     allCities: "كل المدن",
   },
@@ -665,15 +634,6 @@ async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<
   if (promo) {
     lines.push(o.promo(esc(promo.code), promo.pct), "");
   }
-  const counts = await closedCounts();
-  if (counts.total > 0) {
-    const top = [...counts.byCity.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 4)
-      .map(([c, n]) => `${esc(placeLabel(c, lang))} ${n}`)
-      .join(" · ");
-    lines.push(o.now(counts.total, top));
-  }
   if (userId && dbAvailable()) {
     const grants = await getAccess(userId);
     if (grants.length) lines.push(o.yours(esc(describeGrants(grants))));
@@ -812,12 +772,10 @@ async function cityKeyboard(slug: string, lang: Lang = "ru"): Promise<InlineKeyb
 
 async function cityText(slug: string, lang: Lang = "ru"): Promise<string> {
   const o = OFFER[lang];
-  const n = (await closedCounts()).byCity.get(slug) ?? 0;
   const prices = await clubPrices();
   const opts = await payOptions(slug);
   return (
     `${o.title.replace("</b>", ` · ${esc(placeLabel(slug, lang))}</b>`)}\n` +
-    (n > 0 ? `${o.cityCount(n)}\n` : "") +
     `${o.cityAbout}\n\n` +
     `💎 ${esc(o.from(monthPrice(opts, prices.city.month)))}\n\n${nextNote(opts, lang)}`
   );
