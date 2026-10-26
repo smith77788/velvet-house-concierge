@@ -23,7 +23,11 @@ import {
   Users,
 } from "lucide-react";
 import type { StaffPerm } from "@/lib/staff-perms";
+import { URGENT_AFTER_MIN } from "@/lib/lead-contact";
 import { adminListReviews, adminStats } from "@/lib/admin.server";
+import { adminClubOverview } from "@/lib/club-admin.server";
+import { adminHealthPanel } from "@/lib/health-panel.server";
+import { adminImportJobs } from "@/lib/import-queue.server";
 import { adminListChats } from "@/lib/model-chat.server";
 import { adminTrustQueue, adminTrustReports } from "@/lib/trust.server";
 import { adminPlacementOverview } from "@/lib/listings-admin.server";
@@ -242,7 +246,126 @@ export type Attention = Partial<Record<Tab, number>> & {
   profilesDrafts?: number;
   trustReports?: number;
   placementReports?: number;
+  importReview?: number;
+  pendingAccess?: number;
+  healthAlerts?: number;
+  loading?: boolean;
+  error?: boolean;
+  refresh?: () => void;
 };
+
+export type TodayQueueGroup = "urgent" | "leads" | "review" | "access" | "health";
+
+export type TodayQueueItem = {
+  id: string;
+  group: TodayQueueGroup;
+  tab: Tab;
+  label: string;
+  hint: string;
+  sla: string;
+  count: number | undefined;
+};
+
+export type TodayQueueSection = {
+  id: TodayQueueGroup;
+  label: string;
+  items: TodayQueueItem[];
+};
+
+const TODAY_QUEUE_GROUPS: Array<{ id: TodayQueueGroup; label: string }> = [
+  { id: "urgent", label: "Срочные ответы" },
+  { id: "leads", label: "Новые заявки" },
+  { id: "review", label: "Импорт и доверие" },
+  { id: "access", label: "Оплаты и доступ" },
+  { id: "health", label: "Здоровье системы" },
+];
+
+/**
+ * The landing queue is a projection of already loaded attention data. It is
+ * intentionally permission-filtered here as well as in the route so it can
+ * never surface a destination that a manager cannot open.
+ */
+export function todayQueue(counts: Attention, allowed: Set<Tab>): TodayQueueSection[] {
+  const items: TodayQueueItem[] = [
+    {
+      id: "flagged-chats",
+      group: "urgent",
+      tab: "chats",
+      label: "Чаты с пометкой",
+      hint: "Жалоба или подозрительное сообщение",
+      sla: "Проверить сейчас",
+      count: counts.chats,
+    },
+    {
+      id: "new-leads",
+      group: "leads",
+      tab: "leads",
+      label: "Новые заявки",
+      hint: "Клиент ждёт первого ответа",
+      sla: `Ответить ≤ ${URGENT_AFTER_MIN} мин`,
+      count: counts.leads,
+    },
+    {
+      id: "import-review",
+      group: "review",
+      tab: "imports",
+      label: "Импорт анкет",
+      hint: "Предпросмотр, черновик или ошибка",
+      sla: "Разобрать сегодня",
+      count: counts.importReview,
+    },
+    {
+      id: "trust-review",
+      group: "review",
+      tab: "trust",
+      label: "Проверки доверия",
+      hint: "Заявки на проверку и жалобы",
+      sla: "Проверить сегодня",
+      count: counts.trust,
+    },
+    {
+      id: "placement-review",
+      group: "review",
+      tab: "placement",
+      label: "Размещение",
+      hint: "Анкеты на модерации и жалобы",
+      sla: "Проверить сегодня",
+      count: counts.placement,
+    },
+    {
+      id: "pending-reviews",
+      group: "review",
+      tab: "reviews",
+      label: "Отзывы",
+      hint: "Ждут проверки перед публикацией",
+      sla: "Проверить сегодня",
+      count: counts.reviews,
+    },
+    {
+      id: "pending-access",
+      group: "access",
+      tab: "placement",
+      label: "Оплаты на проверке",
+      hint: "Подтвердить перевод и открыть доступ",
+      sla: "Проверить сейчас",
+      count: counts.pendingAccess,
+    },
+    {
+      id: "health-alerts",
+      group: "health",
+      tab: "health",
+      label: "Операционные предупреждения",
+      hint: "База, бот, очереди или release требуют внимания",
+      sla: "Восстановить сейчас",
+      count: counts.healthAlerts,
+    },
+  ];
+
+  return TODAY_QUEUE_GROUPS.map((group) => ({
+    ...group,
+    items: items.filter((item) => item.group === group.id && allowed.has(item.tab)),
+  })).filter((group) => group.items.length > 0);
+}
 
 export function useAttention(initData: () => string, allowed: Set<Tab>): Attention {
   const can = (t: Tab) => allowed.has(t);
@@ -283,6 +406,47 @@ export function useAttention(initData: () => string, allowed: Set<Tab>): Attenti
     enabled: can("placement"),
     staleTime: 30_000,
   });
+  const imports = useQuery({
+    queryKey: ["admin-import-jobs", "all"],
+    queryFn: () => adminImportJobs({ data: { initData: initData(), limit: 200 } }),
+    enabled: can("imports"),
+    staleTime: 15_000,
+  });
+  const club = useQuery({
+    queryKey: ["admin-club"],
+    queryFn: () => adminClubOverview({ data: { initData: initData() } }),
+    enabled: can("placement"),
+    staleTime: 30_000,
+  });
+  const health = useQuery({
+    queryKey: ["admin-health-panel"],
+    queryFn: () => adminHealthPanel({ data: { initData: initData() } }),
+    enabled: can("health"),
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+  });
+
+  const queries = [
+    stats,
+    chats,
+    reviews,
+    trustQueue,
+    trustReports,
+    placement,
+    imports,
+    club,
+    health,
+  ];
+  const refresh = () => {
+    void Promise.all(queries.map((query) => query.refetch()));
+  };
+  const importReview = imports.data?.filter(
+    (job) => job.status === "preview" || job.status === "draft" || job.status === "failed",
+  ).length;
+  const healthAlerts = health.data?.checks.filter(
+    (check) => check.severity !== "ok" || check.stale || check.timedOut,
+  ).length;
+
   return {
     leads: can("leads") ? stats.data?.leadsNew : undefined,
     profilesPublished: can("profiles") ? stats.data?.profilesPublished : undefined,
@@ -298,5 +462,13 @@ export function useAttention(initData: () => string, allowed: Set<Tab>): Attenti
       ? placement.data.stats.pending + placement.data.stats.openReports
       : undefined,
     placementReports: placement.data?.stats?.openReports,
+    imports: can("imports") ? importReview : undefined,
+    importReview: can("imports") ? importReview : undefined,
+    pendingAccess: can("placement") ? club.data?.orders.length : undefined,
+    health: can("health") ? healthAlerts : undefined,
+    healthAlerts: can("health") ? healthAlerts : undefined,
+    loading: queries.some((query) => query.isLoading),
+    error: queries.some((query) => query.isError),
+    refresh,
   };
 }
