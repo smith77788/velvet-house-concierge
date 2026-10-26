@@ -10,6 +10,7 @@ import {
   taskReminderText,
 } from "./relay";
 import { offHoursText, crmSettings } from "@/server/crm-plus";
+import { telegramIdentityKey } from "@/server/crm";
 
 describe("guest auto-replies and inbox card", () => {
   it("answers in the guest's language, Arabic included", () => {
@@ -61,10 +62,19 @@ describe("relay message boundary", () => {
   it("keeps service updates and inline-button updates outside message relay", () => {
     expect(isRelayableGuestMessage({ web_app_data: {} }, guest, "private", opts)).toBe(false);
     expect(isRelayableGuestMessage({ successful_payment: {} }, guest, "private", opts)).toBe(false);
-    // Current main intentionally treats a forwarded channel post as a guest
-    // question (for example, "is she free?"), so keep that path intact.
+    expect(isRelayableGuestMessage({ refunded_payment: {} }, guest, "private", opts)).toBe(false);
+    expect(isRelayableGuestMessage({ invoice: {} }, guest, "private", opts)).toBe(false);
+    expect(isRelayableGuestMessage({ pinned_message: {} }, guest, "private", opts)).toBe(false);
+    expect(isRelayableGuestMessage({ new_chat_members: [] }, guest, "private", opts)).toBe(false);
+    // A forwarded post is relayable only when it contains ordinary guest
+    // content; the forwarding metadata alone is a service-shaped update.
     expect(
-      isRelayableGuestMessage({ forward_origin: { type: "channel" } }, guest, "private", opts),
+      isRelayableGuestMessage(
+        { forward_origin: { type: "channel" }, text: "is she free?" },
+        guest,
+        "private",
+        opts,
+      ),
     ).toBe(true);
     expect(
       isRelayableGuestUpdate({ callback_query: { data: "gm:more" } }, guest, "private", opts),
@@ -75,8 +85,22 @@ describe("relay message boundary", () => {
     expect(isRelayableGuestMessage({ text: "Нужна помощь с Дубаем" }, guest, "private", opts)).toBe(
       true,
     );
-    expect(isRelayableGuestMessage({}, guest, "private", opts)).toBe(true);
+    expect(
+      isRelayableGuestMessage({ photo: [{ file_id: "x" }] }, guest, "private", opts),
+    ).toBe(true);
+    expect(isRelayableGuestMessage({}, guest, "private", opts)).toBe(false);
     expect(isRelayableGuestMessage({ text: "hello" }, { id: 7 }, "private", opts)).toBe(false);
+  });
+});
+
+describe("Telegram identity", () => {
+  it("uses numeric Telegram id as the canonical key, with or without username", () => {
+    expect(telegramIdentityKey({ id: 101, username: undefined })).toBe("telegram:101");
+    expect(telegramIdentityKey({ id: 101, username: "same_name" })).toBe("telegram:101");
+    expect(telegramIdentityKey({ id: 202 })).toBe("telegram:202");
+    expect(telegramIdentityKey({ id: 101 })).not.toBe(telegramIdentityKey({ id: 202 }));
+    expect(telegramIdentityKey(null)).toBeNull();
+    expect(telegramIdentityKey(0)).toBeNull();
   });
 });
 

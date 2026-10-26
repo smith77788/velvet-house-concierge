@@ -516,6 +516,18 @@ export type TgProfile = {
 };
 
 /**
+ * Telegram user id is the only stable identity supplied by Telegram. A
+ * username is mutable and may be absent, so it is deliberately not part of
+ * this key (it remains an optional contact field on the client card).
+ */
+export function telegramIdentityKey(
+  input: number | null | undefined | Pick<TgProfile, "id" | "username">,
+): string | null {
+  const id = typeof input === "number" ? input : input?.id;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? `telegram:${id}` : null;
+}
+
+/**
  * Create or refresh a client from their Telegram profile and mark them active.
  * Returns the client id. Never throws to the caller's flow when used via
  * `trackTelegram` below.
@@ -529,10 +541,13 @@ export async function upsertTelegramClient(u: TgProfile, source: string): Promis
 // Inner versions skip ensureCrmSchema(): the one-time backfill runs inside it.
 async function upsertTg(u: TgProfile, source: string): Promise<{ id: string; inserted: boolean }> {
   const s = sql();
+  const identityKey = telegramIdentityKey(u);
+  if (!identityKey) throw new Error("Некорректный Telegram user id");
+  const tgUserId = Number(identityKey.slice("telegram:".length));
   const [row] = await s<{ id: string; inserted: boolean }[]>`
     INSERT INTO clients ${s({
-      tg_user_id: u.id,
-      tg_username: u.username ?? null,
+      tg_user_id: tgUserId,
+      tg_username: normUsername(u.username),
       first_name: u.first_name ?? null,
       last_name: u.last_name ?? null,
       display_name: [u.first_name, u.last_name].filter(Boolean).join(" "),

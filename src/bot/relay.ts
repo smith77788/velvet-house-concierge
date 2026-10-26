@@ -12,12 +12,16 @@ import {
   logBotMessage,
   relayedIncoming,
   rememberRelay,
-  storeIncoming,
   storeMessage,
 } from "@/server/dialogs";
 import { markRead } from "@/server/dialogs";
 import { storedGuestLang } from "./guest-lang";
-import { takeDueTasks, type DueTask } from "@/server/crm";
+import {
+  telegramIdentityKey,
+  takeDueTasks,
+  upsertTelegramClient,
+  type DueTask,
+} from "@/server/crm";
 import { reportError } from "@/server/alerts";
 import {
   buildConciergeControlTower,
@@ -61,10 +65,25 @@ type RelayOptions = {
 
 export type RelayMessageGuardInput = {
   text?: string;
+  caption?: string;
+  photo?: unknown;
+  video?: unknown;
+  voice?: unknown;
+  video_note?: unknown;
+  audio?: unknown;
+  document?: unknown;
+  sticker?: unknown;
+  animation?: unknown;
+  location?: unknown;
+  venue?: unknown;
+  contact?: unknown;
+  poll?: unknown;
+  dice?: unknown;
   web_app_data?: unknown;
   successful_payment?: unknown;
   refunded_payment?: unknown;
   forward_origin?: { type?: string };
+  [key: string]: unknown;
 };
 
 export type RelayUpdateGuardInput = {
@@ -76,7 +95,9 @@ export type RelayUpdateGuardInput = {
  * Keep the relay boundary explicit. Telegram inline buttons arrive as
  * callback_query updates and never enter this message predicate; reply
  * keyboard labels need an exact text check because Telegram sends them back
- * as ordinary messages. Free-form text and media remain the concierge input.
+ * as ordinary messages. A positive content list keeps service messages
+ * (payments, joins, pins, web app data, etc.) out even when Telegram adds a
+ * new message field later.
  */
 export function isRelayableGuestMessage(
   message: RelayMessageGuardInput,
@@ -85,11 +106,26 @@ export function isRelayableGuestMessage(
   opts: Pick<RelayOptions, "isAdmin" | "controlTexts">,
 ): boolean {
   if (!from || from.is_bot || chatType !== "private" || opts.isAdmin(from.id)) return false;
-  const text = message.text ?? "";
+  const text = message.text ?? message.caption ?? "";
   if (text.trimStart().startsWith("/")) return false;
   if (opts.controlTexts?.some((label) => label.trim() === text.trim())) return false;
-  if (message.web_app_data || message.successful_payment || message.refunded_payment) return false;
-  return true;
+  const contentFields = [
+    "text",
+    "photo",
+    "video",
+    "voice",
+    "video_note",
+    "audio",
+    "document",
+    "sticker",
+    "animation",
+    "location",
+    "venue",
+    "contact",
+    "poll",
+    "dice",
+  ] as const;
+  return contentFields.some((field) => message[field] !== undefined);
 }
 
 /** Inline callbacks are a separate Telegram update family, never relay input. */
@@ -494,17 +530,33 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
 
     const info = describeMessage(m);
     const trouble = RELAY_TROUBLE[botLocale(from.language_code)];
-    // A short progress message is attempted before any database or manager
-    // work. It is bounded so a slow Telegram API cannot hold the update open.
-    const progress = await sendProgress(ctx, from.language_code);
     let clientId: string;
+    let progress: any | null = null;
     try {
-      clientId = await storeIncoming(from, { ...info, messageId: m.message_id });
+      // The CRM's unique (client_id, tg_message_id) index is the durable
+      // Telegram retry boundary. Claim the incoming message before sending
+      // any progress, ACK or manager notification, so a repeated update is
+      // completely silent and cannot create duplicate relay side effects.
+      const identityKey = telegramIdentityKey(from.id);
+      if (!identityKey) return;
+      clientId = await upsertTelegramClient(from, "бот");
+      const inserted = await storeMessage({
+        clientId,
+        direction: "in",
+        text: info.text,
+        media: info.media,
+        fileId: info.fileId,
+        tgMessageId: m.message_id,
+      });
+      if (!inserted) return;
+      // A short progress message is attempted only after the durable claim.
+      // It is bounded so a slow Telegram API cannot hold the update open.
+      progress = await sendProgress(ctx, from.language_code);
     } catch (e) {
       console.error("[relay] storing guest message failed:", e);
       // The guest hears exactly once that it failed (not a generic "hello"
       // from the handlers below as well).
-      editProgress(ctx, progress, trouble.notStored);
+      await ctx.reply(trouble.notStored).catch(() => undefined);
       return;
     }
     const queued = relayWork.enqueue(async () => {

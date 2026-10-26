@@ -11,6 +11,7 @@ import {
   safeSpreadsheetCell,
   slaDeadline,
   statusFromText,
+  telegramIdentityKey,
 } from "./crm";
 
 describe("crm helpers", () => {
@@ -69,6 +70,14 @@ describe("crm helpers", () => {
     });
     expect(contactParts("telegram", "+7 999 123 45 67").phone).toBe("+79991234567");
     expect(contactParts("phone", "A@B.ru").email).toBe("a@b.ru");
+  });
+
+  it("never uses a missing or mutable username as Telegram identity", () => {
+    expect(telegramIdentityKey({ id: 1001, username: undefined })).toBe("telegram:1001");
+    expect(telegramIdentityKey({ id: 1001, username: "old_name" })).toBe("telegram:1001");
+    expect(telegramIdentityKey({ id: 1002 })).toBe("telegram:1002");
+    expect(telegramIdentityKey({ id: 1001 })).not.toBe(telegramIdentityKey({ id: 1002 }));
+    expect(telegramIdentityKey(undefined)).toBeNull();
   });
 
   it("calculates stable SLA deadlines and overdue state", () => {

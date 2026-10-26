@@ -427,6 +427,16 @@ export function isGuestContent(message: object): boolean {
 }
 
 const seenStarts = new Set<string>();
+const seenUpdateIds = new Set<number>();
+
+/** Telegram may redeliver one update; claim its update id once per process. */
+function isRepeatedUpdate(updateId: unknown): boolean {
+  if (typeof updateId !== "number" || !Number.isSafeInteger(updateId) || updateId < 0) return false;
+  if (seenUpdateIds.has(updateId)) return true;
+  seenUpdateIds.add(updateId);
+  if (seenUpdateIds.size > 10_000) seenUpdateIds.delete(seenUpdateIds.values().next().value!);
+  return false;
+}
 
 /**
  * Deliver the first-start alert even when the staff cache is still warming
@@ -543,12 +553,20 @@ export function startBot(): void {
   // don't let the previous stop request suppress a later explicit start.
   stopping = false;
   started = true;
+  seenUpdateIds.clear();
   bot = new Bot(token);
   liveBot.__velvetHouseBot = bot;
   markStatus({ started: true, startedAt: new Date().toISOString() });
   console.log(
     `[bot] config: webapp=${WEBAPP_URL || "—"} admins=${adminIds().length} db=${dbAvailable() ? "on" : "off"}`,
   );
+
+  // Telegram retries are claimed before any handler can create a side effect.
+  // Durable DB uniqueness remains the boundary across process restarts.
+  bot.use(async (ctx, next) => {
+    if (isRepeatedUpdate(ctx.update.update_id)) return;
+    await next();
+  });
 
   // Diagnostics: log every incoming update so Railway logs show whether
   // messages reach the bot at all (no message bodies beyond a short preview).
