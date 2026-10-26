@@ -44,6 +44,16 @@ export function toServiceContractItem(service: EffectiveProfileService): Service
   };
 }
 
+const SERVICE_LOCALES = ["ru", "en", "ar"] as const;
+
+/** Stable ordering is part of the customer-facing preview and contract. */
+export function compareProfileServices(
+  left: Pick<ProfileServiceDefinition, "slug" | "sortOrder">,
+  right: Pick<ProfileServiceDefinition, "slug" | "sortOrder">,
+): number {
+  return left.sortOrder - right.sortOrder || left.slug.localeCompare(right.slug);
+}
+
 const copy = (ru: string, en: string, ar: string): LocalizedServiceCopy => ({ ru, en, ar });
 
 /** Safe defaults applied automatically to every new profile. */
@@ -114,10 +124,16 @@ export function mergeProfileServices(
   defaults: readonly ProfileServiceDefinition[],
   overrides: readonly ProfileServiceOverride[],
 ): EffectiveProfileService[] {
-  const bySlug = new Map(overrides.map((override) => [override.slug, override]));
-  return defaults
+  // `slug` is the identity of a service. Localized copy and display order are
+  // presentation fields, so two services with the same title/order must not
+  // collapse into one. The map also makes malformed duplicate default rows
+  // deterministic without producing duplicate customer-facing items.
+  const bySlug = new Map<string, ProfileServiceDefinition>();
+  for (const service of defaults) if (!bySlug.has(service.slug)) bySlug.set(service.slug, service);
+  const overridesBySlug = new Map(overrides.map((override) => [override.slug, override]));
+  return [...bySlug.values()]
     .map((service) => {
-      const override = bySlug.get(service.slug);
+      const override = overridesBySlug.get(service.slug);
       if (!override) return { ...service, source: "default" as const };
       return {
         ...service,
@@ -128,7 +144,19 @@ export function mergeProfileServices(
       };
     })
     .filter((service) => service.enabled)
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+    .sort(compareProfileServices);
+}
+
+/** Validate a complete catalog and reject duplicate service identities. */
+export function validateServiceCatalog(services: readonly ProfileServiceDefinition[]): void {
+  if (!services.length) throw new Error("Каталог услуг не может быть пустым");
+  const seen = new Set<string>();
+  for (const service of services) {
+    if (seen.has(service.slug))
+      throw new Error(`Повторяется идентификатор услуги: ${service.slug}`);
+    seen.add(service.slug);
+    validateServiceDefinition(service);
+  }
 }
 
 export function validateServiceDefinition(service: ProfileServiceDefinition): void {
@@ -140,7 +168,7 @@ export function validateServiceDefinition(service: ProfileServiceDefinition): vo
   ) {
     throw new Error("invalid service sort order");
   }
-  for (const locale of ["ru", "en", "ar"] as const) {
+  for (const locale of SERVICE_LOCALES) {
     if (!service.title[locale].trim() || service.title[locale].length > 140) {
       throw new Error(`invalid ${locale} service title`);
     }

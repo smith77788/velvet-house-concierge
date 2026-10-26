@@ -12,7 +12,7 @@ import {
   type AdminServiceDefinition,
 } from "@/lib/admin.server";
 import { getInitData } from "@/lib/telegram";
-import type { EffectiveProfileService } from "@/lib/profile-services";
+import type { EffectiveProfileService, ServiceLocale } from "@/lib/profile-services";
 import { CARD, INPUT } from "./ui";
 
 type OverrideMode = "include" | "exclude" | "default";
@@ -52,6 +52,7 @@ export function ServicesAdmin() {
   const [selectedSlug, setSelectedSlug] = useState("");
   const [overrideMode, setOverrideMode] = useState<OverrideMode>("default");
   const [profileQuery, setProfileQuery] = useState("");
+  const [previewLocale, setPreviewLocale] = useState<ServiceLocale>("ru");
   const [newService, setNewService] = useState<AdminServiceDefinition>(() => emptyService());
   const current = useMemo(() => draft ?? catalog.data ?? [], [catalog.data, draft]);
   const hasDraftChanges = draft !== null;
@@ -62,14 +63,15 @@ export function ServicesAdmin() {
       `${profile.name} ${profile.city_slug}`.toLocaleLowerCase().includes(query),
     );
   }, [profileQuery, profiles.data]);
+  const effectiveProfileIds = useMemo(() => [...selectedIds].sort(), [selectedIds]);
   const selectedProfile = selectedIds.length === 1 ? selectedIds[0] : null;
   const effective = useQuery({
-    queryKey: ["admin-effective-services", selectedProfile],
+    queryKey: ["admin-effective-services", effectiveProfileIds],
     queryFn: () =>
       adminListEffectiveProfileServices({
-        data: { initData: getInitData(), profileIds: [selectedProfile!] },
+        data: { initData: getInitData(), profileIds: effectiveProfileIds },
       }),
-    enabled: selectedProfile !== null,
+    enabled: effectiveProfileIds.length > 0,
   });
   const save = useMutation({
     mutationFn: () =>
@@ -121,7 +123,16 @@ export function ServicesAdmin() {
     },
     onError: (error) => toast.error(errorText(error, "Не удалось синхронизировать услуги")),
   });
-  const enabledDefaults = useMemo(() => current.filter((service) => service.enabled), [current]);
+  const orderedCurrent = useMemo(
+    () => [...current].sort((a, b) => a.sortOrder - b.sortOrder || a.slug.localeCompare(b.slug)),
+    [current],
+  );
+  const enabledDefaults = useMemo(
+    () => orderedCurrent.filter((service) => service.enabled),
+    [orderedCurrent],
+  );
+  const previewCopy = (service: EffectiveProfileService) =>
+    service.title[previewLocale] || service.title.ru;
 
   const update = (slug: string, patch: Partial<AdminServiceDefinition>) => {
     setDraft(
@@ -380,6 +391,53 @@ export function ServicesAdmin() {
             </article>
           ))}
         </div>
+        <div className="mt-5 rounded-2xl border border-gold/30 bg-brand-tint/20 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h4 className="font-medium text-ink">Предпросмотр итоговых услуг</h4>
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                Это список для новой анкеты после сохранения общих правил. При одинаковом порядке
+                услуги не сливаются: вторым ключом используется идентификатор.
+              </p>
+            </div>
+            <label className="text-xs text-ink-muted">
+              Язык
+              <select
+                className={`${INPUT} ms-2 min-h-9 w-24`}
+                value={previewLocale}
+                onChange={(event) => setPreviewLocale(event.target.value as ServiceLocale)}
+              >
+                <option value="ru">RU</option>
+                <option value="en">EN</option>
+                <option value="ar">AR</option>
+              </select>
+            </label>
+          </div>
+          {enabledDefaults.length ? (
+            <div className="mt-3 grid gap-2 md:grid-cols-2">
+              {enabledDefaults.map((service) => (
+                <div key={service.slug} className="rounded-xl border border-line bg-card px-3 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-ink">
+                      {service.title[previewLocale]}
+                    </span>
+                    <span className="text-[11px] text-ink-muted">{service.slug}</span>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                    {service.description[previewLocale]}
+                  </p>
+                  <span className="mt-2 inline-block text-[11px] text-brand-2">
+                    {service.includedWithTime
+                      ? "Входит в согласованное время"
+                      : "Согласуется отдельно"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-3 text-xs text-gold">Активных услуг по умолчанию нет.</p>
+          )}
+        </div>
       </section>
 
       <section className={`${CARD} p-5`}>
@@ -525,13 +583,38 @@ export function ServicesAdmin() {
               {apply.isPending ? "Применяем…" : "Применить исключение"}
             </button>
             {selectedProfile && effective.data?.[selectedProfile] && (
-              <p className="text-xs leading-relaxed text-ink-muted">
-                Сейчас активно:{" "}
-                {(effective.data[selectedProfile] as EffectiveProfileService[])
-                  .map((service) => service.title.ru)
-                  .join(", ") || "нет форматов"}
-                .
-              </p>
+              <div className="rounded-xl border border-line bg-card p-3 text-xs leading-relaxed text-ink-muted">
+                <p className="font-medium text-ink">Итог для выбранной анкеты</p>
+                <p className="mt-1">
+                  {(effective.data[selectedProfile] as EffectiveProfileService[]).length
+                    ? (effective.data[selectedProfile] as EffectiveProfileService[])
+                        .map(previewCopy)
+                        .join(", ")
+                    : "нет форматов"}
+                </p>
+              </div>
+            )}
+            {selectedIds.length > 1 && effective.data && (
+              <div className="rounded-xl border border-line bg-card p-3 text-xs leading-relaxed text-ink-muted">
+                <p className="font-medium text-ink">Предпросмотр выбранных анкет</p>
+                <p className="mt-1">
+                  Услуги показаны по каждой анкете отдельно ({selectedIds.length} шт.). Разный
+                  состав означает override, а не дубликаты каталога.
+                </p>
+                <div className="mt-2 space-y-1">
+                  {selectedIds.map((profileId) => {
+                    const services =
+                      (effective.data[profileId] as EffectiveProfileService[] | undefined) ?? [];
+                    const profile = profiles.data?.find((item) => item.id === profileId);
+                    return (
+                      <p key={profileId}>
+                        <span className="font-medium text-ink">{profile?.name ?? profileId}:</span>{" "}
+                        {services.map(previewCopy).join(", ") || "нет форматов"}
+                      </p>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
         </div>

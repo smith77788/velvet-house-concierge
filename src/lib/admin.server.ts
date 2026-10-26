@@ -238,8 +238,19 @@ export const adminSaveServiceCatalog = createServerFn({ method: "POST" })
     adminAuthInput.extend({ services: z.array(SERVICE_DEFINITION).min(1).max(100) }).parse(d),
   )
   .handler(async ({ data }): Promise<AdminServiceDefinition[]> => {
-    requirePerm(data.initData, "settings");
-    return saveProfileServiceCatalog(data.services);
+    const actor = requirePerm(data.initData, "settings");
+    try {
+      const saved = await saveProfileServiceCatalog(data.services);
+      await audit(actor, "profile_services_catalog_saved", `услуг: ${saved.length}`);
+      return saved;
+    } catch (error) {
+      await audit(
+        actor,
+        "profile_services_catalog_save_failed",
+        error instanceof Error ? error.message : "неизвестная ошибка",
+      );
+      throw error;
+    }
   });
 
 export const adminListEffectiveProfileServices = createServerFn({ method: "POST" })
@@ -270,9 +281,22 @@ export const adminApplyProfileServiceOverrides = createServerFn({ method: "POST"
       .parse(d),
   )
   .handler(async ({ data }): Promise<{ ok: true }> => {
-    requirePerm(data.initData, "profiles");
-    await applyProfileServiceOverrides(data);
-    return { ok: true };
+    const actor = requirePerm(data.initData, "profiles");
+    const detail = `${data.profileIds.length} анкет, ${data.changes.length} правил: ${data.changes
+      .map((change) => `${change.slug}=${change.mode}`)
+      .join(", ")}`;
+    try {
+      await applyProfileServiceOverrides(data);
+      await audit(actor, "profile_services_overrides_applied", detail);
+      return { ok: true };
+    } catch (error) {
+      await audit(
+        actor,
+        "profile_services_overrides_apply_failed",
+        `${detail}; ${error instanceof Error ? error.message : "неизвестная ошибка"}`,
+      );
+      throw error;
+    }
   });
 
 /** Agency price guide for the companion's time; null clears it ("on request"). */

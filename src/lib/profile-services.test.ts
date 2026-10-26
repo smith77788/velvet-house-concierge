@@ -3,6 +3,7 @@ import {
   DEFAULT_PROFILE_SERVICES,
   mergeProfileServices,
   toServiceContractItem,
+  validateServiceCatalog,
   type EffectiveProfileService,
 } from "./profile-services";
 
@@ -46,6 +47,36 @@ describe("profile service inheritance", () => {
     ]);
 
     expect(result.some((service) => service.slug === DEFAULT_PROFILE_SERVICES[0].slug)).toBe(true);
+  });
+
+  it("uses slug, not localized copy or order, as the service identity", () => {
+    const first = {
+      ...DEFAULT_PROFILE_SERVICES[0],
+      title: { ru: "Одинаково", en: "Same", ar: "نفسه" },
+      sortOrder: 10,
+    };
+    const second = {
+      ...DEFAULT_PROFILE_SERVICES[1],
+      title: { ru: "Одинаково", en: "Same", ar: "نفسه" },
+      sortOrder: 10,
+    };
+    const result = mergeProfileServices([second, first], []);
+
+    expect(result.map((service) => service.slug)).toEqual([
+      "business-events",
+      "social-companionship",
+    ]);
+  });
+
+  it("rejects duplicate slugs while allowing duplicate display labels", () => {
+    const first = { ...DEFAULT_PROFILE_SERVICES[0] };
+    const sameLabelDifferentSlug = {
+      ...DEFAULT_PROFILE_SERVICES[1],
+      title: { ...first.title },
+      sortOrder: first.sortOrder,
+    };
+    expect(() => validateServiceCatalog([first, sameLabelDifferentSlug])).not.toThrow();
+    expect(() => validateServiceCatalog([first, first])).toThrow(/Повторяется/);
   });
 });
 

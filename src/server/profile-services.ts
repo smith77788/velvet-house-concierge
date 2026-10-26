@@ -2,8 +2,10 @@ import type { Sql, TransactionSql } from "postgres";
 import { dbAvailable, ensureSchema, sql } from "./db";
 import {
   DEFAULT_PROFILE_SERVICES,
+  compareProfileServices,
   mergeProfileServices,
   toServiceContractItem,
+  validateServiceCatalog,
   validateServiceDefinition,
   type EffectiveProfileService,
   type LocalizedServiceCopy,
@@ -226,16 +228,12 @@ export async function listEffectiveProfileServices(
 export async function saveProfileServiceCatalog(
   services: readonly ProfileServiceDefinition[],
 ): Promise<ProfileServiceDefinition[]> {
-  const unique = new Map<string, ProfileServiceDefinition>();
-  for (const service of services) {
-    validateServiceDefinition(service);
-    unique.set(service.slug, service);
-  }
-  if (!dbAvailable()) return [...unique.values()].sort((a, b) => a.sortOrder - b.sortOrder);
+  validateServiceCatalog(services);
+  if (!dbAvailable()) return [...services].sort(compareProfileServices);
   await ensureProfileServicesSchema();
   const database = sql();
   await database.begin(async (tx) => {
-    for (const service of unique.values()) {
+    for (const service of services) {
       await tx`
         INSERT INTO profile_service_catalog ${sql()({
           slug: service.slug,
@@ -261,15 +259,30 @@ export async function saveProfileServiceCatalog(
 
 export async function applyProfileServiceOverrides(command: ServiceOverrideCommand): Promise<void> {
   const profileIds = [...new Set(command.profileIds.filter((id) => PROFILE_ID.test(id)))];
-  if (!profileIds.length) throw new Error("no valid profiles selected");
+  if (!profileIds.length) throw new Error("Не выбраны корректные анкеты");
+  if (!command.changes.length) throw new Error("Не выбраны изменения услуг");
+  const seenChanges = new Set<string>();
+  for (const change of command.changes) {
+    if (seenChanges.has(change.slug))
+      throw new Error(`Услуга указана повторно в одной операции: ${change.slug}`);
+    seenChanges.add(change.slug);
+  }
   const catalog = await listProfileServiceCatalog();
   const allowed = new Set(catalog.map((service) => service.slug));
-  if (command.changes.some((change) => !allowed.has(change.slug)))
-    throw new Error("unknown service");
+  const unknown = command.changes.find((change) => !allowed.has(change.slug));
+  if (unknown) throw new Error(`Услуга не найдена в общем каталоге: ${unknown.slug}`);
   if (!dbAvailable()) return;
   await ensureProfileServicesSchema();
   const database = sql();
   await database.begin(async (tx) => {
+    const existingProfiles = await tx<{ id: string }[]>`
+      SELECT id::text FROM profiles WHERE id IN ${tx(profileIds)}
+    `;
+    if (existingProfiles.length !== profileIds.length) {
+      throw new Error(
+        `Некоторые выбранные анкеты больше не существуют (${profileIds.length - existingProfiles.length})`,
+      );
+    }
     for (const profileId of profileIds) {
       for (const change of command.changes) {
         if (change.mode === "default") {
