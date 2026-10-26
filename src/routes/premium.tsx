@@ -47,6 +47,7 @@ export const Route = createFileRoute("/premium")({
 });
 
 type Notice = { tone: "ok" | "warn"; key: DictKey } | null;
+type AccessRoute = "all" | "city" | "concierge";
 
 /**
  * Signed in with Telegram on the website: crypto, transfer and the manager
@@ -91,6 +92,7 @@ function PremiumPage() {
   const [payUrl, setPayUrl] = useState<string | null>(null);
   // What the buyer unlocks: "all" cities, or one city slug.
   const [pickedMode, setMode] = useState<"all" | "city">("all");
+  const [accessRoute, setAccessRoute] = useState<AccessRoute>("all");
   const [city, setCity] = useState<string>(CITIES[0].slug);
 
   const closed = useClosedCatalog();
@@ -211,9 +213,6 @@ function PremiumPage() {
       .replace("{pct}", String(pct));
   })();
 
-  const visibleInventory = closed.data ? String(lockedTotal) : "—";
-  const visibleCities = closed.data ? String(locked.length) : "—";
-
   const askManager = async () => {
     haptic.tap();
     const initData = await waitForInitData(5000);
@@ -233,6 +232,22 @@ function PremiumPage() {
       setAskState("error");
       haptic.error();
     }
+  };
+
+  const selectAccessRoute = (route: AccessRoute) => {
+    haptic.select();
+    setAccessRoute(route);
+    setAskState("idle");
+    if (route === "all") setMode("all");
+    if (route === "city") setMode("city");
+  };
+
+  const continueAccessRoute = () => {
+    if (accessRoute === "concierge") {
+      void askManager();
+      return;
+    }
+    scrollToPlans();
   };
 
   const buy = async (plan: string) => {
@@ -411,15 +426,24 @@ function PremiumPage() {
             <p>{t("premium.value.note")}</p>
           </div>
 
-          <div className="premium-conversion-stats" aria-label={t("premium.value.stats")}>
-            <div>
-              <strong>{visibleInventory}</strong>
-              <span>{t("premium.value.profiles")}</span>
-            </div>
-            <div>
-              <strong>{visibleCities}</strong>
-              <span>{t("premium.value.cities")}</span>
-            </div>
+          <div className="premium-route-options" role="radiogroup" aria-label={t("premium.value.routeLabel")}>
+            {(["all", "city", "concierge"] as const).map((route) => (
+              <button
+                key={route}
+                type="button"
+                role="radio"
+                aria-checked={accessRoute === route}
+                className={`premium-route-option ${accessRoute === route ? "is-selected" : ""}`}
+                onClick={() => selectAccessRoute(route)}
+              >
+                <span className="premium-route-option-title">
+                  {t(`premium.value.route.${route}.title` as DictKey)}
+                </span>
+                <span className="premium-route-option-note">
+                  {t(`premium.value.route.${route}.note` as DictKey)}
+                </span>
+              </button>
+            ))}
           </div>
 
           <div className="premium-conversion-benefits">
@@ -433,8 +457,13 @@ function PremiumPage() {
             </span>
           </div>
 
-          <button type="button" className="btn-primary premium-conversion-action" onClick={scrollToPlans}>
-            {t("premium.value.action")}
+          <button
+            type="button"
+            className="btn-primary premium-conversion-action"
+            disabled={accessRoute === "concierge" && (askState === "busy" || askState === "sent")}
+            onClick={continueAccessRoute}
+          >
+            {t(accessRoute === "concierge" ? "premium.value.routeAction.concierge" : "premium.value.action")}
           </button>
         </div>
       </section>
