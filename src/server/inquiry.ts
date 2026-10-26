@@ -104,6 +104,47 @@ export function formatNewBotUser(
     .join("\n");
 }
 
+type InlineButton =
+  { text: string; callback_data: string } | { text: string; web_app: { url: string } };
+
+/**
+ * Buttons under the new-user alert: open the client card, write to them,
+ * offer paid access or grant it, or put them on the black list. Card and chat
+ * buttons need the client's CRM id; without a database only access buttons stay.
+ */
+export function newBotUserKeyboard(
+  tgUserId: number,
+  clientId: string | null,
+  webAppUrl: string,
+  confirmBlock = false,
+): { inline_keyboard: InlineButton[][] } {
+  const rows: InlineButton[][] = [];
+  if (clientId && confirmBlock) {
+    rows.push([
+      { text: "⛔ Да, в чёрный список", callback_data: `nu:blk:${clientId}` },
+      { text: "Отмена", callback_data: `nu:menu:${tgUserId}:${clientId}` },
+    ]);
+    return { inline_keyboard: rows };
+  }
+  if (clientId) {
+    const first: InlineButton[] = [];
+    if (webAppUrl)
+      first.push({
+        text: "Карточка клиента",
+        web_app: { url: `${webAppUrl}/admin?client=${clientId}` },
+      });
+    first.push({ text: "💬 Написать", callback_data: `inbox:show:${clientId}` });
+    rows.push(first);
+  }
+  rows.push([
+    { text: "💳 Предложить оплату", callback_data: `club:bill:${tgUserId}:all` },
+    { text: "🎁 Доступ 30 дней", callback_data: `club:grant:${tgUserId}:30:all` },
+  ]);
+  if (clientId)
+    rows.push([{ text: "⛔ В чёрный список", callback_data: `nu:block:${tgUserId}:${clientId}` }]);
+  return { inline_keyboard: rows };
+}
+
 /** Admin notification text (Telegram HTML parse mode). All user input is escaped. */
 export function formatInquiry(d: Inquiry, from?: InquirySender, source?: string): string {
   const esc = escapeHtml;

@@ -3,6 +3,7 @@ import {
   allowSubmission,
   deliverInquiry,
   formatNewBotUser,
+  newBotUserKeyboard,
   formatInquiry,
   inquirySchema,
   inquiryIdempotencyKey,
@@ -107,6 +108,35 @@ describe("formatNewBotUser", () => {
     expect(text).toContain("@anna_test");
     expect(text).toContain("p_&lt;id&gt;");
     expect(text).not.toContain("<Анна>");
+  });
+});
+
+describe("newBotUserKeyboard", () => {
+  const id = "123e4567-e89b-12d3-a456-426614174000";
+  const data = (kb: ReturnType<typeof newBotUserKeyboard>) =>
+    kb.inline_keyboard.flat().map((b) => ("callback_data" in b ? b.callback_data : b.web_app.url));
+
+  it("offers the card, a chat, access and the black list", () => {
+    const all = data(newBotUserKeyboard(5150472908, id, "https://app.test"));
+    expect(all).toEqual([
+      `https://app.test/admin?client=${id}`,
+      `inbox:show:${id}`,
+      "club:bill:5150472908:all",
+      "club:grant:5150472908:30:all",
+      `nu:block:5150472908:${id}`,
+    ]);
+    for (const d of all) expect(Buffer.byteLength(d) <= 64 || d.startsWith("https")).toBe(true);
+  });
+
+  it("asks before the black list and keeps access buttons without a CRM card", () => {
+    expect(data(newBotUserKeyboard(42, id, "", true))).toEqual([
+      `nu:blk:${id}`,
+      `nu:menu:42:${id}`,
+    ]);
+    expect(data(newBotUserKeyboard(42, null, "https://app.test"))).toEqual([
+      "club:bill:42:all",
+      "club:grant:42:30:all",
+    ]);
   });
 });
 
