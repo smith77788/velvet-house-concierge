@@ -78,6 +78,15 @@ const FORM_COPY: Record<
     trackTg: string;
     trackTgNote: string;
     freeDay: string;
+    quick: string;
+    when: string;
+    format: string;
+    contactTitle: string;
+    replyHere: string;
+    change: string;
+    otherDate: string;
+    more: string;
+    moreHint: string;
   }
 > = {
   ru: {
@@ -89,6 +98,15 @@ const FORM_COPY: Record<
     restored: "Мы сохранили то, что вы начали заполнять.",
     budget: "Бюджет",
     budgetPh: "Например, до 50 000 ₽",
+    quick: "Меньше минуты. Обязательны только имя и контакт.",
+    when: "Когда",
+    format: "Формат",
+    contactTitle: "Куда ответить",
+    replyHere: "Ответим сюда",
+    change: "Изменить",
+    otherDate: "Другая дата",
+    more: "Добавить пожелания",
+    moreHint: "Язык, бюджет, детали. Необязательно.",
   },
   en: {
     track: "Track my request",
@@ -100,6 +118,15 @@ const FORM_COPY: Record<
     restored: "We kept what you had started to fill in.",
     budget: "Budget",
     budgetPh: "E.g. up to $700",
+    quick: "Under a minute. Only your name and a contact are required.",
+    when: "When",
+    format: "Format",
+    contactTitle: "Where to reply",
+    replyHere: "We'll reply here",
+    change: "Change",
+    otherDate: "Another date",
+    more: "Add preferences",
+    moreHint: "Language, budget, details. Optional.",
   },
   ar: {
     track: "تابع طلبي",
@@ -110,6 +137,15 @@ const FORM_COPY: Record<
     restored: "احتفظنا بما بدأت في تعبئته.",
     budget: "الميزانية",
     budgetPh: "مثلاً حتى 2500 درهم",
+    quick: "أقل من دقيقة. المطلوب فقط الاسم ووسيلة التواصل.",
+    when: "متى",
+    format: "الصيغة",
+    contactTitle: "أين نرد عليك",
+    replyHere: "سنرد هنا",
+    change: "تغيير",
+    otherDate: "تاريخ آخر",
+    more: "إضافة تفضيلات",
+    moreHint: "اللغة، الميزانية، التفاصيل. اختياري.",
   },
 };
 
@@ -215,6 +251,9 @@ export function InquiryForm({
   // Honeypot: real visitors never see or fill this field.
   const [website, setWebsite] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
+  const dateId = useId();
+  const moreId = useId();
+  const C = FORM_COPY[locale] ?? FORM_COPY.en;
 
   // Warn (without blocking) when the chosen day is already booked.
   // Signed like the profile page's query (same cache key): a closed-catalogue
@@ -283,14 +322,19 @@ export function InquiryForm({
 
   // Start from what we already know (last request on this device, Telegram
   // profile) — after mount, so the server-rendered form stays identical.
-  const [prefilled, setPrefilled] = useState({ name: "", contact: "" });
+  const [prefilled, setPrefilled] = useState({ name: "", contact: "", method: "telegram" });
   useEffect(() => {
     const known = contactPrefill(loadSavedContact(), getTelegramUser());
-    setPrefilled({ name: known.name || "", contact: known.contact || "" });
+    setPrefilled({
+      name: known.name || "",
+      contact: known.contact || "",
+      method: known.method ?? "telegram",
+    });
     // The booked profile's city wins; it can arrive after mount (closed catalogue).
     const profileCity = citySlug ? getCity(citySlug)?.slug : undefined;
     const draft = loadDraft(profileId, todayKey());
     if (draft) setRestored(true);
+    if (draft && (draft.language || draft.notes || draft.budget)) setShowMore(true);
     setForm((f) => ({
       ...f,
       ...(draft
@@ -309,6 +353,36 @@ export function InquiryForm({
     }));
   }, [citySlug, profileId]);
   const [restored, setRestored] = useState(false);
+  // Only a name and a contact are required. Everything optional waits behind
+  // one tap, so a cautious guest sees a short form rather than nine fields.
+  const [showMore, setShowMore] = useState(!!(initialNotes || initialBudget));
+  const [editContact, setEditContact] = useState(false);
+  const [pickDate, setPickDate] = useState(false);
+  const quickDays = useMemo(
+    () =>
+      [
+        ["today", today],
+        ["tomorrow", addDays(today, 1)],
+        ["weekend", nextSaturday(addDays(today, 1))],
+      ] as const,
+    [today],
+  );
+  const isQuickDay = quickDays.some(([, day]) => day === form.date);
+  const showDateInput = pickDate || (!!form.date && !isQuickDay) || !!errors.date;
+  // A returning guest (or a Telegram one with a username) is answered where we
+  // already know them: one line with "Change" instead of three fields.
+  const compactContact =
+    !editContact &&
+    prefilled.name.trim().length >= 2 &&
+    !!prefilled.contact &&
+    form.name === prefilled.name &&
+    form.contact === prefilled.contact &&
+    form.method === prefilled.method &&
+    !errors.name &&
+    !errors.contact;
+  // The booked profile fixes the city; the select only matters without one.
+  const profileCity = citySlug ? getCity(citySlug)?.slug : undefined;
+  const cityFixed = !!profileCity && form.city === profileCity && !errors.city;
   // Signed-in Telegram guests: if they leave without sending, the bot follows
   // up once (src/server/form-followup.ts).
   useEffect(() => {
@@ -564,6 +638,7 @@ export function InquiryForm({
             <p className="mt-2 text-[11px] leading-relaxed text-ink-muted">{t("brief.handoff")}</p>
           </div>
         )}
+        <p className="mt-3 text-[12.5px] text-ink-2">{C.quick}</p>
         {restored && (
           <p className="mt-2 text-[12px] text-ink-muted">
             {(FORM_COPY[locale] ?? FORM_COPY.en).restored}
@@ -581,227 +656,323 @@ export function InquiryForm({
           />
         </label>
       </div>
-      <Field label={t("form.name")} error={errors.name}>
-        {(id, describedBy) => (
-          <input
-            id={id}
-            value={form.name}
-            onChange={(e) => set("name", e.target.value)}
-            autoComplete="given-name"
-            maxLength={120}
-            aria-invalid={!!errors.name}
-            aria-describedby={describedBy}
-            className={inp(errors.name)}
-          />
-        )}
-      </Field>
-      <Field label={t("form.city")} error={errors.city}>
-        {(id, describedBy) => (
-          <SelectWrap>
-            <select
-              id={id}
-              value={form.city}
-              onChange={(e) => set("city", e.target.value)}
-              aria-invalid={!!errors.city}
-              aria-describedby={describedBy}
-              className={sel(errors.city)}
-            >
-              <option value="">{t("form.choose")}</option>
-              {CITIES.map((c) => (
-                <option key={c.slug} value={c.slug}>
-                  {cityName(c.slug, locale)}
-                </option>
-              ))}
-            </select>
-          </SelectWrap>
-        )}
-      </Field>
-      <Field label={t("form.date")} error={errors.date}>
-        {(id, describedBy) => (
-          <>
-            <input
-              id={id}
-              type="date"
-              value={form.date}
-              min={today}
-              max={addDays(today, INQUIRY_MAX_DAYS_AHEAD)}
-              onChange={(e) => {
-                set("date", e.target.value);
-              }}
-              aria-invalid={!!errors.date}
-              aria-describedby={
-                [describedBy, dateBusy ? `${id}-busy` : ""].filter(Boolean).join(" ") || undefined
-              }
-              className={inp(errors.date)}
-            />
-            {/* Most guests mean "tonight" or "this weekend": one tap instead of a calendar. */}
-            <div className="mt-2 flex flex-wrap gap-2">
-              {(
-                [
-                  ["today", today],
-                  ["tomorrow", addDays(today, 1)],
-                  ["weekend", nextSaturday(addDays(today, 1))],
-                ] as const
-              ).map(([key, day]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={form.date === day}
-                  onClick={() => {
-                    haptic.select();
-                    set("date", day);
-                  }}
-                  className="chip inq-chip relative hit-44 [--chip-h:2.25rem] text-[12.5px]"
-                >
-                  {(QUICK_DAY[locale] ?? QUICK_DAY.en)[key]}
-                </button>
-              ))}
-            </div>
-            {dateBusy && (
-              <p id={`${id}-busy`} className="text-[12px] text-ink-2 mt-1.5">
-                {t("cal.busyWarn")}
-                {freeDay && (
-                  <>
-                    {" "}
-                    {(FORM_COPY[locale] ?? FORM_COPY.en).freeDay}{" "}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        haptic.select();
-                        set("date", freeDay);
-                      }}
-                      className="link-line text-ink"
-                    >
-                      {formatDay(freeDay, locale, true)}
-                    </button>
-                  </>
-                )}
-              </p>
-            )}
-          </>
-        )}
-      </Field>
-      <Field label={t("form.duration")}>
-        {(id) => (
-          <SelectWrap>
-            <select
-              id={id}
-              value={form.duration}
-              onChange={(e) => set("duration", e.target.value)}
-              className={sel()}
-            >
-              <option value="">{t("form.choose")}</option>
-              {DURATIONS.map((d) => (
-                <option key={d} value={d}>
-                  {DURATION_LABEL[d][locale]}
-                </option>
-              ))}
-            </select>
-          </SelectWrap>
-        )}
-      </Field>
-      <Field label={t("form.lang")}>
-        {(id) => (
-          <SelectWrap>
-            <select
-              id={id}
-              value={form.language}
-              onChange={(e) => set("language", e.target.value)}
-              className={sel()}
-            >
-              <option value="">{t("form.choose")}</option>
-              {LANGUAGES.map((l) => (
-                <option key={l} value={l}>
-                  {languageLabel(l, locale)}
-                </option>
-              ))}
-            </select>
-          </SelectWrap>
-        )}
-      </Field>
-
       <fieldset className="sm:col-span-2">
-        <legend className="inq-label">{t("form.method")}</legend>
+        <legend className="inq-label">{C.when}</legend>
+        {/* Most guests mean "tonight" or "this weekend": one tap instead of a calendar. */}
         <div
-          className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+          className="flex flex-wrap gap-2"
           role="radiogroup"
-          aria-label={t("form.method")}
+          aria-label={C.when}
           onKeyDown={onRadioGroupKeyDown}
         >
-          {METHODS.map((m) => {
-            const active = form.method === m.value;
+          {quickDays.map(([key, day]) => {
+            const active = form.date === day && !pickDate;
             return (
               <button
-                key={m.value}
+                key={key}
                 type="button"
                 role="radio"
                 aria-checked={active}
-                tabIndex={active ? 0 : -1}
+                tabIndex={active || (!form.date && key === "today") ? 0 : -1}
                 onClick={() => {
                   haptic.select();
-                  set("method", m.value);
+                  setPickDate(false);
+                  set("date", active ? "" : day);
                 }}
-                className="chip inq-chip [--chip-h:2.75rem] w-full"
+                className="chip inq-chip [--chip-h:2.5rem] text-[0.875rem]"
               >
-                {m.key ? t(m.key) : m.label}
+                {(QUICK_DAY[locale] ?? QUICK_DAY.en)[key]}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={showDateInput}
+            tabIndex={showDateInput ? 0 : -1}
+            onClick={() => {
+              haptic.select();
+              if (isQuickDay) set("date", "");
+              setPickDate(true);
+            }}
+            className="chip inq-chip [--chip-h:2.5rem] text-[0.875rem]"
+          >
+            {C.otherDate}
+          </button>
+        </div>
+        {showDateInput && (
+          <input
+            id={dateId}
+            type="date"
+            value={form.date}
+            min={today}
+            max={addDays(today, INQUIRY_MAX_DAYS_AHEAD)}
+            onChange={(e) => set("date", e.target.value)}
+            aria-label={t("form.date")}
+            aria-invalid={!!errors.date}
+            aria-describedby={
+              [errors.date ? `${dateId}-err` : "", dateBusy ? `${dateId}-busy` : ""]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+            className={`${inp(errors.date)} mt-2`}
+          />
+        )}
+        {errors.date && (
+          <p id={`${dateId}-err`} className="text-[12px] text-destructive mt-1.5">
+            {errors.date}
+          </p>
+        )}
+        {dateBusy && (
+          <p id={`${dateId}-busy`} className="text-[12px] text-ink-2 mt-1.5">
+            {t("cal.busyWarn")}
+            {freeDay && (
+              <>
+                {" "}
+                {C.freeDay}{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.select();
+                    set("date", freeDay);
+                  }}
+                  className="link-line text-ink"
+                >
+                  {formatDay(freeDay, locale, true)}
+                </button>
+              </>
+            )}
+          </p>
+        )}
+      </fieldset>
+
+      <fieldset className="sm:col-span-2">
+        <legend className="inq-label">
+          {C.format} · {t("common.optional")}
+        </legend>
+        <div
+          className="flex flex-wrap gap-2"
+          role="radiogroup"
+          aria-label={C.format}
+          onKeyDown={onRadioGroupKeyDown}
+        >
+          {DURATIONS.map((d, i) => {
+            const active = form.duration === d;
+            return (
+              <button
+                key={d}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                tabIndex={active || (!form.duration && i === 0) ? 0 : -1}
+                onClick={() => {
+                  haptic.select();
+                  set("duration", active ? "" : d);
+                }}
+                className="chip inq-chip [--chip-h:2.5rem] text-[0.875rem]"
+              >
+                {DURATION_LABEL[d][locale]}
               </button>
             );
           })}
         </div>
       </fieldset>
 
-      <div className="sm:col-span-2">
-        <Field label={t("form.contact")} error={errors.contact}>
+      {compactContact ? (
+        <div className="sm:col-span-2">
+          <p className="inq-label">{C.contactTitle}</p>
+          <div className="inq-known">
+            <ShieldCheck className="inq-known-icon" strokeWidth={1.4} aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-ink">
+                {form.name} ·{" "}
+                <span dir={form.method === "telegram" ? undefined : "ltr"}>{form.contact}</span>
+              </p>
+              <p className="text-[12px] text-ink-muted">
+                {C.replyHere}:{" "}
+                {(() => {
+                  const m = METHODS.find((x) => x.value === form.method);
+                  return m?.key ? t(m.key) : m?.label;
+                })()}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                setEditContact(true);
+              }}
+              className="link-line shrink-0 text-[0.875rem] text-ink"
+            >
+              {C.change}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <Field label={t("form.name")} error={errors.name}>
+            {(id, describedBy) => (
+              <input
+                id={id}
+                value={form.name}
+                onChange={(e) => set("name", e.target.value)}
+                autoComplete="given-name"
+                maxLength={120}
+                aria-invalid={!!errors.name}
+                aria-describedby={describedBy}
+                className={inp(errors.name)}
+              />
+            )}
+          </Field>
+          <fieldset className="sm:col-span-2">
+            <legend className="inq-label">{t("form.method")}</legend>
+            <div
+              className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+              role="radiogroup"
+              aria-label={t("form.method")}
+              onKeyDown={onRadioGroupKeyDown}
+            >
+              {METHODS.map((m) => {
+                const active = form.method === m.value;
+                return (
+                  <button
+                    key={m.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    tabIndex={active ? 0 : -1}
+                    onClick={() => {
+                      haptic.select();
+                      set("method", m.value);
+                    }}
+                    className="chip inq-chip [--chip-h:2.75rem] w-full"
+                  >
+                    {m.key ? t(m.key) : m.label}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          <div className="sm:col-span-2">
+            <Field label={t("form.contact")} error={errors.contact}>
+              {(id, describedBy) => (
+                <input
+                  id={id}
+                  value={form.contact}
+                  onChange={(e) => set("contact", e.target.value)}
+                  placeholder={
+                    (CONTACT_PH[locale] ?? CONTACT_PH.en)[form.method] ?? t("form.contactPh")
+                  }
+                  type={(CONTACT_INPUT[form.method] ?? CONTACT_INPUT.telegram).type}
+                  inputMode={(CONTACT_INPUT[form.method] ?? CONTACT_INPUT.telegram).inputMode}
+                  autoComplete={(CONTACT_INPUT[form.method] ?? CONTACT_INPUT.telegram).autoComplete}
+                  dir={form.method === "telegram" ? undefined : "ltr"}
+                  maxLength={200}
+                  aria-invalid={!!errors.contact}
+                  aria-describedby={describedBy}
+                  className={inp(errors.contact)}
+                />
+              )}
+            </Field>
+          </div>
+        </>
+      )}
+
+      {!cityFixed && (
+        <Field label={t("form.city")} error={errors.city}>
           {(id, describedBy) => (
-            <input
-              id={id}
-              value={form.contact}
-              onChange={(e) => set("contact", e.target.value)}
-              placeholder={
-                (CONTACT_PH[locale] ?? CONTACT_PH.en)[form.method] ?? t("form.contactPh")
-              }
-              type={(CONTACT_INPUT[form.method] ?? CONTACT_INPUT.telegram).type}
-              inputMode={(CONTACT_INPUT[form.method] ?? CONTACT_INPUT.telegram).inputMode}
-              autoComplete={(CONTACT_INPUT[form.method] ?? CONTACT_INPUT.telegram).autoComplete}
-              dir={form.method === "telegram" ? undefined : "ltr"}
-              maxLength={200}
-              aria-invalid={!!errors.contact}
-              aria-describedby={describedBy}
-              className={inp(errors.contact)}
-            />
+            <SelectWrap>
+              <select
+                id={id}
+                value={form.city}
+                onChange={(e) => set("city", e.target.value)}
+                aria-invalid={!!errors.city}
+                aria-describedby={describedBy}
+                className={sel(errors.city)}
+              >
+                <option value="">{t("form.choose")}</option>
+                {CITIES.map((c) => (
+                  <option key={c.slug} value={c.slug}>
+                    {cityName(c.slug, locale)}
+                  </option>
+                ))}
+              </select>
+            </SelectWrap>
           )}
         </Field>
-      </div>
+      )}
+
       <div className="sm:col-span-2">
-        <Field label={`${(FORM_COPY[locale] ?? FORM_COPY.en).budget} · ${t("common.optional")}`}>
-          {(id) => (
-            <input
-              id={id}
-              value={form.budget}
-              onChange={(e) => set("budget", e.target.value)}
-              maxLength={60}
-              autoComplete="off"
-              placeholder={(FORM_COPY[locale] ?? FORM_COPY.en).budgetPh}
-              className={inp()}
-            />
-          )}
-        </Field>
+        <button
+          type="button"
+          aria-expanded={showMore}
+          aria-controls={moreId}
+          onClick={() => {
+            haptic.tap();
+            setShowMore((v) => !v);
+          }}
+          className="inq-more"
+        >
+          <span>
+            <span className="block text-ink">{C.more}</span>
+            <span className="block text-[12px] text-ink-muted">{C.moreHint}</span>
+          </span>
+          <ChevronDown
+            className={`w-4 h-4 shrink-0 text-brand transition-transform ${showMore ? "rotate-180" : ""}`}
+            strokeWidth={1.4}
+            aria-hidden="true"
+          />
+        </button>
       </div>
-      <div className="sm:col-span-2">
-        <Field label={`${t("form.notes")} · ${t("common.optional")}`}>
-          {(id) => (
-            <textarea
-              id={id}
-              value={form.notes}
-              onChange={(e) => set("notes", e.target.value)}
-              rows={3}
-              maxLength={2000}
-              placeholder={t("form.notesPh")}
-              className={`${inp()} resize-none leading-relaxed`}
-            />
-          )}
-        </Field>
-      </div>
+      {showMore && (
+        <div id={moreId} className="sm:col-span-2 grid gap-y-5">
+          <Field label={t("form.lang")}>
+            {(id) => (
+              <SelectWrap>
+                <select
+                  id={id}
+                  value={form.language}
+                  onChange={(e) => set("language", e.target.value)}
+                  className={sel()}
+                >
+                  <option value="">{t("form.choose")}</option>
+                  {LANGUAGES.map((l) => (
+                    <option key={l} value={l}>
+                      {languageLabel(l, locale)}
+                    </option>
+                  ))}
+                </select>
+              </SelectWrap>
+            )}
+          </Field>
+          <Field label={C.budget}>
+            {(id) => (
+              <input
+                id={id}
+                value={form.budget}
+                onChange={(e) => set("budget", e.target.value)}
+                maxLength={60}
+                autoComplete="off"
+                placeholder={C.budgetPh}
+                className={inp()}
+              />
+            )}
+          </Field>
+          <Field label={t("form.notes")}>
+            {(id) => (
+              <textarea
+                id={id}
+                value={form.notes}
+                onChange={(e) => set("notes", e.target.value)}
+                rows={3}
+                maxLength={2000}
+                placeholder={t("form.notesPh")}
+                className={`${inp()} resize-none leading-relaxed`}
+              />
+            )}
+          </Field>
+        </div>
+      )}
 
       <div className="sm:col-span-2 pt-2">
         <button

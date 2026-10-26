@@ -4071,6 +4071,8 @@ html:lang(ar) .app-hero-copy em {
 }
 .inq-panel-head {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   margin-bottom: -0.25rem;
 }
 .inq-panel-badge {
@@ -4160,9 +4162,46 @@ html:lang(ar) .inq-label {
 textarea.inq-input {
   min-height: 6.5rem;
 }
-.inq-chip:not([aria-checked="true"]) {
+.inq-chip:not([aria-checked="true"]):not([aria-pressed="true"]) {
   background: rgb(255 255 255 / 0.03);
   border-color: rgb(238 233 225 / 0.14);
+}
+/* A known contact: one line with "Change" instead of three fields. */
+.inq-known {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.25rem;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--gold-line);
+  border-radius: 0.85rem;
+  background: var(--brand-tint);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+.inq-known-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex-shrink: 0;
+  color: var(--brand);
+}
+/* Optional details wait behind one tap. */
+.inq-more {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 3.25rem;
+  padding: 0.7rem 1rem;
+  border: 1px dashed rgb(238 233 225 / 0.16);
+  border-radius: 0.85rem;
+  font-size: 0.9375rem;
+  text-align: start;
+  transition: border-color 0.25s var(--ease-editorial);
+}
+.inq-more:hover {
+  border-color: var(--gold-line);
 }
 .inq-submit {
   --btn-h: 3.4rem;
