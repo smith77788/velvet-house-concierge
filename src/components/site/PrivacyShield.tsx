@@ -139,7 +139,7 @@ function BiometricLock() {
         className="bio-lock-key"
         onClick={() => {
           haptic.tap();
-          void unlock().then((ok) => ok && haptic.success());
+          void unlock(true).then((ok) => ok && haptic.success());
         }}
         aria-label={t("lock.open")}
         disabled={stuck}
@@ -178,7 +178,7 @@ function BiometricLock() {
           className="btn-primary btn-compact"
           onClick={() => {
             haptic.tap();
-            void unlock().then((ok) => ok && haptic.success());
+            void unlock(true).then((ok) => ok && haptic.success());
           }}
         >
           {t("lock.open")}

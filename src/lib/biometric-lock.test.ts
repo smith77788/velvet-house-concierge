@@ -152,4 +152,54 @@ describe("biometric lock", () => {
     expect(lock.getBioLock().locked).toBe(false);
     cleanup();
   });
+  it("unlocks on a slow finger that answers after the timeout", async () => {
+    vi.useFakeTimers();
+    const { lock, manager } = await freshTelegramLock();
+    manager.isInited = true;
+    manager.authenticate.mockImplementation((_params, done) => done?.(true));
+    await expect(lock.enableBiometricLock("Unlock")).resolves.toBe("on");
+
+    let answer: ((ok: boolean) => void) | undefined;
+    manager.authenticate.mockImplementation((_params, done) => {
+      answer = done;
+    });
+    const cleanup = lock.startBiometricLock();
+    await Promise.resolve();
+    const first = lock.unlock();
+    await vi.advanceTimersByTimeAsync(BIOMETRIC_TIMEOUT_MS);
+    await expect(first).resolves.toBe(false);
+    answer?.(true);
+    expect(lock.getBioLock().locked).toBe(false);
+    cleanup();
+  });
+
+  it("offers switching the lock off when Telegram refuses every prompt", async () => {
+    const { lock, manager } = await freshTelegramLock();
+    manager.isInited = true;
+    manager.authenticate.mockImplementation((_params, done) => done?.(true));
+    await expect(lock.enableBiometricLock("Unlock")).resolves.toBe("on");
+
+    manager.authenticate.mockImplementation(() => {
+      throw new Error("WebAppBiometricManagerAuthenticationAlreadyInProgress");
+    });
+    const cleanup = lock.startBiometricLock();
+    await expect(lock.unlock(true)).resolves.toBe(false);
+    expect(lock.getBioLock()).toMatchObject({ locked: true, available: false });
+    cleanup();
+  });
+
+  it("a tap asks again instead of waiting on a prompt Telegram dropped", async () => {
+    const { lock, manager } = await freshTelegramLock();
+    manager.isInited = true;
+    manager.authenticate.mockImplementation((_params, done) => done?.(true));
+    await expect(lock.enableBiometricLock("Unlock")).resolves.toBe("on");
+
+    manager.authenticate.mockImplementation(() => undefined);
+    const cleanup = lock.startBiometricLock();
+    void lock.unlock();
+    manager.authenticate.mockImplementation((_params, done) => done?.(true));
+    await expect(lock.unlock(true)).resolves.toBe(true);
+    expect(lock.getBioLock().locked).toBe(false);
+    cleanup();
+  });
 });

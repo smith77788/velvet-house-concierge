@@ -211,8 +211,33 @@ export function startBiometricLock(): () => void {
   };
 }
 
-function authenticate(m: TelegramBiometricManager, reason: string): Promise<boolean> {
-  return callbackResult<boolean>((done) => m.authenticate({ reason }, (ok) => done(!!ok)), false);
+/** "error": Telegram threw, e.g. an earlier prompt it never closed blocks every new one. */
+function authenticate(
+  m: TelegramBiometricManager,
+  reason: string,
+  onLate?: (ok: boolean) => void,
+): Promise<boolean | "error"> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      resolve(false);
+    }, BIOMETRIC_TIMEOUT_MS);
+    try {
+      m.authenticate({ reason }, (ok) => {
+        // A slow finger after the timeout still counts.
+        if (settled) return onLate?.(!!ok);
+        settled = true;
+        clearTimeout(timer);
+        resolve(!!ok);
+      });
+    } catch {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve("error");
+    }
+  });
 }
 
 function requestAccess(m: TelegramBiometricManager, reason: string): Promise<boolean> {
@@ -255,9 +280,14 @@ export function setBiometricReason(text: string) {
 
 let unlocking: Promise<boolean> | null = null;
 
-/** Ask for Face ID / fingerprint; uncovers the app when it passes. */
-export function unlock(): Promise<boolean> {
-  unlocking ??= (async () => {
+/**
+ * Ask for Face ID / fingerprint; uncovers the app when it passes. A tap
+ * (fromTap) always asks Telegram again instead of waiting on an earlier
+ * prompt: the guest cannot tap while a real prompt is up.
+ */
+export function unlock(fromTap = false): Promise<boolean> {
+  if (unlocking && !fromTap) return unlocking;
+  const attempt = (async () => {
     const m = await ready();
     if (!m) {
       set({ locked: false });
@@ -268,13 +298,19 @@ export function unlock(): Promise<boolean> {
       disableBiometricLock();
       return false;
     }
-    const ok = await authenticate(m, reasonText);
+    const ok = await authenticate(m, reasonText, (late) => late && set({ locked: false }));
+    if (ok === "error") {
+      // Telegram refuses every prompt now: the cover offers switching the lock off.
+      set({ available: false });
+      return false;
+    }
     if (ok) set({ locked: false });
     return ok;
   })().finally(() => {
-    unlocking = null;
+    if (unlocking === attempt) unlocking = null;
   });
-  return unlocking;
+  unlocking = attempt;
+  return attempt;
 }
 
 /** Switch the lock on: Telegram asks for permission, then one check to be sure it works. */
@@ -284,7 +320,7 @@ export async function enableBiometricLock(reason: string): Promise<"on" | "denie
   const granted = await requestAccess(m, reason);
   syncFrom(m);
   if (!granted) return "denied";
-  if (!(await authenticate(m, reason))) return "failed";
+  if ((await authenticate(m, reason)) !== true) return "failed";
   writeEnabled(true);
   set({ enabled: true });
   return "on";
