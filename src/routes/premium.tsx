@@ -161,6 +161,13 @@ function PremiumPage() {
   const openSet = (plan: string) =>
     data?.partSets?.find((s) => s.plan === plan && s.scope === scope) ?? null;
 
+  const scrollToPlans = () => {
+    haptic.tap();
+    document
+      .getElementById("premium-plans")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   // Outside Telegram the buttons open the bot on the same offer instead of a dead end.
   const { data: botName } = useQuery({
     queryKey: ["bot-username"],
@@ -203,6 +210,9 @@ function PremiumPage() {
       .replace("{perMonth}", `${num(perMonth)} ${unit}`)
       .replace("{pct}", String(pct));
   })();
+
+  const visibleInventory = closed.data ? String(lockedTotal) : "—";
+  const visibleCities = closed.data ? String(locked.length) : "—";
 
   const askManager = async () => {
     haptic.tap();
@@ -393,6 +403,40 @@ function PremiumPage() {
             </span>
           </div>
         )}
+
+        <div className="premium-conversion-card" aria-labelledby="premium-value-title">
+          <div className="premium-conversion-copy">
+            <span className="premium-conversion-eyebrow">{t("premium.value.eyebrow")}</span>
+            <h2 id="premium-value-title">{t("premium.value.title")}</h2>
+            <p>{t("premium.value.note")}</p>
+          </div>
+
+          <div className="premium-conversion-stats" aria-label={t("premium.value.stats")}>
+            <div>
+              <strong>{visibleInventory}</strong>
+              <span>{t("premium.value.profiles")}</span>
+            </div>
+            <div>
+              <strong>{visibleCities}</strong>
+              <span>{t("premium.value.cities")}</span>
+            </div>
+          </div>
+
+          <div className="premium-conversion-benefits">
+            <span>
+              <Check aria-hidden="true" />
+              {t("premium.value.private")}
+            </span>
+            <span>
+              <Check aria-hidden="true" />
+              {t("premium.value.instant")}
+            </span>
+          </div>
+
+          <button type="button" className="btn-primary premium-conversion-action" onClick={scrollToPlans}>
+            {t("premium.value.action")}
+          </button>
+        </div>
       </section>
 
       {profiles.length > 0 && (
@@ -483,12 +527,7 @@ function PremiumPage() {
             </div>
             <button
               type="button"
-              onClick={() => {
-                haptic.tap();
-                document
-                  .getElementById("premium-plans")
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }}
+              onClick={scrollToPlans}
               className="btn-primary mt-5 w-full sm:w-auto"
             >
               {t("premium.buy")}

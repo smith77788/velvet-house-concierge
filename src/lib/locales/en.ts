@@ -426,6 +426,16 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.lockedIn": "Locked",
   "premium.profilesShort": "prof.",
   "premium.badge": "Private catalogue",
+  "premium.value.eyebrow": "Private Access",
+  "premium.value.title": "More choice, without the noise",
+  "premium.value.note":
+    "Before payment, see safe previews without names or photos. Once payment is confirmed, the full private catalogue and concierge support open for you.",
+  "premium.value.stats": "What is available",
+  "premium.value.profiles": "private profiles now",
+  "premium.value.cities": "cities with profiles",
+  "premium.value.private": "Private browsing",
+  "premium.value.instant": "Opens after payment confirmation",
+  "premium.value.action": "Choose access",
   "premium.terms":
     "18+ only. Payment in crypto, by rouble transfer or in Stars unlocks viewing of private catalogue profiles for the chosen period and is not payment for meetings or any model services. A manager manually verifies transfers. Meeting terms are agreed with the concierge separately. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
   "premium.crypto.pay": "Crypto",

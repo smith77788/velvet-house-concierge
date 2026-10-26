@@ -382,6 +382,16 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.cta.label": "Private Access",
   "premium.cta.short": "خاص",
   "premium.badge": "الكتالوج الخاص",
+  "premium.value.eyebrow": "Private Access",
+  "premium.value.title": "خيارات أكثر، بدون ضوضاء",
+  "premium.value.note":
+    "قبل الدفع، تظهر معاينات آمنة من دون أسماء أو صور. بعد تأكيد الدفع، يفتح الكتالوج الخاص الكامل مع دعم الكونسيرج.",
+  "premium.value.stats": "المتاح الآن",
+  "premium.value.profiles": "ملفاً خاصاً الآن",
+  "premium.value.cities": "مدن فيها ملفات",
+  "premium.value.private": "تصفح خاص",
+  "premium.value.instant": "يفتح بعد تأكيد الدفع",
+  "premium.value.action": "اختيار الوصول",
   "premium.terms":
     "للبالغين فقط ‎18+‎. يتيح الدفع مشاهدة ملفات الكتالوج الخاص للمدة المختارة، وليس مقابلًا للقاءات أو لأي خدمات من العارضات. يتم الاتفاق على شروط اللقاء مع الكونسيرج بشكل منفصل. تُحتسب المدة من نهاية المدة الحالية. دعم الدفع والاسترداد: ‎/paysupport‎ في البوت.",
   "premium.crypto.pay": "بالعملات الرقمية",

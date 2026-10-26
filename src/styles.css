@@ -5449,6 +5449,112 @@ textarea.inq-input {
   height: 0.85rem;
 }
 
+/* The premium page's first decision surface: factual inventory + one clear next step. */
+.premium-conversion-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(12rem, 0.65fr);
+  gap: 1rem 1.5rem;
+  margin-top: 1.5rem;
+  max-width: 54rem;
+  padding: 1rem;
+  border: 1px solid var(--gold-line);
+  border-radius: 1rem;
+  background:
+    radial-gradient(circle at 100% 0, rgb(196 165 107 / 0.16), transparent 42%),
+    linear-gradient(135deg, rgb(255 255 255 / 0.035), rgb(196 165 107 / 0.055));
+  box-shadow: var(--edge-light), var(--shadow-glow-gold);
+}
+.premium-conversion-copy {
+  min-width: 0;
+}
+.premium-conversion-eyebrow {
+  color: var(--brand-2, #d8bd82);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.premium-conversion-copy h2 {
+  margin-top: 0.3rem;
+  color: var(--ink);
+  font: 400 clamp(1.25rem, 3vw, 1.75rem)/1.08 var(--font-serif);
+  text-wrap: balance;
+}
+.premium-conversion-copy p {
+  max-width: 38rem;
+  margin-top: 0.45rem;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+.premium-conversion-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-self: start;
+  gap: 0.5rem;
+}
+.premium-conversion-stats > div {
+  min-width: 0;
+  padding: 0.7rem;
+  border: 1px solid rgb(196 165 107 / 0.22);
+  border-radius: 0.7rem;
+  background: rgb(0 0 0 / 0.12);
+}
+.premium-conversion-stats strong,
+.premium-conversion-stats span {
+  display: block;
+}
+.premium-conversion-stats strong {
+  color: var(--brand-2, #d8bd82);
+  font: 500 1.45rem/1 var(--font-serif);
+  font-variant-numeric: tabular-nums;
+}
+.premium-conversion-stats span {
+  margin-top: 0.3rem;
+  color: var(--ink-muted);
+  font-size: 0.65rem;
+  line-height: 1.25;
+}
+.premium-conversion-benefits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  grid-column: 1 / -1;
+  color: var(--ink-2);
+  font-size: 0.72rem;
+}
+.premium-conversion-benefits span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.premium-conversion-benefits svg {
+  width: 0.85rem;
+  height: 0.85rem;
+  color: var(--brand-2, #d8bd82);
+  stroke-width: 2;
+}
+.premium-conversion-action {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: 2.65rem;
+  padding-inline: 1.1rem;
+}
+@media (max-width: 639px) {
+  .premium-conversion-card {
+    grid-template-columns: 1fr;
+    gap: 0.85rem;
+  }
+  .premium-conversion-stats,
+  .premium-conversion-benefits,
+  .premium-conversion-action {
+    grid-column: auto;
+  }
+  .premium-conversion-action {
+    width: 100%;
+  }
+}
+
 /* Outside working hours the status says when we reply: a quiet, still dot. */
 .app-brand-status[data-off] i,
 .app-live-mark[data-off] i {
