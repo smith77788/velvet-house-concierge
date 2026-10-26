@@ -92,7 +92,7 @@ import { deletePhotoFiles } from "@/server/uploads";
 import { announceProfile, retractOrAlert } from "@/server/channel";
 import { getBotStatus, markStatus, recordBotError, recordConflict } from "./status";
 import { trackTelegram, audit, findClientIdByTg } from "@/server/crm";
-import { registerNewUserActions } from "./new-user";
+import { newUserContext, registerNewUserActions } from "./new-user";
 import { recordTouch } from "@/server/marketing/touch";
 import { notifyAdmins, notifyAdminsQueued, newBotUserKeyboard } from "@/server/inquiry";
 import { registerRelay, startTaskReminders } from "./relay";
@@ -447,7 +447,8 @@ function isRepeatedUpdate(updateId: unknown): boolean {
  * to; this avoids duplicate alerts.
  */
 async function announceNewBotUser(from: any, startParam: string | null): Promise<void> {
-  const text = formatNewBotUser(from, startParam);
+  const context = await newUserContext(startParam);
+  const text = formatNewBotUser(from, startParam, context);
   const clientId = dbAvailable() ? await findClientIdByTg(from.id).catch(() => null) : null;
   const kb = newBotUserKeyboard(from.id, clientId, WEBAPP_URL, from.username);
   let result = await notifyAdminsQueued(text, kb);

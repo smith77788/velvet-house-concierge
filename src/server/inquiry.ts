@@ -85,12 +85,38 @@ const METHOD_LABEL: Record<string, string> = {
 
 export { escapeHtml };
 
+/** A shared profile link: p_<id> from a guest, c_<id> from our channel. */
+export const PROFILE_START_RE = /^([pc])_([0-9a-f-]{36})$/i;
+
+/** What a /start parameter means, in words a manager understands. */
+export function startSourceLabel(
+  param: string | null | undefined,
+  profileName?: string | null,
+): string | null {
+  const p = (param ?? "").trim();
+  if (!p) return null;
+  const shared = PROFILE_START_RE.exec(p);
+  if (shared) {
+    const where = shared[1].toLowerCase() === "c" ? "из канала" : "по ссылке";
+    return profileName
+      ? `пришёл ${where} на анкету <b>${escapeHtml(profileName)}</b>`
+      : `пришёл ${where} на анкету`;
+  }
+  if (/^ref_/i.test(p)) return "по приглашению другого клиента";
+  if (/^src_/i.test(p)) return `рекламная ссылка <code>${escapeHtml(p)}</code>`;
+  if (p === "bonus") return "ссылка на бонус";
+  if (p === "profile") return "ссылка на личный кабинет";
+  return `<code>${escapeHtml(p)}</code>`;
+}
+
 /** Admin notification for the first private chat opened by a Telegram user. */
 export function formatNewBotUser(
   from: InquirySender & { id: number },
   startParam?: string | null,
+  extra: { profileName?: string | null; newToday?: number } = {},
 ): string {
   const name = [from.first_name, from.last_name].filter(Boolean).join(" ") || "гость";
+  const source = startSourceLabel(startParam, extra.profileName);
   return [
     "👤 <b>Новый пользователь бота</b>",
     `Имя: <b>${escapeHtml(name)}</b>`,
@@ -98,7 +124,10 @@ export function formatNewBotUser(
     `Telegram ID: <code>${from.id}</code>`,
     from.language_code ? `Язык: ${escapeHtml(from.language_code)}` : null,
     from.is_premium ? "Telegram Premium: да" : null,
-    startParam ? `Источник: <code>${escapeHtml(startParam)}</code>` : null,
+    `Источник: ${source ?? "нашёл бота сам"}`,
+    extra.newToday && extra.newToday > 1 ? `Новых за сутки: ${extra.newToday}` : null,
+    "",
+    "<i>Лучше всего написать в первые 10 минут, пока человек в боте.</i>",
   ]
     .filter((line): line is string => line !== null)
     .join("\n");

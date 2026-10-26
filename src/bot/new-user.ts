@@ -1,24 +1,66 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
-import { dbAvailable } from "@/server/db";
+import { dbAvailable, getProfileById, sql } from "@/server/db";
 import { addTask, updateClient } from "@/server/crm";
 import { assignManager } from "@/server/crm-plus";
 import { clientBrief } from "@/server/dialogs";
 import { sendToGuest } from "@/server/guest-message";
-import { newBotUserKeyboard } from "@/server/inquiry";
+import { newBotUserKeyboard, PROFILE_START_RE } from "@/server/inquiry";
 import { storedGuestLang } from "./guest-lang";
 
 /** A short hello from a person, not a sales pitch: the guest only opened the bot. */
 export const NEW_USER_HELLO = {
-  ru:
-    "Здравствуйте! Я менеджер Trump Curves и на связи прямо в этом чате. " +
-    "Помогу подобрать анкету и расскажу про доступ. Пишите в любое время, всё конфиденциально.",
-  en:
-    "Hello! I'm a Trump Curves manager and I'm right here in this chat. " +
-    "I can help you choose a profile and explain how access works. Write any time, everything stays private.",
-  ar:
-    "مرحبًا! أنا مدير في Trump Curves ومتواجد هنا في هذه المحادثة. " +
-    "سأساعدك في اختيار الملف وأشرح لك طريقة الوصول. اكتب في أي وقت، كل شيء سري.",
+  ru: {
+    hello: "Здравствуйте! Я менеджер Trump Curves и на связи прямо в этом чате.",
+    profile: (name: string) => `Вижу, вы смотрели анкету ${name}. Могу рассказать о ней подробнее.`,
+    offer:
+      "Помогу подобрать анкету и расскажу про доступ. Пишите в любое время, всё конфиденциально.",
+    open: "✦ Открыть каталог",
+  },
+  en: {
+    hello: "Hello! I'm a Trump Curves manager and I'm right here in this chat.",
+    profile: (name: string) =>
+      `I see you looked at ${name}'s profile. I can tell you more about it.`,
+    offer:
+      "I can help you choose a profile and explain how access works. Write any time, everything stays private.",
+    open: "✦ Open the catalogue",
+  },
+  ar: {
+    hello: "مرحبًا! أنا مدير في Trump Curves ومتواجد هنا في هذه المحادثة.",
+    profile: (name: string) => `أرى أنك شاهدت ملف ${name}. يمكنني أن أخبرك المزيد عنه.`,
+    offer: "سأساعدك في اختيار الملف وأشرح لك طريقة الوصول. اكتب في أي وقت، كل شيء سري.",
+    open: "✦ افتح الكتالوج",
+  },
 } as const;
+
+/** The hello in the guest's language, naming the profile they came for. */
+export function newUserHello(
+  lang: keyof typeof NEW_USER_HELLO,
+  profileName?: string | null,
+): string {
+  const t = NEW_USER_HELLO[lang];
+  return [t.hello, profileName ? t.profile(profileName) : null, t.offer].filter(Boolean).join(" ");
+}
+
+/** The name of the profile a shared link points to, if there is one. */
+async function sharedProfileName(startParam: string | null | undefined): Promise<string | null> {
+  const shared = PROFILE_START_RE.exec(startParam ?? "");
+  if (!shared || !dbAvailable()) return null;
+  const p = await getProfileById(shared[2].toLowerCase()).catch(() => null);
+  return p?.name ?? null;
+}
+
+/** What the new-user alert adds about the arrival: the profile and the day's flow. */
+export async function newUserContext(
+  startParam: string | null,
+): Promise<{ profileName: string | null; newToday?: number }> {
+  const profileName = await sharedProfileName(startParam);
+  if (!dbAvailable()) return { profileName };
+  const [row] = await sql()<{ n: number }[]>`
+    SELECT COUNT(*)::int AS n FROM clients WHERE bot_started_at > now() - interval '24 hours'`.catch(
+    () => [] as { n: number }[],
+  );
+  return { profileName, newToday: row?.n };
+}
 
 const DAY_MS = 24 * 3600_000;
 
@@ -120,8 +162,18 @@ export function registerNewUserActions(bot: Bot, opts: Options): void {
     const c = await clientBrief(clientId).catch(() => null);
     if (!c?.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
     const tgId = Number(c.tg_user_id);
+    const lang = await storedGuestLang(tgId);
+    const [row] = await sql()<{ start_param: string | null }[]>`
+      SELECT start_param FROM clients WHERE id = ${clientId}`.catch(() => []);
+    const text = newUserHello(lang, await sharedProfileName(row?.start_param));
+    const open = opts.webAppUrl
+      ? new InlineKeyboard().webApp(NEW_USER_HELLO[lang].open, opts.webAppUrl)
+      : undefined;
     try {
-      await sendToGuest(ctx.api, tgId, NEW_USER_HELLO[await storedGuestLang(tgId)]);
+      // A rejected Web App button must not cost the hello itself.
+      await sendToGuest(ctx.api, tgId, text, { reply_markup: open }).catch((e) =>
+        open ? sendToGuest(ctx.api, tgId, text) : Promise.reject(e),
+      );
     } catch (e) {
       console.warn("[new-user] hello failed:", (e as Error).message);
       return ctx.answerCallbackQuery({

@@ -4,6 +4,7 @@ import {
   deliverInquiry,
   formatNewBotUser,
   newBotUserKeyboard,
+  startSourceLabel,
   formatInquiry,
   inquirySchema,
   inquiryIdempotencyKey,
@@ -296,5 +297,22 @@ describe("clientChatUrl", () => {
       `lead:closed:${id}`,
       `lead:lost:${id}`,
     ]);
+  });
+});
+
+describe("startSourceLabel", () => {
+  it("names where the guest came from", () => {
+    const id = "123e4567-e89b-12d3-a456-426614174000";
+    expect(startSourceLabel(`p_${id}`, "<Ева>")).toBe(
+      "пришёл по ссылке на анкету <b>&lt;Ева&gt;</b>",
+    );
+    expect(startSourceLabel(`c_${id}`)).toBe("пришёл из канала на анкету");
+    expect(startSourceLabel("ref_abcd2345")).toBe("по приглашению другого клиента");
+    expect(startSourceLabel("src_vk")).toBe("рекламная ссылка <code>src_vk</code>");
+    expect(startSourceLabel(null)).toBeNull();
+    expect(formatNewBotUser({ id: 1 }, null, { newToday: 5 })).toContain(
+      "Источник: нашёл бота сам",
+    );
+    expect(formatNewBotUser({ id: 1 }, null, { newToday: 5 })).toContain("Новых за сутки: 5");
   });
 });
