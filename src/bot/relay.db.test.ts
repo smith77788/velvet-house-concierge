@@ -125,6 +125,28 @@ describe.skipIf(!DB)("concierge relay (real DB)", () => {
       "Tomorrow at 8 pm, please",
       "✏️ Исправлено: Tomorrow at 9 pm, please",
     ]);
+
+    const replyText = "Да, сейчас уточню и вернусь к вам.";
+    await bot.handleUpdate({
+      update_id: upd++,
+      message: {
+        message_id: msgId++,
+        date: 0,
+        chat: chat(ADMIN),
+        from: user(ADMIN),
+        text: replyText,
+        reply_to_message: {
+          message_id: card.id,
+          date: 0,
+          chat: chat(ADMIN),
+          from: user(ADMIN),
+          text: String(card.payload.text ?? ""),
+        },
+      },
+    } as never);
+    await vi.waitFor(() =>
+      expect(to(GUEST).some((c) => c.method === "copyMessage")).toBe(true),
+    );
   });
 
   it("an edit of a message the concierge never got is not passed on", async () => {

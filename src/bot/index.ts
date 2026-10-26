@@ -14,7 +14,7 @@ import {
 import { registerReviews } from "./reviews";
 import { registerStoplist } from "./stoplist";
 import { handleStaffStart, registerStaff } from "./staff";
-import { startStaffSync } from "@/server/staff";
+import { refreshStaff, startStaffSync } from "@/server/staff";
 import { registerLoyalty, sendBonus } from "./loyalty";
 import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { registerGifts } from "./gifts";
@@ -517,7 +517,7 @@ export function startBot(): void {
     );
   }
   // Managers invited by the owner join the admins once loaded from the DB.
-  startStaffSync();
+  const staffReady = startStaffSync();
   // A graceful shutdown is reversible in tests and in a long-lived host;
   // don't let the previous stop request suppress a later explicit start.
   stopping = false;
@@ -995,7 +995,15 @@ export function startBot(): void {
   // as menu input.
   registerRelay(bot, {
     isAdmin,
-    canAnswer: (id) => isAdmin(id) && hasPerm(id!, "leads"),
+    canAnswer: async (id) => {
+      if (isAdmin(id) && hasPerm(id!, "leads")) return true;
+      // A manager can receive a card while this process is between staff
+      // refreshes (or after a rolling restart). Refresh once on demand so a
+      // legitimate Reply is not misrouted to the concierge.
+      if (!id || !dbAvailable()) return false;
+      await refreshStaff().catch((e) => console.warn("[bot] staff refresh for reply failed:", e));
+      return isAdmin(id) && hasPerm(id, "leads");
+    },
     webAppUrl: WEBAPP_URL,
     // Telegram sends reply-keyboard taps as message:text. Keep the relay
     // boundary defensive even if a menu handler is reordered or unavailable.
@@ -1169,7 +1177,7 @@ export function startBot(): void {
   // startup rejection loudly — otherwise a failed start is silently swallowed.
   void setCommandMenu(bot);
   void ensureBotProfileTexts(bot.api);
-  void launchPolling(bot);
+  void launchPolling(bot, staffReady);
 }
 
 // The "/" menu in Telegram: guests see only /start; admins also get /menu.
@@ -1295,8 +1303,12 @@ async function setCommandMenu(b: Bot): Promise<void> {
 
 // Clear any webhook (a set webhook makes getUpdates fail with 409) and start
 // long polling. Logs loudly on failure without crashing the HTTP server.
-async function launchPolling(b: Bot): Promise<void> {
+async function launchPolling(b: Bot, staffReady?: Promise<unknown>): Promise<void> {
   try {
+    // Do not accept manager updates until the first staff snapshot is ready.
+    // Otherwise a newly invited manager is treated as a guest and their
+    // controls/replies can be routed to the concierge during startup.
+    await staffReady;
     // If a webhook is configured, bot.start() (getUpdates) fails with 409.
     // Deleting it first is the single most common fix for "bot won't start".
     // Pending updates are kept: messages guests sent during a redeploy are

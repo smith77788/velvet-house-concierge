@@ -53,7 +53,7 @@ import {
 type RelayOptions = {
   isAdmin: (id?: number) => boolean;
   /** Reading and answering guests needs the "leads" right, as in the panel. */
-  canAnswer: (id?: number) => boolean;
+  canAnswer: (id?: number) => boolean | Promise<boolean>;
   webAppUrl: string;
   /** Text labels owned by reply keyboards; they are controls, not guest messages. */
   controlTexts?: readonly string[];
@@ -414,11 +414,15 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
   bot.on("message", async (ctx: any, next) => {
     const from = ctx.from;
     const replyTo = ctx.message?.reply_to_message;
-    if (!opts.isAdmin(from?.id) || ctx.chat?.type !== "private" || !replyTo || !dbAvailable())
+    if (ctx.chat?.type !== "private" || !replyTo || !dbAvailable())
       return next();
     const client = await clientForRelay(ctx.chat.id, replyTo.message_id);
     if (!client) return next();
-    if (!opts.canAnswer(from.id)) {
+    // Resolve the relay before the permission check. This lets a manager
+    // answer a card even during a rolling deploy while the staff cache is
+    // still warming up, and prevents that reply from falling through into
+    // the guest/concierge handler.
+    if (!(await opts.canAnswer(from?.id))) {
       await ctx.reply("Нет прав отвечать клиентам.");
       return;
     }
@@ -688,7 +692,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
   bot.command("inbox", async (ctx: any, next) => {
     if (!opts.isAdmin(ctx.from?.id)) return next();
     if (!dbAvailable()) return void (await ctx.reply("БД не подключена (DATABASE_URL)."));
-    if (!opts.canAnswer(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
+    if (!(await opts.canAnswer(ctx.from?.id))) return ctx.reply("Нет прав на это действие.");
     void touchAdmin(ctx.from);
     const rows = await unreadInbox(10);
     if (!rows.length) {
@@ -708,7 +712,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
   });
 
   bot.callbackQuery(/^inbox:(show|read):([0-9a-f-]{36})$/, async (ctx: any) => {
-    if (!opts.canAnswer(ctx.from?.id))
+    if (!(await opts.canAnswer(ctx.from?.id)))
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, action, clientId] = ctx.match;
     if (action === "read") {
@@ -746,7 +750,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
 
   // A manager lets the guest move to a private chat.
   bot.callbackQuery(/^dlg:allow:([0-9a-f-]{36})$/, async (ctx: any) => {
-    if (!opts.canAnswer(ctx.from?.id))
+    if (!(await opts.canAnswer(ctx.from?.id)))
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const clientId = ctx.match[1];
     const c = await clientBrief(clientId);

@@ -111,6 +111,35 @@ describe.skipIf(!url)("catalogue, requests and reminders on Postgres", () => {
     expect(results.map((result) => result.created).sort()).toEqual([false, true]);
   });
 
+  it("never treats two unsigned Telegram guests as the same retry", async () => {
+    const base = {
+      name: "Без username",
+      city: "Дубай",
+      method: "telegram",
+      contact: "не указан",
+      locale: "ru",
+      date: null,
+      duration: null,
+      language: null,
+      notes: null,
+      intent_brief: null,
+      profile_id: null,
+    } as const;
+    await db.insertLead({ ...base, idempotency_key: "unsigned-guest-a", tg_user_id: null });
+    await db.insertLead({ ...base, idempotency_key: "unsigned-guest-b", tg_user_id: null });
+    expect(await db.findRecentDuplicateLead({ ...base, tg_user_id: null })).toBeNull();
+
+    const telegramId = 7659547204;
+    const authenticated = await db.insertLead({
+      ...base,
+      idempotency_key: "signed-guest-a",
+      tg_user_id: telegramId,
+    });
+    expect(await db.findRecentDuplicateLead({ ...base, tg_user_id: telegramId })).toBe(
+      authenticated,
+    );
+  });
+
   it("stores a request even when its profile was deleted meanwhile", async () => {
     const { deliverInquiry, inquirySchema } = await import("./inquiry");
     const gone = await profile({ name: "Удалённая" });

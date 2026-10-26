@@ -76,13 +76,17 @@ export async function refreshStaff(): Promise<number[]> {
  * shared job lock only one instance did, and the other kept stale rights (or
  * none at all) during a rolling deploy.
  */
-export function startStaffSync(): void {
-  if (timer || !dbAvailable()) return;
-  void refreshStaff().catch((e) => console.error("[staff] load failed:", e));
+export function startStaffSync(): Promise<number[]> {
+  if (timer || !dbAvailable()) return Promise.resolve([]);
+  const initialLoad = refreshStaff().catch((e) => {
+    console.error("[staff] load failed:", e);
+    return [];
+  });
   timer = setInterval(() => {
     void refreshStaff().catch((e) => console.error("[staff] refresh failed:", e));
   }, 60_000);
   timer.unref?.();
+  return initialLoad;
 }
 
 /** A Postgres array literal; the permission names are plain identifiers. */

@@ -1247,6 +1247,11 @@ export async function insertLeadIdempotent(l: NewLead): Promise<InsertLeadResult
 export async function findRecentDuplicateLead(l: NewLead): Promise<string | null> {
   const s = sql();
   await ensureSchema();
+  // A missing Telegram id is not an identity. Treating NULL as a shared
+  // sentinel (the old COALESCE(..., 0) comparison) merged unrelated guests
+  // who opened the Mini App without signed initData. Only an authenticated
+  // Telegram id can make this retry-safe identity comparison.
+  const telegramId = l.tg_user_id ?? null;
   const [row] = await s<{ id: string }[]>`
     SELECT id FROM leads
     WHERE created_at > now() - interval '10 minutes'
@@ -1260,7 +1265,8 @@ export async function findRecentDuplicateLead(l: NewLead): Promise<string | null
       AND lower(trim(contact)) = lower(trim(${l.contact}))
       AND COALESCE(notes, '') = COALESCE(${l.notes ?? null}, '')
       AND COALESCE(intent_brief, '{}'::jsonb) = COALESCE(${l.intent_brief ? s.json(l.intent_brief as never) : null}, '{}'::jsonb)
-      AND COALESCE(tg_user_id, 0) = COALESCE(${l.tg_user_id ?? null}, 0)
+      AND ${telegramId} IS NOT NULL
+      AND tg_user_id = ${telegramId}
     ORDER BY created_at DESC
     LIMIT 1`;
   return row?.id ?? null;
