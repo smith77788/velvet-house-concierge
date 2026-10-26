@@ -69,7 +69,7 @@ describe("request mission", () => {
           ...base.intent,
           city: "dubai",
           budget: "up to 700$",
-          services: ["social-companionship"],
+          services: ["social-companionship", "english"],
         },
         hereCount: 3,
       }),
@@ -97,5 +97,46 @@ describe("request mission", () => {
       services: "social-companionship,english",
       route: "dubai:2026-10-20,abu-dhabi:2026-10-21",
     });
+  });
+});
+
+const completeInput = (legs: Array<{ city: string; date: string }>): RequestMissionInput => ({
+  intent: {
+    city: "dubai",
+    date: "2026-10-28",
+    budget: "",
+    services: [],
+    legs,
+  },
+  isLoading: false,
+  hereCount: 2,
+  travelCount: 0,
+});
+
+describe("deriveRequestMission route guard", () => {
+  it("blocks handoff when a newly added route leg is still blank", () => {
+    const mission = deriveRequestMission(completeInput([{ city: "", date: "" }]));
+
+    expect(mission.state).toBe("route_incomplete");
+    expect(mission.operation).toBe("complete_route");
+    expect(mission.canOpenRequest).toBe(false);
+    expect(mission.steps[2].state).toBe("waiting");
+  });
+
+  it("still blocks handoff when only one route field is filled", () => {
+    const mission = deriveRequestMission(completeInput([{ city: "abu-dhabi", date: "" }]));
+
+    expect(mission.state).toBe("route_incomplete");
+    expect(mission.canOpenRequest).toBe(false);
+  });
+
+  it("allows handoff after every route leg is complete", () => {
+    const mission = deriveRequestMission(
+      completeInput([{ city: "abu-dhabi", date: "2026-10-29" }]),
+    );
+
+    expect(mission.state).toBe("concierge");
+    expect(mission.operation).toBe("handoff_request");
+    expect(mission.canOpenRequest).toBe(true);
   });
 });

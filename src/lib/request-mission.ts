@@ -44,7 +44,11 @@ function hasIntent(intent: MatchIntent): boolean {
 }
 
 function hasIncompleteRoute(intent: MatchIntent): boolean {
-  return (intent.legs ?? []).some((leg) => Boolean(leg.city) !== Boolean(leg.date));
+  // An added leg is an explicit promise that this part of the itinerary will
+  // be considered. Treat an entirely blank leg as incomplete too; otherwise
+  // the mission can offer a concierge handoff while silently dropping the
+  // unfinished segment from the brief.
+  return (intent.legs ?? []).some((leg) => !leg.city || !leg.date);
 }
 
 /**
