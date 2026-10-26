@@ -93,7 +93,7 @@ import { announceProfile, retractOrAlert } from "@/server/channel";
 import { getBotStatus, markStatus, recordBotError } from "./status";
 import { trackTelegram, audit } from "@/server/crm";
 import { recordTouch } from "@/server/marketing/touch";
-import { notifyAdmins } from "@/server/inquiry";
+import { notifyAdmins, notifyAdminsQueued } from "@/server/inquiry";
 import { registerRelay, startTaskReminders } from "./relay";
 import { sendRequestRoomStatus } from "./request-room-status";
 import { registerIntentCapsule } from "./intent-capsule";
@@ -428,6 +428,27 @@ export function isGuestContent(message: object): boolean {
 
 const seenStarts = new Set<string>();
 
+/**
+ * Deliver the first-start alert even when the staff cache is still warming
+ * up after a deploy. A temporary Telegram failure is already queued by
+ * notifyAdminsQueued, so retry only when there was genuinely nobody to send
+ * to; this avoids duplicate alerts.
+ */
+async function announceNewBotUser(from: any, startParam: string | null): Promise<void> {
+  const text = formatNewBotUser(from, startParam);
+  let result = await notifyAdminsQueued(text);
+  if (!result.sent && !result.queued && dbAvailable()) {
+    await refreshStaff().catch((e) => console.warn("[bot] staff refresh for new-user alert failed:", e));
+    result = await notifyAdminsQueued(text);
+  }
+  if (!result.sent && !result.queued) {
+    console.warn(
+      `[bot] new-user alert was not delivered for Telegram ID ${from.id}: ` +
+        "no lead admins or BOT_TOKEN is unavailable",
+    );
+  }
+}
+
 /** The label of the button left of the message field, per language. */
 export const MENU_BUTTON_LABEL = { ru: "Открыть", en: "Open", ar: "افتح" } as const;
 const menuButtonLocale = new Map<number, BotLocale>();
@@ -561,7 +582,7 @@ export function startBot(): void {
         if (firstStartForLink) {
           void trackTelegram(from, "bot_start", { startParam: param }).then((newBotUser) => {
             if (newBotUser) {
-              void notifyAdmins(formatNewBotUser(from, param));
+              void announceNewBotUser(from, param);
               void offerUsernameMatch(from);
             }
             void recordTouch({ tgUserId: from.id }, param, "bot");
