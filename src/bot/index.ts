@@ -358,23 +358,6 @@ export function unknownCommandText(locale: BotLocale, command: string, admin = f
     : `I don't know the command ${cmd}. See what the bot can do: /help. To ask the concierge, just write here as a normal message.`;
 }
 
-/**
- * /forget and old "delete my data" buttons: no self-service erase any more.
- * Blocking the bot is enough to stop all messages; a full erase stays
- * available on request to the manager (152-FZ / GDPR).
- */
-export const FORGET_TEXT = {
-  ru: {
-    info: "Чтобы бот больше ничего не присылал, просто заблокируйте его в Telegram. Если хотите, чтобы мы удалили ваши данные, напишите об этом здесь: менеджер всё сделает.",
-  },
-  en: {
-    info: "To stop all messages from the bot, simply block it in Telegram. If you want us to delete your data, write it here and the manager will take care of it.",
-  },
-  ar: {
-    info: "لإيقاف كل رسائل البوت، يكفي حظره في تيليغرام. وإذا أردت أن نحذف بياناتك، اكتب ذلك هنا وسيتولى المدير الأمر.",
-  },
-} satisfies Record<BotLocale, Record<string, string>>;
-
 export function unavailableDeepLink(locale: BotLocale, kind: "profile" | "app"): string {
   if (locale === "ar") {
     return kind === "profile"
@@ -666,20 +649,18 @@ export function startBot(): void {
 
   registerIntentCapsule(bot, WEBAPP_URL);
 
-  async function askForget(ctx: any) {
-    await ctx.reply(FORGET_TEXT[localeOf(ctx)].info);
-  }
-  bot.command("forget", (ctx) => askForget(ctx));
-  // Confirmations sent before the self-service erase was removed.
-  bot.callbackQuery(/^forget:(yes|no)$/, async (ctx) => {
+  // Buttons from the removed "delete my data" flow, still in old chats:
+  // stop the spinner and take the dead buttons away.
+  bot.callbackQuery([/^forget:(yes|no)$/, "gm:forget"], async (ctx) => {
     await ctx.answerCallbackQuery();
-    await ctx.editMessageText(FORGET_TEXT[localeOf(ctx)].info).catch(() => {});
+    if (ctx.callbackQuery.data.startsWith("forget:"))
+      await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
   });
 
   // The guest's button menu (/menu and the "☰ Menu" button under the message
   // field). Before model chats and the relay, so the button text is never
   // forwarded to a model or the concierge.
-  registerGuestMenu(bot, { isAdmin, webAppUrl: WEBAPP_URL, askForget });
+  registerGuestMenu(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   registerStaleAdminButton(bot, isAdmin);
   // Public profiles as photo cards right in the chat (/browse, the menu).
   registerBrowse(bot, { webAppUrl: WEBAPP_URL });

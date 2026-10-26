@@ -6,7 +6,8 @@ import { BRAND } from "@/lib/site";
 // profile, in search and when the bot is shared. Without them the first screen
 // is blank, which looks abandoned and loses people before they start.
 // Written only where the field is empty, so text the owner set in @BotFather
-// is never overwritten.
+// is never overwritten. The one exception is our own older text that still
+// offered /forget: self-service erase is gone, so that text is replaced.
 
 export const DESCRIPTION_MAX = 512;
 export const SHORT_MAX = 120;
@@ -44,6 +45,11 @@ export function profileTexts(lang: "ru" | "en"): ProfileTexts {
   };
 }
 
+/** Our own earlier texts that promised erasing data with /forget. */
+export function isStaleProfileText(text: string): boolean {
+  return /\/forget\b/i.test(text);
+}
+
 /** Fill the bot's description and short description where they are empty. */
 export async function ensureBotProfileTexts(api: Api): Promise<void> {
   // Default (no language) gets English; Russian speakers get their own.
@@ -56,12 +62,12 @@ export async function ensureBotProfileTexts(api: Api): Promise<void> {
     const opt = t.code ? { language_code: t.code } : {};
     try {
       const cur = await api.getMyDescription(opt);
-      if (!cur.description.trim()) {
+      if (!cur.description.trim() || isStaleProfileText(cur.description)) {
         await api.setMyDescription(texts.description.slice(0, DESCRIPTION_MAX), opt);
         console.log(`[bot] description set (${t.code ?? "default"})`);
       }
       const curShort = await api.getMyShortDescription(opt);
-      if (!curShort.short_description.trim()) {
+      if (!curShort.short_description.trim() || isStaleProfileText(curShort.short_description)) {
         await api.setMyShortDescription(texts.short.slice(0, SHORT_MAX), opt);
         console.log(`[bot] short description set (${t.code ?? "default"})`);
       }

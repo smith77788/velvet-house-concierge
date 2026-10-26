@@ -146,7 +146,7 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     });
     const opts = { isAdmin: (id?: number) => id === ADMIN, webAppUrl: "https://app.test" };
     const { registerGuestMenu } = await import("./guest-menu");
-    registerGuestMenu(bot, { ...opts, askForget: async () => {} });
+    registerGuestMenu(bot, opts);
     registerGifts(bot, opts);
     registerClub(bot, opts);
   });

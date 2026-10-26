@@ -10,7 +10,7 @@ import {
 } from "./fallback";
 import { QUOTE_PAY_TEXT } from "./club";
 import { directChatInvite, editedRelayText, RELAY_TROUBLE } from "./relay";
-import { FORGET_TEXT, isGuestContent, MENU_BUTTON_LABEL } from "./index";
+import { isGuestContent, MENU_BUTTON_LABEL } from "./index";
 
 const grammyError = (code: number, description: string) =>
   new GrammyError(description, { ok: false, error_code: code, description }, "sendMessage", {});
@@ -126,7 +126,7 @@ describe("never silence when a handler fails", () => {
 });
 
 describe("guest copy added in this pass is complete in every language", () => {
-  const tables = { FAILURE_TEXT, QUOTE_PAY_TEXT, RELAY_TROUBLE, FORGET_TEXT };
+  const tables = { FAILURE_TEXT, QUOTE_PAY_TEXT, RELAY_TROUBLE };
   for (const [name, table] of Object.entries(tables)) {
     it(name, () => {
       const keys = Object.keys(table.ru).sort();

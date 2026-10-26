@@ -65,7 +65,7 @@ Treat reports alleging a minor or missing consent as urgent. They enter the urge
 - **Чаты** in `/admin` lists every conversation; complaints and messages flagged for explicit words
   or prices come first. A complaint also arrives in the bot with the transcript and
   close/no-violation buttons. Conversations quiet for `CHAT_RETENTION_DAYS` (default 180) are
-  deleted; `/forget` erases a client's conversations.
+  deleted.
 
 ## Settings and channels
 

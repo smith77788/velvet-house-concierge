@@ -114,8 +114,7 @@ describe("guest menu in the bot", () => {
     calls.push({ method, payload });
     return { ok: true, result: method.startsWith("send") ? { message_id: ++mid } : true } as any;
   });
-  const askForget = vi.fn(async () => {});
-  registerGuestMenu(bot, { isAdmin: (id) => id === 5, webAppUrl: APP, askForget });
+  registerGuestMenu(bot, { isAdmin: (id) => id === 5, webAppUrl: APP });
   const fallthrough = vi.fn();
   bot.on("message", fallthrough);
 
@@ -197,12 +196,10 @@ describe("guest menu in the bot", () => {
     expect(last("sendMessage").text).toContain("/check");
     await press(10, "gm:pay");
     expect(last("sendMessage").parse_mode).toBe("HTML");
-    await press(10, "gm:forget");
-    expect(askForget).toHaveBeenCalledTimes(1);
     await press(10, "gm:chats");
     expect(last("sendMessage").text).toContain("недоступен");
     // Every tap is acknowledged, so Telegram's spinner stops.
     const answered = calls.filter((c) => c.method === "answerCallbackQuery").length;
-    expect(answered).toBe(6);
+    expect(answered).toBe(5);
   });
 });

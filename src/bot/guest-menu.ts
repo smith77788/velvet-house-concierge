@@ -367,23 +367,9 @@ export async function sendPersonaPicker(ctx: Context, edit = false): Promise<voi
 export type GuestMenuOptions = {
   isAdmin: (id?: number) => boolean;
   webAppUrl: string;
-  /** Old "delete my data" buttons: how to stop messages or ask for an erase. */
-  askForget: (ctx: Context) => Promise<void>;
 };
 
-const ACTIONS = [
-  "browse",
-  "club",
-  "chats",
-  "bonus",
-  "gift",
-  "news",
-  "check",
-  "pay",
-  "join",
-  "my",
-  "forget",
-];
+const ACTIONS = ["browse", "club", "chats", "bonus", "gift", "news", "check", "pay", "join", "my"];
 
 export function registerGuestMenu(bot: Bot, opts: GuestMenuOptions): void {
   const { webAppUrl } = opts;
@@ -480,8 +466,6 @@ export function registerGuestMenu(bot: Bot, opts: GuestMenuOptions): void {
         case "my":
           if (!dbAvailable()) return void (await ctx.reply(T[lang].unavailable));
           return await sendMyListings(ctx);
-        case "forget":
-          return await opts.askForget(ctx);
       }
     } catch (e) {
       console.error("[guest-menu] action failed:", e);

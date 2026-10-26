@@ -52,8 +52,8 @@ groups under 5 hidden for managers, waiting requests always exact.
   a signed-in Telegram guest. It joins a website-only card with the same
   contact or starts a new one; the hourly pass offers the pair to a manager
   as a possible duplicate. With the module off the old linking stays.
-- **Erasure** («Удалить аккаунт и все данные» in the app, `/forget` in the
-  bot) works as before the module: no stop-list entry is added.
+- **Erasure** (done by a manager on request; there is no self-service erase
+  for guests) works as before the module: no stop-list entry is added.
 - **CRM import** skips people on the stop list (shown as row errors).
 - **News consent**: the guest's switch «Присылать новости и приглашения» in
   «Мой профиль» records marketing consent (or withdrawal) with evidence and

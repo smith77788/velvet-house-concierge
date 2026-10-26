@@ -420,7 +420,7 @@ export function registerSigns(bot: Bot): void {
   });
 }
 
-/** /forget: delete the guest's pack in Telegram too (rows go with the erase). */
+/** Erasing a guest: delete the guest's pack in Telegram too (rows go with the erase). */
 export async function dropPack(api: Api, uid: number): Promise<void> {
   const pack = await packOf(uid).catch(() => null);
   if (pack) await api.deleteStickerSet(pack).catch(() => undefined);

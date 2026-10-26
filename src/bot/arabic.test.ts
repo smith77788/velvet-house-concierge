@@ -74,14 +74,13 @@ describe("private catalogue offer in the guest's language", () => {
 });
 
 describe("the rest of the guest's bot in Arabic", () => {
-  it("answers /help, /forget and stray commands in Arabic", async () => {
-    const { publicHelp, FORGET_TEXT } = await import("./index");
+  it("answers /help and stray commands in Arabic", async () => {
+    const { publicHelp } = await import("./index");
     const help = publicHelp("ar", true);
     expect(help).toMatch(ARABIC);
     expect(help).not.toContain("/forget");
     for (const cmd of ["/premium", "/terms", "/news", "/chats", "/stop", "/check"])
       expect(help).toContain(cmd);
-    for (const t of Object.values(FORGET_TEXT.ar)) expect(t).toMatch(ARABIC);
     expect(unknownCommandText("ar", "/stop")).toMatch(ARABIC);
     expect(unknownCommandText("ar", "/cancel")).toMatch(ARABIC);
   });
