@@ -516,6 +516,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "lock.reason": "أكّد أنك أنت",
   "lock.title": "مقفل",
   "lock.open": "افتح",
+  "lock.failed": "لا يفتح؟ اضغط «فتح» مرة أخرى أو أوقف القفل — يمكنك تشغيله مجددًا من ملفك.",
   "lock.unavailable": "لا يستطيع الهاتف الآن التحقق من الوجه أو البصمة.",
   "lock.denied": "الوصول إلى القياسات الحيوية متوقف في إعدادات تيليغرام.",
   "lock.settings": "إعدادات تيليغرام",

@@ -530,6 +530,8 @@ export const en: Partial<Record<DictKey, string>> = {
   "lock.reason": "Confirm it's you",
   "lock.title": "Locked",
   "lock.open": "Open",
+  "lock.failed":
+    "Not opening? Tap “Open” again or switch the lock off — you can turn it back on in your profile.",
   "lock.unavailable": "The phone can't check Face ID or a fingerprint right now.",
   "lock.denied": "Biometric access is switched off in Telegram's settings.",
   "lock.settings": "Telegram settings",

@@ -173,16 +173,35 @@ function BiometricLock() {
           </div>
         </div>
       ) : (
-        <button
-          type="button"
-          className="btn-primary btn-compact"
-          onClick={() => {
-            haptic.tap();
-            void unlock(true).then((ok) => ok && haptic.success());
-          }}
-        >
-          {t("lock.open")}
-        </button>
+        <>
+          <button
+            type="button"
+            className="btn-primary btn-compact"
+            onClick={() => {
+              haptic.tap();
+              void unlock(true).then((ok) => ok && haptic.success());
+            }}
+          >
+            {t("lock.open")}
+          </button>
+          {bio.failed && (
+            <div className="bio-lock-stuck">
+              <p>{t("lock.failed")}</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary btn-compact"
+                  onClick={() => {
+                    disableBiometricLock();
+                    toast(t("lock.offToast"));
+                  }}
+                >
+                  {t("lock.off")}
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

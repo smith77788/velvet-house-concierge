@@ -202,4 +202,21 @@ describe("biometric lock", () => {
     expect(lock.getBioLock().locked).toBe(false);
     cleanup();
   });
+
+  it("offers a way out after a check that did not pass, never a dead button", async () => {
+    const { lock, manager, values } = await freshTelegramLock();
+    manager.isInited = true;
+    manager.authenticate.mockImplementation((_params, done) => done?.(true));
+    await expect(lock.enableBiometricLock("Unlock")).resolves.toBe("on");
+
+    manager.authenticate.mockImplementation((_params, done) => done?.(false));
+    const cleanup = lock.startBiometricLock();
+    await expect(lock.unlock(true)).resolves.toBe(false);
+    expect(lock.getBioLock()).toMatchObject({ locked: true, failed: true });
+
+    lock.disableBiometricLock();
+    expect(lock.getBioLock()).toMatchObject({ locked: false, failed: false, enabled: false });
+    expect(values.has(LOCK_STORAGE_KEY)).toBe(false);
+    cleanup();
+  });
 });

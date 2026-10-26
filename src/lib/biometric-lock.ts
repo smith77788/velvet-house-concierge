@@ -38,6 +38,8 @@ export type BioState = {
   /** The guest took the permission back in Telegram's settings. */
   denied: boolean;
   kind: BioKind;
+  /** The last check did not pass (cancelled, timed out, Telegram silent). */
+  failed: boolean;
 };
 
 /** Ask again after coming back? */
@@ -68,6 +70,7 @@ const SERVER_STATE: BioState = {
   available: null,
   denied: false,
   kind: "unknown",
+  failed: false,
 };
 let state: BioState = SERVER_STATE;
 let loaded = false;
@@ -177,7 +180,7 @@ export function startBiometricLock(): () => void {
     const since = hiddenAt;
     hiddenAt = null;
     if (since !== null && !state.locked && shouldRelock(state.enabled, Date.now() - since)) {
-      set({ locked: true });
+      set({ locked: true, failed: false });
       void unlock();
     }
   };
@@ -298,13 +301,19 @@ export function unlock(fromTap = false): Promise<boolean> {
       disableBiometricLock();
       return false;
     }
-    const ok = await authenticate(m, reasonText, (late) => late && set({ locked: false }));
+    const ok = await authenticate(
+      m,
+      reasonText,
+      (late) => late && set({ locked: false, failed: false }),
+    );
     if (ok === "error") {
       // Telegram refuses every prompt now: the cover offers switching the lock off.
-      set({ available: false });
+      set({ available: false, failed: true });
       return false;
     }
-    if (ok) set({ locked: false });
+    // A check that did not pass (or a prompt Telegram never showed) must not
+    // leave the guest facing a dead button: the cover offers a way out.
+    set(ok ? { locked: false, failed: false } : { failed: true });
     return ok;
   })().finally(() => {
     if (unlocking === attempt) unlocking = null;
@@ -332,7 +341,7 @@ export async function enableBiometricLock(reason: string): Promise<"on" | "denie
  */
 export function disableBiometricLock() {
   writeEnabled(false);
-  set({ enabled: false, locked: false });
+  set({ enabled: false, locked: false, failed: false });
 }
 
 export function openBiometricSettings() {
