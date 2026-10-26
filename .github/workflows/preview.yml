@@ -28,6 +28,12 @@ jobs:
           node --test scripts/verify-release-config.test.mjs
           node --test scripts/release-workflow.test.mjs
           node scripts/verify-release-config.mjs
+      - name: Guard against legacy static entrypoint
+        run: |
+          if [ -e index.html ]; then
+            echo "Root index.html is forbidden: Railway serves the built TanStack SSR entrypoint."
+            exit 1
+          fi
       - run: bun run build
       - name: Start server
         run: |

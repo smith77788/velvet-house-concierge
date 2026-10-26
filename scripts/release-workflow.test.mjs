@@ -43,6 +43,17 @@ describe("release workflow server lifecycle", () => {
   }
 });
 
+describe("release workflow static entrypoint guard", () => {
+  for (const path of [".github/workflows/ci.yml", ".github/workflows/preview.yml"]) {
+    it(`rejects a legacy root index.html in ${path}`, () => {
+      const source = readWorkflow(path);
+      assert.match(source, /name: Guard against legacy static entrypoint/);
+      assert.match(source, /if \[ -e index\.html \]/);
+      assert.match(source, /Root index\.html is forbidden/);
+    });
+  }
+});
+
 describe("release workflow dependency installation", () => {
   it("keeps preview installs lockfile-reproducible", () => {
     const source = readWorkflow(".github/workflows/preview.yml");
