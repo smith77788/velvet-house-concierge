@@ -130,13 +130,19 @@ export function sttAvailable(): boolean {
 }
 
 /** A voice message as text, or null when no transcription service is set or it failed. */
-export async function transcribe(audio: Blob, filename = "voice.ogg"): Promise<string | null> {
+export async function transcribe(
+  audio: Blob,
+  filename = "voice.ogg",
+  language?: string,
+): Promise<string | null> {
   const c = sttConfig();
   if (!c.key) return null;
   try {
     const form = new FormData();
     form.append("file", audio, filename);
     form.append("model", c.model);
+    // The guest's language as a hint: short phrases are recognised better.
+    if (language) form.append("language", language);
     const res = await fetch(`${c.base}/audio/transcriptions`, {
       method: "POST",
       headers: { authorization: `Bearer ${c.key}` },

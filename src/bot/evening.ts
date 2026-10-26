@@ -47,6 +47,8 @@ const T = {
     button: "🤖 Вечер одной фразой",
     prompt:
       "Опишите вечер одной фразой или голосовым. Например: «Завтра около девяти, часа на три, в Москве, как в прошлый раз».",
+    promptText:
+      "Опишите вечер одной фразой. Например: «Завтра около девяти, часа на три, в Москве, как в прошлый раз».",
     reading: "⏳ Читаю ваш запрос…",
     needCity: "В каком городе? Допишите одним словом.",
     needDay: "На какой день? Например: «сегодня», «в пятницу», «25 октября».",
@@ -85,6 +87,8 @@ const T = {
     button: "🤖 An evening in one sentence",
     prompt:
       'Describe the evening in one sentence or a voice message. For example: "Tomorrow around nine, for three hours, in Dubai, like last time".',
+    promptText:
+      'Describe the evening in one sentence. For example: "Tomorrow around nine, for three hours, in Dubai, like last time".',
     reading: "⏳ Reading your request…",
     needCity: "Which city? Just add one word.",
     needDay: 'Which day? For example: "today", "on Friday", "October 25".',
@@ -124,6 +128,8 @@ const T = {
     button: "🤖 أمسية بجملة واحدة",
     prompt:
       "صف الأمسية بجملة واحدة أو برسالة صوتية. مثلًا: «غدًا نحو التاسعة، لثلاث ساعات، في دبي، كالمرة الماضية».",
+    promptText:
+      "صف الأمسية بجملة واحدة. مثلًا: «غدًا نحو التاسعة، لثلاث ساعات، في دبي، كالمرة الماضية».",
     reading: "⏳ أقرأ طلبك…",
     needCity: "في أي مدينة؟ أضف كلمة واحدة.",
     needDay: "في أي يوم؟ مثلًا: «اليوم»، «الجمعة»، «25 أكتوبر».",
@@ -207,7 +213,8 @@ const WAIT_MS = 10 * 60_000;
 async function promptEvening(ctx: any): Promise<void> {
   const lang = guestLocale(ctx.from?.language_code) as Lang;
   awaiting.set(ctx.from.id, { until: Date.now() + WAIT_MS, ask: EMPTY_ASK, text: "", lang });
-  await ctx.reply(T[lang].prompt);
+  // Voice is offered only when a transcription service is set up.
+  await ctx.reply(sttAvailable() ? T[lang].prompt : T[lang].promptText);
 }
 
 /** Every change to a candidate's answer redraws the guest's message. */
@@ -436,7 +443,9 @@ export function registerEvening(bot: Bot, opts: { isAdmin: (id?: number) => bool
                 `https://api.telegram.org/file/bot${token}/${file.file_path}`,
               )
             : null;
-        const said = buf ? await transcribe(new Blob([new Uint8Array(buf)]), "voice.ogg") : null;
+        const said = buf
+          ? await transcribe(new Blob([new Uint8Array(buf)]), "voice.ogg", pending.lang)
+          : null;
         if (!said) return void (await ctx.reply(t.voiceFailed));
         return await handleSentence(ctx, said);
       }
