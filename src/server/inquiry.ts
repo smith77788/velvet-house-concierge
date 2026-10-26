@@ -105,27 +105,34 @@ export function formatNewBotUser(
 }
 
 type InlineButton =
-  { text: string; callback_data: string } | { text: string; web_app: { url: string } };
+  | { text: string; callback_data: string }
+  | { text: string; web_app: { url: string } }
+  | { text: string; url: string };
 
 /**
- * Buttons under the new-user alert: open the client card, write to them,
- * offer paid access or grant it, or put them on the black list. Card and chat
- * buttons need the client's CRM id; without a database only access buttons stay.
+ * Buttons under the new-user alert: open the client card, write or say hello,
+ * take the client, offer paid access or grant it, remind tomorrow, or put them
+ * on the black list. CRM buttons need the client's id; without a database
+ * only the access buttons stay.
  */
 export function newBotUserKeyboard(
   tgUserId: number,
   clientId: string | null,
   webAppUrl: string,
+  username?: string | null,
   confirmBlock = false,
 ): { inline_keyboard: InlineButton[][] } {
-  const rows: InlineButton[][] = [];
   if (clientId && confirmBlock) {
-    rows.push([
-      { text: "⛔ Да, в чёрный список", callback_data: `nu:blk:${clientId}` },
-      { text: "Отмена", callback_data: `nu:menu:${tgUserId}:${clientId}` },
-    ]);
-    return { inline_keyboard: rows };
+    return {
+      inline_keyboard: [
+        [
+          { text: "⛔ Да, в чёрный список", callback_data: `nu:blk:${clientId}` },
+          { text: "Отмена", callback_data: `nu:menu:${tgUserId}:${clientId}` },
+        ],
+      ],
+    };
   }
+  const rows: InlineButton[][] = [];
   if (clientId) {
     const first: InlineButton[] = [];
     if (webAppUrl)
@@ -135,13 +142,23 @@ export function newBotUserKeyboard(
       });
     first.push({ text: "💬 Написать", callback_data: `inbox:show:${clientId}` });
     rows.push(first);
+    rows.push([
+      { text: "👋 Поприветствовать", callback_data: `nu:hi:${clientId}` },
+      { text: "🙋 Беру себе", callback_data: `nu:take:${clientId}` },
+    ]);
   }
   rows.push([
     { text: "💳 Предложить оплату", callback_data: `club:bill:${tgUserId}:all` },
     { text: "🎁 Доступ 30 дней", callback_data: `club:grant:${tgUserId}:30:all` },
   ]);
   if (clientId)
-    rows.push([{ text: "⛔ В чёрный список", callback_data: `nu:block:${tgUserId}:${clientId}` }]);
+    rows.push([
+      { text: "⏰ Напомнить завтра", callback_data: `nu:rem:${clientId}` },
+      { text: "⛔ В чёрный список", callback_data: `nu:block:${tgUserId}:${clientId}` },
+    ]);
+  const handle = username?.replace(/^@/, "");
+  if (handle && /^[A-Za-z0-9_]{4,32}$/.test(handle))
+    rows.push([{ text: `Открыть @${handle} в Telegram`, url: `https://t.me/${handle}` }]);
   return { inline_keyboard: rows };
 }
 

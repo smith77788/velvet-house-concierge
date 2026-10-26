@@ -91,7 +91,8 @@ import {
 import { deletePhotoFiles } from "@/server/uploads";
 import { announceProfile, retractOrAlert } from "@/server/channel";
 import { getBotStatus, markStatus, recordBotError, recordConflict } from "./status";
-import { trackTelegram, audit, findClientIdByTg, updateClient } from "@/server/crm";
+import { trackTelegram, audit, findClientIdByTg } from "@/server/crm";
+import { registerNewUserActions } from "./new-user";
 import { recordTouch } from "@/server/marketing/touch";
 import { notifyAdmins, notifyAdminsQueued, newBotUserKeyboard } from "@/server/inquiry";
 import { registerRelay, startTaskReminders } from "./relay";
@@ -448,7 +449,7 @@ function isRepeatedUpdate(updateId: unknown): boolean {
 async function announceNewBotUser(from: any, startParam: string | null): Promise<void> {
   const text = formatNewBotUser(from, startParam);
   const clientId = dbAvailable() ? await findClientIdByTg(from.id).catch(() => null) : null;
-  const kb = newBotUserKeyboard(from.id, clientId, WEBAPP_URL);
+  const kb = newBotUserKeyboard(from.id, clientId, WEBAPP_URL, from.username);
   let result = await notifyAdminsQueued(text, kb);
   if (!result.sent && !result.queued && dbAvailable()) {
     await refreshStaff().catch((e) =>
@@ -1119,43 +1120,10 @@ export function startBot(): void {
     });
   });
 
-  // Black list from the new-user alert: one tap asks, the second confirms.
-  bot.callbackQuery(/^nu:(block|menu):(\d{1,15}):([0-9a-f-]{36})$/, async (ctx) => {
-    if (!isAdmin(ctx.from?.id) || !hasPerm(ctx.from.id, "leads")) {
-      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
-    }
-    const [, action, tgId, clientId] = ctx.match as RegExpMatchArray;
-    await ctx.answerCallbackQuery();
-    await ctx
-      .editMessageReplyMarkup({
-        reply_markup: newBotUserKeyboard(Number(tgId), clientId, WEBAPP_URL, action === "block"),
-      })
-      .catch(() => {});
-  });
-
-  bot.callbackQuery(/^nu:blk:([0-9a-f-]{36})$/, async (ctx) => {
-    if (!isAdmin(ctx.from?.id) || !hasPerm(ctx.from.id, "leads")) {
-      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
-    }
-    if (!dbAvailable()) return ctx.answerCallbackQuery({ text: "БД не подключена." });
-    const clientId = (ctx.match as RegExpMatchArray)[1];
-    const who = ctx.from.username ? "@" + ctx.from.username : ctx.from.first_name || "админ";
-    try {
-      await updateClient(clientId, { status: "blocked" }, who);
-    } catch (e) {
-      console.warn("[bot] black list from new-user alert failed:", (e as Error).message);
-      return ctx.answerCallbackQuery({ text: "Не удалось: клиент удалён?", show_alert: true });
-    }
-    await ctx.answerCallbackQuery({ text: "Клиент в чёрном списке." });
-    const msg = ctx.callbackQuery.message;
-    const base = (msg && "text" in msg ? msg.text : "") || "";
-    const entities = msg && "entities" in msg ? msg.entities : undefined;
-    const card = WEBAPP_URL
-      ? new InlineKeyboard().webApp("Карточка клиента", `${WEBAPP_URL}/admin?client=${clientId}`)
-      : undefined;
-    await ctx
-      .editMessageText(`${base}\n\n⛔ В чёрном списке · ${who}`, { entities, reply_markup: card })
-      .catch(() => {});
+  // Buttons under the new-user alert: take, greet, remind, black list.
+  registerNewUserActions(bot, {
+    canAct: (id) => isAdmin(id) && hasPerm(id!, "leads"),
+    webAppUrl: WEBAPP_URL,
   });
 
   // Lead status buttons attached to every new-inquiry notification.
