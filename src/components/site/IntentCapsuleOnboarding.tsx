@@ -6,7 +6,6 @@ import {
   intentCapsuleCreate,
   intentCapsuleGet,
   intentCapsuleGrantConsent,
-  intentCapsuleWithdrawConsent,
 } from "@/lib/intent-capsule.server";
 import { CITIES, cityName, LANGUAGES } from "@/lib/cities";
 import { useI18n } from "@/lib/i18n";
@@ -37,7 +36,6 @@ const COPY = {
     unavailable: "Сервис временно недоступен. Попробуйте позже.",
     consentRequired: "Чтобы продолжить, подтвердите приватное хранение запроса.",
     authRequired: "Откройте приложение внутри Telegram и попробуйте снова.",
-    disable: "Отключить и забыть",
   },
   en: {
     eyebrow: "Private brief",
@@ -61,7 +59,6 @@ const COPY = {
     unavailable: "The service is temporarily unavailable. Please try later.",
     consentRequired: "Confirm private storage to continue.",
     authRequired: "Open the app inside Telegram and try again.",
-    disable: "Disable and forget",
   },
   ar: {
     eyebrow: "موجز خاص",
@@ -84,7 +81,6 @@ const COPY = {
     unavailable: "الخدمة غير متاحة مؤقتًا. حاول لاحقًا.",
     consentRequired: "أكد التخزين الخاص للمتابعة.",
     authRequired: "افتح التطبيق داخل Telegram وحاول مرة أخرى.",
-    disable: "إيقاف وحذف الذاكرة",
   },
 } as const;
 
@@ -248,22 +244,6 @@ export function IntentCapsuleOnboarding({
     onError: () => setError(copy.unavailable),
   });
 
-  const withdraw = useMutation({
-    mutationFn: async () => {
-      const result = await intentCapsuleWithdrawConsent({
-        data: { initData: await waitForInitData() },
-      });
-      if (!result.ok) throw new Error(result.reason);
-    },
-    onSuccess: () => {
-      saveCapsuleId(null);
-      setCapsuleId(null);
-      setError(null);
-      haptic.success();
-    },
-    onError: () => setError(copy.unavailable),
-  });
-
   if (!ready || !signedIn) return null;
 
   return (
@@ -396,14 +376,6 @@ export function IntentCapsuleOnboarding({
             <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
             {copy.consent}
           </p>
-          <button
-            type="button"
-            className="mt-4 text-xs text-ink-muted underline decoration-line transition-colors hover:text-ink"
-            disabled={withdraw.isPending}
-            onClick={() => withdraw.mutate()}
-          >
-            {withdraw.isPending ? "…" : copy.disable}
-          </button>
         </div>
       )}
     </section>

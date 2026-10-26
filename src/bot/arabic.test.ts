@@ -78,7 +78,8 @@ describe("the rest of the guest's bot in Arabic", () => {
     const { publicHelp, FORGET_TEXT } = await import("./index");
     const help = publicHelp("ar", true);
     expect(help).toMatch(ARABIC);
-    for (const cmd of ["/premium", "/terms", "/news", "/chats", "/stop", "/forget", "/check"])
+    expect(help).not.toContain("/forget");
+    for (const cmd of ["/premium", "/terms", "/news", "/chats", "/stop", "/check"])
       expect(help).toContain(cmd);
     for (const t of Object.values(FORGET_TEXT.ar)) expect(t).toMatch(ARABIC);
     expect(unknownCommandText("ar", "/stop")).toMatch(ARABIC);

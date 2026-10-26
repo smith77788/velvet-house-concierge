@@ -3,7 +3,7 @@ import { vanishKeyboard, vanishLabel, vanishText } from "./vanish";
 import { consoleButtonText } from "./inline";
 
 describe("vanishing chat screen", () => {
-  it("shows the state, and erase/off only while on", () => {
+  it("shows the state, and off only while on", () => {
     expect(vanishText("ru", 0, 0)).toContain("выключен");
     expect(vanishText("ru", 360, 4)).toContain("через 6 часов");
     expect(vanishText("ru", 360, 4)).toContain("Ждут удаления: 4");
@@ -14,7 +14,7 @@ describe("vanishing chat screen", () => {
     const on = vanishKeyboard("en", 60)
       .inline_keyboard.flat()
       .map((b) => b.text);
-    expect(on).toEqual(["✓ 1 hour", "6 hours", "24 hours", "🧹 Erase now", "Turn off"]);
+    expect(on).toEqual(["✓ 1 hour", "6 hours", "24 hours", "Turn off"]);
     expect(vanishLabel("ar", 0)).toBeNull();
     expect(vanishLabel("ru", 1440)).toBe("24 часа");
   });

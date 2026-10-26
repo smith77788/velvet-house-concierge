@@ -44,8 +44,8 @@ export type GuestEraseResult = {
 };
 
 /**
- * Erase a guest at their own request, from the bot (/forget) or the app
- * ("delete my account"): the CRM card with its history, every request sent
+ * Erase a guest at their own request, written to a manager and run from the
+ * admin client card: the CRM card with its history, every request sent
  * under their Telegram id (also those never linked to a card), the chats with
  * models and their live proofs, and every per-guest table above. Reviews stay published but lose
  * the link to the person, and their name becomes «Гость».

@@ -186,7 +186,6 @@ describe("guest menu in the bot", () => {
       "gm:pay",
       "gm:quiet",
       "gm:persona",
-      "gm:forget",
       "gm:home",
     ]);
     await press(10, "gm:home");

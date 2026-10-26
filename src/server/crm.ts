@@ -9,7 +9,7 @@ import { noteJob } from "./job-health";
 // profile"), produced by their own actions in the bot and the Mini App
 // (start, app opens, viewed and saved profiles, payments), or written by a
 // manager. Nothing is collected behind the client's back: the privacy policy
-// lists all of it and the client can delete it with /forget or in "My profile".
+// lists all of it, and a manager erases it on the client's request.
 
 export type ClientStatus = "new" | "active" | "regular" | "vip" | "paused" | "blocked";
 
@@ -1231,6 +1231,14 @@ export async function eraseClient(id: string): Promise<number> {
     await tx`DELETE FROM clients WHERE id = ${id}`;
     return leads.length;
   });
+}
+
+export async function clientTgUserId(id: string): Promise<number | null> {
+  await ensureCrmSchema();
+  const [r] = await sql()<
+    { tg_user_id: string | number | null }[]
+  >`SELECT tg_user_id FROM clients WHERE id = ${id}`;
+  return r?.tg_user_id ? Number(r.tg_user_id) : null;
 }
 
 export async function findClientIdByTg(tgUserId: number): Promise<string | null> {

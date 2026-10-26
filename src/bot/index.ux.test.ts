@@ -37,7 +37,6 @@ describe("bot onboarding copy", () => {
         "/stop",
         "/profile",
         "/bonus",
-        "/forget",
         "/check",
         "/join",
         "/my",

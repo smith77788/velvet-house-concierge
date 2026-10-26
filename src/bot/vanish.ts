@@ -36,10 +36,9 @@ const T = {
     pending: (n: number) => `Ждут удаления: ${n}`,
     note:
       "Telegram разрешает боту удалять сообщения только первые 48 часов, поэтому самый долгий таймер — 24 часа. " +
-      "Менеджер видит ваши запросы в рабочей истории, чтобы помочь. Удалить все данные совсем: /forget.",
+      "Менеджер видит ваши запросы в рабочей истории, чтобы помочь.",
     timer: { 60: "1 час", 360: "6 часов", 1440: "24 часа" } as Record<number, string>,
     turnOff: "Выключить",
-    eraseNow: "🧹 Стереть сейчас",
     on: (v: string) => `🫥 Включено: сообщения исчезают через ${v}.`,
     turnedOff: "Исчезающий чат выключен. То, что ещё не удалилось, останется.",
     erased: (n: number) => (n ? `🧹 Стёрто сообщений: ${n}.` : "🧹 Стирать нечего."),
@@ -56,10 +55,9 @@ const T = {
     pending: (n: number) => `Waiting to vanish: ${n}`,
     note:
       "Telegram lets a bot delete messages only within 48 hours, so the longest timer is 24 hours. " +
-      "Your manager still sees your requests in the work history to help you. To erase all your data: /forget.",
+      "Your manager still sees your requests in the work history to help you.",
     timer: { 60: "1 hour", 360: "6 hours", 1440: "24 hours" } as Record<number, string>,
     turnOff: "Turn off",
-    eraseNow: "🧹 Erase now",
     on: (v: string) => `🫥 On: messages vanish after ${v}.`,
     turnedOff: "Vanishing chat is off. Messages not deleted yet will stay.",
     erased: (n: number) => (n ? `🧹 Messages erased: ${n}.` : "🧹 Nothing to erase."),
@@ -76,10 +74,9 @@ const T = {
     pending: (n: number) => `بانتظار الحذف: ${n}`,
     note:
       "يسمح تيليغرام للبوت بحذف الرسائل خلال 48 ساعة فقط، لذا أطول مؤقت 24 ساعة. " +
-      "يرى المدير طلباتك في سجل العمل ليساعدك. لحذف كل بياناتك: /forget.",
+      "يرى المدير طلباتك في سجل العمل ليساعدك.",
     timer: { 60: "ساعة", 360: "6 ساعات", 1440: "24 ساعة" } as Record<number, string>,
     turnOff: "إيقاف",
-    eraseNow: "🧹 امسح الآن",
     on: (v: string) => `🫥 مفعّلة: تختفي الرسائل بعد ${v}.`,
     turnedOff: "تم إيقاف المحادثة المختفية. ما لم يُحذف بعد سيبقى.",
     erased: (n: number) => (n ? `🧹 تم مسح ${n} رسالة.` : "🧹 لا شيء للمسح."),
@@ -112,7 +109,7 @@ export function vanishKeyboard(lang: Lang, minutes: number): InlineKeyboard {
   const kb = new InlineKeyboard();
   for (const m of VANISH_TIMERS) kb.text(`${m === minutes ? "✓ " : ""}${t.timer[m]}`, `vn:${m}`);
   kb.row();
-  if (minutes) kb.text(t.eraseNow, "vn:now").text(t.turnOff, "vn:0");
+  if (minutes) kb.text(t.turnOff, "vn:0");
   return kb;
 }
 

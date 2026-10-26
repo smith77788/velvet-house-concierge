@@ -35,7 +35,7 @@ describe("bot private brief surface", () => {
     expect(buttons.some((button) => "web_app" in button && button.web_app?.url === APP)).toBe(true);
     expect(
       buttons.some((button) => "callback_data" in button && button.callback_data === "brief:off"),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       buttons.some(
         (button) => "callback_data" in button && button.callback_data?.startsWith("brief:lang:"),

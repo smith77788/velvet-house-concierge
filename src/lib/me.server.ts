@@ -26,7 +26,6 @@ import { escapeHtml, notifyAdmins } from "@/server/inquiry";
 import { storeClientMessage } from "@/server/dialogs";
 import { getBotStatus } from "@/bot/status";
 import { leaveReview, myRequestDetails, type MyRequestDetails } from "@/server/my-requests";
-import { eraseGuest } from "@/server/guest-erase";
 
 // The client's own side of the client base: "My profile" in the Mini App and
 // on the website. Identity comes from signed Telegram data only: initData in
@@ -197,26 +196,6 @@ export const meSendMessage = createServerFn({ method: "POST" })
         .catch(() => notifyAdmins(`${header}\n\n${escapeHtml(data.text)}`));
     }
     return saved;
-  });
-
-export const meDelete = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.parse(d))
-  .handler(async ({ data }) => {
-    const u = requireUser(data.initData);
-    // "Delete" means all of it: card, requests, chats, alerts, follow-ups.
-    const { leads, chats, existed } = await eraseGuest(u.id);
-    await audit(
-      u,
-      "client_self_erase",
-      `tg ${u.id}, заявок удалено: ${leads}, переписок с моделями: ${chats}`,
-    );
-    deleteCookie(SESSION_COOKIE, { path: "/" });
-    // A repeat tap (or a guest with nothing stored) erases nothing: no page.
-    if (existed || chats > 0)
-      await notifyAdmins(
-        `🗑 Клиент удалил свой аккаунт в приложении (Telegram ID <code>${u.id}</code>, заявок: ${leads}).`,
-      );
-    return { ok: true as const };
   });
 
 export const meSyncFavorites = createServerFn({ method: "POST" })

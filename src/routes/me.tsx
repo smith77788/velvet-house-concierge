@@ -15,18 +15,16 @@ import {
   MessageCircle,
   Settings,
   ShieldCheck,
-  Trash2,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
 import { useChatUnread } from "@/lib/use-chat-unread";
-import { meDelete, meGet, meLogin, meLogout, meUpdate, type MeState } from "@/lib/me.server";
+import { meGet, meLogin, meLogout, meUpdate, type MeState } from "@/lib/me.server";
 import { rememberAdmin } from "@/lib/admin-hint";
 import { MyTrustClaims } from "@/components/site/MyTrustClaims";
 import { MyRequests } from "@/components/site/MyRequests";
 import { ConciergeMemory } from "@/components/site/ConciergeMemory";
 import { ShieldSettings } from "@/components/site/PrivacyShield";
-import { PrivacyControlCenter } from "@/components/site/PrivacyControlCenter";
 import { SafetyCheckinPanel } from "@/components/site/SafetyCheckinPanel";
 import { useI18n } from "@/lib/i18n";
 import { useCatalog } from "@/lib/useCatalog";
@@ -191,9 +189,6 @@ const TXT = {
     notifyStatus: "Сообщать в боте о ходе моих заявок",
     notifyNews: "Присылать новости и приглашения",
     logout: "Выйти",
-    erase: "Удалить аккаунт и все данные",
-    eraseConfirm: "Удалить ваш профиль, заявки, переписку и историю? Это нельзя отменить.",
-    erased: "Ваши данные удалены.",
     status: { new: "принята", in_progress: "в работе", closed: "завершена" } as Record<
       string,
       string
@@ -282,9 +277,6 @@ const TXT = {
     notifyStatus: "Tell me in the bot how my requests are going",
     notifyNews: "Send me news and invitations",
     logout: "Sign out",
-    erase: "Delete my account and all data",
-    eraseConfirm: "Delete your profile, requests, conversation and history? This cannot be undone.",
-    erased: "Your data has been deleted.",
     status: { new: "received", in_progress: "in progress", closed: "completed" } as Record<
       string,
       string
@@ -333,9 +325,6 @@ const TXT = {
     notifyStatus: "أخبرني في البوت بسير طلباتي",
     notifyNews: "أرسل لي الأخبار والدعوات",
     logout: "تسجيل الخروج",
-    erase: "حذف حسابي وكل بياناتي",
-    eraseConfirm: "هل تريد حذف ملفك وطلباتك والمحادثة والسجل؟ لا يمكن التراجع عن ذلك.",
-    erased: "تم حذف بياناتك.",
     status: { new: "تم الاستلام", in_progress: "قيد التنفيذ", closed: "مكتمل" } as Record<
       string,
       string
@@ -641,14 +630,6 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
     },
     onError: () => toast.error(T.error),
   });
-  const [erased, setErased] = useState(false);
-  const erase = useMutation({
-    mutationFn: async () =>
-      meDelete({ data: { initData: getInitData() || (await waitForInitData(5000)) } }),
-    // No refetch: reading the profile again would start a fresh card.
-    onSuccess: () => setErased(true),
-    onError: () => toast.error(T.error),
-  });
   const logout = useMutation({
     mutationFn: () => meLogout(),
     onSuccess: () => resetSessionQueries(qc),
@@ -659,8 +640,6 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
     if (window.location.hash === "#requests")
       document.getElementById("requests")?.scrollIntoView({ block: "start" });
   }, []);
-
-  if (erased) return <p className="mt-6 text-ink-2">{T.erased}</p>;
 
   // Requests and payments; messages have their own block, not repeated here.
   const events = data.activity.filter((item) => item.kind !== "message");
@@ -1121,26 +1100,16 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
 
       <ProfileDisclosure title={T.profilePrivacySection} icon={ShieldCheck}>
         <ShieldSettings />
-        <PrivacyControlCenter />
         <ConciergeMemory locale={locale} />
         <SafetyCheckinPanel locale={locale} />
 
-        <div className="mt-6 flex flex-wrap gap-3">
-          {!isTelegram() && (
+        {!isTelegram() && (
+          <div className="mt-6 flex flex-wrap gap-3">
             <button className="btn-secondary btn-compact" onClick={() => logout.mutate()}>
               <LogOut className="w-4 h-4" /> {T.logout}
             </button>
-          )}
-          <button
-            className="btn-secondary btn-compact text-[var(--destructive)]"
-            disabled={erase.isPending}
-            onClick={() => {
-              void confirmAction(T.eraseConfirm).then((ok) => ok && erase.mutate());
-            }}
-          >
-            <Trash2 className="w-4 h-4" /> {T.erase}
-          </button>
-        </div>
+          </div>
+        )}
       </ProfileDisclosure>
     </div>
   );

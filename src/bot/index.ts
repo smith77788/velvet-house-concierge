@@ -20,7 +20,7 @@ import { acceptReferral, REF_RE, referralText } from "@/server/loyalty";
 import { registerGifts } from "./gifts";
 import { registerInline } from "./inline";
 import { registerLiveProof, startLiveProofSweep } from "./live-proof";
-import { dropPack, registerSigns } from "./signs";
+import { registerSigns } from "./signs";
 import { registerVanish, startVanishSweep } from "./vanish";
 import { registerQuiet } from "./quiet";
 import { registerModelAgent, startModelAgent } from "./model-agent";
@@ -104,7 +104,6 @@ import { registerIntentCapsule } from "./intent-capsule";
 import { isConflict, pollingOutage, pollingRetryDelay } from "./polling";
 import { reportError } from "@/server/alerts";
 import { apologizeForFailure, FAILURE_TEXT, fallbackLocale } from "./fallback";
-import { eraseGuest } from "@/server/guest-erase";
 import { releaseMetadataFromEnv } from "@/server/health-panel";
 
 let started = false;
@@ -199,7 +198,6 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
       "/bonus — мой статус и ссылка-приглашение для друга",
       "/gift — подарить доступ к закрытому каталогу",
       "/paysupport — помощь с оплатой",
-      "/forget — удалить мои данные",
       "",
       "<b>Безопасность</b>",
       "/check — проверить, что аккаунт, сайт или реквизиты действительно наши",
@@ -234,7 +232,6 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
       "/bonus — مستواي ورابط دعوة لصديق",
       "/gift — إهداء الوصول إلى الكتالوج الخاص",
       "/paysupport — المساعدة في الدفع",
-      "/forget — حذف بياناتي",
       "",
       "<b>الأمان</b>",
       "/check — تحقّق من أن الحساب أو الموقع أو بيانات الدفع تخصّنا فعلًا",
@@ -268,7 +265,6 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
     "/bonus — my status and an invitation link for a friend",
     "/gift — give access to the private catalogue",
     "/paysupport — payment support",
-    "/forget — delete my data",
     "",
     "<b>Safety</b>",
     "/check — verify that an account, site or payment details are really ours",
@@ -361,33 +357,20 @@ export function unknownCommandText(locale: BotLocale, command: string, admin = f
     : `I don't know the command ${cmd}. See what the bot can do: /help. To ask the concierge, just write here as a normal message.`;
 }
 
-/** /forget: the confirmation, both answers and their buttons, per language. */
+/**
+ * /forget and old "delete my data" buttons: no self-service erase any more.
+ * Blocking the bot is enough to stop all messages; a full erase stays
+ * available on request to the manager (152-FZ / GDPR).
+ */
 export const FORGET_TEXT = {
   ru: {
-    ask: "Удалить все ваши данные у нас: профиль, заявки и историю? Это нельзя отменить.",
-    yes: "Да, удалить",
-    no: "Отмена",
-    kept: "Хорошо, ничего не удаляем: ваши данные и заявки на месте.",
-    done: "Готово: ваш профиль, заявки и история удалены. Если захотите вернуться, просто отправьте /start.",
-    failed:
-      "Не получилось удалить данные: сервис временно недоступен. Попробуйте ещё раз через минуту, кнопкой ниже.",
+    info: "Чтобы бот больше ничего не присылал, просто заблокируйте его в Telegram. Если хотите, чтобы мы удалили ваши данные, напишите об этом здесь: менеджер всё сделает.",
   },
   en: {
-    ask: "Delete all your data with us: profile, requests and history? This cannot be undone.",
-    yes: "Yes, delete",
-    no: "Cancel",
-    kept: "Okay, nothing was deleted: your data and requests are kept.",
-    done: "Done: your profile, requests and history have been deleted. To come back any time, send /start.",
-    failed:
-      "We couldn't delete your data: the service is temporarily unavailable. Please try again in a minute with the button below.",
+    info: "To stop all messages from the bot, simply block it in Telegram. If you want us to delete your data, write it here and the manager will take care of it.",
   },
   ar: {
-    ask: "هل تريد حذف كل بياناتك لدينا: الملف الشخصي والطلبات والسجل؟ لا يمكن التراجع عن ذلك.",
-    yes: "نعم، احذف",
-    no: "إلغاء",
-    kept: "حسنًا، لم نحذف شيئًا: بياناتك وطلباتك محفوظة.",
-    done: "تم: حُذف ملفك الشخصي وطلباتك وسجلك. للعودة في أي وقت أرسل /start.",
-    failed: "تعذّر حذف بياناتك: الخدمة غير متاحة مؤقتًا. حاول مجددًا بعد دقيقة بالزر أدناه.",
+    info: "لإيقاف كل رسائل البوت، يكفي حظره في تيليغرام. وإذا أردت أن نحذف بياناتك، اكتب ذلك هنا وسيتولى المدير الأمر.",
   },
 } satisfies Record<BotLocale, Record<string, string>>;
 
@@ -671,46 +654,14 @@ export function startBot(): void {
 
   registerIntentCapsule(bot, WEBAPP_URL);
 
-  const forgetKeyboard = (t: (typeof FORGET_TEXT)[BotLocale]) =>
-    new InlineKeyboard().text(t.yes, "forget:yes").text(t.no, "forget:no");
   async function askForget(ctx: any) {
-    const t = FORGET_TEXT[localeOf(ctx)];
-    await ctx.reply(t.ask, { reply_markup: forgetKeyboard(t) });
+    await ctx.reply(FORGET_TEXT[localeOf(ctx)].info);
   }
   bot.command("forget", (ctx) => askForget(ctx));
-
+  // Confirmations sent before the self-service erase was removed.
   bot.callbackQuery(/^forget:(yes|no)$/, async (ctx) => {
-    const t = FORGET_TEXT[localeOf(ctx)];
-    if (ctx.match[1] === "no") {
-      await ctx.answerCallbackQuery();
-      await ctx.editMessageText(t.kept).catch(() => {});
-      return;
-    }
-    let leads = 0;
-    let existed = false;
-    try {
-      if (dbAvailable()) {
-        await dropPack(ctx.api, ctx.from.id);
-        const erased = await eraseGuest(ctx.from.id);
-        leads = erased.leads;
-        existed = erased.existed;
-        await audit(ctx.from, "client_self_erase", `tg ${ctx.from.id}, заявок удалено: ${leads}`);
-      }
-    } catch (e) {
-      // Never say "deleted" when it wasn't: the guest keeps the buttons to retry.
-      console.error("[bot] self-erase failed:", e);
-      recordBotError(e);
-      await ctx.answerCallbackQuery();
-      await ctx.editMessageText(t.failed, { reply_markup: forgetKeyboard(t) }).catch(() => {});
-      return;
-    }
     await ctx.answerCallbackQuery();
-    await ctx.editMessageText(t.done).catch(() => {});
-    // A second tap on the same question finds nothing left: no second alert.
-    if (existed)
-      await notifyAdmins(
-        `🗑 Клиент удалил свои данные по запросу (Telegram ID <code>${ctx.from.id}</code>, заявок: ${leads}).`,
-      );
+    await ctx.editMessageText(FORGET_TEXT[localeOf(ctx)].info).catch(() => {});
   });
 
   // The guest's button menu (/menu and the "☰ Menu" button under the message
@@ -1295,7 +1246,6 @@ async function setCommandMenu(b: Bot): Promise<void> {
       { command: "signs", description: "Язык без слов: заказ одним стикером" },
       { command: "vanish", description: "Исчезающий чат" },
       { command: "quiet", description: "Тихие уведомления" },
-      { command: "forget", description: "Удалить мои данные" },
     ]);
     // Guests with an English Telegram see the same menu in English.
     await b.api.setMyCommands(
@@ -1320,7 +1270,6 @@ async function setCommandMenu(b: Bot): Promise<void> {
         { command: "signs", description: "Order with one sticker, no words" },
         { command: "vanish", description: "Vanishing chat" },
         { command: "quiet", description: "Quiet notifications" },
-        { command: "forget", description: "Delete my data" },
       ],
       { language_code: "en" },
     );
@@ -1347,7 +1296,6 @@ async function setCommandMenu(b: Bot): Promise<void> {
         { command: "signs", description: "اطلب بملصق واحد بلا كلمات" },
         { command: "vanish", description: "المحادثة المختفية" },
         { command: "quiet", description: "إشعارات صامتة" },
-        { command: "forget", description: "حذف بياناتي" },
       ],
       { language_code: "ar" },
     );

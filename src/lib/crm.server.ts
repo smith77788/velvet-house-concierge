@@ -7,6 +7,7 @@ import {
   addNote,
   audit,
   clientStats,
+  clientTgUserId,
   deleteNote,
   eraseClient,
   exportClients,
@@ -29,6 +30,7 @@ import {
   type ClientRow,
 } from "@/server/crm";
 import { parseTable, toCsv, toXlsx } from "@/server/sheets";
+import { eraseGuest } from "@/server/guest-erase";
 import { allowDirect, markRead, sendToClient } from "@/server/dialogs";
 import {
   addDate,
@@ -186,7 +188,10 @@ export const crmErase = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const admin = requireOwner(data.initData);
     needDb();
-    const leads = await eraseClient(data.id);
+    // A guest with a Telegram id is erased everywhere (chats, memory,
+    // settings), as on a request "delete my data" written to the manager.
+    const tg = await clientTgUserId(data.id);
+    const leads = tg ? (await eraseGuest(tg)).leads : await eraseClient(data.id);
     await audit(admin, "erase", `клиент ${data.id}, заявок удалено: ${leads}`);
     return { ok: true as const, leads };
   });

@@ -348,7 +348,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "legal.privacy.2":
     "Conversations with the concierge through the bot are kept for service quality. Data is never published or shared with third parties.",
   "legal.privacy.3":
-    'You can delete all your data at any time: in "My profile" or with the /forget command in the bot.',
+    "Blocking the bot is enough to stop all messages. To have your data deleted, just ask the manager in the bot.",
   "legal.privacy.4": "Cookies are used only to make the app work.",
   "legal.terms.1": "The service is intended for adults only (18+).",
   "legal.terms.2": "The app provides information and accepts companionship inquiries.",

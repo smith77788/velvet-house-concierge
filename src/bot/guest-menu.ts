@@ -81,7 +81,6 @@ const T = {
     my: "Мои анкеты",
     vanish: "🫥 Исчезающий чат",
     recall: "↩ Я уже был вашим гостем",
-    forget: "🗑 Удалить мои данные",
     quiet: "🔕 Тихие уведомления",
     signs: "🔣 Язык без слов",
     back: "← Назад",
@@ -127,7 +126,6 @@ const T = {
     my: "My profiles",
     vanish: "🫥 Vanishing chat",
     recall: "↩ I've been your guest before",
-    forget: "🗑 Delete my data",
     quiet: "🔕 Quiet notifications",
     signs: "🔣 A language without words",
     back: "← Back",
@@ -172,7 +170,6 @@ const T = {
     my: "ملفاتي",
     vanish: "🫥 المحادثة المختفية",
     recall: "↩ كنت ضيفكم من قبل",
-    forget: "🗑 احذف بياناتي",
     quiet: "🔕 إشعارات صامتة",
     signs: "🔣 لغة بلا كلمات",
     back: "→ رجوع",
@@ -290,7 +287,6 @@ export function guestMoreKeyboard(
   kb.text(t.check, "gm:check").text(t.pay, "gm:pay").row();
   kb.text(t.quiet, "gm:quiet").row();
   kb.text(t.changePersona, "gm:persona").row();
-  kb.text(t.forget, "gm:forget").row();
   kb.text(t.back, "gm:home");
   return kb;
 }
@@ -371,7 +367,7 @@ export async function sendPersonaPicker(ctx: Context, edit = false): Promise<voi
 export type GuestMenuOptions = {
   isAdmin: (id?: number) => boolean;
   webAppUrl: string;
-  /** The "delete my data?" confirmation (/forget). */
+  /** Old "delete my data" buttons: how to stop messages or ask for an erase. */
   askForget: (ctx: Context) => Promise<void>;
 };
 

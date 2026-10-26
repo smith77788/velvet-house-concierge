@@ -28,7 +28,6 @@ const COPY = {
     city: "Выбрать город",
     language: "Выбрать язык",
     saved: "Сохранено",
-    disable: "Отключить и забыть",
     disabled: "Приватный бриф отключён, активные предпочтения больше не показываются.",
     open: "Открыть в приложении",
     unavailable: "Приватный бриф временно недоступен. Попробуйте позже.",
@@ -45,7 +44,6 @@ const COPY = {
     city: "Choose a city",
     language: "Choose a language",
     saved: "Saved",
-    disable: "Disable and forget",
     disabled: "Private brief disabled; active preferences are no longer shown.",
     open: "Open in the app",
     unavailable: "Private brief is temporarily unavailable. Please try later.",
@@ -62,7 +60,6 @@ const COPY = {
     city: "اختر المدينة",
     language: "اختر اللغة",
     saved: "تم الحفظ",
-    disable: "إيقاف وحذف الذاكرة",
     disabled: "تم إيقاف الموجز الخاص ولن تظهر التفضيلات النشطة.",
     open: "افتح التطبيق",
     unavailable: "الموجز الخاص غير متاح مؤقتًا. حاول لاحقًا.",
@@ -105,7 +102,6 @@ export function briefKeyboard(locale: BotLocale, webAppUrl: string, active: Inte
     }
   }
   if (webAppUrl) keyboard.webApp(t.open, webAppUrl).row();
-  keyboard.text(t.disable, "brief:off");
   return keyboard;
 }
 

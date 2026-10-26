@@ -1,17 +1,15 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Eraser, LockKeyhole, ShieldCheck } from "lucide-react";
+import { CalendarClock, LockKeyhole, ShieldCheck } from "lucide-react";
 import {
-  conciergeMemoryDelete,
   conciergeMemoryGet,
   conciergeMemoryOptIn,
-  conciergeMemoryWithdraw,
   MEMORY_RETENTION_DAYS,
   type ConciergeMemoryItem,
   type ConciergeMemorySnapshot,
   type MemoryRetentionDays,
 } from "@/lib/concierge-memory.server";
-import { confirmAction, haptic, waitForInitData } from "@/lib/telegram";
+import { haptic, waitForInitData } from "@/lib/telegram";
 
 export type ConciergeMemoryLocale = "ru" | "en" | "ar";
 
@@ -25,15 +23,11 @@ const COPY = {
     retention: "Хранить",
     days: (n: number) => `${n} дн.`,
     enabledUntil: (date: string) => `Память включена до ${date}`,
-    withdraw: "Отключить и удалить всё",
-    withdrawConfirm: "Отключить память и удалить все сохранённые предпочтения?",
     empty: "Сохранённых предпочтений пока нет.",
     city: (value: string) => `Город: ${value}`,
     language: (value: string) => `Язык: ${value}`,
     date: (from: string, to: string) => `Даты: ${from} — ${to}`,
     locale: (value: string) => `Язык интерфейса: ${value}`,
-    delete: "Удалить",
-    deleteConfirm: "Удалить это предпочтение?",
     unavailable: "Память временно недоступна. Ничего не было сохранено.",
     auth: "Откройте этот раздел в Telegram, чтобы управлять памятью.",
     error: "Не удалось обновить память. Повторите попытку.",
@@ -48,15 +42,11 @@ const COPY = {
     retention: "Keep for",
     days: (n: number) => `${n} days`,
     enabledUntil: (date: string) => `Memory is enabled until ${date}`,
-    withdraw: "Turn off and delete all",
-    withdrawConfirm: "Turn off memory and delete all saved preferences?",
     empty: "No preferences are saved yet.",
     city: (value: string) => `City: ${value}`,
     language: (value: string) => `Language: ${value}`,
     date: (from: string, to: string) => `Dates: ${from} — ${to}`,
     locale: (value: string) => `Interface language: ${value}`,
-    delete: "Delete",
-    deleteConfirm: "Delete this preference?",
     unavailable: "Memory is temporarily unavailable. Nothing was saved.",
     auth: "Open this section in Telegram to manage memory.",
     error: "Memory could not be updated. Try again.",
@@ -71,15 +61,11 @@ const COPY = {
     retention: "الاحتفاظ لمدة",
     days: (n: number) => `${n} يوماً`,
     enabledUntil: (date: string) => `الذاكرة مفعّلة حتى ${date}`,
-    withdraw: "إيقاف وحذف الكل",
-    withdrawConfirm: "إيقاف الذاكرة وحذف كل التفضيلات المحفوظة؟",
     empty: "لا توجد تفضيلات محفوظة بعد.",
     city: (value: string) => `المدينة: ${value}`,
     language: (value: string) => `اللغة: ${value}`,
     date: (from: string, to: string) => `التواريخ: ${from} — ${to}`,
     locale: (value: string) => `لغة الواجهة: ${value}`,
-    delete: "حذف",
-    deleteConfirm: "حذف هذا التفضيل؟",
     unavailable: "الذاكرة غير متاحة مؤقتاً. لم يتم حفظ أي شيء.",
     auth: "افتح هذا القسم في تيليجرام لإدارة الذاكرة.",
     error: "تعذر تحديث الذاكرة. حاول مرة أخرى.",
@@ -95,15 +81,11 @@ type Copy = {
   retention: string;
   days: (n: number) => string;
   enabledUntil: (date: string) => string;
-  withdraw: string;
-  withdrawConfirm: string;
   empty: string;
   city: (value: string) => string;
   language: (value: string) => string;
   date: (from: string, to: string) => string;
   locale: (value: string) => string;
-  delete: string;
-  deleteConfirm: string;
   unavailable: string;
   auth: string;
   error: string;
@@ -158,16 +140,12 @@ export function ConciergeMemoryReady({
   pending = false,
   error = false,
   onOptIn,
-  onWithdraw,
-  onDelete,
 }: {
   data: ConciergeMemorySnapshot;
   locale?: ConciergeMemoryLocale;
   pending?: boolean;
   error?: boolean;
   onOptIn: (retentionDays: MemoryRetentionDays) => void;
-  onWithdraw: () => void;
-  onDelete: (itemId: string) => void;
 }) {
   const t = COPY[locale];
   const [retentionDays, setRetentionDays] = useState<MemoryRetentionDays>(30);
@@ -243,29 +221,10 @@ export function ConciergeMemoryReady({
                       {t.enabledUntil(displayDate(item.expiresAt, locale))}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="btn-secondary shrink-0"
-                    disabled={pending}
-                    aria-label={`${t.delete}: ${itemLabel(item, t)}`}
-                    onClick={() => onDelete(item.id)}
-                  >
-                    <Eraser size={15} aria-hidden="true" />
-                    {t.delete}
-                  </button>
                 </div>
               ))
             )}
           </div>
-          <button
-            type="button"
-            className="btn-secondary mt-4"
-            disabled={pending}
-            onClick={onWithdraw}
-          >
-            <Eraser size={16} aria-hidden="true" />
-            {t.withdraw}
-          </button>
         </>
       )}
       {error && <p className="mt-3 text-[12px] text-signal-danger">{t.error}</p>}
@@ -322,22 +281,6 @@ export function ConciergeMemory({ locale = "en" }: { locale?: ConciergeMemoryLoc
         void run(async () =>
           conciergeMemoryOptIn({ data: { initData: await waitForInitData(), retentionDays } }),
         )
-      }
-      onWithdraw={() =>
-        void (async () => {
-          if (!(await confirmAction(t.withdrawConfirm))) return;
-          await run(async () =>
-            conciergeMemoryWithdraw({ data: { initData: await waitForInitData() } }),
-          );
-        })()
-      }
-      onDelete={(itemId) =>
-        void (async () => {
-          if (!(await confirmAction(t.deleteConfirm))) return;
-          await run(async () =>
-            conciergeMemoryDelete({ data: { initData: await waitForInitData(), itemId } }),
-          );
-        })()
       }
     />
   );
