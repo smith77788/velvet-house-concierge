@@ -257,20 +257,15 @@ type Lang = "ru" | "en" | "ar";
 const OFFER = {
   ru: {
     title: "<b>🔒 Закрытый каталог TRUMP CURVES</b>",
-    about:
-      "ТОП-модели, медийные личности, блогеры и другие известные люди, которых нет в " +
-      "открытом каталоге. Анкеты видны только после оплаты доступа или по решению менеджера.",
+    about: "ТОП-модели, медийные личности и блогеры, которых нет в открытом каталоге.",
     promo: (code: string, pct: number) => `🎟 Ваш промокод ${code}: −${pct}% на оплату звёздами.`,
-    now: (n: number, top: string) =>
-      `Сейчас в закрытом каталоге ${n} анк.${top ? `: ${top}` : ""}.`,
-    yours: (g: string) => `Ваш доступ: ${g}.`,
+    now: (n: number, top: string) => `📍 ${n} анк.${top ? `: ${top}` : ""}`,
+    yours: (g: string) => `✅ Ваш доступ: ${g}`,
+    from: (price: string) => `${price} за 30 дней`,
     all: "Все города",
     one: "Один город на выбор",
-    payCrypto:
-      "Оплата криптовалютой онлайн (доступ откроется сам), рублями переводом или звёздами Telegram. Условия: /terms",
-    payManual:
-      "Оплата переводом в рублях или криптовалюте (менеджер подтвердит и откроет доступ) или звёздами Telegram. Условия: /terms",
-    pay: "Оплата в Telegram Stars или переводом через менеджера. Условия: /terms",
+    next: "Срок и точную цену выберете на следующем шаге. Условия: /terms",
+    nextStars: "Выберите срок кнопкой ниже. Условия: /terms",
     rub: "💳 Рублями, переводом",
     stars: "⭐ Звёздами Telegram",
     rubTitle: "💳 Оплата рублями",
@@ -295,21 +290,16 @@ const OFFER = {
   },
   en: {
     title: "<b>🔒 TRUMP CURVES private catalogue</b>",
-    about:
-      "Top models, public figures, bloggers and other well-known people who are not in the " +
-      "open catalogue. Their profiles are visible only after paying for access or by a manager's decision.",
+    about: "Top models, public figures and bloggers who are not in the open catalogue.",
     promo: (code: string, pct: number) =>
       `🎟 Your promo code ${code}: −${pct}% when paying with Stars.`,
-    now: (n: number, top: string) =>
-      `The private catalogue now has ${n} profiles${top ? `: ${top}` : ""}.`,
-    yours: (g: string) => `Your access: ${g}.`,
+    now: (n: number, top: string) => `📍 ${n} profiles${top ? `: ${top}` : ""}`,
+    yours: (g: string) => `✅ Your access: ${g}`,
+    from: (price: string) => `${price} for 30 days`,
     all: "All cities",
     one: "One city of your choice",
-    payCrypto:
-      "Pay with crypto online (access opens by itself), a rouble transfer or Telegram Stars. Terms: /terms",
-    payManual:
-      "Pay by a rouble or crypto transfer (a manager confirms and opens access) or with Telegram Stars. Terms: /terms",
-    pay: "Pay with Telegram Stars or a transfer through a manager. Terms: /terms",
+    next: "You'll pick the term and exact price on the next step. Terms: /terms",
+    nextStars: "Choose the term below. Terms: /terms",
     rub: "💳 Roubles, by transfer",
     stars: "⭐ Telegram Stars",
     rubTitle: "💳 Pay in roubles",
@@ -334,20 +324,16 @@ const OFFER = {
   },
   ar: {
     title: "<b>🔒 الكتالوج الخاص لدى TRUMP CURVES</b>",
-    about:
-      "عارضات بارزات وشخصيات عامة ومدوّنات ومشاهير آخرون غير موجودين في الكتالوج المفتوح. " +
-      "لا تظهر ملفاتهم إلا بعد دفع رسوم الوصول أو بقرار من المدير.",
+    about: "عارضات بارزات وشخصيات عامة ومدوّنات غير موجودين في الكتالوج المفتوح.",
     promo: (code: string, pct: number) =>
       `🎟 رمز الخصم الخاص بك ${code}: ‎−${pct}%‎ عند الدفع بالنجوم.`,
-    now: (n: number, top: string) => `في الكتالوج الخاص الآن ${n} ملفًا${top ? `: ${top}` : ""}.`,
-    yours: (g: string) => `وصولك: ${g}.`,
+    now: (n: number, top: string) => `📍 ${n} ملفًا${top ? `: ${top}` : ""}`,
+    yours: (g: string) => `✅ وصولك: ${g}`,
+    from: (price: string) => `${price} لمدة 30 يومًا`,
     all: "كل المدن",
     one: "مدينة واحدة من اختيارك",
-    payCrypto:
-      "الدفع بالعملات المشفرة عبر الإنترنت (يُفتح الوصول تلقائيًا) أو بتحويل بالروبل أو بنجوم Telegram. الشروط: /terms",
-    payManual:
-      "الدفع بتحويل بالروبل أو بالعملات المشفرة (يؤكده المدير ويفتح الوصول) أو بنجوم Telegram. الشروط: /terms",
-    pay: "الدفع بنجوم Telegram أو بتحويل عبر المدير. الشروط: /terms",
+    next: "ستختار المدة والسعر الدقيق في الخطوة التالية. الشروط: /terms",
+    nextStars: "اختر المدة بالزر أدناه. الشروط: /terms",
     rub: "💳 بالروبل، بتحويل",
     stars: "⭐ بنجوم Telegram",
     rubTitle: "💳 الدفع بالروبل",
@@ -674,7 +660,7 @@ export const lifeText = (lang: Lang) => LIFE[lang];
 async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<string> {
   const o = OFFER[lang];
   const prices = await clubPrices();
-  const lines = [o.title, "", o.about, ""];
+  const lines = [o.title, o.about, ""];
   const promo = userId ? await activeDiscount(userId) : null;
   if (promo) {
     lines.push(o.promo(esc(promo.code), promo.pct), "");
@@ -685,21 +671,22 @@ async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<
       .sort((a, b) => b[1] - a[1])
       .slice(0, 4)
       .map(([c, n]) => `${esc(placeLabel(c, lang))} ${n}`)
-      .join(", ");
-    lines.push(o.now(counts.total, top), "");
+      .join(" · ");
+    lines.push(o.now(counts.total, top));
   }
   if (userId && dbAvailable()) {
     const grants = await getAccess(userId);
-    if (grants.length) lines.push(o.yours(esc(describeGrants(grants))), "");
+    if (grants.length) lines.push(o.yours(esc(describeGrants(grants))));
   }
+  if (lines[lines.length - 1] !== "") lines.push("");
   const firstCity = CITIES[0]?.slug ?? ALL_CITIES;
   const all = await payOptions(ALL_CITIES);
   const city = await payOptions(firstCity);
-  lines.push(`<b>${o.all}</b>`);
-  for (const p of CLUB_PLANS) lines.push(esc(priceLine(p, all, prices.all[p.id], lang)));
-  lines.push("", `<b>${o.one}</b>`);
-  for (const p of CLUB_PLANS) lines.push(esc(priceLine(p, city, prices.city[p.id], lang)));
-  lines.push("", payNote(all, lang));
+  // Only the 30-day price here: every term and payment method comes with its
+  // exact price one tap further, on the buttons.
+  lines.push(`💎 <b>${o.all}</b>: ${esc(o.from(monthPrice(all, prices.all.month)))}`);
+  lines.push(`🏙 <b>${o.one}</b>: ${esc(o.from(monthPrice(city, prices.city.month)))}`);
+  lines.push("", nextNote(all, lang));
   return lines.join("\n");
 }
 
@@ -738,26 +725,21 @@ const manualCoins = (o: PayOptions) => MANUAL_COINS.filter((m) => o.manual[m]);
 const hasCrypto = (o: PayOptions) => hasAutoCrypto(o) || manualCoins(o).length > 0;
 const hasRub = (o: PayOptions) => !!o.manual.rub;
 
-/** "30 дней — 1 191 $ · 100 000 ₽ · 91 630 ⭐": crypto and roubles first, Stars last. */
-function priceLine(plan: ClubPlan, opts: PayOptions, stars: number, lang: Lang): string {
-  const o = OFFER[lang];
-  const usd = opts.cryptoUsd[plan.id];
+/** The 30-day price in the guest's likeliest currency: roubles, then crypto, then Stars. */
+function monthPrice(opts: PayOptions, stars: number): string {
+  const usd = opts.cryptoUsd.month;
   const coin = manualCoins(opts)
-    .map((m) => opts.manual[m]?.[plan.id])
+    .map((m) => opts.manual[m]?.month)
     .find(Boolean);
-  const parts = [
-    usd ? `${usd.toLocaleString("ru-RU")} $` : coin,
-    opts.manual.rub?.[plan.id],
-    // Above one invoice's limit the price is paid in several Stars payments.
-    `${stars} ⭐${starsPayable(stars) ? "" : ` (${o.inParts(splitStars(stars).length)})`}`,
-  ].filter(Boolean);
-  return `${planLabel(plan, lang)} — ${parts.join(" · ")}`;
+  return (
+    opts.manual.rub?.month ?? (usd ? `${usd.toLocaleString("ru-RU")} $` : coin) ?? `${stars} ⭐`
+  );
 }
 
-function payNote(opts: PayOptions, lang: Lang): string {
+/** Where the terms and prices are: on the payment screens, or right on the Stars buttons. */
+function nextNote(opts: PayOptions, lang: Lang): string {
   const o = OFFER[lang];
-  if (hasAutoCrypto(opts)) return o.payCrypto;
-  return hasCrypto(opts) || hasRub(opts) ? o.payManual : o.pay;
+  return hasCrypto(opts) || hasRub(opts) ? o.next : o.nextStars;
 }
 
 /** Ways to pay for a scope, crypto and roubles first; Stars buttons directly when they're all there is. */
@@ -837,8 +819,7 @@ async function cityText(slug: string, lang: Lang = "ru"): Promise<string> {
     `${o.title.replace("</b>", ` · ${esc(placeLabel(slug, lang))}</b>`)}\n` +
     (n > 0 ? `${o.cityCount(n)}\n` : "") +
     `${o.cityAbout}\n\n` +
-    CLUB_PLANS.map((p) => esc(priceLine(p, opts, prices.city[p.id], lang))).join("\n") +
-    `\n\n${payNote(opts, lang)}`
+    `💎 ${esc(o.from(monthPrice(opts, prices.city.month)))}\n\n${nextNote(opts, lang)}`
   );
 }
 
