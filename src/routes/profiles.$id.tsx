@@ -73,6 +73,7 @@ import {
   ProfileContactsBlock,
 } from "@/components/site/ModelChat";
 import { IncludedServices } from "@/components/site/IncludedServices";
+import { PremiumAccessPromo } from "@/components/site/PremiumAccessPromo";
 
 const absoluteImage = (url: string) => (/^https?:\/\//i.test(url) ? url : absoluteUrl(url));
 
@@ -824,6 +825,12 @@ function ProfileDetail() {
                 <ProfileContactsBlock profile={profile} />
                 <TrustNotes className="mt-4" privacy={false} />
               </div>
+
+              {!profile.closed && (
+                <div className="mt-6">
+                  <PremiumAccessPromo compact />
+                </div>
+              )}
 
               {city && (
                 <Reveal className="mt-8 lg:order-2 lg:mt-10">

@@ -99,7 +99,7 @@ const COPY: Record<
     primary: {
       start: "Начать подбор",
       reply: "Открыть ответ",
-      active: "Открыть заявку",
+      active: "Продолжить запрос",
       complete: "Новый запрос",
     },
     secondary: {
@@ -140,7 +140,7 @@ const COPY: Record<
     primary: {
       start: "Start matching",
       reply: "Open reply",
-      active: "Open request",
+      active: "Continue request",
       complete: "New request",
     },
     secondary: {
@@ -181,7 +181,7 @@ const COPY: Record<
     primary: {
       start: "ابدأ الاختيار",
       reply: "افتح الرد",
-      active: "افتح الطلب",
+      active: "تابع الطلب",
       complete: "طلب جديد",
     },
     secondary: {

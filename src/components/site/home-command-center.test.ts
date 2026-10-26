@@ -66,6 +66,19 @@ describe("getHomeCommandModel", () => {
     expect(result.primaryTo).toBe("/me");
   });
 
+  it("keeps the primary action framed as continuing unfinished work", () => {
+    const result = getHomeCommandModel({
+      signedIn: true,
+      leads: [lead({ status: "new" })],
+      favoriteCount: 0,
+      city: "dubai",
+      pendingReplies: 0,
+    });
+
+    expect(result.mode).toBe("active");
+    expect(result.primaryTo).toBe("/me");
+  });
+
   it("offers a new request after a closed request", () => {
     const result = getHomeCommandModel({
       signedIn: true,

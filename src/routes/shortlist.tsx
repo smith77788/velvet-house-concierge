@@ -12,6 +12,7 @@ import { toggleFavorite, useFavorites } from "@/lib/favorites";
 import { formatDay, todayKey } from "@/lib/calendar";
 import { parseShortlist, validateShortlistSearch } from "@/lib/shortlist";
 import { useAppBack } from "@/lib/use-app-back";
+import { PremiumAccessPromo } from "@/components/site/PremiumAccessPromo";
 
 // Opens a shortlist someone shared (see compare.tsx). Profiles are read from
 // the same access-checked catalogue as everywhere else: a closed profile the
@@ -95,6 +96,7 @@ function ShortlistPage() {
   if (!today) return <section className="container-page pt-8 md:pt-16 pb-16 min-h-[50vh]" />;
 
   const list = parseShortlist(search, today);
+  const privateAccess = <PremiumAccessPromo compact />;
   if (list.expired || list.ids.length === 0) {
     return (
       <>
@@ -107,6 +109,9 @@ function ShortlistPage() {
             {T.catalog}
             <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
           </Link>
+          <div className="mt-8 max-w-xl">
+            {privateAccess}
+          </div>
         </section>
         <MoreLinks />
       </>
@@ -173,6 +178,9 @@ function ShortlistPage() {
             {T.ask}
             <ArrowRight className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} aria-hidden="true" />
           </Link>
+        </div>
+        <div className="mt-6 max-w-xl">
+          {privateAccess}
         </div>
       </section>
       <MoreLinks />

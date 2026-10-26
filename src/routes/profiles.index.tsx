@@ -906,13 +906,8 @@ function ProfilesPage() {
           </div>
         )}
 
-        {/* Entry to the paid private catalogue (profiles not listed here). */}
-        <div className="mt-14 md:mt-20">
-          <PremiumAccessPromo />
-        </div>
-
         {all.some((profile) => isPlaceholderProfile(profile.id)) && (
-          <p className="mt-14 max-w-xl text-[12px] leading-relaxed text-ink-muted">
+          <p className="mt-10 md:mt-14 max-w-xl text-[12px] leading-relaxed text-ink-muted">
             {t("catalog.placeholder.note")}
           </p>
         )}
