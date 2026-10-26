@@ -6,6 +6,8 @@ import { clientBrief } from "@/server/dialogs";
 import { sendToGuest } from "@/server/guest-message";
 import { newBotUserKeyboard, PROFILE_START_RE } from "@/server/inquiry";
 import { storedGuestLang } from "./guest-lang";
+import { viewedProfiles, warmSignalsEnabled } from "@/server/warm-signals";
+import { welcomeEnabled } from "@/server/welcome";
 
 /** A short hello from a person, not a sales pitch: the guest only opened the bot. */
 export const NEW_USER_HELLO = {
@@ -32,6 +34,33 @@ export const NEW_USER_HELLO = {
   },
 } as const;
 
+/** Help offered while the guest is choosing: names the last profile they looked at. */
+export const WARM_HELP = {
+  ru: {
+    named: (name: string) =>
+      `Вижу, вы смотрели анкету ${name}. Подсказать по ней или подобрать похожие?`,
+    any: "Вижу, вы выбираете анкету. Подсказать или подобрать под ваш запрос?",
+    tail: "Узнать стоимость бесплатно, я отвечу здесь, конфиденциально.",
+  },
+  en: {
+    named: (name: string) =>
+      `I see you looked at ${name}'s profile. Shall I tell you more or suggest similar ones?`,
+    any: "I see you're choosing a profile. Can I help or suggest some that fit what you want?",
+    tail: "Asking for rates is free; I'll reply here, confidentially.",
+  },
+  ar: {
+    named: (name: string) =>
+      `أرى أنك شاهدت ملف ${name}. هل أخبرك المزيد عنه أو أقترح ملفات مشابهة؟`,
+    any: "أرى أنك تختار ملفًا. هل أساعدك أو أقترح ما يناسب طلبك؟",
+    tail: "الاستفسار عن السعر مجاني، وسأرد هنا بسرية.",
+  },
+} as const;
+
+export function warmHelp(lang: keyof typeof WARM_HELP, profileName?: string | null): string {
+  const t = WARM_HELP[lang];
+  return `${profileName ? t.named(profileName) : t.any} ${t.tail}`;
+}
+
 /** The hello in the guest's language, naming the profile they came for. */
 export function newUserHello(
   lang: keyof typeof NEW_USER_HELLO,
@@ -52,14 +81,15 @@ async function sharedProfileName(startParam: string | null | undefined): Promise
 /** What the new-user alert adds about the arrival: the profile and the day's flow. */
 export async function newUserContext(
   startParam: string | null,
-): Promise<{ profileName: string | null; newToday?: number }> {
+): Promise<{ profileName: string | null; newToday?: number; warmup?: boolean }> {
   const profileName = await sharedProfileName(startParam);
   if (!dbAvailable()) return { profileName };
+  const warmup = (await welcomeEnabled()) && (await warmSignalsEnabled());
   const [row] = await sql()<{ n: number }[]>`
     SELECT COUNT(*)::int AS n FROM clients WHERE bot_started_at > now() - interval '24 hours'`.catch(
     () => [] as { n: number }[],
   );
-  return { profileName, newToday: row?.n };
+  return { profileName, newToday: row?.n, warmup };
 }
 
 const DAY_MS = 24 * 3600_000;
@@ -84,6 +114,32 @@ export function registerNewUserActions(bot: Bot, opts: Options): void {
   const alreadyNoted = (ctx: Context, mark: string) => {
     const msg = ctx.callbackQuery?.message;
     return ((msg && "text" in msg ? msg.text : "") || "").includes(mark);
+  };
+
+  /** Sends a guest a message with a catalogue button; answers the tap on failure. */
+  const sendWithCatalogue = async (
+    ctx: Context,
+    tgId: number,
+    text: string,
+    lang: keyof typeof NEW_USER_HELLO,
+  ): Promise<boolean> => {
+    const open = opts.webAppUrl
+      ? new InlineKeyboard().webApp(NEW_USER_HELLO[lang].open, opts.webAppUrl)
+      : undefined;
+    try {
+      // A rejected Web App button must not cost the message itself.
+      await sendToGuest(ctx.api, tgId, text, { reply_markup: open }).catch((e) =>
+        open ? sendToGuest(ctx.api, tgId, text) : Promise.reject(e),
+      );
+      return true;
+    } catch (e) {
+      console.warn("[new-user] message to guest failed:", (e as Error).message);
+      await ctx.answerCallbackQuery({
+        text: "Не удалось написать клиенту (остановил бота?).",
+        show_alert: true,
+      });
+      return false;
+    }
   };
 
   // Every action re-checks the right: the alert outlives a right taken away.
@@ -166,23 +222,28 @@ export function registerNewUserActions(bot: Bot, opts: Options): void {
     const [row] = await sql()<{ start_param: string | null }[]>`
       SELECT start_param FROM clients WHERE id = ${clientId}`.catch(() => []);
     const text = newUserHello(lang, await sharedProfileName(row?.start_param));
-    const open = opts.webAppUrl
-      ? new InlineKeyboard().webApp(NEW_USER_HELLO[lang].open, opts.webAppUrl)
-      : undefined;
-    try {
-      // A rejected Web App button must not cost the hello itself.
-      await sendToGuest(ctx.api, tgId, text, { reply_markup: open }).catch((e) =>
-        open ? sendToGuest(ctx.api, tgId, text) : Promise.reject(e),
-      );
-    } catch (e) {
-      console.warn("[new-user] hello failed:", (e as Error).message);
-      return ctx.answerCallbackQuery({
-        text: "Не удалось написать клиенту (остановил бота?).",
-        show_alert: true,
-      });
-    }
+    if (!(await sendWithCatalogue(ctx, tgId, text, lang))) return;
     await ctx.answerCallbackQuery({ text: "Приветствие отправлено." });
     await note(ctx, `👋 Приветствие отправлено · ${whoOf(ctx.from)}`);
+  });
+
+  // While the guest is choosing: offer help about the profile they looked at.
+  bot.callbackQuery(/^nu:help:([0-9a-f-]{36})$/, async (ctx) => {
+    const clientId = (ctx.match as RegExpMatchArray)[1];
+    if (alreadyNoted(ctx, "🤝 Помощь предложена"))
+      return ctx.answerCallbackQuery({ text: "Уже предложено." });
+    const c = await clientBrief(clientId).catch(() => null);
+    if (!c?.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
+    const tgId = Number(c.tg_user_id);
+    const lang = await storedGuestLang(tgId);
+    const views = await sql()<{ summary: string }[]>`
+      SELECT summary FROM client_events
+      WHERE client_id = ${clientId} AND kind = 'profile_view'
+      ORDER BY created_at DESC LIMIT 20`.catch(() => [] as { summary: string }[]);
+    const text = warmHelp(lang, viewedProfiles(views.map((v) => v.summary))[0]);
+    if (!(await sendWithCatalogue(ctx, tgId, text, lang))) return;
+    await ctx.answerCallbackQuery({ text: "Сообщение отправлено." });
+    await note(ctx, `🤝 Помощь предложена · ${whoOf(ctx.from)}`);
   });
 
   // A task for tomorrow: the reminder arrives with the client card button.

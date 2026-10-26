@@ -113,7 +113,7 @@ export function startSourceLabel(
 export function formatNewBotUser(
   from: InquirySender & { id: number },
   startParam?: string | null,
-  extra: { profileName?: string | null; newToday?: number } = {},
+  extra: { profileName?: string | null; newToday?: number; warmup?: boolean } = {},
 ): string {
   const name = [from.first_name, from.last_name].filter(Boolean).join(" ") || "гость";
   const source = startSourceLabel(startParam, extra.profileName);
@@ -128,6 +128,10 @@ export function formatNewBotUser(
     extra.newToday && extra.newToday > 1 ? `Новых за сутки: ${extra.newToday}` : null,
     "",
     "<i>Лучше всего написать в первые 10 минут, пока человек в боте.</i>",
+    extra.warmup
+      ? "<i>Авто-прогрев включён: подборка через час, «как это работает» через сутки, " +
+        "закрытый каталог через 3 дня. Когда начнёт смотреть анкеты, пришлю 🔥.</i>"
+      : null,
   ]
     .filter((line): line is string => line !== null)
     .join("\n");

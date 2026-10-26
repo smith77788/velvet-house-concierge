@@ -33,6 +33,8 @@ import { registerSources } from "./sources";
 import { ensureBotProfileTexts } from "./profile-text";
 import { startFormFollowups } from "./form-followup";
 import { startWinback } from "./winback";
+import { startWarmSignals } from "./warm-signals";
+import { WARM_SETTING } from "@/server/warm-signals";
 import { WINBACK_SETTING } from "@/server/winback";
 import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
 import { WELCOME_SETTING } from "@/server/welcome";
@@ -1014,6 +1016,7 @@ export function startBot(): void {
       PASSES_SETTING,
       WELCOME_SETTING,
       WINBACK_SETTING,
+      WARM_SETTING,
     ];
     if (!allowed.includes(key))
       return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);
@@ -1103,6 +1106,7 @@ export function startBot(): void {
   startProfileAlerts(bot.api, WEBAPP_URL);
   startFormFollowups(bot.api, WEBAPP_URL);
   startWinback(bot.api, WEBAPP_URL);
+  startWarmSignals(bot.api, WEBAPP_URL);
   startWelcomeSeries(bot.api, WEBAPP_URL);
   startVanishSweep(bot.api);
   startModelAgent(bot.api);
