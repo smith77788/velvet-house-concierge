@@ -30,7 +30,7 @@ export function introSplash(): void {
   // the client is what counts (a browser's SDK reports "unknown"), so the
   // intro plays once per launch there too, not once per device.
   const inTelegram = !!tgw?.initData || (!!tgw?.platform && tgw.platform !== "unknown");
-  const PAPER = "#090807";
+  const PAPER = "#111318";
 
   if (
     navigator.webdriver ||
@@ -67,7 +67,7 @@ export function introSplash(): void {
   root.id = "vh-intro";
   root.setAttribute("aria-hidden", "true");
   root.style.cssText =
-    "position:fixed;inset:0;z-index:2147483000;background:radial-gradient(120% 80% at 50% 44%,#1a140c 0%,#0d0b09 45%," +
+    "position:fixed;inset:0;z-index:2147483000;background:radial-gradient(120% 80% at 50% 44%,#27221a 0%,#171a20 48%," +
     PAPER +
     " 100%);transition:opacity .65s ease;touch-action:none;-webkit-user-select:none;user-select:none";
   const cv = d.createElement("canvas");

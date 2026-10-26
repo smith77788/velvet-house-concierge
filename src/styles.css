@@ -96,9 +96,9 @@
   --radius: 2px;
 
   /* Ground & type */
-  --paper: #090807; /* warm onyx */
-  --paper-2: #0d0c0b; /* raised / image ground */
-  --paper-3: #141210; /* deeper tone for placeholders */
+  --paper: #111318; /* deep graphite ground */
+  --paper-2: #171a20; /* raised / image ground */
+  --paper-3: #20232a; /* deeper tone for placeholders */
   --ink: #eee9e1; /* warm ivory */
   --ink-2: #d3cbbb; /* body copy */
   --ink-muted: #b7afa4; /* metadata — 8.5:1 on ground, AA on raised surfaces */
@@ -124,8 +124,8 @@
   /* Velvet — feature surfaces and ambient glow */
   --wine: #2d2721; /* velvet umber */
   --plum: #201d19;
-  --glow-crimson: rgb(70 60 49 / 0.45);
-  --glow-plum: rgb(56 49 42 / 0.36);
+  --glow-crimson: rgb(76 67 50 / 0.3);
+  --glow-plum: rgb(54 62 82 / 0.32);
 
   /* Availability signals — quiet, never neon */
   --signal-limited: #bb9a5c;
@@ -157,9 +157,9 @@
   /* shadcn mapping */
   --background: var(--paper);
   --foreground: var(--ink);
-  --card: #0c0b0a;
+  --card: #15181d;
   --card-foreground: var(--ink);
-  --popover: #100e0d;
+  --popover: #1a1d23;
   --popover-foreground: var(--ink);
   --primary: var(--ink);
   --primary-foreground: var(--paper);
@@ -218,6 +218,7 @@
   }
   body {
     background-color: var(--paper);
+    background-image: linear-gradient(145deg, #111318 0%, #0f1116 52%, #181a20 100%);
     /* Own stacking context so the glow layer (z-index -1) paints above the
        body background. */
     isolation: isolate;
@@ -247,7 +248,8 @@
     pointer-events: none;
     background-image:
       radial-gradient(70% 50% at 15% -5%, var(--glow-crimson), transparent 70%),
-      radial-gradient(60% 45% at 100% 105%, var(--glow-plum), transparent 70%);
+      radial-gradient(60% 45% at 100% 105%, var(--glow-plum), transparent 70%),
+      linear-gradient(145deg, #111318 0%, #0f1116 52%, #181a20 100%);
   }
   h1,
   h2,
@@ -308,7 +310,7 @@
   top: 0;
   z-index: 40;
   /* Nearly opaque (see surface-blur): the blur is often off in the WebView. */
-  background: rgb(9 8 7 / 0.96);
+  background: rgb(17 19 24 / 0.96);
   background: color-mix(in srgb, var(--paper) 96%, transparent);
   border-bottom: 1px solid transparent;
   backdrop-filter: blur(18px);
@@ -5249,6 +5251,165 @@ textarea.inq-input {
   html[data-typing] .back-to-top {
     visibility: hidden;
     pointer-events: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Telegram product surface
+   --------------------------------------------------------------------------
+   The public website keeps its editorial breathing room. Inside Telegram the
+   same content is a thumb-first product: tighter columns, shorter cards,
+   smaller type steps and clearer action grouping. Scoping this pass to the
+   runtime attribute prevents the Mini App density rules from changing SEO
+   pages when they are opened in a normal browser.
+   -------------------------------------------------------------------------- */
+
+[data-app-shell-runtime="telegram"] {
+  --app-ui-gap: 0.75rem;
+  --app-ui-radius: 0.78rem;
+  --app-ui-card-bg: color-mix(in srgb, var(--card) 88%, var(--paper));
+}
+
+[data-app-shell-runtime="telegram"] [data-app-shell-main] {
+  background:
+    radial-gradient(circle at 50% -10%, rgb(196 165 107 / 0.035), transparent 32rem),
+    linear-gradient(145deg, #111318 0%, #0f1116 52%, #181a20 100%);
+}
+
+[data-app-shell] {
+  background:
+    radial-gradient(65% 32rem at 50% -10%, rgb(196 165 107 / 0.045), transparent 72%),
+    linear-gradient(145deg, #111318 0%, #0f1116 52%, #181a20 100%);
+}
+
+[data-app-shell-runtime="telegram"] .container-page,
+[data-app-shell-runtime="telegram"] .container-narrow {
+  max-width: 58rem;
+  padding-inline: 1rem;
+}
+
+[data-app-shell-runtime="telegram"] .container-narrow {
+  max-width: 44rem;
+}
+
+[data-app-shell-runtime="telegram"] [data-app-shell-main] > .container-page[class*="pt-"],
+[data-app-shell-runtime="telegram"] [data-app-shell-main] > .container-narrow[class*="pt-"] {
+  padding-top: clamp(0.8rem, 2vw, 1.35rem) !important;
+}
+
+[data-app-shell-runtime="telegram"] [data-app-shell-main] > .container-page[class*="pb-"],
+[data-app-shell-runtime="telegram"] [data-app-shell-main] > .container-narrow[class*="pb-"] {
+  padding-bottom: clamp(1rem, 2vw, 1.6rem) !important;
+}
+
+[data-app-shell-runtime="telegram"] [data-app-shell-main] > .container-page[class*="mt-20"],
+[data-app-shell-runtime="telegram"] [data-app-shell-main] > .container-page[class*="mt-24"],
+[data-app-shell-runtime="telegram"] [data-app-shell-main] > .container-page[class*="mt-28"] {
+  margin-top: 1.25rem !important;
+}
+
+[data-app-shell-runtime="telegram"] :is(.display-xl, .display-lg) {
+  font-size: clamp(1.8rem, 7vw, 3.1rem);
+  line-height: 1.02;
+}
+
+[data-app-shell-runtime="telegram"] .display-md {
+  font-size: clamp(1.45rem, 5vw, 2.15rem);
+  line-height: 1.06;
+}
+
+[data-app-shell-runtime="telegram"] .display-sm {
+  font-size: clamp(1.12rem, 3.5vw, 1.5rem);
+}
+
+[data-app-shell-runtime="telegram"] .lede {
+  max-width: 40rem;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+[data-app-shell-runtime="telegram"] :is(.btn-primary, .btn-secondary) {
+  min-height: 2.75rem;
+  padding-inline: 1rem;
+  font-size: 0.82rem;
+  border-radius: 0.7rem;
+}
+
+[data-app-shell-runtime="telegram"] :is(.svc-card, .me-card, .inq-panel, .app-brief-card, .app-card) {
+  border-radius: var(--app-ui-radius);
+  box-shadow: 0 0.9rem 2.4rem -2rem rgb(0 0 0 / 0.75);
+}
+
+[data-app-shell-runtime="telegram"] :is(.svc-card, .me-card, .app-brief-card) {
+  padding: 0.85rem !important;
+}
+
+[data-app-shell-runtime="telegram"] :is(.svc-card, .me-card, .app-brief-card) h2,
+[data-app-shell-runtime="telegram"] :is(.svc-card, .me-card, .app-brief-card) h3 {
+  line-height: 1.12;
+}
+
+[data-app-shell-runtime="telegram"] :is(input, select, textarea) {
+  min-height: 2.75rem;
+  border-radius: 0.68rem;
+}
+
+[data-app-shell-runtime="telegram"] :is(.chip, .tag, [role="tab"]) {
+  min-height: 2.15rem;
+  border-radius: 0.62rem;
+}
+
+[data-app-shell-runtime="telegram"] footer {
+  margin-top: 1.5rem;
+}
+
+[data-app-shell-runtime="telegram"] footer > .container-page {
+  padding-top: 1.25rem;
+  padding-bottom: 1.25rem;
+}
+
+/* The header and tab bar are product chrome, not a second website section. */
+[data-app-shell-runtime="telegram"] .app-topbar-inner {
+  gap: 0.55rem;
+}
+
+[data-app-shell-runtime="telegram"] .app-tabbar-list {
+  max-width: 42rem;
+}
+
+[data-app-shell-runtime="telegram"] .app-tab {
+  font-size: 0.58rem;
+}
+
+[data-app-shell-runtime="telegram"] .app-tab.is-center .app-tab-icon {
+  width: 2.55rem;
+  height: 2.55rem;
+  border-radius: 0.82rem;
+}
+
+@media (min-width: 768px) {
+  [data-app-shell-runtime="telegram"] .container-page {
+    padding-inline: 1.25rem;
+  }
+
+  [data-app-shell-runtime="telegram"] .container-narrow {
+    padding-inline: 1.25rem;
+  }
+}
+
+@media (max-width: 640px) {
+  [data-app-shell-runtime="telegram"] .container-page,
+  [data-app-shell-runtime="telegram"] .container-narrow {
+    padding-inline: 0.82rem;
+  }
+
+  [data-app-shell-runtime="telegram"] :is(.svc-card, .me-card, .inq-panel, .app-brief-card, .app-card) {
+    box-shadow: 0 0.75rem 1.8rem -1.6rem rgb(0 0 0 / 0.8);
+  }
+
+  [data-app-shell-runtime="telegram"] .section-title,
+  [data-app-shell-runtime="telegram"] .section-heading {
+    margin-bottom: 0.55rem;
   }
 }
 .app-concierge-reply {

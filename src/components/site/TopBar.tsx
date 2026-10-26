@@ -13,7 +13,7 @@ import type { DictKey } from "@/lib/locales/ru";
 import { applyBrandChrome, getTelegramUser, haptic, tg } from "@/lib/telegram";
 import { useConciergeStatus } from "@/lib/useConciergeStatus";
 
-const PAPER_HEX = "#090807";
+const PAPER_HEX = "#111318";
 
 /** Desktop navigation (≥ lg). Phones and the Mini App use the bottom tab bar. */
 const NAV: { to: string; key: DictKey }[] = [

@@ -226,12 +226,12 @@ export function isTelegram(): boolean {
 }
 
 // Brand ground tone: matches the page so the Telegram header never flashes light.
-const PAPER = "#090807";
+const PAPER = "#111318";
 
 // Native MainButton in the site's primary-button colours (champagne on onyx),
 // not the guest's Telegram theme (often blue on white).
 const BUTTON_COLOR = "#c4a56b";
-const BUTTON_TEXT = "#090807";
+const BUTTON_TEXT = "#111318";
 
 // A screen that must not look like the app (the privacy cover) holds its own
 // tone here, so a repaint after a theme change cannot give it away.

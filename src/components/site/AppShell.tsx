@@ -29,7 +29,7 @@ const APP_SHELL_STYLES = `
   flex-direction: column;
   overflow-x: clip;
   direction: var(--app-shell-direction, ltr);
-  background: var(--paper, #090807);
+  background: var(--paper, #111318);
   color: var(--ink, #f3efe7);
 }
 
@@ -45,7 +45,7 @@ const APP_SHELL_STYLES = `
   z-index: 40;
   min-height: calc(var(--app-shell-topbar-reserve) + var(--app-shell-safe-top));
   padding-top: var(--app-shell-safe-top);
-  background: color-mix(in srgb, var(--paper, #090807) 96%, transparent);
+  background: color-mix(in srgb, var(--paper, #111318) 96%, transparent);
   border-bottom: 1px solid var(--line, rgb(255 255 255 / 0.12));
   backdrop-filter: blur(18px);
 }
@@ -93,7 +93,7 @@ const APP_SHELL_STYLES = `
   padding-inline-start: var(--app-shell-safe-left);
   padding-inline-end: var(--app-shell-safe-right);
   padding-bottom: var(--app-shell-safe-bottom);
-  background: color-mix(in srgb, var(--paper, #090807) 97%, transparent);
+  background: color-mix(in srgb, var(--paper, #111318) 97%, transparent);
   border-top: 1px solid var(--line, rgb(255 255 255 / 0.12));
   backdrop-filter: blur(18px);
 }
