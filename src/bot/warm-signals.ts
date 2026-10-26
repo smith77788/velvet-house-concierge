@@ -3,6 +3,7 @@ import { escapeHtml as esc } from "@/server/inquiry";
 import { adminIdsWith } from "@/server/telegram-auth";
 import { takeWarmSignals, type WarmSignal } from "@/server/warm-signals";
 import {
+  CARDS_SHOWN,
   DIGEST_HOUR,
   getNewcomerDigest,
   newcomerDigestEnabled,
@@ -11,6 +12,7 @@ import {
 } from "@/server/newcomer-digest";
 import { claimSetting, dbAvailable } from "@/server/db";
 import { notifyAdminsQueued } from "@/server/inquiry";
+import { newcomerCard } from "./new-user";
 import { agencyHour } from "@/server/reminders";
 import { todayKey } from "@/lib/calendar";
 
@@ -91,7 +93,13 @@ export function startWarmSignals(api: Api, webAppUrl: string): void {
       if (!(await claimSetting("newcomer_digest_day", todayKey()))) return;
       const d = await getNewcomerDigest();
       const text = d && newcomerDigestText(d);
-      if (d && text) await notifyAdminsQueued(text, newcomerDigestKeyboard(d));
+      if (!d || !text) return;
+      await notifyAdminsQueued(text, newcomerDigestKeyboard(d));
+      // Each person under the summary with the same buttons as the new-user alert.
+      for (const p of d.people.slice(0, CARDS_SHOWN)) {
+        const card = await newcomerCard(p, webAppUrl);
+        await notifyAdminsQueued(card.text, card.kb);
+      }
     } catch (e) {
       console.error("[warm] newcomer summary failed:", e);
     }

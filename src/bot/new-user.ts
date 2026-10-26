@@ -4,7 +4,16 @@ import { addTask, updateClient } from "@/server/crm";
 import { assignManager } from "@/server/crm-plus";
 import { clientBrief } from "@/server/dialogs";
 import { sendToGuest } from "@/server/guest-message";
-import { newBotUserKeyboard, PROFILE_START_RE } from "@/server/inquiry";
+import { newBotUserKeyboard, PROFILE_START_RE, startSourceLabel } from "@/server/inquiry";
+import {
+  CARDS_SHOWN,
+  getNewcomer,
+  getNewcomerDigest,
+  newcomerCardText,
+  newcomerDigestKeyboard,
+  newcomerDigestText,
+  type Newcomer,
+} from "@/server/newcomer-digest";
 import { storedGuestLang } from "./guest-lang";
 import { viewedProfiles, warmSignalsEnabled } from "@/server/warm-signals";
 import { welcomeEnabled } from "@/server/welcome";
@@ -78,6 +87,15 @@ async function sharedProfileName(startParam: string | null | undefined): Promise
   return p?.name ?? null;
 }
 
+/** A newcomer's card with the full set of management buttons. */
+export async function newcomerCard(p: Newcomer, webAppUrl: string) {
+  const source = startSourceLabel(p.startParam, await sharedProfileName(p.startParam));
+  return {
+    text: newcomerCardText(p, source),
+    kb: newBotUserKeyboard(p.tgUserId, p.clientId, webAppUrl, p.username),
+  };
+}
+
 /** What the new-user alert adds about the arrival: the profile and the day's flow. */
 export async function newUserContext(
   startParam: string | null,
@@ -147,6 +165,29 @@ export function registerNewUserActions(bot: Bot, opts: Options): void {
     if (!opts.canAct(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     if (!dbAvailable()) return ctx.answerCallbackQuery({ text: "БД не подключена." });
     await next();
+  });
+
+  // The newcomer summary on demand, not only in the evening.
+  bot.command("newcomers", async (ctx) => {
+    if (ctx.chat.type !== "private" || !opts.canAct(ctx.from?.id)) return;
+    if (!dbAvailable()) return ctx.reply("БД не подключена.");
+    const d = await getNewcomerDigest();
+    const text = d && newcomerDigestText(d);
+    if (!d || !text) return ctx.reply("За сутки новых пользователей нет, и никто не ждёт ответа.");
+    await ctx.reply(text, { parse_mode: "HTML", reply_markup: newcomerDigestKeyboard(d) });
+    for (const p of d.people.slice(0, CARDS_SHOWN)) {
+      const card = await newcomerCard(p, opts.webAppUrl);
+      await ctx.reply(card.text, { parse_mode: "HTML", reply_markup: card.kb });
+    }
+  });
+
+  // A person from the evening summary: their card with every button.
+  bot.callbackQuery(/^nu:open:([0-9a-f-]{36})$/, async (ctx) => {
+    const p = await getNewcomer((ctx.match as RegExpMatchArray)[1]).catch(() => null);
+    if (!p) return ctx.answerCallbackQuery({ text: "Клиент удалён." });
+    await ctx.answerCallbackQuery();
+    const card = await newcomerCard(p, opts.webAppUrl);
+    await ctx.reply(card.text, { parse_mode: "HTML", reply_markup: card.kb });
   });
 
   // Black list: the first tap asks, the second confirms.

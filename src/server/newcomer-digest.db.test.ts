@@ -42,12 +42,17 @@ describe.skipIf(!BASE)("newcomer digest (real DB)", () => {
     await guest(302); // only pressed /start
     const digest = (await d.getNewcomerDigest())!;
     expect(digest).toMatchObject({ started: 3, looked: 2, answered: 1, requested: 0 });
-    expect(digest.waiting).toEqual([{ clientId: waiting, name: "u300", viewed: ["Ева"] }]);
+    // Everyone is listed, the one who looked and waits first.
+    expect(digest.people.map((p) => p.tgUserId)).toEqual([300, 302, 301]);
+    expect(digest.people[0]).toMatchObject({ clientId: waiting, viewed: ["Ева"], answered: false });
     const text = d.newcomerDigestText(digest)!;
     expect(text).toContain("Пришли в бот: <b>3</b>");
-    expect(text).toContain("u300 · смотрел Ева");
-    expect(d.newcomerDigestKeyboard(digest)!.inline_keyboard[0][0].callback_data).toBe(
-      `inbox:show:${waiting}`,
-    );
+    expect(text).toContain("<b>u300</b> · <code>300</code>");
+    expect(text).toContain("🔥 смотрел, ждёт ответа");
+    expect(d.newcomerDigestKeyboard(digest)).toBeUndefined();
+    const card = d.newcomerCardText(digest.people[0], null);
+    expect(card).toContain("Смотрел анкеты: Ева");
+    expect(card).toContain("Менеджер: ещё не писал");
+    expect((await d.getNewcomer(answered))?.answered).toBe(true);
   });
 });
