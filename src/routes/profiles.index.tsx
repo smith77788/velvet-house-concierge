@@ -5,7 +5,6 @@ import {
   Heart,
   LayoutGrid,
   List,
-  Lock,
   RectangleVertical,
   Search,
   SlidersHorizontal,
@@ -46,6 +45,7 @@ import {
 import { getInitData } from "@/lib/telegram";
 import { rememberCatalogExit } from "@/lib/catalog-return";
 import { ConciergeControlTower } from "@/components/site/ConciergeControlTower";
+import { PremiumAccessPromo } from "@/components/site/PremiumAccessPromo";
 import type { ConciergeControlTowerResult } from "@/server/concierge-control-tower";
 import type { SmartSearchFilters } from "@/server/smart-search";
 
@@ -468,6 +468,7 @@ function ProfilesPage() {
       <section className="container-page pt-4 md:pt-16 pb-4 md:pb-12">
         <SectionTitle as="h1" size="xl" title={t("catalog.title")} rule={false} />
         <p className="max-md:hidden mt-6 lede max-w-[38rem]">{t("catalog.lede")}</p>
+        <PremiumAccessPromo />
       </section>
 
       {/* Toolbar — sticky under the top bar */}
@@ -906,22 +907,9 @@ function ProfilesPage() {
         )}
 
         {/* Entry to the paid private catalogue (profiles not listed here). */}
-        <Link
-          to="/premium"
-          onClick={() => haptic.tap()}
-          className="mt-14 md:mt-20 flex items-center gap-4 border border-gold-line p-5 md:p-6 hover:border-brand transition-colors"
-        >
-          <Lock className="w-5 h-5 shrink-0 text-ink-muted" strokeWidth={1.25} aria-hidden="true" />
-          <span className="min-w-0 flex-1">
-            <span className="block serif text-[1.375rem] leading-tight text-ink">
-              {t("premium.title")}
-            </span>
-            <span className="mt-1 block text-[13px] text-ink-muted">{t("premium.cta")}</span>
-          </span>
-          <span aria-hidden="true" className="text-ink-muted rtl:rotate-180">
-            →
-          </span>
-        </Link>
+        <div className="mt-14 md:mt-20">
+          <PremiumAccessPromo />
+        </div>
 
         {all.some((profile) => isPlaceholderProfile(profile.id)) && (
           <p className="mt-14 max-w-xl text-[12px] leading-relaxed text-ink-muted">

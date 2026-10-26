@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { MessageCircle, Search, UserRound } from "lucide-react";
+import { KeyRound, MessageCircle, Search, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useChatUnread } from "@/lib/use-chat-unread";
 import { CHAT_TEXT } from "@/lib/chat-text";
@@ -108,6 +108,17 @@ export function TopBar() {
             <LanguageSwitcher />
           </div>
           <ShieldButton />
+          <Link
+            to="/premium"
+            onClick={() => haptic.tap()}
+            aria-label={t("premium.cta.action")}
+            title={t("premium.cta.action")}
+            className={`app-icon-button app-premium-button ${path === "/premium" ? "is-active" : ""}`}
+          >
+            <KeyRound aria-hidden="true" />
+            <span className="app-premium-dot" aria-hidden="true" />
+            <span className="app-premium-label">{t("premium.cta.short")}</span>
+          </Link>
           <Link
             to="/profiles"
             onClick={(e) => {

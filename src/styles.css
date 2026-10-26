@@ -474,6 +474,174 @@
   display: flex;
   gap: 0.42rem;
 }
+.app-premium-button {
+  overflow: visible;
+  border-color: rgb(196 165 107 / 0.48);
+  color: var(--brand-2, #d8bd82);
+  background: linear-gradient(145deg, rgb(196 165 107 / 0.16), rgb(255 255 255 / 0.04));
+}
+.app-premium-button svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.app-premium-label {
+  display: none;
+}
+.app-premium-dot {
+  position: absolute;
+  top: -0.1rem;
+  inset-inline-end: -0.1rem;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--brand-2, #d8bd82);
+  box-shadow: 0 0 0 0.18rem rgb(196 165 107 / 0.13);
+}
+.premium-access-promo {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-top: 1.25rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid rgb(196 165 107 / 0.38);
+  border-radius: 0.8rem;
+  background:
+    radial-gradient(circle at 100% 0%, rgb(196 165 107 / 0.14), transparent 42%),
+    linear-gradient(110deg, rgb(196 165 107 / 0.1), rgb(255 255 255 / 0.025));
+  box-shadow: 0 1rem 2.2rem -1.8rem rgb(196 165 107 / 0.55);
+}
+.premium-access-promo-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.65rem;
+  color: var(--brand-2, #d8bd82);
+  background: rgb(196 165 107 / 0.14);
+}
+.premium-access-promo-mark svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.premium-access-promo-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  color: var(--brand-2, #d8bd82);
+  font-size: 0.6rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.premium-access-promo-eyebrow svg {
+  width: 0.7rem;
+  height: 0.7rem;
+}
+.premium-access-promo h2 {
+  margin-top: 0.18rem;
+  color: var(--ink);
+  font: 400 1.08rem/1.05 var(--font-serif);
+}
+.premium-access-promo p {
+  margin-top: 0.25rem;
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+.premium-access-promo-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.5rem;
+  flex: 0 0 auto;
+  padding: 0.55rem 0.75rem;
+  border-radius: 999px;
+  color: #17130d;
+  background: linear-gradient(135deg, #e6c987, #b99652);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.premium-access-promo-action svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.premium-access-compact {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 3.25rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid rgb(196 165 107 / 0.34);
+  border-radius: 0.7rem;
+  background: rgb(196 165 107 / 0.07);
+  color: var(--ink);
+}
+.premium-access-compact-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 1.9rem;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.55rem;
+  color: var(--brand-2, #d8bd82);
+  background: rgb(196 165 107 / 0.14);
+}
+.premium-access-compact-icon svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.premium-access-compact strong,
+.premium-access-compact small {
+  display: block;
+}
+.premium-access-compact strong {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.premium-access-compact small {
+  margin-top: 0.16rem;
+  color: var(--ink-muted);
+  font-size: 0.68rem;
+  line-height: 1.25;
+}
+.premium-access-compact > svg {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  color: var(--brand-2, #d8bd82);
+}
+@media (min-width: 64rem) {
+  .app-premium-button {
+    width: auto;
+    min-width: 6.2rem;
+    gap: 0.4rem;
+    padding-inline: 0.7rem;
+    border-radius: 999px;
+  }
+  .app-premium-label {
+    display: inline;
+    font-size: 0.68rem;
+    letter-spacing: 0.02em;
+  }
+  .app-premium-dot {
+    display: none;
+  }
+}
+@media (max-width: 24rem) {
+  .premium-access-promo {
+    gap: 0.6rem;
+    padding-inline: 0.65rem;
+  }
+  .premium-access-promo-mark {
+    display: none;
+  }
+  .premium-access-promo-action {
+    padding-inline: 0.6rem;
+    font-size: 0.67rem;
+  }
+}
 .app-notification-button {
   position: relative;
 }

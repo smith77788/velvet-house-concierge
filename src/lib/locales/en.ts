@@ -401,6 +401,12 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.onlyTelegram":
     "Payment happens in Telegram: the button opens our bot, where you pay in one step.",
   "premium.cta": "Top models, media personalities and bloggers. Access after payment.",
+  "premium.cta.eyebrow": "Private Access",
+  "premium.cta.title": "More choice, inside the private catalogue",
+  "premium.cta.note": "Private profiles · all cities · personal concierge",
+  "premium.cta.action": "Open access",
+  "premium.cta.label": "Private Access",
+  "premium.cta.short": "Private",
   "premium.access": "Your access",
   "premium.until": "until",
   "premium.allCities": "All cities",

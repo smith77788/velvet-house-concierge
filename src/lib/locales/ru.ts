@@ -421,6 +421,12 @@ export const ru = {
   "premium.onlyTelegram":
     "Оплата проходит в Telegram: кнопка откроет нашего бота, там можно оплатить в один шаг.",
   "premium.cta": "ТОП-модели, медийные личности и блогеры. Доступ после оплаты.",
+  "premium.cta.eyebrow": "Private Access",
+  "premium.cta.title": "Больше выбора — в закрытом каталоге",
+  "premium.cta.note": "Закрытые анкеты · все города · персональный консьерж",
+  "premium.cta.action": "Открыть доступ",
+  "premium.cta.label": "Private Access",
+  "premium.cta.short": "Private",
   "premium.access": "Ваш доступ",
   "premium.until": "до",
   "premium.allCities": "Все города",

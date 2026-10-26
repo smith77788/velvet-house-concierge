@@ -4,6 +4,7 @@ import { ArrowUpRight } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { InquiryForm } from "@/components/site/InquiryForm";
 import { MoreLinks } from "@/components/site/MoreLinks";
+import { PremiumAccessPromo } from "@/components/site/PremiumAccessPromo";
 import { CONTACTS } from "@/lib/site";
 import { useI18n } from "@/lib/i18n";
 import { useSettings } from "@/lib/useCatalog";
@@ -129,6 +130,9 @@ function ContactPage() {
         >
           {t("contact.lede")}
         </SectionTitle>
+        <div className="mt-7 max-w-xl">
+          <PremiumAccessPromo compact />
+        </div>
       </section>
 
       <section className="container-page grid lg:grid-cols-12 gap-x-12 gap-y-10">
