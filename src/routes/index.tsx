@@ -30,7 +30,6 @@ import { LanguageSwitcher } from "@/components/site/LanguageSwitcher";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { useBotLink } from "@/components/site/use-bot-link";
-import { Reviews } from "@/components/site/Reviews";
 import { BrandLockup, BrandMark } from "@/components/site/BrandMark";
 import { fadeIn, photoSrc, photoSrcSet } from "@/lib/image";
 import { useFavorites } from "@/lib/favorites";
@@ -526,8 +525,6 @@ function HomePage() {
           </div>
         </section>
       )}
-
-      <Reviews withProfile />
 
       <section className="app-trust-row">
         <div>
