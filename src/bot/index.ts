@@ -62,6 +62,7 @@ import {
   sendGuestMenu,
 } from "./guest-menu";
 import { registerBrowse, sendProfileCard } from "./browse";
+import { registerScreens } from "./screen";
 import { backupStatusLine, registerBackup } from "./backup";
 import { registerUsernames } from "./usernames";
 import { enhanceStatusLine } from "@/server/photo-enhance";
@@ -593,6 +594,17 @@ export function startBot(): void {
         `${isAdmin(ctx.from?.id) ? " (admin)" : ""}: ${kind}`,
     );
     await next();
+  });
+
+  // One live screen per private chat: navigation redraws a single message
+  // instead of piling up menus (see screen.ts). Before every handler.
+  const menuButtons = new Set<string>([...Object.values(GUEST_MENU_BUTTON), MENU_BUTTON]);
+  registerScreens(bot, {
+    isOpener: (text) => text.startsWith("/") || menuButtons.has(text),
+    home: (ctx) =>
+      isAdmin(ctx.from?.id)
+        ? sendAdminMenu(ctx, menuOptions)
+        : sendGuestMenu(ctx, WEBAPP_URL, true),
   });
 
   // Client base: remember who writes to the bot (their public Telegram
