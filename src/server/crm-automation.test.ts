@@ -4,7 +4,13 @@ import {
   chooseLeastLoadedManager,
   formatSlaAlert,
   recoveryDelayMs,
+  slaReplyMarkup,
 } from "./crm-automation";
+
+const callbackData = (button: object) =>
+  "callback_data" in button && typeof button.callback_data === "string"
+    ? button.callback_data
+    : undefined;
 
 describe("CRM automation", () => {
   it("uses deterministic dedupe keys and bounded exponential recovery", () => {
@@ -44,5 +50,50 @@ describe("CRM automation", () => {
     expect(message).toContain("A &lt;VIP&gt;");
     expect(message).toContain("Need &lt;help&gt; &amp; privacy");
     expect(message).not.toContain("A <VIP>");
+  });
+
+  it("adds lead status controls to SLA alerts for an open lead", () => {
+    const markup = slaReplyMarkup({
+      clientId: "client",
+      leadId: "123e4567-e89b-12d3-a456-426614174000",
+      leadStatus: "new",
+    });
+    expect(markup.inline_keyboard.flat().map(callbackData)).toEqual([
+      "lead:in_progress:123e4567-e89b-12d3-a456-426614174000",
+      "lead:closed:123e4567-e89b-12d3-a456-426614174000",
+      "lead:lost:123e4567-e89b-12d3-a456-426614174000",
+    ]);
+  });
+
+  it("falls back to inbox actions when the conversation has no lead", () => {
+    const markup = slaReplyMarkup({ clientId: "123e4567-e89b-12d3-a456-426614174000" });
+    expect(markup).toEqual({
+      inline_keyboard: [
+        [
+          {
+            text: "📥 Открыть диалог",
+            callback_data: "inbox:show:123e4567-e89b-12d3-a456-426614174000",
+          },
+        ],
+        [
+          {
+            text: "✓ Прочитано",
+            callback_data: "inbox:read:123e4567-e89b-12d3-a456-426614174000",
+          },
+        ],
+      ],
+    });
+  });
+
+  it("does not re-offer taking a lead already in progress", () => {
+    const markup = slaReplyMarkup({
+      clientId: "client",
+      leadId: "123e4567-e89b-12d3-a456-426614174000",
+      leadStatus: "in_progress",
+    });
+    expect(markup.inline_keyboard.flat().map(callbackData)).toEqual([
+      "lead:closed:123e4567-e89b-12d3-a456-426614174000",
+      "lead:lost:123e4567-e89b-12d3-a456-426614174000",
+    ]);
   });
 });

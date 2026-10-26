@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { adminIdsWith } from "./telegram-auth";
 import { addEvent, ensureCrmSchema } from "./crm";
 import { dbAvailable, sql } from "./db";
-import { notifyAdminsQueued } from "./inquiry";
+import { leadKeyboard, notifyAdminsQueued } from "./inquiry";
+import type { InlineKeyboardMarkup } from "grammy/types";
 import { loadCrmSettings } from "./crm-plus";
 import { withDistributedJobLock } from "./distributed-job-lock";
 import { noteJob } from "./job-health";
@@ -34,6 +35,9 @@ type AutomationJob = {
 type SlaPayload = {
   clientId: string;
   messageId: string;
+  /** Latest open lead for this client, when the conversation came from a lead. */
+  leadId?: string | null;
+  leadStatus?: "new" | "in_progress" | "closed" | null;
   displayName: string;
   text: string;
   managerId: number | null;
@@ -140,6 +144,24 @@ export function formatSlaAlert(row: SlaPayload, escalation: boolean): string {
     .join("\n");
 }
 
+/**
+ * Every SLA alert must leave the manager with an actionable next step. Some
+ * client conversations do not have a lead (for example, a free-text chat),
+ * so those alerts intentionally get inbox actions instead of a misleading
+ * lead status button.
+ */
+export function slaReplyMarkup(
+  row: Pick<SlaPayload, "clientId" | "leadId" | "leadStatus">,
+): InlineKeyboardMarkup {
+  if (row.leadId) return leadKeyboard(row.leadId, row.leadStatus ?? "new");
+  return {
+    inline_keyboard: [
+      [{ text: "📥 Открыть диалог", callback_data: `inbox:show:${row.clientId}` }],
+      [{ text: "✓ Прочитано", callback_data: `inbox:read:${row.clientId}` }],
+    ],
+  };
+}
+
 function escapeHtml(value: string): string {
   return value.replace(
     /[&<>"']/g,
@@ -169,7 +191,21 @@ async function staleAndUnreadSlaRows(minutes: number, escalationAfter: number): 
         m.id::text AS "messageId", m.client_id AS "clientId", m.text,
         m.created_at AS "createdAt", m.alerted_at AS "alertedAt",
         m.read_at AS "readAt",
-        c.display_name AS "displayName", c.manager_id AS "managerId"
+        c.display_name AS "displayName", c.manager_id AS "managerId",
+        (
+          SELECT l.id::text
+          FROM leads l
+          WHERE l.client_id = c.id AND l.status <> 'closed'
+          ORDER BY l.created_at DESC
+          LIMIT 1
+        ) AS "leadId",
+        (
+          SELECT l.status
+          FROM leads l
+          WHERE l.client_id = c.id AND l.status <> 'closed'
+          ORDER BY l.created_at DESC
+          LIMIT 1
+        ) AS "leadStatus"
       FROM client_messages m
       JOIN clients c ON c.id = m.client_id
       WHERE m.direction = 'in'
@@ -290,7 +326,10 @@ async function deliver(job: AutomationJob): Promise<void> {
   // Jobs queued before the JSONB fix hold the payload as a JSON string.
   const row: SlaPayload =
     typeof job.payload === "string" ? (JSON.parse(job.payload) as SlaPayload) : job.payload;
-  const { sent, queued } = await notifyAdminsQueued(formatSlaAlert(row, job.kind === "escalation"));
+  const { sent, queued } = await notifyAdminsQueued(
+    formatSlaAlert(row, job.kind === "escalation"),
+    slaReplyMarkup(row),
+  );
   if (sent === 0 && queued === 0) throw new Error("no manager notification accepted");
 }
 
