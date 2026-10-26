@@ -8,6 +8,8 @@ const checks = [
   ["/", 200, "text/html"],
   ["/contact", 200, "text/html"],
   ["/profiles", 200, "text/html"],
+  ["/premium", 200, "text/html"],
+  ["/services", 200, "text/html"],
   ["/sitemap.xml", 200, "application/xml"],
   ["/robots.txt", 200, "text/plain"],
   ["/definitely-not-a-page", 404, ""],
