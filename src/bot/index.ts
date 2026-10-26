@@ -35,6 +35,7 @@ import { startFormFollowups } from "./form-followup";
 import { startWinback } from "./winback";
 import { startWarmSignals } from "./warm-signals";
 import { WARM_SETTING } from "@/server/warm-signals";
+import { DIGEST_SETTING } from "@/server/newcomer-digest";
 import { WINBACK_SETTING } from "@/server/winback";
 import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
 import { WELCOME_SETTING } from "@/server/welcome";
@@ -1017,6 +1018,7 @@ export function startBot(): void {
       WELCOME_SETTING,
       WINBACK_SETTING,
       WARM_SETTING,
+      DIGEST_SETTING,
     ];
     if (!allowed.includes(key))
       return ctx.reply(`Ключ должен быть одним из: ${allowed.join(", ")}`);

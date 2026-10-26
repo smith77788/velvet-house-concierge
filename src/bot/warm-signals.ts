@@ -1,8 +1,18 @@
 import type { Api } from "grammy";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { adminIdsWith } from "@/server/telegram-auth";
-import { dbAvailable } from "@/server/db";
 import { takeWarmSignals, type WarmSignal } from "@/server/warm-signals";
+import {
+  DIGEST_HOUR,
+  getNewcomerDigest,
+  newcomerDigestEnabled,
+  newcomerDigestKeyboard,
+  newcomerDigestText,
+} from "@/server/newcomer-digest";
+import { claimSetting, dbAvailable } from "@/server/db";
+import { notifyAdminsQueued } from "@/server/inquiry";
+import { agencyHour } from "@/server/reminders";
+import { todayKey } from "@/lib/calendar";
 
 // Bot side of the interest signals (see src/server/warm-signals.ts).
 
@@ -74,7 +84,22 @@ export function startWarmSignals(api: Api, webAppUrl: string): void {
       console.error("[warm] sweep failed:", e);
     }
   };
+  // The evening newcomer summary, once a day (claimed by date, survives restarts).
+  const digest = async () => {
+    try {
+      if (agencyHour() !== DIGEST_HOUR || !(await newcomerDigestEnabled())) return;
+      if (!(await claimSetting("newcomer_digest_day", todayKey()))) return;
+      const d = await getNewcomerDigest();
+      const text = d && newcomerDigestText(d);
+      if (d && text) await notifyAdminsQueued(text, newcomerDigestKeyboard(d));
+    } catch (e) {
+      console.error("[warm] newcomer summary failed:", e);
+    }
+  };
   setTimeout(sweep, 120_000).unref?.();
-  timer = setInterval(sweep, 5 * 60_000);
+  timer = setInterval(() => {
+    void sweep();
+    void digest();
+  }, 5 * 60_000);
   timer.unref?.();
 }
