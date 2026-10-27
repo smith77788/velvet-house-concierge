@@ -500,9 +500,9 @@ const LIFE = {
     ended: (where: string) =>
       `🔒 Доступ к закрытому каталогу (${where}) закончился.\n` +
       "Откройте его навсегда, чтобы снова видеть закрытые анкеты: один платёж, без продлений.",
-    winback: (where: string, n: number) =>
+    winback: (where: string) =>
       `✨ С тех пор как закончился ваш доступ (${where}), в закрытом каталоге ` +
-      `появилось новых анкет: <b>${n}</b>.\nОткройте доступ навсегда, чтобы их увидеть.`,
+      "появились новые анкеты.\nОткройте доступ навсегда, чтобы их увидеть.",
     renew: (plan: string, stars: number) => `Доступ ${plan} · ${stars} ⭐`,
     allAtOnce: "Все города сразу",
     payStars: "⭐ Оплатить звёздами",
@@ -546,9 +546,9 @@ const LIFE = {
     ended: (where: string) =>
       `🔒 Your private catalogue access (${where}) has ended.\n` +
       "Open it forever to see the private profiles again: one payment, no renewals.",
-    winback: (where: string, n: number) =>
-      `✨ Since your access (${where}) ended, the private catalogue has ` +
-      `<b>${n}</b> new profiles.\nOpen access forever to see them.`,
+    winback: (where: string) =>
+      `✨ Since your access (${where}) ended, new profiles have been added to the private catalogue.\n` +
+      "Open access forever to see them.",
     renew: (plan: string, stars: number) => `Access ${plan} · ${stars} ⭐`,
     allAtOnce: "All cities at once",
     payStars: "⭐ Pay with Stars",
@@ -592,9 +592,9 @@ const LIFE = {
     ended: (where: string) =>
       `🔒 انتهى وصولك إلى الكتالوج الخاص (${where}).\n` +
       "افتحه للأبد لترى الملفات الخاصة من جديد: دفعة واحدة بلا تجديد.",
-    winback: (where: string, n: number) =>
-      `✨ منذ انتهاء وصولك (${where}) أُضيف إلى الكتالوج الخاص ` +
-      `<b>${n}</b> ملفات جديدة.\nافتح الوصول الدائم لتراها.`,
+    winback: (where: string) =>
+      `✨ منذ انتهاء وصولك (${where}) أُضيفت إلى الكتالوج الخاص ملفات جديدة.\n` +
+      "افتح الوصول الدائم لتراها.",
     renew: (plan: string, stars: number) => `وصول ${plan} · ${stars} ⭐`,
     allAtOnce: "كل المدن دفعة واحدة",
     payStars: "⭐ ادفع بالنجوم",
@@ -948,7 +948,7 @@ export async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Pr
     // Only with a real reason to come back: closed profiles added since the access ended.
     const fresh = await newClosedSince(r.scope, r.expiresAt);
     if (fresh === 0) return;
-    await sendToGuest(api, r.userId, t.winback(where, fresh), {
+    await sendToGuest(api, r.userId, t.winback(where), {
       parse_mode: "HTML",
       reply_markup: await renewKeyboard(r.scope, webAppUrl, false, lang),
     });

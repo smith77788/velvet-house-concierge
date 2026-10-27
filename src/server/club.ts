@@ -1,9 +1,18 @@
 import crypto from "node:crypto";
 import { Api } from "grammy";
 import type { TransactionSql } from "postgres";
-import { claimSetting, dbAvailable, ensureSchema, getSettings, sql } from "./db";
+import { claimSetting, dbAvailable, ensureSchema, getSettings, setSetting, sql } from "./db";
+import { usdRubRate } from "./fx";
 import { escapeHtml } from "./html";
-import { fmtParts, fmtThousands, splitStarsBy } from "@/lib/club-price-sync";
+import {
+  DEFAULT_STAR_USD,
+  fmtParts,
+  fmtRubPrice,
+  fmtStars,
+  fmtThousands,
+  parsePrice,
+  splitStarsBy,
+} from "@/lib/club-price-sync";
 import { FOREVER_UNTIL_ISO, isForever } from "@/lib/club-access";
 import { CITIES, getCity } from "@/lib/cities";
 import { fixedWindowLimiter } from "@/lib/rate-limit";
@@ -326,7 +335,69 @@ export function copyForeverPrices(): Promise<void> {
       console.error("[club] forever prices not copied:", e);
     });
   }
-  return _foreverPrices;
+  return _foreverPrices.then(() =>
+    setOwnerForeverPrices().catch((e) => console.error("[club] owner prices not set:", e)),
+  );
+}
+
+/** The owner's prices for access forever, in roubles (27.10.2026). */
+export const OWNER_FOREVER_RUB = { all: 650_000, city: 200_000 } as const;
+
+const OWNER_PRICES_SET = "club_forever_prices_owner_2026_10";
+
+/**
+ * Settings for the owner's rouble prices with USDT (whole dollars) and Stars
+ * worked out from them at the given rates. A fixed crypto price the owner had
+ * filled in follows the new USDT price; an empty one stays empty.
+ */
+export function ownerForeverPriceSettings(
+  settings: Record<string, string>,
+  usdRub: number,
+  starUsd: number,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const tier of ["all", "city"] as const) {
+    const rub = OWNER_FOREVER_RUB[tier];
+    const usd = Math.round(rub / usdRub);
+    out[`club_price_rub_${tier}_forever`] = fmtRubPrice(rub);
+    out[`club_price_usd_${tier}_forever`] = String(usd);
+    out[tier === "all" ? "club_price_forever" : "club_price_city_forever"] = fmtStars(
+      usd / starUsd,
+    );
+    if (settings[`club_price_crypto_${tier}_forever`]?.trim()) {
+      out[`club_price_crypto_${tier}_forever`] = `${usd} USDT`;
+    }
+  }
+  return out;
+}
+
+let ownerPricesTriedAt = 0;
+
+/**
+ * Once: the owner's rouble prices, with USDT and Stars at the Central Bank's
+ * dollar rate of the day (or the owner's own rate, if set). Without a rate
+ * nothing is written and it is tried again ten minutes later.
+ */
+async function setOwnerForeverPrices(): Promise<void> {
+  // Test databases keep the default prices their checks are written against.
+  if (process.env.VITEST) return;
+  if (Date.now() - ownerPricesTriedAt < 10 * 60_000) return;
+  ownerPricesTriedAt = Date.now();
+  const s = sql();
+  const [done] = await s`SELECT 1 FROM settings WHERE key = ${OWNER_PRICES_SET}`;
+  if (done) return;
+  const settings = await getSettings();
+  const usdRub = parsePrice(settings.club_usd_rub) ?? (await usdRubRate())?.value ?? null;
+  if (!usdRub) {
+    console.warn("[club] owner prices wait for a USD/RUB rate");
+    return;
+  }
+  const starUsd = parsePrice(settings.club_star_usd) ?? DEFAULT_STAR_USD;
+  for (const [key, value] of Object.entries(ownerForeverPriceSettings(settings, usdRub, starUsd))) {
+    await setSetting(key, value);
+  }
+  await claimSetting(OWNER_PRICES_SET, String(Math.round(usdRub * 100) / 100));
+  console.log("[club] owner forever prices set at", usdRub, "RUB/USD");
 }
 
 export type ClubPrices = Record<"all" | "city", Record<ClubPlanId, number>>;

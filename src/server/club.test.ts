@@ -7,6 +7,7 @@ import {
   FOREVER_PLAN,
   isForever,
   offeredPlan,
+  ownerForeverPriceSettings,
   untilText,
   canView,
   clubInvoicePayload,
@@ -299,5 +300,21 @@ describe("allowAccessRequest", () => {
     expect(await allowAccessRequest(901, t + 60_000)).toBe(false);
     expect(await allowAccessRequest(902, t + 60_000)).toBe(true);
     expect(await allowAccessRequest(901, t + REQUEST_GRANT_WINDOW_MIN * 60_000 + 1)).toBe(true);
+  });
+});
+
+describe("the owner's prices for access forever", () => {
+  it("keeps the roubles and works out USDT and Stars from the dollar rate", () => {
+    expect(
+      ownerForeverPriceSettings({ club_price_crypto_all_forever: "30500" }, 81.25, 0.013),
+    ).toEqual({
+      club_price_rub_all_forever: "650 000 ₽",
+      club_price_usd_all_forever: "8000",
+      club_price_forever: "615385",
+      club_price_crypto_all_forever: "8000 USDT",
+      club_price_rub_city_forever: "200 000 ₽",
+      club_price_usd_city_forever: "2462",
+      club_price_city_forever: "189385",
+    });
   });
 });

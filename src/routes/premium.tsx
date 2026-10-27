@@ -545,7 +545,7 @@ function PremiumPage() {
               {lockedTotal > 0 && (
                 <p className="mt-2 text-[13px] text-ink-muted">
                   {t("premium.lockedIn")}:{" "}
-                  {locked.map(([slug, n], i) => (
+                  {locked.map(([slug], i) => (
                     <span key={slug}>
                       {i > 0 && " · "}
                       <button
@@ -561,7 +561,7 @@ function PremiumPage() {
                         }}
                         className="underline decoration-line underline-offset-4 hover:text-ink"
                       >
-                        {cityName(slug, locale)} <span className="tabular-nums">{n}</span>
+                        {cityName(slug, locale)}
                       </button>
                     </span>
                   ))}
@@ -640,7 +640,6 @@ function PremiumPage() {
               <p className="meta text-ink-muted mb-3">{t("premium.chooseCity")}</p>
               <div className="flex flex-wrap gap-2">
                 {cityOptions.map((c) => {
-                  const n = closed.data?.locked?.[c.slug] ?? 0;
                   return (
                     <button
                       key={c.slug}
@@ -654,7 +653,6 @@ function PremiumPage() {
                       className={chip(city === c.slug)}
                     >
                       {cityName(c.slug, locale)}
-                      {n > 0 && <span className="ms-1.5 text-ink-muted tabular-nums">{n}</span>}
                     </button>
                   );
                 })}
