@@ -504,6 +504,32 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     expect(cbs()).toEqual(["club:buy:forever:all"]);
   });
 
+  it("lets a manager bill one city from an all-cities request", async () => {
+    const guest = 8080;
+    const { setSetting } = await import("@/server/db");
+    await sql()`DELETE FROM club_manual_orders WHERE tg_user_id = ${guest}`;
+    await setSetting("club_price_rub_all_forever", "650 000 ₽");
+    await setSetting("club_price_rub_city_forever", "200 000 ₽");
+    await setSetting("club_payment_rub_details", "СБП: +7 900 000-00-00");
+    const markup = () =>
+      (
+        calls.filter((c) => c.method === "editMessageReplyMarkup").at(-1)!.payload as {
+          reply_markup: { inline_keyboard: { text: string; callback_data?: string }[][] };
+        }
+      ).reply_markup.inline_keyboard.flat();
+    await press(ADMIN, `club:billm:${guest}:rub:all`);
+    const city = markup().find((b) => b.callback_data === `club:billc:${guest}:rub`);
+    expect(city?.text).toContain("Один город · навсегда · 200 000 ₽");
+    await press(ADMIN, `club:billc:${guest}:rub`);
+    expect(markup().map((b) => b.callback_data)).toContain(
+      `club:billp:${guest}:rub:forever:moscow`,
+    );
+    await press(ADMIN, `club:billp:${guest}:rub:forever:moscow`);
+    const [order] = await sql()<{ scope: string; plan: string; amount: string }[]>`
+      SELECT scope, plan, amount FROM club_manual_orders WHERE tg_user_id = ${guest}`;
+    expect(order).toEqual({ scope: "moscow", plan: "forever", amount: "200 000 ₽" });
+  });
+
   it("lets a manager open access forever, shown as 'навсегда' everywhere", async () => {
     const guest = 8900;
     const said = (id: number) =>

@@ -1098,6 +1098,9 @@ async function billKeyboard(
 ): Promise<InlineKeyboard | null> {
   const options = await manualClubOptions();
   const scopes = scope === ALL_CITIES ? [ALL_CITIES] : [scope, ALL_CITIES];
+  // Asked for all cities, the guest may still take one: the city is picked next.
+  const anyCity = (m: ManualPaymentMethod) =>
+    scope === ALL_CITIES ? (options[m].city[FOREVER_PLAN.id] ?? null) : null;
   const priced = (m: ManualPaymentMethod) =>
     scopes
       .flatMap((sc) =>
@@ -1110,7 +1113,7 @@ async function billKeyboard(
       .filter((o) => o.amount);
   const kb = new InlineKeyboard();
   if (!method) {
-    const methods = MANUAL_PAYMENT_METHODS.filter((m) => priced(m).length > 0);
+    const methods = MANUAL_PAYMENT_METHODS.filter((m) => priced(m).length > 0 || anyCity(m));
     if (!methods.length) return null;
     methods.forEach((m, i) => {
       kb.text(MANUAL_METHOD_LABEL[m], `club:billm:${userId}:${m}:${scope}`);
@@ -1119,14 +1122,31 @@ async function billKeyboard(
     return kb.row().text("« Назад", `club:billx:${userId}:${scope}`);
   }
   const rows = priced(method);
-  if (!rows.length) return null;
+  const city = anyCity(method);
+  if (!rows.length && !city) return null;
   for (const { sc, p, amount } of rows) {
     kb.text(
       `${scopeLabel(sc)} · ${p.label} · ${amount}`,
       `club:billp:${userId}:${method}:${p.id}:${sc}`,
     ).row();
   }
+  if (city) {
+    kb.text(
+      `🏙 Один город · ${FOREVER_PLAN.label} · ${city} ›`,
+      `club:billc:${userId}:${method}`,
+    ).row();
+  }
   return kb.text("« Способ оплаты", `club:bill:${userId}:${scope}`);
+}
+
+/** The manager picks which one city the bill is for. */
+function billCityKeyboard(userId: number, method: ManualPaymentMethod): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  CITIES.forEach((c, i) => {
+    kb.text(c.ru, `club:billp:${userId}:${method}:${FOREVER_PLAN.id}:${c.slug}`);
+    if (i % 2 === 1) kb.row();
+  });
+  return kb.row().text("« Назад", `club:billm:${userId}:${method}:${ALL_CITIES}`);
 }
 
 const MANUAL_START_FALLBACK = {
@@ -1874,6 +1894,20 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     }
     await ctx.answerCallbackQuery({ text: "Выберите доступ и сумму" });
     await ctx.editMessageReplyMarkup({ reply_markup: kb }).catch(() => {});
+  });
+
+  bot.callbackQuery(/^club:billc:(\d{1,20}):([a-z]{3,6})$/, async (ctx) => {
+    if (!canPlace(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const [, rawId, m] = ctx.match as RegExpMatchArray;
+    if (!(MANUAL_PAYMENT_METHODS as readonly string[]).includes(m)) {
+      return ctx.answerCallbackQuery({ text: "Способ не найден." });
+    }
+    await ctx.answerCallbackQuery({ text: "Выберите город" });
+    await ctx
+      .editMessageReplyMarkup({
+        reply_markup: billCityKeyboard(Number(rawId), m as ManualPaymentMethod),
+      })
+      .catch(() => {});
   });
 
   bot.callbackQuery(/^club:billx:(\d{1,20}):([a-z][a-z-]{0,40})$/, async (ctx) => {
