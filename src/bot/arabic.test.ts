@@ -66,7 +66,7 @@ describe("private catalogue offer in the guest's language", () => {
     await sendClubOffer(ctx("ar"), "https://example.com");
     await sendClubOffer(ctx("ru"), "https://example.com");
     expect(sent[0].text).toContain("private catalogue");
-    expect(sent[0].text).toContain("30 days");
+    expect(sent[0].text).toContain("access forever");
     expect(sent[1].text).toMatch(ARABIC);
     expect(JSON.stringify(sent[1].markup)).toContain("premium?lang=ar");
     expect(sent[2].text).toContain("Закрытый каталог");

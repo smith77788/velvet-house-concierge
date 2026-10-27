@@ -29,8 +29,7 @@ const COPY = {
     p1: "Друг не узнает, от кого подарок, если вы сами не скажете.",
     p2: "Вы не узнаете, кто его открыл: придёт только «подарок открыт».",
     p3: "Ссылка срабатывает один раз. Неоткрытый подарок можно вернуть.",
-    month: "30 дней · все города",
-    year: "12 месяцев · все города",
+    forever: "Навсегда · все города",
     giftBtn: "Подарить",
     paid: "Готово. Ссылка-подарок уже в чате с ботом: перешлите её другу.",
     passTitle: "Гостевые пропуска",
@@ -57,8 +56,7 @@ const COPY = {
     p1: "Your friend won't know who sent it unless you tell them.",
     p2: "You won't learn who opened it: you only hear “your gift was opened”.",
     p3: "The link works once. An unopened gift can be refunded.",
-    month: "30 days · all cities",
-    year: "12 months · all cities",
+    forever: "Forever · all cities",
     giftBtn: "Give",
     paid: "Done. The gift link is in your chat with the bot: forward it to your friend.",
     passTitle: "Guest passes",
@@ -85,8 +83,7 @@ const COPY = {
     p1: "لن يعرف صديقك من أرسل الهدية إلا إذا أخبرته بنفسك.",
     p2: "لن تعرف من فتحها: ستصلك فقط رسالة «تم فتح هديتك».",
     p3: "الرابط يعمل مرة واحدة. يمكن استرداد الهدية غير المفتوحة.",
-    month: "30 يوماً · كل المدن",
-    year: "12 شهراً · كل المدن",
+    forever: "وصول دائم · كل المدن",
     giftBtn: "أهدِ",
     paid: "تم. رابط الهدية في محادثتك مع البوت: أرسله إلى صديقك.",
     passTitle: "تذاكر الضيوف",
@@ -146,7 +143,7 @@ export function GiftPanel() {
     return true;
   };
 
-  const give = async (plan: "month" | "year") => {
+  const give = async (plan: "forever") => {
     // Telegram's payment sheet is already up: a second invoice could not open.
     if (invoiceIsOpen()) return;
     haptic.tap();
@@ -254,11 +251,11 @@ export function GiftPanel() {
 
         <ul className="mt-6 grid sm:grid-cols-2 gap-3">
           {/* A gift is one Stars invoice: plans above Telegram's limit aren't gifted here. */}
-          {(["month", "year"] as const)
+          {(["forever"] as const)
             .filter((plan) => !data || data.prices[plan] <= data.starsMax)
             .map((plan) => (
               <li key={plan} className="border border-line p-5 flex flex-col gap-3">
-                <p className="text-ink">{plan === "month" ? c.month : c.year}</p>
+                <p className="text-ink">{c.forever}</p>
                 <p className="numeral text-[1.75rem] leading-none tabular-nums inline-flex items-center gap-2">
                   {data ? nf(data.prices[plan]) : "—"}
                   <Star

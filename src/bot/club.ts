@@ -11,10 +11,13 @@ import {
   encodePayload,
   findPayment,
   formatDate,
+  FOREVER_DAYS,
+  FOREVER_PLAN,
   getAccess,
   getClubStats,
   getClubFunnel,
-  getPlan,
+  offeredPlan,
+  planToSell,
   grantAccess,
   grantRequestedAccess,
   invoiceTitle,
@@ -29,6 +32,8 @@ import {
   recordPayment,
   rejectManualOrder,
   revokeAccess,
+  refundedDaysText,
+  untilText,
   listAccessLog,
   listActiveGrants,
   listManualOrders,
@@ -163,7 +168,11 @@ export function isAlreadyRefunded(e: unknown): boolean {
   return /CHARGE_ALREADY_REFUNDED/i.test(String(err?.description ?? err?.message ?? ""));
 }
 
-const PLAN_LABEL: Record<string, string> = { month: "30 дней", year: "12 месяцев" };
+const PLAN_LABEL: Record<string, string> = {
+  month: "30 дней",
+  year: "12 месяцев",
+  forever: "навсегда",
+};
 
 // /paysupport and /terms in the guest's language: Telegram requires both for
 // Stars payments, and a guest who can't read the terms doesn't pay.
@@ -191,30 +200,30 @@ const TERMS_TEXT = {
   ru: [
     "<b>Условия закрытого каталога</b>",
     "1. Только для совершеннолетних (18+).",
-    "2. Оплата открывает просмотр анкет закрытого каталога на выбранный срок. Это не " +
+    "2. Оплата открывает просмотр анкет закрытого каталога навсегда: платёж разовый, без продлений. Это не " +
       "оплата встреч или каких-либо услуг моделей и не гарантия согласия модели на встречу. " +
       "Условия встречи согласовываются с консьержем отдельно.",
-    "3. Оплата возможна в Telegram Stars или переводом в рублях/криптовалюте через менеджера. Срок доступа продлевается с даты окончания текущего.",
+    "3. Оплата возможна в Telegram Stars, криптовалютой онлайн или переводом в рублях/криптовалюте через менеджера. Доступ открывается к выбранному охвату: все города или один город.",
     "4. При переводе менеджер проверяет оплату и вручную подтверждает доступ.",
     "5. Вопросы по оплате и возвратам: /paysupport.",
   ],
   en: [
     "<b>Private catalogue terms</b>",
     "1. Adults only (18+).",
-    "2. Payment opens the private catalogue profiles for the chosen period. It is not " +
+    "2. Payment opens the private catalogue profiles forever: a one-time payment with no renewals. It is not " +
       "payment for meetings or any services of the models, and not a guarantee that a model agrees to meet. " +
       "Meeting terms are agreed with the concierge separately.",
-    "3. You can pay with Telegram Stars or by a rouble/crypto transfer through a manager. Access is extended from the end date of the current one.",
+    "3. You can pay with Telegram Stars, with crypto online or by a rouble/crypto transfer through a manager. Access opens for the chosen coverage: all cities or one city.",
     "4. For transfers, a manager checks the payment and confirms access manually.",
     "5. Payment and refund questions: /paysupport.",
   ],
   ar: [
     "<b>شروط الكتالوج الخاص</b>",
     "1. للبالغين فقط (‎18+‎).",
-    "2. يفتح الدفع ملفات الكتالوج الخاص للمدة المختارة. وهو ليس دفعًا مقابل لقاءات أو أي خدمات " +
+    "2. يفتح الدفع ملفات الكتالوج الخاص للأبد: دفعة واحدة بلا تجديد. وهو ليس دفعًا مقابل لقاءات أو أي خدمات " +
       "من العارضات، ولا يضمن موافقة العارضة على اللقاء. " +
       "تُتفق شروط اللقاء مع الكونسيرج بشكل منفصل.",
-    "3. يمكن الدفع بنجوم Telegram أو بتحويل بالروبل أو بالعملات المشفرة عبر المدير. يُمدَّد الوصول من تاريخ انتهاء الوصول الحالي.",
+    "3. يمكن الدفع بنجوم Telegram أو بالعملات المشفرة عبر الإنترنت أو بتحويل بالروبل أو بالعملات المشفرة عبر المدير. يُفتح الوصول للنطاق المختار: كل المدن أو مدينة واحدة.",
     "4. عند التحويل يتحقق المدير من الدفع ويؤكد الوصول يدويًا.",
     "5. أسئلة الدفع والاسترداد: /paysupport.",
   ],
@@ -235,19 +244,19 @@ const OFFER = {
     about: "ТОП-модели, медийные личности и блогеры, которых нет в открытом каталоге.",
     promo: (code: string, pct: number) => `🎟 Ваш промокод ${code}: −${pct}% на оплату звёздами.`,
     yours: (g: string) => `✅ Ваш доступ: ${g}`,
-    from: (price: string) => `${price} за 30 дней`,
+    from: (price: string) => `${price}, доступ навсегда`,
     all: "Все города",
     one: "Один город на выбор",
-    next: "Срок и точную цену выберете на следующем шаге. Условия: /terms",
-    nextStars: "Выберите срок кнопкой ниже. Условия: /terms",
+    next: "Способ оплаты выберете на следующем шаге. Платёж разовый, без продлений. Условия: /terms",
+    nextStars: "Оплатите кнопкой ниже. Платёж разовый, без продлений. Условия: /terms",
     rub: "💳 Рублями, переводом",
     stars: "⭐ Звёздами Telegram",
     rubTitle: "💳 Оплата рублями",
     cryptoTitle: "₿ Оплата криптовалютой",
     starsTitle: "⭐ Оплата звёздами Telegram",
     manualPick:
-      "Выберите срок: пришлём реквизиты и сумму. После перевода отправьте сюда квитанцию, менеджер проверит и откроет доступ.",
-    starsPick: "Выберите срок. Счёт придёт сюда, доступ откроется сразу после оплаты.",
+      "Нажмите на сумму: пришлём реквизиты. После перевода отправьте сюда квитанцию, менеджер проверит и откроет доступ навсегда.",
+    starsPick: "Счёт придёт сюда, доступ откроется сразу после оплаты, навсегда.",
     inParts: (n: number) => `звёздами в ${fmtParts(n)}`,
     crypto: "₿ Криптой: USDT, USDC, BTC, ETH",
     pickCity: "🏙 Выбрать один город",
@@ -267,19 +276,19 @@ const OFFER = {
     promo: (code: string, pct: number) =>
       `🎟 Your promo code ${code}: −${pct}% when paying with Stars.`,
     yours: (g: string) => `✅ Your access: ${g}`,
-    from: (price: string) => `${price} for 30 days`,
+    from: (price: string) => `${price}, access forever`,
     all: "All cities",
     one: "One city of your choice",
-    next: "You'll pick the term and exact price on the next step. Terms: /terms",
-    nextStars: "Choose the term below. Terms: /terms",
+    next: "You'll pick the payment method on the next step. One payment, no renewals. Terms: /terms",
+    nextStars: "Pay with the button below. One payment, no renewals. Terms: /terms",
     rub: "💳 Roubles, by transfer",
     stars: "⭐ Telegram Stars",
     rubTitle: "💳 Pay in roubles",
     cryptoTitle: "₿ Pay with crypto",
     starsTitle: "⭐ Pay with Telegram Stars",
     manualPick:
-      "Choose the term: we'll send the details and amount. After the transfer, send the receipt here; a manager checks it and opens access.",
-    starsPick: "Choose the term. The invoice comes here; access opens right after payment.",
+      "Tap the amount: we'll send the details. After the transfer, send the receipt here; a manager checks it and opens access forever.",
+    starsPick: "The invoice comes here; access opens right after payment, forever.",
     inParts: (n: number) => `in Stars: ${n} payments`,
     crypto: "₿ Crypto: USDT, USDC, BTC, ETH",
     pickCity: "🏙 Choose one city",
@@ -299,19 +308,19 @@ const OFFER = {
     promo: (code: string, pct: number) =>
       `🎟 رمز الخصم الخاص بك ${code}: ‎−${pct}%‎ عند الدفع بالنجوم.`,
     yours: (g: string) => `✅ وصولك: ${g}`,
-    from: (price: string) => `${price} لمدة 30 يومًا`,
+    from: (price: string) => `${price}، وصول دائم`,
     all: "كل المدن",
     one: "مدينة واحدة من اختيارك",
-    next: "ستختار المدة والسعر الدقيق في الخطوة التالية. الشروط: /terms",
-    nextStars: "اختر المدة بالزر أدناه. الشروط: /terms",
+    next: "ستختار طريقة الدفع في الخطوة التالية. دفعة واحدة بلا تجديد. الشروط: /terms",
+    nextStars: "ادفع بالزر أدناه. دفعة واحدة بلا تجديد. الشروط: /terms",
     rub: "💳 بالروبل، بتحويل",
     stars: "⭐ بنجوم Telegram",
     rubTitle: "💳 الدفع بالروبل",
     cryptoTitle: "₿ الدفع بالعملات المشفرة",
     starsTitle: "⭐ الدفع بنجوم Telegram",
     manualPick:
-      "اختر المدة: سنرسل بيانات التحويل والمبلغ. بعد التحويل أرسل الإيصال هنا، وسيتحقق المدير ويفتح الوصول.",
-    starsPick: "اختر المدة. ستصلك الفاتورة هنا، ويُفتح الوصول فور الدفع.",
+      "اضغط على المبلغ: سنرسل بيانات التحويل. بعد التحويل أرسل الإيصال هنا، وسيتحقق المدير ويفتح الوصول الدائم.",
+    starsPick: "ستصلك الفاتورة هنا، ويُفتح الوصول فور الدفع، للأبد.",
     inParts: (n: number) => `بالنجوم على ${n} دفعات`,
     crypto: "₿ بالعملات المشفرة: USDT وUSDC وBTC وETH",
     pickCity: "🏙 اختر مدينة واحدة",
@@ -329,8 +338,8 @@ const OFFER = {
 
 const PLAN_LABEL_I18N: Record<Lang, Record<string, string>> = {
   ru: {},
-  en: { month: "30 days", year: "12 months" },
-  ar: { month: "30 يومًا", year: "12 شهرًا" },
+  en: { month: "30 days", year: "12 months", forever: "forever" },
+  ar: { month: "30 يومًا", year: "12 شهرًا", forever: "دائم" },
 };
 const planLabel = (p: { id: string; label: string }, lang: Lang) =>
   PLAN_LABEL_I18N[lang][p.id] ?? p.label;
@@ -338,11 +347,11 @@ const planLabel = (p: { id: string; label: string }, lang: Lang) =>
 export const ACCESS_DECISION = {
   ru: {
     opened: (where: string, until: string) =>
-      `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${where}) до <b>${until}</b>.`,
+      `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${where}) <b>${until}</b>.`,
     open: "Открыть закрытый каталог",
     paid: (where: string, until: string) =>
       `✦ <b>Оплата подтверждена. Закрытый каталог TRUMP CURVES открыт</b> (${where}).\n` +
-      `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
+      `Доступ действует <b>${until}</b>. Всё строго конфиденциально.`,
     transferRejected:
       "Спасибо за обращение. Менеджер не подтвердил этот перевод. Если это ошибка, напишите: /paysupport",
     denied:
@@ -351,11 +360,11 @@ export const ACCESS_DECISION = {
   },
   en: {
     opened: (where: string, until: string) =>
-      `✦ <b>The TRUMP CURVES private catalogue is open</b> (${where}) until <b>${until}</b>.`,
+      `✦ <b>The TRUMP CURVES private catalogue is open</b> (${where}) <b>${until}</b>.`,
     open: "Open the private catalogue",
     paid: (where: string, until: string) =>
       `✦ <b>Payment confirmed. The TRUMP CURVES private catalogue is open</b> (${where}).\n` +
-      `Access is valid until <b>${until}</b>. Everything is strictly confidential.`,
+      `Access is valid <b>${until}</b>. Everything is strictly confidential.`,
     transferRejected:
       "Thank you. A manager did not confirm this transfer. If this is a mistake, write to us: /paysupport",
     denied:
@@ -364,11 +373,11 @@ export const ACCESS_DECISION = {
   },
   ar: {
     opened: (where: string, until: string) =>
-      `✦ <b>الكتالوج الخاص لدى TRUMP CURVES مفتوح</b> (${where}) حتى <b>${until}</b>.`,
+      `✦ <b>الكتالوج الخاص لدى TRUMP CURVES مفتوح</b> (${where}) <b>${until}</b>.`,
     open: "افتح الكتالوج الخاص",
     paid: (where: string, until: string) =>
       `✦ <b>تم تأكيد الدفع. الكتالوج الخاص لدى TRUMP CURVES مفتوح</b> (${where}).\n` +
-      `الوصول ساري حتى <b>${until}</b>. كل شيء سرّي تمامًا.`,
+      `الوصول ساري <b>${until}</b>. كل شيء سرّي تمامًا.`,
     transferRejected:
       "شكرًا لك. لم يؤكد المدير هذا التحويل. إن كان ذلك خطأ فاكتب إلينا: /paysupport",
     denied:
@@ -377,22 +386,27 @@ export const ACCESS_DECISION = {
   },
 } satisfies Record<Lang, unknown>;
 
-/** "Access is open until …" to the guest a manager let in, in the guest's language. */
+/** "Access is open forever / until …" to the guest a manager let in, in the guest's language. */
 async function tellAccessOpened(
   api: Api,
   userId: number,
   scope: string,
-  until: string,
+  expiresAt: Date,
   webAppUrl: string,
 ): Promise<void> {
   const lang = await storedGuestLang(userId);
   const t = ACCESS_DECISION[lang];
-  await sendToGuest(api, userId, t.opened(esc(placeLabel(scope, lang)), until), {
-    parse_mode: "HTML",
-    reply_markup: webAppUrl
-      ? new InlineKeyboard().webApp(t.open, `${webAppUrl}/premium`)
-      : undefined,
-  }).catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
+  await sendToGuest(
+    api,
+    userId,
+    t.opened(esc(placeLabel(scope, lang)), untilText(expiresAt, lang)),
+    {
+      parse_mode: "HTML",
+      reply_markup: webAppUrl
+        ? new InlineKeyboard().webApp(t.open, `${webAppUrl}/premium`)
+        : undefined,
+    },
+  ).catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
 }
 
 const placeLabel = (scope: string, lang: Lang) =>
@@ -412,12 +426,12 @@ const PAY = {
     promoApplied: (pct: number, stars: number, base: number) =>
       `🎟 Промокод применён: −${pct}%, ${stars} ⭐ вместо ${base} ⭐.`,
     upsell: (names: string, plan: string, all: number) =>
-      `У вас уже открыт ${names}. Доступ сразу ко всем городам на ${plan} ` +
+      `У вас уже открыт ${names}. Доступ сразу ко всем городам (${plan}) ` +
       `стоит ${all} ⭐, это выгоднее, чем покупать города по отдельности.`,
     cryptoOff: "Онлайн-оплата криптой сейчас недоступна. Оплатите звёздами или через менеджера.",
     cryptoIntro: (where: string) =>
       `<b>₿ Оплата криптой · ${where}</b>\n` +
-      "Выберите срок. Откроется страница оплаты: USDT, USDC, Bitcoin, Ethereum и другие " +
+      "Нажмите кнопку с суммой. Откроется страница оплаты: USDT, USDC, Bitcoin, Ethereum и другие " +
       "монеты. Доступ откроется сам, как только сеть подтвердит платёж, и бот пришлёт сообщение.",
     billFailed: "Не удалось открыть счёт. Попробуйте ещё раз через минуту.",
     bill: (usd: string, where: string, plan: string) =>
@@ -436,13 +450,13 @@ const PAY = {
     promoApplied: (pct: number, stars: number, base: number) =>
       `🎟 Promo code applied: −${pct}%, ${stars} ⭐ instead of ${base} ⭐.`,
     upsell: (names: string, plan: string, all: number) =>
-      `You already have ${names}. Access to all cities for ${plan} ` +
+      `You already have ${names}. Access to all cities (${plan}) ` +
       `costs ${all} ⭐, which is better value than buying cities one by one.`,
     cryptoOff:
       "Online crypto payment is unavailable right now. Pay with Stars or through a manager.",
     cryptoIntro: (where: string) =>
       `<b>₿ Pay with crypto · ${where}</b>\n` +
-      "Choose a period. A payment page opens: USDT, USDC, Bitcoin, Ethereum and other " +
+      "Tap the button with the amount. A payment page opens: USDT, USDC, Bitcoin, Ethereum and other " +
       "coins. Access opens by itself once the network confirms the payment, and the bot will message you.",
     billFailed: "Couldn't create the invoice. Please try again in a minute.",
     bill: (usd: string, where: string, plan: string) =>
@@ -460,12 +474,12 @@ const PAY = {
     promoApplied: (pct: number, stars: number, base: number) =>
       `🎟 تم تطبيق رمز الخصم: ‎−${pct}%‎، ${stars} ⭐ بدلًا من ${base} ⭐.`,
     upsell: (names: string, plan: string, all: number) =>
-      `لديك وصول إلى ${names}. الوصول إلى كل المدن لمدة ${plan} ` +
+      `لديك وصول إلى ${names}. الوصول إلى كل المدن (${plan}) ` +
       `يكلف ${all} ⭐، وهذا أوفر من شراء المدن كلٌّ على حدة.`,
     cryptoOff: "الدفع بالعملات المشفرة عبر الإنترنت غير متاح الآن. ادفع بالنجوم أو عبر المدير.",
     cryptoIntro: (where: string) =>
       `<b>₿ الدفع بالعملات المشفرة · ${where}</b>\n` +
-      "اختر المدة. ستفتح صفحة الدفع: USDT وUSDC وBitcoin وEthereum وعملات أخرى. " +
+      "اضغط على الزر الذي يحمل المبلغ. ستفتح صفحة الدفع: USDT وUSDC وBitcoin وEthereum وعملات أخرى. " +
       "يُفتح الوصول تلقائيًا بمجرد أن تؤكد الشبكة الدفع، وسيرسل لك البوت رسالة.",
     billFailed: "تعذّر إنشاء الفاتورة. حاول مرة أخرى بعد دقيقة.",
     bill: (usd: string, where: string, plan: string) =>
@@ -482,16 +496,14 @@ const LIFE = {
   ru: {
     soon: (where: string, date: string) =>
       `⏳ Доступ к закрытому каталогу (${where}) заканчивается <b>${date}</b>.\n` +
-      "Продлите сейчас: новый срок добавится к текущему.",
+      "Откройте его навсегда: один платёж, и продлевать больше не придётся.",
     ended: (where: string) =>
       `🔒 Доступ к закрытому каталогу (${where}) закончился.\n` +
-      "Продлите, чтобы снова видеть закрытые анкеты.",
+      "Откройте его навсегда, чтобы снова видеть закрытые анкеты: один платёж, без продлений.",
     winback: (where: string, n: number) =>
       `✨ С тех пор как закончился ваш доступ (${where}), в закрытом каталоге ` +
-      `появилось новых анкет: <b>${n}</b>.\nПродлите доступ, чтобы их увидеть.`,
-    yearHint: (pct: number, year: number, months: number) =>
-      `\nГод выгоднее помесячной оплаты на ${pct}%: ${year} ⭐ вместо ${months} ⭐.`,
-    renew: (plan: string, stars: number) => `Продлить · ${plan} · ${stars} ⭐`,
+      `появилось новых анкет: <b>${n}</b>.\nОткройте доступ навсегда, чтобы их увидеть.`,
+    renew: (plan: string, stars: number) => `Доступ ${plan} · ${stars} ⭐`,
     allAtOnce: "Все города сразу",
     payStars: "⭐ Оплатить звёздами",
     viaManager: "🔑 Через менеджера",
@@ -530,16 +542,14 @@ const LIFE = {
   en: {
     soon: (where: string, date: string) =>
       `⏳ Your private catalogue access (${where}) ends on <b>${date}</b>.\n` +
-      "Renew now: the new term is added to the current one.",
+      "Make it permanent: one payment, and you never need to renew again.",
     ended: (where: string) =>
       `🔒 Your private catalogue access (${where}) has ended.\n` +
-      "Renew it to see the private profiles again.",
+      "Open it forever to see the private profiles again: one payment, no renewals.",
     winback: (where: string, n: number) =>
       `✨ Since your access (${where}) ended, the private catalogue has ` +
-      `<b>${n}</b> new profiles.\nRenew your access to see them.`,
-    yearHint: (pct: number, year: number, months: number) =>
-      `\nA year costs ${pct}% less than paying monthly: ${year} ⭐ instead of ${months} ⭐.`,
-    renew: (plan: string, stars: number) => `Renew · ${plan} · ${stars} ⭐`,
+      `<b>${n}</b> new profiles.\nOpen access forever to see them.`,
+    renew: (plan: string, stars: number) => `Access ${plan} · ${stars} ⭐`,
     allAtOnce: "All cities at once",
     payStars: "⭐ Pay with Stars",
     viaManager: "🔑 Through a manager",
@@ -578,15 +588,14 @@ const LIFE = {
   ar: {
     soon: (where: string, date: string) =>
       `⏳ ينتهي وصولك إلى الكتالوج الخاص (${where}) في <b>${date}</b>.\n` +
-      "جدّد الآن: تُضاف المدة الجديدة إلى الحالية.",
+      "اجعله دائمًا: دفعة واحدة ولن تحتاج إلى التجديد بعد الآن.",
     ended: (where: string) =>
-      `🔒 انتهى وصولك إلى الكتالوج الخاص (${where}).\n` + "جدّده لترى الملفات الخاصة من جديد.",
+      `🔒 انتهى وصولك إلى الكتالوج الخاص (${where}).\n` +
+      "افتحه للأبد لترى الملفات الخاصة من جديد: دفعة واحدة بلا تجديد.",
     winback: (where: string, n: number) =>
       `✨ منذ انتهاء وصولك (${where}) أُضيف إلى الكتالوج الخاص ` +
-      `<b>${n}</b> ملفات جديدة.\nجدّد وصولك لتراها.`,
-    yearHint: (pct: number, year: number, months: number) =>
-      `\nالسنة أوفر من الدفع الشهري بنسبة ${pct}%: ${year} ⭐ بدلًا من ${months} ⭐.`,
-    renew: (plan: string, stars: number) => `جدّد · ${plan} · ${stars} ⭐`,
+      `<b>${n}</b> ملفات جديدة.\nافتح الوصول الدائم لتراها.`,
+    renew: (plan: string, stars: number) => `وصول ${plan} · ${stars} ⭐`,
     allAtOnce: "كل المدن دفعة واحدة",
     payStars: "⭐ ادفع بالنجوم",
     viaManager: "🔑 عبر المدير",
@@ -636,16 +645,21 @@ async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<
   }
   if (userId && dbAvailable()) {
     const grants = await getAccess(userId);
-    if (grants.length) lines.push(o.yours(esc(describeGrants(grants))));
+    if (grants.length) {
+      const mine = grants.map(
+        (g) => `${placeLabel(g.scope, lang)} ${untilText(g.expiresAt, lang)}`,
+      );
+      lines.push(o.yours(esc(mine.join(", "))));
+    }
   }
   if (lines[lines.length - 1] !== "") lines.push("");
   const firstCity = CITIES[0]?.slug ?? ALL_CITIES;
   const all = await payOptions(ALL_CITIES);
   const city = await payOptions(firstCity);
-  // Only the 30-day price here: every term and payment method comes with its
-  // exact price one tap further, on the buttons.
-  lines.push(`💎 <b>${o.all}</b>: ${esc(o.from(monthPrice(all, prices.all.month)))}`);
-  lines.push(`🏙 <b>${o.one}</b>: ${esc(o.from(monthPrice(city, prices.city.month)))}`);
+  // One price per coverage, in the likeliest currency: every payment method
+  // comes with its exact amount one tap further, on the buttons.
+  lines.push(`💎 <b>${o.all}</b>: ${esc(o.from(leadPrice(all, prices.all.forever)))}`);
+  lines.push(`🏙 <b>${o.one}</b>: ${esc(o.from(leadPrice(city, prices.city.forever)))}`);
   lines.push("", nextNote(all, lang));
   return lines.join("\n");
 }
@@ -685,14 +699,15 @@ const manualCoins = (o: PayOptions) => MANUAL_COINS.filter((m) => o.manual[m]);
 const hasCrypto = (o: PayOptions) => hasAutoCrypto(o) || manualCoins(o).length > 0;
 const hasRub = (o: PayOptions) => !!o.manual.rub;
 
-/** The 30-day price in the guest's likeliest currency: roubles, then crypto, then Stars. */
-function monthPrice(opts: PayOptions, stars: number): string {
-  const usd = opts.cryptoUsd.month;
+/** The price of access forever in the guest's likeliest currency: roubles, then crypto, then Stars. */
+function leadPrice(opts: PayOptions, stars: number): string {
+  const id = FOREVER_PLAN.id;
+  const usd = opts.cryptoUsd[id];
   const coin = manualCoins(opts)
-    .map((m) => opts.manual[m]?.month)
+    .map((m) => opts.manual[m]?.[id])
     .find(Boolean);
   return (
-    opts.manual.rub?.month ?? (usd ? `${usd.toLocaleString("ru-RU")} $` : coin) ?? `${stars} ⭐`
+    opts.manual.rub?.[id] ?? (usd ? `${usd.toLocaleString("ru-RU")} $` : coin) ?? `${stars} ⭐`
   );
 }
 
@@ -777,7 +792,7 @@ async function cityText(slug: string, lang: Lang = "ru"): Promise<string> {
   return (
     `${o.title.replace("</b>", ` · ${esc(placeLabel(slug, lang))}</b>`)}\n` +
     `${o.cityAbout}\n\n` +
-    `💎 ${esc(o.from(monthPrice(opts, prices.city.month)))}\n\n${nextNote(opts, lang)}`
+    `💎 ${esc(o.from(leadPrice(opts, prices.city.forever)))}\n\n${nextNote(opts, lang)}`
   );
 }
 
@@ -817,10 +832,9 @@ async function statsText(): Promise<string> {
     recent.length ? "<b>Последние оплаты</b>\n" + recent.join("\n") : "Оплат пока нет.",
     manualRecent.length ? "\n<b>Последние ручные оплаты</b>\n" + manualRecent.join("\n") : "",
     "",
-    "Цены, все города: /set club_price_month 1500 · /set club_price_year 12000",
-    "Цены, один город: /set club_price_city_month 900 · /set club_price_city_year 7000",
+    "Цена навсегда в звёздах: все города /set club_price_forever 12000 · один город /set club_price_city_forever 7000",
     "Возврат: /refund &lt;код оплаты&gt;",
-    "Выдать доступ: /grant &lt;id&gt; &lt;дней&gt; [город|all] · закрыть: /revoke &lt;id&gt; [город|all]",
+    "Выдать доступ: /grant &lt;id&gt; &lt;дней|навсегда&gt; [город|all] · закрыть: /revoke &lt;id&gt; [город|all]",
     "Кто с доступом: /members",
   ].join("\n");
 }
@@ -867,14 +881,6 @@ export async function sendClubOffer(
     parse_mode: "HTML",
     reply_markup: await clubKeyboard(webAppUrl, lang),
   });
-}
-
-/** "Год выгоднее…" when the yearly plan really saves at least 10% over 12 months. */
-async function yearHint(scope: string, lang: Lang = "ru"): Promise<string> {
-  const prices = await clubPrices();
-  const tier = scope === ALL_CITIES ? prices.all : prices.city;
-  const pct = Math.round((1 - tier.year / (12 * tier.month)) * 100);
-  return pct >= 10 ? LIFE[lang].yearHint(pct, tier.year, 12 * tier.month) : "";
 }
 
 /** Activate a guest's code and show the closed catalogue offer with the new prices. */
@@ -948,10 +954,7 @@ export async function sendReminder(api: Api, r: Reminder, webAppUrl: string): Pr
     });
     return;
   }
-  const text =
-    r.kind === "soon"
-      ? t.soon(where, formatDate(r.expiresAt)) + (await yearHint(r.scope, lang))
-      : t.ended(where);
+  const text = r.kind === "soon" ? t.soon(where, formatDate(r.expiresAt)) : t.ended(where);
   await sendToGuest(api, r.userId, text, {
     parse_mode: "HTML",
     reply_markup: await renewKeyboard(r.scope, webAppUrl, r.kind === "soon", lang),
@@ -1461,24 +1464,25 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
     const [rawId, rawDays, rawScope] = (ctx.match?.toString() ?? "").trim().split(/\s+/);
     const userId = Number(rawId);
-    const days = Number(rawDays);
+    const forever = /^(навсегда|forever|∞)$/i.test(rawDays ?? "");
+    const days = forever ? FOREVER_DAYS : Number(rawDays);
     const scope = rawScope ? parseScopeArg(rawScope) : ALL_CITIES;
     if (
       !Number.isSafeInteger(userId) ||
       userId <= 0 ||
       !Number.isInteger(days) ||
       days < 1 ||
-      days > 3660 ||
+      (!forever && days > 3660) ||
       !scope
     ) {
       return ctx.reply(
-        "Формат: /grant <id пользователя> <дней> [город|all], например /grant 123456 30 moscow",
+        "Формат: /grant <id пользователя> <дней|навсегда> [город|all], например /grant 123456 навсегда moscow",
       );
     }
-    const until = formatDate(await grantAccess(userId, scope, days, null, ctx.from));
+    const expiresAt = await grantAccess(userId, scope, days, null, ctx.from);
     const where = scopeLabel(scope);
-    await tellAccessOpened(ctx.api, userId, scope, until, opts.webAppUrl);
-    await ctx.reply(`✅ Доступ (${where}) для ${userId} до ${until}.`);
+    await tellAccessOpened(ctx.api, userId, scope, expiresAt, opts.webAppUrl);
+    await ctx.reply(`✅ Доступ (${where}) для ${userId} ${untilText(expiresAt)}.`);
   });
 
   bot.command("revoke", async (ctx, next) => {
@@ -1506,18 +1510,18 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const lines = rows.map(
       (r) =>
         `${r.tg_username ? "@" + esc(r.tg_username) : ""} <code>${r.tg_user_id}</code> · ` +
-        `${esc(scopeLabel(r.scope))} · до ${formatDate(r.expires_at)}`,
+        `${esc(scopeLabel(r.scope))} · ${untilText(r.expires_at)}`,
     );
     const ACTION: Record<string, string> = { grant: "выдан", revoke: "закрыт", refund: "возврат" };
     const log = (await listAccessLog(undefined, 10)).map(
       (r) =>
         `${formatDate(r.created_at)} · ${esc(r.actor ?? "")} · ${ACTION[r.action] ?? esc(r.action)} · ` +
         `<code>${r.tg_user_id}</code> · ${esc(scopeLabel(r.scope))}` +
-        (r.expires_at && r.action !== "revoke" ? ` · до ${formatDate(r.expires_at)}` : ""),
+        (r.expires_at && r.action !== "revoke" ? ` · ${untilText(r.expires_at)}` : ""),
     );
     await ctx.reply(
       [
-        "<b>С доступом (скоро заканчиваются сверху)</b>",
+        "<b>С доступом (скоро заканчиваются сверху, бессрочные внизу)</b>",
         ...lines,
         ...(log.length ? ["", "<b>Последние ручные изменения</b>", ...log] : []),
       ].join("\n"),
@@ -1584,8 +1588,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   bot.callbackQuery(/^club:buy:([a-z]+)(?::([a-z][a-z-]{0,40}))?$/, async (ctx) => {
     const [, planId, rawScope] = ctx.match as RegExpMatchArray;
-    const plan = getPlan(planId);
     const scope = rawScope ?? ALL_CITIES;
+    const plan =
+      ctx.from && isValidScope(scope) ? await planToSell(planId, ctx.from.id, scope) : undefined;
     const lang = guestLocale(ctx.from?.language_code);
     const o = PAY[lang];
     if (!plan || !isValidScope(scope) || !ctx.from) {
@@ -1665,7 +1670,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   bot.callbackQuery(/^club:mo:([a-z]{3,6}):([a-z]+):([a-z][a-z-]{0,40})$/, async (ctx) => {
     const [, m, planId, scope] = ctx.match as RegExpMatchArray;
-    const plan = getPlan(planId);
+    const plan = offeredPlan(planId);
     const method = (MANUAL_PAYMENT_METHODS as readonly string[]).includes(m)
       ? (m as ManualPaymentMethod)
       : null;
@@ -1730,7 +1735,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
 
   bot.callbackQuery(/^club:crypay:([a-z]+):([a-z][a-z-]{0,40})$/, async (ctx) => {
     const [, planId, scope] = ctx.match as RegExpMatchArray;
-    const plan = getPlan(planId);
+    const plan = offeredPlan(planId);
     const lang = guestLocale(ctx.from?.language_code);
     const o = PAY[lang];
     if (!plan || !isValidScope(scope) || !ctx.from) {
@@ -1779,7 +1784,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   });
 
   bot.callbackQuery(
-    /^club:(grant|deny):(\d{1,20})(?::(\d{1,4}))?(?::([a-z][a-z-]{0,40}))?$/,
+    /^club:(grant|deny):(\d{1,20})(?::(\d{1,5}))?(?::([a-z][a-z-]{0,40}))?$/,
     async (ctx) => {
       if (!canPlace(ctx.from?.id)) {
         return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
@@ -1798,22 +1803,22 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         if (!dbAvailable()) {
           return ctx.answerCallbackQuery({ text: "БД не подключена.", show_alert: true });
         }
-        const days = Math.min(Math.max(Number(rawDays) || 30, 1), 3660);
+        const asked = Number(rawDays) || 30;
+        const days = asked >= FOREVER_DAYS ? FOREVER_DAYS : Math.min(Math.max(asked, 1), 3660);
         const res = await grantRequestedAccess(userId, scope, days, ctx.from);
         const where = scopeLabel(scope);
         if (!res.granted) {
           // Another admin (or a double tap) already approved this request.
-          const until = res.expiresAt ? formatDate(res.expiresAt) : "—";
-          outcome = `✅ Доступ (${where}) уже выдан до ${until} · ${res.by}`;
+          const until = res.expiresAt ? untilText(res.expiresAt) : "—";
+          outcome = `✅ Доступ (${where}) уже выдан ${until} · ${res.by}`;
           await ctx.answerCallbackQuery({ text: outcome, show_alert: true });
           await ctx
             .editMessageText(`${base.replace(/\n\n(✅|✖) .*$/s, "")}\n\n${outcome}`)
             .catch(() => {});
           return;
         }
-        const until = formatDate(res.expiresAt);
-        outcome = `✅ Доступ (${where}) выдан до ${until} · ${who}`;
-        await tellAccessOpened(ctx.api, userId, scope, until, opts.webAppUrl);
+        outcome = `✅ Доступ (${where}) выдан ${untilText(res.expiresAt)} · ${who}`;
+        await tellAccessOpened(ctx.api, userId, scope, res.expiresAt, opts.webAppUrl);
       } else {
         outcome = `✖ Отказано · ${who}`;
         // The card keeps its buttons after a refusal: a second tap must not
@@ -1885,7 +1890,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     async (ctx) => {
       if (!canPlace(ctx.from?.id)) return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
       const [, rawId, m, planId, scope] = ctx.match as RegExpMatchArray;
-      const plan = getPlan(planId);
+      const plan = offeredPlan(planId);
       const method = (MANUAL_PAYMENT_METHODS as readonly string[]).includes(m)
         ? (m as ManualPaymentMethod)
         : null;
@@ -1957,24 +1962,30 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const admin = who(ctx.from);
     const what = `${scopeLabel(order.scope)} · ${order.plan.label}, ${order.amount} (${orderCode(order.id)})`;
     if (decision.kind === "approved") {
-      const until = formatDate(decision.expiresAt);
+      const until = untilText(decision.expiresAt);
       const lang = await storedGuestLang(order.userId);
       const t = ACCESS_DECISION[lang];
-      await sendToGuest(ctx.api, order.userId, t.paid(esc(placeLabel(order.scope, lang)), until), {
-        parse_mode: "HTML",
-        reply_markup: opts.webAppUrl
-          ? new InlineKeyboard().webApp(t.open, `${opts.webAppUrl}/premium`)
-          : undefined,
-      }).catch((e) =>
+      const guestUntil = untilText(decision.expiresAt, lang);
+      await sendToGuest(
+        ctx.api,
+        order.userId,
+        t.paid(esc(placeLabel(order.scope, lang)), guestUntil),
+        {
+          parse_mode: "HTML",
+          reply_markup: opts.webAppUrl
+            ? new InlineKeyboard().webApp(t.open, `${opts.webAppUrl}/premium`)
+            : undefined,
+        },
+      ).catch((e) =>
         console.warn("[club] manual payment user notification failed:", (e as Error).message),
       );
-      const outcome = `✅ Оплата подтверждена · ${esc(scopeLabel(order.scope))} · до ${until} · ${esc(admin)}`;
+      const outcome = `✅ Оплата подтверждена · ${esc(scopeLabel(order.scope))} · ${until} · ${esc(admin)}`;
       await ctx.answerCallbackQuery({ text: "Оплата подтверждена." });
       await finish(`${base}\n\n${isCaption ? outcome.replace(/&amp;/g, "&") : outcome}`);
       await logClubHistory(
         { id: order.userId, username: order.username ?? undefined },
         "club_paid",
-        `Оплата закрытого каталога подтверждена: ${what}, доступ до ${until}`,
+        `Оплата закрытого каталога подтверждена: ${what}, доступ ${until}`,
         admin,
       );
       return;
@@ -2191,12 +2202,12 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     },
   ): Promise<void> {
     const from = ctx.from!;
-    const until = p.expiresAt ? formatDate(p.expiresAt) : "—";
+    const until = p.expiresAt ? untilText(p.expiresAt) : "—";
     try {
       await ctx.reply(
         [
           `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(scopeLabel(p.scope))}).`,
-          `Доступ действует до <b>${until}</b>. Всё строго конфиденциально.`,
+          `Доступ действует <b>${until}</b>. Всё строго конфиденциально.`,
         ].join("\n"),
         {
           parse_mode: "HTML",
@@ -2220,7 +2231,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
           "🔒 <b>Новая оплата закрытого каталога</b>",
           `От: ${from.username ? "@" + esc(from.username) : esc(from.first_name)} (<code>${from.id}</code>)`,
           `Доступ: ${esc(scopeLabel(p.scope))} · ${PLAN_LABEL[p.plan.id]} · ${p.stars} ⭐${p.note ? ` (${esc(p.note)})` : ""}`,
-          `Доступ до: ${until}`,
+          `Доступ: ${until}`,
           `Код оплаты: <code>${esc(p.chargeId)}</code>`,
         ].join("\n"),
       );
@@ -2411,7 +2422,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       }
       if (pay.status !== "refunded") await markRefunded(chargeId, ctx.from);
       return ctx.reply(
-        `↩︎ Возвращено ${back} ⭐ (${fmtParts(parts.length)}), срок доступа уменьшен на ${pay.days} дн.`,
+        `↩︎ Возвращено ${back} ⭐ (${fmtParts(parts.length)}), ${refundedDaysText(pay.days)}.`,
       );
     }
     if (pay.status === "refunded") return ctx.reply("Эта оплата уже возвращена.");
@@ -2420,7 +2431,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       // the NOWPayments account, and here only the access is taken back.
       await markRefunded(chargeId, ctx.from);
       return ctx.reply(
-        `↩︎ Доступ уменьшен на ${pay.days} дн. Саму сумму (${pay.amount ?? "крипта"}) верните ` +
+        `↩︎ Доступ: ${refundedDaysText(pay.days)}. Саму сумму (${pay.amount ?? "крипта"}) верните ` +
           "клиенту из кабинета NOWPayments.",
       );
     }
@@ -2434,6 +2445,6 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       console.warn("[club] charge already refunded in Telegram; syncing access:", chargeId);
     }
     await markRefunded(chargeId, ctx.from);
-    await ctx.reply(`↩︎ Возвращено ${pay.stars} ⭐, срок доступа уменьшен на ${pay.days} дн.`);
+    await ctx.reply(`↩︎ Возвращено ${pay.stars} ⭐, ${refundedDaysText(pay.days)}.`);
   });
 }

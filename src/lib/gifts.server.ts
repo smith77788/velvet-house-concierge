@@ -9,7 +9,7 @@ import {
   clubPrices,
   STARS_INVOICE_MAX,
   starsPayable,
-  getPlan,
+  offeredPlan,
   priceFor,
   type ClubPlanId,
 } from "@/server/club";
@@ -92,14 +92,14 @@ export const createGiftInvoice = createServerFn({ method: "POST" })
     const user = verifyInitData(data.initData);
     if (!user) return { ok: false, reason: "unauthorized" };
     if (!configured()) return { ok: false, reason: "unavailable" };
-    const plan = getPlan(data.plan);
+    const plan = offeredPlan(data.plan);
     if (!plan) return { ok: false, reason: "bad_plan" };
     try {
       const stars = priceFor(await clubPrices(), plan, ALL_CITIES);
       // A gift is one invoice: above Telegram's limit it isn't sold for Stars.
       if (!starsPayable(stars)) return { ok: false, reason: "stars_limit" };
       const t = GT[guestLocale(user.language_code)];
-      const title = t.invoiceTitle(plan.id !== "month");
+      const title = t.invoiceTitle(plan.id);
       // Stars invoices must omit provider_token: use the raw method (see createClubInvoiceLink).
       const link = await new Api(process.env.BOT_TOKEN!.trim()).raw.createInvoiceLink({
         title,

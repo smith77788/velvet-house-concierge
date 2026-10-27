@@ -2590,9 +2590,10 @@ function settingLabel(key: string, fields: { key: string; label: string }[]): st
   };
   const m = /^club_payment_(\w+)_details$/.exec(key);
   if (m && pay[m[1]]) return pay[m[1]];
-  const price = /^club_price_(\w+?)_(all|city)_(month|year)$/.exec(key);
+  const price = /^club_price_(\w+?)_(all|city)_(month|year|forever)$/.exec(key);
+  const term = { month: "30 дней", year: "12 месяцев", forever: "навсегда" } as const;
   if (price)
-    return `Цена клуба · ${price[1].toUpperCase()} · ${price[2] === "all" ? "все города" : "один город"} · ${price[3] === "month" ? "30 дней" : "12 месяцев"}`;
+    return `Цена клуба · ${price[1].toUpperCase()} · ${price[2] === "all" ? "все города" : "один город"} · ${term[price[3] as keyof typeof term]}`;
   if (key.startsWith("club_")) return `Цены клуба (${key.replace(/^club_/, "")})`;
   return key;
 }
@@ -2620,20 +2621,14 @@ function SettingsAdmin() {
     brand_tagline_en: data?.brand_tagline_en ?? "",
     source_channel: data?.source_channel ?? "",
     info_channel: data?.info_channel ?? "",
-    club_price_rub_all_month: data?.club_price_rub_all_month ?? "",
-    club_price_rub_all_year: data?.club_price_rub_all_year ?? "",
-    club_price_rub_city_month: data?.club_price_rub_city_month ?? "",
-    club_price_rub_city_year: data?.club_price_rub_city_year ?? "",
-    club_price_crypto_all_month: data?.club_price_crypto_all_month ?? "",
-    club_price_crypto_all_year: data?.club_price_crypto_all_year ?? "",
-    club_price_crypto_city_month: data?.club_price_crypto_city_month ?? "",
-    club_price_crypto_city_year: data?.club_price_crypto_city_year ?? "",
+    club_price_rub_all_forever: data?.club_price_rub_all_forever ?? "",
+    club_price_rub_city_forever: data?.club_price_rub_city_forever ?? "",
+    club_price_crypto_all_forever: data?.club_price_crypto_all_forever ?? "",
+    club_price_crypto_city_forever: data?.club_price_crypto_city_forever ?? "",
     club_payment_rub_details: data?.club_payment_rub_details ?? "",
     club_payment_crypto_details: data?.club_payment_crypto_details ?? "",
-    club_price_usd_all_month: data?.club_price_usd_all_month ?? "",
-    club_price_usd_all_year: data?.club_price_usd_all_year ?? "",
-    club_price_usd_city_month: data?.club_price_usd_city_month ?? "",
-    club_price_usd_city_year: data?.club_price_usd_city_year ?? "",
+    club_price_usd_all_forever: data?.club_price_usd_all_forever ?? "",
+    club_price_usd_city_forever: data?.club_price_usd_city_forever ?? "",
     club_payment_usdt_details: data?.club_payment_usdt_details ?? "",
     club_payment_usdc_details: data?.club_payment_usdc_details ?? "",
     club_payment_btc_details: data?.club_payment_btc_details ?? "",
@@ -2824,10 +2819,8 @@ function SettingsAdmin() {
         <div className="grid sm:grid-cols-2 gap-3">
           {(
             [
-              ["club_price_crypto_all_month", "Crypto · все города · 30 дней"],
-              ["club_price_crypto_all_year", "Crypto · все города · 12 месяцев"],
-              ["club_price_crypto_city_month", "Crypto · один город · 30 дней"],
-              ["club_price_crypto_city_year", "Crypto · один город · 12 месяцев"],
+              ["club_price_crypto_all_forever", "Crypto · все города · навсегда"],
+              ["club_price_crypto_city_forever", "Crypto · один город · навсегда"],
             ] as const
           ).map(([key, label]) => (
             <div key={key}>

@@ -33,19 +33,19 @@ describe.skipIf(!BASE)("closed-catalogue prices follow Stars (real DB)", () => {
   });
 
   it("saves USDT and roubles for the same plan", async () => {
-    expect(await prices.alignPricesToStars("club_price_month", 1500)).toEqual({
+    expect(await prices.alignPricesToStars("club_price_forever", 1500)).toEqual({
       usd: "19.5",
       rub: "1 560 ₽",
     });
     const s = await db.getSettings();
-    expect(s.club_price_usd_all_month).toBe("19.5");
-    expect(s.club_price_rub_all_month).toBe("1 560 ₽");
+    expect(s.club_price_usd_all_forever).toBe("19.5");
+    expect(s.club_price_rub_all_forever).toBe("1 560 ₽");
   });
 
   it("uses the owner's own rates when set", async () => {
     await db.setSetting("club_star_usd", "0.02");
     await db.setSetting("club_usd_rub", "90");
-    expect(await prices.alignPricesToStars("club_price_city_year", 1000)).toEqual({
+    expect(await prices.alignPricesToStars("club_price_city_forever", 1000)).toEqual({
       usd: "20",
       rub: "1 800 ₽",
     });
@@ -57,12 +57,12 @@ describe.skipIf(!BASE)("closed-catalogue prices follow Stars (real DB)", () => {
     // A fresh module: no cached Central Bank rate.
     vi.resetModules();
     const fresh = await import("./club-prices");
-    await db.setSetting("club_price_rub_city_month", "700 ₽");
-    expect(await fresh.alignPricesToStars("club_price_city_month", 500)).toEqual({
+    await db.setSetting("club_price_rub_city_forever", "700 ₽");
+    expect(await fresh.alignPricesToStars("club_price_city_forever", 500)).toEqual({
       usd: "10",
       rub: null,
     });
-    expect((await db.getSettings()).club_price_rub_city_month).toBe("700 ₽");
+    expect((await db.getSettings()).club_price_rub_city_forever).toBe("700 ₽");
     expect(await fresh.alignPricesToStars("telegram", 5)).toBeNull();
   });
 });

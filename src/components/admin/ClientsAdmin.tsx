@@ -60,6 +60,7 @@ import { adminSetLeadStatus } from "@/lib/admin.server";
 import { confirmAction, getInitData, haptic } from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
 import { getCity } from "@/lib/cities";
+import { isForever } from "@/lib/club-access";
 import { INPUT } from "./ui";
 import { errorText } from "@/lib/error-text";
 
@@ -506,7 +507,9 @@ function ClientListItem({
         )}
         {c.member_until && new Date(c.member_until) > new Date() && (
           <span className="text-emerald-400">
-            доступ до {new Date(c.member_until).toLocaleDateString("ru-RU")}
+            {isForever(c.member_until)
+              ? "доступ навсегда"
+              : `доступ до ${new Date(c.member_until).toLocaleDateString("ru-RU")}`}
           </span>
         )}
         {c.tags.slice(0, 4).map((t) => (
@@ -1119,7 +1122,9 @@ function Overview({
           </Row>
           <Row label="Закрытый каталог">
             {c.member_until
-              ? `${memberActive ? "активен" : "истёк"} до ${new Date(c.member_until).toLocaleDateString("ru-RU")}`
+              ? isForever(c.member_until)
+                ? "активен навсегда"
+                : `${memberActive ? "активен" : "истёк"} до ${new Date(c.member_until).toLocaleDateString("ru-RU")}`
               : "нет"}
           </Row>
           <Row label="Бот">

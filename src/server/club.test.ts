@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALL_CLUB_PLANS,
   CLUB_DESCRIPTION,
   CLUB_PLANS,
+  FOREVER_DAYS,
+  FOREVER_PLAN,
+  isForever,
+  offeredPlan,
+  untilText,
   canView,
   clubInvoicePayload,
   encodePayload,
@@ -43,7 +49,7 @@ describe("club payload", () => {
   });
 
   it("rejects unknown plans, unknown cities and malformed payloads", () => {
-    expect(parsePayload("club:forever:all:1:100")).toBeNull();
+    expect(parsePayload("club:week:all:1:100")).toBeNull();
     expect(parsePayload("club:month:atlantis:1:100")).toBeNull();
     expect(parsePayload("club:month:all:abc:100")).toBeNull();
     expect(parsePayload("club:month:all:1:0")).toBeNull();
@@ -59,11 +65,14 @@ describe("club invoice links", () => {
   });
 
   it("keeps Stars invoice titles within Telegram's 32-character limit", () => {
-    for (const plan of CLUB_PLANS) {
+    for (const plan of ALL_CLUB_PLANS) {
       for (const scope of ["all", "moscow", "saint-petersburg", "dubai"] as const) {
-        expect(invoiceTitle(plan, scope).length).toBeLessThanOrEqual(32);
+        for (const lang of ["ru", "en", "ar"] as const) {
+          expect(invoiceTitle(plan, scope, lang).length).toBeLessThanOrEqual(32);
+        }
       }
     }
+    expect(invoiceTitle(FOREVER_PLAN, "saint-petersburg")).toContain("навсегда");
   });
 
   it("omits provider_token for Telegram Stars invoices", () => {
@@ -168,6 +177,41 @@ describe("extendExpiry", () => {
   it("adds on top of remaining time for an active member", () => {
     const active = new Date(now.getTime() + 10 * day);
     expect(extendExpiry(active, 30, now).getTime()).toBe(active.getTime() + 30 * day);
+  });
+
+  it("opens access forever, and a later grant never shortens it", () => {
+    const active = new Date(now.getTime() + 10 * day);
+    const forever = extendExpiry(active, FOREVER_DAYS, now);
+    expect(isForever(forever)).toBe(true);
+    expect(extendExpiry(null, FOREVER_DAYS, now).getTime()).toBe(forever.getTime());
+    expect(extendExpiry(forever, 30, now).getTime()).toBe(forever.getTime());
+    expect(isForever(active)).toBe(false);
+  });
+});
+
+describe("access forever", () => {
+  it("is the only plan sold, with both coverages", () => {
+    expect(CLUB_PLANS.map((p) => p.id)).toEqual(["forever"]);
+    expect(planPrice(FOREVER_PLAN)).toBeGreaterThan(planPrice(FOREVER_PLAN, {}, "moscow"));
+    expect(planPrice(FOREVER_PLAN, { club_price_forever: "2000000" })).toBe(2_000_000);
+    expect(planPrice(FOREVER_PLAN, { club_price_city_forever: "900000" }, "dubai")).toBe(900_000);
+  });
+
+  it("turns an old 30-day or 12-month button into the forever purchase", () => {
+    expect(offeredPlan("month")).toBe(FOREVER_PLAN);
+    expect(offeredPlan("year")).toBe(FOREVER_PLAN);
+    expect(offeredPlan("forever")).toBe(FOREVER_PLAN);
+    expect(offeredPlan("week")).toBeUndefined();
+    // Invoices already issued for the old plans are still honoured as bought.
+    expect(getPlan("year")?.days).toBe(365);
+  });
+
+  it("says 'forever' instead of a date", () => {
+    const forever = extendExpiry(null, FOREVER_DAYS);
+    expect(untilText(forever)).toBe("навсегда");
+    expect(untilText(forever, "en")).toBe("forever");
+    expect(untilText("2027-03-01T12:00:00Z")).toBe("до 01.03.2027");
+    expect(untilText("2027-03-01T12:00:00Z", "en")).toBe("until 01.03.2027");
   });
 });
 

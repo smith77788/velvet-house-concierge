@@ -3,7 +3,7 @@ import { eveningButtonText } from "./evening";
 import { BRAND } from "@/lib/site";
 import { cityName } from "@/lib/cities";
 import { dbAvailable } from "@/server/db";
-import { ALL_CITIES, formatDate, getAccess, type AccessGrant } from "@/server/club";
+import { ALL_CITIES, getAccess, untilText, type AccessGrant } from "@/server/club";
 import { guestLocale } from "@/server/inquiry";
 import { loyaltyState } from "@/server/loyalty";
 import { alertsOn } from "@/server/profile-alerts";
@@ -43,7 +43,7 @@ const T = {
   ru: {
     title: "меню",
     accessOn: (until: string, where: string) =>
-      `🔒 Закрытый каталог: открыт до <b>${until}</b> · ${where}`,
+      `🔒 Закрытый каталог: открыт <b>${until}</b> · ${where}`,
     accessOff: "🔒 Закрытый каталог: не подключён",
     all: "все города",
     level: (name: string) => `✦ Ваш статус: <b>${name}</b>`,
@@ -89,7 +89,7 @@ const T = {
   en: {
     title: "menu",
     accessOn: (until: string, where: string) =>
-      `🔒 Private catalogue: open until <b>${until}</b> · ${where}`,
+      `🔒 Private catalogue: open <b>${until}</b> · ${where}`,
     accessOff: "🔒 Private catalogue: not active",
     all: "all cities",
     level: (name: string) => `✦ Your status: <b>${name}</b>`,
@@ -134,7 +134,7 @@ const T = {
   ar: {
     title: "القائمة",
     accessOn: (until: string, where: string) =>
-      `🔒 الكتالوج الخاص: مفتوح حتى <b>${until}</b> · ${where}`,
+      `🔒 الكتالوج الخاص: مفتوح <b>${until}</b> · ${where}`,
     accessOff: "🔒 الكتالوج الخاص: غير مفعّل",
     all: "كل المدن",
     level: (name: string) => `✦ مستواك: <b>${name}</b>`,
@@ -229,7 +229,7 @@ export function guestMenuText(
       const where = live.some((g) => g.scope === ALL_CITIES)
         ? t.all
         : live.map((g) => cityName(g.scope, lang)).join(", ");
-      lines.push(t.accessOn(formatDate(new Date(until)), where));
+      lines.push(t.accessOn(untilText(new Date(until), lang), where));
     } else {
       lines.push(t.accessOff);
     }

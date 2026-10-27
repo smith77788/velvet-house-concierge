@@ -365,12 +365,9 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.empty": "Private profiles are coming soon.",
   "premium.locked": "Private catalogue profiles are visible only after paying for access.",
   "premium.plans": "Access",
-  "premium.plan.month": "30 days",
-  "premium.plan.year": "12 months",
-  "premium.plan.yearNote": "Better value than paying monthly",
+  "premium.plan.forever": "Forever",
+  "premium.plan.foreverNote": "One payment, no renewals or reminders",
   "premium.promo": "Promo code {code}: −{pct}%",
-  "premium.plan.best": "Best value",
-  "premium.plan.save": "≈ {perMonth} a month · save {pct}%",
   "premium.trust.private":
     "Anonymous: models and other guests never see who views the private catalogue.",
   "premium.trust.stars":
@@ -379,7 +376,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.trust.instant":
     "With crypto online or Stars access opens at once; a rouble transfer opens after a manager checks it.",
   "premium.buy": "Pay for access",
-  "premium.extend": "Extend access",
+  "premium.extend": "Make it permanent",
   "premium.ask": "Get access via a manager",
   "premium.ask.sent": "Request sent. A manager will reply in the bot.",
   "premium.ask.note":
@@ -409,11 +406,17 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.cta.short": "Private",
   "premium.access": "Your access",
   "premium.until": "until",
+  "premium.forever": "forever",
+  "premium.ownedAll": "You have all-cities access forever",
+  "premium.ownedAll.note":
+    "Nothing more to pay: every private profile in every city is open to you with no end date.",
+  "premium.ownedCity":
+    "This city is already yours forever. You can pick another city or all cities at once.",
   "premium.allCities": "All cities",
   "premium.oneCity": "One city",
   "premium.chooseScope": "What to unlock",
-  "premium.renewAll": "Extend your all-cities access",
-  "premium.renewAll.note": "The new term is added to your current one — no paid days are lost.",
+  "premium.renewAll": "All-cities access forever",
+  "premium.renewAll.note": "One payment, and your access never ends.",
   "premium.chooseCity": "Choose a city",
   "premium.allCities.note": "Every private profile in every city",
   "premium.oneCity.note": "Private profiles of the chosen city only",

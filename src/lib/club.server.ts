@@ -27,7 +27,8 @@ import {
   createClubInvoiceLink,
   noteCheckout,
   getAccess,
-  getPlan,
+  offeredPlan,
+  planToSell,
   isValidScope,
   priceFor,
   manualClubOptions,
@@ -155,7 +156,7 @@ export const createClubInvoice = createServerFn({ method: "POST" })
     const user = verifyInitData(data.initData);
     if (!user) return { ok: false, reason: "unauthorized" };
     if (!paymentsConfigured()) return { ok: false, reason: "unavailable" };
-    const plan = getPlan(data.plan);
+    const plan = await planToSell(data.plan, user.id, data.scope);
     if (!plan) return { ok: false, reason: "bad_plan" };
     try {
       const { stars } = await priceForGuest(
@@ -194,7 +195,7 @@ export const createCryptoClubInvoice = createServerFn({ method: "POST" })
     // website pays there too (the grant is tied to the Telegram id either way).
     const user = resolveUser(data.initData);
     if (!user) return { ok: false, reason: "unauthorized" };
-    const plan = getPlan(data.plan);
+    const plan = offeredPlan(data.plan);
     if (!plan) return { ok: false, reason: "bad_plan" };
     if (!(await allowSubmissionDistributed(`crypto:${user.id}`)))
       return { ok: false, reason: "failed" };
@@ -236,7 +237,7 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
     const user = resolveUser(data.initData);
     if (!user) return { ok: false, reason: "unauthorized" };
     if (!paymentsConfigured()) return { ok: false, reason: "unavailable" };
-    const plan = getPlan(data.plan);
+    const plan = offeredPlan(data.plan);
     if (!plan) return { ok: false, reason: "bad_plan" };
     try {
       const placed = await placeManualOrder(

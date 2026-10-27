@@ -159,9 +159,14 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
   let giftCode = "";
 
   it("sells a gift for Stars and hands the buyer a one-time link", async () => {
+    // Only access forever is sold; an old 30-day button opens the same purchase.
+    await press(GIVER, "gift:buy:forever");
+    let inv = calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload;
+    expect(inv.payload).toBe(`gift:forever:${GIVER}:12000`);
     await press(GIVER, "gift:buy:month");
-    const inv = calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload;
-    expect(inv.payload).toBe(`gift:month:${GIVER}:1500`);
+    inv = calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload;
+    expect(inv.payload).toBe(`gift:forever:${GIVER}:12000`);
+    // A gift invoice issued before the switch is still taken at its terms.
     expect((await preCheckout(GIVER, `gift:month:${GIVER}:1500`, 1500)).ok).toBe(true);
     // Someone else's invoice, or a wrong amount, is refused.
     expect((await preCheckout(FRIEND, `gift:month:${GIVER}:1500`, 1500)).ok).toBe(false);
@@ -246,7 +251,7 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
   it("shows the guest's access and offers the gift menu in the bot menu", async () => {
     await text(PAYER, "☰ Меню");
     const menu = sent(PAYER).at(-1)!.payload;
-    expect(String(menu.text)).toContain("открыт до");
+    expect(String(menu.text)).toContain("открыт <b>до ");
     expect(String(menu.text)).toContain("все города");
     // Without access and without a chosen path, a new guest picks a path first.
     await text(6100, "/menu");
@@ -366,9 +371,9 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     expect(String(menu.text)).toContain("anonymous gift");
     expect(JSON.stringify(menu.reply_markup)).toContain("all cities");
 
-    await press(EN, "gift:buy:month");
+    await press(EN, "gift:buy:forever");
     const inv = calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload;
-    expect(String(inv.title)).toBe("Gift · all cities · month");
+    expect(String(inv.title)).toBe("Gift · all cities · forever");
     expect(String(inv.title).length).toBeLessThanOrEqual(32);
     expect(String(inv.description).length).toBeLessThanOrEqual(255);
     // A refused pre-checkout explains itself in the payer's language.

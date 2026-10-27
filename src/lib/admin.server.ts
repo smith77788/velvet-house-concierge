@@ -441,12 +441,7 @@ export const adminPreviewSettings = createServerFn({ method: "POST" })
     return previewAdminSettings(await getSettings(), values);
   });
 
-const STAR_PRICE_KEYS = [
-  "club_price_month",
-  "club_price_year",
-  "club_price_city_month",
-  "club_price_city_year",
-] as const;
+const STAR_PRICE_KEYS = ["club_price_forever", "club_price_city_forever"] as const;
 
 export type AdminClubRates = {
   /** Dollars per Star used for the price conversion. */
@@ -941,28 +936,20 @@ export const SETTING_KEYS = [
   // Manager-confirmed payment methods for the paid private catalogue.
   "club_payment_rub_details",
   "club_payment_crypto_details",
-  "club_price_rub_all_month",
-  "club_price_rub_all_year",
-  "club_price_rub_city_month",
-  "club_price_rub_city_year",
-  "club_price_crypto_all_month",
-  "club_price_crypto_all_year",
-  "club_price_crypto_city_month",
-  "club_price_crypto_city_year",
+  "club_price_rub_all_forever",
+  "club_price_rub_city_forever",
+  "club_price_crypto_all_forever",
+  "club_price_crypto_city_forever",
   // Stars prices (also /set in the bot) and the rates that keep Stars, USDT
   // and roubles in step in the admin: dollars per Star, roubles per dollar
   // (empty = the Central Bank rate).
-  "club_price_month",
-  "club_price_year",
-  "club_price_city_month",
-  "club_price_city_year",
+  "club_price_forever",
+  "club_price_city_forever",
   "club_star_usd",
   "club_usd_rub",
   // USDT/USDC are billed in dollars 1:1; BTC/ETH by the live rate from the same price.
-  "club_price_usd_all_month",
-  "club_price_usd_all_year",
-  "club_price_usd_city_month",
-  "club_price_usd_city_year",
+  "club_price_usd_all_forever",
+  "club_price_usd_city_forever",
   "club_payment_usdt_details",
   "club_payment_usdc_details",
   "club_payment_btc_details",

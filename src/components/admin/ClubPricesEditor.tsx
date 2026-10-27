@@ -19,7 +19,7 @@ import {
 // fills the other two by the rates, so a guest pays the same whichever way.
 
 type Tier = "all" | "city";
-type Plan = "month" | "year";
+type Plan = "forever";
 const ROWS = CLUB_PRICE_PLANS;
 const keys = clubPriceKeys;
 

@@ -34,7 +34,7 @@ describe("guest menu screens", () => {
       level: "Silver",
       news: true,
     });
-    expect(on).toContain("открыт до");
+    expect(on).toContain("открыт <b>до ");
     expect(on).toContain("все города");
     expect(on).toContain("Silver");
     expect(on).toContain("консьерж");

@@ -185,11 +185,15 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
   });
 
   it("issues a Stars invoice priced on the server for the chosen city", async () => {
-    await press(GUEST, "club:buy:month:moscow");
-    const inv = calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload;
+    await press(GUEST, "club:buy:forever:moscow");
+    let inv = calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload;
     expect(inv.currency).toBe("XTR");
-    expect(inv.payload).toBe(`club:month:moscow:${GUEST}:900`);
-    expect(inv.prices).toEqual([{ label: expect.any(String), amount: 900 }]);
+    expect(inv.payload).toBe(`club:forever:moscow:${GUEST}:7000`);
+    expect(inv.prices).toEqual([{ label: expect.any(String), amount: 7000 }]);
+    // A 30-day button left in an old chat sells access forever too.
+    await press(GUEST, "club:buy:month:moscow");
+    inv = calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload;
+    expect(inv.payload).toBe(`club:forever:moscow:${GUEST}:7000`);
   });
 
   it("rejects forged, stale or mismatched checkouts", async () => {
@@ -297,17 +301,17 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     const guest = 5200;
     const { setSetting } = await import("@/server/db");
     const lastInvoice = () => calls.filter((c) => c.method === "sendInvoice").at(-1)!.payload;
-    const p = (n: number) => `clubx:year:all:${guest}:274890:${n}:3`;
-    await setSetting("club_price_year", "274890");
+    const p = (n: number) => `clubx:forever:all:${guest}:274890:${n}:3`;
+    await setSetting("club_price_forever", "274890");
     try {
-      await press(guest, "club:buy:year:all");
+      await press(guest, "club:buy:forever:all");
       expect(lastInvoice().payload).toBe(p(1));
       expect(lastInvoice().prices).toEqual([{ label: expect.any(String), amount: 91630 }]);
       expect(String(lastInvoice().title).length).toBeLessThanOrEqual(32);
 
       expect((await preCheckout(guest, p(1), 100_000)).ok).toBe(false);
       expect((await preCheckout(guest + 1, p(1), 91630)).ok).toBe(false);
-      expect((await preCheckout(guest, `clubx:year:all:${guest}:1000:1:3`, 334)).ok).toBe(false);
+      expect((await preCheckout(guest, `clubx:forever:all:${guest}:1000:1:3`, 334)).ok).toBe(false);
       expect((await preCheckout(guest, p(1), 91630)).ok).toBe(true);
       await paid(guest, p(1), 91630, "sp-1");
       expect(await daysLeft(guest, "all")).toBeNull();
@@ -322,9 +326,9 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
       expect(await daysLeft(guest, "all")).toBeNull();
 
       // The price changes half-way: the guest goes on at the price they started with.
-      await setSetting("club_price_year", "300000");
+      await setSetting("club_price_forever", "300000");
       expect((await preCheckout(guest, p(2), 91630)).ok).toBe(true);
-      await press(guest, "club:buy:year:all");
+      await press(guest, "club:buy:forever:all");
       expect(lastInvoice().payload).toBe(p(2));
       expect(await club.openPartSets(guest)).toEqual([
         expect.objectContaining({ total: 274890, parts: 3, paid: [1] }),
@@ -333,13 +337,17 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
       await paid(guest, p(2), 91630, "sp-2");
       await paid(guest, p(2), 91630, "sp-2"); // re-delivered: nothing changes
       await paid(guest, p(3), 91630, "sp-3");
-      expect(await daysLeft(guest, "all")).toBeCloseTo(365, 1);
+      // Access forever: no end date the guest could ever reach.
+      expect(await daysLeft(guest, "all")).toBeGreaterThan(36_500);
+      const [grant] = await club.getAccess(guest);
+      expect(club.isForever(grant.expiresAt)).toBe(true);
+      expect((await club.takeDueReminders()).filter((r) => r.userId === guest)).toEqual([]);
       const rows = await sql()<{ stars: number; charge_id: string }[]>`
         SELECT stars, charge_id FROM club_payments WHERE tg_user_id = ${guest}`;
       expect(rows).toEqual([{ stars: 274890, charge_id: "split:sp-3" }]);
       expect(await club.openPartSets(guest)).toEqual([]);
 
-      // /refund with any part's code returns every part and takes the year back.
+      // /refund with any part's code returns every part and takes the access back.
       const before = calls.filter((c) => c.method === "refundStarPayment").length;
       await text(ADMIN, "/refund sp-2");
       const refunds = calls
@@ -353,7 +361,7 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
       await refunded(guest, p(2), 91630, "sp-2");
       expect(adminTexts).toEqual([]);
     } finally {
-      await setSetting("club_price_year", "");
+      await setSetting("club_price_forever", "");
     }
   });
 
@@ -469,28 +477,50 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
         .map((b) => b.callback_data)
         .filter(Boolean) as string[];
 
+    const { setSetting } = await import("@/server/db");
+    await setSetting("club_price_rub_all_forever", "2 500 000 ₽");
     await text(guest, "/premium");
-    expect(toGuest().text).toContain("20 000 ₽");
+    expect(toGuest().text).toContain("2 500 000 ₽, доступ навсегда");
     expect(cbs().indexOf("club:man:rub:all")).toBeGreaterThanOrEqual(0);
     expect(cbs().indexOf("club:man:rub:all")).toBeLessThan(cbs().indexOf("club:stars:all"));
     // Stars sit one tap further, not on the first screen.
     expect(cbs().some((c) => c.startsWith("club:buy:"))).toBe(false);
 
     await press(guest, "club:man:rub:all");
-    expect(cbs()).toEqual(["club:mo:rub:month:all", "club:stars:all"]);
+    expect(cbs()).toEqual(["club:mo:rub:forever:all", "club:stars:all"]);
 
     adminTexts.length = 0;
-    await press(guest, "club:mo:rub:month:all");
-    expect(toGuest().text).toContain("20 000 ₽");
+    await press(guest, "club:mo:rub:forever:all");
+    expect(toGuest().text).toContain("2 500 000 ₽");
+    expect(toGuest().text).toContain("навсегда");
     expect(toGuest().text).toContain("СБП: +7 900 000-00-00");
-    expect(cbs()).toContain("club:buy:month:all"); // Stars as the fallback under the details
+    expect(cbs()).toContain("club:buy:forever:all"); // Stars as the fallback under the details
     expect(adminTexts.some((t) => t.includes("Новая заявка на ручную оплату"))).toBe(true);
     const [order] = await sql()<{ method: string; status: string }[]>`
       SELECT method, status FROM club_manual_orders WHERE tg_user_id = ${guest}`;
     expect(order).toEqual({ method: "rub", status: "pending" });
 
     await press(guest, "club:stars:all");
-    expect(cbs()).toEqual(["club:buy:month:all", "club:buy:year:all"]);
+    expect(cbs()).toEqual(["club:buy:forever:all"]);
+  });
+
+  it("lets a manager open access forever, shown as 'навсегда' everywhere", async () => {
+    const guest = 8900;
+    const said = (id: number) =>
+      calls
+        .filter((c) => c.method === "sendMessage" && c.payload.chat_id === id)
+        .map((c) => String(c.payload.text));
+    await press(ADMIN, `club:grant:${guest}:${club.FOREVER_DAYS}:all`);
+    const [grant] = await club.getAccess(guest);
+    expect(club.isForever(grant.expiresAt)).toBe(true);
+    expect(said(guest).at(-1)).toContain("<b>навсегда</b>");
+    await text(ADMIN, `/grant ${guest + 1} навсегда moscow`);
+    expect(said(ADMIN).at(-1)).toContain("навсегда");
+    await text(ADMIN, "/members");
+    expect(said(ADMIN).at(-1)).toMatch(new RegExp(`${guest}</code> · все города · навсегда`));
+    await text(guest, "/premium");
+    expect(said(guest).at(-1)).toContain("Ваш доступ: все города навсегда");
+    expect((await club.takeDueReminders()).filter((r) => r.userId === guest)).toEqual([]);
   });
 
   it("revokes with an audit entry and sends no reminders to revoked users", async () => {

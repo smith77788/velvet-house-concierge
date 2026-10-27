@@ -2,14 +2,12 @@ import { getSettings, setSetting } from "./db";
 import { usdRubRate } from "./fx";
 import { DEFAULT_STAR_USD, parsePrice, syncPrices } from "@/lib/club-price-sync";
 
-// A Stars price set in the bot (/set club_price_month 1500) brings the USDT and
+// A Stars price set in the bot (/set club_price_forever 12000) brings the USDT and
 // rouble prices of the same plan along, as the admin form does.
 
-const STAR_KEY_PLAN: Record<string, { tier: "all" | "city"; plan: "month" | "year" }> = {
-  club_price_month: { tier: "all", plan: "month" },
-  club_price_year: { tier: "all", plan: "year" },
-  club_price_city_month: { tier: "city", plan: "month" },
-  club_price_city_year: { tier: "city", plan: "year" },
+const STAR_KEY_PLAN: Record<string, { tier: "all" | "city"; plan: "forever" }> = {
+  club_price_forever: { tier: "all", plan: "forever" },
+  club_price_city_forever: { tier: "city", plan: "forever" },
 };
 
 /** Save the matching USDT and rouble prices for a Stars price; what was saved. */

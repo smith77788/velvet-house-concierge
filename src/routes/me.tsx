@@ -44,6 +44,7 @@ import {
 import { BRAND, LOCALE_REGISTRY, localeFromSearch, type LocaleCode } from "@/lib/site";
 import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 import { resetSessionQueries } from "@/lib/session-reset";
+import { isForever } from "@/lib/club-access";
 
 // "My profile": the client's own view of what we keep about them. In the Mini
 // App identity comes from Telegram automatically; on the website the client
@@ -129,6 +130,8 @@ const TXT = {
     clearSavedConfirm: "Удалить все сохранённые анкеты с этого устройства и из облака Telegram?",
     access: "Закрытый каталог",
     accessActive: "Доступ открыт до",
+    accessForever: "Доступ открыт навсегда",
+    forever: "навсегда",
     accessExpired: "Доступ закончился",
     accessNone: "Доступа пока нет.",
     accessScopes: "Открытые разделы",
@@ -217,6 +220,8 @@ const TXT = {
     clearSavedConfirm: "Remove all saved profiles from this device and Telegram Cloud?",
     access: "Private catalogue",
     accessActive: "Access open until",
+    accessForever: "Access open forever",
+    forever: "forever",
     accessExpired: "Access has ended",
     accessNone: "No access yet.",
     accessScopes: "Open sections",
@@ -304,6 +309,8 @@ const TXT = {
     clearSavedConfirm: "هل تريد حذف كل الملفات المحفوظة من هذا الجهاز وسحابة تيليجرام؟",
     access: "الكتالوج الخاص",
     accessActive: "الوصول متاح حتى",
+    accessForever: "الوصول متاح للأبد",
+    forever: "للأبد",
     accessExpired: "انتهى الوصول",
     accessNone: "لا يوجد وصول بعد.",
     payments: "المدفوعات",
@@ -719,7 +726,9 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
         <p className="text-ink-2">
           {data.memberUntil
             ? memberActive
-              ? `${T.accessActive} ${fmt(data.memberUntil, locale)}`
+              ? isForever(data.memberUntil)
+                ? T.accessForever
+                : `${T.accessActive} ${fmt(data.memberUntil, locale)}`
               : T.accessExpired
             : T.accessNone}
         </p>
@@ -730,7 +739,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
               {data.access.map((grant) => (
                 <li key={grant.scope} className="chip [--chip-h:2.25rem]">
                   {grant.scope === "all" ? T.allCities : cityName(grant.scope, locale)} ·{" "}
-                  {fmt(grant.expires_at, locale)}
+                  {isForever(grant.expires_at) ? T.forever : fmt(grant.expires_at, locale)}
                 </li>
               ))}
             </ul>

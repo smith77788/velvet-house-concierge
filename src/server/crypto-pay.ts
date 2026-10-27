@@ -3,12 +3,14 @@ import { readBoundedResponse } from "./bounded-response";
 import { Api, InlineKeyboard } from "grammy";
 import { dbAvailable, getSettings, sql } from "./db";
 import {
+  CLUB_PLANS,
+  copyForeverPrices,
   ensureClubSchema,
   fmtUsd,
-  formatDate,
   getPlan,
   recordPayment,
   scopeLabel,
+  untilText,
   usdPrice,
   type AccessScope,
   type ClubPlan,
@@ -93,12 +95,12 @@ function ensureCryptoSchema(): Promise<void> {
 /** Dollar prices for the plans of one scope; empty when automatic payment is off. */
 export async function cryptoPrices(scope: AccessScope): Promise<Record<string, number>> {
   if (!cryptoPayEnabled()) return {};
+  await copyForeverPrices();
   const settings = await getSettings();
   const out: Record<string, number> = {};
-  for (const id of ["month", "year"]) {
-    const plan = getPlan(id);
-    const usd = plan ? usdPrice(plan, scope, settings) : null;
-    if (usd) out[id] = usd;
+  for (const plan of CLUB_PLANS) {
+    const usd = usdPrice(plan, scope, settings);
+    if (usd) out[plan.id] = usd;
   }
   return out;
 }
@@ -323,18 +325,18 @@ async function processCryptoIpn(body: Ipn): Promise<IpnOutcome> {
   });
   await s`UPDATE club_crypto_invoices SET status = 'paid', updated_at = now() WHERE id = ${inv.id}`;
   if (res.duplicate || !res.expiresAt) return "duplicate";
-  const until = formatDate(res.expiresAt);
+  const until = untilText(res.expiresAt);
   await guestMessage(
     userId,
     `✅ Оплата получена (${escapeHtml(amount)}). Закрытый каталог открыт: ${what}, ` +
-      `до <b>${until}</b>.`,
+      `<b>${until}</b>.`,
     true,
   );
   await notifyAdmins(
     [
       "💰 <b>Криптооплата подтверждена автоматически</b>",
       `От: ${who} (<code>${userId}</code>) · ${what}`,
-      `Сумма: ${escapeHtml(amount)} · доступ до ${until}`,
+      `Сумма: ${escapeHtml(amount)} · доступ ${until}`,
       `Код оплаты: <code>np:${escapeHtml(paymentId)}</code>`,
     ].join("\n"),
   );

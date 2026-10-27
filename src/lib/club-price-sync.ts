@@ -52,7 +52,8 @@ export function syncPrices(
 }
 
 type Tier = "all" | "city";
-type Plan = "month" | "year";
+/** Access forever is the only plan sold; "month"/"year" keys stay in the DB but are unused. */
+type Plan = "forever";
 
 /** Settings keys of one plan's price in each currency. */
 export const clubPriceKeys = (tier: Tier, plan: Plan) => ({
@@ -62,10 +63,8 @@ export const clubPriceKeys = (tier: Tier, plan: Plan) => ({
 });
 
 export const CLUB_PRICE_PLANS: { tier: Tier; plan: Plan; label: string; defaultStars: number }[] = [
-  { tier: "all", plan: "month", label: "Все города · 30 дней", defaultStars: 1500 },
-  { tier: "all", plan: "year", label: "Все города · 12 месяцев", defaultStars: 12000 },
-  { tier: "city", plan: "month", label: "Один город · 30 дней", defaultStars: 900 },
-  { tier: "city", plan: "year", label: "Один город · 12 месяцев", defaultStars: 7000 },
+  { tier: "all", plan: "forever", label: "Все города · навсегда", defaultStars: 12000 },
+  { tier: "city", plan: "forever", label: "Один город · навсегда", defaultStars: 7000 },
 ];
 
 /** Settings keys the admin's price editor owns. */

@@ -5,12 +5,13 @@ import { cityName } from "@/lib/cities";
 import {
   CLUB_PLANS,
   clubPrices,
-  getPlan,
+  offeredPlan,
   parsePayload,
   parsePartPayload,
   priceFor,
   ALL_CITIES,
   scopeLabel,
+  untilText,
   STARS_INVOICE_MAX,
   starsPayable,
   type AccessScope,
@@ -53,9 +54,9 @@ export type GiftLang = "ru" | "en" | "ar";
 const langOf = (ctx: Context): GiftLang => guestLocale(ctx.from?.language_code);
 
 const PLAN_LABEL: Record<GiftLang, Record<string, string>> = {
-  ru: { month: "30 дней", year: "12 месяцев" },
-  en: { month: "30 days", year: "12 months" },
-  ar: { month: "30 يومًا", year: "12 شهرًا" },
+  ru: { month: "30 дней", year: "12 месяцев", forever: "навсегда" },
+  en: { month: "30 days", year: "12 months", forever: "forever" },
+  ar: { month: "30 يومًا", year: "12 شهرًا", forever: "دائم" },
 };
 
 /** "все города" / "all cities" / a city name, in the guest's language. */
@@ -77,6 +78,7 @@ export function formatUntil(d: Date): string {
 }
 
 const MSK = { ru: "по Москве", en: "Moscow time", ar: "بتوقيت موسكو" };
+const UNTIL = { ru: "до", en: "until", ar: "حتى" };
 
 type Blocker = Exclude<RedeemResult, { ok: true }>["reason"];
 
@@ -126,7 +128,7 @@ export const GT = {
     } satisfies Record<Blocker, string>,
     alreadyYours: "Эта ссылка уже открыта вами, доступ действует. Посмотреть его можно в /profile.",
     offerGift: (plan: string, where: string) =>
-      `🎁 <b>Вам подарили доступ к закрытому каталогу TRUMP CURVES</b> на ${plan} (${where}).`,
+      `🎁 <b>Вам подарили доступ к закрытому каталогу TRUMP CURVES</b>: ${plan} (${where}).`,
     offerPass: (hours: number, where: string) =>
       `🎟 <b>Вас пригласили в закрытый каталог TRUMP CURVES</b>: гостевой пропуск на ${hours} часов (${where}).`,
     days: (n: number) => `${n} дн.`,
@@ -140,7 +142,7 @@ export const GT = {
     thankPass:
       "🎟 Ваш гостевой пропуск активирован. Если друг станет нашим гостем, ваш статус вырастет: /bonus",
     opened: (where: string) => `✦ <b>Закрытый каталог открыт</b> (${where}).`,
-    until: (date: string) => `Доступ действует до <b>${date}</b>. Всё строго конфиденциально.`,
+    until: (date: string) => `Доступ действует <b>${date}</b>. Всё строго конфиденциально.`,
     afterPass:
       "Когда пропуск закончится, продлить доступ можно в /premium. А в /gift можно сделать такой же подарок другу.",
     afterGift: "Захотите порадовать кого-то так же: /gift",
@@ -160,7 +162,8 @@ export const GT = {
     overLimit: (plan: string, stars: number) =>
       `Подарок «${plan}» стоит ${stars} ⭐, а Telegram принимает звёздами до ` +
       `${STARS_INVOICE_MAX} ⭐ за один платёж. Напишите сюда в чат: менеджер оформит такой подарок вручную.`,
-    invoiceTitle: (yearly: boolean) => `Подарок · все города · ${yearly ? "год" : "мес"}`,
+    invoiceTitle: (plan: string) =>
+      `Подарок · все города · ${{ month: "мес", year: "год" }[plan] ?? "навсегда"}`,
     invoiceAbout:
       "Подарочный доступ к закрытому каталогу TRUMP CURVES для другого человека. Вы получите " +
       "ссылку-подарок, имя дарителя не раскрывается. Только просмотр анкет, 18+.",
@@ -228,7 +231,7 @@ export const GT = {
     alreadyYours:
       "You have already opened this link and your access is active. See it in /profile.",
     offerGift: (plan: string, where: string) =>
-      `🎁 <b>You've been given access to the TRUMP CURVES private catalogue</b> for ${plan} (${where}).`,
+      `🎁 <b>You've been given access to the TRUMP CURVES private catalogue</b>: ${plan} (${where}).`,
     offerPass: (hours: number, where: string) =>
       `🎟 <b>You're invited to the TRUMP CURVES private catalogue</b>: a ${hours}-hour guest pass (${where}).`,
     days: (n: number) => `${n} days`,
@@ -242,8 +245,7 @@ export const GT = {
     thankPass:
       "🎟 Your guest pass has been activated. If your friend becomes our guest, your status grows: /bonus",
     opened: (where: string) => `✦ <b>The private catalogue is open</b> (${where}).`,
-    until: (date: string) =>
-      `Access is valid until <b>${date}</b>. Everything is strictly confidential.`,
+    until: (date: string) => `Access is valid <b>${date}</b>. Everything is strictly confidential.`,
     afterPass:
       "When the pass ends, you can extend access in /premium. And /gift lets you give a friend the same gift.",
     afterGift: "Want to treat someone the same way? /gift",
@@ -262,7 +264,8 @@ export const GT = {
     overLimit: (plan: string, stars: number) =>
       `The “${plan}” gift costs ${stars} ⭐, and Telegram accepts up to ${STARS_INVOICE_MAX} ⭐ ` +
       "per payment. Write here in the chat and a manager will arrange this gift for you.",
-    invoiceTitle: (yearly: boolean) => `Gift · all cities · ${yearly ? "year" : "month"}`,
+    invoiceTitle: (plan: string) =>
+      `Gift · all cities · ${{ month: "month", year: "year" }[plan] ?? "forever"}`,
     invoiceAbout:
       "Gift access to the TRUMP CURVES private catalogue for someone else. You get a gift " +
       "link; the giver's name is never revealed. Viewing profiles only, 18+.",
@@ -329,7 +332,7 @@ export const GT = {
     } satisfies Record<Blocker, string>,
     alreadyYours: "لقد فتحت هذا الرابط بالفعل ووصولك ساري المفعول. يمكنك رؤيته في /profile.",
     offerGift: (plan: string, where: string) =>
-      `🎁 <b>أُهدي إليك الوصول إلى الكتالوج الخاص لدى TRUMP CURVES</b> لمدة ${plan} (${where}).`,
+      `🎁 <b>أُهدي إليك الوصول إلى الكتالوج الخاص لدى TRUMP CURVES</b>: ${plan} (${where}).`,
     offerPass: (hours: number, where: string) =>
       `🎟 <b>أنت مدعو إلى الكتالوج الخاص لدى TRUMP CURVES</b>: تصريح ضيف لمدة ${hours} ساعة (${where}).`,
     days: (n: number) => `${n} يومًا`,
@@ -340,7 +343,7 @@ export const GT = {
     thankGift: "🎁 فُتحت هديتك. لا نذكر من فتحها: الخصوصية واحدة للجميع. شكرًا لك!",
     thankPass: "🎟 فُعّل تصريح الضيف الذي أرسلته. إذا أصبح صديقك ضيفًا لدينا يرتفع مستواك: /bonus",
     opened: (where: string) => `✦ <b>الكتالوج الخاص مفتوح</b> (${where}).`,
-    until: (date: string) => `الوصول صالح حتى <b>${date}</b>. كل شيء بسرية تامة.`,
+    until: (date: string) => `الوصول صالح <b>${date}</b>. كل شيء بسرية تامة.`,
     afterPass:
       "عندما ينتهي التصريح يمكنك تمديد الوصول عبر /premium. ومن /gift يمكنك إهداء صديق الهدية نفسها.",
     afterGift: "إن أردت إسعاد شخص آخر بالطريقة نفسها: /gift",
@@ -360,7 +363,8 @@ export const GT = {
     overLimit: (plan: string, stars: number) =>
       `هدية «${plan}» تكلّف ${stars} ⭐، بينما يقبل Telegram حتى ${STARS_INVOICE_MAX} ⭐ ` +
       "في الدفعة الواحدة. اكتب هنا في المحادثة وسيرتّب المدير هذه الهدية يدويًا.",
-    invoiceTitle: (yearly: boolean) => `هدية · كل المدن · ${yearly ? "سنة" : "شهر"}`,
+    invoiceTitle: (plan: string) =>
+      `هدية · كل المدن · ${{ month: "شهر", year: "سنة" }[plan] ?? "دائم"}`,
     invoiceAbout:
       "وصول هدية إلى الكتالوج الخاص لدى TRUMP CURVES لشخص آخر. تحصل على رابط هدية، " +
       "ولا يُكشف اسم المُهدي. مشاهدة الملفات فقط، ‎18+‎.",
@@ -550,8 +554,8 @@ async function redeem(ctx: Context, code: string, webAppUrl: string): Promise<vo
   // A 48-hour pass needs the hour (and whose clock it is); a gift only the day.
   const until =
     res.kind === "pass"
-      ? `${formatUntil(res.expiresAt)} (${MSK[lang]})`
-      : formatUntil(res.expiresAt).slice(0, 10);
+      ? `${UNTIL[lang]} ${formatUntil(res.expiresAt)} (${MSK[lang]})`
+      : untilText(res.expiresAt, lang);
   await ctx.reply(
     [
       t.opened(esc(scopeIn(res.scope, lang))),
@@ -574,10 +578,9 @@ async function redeem(ctx: Context, code: string, webAppUrl: string): Promise<vo
     console.warn("[gifts] referral link skipped:", (e as Error).message);
   }
   await thankGiver(res.giverId, res.kind, ctx);
-  const adminUntil = formatUntil(res.expiresAt);
   await notifyAdmins(
     res.kind === "gift"
-      ? `🎁 Подарок открыт: <code>${ctx.from.id}</code> получил доступ (${esc(scopeLabel(res.scope))}) до ${adminUntil.slice(0, 10)}. Даритель <code>${res.giverId}</code>.`
+      ? `🎁 Подарок открыт: <code>${ctx.from.id}</code> получил доступ (${esc(scopeLabel(res.scope))}) ${untilText(res.expiresAt)}. Даритель <code>${res.giverId}</code>.`
       : `🎟 Гостевой пропуск: <code>${ctx.from.id}</code> на ${res.days * 24} ч (${esc(scopeLabel(res.scope))}). Пригласил <code>${res.giverId}</code>.`,
   ).catch(() => 0);
 }
@@ -668,7 +671,7 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
   bot.callbackQuery(/^gift:buy:([a-z]+)$/, async (ctx) => {
     const lang = langOf(ctx);
     const t = GT[lang];
-    const plan = getPlan((ctx.match as RegExpMatchArray)[1]);
+    const plan = offeredPlan((ctx.match as RegExpMatchArray)[1]);
     if (!plan || !ctx.from) return ctx.answerCallbackQuery({ text: t.planMissing });
     if (!dbAvailable()) return ctx.answerCallbackQuery({ text: t.payOff, show_alert: true });
     let stars: number;
@@ -685,7 +688,7 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
       await ctx.reply(t.overLimit(label, stars));
       return;
     }
-    const title = t.invoiceTitle(plan.id !== "month");
+    const title = t.invoiceTitle(plan.id);
     await ctx.replyWithInvoice(
       title,
       t.invoiceAbout,

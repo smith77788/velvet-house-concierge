@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
 import { Api } from "grammy";
 import type { TransactionSql } from "postgres";
-import { dbAvailable, ensureSchema, getSettings, sql } from "./db";
+import { claimSetting, dbAvailable, ensureSchema, getSettings, sql } from "./db";
 import { escapeHtml } from "./html";
 import { fmtParts, fmtThousands, splitStarsBy } from "@/lib/club-price-sync";
+import { FOREVER_UNTIL_ISO, isForever } from "@/lib/club-access";
 import { CITIES, getCity } from "@/lib/cities";
 import { fixedWindowLimiter } from "@/lib/rate-limit";
 import { allowDistributedRateLimit } from "./distributed-rate-limit";
@@ -19,7 +20,7 @@ import {
 // for a meeting or any service of a model, and it is offered to adults only.
 // ("club" in identifiers and table names is historical.)
 
-export type ClubPlanId = "month" | "year";
+export type ClubPlanId = "month" | "year" | "forever";
 
 export type ClubPlan = {
   id: ClubPlanId;
@@ -27,9 +28,33 @@ export type ClubPlan = {
   label: string;
 };
 
-export const CLUB_PLANS: readonly ClubPlan[] = [
+/**
+ * Days that stand for access without an end. Such access is stored with the
+ * fixed FOREVER_UNTIL expiry, so every "expires_at > now()" check, reminder and
+ * refund keeps working unchanged, and no reminder ever comes due for it.
+ */
+export const FOREVER_DAYS = 36_500;
+
+/** The expiry of access bought "forever". */
+export const FOREVER_UNTIL = new Date(FOREVER_UNTIL_ISO);
+
+export { isForever };
+
+/** The plan sold now: one price per scope, access without an end. */
+export const FOREVER_PLAN: ClubPlan = { id: "forever", days: FOREVER_DAYS, label: "навсегда" };
+
+/** Plans offered to guests: only access forever (all cities, or one city). */
+export const CLUB_PLANS: readonly ClubPlan[] = [FOREVER_PLAN];
+
+/**
+ * Every plan the bot still understands. 30 days and 12 months are no longer
+ * sold, but invoices, orders and part sets opened before the switch to access
+ * forever still carry them and are honoured as they were bought.
+ */
+export const ALL_CLUB_PLANS: readonly ClubPlan[] = [
   { id: "month", days: 30, label: "30 дней" },
   { id: "year", days: 365, label: "12 месяцев" },
+  FOREVER_PLAN,
 ];
 
 /** What a purchase opens: every city at once, or one city (by slug). */
@@ -46,18 +71,13 @@ export function scopeLabel(scope: AccessScope): string {
 }
 
 // Default prices in Stars. The owner overrides them with /set, e.g.
-// club_price_month (all cities, 30 days) or club_price_city_year (one city, a year).
+// club_price_forever (all cities) or club_price_city_forever (one city).
 const DEFAULT_PRICES: Record<"all" | "city", Record<ClubPlanId, number>> = {
-  all: { month: 1500, year: 12000 },
-  city: { month: 900, year: 7000 },
+  all: { month: 1500, year: 12000, forever: 12000 },
+  city: { month: 900, year: 7000, forever: 7000 },
 };
 
-export const CLUB_PRICE_KEYS = [
-  "club_price_month",
-  "club_price_year",
-  "club_price_city_month",
-  "club_price_city_year",
-];
+export const CLUB_PRICE_KEYS = ["club_price_forever", "club_price_city_forever"];
 
 export {
   MANUAL_PAYMENT_METHODS,
@@ -87,7 +107,7 @@ export const MANUAL_SETTING_KEYS: string[] = [
   ...MANUAL_PAYMENT_METHODS.map(manualDetailsKey),
   ...(["rub", "usd", "crypto"] as const).flatMap((m) =>
     (["all", "city"] as const).flatMap((t) =>
-      (["month", "year"] as const).map((p) => `club_price_${m}_${t}_${p}`),
+      CLUB_PLANS.map((p) => `club_price_${m}_${t}_${p.id}`),
     ),
   ),
 ];
@@ -197,7 +217,7 @@ export const CLUB_DESCRIPTION =
   "и не услуги моделей. 18+.";
 
 export function getPlan(id: string): ClubPlan | undefined {
-  return CLUB_PLANS.find((p) => p.id === id);
+  return ALL_CLUB_PLANS.find((p) => p.id === id);
 }
 
 export function invoiceTitle(
@@ -212,14 +232,17 @@ export function invoiceTitle(
       scope === ALL_CITIES
         ? { en: "all cities", ar: "كل المدن" }[lang]
         : (getCity(scope)?.[lang] ?? scope);
-    const duration = { en: { month: "month", year: "year" }, ar: { month: "شهر", year: "سنة" } }[
-      lang
-    ][plan.id === "month" ? "month" : "year"];
+    const duration = {
+      en: { month: "month", year: "year", forever: "forever" },
+      ar: { month: "شهر", year: "سنة", forever: "دائم" },
+    }[lang][plan.id];
     return `${lang === "en" ? "Access" : "الوصول"} · ${where} · ${duration}`.slice(0, 32);
   }
   const where = scope === ALL_CITIES ? "все города" : scopeLabel(scope);
-  const duration = plan.id === "month" ? "мес" : "год";
-  return `Каталог · ${where} · ${duration}`;
+  const duration = { month: "мес", year: "год", forever: "навсегда" }[plan.id];
+  const title = `Каталог · ${where} · ${duration}`;
+  // "Каталог · Санкт-Петербург · навсегда" is too long: the plan and city stay.
+  return title.length <= 32 ? title : `${where} · ${duration}`.slice(0, 32);
 }
 
 /** Invoice description in the guest's language (same meaning as CLUB_DESCRIPTION). */
@@ -275,19 +298,51 @@ export function planPrice(
     : DEFAULT_PRICES[scope === ALL_CITIES ? "all" : "city"][plan.id];
 }
 
+const FOREVER_PRICES_COPIED = "club_forever_prices_copied";
+let _foreverPrices: Promise<void> | null = null;
+
+/**
+ * Once, when access forever replaced 30 days / 12 months: the 12-month prices
+ * (Stars, USDT, roubles, crypto) become the "forever" prices, so the switch
+ * changes no amount the owner set. Prices set for "forever" are never touched.
+ */
+export function copyForeverPrices(): Promise<void> {
+  if (!dbAvailable()) return Promise.resolve();
+  if (!_foreverPrices) {
+    _foreverPrices = (async () => {
+      const s = sql();
+      await ensureSchema();
+      const [done] = await s`SELECT 1 FROM settings WHERE key = ${FOREVER_PRICES_COPIED}`;
+      if (done) return;
+      await s`
+        INSERT INTO settings (key, value)
+        SELECT regexp_replace(key, '_year$', '_forever'), value FROM settings
+        WHERE key ~ '^club_price_(city_|(rub|usd|crypto)_(all|city)_)?year$' AND value <> ''
+        ON CONFLICT (key) DO NOTHING`;
+      // Also drops the cached settings, so the copied prices are read at once.
+      await claimSetting(FOREVER_PRICES_COPIED, "1");
+    })().catch((e) => {
+      _foreverPrices = null;
+      console.error("[club] forever prices not copied:", e);
+    });
+  }
+  return _foreverPrices;
+}
+
 export type ClubPrices = Record<"all" | "city", Record<ClubPlanId, number>>;
 
 export async function clubPrices(): Promise<ClubPrices> {
   let settings: Record<string, string> = {};
   if (dbAvailable()) {
     try {
+      await copyForeverPrices();
       settings = await getSettings();
     } catch (e) {
       console.error("[club] getSettings failed, using default prices:", e);
     }
   }
   const row = (scope: AccessScope) =>
-    Object.fromEntries(CLUB_PLANS.map((p) => [p.id, planPrice(p, settings, scope)])) as Record<
+    Object.fromEntries(ALL_CLUB_PLANS.map((p) => [p.id, planPrice(p, settings, scope)])) as Record<
       ClubPlanId,
       number
     >;
@@ -302,6 +357,7 @@ export async function manualClubOptions(): Promise<ManualClubOptions> {
   let settings: Record<string, string> = {};
   if (dbAvailable()) {
     try {
+      await copyForeverPrices();
       settings = await getSettings();
     } catch (e) {
       console.error("[club] getSettings failed, manual payment options unavailable:", e);
@@ -317,7 +373,7 @@ export async function manualClubOptions(): Promise<ManualClubOptions> {
           ([ALL_CITIES, "city"] as const).map((scope) => [
             scope,
             Object.fromEntries(
-              CLUB_PLANS.map((plan) => [
+              ALL_CLUB_PLANS.map((plan) => [
                 plan.id,
                 ready ? manualClubAmount(method, plan, scope, settings, rates) : null,
               ]),
@@ -397,8 +453,9 @@ export function partAmount(p: { stars: number; part: number; parts: number }): n
   return amounts.length === p.parts ? (amounts[p.part - 1] ?? null) : null;
 }
 
-/** New expiry: paid days are added on top of any time still left. */
+/** New expiry: paid days are added on top of any time still left; FOREVER_DAYS never ends. */
 export function extendExpiry(current: Date | null, days: number, now = new Date()): Date {
+  if (days >= FOREVER_DAYS || isForever(current)) return new Date(FOREVER_UNTIL);
   const from = current && current.getTime() > now.getTime() ? current : now;
   return new Date(from.getTime() + days * 86_400_000);
 }
@@ -412,6 +469,7 @@ export function ensureClubSchema(): Promise<void> {
     const s = sql();
     _clubSchema = (async () => {
       await ensureSchema();
+      await copyForeverPrices();
       // One row per user and scope ("all" or a city slug).
       await s`
         CREATE TABLE IF NOT EXISTS club_access (
@@ -1025,7 +1083,7 @@ const ORDER_TEXT = {
     check: "Менеджер проверит поступление и откроет доступ.",
     note: "Оплата открывает только просмотр анкет закрытого каталога (18+), не встречи и не услуги.",
     all: "все города",
-    plans: { month: "30 дней", year: "12 месяцев" },
+    plans: { month: "30 дней", year: "12 месяцев", forever: "навсегда" },
     rub: "Рубли",
     crypto: "Криптовалюта",
   },
@@ -1046,7 +1104,7 @@ const ORDER_TEXT = {
     check: "A manager will check the payment and open access.",
     note: "Payment opens viewing of private catalogue profiles only (18+), not meetings or services.",
     all: "all cities",
-    plans: { month: "30 days", year: "12 months" },
+    plans: { month: "30 days", year: "12 months", forever: "forever" },
     rub: "Roubles",
     crypto: "Cryptocurrency",
   },
@@ -1066,7 +1124,7 @@ const ORDER_TEXT = {
     check: "سيتحقق المدير من وصول الدفعة ويفتح الوصول.",
     note: "الدفع يفتح مشاهدة ملفات الكتالوج الخاص فقط (18+)، وليس لقاءات أو خدمات.",
     all: "جميع المدن",
-    plans: { month: "30 يومًا", year: "12 شهرًا" },
+    plans: { month: "30 يومًا", year: "12 شهرًا", forever: "دائم" },
     rub: "روبل",
     crypto: "عملة مشفرة",
   },
@@ -1373,6 +1431,29 @@ export async function openPartSets(userId: number): Promise<PartProgress[]> {
       ? [{ plan, scope: r.scope, total: r.total, parts: r.parts, paid: r.paid.map(Number) }]
       : [];
   });
+}
+
+/**
+ * The plan a new purchase is made on. Only access forever is sold; a button
+ * for 30 days or 12 months left in an old chat opens the "forever" purchase.
+ * Invoices and orders already issued are honoured through getPlan instead.
+ */
+export function offeredPlan(id: string): ClubPlan | undefined {
+  const plan = getPlan(id);
+  if (!plan) return undefined;
+  return CLUB_PLANS.includes(plan) ? plan : FOREVER_PLAN;
+}
+
+/** offeredPlan, except that an unfinished set of Stars parts for an old plan is finished on it. */
+export async function planToSell(
+  id: string,
+  userId: number,
+  scope: AccessScope,
+): Promise<ClubPlan | undefined> {
+  const plan = getPlan(id);
+  if (!plan || CLUB_PLANS.includes(plan)) return plan;
+  const open = dbAvailable() ? await openPartSet(userId, plan, scope).catch(() => null) : null;
+  return open ? plan : FOREVER_PLAN;
 }
 
 /** The unfinished set for this plan and scope, if any: the guest goes on with it. */
@@ -1937,7 +2018,7 @@ export async function createClubPartInvoiceLink(
 }
 
 export function describeGrants(grants: AccessGrant[]): string {
-  return grants.map((g) => `${scopeLabel(g.scope)} до ${formatDate(g.expiresAt)}`).join(", ");
+  return grants.map((g) => `${scopeLabel(g.scope)} ${untilText(g.expiresAt)}`).join(", ");
 }
 
 /** Line for an admin's inquiry card when the sender has catalogue access. */
@@ -2015,14 +2096,30 @@ export function accessRequestKeyboard(userId: number, scope: AccessScope = ALL_C
   const rows = [];
   if (scope !== ALL_CITIES) {
     const city = scopeLabel(scope);
+    rows.push(b(`✅ ${city} · навсегда`, `club:grant:${userId}:${FOREVER_DAYS}:${scope}`));
     rows.push(b(`✅ ${city} · 30 дней`, `club:grant:${userId}:30:${scope}`));
-    rows.push(b(`✅ ${city} · 12 месяцев`, `club:grant:${userId}:365:${scope}`));
   }
+  rows.push(b("✅ Все города · навсегда", `club:grant:${userId}:${FOREVER_DAYS}:all`));
   rows.push(b("✅ Все города · 30 дней", `club:grant:${userId}:30:all`));
-  rows.push(b("✅ Все города · 12 месяцев", `club:grant:${userId}:365:all`));
   rows.push(b("💳 Запросить оплату (реквизиты)", `club:bill:${userId}:${scope}`));
   rows.push(b("✖ Отказать", `club:deny:${userId}`));
   return { inline_keyboard: rows };
+}
+
+/**
+ * "до 31.12.2026", or "навсегда" for access without an end, in the guest's
+ * language. Every "access until …" line goes through this.
+ */
+export function untilText(d: Date | string, lang: "ru" | "en" | "ar" = "ru"): string {
+  if (isForever(d)) return { ru: "навсегда", en: "forever", ar: "للأبد" }[lang];
+  return `${{ ru: "до", en: "until", ar: "حتى" }[lang]} ${formatDate(d)}`;
+}
+
+/** What a refund took back, for the manager: "−30 дн." or the whole access forever. */
+export function refundedDaysText(days: number): string {
+  return days >= FOREVER_DAYS
+    ? "бессрочный доступ отозван"
+    : `срок доступа уменьшен на ${days} дн.`;
 }
 
 export function formatDate(d: Date | string): string {

@@ -28,6 +28,7 @@ import {
   getClubState,
   requestClubAccess,
   requestManualClubPayment,
+  type ClubState,
 } from "@/lib/club.server";
 import { telegramUserCacheKey, useClosedCatalog } from "@/lib/useClosedCatalog";
 import {
@@ -37,7 +38,8 @@ import {
 } from "@/lib/payment-methods";
 import { fetchBotUsername } from "@/lib/catalog.server";
 import { onRadioGroupKeyDown } from "@/lib/radio-group";
-import { fmtParts, parsePrice, splitStarsBy } from "@/lib/club-price-sync";
+import { fmtParts, splitStarsBy } from "@/lib/club-price-sync";
+import { isForever } from "@/lib/club-access";
 import { useAppBack } from "@/lib/use-app-back";
 
 export const Route = createFileRoute("/premium")({
@@ -126,6 +128,8 @@ function PremiumPage() {
 
   const grants = data?.access ?? [];
   const hasAll = grants.some((g) => g.scope === ALL);
+  // Access bought forever needs nothing more: no renewal is offered for it.
+  const foreverAll = grants.some((g) => g.scope === ALL && isForever(g.expiresAt));
   // All-cities access already opens every city: buying one city on top of it
   // would be paid for nothing, so such a guest is only offered the renewal.
   const mode = hasAll ? "all" : pickedMode;
@@ -146,8 +150,9 @@ function PremiumPage() {
   const siteSignedIn = !inTelegram && !!data?.siteSignedIn;
   const S = SITE_COPY[locale as LocaleCode] ?? SITE_COPY.en;
   const currentGrant = grants.find((g) => g.scope === scope);
+  const ownedForever = foreverAll || isForever(currentGrant?.expiresAt);
 
-  const priceOf = (plan: "month" | "year") =>
+  const priceOf = (plan: ClubState["plans"][number]["id"]) =>
     data ? data.prices[scope === ALL ? "all" : "city"][plan] : null;
   const num = (n: number) => n.toLocaleString(LOCALE_REGISTRY[locale].dateLocale);
   // Above Telegram's limit for one Stars payment a plan is paid in several.
@@ -191,27 +196,6 @@ function PremiumPage() {
     openExternal(`https://t.me/${botName}${start}`);
     return true;
   };
-
-  // "≈ 25 000 ₽ a month · save 33%" under the yearly plan, in the currency the
-  // card leads with: roubles, then dollars, then Stars.
-  const yearSaving = (() => {
-    const tierKey = scope === ALL ? "all" : "city";
-    const rub = (plan: "month" | "year") => parsePrice(data?.manual?.rub?.[tierKey]?.[plan]);
-    const usd = (plan: "month" | "year") => data?.crypto?.[tierKey]?.[plan] ?? null;
-    const [m, y, unit] =
-      rub("month") && rub("year")
-        ? [rub("month")!, rub("year")!, "₽"]
-        : usd("month") && usd("year")
-          ? [usd("month")!, usd("year")!, "$"]
-          : [priceOf("month"), priceOf("year"), "⭐"];
-    if (!m || !y) return null;
-    const pct = Math.round((1 - y / (12 * m)) * 100);
-    if (pct < 5) return null;
-    const perMonth = unit === "₽" ? Math.round(y / 12 / 10) * 10 : Math.round(y / 12);
-    return t("premium.plan.save")
-      .replace("{perMonth}", `${num(perMonth)} ${unit}`)
-      .replace("{pct}", String(pct));
-  })();
 
   const askManager = async () => {
     haptic.tap();
@@ -412,8 +396,15 @@ function PremiumPage() {
               {grants.map((g, i) => (
                 <span key={g.scope}>
                   {i > 0 && ", "}
-                  {scopeName(g.scope)} {t("premium.until")}{" "}
-                  <span className="tabular-nums font-medium">{dateFmt(g.expiresAt)}</span>
+                  {scopeName(g.scope)}{" "}
+                  {isForever(g.expiresAt) ? (
+                    <span className="font-medium">{t("premium.forever")}</span>
+                  ) : (
+                    <>
+                      {t("premium.until")}{" "}
+                      <span className="tabular-nums font-medium">{dateFmt(g.expiresAt)}</span>
+                    </>
+                  )}
                 </span>
               ))}
             </span>
@@ -600,13 +591,15 @@ function PremiumPage() {
       >
         <div className="container-page">
           <h2 id="premium-plans" className="flex items-center gap-3 meta text-ink-muted">
-            {t(hasAll ? "premium.renewAll" : "premium.chooseScope")}
+            {t(
+              foreverAll ? "premium.ownedAll" : hasAll ? "premium.renewAll" : "premium.chooseScope",
+            )}
             <span className="h-px flex-1 bg-line" aria-hidden="true" />
           </h2>
 
           {hasAll ? (
             <p className="mt-4 max-w-3xl text-[0.9375rem] text-ink-2">
-              {t("premium.renewAll.note")}
+              {t(foreverAll ? "premium.ownedAll.note" : "premium.renewAll.note")}
             </p>
           ) : (
             <div
@@ -669,8 +662,14 @@ function PremiumPage() {
             </div>
           )}
 
-          <ul className="mt-8 grid sm:grid-cols-2 gap-6 max-w-3xl">
-            {(data?.plans ?? []).map((p) => {
+          {ownedForever && !foreverAll && (
+            <p className="mt-8 max-w-md border border-gold-line bg-brand-tint p-5 text-[0.9375rem] text-ink-2">
+              {t("premium.ownedCity")}
+            </p>
+          )}
+
+          <ul className="mt-8 grid gap-6 max-w-md">
+            {(ownedForever ? [] : (data?.plans ?? [])).map((p) => {
               const listStars = priceOf(p.id);
               // The guest's activated promo code discounts the Stars invoice.
               const promo = data?.promo ?? null;
@@ -681,27 +680,16 @@ function PremiumPage() {
               return (
                 <li
                   key={p.id}
-                  className={`relative border p-6 flex flex-col gap-4 ${
-                    p.id === "year"
-                      ? "border-gold-line bg-brand-tint shadow-[var(--shadow-glow-gold)]"
-                      : "border-line"
-                  }`}
+                  className="relative border p-6 flex flex-col gap-4 border-gold-line bg-brand-tint shadow-[var(--shadow-glow-gold)]"
                 >
-                  {p.id === "year" && (
-                    <span className="absolute -top-2.5 end-5 px-2.5 py-1 rounded-full [background:var(--gold-metal)] text-paper text-[10px] font-medium uppercase tracking-[0.12em] leading-none">
-                      {t("premium.plan.best")}
-                    </span>
-                  )}
                   <div>
                     <p className="meta text-ink-muted">{scopeName(scope)}</p>
                     <p className="mt-1 serif text-[1.75rem] leading-tight text-ink">
-                      {t(p.id === "year" ? "premium.plan.year" : "premium.plan.month")}
+                      {t("premium.plan.forever")}
                     </p>
-                    {p.id === "year" && (
-                      <p className="mt-1 text-[13px] text-ink-muted">
-                        {yearSaving ? yearSaving : t("premium.plan.yearNote")}
-                      </p>
-                    )}
+                    <p className="mt-1 text-[13px] text-ink-muted">
+                      {t("premium.plan.foreverNote")}
+                    </p>
                   </div>
                   {(() => {
                     // Crypto and roubles first; Telegram Stars is the fallback.

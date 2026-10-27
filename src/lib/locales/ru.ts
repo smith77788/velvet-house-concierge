@@ -385,12 +385,9 @@ export const ru = {
   "premium.empty": "Закрытые анкеты скоро появятся.",
   "premium.locked": "Анкеты закрытого каталога видны только после оплаты доступа.",
   "premium.plans": "Доступ",
-  "premium.plan.month": "30 дней",
-  "premium.plan.year": "12 месяцев",
-  "premium.plan.yearNote": "Выгоднее помесячной оплаты",
+  "premium.plan.forever": "Навсегда",
+  "premium.plan.foreverNote": "Один платёж, без продлений и напоминаний",
   "premium.promo": "Промокод {code}: −{pct}%",
-  "premium.plan.best": "Выгоднее всего",
-  "premium.plan.save": "≈ {perMonth} в месяц · выгода {pct}%",
   "premium.trust.private":
     "Анонимно: модели и другие гости не видят, кто смотрит закрытый каталог.",
   "premium.trust.stars":
@@ -399,7 +396,7 @@ export const ru = {
   "premium.trust.instant":
     "Криптой онлайн и звёздами доступ открывается сразу, переводом в рублях — после проверки менеджера.",
   "premium.buy": "Оплатить доступ",
-  "premium.extend": "Продлить доступ",
+  "premium.extend": "Оформить навсегда",
   "premium.ask": "Получить доступ через менеджера",
   "premium.ask.sent": "Запрос отправлен. Менеджер ответит вам в боте.",
   "premium.ask.note":
@@ -429,11 +426,17 @@ export const ru = {
   "premium.cta.short": "Private",
   "premium.access": "Ваш доступ",
   "premium.until": "до",
+  "premium.forever": "навсегда",
+  "premium.ownedAll": "У вас доступ ко всем городам навсегда",
+  "premium.ownedAll.note":
+    "Оплачивать больше ничего не нужно: все закрытые анкеты всех городов открыты бессрочно.",
+  "premium.ownedCity":
+    "Этот город у вас уже открыт навсегда. Можно выбрать другой город или все города сразу.",
   "premium.allCities": "Все города",
   "premium.oneCity": "Один город",
   "premium.chooseScope": "Что открыть",
-  "premium.renewAll": "Продлить доступ ко всем городам",
-  "premium.renewAll.note": "Новый срок добавится к текущему — оплаченные дни не пропадут.",
+  "premium.renewAll": "Доступ ко всем городам навсегда",
+  "premium.renewAll.note": "Один платёж, и доступ больше не закончится.",
   "premium.chooseCity": "Выберите город",
   "premium.allCities.note": "Все закрытые анкеты во всех городах",
   "premium.oneCity.note": "Закрытые анкеты только выбранного города",
