@@ -5,6 +5,7 @@ import {
   eveGuestText,
   guestHoursNow,
   nudgeText,
+  outcomeText,
   soonText,
 } from "./reminders";
 
@@ -55,5 +56,17 @@ describe("reminders", () => {
     }
     expect(eveGuestText("2026-10-17", "ru-RU")).toContain("на завтра");
     expect(eveGuestText("2026-10-17", null)).toContain("на завтра");
+  });
+
+  it("asks managers how a request ended, naming yesterday's date", () => {
+    const t = outcomeText(lead, "2026-10-18");
+    expect(t).toContain("Чем закончилась заявка?");
+    expect(t).toContain("сб, 17 октября (вчера)");
+    expect(t).toContain("Иван &lt;b&gt; (@ivan_guest)");
+    expect(outcomeText(lead, "2026-10-25")).not.toContain("(вчера)");
+    expect(outcomeText({ ...lead, date: "на выходных <i>" }, "2026-10-25")).toContain(
+      "Дата: на выходных &lt;i&gt;",
+    );
+    expect(outcomeText({ ...lead, date: null }, "2026-10-25")).not.toContain("Дата:");
   });
 });

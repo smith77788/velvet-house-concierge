@@ -10,7 +10,7 @@ import {
 import { wantsStatusUpdates } from "./crm";
 import { maybeSendCalendarCheck, maybeSendWeeklyDigest } from "./digest";
 import { webAppUrl } from "./webapp-url";
-import { addDays, CALENDAR_TZ, formatDay, todayKey } from "@/lib/calendar";
+import { addDays, CALENDAR_TZ, formatDay, isDayKey, todayKey } from "@/lib/calendar";
 import { withDistributedJobLock } from "./distributed-job-lock";
 import { noteJob } from "./job-health";
 
@@ -164,6 +164,44 @@ export function waitText(
     : `✦ Your request is saved. It is outside working hours now${h ? ` (we are available ${h})` : ""}; a manager will write to you personally as soon as they start. No need to send anything again.`;
 }
 
+/**
+ * A request left "in progress" after its date never gets an outcome: the
+ * guest is not invited to review, no loyalty point is counted, no "book
+ * again" follows and the loss report stays blind. The day after the date
+ * (or, without a usable date, some days after it was taken) the managers
+ * are asked once how it ended, with the two closing buttons under it.
+ */
+export const OUTCOME_HOURS = { from: 11, to: 21 } as const;
+/** Dated requests are asked about up to this many days after the date. */
+export const OUTCOME_LOOKBACK_DAYS = 14;
+/** Requests without a calendar date: asked this many days after they were created. */
+export const OUTCOME_UNDATED_DAYS = 5;
+
+export function outcomeText(
+  l: Pick<DBLead, "name" | "tg_username" | "profile_name" | "city" | "date">,
+  today: string,
+): string {
+  const dated = !!l.date && isDayKey(l.date);
+  const when = !dated
+    ? l.date
+      ? escapeHtml(l.date)
+      : null
+    : `${formatDay(l.date!, "ru", true)}${l.date === addDays(today, -1) ? " (вчера)" : ""}`;
+  return [
+    "❓ <b>Чем закончилась заявка?</b>",
+    "",
+    when ? `Дата: ${when}` : null,
+    l.profile_name ? `Анкета: <b>${escapeHtml(l.profile_name)}</b>` : null,
+    `Гость: ${who(l)}`,
+    l.city ? `Город: ${escapeHtml(l.city)}` : null,
+    "",
+    "Заявка всё ещё «в работе». Отметьте итог одной кнопкой: после «Состоялась» гость получит " +
+      "приглашение оставить отзыв и бонус, «Не договорились» попадёт в отчёт о потерях.",
+  ]
+    .filter((x) => x !== null)
+    .join("\n");
+}
+
 /** Days after the meeting (or the request) before a guest is invited to book again. */
 export const REBOOK_AFTER_DAYS = 14;
 
@@ -293,6 +331,31 @@ export async function runReminders(now = new Date()): Promise<number> {
       if (l.tg_user_id && (await wantsStatusUpdates(Number(l.tg_user_id))))
         await notifyClient(Number(l.tg_user_id), eveGuestText(tomorrow, l.locale));
       sent++;
+    }
+  }
+
+  // "How did it end?" for requests still in progress after their date.
+  {
+    const h = agencyHour(now);
+    if (h >= OUTCOME_HOURS.from && h < OUTCOME_HOURS.to) {
+      const today = todayKey(now);
+      const due = await s<DBLead[]>`
+        SELECT l.* FROM leads l
+        WHERE l.status = 'in_progress'
+          AND (
+            -- ISO day keys compare as text, so a malformed date never throws.
+            (l.date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+              AND l.date BETWEEN ${addDays(today, -OUTCOME_LOOKBACK_DAYS)} AND ${addDays(today, -1)})
+            OR (COALESCE(l.date, '') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+              AND l.created_at <= ${now}::timestamptz - make_interval(days => ${OUTCOME_UNDATED_DAYS}::int)
+              AND l.created_at > ${now}::timestamptz - make_interval(days => ${OUTCOME_UNDATED_DAYS + OUTCOME_LOOKBACK_DAYS}::int))
+          )
+          AND NOT EXISTS (SELECT 1 FROM lead_reminders r WHERE r.lead_id = l.id AND r.kind = 'outcome')
+        ORDER BY l.created_at LIMIT 50`;
+      for (const l of due) {
+        if (!(await claim(l.id, "outcome"))) continue;
+        if ((await notifyAdmins(outcomeText(l, today), keyboard(l))) > 0) sent++;
+      }
     }
   }
 
