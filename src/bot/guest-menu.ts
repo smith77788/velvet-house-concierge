@@ -64,7 +64,8 @@ const T = {
     moreHint:
       "Проверка подлинности аккаунтов и реквизитов, помощь с оплатой, ваши данные. " +
       "Моделям и агентствам: разместить анкету и управлять своими.",
-    open: `✦ Открыть ${BRAND.name}`,
+    open: "✦ Открыть каталог анкет",
+    notClient: "👤 Я модель или агентство",
     openCabinet: `✦ Открыть кабинет ${BRAND.name}`,
     browse: "📸 Листать анкеты здесь, в чате",
     club: "🔒 Закрытый каталог",
@@ -109,7 +110,8 @@ const T = {
     moreHint:
       "Verify accounts and payment details, payment support, your data. " +
       "Models and agencies: submit a profile and manage yours.",
-    open: `✦ Open ${BRAND.name}`,
+    open: "✦ Open the catalogue",
+    notClient: "👤 I’m a model or an agency",
     openCabinet: `✦ Open ${BRAND.name} workspace`,
     browse: "📸 Browse profiles right here",
     club: "🔒 Private catalogue",
@@ -153,7 +155,8 @@ const T = {
     moreHint:
       "التحقق من الحسابات وبيانات الدفع، المساعدة في الدفع، بياناتك. " +
       "للعارضات والوكالات: أضف ملفًا وأدِر ملفاتك.",
-    open: `✦ افتح ${BRAND.name}`,
+    open: "✦ افتح كتالوج الملفات",
+    notClient: "👤 أنا عارضة أو وكالة",
     openCabinet: `✦ افتح مساحة ${BRAND.name}`,
     browse: "📸 تصفّح الملفات هنا في المحادثة",
     club: "🔒 الكتالوج الخاص",
@@ -249,12 +252,14 @@ export function guestMenuKeyboard(
   webAppUrl: string,
   s: GuestMenuState,
   persona: GuestPersona = "client",
+  /** No path chosen yet: a newcomer, shown the client menu at once. */
+  undecided = false,
 ) {
   const t = T[lang];
   const app = webAppUrl.startsWith("https://") ? webAppUrl : "";
   const kb = new InlineKeyboard();
   if (persona === "client") {
-    if (app) kb.webApp(t.open, app).row();
+    if (app) kb.webApp(t.open, `${app}/profiles`).row();
     kb.text(eveningButtonText(lang), "ev:start").row();
     kb.text(t.club, "gm:club").row();
     kb.text(t.browse, "gm:browse").row();
@@ -264,6 +269,7 @@ export function guestMenuKeyboard(
     kb.text(t.my, "gm:my").text(t.join, "gm:join").row();
   }
   kb.text(t.chats, "gm:chats").text(t.more, "gm:more");
+  if (undecided) kb.row().text(t.notClient, "gm:persona");
   return kb;
 }
 
@@ -308,6 +314,7 @@ export async function sendGuestMenu(ctx: Context, webAppUrl: string, edit = fals
   if (!ctx.from) return;
   const lang = guestLocale(ctx.from.language_code);
   let persona: GuestPersona = "client";
+  let undecided = false;
   if (dbAvailable()) {
     let stored: GuestPersona | null;
     try {
@@ -319,10 +326,10 @@ export async function sendGuestMenu(ctx: Context, webAppUrl: string, edit = fals
       stored = "client";
     }
     if (!stored) {
-      // Someone with closed-catalogue access is a client already: a paying
-      // guest who opens the menu sees their access, not a "who are you" quiz.
-      const access = await getAccess(ctx.from.id).catch(() => []);
-      if (!access.length) return sendPersonaPicker(ctx, edit);
+      // Most newcomers are clients: they get the catalogue button at once,
+      // not a "who are you" quiz standing between them and the app. Models
+      // and agencies pick their path with one button under the menu.
+      undecided = true;
       stored = "client";
     }
     persona = stored;
@@ -331,7 +338,7 @@ export async function sendGuestMenu(ctx: Context, webAppUrl: string, edit = fals
   const text = guestMenuText(lang, s, persona);
   const other = {
     parse_mode: "HTML" as const,
-    reply_markup: guestMenuKeyboard(lang, webAppUrl, s, persona),
+    reply_markup: guestMenuKeyboard(lang, webAppUrl, s, persona, undecided),
     link_preview_options: { is_disabled: true },
   };
   if (edit) {

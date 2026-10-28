@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   guestAppKeyboard,
+  hasOwnStartScreen,
   nonAdminHint,
   publicHelp,
   unavailableDeepLink,
@@ -50,7 +51,16 @@ describe("bot onboarding copy", () => {
     const urls = guestAppKeyboard("ru", "https://x.app")!
       .inline_keyboard.flat()
       .map((b) => ("web_app" in b ? b.web_app?.url : ""));
-    expect(urls).toEqual(["https://x.app"]);
+    expect(urls).toEqual(["https://x.app/profiles"]);
+  });
+
+  it("shows the guest menu after /start unless the link has its own screen", () => {
+    for (const own of ["profile", "bonus", "premium", "premium_moscow", "promo_VIP10"])
+      expect(hasOwnStartScreen(own)).toBe(true);
+    expect(hasOwnStartScreen("p_0f8f3c1e-1111-4222-8333-444455556666")).toBe(true);
+    // Plain start, ad links and invites from friends get the catalogue button.
+    for (const plain of ["", "src_lux_moscow", "ref_ABC123", "whatever"])
+      expect(hasOwnStartScreen(plain)).toBe(false);
   });
 
   it("answers commands nobody handled instead of staying silent", () => {

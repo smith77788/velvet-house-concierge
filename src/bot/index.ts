@@ -276,21 +276,28 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
 }
 
 const GUEST_KB = {
-  ru: {
-    open: "Открыть",
-  },
-  en: {
-    open: "Open",
-  },
-  ar: { open: "افتح" },
+  ru: { open: "✦ Открыть каталог анкет" },
+  en: { open: "✦ Open the catalogue" },
+  ar: { open: "✦ افتح كتالوج الملفات" },
 } satisfies Record<BotLocale, Record<string, string>>;
+
+/** Start parameters answered by their own screen instead of the guest menu. */
+export function hasOwnStartScreen(param: string): boolean {
+  return (
+    param === "profile" ||
+    param === "bonus" ||
+    /^[pc]_[0-9a-f-]{36}$/i.test(param) ||
+    /^premium(?:_[a-z][a-z-]{0,40})?$/.test(param) ||
+    /^promo_[A-Za-z0-9]{3,20}$/.test(param)
+  );
+}
 
 /** First lines of the guest's /start, per language. */
 const START_TEXT = {
   ru: {
     tagline: "<i>Частное международное агентство сопровождения.</i>",
     promise: "Приватность, вкус и безупречная организация.",
-    how: "Каталог и частный запрос — в приложении, кнопки ниже. Вопрос консьержу можно просто написать сюда.",
+    how: "Анкеты с фото и частный запрос — в каталоге: кнопка ниже или «Каталог» слева от поля ввода. Вопрос консьержу можно просто написать сюда.",
     more: "\nЧто умеет бот: /help · Вы модель или агентство? Разместить анкету: /join",
     shared: "С вами поделились анкетой.",
     fromChannel: "Анкета из нашего канала.",
@@ -299,7 +306,7 @@ const START_TEXT = {
   en: {
     tagline: "<i>Private international concierge agency.</i>",
     promise: "Privacy, taste and flawless organisation.",
-    how: "Open the catalogue and send a private request with the buttons below, or simply write to the concierge here.",
+    how: "Profiles with photos and private requests are in the catalogue: the button below or “Catalogue” left of the message field. Or simply write to the concierge here.",
     more: "\nWhat the bot can do: /help · Are you a model or agency? Submit a profile: /join",
     shared: "Someone shared a profile with you.",
     fromChannel: "A profile from our channel.",
@@ -308,7 +315,7 @@ const START_TEXT = {
   ar: {
     tagline: "<i>وكالة دولية خاصة لخدمات المرافقة.</i>",
     promise: "خصوصية وذوق رفيع وتنظيم لا تشوبه شائبة.",
-    how: "افتح الكتالوج وأرسل طلبًا خاصًا بالأزرار أدناه، أو اكتب إلى الكونسيرج هنا مباشرة.",
+    how: "الملفات بالصور والطلب الخاص في الكتالوج: الزر أدناه أو «الكتالوج» بجانب حقل الكتابة، أو اكتب إلى الكونسيرج هنا مباشرة.",
     more: "\nما يستطيعه البوت: /help · هل أنتِ عارضة أو وكالة؟ لإضافة ملف: /join",
     shared: "شارك أحدهم ملفًا معك.",
     fromChannel: "ملف من قناتنا.",
@@ -324,7 +331,7 @@ const START_TEXT = {
 export function guestAppKeyboard(locale: BotLocale, webAppUrl: string): InlineKeyboard | undefined {
   if (!webAppUrl) return undefined;
   const l = GUEST_KB[locale];
-  return new InlineKeyboard().webApp(`✦ ${l.open} ${BRAND.name}`, webAppUrl);
+  return new InlineKeyboard().webApp(l.open, `${webAppUrl}/profiles`);
 }
 
 /**
@@ -437,7 +444,8 @@ async function announceNewBotUser(from: any, startParam: string | null): Promise
 }
 
 /** The label of the button left of the message field, per language. */
-export const MENU_BUTTON_LABEL = { ru: "Открыть", en: "Open", ar: "افتح" } as const;
+// "Открыть" said nothing about what opens; the catalogue is the reason to tap.
+export const MENU_BUTTON_LABEL = { ru: "Каталог", en: "Catalogue", ar: "الكتالوج" } as const;
 const menuButtonLocale = new Map<number, BotLocale>();
 
 /**
@@ -750,8 +758,11 @@ export function startBot(): void {
       });
     }
     if (admin) await sendAdminMenu(ctx, menuOptions);
-    // A plain /start opens the guest menu; a deep link shows its own message instead.
-    if (!admin && !ctx.match) await sendGuestMenu(ctx, WEBAPP_URL);
+    // A plain /start, an ad link (src_) or a friend's invite (ref_) opens the
+    // guest menu with the catalogue button; a deep link with its own screen
+    // (a profile, the offer, a promo, the bonus) shows that screen instead.
+    // Ad guests used to get only the greeting and no button into the app.
+    if (!admin && !hasOwnStartScreen(String(ctx.match ?? ""))) await sendGuestMenu(ctx, WEBAPP_URL);
     if (ctx.match === "profile" && WEBAPP_URL) await sendRequestRoomStatus(ctx, WEBAPP_URL);
 
     // Personal invitation link of another guest: t.me/<bot>?start=ref_<code>.

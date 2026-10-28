@@ -5,6 +5,7 @@ import {
   fitConversation,
   isRelayableGuestMessage,
   isRelayableGuestUpdate,
+  managerLinkKeyboard,
   smartSearchCard,
   taskReminderRecipients,
   taskReminderText,
@@ -148,5 +149,26 @@ describe("task reminders", () => {
         text: "Позвонить & уточнить",
       }),
     ).toBe("⏰ <b>Напоминание</b> · Иван &lt;VIP&gt;\nПозвонить &amp; уточнить");
+  });
+});
+
+describe("manager links to the site", () => {
+  const APP = "https://app.example";
+  const PID = "0f8f3c1e-1111-4222-8333-444455556666";
+  const first = (kb: ReturnType<typeof managerLinkKeyboard>) =>
+    kb?.inline_keyboard[0][0] as { text: string; web_app: { url: string } };
+
+  it("opens a site link inside Telegram, signed in", () => {
+    const kb = managerLinkKeyboard({ text: `Посмотрите: ${APP}/profiles/${PID}.` }, APP);
+    expect(first(kb).web_app.url).toBe(`${APP}/profiles/${PID}`);
+    expect(first(kb).text).toContain("анкету");
+    const caption = managerLinkKeyboard({ caption: `${APP}/premium` }, APP);
+    expect(first(caption).web_app.url).toBe(`${APP}/premium`);
+  });
+
+  it("leaves plain replies and other sites alone", () => {
+    expect(managerLinkKeyboard({ text: "Добрый вечер!" }, APP)).toBeUndefined();
+    expect(managerLinkKeyboard({ text: "https://example.org/x" }, APP)).toBeUndefined();
+    expect(managerLinkKeyboard({ text: `${APP}/profiles` }, "")).toBeUndefined();
   });
 });

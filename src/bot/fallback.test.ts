@@ -146,7 +146,7 @@ describe("guest copy added in this pass is complete in every language", () => {
   });
 
   it("the menu button has a label per language", () => {
-    expect(MENU_BUTTON_LABEL).toEqual({ ru: "Открыть", en: "Open", ar: "افتح" });
+    expect(MENU_BUTTON_LABEL).toEqual({ ru: "Каталог", en: "Catalogue", ar: "الكتالوج" });
   });
 });
 

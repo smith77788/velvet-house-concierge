@@ -438,6 +438,32 @@ export function fitConversation(parts: string[], budget: number): string {
   return kept.join("\n\n");
 }
 
+/**
+ * A manager's reply with a plain link to the site opened it in the browser,
+ * where the guest is not signed in. The first such link gets a button that
+ * opens the same page inside Telegram, signed in.
+ */
+export function managerLinkKeyboard(
+  message: { text?: string; caption?: string },
+  webAppUrl: string,
+): InlineKeyboard | undefined {
+  if (!webAppUrl.startsWith("https://")) return undefined;
+  const origin = new URL(webAppUrl).origin;
+  for (const raw of (message.text ?? message.caption ?? "").match(/https:\/\/[^\s<>"')]+/g) ?? []) {
+    try {
+      const url = new URL(raw.replace(/[.,;:!?]+$/, ""));
+      if (url.origin !== origin) continue;
+      const label = /^\/profiles\/[0-9a-f-]{36}/i.test(url.pathname)
+        ? "✦ Открыть анкету · Open"
+        : "✦ Открыть в приложении · Open";
+      return new InlineKeyboard().webApp(label, url.toString());
+    } catch {
+      // Not a URL after all: look at the next one.
+    }
+  }
+  return undefined;
+}
+
 function adminKeyboard(clientId: string, webAppUrl: string, directAllowed: boolean) {
   const kb = new InlineKeyboard();
   if (webAppUrl) kb.webApp("Карточка клиента", `${webAppUrl}/admin?client=${clientId}`);
@@ -471,7 +497,9 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     let sentId: number | null = null;
     try {
       const sent = await withTimeout<any>(
-        ctx.api.copyMessage(Number(client.tg_user_id), ctx.chat.id, ctx.message.message_id),
+        ctx.api.copyMessage(Number(client.tg_user_id), ctx.chat.id, ctx.message.message_id, {
+          reply_markup: managerLinkKeyboard(ctx.message, opts.webAppUrl),
+        }),
         TELEGRAM_CALL_TIMEOUT_MS,
         "manager reply",
       );
