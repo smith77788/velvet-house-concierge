@@ -102,10 +102,27 @@ export function eveAdminText(
 export function eveGuestText(date: string, locale?: string | null): string {
   const lang = guestLocale(locale);
   if (lang === "ru")
-    return `✦ Напоминаем: ваш запрос на завтра, ${formatDay(date, "ru", true)}.\nЕсли нужно что-то уточнить или изменить, просто напишите консьержу.`;
+    return `✦ Напоминаем: ваш запрос на завтра, ${formatDay(date, "ru", true)}.\nЕсли планы изменились, перенесите или отмените его кнопкой ниже, а уточнить детали можно у консьержа.`;
   if (lang === "ar")
-    return `✦ تذكير: طلبك ليوم غد، ${formatDay(date, "ar", true)}.\nإذا احتجت إلى توضيح أو تغيير أي شيء، راسل الكونسيرج فحسب.`;
-  return `✦ A reminder: your request is for tomorrow, ${formatDay(date, "en", true)}.\nIf anything needs to change, just message the concierge.`;
+    return `✦ تذكير: طلبك ليوم غد، ${formatDay(date, "ar", true)}.\nإذا تغيّرت خططك، غيّر الموعد أو ألغِ الطلب بالزر أدناه، ولأي توضيح راسل الكونسيرج.`;
+  return `✦ A reminder: your request is for tomorrow, ${formatDay(date, "en", true)}.\nIf your plans changed, move or cancel it with the button below; for any details, message the concierge.`;
+}
+
+/**
+ * Under the eve reminder: the moment plans change is the day before, so the
+ * guest moves or cancels the request in one tap (My requests in the app)
+ * instead of going quiet. No button without the app's address.
+ */
+export function eveGuestKeyboard(base: string, locale?: string | null) {
+  if (!base) return undefined;
+  const lang = guestLocale(locale);
+  const text =
+    lang === "ru"
+      ? "Перенести или отменить"
+      : lang === "ar"
+        ? "تغيير الموعد أو الإلغاء"
+        : "Change date or cancel";
+  return { inline_keyboard: [[{ text, web_app: { url: `${base}/me` } }]] };
 }
 
 /**
@@ -329,7 +346,11 @@ export async function runReminders(now = new Date()): Promise<number> {
       await notifyAdmins(eveAdminText(l), keyboard(l));
       // Respect the guest's "tell me how my requests are going" choice (My profile).
       if (l.tg_user_id && (await wantsStatusUpdates(Number(l.tg_user_id))))
-        await notifyClient(Number(l.tg_user_id), eveGuestText(tomorrow, l.locale));
+        await notifyClient(
+          Number(l.tg_user_id),
+          eveGuestText(tomorrow, l.locale),
+          eveGuestKeyboard(webAppUrl(), l.locale),
+        );
       sent++;
     }
   }

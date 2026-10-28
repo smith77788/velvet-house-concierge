@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   agencyHour,
   eveAdminText,
+  eveGuestKeyboard,
   eveGuestText,
   guestHoursNow,
   nudgeText,
@@ -68,5 +69,15 @@ describe("reminders", () => {
       "Дата: на выходных &lt;i&gt;",
     );
     expect(outcomeText({ ...lead, date: null }, "2026-10-25")).not.toContain("Дата:");
+  });
+
+  it("lets the guest move or cancel from the eve reminder", () => {
+    expect(eveGuestText("2026-10-17", "ru")).toContain("перенесите или отмените");
+    expect(eveGuestKeyboard("https://app.example", "en")).toEqual({
+      inline_keyboard: [
+        [{ text: "Change date or cancel", web_app: { url: "https://app.example/me" } }],
+      ],
+    });
+    expect(eveGuestKeyboard("", "ru")).toBeUndefined();
   });
 });
