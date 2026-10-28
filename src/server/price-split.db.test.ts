@@ -54,4 +54,17 @@ describe.skipIf(!BASE)("price split report (real DB)", () => {
       unpriced: { profiles: 1, views: 3, leads: 0 },
     });
   });
+
+  it("counts requests by weekday and hour on the agency's (Moscow) clock", async () => {
+    // Fixed timestamps relative to now: the analytics window ends today.
+    const [{ at }] = await sql()<{ at: Date }[]>`
+      SELECT (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + interval '21 hours 15 minutes')
+        AT TIME ZONE 'Europe/Moscow' - interval '1 day' AS at`;
+    await sql()`INSERT INTO leads ${sql()({ name: "Ночной", created_at: at })}`;
+    await sql()`INSERT INTO leads ${sql()({ name: "Ночной 2", created_at: at })}`;
+    const a = await analytics.getAnalytics(7);
+    const dow = (new Date(at.getTime() + 3 * 3600_000).getUTCDay() + 6) % 7;
+    expect(a.demandHours[dow][21]).toBe(2);
+    expect(a.demandHours.flat().reduce((x, y) => x + y, 0)).toBe(3);
+  });
 });

@@ -1,5 +1,6 @@
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { escapeHtml } from "./html";
+import { peakSlots, slotLabel } from "@/lib/demand-heatmap";
 import { notifyAdmins } from "./inquiry";
 import { getAnalytics, type Analytics } from "./analytics";
 import { sourceReport, type SourceRow } from "./sources";
@@ -114,6 +115,9 @@ export function digestText(w: WeekCompare): string {
     );
   }
   if (a.cities[0]) lines.push("", `Больше всего заявок: ${escapeHtml(a.cities[0].city)}`);
+  // When guests wrote most: the window a manager must not miss next week.
+  const peak = a.demandHours ? peakSlots(a.demandHours, 1)[0] : undefined;
+  if (peak && peak.n > 1) lines.push(`Пик заявок: ${slotLabel(peak)} (${peak.n})`);
   const src = (w.sources ?? []).filter((r) => r.people > 0);
   if (src.length) {
     lines.push("", "<b>Откуда пришли новые люди в бот</b>");

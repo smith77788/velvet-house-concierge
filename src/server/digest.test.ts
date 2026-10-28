@@ -30,6 +30,20 @@ describe("weekly digest", () => {
     expect(t).toContain("медиана <b>12 мин</b>");
     expect(t).toContain("1. Алиса &lt;b&gt;: 3 заяв., 40 просм.");
     expect(t).toContain("Больше всего заявок: Москва");
+    expect(t).not.toContain("Пик заявок");
+  });
+
+  it("names the busiest two-hour window of the week", () => {
+    const demandHours = EMPTY_ANALYTICS(7).demandHours.map((r) => [...r]);
+    demandHours[4][21] = 3;
+    demandHours[4][22] = 2;
+    const t = digestText({
+      from: "2026-10-05",
+      to: "2026-10-11",
+      cur: week({ demandHours }),
+      prev: { visits: 0, leads: 0 },
+    });
+    expect(t).toContain("Пик заявок: Пт 21:00–23:00 (5)");
   });
 
   it("shows where new people came from and flags ads that bring no requests", () => {

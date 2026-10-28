@@ -15,6 +15,14 @@ import { adminDateDemand } from "@/lib/calendar.server";
 import { formatDay } from "@/lib/calendar";
 import type { DateDemandRow } from "@/server/calendar";
 import { ControlTowerRecommendations } from "./ControlTowerRecommendations";
+import {
+  gridTotal,
+  hoursShare,
+  peakSlots,
+  slotLabel,
+  WEEKDAYS_RU,
+  type DemandGrid,
+} from "@/lib/demand-heatmap";
 
 type DateDemandData = { profiles: number; rows: DateDemandRow[] };
 
@@ -243,6 +251,10 @@ function Report({
 
       <Section title="Спрос на ближайшие 2 недели">
         {demand ? <DateDemand data={demand} /> : <Empty />}
+      </Section>
+
+      <Section title="Когда пишут гости">
+        <DemandHeatmap grid={a.demandHours} />
       </Section>
 
       <Section title="Скорость менеджеров">
@@ -970,6 +982,80 @@ function ProfileList({
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/**
+ * Requests by weekday × hour (agency time): when a manager must be on duty,
+ * whether a night shift pays off, when to publish posts and run ads.
+ */
+function DemandHeatmap({ grid }: { grid: DemandGrid | undefined }) {
+  const total = grid ? gridTotal(grid) : 0;
+  if (!grid || total === 0) return <Empty />;
+  const max = Math.max(...grid.flat());
+  const peaks = peakSlots(grid);
+  const night = hoursShare(grid, 0, 9);
+  return (
+    <div>
+      <div className="overflow-x-auto">
+        <table
+          className="border-separate border-spacing-[2px] text-[10px] text-ivory/60"
+          aria-label="Заявки по дням недели и часам"
+        >
+          <thead>
+            <tr>
+              <th />
+              {Array.from({ length: 24 }, (_, h) => (
+                <th key={h} scope="col" className="font-normal tabular-nums w-4">
+                  {h % 3 === 0 ? h : ""}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {grid.map((row, d) => (
+              <tr key={d}>
+                <th scope="row" className="pe-1 font-normal text-start">
+                  {WEEKDAYS_RU[d]}
+                </th>
+                {row.map((n, h) => (
+                  <td
+                    key={h}
+                    title={`${WEEKDAYS_RU[d]} ${String(h).padStart(2, "0")}:00 — ${n}`}
+                    className="h-4 w-4 rounded-[2px] bg-ivory/5"
+                    style={
+                      n
+                        ? {
+                            background: `color-mix(in srgb, var(--gold) ${Math.round(15 + (85 * n) / max)}%, transparent)`,
+                          }
+                        : undefined
+                    }
+                  >
+                    <span className="sr-only">{n}</span>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <dl className="mt-3 grid grid-cols-2 gap-y-2 text-[12.5px]">
+        <dt className="text-ivory/60">Пиковые окна</dt>
+        <dd className="text-end text-ivory">
+          {peaks.map((p) => (
+            <span key={`${p.day}-${p.from}`} className="block tabular-nums">
+              {slotLabel(p)} · {p.n}
+            </span>
+          ))}
+        </dd>
+        <dt className="text-ivory/60">Ночью (00:00–09:00)</dt>
+        <dd className="text-end tabular-nums text-ivory">{Math.round(night * 100)}%</dd>
+      </dl>
+      <p className="mt-3 text-[11px] text-ivory/60">
+        Время по Москве. В пиковые окна менеджер должен быть на связи; большая доля ночных заявок
+        значит, что ночная смена окупится.
+      </p>
     </div>
   );
 }

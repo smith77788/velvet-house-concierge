@@ -1,4 +1,5 @@
 import { EVENT_KINDS, type EventKind } from "@/lib/analytics-kinds";
+import { buildGrid, emptyGrid, type DemandGrid } from "@/lib/demand-heatmap";
 import { dbAvailable, ensureSchema, sql } from "./db";
 
 // Owner analytics: a small first-party event log plus the leads table.
@@ -275,6 +276,8 @@ export type Analytics = {
   health: AnalyticsHealth;
   catalogue: CatalogueRevenue;
   priceSplit: PriceSplit;
+  /** Requests by weekday (Mon…Sun) × hour, agency time (src/lib/demand-heatmap.ts). */
+  demandHours: DemandGrid;
 };
 
 export const EMPTY_ANALYTICS = (days: number): Analytics => ({
@@ -298,6 +301,7 @@ export const EMPTY_ANALYTICS = (days: number): Analytics => ({
     pendingManualOrders: 0,
   },
   priceSplit: EMPTY_PRICE_SPLIT,
+  demandHours: emptyGrid(),
 });
 
 /** Everything the dashboard shows, for the last `days` days (Moscow calendar days). */
@@ -439,6 +443,13 @@ export async function getAnalytics(days: number): Promise<Analytics> {
       COUNT(*) FILTER (WHERE minutes <= 60)::int AS within1h
     FROM t`;
 
+  const hours = await s<{ dow: number; hour: number; n: number }[]>`
+    SELECT EXTRACT(ISODOW FROM created_at AT TIME ZONE ${tz})::int AS dow,
+      EXTRACT(HOUR FROM created_at AT TIME ZONE ${tz})::int AS hour,
+      COUNT(*)::int AS n
+    FROM leads WHERE created_at >= ${since}
+    GROUP BY 1, 2`;
+
   // Paid-catalogue tables are optional during first deploys and in local
   // previews. Detect each table before querying it so analytics never makes
   // the whole admin dashboard fail during a partial migration.
@@ -532,6 +543,7 @@ export async function getAnalytics(days: number): Promise<Analytics> {
     health: getAnalyticsHealth(true),
     catalogue,
     priceSplit: { priced: sideOf(true), unpriced: sideOf(false) },
+    demandHours: buildGrid(hours),
   };
 }
 
