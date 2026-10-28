@@ -260,11 +260,17 @@ const OFFER = {
     inParts: (n: number) => `звёздами в ${fmtParts(n)}`,
     crypto: "₿ Криптой: USDT, USDC, BTC, ETH",
     pickCity: "🏙 Выбрать один город",
+    allBtn: (price: string) => `💎 Все города · навсегда · ${price}`,
+    oneBtn: (price: string) => `🏙 Один город · навсегда · ${price}`,
+    allAbout: "Закрытые анкеты всех городов, навсегда. Открывается сразу после оплаты.",
+    pickScope:
+      "Выберите кнопкой ниже: все города или один город. Платёж разовый, без продлений. Условия: /terms",
     viaManager: "🔑 Получить доступ через менеджера",
     viaManagerShort: "🔑 Доступ через менеджера",
     gift: "🎁 Подарить доступ другу, анонимно",
     open: "Открыть закрытый каталог",
     back: "« Все города",
+    backHome: "« Назад",
     otherCity: "« Другой город",
     citiesTitle: "<b>🏙 Закрытый каталог одного города</b>\nВыберите город:",
     cityAbout: "Доступ к закрытым анкетам только этого города. Открывается сразу после оплаты.",
@@ -292,11 +298,16 @@ const OFFER = {
     inParts: (n: number) => `in Stars: ${n} payments`,
     crypto: "₿ Crypto: USDT, USDC, BTC, ETH",
     pickCity: "🏙 Choose one city",
+    allBtn: (price: string) => `💎 All cities · forever · ${price}`,
+    oneBtn: (price: string) => `🏙 One city · forever · ${price}`,
+    allAbout: "Private profiles in every city, forever. Opens right after payment.",
+    pickScope: "Choose below: all cities or one city. One payment, no renewals. Terms: /terms",
     viaManager: "🔑 Get access through a manager",
     viaManagerShort: "🔑 Access through a manager",
     gift: "🎁 Give access to a friend, anonymously",
     open: "Open the private catalogue",
     back: "« All cities",
+    backHome: "« Back",
     otherCity: "« Another city",
     citiesTitle: "<b>🏙 Private catalogue for one city</b>\nChoose a city:",
     cityAbout: "Access to this city's private profiles only. Opens right after payment.",
@@ -324,11 +335,16 @@ const OFFER = {
     inParts: (n: number) => `بالنجوم على ${n} دفعات`,
     crypto: "₿ بالعملات المشفرة: USDT وUSDC وBTC وETH",
     pickCity: "🏙 اختر مدينة واحدة",
+    allBtn: (price: string) => `💎 كل المدن · دائم · ${price}`,
+    oneBtn: (price: string) => `🏙 مدينة واحدة · دائم · ${price}`,
+    allAbout: "الملفات الخاصة في كل المدن، للأبد. يُفتح فور الدفع.",
+    pickScope: "اختر بالزر أدناه: كل المدن أو مدينة واحدة. دفعة واحدة بلا تجديد. الشروط: /terms",
     viaManager: "🔑 احصل على الوصول عبر المدير",
     viaManagerShort: "🔑 الوصول عبر المدير",
     gift: "🎁 أهدِ الوصول لصديق دون ذكر اسمك",
     open: "افتح الكتالوج الخاص",
     back: "« كل المدن",
+    backHome: "« رجوع",
     otherCity: "« مدينة أخرى",
     citiesTitle: "<b>🏙 الكتالوج الخاص لمدينة واحدة</b>\nاختر مدينة:",
     cityAbout: "وصول إلى الملفات الخاصة لهذه المدينة فقط. يُفتح فور الدفع.",
@@ -660,8 +676,28 @@ async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<
   // comes with its exact amount one tap further, on the buttons.
   lines.push(`💎 <b>${o.all}</b>: ${esc(o.from(leadPrice(all, prices.all.forever)))}`);
   lines.push(`🏙 <b>${o.one}</b>: ${esc(o.from(leadPrice(city, prices.city.forever)))}`);
-  lines.push("", nextNote(all, lang));
+  lines.push("", o.pickScope);
   return lines.join("\n");
+}
+
+/** The all-cities screen: its price and every way to pay for it. */
+async function allText(lang: Lang = "ru"): Promise<string> {
+  const o = OFFER[lang];
+  const prices = await clubPrices();
+  const opts = await payOptions(ALL_CITIES);
+  return (
+    `${o.title.replace("</b>", ` · ${esc(placeLabel(ALL_CITIES, lang))}</b>`)}\n` +
+    `${o.allAbout}\n\n` +
+    `💎 ${esc(o.from(leadPrice(opts, prices.all.forever)))}\n\n${nextNote(opts, lang)}`
+  );
+}
+
+async function allKeyboard(lang: Lang = "ru"): Promise<InlineKeyboard> {
+  const o = OFFER[lang];
+  const kb = new InlineKeyboard();
+  await addPayButtons(kb, ALL_CITIES, lang, (p, stars) => `${planLabel(p, lang)} · ${stars} ⭐`);
+  kb.text(o.viaManagerShort, "club:ask:all").row();
+  return kb.text(o.backHome, "club:home");
 }
 
 /** Plans with dollar prices for automatic crypto payment; null when it is off or unpriced. */
@@ -745,9 +781,14 @@ async function cryptoKeyboard(scope: string, lang: Lang = "ru"): Promise<InlineK
   const kb = new InlineKeyboard();
   for (const p of plans) {
     kb.text(
-      `${planLabel(p, lang)} · ${prices[p.id].toLocaleString("en-US")} $`,
+      `${placeLabel(scope, lang)} · ${planLabel(p, lang)} · ${prices[p.id].toLocaleString("en-US")} $`,
       `club:crypay:${p.id}:${scope}`,
     ).row();
+  }
+  if (scope === ALL_CITIES) {
+    const city = (await cryptoPrices(CITIES[0]?.slug ?? ALL_CITIES))[FOREVER_PLAN.id];
+    if (city)
+      kb.text(`${OFFER[lang].oneBtn(`${city.toLocaleString("en-US")} $`)} ›`, "club:cities").row();
   }
   return kb;
 }
@@ -755,13 +796,12 @@ async function cryptoKeyboard(scope: string, lang: Lang = "ru"): Promise<InlineK
 async function clubKeyboard(webAppUrl: string, lang: Lang = "ru"): Promise<InlineKeyboard> {
   const o = OFFER[lang];
   const kb = new InlineKeyboard();
-  await addPayButtons(
-    kb,
-    ALL_CITIES,
-    lang,
-    (p, stars) => `${o.all} · ${planLabel(p, lang)} · ${stars} ⭐`,
-  );
-  kb.text(o.pickCity, "club:cities").row();
+  // Two prices, two buttons: the guest picks the coverage first, then how to pay.
+  const prices = await clubPrices();
+  const all = leadPrice(await payOptions(ALL_CITIES), prices.all.forever);
+  const city = leadPrice(await payOptions(CITIES[0]?.slug ?? ALL_CITIES), prices.city.forever);
+  kb.text(o.allBtn(all), "club:scope:all").row();
+  kb.text(o.oneBtn(city), "club:cities").row();
   kb.text(o.viaManager, "club:ask:all").row();
   kb.text(o.gift, "gift:home").row();
   if (webAppUrl) kb.webApp(o.open, `${webAppUrl}/premium${lang === "ru" ? "" : `?lang=${lang}`}`);
@@ -774,7 +814,7 @@ function citiesKeyboard(lang: Lang = "ru"): InlineKeyboard {
     kb.text(cityName(c.slug, lang), `club:city:${c.slug}`);
     if (i % 2 === 1) kb.row();
   });
-  return kb.row().text(OFFER[lang].back, "club:home");
+  return kb.row().text(OFFER[lang].backHome, "club:home");
 }
 
 async function cityKeyboard(slug: string, lang: Lang = "ru"): Promise<InlineKeyboard> {
@@ -1582,6 +1622,17 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
       .catch(() => {});
   });
 
+  bot.callbackQuery("club:scope:all", async (ctx) => {
+    const lang = guestLocale(ctx.from.language_code);
+    await ctx.answerCallbackQuery();
+    await ctx
+      .editMessageText(await allText(lang), {
+        parse_mode: "HTML",
+        reply_markup: await allKeyboard(lang),
+      })
+      .catch(() => {});
+  });
+
   bot.callbackQuery("club:cities", async (ctx) => {
     await ctx.answerCallbackQuery();
     await ctx
@@ -1674,11 +1725,20 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         const amount = opts.manual[m]?.[p.id];
         if (!amount) continue;
         const coin = m === "crypto" ? `${MANUAL_METHOD_LABEL.crypto} · ` : "";
-        kb.text(`${coin}${planLabel(p, lang)} · ${amount}`, `club:mo:${m}:${p.id}:${scope}`).row();
+        kb.text(
+          `${coin}${placeLabel(scope, lang)} · ${planLabel(p, lang)} · ${amount}`,
+          `club:mo:${m}:${p.id}:${scope}`,
+        ).row();
       }
     }
     if (!kb.inline_keyboard.length) {
       return ctx.answerCallbackQuery({ text: LIFE[lang].methodOff, show_alert: true });
+    }
+    if (scope === ALL_CITIES) {
+      // The cheaper one-city access is always one tap away, whatever the method.
+      const city = await payOptions(CITIES[0]?.slug ?? ALL_CITIES);
+      const amount = methods.map((m) => city.manual[m]?.[FOREVER_PLAN.id]).find(Boolean);
+      if (amount) kb.text(`${o.oneBtn(amount)} ›`, "club:cities").row();
     }
     kb.text(o.stars, `club:stars:${scope}`);
     await ctx.answerCallbackQuery();
@@ -1727,7 +1787,13 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     for (const p of CLUB_PLANS) {
       const stars = priceFor(prices, p, scope);
       const parts = starsPayable(stars) ? "" : ` (${o.inParts(splitStars(stars).length)})`;
-      kb.text(`${planLabel(p, lang)} · ${stars} ⭐${parts}`, `club:buy:${p.id}:${scope}`).row();
+      kb.text(
+        `${placeLabel(scope, lang)} · ${planLabel(p, lang)} · ${stars} ⭐${parts}`,
+        `club:buy:${p.id}:${scope}`,
+      ).row();
+    }
+    if (scope === ALL_CITIES) {
+      kb.text(`${o.oneBtn(`${prices.city[FOREVER_PLAN.id]} ⭐`)} ›`, "club:cities").row();
     }
     await ctx.answerCallbackQuery();
     await ctx.reply(`<b>${o.starsTitle} · ${esc(placeLabel(scope, lang))}</b>\n${o.starsPick}`, {

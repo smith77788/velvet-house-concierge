@@ -253,9 +253,10 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     const menu = sent(PAYER).at(-1)!.payload;
     expect(String(menu.text)).toContain("открыт <b>до ");
     expect(String(menu.text)).toContain("все города");
-    // Without access and without a chosen path, a new guest picks a path first.
+    // A new guest without access gets the menu straight away, not a path quiz.
     await text(6100, "/menu");
-    expect(lastText(6100)).toContain("Какой сценарий");
+    expect(lastText(6100)).toContain("· меню");
+    expect(lastText(6100)).not.toContain("Какой сценарий");
     await press(PAYER, "gm:gift");
     expect(lastText(PAYER)).toContain("Гостевые пропуска");
   });

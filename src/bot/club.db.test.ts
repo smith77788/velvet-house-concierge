@@ -479,15 +479,30 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
 
     const { setSetting } = await import("@/server/db");
     await setSetting("club_price_rub_all_forever", "2 500 000 ₽");
+    await setSetting("club_price_rub_city_forever", "200 000 ₽");
     await text(guest, "/premium");
     expect(toGuest().text).toContain("2 500 000 ₽, доступ навсегда");
-    expect(cbs().indexOf("club:man:rub:all")).toBeGreaterThanOrEqual(0);
-    expect(cbs().indexOf("club:man:rub:all")).toBeLessThan(cbs().indexOf("club:stars:all"));
+    expect(toGuest().text).toContain("200 000 ₽, доступ навсегда");
+    // Both prices are buttons of their own: the coverage first, then how to pay.
+    const first = toGuest().reply_markup.inline_keyboard.flat();
+    expect(first.slice(0, 2).map((b) => [b.callback_data, (b as { text: string }).text])).toEqual([
+      ["club:scope:all", "💎 Все города · навсегда · 2 500 000 ₽"],
+      ["club:cities", "🏙 Один город · навсегда · 200 000 ₽"],
+    ]);
     // Stars sit one tap further, not on the first screen.
     expect(cbs().some((c) => c.startsWith("club:buy:"))).toBe(false);
 
+    await press(guest, "club:scope:all");
+    const edit = calls.filter((c) => c.method === "editMessageText").at(-1)!.payload as {
+      reply_markup: { inline_keyboard: { callback_data?: string }[][] };
+    };
+    const allCbs = edit.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+    expect(allCbs.indexOf("club:man:rub:all")).toBeGreaterThanOrEqual(0);
+    expect(allCbs.indexOf("club:man:rub:all")).toBeLessThan(allCbs.indexOf("club:stars:all"));
+
+    // The rouble screen for all cities still offers one city.
     await press(guest, "club:man:rub:all");
-    expect(cbs()).toEqual(["club:mo:rub:forever:all", "club:stars:all"]);
+    expect(cbs()).toEqual(["club:mo:rub:forever:all", "club:cities", "club:stars:all"]);
 
     adminTexts.length = 0;
     await press(guest, "club:mo:rub:forever:all");
@@ -501,7 +516,7 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     expect(order).toEqual({ method: "rub", status: "pending" });
 
     await press(guest, "club:stars:all");
-    expect(cbs()).toEqual(["club:buy:forever:all"]);
+    expect(cbs()).toEqual(["club:buy:forever:all", "club:cities"]);
   });
 
   it("lets a manager bill one city from an all-cities request", async () => {
