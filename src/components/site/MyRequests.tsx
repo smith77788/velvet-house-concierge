@@ -2,10 +2,10 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
-import { CalendarPlus, Star } from "lucide-react";
-import { meReview } from "@/lib/me.server";
+import { CalendarClock, CalendarPlus, Star, X } from "lucide-react";
+import { meCancelRequest, meReview, meRescheduleRequest } from "@/lib/me.server";
 import { getInitData, haptic, isTelegram, openExternal, waitForInitData } from "@/lib/telegram";
-import { formatDay, isDayKey, todayKey } from "@/lib/calendar";
+import { addDays, formatDay, isDayKey, todayKey } from "@/lib/calendar";
 import { buildIcs, googleCalendarUrl, type CalendarEvent } from "@/lib/ics";
 import { LOCALE_REGISTRY, type LocaleCode } from "@/lib/site";
 import { CITIES, cityName } from "@/lib/cities";
@@ -84,6 +84,22 @@ const TEXT = {
     reopened: "Заявка снова в работе. Оценить встречу можно будет после неё.",
     error: "Не удалось отправить. Попробуйте ещё раз.",
     stars: "Оценка",
+    change: {
+      move: "Перенести дату",
+      cancel: "Отменить заявку",
+      newDate: "Новая дата",
+      save: "Перенести",
+      saving: "Сохраняем…",
+      moved: "Дата перенесена, менеджер уже знает.",
+      sameDate: "Это та же дата.",
+      badDate: "Выберите дату не раньше сегодняшней и не позже чем через год.",
+      confirm: "Отменить заявку? Менеджер сразу узнает, и модель не будет держать для вас дату.",
+      reasonPh: "Причина (по желанию)",
+      yes: "Да, отменить",
+      no: "Не отменять",
+      cancelled: "Заявка отменена. Спасибо, что предупредили.",
+      closed: "Заявка уже закрыта менеджером.",
+    },
   },
   en: {
     steps: { new: "Received", in_progress: "In progress", closed: "Completed" },
@@ -111,6 +127,23 @@ const TEXT = {
     reopened: "The request is back in progress. You can rate the meeting once it has happened.",
     error: "Could not send. Please try again.",
     stars: "Rating",
+    change: {
+      move: "Change date",
+      cancel: "Cancel request",
+      newDate: "New date",
+      save: "Move",
+      saving: "Saving…",
+      moved: "Date changed, the manager already knows.",
+      sameDate: "That is the same date.",
+      badDate: "Choose a date from today up to one year ahead.",
+      confirm:
+        "Cancel this request? The manager is told at once and the date is no longer held for you.",
+      reasonPh: "Reason (optional)",
+      yes: "Yes, cancel",
+      no: "Keep it",
+      cancelled: "Request cancelled. Thank you for letting us know.",
+      closed: "The manager has already closed this request.",
+    },
   },
   ar: {
     steps: { new: "تم الاستلام", in_progress: "قيد التنفيذ", closed: "مكتمل" },
@@ -138,6 +171,22 @@ const TEXT = {
     reopened: "عاد الطلب قيد التنفيذ. يمكنك تقييم اللقاء بعد حدوثه.",
     error: "تعذّر الإرسال. حاول مرة أخرى.",
     stars: "التقييم",
+    change: {
+      move: "تغيير الموعد",
+      cancel: "إلغاء الطلب",
+      newDate: "الموعد الجديد",
+      save: "نقل",
+      saving: "جارٍ الحفظ…",
+      moved: "تم تغيير الموعد، والمدير على علم بذلك.",
+      sameDate: "هذا هو الموعد نفسه.",
+      badDate: "اختر موعداً من اليوم وحتى سنة من الآن.",
+      confirm: "هل تريد إلغاء الطلب؟ سيعلم المدير فوراً ولن يُحجز الموعد لك.",
+      reasonPh: "السبب (اختياري)",
+      yes: "نعم، ألغِ",
+      no: "إبقاء الطلب",
+      cancelled: "تم إلغاء الطلب. شكراً لإبلاغنا.",
+      closed: "أغلق المدير هذا الطلب بالفعل.",
+    },
   },
 } satisfies Record<LocaleCode, unknown>;
 
@@ -259,6 +308,7 @@ function RequestItem({
       {status !== "closed" && (
         <p className="mt-3 text-[13px] leading-relaxed text-ink-2">{T.next[status]}</p>
       )}
+      {status !== "closed" && <RequestChanges lead={l} locale={locale} />}
       {status !== "closed" && l.date && isDayKey(l.date) && l.date >= todayKey() && (
         <button
           type="button"
@@ -450,5 +500,151 @@ function ReviewForm({
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Plans change: the guest moves the date or cancels an open request right
+ * here, and the managers are told at once (instead of a silent no-show or a
+ * duplicate request for the new date).
+ */
+function RequestChanges({ lead, locale }: { lead: Lead; locale: LocaleCode }) {
+  const T = TEXT[locale].change;
+  const qc = useQueryClient();
+  const [mode, setMode] = useState<"idle" | "move" | "cancel">("idle");
+  const today = todayKey();
+  const [day, setDay] = useState(
+    lead.date && isDayKey(lead.date) && lead.date >= today ? lead.date : today,
+  );
+  const [reason, setReason] = useState("");
+  const done = (ok: string) => {
+    haptic.success();
+    toast.success(ok);
+    setMode("idle");
+    void qc.invalidateQueries({ queryKey: ["me"] });
+  };
+  const failed = (reason?: string) => {
+    haptic.error();
+    if (reason === "closed") {
+      toast.message(T.closed);
+      setMode("idle");
+      void qc.invalidateQueries({ queryKey: ["me"] });
+    } else if (reason === "same_date") toast.message(T.sameDate);
+    else if (reason === "bad_date") toast.error(T.badDate);
+    else toast.error(TEXT[locale].error);
+  };
+  const initData = async () => getInitData() || (await waitForInitData(5000));
+  const move = useMutation({
+    mutationFn: async () =>
+      meRescheduleRequest({ data: { initData: await initData(), leadId: lead.id, date: day } }),
+    onSuccess: (r) => (r.ok ? done(T.moved) : failed(r.reason)),
+    onError: () => failed(),
+  });
+  const cancel = useMutation({
+    mutationFn: async () =>
+      meCancelRequest({
+        data: { initData: await initData(), leadId: lead.id, reason: reason.trim() },
+      }),
+    onSuccess: (r) => (r.ok ? done(T.cancelled) : failed(r.reason)),
+    onError: () => failed(),
+  });
+
+  if (mode === "move")
+    return (
+      <form
+        className="mt-3 flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!move.isPending) move.mutate();
+        }}
+      >
+        <label className="flex flex-col gap-1 text-[12px] text-ink-muted">
+          {T.newDate}
+          <input
+            type="date"
+            value={day}
+            min={today}
+            max={addDays(today, 365)}
+            onChange={(e) => setDay(e.target.value)}
+            className="field w-auto"
+            required
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={move.isPending || !day}
+          className="btn-secondary btn-compact"
+        >
+          {move.isPending ? T.saving : T.save}
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("idle")}
+          className="min-h-11 text-[13px] text-ink-muted hover:text-ink"
+        >
+          {TEXT[locale].cancel}
+        </button>
+      </form>
+    );
+
+  if (mode === "cancel")
+    return (
+      <form
+        className="mt-3 space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!cancel.isPending) cancel.mutate();
+        }}
+      >
+        <p className="text-[13px] leading-relaxed text-ink-2">{T.confirm}</p>
+        <input
+          type="text"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          maxLength={300}
+          placeholder={T.reasonPh}
+          aria-label={T.reasonPh}
+          className="field"
+        />
+        <div className="flex flex-wrap gap-3">
+          <button type="submit" disabled={cancel.isPending} className="btn-secondary btn-compact">
+            {cancel.isPending ? T.saving : T.yes}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("idle")}
+            className="min-h-11 text-[13px] text-ink-muted hover:text-ink"
+          >
+            {T.no}
+          </button>
+        </div>
+      </form>
+    );
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <button
+        type="button"
+        onClick={() => {
+          haptic.tap();
+          setMode("move");
+        }}
+        className="inline-flex items-center gap-1.5 min-h-11 text-[13px] text-ink link-line"
+      >
+        <CalendarClock className="w-4 h-4 text-brand" strokeWidth={1.5} aria-hidden="true" />
+        {T.move}
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          haptic.tap();
+          setMode("cancel");
+        }}
+        className="inline-flex items-center gap-1.5 min-h-11 text-[13px] text-ink-muted hover:text-ink"
+      >
+        <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+        {T.cancel}
+      </button>
+    </div>
   );
 }

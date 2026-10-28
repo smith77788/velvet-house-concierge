@@ -99,6 +99,7 @@ export const LOSS_REASONS = [
   { value: "price", label: "Не устроил бюджет" },
   { value: "silent", label: "Клиент пропал" },
   { value: "slow", label: "Долго отвечали" },
+  { value: "cancelled", label: "Гость отменил сам" },
   { value: "other", label: "Другое" },
 ] as const;
 export type LossReason = (typeof LOSS_REASONS)[number]["value"];

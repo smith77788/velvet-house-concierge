@@ -25,7 +25,13 @@ import { recordInterest, relayToAdmins } from "@/server/crm-plus";
 import { escapeHtml, notifyAdmins } from "@/server/inquiry";
 import { storeClientMessage } from "@/server/dialogs";
 import { getBotStatus } from "@/bot/status";
-import { leaveReview, myRequestDetails, type MyRequestDetails } from "@/server/my-requests";
+import {
+  cancelMyRequest,
+  leaveReview,
+  myRequestDetails,
+  rescheduleMyRequest,
+  type MyRequestDetails,
+} from "@/server/my-requests";
 
 // The client's own side of the client base: "My profile" in the Mini App and
 // on the website. Identity comes from signed Telegram data only: initData in
@@ -81,6 +87,33 @@ export const meReview = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const u = requireUser(data.initData);
     return leaveReview(u, data.leadId, data.rating, data.text);
+  });
+
+/** Cancel one's own open request from "My profile"; managers are told at once. */
+export const meCancelRequest = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth
+      .extend({ leadId: z.string().uuid(), reason: z.string().trim().max(300).default("") })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const u = requireUser(data.initData);
+    return cancelMyRequest(u, data.leadId, data.reason);
+  });
+
+/** Move one's own open request to another day; managers are told at once. */
+export const meRescheduleRequest = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    auth
+      .extend({
+        leadId: z.string().uuid(),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const u = requireUser(data.initData);
+    return rescheduleMyRequest(u, data.leadId, data.date);
   });
 
 /** Website: sign in with the Telegram Login Widget. */
