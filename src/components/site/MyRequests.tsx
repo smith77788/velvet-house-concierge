@@ -91,6 +91,8 @@ const TEXT = {
       save: "Перенести",
       saving: "Сохраняем…",
       moved: "Дата перенесена, менеджер уже знает.",
+      movedBusy:
+        "Дата перенесена. В этот день модель отмечена занятой: менеджер предложит другое время или похожую анкету.",
       sameDate: "Это та же дата.",
       badDate: "Выберите дату не раньше сегодняшней и не позже чем через год.",
       confirm: "Отменить заявку? Менеджер сразу узнает, и модель не будет держать для вас дату.",
@@ -134,6 +136,8 @@ const TEXT = {
       save: "Move",
       saving: "Saving…",
       moved: "Date changed, the manager already knows.",
+      movedBusy:
+        "Date changed. The model is marked busy that day: the manager will suggest another time or a similar profile.",
       sameDate: "That is the same date.",
       badDate: "Choose a date from today up to one year ahead.",
       confirm:
@@ -178,6 +182,8 @@ const TEXT = {
       save: "نقل",
       saving: "جارٍ الحفظ…",
       moved: "تم تغيير الموعد، والمدير على علم بذلك.",
+      movedBusy:
+        "تم تغيير الموعد. العارضة مشغولة في ذلك اليوم: سيقترح المدير وقتاً آخر أو ملفاً مشابهاً.",
       sameDate: "هذا هو الموعد نفسه.",
       badDate: "اختر موعداً من اليوم وحتى سنة من الآن.",
       confirm: "هل تريد إلغاء الطلب؟ سيعلم المدير فوراً ولن يُحجز الموعد لك.",
@@ -537,7 +543,7 @@ function RequestChanges({ lead, locale }: { lead: Lead; locale: LocaleCode }) {
   const move = useMutation({
     mutationFn: async () =>
       meRescheduleRequest({ data: { initData: await initData(), leadId: lead.id, date: day } }),
-    onSuccess: (r) => (r.ok ? done(T.moved) : failed(r.reason)),
+    onSuccess: (r) => (r.ok ? done(r.busy ? T.movedBusy : T.moved) : failed(r.reason)),
     onError: () => failed(),
   });
   const cancel = useMutation({

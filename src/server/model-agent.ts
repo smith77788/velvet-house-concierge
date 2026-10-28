@@ -137,8 +137,12 @@ export async function takeAgentTasks(limit = 20): Promise<AgentTask[]> {
     WITH claimed AS (
       UPDATE model_agent_asks SET state = 'deciding'
       WHERE id IN (
-        SELECT id FROM model_agent_asks WHERE state = 'queued'
-        ORDER BY created_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
+        SELECT a.id FROM model_agent_asks a
+        WHERE a.state = 'queued'
+          -- A request closed meanwhile (the guest cancelled it, a manager
+          -- closed it) is never put to her; withdrawStaleAgentAsks drops it.
+          AND EXISTS (SELECT 1 FROM leads l WHERE l.id = a.lead_id AND l.status <> 'closed')
+        ORDER BY a.created_at LIMIT ${limit} FOR UPDATE OF a SKIP LOCKED)
       RETURNING id, lead_id, profile_id, responder_tg_id, time)
     SELECT c.id, c.lead_id, c.profile_id, c.responder_tg_id, p.name AS profile_name,
       l.date, c.time, l.duration, l.city, l.name, r.rules
@@ -212,7 +216,7 @@ export async function answerAgentAsk(
     UPDATE model_agent_asks a SET state = ${yes ? "yes" : "no"}, answered_at = now()
     FROM leads l, profiles p
     WHERE a.id = ${askId} AND a.responder_tg_id = ${userId} AND a.state = 'asked'
-      AND l.id = a.lead_id AND p.id = a.profile_id
+      AND l.id = a.lead_id AND p.id = a.profile_id AND l.status <> 'closed'
     RETURNING a.lead_id, p.name AS profile_name, l.name, l.date, a.time, l.duration, a.message_id`;
   return r
     ? {
@@ -258,6 +262,102 @@ export async function expireAgentAsks(): Promise<(AnsweredAsk & { responder: num
     duration: r.duration,
     messageId: r.message_id ? Number(r.message_id) : null,
     responder: Number(r.responder_tg_id),
+  }));
+}
+
+/** A question to her that no longer stands: the old message is edited to say so. */
+export type StaleAsk = {
+  leadId: string;
+  responder: number;
+  messageId: number | null;
+  day: string | null;
+  time: string | null;
+  duration: string | null;
+};
+
+/**
+ * Questions about requests that were closed meanwhile (the guest cancelled
+ * in "My requests", a manager closed it): queued ones are dropped, asked
+ * ones are withdrawn and returned so the bot can edit her message. Without
+ * this she would be asked about a meeting that no longer exists, and her
+ * "yes" would reach the managers as if it did.
+ */
+export async function withdrawStaleAgentAsks(): Promise<StaleAsk[]> {
+  if (!dbAvailable()) return [];
+  await ensureModelAgentSchema();
+  const s = sql();
+  await s`
+    UPDATE model_agent_asks a SET state = 'withdrawn', answered_at = now()
+    FROM leads l
+    WHERE a.state = 'queued' AND l.id = a.lead_id AND l.status = 'closed'`;
+  const rows = await s<
+    {
+      lead_id: string;
+      responder_tg_id: string;
+      message_id: string | null;
+      date: string | null;
+      time: string | null;
+      duration: string | null;
+    }[]
+  >`
+    UPDATE model_agent_asks a SET state = 'withdrawn', answered_at = now()
+    FROM leads l
+    WHERE a.state = 'asked' AND l.id = a.lead_id AND l.status = 'closed'
+    RETURNING a.lead_id, a.responder_tg_id, a.message_id, l.date, a.time, l.duration`;
+  return rows.map((r) => ({
+    leadId: r.lead_id,
+    responder: Number(r.responder_tg_id),
+    messageId: r.message_id ? Number(r.message_id) : null,
+    day: r.date,
+    time: r.time,
+    duration: r.duration,
+  }));
+}
+
+/**
+ * The guest moved the request to another day: whatever she was asked or
+ * answered was about the old date. Mark the questions 'moved'; the next sweep
+ * edits her old message (takeMovedAgentAsks) and asks again for the new day.
+ */
+export async function markAgentAsksMoved(leadId: string): Promise<number> {
+  if (!dbAvailable()) return 0;
+  await ensureModelAgentSchema();
+  const rows = await sql()`
+    UPDATE model_agent_asks SET state = 'moved'
+    WHERE lead_id = ${leadId} AND state NOT IN ('queued', 'deciding', 'moved', 'withdrawn')
+    RETURNING id`;
+  return rows.length;
+}
+
+/** Moved questions go back to the queue; returns her old messages to edit. */
+export async function takeMovedAgentAsks(): Promise<StaleAsk[]> {
+  if (!dbAvailable()) return [];
+  await ensureModelAgentSchema();
+  const rows = await sql()<
+    {
+      lead_id: string;
+      responder_tg_id: string;
+      message_id: string | null;
+      time: string | null;
+      duration: string | null;
+    }[]
+  >`
+    WITH m AS (
+      SELECT id, message_id FROM model_agent_asks
+      WHERE state = 'moved' FOR UPDATE SKIP LOCKED)
+    UPDATE model_agent_asks a
+    SET state = 'queued', message_id = NULL, reason = NULL, asked_at = NULL, answered_at = NULL
+    FROM m
+    WHERE a.id = m.id
+    RETURNING a.lead_id, a.responder_tg_id, m.message_id, a.time,
+      (SELECT duration FROM leads WHERE id = a.lead_id) AS duration`;
+  return rows.map((r) => ({
+    leadId: r.lead_id,
+    responder: Number(r.responder_tg_id),
+    messageId: r.message_id ? Number(r.message_id) : null,
+    day: null,
+    time: r.time,
+    duration: r.duration,
   }));
 }
 

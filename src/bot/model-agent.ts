@@ -15,6 +15,8 @@ import {
   setAgentKick,
   settleAgentTask,
   takeAgentTasks,
+  takeMovedAgentAsks,
+  withdrawStaleAgentAsks,
   type AgentTask,
 } from "@/server/model-agent";
 import {
@@ -210,6 +212,30 @@ async function sweep(api: Api): Promise<void> {
       again = false;
       await withDistributedJobLock("job:model-agent", async () => {
         await requeueStuckAgentTasks();
+        // Closed or moved requests first, so she is never asked about a
+        // meeting that no longer exists or about the old date.
+        for (const x of await withdrawStaleAgentAsks()) {
+          await refreshEvening(api, x.leadId);
+          if (x.messageId)
+            await api
+              .editMessageText(
+                x.responder,
+                x.messageId,
+                `🤖 Запрос на ${esc(when(x))} больше не актуален: его отменили. Отвечать не нужно.`,
+                { parse_mode: "HTML" },
+              )
+              .catch(() => {});
+        }
+        for (const x of await takeMovedAgentAsks())
+          if (x.messageId)
+            await api
+              .editMessageText(
+                x.responder,
+                x.messageId,
+                "🔁 Гость перенёс этот запрос на другую дату, прежний ответ не действует. " +
+                  "Если новая дата вам подходит по правилам, пришлю вопрос отдельно.",
+              )
+              .catch(() => {});
         const tasks = await takeAgentTasks();
         for (const t of tasks) {
           await act(api, t).catch((e) => {

@@ -9,6 +9,7 @@ import {
 } from "./db";
 import { findClientIdByTg, recordLeadStatusEvent } from "./crm";
 import { escapeHtml } from "./html";
+import type { InlineKeyboardButton } from "grammy/types";
 import { addDays, formatDay, isDayKey, todayKey } from "@/lib/calendar";
 import {
   ensureReviewSchema,
@@ -155,7 +156,9 @@ export const RESCHEDULE_MAX_DAYS = 365;
 const OPEN: LeadStatus[] = ["new", "in_progress"];
 
 export type ChangeRequestResult =
-  { ok: true } | { ok: false; reason: "missing" | "closed" | "bad_date" | "same_date" };
+  /** `busy`: after a move, the model is marked busy or away on the new day. */
+  | { ok: true; busy?: boolean }
+  | { ok: false; reason: "missing" | "closed" | "bad_date" | "same_date" };
 
 const guestLabel = (lead: DBLead) =>
   escapeHtml(lead.name || (lead.tg_username ? `@${lead.tg_username}` : "гость")) +
@@ -203,9 +206,14 @@ export function validNewDate(day: string, now = new Date()): boolean {
   return day >= today && day <= addDays(today, RESCHEDULE_MAX_DAYS);
 }
 
-async function tellManagers(lead: DBLead, text: string): Promise<void> {
+async function tellManagers(
+  lead: DBLead,
+  text: string,
+  extraRows: InlineKeyboardButton[][] = [],
+): Promise<void> {
   const { clientChatUrl, leadKeyboard, notifyAdmins } = await import("./inquiry");
-  await notifyAdmins(text, leadKeyboard(lead.id, lead.status, clientChatUrl(lead))).catch((e) =>
+  const kb = leadKeyboard(lead.id, lead.status, clientChatUrl(lead));
+  await notifyAdmins(text, { inline_keyboard: [...kb.inline_keyboard, ...extraRows] }).catch((e) =>
     console.error("[my-requests] managers not told:", e instanceof Error ? e.message : e),
   );
 }
@@ -229,6 +237,9 @@ export async function cancelMyRequest(
   const { recordLeadStatus } = await import("./analytics");
   await recordLeadStatus(leadId, "closed", "гость").catch(() => {});
   await recordLeadStatusEvent(leadId, "closed", "гость (отменил сам)");
+  // The model's agent drops its question to her (src/bot/model-agent.ts).
+  const { kickAgent } = await import("./model-agent");
+  kickAgent();
   await tellManagers(
     { ...lead, status: "closed" },
     cancelledText(lead, reason.trim().slice(0, 300)),
@@ -264,6 +275,9 @@ export async function rescheduleMyRequest(
         s`DELETE FROM lead_reminders WHERE lead_id = ${leadId} AND kind IN ('soon', 'eve', 'outcome')`,
     )
     .catch(() => {});
+  // Her agent asks again for the new day; her old answer was for the old one.
+  const { kickAgent, markAgentAsksMoved } = await import("./model-agent");
+  if (await markAgentAsksMoved(leadId).catch(() => 0)) kickAgent();
   // The guest's card in the client base keeps the change too.
   await (async () => {
     const [row] = await s<{ client_id: string | null }[]>`
@@ -277,6 +291,16 @@ export async function rescheduleMyRequest(
       "гость",
     );
   })().catch(() => {});
-  await tellManagers(lead, rescheduledText(lead, lead.date, day));
-  return { ok: true };
+  // Is she free on the new day? The managers see it (with free alternatives
+  // and the one-tap offer) and the guest is told honestly.
+  const { formatAlternatives, offerRow, requestedProfileState } = await import("./alternatives");
+  const state = await requestedProfileState(lead.profile_id, day).catch(() => null);
+  await tellManagers(
+    lead,
+    [rescheduledText(lead, lead.date, day), state ? formatAlternatives(state) : null]
+      .filter(Boolean)
+      .join("\n\n"),
+    state?.alternatives.length && lead.tg_user_id ? [offerRow(leadId)] : [],
+  );
+  return state ? { ok: true, busy: true } : { ok: true };
 }

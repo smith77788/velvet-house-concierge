@@ -150,4 +150,39 @@ describe.skipIf(!BASE)("my requests (real DB)", () => {
       ),
     ).toEqual({ ok: false, reason: "closed" });
   });
+
+  it("tells the guest and the managers when the model is busy on the new day", async () => {
+    const db = await import("./db");
+    const pid = await db.insertProfile({
+      name: "Алиса",
+      age: 25,
+      languages: ["ru"],
+      interests: [],
+      short_intro: "",
+      bio: "",
+      height_cm: null,
+      availability: "available",
+      travel_available: false,
+      featured: false,
+      city_slug: "moscow",
+      status: "published",
+    } as never);
+    const [row] = await sql()<{ id: string }[]>`
+      INSERT INTO leads ${sql()({ name: "Гость", city: "Москва", profile_id: pid, profile_name: "Алиса", tg_user_id: 40, date: "2026-10-22" })}
+      RETURNING id`;
+    const { ensureCalendarSchema } = await import("./calendar");
+    await ensureCalendarSchema();
+    await sql()`INSERT INTO profile_busy_days (profile_id, day) VALUES (${pid}, '2026-10-26')`;
+    sent.length = 0;
+    const now = new Date("2026-10-20T09:00:00Z");
+    expect(await mine.rescheduleMyRequest({ id: 40 }, row.id, "2026-10-26", now)).toEqual({
+      ok: true,
+      busy: true,
+    });
+    const card = sent.find((m) => m.chat_id === 999 && m.text.includes("Гость перенёс заявку"));
+    expect(card?.text).toContain("Анкета занята");
+    expect(await mine.rescheduleMyRequest({ id: 40 }, row.id, "2026-10-27", now)).toEqual({
+      ok: true,
+    });
+  });
 });

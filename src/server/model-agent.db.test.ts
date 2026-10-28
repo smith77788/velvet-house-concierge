@@ -122,4 +122,42 @@ describe.skipIf(!BASE)("model agent (real DB)", () => {
     expect(expired).toEqual([expect.objectContaining({ responder: MODEL, messageId: 9 })]);
     expect(await agent.answerAgentAsk(t.askId, MODEL, true)).toBeNull();
   });
+
+  it("never asks her about a request the guest cancelled, and withdraws an open question", async () => {
+    const mine = await import("./my-requests");
+    const a = await request(profileId, "@a6", { duration: "2 часа" });
+    await sql()`UPDATE leads SET tg_user_id = 4242 WHERE id = ${a.leadId!}`;
+    expect(await mine.cancelMyRequest({ id: 4242 }, a.leadId!)).toEqual({ ok: true });
+    expect(await agent.takeAgentTasks()).toHaveLength(0);
+    await agent.withdrawStaleAgentAsks();
+    const [queued] = await sql()<{ state: string }[]>`
+      SELECT state FROM model_agent_asks WHERE lead_id = ${a.leadId!}`;
+    expect(queued.state).toBe("withdrawn");
+
+    const b = await request(profileId, "@a7", { duration: "2 часа" });
+    const [t] = await agent.takeAgentTasks();
+    await agent.settleAgentTask(t.askId, "asked", { messageId: 31 });
+    await sql()`UPDATE leads SET status = 'closed', outcome = 'lost' WHERE id = ${b.leadId!}`;
+    expect(await agent.answerAgentAsk(t.askId, MODEL, true)).toBeNull();
+    expect(await agent.withdrawStaleAgentAsks()).toEqual([
+      expect.objectContaining({ leadId: b.leadId, responder: MODEL, messageId: 31 }),
+    ]);
+    expect(await agent.withdrawStaleAgentAsks()).toEqual([]);
+  });
+
+  it("asks her again about the new day after the guest moved the request", async () => {
+    const mine = await import("./my-requests");
+    const c = await request(profileId, "@a8", { duration: "2 часа" });
+    await sql()`UPDATE leads SET tg_user_id = 4343 WHERE id = ${c.leadId!}`;
+    const [t] = await agent.takeAgentTasks();
+    await agent.settleAgentTask(t.askId, "asked", { messageId: 55 });
+    expect(await agent.answerAgentAsk(t.askId, MODEL, true)).not.toBeNull();
+    const newDay = addDays(day, 2);
+    expect(await mine.rescheduleMyRequest({ id: 4343 }, c.leadId!, newDay)).toEqual({ ok: true });
+    expect(await agent.takeMovedAgentAsks()).toEqual([
+      expect.objectContaining({ leadId: c.leadId, messageId: 55 }),
+    ]);
+    const [again] = await agent.takeAgentTasks();
+    expect(again).toMatchObject({ leadId: c.leadId, day: newDay });
+  });
 });
