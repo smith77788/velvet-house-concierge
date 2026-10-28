@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { stoplistBadge, stoplistEntry } from "./client-stoplist";
-import { leadRiskBadge } from "./lead-risk";
+import { leadRiskCheck, riskStopRow } from "./lead-risk";
 import { kickAgent, queueAgentForLead } from "./model-agent";
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { adminIdsWith } from "./telegram-auth";
@@ -678,7 +678,7 @@ export async function deliverInquiry(
   const stop = await stoplistEntry(from?.id);
   // Risk signals: the same person behind a new account or the website, a
   // burst of requests, a guest who vanished before (src/server/lead-risk.ts).
-  const risk = await leadRiskBadge({
+  const risk = await leadRiskCheck({
     leadId,
     tgUserId: from?.id,
     method: d.method,
@@ -688,7 +688,7 @@ export async function deliverInquiry(
   const badge =
     [
       stop ? stoplistBadge(stop) : null,
-      risk,
+      risk.block,
       await memberBadge(from?.id),
       await loyaltyBadge(from?.id),
     ]
@@ -706,10 +706,13 @@ export async function deliverInquiry(
       "new",
       clientChatUrl({ tg_username: from?.username, method: d.method, contact: d.contact }),
     );
+    const rows = [...kb.inline_keyboard];
     // The guest wrote from Telegram: the manager sends them the alternatives in one tap.
-    return state?.alternatives.length && from?.id
-      ? { inline_keyboard: [...kb.inline_keyboard, offerRow(id)] }
-      : kb;
+    if (state?.alternatives.length && from?.id) rows.push(offerRow(id));
+    // Same contact as a listed client: list this account too, in one tap.
+    if (risk.facts.stoplistedId && from?.id)
+      rows.push(riskStopRow(from.id, risk.facts.stoplistedId));
+    return { inline_keyboard: rows };
   };
   const card = [
     badge,

@@ -50,6 +50,8 @@ export const sameContact = (a: ContactKey | null, b: ContactKey | null) =>
 export type RiskFacts = {
   /** The contact belongs to another account on the stop list (its reason). */
   stoplisted: string | null;
+  /** That listed account's Telegram ID, for the one-tap "list this one too". */
+  stoplistedId?: number | null;
   /** Other Telegram accounts that left the same contact. */
   otherAccounts: number;
   /** Other requests from this person (account or contact) in the last 24 hours. */
@@ -170,7 +172,13 @@ export async function leadRiskFacts(input: Input): Promise<RiskFacts> {
       (l) => l.status === "closed" && l.outcome === "lost" && l.loss_reason === "silent",
     ).length,
   };
-  if (!input.selfStoplisted && key) facts.stoplisted = await stoplistedOwner(key, me, [...others]);
+  if (!input.selfStoplisted && key) {
+    const owner = await stoplistedOwner(key, me, [...others]);
+    if (owner) {
+      facts.stoplisted = owner.reason;
+      facts.stoplistedId = owner.id;
+    }
+  }
   return facts;
 }
 
@@ -182,16 +190,16 @@ async function stoplistedOwner(
   key: ContactKey,
   me: number | null,
   accounts: number[],
-): Promise<string | null> {
+): Promise<{ id: number; reason: string } | null> {
   const s = sql();
   const [hasTable] = await s<
     { ok: boolean }[]
   >`SELECT to_regclass('client_stoplist') IS NOT NULL AS ok`;
   if (!hasTable?.ok) return null;
   if (accounts.length) {
-    const [hit] = await s<{ reason: string }[]>`
-      SELECT reason FROM client_stoplist WHERE tg_user_id IN ${s(accounts)} LIMIT 1`;
-    if (hit) return hit.reason;
+    const [hit] = await s<{ tg_user_id: string; reason: string }[]>`
+      SELECT tg_user_id, reason FROM client_stoplist WHERE tg_user_id IN ${s(accounts)} LIMIT 1`;
+    if (hit) return { id: Number(hit.tg_user_id), reason: hit.reason };
   }
   // The client cards of listed people: their phones, e-mails and @username.
   const [hasClients] = await s<{ ok: boolean }[]>`SELECT to_regclass('clients') IS NOT NULL AS ok`;
@@ -215,17 +223,43 @@ async function stoplistedOwner(
       ...(c.emails ?? []).map((e) => contactKey("email", e)),
       c.tg_username ? contactKey("telegram", c.tg_username) : null,
     ];
-    if (keys.some((k) => sameContact(k, key))) return c.reason;
+    if (keys.some((k) => sameContact(k, key)))
+      return { id: Number(c.tg_user_id), reason: c.reason };
   }
   return null;
 }
 
+export type RiskCheck = { block: string | null; facts: RiskFacts };
+
 /** The risk block for a new request card. Never throws: a failed check blocks nobody. */
-export async function leadRiskBadge(input: Input): Promise<string | null> {
+export async function leadRiskCheck(input: Input): Promise<RiskCheck> {
   try {
-    return riskBlock(await leadRiskFacts(input));
+    const facts = await leadRiskFacts(input);
+    return { block: riskBlock(facts), facts };
   } catch (e) {
     console.warn("[lead-risk] check failed:", e instanceof Error ? e.message : e);
-    return null;
+    return { block: null, facts: NO_RISK };
   }
 }
+
+export const leadRiskBadge = async (input: Input) => (await leadRiskCheck(input)).block;
+
+/** Callback prefix of the one-tap "put this account on the stop list too". */
+export const RISK_STOP_CALLBACK = "rstop";
+
+/**
+ * Under a card whose contact matched a listed client: the manager puts the
+ * new account on the stop list in one tap, with the same reason.
+ */
+export function riskStopRow(newId: number, listedId: number) {
+  return [
+    {
+      text: "⛔️ Тоже в стоп-лист",
+      callback_data: `${RISK_STOP_CALLBACK}:${newId}:${listedId}`,
+    },
+  ];
+}
+
+/** Reason recorded for an account listed because it shares a listed client's contact. */
+export const sharedContactReason = (listedId: number, reason: string) =>
+  `тот же контакт, что у ${listedId}: ${reason}`.slice(0, 300);

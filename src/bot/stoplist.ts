@@ -1,7 +1,13 @@
 import type { Bot } from "grammy";
 import { hasPerm } from "@/server/telegram-auth";
 import { escapeHtml } from "@/server/html";
-import { addToStoplist, listStoplist, removeFromStoplist } from "@/server/client-stoplist";
+import {
+  addToStoplist,
+  listStoplist,
+  removeFromStoplist,
+  stoplistEntry,
+} from "@/server/client-stoplist";
+import { RISK_STOP_CALLBACK, sharedContactReason } from "@/server/lead-risk";
 
 // The agency's client stop list for managers with the "leads" right:
 //   /stoplist                    who is on it
@@ -17,6 +23,38 @@ const HELP =
   "приходят с красной пометкой, чаты с моделями и контакты для него закрыты.";
 
 export function registerStoplist(bot: Bot, opts: { isAdmin: (id?: number) => boolean }): void {
+  // "⛔️ Тоже в стоп-лист" under a request whose contact matched a listed
+  // client (src/server/lead-risk.ts): the new account gets the same reason.
+  bot.callbackQuery(new RegExp(`^${RISK_STOP_CALLBACK}:(\\d+):(\\d+)$`), async (ctx) => {
+    const from = ctx.from;
+    if (!opts.isAdmin(from.id) || !hasPerm(from.id, "leads")) {
+      await ctx.answerCallbackQuery({ text: "Нет доступа." });
+      return;
+    }
+    const target = Number(ctx.match[1]);
+    const listed = Number(ctx.match[2]);
+    if (opts.isAdmin(target)) {
+      await ctx.answerCallbackQuery({ text: "Это сотрудник агентства." });
+      return;
+    }
+    const source = await stoplistEntry(listed);
+    if (!source) {
+      await ctx.answerCallbackQuery({ text: `Клиента ${listed} уже нет в стоп-листе.` });
+      return;
+    }
+    if (await stoplistEntry(target)) {
+      await ctx.answerCallbackQuery({ text: "Этот аккаунт уже в стоп-листе." });
+      return;
+    }
+    const who = from.username ? `@${from.username}` : from.first_name;
+    await addToStoplist(target, sharedContactReason(listed, source.reason), who ?? null);
+    await ctx.answerCallbackQuery({ text: "Добавлен в стоп-лист." });
+    await ctx.reply(
+      `⛔️ Клиент ${target} в стоп-листе: тот же контакт, что у ${listed}. ` +
+        `Убрать: /stoplist del ${target}`,
+    );
+  });
+
   bot.command("stoplist", async (ctx, next) => {
     const from = ctx.from;
     if (!from || !opts.isAdmin(from.id) || !hasPerm(from.id, "leads")) return next();

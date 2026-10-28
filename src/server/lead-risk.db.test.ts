@@ -109,6 +109,9 @@ describe.skipIf(!BASE)("lead risk signals (real DB)", () => {
     const card = sent.find((m) => m.chat_id === 999 && m.text.includes("Новая заявка"));
     expect(card?.text).toContain("Сигналы риска");
     expect(card?.text).toContain("стоп-листа");
+    expect(JSON.stringify((card as { reply_markup?: unknown }).reply_markup)).toContain(
+      '"callback_data":"rstop:502:500"',
+    );
   });
 
   it("stays silent for an ordinary new guest", async () => {
@@ -120,5 +123,34 @@ describe.skipIf(!BASE)("lead risk signals (real DB)", () => {
         now,
       }),
     ).toBeNull();
+  });
+
+  it("puts the new account on the stop list in one tap, with the listed client's reason", async () => {
+    const handlers: Array<[RegExp, (ctx: unknown) => Promise<void>]> = [];
+    const bot = {
+      command: () => {},
+      callbackQuery: (re: RegExp, fn: (ctx: unknown) => Promise<void>) => handlers.push([re, fn]),
+    };
+    const { registerStoplist } = await import("@/bot/stoplist");
+    registerStoplist(bot as never, { isAdmin: (id?: number) => id === 999 });
+    const tap = async (from: number, data: string) => {
+      const answers: string[] = [];
+      const [re, fn] = handlers.find(([r]) => r.test(data))!;
+      await fn({
+        from: { id: from, first_name: "Менеджер" },
+        match: data.match(re),
+        answerCallbackQuery: async (o?: { text?: string }) => void answers.push(o?.text ?? ""),
+        reply: async () => {},
+      });
+      return answers[0];
+    };
+    expect(await tap(12345, "rstop:502:500")).toBe("Нет доступа.");
+    expect(await tap(999, "rstop:502:500")).toBe("Добавлен в стоп-лист.");
+    const { stoplistEntry } = await import("./client-stoplist");
+    expect((await stoplistEntry(502))?.reason).toBe(
+      "тот же контакт, что у 500: Не пришёл на встречу",
+    );
+    expect(await tap(999, "rstop:502:500")).toBe("Этот аккаунт уже в стоп-листе.");
+    expect(await tap(999, "rstop:503:777")).toBe("Клиента 777 уже нет в стоп-листе.");
   });
 });
