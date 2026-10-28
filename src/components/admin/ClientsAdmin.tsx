@@ -63,6 +63,7 @@ import { getCity } from "@/lib/cities";
 import { isForever } from "@/lib/club-access";
 import { INPUT } from "./ui";
 import { errorText } from "@/lib/error-text";
+import { plainText } from "@/lib/plain-text";
 
 // Client base in the admin: one searchable list with quick filters, and a card
 // per client with tabs (overview, conversation, requests, history, notes).
@@ -216,17 +217,22 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
   const list = useInfiniteQuery({
     queryKey: ["crm-list", filter],
     initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      crmList({
+    queryFn: async ({ pageParam }) => {
+      const page = await crmList({
         data: { initData: initData(), filter: { ...filter, limit: PAGE, offset: pageParam } },
-      }),
+      });
+      // A reply without the list (e.g. while the server restarts after a
+      // deploy) is a failed load to retry, not a page that crashes the admin.
+      if (!page || !Array.isArray(page.rows)) throw new Error("Список клиентов не загрузился");
+      return page;
+    },
     getNextPageParam: (last, pages) => {
-      const loaded = pages.reduce((n, p) => n + p.rows.length, 0);
-      return loaded < last.total ? loaded : undefined;
+      const loaded = pages.reduce((n, p) => n + (p?.rows?.length ?? 0), 0);
+      return last && loaded < last.total ? loaded : undefined;
     },
     refetchInterval: 30_000,
   });
-  const rows = list.data?.pages.flatMap((p) => p.rows) ?? [];
+  const rows = list.data?.pages.flatMap((p) => p?.rows ?? []) ?? [];
   const total = list.data?.pages[0]?.total ?? 0;
   const ov = overview.data;
 
@@ -1514,7 +1520,7 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
               }`}
             >
               {m.media && <div className="text-[11px] text-ivory/50 mb-0.5">[{m.media}]</div>}
-              {m.text && <div className="text-ivory">{m.text}</div>}
+              {m.text && <div className="text-ivory">{plainText(m.text)}</div>}
               <div className="text-[10px] text-ivory/60 mt-1 text-right">
                 {m.direction === "out" ? `${m.author ?? "менеджер"} · ` : ""}
                 {when(m.created_at)}
@@ -1665,7 +1671,7 @@ function Timeline({ card }: { card: ClientCard }) {
         <div key={i} className="flex gap-3 py-2 border-b border-gold/10">
           <span className="w-5 text-center shrink-0">{it.icon}</span>
           <div className="min-w-0">
-            <div className="text-[12.5px] text-ivory break-words">{it.text}</div>
+            <div className="text-[12.5px] text-ivory break-words">{plainText(it.text)}</div>
             <div className="text-[10.5px] text-ivory/60">
               {when(it.at)}
               {it.who ? ` · ${it.who}` : ""}
