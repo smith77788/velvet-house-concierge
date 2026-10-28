@@ -148,7 +148,8 @@ export function usdPrice(
 }
 
 export function fmtUsd(n: number): string {
-  return Number.isInteger(n) ? n.toLocaleString("en-US") : n.toFixed(2);
+  // "8 000", like the rouble prices next to it; cents only when there are any.
+  return Number.isInteger(n) ? fmtThousands(n) : n.toFixed(2);
 }
 
 /** Round a coin amount up, so the guest never underpays because of rounding. */
@@ -1250,6 +1251,17 @@ export async function getAccess(userId: number): Promise<AccessGrant[]> {
   return rows.map((r) => ({ scope: r.scope, expiresAt: new Date(r.expires_at).toISOString() }));
 }
 
+/** Whether the user already has this scope forever, directly or through all cities. */
+export async function ownsForever(
+  userId: number | undefined,
+  scope: AccessScope,
+): Promise<boolean> {
+  if (!userId || !dbAvailable()) return false;
+  return (await getAccess(userId)).some(
+    (g) => isForever(g.expiresAt) && (g.scope === ALL_CITIES || g.scope === scope),
+  );
+}
+
 /** Whether these grants open a profile in one or more assigned cities. */
 export function canView(grants: AccessGrant[], citySlug: string | string[]): boolean {
   const cities = Array.isArray(citySlug) ? citySlug : [citySlug];
@@ -2021,11 +2033,12 @@ export function clubInvoicePayload(
   scope: AccessScope,
   userId: number,
   stars: number,
+  lang: "ru" | "en" | "ar" = "ru",
 ) {
-  const title = invoiceTitle(plan, scope);
+  const title = invoiceTitle(plan, scope, lang);
   return {
     title,
-    description: CLUB_DESCRIPTION,
+    description: clubDescription(lang),
     payload: encodePayload(plan, scope, userId, stars),
     currency: "XTR",
     prices: [{ label: title, amount: stars }],
@@ -2037,6 +2050,7 @@ export async function createClubInvoiceLink(
   scope: AccessScope,
   userId: number,
   stars: number,
+  lang: "ru" | "en" | "ar" = "ru",
 ): Promise<string> {
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) throw new Error("BOT_TOKEN is not set");
@@ -2044,7 +2058,9 @@ export async function createClubInvoiceLink(
   // rather than sent as an empty string. grammY's convenience overload always
   // serializes the positional provider_token, so use the raw method here.
   // This is the invoice path used by WebApp.openInvoice in the Mini App.
-  return await new Api(token).raw.createInvoiceLink(clubInvoicePayload(plan, scope, userId, stars));
+  return await new Api(token).raw.createInvoiceLink(
+    clubInvoicePayload(plan, scope, userId, stars, lang),
+  );
 }
 
 /**
@@ -2057,17 +2073,39 @@ export function clubPartInvoicePayload(
   userId: number,
   total: number,
   part: number,
+  lang: "ru" | "en" | "ar" = "ru",
 ) {
   const amounts = splitStars(total);
   const stars = amounts[part - 1];
   if (!stars) throw new Error(`no part ${part} of ${total} stars`);
-  const title = `Каталог · платёж ${part} из ${amounts.length}`;
+  const n = amounts.length;
+  const sum = fmtThousands(total);
+  const where =
+    scope === ALL_CITIES
+      ? { ru: "все города", en: "all cities", ar: "كل المدن" }[lang]
+      : lang === "ru"
+        ? scopeLabel(scope)
+        : (getCity(scope)?.[lang] ?? scope);
+  const term = ORDER_TEXT[lang].plans[plan.id];
+  const title = {
+    ru: `Каталог · платёж ${part} из ${n}`,
+    en: `Catalogue · payment ${part} of ${n}`,
+    ar: `الكتالوج · دفعة ${part} من ${n}`,
+  }[lang];
+  const description = {
+    ru:
+      `Закрытый каталог TRUMP CURVES: ${where}, ${term}. Платёж ${part} из ${n}, ` +
+      `всего ${sum} ⭐: доступ откроется после последнего. Оплачивается только просмотр анкет, 18+.`,
+    en:
+      `TRUMP CURVES private catalogue: ${where}, ${term}. Payment ${part} of ${n}, ` +
+      `${sum} ⭐ in total: access opens after the last one. You pay only for viewing profiles, 18+.`,
+    ar:
+      `الكتالوج الخاص لدى TRUMP CURVES: ${where}، ${term}. الدفعة ${part} من ${n}، ` +
+      `المجموع ${sum} ⭐: يُفتح الوصول بعد الدفعة الأخيرة. تدفع مقابل مشاهدة الملفات فقط، ‎18+‎.`,
+  }[lang];
   return {
     title,
-    description:
-      `Закрытый каталог TRUMP CURVES: ${scopeLabel(scope)}, ${plan.label}. Платёж ${part} из ` +
-      `${amounts.length}, всего ${fmtThousands(total)} ⭐: доступ откроется после последнего. ` +
-      "Оплачивается только просмотр анкет, 18+.",
+    description,
     payload: encodePartPayload(plan, scope, userId, total, part, amounts.length),
     currency: "XTR",
     prices: [{ label: title, amount: stars }],
@@ -2080,11 +2118,12 @@ export async function createClubPartInvoiceLink(
   userId: number,
   total: number,
   part: number,
+  lang: "ru" | "en" | "ar" = "ru",
 ): Promise<string> {
   const token = process.env.BOT_TOKEN?.trim();
   if (!token) throw new Error("BOT_TOKEN is not set");
   return await new Api(token).raw.createInvoiceLink(
-    clubPartInvoicePayload(plan, scope, userId, total, part),
+    clubPartInvoicePayload(plan, scope, userId, total, part, lang),
   );
 }
 

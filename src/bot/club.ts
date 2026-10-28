@@ -10,10 +10,12 @@ import {
   describeGrants,
   encodePayload,
   findPayment,
+  fmtUsd,
   formatDate,
   FOREVER_DAYS,
   FOREVER_PLAN,
   getAccess,
+  ownsForever,
   getClubStats,
   getClubFunnel,
   offeredPlan,
@@ -275,6 +277,9 @@ const OFFER = {
     citiesTitle: "<b>🏙 Закрытый каталог одного города</b>\nВыберите город:",
     cityAbout: "Доступ к закрытым анкетам только этого города. Открывается сразу после оплаты.",
     allCities: "все города",
+    ownedAll: "✅ У вас доступ ко всем городам навсегда. Платить больше ничего не нужно.",
+    ownedCity: (c: string) => `✅ У вас доступ к закрытому каталогу ${c} навсегда.`,
+    owned: "У вас уже есть этот доступ навсегда, повторно платить не нужно.",
   },
   en: {
     title: "<b>🔒 TRUMP CURVES private catalogue</b>",
@@ -312,6 +317,9 @@ const OFFER = {
     citiesTitle: "<b>🏙 Private catalogue for one city</b>\nChoose a city:",
     cityAbout: "Access to this city's private profiles only. Opens right after payment.",
     allCities: "all cities",
+    ownedAll: "✅ You have access to every city, forever. Nothing more to pay.",
+    ownedCity: (c: string) => `✅ You have access to the private catalogue for ${c}, forever.`,
+    owned: "You already have this access forever, no need to pay again.",
   },
   ar: {
     title: "<b>🔒 الكتالوج الخاص لدى TRUMP CURVES</b>",
@@ -349,6 +357,9 @@ const OFFER = {
     citiesTitle: "<b>🏙 الكتالوج الخاص لمدينة واحدة</b>\nاختر مدينة:",
     cityAbout: "وصول إلى الملفات الخاصة لهذه المدينة فقط. يُفتح فور الدفع.",
     allCities: "كل المدن",
+    ownedAll: "✅ لديك وصول دائم إلى كل المدن. لا حاجة لأي دفع إضافي.",
+    ownedCity: (c: string) => `✅ لديك وصول دائم إلى الكتالوج الخاص في ${c}.`,
+    owned: "لديك هذا الوصول للأبد، لا حاجة للدفع مرة أخرى.",
   },
 };
 
@@ -425,6 +436,9 @@ async function tellAccessOpened(
   ).catch((e) => console.warn("[club] could not notify member:", (e as Error).message));
 }
 
+/** "все города" → "Все города" at the start of a button. */
+const capital = (s: string) => s.charAt(0).toLocaleUpperCase("ru-RU") + s.slice(1);
+
 const placeLabel = (scope: string, lang: Lang) =>
   lang === "ru"
     ? scopeLabel(scope)
@@ -440,10 +454,10 @@ const PAY = {
     askPending: "Запрос уже у менеджера. Ответ придёт сюда, повторять не нужно.",
     payOff: "Оплата временно недоступна.",
     promoApplied: (pct: number, stars: number, base: number) =>
-      `🎟 Промокод применён: −${pct}%, ${stars} ⭐ вместо ${base} ⭐.`,
+      `🎟 Промокод применён: −${pct}%, ${fmtThousands(stars)} ⭐ вместо ${fmtThousands(base)} ⭐.`,
     upsell: (names: string, plan: string, all: number) =>
       `У вас уже открыт ${names}. Доступ сразу ко всем городам (${plan}) ` +
-      `стоит ${all} ⭐, это выгоднее, чем покупать города по отдельности.`,
+      `стоит ${fmtThousands(all)} ⭐, это выгоднее, чем покупать города по отдельности.`,
     cryptoOff: "Онлайн-оплата криптой сейчас недоступна. Оплатите звёздами или через менеджера.",
     cryptoIntro: (where: string) =>
       `<b>₿ Оплата криптой · ${where}</b>\n` +
@@ -464,10 +478,10 @@ const PAY = {
       "Your request is already with a manager. The answer will come here, no need to repeat it.",
     payOff: "Payment is temporarily unavailable.",
     promoApplied: (pct: number, stars: number, base: number) =>
-      `🎟 Promo code applied: −${pct}%, ${stars} ⭐ instead of ${base} ⭐.`,
+      `🎟 Promo code applied: −${pct}%, ${fmtThousands(stars)} ⭐ instead of ${fmtThousands(base)} ⭐.`,
     upsell: (names: string, plan: string, all: number) =>
       `You already have ${names}. Access to all cities (${plan}) ` +
-      `costs ${all} ⭐, which is better value than buying cities one by one.`,
+      `costs ${fmtThousands(all)} ⭐, which is better value than buying cities one by one.`,
     cryptoOff:
       "Online crypto payment is unavailable right now. Pay with Stars or through a manager.",
     cryptoIntro: (where: string) =>
@@ -488,10 +502,10 @@ const PAY = {
     askPending: "طلبك لدى المدير بالفعل. سيصلك الرد هنا، لا داعي للتكرار.",
     payOff: "الدفع غير متاح مؤقتًا.",
     promoApplied: (pct: number, stars: number, base: number) =>
-      `🎟 تم تطبيق رمز الخصم: ‎−${pct}%‎، ${stars} ⭐ بدلًا من ${base} ⭐.`,
+      `🎟 تم تطبيق رمز الخصم: ‎−${pct}%‎، ${fmtThousands(stars)} ⭐ بدلًا من ${fmtThousands(base)} ⭐.`,
     upsell: (names: string, plan: string, all: number) =>
       `لديك وصول إلى ${names}. الوصول إلى كل المدن (${plan}) ` +
-      `يكلف ${all} ⭐، وهذا أوفر من شراء المدن كلٌّ على حدة.`,
+      `يكلف ${fmtThousands(all)} ⭐، وهذا أوفر من شراء المدن كلٌّ على حدة.`,
     cryptoOff: "الدفع بالعملات المشفرة عبر الإنترنت غير متاح الآن. ادفع بالنجوم أو عبر المدير.",
     cryptoIntro: (where: string) =>
       `<b>₿ الدفع بالعملات المشفرة · ${where}</b>\n` +
@@ -519,7 +533,7 @@ const LIFE = {
     winback: (where: string) =>
       `✨ С тех пор как закончился ваш доступ (${where}), в закрытом каталоге ` +
       "появились новые анкеты.\nОткройте доступ навсегда, чтобы их увидеть.",
-    renew: (plan: string, stars: number) => `Доступ ${plan} · ${stars} ⭐`,
+    renew: (plan: string, stars: number) => `Доступ ${plan} · ${fmtThousands(stars)} ⭐`,
     allAtOnce: "Все города сразу",
     payStars: "⭐ Оплатить звёздами",
     viaManager: "🔑 Через менеджера",
@@ -565,7 +579,7 @@ const LIFE = {
     winback: (where: string) =>
       `✨ Since your access (${where}) ended, new profiles have been added to the private catalogue.\n` +
       "Open access forever to see them.",
-    renew: (plan: string, stars: number) => `Access ${plan} · ${stars} ⭐`,
+    renew: (plan: string, stars: number) => `Access ${plan} · ${fmtThousands(stars)} ⭐`,
     allAtOnce: "All cities at once",
     payStars: "⭐ Pay with Stars",
     viaManager: "🔑 Through a manager",
@@ -611,7 +625,7 @@ const LIFE = {
     winback: (where: string) =>
       `✨ منذ انتهاء وصولك (${where}) أُضيفت إلى الكتالوج الخاص ملفات جديدة.\n` +
       "افتح الوصول الدائم لتراها.",
-    renew: (plan: string, stars: number) => `وصول ${plan} · ${stars} ⭐`,
+    renew: (plan: string, stars: number) => `وصول ${plan} · ${fmtThousands(stars)} ⭐`,
     allAtOnce: "كل المدن دفعة واحدة",
     payStars: "⭐ ادفع بالنجوم",
     viaManager: "🔑 عبر المدير",
@@ -668,6 +682,10 @@ async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<
       lines.push(o.yours(esc(mine.join(", "))));
     }
   }
+  if (await ownsForever(userId, ALL_CITIES)) {
+    lines.push("", o.ownedAll);
+    return lines.join("\n");
+  }
   if (lines[lines.length - 1] !== "") lines.push("");
   const firstCity = CITIES[0]?.slug ?? ALL_CITIES;
   const all = await payOptions(ALL_CITIES);
@@ -681,8 +699,11 @@ async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<
 }
 
 /** The all-cities screen: its price and every way to pay for it. */
-async function allText(lang: Lang = "ru"): Promise<string> {
+async function allText(lang: Lang = "ru", userId?: number): Promise<string> {
   const o = OFFER[lang];
+  if (await ownsForever(userId, ALL_CITIES)) {
+    return `${o.title.replace("</b>", ` · ${esc(placeLabel(ALL_CITIES, lang))}</b>`)}\n${o.ownedAll}`;
+  }
   const prices = await clubPrices();
   const opts = await payOptions(ALL_CITIES);
   return (
@@ -692,10 +713,16 @@ async function allText(lang: Lang = "ru"): Promise<string> {
   );
 }
 
-async function allKeyboard(lang: Lang = "ru"): Promise<InlineKeyboard> {
+async function allKeyboard(lang: Lang = "ru", userId?: number): Promise<InlineKeyboard> {
   const o = OFFER[lang];
   const kb = new InlineKeyboard();
-  await addPayButtons(kb, ALL_CITIES, lang, (p, stars) => `${planLabel(p, lang)} · ${stars} ⭐`);
+  if (await ownsForever(userId, ALL_CITIES)) return kb.text(o.backHome, "club:home");
+  await addPayButtons(
+    kb,
+    ALL_CITIES,
+    lang,
+    (p, stars) => `${planLabel(p, lang)} · ${fmtThousands(stars)} ⭐`,
+  );
   kb.text(o.viaManagerShort, "club:ask:all").row();
   return kb.text(o.backHome, "club:home");
 }
@@ -743,7 +770,7 @@ function leadPrice(opts: PayOptions, stars: number): string {
     .map((m) => opts.manual[m]?.[id])
     .find(Boolean);
   return (
-    opts.manual.rub?.[id] ?? (usd ? `${usd.toLocaleString("ru-RU")} $` : coin) ?? `${stars} ⭐`
+    opts.manual.rub?.[id] ?? (usd ? `${fmtThousands(usd)} $` : coin) ?? `${fmtThousands(stars)} ⭐`
   );
 }
 
@@ -781,21 +808,30 @@ async function cryptoKeyboard(scope: string, lang: Lang = "ru"): Promise<InlineK
   const kb = new InlineKeyboard();
   for (const p of plans) {
     kb.text(
-      `${placeLabel(scope, lang)} · ${planLabel(p, lang)} · ${prices[p.id].toLocaleString("en-US")} $`,
+      `${capital(placeLabel(scope, lang))} · ${planLabel(p, lang)} · ${fmtThousands(prices[p.id])} $`,
       `club:crypay:${p.id}:${scope}`,
     ).row();
   }
   if (scope === ALL_CITIES) {
     const city = (await cryptoPrices(CITIES[0]?.slug ?? ALL_CITIES))[FOREVER_PLAN.id];
-    if (city)
-      kb.text(`${OFFER[lang].oneBtn(`${city.toLocaleString("en-US")} $`)} ›`, "club:cities").row();
+    if (city) kb.text(`${OFFER[lang].oneBtn(`${fmtThousands(city)} $`)} ›`, "club:cities").row();
   }
   return kb;
 }
 
-async function clubKeyboard(webAppUrl: string, lang: Lang = "ru"): Promise<InlineKeyboard> {
+async function clubKeyboard(
+  webAppUrl: string,
+  lang: Lang = "ru",
+  userId?: number,
+): Promise<InlineKeyboard> {
   const o = OFFER[lang];
   const kb = new InlineKeyboard();
+  const openUrl = `${webAppUrl}/premium${lang === "ru" ? "" : `?lang=${lang}`}`;
+  if (await ownsForever(userId, ALL_CITIES)) {
+    // Nothing left to sell: the catalogue itself and a gift for a friend.
+    if (webAppUrl) kb.webApp(o.open, openUrl).row();
+    return kb.text(o.gift, "gift:home");
+  }
   // Two prices, two buttons: the guest picks the coverage first, then how to pay.
   const prices = await clubPrices();
   const all = leadPrice(await payOptions(ALL_CITIES), prices.all.forever);
@@ -804,7 +840,7 @@ async function clubKeyboard(webAppUrl: string, lang: Lang = "ru"): Promise<Inlin
   kb.text(o.oneBtn(city), "club:cities").row();
   kb.text(o.viaManager, "club:ask:all").row();
   kb.text(o.gift, "gift:home").row();
-  if (webAppUrl) kb.webApp(o.open, `${webAppUrl}/premium${lang === "ru" ? "" : `?lang=${lang}`}`);
+  if (webAppUrl) kb.webApp(o.open, openUrl);
   return kb;
 }
 
@@ -817,16 +853,32 @@ function citiesKeyboard(lang: Lang = "ru"): InlineKeyboard {
   return kb.row().text(OFFER[lang].backHome, "club:home");
 }
 
-async function cityKeyboard(slug: string, lang: Lang = "ru"): Promise<InlineKeyboard> {
+async function cityKeyboard(
+  slug: string,
+  lang: Lang = "ru",
+  userId?: number,
+): Promise<InlineKeyboard> {
   const o = OFFER[lang];
   const kb = new InlineKeyboard();
-  await addPayButtons(kb, slug, lang, (p, stars) => `${planLabel(p, lang)} · ${stars} ⭐`);
+  if (await ownsForever(userId, slug)) return kb.text(o.otherCity, "club:cities");
+  await addPayButtons(
+    kb,
+    slug,
+    lang,
+    (p, stars) => `${planLabel(p, lang)} · ${fmtThousands(stars)} ⭐`,
+  );
   kb.text(o.viaManagerShort, `club:ask:${slug}`).row();
   return kb.text(o.otherCity, "club:cities");
 }
 
-async function cityText(slug: string, lang: Lang = "ru"): Promise<string> {
+async function cityText(slug: string, lang: Lang = "ru", userId?: number): Promise<string> {
   const o = OFFER[lang];
+  if (await ownsForever(userId, slug)) {
+    return (
+      `${o.title.replace("</b>", ` · ${esc(placeLabel(slug, lang))}</b>`)}\n` +
+      o.ownedCity(esc(placeLabel(slug, lang)))
+    );
+  }
   const prices = await clubPrices();
   const opts = await payOptions(slug);
   return (
@@ -911,15 +963,15 @@ export async function sendClubOffer(
 ): Promise<void> {
   const lang = guestLocale(ctx.from?.language_code);
   if (scope && scope !== ALL_CITIES && isValidScope(scope)) {
-    await ctx.reply(await cityText(scope, lang), {
+    await ctx.reply(await cityText(scope, lang, ctx.from?.id), {
       parse_mode: "HTML",
-      reply_markup: await cityKeyboard(scope, lang),
+      reply_markup: await cityKeyboard(scope, lang, ctx.from?.id),
     });
     return;
   }
   await ctx.reply(await clubText(ctx.from?.id, lang), {
     parse_mode: "HTML",
-    reply_markup: await clubKeyboard(webAppUrl, lang),
+    reply_markup: await clubKeyboard(webAppUrl, lang, ctx.from?.id),
   });
 }
 
@@ -1380,6 +1432,56 @@ export function registerClubReceipts(bot: Bot, opts: ClubOptions): void {
   });
 }
 
+/** "2 платежа" / "2 payments" / "2 دفعات". */
+const partsWord = (n: number, lang: Lang) =>
+  lang === "ru" ? fmtParts(n) : lang === "en" ? `${n} payments` : `${n} دفعات`;
+
+/** A price above one Stars invoice, paid in parts: what the guest is told, per language. */
+const PARTS = {
+  ru: {
+    goOn: (what: string, paid: number, parts: number, next: string) =>
+      `Продолжаем оплату «${what}»: оплачено ${paid} из ${parts}. Следующий платёж: ${next} ⭐.`,
+    intro: (what: string, total: string, max: string, parts: string, sum: string) =>
+      `«${what}» стоит ${total} ⭐. Telegram принимает звёздами до ${max} ⭐ за один платёж, ` +
+      `поэтому оплата пройдёт в ${parts}: ${sum}.\n` +
+      "Доступ откроется сразу после последнего, следующий счёт бот пришлёт сам. " +
+      "Если остановитесь на полпути, оплаченное вернём: /paysupport",
+    extra: (part: number, parts: number, stars: number) =>
+      `Платёж ${part} из ${parts} уже был оплачен раньше, лишние ${stars} ⭐ вернём.`,
+    partial: (part: number, parts: number, left: string) =>
+      `✓ Платёж ${part} из ${parts} получен. Осталось ${left}: следующий счёт ниже, ` +
+      "доступ откроется после последнего.",
+  },
+  en: {
+    goOn: (what: string, paid: number, parts: number, next: string) =>
+      `Continuing the payment for “${what}”: ${paid} of ${parts} paid. Next payment: ${next} ⭐.`,
+    intro: (what: string, total: string, max: string, parts: string, sum: string) =>
+      `“${what}” costs ${total} ⭐. Telegram accepts up to ${max} ⭐ in one Stars payment, ` +
+      `so it goes in ${parts}: ${sum}.\n` +
+      "Access opens right after the last one; the bot sends each next invoice by itself. " +
+      "If you stop half-way, we refund what you paid: /paysupport",
+    extra: (part: number, parts: number, stars: number) =>
+      `Payment ${part} of ${parts} had already been made; we'll refund the extra ${stars} ⭐.`,
+    partial: (part: number, parts: number, left: string) =>
+      `✓ Payment ${part} of ${parts} received. ${left} left: the next invoice is below, ` +
+      "access opens after the last one.",
+  },
+  ar: {
+    goOn: (what: string, paid: number, parts: number, next: string) =>
+      `نتابع الدفع مقابل «${what}»: دُفع ${paid} من ${parts}. الدفعة التالية: ${next} ⭐.`,
+    intro: (what: string, total: string, max: string, parts: string, sum: string) =>
+      `«${what}» يكلّف ${total} ⭐. يقبل Telegram حتى ${max} ⭐ في الدفعة الواحدة بالنجوم، ` +
+      `لذلك يتم الدفع على ${parts}: ${sum}.\n` +
+      "يُفتح الوصول فور الدفعة الأخيرة، وسيرسل البوت كل فاتورة تالية بنفسه. " +
+      "إذا توقفت في منتصف الطريق نُعيد ما دفعته: /paysupport",
+    extra: (part: number, parts: number, stars: number) =>
+      `الدفعة ${part} من ${parts} مدفوعة من قبل، وسنُعيد ${stars} ⭐ الزائدة.`,
+    partial: (part: number, parts: number, left: string) =>
+      `✓ استُلمت الدفعة ${part} من ${parts}. المتبقي ${left}: الفاتورة التالية أدناه، ` +
+      "ويُفتح الوصول بعد الأخيرة.",
+  },
+} satisfies Record<Lang, Record<string, unknown>>;
+
 /** "33 334 + 33 333 + 33 333 ⭐", or "10 × ~100 000 ⭐" for a long set. */
 function partsSum(amounts: number[]): string {
   return amounts.length <= 4
@@ -1401,31 +1503,32 @@ async function sendNextPart(
   pct: number,
 ): Promise<void> {
   const userId = ctx.from!.id;
+  const lang = guestLocale(ctx.from?.language_code);
+  const t = PARTS[lang];
   const open = await openPartSet(userId, plan, scope);
   const set = open && splitStars(open.total).length === open.parts ? open : null;
   const total = set?.total ?? stars;
   const amounts = splitStars(total);
   const part = set ? nextPart(set) : 1;
-  const what = `${scopeLabel(scope)} · ${plan.label}`;
+  const what = `${capital(placeLabel(scope, lang))} · ${planLabel(plan, lang)}`;
   if (set) {
-    await ctx.reply(
-      `Продолжаем оплату «${what}»: оплачено ${set.paid.length} из ${set.parts}. ` +
-        `Следующий платёж: ${fmtThousands(amounts[part - 1])} ⭐.`,
-    );
+    await ctx.reply(t.goOn(what, set.paid.length, set.parts, fmtThousands(amounts[part - 1])));
   } else {
     await noteCheckout(userId, plan, scope);
     if (pct > 0) {
-      await ctx.reply(`🎟 Промокод применён: −${pct}%, ${stars} ⭐ вместо ${base} ⭐.`);
+      await ctx.reply(PAY[lang].promoApplied(pct, stars, base));
     }
     await ctx.reply(
-      `Тариф «${what}» стоит ${fmtThousands(total)} ⭐. Telegram принимает звёздами до ` +
-        `${fmtThousands(STARS_INVOICE_MAX)} ⭐ за один платёж, поэтому оплата пройдёт в ` +
-        `${fmtParts(amounts.length)}: ${partsSum(amounts)}.\n` +
-        "Доступ откроется сразу после последнего, следующий счёт бот пришлёт сам. " +
-        "Если остановитесь на полпути, оплаченное вернём: /paysupport",
+      t.intro(
+        what,
+        fmtThousands(total),
+        fmtThousands(STARS_INVOICE_MAX),
+        partsWord(amounts.length, lang),
+        partsSum(amounts),
+      ),
     );
   }
-  const inv = clubPartInvoicePayload(plan, scope, userId, total, part);
+  const inv = clubPartInvoicePayload(plan, scope, userId, total, part, lang);
   await ctx.replyWithInvoice(inv.title, inv.description, inv.payload, "XTR", inv.prices);
 }
 
@@ -1617,7 +1720,11 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     await ctx
       .editMessageText(await clubText(ctx.from.id, guestLocale(ctx.from.language_code)), {
         parse_mode: "HTML",
-        reply_markup: await clubKeyboard(opts.webAppUrl, guestLocale(ctx.from.language_code)),
+        reply_markup: await clubKeyboard(
+          opts.webAppUrl,
+          guestLocale(ctx.from.language_code),
+          ctx.from.id,
+        ),
       })
       .catch(() => {});
   });
@@ -1626,9 +1733,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const lang = guestLocale(ctx.from.language_code);
     await ctx.answerCallbackQuery();
     await ctx
-      .editMessageText(await allText(lang), {
+      .editMessageText(await allText(lang, ctx.from.id), {
         parse_mode: "HTML",
-        reply_markup: await allKeyboard(lang),
+        reply_markup: await allKeyboard(lang, ctx.from.id),
       })
       .catch(() => {});
   });
@@ -1650,9 +1757,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     }
     await ctx.answerCallbackQuery();
     await ctx
-      .editMessageText(await cityText(slug, guestLocale(ctx.from.language_code)), {
+      .editMessageText(await cityText(slug, guestLocale(ctx.from.language_code), ctx.from.id), {
         parse_mode: "HTML",
-        reply_markup: await cityKeyboard(slug, guestLocale(ctx.from.language_code)),
+        reply_markup: await cityKeyboard(slug, guestLocale(ctx.from.language_code), ctx.from.id),
       })
       .catch(() => {});
   });
@@ -1669,6 +1776,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     }
     if (!dbAvailable()) {
       return ctx.answerCallbackQuery({ text: o.payOff, show_alert: true });
+    }
+    if (plan.id === FOREVER_PLAN.id && (await ownsForever(ctx.from.id, scope))) {
+      return ctx.answerCallbackQuery({ text: OFFER[lang].owned, show_alert: true });
     }
     await ctx.answerCallbackQuery();
     const base = priceFor(await clubPrices(), plan, scope);
@@ -1702,7 +1812,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         await ctx.reply(o.upsell(esc(names), esc(planLabel(plan, lang)), all), {
           parse_mode: "HTML",
           reply_markup: new InlineKeyboard().text(
-            `${OFFER[lang].all} · ${planLabel(plan, lang)} · ${all} ⭐`,
+            `${OFFER[lang].all} · ${planLabel(plan, lang)} · ${fmtThousands(all)} ⭐`,
             `club:buy:${plan.id}:all`,
           ),
         });
@@ -1717,6 +1827,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const lang = guestLocale(ctx.from.language_code);
     if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: PAY[lang].noCity });
     const o = OFFER[lang];
+    if (await ownsForever(ctx.from.id, scope)) {
+      return ctx.answerCallbackQuery({ text: o.owned, show_alert: true });
+    }
     const opts = await payOptions(scope);
     const methods: ManualPaymentMethod[] = kind === "rub" ? ["rub"] : manualCoins(opts);
     const kb = new InlineKeyboard();
@@ -1726,7 +1839,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
         if (!amount) continue;
         const coin = m === "crypto" ? `${MANUAL_METHOD_LABEL.crypto} · ` : "";
         kb.text(
-          `${coin}${placeLabel(scope, lang)} · ${planLabel(p, lang)} · ${amount}`,
+          `${coin}${capital(placeLabel(scope, lang))} · ${planLabel(p, lang)} · ${amount}`,
           `club:mo:${m}:${p.id}:${scope}`,
         ).row();
       }
@@ -1761,6 +1874,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     if (!dbAvailable()) {
       return ctx.answerCallbackQuery({ text: PAY[lang].payOff, show_alert: true });
     }
+    if (await ownsForever(ctx.from.id, scope)) {
+      return ctx.answerCallbackQuery({ text: OFFER[lang].owned, show_alert: true });
+    }
     const placed = await placeManualOrder(ctx.from, plan, scope, method, "бот");
     if (!placed) {
       return ctx.answerCallbackQuery({ text: LIFE[lang].methodOff, show_alert: true });
@@ -1782,18 +1898,24 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const lang = guestLocale(ctx.from.language_code);
     if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: PAY[lang].noCity });
     const o = OFFER[lang];
+    if (await ownsForever(ctx.from.id, scope)) {
+      return ctx.answerCallbackQuery({ text: o.owned, show_alert: true });
+    }
     const prices = await clubPrices();
     const kb = new InlineKeyboard();
     for (const p of CLUB_PLANS) {
       const stars = priceFor(prices, p, scope);
       const parts = starsPayable(stars) ? "" : ` (${o.inParts(splitStars(stars).length)})`;
       kb.text(
-        `${placeLabel(scope, lang)} · ${planLabel(p, lang)} · ${stars} ⭐${parts}`,
+        `${capital(placeLabel(scope, lang))} · ${planLabel(p, lang)} · ${fmtThousands(stars)} ⭐${parts}`,
         `club:buy:${p.id}:${scope}`,
       ).row();
     }
     if (scope === ALL_CITIES) {
-      kb.text(`${o.oneBtn(`${prices.city[FOREVER_PLAN.id]} ⭐`)} ›`, "club:cities").row();
+      kb.text(
+        `${o.oneBtn(`${fmtThousands(prices.city[FOREVER_PLAN.id])} ⭐`)} ›`,
+        "club:cities",
+      ).row();
     }
     await ctx.answerCallbackQuery();
     await ctx.reply(`<b>${o.starsTitle} · ${esc(placeLabel(scope, lang))}</b>\n${o.starsPick}`, {
@@ -1808,6 +1930,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const lang = guestLocale(ctx.from?.language_code);
     const o = PAY[lang];
     if (!isValidScope(scope)) return ctx.answerCallbackQuery({ text: o.noCity });
+    if (await ownsForever(ctx.from?.id, scope)) {
+      return ctx.answerCallbackQuery({ text: OFFER[lang].owned, show_alert: true });
+    }
     const kb = cryptoPayEnabled() ? await cryptoKeyboard(scope, lang) : null;
     if (!kb) {
       return ctx.answerCallbackQuery({ text: o.cryptoOff, show_alert: true });
@@ -1827,6 +1952,9 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     if (!plan || !isValidScope(scope) || !ctx.from) {
       return ctx.answerCallbackQuery({ text: o.noPlan });
     }
+    if (await ownsForever(ctx.from.id, scope)) {
+      return ctx.answerCallbackQuery({ text: OFFER[lang].owned, show_alert: true });
+    }
     const res = await createCryptoInvoice({
       userId: ctx.from.id,
       username: ctx.from.username ?? null,
@@ -1841,11 +1969,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     }
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      o.bill(
-        res.usd.toLocaleString("en-US"),
-        esc(placeLabel(scope, lang)),
-        esc(planLabel(plan, lang)),
-      ),
+      o.bill(fmtUsd(res.usd), esc(placeLabel(scope, lang)), esc(planLabel(plan, lang))),
       { parse_mode: "HTML", reply_markup: new InlineKeyboard().url(o.toPay, res.url) },
     );
   });
@@ -2150,11 +2274,19 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     const t = LIFE[guestLocale(q.from.language_code)];
     let error: string | null = null;
     try {
-      if (part) error = await partCheckoutError(q, part);
+      if (
+        part?.part === 1 &&
+        part.plan.id === FOREVER_PLAN.id &&
+        (await ownsForever(q.from.id, part.scope))
+      )
+        error = OFFER[guestLocale(q.from.language_code)].owned;
+      else if (part) error = await partCheckoutError(q, part);
       else if (!payload) error = t.stale;
       else if (!dbAvailable()) error = t.payOff;
       else if (q.currency !== "XTR" || q.total_amount !== payload.stars) error = t.wrongSum;
       else if (payload.userId !== q.from.id) error = t.otherAccount;
+      else if (payload.plan.id === FOREVER_PLAN.id && (await ownsForever(q.from.id, payload.scope)))
+        error = OFFER[guestLocale(q.from.language_code)].owned;
       else {
         const base = priceFor(await clubPrices(), payload.plan, payload.scope);
         const promo = (await priceForGuest(q.from.id, base)).stars;
@@ -2303,16 +2435,15 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
   ): Promise<void> {
     const from = ctx.from!;
     const until = p.expiresAt ? untilText(p.expiresAt) : "—";
+    const lang = guestLocale(from.language_code);
+    const t = ACCESS_DECISION[lang];
     try {
       await ctx.reply(
-        [
-          `✦ <b>Закрытый каталог TRUMP CURVES открыт</b> (${esc(scopeLabel(p.scope))}).`,
-          `Доступ действует <b>${until}</b>. Всё строго конфиденциально.`,
-        ].join("\n"),
+        t.paid(esc(placeLabel(p.scope, lang)), p.expiresAt ? untilText(p.expiresAt, lang) : "—"),
         {
           parse_mode: "HTML",
           reply_markup: opts.webAppUrl
-            ? new InlineKeyboard().webApp("Открыть закрытый каталог", `${opts.webAppUrl}/premium`)
+            ? new InlineKeyboard().webApp(t.open, `${opts.webAppUrl}/premium`)
             : undefined,
         },
       );
@@ -2386,17 +2517,15 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
           `(${sp.total_amount} ⭐). Верните лишнее: <code>/refund ${esc(code)}</code>`,
       );
       await ctx.reply(
-        `Платёж ${p.part} из ${p.parts} уже был оплачен раньше, лишние ${sp.total_amount} ⭐ вернём.`,
+        PARTS[guestLocale(from.language_code)].extra(p.part, p.parts, sp.total_amount),
       );
       return;
     }
     if (res.kind === "partial") {
       const left = p.parts - res.paid.length;
-      await ctx.reply(
-        `✓ Платёж ${p.part} из ${p.parts} получен. Осталось ${fmtParts(left)}: ` +
-          "следующий счёт ниже, доступ откроется после последнего.",
-      );
-      const inv = clubPartInvoicePayload(p.plan, p.scope, from.id, p.stars, res.next);
+      const lang = guestLocale(from.language_code);
+      await ctx.reply(PARTS[lang].partial(p.part, p.parts, partsWord(left, lang)));
+      const inv = clubPartInvoicePayload(p.plan, p.scope, from.id, p.stars, res.next, lang);
       await ctx.replyWithInvoice(inv.title, inv.description, inv.payload, "XTR", inv.prices);
       await notifyAdmins(
         `🔒 ${who} (<code>${from.id}</code>) оплатил ${p.part}-й платёж из ${p.parts} за ` +

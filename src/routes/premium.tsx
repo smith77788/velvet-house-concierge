@@ -708,14 +708,14 @@ function PremiumPage() {
                         ? `${t("premium.payStars")} · ${stars ? num(stars) : ""} ⭐`
                         : t(currentGrant ? "premium.extend" : "premium.buy");
                     const others = [
-                      rub && usd ? `${usd.toLocaleString("en-US")} $` : null,
+                      rub && usd ? `${num(usd)} $` : null,
                       stars ? `${num(stars)} ⭐` : null,
                     ].filter(Boolean);
                     return (
                       <>
                         <div>
                           <p className="numeral text-[2.25rem] leading-none tabular-nums inline-flex items-center gap-2.5">
-                            {rub ?? (usd ? `${usd.toLocaleString("en-US")} $` : null)}
+                            {rub ?? (usd ? `${num(usd)} $` : null)}
                             {!rub && !usd && (
                               <>
                                 {stars ? num(stars) : null}
@@ -753,7 +753,7 @@ function PremiumPage() {
                               >
                                 {busy === `crypto:${p.id}`
                                   ? t("common.loading")
-                                  : `${t("premium.crypto.pay")} · ${usd.toLocaleString("en-US")} $`}
+                                  : `${t("premium.crypto.pay")} · ${num(usd)} $`}
                               </button>
                               <p className="mt-2 text-[12px] text-ink-muted">
                                 {t("premium.crypto.note")}

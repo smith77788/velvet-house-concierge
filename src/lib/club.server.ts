@@ -27,6 +27,7 @@ import {
   createClubInvoiceLink,
   noteCheckout,
   getAccess,
+  ownsForever,
   offeredPlan,
   planToSell,
   isValidScope,
@@ -158,6 +159,9 @@ export const createClubInvoice = createServerFn({ method: "POST" })
     if (!paymentsConfigured()) return { ok: false, reason: "unavailable" };
     const plan = await planToSell(data.plan, user.id, data.scope);
     if (!plan) return { ok: false, reason: "bad_plan" };
+    // Access forever is bought once: a second checkout would only take the money.
+    if (plan.id === "forever" && (await ownsForever(user.id, data.scope)))
+      return { ok: false, reason: "bad_plan" };
     try {
       const { stars } = await priceForGuest(
         user.id,
@@ -170,11 +174,22 @@ export const createClubInvoice = createServerFn({ method: "POST" })
         if (!set) await noteCheckout(user.id, plan, data.scope);
         const total = set?.total ?? stars;
         const part = set ? nextPart(set) : 1;
-        const link = await createClubPartInvoiceLink(plan, data.scope, user.id, total, part);
+        const link = await createClubPartInvoiceLink(
+          plan,
+          data.scope,
+          user.id,
+          total,
+          part,
+          guestLocale(user.language_code),
+        );
         return { ok: true, link, part, parts: splitStars(total).length };
       }
       await noteCheckout(user.id, plan, data.scope);
-      return { ok: true, link: await createClubInvoiceLink(plan, data.scope, user.id, stars) };
+      const lang = guestLocale(user.language_code);
+      return {
+        ok: true,
+        link: await createClubInvoiceLink(plan, data.scope, user.id, stars, lang),
+      };
     } catch (e) {
       console.error("[club] createInvoiceLink failed:", e);
       return { ok: false, reason: "failed" };
@@ -196,7 +211,7 @@ export const createCryptoClubInvoice = createServerFn({ method: "POST" })
     const user = resolveUser(data.initData);
     if (!user) return { ok: false, reason: "unauthorized" };
     const plan = offeredPlan(data.plan);
-    if (!plan) return { ok: false, reason: "bad_plan" };
+    if (!plan || (await ownsForever(user.id, data.scope))) return { ok: false, reason: "bad_plan" };
     if (!(await allowSubmissionDistributed(`crypto:${user.id}`)))
       return { ok: false, reason: "failed" };
     try {
@@ -238,7 +253,7 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
     if (!user) return { ok: false, reason: "unauthorized" };
     if (!paymentsConfigured()) return { ok: false, reason: "unavailable" };
     const plan = offeredPlan(data.plan);
-    if (!plan) return { ok: false, reason: "bad_plan" };
+    if (!plan || (await ownsForever(user.id, data.scope))) return { ok: false, reason: "bad_plan" };
     try {
       const placed = await placeManualOrder(
         user,

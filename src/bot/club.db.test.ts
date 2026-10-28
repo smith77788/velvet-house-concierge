@@ -564,6 +564,36 @@ describe.skipIf(!BASE)("closed catalogue payments (real DB)", () => {
     expect((await club.takeDueReminders()).filter((r) => r.userId === guest)).toEqual([]);
   });
 
+  it("does not sell a scope the guest already has forever", async () => {
+    const guest = 8950;
+    const said = () =>
+      calls
+        .filter((c) => c.method === "sendMessage" && c.payload.chat_id === guest)
+        .map((c) => c.payload);
+    const alerts = () =>
+      calls
+        .filter((c) => c.method === "answerCallbackQuery")
+        .map((c) => String(c.payload.text ?? ""));
+    await club.grantAccess(guest, "moscow", club.FOREVER_DAYS);
+    await text(guest, "/premium");
+    // One city owned: all cities are still on sale.
+    expect(JSON.stringify(said().at(-1)?.reply_markup)).toContain("club:scope:all");
+    await press(guest, "club:stars:moscow");
+    expect(alerts().at(-1)).toContain("навсегда, повторно платить не нужно");
+    await press(guest, "club:buy:forever:moscow");
+    expect(alerts().at(-1)).toContain("навсегда, повторно платить не нужно");
+    expect(calls.filter((c) => c.method === "sendInvoice" && c.payload.chat_id === guest)).toEqual(
+      [],
+    );
+    await club.grantAccess(guest, "all", club.FOREVER_DAYS);
+    await text(guest, "/premium");
+    const offer = said().at(-1)!;
+    expect(String(offer.text)).toContain("доступ ко всем городам навсегда");
+    expect(JSON.stringify(offer.reply_markup)).not.toContain("club:scope:all");
+    await press(guest, "club:man:rub:sochi");
+    expect(alerts().at(-1)).toContain("навсегда, повторно платить не нужно");
+  });
+
   it("revokes with an audit entry and sends no reminders to revoked users", async () => {
     const guest = 9000;
     await club.grantAccess(guest, "all", 2, null, user(ADMIN));
