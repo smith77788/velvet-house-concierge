@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { stoplistBadge, stoplistEntry } from "./client-stoplist";
+import { leadRiskBadge } from "./lead-risk";
 import { kickAgent, queueAgentForLead } from "./model-agent";
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { adminIdsWith } from "./telegram-auth";
@@ -675,8 +676,22 @@ export async function deliverInquiry(
   // Club members are handled first: flag them at the top of the admin card.
   // A client on the agency's stop list is flagged above everything else.
   const stop = await stoplistEntry(from?.id);
+  // Risk signals: the same person behind a new account or the website, a
+  // burst of requests, a guest who vanished before (src/server/lead-risk.ts).
+  const risk = await leadRiskBadge({
+    leadId,
+    tgUserId: from?.id,
+    method: d.method,
+    contact: d.contact,
+    selfStoplisted: !!stop,
+  });
   const badge =
-    [stop ? stoplistBadge(stop) : null, await memberBadge(from?.id), await loyaltyBadge(from?.id)]
+    [
+      stop ? stoplistBadge(stop) : null,
+      risk,
+      await memberBadge(from?.id),
+      await loyaltyBadge(from?.id),
+    ]
       .filter(Boolean)
       .join("\n") || null;
   // The model is booked that day or away: free alternatives in the same city
