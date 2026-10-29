@@ -57,6 +57,9 @@ describe.skipIf(!BASE)("website request followed in Telegram (real DB)", () => {
     expect((await track.linkTrackedLead(token!, { id: 5 })).status).toBe("unknown");
 
     sent.length = 0;
+    // "In progress" within hours of the request stays quiet (the guest was
+    // just told a manager has it), so take it up the next day.
+    await sql()`UPDATE leads SET created_at = now() - interval '1 day' WHERE id = ${res.leadId!}`;
     await inquiry.changeLeadStatus(res.leadId!, "in_progress", "test");
     expect(sent.some((m) => m.chat_id === 4242)).toBe(true);
 
