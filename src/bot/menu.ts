@@ -225,6 +225,7 @@ async function homeScreen(
     // A manager sees only what the owner gave them.
     const kb = new InlineKeyboard();
     if (can("leads")) kb.text(inboxLabel, "inbox:list").row();
+    if (can("leads")) kb.text("⚡ Быстрые ответы", "qr:menu").row();
     if (can("profiles")) kb.text(profilesLabel, "m:pl:0");
     if (can("leads")) kb.text(leadsLabel, "m:ll");
     kb.row();
@@ -238,6 +239,8 @@ async function homeScreen(
   }
   const kb = new InlineKeyboard()
     .text(inboxLabel, "inbox:list")
+    .row()
+    .text("⚡ Быстрые ответы", "qr:menu")
     .row()
     .text(profilesLabel, "m:pl:0")
     .text(leadsLabel, "m:ll")

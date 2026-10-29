@@ -6,6 +6,7 @@ import {
   isRelayableGuestMessage,
   isRelayableGuestUpdate,
   managerLinkKeyboard,
+  quickReplyEditor,
   quickReplyLabel,
   smartSearchCard,
   taskReminderRecipients,
@@ -181,5 +182,20 @@ describe("quick replies", () => {
     expect(long.startsWith("3. ")).toBe(true);
     expect(long.endsWith("…")).toBe(true);
     expect(long.length).toBeLessThanOrEqual(44);
+  });
+});
+
+describe("quick reply editor", () => {
+  it("lists every phrase with a delete button and an add button", () => {
+    const screen = quickReplyEditor(["Уточните дату", "Модель свободна <3"]);
+    expect(screen.text).toContain("<b>2.</b> Модель свободна &lt;3");
+    const data = screen.kb.inline_keyboard
+      .flat()
+      .map((b) => ("callback_data" in b ? b.callback_data : ""));
+    expect(data).toEqual(["qr:del:0", "qr:del:1", "qr:add", "m:home"]);
+  });
+
+  it("says so when there are no phrases yet", () => {
+    expect(quickReplyEditor([]).text).toContain("Фраз пока нет");
   });
 });

@@ -2,7 +2,7 @@
 import { InlineKeyboard, type Bot } from "grammy";
 import { cityName } from "@/lib/cities";
 import { adminIdsWith } from "@/server/telegram-auth";
-import { dbAvailable, getSettings } from "@/server/db";
+import { dbAvailable, getSettings, setSetting } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
 import {
   ackedRecently,
@@ -490,6 +490,38 @@ export async function loadQuickReplies(): Promise<string[]> {
   return raw === undefined ? DEFAULT_TEMPLATES : parseTemplates(raw);
 }
 
+/** Most phrases the bot shows as buttons (the admin app keeps up to 50). */
+const QUICK_REPLY_MAX = 20;
+
+/** Prompt message id → admin who is typing a new quick reply. */
+const quickReplyPrompts = new Map<string, number>();
+
+async function saveQuickReplies(list: string[]): Promise<void> {
+  await setSetting(TEMPLATES_KEY, JSON.stringify(list.slice(0, 50)));
+}
+
+/** The «⚡ Быстрые ответы» screen of the admin menu: every phrase, delete, add. */
+export function quickReplyEditor(list: string[]): { text: string; kb: InlineKeyboard } {
+  const kb = new InlineKeyboard();
+  list
+    .slice(0, QUICK_REPLY_MAX)
+    .forEach((t, i) => kb.text(`🗑 ${quickReplyLabel(t, i)}`, `qr:del:${i}`).row());
+  kb.text("➕ Добавить фразу", "qr:add").row().text("« Меню", "m:home");
+  const body = list.length
+    ? list
+        .slice(0, QUICK_REPLY_MAX)
+        .map((t, i) => `<b>${i + 1}.</b> ${esc(t.slice(0, 300))}`)
+        .join("\n\n")
+    : "<i>Фраз пока нет.</i>";
+  return {
+    text:
+      "⚡ <b>Быстрые ответы</b>\nЭти фразы появляются под сообщением клиента по кнопке «⚡ Быстрый ответ».\n\n" +
+      body +
+      "\n\n<i>Нажмите 🗑, чтобы удалить фразу, или «➕ Добавить фразу».</i>",
+    kb,
+  };
+}
+
 /** A template's button: its first line, short enough for a phone screen. */
 export function quickReplyLabel(text: string, index: number): string {
   const line = text.split("\n")[0].trim();
@@ -522,6 +554,66 @@ function notifyOtherManagers(
 }
 
 export function registerRelay(bot: Bot, opts: RelayOptions): void {
+  // «⚡ Быстрые ответы» in the admin menu: the phrase list, delete and add.
+  bot.callbackQuery("qr:menu", async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    if (!dbAvailable()) return ctx.answerCallbackQuery({ text: "База данных не подключена." });
+    await ctx.answerCallbackQuery();
+    const screen = quickReplyEditor(await loadQuickReplies());
+    await ctx
+      .editMessageText(screen.text, { parse_mode: "HTML", reply_markup: screen.kb })
+      .catch(() => ctx.reply(screen.text, { parse_mode: "HTML", reply_markup: screen.kb }));
+  });
+
+  bot.callbackQuery(/^qr:del:(\d{1,2})$/, async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const list = await loadQuickReplies();
+    const i = Number(ctx.match[1]);
+    if (!list[i]) return ctx.answerCallbackQuery({ text: "Фраза уже удалена." });
+    const next = list.filter((_, j) => j !== i);
+    await saveQuickReplies(next);
+    await ctx.answerCallbackQuery({ text: "Фраза удалена." });
+    const screen = quickReplyEditor(next);
+    await ctx
+      .editMessageText(screen.text, { parse_mode: "HTML", reply_markup: screen.kb })
+      .catch(() => {});
+  });
+
+  bot.callbackQuery("qr:add", async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    await ctx.answerCallbackQuery();
+    const sent = await ctx.reply(
+      "➕ Напишите новую фразу одним сообщением. Её можно будет отправить клиенту одним нажатием.",
+      { reply_markup: { force_reply: true, input_field_placeholder: "Новая фраза" } },
+    );
+    quickReplyPrompts.set(`${ctx.chat.id}:${sent.message_id}`, ctx.from.id);
+  });
+
+  // The manager's answer to the "new phrase" prompt.
+  bot.on("message:text", async (ctx: any, next) => {
+    const replyTo = ctx.message?.reply_to_message;
+    const key = replyTo ? `${ctx.chat.id}:${replyTo.message_id}` : "";
+    if (!key || quickReplyPrompts.get(key) !== ctx.from?.id) return next();
+    quickReplyPrompts.delete(key);
+    const text = ctx.message.text.trim().slice(0, 1000);
+    if (!text || text.startsWith("/")) return next();
+    const list = await loadQuickReplies();
+    if (list.length >= 50) {
+      await ctx.reply("Уже 50 фраз, это максимум. Удалите ненужную и добавьте снова.");
+      return;
+    }
+    const next_ = [...list, text];
+    await saveQuickReplies(next_);
+    const screen = quickReplyEditor(next_);
+    await ctx.reply(`✅ Фраза добавлена.\n\n${screen.text}`, {
+      parse_mode: "HTML",
+      reply_markup: screen.kb,
+    });
+  });
+
   // Admin answers a relayed message by replying to it.
   bot.on("message", async (ctx: any, next) => {
     const from = ctx.from;
@@ -906,7 +998,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     const templates = await loadQuickReplies();
     if (!templates.length)
       return ctx.answerCallbackQuery({
-        text: "Шаблонов нет. Добавьте их в админке: Клиенты → Шаблоны.",
+        text: "Фраз пока нет. Добавьте их: админ-меню → «⚡ Быстрые ответы».",
         show_alert: true,
       });
     await ctx.answerCallbackQuery();
@@ -914,7 +1006,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     templates
       .slice(0, 20)
       .forEach((t, i) => kb.text(quickReplyLabel(t, i), `qr:s:${clientId}:${i}`).row());
-    kb.text("✖ Закрыть", "qr:x");
+    kb.text("✏️ Изменить фразы", "qr:menu").text("✖ Закрыть", "qr:x");
     const list = templates
       .slice(0, 20)
       .map((t, i) => `<b>${i + 1}.</b> ${esc(t.slice(0, 300))}`)

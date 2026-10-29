@@ -471,6 +471,7 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
   const unreadIds = new Set(unread.map((c) => c.id));
   const requests = (open.data ?? []).filter((c) => !unreadIds.has(c.id));
   const loading = waiting.isLoading || open.isLoading;
+  const [phrases, setPhrases] = useState(false);
 
   const section = (
     title: string,
@@ -518,6 +519,18 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
 
   return (
     <div className="space-y-6">
+      <div>
+        <button
+          className={`${BTN} ${phrases ? "text-gold border-gold" : ""}`}
+          onClick={() => {
+            haptic.tap();
+            setPhrases((v) => !v);
+          }}
+        >
+          ⚡ Быстрые ответы
+        </button>
+        {phrases && <QuickRepliesEditor />}
+      </div>
       {loading && <div className="text-ivory/50 text-sm py-8">Загрузка…</div>}
       {!loading && unread.length === 0 && requests.length === 0 && (
         <div className="py-10 text-center text-sm text-ivory/60">
@@ -550,6 +563,133 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
           onClose={() => setOpened(null)}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * The saved phrases managers send in one tap (here, in a client's chat and
+ * under every guest message in the bot): add, edit, reorder, delete.
+ */
+function QuickRepliesEditor() {
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [editText, setEditText] = useState("");
+  const list = useQuery({
+    queryKey: ["crm-templates"],
+    queryFn: () => crmTemplates({ data: { initData: initData() } }),
+    staleTime: 5 * 60_000,
+  });
+  const save = useMutation({
+    mutationFn: (templates: string[]) =>
+      crmSetTemplates({ data: { initData: initData(), templates } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["crm-templates"] }),
+    onError: onErr,
+  });
+  const items = list.data ?? [];
+  const move = (i: number, d: -1 | 1) => {
+    const next = [...items];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    save.mutate(next);
+  };
+  return (
+    <div className="mt-3 p-3 rounded-2xl border border-line bg-card space-y-2">
+      <p className="text-[0.75rem] text-ivory/60">
+        Фразы, которые отправляются клиенту одним нажатием: в переписке здесь и под каждым
+        сообщением клиента в боте («⚡ Быстрый ответ»). Первые идут первыми.
+      </p>
+      {list.isLoading && <div className="text-ivory/50 text-sm">Загрузка…</div>}
+      {items.map((t, i) =>
+        editing === i ? (
+          <div key={i} className="space-y-1.5">
+            <textarea
+              value={editText}
+              onChange={(e) => setEditText(e.target.value)}
+              rows={3}
+              className={FIELD}
+            />
+            <div className="flex gap-1.5">
+              <button
+                className={BTN}
+                disabled={!editText.trim()}
+                onClick={() => {
+                  save.mutate(items.map((x, j) => (j === i ? editText.trim() : x)));
+                  setEditing(null);
+                }}
+              >
+                Сохранить
+              </button>
+              <button className={BTN} onClick={() => setEditing(null)}>
+                Отмена
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div key={i} className="flex items-start gap-1">
+            <span className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-gold/20 text-[0.8125rem] text-ivory/80 whitespace-pre-wrap break-words">
+              <b className="text-gold">{i + 1}.</b> {t}
+            </span>
+            <div className="flex flex-col">
+              <button
+                className="w-8 h-8 grid place-items-center text-ivory/60 disabled:opacity-30"
+                disabled={i === 0 || save.isPending}
+                onClick={() => move(i, -1)}
+                aria-label="Выше"
+              >
+                ↑
+              </button>
+              <button
+                className="w-8 h-8 grid place-items-center text-ivory/60 disabled:opacity-30"
+                disabled={i === items.length - 1 || save.isPending}
+                onClick={() => move(i, 1)}
+                aria-label="Ниже"
+              >
+                ↓
+              </button>
+            </div>
+            <div className="flex flex-col">
+              <button
+                className="w-8 h-8 grid place-items-center text-ivory/60"
+                onClick={() => {
+                  setEditing(i);
+                  setEditText(t);
+                }}
+                aria-label="Изменить фразу"
+              >
+                ✏️
+              </button>
+              <button
+                className="w-8 h-8 grid place-items-center text-rose-400/80"
+                disabled={save.isPending}
+                onClick={() => save.mutate(items.filter((_, j) => j !== i))}
+                aria-label="Удалить фразу"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        ),
+      )}
+      <div className="space-y-1.5 pt-1">
+        <textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Новая фраза, например: «Модель свободна, подтвердите время»"
+          rows={2}
+          className={FIELD}
+        />
+        <button
+          className={BTN}
+          disabled={!draft.trim() || items.length >= 50 || save.isPending}
+          onClick={() => {
+            save.mutate([...items, draft.trim()]);
+            setDraft("");
+          }}
+        >
+          ➕ Добавить фразу
+        </button>
+      </div>
     </div>
   );
 }
