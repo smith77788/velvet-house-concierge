@@ -53,4 +53,4 @@ The complete release gate is also described in [`release-gate.md`](release-gate.
 
 ## Explicit product gaps
 
-The roadmap describes several future release signals that are not currently implemented: a similarity-based possible-duplicate queue, import dry-run/export rollback, a full payment/availability/inbox control plane, and a health panel beyond `/healthz` and `/status`. Do not mark those checks complete based on the current admin UI.
+Shipped since this list was first written: the similarity-based possible-duplicate queue (admin → Доверие), the admin health panel (admin → Здоровье: database, bot, queues, notifications, background jobs) and the import preview/state queue (admin → Импорт). Still not implemented: an import dry-run with export rollback for a whole batch, and one combined payment/availability/inbox control plane. Do not mark those two complete based on the current admin UI. The current release blockers are tracked in [`release-readiness-audit.md`](release-readiness-audit.md).
