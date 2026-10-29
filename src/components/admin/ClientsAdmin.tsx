@@ -1816,6 +1816,27 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
     lastPing.current = Date.now();
     void crmAnswering({ data: { initData: initData(), id: card.client.id } }).catch(() => {});
   };
+  const qc = useQueryClient();
+  // The open request's result right from the conversation, without the «Заявки» tab.
+  const openLead = card.leads.find((l) => l.status !== "closed");
+  const outcome = useMutation({
+    mutationFn: (status: "in_progress" | "closed" | "lost") =>
+      adminSetLeadStatus({ data: { initData: initData(), id: openLead!.id, status } }),
+    onSuccess: (_r, status) => {
+      haptic.success();
+      toast.success(
+        status === "closed"
+          ? "Отмечено: состоялась"
+          : status === "lost"
+            ? "Отмечено: не договорились"
+            : "Заявка в работе",
+      );
+      onChanged();
+      qc.invalidateQueries({ queryKey: ["admin-leads"] });
+      qc.invalidateQueries({ queryKey: ["admin-stats"] });
+    },
+    onError: onErr,
+  });
   const take = useMutation({
     mutationFn: () =>
       crmAssign({ data: { initData: initData(), ids: [card.client.id], managerId: me ?? null } }),
@@ -1851,6 +1872,40 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
       {otherBusy && (
         <div className="text-[0.8125rem] rounded-xl border border-amber-400/40 bg-amber-400/10 text-amber-200 px-3 py-2">
           ✍️ Сейчас этому клиенту отвечает {otherBusy}. Проверьте, чтобы не ответить дважды.
+        </div>
+      )}
+      {openLead && (
+        <div className="rounded-xl border border-line bg-card p-2.5 space-y-1.5">
+          <div className="text-[0.75rem] text-ivory/60">
+            Заявка {openLead.status === "new" ? "новая" : "в работе"}
+            {openLead.profile_name ? ` · ${openLead.profile_name}` : ""}
+            {openLead.date ? ` · ${openLead.date}` : ""}. Итог:
+          </div>
+          <div className="flex gap-1.5">
+            {openLead.status === "new" && (
+              <button
+                className={`${BTN} flex-1`}
+                disabled={outcome.isPending}
+                onClick={() => outcome.mutate("in_progress")}
+              >
+                🟡 В работу
+              </button>
+            )}
+            <button
+              className={`${BTN} flex-1`}
+              disabled={outcome.isPending}
+              onClick={() => outcome.mutate("closed")}
+            >
+              ✅ Состоялась
+            </button>
+            <button
+              className={`${BTN} flex-1`}
+              disabled={outcome.isPending}
+              onClick={() => outcome.mutate("lost")}
+            >
+              ✖ Не договорились
+            </button>
+          </div>
         </div>
       )}
       {me !== undefined && Number(card.client.manager_id) !== me && (

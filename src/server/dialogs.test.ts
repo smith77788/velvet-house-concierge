@@ -16,7 +16,7 @@ vi.mock("./crm", () => ({
   upsertTelegramClient: vi.fn(),
 }));
 
-const { storeClientMessage } = await import("./dialogs");
+const { storeClientMessage, isManagerAnswer } = await import("./dialogs");
 
 describe("storeClientMessage", () => {
   it("accepts a retry key once and suppresses the duplicate", async () => {
@@ -28,5 +28,15 @@ describe("storeClientMessage", () => {
     expect(second).toEqual({ ok: true, duplicate: true });
     expect(callsAfterFirst).toBeGreaterThan(0);
     expect(query).toHaveBeenCalledTimes(callsAfterFirst);
+  });
+});
+
+describe("manager answers take new requests into work", () => {
+  it("counts only delivered messages a person on the team wrote", () => {
+    expect(isManagerAnswer({ direction: "out", author: "@anna", delivered: true })).toBe(true);
+    expect(isManagerAnswer({ direction: "out", author: "@anna", delivered: false })).toBe(false);
+    expect(isManagerAnswer({ direction: "out", author: "бот" })).toBe(false);
+    expect(isManagerAnswer({ direction: "out", author: null })).toBe(false);
+    expect(isManagerAnswer({ direction: "in", author: "@anna" })).toBe(false);
   });
 });

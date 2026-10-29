@@ -19,6 +19,16 @@ export type StoredMessage = {
   delivered?: boolean;
 };
 
+/** A delivered message a person on the team wrote (not the bot or the CRM's own). */
+export function isManagerAnswer(m: Pick<StoredMessage, "direction" | "author" | "delivered">) {
+  return (
+    m.direction === "out" &&
+    m.delivered !== false &&
+    !!m.author &&
+    !["бот", "CRM", "система"].includes(m.author)
+  );
+}
+
 export async function storeMessage(m: StoredMessage): Promise<boolean> {
   await ensureCrmSchema();
   const s = sql();
@@ -35,10 +45,15 @@ export async function storeMessage(m: StoredMessage): Promise<boolean> {
     read_at: m.direction === "out" ? new Date() : null,
   })} ON CONFLICT DO NOTHING RETURNING id`;
   if (inserted.length === 0) return false;
-  if (m.direction === "out")
+  if (m.direction === "out") {
     await s`UPDATE client_messages SET read_at = now()
       WHERE client_id = ${m.clientId} AND direction = 'in' AND read_at IS NULL`;
-  else await s`UPDATE clients SET last_seen_at = now() WHERE id = ${m.clientId}`;
+    // A manager answering the guest takes their new requests into work, so
+    // nobody has to press «В работу» by hand.
+    if (isManagerAnswer(m))
+      await s`UPDATE leads SET status = 'in_progress'
+        WHERE client_id = ${m.clientId} AND status = 'new'`;
+  } else await s`UPDATE clients SET last_seen_at = now() WHERE id = ${m.clientId}`;
   return true;
 }
 
