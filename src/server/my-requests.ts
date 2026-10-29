@@ -272,7 +272,7 @@ export async function rescheduleMyRequest(
   await ensureReminderSchema()
     .then(
       () =>
-        s`DELETE FROM lead_reminders WHERE lead_id = ${leadId} AND kind IN ('soon', 'eve', 'outcome')`,
+        s`DELETE FROM lead_reminders WHERE lead_id = ${leadId} AND kind IN ('soon', 'eve', 'outcome', 'outcome2')`,
     )
     .catch(() => {});
   // Her agent asks again for the new day; her old answer was for the old one.

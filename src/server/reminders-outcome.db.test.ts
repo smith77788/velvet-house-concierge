@@ -82,4 +82,24 @@ describe.skipIf(!BASE)("outcome reminder (real DB)", () => {
     await reminders.runReminders(new Date("2026-10-20T21:00:00Z"));
     expect(sent.some((m) => m.text.includes("Чем закончилась"))).toBe(false);
   });
+
+  it("asks a second, last time two days later, then stops", async () => {
+    const id = await lead({ profile_name: "Повтор", date: "2026-10-19" });
+    await reminders.runReminders(now);
+    const later = new Date(now.getTime() + 2 * 86_400_000 + 60_000);
+    sent.length = 0;
+    await reminders.runReminders(later);
+    const last = sent.filter((m) => m.text.includes("Итог заявки так и не отмечен"));
+    expect(last.map((m) => m.text.match(/Анкета: <b>(.+?)<\/b>/)?.[1])).toContain("Повтор");
+    sent.length = 0;
+    await reminders.runReminders(new Date(later.getTime() + 3 * 86_400_000));
+    expect(sent.some((m) => m.text.includes("Повтор") && m.text.includes("Итог"))).toBe(false);
+    expect(id).toBeTruthy();
+  });
+
+  it("counts requests without an outcome for the admin Today queue", async () => {
+    const { getStats } = await import("./db");
+    const stats = await getStats();
+    expect(stats.leadsNoOutcome).toBeGreaterThan(0);
+  });
 });

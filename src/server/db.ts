@@ -1372,6 +1372,7 @@ export async function getStats(): Promise<{
   profilesDrafts: number;
   leadsTotal: number;
   leadsNew: number;
+  leadsNoOutcome: number;
 }> {
   const s = sql();
   await ensureSchema();
@@ -1381,13 +1382,22 @@ export async function getStats(): Promise<{
       COUNT(*) FILTER (WHERE status = 'published')::int AS published,
       COUNT(*) FILTER (WHERE status = 'draft')::int AS drafts
     FROM profiles`;
-  const [l] = await s<{ total: number; fresh: number }[]>`
-    SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'new')::int AS fresh FROM leads`;
+  // "In progress" past the meeting date (or 5 days old without one): the
+  // outcome nobody marked (same rule as the reminder in reminders.ts).
+  const [l] = await s<{ total: number; fresh: number; no_outcome: number }[]>`
+    SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'new')::int AS fresh,
+      COUNT(*) FILTER (WHERE status = 'in_progress' AND (
+        (date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          AND date < to_char((now() AT TIME ZONE 'Europe/Moscow')::date, 'YYYY-MM-DD'))
+        OR (COALESCE(date, '') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          AND created_at <= now() - interval '5 days')))::int AS no_outcome
+    FROM leads`;
   return {
     profilesTotal: p?.total ?? 0,
     profilesPublished: p?.published ?? 0,
     profilesDrafts: p?.drafts ?? 0,
     leadsTotal: l?.total ?? 0,
     leadsNew: l?.fresh ?? 0,
+    leadsNoOutcome: l?.no_outcome ?? 0,
   };
 }

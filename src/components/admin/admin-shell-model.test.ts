@@ -17,6 +17,7 @@ describe("todayQueue", () => {
       {
         chats: 2,
         leads: 4,
+        leadsNoOutcome: 2,
         importReview: 3,
         trust: 1,
         reviews: 5,
@@ -39,6 +40,7 @@ describe("todayQueue", () => {
     ).toEqual([
       ["flagged-chats", 2],
       ["new-leads", 4],
+      ["no-outcome", 2],
       ["import-review", 3],
       ["trust-review", 1],
       ["placement-review", 6],
@@ -66,7 +68,10 @@ describe("todayQueue", () => {
       {
         id: "leads",
         label: "Новые заявки",
-        items: [expect.objectContaining({ id: "new-leads", tab: "leads" })],
+        items: [
+          expect.objectContaining({ id: "new-leads", tab: "leads" }),
+          expect.objectContaining({ id: "no-outcome", tab: "leads" }),
+        ],
       },
       {
         id: "review",
@@ -85,6 +90,7 @@ describe("todayQueue", () => {
     expect(sections.flatMap((section) => section.items)).toEqual([
       expect.objectContaining({ id: "flagged-chats", count: 0 }),
       expect.objectContaining({ id: "new-leads", count: undefined }),
+      expect.objectContaining({ id: "no-outcome", count: undefined }),
       expect.objectContaining({ id: "health-alerts", count: 0 }),
     ]);
   });

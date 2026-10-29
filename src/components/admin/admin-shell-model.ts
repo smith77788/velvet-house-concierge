@@ -249,6 +249,7 @@ export type Attention = Partial<Record<Tab, number>> & {
   importReview?: number;
   pendingAccess?: number;
   healthAlerts?: number;
+  leadsNoOutcome?: number;
   loading?: boolean;
   error?: boolean;
   refresh?: () => void;
@@ -304,6 +305,15 @@ export function todayQueue(counts: Attention, allowed: Set<Tab>): TodayQueueSect
       hint: "Клиент ждёт первого ответа",
       sla: `Ответить ≤ ${URGENT_AFTER_MIN} мин`,
       count: counts.leads,
+    },
+    {
+      id: "no-outcome",
+      group: "leads",
+      tab: "leads",
+      label: "Заявки без итога",
+      hint: "Дата прошла, а заявка всё ещё «в работе»",
+      sla: "Отметить сегодня",
+      count: counts.leadsNoOutcome,
     },
     {
       id: "import-review",
@@ -449,6 +459,7 @@ export function useAttention(initData: () => string, allowed: Set<Tab>): Attenti
 
   return {
     leads: can("leads") ? stats.data?.leadsNew : undefined,
+    leadsNoOutcome: can("leads") ? stats.data?.leadsNoOutcome : undefined,
     profilesPublished: can("profiles") ? stats.data?.profilesPublished : undefined,
     profilesDrafts: can("profiles") ? stats.data?.profilesDrafts : undefined,
     chats: chats.data?.chats.filter((c) => c.openReports > 0 || c.flagged > 0).length,

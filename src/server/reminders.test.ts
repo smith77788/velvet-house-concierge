@@ -80,4 +80,8 @@ describe("reminders", () => {
     });
     expect(eveGuestKeyboard("", "ru")).toBeUndefined();
   });
+
+  it("marks the second outcome question as the last one", () => {
+    expect(outcomeText(lead, "2026-10-20", true)).toContain("последнее напоминание");
+  });
 });

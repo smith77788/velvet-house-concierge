@@ -606,6 +606,8 @@ export type AdminStats = {
   profilesDrafts: number;
   leadsTotal: number;
   leadsNew: number;
+  /** In progress past the meeting date with no outcome marked. */
+  leadsNoOutcome?: number;
 };
 
 export const adminStats = createServerFn({ method: "POST" })

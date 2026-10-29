@@ -194,9 +194,13 @@ export const OUTCOME_LOOKBACK_DAYS = 14;
 /** Requests without a calendar date: asked this many days after they were created. */
 export const OUTCOME_UNDATED_DAYS = 5;
 
+/** Days after the first question before the second and last one. */
+export const OUTCOME_REPEAT_DAYS = 2;
+
 export function outcomeText(
   l: Pick<DBLead, "name" | "tg_username" | "profile_name" | "city" | "date">,
   today: string,
+  repeat = false,
 ): string {
   const dated = !!l.date && isDayKey(l.date);
   const when = !dated
@@ -205,7 +209,9 @@ export function outcomeText(
       : null
     : `${formatDay(l.date!, "ru", true)}${l.date === addDays(today, -1) ? " (вчера)" : ""}`;
   return [
-    "❓ <b>Чем закончилась заявка?</b>",
+    repeat
+      ? "❓ <b>Итог заявки так и не отмечен</b> (последнее напоминание)"
+      : "❓ <b>Чем закончилась заявка?</b>",
     "",
     when ? `Дата: ${when}` : null,
     l.profile_name ? `Анкета: <b>${escapeHtml(l.profile_name)}</b>` : null,
@@ -262,9 +268,9 @@ export function rebookKeyboard(
 }
 
 /** Claim a reminder; true only for the caller that inserted it first. */
-async function claim(leadId: string, kind: string): Promise<boolean> {
+async function claim(leadId: string, kind: string, at = new Date()): Promise<boolean> {
   const rows = await sql()`
-    INSERT INTO lead_reminders (lead_id, kind) VALUES (${leadId}, ${kind})
+    INSERT INTO lead_reminders (lead_id, kind, sent_at) VALUES (${leadId}, ${kind}, ${at})
     ON CONFLICT DO NOTHING RETURNING lead_id`;
   return rows.length > 0;
 }
@@ -374,8 +380,21 @@ export async function runReminders(now = new Date()): Promise<number> {
           AND NOT EXISTS (SELECT 1 FROM lead_reminders r WHERE r.lead_id = l.id AND r.kind = 'outcome')
         ORDER BY l.created_at LIMIT 50`;
       for (const l of due) {
-        if (!(await claim(l.id, "outcome"))) continue;
+        if (!(await claim(l.id, "outcome", now))) continue;
         if ((await notifyAdmins(outcomeText(l, today), keyboard(l))) > 0) sent++;
+      }
+      // Still unmarked two days later: one last question, then the request
+      // waits in the admin "Today" queue (Заявки без итога).
+      const again = await s<DBLead[]>`
+        SELECT l.* FROM leads l
+        JOIN lead_reminders r ON r.lead_id = l.id AND r.kind = 'outcome'
+        WHERE l.status = 'in_progress'
+          AND r.sent_at <= ${now}::timestamptz - make_interval(days => ${OUTCOME_REPEAT_DAYS}::int)
+          AND NOT EXISTS (SELECT 1 FROM lead_reminders x WHERE x.lead_id = l.id AND x.kind = 'outcome2')
+        ORDER BY l.created_at LIMIT 50`;
+      for (const l of again) {
+        if (!(await claim(l.id, "outcome2", now))) continue;
+        if ((await notifyAdmins(outcomeText(l, today, true), keyboard(l))) > 0) sent++;
       }
     }
   }
