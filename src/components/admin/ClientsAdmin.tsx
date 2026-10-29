@@ -438,6 +438,122 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
   );
 }
 
+/**
+ * «Входящие»: everyone who waits for the agency, oldest wait first. A tap opens
+ * the full client card straight on the chat (or on the open request), so a
+ * phone answer is two taps: the client, then the reply field.
+ */
+export function InboxPanel({ openId }: { openId?: string | null }) {
+  const [opened, setOpened] = useState<{ id: string; tab: CardTab } | null>(
+    openId ? { id: openId, tab: "chat" } : null,
+  );
+  const load = (filter: CrmFilter) => async () => {
+    const page = await crmList({
+      data: { initData: initData(), filter: { ...filter, limit: 50 } },
+    });
+    if (!page || !Array.isArray(page.rows)) throw new Error("Список не загрузился");
+    return page.rows;
+  };
+  const waiting = useQuery({
+    queryKey: ["crm-list", "inbox-unread"],
+    queryFn: load({ unread: true, sort: "messages" }),
+    refetchInterval: 15_000,
+  });
+  const open = useQuery({
+    queryKey: ["crm-list", "inbox-open"],
+    queryFn: load({ leads: "open", sort: "activity" }),
+    refetchInterval: 30_000,
+  });
+  const unread = [...(waiting.data ?? [])].sort(
+    (a, b) =>
+      new Date(a.last_message_at ?? 0).getTime() - new Date(b.last_message_at ?? 0).getTime(),
+  );
+  const unreadIds = new Set(unread.map((c) => c.id));
+  const requests = (open.data ?? []).filter((c) => !unreadIds.has(c.id));
+  const loading = waiting.isLoading || open.isLoading;
+
+  const section = (
+    title: string,
+    hint: string,
+    rows: ClientRow[],
+    tab: CardTab,
+    line: (c: ClientRow) => string,
+  ) =>
+    rows.length > 0 && (
+      <section className="space-y-2">
+        <div>
+          <h3 className="text-[0.9375rem] font-medium text-ivory">
+            {title} <span className="text-gold">{rows.length}</span>
+          </h3>
+          <p className="text-[0.75rem] text-ivory/50">{hint}</p>
+        </div>
+        {rows.map((c) => (
+          <button
+            key={c.id}
+            onClick={() => {
+              haptic.tap();
+              setOpened({ id: c.id, tab });
+            }}
+            className={`w-full text-left p-3 rounded-2xl border bg-card transition-colors hover:border-gold/60 ${
+              c.sla_overdue ? "border-rose-400/60" : "border-line"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="serif text-[17px] text-ivory truncate flex-1">{clientName(c)}</span>
+              {c.unread > 0 && (
+                <span className="shrink-0 min-w-5 h-5 px-1.5 grid place-items-center rounded-full bg-brand text-paper text-[11px] font-medium">
+                  {c.unread}
+                </span>
+              )}
+            </div>
+            <div
+              className={`text-[0.75rem] mt-1 ${c.sla_overdue ? "text-rose-400" : "text-ivory/60"}`}
+            >
+              {line(c)}
+            </div>
+          </button>
+        ))}
+      </section>
+    );
+
+  return (
+    <div className="space-y-6">
+      {loading && <div className="text-ivory/50 text-sm py-8">Загрузка…</div>}
+      {!loading && unread.length === 0 && requests.length === 0 && (
+        <div className="py-10 text-center text-sm text-ivory/60">
+          ✨ Никто не ждёт ответа. Новые сообщения и заявки появятся здесь сами.
+        </div>
+      )}
+      {section(
+        "Ждут ответа",
+        "Сначала те, кто ждёт дольше всех.",
+        unread,
+        "chat",
+        (c) =>
+          `${c.sla_overdue ? "⚠️ ждёт слишком долго · " : ""}написал(а) ${ago(c.last_message_at)}` +
+          (c.leads_open ? ` · открытых заявок: ${c.leads_open}` : ""),
+      )}
+      {section(
+        "Заявки в работе",
+        "Клиенты с открытой заявкой: отметьте итог, когда всё состоится.",
+        requests,
+        "leads",
+        (c) =>
+          `заявок открыто: ${c.leads_open} · последняя ${ago(c.last_lead_at)}` +
+          (c.next_task_at ? ` · ⏰ ${when(c.next_task_at)}` : ""),
+      )}
+      {opened && (
+        <ClientCardView
+          key={opened.id}
+          id={opened.id}
+          initialTab={opened.tab}
+          onClose={() => setOpened(null)}
+        />
+      )}
+    </div>
+  );
+}
+
 function ClientListItem({
   c,
   onOpen,
@@ -881,9 +997,17 @@ function AuditPanel({ retentionDays }: { retentionDays: number }) {
 
 type CardTab = "overview" | "chat" | "pick" | "leads" | "history" | "notes";
 
-function ClientCardView({ id, onClose }: { id: string; onClose: () => void }) {
+function ClientCardView({
+  id,
+  onClose,
+  initialTab = "overview",
+}: {
+  id: string;
+  onClose: () => void;
+  initialTab?: CardTab;
+}) {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<CardTab>("overview");
+  const [tab, setTab] = useState<CardTab>(initialTab);
   const card = useQuery({
     queryKey: ["crm-card", id],
     queryFn: () => crmCard({ data: { initData: initData(), id } }),

@@ -29,10 +29,12 @@ import { adminClubOverview } from "@/lib/club-admin.server";
 import { adminHealthPanel } from "@/lib/health-panel.server";
 import { adminImportJobs } from "@/lib/import-queue.server";
 import { adminListChats } from "@/lib/model-chat.server";
+import { crmOverview } from "@/lib/crm.server";
 import { adminTrustQueue, adminTrustReports } from "@/lib/trust.server";
 import { adminPlacementOverview } from "@/lib/listings-admin.server";
 
 export type Tab =
+  | "inbox"
   | "overview"
   | "clients"
   | "base"
@@ -70,6 +72,14 @@ export type TabDef = {
 };
 
 export const TABS: TabDef[] = [
+  {
+    id: "inbox",
+    label: "Входящие",
+    desc: "Кто ждёт ответа: нажмите на клиента и отвечайте, как в Telegram.",
+    icon: MessageCircle,
+    group: "home",
+    perm: "leads",
+  },
   {
     id: "overview",
     label: "Главное",
@@ -392,6 +402,13 @@ export function useAttention(initData: () => string, allowed: Set<Tab>): Attenti
     enabled: can("chats"),
     staleTime: 30_000,
   });
+  const crm = useQuery({
+    queryKey: ["crm-overview"],
+    queryFn: () => crmOverview({ data: { initData: initData() } }),
+    enabled: can("inbox"),
+    staleTime: 20_000,
+    refetchInterval: 30_000,
+  });
   const reviews = useQuery({
     queryKey: ["admin-reviews"],
     queryFn: () => adminListReviews({ data: { initData: initData() } }),
@@ -438,6 +455,7 @@ export function useAttention(initData: () => string, allowed: Set<Tab>): Attenti
 
   const queries = [
     stats,
+    crm,
     chats,
     reviews,
     trustQueue,
@@ -458,6 +476,7 @@ export function useAttention(initData: () => string, allowed: Set<Tab>): Attenti
   ).length;
 
   return {
+    inbox: can("inbox") ? crm.data?.unreadClients : undefined,
     leads: can("leads") ? stats.data?.leadsNew : undefined,
     leadsNoOutcome: can("leads") ? stats.data?.leadsNoOutcome : undefined,
     profilesPublished: can("profiles") ? stats.data?.profilesPublished : undefined,

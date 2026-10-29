@@ -91,7 +91,7 @@ import {
 } from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
 import { errorText } from "@/lib/error-text";
-import { ClientsAdmin } from "@/components/admin/ClientsAdmin";
+import { ClientsAdmin, InboxPanel } from "@/components/admin/ClientsAdmin";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
 import { BaseReturnPanel } from "@/components/admin/BaseReturnPanel";
 import { PassPanel } from "@/components/admin/PassPanel";
@@ -263,6 +263,7 @@ function AdminWorkspace({
 
   const tabs = TABS.filter((t) => (t.ownerOnly ? owner : t.perm ? perms.has(t.perm) : true));
   const allowed = new Set(tabs.map((t) => t.id));
+  // A manager without the "leads" right has no inbox: fall back to the first tab.
   const current = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id;
   const currentDef = tabs.find((t) => t.id === current);
   const counts = useAttention(initData, access.dbReady ? allowed : new Set());
@@ -309,7 +310,9 @@ function AdminWorkspace({
                 «Команде».
               </p>
             )}
-            {current === "overview" ? (
+            {current === "inbox" ? (
+              <InboxPanel openId={openClient} />
+            ) : current === "overview" ? (
               onlyOverview ? null : (
                 <OverviewPanel
                   counts={counts}
@@ -392,14 +395,14 @@ function initialTab(params: URLSearchParams): Tab {
   const fromUrl = params.get("tab");
   if (fromUrl && TAB_IDS.has(fromUrl)) return fromUrl as Tab;
   if (params.has("profile")) return "profiles";
-  if (params.has("client")) return "clients";
+  if (params.has("client")) return "inbox";
   try {
     const saved = localStorage.getItem(TAB_KEY);
     if (saved && TAB_IDS.has(saved)) return saved as Tab;
   } catch {
     /* storage blocked */
   }
-  return "overview";
+  return "inbox";
 }
 
 function rememberTab(tab: Tab) {
