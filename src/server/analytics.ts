@@ -1,5 +1,5 @@
 import { EVENT_KINDS, type EventKind } from "@/lib/analytics-kinds";
-import { buildGrid, emptyGrid, type DemandGrid } from "@/lib/demand-heatmap";
+import { buildGrid, emptyGrid, type DemandGrid, type HourResponse } from "@/lib/demand-heatmap";
 import { dbAvailable, ensureSchema, sql } from "./db";
 
 // Owner analytics: a small first-party event log plus the leads table.
@@ -278,6 +278,8 @@ export type Analytics = {
   priceSplit: PriceSplit;
   /** Requests by weekday (Mon…Sun) × hour, agency time (src/lib/demand-heatmap.ts). */
   demandHours: DemandGrid;
+  /** Manager reply time by the hour a request was written (agency time). */
+  responseByHour: HourResponse[];
 };
 
 export const EMPTY_ANALYTICS = (days: number): Analytics => ({
@@ -302,6 +304,7 @@ export const EMPTY_ANALYTICS = (days: number): Analytics => ({
   },
   priceSplit: EMPTY_PRICE_SPLIT,
   demandHours: emptyGrid(),
+  responseByHour: [],
 });
 
 /** Everything the dashboard shows, for the last `days` days (Moscow calendar days). */
@@ -450,6 +453,18 @@ export async function getAnalytics(days: number): Promise<Analytics> {
     FROM leads WHERE created_at >= ${since}
     GROUP BY 1, 2`;
 
+  const byHour = await s<{ hour: number; taken: number; median: number }[]>`
+    WITH t AS (
+      SELECT EXTRACT(HOUR FROM l.created_at AT TIME ZONE ${tz})::int AS hour,
+        EXTRACT(EPOCH FROM (MIN(g.created_at) - l.created_at)) / 60 AS minutes
+      FROM leads l JOIN lead_status_log g ON g.lead_id = l.id AND g.status <> 'new'
+      WHERE l.created_at >= ${since}
+      GROUP BY l.id, l.created_at
+    )
+    SELECT hour, COUNT(*)::int AS taken,
+      percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes)::float AS median
+    FROM t GROUP BY hour ORDER BY hour`;
+
   // Paid-catalogue tables are optional during first deploys and in local
   // previews. Detect each table before querying it so analytics never makes
   // the whole admin dashboard fail during a partial migration.
@@ -544,6 +559,11 @@ export async function getAnalytics(days: number): Promise<Analytics> {
     catalogue,
     priceSplit: { priced: sideOf(true), unpriced: sideOf(false) },
     demandHours: buildGrid(hours),
+    responseByHour: byHour.map((r) => ({
+      hour: r.hour,
+      taken: r.taken,
+      medianMinutes: Math.round(r.median),
+    })),
   };
 }
 

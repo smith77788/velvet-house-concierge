@@ -67,3 +67,17 @@ export function hoursShare(g: DemandGrid, from: number, to: number): number {
       if (from <= to ? h >= from && h < to : h >= from || h < to) n += row[h];
   return n / total;
 }
+
+/** Manager reply time for requests written in one hour of the day (agency time). */
+export type HourResponse = { hour: number; taken: number; medianMinutes: number };
+
+/** Hours whose median reply was the slowest, with enough requests to be fair. */
+export function slowestHours(rows: readonly HourResponse[], minTaken = 3, k = 3): HourResponse[] {
+  return rows
+    .filter((r) => r.taken >= minTaken)
+    .sort((a, b) => b.medianMinutes - a.medianMinutes || a.hour - b.hour)
+    .slice(0, k);
+}
+
+/** "02:00–03:00" */
+export const hourLabel = (h: number) => `${hh(h)}–${hh((h + 1) % 24)}`;

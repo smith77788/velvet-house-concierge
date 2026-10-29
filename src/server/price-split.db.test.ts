@@ -61,10 +61,14 @@ describe.skipIf(!BASE)("price split report (real DB)", () => {
       SELECT (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + interval '21 hours 15 minutes')
         AT TIME ZONE 'Europe/Moscow' - interval '1 day' AS at`;
     await sql()`INSERT INTO leads ${sql()({ name: "Ночной", created_at: at })}`;
-    await sql()`INSERT INTO leads ${sql()({ name: "Ночной 2", created_at: at })}`;
+    const [late] = await sql()<{ id: string }[]>`
+      INSERT INTO leads ${sql()({ name: "Ночной 2", created_at: at })} RETURNING id`;
+    await sql()`INSERT INTO lead_status_log (lead_id, status, created_at)
+      VALUES (${late.id}, 'in_progress', ${new Date(at.getTime() + 40 * 60_000)})`;
     const a = await analytics.getAnalytics(7);
     const dow = (new Date(at.getTime() + 3 * 3600_000).getUTCDay() + 6) % 7;
     expect(a.demandHours[dow][21]).toBe(2);
     expect(a.demandHours.flat().reduce((x, y) => x + y, 0)).toBe(3);
+    expect(a.responseByHour).toContainEqual({ hour: 21, taken: 1, medianMinutes: 40 });
   });
 });

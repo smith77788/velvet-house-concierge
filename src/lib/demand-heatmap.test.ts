@@ -3,9 +3,11 @@ import {
   buildGrid,
   emptyGrid,
   gridTotal,
+  hourLabel,
   hoursShare,
   peakSlots,
   slotLabel,
+  slowestHours,
 } from "./demand-heatmap";
 
 describe("demand heatmap", () => {
@@ -41,5 +43,20 @@ describe("demand heatmap", () => {
     expect(hoursShare(g, 0, 9)).toBe(0.25);
     expect(hoursShare(g, 22, 9)).toBe(0.25);
     expect(hoursShare(emptyGrid(), 0, 9)).toBe(0);
+  });
+
+  it("names the hours where guests wait longest, only with enough requests", () => {
+    const rows = [
+      { hour: 2, taken: 4, medianMinutes: 250 },
+      { hour: 3, taken: 1, medianMinutes: 900 },
+      { hour: 14, taken: 10, medianMinutes: 12 },
+      { hour: 23, taken: 5, medianMinutes: 95 },
+    ];
+    expect(slowestHours(rows).map((r) => hourLabel(r.hour))).toEqual([
+      "02:00–03:00",
+      "23:00–00:00",
+      "14:00–15:00",
+    ]);
+    expect(slowestHours([])).toEqual([]);
   });
 });

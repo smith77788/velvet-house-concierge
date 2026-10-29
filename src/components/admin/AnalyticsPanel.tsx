@@ -17,11 +17,14 @@ import type { DateDemandRow } from "@/server/calendar";
 import { ControlTowerRecommendations } from "./ControlTowerRecommendations";
 import {
   gridTotal,
+  hourLabel,
   hoursShare,
+  slowestHours,
   peakSlots,
   slotLabel,
   WEEKDAYS_RU,
   type DemandGrid,
+  type HourResponse,
 } from "@/lib/demand-heatmap";
 
 type DateDemandData = { profiles: number; rows: DateDemandRow[] };
@@ -254,7 +257,7 @@ function Report({
       </Section>
 
       <Section title="Когда пишут гости">
-        <DemandHeatmap grid={a.demandHours} />
+        <DemandHeatmap grid={a.demandHours} response={a.responseByHour} />
       </Section>
 
       <Section title="Скорость менеджеров">
@@ -990,12 +993,19 @@ function ProfileList({
  * Requests by weekday × hour (agency time): when a manager must be on duty,
  * whether a night shift pays off, when to publish posts and run ads.
  */
-function DemandHeatmap({ grid }: { grid: DemandGrid | undefined }) {
+function DemandHeatmap({
+  grid,
+  response,
+}: {
+  grid: DemandGrid | undefined;
+  response: HourResponse[] | undefined;
+}) {
   const total = grid ? gridTotal(grid) : 0;
   if (!grid || total === 0) return <Empty />;
   const max = Math.max(...grid.flat());
   const peaks = peakSlots(grid);
   const night = hoursShare(grid, 0, 9);
+  const slow = slowestHours(response ?? []);
   return (
     <div>
       <div className="overflow-x-auto">
@@ -1051,10 +1061,23 @@ function DemandHeatmap({ grid }: { grid: DemandGrid | undefined }) {
         </dd>
         <dt className="text-ivory/60">Ночью (00:00–09:00)</dt>
         <dd className="text-end tabular-nums text-ivory">{Math.round(night * 100)}%</dd>
+        {slow.length > 0 && (
+          <>
+            <dt className="text-ivory/60">Дольше всего ждут ответа</dt>
+            <dd className="text-end text-ivory">
+              {slow.map((r) => (
+                <span key={r.hour} className="block tabular-nums">
+                  {hourLabel(r.hour)} · {minutesLabel(r.medianMinutes)}
+                </span>
+              ))}
+            </dd>
+          </>
+        )}
       </dl>
       <p className="mt-3 text-[11px] text-ivory/60">
         Время по Москве. В пиковые окна менеджер должен быть на связи; большая доля ночных заявок
-        значит, что ночная смена окупится.
+        значит, что ночная смена окупится. «Дольше всего ждут» — медиана до первого ответа по часу,
+        когда пришла заявка (от 3 заявок в часе).
       </p>
     </div>
   );
