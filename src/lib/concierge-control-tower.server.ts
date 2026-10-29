@@ -49,6 +49,10 @@ export const conciergeControlTowerHandoff = createServerFn({ method: "POST" })
       referenceDate: data.referenceDate ? new Date(data.referenceDate) : undefined,
     });
     lastHandoff.set(user.id, now);
+    // One entry per guest who ever handed off: drop the expired ones now and then.
+    if (lastHandoff.size > 5_000)
+      for (const [id, at] of lastHandoff)
+        if (now - at >= HANDOFF_COOLDOWN_MS) lastHandoff.delete(id);
     try {
       await notifyAdmins(
         [

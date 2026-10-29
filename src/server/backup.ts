@@ -6,6 +6,7 @@ import { backupPassword, encryptBackup } from "./backup-crypto";
 import { withDistributedJobLock } from "./distributed-job-lock";
 import { noteJob } from "./job-health";
 import { buildPhotoAssetManifest, type PhotoAssetManifest } from "./photo-backup-manifest";
+import { runPhotoBackup, type PhotoBackupResult } from "./photo-backup";
 
 // Daily database backup, sent to the admins in Telegram as a file. Railway's
 // Postgres has no backups on the basic plan, so without this a broken volume
@@ -16,7 +17,8 @@ import { buildPhotoAssetManifest, type PhotoAssetManifest } from "./photo-backup
 // clear. Without a password no backup is sent; admins are told once a day to
 // set one. Inside: every table of the public schema, parents before
 // children, so scripts/restore-backup.mjs can load it back in order. Photos
-// live on the upload volume and are not included.
+// live on the upload volume: after the database copy, new and changed photos
+// follow in their own encrypted archives (photo-backup.ts).
 // Disable with BACKUP_TO_TELEGRAM=0.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -246,7 +248,13 @@ export async function sendToAdmins(
   return out;
 }
 
-export type BackupDelivery = { sent: number; failed: string[]; bytes: number };
+export type BackupDelivery = {
+  sent: number;
+  failed: string[];
+  bytes: number;
+  /** New/changed photos sent after the database copy; error when that step failed. */
+  photos?: PhotoBackupResult | { error: string };
+};
 
 /**
  * Make a backup and send it to the owners. A copy at least one owner got is
@@ -276,16 +284,38 @@ export async function makeAndSendBackup(): Promise<BackupDelivery> {
       INSERT INTO backup_log (created_at, bytes) VALUES (now(), ${file.length})`;
     console.log(`[backup] sent ${file.length} bytes to ${sent} owner(s)`);
   }
-  return { sent, failed, bytes: file.length };
+  const delivery: BackupDelivery = { sent, failed, bytes: file.length };
+  // Photos only after a database copy got through, and never at its expense.
+  if (sent > 0 && backup.photoManifest) {
+    try {
+      delivery.photos = await runPhotoBackup(backup.photoManifest, password, sendToAdmins);
+    } catch (e) {
+      delivery.photos = { error: (e as Error).message };
+    }
+  }
+  return delivery;
+}
+
+/** A line for the owner about the photo copy, or null when there is nothing to say. */
+export function photoBackupProblem(photos: BackupDelivery["photos"]): string | null {
+  if (!photos) return null;
+  if ("error" in photos) return `фото не скопированы: ${photos.error}`;
+  const notes: string[] = [];
+  if (photos.failed.length) notes.push(`фото доставлены не всем: ${photos.failed.join("; ")}`);
+  if (photos.oversized.length)
+    notes.push(`фото больше 45 МБ не копируются: ${photos.oversized.slice(0, 5).join(", ")}`);
+  return notes.length ? notes.join("; ") : null;
 }
 
 /** Make a backup now and send it to the admins (the daily run). */
 export async function runBackup(): Promise<void> {
-  const { sent, failed } = await makeAndSendBackup();
+  const { sent, failed, photos } = await makeAndSendBackup();
   // Nobody got it: try again next hour (the alert says why).
   if (sent === 0) throw new Error(`backup not delivered: ${failed.join("; ") || "no owners"}`);
   // Some owners got it: the copy is safe; tell about the others once.
   if (failed.length) reportError("backup", new Error(`not delivered to ${failed.join("; ")}`));
+  const photoProblem = photoBackupProblem(photos);
+  if (photoProblem) reportError("photo-backup", new Error(photoProblem));
 }
 
 /** When the last copy reached an owner, or null if never. */

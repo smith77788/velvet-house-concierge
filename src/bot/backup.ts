@@ -3,7 +3,7 @@ import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { backupPassword } from "@/server/backup-crypto";
 import { formatDate } from "@/server/club";
-import { lastBackupDate, makeAndSendBackup } from "@/server/backup";
+import { lastBackupDate, makeAndSendBackup, photoBackupProblem } from "@/server/backup";
 import { isOwnerId } from "@/server/telegram-auth";
 import { recordBotError } from "./status";
 
@@ -64,7 +64,7 @@ export async function backupNow(ctx: Context): Promise<void> {
 
 async function finishBackup(ctx: Context): Promise<void> {
   try {
-    const { sent, failed, bytes } = await makeAndSendBackup();
+    const { sent, failed, bytes, photos } = await makeAndSendBackup();
     const size = `${Math.max(1, Math.round(bytes / 1024))} КБ`;
     const lines = sent
       ? [`✅ Копия отправлена (${size}). Файл выше: сохраните его.`]
@@ -72,6 +72,12 @@ async function finishBackup(ctx: Context): Promise<void> {
     if (failed.length) {
       lines.push("", "Не доставлено:", ...failed.map((f) => `• <code>${esc(f)}</code>`));
     }
+    if (photos && !("error" in photos) && photos.filesSent)
+      lines.push(`📷 Новых фото скопировано: ${photos.filesSent} (архивов: ${photos.partsSent}).`);
+    if (photos && !("error" in photos) && photos.deferred)
+      lines.push(`Ещё ${photos.deferred} фото уйдут со следующей копией.`);
+    const photoProblem = photoBackupProblem(photos);
+    if (photoProblem) lines.push(`⚠️ <code>${esc(photoProblem)}</code>`);
     await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
   } catch (e) {
     recordBotError(e);

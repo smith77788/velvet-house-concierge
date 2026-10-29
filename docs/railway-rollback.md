@@ -23,7 +23,7 @@ Use this procedure when a release causes an outage, bot conflict, broken migrati
 
 Application schema setup is additive/idempotent at boot, but a code rollback does not undo already-applied schema changes or data writes. Do not run destructive SQL as an improvised rollback. If data is wrong, stop and use an owner-approved recovery plan.
 
-Daily encrypted database backups are sent to `ADMIN_IDS` when `BACKUP_PASSWORD`, `BOT_TOKEN`, `DATABASE_URL`, and admins are configured. The `.vhb` backup contains database tables but not uploaded photos; photos remain on `UPLOAD_DIR`. Keep the matching password separately from the Telegram file.
+Daily encrypted database backups are sent to `ADMIN_IDS` when `BACKUP_PASSWORD`, `BOT_TOKEN`, `DATABASE_URL`, and admins are configured. The `.vhb` backup contains database tables but not uploaded photos. New and changed photos follow in encrypted `.vhp` archives (each photo sent once); restore them onto an empty `UPLOAD_DIR` with `node scripts/restore-photos.mjs --dry-run *.vhp`, then `--apply`. Keep the matching password separately from the Telegram file.
 
 To restore into a disposable or empty database, initialize the app once so tables exist, then run from the project directory:
 
