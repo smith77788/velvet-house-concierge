@@ -19,6 +19,13 @@ describe("contactPrefill", () => {
     );
   });
 
+  it("ignores a request saved by another Telegram account on this device", () => {
+    const saved = { name: "Менеджер", method: "telegram", contact: "@manager", tgId: 1 };
+    expect(contactPrefill(saved, { id: 2, first_name: "✖️" })).toEqual({ name: "✖️" });
+    expect(contactPrefill({ ...saved, tgId: undefined }, { id: 2 })).toEqual({});
+    expect(contactPrefill(saved, { id: 1 }).contact).toBe("@manager");
+  });
+
   it("ignores junk in storage", () => {
     expect(contactPrefill({ name: 5, method: "fax", contact: "  " })).toEqual({});
     expect(contactPrefill("x")).toEqual({});

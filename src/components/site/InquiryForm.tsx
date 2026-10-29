@@ -476,6 +476,7 @@ export function InquiryForm({
           city: city.slug,
           method: payload.method,
           contact: payload.contact,
+          tgId: getTelegramUser()?.id,
         });
         clearDraft(profileId);
         setSent(true);

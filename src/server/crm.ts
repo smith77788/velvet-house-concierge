@@ -556,7 +556,9 @@ async function upsertTg(u: TgProfile, source: string): Promise<{ id: string; ins
       source,
     })}
     ON CONFLICT (tg_user_id) DO UPDATE SET
-      tg_username = COALESCE(EXCLUDED.tg_username, clients.tg_username),
+      -- Telegram itself is the truth: a removed @username is removed here too,
+      -- and one typed elsewhere (a request's contact field) never sticks.
+      tg_username = EXCLUDED.tg_username,
       first_name = COALESCE(EXCLUDED.first_name, clients.first_name),
       last_name = COALESCE(EXCLUDED.last_name, clients.last_name),
       language_code = COALESCE(EXCLUDED.language_code, clients.language_code),
@@ -726,7 +728,9 @@ async function attachLeadInner(lead: DBLead, opts: { from?: TgProfile } = {}): P
       locale = COALESCE(locale, ${lead.locale}),
       phones = CASE WHEN ${parts.phone}::text IS NULL OR ${parts.phone} = ANY(phones) THEN phones ELSE array_append(phones, ${parts.phone}) END,
       emails = CASE WHEN ${parts.email}::text IS NULL OR ${parts.email} = ANY(emails) THEN emails ELSE array_append(emails, ${parts.email}) END,
-      tg_username = COALESCE(tg_username, ${parts.username}),
+      -- A Telegram account's @username comes from Telegram, not from what was
+      -- typed into the contact field (that can be someone else's, e.g. a manager's).
+      tg_username = CASE WHEN tg_user_id IS NULL THEN COALESCE(tg_username, ${parts.username}) ELSE tg_username END,
       preferred_contact = CASE WHEN preferred_contact = '' THEN ${lead.method} ELSE preferred_contact END,
       consent_at = COALESCE(consent_at, ${lead.created_at}),
       consent_source = COALESCE(consent_source, 'заявка'),

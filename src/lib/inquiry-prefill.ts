@@ -8,6 +8,8 @@ import { CITIES } from "./cities";
 
 /** `city` is a city slug ("moscow"): the value of the form's city select. */
 export type ContactPrefill = { name: string; city: string; method: string; contact: string };
+/** `tgId` marks whose request it was: one phone can switch Telegram accounts. */
+type SavedContact = ContactPrefill & { tgId?: number };
 
 const KEY = "vh_contact";
 const METHODS = ["telegram", "whatsapp", "phone", "email"];
@@ -19,13 +21,17 @@ export function citySlugOf(v: string): string | undefined {
   return CITIES.find((c) => [c.slug, c.ru, c.en, c.ar].some((x) => x.toLowerCase() === q))?.slug;
 }
 
-type TgUser = { first_name?: string; last_name?: string; username?: string };
+type TgUser = { id?: number; first_name?: string; last_name?: string; username?: string };
 
 /** Best known details: last request first, then the Telegram profile. */
 export function contactPrefill(saved: unknown, tgUser?: TgUser): Partial<ContactPrefill> {
   const out: Partial<ContactPrefill> = {};
-  if (saved && typeof saved === "object") {
-    const s = saved as Record<string, unknown>;
+  const s = saved && typeof saved === "object" ? (saved as Record<string, unknown>) : null;
+  // Inside Telegram, a request saved by another account (or by an older version
+  // that did not record the account) is not this guest's: their @username
+  // would otherwise be sent, and stick to this guest's card, as their own.
+  const foreign = !!tgUser?.id && s?.tgId !== tgUser.id;
+  if (s && !foreign) {
     for (const k of ["name", "contact"] as const) {
       if (typeof s[k] === "string" && s[k].trim()) out[k] = s[k].trim().slice(0, 200);
     }
@@ -53,7 +59,7 @@ export function loadSavedContact(): unknown {
   }
 }
 
-export function saveContact(c: ContactPrefill): void {
+export function saveContact(c: SavedContact): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(c));
   } catch {
