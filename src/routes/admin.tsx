@@ -482,11 +482,11 @@ function describeDenial(a: AccessView | undefined): { lines: React.ReactNode[]; 
             <code className="text-gold select-all">{a.user?.id ?? "—"}</code>
           </>,
           a.adminsConfigured ? (
+            // Anyone can open /admin: once owners are set, a stranger learns
+            // nothing about how the server is configured.
             <>
-              Этого ID нет в <code className="text-gold">ADMIN_IDS</code>. Если это ваш аккаунт
-              владельца — добавьте его в переменную <code className="text-gold">ADMIN_IDS</code> на
-              Railway (через запятую) и перезапустите сервис. Если нет — откройте приложение под
-              аккаунтом администратора.
+              Это служебный раздел команды агентства. Если вы менеджер, назовите владельцу этот ID:
+              он добавит вас в разделе «Команда».
             </>
           ) : (
             <>
