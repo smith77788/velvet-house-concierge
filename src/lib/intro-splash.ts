@@ -327,15 +327,17 @@ export function introSplash(): void {
   };
   img.onerror = () => finish(true);
 
-  // Timeline (ms from t0).
-  const FLY = reduceMotion ? 0 : 1350; // one crystal's flight
-  const SPREAD = reduceMotion ? 0 : 560; // max arrival delay
-  const REVEAL_AT = FLY + SPREAD - 120;
-  const REVEAL = reduceMotion ? 450 : 700;
-  const SWEEP_AT = REVEAL_AT + 260;
-  const SWEEP = 1000;
-  const HOLD_UNTIL = SWEEP_AT + SWEEP + 150;
-  const HARD_CAP = 5500; // from script start, whatever happens
+  // Timeline (ms from t0). PACE stretches the whole sequence evenly: at 1.3
+  // the logo has shone ~1 s later than at the original pace (3.2 s → 4.2 s).
+  const PACE = 1.3;
+  const FLY = reduceMotion ? 0 : 1350 * PACE; // one crystal's flight
+  const SPREAD = reduceMotion ? 0 : 560 * PACE; // max arrival delay
+  const REVEAL_AT = FLY + SPREAD - 120 * PACE;
+  const REVEAL = reduceMotion ? 450 : 700 * PACE;
+  const SWEEP_AT = REVEAL_AT + 260 * PACE;
+  const SWEEP = 1000 * PACE;
+  const HOLD_UNTIL = SWEEP_AT + SWEEP + 150 * PACE;
+  const HARD_CAP = 6500; // from script start, whatever happens
 
   let done = false;
   let raf = 0;
