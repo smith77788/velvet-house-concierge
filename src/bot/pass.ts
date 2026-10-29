@@ -217,6 +217,8 @@ export function registerPass(bot: Bot): void {
       const file = await ctx.api.getFile(doc.file_id);
       const res = await fetch(
         `https://api.telegram.org/file/bot${process.env.BOT_TOKEN}/${file.file_path}`,
+        // Bot updates are handled one at a time: a stalled download must not hold them.
+        { signal: AbortSignal.timeout(30_000) },
       );
       if (!res.ok) throw new Error(`download ${res.status}`);
       const text = await res.text();

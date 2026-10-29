@@ -69,7 +69,13 @@ export async function checkUsernames(
 ): Promise<UsernameCheck[]> {
   const fetchImpl: Fetch =
     opts.fetch ??
-    ((url) => fetch(url, { headers: { "user-agent": "Mozilla/5.0" }, redirect: "follow" }));
+    ((url) =>
+      fetch(url, {
+        headers: { "user-agent": "Mozilla/5.0" },
+        redirect: "follow",
+        // A page that never answers must not hold the check forever.
+        signal: AbortSignal.timeout(10_000),
+      }));
   const pause = opts.pauseMs ?? 1500;
   const out: UsernameCheck[] = [];
   for (const [i, name] of names.slice(0, USERNAME_CHECK_MAX).entries()) {

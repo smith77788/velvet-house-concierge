@@ -20,12 +20,19 @@ export function registerUsernames(bot: Bot): void {
     const aliases = parseUsernames(process.env.BOT_ALIASES ?? "");
     const names = asked.length ? asked : aliases.length ? aliases : USERNAME_SHORTLIST;
     running = true;
-    try {
-      await ctx.reply(`Проверяю ${names.length} имён, это займёт до полуминуты…`);
-      const rows = await checkUsernames(names);
-      await ctx.reply(usernameReport(rows), { link_preview_options: { is_disabled: true } });
-    } finally {
-      running = false;
-    }
+    await ctx.reply(`Проверяю ${names.length} имён, это займёт до полуминуты…`);
+    // In the background: the bot handles one update at a time, and half a
+    // minute of page fetches would keep every guest waiting.
+    void checkUsernames(names)
+      .then((rows) =>
+        ctx.reply(usernameReport(rows), { link_preview_options: { is_disabled: true } }),
+      )
+      .catch((e) => {
+        console.error("[usernames] check failed:", e);
+        return ctx.reply("Проверка не удалась, попробуйте позже.").catch(() => undefined);
+      })
+      .finally(() => {
+        running = false;
+      });
   });
 }
