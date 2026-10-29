@@ -130,6 +130,7 @@ export const ru = {
   "catalog.lede":
     "Актуальные анкеты сопровождения. Используйте поиск и фильтры, чтобы подобрать вариант под ваш город и повод.",
   "catalog.search": "Поиск по имени…",
+  "catalog.more": "Показать ещё",
   "catalog.savedSearches": "Сохранённые поиски",
   "catalog.removeSavedSearch": "Удалить сохранённый поиск",
   "catalog.filter.city": "Все города",

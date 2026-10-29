@@ -96,7 +96,7 @@ export const fetchCatalog = createServerFn({ method: "GET" }).handler(
   async (): Promise<ProfileRow[]> => {
     if (!dbAvailable()) return demoCatalogEnabled() ? PLACEHOLDER_PROFILES : [];
     try {
-      return await loadCatalog();
+      return await loadCatalogShared();
     } catch (first) {
       // One quick retry: after a Postgres restart or a dropped connection the
       // first query fails and the next succeeds. Without it a shared profile
@@ -119,6 +119,20 @@ export const fetchCatalog = createServerFn({ method: "GET" }).handler(
 export const fetchServiceCatalog = createServerFn({ method: "GET" }).handler(async () => {
   return (await listProfileServiceCatalog()).filter((service) => service.enabled);
 });
+
+let catalogInFlight: Promise<ProfileRow[]> | null = null;
+
+/**
+ * Requests that arrive while the catalogue is being read share that read:
+ * a burst of guests (an ad, a channel post) costs one set of queries, not
+ * one per page. Nothing is kept once it resolves, so edits show at once.
+ */
+function loadCatalogShared(): Promise<ProfileRow[]> {
+  catalogInFlight ??= loadCatalog().finally(() => {
+    catalogInFlight = null;
+  });
+  return catalogInFlight;
+}
 
 async function loadCatalog(): Promise<ProfileRow[]> {
   const profiles = await listProfiles({ onlyPublished: true });
@@ -144,8 +158,8 @@ async function loadCatalog(): Promise<ProfileRow[]> {
       return new Map<string, EffectiveProfileService[]>();
     }),
   ]);
-  return profiles.map((p) =>
-    mapProfile(
+  return profiles.map((p) => {
+    const row = mapProfile(
       p,
       photos,
       uploadUrl,
@@ -153,8 +167,15 @@ async function loadCatalog(): Promise<ProfileRow[]> {
       flags.get(p.id),
       checks.get(p.id),
       services.get(p.id),
-    ),
-  );
+    );
+    // Most profiles keep the agency's default formats: the same five objects
+    // repeated on every profile were a third of the catalogue payload that
+    // every page carries. Only a profile's own changes travel with it; the
+    // profile page reads the shared defaults (serviceCatalogQuery) otherwise.
+    if (row.includedServices?.every((service) => service.source === "default"))
+      delete row.includedServices;
+    return row;
+  });
 }
 
 /**

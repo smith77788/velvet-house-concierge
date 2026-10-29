@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import {
   fetchCatalog,
+  fetchServiceCatalog,
   fetchSettings,
   fetchSiteContent,
   type PublicSettings,
@@ -13,6 +14,13 @@ import type { ProfileRow } from "./profiles";
 export const catalogQuery = {
   queryKey: ["catalog"],
   queryFn: () => fetchCatalog(),
+  staleTime: 60_000,
+};
+
+/** The agency's enabled service formats: the default for every profile without its own. */
+export const serviceCatalogQuery = {
+  queryKey: ["service-catalog"],
+  queryFn: () => fetchServiceCatalog(),
   staleTime: 60_000,
 };
 

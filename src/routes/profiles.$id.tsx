@@ -12,7 +12,7 @@ import { ArrowRight, ArrowUpRight, ChevronDown, Lock, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getProfile, isPlaceholderProfile, similarProfiles } from "@/lib/profiles";
-import { catalogQuery, useSettings } from "@/lib/useCatalog";
+import { catalogQuery, serviceCatalogQuery, useSettings } from "@/lib/useCatalog";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { useMemberProfile } from "@/lib/useMemberProfile";
 import { managerChatLink, priceRequestText } from "@/lib/site-content";
@@ -90,6 +90,21 @@ export const Route = createFileRoute("/profiles/$id")({
     // App, while making an ordinary browser request for an unknown profile a
     // real HTTP 404 instead of a crawlable soft 404.
     if (!profile && typeof window === "undefined") throw notFound();
+    // A profile on the agency's default formats shows the shared list (in the
+    // SSR HTML too); its loss never breaks the profile page.
+    if (profile && !profile.includedServices) {
+      const defaults = await context.queryClient
+        .ensureQueryData(serviceCatalogQuery)
+        .catch(() => undefined);
+      if (defaults)
+        return {
+          ...profile,
+          includedServices: defaults.map((service) => ({
+            ...service,
+            source: "default" as const,
+          })),
+        };
+    }
     return profile ?? null;
   },
   head: ({ params, match, loaderData: p }) => {
@@ -187,6 +202,16 @@ function ProfileDetail() {
   const [date, setDate] = useState<string | null>(() =>
     wantedDate && wantedDate >= todayKey() ? wantedDate : null,
   );
+  // The loader already put the default formats into its copy of the profile
+  // (rendered on the server, so the first client render matches).
+  const loaded = Route.useLoaderData();
+  const { data: serviceCatalog } = useQuery({
+    ...serviceCatalogQuery,
+    enabled: !!profile && !profile.includedServices && loaded?.id !== profile.id,
+  });
+  const defaultServices =
+    (loaded && loaded.id === profile?.id ? loaded.includedServices : undefined) ??
+    serviceCatalog?.map((service) => ({ ...service, source: "default" as const }));
   const { data: busyList } = useQuery({
     queryKey: ["busy-days", id],
     queryFn: async () =>
@@ -755,7 +780,10 @@ function ProfileDetail() {
                 </details>
               </Reveal>
 
-              <IncludedServices services={profile.includedServices} locale={locale} />
+              <IncludedServices
+                services={profile.includedServices ?? defaultServices}
+                locale={locale}
+              />
 
               {profile.priceGuide && (
                 <p className="mt-7 flex flex-wrap items-baseline gap-x-3 gap-y-1 animate-fade-up delay-1">

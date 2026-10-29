@@ -13,6 +13,7 @@ import {
 import { filterProfiles, isPlaceholderProfile, swapKeyboardLayout } from "@/lib/profiles";
 import { sortByPriceGuide } from "@/lib/price-guide";
 import { useCatalog } from "@/lib/useCatalog";
+import { useProgressiveList } from "@/lib/progressive-list";
 import { ProfileCard, ProfileCardSkeleton, type CardLayout } from "@/components/site/ProfileCard";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { CITIES, LANGUAGES, getCity, cityName, languageLabel } from "@/lib/cities";
@@ -354,6 +355,10 @@ function ProfilesPage() {
     layoutFix,
   ]);
   const profiles = ranked.map((item) => item.profile);
+  const shown = useProgressiveList(
+    profiles.length,
+    `${profiles.length}:${profiles[0]?.id ?? ""}:${view}`,
+  );
   const recommendationExplanations = new Map(
     ranked.flatMap((item) =>
       item.explanation ? ([[item.profile.id, item.explanation]] as const) : [],
@@ -891,7 +896,7 @@ function ProfilesPage() {
           </div>
         ) : (
           <div className={VIEW_GRID[view]}>
-            {profiles.map((p, i) => (
+            {profiles.slice(0, shown.count).map((p, i) => (
               <ProfileCard
                 key={p.id}
                 profile={p}
@@ -903,6 +908,20 @@ function ProfilesPage() {
                 date={freeOn || undefined}
               />
             ))}
+          </div>
+        )}
+        {profiles.length > 0 && shown.hasMore && (
+          <div ref={shown.sentinel} className="mt-8 flex justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                shown.more();
+              }}
+              className="btn-secondary"
+            >
+              {t("catalog.more")}
+            </button>
           </div>
         )}
 

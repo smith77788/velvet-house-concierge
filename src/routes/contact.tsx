@@ -7,7 +7,7 @@ import { MoreLinks } from "@/components/site/MoreLinks";
 import { PremiumAccessPromo } from "@/components/site/PremiumAccessPromo";
 import { CONTACTS } from "@/lib/site";
 import { useI18n } from "@/lib/i18n";
-import { useSettings } from "@/lib/useCatalog";
+import { serviceCatalogQuery, useSettings } from "@/lib/useCatalog";
 import { telegramUrl, whatsappUrl } from "@/lib/site-content";
 import { openExternal, haptic } from "@/lib/telegram";
 import { localeFromSearch, seo } from "@/lib/site";
@@ -15,7 +15,6 @@ import { SEO_COPY } from "@/lib/locales/seo";
 import { inHorizon, isDayKey, todayKey } from "@/lib/calendar";
 import { getCity } from "@/lib/cities";
 import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
-import { fetchServiceCatalog } from "@/lib/catalog.server";
 import type { ConciergeBrief, ConciergeLeg } from "@/lib/concierge-brief";
 
 /** A date and city can arrive from the catalogue ("everyone is booked that day"). */
@@ -59,11 +58,7 @@ export const Route = createFileRoute("/contact")({
 function ContactPage() {
   const { t, locale } = useI18n();
   const settings = useSettings();
-  const serviceCatalog = useQuery({
-    queryKey: ["service-catalog"],
-    queryFn: () => fetchServiceCatalog(),
-    staleTime: 60_000,
-  });
+  const serviceCatalog = useQuery(serviceCatalogQuery);
   const { date, city, budget, services, route } = Route.useSearch();
   const legs = parseRoute(route);
   const serviceLocale = locale === "ru" || locale === "ar" ? locale : "en";

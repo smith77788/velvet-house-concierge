@@ -49,6 +49,7 @@ import {
   type LocaleCode,
 } from "@/lib/site";
 import { catalogQuery } from "@/lib/useCatalog";
+import { catalogOnFirstPaint } from "@/lib/catalog-routes";
 import { CITIES, COUNTRIES, applyGeography, type GeographyExtra } from "@/lib/cities";
 import { fetchGeography } from "@/lib/geography.server";
 import { SEO_COPY } from "@/lib/locales/seo";
@@ -288,12 +289,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     };
   },
   beforeLoad: loadUrlLocale,
-  // Catalogue for every page's SSR; cached on the client by React Query.
-  // Plus the countries and cities the owner added in the admin panel: merged
-  // into CITIES before any page renders (and again on hydration, below).
-  loader: async ({ context }) => {
+  // Catalogue in the SSR of pages that show profiles at once; cached on the
+  // client by React Query, which fetches it on demand everywhere else. Plus the
+  // countries and cities the owner added in the admin panel: merged into
+  // CITIES before any page renders (and again on hydration, below).
+  loader: async ({ context, location }) => {
     const [catalog, geography] = await Promise.all([
-      context.queryClient.ensureQueryData(catalogQuery),
+      catalogOnFirstPaint(location.pathname)
+        ? context.queryClient.ensureQueryData(catalogQuery)
+        : undefined,
       fetchGeography().catch(() => null),
     ]);
     if (geography) applyGeography(geography);

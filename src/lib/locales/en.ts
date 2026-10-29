@@ -126,6 +126,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "catalog.lede":
     "Current companionship profiles. Use search and filters to find the right match for your city and occasion.",
   "catalog.search": "Search by name…",
+  "catalog.more": "Show more",
   "catalog.savedSearches": "Saved searches",
   "catalog.removeSavedSearch": "Remove saved search",
   "catalog.filter.city": "All cities",

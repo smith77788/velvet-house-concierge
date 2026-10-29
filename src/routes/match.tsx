@@ -13,7 +13,7 @@ import { addDays, nextSaturday, todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
 import { countMatches, type MatchIntent } from "@/lib/match-intent";
 import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
-import { fetchServiceCatalog } from "@/lib/catalog.server";
+import { serviceCatalogQuery } from "@/lib/useCatalog";
 import { SmartAvailabilityGraph } from "@/components/site/SmartAvailabilityGraph";
 import { IntentCapsuleOnboarding } from "@/components/site/IntentCapsuleOnboarding";
 import { useAppBack } from "@/lib/use-app-back";
@@ -220,11 +220,7 @@ function MatchPage() {
   const nav = useNavigate();
   useAppBack(() => nav({ to: "/" }));
   const { profiles, isLoading } = useCatalogWithClosed();
-  const serviceCatalog = useQuery({
-    queryKey: ["service-catalog"],
-    queryFn: () => fetchServiceCatalog(),
-    staleTime: 60_000,
-  });
+  const serviceCatalog = useQuery(serviceCatalogQuery);
   const [intent, setIntent] = useState<MatchIntent>({
     city: "all",
     date: "",

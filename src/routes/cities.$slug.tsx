@@ -5,6 +5,7 @@ import { CityClock } from "@/components/site/CityClock";
 import { getCity, CITIES, cityIntro, cityName, countryName } from "@/lib/cities";
 import { filterProfiles, travelReadyFrom } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
+import { useProgressiveList } from "@/lib/progressive-list";
 import { priceGuideShort, sortByPriceGuide } from "@/lib/price-guide";
 import { ProfileCard, ProfileCardSkeleton } from "@/components/site/ProfileCard";
 import { SectionTitle } from "@/components/site/SectionTitle";
@@ -132,6 +133,7 @@ function CityPage() {
   const loading = isLoading && all.length === 0;
   const profiles = useMemo(() => filterProfiles(all, { city: slug }), [all, slug]);
   const travellers = useMemo(() => travelReadyFrom(all, slug).slice(0, 4), [all, slug]);
+  const shown = useProgressiveList(profiles.length, slug);
   const others = CITIES.filter((c) => c.slug !== slug);
 
   if (!city) {
@@ -274,11 +276,27 @@ function CityPage() {
             </button>
           </div>
         ) : profiles.length ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-5 md:gap-y-8">
-            {profiles.map((p, i) => (
-              <ProfileCard key={p.id} profile={p} index={i} />
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-5 md:gap-y-8">
+              {profiles.slice(0, shown.count).map((p, i) => (
+                <ProfileCard key={p.id} profile={p} index={i} />
+              ))}
+            </div>
+            {shown.hasMore && (
+              <div ref={shown.sentinel} className="mt-8 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.tap();
+                    shown.more();
+                  }}
+                  className="btn-secondary"
+                >
+                  {t("catalog.more")}
+                </button>
+              </div>
+            )}
+          </>
         ) : (
           <Reveal className="py-12 md:py-16 border-y border-line grid md:grid-cols-12 gap-6 items-end">
             <p className="md:col-span-8 serif text-[1.375rem] md:text-[1.75rem] leading-[1.3] text-ink text-balance">
