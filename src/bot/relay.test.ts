@@ -6,6 +6,7 @@ import {
   isRelayableGuestMessage,
   isRelayableGuestUpdate,
   managerLinkKeyboard,
+  quickReplyLabel,
   smartSearchCard,
   taskReminderRecipients,
   taskReminderText,
@@ -170,5 +171,15 @@ describe("manager links to the site", () => {
     expect(managerLinkKeyboard({ text: "Добрый вечер!" }, APP)).toBeUndefined();
     expect(managerLinkKeyboard({ text: "https://example.org/x" }, APP)).toBeUndefined();
     expect(managerLinkKeyboard({ text: `${APP}/profiles` }, "")).toBeUndefined();
+  });
+});
+
+describe("quick replies", () => {
+  it("numbers a template and keeps its button short", () => {
+    expect(quickReplyLabel("Уточните дату", 0)).toBe("1. Уточните дату");
+    const long = quickReplyLabel(`${"а".repeat(80)}\nвторая строка`, 2);
+    expect(long.startsWith("3. ")).toBe(true);
+    expect(long.endsWith("…")).toBe(true);
+    expect(long.length).toBeLessThanOrEqual(44);
   });
 });

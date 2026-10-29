@@ -2,7 +2,7 @@
 import { InlineKeyboard, type Bot } from "grammy";
 import { cityName } from "@/lib/cities";
 import { adminIdsWith } from "@/server/telegram-auth";
-import { dbAvailable } from "@/server/db";
+import { dbAvailable, getSettings } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
 import {
   ackedRecently,
@@ -17,6 +17,9 @@ import {
 import { markRead } from "@/server/dialogs";
 import { storedGuestLang } from "./guest-lang";
 import {
+  DEFAULT_TEMPLATES,
+  parseTemplates,
+  TEMPLATES_KEY,
   telegramIdentityKey,
   takeDueTasks,
   upsertTelegramClient,
@@ -465,10 +468,57 @@ export function managerLinkKeyboard(
 }
 
 function adminKeyboard(clientId: string, webAppUrl: string, directAllowed: boolean) {
-  const kb = new InlineKeyboard();
+  // Answering is the everyday action, so it comes first: one tap opens the
+  // reply field (no swipe-to-reply needed), another sends a saved phrase.
+  const kb = new InlineKeyboard()
+    .text("✍️ Ответить", `dlg:reply:${clientId}`)
+    .text("⚡ Быстрый ответ", `qr:l:${clientId}`)
+    .row();
   if (webAppUrl) kb.webApp("Карточка клиента", `${webAppUrl}/admin?client=${clientId}`);
   if (!directAllowed) kb.text("Разрешить личный диалог", `dlg:allow:${clientId}`);
-  return kb.inline_keyboard.length ? kb : undefined;
+  return kb;
+}
+
+/** "@login" or the first name: how other managers see who answered. */
+function managerLabel(from: { username?: string; first_name?: string }): string {
+  return from.username ? `@${from.username}` : from.first_name || "менеджер";
+}
+
+/** The saved quick replies (edited in the admin app, «Клиенты → Шаблоны»). */
+export async function loadQuickReplies(): Promise<string[]> {
+  const raw = (await getSettings())[TEMPLATES_KEY];
+  return raw === undefined ? DEFAULT_TEMPLATES : parseTemplates(raw);
+}
+
+/** A template's button: its first line, short enough for a phone screen. */
+export function quickReplyLabel(text: string, index: number): string {
+  const line = text.split("\n")[0].trim();
+  const short = line.length > 40 ? `${line.slice(0, 39).trimEnd()}…` : line;
+  return `${index + 1}. ${short}`;
+}
+
+/** Other managers see that someone answered, so nobody answers twice. */
+function notifyOtherManagers(
+  api: any,
+  fromId: number,
+  who: string,
+  clientName: string,
+  text: string,
+): void {
+  for (const id of adminIdsWith("leads")) {
+    if (id === fromId) continue;
+    enqueueDelivery(`manager reply notice ${id}`, async () => {
+      await withTimeout(
+        api.sendMessage(
+          id,
+          `↪️ ${esc(who)} ответил(а) клиенту <b>${esc(clientName)}</b>:\n${esc(text)}`,
+          { parse_mode: "HTML" },
+        ),
+        TELEGRAM_CALL_TIMEOUT_MS,
+        "manager reply notice",
+      );
+    });
+  }
 }
 
 export function registerRelay(bot: Bot, opts: RelayOptions): void {
@@ -491,7 +541,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       await ctx.reply("У этого клиента нет Telegram — ответить через бота нельзя.");
       return;
     }
-    const who = from.username ? `@${from.username}` : from.first_name || "менеджер";
+    const who = managerLabel(from);
     const info = describeMessage(ctx.message);
     let ok = true;
     let sentId: number | null = null;
@@ -526,21 +576,13 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         TELEGRAM_CALL_TIMEOUT_MS,
         "reply reaction",
       ).catch(() => ctx.reply("✅ Отправлено клиенту."));
-      // Other admins see that someone answered.
-      for (const id of adminIdsWith("leads")) {
-        if (id === from.id) continue;
-        enqueueDelivery(`manager reply notice ${id}`, async () => {
-          await withTimeout(
-            ctx.api.sendMessage(
-              id,
-              `↪️ ${esc(who)} ответил(а) клиенту <b>${esc(client.display_name || "без имени")}</b>:\n${esc(info.text || `[${info.media}]`)}`,
-              { parse_mode: "HTML" },
-            ),
-            TELEGRAM_CALL_TIMEOUT_MS,
-            "manager reply notice",
-          );
-        });
-      }
+      notifyOtherManagers(
+        ctx.api,
+        from.id,
+        who,
+        client.display_name || "без имени",
+        info.text || `[${info.media}]`,
+      );
     } else {
       await ctx.reply("⚠️ Не доставлено: клиент остановил бота. Ответ сохранён в карточке.");
     }
@@ -596,7 +638,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         ` · <code>${from.id}</code>` +
         (brief?.leads ? ` · заявок: ${brief.leads}` : "") +
         (manager ? `\n👤 Ответственный: ${esc(manager)}` : "") +
-        "\n<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>";
+        "\n<i>Нажмите «✍️ Ответить» или ответьте на это сообщение свайпом.</i>";
       const kb = adminKeyboard(clientId, opts.webAppUrl, !!brief?.direct_allowed_at);
       const smartCard = smartSearchCard(info.text, from.language_code, opts.webAppUrl);
 
@@ -767,9 +809,8 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     }
   });
 
-  // /inbox: unanswered conversations right in the bot.
-  bot.command("inbox", async (ctx: any, next) => {
-    if (!opts.isAdmin(ctx.from?.id)) return next();
+  // /inbox and the menu's «📥 Входящие»: unanswered conversations right in the bot.
+  const showInbox = async (ctx: any) => {
     if (!dbAvailable()) return void (await ctx.reply("БД не подключена (DATABASE_URL)."));
     if (!(await opts.canAnswer(ctx.from?.id))) return ctx.reply("Нет прав на это действие.");
     void touchAdmin(ctx.from);
@@ -784,10 +825,19 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       kb.text(`${i + 1}. ${name.slice(0, 24)} (${r.unread})`, `inbox:show:${r.client_id}`).row();
       return `${i + 1}. <b>${esc(name)}</b> · ${r.unread} · ${ago(r.last_at)}\n<i>${esc(r.last_text.slice(0, 90) || "[медиа]")}</i>`;
     });
-    await ctx.reply(`📥 <b>Ждут ответа</b>\n\n${lines.join("\n\n")}`, {
-      parse_mode: "HTML",
-      reply_markup: kb,
-    });
+    await ctx.reply(
+      `📥 <b>Ждут ответа</b>\nНажмите на клиента, чтобы увидеть переписку и ответить.\n\n${lines.join("\n\n")}`,
+      { parse_mode: "HTML", reply_markup: kb },
+    );
+  };
+  bot.command("inbox", async (ctx: any, next) => {
+    if (!opts.isAdmin(ctx.from?.id)) return next();
+    await showInbox(ctx);
+  });
+  bot.callbackQuery("inbox:list", async (ctx: any) => {
+    if (!opts.isAdmin(ctx.from?.id)) return ctx.answerCallbackQuery();
+    await ctx.answerCallbackQuery();
+    await showInbox(ctx);
   });
 
   bot.callbackQuery(/^inbox:(show|read):([0-9a-f-]{36})$/, async (ctx: any) => {
@@ -808,7 +858,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     const head =
       `💬 <b>${esc(c.display_name || "без имени")}</b>` +
       (c.tg_username ? ` @${esc(c.tg_username)}` : "");
-    const foot = "<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>";
+    const foot = "<i>Нажмите «✍️ Ответить» или ответьте на это сообщение свайпом.</i>";
     const body = fitConversation(
       msgs.map((m) => {
         const who = m.direction === "in" ? "👤" : esc(`↪️ ${m.author ?? ""}`.trim());
@@ -825,6 +875,111 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       reply_markup: kb,
     });
     await rememberRelay(ctx.chat.id, sent.message_id, clientId);
+  });
+
+  // "✍️ Ответить": Telegram opens the reply field at once (force_reply), and
+  // what the manager types goes to the guest through the Reply handler above.
+  bot.callbackQuery(/^dlg:reply:([0-9a-f-]{36})$/, async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const clientId = ctx.match[1];
+    const c = await clientBrief(clientId);
+    if (!c) return ctx.answerCallbackQuery({ text: "Клиент удалён." });
+    if (!c.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
+    await ctx.answerCallbackQuery();
+    const name = c.display_name || (c.tg_username ? `@${c.tg_username}` : "клиент");
+    const sent = await ctx.reply(`✍️ Ответ для <b>${esc(name)}</b>. Напишите сообщение:`, {
+      parse_mode: "HTML",
+      reply_markup: {
+        force_reply: true,
+        input_field_placeholder: `Ответ для ${name}`.slice(0, 64),
+      },
+    });
+    await rememberRelay(ctx.chat.id, sent.message_id, clientId);
+  });
+
+  // "⚡ Быстрый ответ": the saved phrases as buttons, one tap sends one.
+  bot.callbackQuery(/^qr:l:([0-9a-f-]{36})$/, async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const clientId = ctx.match[1];
+    const templates = await loadQuickReplies();
+    if (!templates.length)
+      return ctx.answerCallbackQuery({
+        text: "Шаблонов нет. Добавьте их в админке: Клиенты → Шаблоны.",
+        show_alert: true,
+      });
+    await ctx.answerCallbackQuery();
+    const kb = new InlineKeyboard();
+    templates
+      .slice(0, 20)
+      .forEach((t, i) => kb.text(quickReplyLabel(t, i), `qr:s:${clientId}:${i}`).row());
+    kb.text("✖ Закрыть", "qr:x");
+    const list = templates
+      .slice(0, 20)
+      .map((t, i) => `<b>${i + 1}.</b> ${esc(t.slice(0, 300))}`)
+      .join("\n\n");
+    await ctx.reply(
+      `⚡ <b>Быстрый ответ</b>: нажмите фразу, и она сразу уйдёт клиенту.\n\n${list}`,
+      {
+        parse_mode: "HTML",
+        reply_markup: kb,
+      },
+    );
+  });
+
+  bot.callbackQuery("qr:x", async (ctx: any) => {
+    await ctx.answerCallbackQuery();
+    await ctx.deleteMessage().catch(() => {});
+  });
+
+  bot.callbackQuery(/^qr:s:([0-9a-f-]{36}):(\d{1,2})$/, async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const [, clientId, idx] = ctx.match;
+    const text = (await loadQuickReplies())[Number(idx)];
+    if (!text)
+      return ctx.answerCallbackQuery({ text: "Шаблон изменился, откройте список заново." });
+    const c = await clientBrief(clientId);
+    if (!c) return ctx.answerCallbackQuery({ text: "Клиент удалён." });
+    if (!c.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
+    const who = managerLabel(ctx.from);
+    let sentId: number | null = null;
+    try {
+      const sent = await withTimeout<any>(
+        ctx.api.sendMessage(Number(c.tg_user_id), text, {
+          reply_markup: managerLinkKeyboard({ text }, opts.webAppUrl),
+        }),
+        TELEGRAM_CALL_TIMEOUT_MS,
+        "quick reply",
+      );
+      sentId = sent.message_id;
+    } catch (e) {
+      console.warn("[relay] quick reply failed:", (e as Error).message);
+    }
+    await storeMessage({
+      clientId,
+      direction: "out",
+      text,
+      tgMessageId: sentId,
+      author: who,
+      delivered: sentId !== null,
+    });
+    if (sentId === null) {
+      await ctx.answerCallbackQuery({
+        text: "Не доставлено: клиент остановил бота. Ответ сохранён в карточке.",
+        show_alert: true,
+      });
+      return;
+    }
+    await ctx.answerCallbackQuery({ text: "✅ Отправлено клиенту" });
+    const name = c.display_name || "без имени";
+    await ctx
+      .editMessageText(`✅ Отправлено клиенту <b>${esc(name)}</b>:\n${esc(text)}`, {
+        parse_mode: "HTML",
+      })
+      .catch(() => {});
+    notifyOtherManagers(ctx.api, ctx.from.id, who, name, text);
   });
 
   // A manager lets the guest move to a private chat.
@@ -920,7 +1075,7 @@ export function editedRelayText(
     `✏️ <b>${esc(name)}</b>` +
     (username ? ` @${esc(username)}` : "") +
     ` · <code>${userId}</code> исправил(а) сообщение:`;
-  const foot = "<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>";
+  const foot = "<i>Нажмите «✍️ Ответить» или ответьте на это сообщение свайпом.</i>";
   const room = MAX_TEXT - head.length - foot.length - 8;
   // Cut the guest's text, not its escaped form: half an "&amp;" breaks the HTML.
   let raw = text;

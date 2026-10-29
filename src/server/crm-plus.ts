@@ -716,6 +716,10 @@ export async function relayToAdmins(
   const [c] = await sql()<{ manager_id: string | null; direct_allowed_at: string | null }[]>`
     SELECT manager_id, direct_allowed_at FROM clients WHERE id = ${clientId}`;
   const keyboard = [
+    [
+      { text: "✍️ Ответить", callback_data: `dlg:reply:${clientId}` },
+      { text: "⚡ Быстрый ответ", callback_data: `qr:l:${clientId}` },
+    ],
     ...(base
       ? [[{ text: "Карточка клиента", web_app: { url: `${base}/admin?client=${clientId}` } }]]
       : []),
@@ -727,7 +731,7 @@ export async function relayToAdmins(
   const body =
     `${header}` +
     (manager ? `\n👤 Ответственный: ${escapeHtml(manager)}` : "") +
-    "\n<i>Ответьте на это сообщение (Reply), чтобы написать клиенту.</i>\n\n" +
+    "\n<i>Нажмите «✍️ Ответить» или ответьте на это сообщение свайпом.</i>\n\n" +
     escapeHtml(text);
   let sent = 0;
   for (const id of adminIdsWith("leads")) {
@@ -735,7 +739,7 @@ export async function relayToAdmins(
       chat_id: id,
       text: body,
       parse_mode: "HTML",
-      reply_markup: keyboard.length ? { inline_keyboard: keyboard } : undefined,
+      reply_markup: { inline_keyboard: keyboard },
     });
     const messageId = (r.result as { message_id?: number } | undefined)?.message_id;
     if (r.ok && messageId) {

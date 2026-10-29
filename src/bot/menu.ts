@@ -39,6 +39,7 @@ import {
 } from "@/lib/site-content";
 import { defaultText } from "@/lib/site-content-defaults";
 import { recordBotError } from "./status";
+import { unreadInbox } from "@/server/crm-plus";
 import { permsOf } from "@/server/telegram-auth";
 import { STAFF_PERMS, type StaffPerm } from "@/lib/staff-perms";
 import {
@@ -190,9 +191,15 @@ async function homeScreen(
   const can = (p: StaffPerm) => owner || perms.includes(p);
   let profilesLabel = "📋 Анкеты";
   let leadsLabel = "📩 Заявки";
+  let inboxLabel = "📥 Входящие";
   if (dbAvailable()) {
     try {
-      const [profiles, leads] = await Promise.all([listProfiles(), listLeads(200)]);
+      const [profiles, leads, waiting] = await Promise.all([
+        listProfiles(),
+        listLeads(200),
+        can("leads") ? unreadInbox(50).catch(() => []) : Promise.resolve([]),
+      ]);
+      inboxLabel += waiting.length ? ` · ждут ${waiting.length}` : " · все отвечены";
       const published = profiles.filter((p) => p.status === "published").length;
       const fresh = leads.filter((l) => l.status === "new").length;
       profilesLabel += ` (${profiles.length})`;
@@ -217,6 +224,7 @@ async function homeScreen(
   if (!owner) {
     // A manager sees only what the owner gave them.
     const kb = new InlineKeyboard();
+    if (can("leads")) kb.text(inboxLabel, "inbox:list").row();
     if (can("profiles")) kb.text(profilesLabel, "m:pl:0");
     if (can("leads")) kb.text(leadsLabel, "m:ll");
     kb.row();
@@ -228,27 +236,40 @@ async function homeScreen(
     if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
     return { text: lines.join("\n"), kb };
   }
-  const kb = new InlineKeyboard().text(profilesLabel, "m:pl:0").text(leadsLabel, "m:ll").row();
-  kb.text("☎️ Контакты", "m:st:c")
+  const kb = new InlineKeyboard()
+    .text(inboxLabel, "inbox:list")
+    .row()
+    .text(profilesLabel, "m:pl:0")
+    .text(leadsLabel, "m:ll")
+    .row();
+  // Daily work first; everything set up once and rarely touched lives in
+  // «⚙️ Настройки» so the home screen stays short on a phone.
+  kb.text("💫 Размещение анкет", "ls:menu").text("🔒 Оплаты клуба", "club:stats").row();
+  kb.text("⚙️ Настройки", "m:more");
+  if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
+  return { text: lines.join("\n"), kb };
+}
+
+/** The owner's rarely used settings, moved off the home screen. */
+export function ownerSettingsScreen(): Screen {
+  const kb = new InlineKeyboard()
+    .text("☎️ Контакты", "m:st:c")
     .text("🏷 Бренд", "m:st:b")
     .row()
     .text("📝 Тексты сайта", "m:tx")
     .text("📢 Канал анкет", "m:st:o")
     .row()
-    .text("📊 Состояние бота", "m:status")
-    .text("❓ Как добавить анкету", "m:howto")
-    .row()
-    .text("🔒 Закрытый каталог: оплаты", "club:stats")
-    .row()
     .text("🎖 Привилегии гостей", "m:st:l")
-    .row()
-    .text("💫 Размещение анкет", "ls:menu")
     .text("💲 Цены размещения", "m:st:p")
     .row()
     .text("👥 Менеджеры", "sf:list")
-    .text("💾 Резервная копия", "bk:now");
-  if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
-  return { text: lines.join("\n"), kb };
+    .text("💾 Резервная копия", "bk:now")
+    .row()
+    .text("📊 Состояние бота", "m:status")
+    .text("❓ Как добавить анкету", "m:howto")
+    .row()
+    .text("« Меню", "m:home");
+  return { text: "<b>⚙️ Настройки</b>\nТо, что настраивается один раз и меняется редко.", kb };
 }
 
 const cityRu = (slug: string) => CITIES.find((c) => c.slug === slug)?.ru ?? slug;
@@ -688,6 +709,12 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
           await homeScreen(opts, isOwnerView(opts, ctx), menuPerms(opts, ctx)),
           true,
         );
+      }
+      if (action === "more") {
+        await ctx.answerCallbackQuery();
+        if (!isOwnerView(opts, ctx))
+          return show(ctx, await homeScreen(opts, false, menuPerms(opts, ctx)), true);
+        return show(ctx, ownerSettingsScreen(), true);
       }
       if ((m = action.match(/^pl:(\d+)$/))) {
         await ctx.answerCallbackQuery();
