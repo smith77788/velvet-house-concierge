@@ -13,6 +13,7 @@ import {
   normalizeDuplicateText,
   recordDuplicateDecision,
   reviewableDuplicatePairs,
+  type DuplicateRecord,
 } from "./duplicate-intelligence";
 
 const base = {
@@ -302,5 +303,63 @@ describe("human review state and idempotency", () => {
     await expect(
       recordDuplicateDecision({ ...common, idempotencyKey: "", confirmedByHuman: true }, store),
     ).rejects.toThrow("DUPLICATE_IDEMPOTENCY_REQUIRED");
+  });
+});
+
+describe("duplicate review queue at catalogue scale", () => {
+  const rand = (seed: number) => () => {
+    seed = (seed * 1103515245 + 12345) % 2 ** 31;
+    return seed / 2 ** 31;
+  };
+  const hex = (r: () => number, n = 16) =>
+    Array.from({ length: n }, () => Math.floor(r() * 16).toString(16)).join("");
+  const flip = (h: string, digits: number) =>
+    h
+      .split("")
+      .map((c, i) => (i < digits ? ((parseInt(c, 16) ^ 1) & 15).toString(16) : c))
+      .join("");
+
+  function bruteForce(records: DuplicateRecord[]) {
+    const ordered = [...records].sort((a, b) => a.id.localeCompare(b.id));
+    const keys: string[] = [];
+    for (let i = 0; i < ordered.length; i += 1)
+      for (let j = i + 1; j < ordered.length; j += 1) {
+        const a = assessDuplicate(ordered[i], ordered[j]);
+        if (a.recommendation === "review") keys.push(a.reviewKey);
+      }
+    return keys.sort();
+  }
+
+  it("finds exactly the pairs a full comparison finds", () => {
+    const r = rand(7);
+    const base = Array.from({ length: 20 }, () => hex(r));
+    const records: DuplicateRecord[] = Array.from({ length: 120 }, (_, i) => ({
+      id: `p${String(i).padStart(3, "0")}`,
+      name: `Name ${i}`,
+      contacts: r() < 0.1 ? [`+7900${Math.floor(r() * 5)}`] : [],
+      confirmedIdentityLinks: r() < 0.05 ? [`tg:${Math.floor(r() * 3)}`] : [],
+      // Near copies (0–3 digits flipped) of a few shared photos, plus noise.
+      photoFingerprints: [
+        r() < 0.4 ? flip(base[Math.floor(r() * base.length)], Math.floor(r() * 4)) : hex(r),
+      ],
+    }));
+    const fast = reviewableDuplicatePairs(records, 10_000)
+      .map((a) => a.reviewKey)
+      .sort();
+    expect(fast.length).toBeGreaterThan(0);
+    expect(fast).toEqual(bruteForce(records));
+  });
+
+  it("scans 2000 profiles with long bios in well under a second", () => {
+    const r = rand(11);
+    const records: DuplicateRecord[] = Array.from({ length: 2000 }, (_, i) => ({
+      id: `q${i}`,
+      name: `Модель ${i}`,
+      bio: "Текст анкеты. ".repeat(40),
+      photoFingerprints: [hex(r)],
+    }));
+    const started = Date.now();
+    reviewableDuplicatePairs(records, 100);
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 });

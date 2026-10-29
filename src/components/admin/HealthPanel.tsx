@@ -8,8 +8,8 @@ import {
 import { Badge, Section } from "./ui";
 
 const severityLabel = {
-  ok: "OK",
-  info: "INFO",
+  ok: "В ПОРЯДКЕ",
+  info: "СВЕДЕНИЯ",
   warning: "ВНИМАНИЕ",
   critical: "КРИТИЧНО",
 } as const;
@@ -51,13 +51,13 @@ function CheckCard({ item }: { item: HealthCheck }) {
       <div className="mt-2 flex flex-wrap gap-1.5 text-[0.6875rem] text-ink-muted">
         {item.timeoutMs > 0 && (
           <>
-            <span>timeout {item.timeoutMs} мс</span>
+            <span>лимит проверки {item.timeoutMs} мс</span>
             <span aria-hidden="true">·</span>
           </>
         )}
         <span>{ageLabel(item.ageMs)}</span>
-        {item.stale && <Badge tone="warn">stale</Badge>}
-        {item.timedOut && <Badge tone="warn">timeout</Badge>}
+        {item.stale && <Badge tone="warn">устарело</Badge>}
+        {item.timedOut && <Badge tone="warn">не ответило</Badge>}
       </div>
       {(item.severity !== "ok" || item.stale || item.timedOut) && (
         <p className="mt-2 border-t border-line pt-2 text-[0.75rem] leading-relaxed text-ink-muted">
@@ -75,7 +75,7 @@ function SnapshotView({ snapshot }: { snapshot: HealthPanelSnapshot }) {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[0.6875rem] uppercase tracking-[0.16em] text-ink-muted">
-              Release control
+              Состояние системы
             </p>
             <p className="mt-1 text-lg font-medium text-ink">
               {snapshot.summary.status === "healthy"
@@ -93,17 +93,17 @@ function SnapshotView({ snapshot }: { snapshot: HealthPanelSnapshot }) {
           <span>
             Здоровы: {snapshot.summary.healthy}/{snapshot.summary.total}
           </span>
-          <span>Warnings: {snapshot.summary.warnings}</span>
-          <span>Critical: {snapshot.summary.critical}</span>
+          <span>Предупреждений: {snapshot.summary.warnings}</span>
+          <span>Критичных: {snapshot.summary.critical}</span>
           <span>
-            Stale/timeout: {snapshot.summary.stale}/{snapshot.summary.timedOut}
+            Устарело / не ответило: {snapshot.summary.stale}/{snapshot.summary.timedOut}
           </span>
         </div>
         <p className="mt-3 text-[0.8125rem] leading-relaxed text-ink-2">
           {snapshot.summary.nextAction}
         </p>
         <p className="mt-2 text-[0.6875rem] text-ink-muted">
-          Release: {snapshot.release.commitSha?.slice(0, 12) ?? "SHA неизвестен"} · build source:{" "}
+          Версия: {snapshot.release.commitSha?.slice(0, 12) ?? "коммит неизвестен"} · источник:{" "}
           {snapshot.release.source}
         </p>
       </div>
@@ -127,8 +127,8 @@ export function HealthPanel({ initData }: { initData: () => string }) {
 
   return (
     <Section
-      title="Health & release control"
-      hint="Read-only privacy-safe snapshot: база, бот, очереди, уведомления, фоновые задачи, release и analytics."
+      title="Здоровье системы"
+      hint="Только просмотр, без личных данных: база, бот, очереди, уведомления, фоновые задачи, версия и аналитика. Обновляется каждые 30 секунд."
       actions={
         <button
           type="button"
@@ -146,11 +146,11 @@ export function HealthPanel({ initData }: { initData: () => string }) {
     >
       {query.isLoading ? (
         <p className="text-sm text-ink-muted" role="status">
-          Снимаю health snapshot…
+          Проверяю систему…
         </p>
       ) : query.isError ? (
         <p className="text-sm text-red-300" role="alert">
-          Не удалось получить health snapshot. Проверьте доступ `stats` и повторите попытку.
+          Не удалось проверить систему. Нужно право «Статистика»; повторите попытку.
         </p>
       ) : query.data ? (
         <SnapshotView snapshot={query.data} />

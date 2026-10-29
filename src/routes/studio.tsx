@@ -97,6 +97,8 @@ const COPY = {
     calendarSaved: "Календарь обновлён",
     photos: "Фотографии на проверке",
     photosHint: "Новые фото не заменяют опубликованные, пока менеджер их не одобрит.",
+    stats: (r: number, v: number) => `За 30 дней: заявок ${r}, просмотров ${v}`,
+    maxPending: (n: number) => `Не больше ${n} фото на проверке одновременно`,
     addPhoto: "Отправить новое фото",
     photoPending: "На проверке",
     photoApproved: "Одобрено",
@@ -176,6 +178,8 @@ const COPY = {
     calendarSaved: "Calendar updated",
     photos: "Photos pending review",
     photosHint: "New photos do not replace published ones until a manager approves them.",
+    stats: (r: number, v: number) => `Last 30 days: ${r} requests · ${v} views`,
+    maxPending: (n: number) => `Up to ${n} photos in review at once`,
     addPhoto: "Send a new photo",
     photoPending: "Pending",
     photoApproved: "Approved",
@@ -253,6 +257,8 @@ const COPY = {
     calendarSaved: "تم تحديث التقويم",
     photos: "صور قيد المراجعة",
     photosHint: "لا تستبدل الصور الجديدة المنشورة حتى يوافق المدير عليها.",
+    stats: (r: number, v: number) => `آخر 30 يومًا: ${r} طلبات · ${v} مشاهدات`,
+    maxPending: (n: number) => `حتى ${n} صور قيد المراجعة في وقت واحد`,
     addPhoto: "إرسال صورة جديدة",
     photoPending: "قيد المراجعة",
     photoApproved: "تمت الموافقة",
@@ -601,13 +607,15 @@ function StudioPage() {
               <p className="meta-xs text-ink-muted">{T.chats}</p>
               <p className="mt-2 serif text-xl text-ink">{details.chats.length}</p>
               <p className="mt-1 text-xs text-ink-muted">
-                {details.stats.requests30} requests · {details.stats.views30} views
+                {T.stats(details.stats.requests30, details.stats.views30)}
               </p>
             </div>
             <div className="border border-line bg-paper-2/50 p-4">
               <p className="meta-xs text-ink-muted">{T.photos}</p>
               <p className="mt-2 serif text-xl text-ink">{pendingCount}</p>
-              <p className="mt-1 text-xs text-ink-muted">{details.maxPendingPhotos} max pending</p>
+              <p className="mt-1 text-xs text-ink-muted">
+                {T.maxPending(details.maxPendingPhotos)}
+              </p>
             </div>
           </div>
 

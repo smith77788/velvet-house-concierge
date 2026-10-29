@@ -162,7 +162,7 @@ function databaseCheck(input: HealthPanelInput, now: Date): HealthCheck {
   const timedOut = input.database.timedOut === true;
   return check({
     key: "database",
-    label: "Database readiness",
+    label: "База данных",
     now,
     ok: input.database.ok && !timedOut,
     severity: input.database.ok && !timedOut ? "ok" : "critical",
@@ -175,7 +175,7 @@ function databaseCheck(input: HealthPanelInput, now: Date): HealthCheck {
         : timedOut
           ? "Проверка БД превысила таймаут."
           : "БД недоступна или DATABASE_URL не настроен.",
-    remediation: "Проверьте DATABASE_URL, Railway Postgres и повторите readiness probe.",
+    remediation: "Проверьте DATABASE_URL и Postgres в Railway, затем обновите проверку.",
     evidence: {
       available: input.database.ok,
       latencyMs: Math.max(0, Math.round(input.database.latencyMs)),
@@ -190,7 +190,7 @@ function botCheck(input: HealthPanelInput, now: Date): HealthCheck {
   const hasRecentError = bot.lastError != null;
   return check({
     key: "bot",
-    label: "Bot runtime",
+    label: "Бот",
     now,
     ok: live && !hasRecentError,
     severity:
@@ -200,14 +200,14 @@ function botCheck(input: HealthPanelInput, now: Date): HealthCheck {
     summary: !configured
       ? "BOT_TOKEN не настроен."
       : !bot.started
-        ? "Бот не прошёл стартовый guard."
+        ? "Бот не запустился."
         : !bot.polling
-          ? "Long polling не активен."
+          ? "Бот не получает сообщения (long polling не активен)."
           : hasRecentError
-            ? "Polling активен, но зафиксирована runtime-ошибка."
-            : "Long polling активен.",
+            ? "Бот получает сообщения, но недавно была ошибка."
+            : "Бот получает сообщения.",
     remediation:
-      "Проверьте конфигурацию бота, один экземпляр polling и последние Railway logs; не публикуйте текст ошибки.",
+      "Проверьте токен бота, что запущена ровно одна реплика, и последние логи Railway. Текст ошибки никому не пересылайте.",
     evidence: {
       enabled: configured,
       started: bot.started,
@@ -222,13 +222,13 @@ function queueCheck(input: HealthPanelInput, now: Date): HealthCheck {
   if (!relay) {
     return check({
       key: "queue",
-      label: "Relay queue",
+      label: "Очередь пересылки",
       now,
       ok: false,
       severity: "info",
       timeoutMs: TIMEOUTS.queue,
-      summary: "Метрики in-process очереди недоступны.",
-      remediation: "Повторите снимок; при повторе проверьте старт приложения и graceful shutdown.",
+      summary: "Данные очереди пересылки недоступны.",
+      remediation: "Обновите проверку; если повторится, проверьте логи запуска в Railway.",
       evidence: { available: false },
     });
   }
@@ -244,7 +244,7 @@ function queueCheck(input: HealthPanelInput, now: Date): HealthCheck {
   const degraded = rejected > 0 || maxP95Wait > 5_000 || work.closing || delivery.closing;
   return check({
     key: "queue",
-    label: "Relay queue",
+    label: "Очередь пересылки",
     now,
     ok: !severe && !degraded,
     severity: severe ? "critical" : degraded ? "warning" : "ok",
@@ -252,10 +252,10 @@ function queueCheck(input: HealthPanelInput, now: Date): HealthCheck {
     summary: severe
       ? `Очередь перегружена или потеряла ${dropped} задач.`
       : degraded
-        ? `Есть back-pressure: p95 ожидания ${maxP95Wait} мс, rejected ${rejected}.`
-        : `Очереди работают; максимум глубины ${maxDepth}/${maxCapacity}.`,
+        ? `Очередь тормозит: 95% сообщений ждут до ${maxP95Wait} мс, отклонено ${rejected}.`
+        : `Очереди работают; заполнено ${maxDepth} из ${maxCapacity}.`,
     remediation:
-      "Снизьте fan-out, проверьте внешнюю API latency и дождитесь drain; не отправляйте повторно сохранённые сообщения вручную.",
+      "Подождите, пока очередь разберётся, и не рассылайте массово в это время. Сохранённые сообщения вручную повторно не отправляйте.",
     evidence: {
       maxDepth,
       maxCapacity,
@@ -277,7 +277,7 @@ function notificationCheck(input: HealthPanelInput, now: Date): HealthCheck {
   const critical = item.dead > 0;
   return check({
     key: "notifications",
-    label: "Notification lag",
+    label: "Уведомления",
     now,
     ok: !unavailable && !critical && !stale && item.failed === 0,
     severity: unavailable || critical ? "critical" : stale || item.failed > 0 ? "warning" : "ok",
@@ -288,10 +288,10 @@ function notificationCheck(input: HealthPanelInput, now: Date): HealthCheck {
     summary: unavailable
       ? timedOut
         ? "Проверка очереди уведомлений превысила таймаут."
-        : "Очередь уведомлений недоступна в текущей схеме."
-      : `Ожидают ${item.pending}, failed ${item.failed}, dead ${item.dead}; oldest lag ${Math.round(pendingAge / 1000)} с.`,
+        : "Очередь уведомлений недоступна."
+      : `Ожидают ${item.pending}, с ошибкой ${item.failed}, не доставлено ${item.dead}; самое старое ждёт ${Math.round(pendingAge / 1000)} с.`,
     remediation:
-      "Разберите retry/dead jobs, проверьте Bot API и повторите доставку только после проверки dedupe key.",
+      "Посмотрите недоставленные уведомления и логи бота; повторяйте отправку, только убедившись, что сообщение не ушло.",
     evidence: {
       available: item.available,
       pending: item.pending,
@@ -312,7 +312,7 @@ function releaseCheck(input: HealthPanelInput, now: Date): HealthCheck {
   const unknown = release.commitSha == null && !hasBuild;
   return check({
     key: "release",
-    label: "Deploy/build freshness",
+    label: "Версия сборки",
     now,
     ok: !unknown && !futureBuild && !stale,
     severity: futureBuild || stale ? "warning" : unknown ? "info" : "ok",
@@ -320,14 +320,13 @@ function releaseCheck(input: HealthPanelInput, now: Date): HealthCheck {
     timeoutMs: TIMEOUTS.release,
     observedAt: release.builtAt ?? undefined,
     summary: unknown
-      ? "Build metadata не передана в runtime."
+      ? "Сервер не знает, из какого коммита собран."
       : futureBuild
         ? "Время сборки находится в будущем относительно сервера."
         : stale
           ? `Сборка старше ${Math.round(builtAge / 86_400_000)} дней.`
-          : `Release ${release.commitSha?.slice(0, 12) ?? "без SHA"} свежий.`,
-    remediation:
-      "Сверьте deployment commit с main и добавьте только allowlisted build metadata в release evidence.",
+          : `Сборка ${release.commitSha?.slice(0, 12) ?? "без коммита"} свежая.`,
+    remediation: "Сверьте коммит деплоя в Railway с main.",
     evidence: {
       hasCommitSha: release.commitSha != null,
       hasBuiltAt: hasBuild,
@@ -345,7 +344,7 @@ function analyticsCheck(input: HealthPanelInput, now: Date): HealthCheck {
   const warning = analytics.recordFailures > 0 || analytics.eventsRejected > 0 || stale;
   return check({
     key: "analytics",
-    label: "Analytics health",
+    label: "Аналитика",
     now,
     ok: !critical && !warning,
     severity: critical ? "critical" : warning ? "warning" : "ok",
@@ -353,12 +352,11 @@ function analyticsCheck(input: HealthPanelInput, now: Date): HealthCheck {
     timeoutMs: TIMEOUTS.analytics,
     observedAt: analytics.lastEventAt ?? undefined,
     summary: !analytics.available
-      ? "Analytics storage недоступно."
+      ? "Хранилище аналитики недоступно."
       : stale
         ? `Нет принятых событий ${Math.round(lastEventAge / 60_000)} мин.`
-        : `Принято ${analytics.eventsAccepted}, rejected ${analytics.eventsRejected}, failures ${analytics.recordFailures}.`,
-    remediation:
-      "Проверьте запись allowlisted events и DB latency; аналитика не должна блокировать пользовательский flow.",
+        : `Принято событий ${analytics.eventsAccepted}, отклонено ${analytics.eventsRejected}, ошибок записи ${analytics.recordFailures}.`,
+    remediation: "Проверьте базу данных. Сбой аналитики гостям не мешает.",
     evidence: {
       available: analytics.available,
       accepted: analytics.eventsAccepted,
@@ -379,7 +377,7 @@ function importQueueCheck(input: HealthPanelInput, now: Date): HealthCheck {
   const failed = item.failed > 0;
   return check({
     key: "imports",
-    label: "Profile import queue",
+    label: "Импорт анкет",
     now,
     ok: !unavailable && !stale && !failed,
     severity: unavailable ? "info" : stale || failed ? "warning" : "ok",
@@ -395,7 +393,7 @@ function importQueueCheck(input: HealthPanelInput, now: Date): HealthCheck {
           item.lastSuccessfulAt ? item.lastSuccessfulAt : "не найден"
         }.`,
     remediation:
-      "Разберите failed-записи в разделе «Импорт», проверьте исходный пост и не публикуйте неоднозначный черновик повторно без проверки.",
+      "Разберите ошибки в разделе «Импорт»: проверьте исходный пост и не публикуйте сомнительный черновик без проверки.",
     evidence: {
       available: item.available,
       pending: item.pending,
@@ -469,10 +467,10 @@ export function summarizeHealthChecks(checks: readonly HealthCheck[]): HealthSum
     timedOut,
     nextAction:
       critical > 0
-        ? "Остановите рискованные изменения и восстановите critical dependency."
+        ? "Не меняйте ничего рискованного, пока не почините то, что отмечено «КРИТИЧНО» ниже."
         : warnings > 0 || stale > 0
-          ? "Разберите предупреждения и повторите снимок после remediation."
-          : "Критичных действий нет; продолжайте наблюдение по release checklist.",
+          ? "Разберите предупреждения ниже и обновите проверку."
+          : "Всё в порядке, ничего делать не нужно.",
   };
 }
 

@@ -178,7 +178,7 @@ describe("health panel contract", () => {
     expect(analytics).toMatchObject({ severity: "warning", stale: true });
     expect(imports).toMatchObject({ severity: "warning", stale: true });
     expect(imports?.remediation).toMatch(/failed|импорт/i);
-    expect(notifications?.remediation).toMatch(/retry|dead/i);
+    expect(notifications?.remediation).toMatch(/недоставлен/i);
     expect(result.summary.status).toBe("degraded");
   });
 

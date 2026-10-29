@@ -173,15 +173,42 @@ export function nextUnannouncedMatches(
 
 /** Pairs of near-identical photos in different profiles, closest first. */
 export function matchPairs(photos: HashedPhoto[], max = MATCH_DISTANCE): PhotoMatch[] {
-  const out: PhotoMatch[] = [];
-  for (let i = 0; i < photos.length; i++) {
-    for (let j = i + 1; j < photos.length; j++) {
-      const a = photos[i];
-      const b = photos[j];
-      if (a.profileId === b.profileId) continue;
-      const distance = hamming(a.hash, b.hash);
-      if (distance <= max) out.push({ key: pairKey(a.photoId, b.photoId), a, b, distance });
+  // Two 16-digit hashes within `max` bits differ in at most `max` hex digits,
+  // so cut into max + 1 segments they share one identical segment: compare
+  // only photos in a common bucket instead of every pair (the scan runs over
+  // the whole catalogue on the request path).
+  const parts = max + 1;
+  const buckets = new Map<string, number[]>();
+  photos.forEach((photo, index) => {
+    const hash = photo.hash.toLowerCase();
+    if (!/^[0-9a-f]{16}$/.test(hash)) return;
+    for (let part = 0; part < parts; part++) {
+      const from = Math.floor((part * 16) / parts);
+      const to = Math.floor(((part + 1) * 16) / parts);
+      const key = `${part}:${hash.slice(from, to)}`;
+      const list = buckets.get(key);
+      if (list) list.push(index);
+      else buckets.set(key, [index]);
     }
+  });
+  const seen = new Set<number>();
+  const pairs: Array<[number, number]> = [];
+  for (const members of buckets.values())
+    for (let x = 0; x < members.length; x++)
+      for (let y = x + 1; y < members.length; y++) {
+        const id = members[x] * photos.length + members[y];
+        if (seen.has(id)) continue;
+        seen.add(id);
+        pairs.push([members[x], members[y]]);
+      }
+  pairs.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const out: PhotoMatch[] = [];
+  for (const [i, j] of pairs) {
+    const a = photos[i];
+    const b = photos[j];
+    if (a.profileId === b.profileId) continue;
+    const distance = hamming(a.hash, b.hash);
+    if (distance <= max) out.push({ key: pairKey(a.photoId, b.photoId), a, b, distance });
   }
   return out.sort((x, y) => x.distance - y.distance);
 }

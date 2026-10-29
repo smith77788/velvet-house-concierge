@@ -435,6 +435,50 @@ export function assessDuplicate(
 }
 
 /**
+ * Index pairs that share a review signal: a contact, a confirmed identity
+ * link, or a photo fingerprint close enough for similarity >= 0.9. Two
+ * fingerprints of n hex digits that differ in at most d = floor(0.4n) bits
+ * differ in at most d digits, so cut into d + 1 segments they share at least
+ * one identical segment (pigeonhole): bucketing by segment finds every such
+ * pair without comparing all of them. A superset of the pairs that
+ * assessDuplicate recommends for review; it decides the rest.
+ */
+export function reviewCandidatePairs(records: readonly DuplicateRecord[]): Array<[number, number]> {
+  const buckets = new Map<string, number[]>();
+  const add = (key: string, index: number) => {
+    const list = buckets.get(key);
+    if (!list) buckets.set(key, [index]);
+    else if (list[list.length - 1] !== index) list.push(index);
+  };
+  records.forEach((record, index) => {
+    for (const contact of normalizeDuplicateContacts(record.contacts)) add(`c:${contact}`, index);
+    for (const link of normalizeDuplicateIdentityLinks(record.confirmedIdentityLinks))
+      add(`i:${link}`, index);
+    for (const raw of record.photoFingerprints ?? []) {
+      const hex = validHexFingerprint(raw);
+      if (!hex) continue;
+      const parts = Math.floor(hex.length * 0.4 + 1e-9) + 1;
+      for (let part = 0; part < parts; part += 1) {
+        const from = Math.floor((part * hex.length) / parts);
+        const to = Math.floor(((part + 1) * hex.length) / parts);
+        add(`p:${hex.length}:${part}:${hex.slice(from, to)}`, index);
+      }
+    }
+  });
+  const pairs = new Map<string, [number, number]>();
+  for (const members of buckets.values()) {
+    const unique = [...new Set(members)];
+    for (let a = 0; a < unique.length; a += 1)
+      for (let b = a + 1; b < unique.length; b += 1) {
+        const pair: [number, number] =
+          unique[a] < unique[b] ? [unique[a], unique[b]] : [unique[b], unique[a]];
+        pairs.set(`${pair[0]}:${pair[1]}`, pair);
+      }
+  }
+  return [...pairs.values()].sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+}
+
+/**
  * Build a deterministic review queue from already loaded records.
  *
  * This is intentionally a bounded, read-only scan: it ranks possible pairs
@@ -448,11 +492,22 @@ export function reviewableDuplicatePairs(
   if (!Number.isInteger(limit) || limit <= 0) return [];
   const ordered = [...records].sort((a, b) => String(a.id).localeCompare(String(b.id)));
   const assessments: DuplicateAssessment[] = [];
-  for (let leftIndex = 0; leftIndex < ordered.length; leftIndex += 1) {
-    for (let rightIndex = leftIndex + 1; rightIndex < ordered.length; rightIndex += 1) {
-      const assessment = assessDuplicate(ordered[leftIndex], ordered[rightIndex]);
-      if (assessment.recommendation === "review") assessments.push(assessment);
-    }
+  // Only pairs that can reach "review" are assessed in full. Comparing every
+  // pair (with Levenshtein over bios) froze the whole server, site and bot,
+  // for minutes once the catalogue had a few hundred profiles.
+  for (const [leftIndex, rightIndex] of reviewCandidatePairs(ordered)) {
+    const left = ordered[leftIndex];
+    const right = ordered[rightIndex];
+    // The cheap signals first: a shared photo segment is often a coincidence.
+    if (
+      !contactsMatch(left.contacts, right.contacts) &&
+      !confirmedIdentityLinksMatch(left.confirmedIdentityLinks, right.confirmedIdentityLinks) &&
+      (comparePhotoFingerprints(left.photoFingerprints, right.photoFingerprints)?.similarity ?? 0) <
+        0.9
+    )
+      continue;
+    const assessment = assessDuplicate(left, right);
+    if (assessment.recommendation === "review") assessments.push(assessment);
   }
   return assessments
     .sort(

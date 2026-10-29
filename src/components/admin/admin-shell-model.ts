@@ -225,8 +225,8 @@ export const TABS: TabDef[] = [
   },
   {
     id: "flags",
-    label: "Rollout",
-    desc: "Включение функций поэтапно, kill switch и журнал причин.",
+    label: "Новые функции",
+    desc: "Поэтапное включение новых функций, мгновенное отключение и журнал причин.",
     icon: Flag,
     group: "manage",
     ownerOnly: true,
@@ -242,7 +242,7 @@ export const TABS: TabDef[] = [
   {
     id: "drops",
     label: "Подборки",
-    desc: "Приватные curated drops с ограниченным сроком и контролем доступа.",
+    desc: "Закрытые подборки анкет с ограниченным сроком и контролем доступа.",
     icon: Gift,
     group: "manage",
     ownerOnly: true,

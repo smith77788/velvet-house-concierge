@@ -91,7 +91,7 @@ export function CuratedDropsPanel() {
   return (
     <div className="space-y-4">
       <Section
-        title="Приватные curated drops"
+        title="Закрытые подборки"
         hint="Ссылка содержит случайный приватный токен и действует до указанного срока, максимум 90 дней. Публикуются только уже опубликованные анкеты."
       >
         <div className="grid gap-4 sm:grid-cols-2">
