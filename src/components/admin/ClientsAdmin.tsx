@@ -21,6 +21,7 @@ import {
   Sparkles,
   Gift,
   Plus,
+  ArrowLeft,
 } from "lucide-react";
 import {
   crmList,
@@ -57,7 +58,7 @@ import {
   type ClientCard,
 } from "@/lib/crm.server";
 import { adminSetLeadStatus } from "@/lib/admin.server";
-import { confirmAction, getInitData, haptic } from "@/lib/telegram";
+import { confirmAction, getInitData, haptic, useBackButton } from "@/lib/telegram";
 import { photoSrc } from "@/lib/image";
 import { getCity } from "@/lib/cities";
 import { isForever } from "@/lib/club-access";
@@ -888,6 +889,8 @@ function ClientCardView({ id, onClose }: { id: string; onClose: () => void }) {
     queryFn: () => crmCard({ data: { initData: initData(), id } }),
     refetchInterval: tab === "chat" ? 10_000 : false,
   });
+  // Telegram's back button closes the card first, not the whole admin.
+  useBackButton(onClose);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["crm-card", id] });
     qc.invalidateQueries({ queryKey: ["crm-list"] });
@@ -921,14 +924,17 @@ function ClientCardView({ id, onClose }: { id: string; onClose: () => void }) {
   ];
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-paper/95 backdrop-blur-sm overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-    >
-      <div className="container-luxe max-w-2xl mx-auto pt-4 pb-16">
-        <div className="flex items-start justify-between gap-3 mb-3">
-          <div className="min-w-0">
+    <div className="fixed inset-0 z-50 bg-paper overflow-y-auto" role="dialog" aria-modal="true">
+      <div className="container-luxe max-w-2xl mx-auto pb-16">
+        <div className="sticky top-0 z-10 pt-4 pb-3 mb-1 bg-paper flex items-start gap-3">
+          <button
+            onClick={onClose}
+            className="w-9 h-9 shrink-0 grid place-items-center rounded-xl border border-line-strong text-ivory/70"
+            aria-label="Назад к списку клиентов"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div className="min-w-0 flex-1">
             <div className="serif text-2xl text-ivory truncate">{c ? clientName(c) : "…"}</div>
             {c && (
               <div className="text-[11px] text-ivory/50 mt-0.5">
@@ -938,13 +944,6 @@ function ClientCardView({ id, onClose }: { id: string; onClose: () => void }) {
               </div>
             )}
           </div>
-          <button
-            onClick={onClose}
-            className="w-9 h-9 grid place-items-center rounded-xl border border-line-strong text-ivory/70"
-            aria-label="Закрыть"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
 
         <div className="grid grid-cols-6 gap-1 mb-4">
@@ -1430,20 +1429,20 @@ function Templates({ onPick }: { onPick: (t: string) => void }) {
   const items = list.data ?? [];
   return (
     <div className="space-y-1.5">
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      {/* Whole sentences, wrapped: a cut-off template can't be checked before sending. */}
+      <div className="flex flex-col gap-1.5 pb-1">
         {items.map((t, i) => (
-          <span key={i} className="shrink-0 inline-flex items-center">
+          <span key={i} className="flex items-start gap-1">
             <button
               onClick={() => onPick(t)}
-              className={`${CHIP} border-gold/20 text-ivory/70 max-w-[220px] truncate`}
-              title={t}
+              className="flex-1 min-w-0 text-left px-3.5 py-2 rounded-xl border border-gold/20 text-[0.8125rem] text-ivory/80 whitespace-pre-wrap break-words transition-colors hover:border-gold-line"
             >
               {t}
             </button>
             {edit && (
               <button
                 onClick={() => save.mutate(items.filter((_, j) => j !== i))}
-                className="px-1 text-rose-400/80"
+                className="w-9 h-9 grid place-items-center text-rose-400/80"
                 aria-label="Удалить шаблон"
               >
                 <X className="w-3 h-3" />
@@ -1451,7 +1450,10 @@ function Templates({ onPick }: { onPick: (t: string) => void }) {
             )}
           </span>
         ))}
-        <button onClick={() => setEdit((v) => !v)} className={`${CHIP} border-gold/20 text-gold`}>
+        <button
+          onClick={() => setEdit((v) => !v)}
+          className={`${CHIP} self-start border-gold/20 text-gold`}
+        >
           {edit ? "Готово" : "Шаблоны…"}
         </button>
       </div>
@@ -1477,6 +1479,13 @@ function Templates({ onPick }: { onPick: (t: string) => void }) {
       )}
     </div>
   );
+}
+
+/** "бот" stays as is; a manager's bare Telegram name ("МО") gets a role. */
+function senderLabel(author: string | null | undefined): string {
+  if (!author || author === "менеджер") return "менеджер";
+  if (author === "бот" || author === "система") return author;
+  return `менеджер ${author}`;
 }
 
 function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) {
@@ -1522,7 +1531,7 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
               {m.media && <div className="text-[11px] text-ivory/50 mb-0.5">[{m.media}]</div>}
               {m.text && <div className="text-ivory">{plainText(m.text)}</div>}
               <div className="text-[10px] text-ivory/60 mt-1 text-right">
-                {m.direction === "out" ? `${m.author ?? "менеджер"} · ` : ""}
+                {m.direction === "out" ? `${senderLabel(m.author)} · ` : ""}
                 {when(m.created_at)}
                 {!m.delivered && <span className="text-rose-400"> · не доставлено</span>}
               </div>
@@ -1535,7 +1544,7 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
         <Templates onPick={(t) => setText((v) => (v ? `${v}\n${t}` : t))} />
       )}
       {card.client.tg_user_id ? (
-        <div className="flex gap-1.5 sticky bottom-2">
+        <div className="flex gap-1.5 sticky bottom-0 py-2 bg-paper">
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}

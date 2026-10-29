@@ -181,6 +181,30 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
   }, [error]);
   // The new build is on its way: no point flashing the error screen first.
   if (staleChunkReloadPending()) return null;
+  // A manager mid-reply needs to hear that nothing was lost and what to tap.
+  const inAdmin = /^\/admin(\/|$)/.test(router.state.location.pathname);
+  if (inAdmin)
+    return (
+      <StatusPage
+        eyebrow="Сбой админки"
+        title="Экран не загрузился"
+        desc="Заявки, переписка и отправленные ответы сохранены на сервере, ничего не потеряно. Нажмите «Повторить». Если экран снова не открылся, закройте приложение и откройте админку заново, о сбое мы уже знаем."
+      >
+        <button
+          type="button"
+          onClick={() => {
+            router.invalidate();
+            reset();
+          }}
+          className="btn-primary"
+        >
+          Повторить
+        </button>
+        <a href="/admin" className="link-line text-[0.9375rem] text-ink">
+          Открыть админку заново
+        </a>
+      </StatusPage>
+    );
   return (
     <StatusPage eyebrow={t("error.eyebrow")} title={t("error.title")} desc={t("error.desc")}>
       <button

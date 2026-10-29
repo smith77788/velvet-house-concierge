@@ -40,12 +40,19 @@ function flush(): void {
   sample = null;
   windowStart = Date.now();
   if (!n || !s || !token || ids.length === 0 || process.env.ERROR_ALERTS === "0") return;
-  sendToOwners(
-    token,
-    ids,
-    `📱 <b>Ошибка у клиента на экране</b>: ${n} раз за час\n` +
-      `Страница: <code>${escapeHtml(s.path)}</code>\n` +
-      `Текст из браузера: <code>${escapeHtml(s.message)}</code>`,
+  sendToOwners(token, ids, clientErrorText(n, s), { silent: true });
+}
+
+/**
+ * A technical note, not a guest's message: says where it broke (the admin or
+ * the guest side) and that nothing needs answering. Sent without a sound.
+ */
+export function clientErrorText(n: number, s: { message: string; path: string }): string {
+  const where = /^\/admin(\/|$)/.test(s.path) ? "в админке" : "у посетителя на сайте";
+  return (
+    `🛠 <b>Техническое</b>: сбой экрана ${where}, ${n} раз за час. Отвечать никому не нужно.\n` +
+    `Страница: <code>${escapeHtml(s.path)}</code>\n` +
+    `Текст из браузера: <code>${escapeHtml(s.message)}</code>`
   );
 }
 

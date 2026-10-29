@@ -86,16 +86,36 @@ export function reportError(where: string, error: unknown): void {
   sendToOwners(token, ids, body);
 }
 
+/**
+ * Where technical alerts go: a separate chat (ALERTS_CHAT_ID, e.g. a private
+ * group of the owners) when set, so they don't land between guests' requests
+ * in the owners' work chat with the bot; otherwise every owner.
+ */
+export function alertChatIds(ids: number[]): number[] {
+  const own = Number(process.env.ALERTS_CHAT_ID?.trim());
+  return Number.isInteger(own) && own !== 0 ? [own] : ids;
+}
+
 /** Send an HTML alert to every owner. Never throws, never awaits. */
-export function sendToOwners(token: string, ids: number[], body: string): void {
-  for (const chatId of ids) {
+export function sendToOwners(
+  token: string,
+  ids: number[],
+  body: string,
+  opts: { silent?: boolean } = {},
+): void {
+  for (const chatId of alertChatIds(ids)) {
     // Wrapped so that even a synchronous throw stays inside the promise.
     Promise.resolve()
       .then(() =>
         fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ chat_id: chatId, text: body, parse_mode: "HTML" }),
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: body,
+            parse_mode: "HTML",
+            ...(opts.silent ? { disable_notification: true } : {}),
+          }),
           signal: AbortSignal.timeout(10_000),
         }),
       )

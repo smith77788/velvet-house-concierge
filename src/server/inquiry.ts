@@ -484,10 +484,19 @@ export async function notifyClient(
   }
 }
 
+/** "In progress" right after "we've got your request" is a second identical ping. */
+export const ACK_QUIET_MS = 3 * 60 * 60 * 1000;
+export function justAcknowledged(createdAt: string | Date | null | undefined, now = Date.now()) {
+  if (!createdAt) return false;
+  const at = new Date(createdAt).getTime();
+  return Number.isFinite(at) && now - at < ACK_QUIET_MS;
+}
+
 /**
  * Change a lead's status from any admin surface (bot card, bot menu, admin
  * panel). Telegram guests receive one update for every real status transition
- * when they have opted into request notifications.
+ * when they have opted into request notifications, except "in progress" within
+ * hours of the request: they were just told a manager has it.
  */
 export async function changeLeadStatus(
   id: string,
@@ -501,7 +510,12 @@ export async function changeLeadStatus(
     await recordLeadStatus(id, status, actor);
     await recordLeadStatusEvent(id, status, actor);
   }
-  if (changed && before?.tg_user_id && (await wantsStatusUpdates(Number(before.tg_user_id)))) {
+  if (
+    changed &&
+    before?.tg_user_id &&
+    !(status === "in_progress" && justAcknowledged(before.created_at)) &&
+    (await wantsStatusUpdates(Number(before.tg_user_id)))
+  ) {
     const kind =
       status === "in_progress"
         ? "in_progress"

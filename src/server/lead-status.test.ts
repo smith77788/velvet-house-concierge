@@ -8,6 +8,7 @@ const leads = new Map<
     locale: string;
     profile_name?: string;
     city?: string;
+    created_at?: string;
   }
 >();
 vi.mock("./db", () => ({
@@ -57,6 +58,16 @@ describe("changeLeadStatus", () => {
     expect(statusLog).toContainEqual(["a", "in_progress"]);
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body).toMatchObject({ chat_id: 42, text: clientText("in_progress", "en") });
+  });
+
+  it('does not repeat "a manager has it" for a request made minutes ago', async () => {
+    const fresh = new Date(Date.now() - 6 * 60_000).toISOString();
+    leads.set("f", { status: "new", tg_user_id: 42, locale: "ru", created_at: fresh });
+    await changeLeadStatus("f", "in_progress");
+    expect(leads.get("f")!.status).toBe("in_progress");
+    expect(fetchMock).not.toHaveBeenCalled();
+    await changeLeadStatus("f", "closed");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("notifies Telegram guests on close and stays quiet for website leads", async () => {

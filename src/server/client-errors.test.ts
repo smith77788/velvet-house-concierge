@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clientErrorResponse, resetClientErrorsForTest } from "./client-errors";
+import { clientErrorResponse, clientErrorText, resetClientErrorsForTest } from "./client-errors";
+import { alertChatIds } from "./alerts";
 
 const post = (body: unknown) =>
   clientErrorResponse(
@@ -52,5 +53,24 @@ describe("client error reports", () => {
     await post({ message: "", path: "/" });
     await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("client error alert text", () => {
+  it("says it is technical and where it broke", () => {
+    const admin = clientErrorText(1, { message: "TypeError", path: "/admin" });
+    expect(admin).toContain("Техническое");
+    expect(admin).toContain("в админке");
+    expect(clientErrorText(2, { message: "x", path: "/profiles" })).toContain("у посетителя");
+  });
+
+  it("goes to a separate alerts chat when one is set", () => {
+    expect(alertChatIds([10, 11])).toEqual([10, 11]);
+    process.env.ALERTS_CHAT_ID = "-100123";
+    try {
+      expect(alertChatIds([10, 11])).toEqual([-100123]);
+    } finally {
+      delete process.env.ALERTS_CHAT_ID;
+    }
   });
 });
