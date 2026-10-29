@@ -446,6 +446,13 @@
     font-size: 1rem;
   }
 }
+/* 360–389px phones (most Android, iPhone SE/mini): a slightly smaller
+   wordmark keeps the whole name instead of "TRUMP CUR…". */
+@media (max-width: 389px) {
+  .app-brand-wordmark {
+    font-size: 0.9rem;
+  }
+}
 @media (max-width: 350px) {
   .app-brand-emblem {
     display: none;
@@ -614,7 +621,9 @@
   flex: 0 0 auto;
   color: var(--brand-2, #d8bd82);
 }
-@media (min-width: 64rem) {
+/* The labelled pill only where the top bar has room for it; below 1200px it
+   stays an icon, so the brand name is not cut to "TRUMP …". */
+@media (min-width: 75rem) {
   .app-premium-button {
     width: auto;
     min-width: 6.2rem;
@@ -1906,6 +1915,27 @@
     /* The brand gives way first: a long name truncates, the nav never wraps. */
     grid-template-columns: minmax(0, max-content) 1fr auto auto;
     gap: 2rem;
+  }
+  @media (max-width: 74.99rem) {
+    .app-topbar-inner {
+      gap: 1.25rem;
+    }
+    .app-desktop-nav {
+      gap: 1.1rem;
+    }
+  }
+  /* Narrow desktops: the catalogue link already leads to search (and ⌘K
+     still opens it), so its icon makes room for the full brand name. */
+  @media (max-width: 69.99rem) {
+    .app-search-button {
+      display: none;
+    }
+    .app-topbar-inner {
+      gap: 0.85rem;
+    }
+    .app-desktop-nav {
+      gap: 0.85rem;
+    }
   }
   .app-brand {
     order: 1;
@@ -5374,7 +5404,8 @@ textarea.inq-input {
   border-radius: 0.7rem;
 }
 
-[data-app-shell-runtime="telegram"] :is(.svc-card, .me-card, .inq-panel, .app-brief-card, .app-card) {
+[data-app-shell-runtime="telegram"]
+  :is(.svc-card, .me-card, .inq-panel, .app-brief-card, .app-card) {
   border-radius: var(--app-ui-radius);
   box-shadow: 0 0.9rem 2.4rem -2rem rgb(0 0 0 / 0.75);
 }
@@ -5416,6 +5447,15 @@ textarea.inq-input {
   max-width: 42rem;
 }
 
+/* Telegram Desktop/Web can open the app full-width: the page column stays
+   narrow, but the top bar keeps the site width, or the brand column collapses
+   to nothing and the emblem slides under the navigation. */
+@media (min-width: 1024px) {
+  [data-app-shell-runtime="telegram"] .app-topbar-inner {
+    max-width: 1320px;
+  }
+}
+
 [data-app-shell-runtime="telegram"] .app-tab {
   font-size: 0.58rem;
 }
@@ -5442,7 +5482,8 @@ textarea.inq-input {
     padding-inline: 0.82rem;
   }
 
-  [data-app-shell-runtime="telegram"] :is(.svc-card, .me-card, .inq-panel, .app-brief-card, .app-card) {
+  [data-app-shell-runtime="telegram"]
+    :is(.svc-card, .me-card, .inq-panel, .app-brief-card, .app-card) {
     box-shadow: 0 0.75rem 1.8rem -1.6rem rgb(0 0 0 / 0.8);
   }
 
@@ -5540,7 +5581,10 @@ textarea.inq-input {
   background: rgb(0 0 0 / 0.12);
   color: var(--ink);
   text-align: start;
-  transition: border-color 150ms ease, background-color 150ms ease, transform 150ms ease;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    transform 150ms ease;
 }
 .premium-route-option:hover {
   border-color: var(--gold-line);

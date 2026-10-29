@@ -34,6 +34,7 @@ const viewports = [
   ["390", { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }],
   ["412", { width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true }],
   ["768", { width: 768, height: 1024, deviceScaleFactor: 1, isMobile: false, hasTouch: false }],
+  ["1024", { width: 1024, height: 768, deviceScaleFactor: 1, isMobile: false, hasTouch: false }],
   ["1440", { width: 1440, height: 900, deviceScaleFactor: 1, isMobile: false, hasTouch: false }],
 ];
 const variants = viewports.flatMap(([name, viewport]) => [[`ltr-${name}`, viewport, false]]);
@@ -75,6 +76,11 @@ for (const [name, vp, rtl] of variants) {
         bodyText: document.body.innerText.trim(),
         scrollWidth: document.documentElement.scrollWidth,
         viewportWidth: window.innerWidth,
+        // The top bar's brand name must never be cut to "TRUMP …".
+        brandClipped: (() => {
+          const mark = document.querySelector(".app-brand-wordmark");
+          return !!mark && mark.scrollWidth > mark.clientWidth + 1;
+        })(),
       }));
       if (assertLayout) {
         if (!layout.title) throw new Error("document title is empty");
@@ -84,6 +90,7 @@ for (const [name, vp, rtl] of variants) {
             `horizontal overflow ${layout.scrollWidth}px > ${layout.viewportWidth}px`,
           );
         }
+        if (layout.brandClipped) throw new Error("brand name is truncated in the top bar");
       }
     } catch (error) {
       failures.push(`[${name}] ${p}: ${error instanceof Error ? error.message : String(error)}`);

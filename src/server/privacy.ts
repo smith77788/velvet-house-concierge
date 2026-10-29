@@ -136,7 +136,7 @@ export async function setChatTtl(userId: number, days: ChatTtl): Promise<void> {
 
 async function tablesPresent(names: string[]): Promise<Set<string>> {
   const rows = await sql()<{ t: string | null }[]>`
-    SELECT to_regclass(n)::text AS t FROM unnest(${sql().array(names)}::text[]) AS n`;
+    SELECT to_regclass(n)::text AS t FROM unnest(${names}::text[]) AS n`;
   return new Set(rows.map((r) => r.t).filter((t): t is string => !!t));
 }
 

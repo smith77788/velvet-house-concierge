@@ -142,8 +142,8 @@ export async function upsertImportJob(input: ImportJobInput): Promise<void> {
     VALUES
       (${input.id}, ${input.status ?? "preview"}, ${input.operatorId}, ${input.profileId ?? null},
        ${boundedText(input.sourceKey)}, ${boundedText(input.sourceLabel)}, ${boundedText(input.name)},
-       ${boundedText(input.citySlug)}, ${s.array(boundedList(input.recognized))}::text[],
-       ${s.array(boundedList(input.missing))}::text[], ${s.array(boundedList(input.warnings))}::text[],
+       ${boundedText(input.citySlug)}, ${boundedList(input.recognized)}::text[],
+       ${boundedList(input.missing)}::text[], ${boundedList(input.warnings)}::text[],
        ${Math.max(0, Math.min(100, Math.trunc(input.skippedMedia ?? 0)))},
        ${boundedText(input.error)}, now())
     ON CONFLICT (id) DO UPDATE SET

@@ -299,7 +299,7 @@ export async function announceNewMatches(webAppUrl = ""): Promise<number> {
   if (!candidates.length) return 0;
   const fresh = await sql()<{ pair_key: string }[]>`
     INSERT INTO photo_match_reviews (pair_key)
-    SELECT unnest(${sql().array(candidates.map((m) => m.key))}::text[])
+    SELECT unnest(${candidates.map((m) => m.key)}::text[])
     ON CONFLICT (pair_key) DO NOTHING
     RETURNING pair_key`;
   const keys = new Set(fresh.map((r) => r.pair_key));

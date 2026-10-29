@@ -25,7 +25,7 @@ unit/database suite before the build gate.
 ## Visual/layout harness
 
 CI installs Playwright Chromium and runs `scripts/screenshots.mjs` against the
-built server. The matrix covers 360, 390, 412, 768 and 1440 CSS pixels in LTR,
+built server. The matrix covers 360, 390, 412, 768, 1024 and 1440 CSS pixels in LTR,
 then repeats every viewport in RTL. Each route must return successfully, have
 non-empty title/body content, and fit horizontally inside its viewport. Page
 exceptions and browser console errors fail the job; screenshots are retained as

@@ -14,7 +14,7 @@ Use this checklist for every production release. The application is deployed as 
 - [ ] Run `bun run build`.
 - [ ] If parser code changed, run `bun run qa:parser-fixtures`.
 - [ ] If the built server can be started locally, run `bun run qa:smoke http://localhost:4173` against it.
-- [ ] Review the screenshots from the CI visual harness for LTR and RTL at 360, 390, 412, 768, and 1440 CSS pixels.
+- [ ] Review the screenshots from the CI visual harness for LTR and RTL at 360, 390, 412, 768, 1024, and 1440 CSS pixels.
 - [ ] For database changes, run the suite with a disposable `TEST_DATABASE_URL` PostgreSQL database.
 
 The complete release gate is also described in [`release-gate.md`](release-gate.md). Do not use a production database for tests.
