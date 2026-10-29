@@ -8,7 +8,7 @@ import { adminRelationshipRole, adminSetRelationship } from "@/server/trust";
 import { adminSetVideoCheck } from "@/server/video-check";
 import { hashMissingPhotos, resetUniqueCache } from "@/server/photo-hash";
 
-const input = z.object({ profileId: z.string().uuid() });
+const input = z.object({ profileId: z.string().guid() });
 
 /** Read-only server boundary for the document-free public Trust Passport. */
 export const trustPassport = createServerFn({ method: "POST" })

@@ -20,13 +20,13 @@ export const busyProfilesOnInput = z.object({
 
 export const adminBusyDaysInput = z.object({
   initData: z.string().max(CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH),
-  profileId: z.string().uuid(),
+  profileId: z.string().guid(),
 });
 
 export const adminSetBusyDaysInput = z
   .object({
     initData: z.string().max(CALENDAR_ADMIN_INIT_DATA_MAX_LENGTH),
-    profileId: z.string().uuid(),
+    profileId: z.string().guid(),
     busy: z.array(day).max(400).default([]),
     free: z.array(day).max(400).default([]),
   })

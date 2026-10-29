@@ -16,8 +16,8 @@ import {
 } from "@/server/quote-lock-stars";
 
 const initData = z.string().max(16_384).default("");
-const roomId = z.string().uuid();
-const quoteId = z.string().uuid();
+const roomId = z.string().guid();
+const quoteId = z.string().guid();
 const idem = z
   .string()
   .trim()

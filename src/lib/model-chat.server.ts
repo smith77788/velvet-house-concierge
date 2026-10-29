@@ -63,7 +63,7 @@ import { allowDistributedRateLimit } from "@/server/distributed-rate-limit";
 // panel (contacts editor, conversations archive).
 
 const INIT_DATA = z.string().max(16_384);
-const ID = z.string().uuid();
+const ID = z.string().guid();
 
 export type ContactsReveal =
   | { ok: true; contacts: ProfileContacts }

@@ -8,7 +8,7 @@ import {
 import { resolveUser } from "@/server/telegram-auth";
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
-const resourceId = z.string().uuid();
+const resourceId = z.string().guid();
 
 export const productContinuityIssue = createServerFn({ method: "POST" })
   .validator((value: unknown) => auth.extend({ resourceId }).parse(value))

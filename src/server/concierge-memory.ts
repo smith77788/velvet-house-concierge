@@ -498,7 +498,7 @@ function currentUser(initData: string): TgUser | null {
 const auth = z.object({ initData: z.string().max(16_384).default("") });
 const retentionInput = auth.extend({ retentionDays: z.number().int() });
 const itemInput = auth.extend({ kind: z.enum([...MEMORY_KINDS]), value: z.unknown() });
-const deleteInput = auth.extend({ itemId: z.string().uuid() });
+const deleteInput = auth.extend({ itemId: z.string().guid() });
 
 function authRequired(): { ok: false; reason: "AUTH_REQUIRED" } {
   return { ok: false, reason: "AUTH_REQUIRED" };

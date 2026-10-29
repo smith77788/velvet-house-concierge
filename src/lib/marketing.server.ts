@@ -12,7 +12,7 @@ import type { MarketingActor } from "@/server/marketing/audit";
 //                      import batches and booking revenue.
 
 const init = z.string().max(8192).default("");
-const uuid = z.string().uuid();
+const uuid = z.string().guid();
 
 const actorOf = (u: { id: number; username?: string; first_name?: string }): MarketingActor => ({
   id: u.id,

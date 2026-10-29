@@ -23,7 +23,7 @@ import { signedUploadUrl } from "@/server/club";
 // owner's insights. Moderation rights for the first, stats for the last.
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
-const uuid = z.string().uuid();
+const uuid = z.string().guid();
 
 export const adminPhotoMatches = createServerFn({ method: "POST" })
   .validator((d: unknown) => auth.parse(d))

@@ -26,7 +26,7 @@ export const conciergeControlTower = createServerFn({ method: "POST" })
 const handoffInput = input.extend({
   initData: z.string().max(16_384).default(""),
   reason: z.enum(["insufficient_constraints", "ambiguous_terms", "scenario_needs_manager"]),
-  filters: z.record(z.unknown()).optional(),
+  filters: z.record(z.string(), z.unknown()).optional(),
 });
 
 const lastHandoff = new Map<number, number>();

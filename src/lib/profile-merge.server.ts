@@ -6,7 +6,7 @@ import { dbAvailable, sql } from "@/server/db";
 import { requirePerm } from "@/server/telegram-auth";
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
-const uuid = z.string().uuid();
+const uuid = z.string().guid();
 
 export type AdminProfileMergeRecord = {
   id: string;

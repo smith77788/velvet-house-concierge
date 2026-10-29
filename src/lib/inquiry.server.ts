@@ -112,7 +112,7 @@ export type RequestPriceResult =
 
 export const getInquiryTimeline = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    z.object({ initData: z.string().max(8192), leadId: z.string().uuid() }).parse(d),
+    z.object({ initData: z.string().max(8192), leadId: z.string().guid() }).parse(d),
   )
   .handler(async ({ data }) => {
     const user = verifyInitData(data.initData);

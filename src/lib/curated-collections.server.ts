@@ -35,7 +35,7 @@ export const adminCreateCuratedCollection = createServerFn({ method: "POST" })
         description: z.string().max(500).optional(),
         scope: z.string().trim().min(1).max(80),
         expiresAt: z.string().datetime({ offset: true }),
-        profileIds: z.array(z.string().uuid()).min(1).max(100),
+        profileIds: z.array(z.string().guid()).min(1).max(100),
       })
       .parse(value),
   )
@@ -55,7 +55,7 @@ export const adminGrantCuratedCollection = createServerFn({ method: "POST" })
     z
       .object({
         initData: z.string().max(20_000),
-        collectionId: z.string().uuid(),
+        collectionId: z.string().guid(),
         userId: z.number().int().positive(),
         expiresAt: z.string().datetime({ offset: true }),
       })
@@ -81,7 +81,7 @@ export const adminListCuratedCollections = createServerFn({ method: "POST" })
 
 export const adminRevokeCuratedCollection = createServerFn({ method: "POST" })
   .validator((value: unknown) =>
-    z.object({ initData: z.string().max(20_000), collectionId: z.string().uuid() }).parse(value),
+    z.object({ initData: z.string().max(20_000), collectionId: z.string().guid() }).parse(value),
   )
   .handler(async ({ data }) => {
     const owner = requireOwner(data.initData);

@@ -20,7 +20,7 @@ import { photoTrustFor } from "@/server/photo-trust-status";
 import { calculateProfileQuality, type ProfileQualityInput } from "@/server/profile-checks";
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
-const profileId = z.string().uuid();
+const profileId = z.string().guid();
 const decision = z.enum(["merge", "keep", "reject"]);
 
 export type AdminDuplicateCandidate = {

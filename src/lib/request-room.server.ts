@@ -41,7 +41,7 @@ import {
 } from "@/server/state-derived-work-kernel";
 
 const initData = z.string().max(8192).default("");
-const roomId = z.string().uuid();
+const roomId = z.string().guid();
 const idem = z
   .string()
   .trim()
@@ -64,7 +64,7 @@ const itinerary = z
   .default(null);
 
 const snapshot = z.object({
-  profileId: z.string().uuid().nullable().default(null),
+  profileId: z.string().guid().nullable().default(null),
   profileName: z.string().trim().min(1).max(120),
   city: z.string().trim().min(2).max(120),
   date: z.string().refine(isDayKey, "invalid date").nullable().default(null),

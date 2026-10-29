@@ -21,7 +21,7 @@ import {
 } from "@/server/trust";
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
-const profileId = z.string().uuid();
+const profileId = z.string().guid();
 const role = z.enum(["owner", "agency", "manager"]);
 
 // Same identity rule as "My profile" (me.server): signed initData in the Mini
@@ -169,7 +169,7 @@ const moderation = z.enum(["dismiss", "suspend", "block"]);
 
 export const adminResolveTrustReport = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth.extend({ reportId: z.string().uuid(), moderation, decisionCode }).parse(d),
+    auth.extend({ reportId: z.string().guid(), moderation, decisionCode }).parse(d),
   )
   .handler(async ({ data }) => {
     const admin = requirePerm(data.initData, "moderation");

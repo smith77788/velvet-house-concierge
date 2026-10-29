@@ -25,7 +25,7 @@ const ttl = z
   .min(1)
   .max(24 * 60 * 60)
   .optional();
-const reservationId = z.string().uuid();
+const reservationId = z.string().guid();
 
 const holdInput = z.object({
   initData,

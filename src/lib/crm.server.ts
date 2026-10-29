@@ -125,7 +125,7 @@ export const crmOverview = createServerFn({ method: "POST" })
   });
 
 export const crmCard = createServerFn({ method: "POST" })
-  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().guid() }).parse(d))
   .handler(async ({ data }): Promise<ClientCard | null> => {
     requirePerm(data.initData, "leads");
     needDb();
@@ -136,7 +136,7 @@ export const crmUpdate = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     crmAuthInput
       .extend({
-        id: z.string().uuid(),
+        id: z.string().guid(),
         patch: z.object({
           display_name: z.string().trim().max(120).optional(),
           tg_username: z.string().trim().max(64).nullable().optional(),
@@ -164,7 +164,7 @@ export const crmUpdate = createServerFn({ method: "POST" })
 export const crmAddNote = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     crmAuthInput
-      .extend({ id: z.string().uuid(), text: z.string().trim().min(1).max(5000) })
+      .extend({ id: z.string().guid(), text: z.string().trim().min(1).max(5000) })
       .parse(d),
   )
   .handler(async ({ data }) => {
@@ -175,7 +175,7 @@ export const crmAddNote = createServerFn({ method: "POST" })
   });
 
 export const crmDeleteNote = createServerFn({ method: "POST" })
-  .validator((d: unknown) => crmAuthInput.extend({ noteId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ noteId: z.string().guid() }).parse(d))
   .handler(async ({ data }) => {
     requirePerm(data.initData, "leads");
     needDb();
@@ -184,7 +184,7 @@ export const crmDeleteNote = createServerFn({ method: "POST" })
   });
 
 export const crmErase = createServerFn({ method: "POST" })
-  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().guid() }).parse(d))
   .handler(async ({ data }) => {
     const admin = requireOwner(data.initData);
     needDb();
@@ -340,7 +340,7 @@ export const crmSetRetention = createServerFn({ method: "POST" })
 export const crmSendMessage = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     crmAuthInput
-      .extend({ id: z.string().uuid(), text: z.string().trim().min(1).max(4000) })
+      .extend({ id: z.string().guid(), text: z.string().trim().min(1).max(4000) })
       .parse(d),
   )
   .handler(async ({ data }) => {
@@ -350,7 +350,7 @@ export const crmSendMessage = createServerFn({ method: "POST" })
   });
 
 export const crmMarkRead = createServerFn({ method: "POST" })
-  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().guid() }).parse(d))
   .handler(async ({ data }) => {
     requirePerm(data.initData, "leads");
     needDb();
@@ -359,7 +359,7 @@ export const crmMarkRead = createServerFn({ method: "POST" })
   });
 
 export const crmAllowDirect = createServerFn({ method: "POST" })
-  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().guid() }).parse(d))
   .handler(async ({ data }) => {
     const admin = requirePerm(data.initData, "leads");
     needDb();
@@ -376,10 +376,10 @@ export const crmAddTask = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     crmAuthInput
       .extend({
-        id: z.string().uuid(),
+        id: z.string().guid(),
         // Stable task ids make retries safe: the same request can be sent
         // again after a network timeout without creating a second follow-up.
-        taskId: z.string().uuid().optional(),
+        taskId: z.string().guid().optional(),
         text: z.string().trim().min(1).max(1000),
         dueAt: z.string().datetime(),
       })
@@ -400,7 +400,7 @@ export const crmAddTask = createServerFn({ method: "POST" })
 
 export const crmTaskDone = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    crmAuthInput.extend({ taskId: z.string().uuid(), done: z.boolean() }).parse(d),
+    crmAuthInput.extend({ taskId: z.string().guid(), done: z.boolean() }).parse(d),
   )
   .handler(async ({ data }) => {
     const admin = requirePerm(data.initData, "leads");
@@ -410,7 +410,7 @@ export const crmTaskDone = createServerFn({ method: "POST" })
   });
 
 export const crmDeleteTask = createServerFn({ method: "POST" })
-  .validator((d: unknown) => crmAuthInput.extend({ taskId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ taskId: z.string().guid() }).parse(d))
   .handler(async ({ data }) => {
     requirePerm(data.initData, "leads");
     needDb();
@@ -422,7 +422,7 @@ export const crmDeleteTask = createServerFn({ method: "POST" })
 
 export const crmMerge = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    crmAuthInput.extend({ targetId: z.string().uuid(), sourceId: z.string().uuid() }).parse(d),
+    crmAuthInput.extend({ targetId: z.string().guid(), sourceId: z.string().guid() }).parse(d),
   )
   .handler(async ({ data }) => {
     const admin = requireOwner(data.initData);
@@ -436,7 +436,7 @@ export const crmBulk = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     crmAuthInput
       .extend({
-        ids: z.array(z.string().uuid()).min(1).max(500),
+        ids: z.array(z.string().guid()).min(1).max(500),
         op: z.discriminatedUnion("kind", [
           z.object({ kind: z.literal("status"), status: statusEnum }),
           z.object({ kind: z.literal("addTag"), tag: z.string().trim().min(1).max(60) }),
@@ -508,7 +508,7 @@ export const crmSetTemplates = createServerFn({ method: "POST" })
 export type { ClientDate, CrmSettings, Recommendation, SelectionRow, Taste };
 
 export const crmRecommend = createServerFn({ method: "POST" })
-  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().guid() }).parse(d))
   .handler(
     async ({
       data,
@@ -527,8 +527,8 @@ export const crmSendSelection = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     crmAuthInput
       .extend({
-        id: z.string().uuid(),
-        profileIds: z.array(z.string().uuid()).min(1).max(10),
+        id: z.string().guid(),
+        profileIds: z.array(z.string().guid()).min(1).max(10),
         note: z.string().trim().max(1000),
       })
       .parse(d),
@@ -540,7 +540,7 @@ export const crmSendSelection = createServerFn({ method: "POST" })
   });
 
 export const crmCardExtras = createServerFn({ method: "POST" })
-  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().guid() }).parse(d))
   .handler(
     async ({
       data,
@@ -564,7 +564,7 @@ export const crmAssign = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     crmAuthInput
       .extend({
-        ids: z.array(z.string().uuid()).min(1).max(500),
+        ids: z.array(z.string().guid()).min(1).max(500),
         managerId: z.number().int().nullable(),
       })
       .parse(d),
@@ -580,7 +580,7 @@ export const crmAddDate = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     crmAuthInput
       .extend({
-        id: z.string().uuid(),
+        id: z.string().guid(),
         label: z.string().trim().min(1).max(120),
         month: z.number().int().min(1).max(12),
         day: z.number().int().min(1).max(31),
@@ -595,7 +595,7 @@ export const crmAddDate = createServerFn({ method: "POST" })
   });
 
 export const crmDeleteDate = createServerFn({ method: "POST" })
-  .validator((d: unknown) => crmAuthInput.extend({ dateId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => crmAuthInput.extend({ dateId: z.string().guid() }).parse(d))
   .handler(async ({ data }) => {
     requirePerm(data.initData, "leads");
     needDb();

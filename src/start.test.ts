@@ -5,7 +5,7 @@ import { adminAuthInput } from "./lib/admin.server";
 
 describe("server function validation errors", () => {
   it("treats a rejected non-UUID admin id as a validation (400) error", () => {
-    const schema = adminAuthInput.extend({ photoId: z.string().uuid() });
+    const schema = adminAuthInput.extend({ photoId: z.string().guid() });
     let caught: unknown;
     try {
       schema.parse({ initData: "", photoId: "../../etc/passwd" });

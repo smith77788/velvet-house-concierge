@@ -60,7 +60,7 @@ export const adminClubOverview = createServerFn({ method: "POST" })
   });
 
 export const adminClubReceipt = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => auth.extend({ id: z.string().guid() }).parse(d))
   .handler(async ({ data }): Promise<{ dataUrl: string | null }> => {
     requirePerm(data.initData, "placement");
     const token = process.env.BOT_TOKEN?.trim();
@@ -89,7 +89,7 @@ export const adminClubReceipt = createServerFn({ method: "POST" })
 
 export const adminClubDecide = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    auth.extend({ id: z.string().uuid(), action: z.enum(["approve", "deny"]) }).parse(d),
+    auth.extend({ id: z.string().guid(), action: z.enum(["approve", "deny"]) }).parse(d),
   )
   .handler(async ({ data }): Promise<{ ok: boolean; message: string }> => {
     const user = requirePerm(data.initData, "placement");

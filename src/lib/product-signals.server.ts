@@ -7,7 +7,7 @@ const auth = z.object({ initData: z.string().max(16_384).default("") });
 
 export const productProfileSignals = createServerFn({ method: "POST" })
   .validator((value: unknown) =>
-    auth.extend({ profileIds: z.array(z.string().uuid()).max(20) }).parse(value),
+    auth.extend({ profileIds: z.array(z.string().guid()).max(20) }).parse(value),
   )
   .handler(async ({ data }) => {
     if (!resolveUser(data.initData))

@@ -31,7 +31,7 @@ export const saveMyAvailabilityWatch = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     auth
       .extend({
-        profileId: z.string().uuid(),
+        profileId: z.string().guid(),
         requestedDay: z.string().nullable().optional(),
       })
       .parse(d),
@@ -50,7 +50,7 @@ export const saveMyAvailabilityWatch = createServerFn({ method: "POST" })
   });
 
 export const cancelMyAvailabilityWatch = createServerFn({ method: "POST" })
-  .validator((d: unknown) => auth.extend({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => auth.extend({ id: z.string().guid() }).parse(d))
   .handler(async ({ data }) => {
     if (!dbAvailable()) return { ok: false as const };
     const user = userFrom(data.initData);

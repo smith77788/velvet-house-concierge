@@ -32,7 +32,7 @@ import { allowDistributedRateLimit } from "@/server/distributed-rate-limit";
 // The model's cabinet in the Mini App (see src/server/studio.ts).
 
 const auth = z.object({ initData: z.string().max(16_384).default("") });
-const uuid = z.string().uuid();
+const uuid = z.string().guid();
 const idempotencyKey = z
   .string()
   .trim()

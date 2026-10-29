@@ -78,7 +78,7 @@ export const meReview = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     auth
       .extend({
-        leadId: z.string().uuid(),
+        leadId: z.string().guid(),
         rating: z.number().int().min(1).max(5),
         text: z.string().max(800).default(""),
       })
@@ -93,7 +93,7 @@ export const meReview = createServerFn({ method: "POST" })
 export const meCancelRequest = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     auth
-      .extend({ leadId: z.string().uuid(), reason: z.string().trim().max(300).default("") })
+      .extend({ leadId: z.string().guid(), reason: z.string().trim().max(300).default("") })
       .parse(d),
   )
   .handler(async ({ data }) => {
@@ -106,7 +106,7 @@ export const meRescheduleRequest = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     auth
       .extend({
-        leadId: z.string().uuid(),
+        leadId: z.string().guid(),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       })
       .parse(d),
@@ -247,7 +247,7 @@ export const meTrack = createServerFn({ method: "POST" })
       .extend({
         kind: z.enum(["app_open", "profile_view"]),
         profileName: z.string().trim().max(120).optional(),
-        profileId: z.string().uuid().optional(),
+        profileId: z.string().guid().optional(),
         // Opened from a manager's personal selection ("sel:<id>").
         via: z
           .string()

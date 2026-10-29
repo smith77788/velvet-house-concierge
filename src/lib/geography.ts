@@ -169,7 +169,7 @@ export const citySchema = z.object({
   introRu: z.string().trim().min(1).max(600),
   introEn: z.string().trim().min(1).max(600),
   introAr: z.string().trim().min(1).max(600),
-}) satisfies z.ZodType<City, z.ZodTypeDef, unknown>;
+}) satisfies z.ZodType<City, unknown>;
 
 export const geographySchema = z.object({
   countries: z.array(countryNamesSchema).max(100).default([]),

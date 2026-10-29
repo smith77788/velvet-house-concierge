@@ -78,7 +78,7 @@ export type AdminServiceDefinition = ProfileServiceDefinition;
 const photoUrlFor = (isPrivate: boolean) => (isPrivate ? signedUploadUrl : uploadUrl);
 export type { LeadStatus } from "@/server/db";
 
-const ENTITY_ID = z.string().uuid();
+const ENTITY_ID = z.string().guid();
 const PROFILE_LANGUAGES = z.array(z.string().max(64)).max(50);
 const PROFILE_INTERESTS = z.array(z.string().max(120)).max(50);
 const PROFILE_NAME = z.string().min(1).max(200);

@@ -17,7 +17,7 @@ import {
 
 const initData = z.string().max(16_384).default("");
 const idempotencyKey = z.string().min(8).max(128);
-const sessionId = z.string().uuid();
+const sessionId = z.string().guid();
 const actionInput = z.object({ initData, sessionId, idempotencyKey });
 function currentUser(raw: string): TgUser | null {
   return raw ? verifyInitData(raw) : readSession(getCookie(SESSION_COOKIE));
