@@ -48,8 +48,11 @@ import {
   crmRecommend,
   crmSendSelection,
   crmCardExtras,
+  crmAnswering,
+  crmAnsweringAll,
   crmAssign,
   crmAddDate,
+  crmAdmins,
   crmDeleteDate,
   crmGetSettings,
   crmSaveSettings,
@@ -438,6 +441,25 @@ export function ClientsAdmin({ openId }: { openId?: string | null }) {
   );
 }
 
+/** Who is writing to which client right now (refreshed every 10 s), and who I am. */
+function useAnswering() {
+  return useQuery({
+    queryKey: ["crm-answering"],
+    queryFn: () => crmAnsweringAll({ data: { initData: initData() } }),
+    refetchInterval: 10_000,
+    staleTime: 5_000,
+  });
+}
+
+/** Manager id → name, for "who is responsible" on inbox rows. */
+function useAdminNames() {
+  return useQuery({
+    queryKey: ["crm-admins"],
+    queryFn: () => crmAdmins({ data: { initData: initData() } }),
+    staleTime: 5 * 60_000,
+  });
+}
+
 /**
  * «Входящие»: everyone who waits for the agency, oldest wait first. A tap opens
  * the full client card straight on the chat (or on the open request), so a
@@ -472,6 +494,25 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
   const requests = (open.data ?? []).filter((c) => !unreadIds.has(c.id));
   const loading = waiting.isLoading || open.isLoading;
   const [phrases, setPhrases] = useState(false);
+  const [onlyMine, setOnlyMine] = useState(false);
+  const answering = useAnswering().data;
+  const me = answering?.me;
+  const names = new Map((useAdminNames().data?.admins ?? []).map((a) => [a.id, a.name]));
+  const mine = (rows: ClientRow[]) =>
+    onlyMine ? rows.filter((c) => !c.manager_id || Number(c.manager_id) === me) : rows;
+  const who = (c: ClientRow) => {
+    const busy = answering?.answering[c.id];
+    const parts: string[] = [];
+    if (busy && busy.managerId !== me) parts.push(`✍️ ${busy.name} отвечает…`);
+    if (c.manager_id)
+      parts.push(
+        Number(c.manager_id) === me
+          ? "👤 ваш клиент"
+          : `👤 ${names.get(Number(c.manager_id)) ?? "другой менеджер"}`,
+      );
+    else parts.push("👤 без ответственного");
+    return parts.join(" · ");
+  };
 
   const section = (
     title: string,
@@ -512,6 +553,7 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
             >
               {line(c)}
             </div>
+            <div className="text-[0.75rem] mt-0.5 text-ivory/50">{who(c)}</div>
           </button>
         ))}
       </section>
@@ -529,6 +571,15 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
         >
           ⚡ Быстрые ответы
         </button>
+        <button
+          className={`${BTN} ms-1.5 ${onlyMine ? "text-gold border-gold" : ""}`}
+          onClick={() => {
+            haptic.tap();
+            setOnlyMine((v) => !v);
+          }}
+        >
+          {onlyMine ? "👤 Мои и свободные" : "👥 Все клиенты"}
+        </button>
         {phrases && <QuickRepliesEditor />}
       </div>
       {loading && <div className="text-ivory/50 text-sm py-8">Загрузка…</div>}
@@ -540,7 +591,7 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
       {section(
         "Ждут ответа",
         "Сначала те, кто ждёт дольше всех.",
-        unread,
+        mine(unread),
         "chat",
         (c) =>
           `${c.sla_overdue ? "⚠️ ждёт слишком долго · " : ""}написал(а) ${ago(c.last_message_at)}` +
@@ -549,7 +600,7 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
       {section(
         "Заявки в работе",
         "Клиенты с открытой заявкой: отметьте итог, когда всё состоится.",
-        requests,
+        mine(requests),
         "leads",
         (c) =>
           `заявок открыто: ${c.leads_open} · последняя ${ago(c.last_lead_at)}` +
@@ -1754,6 +1805,27 @@ function senderLabel(author: string | null | undefined): string {
 
 function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) {
   const [text, setText] = useState("");
+  const answering = useAnswering();
+  const me = answering.data?.me;
+  const busy = answering.data?.answering[card.client.id];
+  const otherBusy = busy && busy.managerId !== me ? busy.name : null;
+  const lastPing = useRef(0);
+  // Tell the team "I'm answering" while typing, at most every 30 s.
+  const ping = () => {
+    if (Date.now() - lastPing.current < 30_000) return;
+    lastPing.current = Date.now();
+    void crmAnswering({ data: { initData: initData(), id: card.client.id } }).catch(() => {});
+  };
+  const take = useMutation({
+    mutationFn: () =>
+      crmAssign({ data: { initData: initData(), ids: [card.client.id], managerId: me ?? null } }),
+    onSuccess: () => {
+      haptic.success();
+      toast.success("Клиент закреплён за вами");
+      onChanged();
+    },
+    onError: onErr,
+  });
   const endRef = useRef<HTMLDivElement>(null);
   const send = useMutation({
     mutationFn: () => crmSendMessage({ data: { initData: initData(), id: card.client.id, text } }),
@@ -1776,6 +1848,16 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
         Переписка идёт через бота и хранится здесь целиком, даже если чат в Telegram очищен. В боте
         можно отвечать, нажав «Ответить» на сообщении клиента.
       </div>
+      {otherBusy && (
+        <div className="text-[0.8125rem] rounded-xl border border-amber-400/40 bg-amber-400/10 text-amber-200 px-3 py-2">
+          ✍️ Сейчас этому клиенту отвечает {otherBusy}. Проверьте, чтобы не ответить дважды.
+        </div>
+      )}
+      {me !== undefined && Number(card.client.manager_id) !== me && (
+        <button className={BTN} disabled={take.isPending} onClick={() => take.mutate()}>
+          🙋 Взять себе
+        </button>
+      )}
       <div className="space-y-2">
         {card.messages.length === 0 && (
           <div className="py-8 text-center text-sm text-ivory/55">Сообщений пока нет.</div>
@@ -1811,7 +1893,10 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
         <div className="flex gap-1.5 sticky bottom-0 py-2 bg-paper">
           <textarea
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (e.target.value.trim()) ping();
+            }}
             rows={2}
             placeholder="Ответ клиенту от имени бота…"
             className={FIELD}

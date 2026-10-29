@@ -720,6 +720,7 @@ export async function relayToAdmins(
       { text: "✍️ Ответить", callback_data: `dlg:reply:${clientId}` },
       { text: "⚡ Быстрый ответ", callback_data: `qr:l:${clientId}` },
     ],
+    [{ text: "🙋 Взять себе", callback_data: `dlg:take:${clientId}` }],
     ...(base
       ? [[{ text: "Карточка клиента", web_app: { url: `${base}/admin?client=${clientId}` } }]]
       : []),

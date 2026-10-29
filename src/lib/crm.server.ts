@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireOwner, requirePerm } from "@/server/telegram-auth";
+import { answeringAll, answeringNow, clearAnswering, markAnswering } from "@/server/answering";
 import { dbAvailable, getSettings, setSetting } from "@/server/db";
 import {
   actorName,
@@ -346,7 +347,27 @@ export const crmSendMessage = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const admin = requirePerm(data.initData, "leads");
     needDb();
-    return await sendToClient(data.id, data.text, actorName(admin));
+    const sent = await sendToClient(data.id, data.text, actorName(admin));
+    clearAnswering(data.id, admin.id);
+    return sent;
+  });
+
+/** The manager is typing to this client: others see «… отвечает». */
+export const crmAnswering = createServerFn({ method: "POST" })
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().guid() }).parse(d))
+  .handler(async ({ data }) => {
+    const admin = requirePerm(data.initData, "leads");
+    const busy = answeringNow(data.id, admin.id);
+    markAnswering(data.id, admin.id, actorName(admin));
+    return { busy: busy?.name ?? null };
+  });
+
+/** Every client someone is answering right now, and who the viewer is. */
+export const crmAnsweringAll = createServerFn({ method: "POST" })
+  .validator((d: unknown) => crmAuthInput.parse(d))
+  .handler(async ({ data }) => {
+    const admin = requirePerm(data.initData, "leads");
+    return { me: admin.id, answering: answeringAll() };
   });
 
 export const crmMarkRead = createServerFn({ method: "POST" })

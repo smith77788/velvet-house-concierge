@@ -15,6 +15,7 @@ import {
   storeMessage,
 } from "@/server/dialogs";
 import { markRead } from "@/server/dialogs";
+import { answeringNow, clearAnswering, markAnswering } from "@/server/answering";
 import { storedGuestLang } from "./guest-lang";
 import {
   DEFAULT_TEMPLATES,
@@ -39,6 +40,7 @@ import {
   withTimeout,
 } from "./relay-queue";
 import {
+  assignManager,
   createDateTasks,
   createRevisitTasks,
   isOffHours,
@@ -474,8 +476,9 @@ function adminKeyboard(clientId: string, webAppUrl: string, directAllowed: boole
     .text("✍️ Ответить", `dlg:reply:${clientId}`)
     .text("⚡ Быстрый ответ", `qr:l:${clientId}`)
     .row();
+  kb.text("🙋 Взять себе", `dlg:take:${clientId}`);
   if (webAppUrl) kb.webApp("Карточка клиента", `${webAppUrl}/admin?client=${clientId}`);
-  if (!directAllowed) kb.text("Разрешить личный диалог", `dlg:allow:${clientId}`);
+  if (!directAllowed) kb.row().text("Разрешить личный диалог", `dlg:allow:${clientId}`);
   return kb;
 }
 
@@ -660,6 +663,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       author: who,
       delivered: ok,
     });
+    clearAnswering(client.id, from.id);
     if (ok) {
       await withTimeout(
         ctx.api.setMessageReaction(ctx.chat.id, ctx.message.message_id, [
@@ -980,7 +984,12 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     if (!c.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
     await ctx.answerCallbackQuery();
     const name = c.display_name || (c.tg_username ? `@${c.tg_username}` : "клиент");
-    const sent = await ctx.reply(`✍️ Ответ для <b>${esc(name)}</b>. Напишите сообщение:`, {
+    const busy = answeringNow(clientId, ctx.from.id);
+    markAnswering(clientId, ctx.from.id, managerLabel(ctx.from));
+    const warn = busy
+      ? `⚠️ Этому клиенту сейчас отвечает ${esc(busy.name)}. Проверьте, чтобы не ответить дважды.\n\n`
+      : "";
+    const sent = await ctx.reply(`${warn}✍️ Ответ для <b>${esc(name)}</b>. Напишите сообщение:`, {
       parse_mode: "HTML",
       reply_markup: {
         force_reply: true,
@@ -988,6 +997,35 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       },
     });
     await rememberRelay(ctx.chat.id, sent.message_id, clientId);
+  });
+
+  // "🙋 Взять себе": the manager becomes responsible for the client; the
+  // others see who took them, and overdue alerts go to that manager only.
+  bot.callbackQuery(/^dlg:take:([0-9a-f-]{36})$/, async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const clientId = ctx.match[1];
+    const c = await clientBrief(clientId);
+    if (!c) return ctx.answerCallbackQuery({ text: "Клиент удалён." });
+    if (Number(c.manager_id) === ctx.from.id)
+      return ctx.answerCallbackQuery({ text: "Этот клиент уже ваш." });
+    const who = managerLabel(ctx.from);
+    void touchAdmin(ctx.from);
+    await assignManager(clientId, ctx.from.id, who);
+    await ctx.answerCallbackQuery({ text: "🙋 Клиент закреплён за вами." });
+    const name = c.display_name || "без имени";
+    for (const id of adminIdsWith("leads")) {
+      if (id === ctx.from.id) continue;
+      enqueueDelivery(`take notice ${id}`, async () => {
+        await withTimeout(
+          ctx.api.sendMessage(id, `🙋 ${esc(who)} взял(а) клиента <b>${esc(name)}</b>.`, {
+            parse_mode: "HTML",
+          }),
+          TELEGRAM_CALL_TIMEOUT_MS,
+          "take notice",
+        );
+      });
+    }
   });
 
   // "⚡ Быстрый ответ": the saved phrases as buttons, one tap sends one.
@@ -1064,6 +1102,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       });
       return;
     }
+    clearAnswering(clientId, ctx.from.id);
     await ctx.answerCallbackQuery({ text: "✅ Отправлено клиенту" });
     const name = c.display_name || "без имени";
     await ctx
