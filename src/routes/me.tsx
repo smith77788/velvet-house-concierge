@@ -118,9 +118,10 @@ const TXT = {
     tgOpen: "Открыть мой профиль",
     tgMenuHint: "Дальше открывайте приложение кнопкой «Открыть» слева от поля ввода в чате бота.",
     widgetHint:
-      "Если кнопка входа не появилась, откройте профиль в приложении Telegram: команда /profile в боте.",
+      "Telegram откроет окно подтверждения. Если окно не открылось, откройте профиль в приложении Telegram: команда /profile в боте.",
     noDb: "Профиль временно недоступен. Попробуйте позже.",
     loginFailed: "Не удалось войти через Telegram. Попробуйте ещё раз.",
+    loginButton: "Войти через Telegram",
     requests: "Мои заявки",
     noRequests: "Заявок пока нет.",
     newRequest: "Новый запрос",
@@ -208,9 +209,10 @@ const TXT = {
     tgMenuHint:
       "Next time, open the app with the “Open” button left of the message field in the bot chat.",
     widgetHint:
-      "If the sign-in button does not appear, open your profile in the Telegram app: the /profile command in the bot.",
+      "Telegram opens a confirmation window. If it does not open, open your profile in the Telegram app: the /profile command in the bot.",
     noDb: "Your profile is temporarily unavailable. Please try again later.",
     loginFailed: "Could not sign in with Telegram. Please try again.",
+    loginButton: "Sign in with Telegram",
     requests: "My requests",
     noRequests: "No requests yet.",
     newRequest: "New request",
@@ -297,9 +299,10 @@ const TXT = {
     tgOpen: "افتح ملفي",
     tgMenuHint: "في المرة القادمة افتح التطبيق بزر «فتح» بجانب حقل الرسالة في محادثة البوت.",
     widgetHint:
-      "إذا لم يظهر زر تسجيل الدخول، افتح ملفك في تطبيق تيليجرام: الأمر ‎/profile‎ في البوت.",
+      "سيفتح تيليجرام نافذة للتأكيد. إذا لم تُفتح، افتح ملفك في تطبيق تيليجرام: الأمر ‎/profile‎ في البوت.",
     noDb: "ملفك غير متاح مؤقتًا. يرجى المحاولة لاحقًا.",
     loginFailed: "تعذّر تسجيل الدخول عبر تيليجرام. حاول مرة أخرى.",
+    loginButton: "الدخول عبر تيليجرام",
     requests: "طلباتي",
     noRequests: "لا توجد طلبات بعد.",
     newRequest: "طلب جديد",
@@ -382,12 +385,6 @@ const TXT = {
 
 type Signed = Extract<MeState, { signedIn: true }>;
 
-declare global {
-  interface Window {
-    onTelegramAuth?: (user: Record<string, unknown>) => void;
-  }
-}
-
 function MePage() {
   const qc = useQueryClient();
   const { locale, t } = useI18n();
@@ -445,6 +442,49 @@ function MePage() {
   );
 }
 
+type TelegramLoginApi = {
+  auth: (
+    options: { bot_id: number; request_access?: "write"; lang?: string },
+    callback: (user: Record<string, unknown> | false) => void,
+  ) => void;
+};
+
+const LOGIN_SCRIPT = "https://telegram.org/js/telegram-widget.js?22";
+
+function telegramLogin(): TelegramLoginApi | null {
+  const t = (window as { Telegram?: { Login?: TelegramLoginApi } }).Telegram;
+  return t?.Login ?? null;
+}
+
+/**
+ * Telegram's login script, loaded without widget attributes. With
+ * `data-onauth` the script turns that attribute into a function through eval,
+ * which our CSP (no 'unsafe-eval') blocks, so the widget never drew its button
+ * and nobody could sign in on the website. `Telegram.Login.auth` opens the
+ * same Telegram confirmation in a popup and needs no eval.
+ */
+function useTelegramLogin(enabled: boolean): boolean {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    if (telegramLogin()) {
+      setReady(true);
+      return;
+    }
+    let s = document.querySelector<HTMLScriptElement>(`script[src="${LOGIN_SCRIPT}"]`);
+    if (!s) {
+      s = document.createElement("script");
+      s.async = true;
+      s.src = LOGIN_SCRIPT;
+      document.head.appendChild(s);
+    }
+    const onLoad = () => setReady(!!telegramLogin());
+    s.addEventListener("load", onLoad);
+    return () => s?.removeEventListener("load", onLoad);
+  }, [enabled]);
+  return ready;
+}
+
 function SignIn({
   state,
   T,
@@ -454,28 +494,30 @@ function SignIn({
   T: typeof TXT.ru;
   onDone: () => void;
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!state.botUsername || !box.current || isTelegram()) return;
-    window.onTelegramAuth = (user) => {
+  const { locale } = useI18n();
+  const web = typeof window !== "undefined" && !isTelegram();
+  const ready = useTelegramLogin(web && !!state.botId && state.dbReady);
+  const [busy, setBusy] = useState(false);
+
+  const signIn = () => {
+    const api = telegramLogin();
+    if (!api || !state.botId) return;
+    haptic.tap();
+    setBusy(true);
+    api.auth({ bot_id: state.botId, request_access: "write", lang: locale }, (user) => {
+      if (!user) {
+        setBusy(false);
+        return;
+      }
       void meLogin({ data: user as never })
         .then((r) => {
           if (r.ok) onDone();
           else toast.error(T.loginFailed);
         })
-        .catch(() => toast.error(T.loginFailed));
-    };
-    const s = document.createElement("script");
-    s.async = true;
-    s.src = "https://telegram.org/js/telegram-widget.js?22";
-    s.setAttribute("data-telegram-login", state.botUsername);
-    s.setAttribute("data-size", "large");
-    s.setAttribute("data-radius", "0");
-    s.setAttribute("data-onauth", "onTelegramAuth(user)");
-    s.setAttribute("data-request-access", "write");
-    box.current.innerHTML = "";
-    box.current.appendChild(s);
-  }, [state.botUsername, onDone, T.loginFailed]);
+        .catch(() => toast.error(T.loginFailed))
+        .finally(() => setBusy(false));
+    });
+  };
 
   if (!state.dbReady) return <p className="mt-6 text-ink-2">{T.noDb}</p>;
   // Inside Telegram but launched from a button that carries no signed data
@@ -505,7 +547,17 @@ function SignIn({
   return (
     <div className="mt-6 space-y-5">
       <p className="text-ink-2 leading-relaxed">{T.signIn}</p>
-      <div ref={box} />
+      {state.botId && (
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={!ready || busy}
+          aria-busy={busy}
+          onClick={signIn}
+        >
+          {T.loginButton}
+        </button>
+      )}
       <p className="text-[13px] text-ink-muted">{T.widgetHint}</p>
     </div>
   );

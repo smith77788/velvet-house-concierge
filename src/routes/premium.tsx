@@ -513,7 +513,9 @@ function PremiumPage() {
                       )}
                       <span className="premium-vault-info">
                         <span className="serif text-[1.0625rem] leading-none text-ink tabular-nums">
-                          {t("premium.teaser.age").replace("{age}", String(p.age))}
+                          {locale === "ru"
+                            ? ruAge(p.age)
+                            : t("premium.teaser.age").replace("{age}", String(p.age))}
                         </span>
                         <span className="mt-1 block truncate">
                           {cityName(p.city, locale)}
@@ -918,4 +920,13 @@ function PremiumPage() {
       <MoreLinks />
     </>
   );
+}
+
+/** «21 год», «23 года», «25 лет». */
+function ruAge(n: number): string {
+  const d = n % 10;
+  const dd = n % 100;
+  const word =
+    d === 1 && dd !== 11 ? "год" : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? "года" : "лет";
+  return `${n} ${word}`;
 }

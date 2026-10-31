@@ -25,6 +25,7 @@ import { recordInterest, relayToAdmins } from "@/server/crm-plus";
 import { escapeHtml, notifyAdmins } from "@/server/inquiry";
 import { storeClientMessage } from "@/server/dialogs";
 import { getBotStatus } from "@/bot/status";
+import { publicBotId } from "@/lib/bot-id";
 import {
   cancelMyRequest,
   leaveReview,
@@ -51,7 +52,13 @@ function requireUser(initData: string): TgProfile {
 }
 
 export type MeState =
-  | { signedIn: false; botUsername: string | null; dbReady: boolean }
+  | {
+      signedIn: false;
+      botUsername: string | null;
+      /** Numeric bot id (public, the part of the token before ":") for the website sign-in popup. */
+      botId: number | null;
+      dbReady: boolean;
+    }
   | ({
       signedIn: true;
       dbReady: true;
@@ -66,7 +73,12 @@ export const meGet = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<MeState> => {
     const u = currentUser(data.initData);
     if (!u || !dbAvailable())
-      return { signedIn: false, botUsername: getBotStatus().username, dbReady: dbAvailable() };
+      return {
+        signedIn: false,
+        botUsername: getBotStatus().username,
+        botId: publicBotId(),
+        dbReady: dbAvailable(),
+      };
     const staff = isAdminUser(u) ? { owner: isOwnerId(u.id) } : null;
     const profile = await getMyProfile(u);
     const requestDetails = await myRequestDetails(profile.leads);

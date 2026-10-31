@@ -14,7 +14,9 @@ const BASE_DIRECTIVES = [
   "base-uri 'self'",
   "object-src 'none'",
   "form-action 'self'",
-  "connect-src 'self' https://api.telegram.org",
+  // oauth.telegram.org: the website sign-in popup asks it for the result when
+  // the popup is closed before it posts the result back.
+  "connect-src 'self' https://api.telegram.org https://oauth.telegram.org",
   "img-src 'self' data: blob: https:",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
