@@ -170,9 +170,10 @@ export function AgeGate() {
             aria-label={t("cookie.title")}
             className="fixed z-50 inset-x-3 md:inset-x-auto md:end-6 md:w-[24rem] bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+0.75rem)] md:bottom-6"
           >
-            <div className="bg-card border border-line shadow-[0_24px_60px_-28px_rgb(26_25_21/0.35)] p-5">
-              <p className="meta text-ink">{t("cookie.title")}</p>
-              <p className="mt-2 text-[13px] leading-relaxed text-ink-2">
+            {/* A slim strip, not a card: right after the 18+ gate it must not
+                cover the first profiles or the "Ask the price" button. */}
+            <div className="bg-card border border-line shadow-[0_24px_60px_-28px_rgb(26_25_21/0.35)] px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <p className="flex-1 min-w-[12rem] text-[12px] leading-snug text-ink-2">
                 {t("cookie.lede")}{" "}
                 <Link
                   to="/legal"
@@ -182,7 +183,7 @@ export function AgeGate() {
                   {t("legal.privacy")}
                 </Link>
               </p>
-              <div className="mt-4 flex items-center gap-2">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => consent("all")}

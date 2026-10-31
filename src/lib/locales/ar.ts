@@ -259,7 +259,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "age.leave": "مغادرة",
 
   "cookie.title": "الخصوصية",
-  "cookie.lede": "نستخدم ملفات تعريف الارتباط لتشغيل الموقع. بالمتابعة توافق على سياسة الخصوصية.",
+  "cookie.lede": "نستخدم ملفات تعريف الارتباط لتشغيل الموقع فقط، دون إعلانات أو أدوات تتبع خارجية.",
   "cookie.accept": "موافق",
   "cookie.essential": "الضرورية فقط",
 

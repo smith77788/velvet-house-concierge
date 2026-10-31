@@ -274,7 +274,7 @@ export const en: Partial<Record<DictKey, string>> = {
   "age.leave": "Leave",
 
   "cookie.title": "Privacy",
-  "cookie.lede": "We use cookies to run the site. By continuing you agree to the privacy policy.",
+  "cookie.lede": "We use cookies only to run the site, with no ads or third-party trackers.",
   "cookie.accept": "Accept",
   "cookie.essential": "Essential only",
 
