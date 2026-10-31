@@ -93,6 +93,19 @@ export function recordBotError(error: unknown): void {
   state.lastError = { message: redact(raw), at: new Date().toISOString() };
 }
 
+/**
+ * In a "web" server process (see src/server/cluster-ipc.ts) the bot runs in
+ * the leader process: take over the leader's last reported status, so share
+ * links, /readyz and the health panel see the real bot.
+ */
+export function adoptBotStatus(snapshot: unknown): void {
+  if (!snapshot || typeof snapshot !== "object") return;
+  const next = snapshot as Partial<BotStatus>;
+  for (const key of Object.keys(state) as Array<keyof BotStatus>) {
+    if (key in next) (state as Record<string, unknown>)[key] = next[key];
+  }
+}
+
 /** A copy of the current status (safe to serialize to clients). */
 export function getBotStatus(): BotStatus {
   return {

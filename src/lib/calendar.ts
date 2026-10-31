@@ -16,10 +16,23 @@ export function isDayKey(s: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
+// Building an Intl formatter costs far more than using one, and a profile
+// page formats a whole availability calendar: keep one per locale/options.
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let f = formatters.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat(locale, options);
+    if (formatters.size < 200) formatters.set(key, f);
+  }
+  return f;
+}
+
 /** Today on the agency's calendar. */
 export function todayKey(now = new Date()): string {
   // en-CA formats as YYYY-MM-DD.
-  return new Intl.DateTimeFormat("en-CA", {
+  return formatter("en-CA", {
     timeZone: CALENDAR_TZ,
     year: "numeric",
     month: "2-digit",
@@ -95,12 +108,12 @@ export function dateLocale(locale: string): string {
 
 /** "14 октября" / "14 October" (with the weekday when asked). */
 export function formatDay(day: string, locale: string, weekday = false): string {
-  return new Date(`${day}T12:00:00Z`).toLocaleDateString(dateLocale(locale), {
+  return formatter(dateLocale(locale), {
     day: "numeric",
     month: "long",
     ...(weekday ? { weekday: "short" } : {}),
     timeZone: "UTC",
-  });
+  }).format(new Date(`${day}T12:00:00Z`));
 }
 
 /** The nearest Saturday from `day` (the day itself when it is a Saturday). */

@@ -35,6 +35,7 @@ jobs:
         run: |
           node --test scripts/verify-release-config.test.mjs
           node --test scripts/release-workflow.test.mjs
+          node --test scripts/cluster.test.mjs
           node scripts/verify-release-config.mjs
       - name: Guard against legacy static entrypoint
         run: |

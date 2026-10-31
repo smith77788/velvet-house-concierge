@@ -5,7 +5,7 @@ import { assertRailwayReleaseConfig } from "./verify-release-config.mjs";
 const validConfig = {
   build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
   deploy: {
-    startCommand: "node dist/server/index.mjs",
+    startCommand: "node scripts/cluster.mjs",
     healthcheckPath: "/readyz",
     healthcheckTimeout: 120,
     restartPolicyType: "ON_FAILURE",
@@ -26,6 +26,17 @@ describe("Railway release config assertions", () => {
           deploy: { ...validConfig.deploy, startCommand: "npm start" },
         }),
       /startCommand/,
+    );
+  });
+
+  it("rejects more than one replica", () => {
+    assert.throws(
+      () =>
+        assertRailwayReleaseConfig({
+          ...validConfig,
+          deploy: { ...validConfig.deploy, numReplicas: 2 },
+        }),
+      /numReplicas/,
     );
   });
 

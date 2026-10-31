@@ -19,12 +19,36 @@ import { prepareSchemasAtBoot } from "../server/schema";
 import { startPhotoHasher } from "../server/photo-hash";
 import { startPrivacySweeper } from "../server/privacy";
 import { startCryptoReconciliation } from "../server/crypto-pay";
+import {
+  broadcast,
+  mirrorLeaderState,
+  processRole,
+  publishLeaderState,
+  requestLeaderState,
+} from "../server/cluster-ipc";
+import { adoptBotStatus, getBotStatus } from "../bot/status";
+import { getRelayMetrics } from "../bot/relay";
+import { getJobHealth } from "../server/job-health";
 
 export default definePlugin(() => {
   registerShutdown();
   registerProcessErrorHandlers();
-  // Create every table up front (see src/server/schema.ts).
-  prepareSchemasAtBoot();
+  // A "web" process of a multi-process server (scripts/cluster.mjs) serves
+  // pages only; the leader runs the bot and every job below.
+  if (processRole() === "web") {
+    mirrorLeaderState((state) => adoptBotStatus(state.bot));
+    requestLeaderState();
+    console.log("[boot] web process: pages only, the bot and jobs run in the leader");
+    return;
+  }
+  // Create every table up front (see src/server/schema.ts). The launcher
+  // starts the web processes once this is done, so they never race it.
+  void prepareSchemasAtBoot().finally(() => broadcast("leader-ready"));
+  publishLeaderState(() => ({
+    bot: getBotStatus(),
+    relay: getRelayMetrics(),
+    jobs: getJobHealth(),
+  }));
   startBackups();
   // Neural upscaling of profile photos, one at a time in the background.
   startPhotoEnhancer();

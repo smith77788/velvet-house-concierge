@@ -63,9 +63,9 @@ export async function ensureAllSchemas(): Promise<void> {
  * two processes creating the same table at once on a fresh database) is
  * retried once; a second failure is reported to the admins. Never throws.
  */
-export function prepareSchemasAtBoot(): void {
-  if (!dbAvailable()) return;
-  void (async () => {
+export function prepareSchemasAtBoot(): Promise<void> {
+  if (!dbAvailable()) return Promise.resolve();
+  return (async () => {
     for (const [name, step] of STEPS) {
       try {
         await step();

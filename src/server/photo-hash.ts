@@ -1,5 +1,6 @@
 import path from "node:path";
 import { dbAvailable, ensureSchema, sql } from "./db";
+import { broadcast, onBroadcast } from "./cluster-ipc";
 import { UPLOAD_DIR } from "./uploads";
 import { escapeHtml, notifyAdmins } from "./inquiry";
 import { withDistributedJobLock } from "./distributed-job-lock";
@@ -313,7 +314,11 @@ export async function uniquePhotoFlags(): Promise<Map<string, boolean>> {
 /** Tests and the hasher: forget the cached flags after new fingerprints. */
 export function resetUniqueCache(): void {
   uniqueCache = null;
+  broadcast("photo-flags-changed");
 }
+onBroadcast("photo-flags-changed", () => {
+  uniqueCache = null;
+});
 
 /** New matches since the last sweep, each announced to the managers once. */
 export async function announceNewMatches(webAppUrl = ""): Promise<number> {

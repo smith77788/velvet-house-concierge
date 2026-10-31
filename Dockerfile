@@ -1,15 +1,22 @@
 # Trump Curves Mini App — Railway deploy (standard Node SSR server).
-# Build with bun (fast, uses bun.lock), run the Nitro node-server output with Node.
-FROM node:20-slim AS base
+#
+# Two stages. The build stage installs every dependency with bun and builds
+# the app; Nitro bundles all JavaScript it needs into dist/server. The runtime
+# stage gets only that output plus the two native modules the bundle loads
+# from disk at run time (sharp for photos, onnxruntime-node for photo
+# upscaling). Dev tools (vite, wrangler/miniflare, typescript, eslint, the
+# Windows/macOS onnx binaries) never reach the deployed image: it is several
+# times smaller, so Railway uploads, deploys and rolls back faster and fails
+# less often on the image upload.
+
+# ---------- build ----------
+FROM node:20-slim AS build
 WORKDIR /app
 RUN npm install -g bun@1
 
 # Install dependencies (cached layer)
 COPY package.json bun.lock bunfig.toml ./
-# onnxruntime-node (photo upscaling) ships binaries for every OS (~250 MB):
-# keep the Linux ones only.
-RUN bun install --frozen-lockfile \
-  && rm -rf node_modules/onnxruntime-node/bin/napi-v*/darwin node_modules/onnxruntime-node/bin/napi-v*/win32
+RUN bun install --frozen-lockfile
 
 # Build the app (client assets + Nitro node-server bundle in dist/)
 COPY . .
@@ -19,7 +26,37 @@ COPY . .
 ARG VITE_SITE_URL
 RUN bun run build
 
+# Native modules the server bundle requires by name at run time (see
+# dist/server: sharp loads @img/sharp-<platform>/sharp.node, photo-enhance.ts
+# loads onnxruntime-node). Only the Linux binaries for this image's
+# architecture are kept; onnxruntime-node ships every OS (~250 MB).
+RUN set -eu; \
+  mkdir -p /runtime/node_modules/@img /runtime/node_modules/onnxruntime-node/bin/napi-v6/linux; \
+  for d in node_modules/@img/sharp-linux-* node_modules/@img/sharp-libvips-linux-*; do \
+    [ -d "$d" ] && cp -r "$d" /runtime/node_modules/@img/; \
+  done; \
+  cp -r node_modules/onnxruntime-common /runtime/node_modules/; \
+  cp -r node_modules/onnxruntime-node/package.json node_modules/onnxruntime-node/dist \
+    node_modules/onnxruntime-node/lib /runtime/node_modules/onnxruntime-node/; \
+  arch="$(node -p process.arch)"; \
+  cp -r "node_modules/onnxruntime-node/bin/napi-v6/linux/$arch" \
+    /runtime/node_modules/onnxruntime-node/bin/napi-v6/linux/; \
+  cp -r dist models scripts /runtime/; \
+  cp package.json /runtime/
+
+# ---------- runtime ----------
+FROM node:20-slim AS runtime
+WORKDIR /app
 ENV NODE_ENV=production
+# Two server processes by default: pages keep being served while the other
+# process is busy (a heavy render, a background job in the leader) or is
+# being restarted after a crash. Raise it with a Railway variable
+# (WEB_CONCURRENCY=4, or "auto" = one per core, at most 8); each process
+# takes ~250–350 MB of memory and up to 5 database connections.
+ENV WEB_CONCURRENCY=2
+COPY --from=build /runtime/ /app/
 # Railway provides $PORT; Nitro's node-server honours it. EXPOSE is informational.
 EXPOSE 3000
-CMD ["node", "dist/server/index.mjs"]
+# scripts/cluster.mjs runs WEB_CONCURRENCY server processes (see above);
+# with WEB_CONCURRENCY=1 it is the single process it always was.
+CMD ["node", "scripts/cluster.mjs"]

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { isOwnerId, setStaffIds } from "./telegram-auth";
 import { DEFAULT_STAFF_PERMS, normalizePerms, type StaffPerm } from "@/lib/staff-perms";
+import { broadcast, onBroadcast } from "./cluster-ipc";
 
 // Managers. An owner (ADMIN_IDS) adds a manager by Telegram id or invites one
 // with a one-time link t.me/<bot>?start=staff_<token>; whoever opens it within
@@ -123,6 +124,15 @@ export async function createInvite(
 }
 
 /** The owner adds a manager directly by Telegram id (or updates their name). */
+/** After a change of managers: reload here and in the other server processes. */
+async function staffChanged(): Promise<void> {
+  await refreshStaff();
+  broadcast("staff-changed");
+}
+onBroadcast("staff-changed", () => {
+  void refreshStaff().catch((e) => console.error("[staff] refresh failed:", e));
+});
+
 export async function addStaff(
   ownerId: number,
   member: { id: number; name: string; perms: readonly StaffPerm[] },
@@ -137,7 +147,7 @@ export async function addStaff(
       SET perms = EXCLUDED.perms,
           name = CASE WHEN EXCLUDED.name = '' THEN staff.name ELSE EXCLUDED.name END
     RETURNING (xmax = 0) AS inserted`;
-  await refreshStaff();
+  await staffChanged();
   return row?.inserted ? "added" : "updated";
 }
 
@@ -150,7 +160,7 @@ export async function setStaffPerms(
   const rows = await sql()`
     UPDATE staff SET perms = ${pgPerms(perms)}::text[] WHERE tg_user_id = ${tgUserId}
     RETURNING tg_user_id`;
-  await refreshStaff();
+  await staffChanged();
   return rows.length > 0;
 }
 
@@ -178,14 +188,14 @@ export async function acceptInvite(
     INSERT INTO staff (tg_user_id, name, added_by, perms)
     VALUES (${user.id}, ${user.name.slice(0, 120)}, ${invitedBy}, ${pgPerms(permsFromRow(inv.perms))}::text[])
     ON CONFLICT (tg_user_id) DO UPDATE SET name = EXCLUDED.name, perms = EXCLUDED.perms`;
-  await refreshStaff();
+  await staffChanged();
   return { ok: true, invitedBy };
 }
 
 export async function removeStaff(tgUserId: number): Promise<boolean> {
   await ensureStaff();
   const rows = await sql()`DELETE FROM staff WHERE tg_user_id = ${tgUserId} RETURNING tg_user_id`;
-  await refreshStaff();
+  await staffChanged();
   return rows.length > 0;
 }
 
@@ -205,7 +215,7 @@ export async function revokeAllStaff(): Promise<{ removed: number; invites: numb
   const invites = await s`
     UPDATE staff_invites SET expires_at = now()
     WHERE used_by IS NULL AND expires_at > now() RETURNING token`;
-  await refreshStaff();
+  await staffChanged();
   return { removed: removed.length, invites: invites.length };
 }
 

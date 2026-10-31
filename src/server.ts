@@ -22,6 +22,7 @@ import { startMarketingJobs } from "./server/marketing/module";
 import { startPassJobs } from "./server/pass";
 import { bodyOverflowed, limitRequestBody, tooLarge } from "./server/request-limit";
 import { startStaffSync } from "./server/staff";
+import { runsBackgroundWork } from "./server/cluster-ipc";
 
 // Start the Telegram bot alongside the web server (single Railway service).
 //
@@ -39,32 +40,37 @@ try {
   console.error("[bot] startBot() threw synchronously:", e);
 }
 // Managers and their rights: the panel needs them even when the bot is off
-// (no BOT_TOKEN); idempotent with the bot's own start.
+// (no BOT_TOKEN); idempotent with the bot's own start. Every server process
+// keeps its own copy, so this and the cities run in all of them.
 try {
   startStaffSync();
 } catch (e) {
   console.error("[staff] sync start failed:", e);
 }
-// Delete old closed requests (guests' contact details) on a daily schedule.
-startLeadRetention();
-// Client base: optional erasure of long-inactive clients (admin setting).
-try {
-  startClientRetention();
-} catch (e) {
-  console.error("[crm] retention start failed:", e);
-}
-// Nudge managers about unanswered requests; remind about tomorrow's dates.
-startReminders();
-// Durable SLA/escalation jobs run in their own worker and never sit in the
-// Telegram update/relay path.
-startCrmAutomation();
-// Marketing module: hourly source/attribution sync (only when switched on)
-// and retention of its own tables.
-startMarketingJobs();
-// «Премьера»: open resources whose set time has come.
-startPassJobs();
 // Countries and cities the owner added in the admin panel (bot, sitemap, pages).
 startGeographySync();
+// The jobs below run once per deployment: in the single process, or in the
+// leader of a multi-process server (scripts/cluster.mjs), never in each one.
+if (runsBackgroundWork()) {
+  // Delete old closed requests (guests' contact details) on a daily schedule.
+  startLeadRetention();
+  // Client base: optional erasure of long-inactive clients (admin setting).
+  try {
+    startClientRetention();
+  } catch (e) {
+    console.error("[crm] retention start failed:", e);
+  }
+  // Nudge managers about unanswered requests; remind about tomorrow's dates.
+  startReminders();
+  // Durable SLA/escalation jobs run in their own worker and never sit in the
+  // Telegram update/relay path.
+  startCrmAutomation();
+  // Marketing module: hourly source/attribution sync (only when switched on)
+  // and retention of its own tables.
+  startMarketingJobs();
+  // «Премьера»: open resources whose set time has come.
+  startPassJobs();
+}
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;

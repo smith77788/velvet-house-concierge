@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import postgres from "postgres";
+import { broadcast, onBroadcast } from "./cluster-ipc";
 import { normalizeProfileLocations, type ProfileLocationInput } from "@/lib/profile-locations";
 import type { Availability } from "@/lib/cities";
 import type { ConciergeBrief } from "@/lib/concierge-brief";
@@ -1027,6 +1028,15 @@ const SETTINGS_TTL_MS = 30_000;
 type SettingsCache = { at: number; value: Promise<Record<string, string>> } | null;
 const cacheHolder = globalThis as typeof globalThis & { __velvetHouseSettings?: SettingsCache };
 
+/** Forget the settings copy here and in the other server processes. */
+function dropSettingsCache(): void {
+  cacheHolder.__velvetHouseSettings = null;
+  broadcast("settings-changed");
+}
+onBroadcast("settings-changed", () => {
+  cacheHolder.__velvetHouseSettings = null;
+});
+
 export async function getSettings(): Promise<Record<string, string>> {
   const cached = cacheHolder.__velvetHouseSettings;
   if (cached && Date.now() - cached.at < SETTINGS_TTL_MS) {
@@ -1052,7 +1062,7 @@ export async function setSetting(key: string, value: string): Promise<void> {
   await s`
     INSERT INTO settings ${s({ key, value })}
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
-  cacheHolder.__velvetHouseSettings = null;
+  dropSettingsCache();
 }
 
 /**
@@ -1068,7 +1078,7 @@ export async function claimSetting(key: string, value: string): Promise<boolean>
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
     WHERE settings.value IS DISTINCT FROM EXCLUDED.value
     RETURNING key`;
-  cacheHolder.__velvetHouseSettings = null;
+  dropSettingsCache();
   return rows.length > 0;
 }
 
@@ -1106,7 +1116,7 @@ export async function setSettingWithAudit(
       INSERT INTO settings_audit (setting_key, before_value, after_value, actor, reason)
       VALUES (${cleanKey}, ${current?.value ?? null}, ${value}, ${cleanActor}, ${cleanReason})`;
   });
-  cacheHolder.__velvetHouseSettings = null;
+  dropSettingsCache();
 }
 
 export async function listSettingAudit(limit = 50): Promise<SettingAuditRow[]> {
@@ -1151,7 +1161,7 @@ export async function rollbackSettingAudit(
       VALUES (${audit.setting_key}, ${audit.after_value}, ${audit.before_value ?? ""}, ${cleanActor}, ${`rollback:${id}:${cleanReason}`})`;
     return { key: audit.setting_key, value: audit.before_value };
   });
-  cacheHolder.__velvetHouseSettings = null;
+  dropSettingsCache();
   return result;
 }
 

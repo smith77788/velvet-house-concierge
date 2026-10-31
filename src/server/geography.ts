@@ -2,6 +2,7 @@ import { applyGeography, EMPTY_GEOGRAPHY, type GeographyExtra } from "@/lib/citi
 import { parseGeography } from "@/lib/geography";
 import { dbAvailable, ensureSchema, getSettings, setSetting, sql } from "./db";
 import { noteJob } from "./job-health";
+import { onBroadcast } from "./cluster-ipc";
 
 // Countries and cities the owner added in the admin panel. One settings row
 // (JSON), merged into CITIES/COUNTRIES of this process on every read.
@@ -14,6 +15,12 @@ export async function loadGeography(): Promise<GeographyExtra> {
   applyGeography(extra);
   return extra;
 }
+
+// Another server process saved new settings (maybe the owner's cities): the
+// bot and pages of this one pick them up now, not at the next minute's sync.
+onBroadcast("settings-changed", () => {
+  if (dbAvailable()) void loadGeography().catch(() => {});
+});
 
 export async function saveGeography(extra: GeographyExtra): Promise<void> {
   await setSetting(GEOGRAPHY_KEY, JSON.stringify(extra));

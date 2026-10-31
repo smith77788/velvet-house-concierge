@@ -3,6 +3,7 @@ import { getRelayMetrics, type RelayMetrics } from "@/bot/relay";
 import { getAnalyticsHealth, type AnalyticsHealth } from "./analytics";
 import { dbAvailable, probeDatabase, sql } from "./db";
 import { getJobHealth, type JobHealth } from "./job-health";
+import { leaderState } from "./cluster-ipc";
 
 export type HealthSeverity = "ok" | "info" | "warning" | "critical";
 export type HealthCheckKey =
@@ -665,14 +666,17 @@ export async function collectHealthPanel(now = new Date()): Promise<HealthPanelS
     observedAt,
   };
   if (importsProbe.timedOut) imports.timedOut = true;
+  // In a "web" process the bot's queues and the jobs live in the leader:
+  // show its last report, not this process's empty counters.
+  const leader = leaderState();
   return buildHealthPanelSnapshot({
     now,
     database: { ...database, timedOut: databaseProbe.timedOut },
     bot: getBotStatus(),
-    relay: getRelayMetrics(),
+    relay: (leader?.relay as RelayMetrics | undefined) ?? getRelayMetrics(),
     notifications,
     imports,
-    jobs: getJobHealth(),
+    jobs: (leader?.jobs as JobHealth[] | undefined) ?? getJobHealth(),
     analytics: getAnalyticsHealth(dbAvailable()),
     release: releaseMetadataFromEnv(),
   });

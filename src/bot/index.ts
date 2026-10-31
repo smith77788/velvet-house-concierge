@@ -104,6 +104,7 @@ import { sendRequestRoomStatus } from "./request-room-status";
 import { registerIntentCapsule } from "./intent-capsule";
 import { isConflict, pollingOutage, pollingRetryDelay } from "./polling";
 import { reportError } from "@/server/alerts";
+import { runsBackgroundWork } from "@/server/cluster-ipc";
 import { apologizeForFailure, FAILURE_TEXT, fallbackLocale } from "./fallback";
 import { releaseMetadataFromEnv } from "@/server/health-panel";
 
@@ -538,6 +539,8 @@ export function startBot(): void {
   // Also check the shared (globalThis) status: if this module were ever
   // evaluated twice, a second poller would cause a 409 Conflict.
   if (started || getBotStatus().started) return;
+  // One poller per token: in a multi-process server only the leader polls.
+  if (!runsBackgroundWork()) return;
   const token = process.env.BOT_TOKEN;
   if (!token) {
     console.log("[bot] BOT_TOKEN not set — bot disabled.");
