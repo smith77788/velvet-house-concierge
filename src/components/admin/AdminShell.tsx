@@ -9,6 +9,9 @@ import type { Attention, Tab, TabDef } from "./admin-shell-model";
 
 type Group = "home" | "work" | "catalog" | "manage";
 
+/** Sections whose counters are people waiting for a manager, not tasks. */
+const GUEST_TABS: ReadonlySet<Tab> = new Set<Tab>(["inbox", "leads"]);
+
 const GROUP_LABEL: Record<Group, string> = {
   home: "",
   work: "Работа с клиентами",
@@ -54,7 +57,20 @@ export function AdminNav({
   const [open, setOpen] = useState(false);
   const cur = tabs.find((t) => t.id === current);
   const groups = grouped(tabs);
-  const waiting = tabs.reduce((sum, t) => sum + (t.id === current ? 0 : (counts[t.id] ?? 0)), 0);
+  // Guests waiting (unanswered messages and new requests) are counted apart
+  // from technical work such as health warnings or moderation, so «ждут
+  // ответа» only ever means people. On «Входящие» new requests are already
+  // in view, so neither guest count is repeated there.
+  const onInbox = current === "inbox";
+  const waiting = tabs.reduce(
+    (sum, t) =>
+      sum + (GUEST_TABS.has(t.id) && !onInbox && t.id !== current ? (counts[t.id] ?? 0) : 0),
+    0,
+  );
+  const otherWork = tabs.reduce(
+    (sum, t) => sum + (!GUEST_TABS.has(t.id) && t.id !== current ? (counts[t.id] ?? 0) : 0),
+    0,
+  );
 
   const wrap = useRef<HTMLDivElement>(null);
 
@@ -150,9 +166,13 @@ export function AdminNav({
               {cur?.label ?? "Разделы"}
             </span>
           </span>
-          {waiting > 0 && (
+          {waiting > 0 ? (
             <span className="text-[0.75rem] text-brand-2 tabular-nums">ждут ответа: {waiting}</span>
-          )}
+          ) : otherWork > 0 ? (
+            <span className="text-[0.75rem] text-ink-muted tabular-nums">
+              ещё дела: {otherWork}
+            </span>
+          ) : null}
           <span className="inline-flex items-center gap-1 text-[0.8125rem] text-ink-muted">
             Все
             <ChevronDown

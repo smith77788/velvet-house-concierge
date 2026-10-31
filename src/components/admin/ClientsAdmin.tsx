@@ -61,7 +61,10 @@ import {
   type ClientCard,
 } from "@/lib/crm.server";
 import { adminSetLeadStatus } from "@/lib/admin.server";
-import { confirmAction, getInitData, haptic, useBackButton } from "@/lib/telegram";
+import { confirmAction, getInitData, haptic, openExternal, useBackButton } from "@/lib/telegram";
+import { firstReply, leadContactLinks, withWhatsAppText } from "@/lib/lead-contact";
+import { formatDay } from "@/lib/calendar";
+import { BRAND } from "@/lib/site";
 import { photoSrc } from "@/lib/image";
 import { getCity } from "@/lib/cities";
 import { isForever } from "@/lib/club-access";
@@ -491,7 +494,15 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
       new Date(a.last_message_at ?? 0).getTime() - new Date(b.last_message_at ?? 0).getTime(),
   );
   const unreadIds = new Set(unread.map((c) => c.id));
-  const requests = (open.data ?? []).filter((c) => !unreadIds.has(c.id));
+  const openRows = (open.data ?? []).filter((c) => !unreadIds.has(c.id));
+  // A request nobody has answered yet waits like a message does: it goes on
+  // top, oldest first, not among the requests already in work.
+  const fresh = openRows
+    .filter((c) => (c.leads_new ?? 0) > 0)
+    .sort(
+      (a, b) => new Date(a.last_lead_at ?? 0).getTime() - new Date(b.last_lead_at ?? 0).getTime(),
+    );
+  const requests = openRows.filter((c) => !((c.leads_new ?? 0) > 0));
   const loading = waiting.isLoading || open.isLoading;
   const [phrases, setPhrases] = useState(false);
   const [onlyMine, setOnlyMine] = useState(false);
@@ -583,7 +594,7 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
         {phrases && <QuickRepliesEditor />}
       </div>
       {loading && <div className="text-ivory/50 text-sm py-8">Загрузка…</div>}
-      {!loading && unread.length === 0 && requests.length === 0 && (
+      {!loading && unread.length === 0 && fresh.length === 0 && requests.length === 0 && (
         <div className="py-10 text-center text-sm text-ivory/60">
           ✨ Никто не ждёт ответа. Новые сообщения и заявки появятся здесь сами.
         </div>
@@ -596,6 +607,15 @@ export function InboxPanel({ openId }: { openId?: string | null }) {
         (c) =>
           `${c.sla_overdue ? "⚠️ ждёт слишком долго · " : ""}написал(а) ${ago(c.last_message_at)}` +
           (c.leads_open ? ` · открытых заявок: ${c.leads_open}` : ""),
+      )}
+      {section(
+        "Новые заявки",
+        "Ещё никто не ответил. Ответьте клиенту, и заявка перейдёт в работу.",
+        mine(fresh),
+        "leads",
+        (c) =>
+          `${c.sla_overdue ? "⚠️ ждёт слишком долго · " : ""}заявка ${ago(c.last_lead_at)}` +
+          (c.leads_new > 1 ? ` · новых: ${c.leads_new}` : ""),
       )}
       {section(
         "Заявки в работе",
@@ -1253,8 +1273,10 @@ function ClientCardView({
             <div className="serif text-2xl text-ivory truncate">{c ? clientName(c) : "…"}</div>
             {c && (
               <div className="text-[11px] text-ivory/50 mt-0.5">
-                {c.tg_user_id ? `Telegram ID ${c.tg_user_id}` : "без Telegram"} · с нами с{" "}
-                {new Date(c.first_seen_at).toLocaleDateString("ru-RU")} · активность{" "}
+                {c.tg_user_id
+                  ? `Telegram ID ${c.tg_user_id}`
+                  : "нет чата в боте · контакт в заявке"}{" "}
+                · с нами с {new Date(c.first_seen_at).toLocaleDateString("ru-RU")} · активность{" "}
                 {ago(c.last_seen_at)}
               </div>
             )}
@@ -1974,6 +1996,57 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
   );
 }
 
+/**
+ * One tap to write to the guest in the channel they chose (a web request
+ * has no Telegram account to chat with from the card). Writing takes a new
+ * request into work, like answering from the requests list.
+ */
+function LeadReachButtons({
+  lead,
+  onAnswered,
+}: {
+  lead: ClientCard["leads"][number];
+  onAnswered: () => void;
+}) {
+  const links = leadContactLinks(lead);
+  if (!links.length) return null;
+  const reply = firstReply(lead, BRAND.name, lead.city ? getCity(lead.city)?.ru : null);
+  return (
+    <div className="flex flex-wrap gap-1.5 pt-1">
+      {links.map((link, i) => (
+        <a
+          key={link.href}
+          href={link.href}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(e) => {
+            e.preventDefault();
+            haptic.tap();
+            onAnswered();
+            openExternal(withWhatsAppText(link.href, reply));
+          }}
+          className={`${i === 0 ? "btn-primary" : "btn-secondary"} btn-compact`}
+        >
+          {link.label === "Telegram" ? "Написать в Telegram" : link.label}
+        </a>
+      ))}
+      <button
+        type="button"
+        onClick={() => {
+          haptic.tap();
+          void navigator.clipboard?.writeText(reply).then(
+            () => toast.success("Ответ скопирован — вставьте его в чат с клиентом"),
+            () => toast.error("Не удалось скопировать"),
+          );
+        }}
+        className="btn-secondary btn-compact"
+      >
+        Скопировать ответ
+      </button>
+    </div>
+  );
+}
+
 const LEAD_STATUS = [
   { value: "new", label: "Новая" },
   { value: "in_progress", label: "В работе" },
@@ -2008,13 +2081,28 @@ function Leads({ card, onChanged }: { card: ClientCard; onChanged: () => void })
             <span className="text-ivory/60">{when(l.created_at)}</span>
           </div>
           <div className="text-[12px] text-ivory/70">
-            {[l.name, l.city, l.date && `дата ${l.date}`, l.duration, l.language]
+            {[
+              l.name,
+              l.city && (getCity(l.city)?.ru ?? l.city),
+              l.date &&
+                (/^\d{4}-\d{2}-\d{2}$/.test(l.date) ? formatDay(l.date, "ru", true) : l.date),
+              l.duration,
+              l.language,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </div>
           <div className="text-[12px] text-ivory">
             {l.method}: <span className="select-all">{l.contact}</span>
           </div>
+          {l.status !== "closed" && (
+            <LeadReachButtons
+              lead={l}
+              onAnswered={() => {
+                if (l.status === "new") set.mutate({ id: l.id, status: "in_progress" });
+              }}
+            />
+          )}
           {l.notes && (
             <div className="text-[12px] text-ivory/65 whitespace-pre-wrap">{l.notes}</div>
           )}

@@ -70,6 +70,8 @@ export type DBClient = {
 export type ClientRow = DBClient & {
   leads_total: number;
   leads_open: number;
+  /** Open requests nobody has answered yet (status «new»). */
+  leads_new: number;
   last_lead_at: string | null;
   stars_total: number;
   member_until: string | null;
@@ -958,6 +960,7 @@ async function selectClients(
     SELECT c.*,
       COALESCE(l.total, 0)::int AS leads_total,
       COALESCE(l.open, 0)::int AS leads_open,
+      COALESCE(l.fresh, 0)::int AS leads_new,
       l.last_at AS last_lead_at,
       ${club ? s`COALESCE(p.stars, 0)::int` : s`0`} AS stars_total,
       ${club ? s`m.expires_at` : s`NULL::timestamptz`} AS member_until,
@@ -996,6 +999,7 @@ async function selectClients(
     FROM clients c
     LEFT JOIN LATERAL (
       SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status <> 'closed') AS open,
+             COUNT(*) FILTER (WHERE status = 'new') AS fresh,
              MAX(created_at) AS last_at,
              MIN(created_at) FILTER (WHERE status <> 'closed') AS first_open_at
       FROM leads WHERE client_id = c.id

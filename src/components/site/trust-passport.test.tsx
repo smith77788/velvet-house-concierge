@@ -34,3 +34,27 @@ describe("TrustPassport", () => {
     expect(html).toBe("");
   });
 });
+
+describe("hasPublicEvidence", () => {
+  it("hides a passport where nothing is reviewed yet", async () => {
+    const { hasPublicEvidence } = await import("@/lib/trust-passport-public");
+    const base = { generatedAt: new Date().toISOString() } as never;
+    expect(
+      hasPublicEvidence({
+        ...(base as object),
+        status: "unverified",
+        checks: [{ kind: "adult_status", status: "unavailable" }],
+      } as never),
+    ).toBe(false);
+    expect(
+      hasPublicEvidence({
+        ...(base as object),
+        status: "unverified",
+        checks: [{ kind: "adult_status", status: "confirmed" }],
+      } as never),
+    ).toBe(true);
+    expect(hasPublicEvidence({ ...(base as object), status: "partial", checks: [] } as never)).toBe(
+      true,
+    );
+  });
+});

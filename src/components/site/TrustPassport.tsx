@@ -3,6 +3,7 @@ import { Check, ChevronDown, ShieldCheck, ShieldAlert, ShieldX } from "lucide-re
 import type { ProfileRow } from "@/lib/profiles";
 import { publicTrustLabel } from "@/lib/trust-policy";
 import { hasLivePassport } from "@/lib/profile-checks";
+import { hasPublicEvidence } from "@/lib/trust-passport-public";
 import { trustPassport } from "@/lib/trust-passport.server";
 import type {
   TrustPassport as Passport,
@@ -225,18 +226,6 @@ function PassportCard({ passport, locale }: { passport: Passport; locale: Locale
   );
 }
 
-function StateCard({ message, locale }: { message: string; locale: Locale }) {
-  return (
-    <aside
-      className="mt-4 flex min-h-11 items-center border border-gold-line bg-paper-2/70 px-4 py-2 text-[12px] text-ink-muted"
-      aria-label={COPY[locale].title}
-      aria-live="polite"
-    >
-      {message}
-    </aside>
-  );
-}
-
 function isFresh(passport: Passport, maxAgeMs: number): boolean {
   const generated = Date.parse(passport.generatedAt);
   return Number.isFinite(generated) && Date.now() - generated <= maxAgeMs;
@@ -288,10 +277,13 @@ export function TrustPassport({ profile, locale }: { profile: ProfileRow; locale
   // Keep the last answer on screen while the 30-second refresh runs, so the
   // card does not blink into "loading" for a guest who is reading it.
   if (live.data && isFresh(live.data, 120_000)) {
+    // Nothing reviewed yet: say nothing rather than print «проверка не
+    // завершена» under the name, which reads as «this model is fake» to a
+    // cautious guest. Same rule as the local profiles above.
+    if (!hasPublicEvidence(live.data)) return null;
     return <PassportCard passport={live.data} locale={locale} />;
   }
-  // A draft or closed profile has no public passport: show nothing.
-  if (live.data === null) return null;
-  if (live.isError) return <StateCard message={copy.error} locale={locale} />;
-  return <StateCard message={copy.loading} locale={locale} />;
+  // A draft or closed profile has no public passport, and a loading or failed
+  // read is not news for the guest either: the card appears once it has data.
+  return null;
 }
