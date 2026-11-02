@@ -384,7 +384,7 @@ function ChatThreadPage() {
       {q.isRefetchError && (
         <p
           role="status"
-          className="mt-3 flex items-center gap-2 text-[12px] text-ink-muted border border-line px-3 py-2"
+          className="mt-3 flex items-center gap-2 text-[12px] text-ink-muted border border-line rounded-xl px-3 py-2"
         >
           <WifiOff className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
           {T.offline}
@@ -410,8 +410,10 @@ function ChatThreadPage() {
             ) : (
               <li key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
                 <div
-                  className={`max-w-[82%] px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-line break-words ${
-                    m.mine ? "bg-ink text-paper" : "bg-paper-2 text-ink border border-line"
+                  className={`max-w-[82%] px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-line break-words rounded-[1.25rem] ${
+                    m.mine
+                      ? "bg-ink text-paper rounded-ee-md"
+                      : "bg-paper-2 text-ink border border-line rounded-es-md"
                   }`}
                 >
                   {m.text || null}
@@ -506,7 +508,7 @@ function ChatThreadPage() {
               rows={1}
               placeholder={T.placeholder}
               aria-label={T.placeholder}
-              className="flex-1 resize-none max-h-40 min-h-11 border border-line-strong bg-paper px-3 py-2.5 text-[0.9375rem] text-ink focus:outline-none focus:border-ink"
+              className="flex-1 resize-none max-h-40 min-h-11 rounded-[1.375rem] border border-line-strong bg-paper px-3 py-2.5 text-[0.9375rem] text-ink focus:outline-none focus:border-ink"
             />
             <button
               type="submit"
@@ -534,7 +536,7 @@ function SharedContacts({
   const links = contactLinks(contacts);
   if (!links.length) return null;
   return (
-    <div className="mt-4 border border-gold-line bg-paper-2/40 px-4 py-3">
+    <div className="mt-4 border border-gold-line rounded-2xl bg-paper-2/40 px-4 py-3">
       <p className="meta-xs text-ink-muted flex items-center gap-1.5">
         <IdCard className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
         {title}

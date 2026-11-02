@@ -52,7 +52,7 @@ function ChatsPage() {
         </div>
       ) : q.isError && !q.data ? (
         // A failed load is a connection problem: never ask to sign in again for it.
-        <div className="mt-10 border border-line bg-paper-2/40 p-6" role="alert">
+        <div className="mt-10 border border-line rounded-2xl bg-paper-2/40 p-6" role="alert">
           <p className="text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">{T.loadError}</p>
           <button
             type="button"
@@ -67,7 +67,7 @@ function ChatsPage() {
           </button>
         </div>
       ) : !q.data?.signedIn ? (
-        <div className="mt-10 border border-line bg-paper-2/40 p-6">
+        <div className="mt-10 border border-line rounded-2xl bg-paper-2/40 p-6">
           <p className="text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">{T.signin}</p>
           <Link to="/me" className="btn-secondary btn-compact mt-5">
             {T.signinCta}
@@ -78,7 +78,7 @@ function ChatsPage() {
           {manager.isPending ? (
             <div className="mt-8 h-32 skeleton-luxe" aria-busy="true" />
           ) : manager.isError ? (
-            <div className="mt-8 border border-line p-4" role="alert">
+            <div className="mt-8 border border-line rounded-2xl p-4" role="alert">
               <p>{MANAGER_CHAT_TEXT[locale].error}</p>
               <button
                 className="btn-secondary btn-compact mt-3"
@@ -91,7 +91,7 @@ function ChatsPage() {
             <ManagerChatCard data={manager.data} locale={locale} />
           ) : null}
           {q.data.chats.length === 0 ? (
-            <div className="mt-10 border border-line bg-paper-2/40 p-6">
+            <div className="mt-10 border border-line rounded-2xl bg-paper-2/40 p-6">
               <span className="grid h-11 w-11 place-items-center rounded-full border border-gold-line text-brand">
                 <MessageCircle className="h-4 w-4" strokeWidth={1.25} aria-hidden="true" />
               </span>

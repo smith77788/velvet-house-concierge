@@ -640,6 +640,21 @@
     display: none;
   }
 }
+/* Phones: one slim strip above the catalogue (mark, title, action) instead
+   of a third of the screen; the catalogue itself is what the guest came for. */
+@media (max-width: 47.99rem) {
+  .premium-access-promo {
+    margin-top: 1rem;
+    padding: 0.7rem 0.75rem;
+  }
+  .premium-access-promo h2 {
+    font-size: 1rem;
+    line-height: 1.15;
+  }
+  .premium-access-promo p {
+    display: none;
+  }
+}
 @media (max-width: 24rem) {
   .premium-access-promo {
     gap: 0.6rem;
@@ -877,14 +892,24 @@
   position: relative;
   z-index: 2;
 }
+/* The three signals are one row on any phone: they shrink and end in "…"
+   rather than wrap a lone chip onto a second line. */
 .app-concierge-card .app-brief-signals {
+  flex-wrap: nowrap;
   gap: 0.35rem;
+  min-width: 0;
 }
-.app-concierge-card .app-brief-signals span {
+.app-concierge-card .app-brief-signals > span {
+  flex: 0 1 auto;
+  min-width: 0;
   min-height: 1.8rem;
   padding: 0.32rem 0.5rem;
   font-size: 0.62rem;
+  white-space: nowrap;
   background: rgb(9 8 7 / 0.28);
+}
+.app-concierge-card .app-brief-signals > span > svg {
+  flex: none;
 }
 .app-concierge-card .app-brief-actions {
   max-width: 27rem;
@@ -2279,20 +2304,21 @@
   }
 }
 
-/* Profile CTAs are deliberately a vertical stack. Long translated labels,
-   Telegram safe-area changes and narrow WebViews must never let one action
-   cover another. The explicit width/min-width rules also protect against
-   flex intrinsic sizing when a font or locale changes at runtime. */
+/* Profile CTAs: the primary action is a full-width row; the secondary ones
+   (chat, request form, concierge) sit side by side when two fit and wrap to
+   their own row otherwise, so a long translated label or a narrow WebView
+   never lets one action cover another. The explicit min-width also protects
+   against flex intrinsic sizing when a font or locale changes at runtime. */
 .profile-actions {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.6rem;
   width: 100%;
 }
 .profile-action-secondary {
   display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  gap: 0.6rem;
   width: 100%;
 }
 .profile-actions .profile-action,
@@ -2302,6 +2328,100 @@
   margin: 0;
   white-space: normal;
   text-align: center;
+}
+.profile-action-secondary > .profile-action {
+  --btn-px: 0.85rem;
+  --btn-fs: 0.875rem;
+  flex: 1 1 9.25rem;
+  width: auto;
+}
+/* Narrow phones: the arrow would push «Оставить запрос» onto two lines. */
+@media (max-width: 25rem) {
+  .profile-action-secondary .profile-action-arrow {
+    display: none;
+  }
+}
+/* Interests under the parameters: quiet tags, not outlined buttons (nothing
+   to tap there). */
+.profile-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.85rem;
+  padding: 0.2rem 0.75rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.055);
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.2;
+}
+/* The fine print under the buttons: one quiet grouped list (an icon per
+   line, hairlines between), not a run of loose grey paragraphs. */
+.profile-notes {
+  margin-top: 0.65rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: rgb(255 255 255 / 0.018);
+}
+.profile-notes:empty {
+  display: none;
+}
+.profile-notes > * + * {
+  border-top: 1px solid var(--line);
+}
+.profile-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.85rem 1rem;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  text-align: start;
+}
+.profile-note-icon,
+.profile-note-group svg {
+  width: 1rem !important;
+  height: 1rem !important;
+  flex: none;
+  margin-top: 0.1rem !important;
+  color: var(--ink-muted);
+}
+.profile-note-action {
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+.profile-note-action .profile-note-icon {
+  color: var(--brand-2);
+}
+.profile-note-action:active {
+  background: rgb(255 255 255 / 0.045);
+}
+.profile-note-chevron {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  align-self: center;
+  color: var(--ink-muted);
+}
+.profile-note-group {
+  padding: 0.85rem 1rem;
+}
+.profile-note-group :is(ul, li, p) {
+  gap: 0.75rem;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.profile-note-group ul {
+  display: grid;
+  gap: 0.55rem;
+}
+.profile-note-group ul > * {
+  margin: 0 !important;
+}
+.profile-note-group ul + p {
+  margin-top: 0.55rem;
 }
 /* Up to 60% so "Оставить запрос" stays on one line on a 360px phone; longer
    labels (Arabic) still wrap instead of pushing the name off screen. */
@@ -3568,6 +3688,14 @@ html:lang(ar) .app-hero-copy em {
 .profile-disclosure > summary {
   transition: color 0.18s ease;
 }
+/* A folded section is one centred line: the card title's bottom margin (for
+   the open content) must not leave an empty band under it. */
+.profile-disclosure {
+  padding-block: 1.05rem;
+}
+.profile-disclosure > summary.me-card-title {
+  margin-bottom: 0;
+}
 .profile-disclosure > summary:hover,
 .profile-disclosure > summary:focus-visible {
   color: var(--ink);
@@ -4361,15 +4489,18 @@ textarea.inq-input {
 .profile-params {
   display: flex;
   flex-wrap: wrap;
-  border-top: 1px solid var(--line);
-  border-inline-start: 1px solid var(--line);
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  /* The 1px gaps between the cells show this colour as hairlines. */
+  background: var(--line);
 }
 .profile-params > div {
   flex: 1 1 auto;
   min-width: 30%;
-  padding: 0.7rem 0.8rem 0.75rem;
-  border-bottom: 1px solid var(--line);
-  border-inline-end: 1px solid var(--line);
+  padding: 0.7rem 0.9rem 0.75rem;
+  background: var(--paper-2);
 }
 .profile-params dt {
   color: var(--ink-muted);
@@ -4679,7 +4810,7 @@ textarea.inq-input {
   flex-wrap: wrap;
   gap: 0.45rem;
 }
-.app-brief-signals span {
+.app-brief-signals > span {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -5018,7 +5149,7 @@ textarea.inq-input {
   .app-concierge-card .app-brief-signals {
     gap: 0.25rem;
   }
-  .app-concierge-card .app-brief-signals span {
+  .app-concierge-card .app-brief-signals > span {
     min-height: 1.55rem;
     padding: 0.22rem 0.35rem;
     font-size: 0.55rem;
@@ -5061,7 +5192,7 @@ textarea.inq-input {
   .app-brief-signals {
     gap: 0.35rem;
   }
-  .app-brief-signals span {
+  .app-brief-signals > span {
     min-height: 1.8rem;
     padding: 0.32rem 0.45rem;
     font-size: 0.6rem;

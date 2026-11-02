@@ -85,7 +85,7 @@ function PrivilegesPage() {
           <h2 id="priv-ladder" className="meta text-ink-muted mb-6">
             {t("priv.ladder")}
           </h2>
-          <ol className="grid gap-px bg-line border border-line sm:grid-cols-2 lg:grid-cols-4">
+          <ol className="grid gap-px bg-line border border-line rounded-2xl overflow-hidden sm:grid-cols-2 lg:grid-cols-4">
             {ladder.map((l) => {
               const current = me?.state.level === l.id;
               return (
@@ -155,7 +155,7 @@ function MyStatus({
 
   return (
     <section className="container-page mb-12 md:mb-16">
-      <div className="border border-line p-6 md:p-8 grid gap-8 md:grid-cols-2">
+      <div className="border border-line rounded-2xl p-6 md:p-8 grid gap-8 md:grid-cols-2">
         <div>
           <div className="meta text-ink-muted">{t("priv.your")}</div>
           <div className="serif mt-2 text-[3rem] leading-none text-ink">{state.levelName}</div>
@@ -198,7 +198,7 @@ function MyStatus({
               {t("priv.inviteLede")}
             </p>
             <div
-              className="mt-5 border border-line px-3 py-2 text-[0.875rem] text-ink-2 break-all select-all"
+              className="mt-5 border border-line rounded-xl px-3 py-2 text-[0.875rem] text-ink-2 break-all select-all"
               dir="ltr"
             >
               {link}

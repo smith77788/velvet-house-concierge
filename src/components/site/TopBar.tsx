@@ -1,6 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { KeyRound, MessageCircle, Search, UserRound } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useChatUnread } from "@/lib/use-chat-unread";
 import { CHAT_TEXT } from "@/lib/chat-text";
 import { useI18n } from "@/lib/i18n";
@@ -12,6 +12,7 @@ import { openCommandPalette } from "@/lib/command-palette";
 import type { DictKey } from "@/lib/locales/ru";
 import { applyBrandChrome, getTelegramUser, haptic, tg } from "@/lib/telegram";
 import { useConciergeStatus } from "@/lib/useConciergeStatus";
+import { plainBrandName } from "@/lib/brand-name";
 
 const PAPER_HEX = "#111318";
 
@@ -33,6 +34,32 @@ function useChromeColor() {
   }, []);
 }
 
+/**
+ * Shrinks the wordmark (down to ~11px) until the whole name fits its slot, so
+ * a longer owner-set brand reads in full instead of ending in "…".
+ */
+function useFitWordmark(text: string) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      el.style.fontSize = "";
+      let size = parseFloat(getComputedStyle(el).fontSize);
+      while (el.scrollWidth > el.clientWidth + 1 && size > 11) {
+        size -= 0.5;
+        el.style.fontSize = `${size}px`;
+      }
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    if (el.parentElement) observer.observe(el.parentElement);
+    void document.fonts?.ready.then(fit);
+    return () => observer.disconnect();
+  }, [text]);
+  return ref;
+}
+
 export function TopBar() {
   const { brand, t, locale } = useI18n();
   const concierge = useConciergeStatus();
@@ -52,6 +79,9 @@ export function TopBar() {
 
   // Brand name starts with a "•" ornament, so it is no fallback for initials.
   const initials = user?.first_name?.trim().slice(0, 1).toUpperCase();
+  // The top bar has room for the name, not for its ornaments.
+  const barName = plainBrandName(brand.name);
+  const wordmarkRef = useFitWordmark(barName);
 
   return (
     <header className="app-topbar">
@@ -77,8 +107,8 @@ export function TopBar() {
           </span>
           <span className="app-brand-copy">
             <span className="app-brand-kicker">{t("app.brand.kicker")}</span>
-            <span className="app-brand-wordmark">
-              <Wordmark />
+            <span ref={wordmarkRef} className="app-brand-wordmark">
+              <Wordmark name={barName} />
             </span>
             <span className="app-brand-status" data-off={concierge.open ? undefined : ""}>
               <i aria-hidden="true" />

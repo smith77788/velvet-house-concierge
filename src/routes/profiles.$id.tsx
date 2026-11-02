@@ -149,16 +149,16 @@ const PRICE_COPY: Record<string, { guide: string; exact: string }> = {
   ru: {
     guide: "Ориентир",
     exact:
-      "Это нижняя граница за время сопровождения. Точную стоимость под ваш формат назовёт консьерж, запрос бесплатный.",
+      "Нижняя граница за время сопровождения. Точную стоимость под ваш формат назовёт консьерж.",
   },
   en: {
     guide: "Guide price",
     exact:
-      "This is the starting rate for the companion's time. The concierge confirms the exact price for your plans; asking is free.",
+      "The starting rate for the companion's time. The concierge confirms the exact price for your plans.",
   },
   ar: {
     guide: "سعر استرشادي",
-    exact: "هذا هو الحد الأدنى لوقت المرافقة. يؤكد الكونسيرج السعر الدقيق حسب خطتك، والسؤال مجاني.",
+    exact: "هذا هو الحد الأدنى لوقت المرافقة. يؤكد الكونسيرج السعر الدقيق حسب خطتك.",
   },
 };
 
@@ -470,8 +470,6 @@ function ProfileDetail() {
   // Key facts under the name: the city is already in the eyebrow above it.
   const params = details.slice(1);
   const showStickyCta = nativeCta === false;
-  let n = 0;
-  const num = () => String(++n).padStart(2, "0");
   // The short intro and the bio are often the same text; show it once.
   const introText = profileIntro(profile, locale);
   const bioNorm = flatText(profile.bio ?? "");
@@ -483,11 +481,13 @@ function ProfileDetail() {
   return (
     <>
       <section
-        className={`pt-2 md:pt-6 pb-12 md:pb-24 ${showStickyCta && similar.length === 0 ? "max-lg:pb-32" : ""}`}
+        className={`pt-0 md:pt-6 pb-2 md:pb-24 ${showStickyCta && similar.length === 0 ? "max-lg:pb-32" : ""}`}
       >
         <div className="container-page">
-          {/* Breadcrumbs — also the web back-navigation outside Telegram */}
-          <nav aria-label={t("profile.breadcrumbs")} className="mb-2 md:mb-6">
+          {/* Breadcrumbs — the web back-navigation on wide screens. On a phone the
+              photo starts right under the top bar (the Telegram back button,
+              the top bar and the tab bar already lead back). */}
+          <nav aria-label={t("profile.breadcrumbs")} className="hidden md:block md:mb-6">
             <ol className="flex items-center gap-2 meta text-ink-muted min-w-0">
               <li>
                 <Link
@@ -676,11 +676,7 @@ function ProfileDetail() {
               {profile.interests.length > 0 && (
                 <ul className="mt-4 flex flex-wrap gap-1.5" aria-label={t("profile.interests")}>
                   {profile.interests.map((l) => (
-                    <li
-                      key={l}
-                      {...ownerTextAttrs(l, locale)}
-                      className="chip pointer-events-none [--chip-h:2rem] text-[12px]"
-                    >
+                    <li key={l} {...ownerTextAttrs(l, locale)} className="profile-tag">
                       {l}
                     </li>
                   ))}
@@ -698,11 +694,7 @@ function ProfileDetail() {
                   desktop column keeps the buttons right after the facts. */}
               {showBio && (
                 <Reveal className="mt-8 lg:order-1 lg:mt-10">
-                  <h2 className="flex items-center gap-3 meta text-ink-muted mb-4">
-                    <span className="text-ink">{num()}</span>
-                    <span aria-hidden="true">—</span>
-                    {t("profile.about")}
-                  </h2>
+                  <h2 className="meta text-ink-muted mb-3">{t("profile.about")}</h2>
                   {isForeignText(profile.bio, locale) && (
                     <p className="mb-2 text-[12px] text-ink-muted">{WRITTEN_IN_RUSSIAN[locale]}</p>
                   )}
@@ -783,23 +775,37 @@ function ProfileDetail() {
               <IncludedServices
                 services={profile.includedServices ?? defaultServices}
                 locale={locale}
+                className="lg:mt-6"
               />
 
-              {profile.priceGuide && (
-                <p className="mt-7 flex flex-wrap items-baseline gap-x-3 gap-y-1 animate-fade-up delay-1">
-                  <span className="meta text-ink-muted">
-                    {PRICE_COPY[locale]?.guide ?? PRICE_COPY.en.guide}
-                  </span>
-                  <span className="serif text-[1.375rem] leading-tight text-ink tabular-nums [unicode-bidi:isolate]">
-                    {priceGuideLabel(profile.priceGuide, locale)}
-                  </span>
-                </p>
-              )}
+              {/* The price (or the note that terms come on request) sits right
+                  above the buttons that ask for it. */}
+              <div className="mt-7 animate-fade-up delay-1">
+                {profile.priceGuide ? (
+                  <>
+                    <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <span className="meta text-ink-muted">
+                        {PRICE_COPY[locale]?.guide ?? PRICE_COPY.en.guide}
+                      </span>
+                      <span className="serif text-[1.375rem] leading-tight text-ink tabular-nums [unicode-bidi:isolate]">
+                        {priceGuideLabel(profile.priceGuide, locale)}
+                      </span>
+                    </p>
+                    <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-muted">
+                      {PRICE_COPY[locale]?.exact ?? PRICE_COPY.en.exact}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-[13px] leading-relaxed text-ink-muted">
+                    {t("profile.priceNote")}
+                  </p>
+                )}
+              </div>
 
-              {/* CTA hierarchy: rates in chat (primary, when a manager channel is
-                  set) → request form → concierge */}
-              <div className="profile-actions mt-8 animate-fade-up delay-2">
-                {/* In Telegram the native MainButton already asks for rates. */}
+              {/* CTA hierarchy: rates (primary: the Telegram MainButton in the
+                  Mini App, this button on the web) → the chat and the request
+                  form side by side → the concierge. */}
+              <div className="profile-actions mt-5 animate-fade-up delay-2">
                 {canAskPrice && !tgClient && (
                   <button
                     type="button"
@@ -818,6 +824,7 @@ function ProfileDetail() {
                 <div className="profile-action-secondary">
                   <ChatWithModelButton
                     profile={profile}
+                    short
                     className="profile-action btn-secondary inline-flex items-center justify-center gap-2"
                   />
                   <button
@@ -827,7 +834,7 @@ function ProfileDetail() {
                   >
                     {t("cta.invite")}
                     <ArrowRight
-                      className="w-4 h-4 rtl:rotate-180"
+                      className="profile-action-arrow w-4 h-4 rtl:rotate-180"
                       strokeWidth={1.5}
                       aria-hidden="true"
                     />
@@ -843,15 +850,13 @@ function ProfileDetail() {
                     </Link>
                   )}
                 </div>
-                <p className="mt-3 text-[12px] text-ink-muted">
-                  {profile.priceGuide
-                    ? (PRICE_COPY[locale]?.exact ?? PRICE_COPY.en.exact)
-                    : t("profile.priceNote")}
-                </p>
-                <ChatNote profile={profile} />
-                <LiveProofLink profile={profile} />
+                {/* The fine print as one quiet list instead of loose paragraphs. */}
+                <div className="profile-notes">
+                  <LiveProofLink profile={profile} />
+                  <ChatNote profile={profile} />
+                  <TrustNotes className="profile-note-group" privacy={false} />
+                </div>
                 <ProfileContactsBlock profile={profile} />
-                <TrustNotes className="mt-4" privacy={false} />
               </div>
 
               {!profile.closed && (
@@ -891,11 +896,11 @@ function ProfileDetail() {
 
       {similar.length > 0 && (
         <section
-          className={`pt-12 md:pt-24 border-t border-line ${showStickyCta ? "max-lg:pb-28" : ""}`}
+          className={`pt-4 pb-10 md:pt-24 md:border-t md:border-line ${showStickyCta ? "max-lg:pb-28" : ""}`}
           aria-labelledby="similar-title"
         >
           <div className="container-page">
-            <div className="flex items-end justify-between gap-4 mb-8 md:mb-12">
+            <div className="flex items-end justify-between gap-4 mb-6 md:mb-12">
               <h2 id="similar-title" className="display-md text-ink">
                 {t("profile.similar")}
               </h2>
@@ -958,7 +963,7 @@ function ProfileSkeleton() {
   return (
     <section className="pt-2 md:pt-6 pb-16" aria-busy="true">
       <div className="container-page">
-        <div className="h-11 md:mb-6 flex items-center">
+        <div className="hidden md:flex h-11 md:mb-6 items-center">
           <span className="h-2 w-40 skeleton-luxe" />
         </div>
         <div className="lg:flex lg:justify-center lg:gap-x-16 xl:gap-x-20">

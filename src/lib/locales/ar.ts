@@ -91,6 +91,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "app.quick.privateNote": "دخول مغلق",
   "app.recommended": "مختارات لك",
   "app.allProfiles": "الكتالوج الكامل",
+  "app.hero.concierge": "الكونسيرج",
   "app.event.eyebrow": "كونسيرج شخصي",
   "app.event.title": "ننظم أمسيتك المثالية.",
   "app.event.response": "نرد عبر تيليجرام خلال 5 دقائق",

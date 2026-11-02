@@ -44,7 +44,9 @@ const HIDDEN_ON = /^\/(chats\/|admin)/;
 /**
  * Round "back to top" button on long pages. Its gold ring fills as the page is
  * read; it floats just above whatever bar is pinned to the bottom (tab bar,
- * sticky request button).
+ * sticky request button). Like the browsers' own, it shows when the guest
+ * scrolls back up and steps aside while they read on down, so it never sits
+ * over the text being read.
  */
 export function BackToTop() {
   const { locale } = useI18n();
@@ -56,13 +58,22 @@ export function BackToTop() {
   useEffect(() => {
     if (hidden) return;
     let frame = 0;
+    let lastY = window.scrollY;
+    let wantUp = false;
     const update = () => {
       frame = 0;
       const el = ref.current;
       const vh = window.innerHeight;
       const max = document.documentElement.scrollHeight - vh;
       const y = window.scrollY;
-      setVisible(max > vh * 1.5 && y > vh * 1.2);
+      // Direction with a little hysteresis: a slow scroll counts as well, a
+      // finger's jitter does not flip it.
+      if (wantUp ? y < lastY : y > lastY) lastY = y;
+      else if (Math.abs(y - lastY) > 24) {
+        wantUp = y < lastY;
+        lastY = y;
+      }
+      setVisible(wantUp && max > vh * 1.5 && y > vh * 1.2);
       if (!el) return;
       el.style.setProperty("--progress", String(max > 0 ? Math.min(1, y / max) : 0));
       // Sit above the highest bar pinned to the bottom of the screen.

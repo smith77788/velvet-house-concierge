@@ -10,7 +10,10 @@ export function ProfileChecks({ checks, locale }: { checks?: Checks; locale: str
   if (!lines.length) return null;
   const copy = checksCopy(locale);
   return (
-    <aside className="mt-4 border border-line bg-paper-2/60 px-4 py-3" aria-label={copy.title}>
+    <aside
+      className="mt-4 border border-line rounded-2xl bg-paper-2/60 px-4 py-3"
+      aria-label={copy.title}
+    >
       <p className="meta-xs text-ink-muted">{copy.title}</p>
       <ul className="mt-2 space-y-1.5">
         {lines.map((l) => {

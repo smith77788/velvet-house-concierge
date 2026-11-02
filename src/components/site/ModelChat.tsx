@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "@/lib/toast";
-import { Lock, MessageCircle, Video } from "lucide-react";
+import { ChevronRight, EyeOff, Lock, MessageCircle, Video } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { chatProblemText } from "@/lib/chat-text";
 import { haptic, isTelegram, waitForInitData } from "@/lib/telegram";
@@ -17,8 +17,9 @@ import { useBotLink } from "./use-bot-link";
 const TEXT = {
   ru: {
     write: "Написать модели",
+    writeShort: "Написать",
     chatNote:
-      "Анонимный чат прямо в приложении и в Telegram-боте: модель не видит ваш аккаунт, вы — её контакты, пока она сама ими не поделится.",
+      "Чат анонимный — здесь и в Telegram-боте: модель не видит ваш аккаунт, а вы — её контакты, пока она сама ими не поделится.",
     contacts: "Контакты",
     show: "Показать контакты",
     club: "Контакты модели открыты участникам закрытого клуба.",
@@ -35,12 +36,12 @@ const TEXT = {
     signinCta: "Войти через Telegram",
     openBot: "Открыть в Telegram",
     manager: "Написать менеджеру",
-    proof: "Попросить живой кружок с вашим кодовым словом",
-    proofNote:
-      "Модель запишет видео прямо в Telegram и назовёт слово, которое знаете только вы. Так видно, что она настоящая.",
+    proof: "Живой кружок с вашим кодовым словом",
+    proofNote: "Модель запишет видео в Telegram и назовёт слово, которое знаете только вы.",
   },
   en: {
     write: "Message the model",
+    writeShort: "Message",
     chatNote:
       "An anonymous chat right in the app and in the Telegram bot: the model does not see your account, and you see her contacts only if she shares them.",
     contacts: "Contacts",
@@ -64,6 +65,7 @@ const TEXT = {
   },
   ar: {
     write: "راسل العارضة",
+    writeShort: "راسلها",
     chatNote:
       "محادثة مجهولة داخل التطبيق وفي بوت تيليجرام: لا ترى العارضة حسابك، ولا ترى جهات اتصالها إلا إذا شاركتها بنفسها.",
     contacts: "جهات الاتصال",
@@ -93,9 +95,12 @@ const TEXT = {
 export function ChatWithModelButton({
   profile,
   className = "",
+  short = false,
 }: {
   profile: Pick<ProfileRow, "id" | "chat">;
   className?: string;
+  /** «Написать» instead of «Написать модели», where the page names her already. */
+  short?: boolean;
 }) {
   const { locale } = useI18n();
   const openBot = useBotLink();
@@ -127,7 +132,7 @@ export function ChatWithModelButton({
       className={className}
     >
       <MessageCircle className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-      {busy ? TEXT[locale].loading : TEXT[locale].write}
+      {busy ? TEXT[locale].loading : short ? TEXT[locale].writeShort : TEXT[locale].write}
     </button>
   );
 }
@@ -142,25 +147,39 @@ export function LiveProofLink({ profile }: { profile: Pick<ProfileRow, "id" | "c
   const openBot = useBotLink();
   if (!profile.chat) return null;
   const t = TEXT[locale];
+  // A whole tappable row in the profile's notes list (see .profile-notes).
   return (
-    <div className="mt-3">
-      <button
-        type="button"
-        onClick={() => openBot(`lp_${profile.id}`)}
-        className="inline-flex items-center gap-2 text-[13px] text-ink underline underline-offset-4"
-      >
-        <Video className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-        {t.proof}
-      </button>
-      <p className="mt-1 text-[12px] text-ink-muted">{t.proofNote}</p>
-    </div>
+    <button
+      type="button"
+      onClick={() => {
+        haptic.tap();
+        openBot(`lp_${profile.id}`);
+      }}
+      className="profile-note profile-note-action"
+    >
+      <Video className="profile-note-icon" strokeWidth={1.5} aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-ink">{t.proof}</span>
+        <span className="mt-0.5 block text-ink-muted">{t.proofNote}</span>
+      </span>
+      <ChevronRight
+        className="profile-note-chevron rtl:-scale-x-100"
+        strokeWidth={1.5}
+        aria-hidden="true"
+      />
+    </button>
   );
 }
 
 export function ChatNote({ profile }: { profile: Pick<ProfileRow, "chat"> }) {
   const { locale } = useI18n();
   if (!profile.chat) return null;
-  return <p className="mt-3 text-[12px] text-ink-muted">{TEXT[locale].chatNote}</p>;
+  return (
+    <p className="profile-note">
+      <EyeOff className="profile-note-icon" strokeWidth={1.5} aria-hidden="true" />
+      <span className="min-w-0 flex-1">{TEXT[locale].chatNote}</span>
+    </p>
+  );
 }
 
 /** Shown only for profiles whose contacts are open to club members. */
