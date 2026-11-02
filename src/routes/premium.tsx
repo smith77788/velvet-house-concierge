@@ -389,7 +389,7 @@ function PremiumPage() {
           {t("premium.lede")}
         </SectionTitle>
         {grants.length > 0 && (
-          <div className="mt-6 inline-flex items-start gap-2 border border-line px-4 py-2 text-[0.9375rem] text-ink">
+          <div className="mt-6 inline-flex items-start gap-2 border border-line rounded-xl px-4 py-2 text-[0.9375rem] text-ink">
             <Lock className="w-4 h-4 mt-1 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             <span>
               {t("premium.access")}:{" "}
@@ -663,7 +663,7 @@ function PremiumPage() {
           )}
 
           {ownedForever && !foreverAll && (
-            <p className="mt-8 max-w-md border border-gold-line bg-brand-tint p-5 text-[0.9375rem] text-ink-2">
+            <p className="mt-8 max-w-md border border-gold-line rounded-2xl bg-brand-tint p-5 text-[0.9375rem] text-ink-2">
               {t("premium.ownedCity")}
             </p>
           )}
@@ -826,7 +826,7 @@ function PremiumPage() {
           </ul>
 
           {manualOrder && (
-            <div className="mt-6 max-w-3xl border border-line p-5 text-[13px] text-ink-2">
+            <div className="mt-6 max-w-3xl border border-line rounded-2xl p-5 text-[13px] text-ink-2">
               <p className="meta text-ink-muted">{t("premium.manual.details")}</p>
               <p className="mt-2 text-ink">
                 {t("premium.manual.order")}: <code>{manualOrder.orderId.slice(0, 8)}</code> ·{" "}

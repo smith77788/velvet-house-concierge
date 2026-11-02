@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { plainBrandName } from "@/lib/brand-name";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -215,8 +216,15 @@ function HomePage() {
         .slice(0, 6)
         .map((item) => item.profile);
     }
-    const result = filterProfiles(profiles, { featuredOnly: true, limit: 6 });
-    return result.length ? result : filterProfiles(profiles, { limit: 6 });
+    // Featured first, topped up from the catalogue: one or three featured
+    // profiles must not leave the two-column grid with a lone card and a gap.
+    const picked = filterProfiles(profiles, { featuredOnly: true, limit: 6 });
+    if (picked.length >= 4) return picked;
+    const ids = new Set(picked.map((profile) => profile.id));
+    return [
+      ...picked,
+      ...filterProfiles(profiles, { limit: 12 }).filter((profile) => !ids.has(profile.id)),
+    ].slice(0, 6);
   }, [profiles, personalized, recommendationContext]);
   const cities = CITIES.filter((city) =>
     profiles.some((profile) => profileMatchesCity(profile, city.slug)),
@@ -263,7 +271,9 @@ function HomePage() {
 
       <section className="app-hero-card app-concierge-card" aria-labelledby="concierge-title">
         <div className="app-hero-top">
-          <span>{brand.name} CONCIERGE</span>
+          <span>
+            {plainBrandName(brand.name)} · {t("app.hero.concierge")}
+          </span>
           <span className="app-live-mark" data-off={concierge.open ? undefined : ""}>
             <i /> {concierge.label}
           </span>
@@ -287,19 +297,23 @@ function HomePage() {
             <div className="app-brief-signals" aria-label={t("app.brief.signals")}>
               <span>
                 <MapPin aria-hidden="true" />
-                {signedMember?.client.city
-                  ? cityName(signedMember.client.city, locale)
-                  : t("app.brief.anyCity")}
+                <span className="min-w-0 truncate">
+                  {signedMember?.client.city
+                    ? cityName(signedMember.client.city, locale)
+                    : t("app.brief.anyCity")}
+                </span>
               </span>
               <span>
                 <Gem aria-hidden="true" />
-                {favoriteProfiles.length > 0
-                  ? `${favoriteProfiles.length} ${t("app.brief.saved")}`
-                  : t("app.brief.openShortlist")}
+                <span className="min-w-0 truncate">
+                  {favoriteProfiles.length > 0
+                    ? `${favoriteProfiles.length} ${t("app.brief.saved")}`
+                    : t("app.brief.openShortlist")}
+                </span>
               </span>
               <span>
                 <ShieldCheck aria-hidden="true" />
-                {t("app.brief.private")}
+                <span className="min-w-0 truncate">{t("app.brief.private")}</span>
               </span>
             </div>
             <div className="app-brief-actions">

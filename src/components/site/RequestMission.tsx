@@ -138,7 +138,7 @@ export function RequestMission(props: RequestMissionInput) {
           return (
             <li
               key={step.id}
-              className="flex items-center gap-2 border border-line bg-paper/60 px-3 py-3 text-xs text-ink-2"
+              className="flex items-center gap-2 border border-line rounded-xl bg-paper/60 px-3 py-3 text-xs text-ink-2"
               data-step-state={step.state}
             >
               {step.state === "complete" ? (

@@ -83,7 +83,7 @@ function DropPage() {
         </p>
       )}
       {locked ? (
-        <section className="mt-8 max-w-xl border border-gold-line bg-gold/5 p-5">
+        <section className="mt-8 max-w-xl border border-gold-line rounded-2xl bg-gold/5 p-5">
           <LockKeyhole className="h-6 w-6 text-gold" aria-hidden="true" />
           <h2 className="mt-3 text-lg font-medium text-ink">{t("drop.lockedTitle")}</h2>
           <p className="mt-2 text-sm leading-relaxed text-ink-2">{t("drop.lockedDesc")}</p>
@@ -101,7 +101,7 @@ function DropPage() {
                 <Link
                   to="/profiles/$id"
                   params={{ id: profile.id }}
-                  className="block h-full border border-line bg-paper-2 p-4 transition hover:border-brand/50"
+                  className="block h-full border border-line rounded-2xl bg-paper-2 p-4 transition hover:border-brand/50"
                 >
                   <ShieldCheck className="h-4 w-4 text-brand" aria-hidden="true" />
                   <p className="mt-3 font-medium text-ink [overflow-wrap:anywhere]">

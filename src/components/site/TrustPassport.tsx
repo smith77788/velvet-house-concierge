@@ -180,7 +180,10 @@ function PassportCard({ passport, locale }: { passport: Passport; locale: Locale
   const copy = COPY[locale];
   const confirmed = passport.checks.filter((check) => check.status === "confirmed");
   return (
-    <details className="group mt-4 border border-gold-line bg-paper-2/70" aria-label={copy.title}>
+    <details
+      className="group mt-4 border border-gold-line rounded-2xl bg-paper-2/70"
+      aria-label={copy.title}
+    >
       <summary className="flex min-h-11 cursor-pointer list-none items-start gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
         <span className={`mt-0.5 ${STATUS_TONE[passport.status]}`}>
           <StatusIcon status={passport.status} />
@@ -253,7 +256,7 @@ export function TrustPassport({ profile, locale }: { profile: ProfileRow; locale
     const validUntil = safeDate(profile.trustValidUntil, locale);
     return (
       <aside
-        className="mt-4 border border-gold-line bg-paper-2/70 px-4 py-3"
+        className="mt-4 border border-gold-line rounded-2xl bg-paper-2/70 px-4 py-3"
         aria-label={copy.title}
       >
         <p className="meta-xs text-ink-muted">{copy.title}</p>

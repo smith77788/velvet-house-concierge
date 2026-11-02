@@ -130,7 +130,7 @@ export function AvailabilityWatch({
   const busy = save.isPending || cancel.isPending;
 
   return (
-    <div className="mt-5 border border-line p-4 md:p-5" aria-busy={busy || undefined}>
+    <div className="mt-5 border border-line rounded-2xl p-4 md:p-5" aria-busy={busy || undefined}>
       <div className="flex items-start gap-3">
         <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-paper-2 text-brand">
           {active ? (

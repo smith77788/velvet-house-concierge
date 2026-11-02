@@ -135,7 +135,7 @@ function WatchlistPage() {
           <div className="h-3 w-64 max-w-full skeleton-luxe" aria-hidden="true" />
         </div>
       ) : query.isError && !query.data ? (
-        <div className="mt-10 border border-line bg-paper-2/40 p-6" role="alert">
+        <div className="mt-10 border border-line rounded-2xl bg-paper-2/40 p-6" role="alert">
           <p className="text-[0.9375rem] leading-relaxed text-ink-2 max-w-md">{labels.loadError}</p>
           <button
             type="button"

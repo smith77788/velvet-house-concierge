@@ -164,7 +164,7 @@ export function ManagerChatThread() {
       {q.isRefetchError && (
         <p
           role="status"
-          className="mt-3 flex items-center gap-2 text-[12px] text-ink-muted border border-line px-3 py-2"
+          className="mt-3 flex items-center gap-2 text-[12px] text-ink-muted border border-line rounded-xl px-3 py-2"
         >
           <WifiOff className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
           {CHAT_TEXT[locale].offline}
@@ -188,7 +188,7 @@ export function ManagerChatThread() {
             className={`flex ${m.direction === "in" ? "justify-end" : "justify-start"}`}
           >
             <div
-              className={`max-w-[85%] min-w-0 px-4 py-3 text-[0.9375rem] leading-relaxed break-words ${m.direction === "in" ? "bg-ink text-paper" : "bg-paper-2 text-ink border border-line"}`}
+              className={`max-w-[85%] min-w-0 px-4 py-3 text-[0.9375rem] leading-relaxed break-words rounded-[1.25rem] ${m.direction === "in" ? "bg-ink text-paper rounded-ee-md" : "bg-paper-2 text-ink border border-line rounded-es-md"}`}
             >
               <span className="block text-[11px] opacity-70 mb-1">
                 {m.direction === "in" ? t.you : t.manager}

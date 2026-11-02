@@ -5,9 +5,9 @@ import { useI18n } from "@/lib/i18n";
  * capitals, like the house signage; a multi-word name keeps the editorial form
  * (first word upright, the rest in light italic). Owner-editable.
  */
-export function Wordmark() {
+export function Wordmark({ name }: { name?: string } = {}) {
   const { brand } = useI18n();
-  const [first, ...rest] = brand.name.trim().split(/\s+/);
+  const [first, ...rest] = (name ?? brand.name).trim().split(/\s+/);
   if (rest.length === 0) {
     return (
       <span className="uppercase font-light text-[0.86em] tracking-[0.34em] me-[-0.34em]">

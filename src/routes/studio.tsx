@@ -588,7 +588,7 @@ function StudioPage() {
       {profile && details && (
         <>
           <div className="mt-8 grid gap-3 sm:grid-cols-3 max-w-5xl">
-            <div className="border border-line bg-paper-2/50 p-4">
+            <div className="border border-line rounded-2xl bg-paper-2/50 p-4">
               <p className="meta-xs text-ink-muted">{T.profile}</p>
               <p className="mt-2 serif text-xl text-ink">{profile.name}</p>
               <p className="mt-1 text-xs text-ink-muted">
@@ -603,14 +603,14 @@ function StudioPage() {
                 />
               )}
             </div>
-            <div className="border border-line bg-paper-2/50 p-4">
+            <div className="border border-line rounded-2xl bg-paper-2/50 p-4">
               <p className="meta-xs text-ink-muted">{T.chats}</p>
               <p className="mt-2 serif text-xl text-ink">{details.chats.length}</p>
               <p className="mt-1 text-xs text-ink-muted">
                 {T.stats(details.stats.requests30, details.stats.views30)}
               </p>
             </div>
-            <div className="border border-line bg-paper-2/50 p-4">
+            <div className="border border-line rounded-2xl bg-paper-2/50 p-4">
               <p className="meta-xs text-ink-muted">{T.photos}</p>
               <p className="mt-2 serif text-xl text-ink">{pendingCount}</p>
               <p className="mt-1 text-xs text-ink-muted">
@@ -683,7 +683,7 @@ function StudioPage() {
 
           <div className="mt-10 grid gap-6 xl:grid-cols-2 max-w-6xl">
             <section
-              className="border border-line bg-paper-2/30 p-5 md:p-7"
+              className="border border-line rounded-2xl bg-paper-2/30 p-5 md:p-7"
               aria-labelledby="studio-profile-settings"
             >
               <div className="flex items-start justify-between gap-4">
@@ -796,7 +796,7 @@ function StudioPage() {
             </section>
 
             <section
-              className="border border-line bg-paper-2/30 p-5 md:p-7"
+              className="border border-line rounded-2xl bg-paper-2/30 p-5 md:p-7"
               aria-labelledby="studio-calendar"
             >
               <div className="flex items-start justify-between gap-4">
@@ -852,7 +852,7 @@ function StudioPage() {
             </section>
 
             <section
-              className="border border-line bg-paper-2/30 p-5 md:p-7"
+              className="border border-line rounded-2xl bg-paper-2/30 p-5 md:p-7"
               aria-labelledby="studio-photos"
             >
               <div className="flex items-start justify-between gap-4">
@@ -892,7 +892,7 @@ function StudioPage() {
                   details.photos.map((photo) => (
                     <div
                       key={photo.id}
-                      className="flex items-center justify-between gap-3 border border-line p-3 text-sm"
+                      className="flex items-center justify-between gap-3 border border-line rounded-xl p-3 text-sm"
                     >
                       <span className="flex min-w-0 items-center gap-2 text-ink">
                         <span
@@ -916,7 +916,7 @@ function StudioPage() {
             </section>
 
             <section
-              className="border border-line bg-paper-2/30 p-5 md:p-7"
+              className="border border-line rounded-2xl bg-paper-2/30 p-5 md:p-7"
               aria-labelledby="studio-chats"
             >
               <div className="flex items-start justify-between gap-4">
@@ -1003,7 +1003,7 @@ function StudioPage() {
             </section>
 
             <section
-              className="border border-line bg-paper-2/30 p-5 md:p-7 xl:col-span-2"
+              className="border border-line rounded-2xl bg-paper-2/30 p-5 md:p-7 xl:col-span-2"
               aria-labelledby="studio-audit"
             >
               <div className="flex items-start justify-between gap-4">
@@ -1021,7 +1021,7 @@ function StudioPage() {
                   <p className="text-sm text-ink-muted">—</p>
                 ) : (
                   details.audit.map((event) => (
-                    <div key={event.id} className="border border-line p-3">
+                    <div key={event.id} className="border border-line rounded-xl p-3">
                       <div className="flex items-start justify-between gap-3">
                         <p className="text-sm text-ink">{auditTitle(event.event, T)}</p>
                         <time className="shrink-0 text-xs text-ink-muted">

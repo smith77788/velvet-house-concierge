@@ -724,7 +724,7 @@ export function RequestRoomEntry() {
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
             />
           </label>
-          <label className="flex items-center gap-3 border border-line bg-paper p-4 text-sm text-ink-2">
+          <label className="flex items-center gap-3 border border-line rounded-2xl bg-paper p-4 text-sm text-ink-2">
             <input
               className="h-5 w-5 shrink-0 accent-[var(--brand)]"
               type="checkbox"
@@ -989,7 +989,7 @@ export function RequestRoom({ requestId }: { requestId: string }) {
       </div>
       {actionPlan && (
         <section
-          className="mt-5 border border-gold-line bg-brand-tint/20 px-4 py-3"
+          className="mt-5 border border-gold-line rounded-2xl bg-brand-tint/20 px-4 py-3"
           aria-label={ACTION_SECTION_LABEL[locale]}
         >
           <p className="meta text-brand-2">{ACTION_SECTION_LABEL[locale]}</p>
@@ -1003,7 +1003,7 @@ export function RequestRoom({ requestId }: { requestId: string }) {
       )}
       {workPlan && nextStep && (
         <section
-          className="mt-5 border border-line bg-paper-2/40 px-4 py-3"
+          className="mt-5 border border-line rounded-2xl bg-paper-2/40 px-4 py-3"
           aria-label={WORK_PLAN_SECTION_LABEL[locale]}
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1019,7 +1019,7 @@ export function RequestRoom({ requestId }: { requestId: string }) {
         </section>
       )}
       {(room.planner || plannerEditorOpen) && (
-        <section className="mt-8 border border-line bg-paper-2/40 p-5 md:p-7">
+        <section className="mt-8 border border-line rounded-2xl bg-paper-2/40 p-5 md:p-7">
           {room.planner && <PlannerStatus planner={room.planner} T={T} locale={locale} />}
           {ITINERARY_EDITABLE.includes(room.state) && (
             <button
@@ -1052,7 +1052,7 @@ export function RequestRoom({ requestId }: { requestId: string }) {
         !plannerEditorOpen &&
         room.state !== "completed" &&
         room.state !== "cancelled" && (
-          <section className="mt-8 border border-line bg-paper-2/40 p-5 md:p-7">
+          <section className="mt-8 border border-line rounded-2xl bg-paper-2/40 p-5 md:p-7">
             <p className="text-sm leading-relaxed text-ink-2">{T.planOptional}</p>
             <button
               className="btn-secondary mt-5"
@@ -1077,7 +1077,7 @@ export function RequestRoom({ requestId }: { requestId: string }) {
           pending={createHold.isPending || confirmHold.isPending || releaseHold.isPending}
         />
       )}
-      <div className="mt-8 border border-line bg-paper-2/40 p-5 md:p-7">
+      <div className="mt-8 border border-line rounded-2xl bg-paper-2/40 p-5 md:p-7">
         <div className="flex items-start gap-3">
           <Shield className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden="true" />
           <p className="text-sm leading-relaxed text-ink-2">{T.intro}</p>
@@ -1280,7 +1280,7 @@ function AvailabilityHoldPanel({
     active?.availability === "confirmed" &&
     (room.planner?.status === "ready" || active?.plannerAcknowledged === true);
   return (
-    <section className="mt-8 border border-gold-line bg-gold/5 p-5 md:p-7">
+    <section className="mt-8 border border-gold-line rounded-2xl bg-gold/5 p-5 md:p-7">
       <div className="flex items-start gap-3">
         <Shield className="mt-0.5 h-5 w-5 shrink-0 text-gold" aria-hidden="true" />
         <div className="min-w-0">
@@ -1288,7 +1288,7 @@ function AvailabilityHoldPanel({
           <p className="mt-2 text-sm leading-relaxed text-ink-2">{T.holdHint}</p>
         </div>
       </div>
-      <div className="mt-5 border border-line bg-paper p-4">
+      <div className="mt-5 border border-line rounded-2xl bg-paper p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm font-medium text-ink">{status}</span>
           {hold && (
@@ -1383,7 +1383,10 @@ function PlannerStatus({
       {planner.legs.length > 0 && (
         <ol className="mt-4 grid gap-2 text-sm text-ink-2 sm:grid-cols-2">
           {planner.legs.map((leg) => (
-            <li className="border border-line bg-paper p-3" key={`${leg.index}-${leg.citySlug}`}>
+            <li
+              className="border border-line rounded-xl bg-paper p-3"
+              key={`${leg.index}-${leg.citySlug}`}
+            >
               <span className="font-medium text-ink">{cityName(leg.citySlug, locale)}</span>
               <span className="mt-1 block text-xs text-ink-muted">
                 {leg.startAt.replace("T", " ")} → {leg.endAt.replace("T", " ")}
@@ -1451,11 +1454,14 @@ function PlannerEditor({
   canClear?: boolean;
 }) {
   return (
-    <div className="mt-5 border border-line bg-paper p-4 md:p-5">
+    <div className="mt-5 border border-line rounded-2xl bg-paper p-4 md:p-5">
       <p className="text-sm leading-relaxed text-ink-2">{T.planOptional}</p>
       <div className="mt-4 space-y-4">
         {draft.map((leg, index) => (
-          <div className="border border-line bg-paper-2/40 p-4" key={`${index}-${leg.citySlug}`}>
+          <div
+            className="border border-line rounded-2xl bg-paper-2/40 p-4"
+            key={`${index}-${leg.citySlug}`}
+          >
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium text-ink">
                 {index + 1}. {T.multiCity}
@@ -1618,7 +1624,7 @@ function CommitmentCard({
           <p className="mt-1 text-xs leading-relaxed text-ink-muted">{T.serviceContractHint}</p>
           <ul className="mt-3 grid gap-2 sm:grid-cols-2">
             {commitment.serviceContract.map((service) => (
-              <li key={service.slug} className="border border-line bg-paper/50 p-3">
+              <li key={service.slug} className="border border-line rounded-xl bg-paper/50 p-3">
                 <p className="text-sm font-medium text-ink">
                   {service.title[locale] || service.title.en}
                 </p>
@@ -1827,7 +1833,7 @@ function ErrorBox({ text }: { text: string }) {
 }
 function ErrorState({ text, onRetry, T }: { text: string; onRetry: () => void; T: Copy }) {
   return (
-    <div className="mt-10 border border-line bg-paper-2/40 p-6">
+    <div className="mt-10 border border-line rounded-2xl bg-paper-2/40 p-6">
       <ErrorBox text={text} />
       <button className="btn-secondary mt-5" onClick={onRetry} type="button">
         <RefreshCw className="h-4 w-4" />

@@ -269,7 +269,10 @@ export function QuoteLockPanel({
     startRefund.isPending;
 
   return (
-    <section className="mt-8 border border-gold-line bg-paper-2/40 p-5 md:p-7" aria-live="polite">
+    <section
+      className="mt-8 border border-gold-line rounded-2xl bg-paper-2/40 p-5 md:p-7"
+      aria-live="polite"
+    >
       <div className="flex items-start gap-3">
         <Icon className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden="true" />
         <div className="min-w-0 flex-1">

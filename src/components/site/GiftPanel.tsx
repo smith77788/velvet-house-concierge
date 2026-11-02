@@ -254,7 +254,7 @@ export function GiftPanel() {
           {(["forever"] as const)
             .filter((plan) => !data || data.prices[plan] <= data.starsMax)
             .map((plan) => (
-              <li key={plan} className="border border-line p-5 flex flex-col gap-3">
+              <li key={plan} className="border border-line rounded-2xl p-5 flex flex-col gap-3">
                 <p className="text-ink">{c.forever}</p>
                 <p className="numeral text-[1.75rem] leading-none tabular-nums inline-flex items-center gap-2">
                   {data ? nf(data.prices[plan]) : "—"}
@@ -342,7 +342,7 @@ export function GiftPanel() {
         )}
 
         {!passes && data?.passesBlocked && (
-          <div className="mt-6 border border-line p-5">
+          <div className="mt-6 border border-line rounded-2xl p-5">
             <p className="flex items-center gap-2 text-ink font-medium">
               <Ticket className="w-4 h-4 text-ink-muted" strokeWidth={1.5} aria-hidden="true" />
               {c.passTitle}

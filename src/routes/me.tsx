@@ -768,7 +768,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
             {T.unreadChats}
           </p>
         )}
-        <Link to="/chats" className="btn-primary btn-compact mt-4 inline-flex items-center gap-2">
+        <Link to="/chats" className="btn-secondary btn-compact mt-4 inline-flex items-center gap-2">
           <MessageCircle className="h-4 w-4" aria-hidden="true" strokeWidth={1.5} />
           {CHAT_TEXT[locale].title}
         </Link>

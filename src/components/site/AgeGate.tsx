@@ -172,7 +172,7 @@ export function AgeGate() {
           >
             {/* A slim strip, not a card: right after the 18+ gate it must not
                 cover the first profiles or the "Ask the price" button. */}
-            <div className="bg-card border border-line shadow-[0_24px_60px_-28px_rgb(26_25_21/0.35)] px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="bg-card border border-line rounded-2xl shadow-[0_24px_60px_-28px_rgb(26_25_21/0.35)] px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2">
               <p className="flex-1 min-w-[12rem] text-[12px] leading-snug text-ink-2">
                 {t("cookie.lede")}{" "}
                 <Link
