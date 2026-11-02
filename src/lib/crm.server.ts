@@ -33,6 +33,7 @@ import {
 import { parseTable, toCsv, toXlsx } from "@/server/sheets";
 import { eraseGuest } from "@/server/guest-erase";
 import { allowDirect, markRead, sendToClient } from "@/server/dialogs";
+import { bansChanged, setBanByClient } from "@/server/client-ban";
 import {
   addDate,
   assignManager,
@@ -159,6 +160,32 @@ export const crmUpdate = createServerFn({ method: "POST" })
     const admin = requirePerm(data.initData, "leads");
     needDb();
     await updateClient(data.id, data.patch, actorName(admin));
+    // «Чёрный список» is the full block: it holds in every process at once.
+    if (data.patch.status) await bansChanged();
+    return { ok: true as const };
+  });
+
+/**
+ * Block a guest completely (or lift the block): no bot, no Mini App, no
+ * requests. The same as the status «Чёрный список», with a reason in history.
+ */
+export const crmBan = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    crmAuthInput
+      .extend({
+        id: z.string().guid(),
+        banned: z.boolean(),
+        reason: z.string().trim().max(300).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const admin = requirePerm(data.initData, "leads");
+    needDb();
+    const res = await setBanByClient(data.id, data.banned, admin, data.reason);
+    if (!res.ok && res.reason === "staff")
+      throw new Error("Это сотрудник агентства: его нельзя заблокировать.");
+    if (!res.ok) throw new Error("Карточка клиента не найдена.");
     return { ok: true as const };
   });
 
@@ -301,6 +328,7 @@ export const crmImport = createServerFn({ method: "POST" })
       dryRun: data.dryRun,
       actor: actorName(admin),
     });
+    if (!data.dryRun) await bansChanged();
     if (!data.dryRun)
       await audit(
         admin,
@@ -497,6 +525,7 @@ export const crmBulk = createServerFn({ method: "POST" })
             : { manager: op.manager },
       who,
     );
+    if (op.kind === "status") await bansChanged();
     return { done: n, failed: 0 };
   });
 

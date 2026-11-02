@@ -8,6 +8,8 @@ import {
   stoplistEntry,
 } from "@/server/client-stoplist";
 import { RISK_STOP_CALLBACK, sharedContactReason } from "@/server/lead-risk";
+import { setBanByTg } from "@/server/client-ban";
+import { isBannedId } from "@/server/telegram-auth";
 
 // The agency's client stop list for managers with the "leads" right:
 //   /stoplist                    who is on it
@@ -22,7 +24,43 @@ const HELP =
   "ID — Telegram ID из карточки заявки. Клиент об этом не узнаёт: заявки от него " +
   "приходят с красной пометкой, чаты с моделями и контакты для него закрыты.";
 
+const BAN_HELP =
+  "Полная блокировка: человек не может пользоваться ботом, мини-приложением и оставлять заявки.\n" +
+  "/ban ID причина — заблокировать\n" +
+  "/unban ID — снять блокировку\n" +
+  "ID — Telegram ID из карточки заявки или клиента. То же самое — кнопка " +
+  "«⛔ Заблокировать полностью» в карточке клиента в админке.";
+
 export function registerStoplist(bot: Bot, opts: { isAdmin: (id?: number) => boolean }): void {
+  bot.command(["ban", "unban"], async (ctx, next) => {
+    const from = ctx.from;
+    if (!from || !opts.isAdmin(from.id) || !hasPerm(from.id, "leads")) return next();
+    const unban = (ctx.message?.text ?? "").trim().toLowerCase().startsWith("/unban");
+    const [rawId, ...rest] = (ctx.match ?? "").trim().split(/\s+/).filter(Boolean);
+    const target = Number(rawId);
+    if (!Number.isSafeInteger(target) || target <= 0) return ctx.reply(BAN_HELP);
+    if (!unban && opts.isAdmin(target))
+      return ctx.reply("Это сотрудник агентства, его нельзя заблокировать.");
+    const was = isBannedId(target);
+    const res = await setBanByTg(target, !unban, from, rest.join(" "));
+    if (!res.ok)
+      return ctx.reply(
+        res.reason === "staff"
+          ? "Это сотрудник агентства, его нельзя заблокировать."
+          : res.reason === "no_db"
+            ? "База данных не подключена, блокировка не сохранится."
+            : BAN_HELP,
+      );
+    if (unban)
+      return ctx.reply(
+        was ? `✓ Блокировка с ${target} снята.` : `Пользователь ${target} не был заблокирован.`,
+      );
+    return ctx.reply(
+      `⛔️ Пользователь ${target} заблокирован полностью: бот ему не отвечает, ` +
+        `приложение и заявки закрыты. Снять: /unban ${target}`,
+    );
+  });
+
   // "⛔️ Тоже в стоп-лист" under a request whose contact matched a listed
   // client (src/server/lead-risk.ts): the new account gets the same reason.
   bot.callbackQuery(new RegExp(`^${RISK_STOP_CALLBACK}:(\\d+):(\\d+)$`), async (ctx) => {

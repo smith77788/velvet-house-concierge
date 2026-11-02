@@ -1,5 +1,6 @@
 import { dbAvailable, ensureSchema, sql } from "./db";
 import { escapeHtml } from "./html";
+import { isBannedId } from "./telegram-auth";
 
 // The agency's stop list of clients: someone who did not show up, was rude or
 // unsafe with a model, tried to pay with a fake receipt or harassed staff. A
@@ -82,16 +83,22 @@ export async function listStoplist(limit = 30): Promise<StoplistEntry[]> {
 
 /** The entry for this person, or null. Never throws: a broken table blocks nobody. */
 export async function stoplistEntry(userId?: number | null): Promise<StoplistEntry | null> {
-  if (!userId || !dbAvailable()) return null;
+  if (!userId) return null;
+  // A fully blocked guest (client-ban.ts) is held at every door of the stop
+  // list too: model chats, contacts, join requests, passes.
+  const banned: StoplistEntry | null = isBannedId(userId)
+    ? { userId, reason: "заблокирован полностью", addedBy: null, createdAt: new Date() }
+    : null;
+  if (!dbAvailable()) return banned;
   try {
     await ensureStoplistSchema();
     const [row] = await sql()<Row[]>`
       SELECT tg_user_id, reason, added_by, created_at FROM client_stoplist
       WHERE tg_user_id = ${userId}`;
-    return row ? toEntry(row) : null;
+    return row ? toEntry(row) : banned;
   } catch (e) {
     console.warn("[stoplist] lookup failed:", (e as Error).message);
-    return null;
+    return banned;
   }
 }
 

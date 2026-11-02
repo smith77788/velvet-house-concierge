@@ -38,6 +38,7 @@ import {
   crmSendMessage,
   crmMarkRead,
   crmAllowDirect,
+  crmBan,
   crmAddTask,
   crmTaskDone,
   crmDeleteTask,
@@ -1391,10 +1392,28 @@ function Overview({
     onError: onErr,
   });
 
+  const ban = useMutation({
+    mutationFn: (banned: boolean) =>
+      crmBan({ data: { initData: initData(), id: c.id, banned, reason: "" } }),
+    onSuccess: (_r, banned) => {
+      haptic.success();
+      toast.success(banned ? "Клиент заблокирован полностью" : "Блокировка снята");
+      onChanged();
+    },
+    onError: onErr,
+  });
+  const banned = c.status === "blocked";
+
   const memberActive = c.member_until && new Date(c.member_until) > new Date();
 
   return (
     <div className="space-y-4">
+      {banned && (
+        <div className="rounded-xl border border-rose-400/40 bg-rose-500/10 p-3 text-[0.8125rem] text-rose-200">
+          ⛔ <b>Клиент заблокирован полностью.</b> Бот ему не отвечает, мини-приложение показывает
+          «Доступ закрыт», заявки и оплаты от него не принимаются.
+        </div>
+      )}
       <div>
         <div className="text-[0.75rem] font-medium text-ivory/50 mb-1.5">Статус</div>
         <div className="flex flex-wrap gap-1.5">
@@ -1578,7 +1597,20 @@ function Overview({
 
       {card.duplicates.length > 0 && <Duplicates card={card} onChanged={onChanged} />}
 
-      <div className="pt-2 border-t border-gold/10">
+      <div className="pt-2 border-t border-gold/10 space-y-2">
+        <button
+          className={`${BTN} w-full ${banned ? "text-emerald-400" : "text-rose-400"}`}
+          disabled={ban.isPending}
+          onClick={() => {
+            void confirmAction(
+              banned
+                ? "Снять блокировку? Клиент снова сможет пользоваться ботом, приложением и оставлять заявки."
+                : "Заблокировать клиента полностью? Бот перестанет ему отвечать, приложение и заявки закроются. Снять блокировку можно здесь же в любой момент.",
+            ).then((ok) => ok && ban.mutate(!banned));
+          }}
+        >
+          {banned ? "✓ Разблокировать" : "⛔ Заблокировать полностью"}
+        </button>
         <button
           className={`${BTN} w-full text-rose-400/90`}
           disabled={erase.isPending}
@@ -2134,6 +2166,8 @@ const EVENT_ICON: Record<string, string> = {
   bot_start: "▶︎",
   bot_blocked: "⛔",
   bot_unblocked: "✓",
+  banned: "⛔",
+  unbanned: "✓",
   app_open: "📱",
   profile_view: "👁",
   favorite: "★",

@@ -17,6 +17,7 @@ import { isClientDisconnect, reportError } from "./server/alerts";
 import { CRYPTO_IPN_PATH, cryptoIpnResponse } from "./server/crypto-pay";
 import { probeDatabase } from "./server/db";
 import { startGeographySync } from "./server/geography";
+import { startBanSync } from "./server/client-ban";
 import { startCrmAutomation } from "./server/crm-automation";
 import { startMarketingJobs } from "./server/marketing/module";
 import { startPassJobs } from "./server/pass";
@@ -46,6 +47,12 @@ try {
   startStaffSync();
 } catch (e) {
   console.error("[staff] sync start failed:", e);
+}
+// Fully blocked guests: every process signs them out of the app and the site.
+try {
+  void startBanSync();
+} catch (e) {
+  console.error("[ban] sync start failed:", e);
 }
 // Countries and cities the owner added in the admin panel (bot, sitemap, pages).
 startGeographySync();

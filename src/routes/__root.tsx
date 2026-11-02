@@ -16,6 +16,7 @@ import { TopBar } from "@/components/site/TopBar";
 import { shouldRenderTabBar, TabBar } from "@/components/site/TabBar";
 import { AppShell } from "@/components/site/AppShell";
 import { AgeGate } from "@/components/site/AgeGate";
+import { AccessClosed } from "@/components/site/AccessClosed";
 import { PrivacyShield } from "@/components/site/PrivacyShield";
 import { BIO_LOCK_SCRIPT } from "@/lib/biometric-lock";
 import { CommandPalette } from "@/components/site/CommandPalette";
@@ -489,6 +490,7 @@ function RootComponent() {
             </AppShell>
             <BackToTop />
             <AgeGate />
+            <AccessClosed />
             <PrivacyShield />
             <CommandPalette />
             <Suspense fallback={null}>

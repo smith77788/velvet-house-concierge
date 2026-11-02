@@ -123,3 +123,37 @@ describe("verifyInitDataDetailed", () => {
     expect(isAdminUser({ id: 8 })).toBe(false);
   });
 });
+
+describe("fully blocked guests", () => {
+  beforeEach(() => {
+    process.env.BOT_TOKEN = TOKEN;
+  });
+  afterEach(async () => {
+    const { setBannedIds } = await import("./telegram-auth");
+    setBannedIds([]);
+    delete process.env.BOT_TOKEN;
+    delete process.env.ADMIN_IDS;
+  });
+
+  it("stops signing a blocked guest in, and tells forms who it is", async () => {
+    const { setBannedIds, verifyInitData, bannedRequester, isBannedId } =
+      await import("./telegram-auth");
+    const signed = sign({ auth_date: now(), user });
+    expect(verifyInitData(signed)?.id).toBe(42);
+    expect(bannedRequester(signed)).toBe(false);
+    setBannedIds([42]);
+    expect(isBannedId(42)).toBe(true);
+    expect(verifyInitData(signed)).toBeNull();
+    expect(bannedRequester(signed)).toBe(true);
+    // A forged launch data never counts as anyone, blocked or not.
+    expect(bannedRequester(sign({ auth_date: now(), user }, "999:other"))).toBe(false);
+  });
+
+  it("never blocks an owner", async () => {
+    const { setBannedIds, verifyInitData, isBannedId } = await import("./telegram-auth");
+    process.env.ADMIN_IDS = "42";
+    setBannedIds([42]);
+    expect(isBannedId(42)).toBe(false);
+    expect(verifyInitData(sign({ auth_date: now(), user }))?.id).toBe(42);
+  });
+});

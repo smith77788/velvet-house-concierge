@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requestClientIp } from "@/server/client-ip";
 import { z } from "zod";
-import { isAdminUser, sessionUser, verifyInitData } from "@/server/telegram-auth";
+import { bannedRequester, isAdminUser, sessionUser, verifyInitData } from "@/server/telegram-auth";
 import { isDayKey, todayKey } from "./calendar";
 import { inquiryDateProblem } from "./inquiry-date";
 import {
@@ -49,6 +49,8 @@ export const submitInquiry = createServerFn({ method: "POST" })
     const { initData, website, campaign, ...inquiry } = data;
     // Pretend success to bots so they don't retry with a different payload.
     if (website.trim()) return { ok: true };
+    // A fully blocked guest is not let through as an "anonymous" request.
+    if (bannedRequester(initData)) return { ok: false, reason: "undeliverable" };
 
     // Mini App launch data, else the website's Telegram sign-in: either way
     // the request lands in the guest's "My requests" and its updates reach them.
@@ -163,6 +165,7 @@ export const requestPrice = createServerFn({ method: "POST" })
   .validator((d: unknown) => priceInput.parse(d))
   .handler(async ({ data }): Promise<RequestPriceResult> => {
     // Mini App launch data, else the website's Telegram sign-in.
+    if (bannedRequester(data.initData)) return { ok: false, reason: "undeliverable" };
     const user = data.initData ? verifyInitData(data.initData) : sessionUser();
     if (!user) return { ok: false, reason: "not_telegram" };
     if (!(await allowSubmissionDistributed(`tg:${user.id}`)))

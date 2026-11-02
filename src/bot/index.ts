@@ -13,6 +13,8 @@ import {
 } from "./club";
 import { registerReviews } from "./reviews";
 import { registerStoplist } from "./stoplist";
+import { registerBanGate } from "./ban-gate";
+import { startBanSync } from "@/server/client-ban";
 import { handleStaffStart, registerStaff } from "./staff";
 import { refreshStaff, startStaffSync } from "@/server/staff";
 import { registerLoyalty, sendBonus } from "./loyalty";
@@ -554,6 +556,8 @@ export function startBot(): void {
   }
   // Managers invited by the owner join the admins once loaded from the DB.
   const staffReady = startStaffSync();
+  // Fully blocked guests, before the first update is handled.
+  void startBanSync();
   // A graceful shutdown is reversible in tests and in a long-lived host;
   // don't let the previous stop request suppress a later explicit start.
   stopping = false;
@@ -589,6 +593,9 @@ export function startBot(): void {
     );
     await next();
   });
+
+  // Fully blocked guests stop here: nothing below ever runs for them.
+  registerBanGate(bot, { isAdmin });
 
   // One live screen per private chat: navigation redraws a single message
   // instead of piling up menus (see screen.ts). Before every handler.

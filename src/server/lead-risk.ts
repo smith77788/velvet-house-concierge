@@ -1,5 +1,6 @@
 import { dbAvailable, sql } from "./db";
 import { escapeHtml } from "./html";
+import { isBannedId } from "./telegram-auth";
 
 // Risk signals on a new request card. The stop list holds a Telegram account,
 // so a client who was rude to a model or did not show up only has to write
@@ -192,32 +193,40 @@ async function stoplistedOwner(
   accounts: number[],
 ): Promise<{ id: number; reason: string } | null> {
   const s = sql();
-  const [hasTable] = await s<
-    { ok: boolean }[]
-  >`SELECT to_regclass('client_stoplist') IS NOT NULL AS ok`;
-  if (!hasTable?.ok) return null;
-  if (accounts.length) {
+  // A fully blocked account (client-ban.ts) counts as listed too.
+  const bannedAccount = accounts.find((id) => isBannedId(id));
+  if (bannedAccount) return { id: bannedAccount, reason: BANNED_REASON };
+  const [tables] = await s<{ stoplist: boolean; clients: boolean }[]>`
+    SELECT to_regclass('client_stoplist') IS NOT NULL AS stoplist,
+           to_regclass('clients') IS NOT NULL AS clients`;
+  if (tables?.stoplist && accounts.length) {
     const [hit] = await s<{ tg_user_id: string; reason: string }[]>`
       SELECT tg_user_id, reason FROM client_stoplist WHERE tg_user_id IN ${s(accounts)} LIMIT 1`;
     if (hit) return { id: Number(hit.tg_user_id), reason: hit.reason };
   }
-  // The client cards of listed people: their phones, e-mails and @username.
-  const [hasClients] = await s<{ ok: boolean }[]>`SELECT to_regclass('clients') IS NOT NULL AS ok`;
-  if (!hasClients?.ok) return null;
-  const cards = await s<
-    {
-      tg_user_id: string;
-      tg_username: string | null;
-      phones: string[];
-      emails: string[];
-      reason: string;
-    }[]
-  >`
-    SELECT c.tg_user_id, c.tg_username, c.phones, c.emails, st.reason
-    FROM client_stoplist st JOIN clients c ON c.tg_user_id = st.tg_user_id
-    WHERE st.tg_user_id IS DISTINCT FROM ${me}::bigint
+  // The client cards of listed and blocked people: phones, e-mails, @username.
+  if (!tables?.clients) return null;
+  type Card = {
+    tg_user_id: string;
+    tg_username: string | null;
+    phones: string[];
+    emails: string[];
+    reason: string;
+  };
+  const listed: Card[] = tables.stoplist
+    ? await s<Card[]>`
+      SELECT c.tg_user_id, c.tg_username, c.phones, c.emails, st.reason
+      FROM client_stoplist st JOIN clients c ON c.tg_user_id = st.tg_user_id
+      WHERE st.tg_user_id IS DISTINCT FROM ${me}::bigint
+      LIMIT 2000`
+    : [];
+  const blocked = await s<Card[]>`
+    SELECT c.tg_user_id, c.tg_username, c.phones, c.emails, ${BANNED_REASON}::text AS reason
+    FROM clients c
+    WHERE c.status = 'blocked' AND c.tg_user_id IS NOT NULL
+      AND c.tg_user_id IS DISTINCT FROM ${me}::bigint
     LIMIT 2000`;
-  for (const c of cards) {
+  for (const c of [...listed, ...blocked]) {
     const keys = [
       ...(c.phones ?? []).map((p) => contactKey("phone", p)),
       ...(c.emails ?? []).map((e) => contactKey("email", e)),
@@ -228,6 +237,8 @@ async function stoplistedOwner(
   }
   return null;
 }
+
+const BANNED_REASON = "заблокирован полностью";
 
 export type RiskCheck = { block: string | null; facts: RiskFacts };
 

@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { isBannedId } from "./telegram-auth";
 
 // One check before the bot writes to a guest on its own initiative (welcome
 // series, unfinished-request note, new-profile alerts): the bot never writes
@@ -24,6 +25,8 @@ export async function outreachBlocked(
   _kind: OutreachKind,
   _requestedAt?: Date | null,
 ): Promise<boolean> {
+  // A fully blocked guest gets nothing from the bot on its own initiative.
+  if (isBannedId(userId)) return true;
   const { piiKeysReady } = await import("./marketing/pii");
   if (!piiKeysReady()) return false;
   const [c] = await sql()<{ phones: string[] | null; emails: string[] | null }[]>`
@@ -37,6 +40,7 @@ export async function identitiesBlocked(who: {
   phones?: string[] | null;
   emails?: string[] | null;
 }): Promise<boolean> {
+  if (isBannedId(who.tgUserId)) return true;
   const { identityHash, piiKeysReady } = await import("./marketing/pii");
   if (!piiKeysReady()) return false;
   const s = sql();

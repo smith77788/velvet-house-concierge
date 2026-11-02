@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { isAdminUser, isOwnerId, resolveUser, verifyInitData } from "@/server/telegram-auth";
+import {
+  bannedRequester,
+  isAdminUser,
+  isOwnerId,
+  resolveUser,
+  verifyInitData,
+} from "@/server/telegram-auth";
 import { dbAvailable } from "@/server/db";
 import {
   audit,
@@ -288,3 +294,14 @@ export const meTrack = createServerFn({ method: "POST" })
   });
 
 export type { DBClient };
+
+/**
+ * Whether this guest is fully blocked (src/server/client-ban.ts). The app then
+ * shows one quiet «access closed» screen instead of a catalogue that would
+ * fail on every tap. Mini App launch data, else the website session.
+ */
+export const meAccess = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ initData: z.string().max(8192).default("") }).parse(d))
+  .handler(async ({ data }): Promise<{ closed: boolean }> => ({
+    closed: bannedRequester(data.initData),
+  }));

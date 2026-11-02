@@ -41,6 +41,23 @@ export function setStaffIds(ids: number[], perms?: Map<number, StaffPerm[]>): vo
 
 const staffIds = (): number[] => staffHolder.__vhcStaffIds ?? [];
 
+// Fully blocked guests (src/server/client-ban.ts loads them from the database).
+// Kept in memory like the managers so every synchronous sign-in check sees a
+// block at once: a blocked guest's Mini App launch data and website session
+// stop identifying them anywhere. Staff can never be blocked.
+const banHolder = globalThis as typeof globalThis & { __vhcBannedIds?: Set<number> };
+
+/** Replace the cached list of fully blocked guests. */
+export function setBannedIds(ids: Iterable<number>): void {
+  banHolder.__vhcBannedIds = new Set(ids);
+}
+
+/** This person is fully blocked (never true for an owner or a manager). */
+export function isBannedId(id?: number | null): boolean {
+  if (!id || !banHolder.__vhcBannedIds?.has(id)) return false;
+  return !isOwnerId(id) && !staffIds().includes(id);
+}
+
 /** Permissions of a user: all for an owner, the granted ones for a manager, none otherwise. */
 export function permsOf(id?: number | null): StaffPerm[] {
   if (!id) return [];
@@ -196,7 +213,24 @@ export function verifyInitDataDetailed(
  */
 export function verifyInitData(initData: string, maxAgeSeconds = 86400): TgUser | null {
   const r = verifyInitDataDetailed(initData, maxAgeSeconds);
-  return r.ok ? r.user : null;
+  return r.ok && !isBannedId(r.user.id) ? r.user : null;
+}
+
+/**
+ * The signed launch data (or, without it, the website session) belongs to a
+ * fully blocked guest. Lets a form refuse instead of quietly sending the
+ * request on as an anonymous one.
+ */
+export function bannedRequester(initData: string): boolean {
+  if (initData) {
+    const r = verifyInitDataDetailed(initData);
+    return r.ok && isBannedId(r.user.id);
+  }
+  try {
+    return isBannedId(readSession(getCookie(SESSION_COOKIE))?.id);
+  } catch {
+    return false;
+  }
 }
 
 export function isAdminUser(user: TgUser | null): boolean {
@@ -211,7 +245,8 @@ export function isAdminUser(user: TgUser | null): boolean {
  */
 export function sessionUser(): TgUser | null {
   try {
-    return readSession(getCookie(SESSION_COOKIE));
+    const user = readSession(getCookie(SESSION_COOKIE));
+    return user && !isBannedId(user.id) ? user : null;
   } catch {
     return null;
   }
