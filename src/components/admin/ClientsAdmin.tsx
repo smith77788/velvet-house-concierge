@@ -799,18 +799,24 @@ function ClientListItem({
             )}
             <span className={`shrink-0 w-2 h-2 rounded-full ${temp.cls}`} title={temp.label} />
             <span className="serif text-[17px] text-ivory truncate">{clientName(c)}</span>
-            <span className={`shrink-0 px-1.5 py-0.5 text-[0.75rem] font-medium border ${st.cls}`}>
+            <span
+              className={`shrink-0 px-2 py-0.5 rounded-full text-[0.75rem] font-medium border ${st.cls}`}
+            >
               {st.label}
             </span>
           </div>
           <div className="text-[11px] text-ivory/50 mt-0.5 truncate">
-            {[c.tg_username && `@${c.tg_username}`, c.phones[0], c.city]
+            {[
+              c.tg_username && `@${c.tg_username}`,
+              c.phones[0],
+              c.city && (getCity(c.city)?.ru ?? c.city),
+            ]
               .filter(Boolean)
               .join(" · ") || "контактов нет"}
           </div>
         </div>
         {c.unread > 0 && (
-          <span className="shrink-0 min-w-5 h-5 px-1.5 grid place-items-center rounded-full rounded-full bg-brand text-paper font-medium text-[11px] font-medium">
+          <span className="shrink-0 min-w-5 h-5 px-1.5 grid place-items-center rounded-full bg-brand text-paper font-medium text-[11px] font-medium">
             {c.unread}
           </span>
         )}
@@ -1284,7 +1290,8 @@ function ClientCardView({
           </div>
         </div>
 
-        <div className="grid grid-cols-6 gap-1 mb-4">
+        {/* One segmented bar: six sections fit a phone width with whole labels. */}
+        <div className="grid grid-cols-6 gap-0.5 mb-4 p-1 rounded-2xl border border-line bg-paper-2/60">
           {tabs.map((t) => (
             <button
               key={t.key}
@@ -1292,14 +1299,15 @@ function ClientCardView({
                 haptic.tap();
                 setTab(t.key);
               }}
-              className={`relative flex flex-col items-center gap-1 py-2 text-[0.75rem] font-medium border ${
-                tab === t.key ? "border-gold text-gold bg-gold/5" : "border-gold/20 text-ivory/60"
+              aria-pressed={tab === t.key}
+              className={`relative flex min-w-0 flex-col items-center gap-1 rounded-xl py-2 text-[0.6875rem] font-medium leading-none tracking-[-0.01em] transition-colors ${
+                tab === t.key ? "bg-gold/12 text-gold" : "text-ivory/60"
               }`}
             >
               <t.icon className="w-4 h-4" strokeWidth={1.5} />
-              <span className="truncate max-w-full px-0.5">{t.label}</span>
+              <span className="max-w-full truncate">{t.label}</span>
               {!!t.badge && (
-                <span className="absolute -top-1.5 -right-1 min-w-4 h-4 px-1 grid place-items-center rounded-full rounded-full bg-brand text-paper font-medium text-[9px]">
+                <span className="absolute top-0.5 right-0.5 min-w-4 h-4 px-1 grid place-items-center rounded-full bg-brand text-paper font-medium text-[9px]">
                   {t.badge}
                 </span>
               )}
@@ -1471,7 +1479,7 @@ function Overview({
           </Row>
           <Row label="Телефоны">{c.phones.join(", ") || "—"}</Row>
           <Row label="E-mail">{c.emails.join(", ") || "—"}</Row>
-          <Row label="Город">{c.city || "—"}</Row>
+          <Row label="Город">{c.city ? (getCity(c.city)?.ru ?? c.city) : "—"}</Row>
           <Row label="Язык">{c.locale || c.language_code || "—"}</Row>
           <Row label="Способ связи">{c.preferred_contact || "—"}</Row>
           <Row label="Пожелания клиента">{c.about || "—"}</Row>
@@ -1720,15 +1728,16 @@ function Tasks({ card, onChanged }: { card: ClientCard; onChanged: () => void })
           </button>
         ))}
       </div>
+      {/* The date field shrinks so «Добавить» stays inside the card on a phone. */}
       <div className="flex gap-1.5">
         <input
           type="datetime-local"
           value={due}
           onChange={(e) => setDue(e.target.value)}
-          className={FIELD}
+          className={`${FIELD} min-w-0 flex-1`}
         />
         <button
-          className={`${BTN} text-gold`}
+          className={`${BTN} shrink-0 text-gold`}
           disabled={!text.trim() || add.isPending}
           onClick={() => add.mutate()}
         >
@@ -2562,7 +2571,7 @@ function Pick({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
                   </div>
                 </div>
                 {on && (
-                  <span className="absolute top-1.5 right-1.5 w-6 h-6 grid place-items-center rounded-full rounded-full bg-brand text-paper font-medium">
+                  <span className="absolute top-1.5 right-1.5 w-6 h-6 grid place-items-center rounded-full bg-brand text-paper font-medium">
                     <Check className="w-3.5 h-3.5" />
                   </span>
                 )}

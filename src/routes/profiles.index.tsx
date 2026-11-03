@@ -17,6 +17,7 @@ import { useProgressiveList } from "@/lib/progressive-list";
 import { ProfileCard, ProfileCardSkeleton, type CardLayout } from "@/components/site/ProfileCard";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { CITIES, LANGUAGES, getCity, cityName, languageLabel } from "@/lib/cities";
+import { profileMatchesCity } from "@/lib/profile-locations";
 import { useI18n } from "@/lib/i18n";
 import { MoreLinks } from "@/components/site/MoreLinks";
 import { haptic } from "@/lib/telegram";
@@ -376,13 +377,26 @@ function ProfilesPage() {
     });
   };
 
+  // Only what the catalogue actually has: a city or a language with no
+  // profile would only lead to an empty screen. The chosen one always stays
+  // (it may come from a shared link), and so does the full list while the
+  // catalogue is still loading.
+  const offered = <T extends string>(list: readonly T[], has: (v: T) => boolean, chosen: string) =>
+    all.length === 0 ? list : list.filter((v) => v === chosen || has(v));
   const cityOptions: Option[] = [
     { value: "all", label: t("catalog.filter.city") },
-    ...CITIES.map((c) => ({ value: c.slug, label: cityName(c.slug, locale) })),
+    ...offered(
+      CITIES.map((c) => c.slug),
+      (slug) => all.some((p) => profileMatchesCity(p, slug)),
+      city,
+    ).map((slug) => ({ value: slug, label: cityName(slug, locale) })),
   ];
   const languageOptions: Option[] = [
     { value: "all", label: t("catalog.filter.lang") },
-    ...LANGUAGES.map((l) => ({ value: l, label: languageLabel(l, locale) })),
+    ...offered(LANGUAGES, (l) => all.some((p) => p.languages.includes(l)), language).map((l) => ({
+      value: l,
+      label: languageLabel(l, locale),
+    })),
   ];
   const availabilityOptions: Option[] = [
     { value: "all", label: t("catalog.filter.avail") },
@@ -464,7 +478,7 @@ function ProfilesPage() {
   const loading = isLoading && all.length === 0;
   const countLabel = loading
     ? t("common.loading")
-    : `${String(profiles.length).padStart(2, "0")} ${t(resultsKey(profiles.length, locale))}`;
+    : `${profiles.length} ${t(resultsKey(profiles.length, locale))}`;
 
   return (
     <>

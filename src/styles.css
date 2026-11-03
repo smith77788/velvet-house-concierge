@@ -706,6 +706,13 @@
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
+/* An eyebrow with a mark keeps it on its line (the block display above is
+   unlayered and would beat a Tailwind `flex` on the element). */
+.app-eyebrow:has(> svg) {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
 .app-welcome-row h1 {
   max-width: 18rem;
   margin-top: 0.65rem;
@@ -5885,4 +5892,12 @@ textarea.inq-input {
   color: var(--ink-muted);
   font-size: 0.6875rem;
   line-height: 1.3;
+}
+
+/* Admin: one shape language with the guest app. Panels were written with a
+   bare `border` (square corners) in dozens of places; any bordered box or
+   button without its own radius gets a soft one here, so new panels match
+   too. Hairlines (border-t/-b/-y) are other classes and stay straight. */
+.admin-root :is(.border, .gold-border):not([class*="rounded"]) {
+  border-radius: 0.75rem;
 }

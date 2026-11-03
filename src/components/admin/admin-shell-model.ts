@@ -130,7 +130,7 @@ export const TABS: TabDef[] = [
   {
     id: "imports",
     label: "Импорт",
-    desc: "Durable-очередь Telegram-анкет: предпросмотр, предупреждения и результат публикации.",
+    desc: "Очередь анкет из Telegram: предпросмотр, предупреждения и результат публикации.",
     icon: ClipboardList,
     group: "catalog",
     perm: "profiles",
@@ -186,7 +186,7 @@ export const TABS: TabDef[] = [
   {
     id: "health",
     label: "Здоровье",
-    desc: "Состояние базы, бота, очередей, уведомлений и текущего release.",
+    desc: "Состояние базы, бота, очередей, уведомлений и текущей версии.",
     icon: Activity,
     group: "manage",
     perm: "stats",
@@ -375,7 +375,7 @@ export function todayQueue(counts: Attention, allowed: Set<Tab>): TodayQueueSect
       group: "health",
       tab: "health",
       label: "Операционные предупреждения",
-      hint: "База, бот, очереди или release требуют внимания",
+      hint: "База, бот, очереди или версия требуют внимания",
       sla: "Восстановить сейчас",
       count: counts.healthAlerts,
     },

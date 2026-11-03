@@ -17,6 +17,7 @@ export function SectionTitle({
   size = "md",
   rule = true,
   id,
+  icon,
   children,
 }: {
   eyebrow?: string;
@@ -30,6 +31,8 @@ export function SectionTitle({
   rule?: boolean;
   /** Heading id, for a section's aria-labelledby. */
   id?: string;
+  /** A small mark set in line with the eyebrow (not on a line of its own). */
+  icon?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const Heading = as;
@@ -42,10 +45,15 @@ export function SectionTitle({
         : "display-sm md:text-[2.25rem] md:leading-[1.08]";
   const isPageHeader = as === "h1";
 
-  const meta = (eyebrow || index) && (
+  const meta = (eyebrow || index || icon) && (
     <div
       className={`flex items-center gap-3 meta text-ink-muted mb-5 md:mb-7 ${centered ? "justify-center" : ""}`}
     >
+      {icon && (
+        <span className="text-brand [&>svg]:h-4 [&>svg]:w-4" aria-hidden="true">
+          {icon}
+        </span>
+      )}
       {index && <span className="text-brand">{index}</span>}
       {index && eyebrow && <span aria-hidden="true">—</span>}
       {eyebrow && <span>{eyebrow}</span>}

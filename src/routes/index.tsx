@@ -356,7 +356,6 @@ function HomePage() {
       <section className="app-section-block app-featured-block">
         <div className="app-section-heading">
           <div>
-            <span>01</span>
             <h2>{t("app.recommended")}</h2>
           </div>
           <div className="app-section-actions">
@@ -459,7 +458,6 @@ function HomePage() {
       <section className="app-section-block">
         <div className="app-section-heading">
           <div>
-            <span>02</span>
             <h2>{t("app.quick.title")}</h2>
           </div>
           <Link to="/services" onClick={() => haptic.tap()}>
@@ -511,7 +509,6 @@ function HomePage() {
         <section className="app-section-block app-locations-block">
           <div className="app-section-heading">
             <div>
-              <span>03</span>
               <h2>{t("app.locations")}</h2>
             </div>
             <Link to="/cities" onClick={() => haptic.tap()}>

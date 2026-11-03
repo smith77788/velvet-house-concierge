@@ -101,8 +101,14 @@ function ShortlistPage() {
     return (
       <>
         <section className="container-page pt-8 md:pt-16 pb-16">
-          <Hourglass className="h-7 w-7 text-brand" strokeWidth={1.25} aria-hidden="true" />
-          <SectionTitle as="h1" size="lg" eyebrow={T.eyebrow} title={T.expiredTitle} rule={false}>
+          <SectionTitle
+            as="h1"
+            size="lg"
+            eyebrow={T.eyebrow}
+            icon={<Hourglass strokeWidth={1.5} />}
+            title={T.expiredTitle}
+            rule={false}
+          >
             {T.expired}
           </SectionTitle>
           <Link to="/profiles" onClick={() => haptic.tap()} className="btn-primary mt-8">

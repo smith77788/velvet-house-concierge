@@ -130,8 +130,8 @@ function ChatsPage() {
                           {c.lastSender === (c.role === "client" ? "client" : "model") &&
                             `${T.you}: `}
                           {c.lastSender === "system"
-                            ? systemNoteText(c.lastText, locale) || "—"
-                            : c.lastText || "—"}
+                            ? systemNoteText(c.lastText, locale) || T.noMessages
+                            : c.lastText || T.noMessages}
                         </span>
                         {c.unread > 0 && (
                           <span className="shrink-0 min-w-6 h-6 px-2 grid place-items-center rounded-full bg-ink text-paper text-[12px] tabular-nums">

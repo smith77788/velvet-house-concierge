@@ -103,8 +103,7 @@ function SnapshotView({ snapshot }: { snapshot: HealthPanelSnapshot }) {
           {snapshot.summary.nextAction}
         </p>
         <p className="mt-2 text-[0.6875rem] text-ink-muted">
-          Версия: {snapshot.release.commitSha?.slice(0, 12) ?? "коммит неизвестен"} · источник:{" "}
-          {snapshot.release.source}
+          Версия: {snapshot.release.commitSha?.slice(0, 12) ?? "не указана"}
         </p>
       </div>
       <div className="grid gap-3 md:grid-cols-2">

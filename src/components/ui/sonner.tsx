@@ -6,6 +6,17 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       className="toaster group"
+      // The app is dark only; sonner's light default painted a white card
+      // over it. Its own CSS variables beat utility classes, so set those.
+      theme="dark"
+      style={
+        {
+          "--normal-bg": "var(--paper-2)",
+          "--normal-text": "var(--ink)",
+          "--normal-border": "var(--gold-line)",
+          "--border-radius": "1rem",
+        } as React.CSSProperties
+      }
       toastOptions={{
         classNames: {
           toast:
