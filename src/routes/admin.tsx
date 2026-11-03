@@ -1,4 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useI18n } from "@/lib/i18n";
+import { plainBrandName } from "@/lib/brand-name";
 import { OverviewPanel } from "@/components/admin/OverviewPanel";
 import { AdminNav, SectionHead } from "@/components/admin/AdminShell";
 import { TABS, TAB_IDS, useAttention, type Tab } from "@/components/admin/admin-shell-model";
@@ -26,6 +28,7 @@ import {
   Clock3,
   Crown,
   Megaphone,
+  MoreHorizontal,
   Lock,
   LockOpen,
   ExternalLink,
@@ -256,6 +259,7 @@ function AdminWorkspace({
   // Bot links can open a specific workspace directly.
   const [tab, setTab] = useState<Tab>(() => initialTab(launchParams));
   const [newProfile, setNewProfile] = useState(0);
+  const { brand } = useI18n();
 
   // Managers see only the sections the owner gave them permissions for.
   const owner = access.owner !== false;
@@ -276,11 +280,11 @@ function AdminWorkspace({
   useNewLeadsAlert(counts.leads, () => go("leads"));
 
   return (
-    <section className="pt-4 pb-12">
+    <section className="admin-root pt-4 pb-12">
       <div className="container-luxe">
         <header className="flex items-center justify-between gap-3 mb-4">
           <div className="min-w-0">
-            <p className="meta text-brand">{BRAND.name}</p>
+            <p className="meta text-brand">{plainBrandName(brand.name)}</p>
             <h1 className="font-serif text-[1.5rem] sm:text-[1.875rem] leading-tight text-ink mt-0.5">
               {owner ? "Кабинет владельца" : "Кабинет менеджера"}
             </h1>
@@ -861,11 +865,14 @@ function ProfilesAdmin({
                         haptic.select();
                         patch.mutate({ id: p.id, patch: { availability: o.value } });
                       }}
-                      className={`py-1.5 text-[0.75rem] font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      className={`min-w-0 rounded-full px-1 py-1.5 text-[0.75rem] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-colors ${
                         on ? "bg-gold/10 text-ivory" : "text-ivory/60"
                       }`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${o.dot}`} aria-hidden="true" />
+                      <span
+                        className={`w-1.5 h-1.5 shrink-0 rounded-full ${o.dot}`}
+                        aria-hidden="true"
+                      />
                       {o.label}
                     </button>
                   );
@@ -896,43 +903,47 @@ function ProfilesAdmin({
                 label={inTop(p) ? "Убрать из топа" : "В топ на 7 дней"}
                 onClick={() => top.mutate({ id: p.id, days: inTop(p) ? 0 : 7 })}
               />
-              {p.status === "published" && !p.private && (
+              {/* Rarer actions (and delete) fold away: eight pills made five
+                  rows per profile on a phone. */}
+              <MoreActions>
+                {p.status === "published" && !p.private && (
+                  <ActBtn
+                    icon={ExternalLink}
+                    label="Как видит гость"
+                    onClick={() => openExternal(`/profiles/${encodeURIComponent(p.id)}`)}
+                  />
+                )}
+                {p.status === "published" && !p.private && !(Number(p.channel_message_id) > 0) && (
+                  <ActBtn
+                    icon={Megaphone}
+                    label="Опубликовать в канале"
+                    onClick={() => announce.mutate(p.id)}
+                  />
+                )}
                 <ActBtn
-                  icon={ExternalLink}
-                  label="Как видит гость"
-                  onClick={() => openExternal(`/profiles/${encodeURIComponent(p.id)}`)}
+                  icon={p.private ? LockOpen : Lock}
+                  label={p.private ? "В открытый каталог" : "В закрытый каталог"}
+                  onClick={() => {
+                    // Opening a paid profile to everyone (and announcing it in
+                    // the channel) is not undoable for those who saw it.
+                    const toggle = () => patch.mutate({ id: p.id, patch: { private: !p.private } });
+                    if (!p.private) return toggle();
+                    void confirmAction(
+                      `Перенести «${p.name}» в открытый каталог? Анкету увидят все гости сайта, а опубликованная — уйдёт и в инфо-канал.`,
+                    ).then((ok) => ok && toggle());
+                  }}
                 />
-              )}
-              {p.status === "published" && !p.private && !(Number(p.channel_message_id) > 0) && (
                 <ActBtn
-                  icon={Megaphone}
-                  label="Опубликовать в канале"
-                  onClick={() => announce.mutate(p.id)}
+                  icon={Trash2}
+                  danger
+                  label="Удалить"
+                  onClick={() => {
+                    void confirmAction(`Удалить анкету «${p.name}»?`).then(
+                      (ok) => ok && del.mutate(p.id),
+                    );
+                  }}
                 />
-              )}
-              <ActBtn
-                icon={p.private ? LockOpen : Lock}
-                label={p.private ? "В открытый каталог" : "В закрытый каталог"}
-                onClick={() => {
-                  // Opening a paid profile to everyone (and announcing it in
-                  // the channel) is not undoable for those who saw it.
-                  const toggle = () => patch.mutate({ id: p.id, patch: { private: !p.private } });
-                  if (!p.private) return toggle();
-                  void confirmAction(
-                    `Перенести «${p.name}» в открытый каталог? Анкету увидят все гости сайта, а опубликованная — уйдёт и в инфо-канал.`,
-                  ).then((ok) => ok && toggle());
-                }}
-              />
-              <ActBtn
-                icon={Trash2}
-                danger
-                label="Удалить"
-                onClick={() => {
-                  void confirmAction(`Удалить анкету «${p.name}»?`).then(
-                    (ok) => ok && del.mutate(p.id),
-                  );
-                }}
-              />
+              </MoreActions>
             </div>
           </div>
         ),
@@ -955,6 +966,29 @@ const AVAILABILITY_OPTIONS: { value: AdminProfile["availability"]; label: string
 
 const topDay = (iso: string) =>
   new Date(iso).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+
+/** «Ещё»: rarer profile actions (and delete) stay one tap away instead of
+ *  making five rows of pills per profile on a phone. */
+function MoreActions({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => {
+          haptic.tap();
+          setOpen((v) => !v);
+        }}
+        className="inline-flex items-center gap-1 h-9 px-3 rounded-full border border-line text-[0.75rem] font-medium text-ink-2"
+      >
+        <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+        {open ? "Меньше" : "Ещё"}
+      </button>
+      {open && children}
+    </>
+  );
+}
 
 /** A small labelled action: on a phone there is no hover, so icons alone are guesswork. */
 function ActBtn({
@@ -1331,9 +1365,11 @@ function ProfileForm({
         <legend className="text-[0.8125rem] font-medium text-ink-2">
           Ориентир цены (время сопровождения)
         </legend>
-        <div className="grid grid-cols-[1fr_auto_auto] gap-2">
+        {/* The amount gets a whole row: beside two selects on a phone it was
+            cut to «3500». */}
+        <div className="grid grid-cols-2 gap-2">
           <input
-            className={FIELD}
+            className={`${FIELD} col-span-2`}
             type="number"
             inputMode="numeric"
             min={1}

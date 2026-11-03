@@ -258,8 +258,14 @@ function MatchPage() {
 
   return (
     <section className="container-page pt-8 md:pt-16 pb-16 max-w-3xl">
-      <Sparkles className="h-6 w-6 text-brand" strokeWidth={1.25} aria-hidden="true" />
-      <SectionTitle as="h1" size="lg" eyebrow={T.eyebrow} title={T.title} rule={false}>
+      <SectionTitle
+        as="h1"
+        size="lg"
+        eyebrow={T.eyebrow}
+        icon={<Sparkles strokeWidth={1.5} />}
+        title={T.title}
+        rule={false}
+      >
         {T.lede}
       </SectionTitle>
 

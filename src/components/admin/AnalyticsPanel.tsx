@@ -604,7 +604,7 @@ function InsightsView({ i }: { i: Insights }) {
     { label: "Смотрели анкеты", value: i.funnel.visitors },
     { label: "Оставили заявку", value: i.funnel.leads },
     { label: "Менеджер ответил", value: i.funnel.answered },
-    { label: "Получили quote", value: i.funnel.quotes },
+    { label: "Получили расчёт", value: i.funnel.quotes },
     { label: "Подтвердили оплату заявки", value: i.funnel.requestPayments },
   ];
   const max = Math.max(1, ...steps.map((s) => s.value));
@@ -635,12 +635,12 @@ function InsightsView({ i }: { i: Insights }) {
           ))}
         </ol>
         <p className="mt-3 text-[11px] text-ivory/60">
-          Шаги quote и оплаты берутся из durable Request Room событий. Если старые заявки пришли до
-          его включения, они остаются в заявках, но не выдаются за quote.
+          «Расчёт» и «оплата» считаются по событиям комнаты запроса. Заявки, пришедшие до её
+          включения, остаются в заявках, но расчётом не считаются.
         </p>
       </Section>
 
-      <Section title="Actionable alerts">
+      <Section title="Что требует внимания">
         {i.alerts.length === 0 ? (
           <p className="text-[12.5px] text-ivory/60">Критичных сигналов за период нет.</p>
         ) : (
@@ -687,7 +687,7 @@ function InsightsView({ i }: { i: Insights }) {
               ["Просмотры", i.cohorts.current.visitors, i.cohorts.previous.visitors],
               ["Заявки", i.cohorts.current.leads, i.cohorts.previous.leads],
               ["Ответы", i.cohorts.current.answered, i.cohorts.previous.answered],
-              ["Quote", i.cohorts.current.quotes, i.cohorts.previous.quotes],
+              ["Расчёт", i.cohorts.current.quotes, i.cohorts.previous.quotes],
               [
                 "Оплата заявки",
                 i.cohorts.current.requestPayments,
@@ -826,7 +826,7 @@ function InsightsView({ i }: { i: Insights }) {
                   <th className="text-end font-normal pb-2">Просм.</th>
                   <th className="text-end font-normal pb-2">Заявки</th>
                   <th className="text-end font-normal pb-2">Ответы</th>
-                  <th className="text-end font-normal pb-2">Quote</th>
+                  <th className="text-end font-normal pb-2">Расчёт</th>
                   <th className="text-end font-normal pb-2">Оплата</th>
                 </tr>
               </thead>
@@ -878,7 +878,7 @@ function InsightsView({ i }: { i: Insights }) {
                   <th className="text-start font-normal pb-2">Город</th>
                   <th className="text-end font-normal pb-2">Заявки</th>
                   <th className="text-end font-normal pb-2">Ответы</th>
-                  <th className="text-end font-normal pb-2">Quote</th>
+                  <th className="text-end font-normal pb-2">Расчёт</th>
                   <th className="text-end font-normal pb-2">Оплата</th>
                   <th className="text-end font-normal pb-2">Медиана</th>
                 </tr>
@@ -979,7 +979,7 @@ function ProfileList({
           <li key={r.profileId} className="flex items-baseline justify-between gap-3">
             <span className="truncate text-ivory">{r.name}</span>
             <span className={`shrink-0 tabular-nums ${tone}`}>
-              {r.leads} заяв. · {r.answered} отв. · {r.quotes} quote · {r.payments} опл.
+              {r.leads} заяв. · {r.answered} отв. · {r.quotes} расч. · {r.payments} опл.
               <span className="ms-1 text-ivory/60">({pct(r.leads, r.views)})</span>
             </span>
           </li>
