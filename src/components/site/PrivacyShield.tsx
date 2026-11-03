@@ -242,7 +242,7 @@ function BiometricLockSetting() {
         aria-checked={bio.enabled}
       >
         <span
-          className={`w-5 h-5 shrink-0 border grid place-items-center ${bio.enabled ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+          className={`w-5 h-5 shrink-0 rounded-md border grid place-items-center ${bio.enabled ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
         >
           {bio.enabled && <Check className="w-3.5 h-3.5" />}
         </span>
@@ -417,7 +417,7 @@ export function ShieldSettings() {
             aria-checked={prefs[k]}
           >
             <span
-              className={`w-5 h-5 shrink-0 border grid place-items-center ${prefs[k] ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+              className={`w-5 h-5 shrink-0 rounded-md border grid place-items-center ${prefs[k] ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
             >
               {prefs[k] && <Check className="w-3.5 h-3.5" />}
             </span>

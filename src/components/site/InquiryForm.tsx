@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { m } from "framer-motion";
 import { Check, ChevronDown, Clock3, ShieldCheck } from "lucide-react";
-import { CITIES, LANGUAGES, cityName, getCity, languageLabel } from "@/lib/cities";
+import { LANGUAGES, cityName, getCity, languageLabel } from "@/lib/cities";
+import { useLiveCities } from "@/lib/live-cities";
 import { useI18n } from "@/lib/i18n";
 import { useReplyPromise } from "@/lib/useReplyPromise";
 import type { DictKey } from "@/lib/locales/ru";
@@ -238,6 +239,7 @@ export function InquiryForm({
     budget: initialBudget ?? "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const cityChoices = useLiveCities(form.city);
   const [sent, setSent] = useState(false);
   // Sent with the guest's Telegram identity: the request then shows, with its
   // status, in "My profile".
@@ -892,7 +894,7 @@ export function InquiryForm({
                 className={sel(errors.city)}
               >
                 <option value="">{t("form.choose")}</option>
-                {CITIES.map((c) => (
+                {cityChoices.map((c) => (
                   <option key={c.slug} value={c.slug}>
                     {cityName(c.slug, locale)}
                   </option>

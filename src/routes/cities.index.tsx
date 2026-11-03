@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { liveCities } from "@/lib/live-cities";
 import { ArrowUpRight } from "lucide-react";
-import { CITIES, COUNTRIES, cityIntro, cityName, countryName, type Country } from "@/lib/cities";
+import { COUNTRIES, cityIntro, cityName, countryName, type Country } from "@/lib/cities";
 import { countByCity } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
 import { SectionTitle } from "@/components/site/SectionTitle";
@@ -26,11 +27,13 @@ function CitiesPage() {
   const { profiles, isLoading, isError, refetch } = useCatalog();
   useAppBack(() => nav({ to: "/" }));
   const loading = isLoading && profiles.length === 0;
+  // Only cities with profiles: an empty city page is a dead end for a guest.
+  const shown = liveCities(profiles);
   const groups = (Object.keys(COUNTRIES) as Country[])
     .map((code) => ({
       code,
       name: countryName(code, locale),
-      cities: CITIES.filter((c) => c.country === code),
+      cities: shown.filter((c) => c.country === code),
     }))
     .filter((g) => g.cities.length > 0);
 
@@ -110,7 +113,7 @@ function CitiesPage() {
                       className="group grid grid-cols-[2rem_minmax(0,1fr)_auto] md:grid-cols-[3rem_minmax(0,1fr)_auto] items-start gap-x-3 md:gap-x-6 py-7 md:py-9"
                     >
                       <span className="meta text-ink-muted pt-2.5" aria-hidden="true">
-                        {pad(CITIES.indexOf(c) + 1)}
+                        {pad(shown.indexOf(c) + 1)}
                       </span>
                       <span className="min-w-0">
                         <span className="block display-md text-ink transition-transform duration-700 ease-[var(--ease-editorial)] group-hover:translate-x-1.5 rtl:group-hover:-translate-x-1.5">

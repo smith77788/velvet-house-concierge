@@ -704,7 +704,7 @@ function StudioPage() {
                     <button
                       key={value}
                       type="button"
-                      className={`min-h-12 border px-3 text-start text-sm transition-colors ${draft?.availability === value ? "border-brand bg-brand/10 text-ink" : "border-line text-ink-muted hover:border-line-strong"}`}
+                      className={`min-h-12 rounded-xl border px-3 text-start text-sm transition-colors ${draft?.availability === value ? "border-brand bg-brand/10 text-ink" : "border-line text-ink-muted hover:border-line-strong"}`}
                       onClick={() => {
                         haptic.select();
                         setDraft((current) =>
@@ -754,7 +754,7 @@ function StudioPage() {
                     return (
                       <div
                         key={city.slug}
-                        className={`flex items-center gap-2 border p-3 ${selected ? "border-brand/60 bg-brand/5" : "border-line"}`}
+                        className={`flex items-center gap-2 rounded-xl border p-3 ${selected ? "border-brand/60 bg-brand/5" : "border-line"}`}
                       >
                         <button
                           type="button"
@@ -763,7 +763,7 @@ function StudioPage() {
                           aria-pressed={selected}
                         >
                           <span
-                            className={`grid h-5 w-5 shrink-0 place-items-center border ${selected ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                            className={`grid h-5 w-5 shrink-0 place-items-center rounded-md border ${selected ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
                           >
                             {selected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
                           </span>
@@ -826,7 +826,7 @@ function StudioPage() {
                         });
                       }}
                       aria-pressed={isBusy}
-                      className={`min-h-16 border p-2 text-start transition-colors ${isBusy ? "border-rose-400/60 bg-rose-400/10" : "border-line hover:border-line-strong"}`}
+                      className={`min-h-16 rounded-xl border p-2 text-start transition-colors ${isBusy ? "border-rose-400/60 bg-rose-400/10" : "border-line hover:border-line-strong"}`}
                     >
                       <span className="block text-[11px] text-ink-muted">
                         {formatDay(day, locale, true)}

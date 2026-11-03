@@ -6,7 +6,9 @@ import { JoinLink } from "./PartnerLinks";
 import { useEffect, useState } from "react";
 import { BrandLockup } from "./BrandMark";
 import { useI18n } from "@/lib/i18n";
-import { CITIES, cityName } from "@/lib/cities";
+import { cityName } from "@/lib/cities";
+import { liveCities } from "@/lib/live-cities";
+import { useCatalog } from "@/lib/useCatalog";
 import { haptic } from "@/lib/telegram";
 import { seenAsAdmin } from "@/lib/admin-hint";
 import { VERIFY_TEXT } from "@/lib/verify-text";
@@ -17,6 +19,10 @@ import { VERIFY_TEXT } from "@/lib/verify-text";
  */
 export function MoreLinks() {
   const { t, locale, brand } = useI18n();
+  // Cities with profiles only; the public catalogue is in the SSR HTML too, so
+  // the list is the same before and after hydration.
+  const { profiles } = useCatalog();
+  const cities = liveCities(profiles);
   // The admin shortcut only for a user the server has confirmed as an admin on
   // this device, in "My profile" or /admin (client-only to avoid a hydration
   // mismatch). Everyone else never sees it.
@@ -110,7 +116,7 @@ export function MoreLinks() {
               className="col-span-2 sm:col-span-1"
               listClassName="flex flex-wrap gap-x-4 sm:grid sm:grid-cols-1"
             >
-              {CITIES.map((c) => (
+              {cities.map((c) => (
                 <li key={c.slug}>
                   <Link
                     to="/cities/$slug"

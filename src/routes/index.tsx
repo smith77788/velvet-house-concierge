@@ -226,9 +226,14 @@ function HomePage() {
       ...filterProfiles(profiles, { limit: 12 }).filter((profile) => !ids.has(profile.id)),
     ].slice(0, 6);
   }, [profiles, personalized, recommendationContext]);
-  const cities = CITIES.filter((city) =>
+  const liveCityList = CITIES.filter((city) =>
     profiles.some((profile) => profileMatchesCity(profile, city.slug)),
-  ).slice(0, 4);
+  );
+  const cities = liveCityList.slice(0, 4);
+  // «Россия · ОАЭ» only while both have profiles: the countries actually on offer.
+  const liveCountries = [...new Set(liveCityList.map((city) => city.country))]
+    .map((code) => countryName(code, locale))
+    .join(" · ");
   const loading = isLoading && profiles.length === 0;
   // Recommended profiles: a two-column grid by default, or the swipe rail.
   const [homeView, setHomeView] = useViewPref("vh_home_view", "grid", HOME_VIEWS);
@@ -481,7 +486,7 @@ function HomePage() {
               <MapPin />
             </span>
             <strong>{t("app.quick.cities")}</strong>
-            <small>{t("app.quick.citiesNote")}</small>
+            <small>{liveCountries || t("app.quick.citiesNote")}</small>
           </Link>
           <Link
             to="/services"

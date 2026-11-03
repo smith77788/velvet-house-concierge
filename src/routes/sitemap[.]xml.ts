@@ -6,7 +6,7 @@ import { buildSitemap, newest, type SitemapUrl } from "@/lib/sitemap";
 
 // Dynamic /sitemap.xml (server route — no component, never rendered client-side).
 // Origin: VITE_SITE_URL → runtime SITE_URL env → x-forwarded-host/proto → request URL.
-// Contents: static public pages + every city + published public profiles (DB
+// Contents: static public pages + cities with profiles + published public profiles (DB
 // only; demo placeholders and the closed catalogue are never listed), each in
 // every language with hreflang alternates. <lastmod> comes from the profiles'
 // real update times (catalogue, home and city pages take their newest profile);
@@ -23,6 +23,11 @@ async function publishedProfiles(): Promise<SitemapProfile[]> {
   }
 }
 
+function citiesWithProfiles(profiles: SitemapProfile[]) {
+  const live = CITIES.filter((c) => profiles.some((p) => p.citySlugs.includes(c.slug)));
+  return live.length ? live : CITIES;
+}
+
 export const Route = createFileRoute("/sitemap.xml")({
   server: {
     handlers: {
@@ -34,11 +39,15 @@ export const Route = createFileRoute("/sitemap.xml")({
           ...SITEMAP_STATIC_ROUTES.map((e) =>
             e.path === "/" || e.path === "/profiles" ? { ...e, lastmod: latest } : e,
           ),
-          ...CITIES.map((c) => ({
+          // Only cities with profiles: an empty city page is not worth a search
+          // result. Before the first profile every city stays listed.
+          ...citiesWithProfiles(profiles).map((c) => ({
             path: `/cities/${c.slug}`,
             changefreq: "weekly" as const,
             priority: 0.8,
-            lastmod: newest(profiles.filter((p) => p.citySlug === c.slug).map((p) => p.lastmod)),
+            lastmod: newest(
+              profiles.filter((p) => p.citySlugs.includes(c.slug)).map((p) => p.lastmod),
+            ),
           })),
           ...profiles.map((p) => ({
             path: `/profiles/${encodeURIComponent(p.id)}`,
