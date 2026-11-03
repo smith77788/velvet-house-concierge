@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLiveCities } from "@/lib/live-cities";
 import { CalendarClock, Check, Languages, LockKeyhole, MapPin, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -151,6 +152,13 @@ export function IntentCapsuleOnboarding({
   const [signedIn, setSignedIn] = useState(false);
   const [capsuleId, setCapsuleId] = useState<string | null>(null);
   const [city, setCity] = useState(CITIES[0]?.slug ?? "dubai");
+  // Only cities with profiles; the untouched default moves to the first of them.
+  const [cityTouched, setCityTouched] = useState(false);
+  const cityChoices = useLiveCities(cityTouched ? city : null);
+  const firstLive = cityChoices[0]?.slug;
+  useEffect(() => {
+    if (!cityTouched && firstLive && !cityChoices.some((c) => c.slug === city)) setCity(firstLive);
+  }, [cityTouched, firstLive, cityChoices, city]);
   const [language, setLanguage] = useState<string>(LANGUAGES[0]);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -319,9 +327,12 @@ export function IntentCapsuleOnboarding({
                   <select
                     className="field-control min-w-0 flex-1"
                     value={city}
-                    onChange={(event) => setCity(event.target.value)}
+                    onChange={(event) => {
+                      setCityTouched(true);
+                      setCity(event.target.value);
+                    }}
                   >
-                    {CITIES.map((item) => (
+                    {cityChoices.map((item) => (
                       <option key={item.slug} value={item.slug}>
                         {cityName(item.slug, locale)}
                       </option>

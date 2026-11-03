@@ -687,7 +687,7 @@ async function clubText(userId: number | undefined, lang: Lang = "ru"): Promise<
     return lines.join("\n");
   }
   if (lines[lines.length - 1] !== "") lines.push("");
-  const firstCity = CITIES[0]?.slug ?? ALL_CITIES;
+  const firstCity = (await clubCities())[0]?.slug ?? ALL_CITIES;
   const all = await payOptions(ALL_CITIES);
   const city = await payOptions(firstCity);
   // One price per coverage, in the likeliest currency: every payment method
@@ -844,9 +844,26 @@ async function clubKeyboard(
   return kb;
 }
 
-function citiesKeyboard(lang: Lang = "ru"): InlineKeyboard {
+/** Cities that have closed-catalogue profiles: access to an empty city is
+ *  nothing to sell. With none at all (or the base unreachable) every city. */
+async function clubCities(): Promise<typeof CITIES> {
+  try {
+    if (!dbAvailable()) return CITIES;
+    const slugs = new Set<string>();
+    for (const p of await listPrivateProfiles()) {
+      const locations = p.locations?.map((l) => l.city_slug).filter(Boolean) ?? [];
+      for (const slug of locations.length ? locations : [p.city_slug]) if (slug) slugs.add(slug);
+    }
+    const live = CITIES.filter((c) => slugs.has(c.slug));
+    return live.length ? live : CITIES;
+  } catch {
+    return CITIES;
+  }
+}
+
+function citiesKeyboard(cities: typeof CITIES, lang: Lang = "ru"): InlineKeyboard {
   const kb = new InlineKeyboard();
-  CITIES.forEach((c, i) => {
+  cities.forEach((c, i) => {
     kb.text(cityName(c.slug, lang), `club:city:${c.slug}`);
     if (i % 2 === 1) kb.row();
   });
@@ -1745,7 +1762,7 @@ export function registerClub(bot: Bot, opts: ClubOptions): void {
     await ctx
       .editMessageText(OFFER[guestLocale(ctx.from.language_code)].citiesTitle, {
         parse_mode: "HTML",
-        reply_markup: citiesKeyboard(guestLocale(ctx.from.language_code)),
+        reply_markup: citiesKeyboard(await clubCities(), guestLocale(ctx.from.language_code)),
       })
       .catch(() => {});
   });

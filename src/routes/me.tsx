@@ -1068,7 +1068,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
                   </span>
                 </span>
                 <span
-                  className={`w-5 h-5 shrink-0 border grid place-items-center ${compactProfile ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                  className={`w-5 h-5 shrink-0 rounded-md border grid place-items-center ${compactProfile ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
                   aria-hidden="true"
                 >
                   {compactProfile && <Check className="w-3.5 h-3.5" />}
@@ -1091,7 +1091,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
                   <span className="mt-0.5 block text-[13px] text-ink-muted">{T.hapticHint}</span>
                 </span>
                 <span
-                  className={`w-5 h-5 shrink-0 border grid place-items-center ${haptics ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                  className={`w-5 h-5 shrink-0 rounded-md border grid place-items-center ${haptics ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
                   aria-hidden="true"
                 >
                   {haptics && <Check className="w-3.5 h-3.5" />}
@@ -1116,7 +1116,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
                   </span>
                 </span>
                 <span
-                  className={`w-5 h-5 shrink-0 border grid place-items-center ${reducedMotion ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                  className={`w-5 h-5 shrink-0 rounded-md border grid place-items-center ${reducedMotion ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
                   aria-hidden="true"
                 >
                   {reducedMotion && <Check className="w-3.5 h-3.5" />}
@@ -1147,7 +1147,7 @@ function Profile({ data, T }: { data: Signed; T: typeof TXT.ru }) {
                 >
                   <span className="min-w-0 flex-1">{label}</span>
                   <span
-                    className={`w-5 h-5 shrink-0 border grid place-items-center ${c[k] ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
+                    className={`w-5 h-5 shrink-0 rounded-md border grid place-items-center ${c[k] ? "border-brand bg-brand text-paper" : "border-line-strong"}`}
                     aria-hidden="true"
                   >
                     {c[k] && <Check className="w-3.5 h-3.5" />}

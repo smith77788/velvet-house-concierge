@@ -184,7 +184,9 @@ async function loadCatalog(): Promise<ProfileRow[]> {
  * demo placeholders are never listed.
  */
 export const fetchSitemapProfiles = createServerFn({ method: "GET" }).handler(
-  async (): Promise<Array<{ id: string; citySlug: string; lastmod: string | null }>> => {
+  async (): Promise<
+    Array<{ id: string; citySlug: string; citySlugs: string[]; lastmod: string | null }>
+  > => {
     if (!dbAvailable()) return [];
     const profiles = await listProfiles({ onlyPublished: true });
     return profiles.map((p) => {
@@ -192,6 +194,8 @@ export const fetchSitemapProfiles = createServerFn({ method: "GET" }).handler(
       return {
         id: p.id,
         citySlug: p.city_slug,
+        // Every city the profile works in (a city page lists them all).
+        citySlugs: p.locations?.length ? p.locations.map((l) => l.city_slug) : [p.city_slug],
         lastmod: t && !Number.isNaN(t.getTime()) ? t.toISOString() : null,
       };
     });

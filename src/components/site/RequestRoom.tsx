@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLiveCities } from "@/lib/live-cities";
 import {
   AlertTriangle,
   Check,
@@ -619,6 +620,17 @@ export function RequestRoomEntry() {
   const [plannerDraft, setPlannerDraft] = useState<ItineraryDraftLeg[]>([
     { citySlug: CITIES[0]?.slug ?? "dubai", startAt: "", endAt: "" },
   ]);
+  // Only cities with profiles; the untouched defaults move to the first of them.
+  const [cityTouched, setCityTouched] = useState(false);
+  const cityChoices = useLiveCities(cityTouched ? form.city : null);
+  const firstLive = cityChoices[0]?.slug;
+  useEffect(() => {
+    if (cityTouched || !firstLive || cityChoices.some((c) => c.slug === form.city)) return;
+    setForm((f) => ({ ...f, city: firstLive }));
+    setPlannerDraft((d) =>
+      d.length === 1 && !d[0].startAt && !d[0].endAt ? [{ ...d[0], citySlug: firstLive }] : d,
+    );
+  }, [cityTouched, firstLive, cityChoices, form.city]);
   const create = useMutation({
     mutationFn: () =>
       requestRoomCreate({
@@ -688,9 +700,12 @@ export function RequestRoomEntry() {
               className="input w-full"
               required
               value={form.city}
-              onChange={(event) => setForm({ ...form, city: event.target.value })}
+              onChange={(event) => {
+                setCityTouched(true);
+                setForm({ ...form, city: event.target.value });
+              }}
             >
-              {CITIES.map((city) => (
+              {cityChoices.map((city) => (
                 <option key={city.slug} value={city.slug}>
                   {cityName(city.slug, locale)}
                 </option>
@@ -1372,7 +1387,7 @@ function PlannerStatus({
         ? "border-gold-line bg-gold/5"
         : "border-red-300/50 bg-red-50/50";
   return (
-    <div className={`border p-4 ${tone}`}>
+    <div className={`rounded-2xl border p-4 ${tone}`}>
       <div className="flex items-start gap-3">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden="true" />
         <div>
@@ -1453,6 +1468,7 @@ function PlannerEditor({
   pending?: boolean;
   canClear?: boolean;
 }) {
+  const legCities = useLiveCities(...draft.map((leg) => leg.citySlug));
   return (
     <div className="mt-5 border border-line rounded-2xl bg-paper p-4 md:p-5">
       <p className="text-sm leading-relaxed text-ink-2">{T.planOptional}</p>
@@ -1489,7 +1505,7 @@ function PlannerEditor({
                     setDraft(next);
                   }}
                 >
-                  {CITIES.map((city) => (
+                  {legCities.map((city) => (
                     <option key={city.slug} value={city.slug}>
                       {cityName(city.slug, locale)}
                     </option>
@@ -1529,7 +1545,7 @@ function PlannerEditor({
             setDraft([
               ...draft,
               {
-                citySlug: draft.at(-1)?.citySlug ?? defaultCity ?? CITIES[0]?.slug ?? "dubai",
+                citySlug: draft.at(-1)?.citySlug ?? defaultCity ?? legCities[0]?.slug ?? "dubai",
                 startAt: "",
                 endAt: "",
               },
@@ -1577,7 +1593,7 @@ function CommitmentCard({
 }) {
   return (
     <article
-      className={`border p-4 ${current ? "border-gold-line bg-paper-2/50" : "border-line opacity-70"}`}
+      className={`rounded-2xl border p-4 ${current ? "border-gold-line bg-paper-2/50" : "border-line opacity-70"}`}
     >
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm font-medium text-ink">

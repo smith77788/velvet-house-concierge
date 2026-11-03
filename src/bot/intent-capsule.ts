@@ -1,4 +1,5 @@
 import { Bot, Context, InlineKeyboard } from "grammy";
+import { dbAvailable, listPrivateProfiles, listProfiles } from "@/server/db";
 import {
   appendPersistedIntentCapsuleRevision,
   createPersistedIntentCapsule,
@@ -77,20 +78,46 @@ function ownerKey(ctx: Context): string {
   return `telegram:${ctx.from.id}`;
 }
 
-export function briefKeyboard(locale: BotLocale, webAppUrl: string, active: IntentCapsule | null) {
+/** Cities with published profiles (public or club); every city when there
+ *  are none yet or the base is unreachable, so the brief can still be filled. */
+async function briefCities(): Promise<(typeof CITIES)[number][]> {
+  try {
+    if (!dbAvailable()) return CITIES;
+    const slugs = new Set<string>();
+    const profiles = [
+      ...(await listProfiles({ onlyPublished: true })),
+      ...(await listPrivateProfiles()),
+    ];
+    for (const p of profiles) {
+      const locations = p.locations?.map((l) => l.city_slug).filter(Boolean) ?? [];
+      for (const slug of locations.length ? locations : [p.city_slug]) if (slug) slugs.add(slug);
+    }
+    const live = CITIES.filter((c) => slugs.has(c.slug));
+    return live.length ? live : CITIES;
+  } catch {
+    return CITIES;
+  }
+}
+
+export function briefKeyboard(
+  locale: BotLocale,
+  webAppUrl: string,
+  active: IntentCapsule | null,
+  cities: readonly (typeof CITIES)[number][] = CITIES,
+) {
   const t = COPY[locale];
   const keyboard = new InlineKeyboard();
   const projection = active ? projectIntentCapsule(active, "owner") : null;
   const has = (kind: string) => !!projection?.fields.some((field) => field.value.kind === kind);
   if (!active) return keyboard.text(t.enable, "brief:consent");
   if (!has("city")) {
-    const cities = CITIES.slice(0, 12);
-    for (let index = 0; index < cities.length; index += 2) {
-      keyboard.text(cityName(cities[index].slug, locale), `brief:city:${cities[index].slug}`);
-      if (cities[index + 1])
+    const shown = cities.slice(0, 12);
+    for (let index = 0; index < shown.length; index += 2) {
+      keyboard.text(cityName(shown[index].slug, locale), `brief:city:${shown[index].slug}`);
+      if (shown[index + 1])
         keyboard.text(
-          cityName(cities[index + 1].slug, locale),
-          `brief:city:${cities[index + 1].slug}`,
+          cityName(shown[index + 1].slug, locale),
+          `brief:city:${shown[index + 1].slug}`,
         );
       keyboard.row();
     }
@@ -144,13 +171,13 @@ async function sendBrief(ctx: Context, webAppUrl: string, prefix?: string): Prom
     const active = await readLatestPersistedIntentCapsule(ownerKey(ctx));
     await ctx.reply(briefText(locale, active, prefix), {
       parse_mode: "HTML",
-      reply_markup: briefKeyboard(locale, webAppUrl, active),
+      reply_markup: briefKeyboard(locale, webAppUrl, active, await briefCities()),
     });
   } catch (error) {
     if (error instanceof IntentCapsuleStoreError && error.code === "CONSENT_REQUIRED") {
       await ctx.reply(briefText(locale, null), {
         parse_mode: "HTML",
-        reply_markup: briefKeyboard(locale, webAppUrl, null),
+        reply_markup: briefKeyboard(locale, webAppUrl, null, await briefCities()),
       });
       return;
     }
@@ -172,7 +199,7 @@ export function registerIntentCapsule(bot: Bot, webAppUrl: string): void {
       await ctx.answerCallbackQuery({ text: COPY[locale].enabled });
       await ctx.editMessageText(briefText(locale, active), {
         parse_mode: "HTML",
-        reply_markup: briefKeyboard(locale, webAppUrl, active),
+        reply_markup: briefKeyboard(locale, webAppUrl, active, await briefCities()),
       });
     } catch (error) {
       console.error("[bot] intent capsule consent failed:", error);
@@ -210,7 +237,7 @@ export function registerIntentCapsule(bot: Bot, webAppUrl: string): void {
       await ctx.answerCallbackQuery({ text: COPY[locale].saved });
       await ctx.editMessageText(briefText(locale, next), {
         parse_mode: "HTML",
-        reply_markup: briefKeyboard(locale, webAppUrl, next),
+        reply_markup: briefKeyboard(locale, webAppUrl, next, await briefCities()),
       });
     } catch (error) {
       console.error("[bot] intent capsule city failed:", error);
@@ -250,7 +277,7 @@ export function registerIntentCapsule(bot: Bot, webAppUrl: string): void {
       await ctx.answerCallbackQuery({ text: COPY[locale].saved });
       await ctx.editMessageText(briefText(locale, next), {
         parse_mode: "HTML",
-        reply_markup: briefKeyboard(locale, webAppUrl, next),
+        reply_markup: briefKeyboard(locale, webAppUrl, next, await briefCities()),
       });
     } catch (error) {
       console.error("[bot] intent capsule language failed:", error);

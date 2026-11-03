@@ -1,8 +1,9 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
+import { liveCities } from "@/lib/live-cities";
 import { useMemo } from "react";
 import { ArrowRight, ArrowUpRight, Plus } from "lucide-react";
 import { CityClock } from "@/components/site/CityClock";
-import { getCity, CITIES, cityIntro, cityName, countryName } from "@/lib/cities";
+import { getCity, cityIntro, cityName, countryName } from "@/lib/cities";
 import { filterProfiles, travelReadyFrom } from "@/lib/profiles";
 import { useCatalog } from "@/lib/useCatalog";
 import { useProgressiveList } from "@/lib/progressive-list";
@@ -134,7 +135,8 @@ function CityPage() {
   const profiles = useMemo(() => filterProfiles(all, { city: slug }), [all, slug]);
   const travellers = useMemo(() => travelReadyFrom(all, slug).slice(0, 4), [all, slug]);
   const shown = useProgressiveList(profiles.length, slug);
-  const others = CITIES.filter((c) => c.slug !== slug);
+  // Other cities: only those with profiles, so the links never lead to an empty page.
+  const others = liveCities(all).filter((c) => c.slug !== slug);
 
   if (!city) {
     return (
@@ -376,37 +378,39 @@ function CityPage() {
       </section>
 
       {/* Internal linking to other cities */}
-      <section className="container-page mt-20 md:mt-28">
-        <SectionTitle
-          index={travellers.length > 0 && !loading ? "04" : "03"}
-          eyebrow={t("cities.other")}
-          title={t("cities.title")}
-        />
-        <ul className="mt-10 grid sm:grid-cols-2 lg:grid-cols-3 gap-x-10 border-t border-line">
-          {others.map((c) => (
-            <li key={c.slug} className="border-b border-line">
-              <Link
-                to="/cities/$slug"
-                params={{ slug: c.slug }}
-                onClick={() => haptic.tap()}
-                className="group flex items-center justify-between gap-4 py-5"
-              >
-                <span className="flex items-baseline gap-3 min-w-0">
-                  <span className="meta text-ink-muted">{pad(CITIES.indexOf(c) + 1)}</span>
-                  <span className="serif text-[1.5rem] leading-tight text-ink truncate">
-                    {cityName(c.slug, locale)}
+      {others.length > 0 && (
+        <section className="container-page mt-20 md:mt-28">
+          <SectionTitle
+            index={travellers.length > 0 && !loading ? "04" : "03"}
+            eyebrow={t("cities.other")}
+            title={t("cities.title")}
+          />
+          <ul className="mt-10 grid sm:grid-cols-2 lg:grid-cols-3 gap-x-10 border-t border-line">
+            {others.map((c) => (
+              <li key={c.slug} className="border-b border-line">
+                <Link
+                  to="/cities/$slug"
+                  params={{ slug: c.slug }}
+                  onClick={() => haptic.tap()}
+                  className="group flex items-center justify-between gap-4 py-5"
+                >
+                  <span className="flex items-baseline gap-3 min-w-0">
+                    <span className="meta text-ink-muted">{pad(others.indexOf(c) + 1)}</span>
+                    <span className="serif text-[1.5rem] leading-tight text-ink truncate">
+                      {cityName(c.slug, locale)}
+                    </span>
                   </span>
-                </span>
-                <ArrowUpRight
-                  className="w-5 h-5 shrink-0 text-ink-muted group-hover:text-ink transition-colors rtl:-scale-x-100"
-                  strokeWidth={1.25}
-                  aria-hidden="true"
-                />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
+                  <ArrowUpRight
+                    className="w-5 h-5 shrink-0 text-ink-muted group-hover:text-ink transition-colors rtl:-scale-x-100"
+                    strokeWidth={1.25}
+                    aria-hidden="true"
+                  />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <MoreLinks />
     </>

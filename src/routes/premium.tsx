@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { profileCitySlugs } from "@/lib/profile-locations";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Lock, Star } from "lucide-react";
@@ -141,11 +142,23 @@ function PremiumPage() {
     [closed.data],
   );
   const lockedTotal = locked.reduce((n, [, c]) => n + c, 0);
-  // Cities with locked private profiles first, so a buyer sees where the catalogue is.
+  // Only cities that have private profiles (locked or already open), the
+  // locked ones first: access to an empty city is nothing to sell. Until the
+  // closed catalogue answers (or if it has no profiles yet) every city stays.
   const cityOptions = useMemo(() => {
     const counts = closed.data?.locked ?? {};
-    return [...CITIES].sort((a, b) => (counts[b.slug] ?? 0) - (counts[a.slug] ?? 0));
+    const withProfiles = new Set([
+      ...Object.keys(counts).filter((slug) => counts[slug] > 0),
+      ...(closed.data?.profiles ?? []).flatMap((p) => profileCitySlugs(p)),
+    ]);
+    const list = withProfiles.size ? CITIES.filter((c) => withProfiles.has(c.slug)) : [...CITIES];
+    return list.sort((a, b) => (counts[b.slug] ?? 0) - (counts[a.slug] ?? 0));
   }, [closed.data]);
+  // The preselected city follows the list until the guest picks one.
+  const firstOption = cityOptions[0]?.slug;
+  useEffect(() => {
+    if (firstOption && !cityOptions.some((c) => c.slug === city)) setCity(firstOption);
+  }, [firstOption, cityOptions, city]);
   const canBuy = data?.available !== false;
   const siteSignedIn = !inTelegram && !!data?.siteSignedIn;
   const S = SITE_COPY[locale as LocaleCode] ?? SITE_COPY.en;
@@ -372,7 +385,7 @@ function PremiumPage() {
   };
 
   const chip = (active: boolean) =>
-    `min-h-11 px-4 border text-[0.9375rem] transition-colors ${
+    `min-h-11 px-4 rounded-full border text-[0.9375rem] transition-colors ${
       active ? "border-brand text-brand-2 bg-brand-tint" : "border-line text-ink-2 hover:text-ink"
     }`;
 
@@ -622,7 +635,7 @@ function PremiumPage() {
                     setMode(m);
                     setAskState("idle");
                   }}
-                  className={`text-start p-4 border transition-colors ${
+                  className={`text-start p-4 rounded-2xl border transition-colors ${
                     mode === m ? "border-brand bg-brand-tint" : "border-line hover:border-gold-line"
                   }`}
                 >
@@ -680,7 +693,7 @@ function PremiumPage() {
               return (
                 <li
                   key={p.id}
-                  className="relative border p-6 flex flex-col gap-4 border-gold-line bg-brand-tint shadow-[var(--shadow-glow-gold)]"
+                  className="relative rounded-2xl border p-6 flex flex-col gap-4 border-gold-line bg-brand-tint shadow-[var(--shadow-glow-gold)]"
                 >
                   <div>
                     <p className="meta text-ink-muted">{scopeName(scope)}</p>

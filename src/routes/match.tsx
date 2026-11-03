@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useLiveCities } from "@/lib/live-cities";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, Check, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -7,7 +8,7 @@ import { RequestMission } from "@/components/site/RequestMission";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/telegram";
 import { BRAND, localeFromSearch } from "@/lib/site";
-import { CITIES, cityName } from "@/lib/cities";
+import { cityName } from "@/lib/cities";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { addDays, nextSaturday, todayKey } from "@/lib/calendar";
 import { onRadioGroupKeyDown, radioTabIndex } from "@/lib/radio-group";
@@ -235,9 +236,10 @@ function MatchPage() {
   }, []);
   const counts = useMemo(() => countMatches(profiles, intent), [profiles, intent]);
 
+  const liveCityList = useLiveCities(intent.city, ...(intent.legs ?? []).map((leg) => leg.city));
   const cities: Option[] = [
     { value: "all", label: T.anyCity },
-    ...CITIES.map((c) => ({ value: c.slug, label: cityName(c.slug, locale) })),
+    ...liveCityList.map((c) => ({ value: c.slug, label: cityName(c.slug, locale) })),
   ];
   const dateOptions: Option[] = today
     ? [
@@ -324,7 +326,7 @@ function MatchPage() {
                   className="field w-full"
                 >
                   <option value="">{T.anyCity}</option>
-                  {CITIES.map((city) => (
+                  {liveCityList.map((city) => (
                     <option key={city.slug} value={city.slug}>
                       {cityName(city.slug, locale)}
                     </option>
