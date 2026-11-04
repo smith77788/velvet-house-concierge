@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ProfileName } from "./admin-links";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
 import {
@@ -1941,7 +1942,12 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
         <div className="rounded-xl border border-line bg-card p-2.5 space-y-1.5">
           <div className="text-[0.75rem] text-ivory/60">
             Заявка {openLead.status === "new" ? "новая" : "в работе"}
-            {openLead.profile_name ? ` · ${openLead.profile_name}` : ""}
+            {openLead.profile_name && (
+              <>
+                {" · "}
+                <ProfileName id={openLead.profile_id} name={openLead.profile_name} />
+              </>
+            )}
             {openLead.date ? ` · ${openLead.date}` : ""}. Итог:
           </div>
           <div className="flex gap-1.5">
@@ -2117,7 +2123,13 @@ function Leads({ card, onChanged }: { card: ClientCard; onChanged: () => void })
         >
           <div className="flex justify-between gap-2 text-[12px]">
             <span className="text-ivory">
-              {l.profile_name ? `Анкета: ${l.profile_name}` : "Без анкеты"}
+              {l.profile_name ? (
+                <>
+                  Анкета: <ProfileName id={l.profile_id} name={l.profile_name} />
+                </>
+              ) : (
+                "Без анкеты"
+              )}
             </span>
             <span className="text-ivory/60">{when(l.created_at)}</span>
           </div>

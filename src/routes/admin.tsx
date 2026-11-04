@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { AdminLinksProvider, ProfileName } from "@/components/admin/admin-links";
 import { crmSendMessage } from "@/lib/crm.server";
 import { useI18n } from "@/lib/i18n";
 import { plainBrandName } from "@/lib/brand-name";
@@ -320,93 +321,100 @@ function AdminWorkspace({
           </p>
         )}
 
-        <div className="lg:grid lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-8">
-          {!onlyOverview && <AdminNav tabs={tabs} current={current} counts={counts} onGo={go} />}
-          <div className="min-w-0 lg:col-start-2">
-            {currentDef && <SectionHead tab={currentDef} />}
-            {onlyOverview && (
-              <p className={`${CARD} px-4 py-6 mb-4 text-center text-ink-muted`}>
-                Владелец пока не выдал вам ни одного права. Попросите его включить нужные разделы в
-                «Команде».
-              </p>
-            )}
-            {current === "inbox" ? (
-              <InboxPanel key={chatClient ?? "inbox"} openId={chatClient ?? openClient} />
-            ) : current === "overview" ? (
-              onlyOverview ? null : (
-                <OverviewPanel
-                  counts={counts}
-                  allowed={allowed}
-                  owner={owner}
-                  initData={initData}
-                  onGo={go}
-                  onNewProfile={() => {
-                    setNewProfile((n) => n + 1);
-                    go("profiles");
-                  }}
+        <AdminLinksProvider
+          value={{
+            openProfile: allowed.has("profiles") ? openProfileEditor : undefined,
+            openChat: allowed.has("inbox") ? openChat : undefined,
+          }}
+        >
+          <div className="lg:grid lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-8">
+            {!onlyOverview && <AdminNav tabs={tabs} current={current} counts={counts} onGo={go} />}
+            <div className="min-w-0 lg:col-start-2">
+              {currentDef && <SectionHead tab={currentDef} />}
+              {onlyOverview && (
+                <p className={`${CARD} px-4 py-6 mb-4 text-center text-ink-muted`}>
+                  Владелец пока не выдал вам ни одного права. Попросите его включить нужные разделы
+                  в «Команде».
+                </p>
+              )}
+              {current === "inbox" ? (
+                <InboxPanel key={chatClient ?? "inbox"} openId={chatClient ?? openClient} />
+              ) : current === "overview" ? (
+                onlyOverview ? null : (
+                  <OverviewPanel
+                    counts={counts}
+                    allowed={allowed}
+                    owner={owner}
+                    initData={initData}
+                    onGo={go}
+                    onNewProfile={() => {
+                      setNewProfile((n) => n + 1);
+                      go("profiles");
+                    }}
+                  />
+                )
+              ) : current === "clients" ? (
+                <ClientsAdmin openId={openClient} />
+              ) : current === "profiles" ? (
+                <ProfilesAdmin
+                  key={`${newProfile}:${profileJump ?? ""}`}
+                  initialProfileId={profileJump ?? openProfile}
+                  startCreating={newProfile > 0}
                 />
-              )
-            ) : current === "clients" ? (
-              <ClientsAdmin openId={openClient} />
-            ) : current === "profiles" ? (
-              <ProfilesAdmin
-                key={`${newProfile}:${profileJump ?? ""}`}
-                initialProfileId={profileJump ?? openProfile}
-                startCreating={newProfile > 0}
-              />
-            ) : current === "base" ? (
-              <div className="space-y-10">
-                <PassPanel />
-                <PassReturnPanel />
-                <BaseReturnPanel />
-              </div>
-            ) : current === "imports" ? (
-              <ImportQueuePanel />
-            ) : current === "leads" ? (
-              <LeadsAdmin
-                owner={owner}
-                onOpenChat={allowed.has("inbox") ? openChat : undefined}
-                onOpenProfile={allowed.has("profiles") ? openProfileEditor : undefined}
-              />
-            ) : current === "geo" ? (
-              <GeographyPanel owner={owner} />
-            ) : current === "placement" ? (
-              <div className="space-y-10">
-                <ClubPaymentsPanel initData={initData} />
-                <PlacementPanel initData={initData} />
-              </div>
-            ) : current === "chats" ? (
-              <ChatsPanel initData={initData} />
-            ) : current === "trust" ? (
-              <div className="space-y-4">
-                <TrustToolsPanel initData={initData} />
-                <TrustReviewPanel initData={initData} />
-              </div>
-            ) : current === "stats" ? (
-              <AnalyticsPanel initData={initData} />
-            ) : current === "marketing" ? (
-              <MarketingPanel owner={owner} perms={perms} />
-            ) : current === "health" ? (
-              <HealthPanel initData={initData} />
-            ) : current === "reviews" ? (
-              <ReviewsAdmin />
-            ) : current === "texts" ? (
-              <TextsAdmin />
-            ) : current === "team" ? (
-              <TeamPanel initData={initData} />
-            ) : current === "flags" ? (
-              <FeatureFlagsPanel />
-            ) : current === "audit" ? (
-              <AuditPanel />
-            ) : current === "drops" ? (
-              <CuratedDropsPanel />
-            ) : current === "settings" ? (
-              <SettingsAdmin />
-            ) : current === "services" ? (
-              <ServicesAdmin />
-            ) : null}
+              ) : current === "base" ? (
+                <div className="space-y-10">
+                  <PassPanel />
+                  <PassReturnPanel />
+                  <BaseReturnPanel />
+                </div>
+              ) : current === "imports" ? (
+                <ImportQueuePanel />
+              ) : current === "leads" ? (
+                <LeadsAdmin
+                  owner={owner}
+                  onOpenChat={allowed.has("inbox") ? openChat : undefined}
+                  onOpenProfile={allowed.has("profiles") ? openProfileEditor : undefined}
+                />
+              ) : current === "geo" ? (
+                <GeographyPanel owner={owner} />
+              ) : current === "placement" ? (
+                <div className="space-y-10">
+                  <ClubPaymentsPanel initData={initData} />
+                  <PlacementPanel initData={initData} />
+                </div>
+              ) : current === "chats" ? (
+                <ChatsPanel initData={initData} />
+              ) : current === "trust" ? (
+                <div className="space-y-4">
+                  <TrustToolsPanel initData={initData} />
+                  <TrustReviewPanel initData={initData} />
+                </div>
+              ) : current === "stats" ? (
+                <AnalyticsPanel initData={initData} />
+              ) : current === "marketing" ? (
+                <MarketingPanel owner={owner} perms={perms} />
+              ) : current === "health" ? (
+                <HealthPanel initData={initData} />
+              ) : current === "reviews" ? (
+                <ReviewsAdmin />
+              ) : current === "texts" ? (
+                <TextsAdmin />
+              ) : current === "team" ? (
+                <TeamPanel initData={initData} />
+              ) : current === "flags" ? (
+                <FeatureFlagsPanel />
+              ) : current === "audit" ? (
+                <AuditPanel />
+              ) : current === "drops" ? (
+                <CuratedDropsPanel />
+              ) : current === "settings" ? (
+                <SettingsAdmin />
+              ) : current === "services" ? (
+                <ServicesAdmin />
+              ) : null}
+            </div>
           </div>
-        </div>
+        </AdminLinksProvider>
       </div>
     </section>
   );
@@ -2493,8 +2501,13 @@ function ReviewsAdmin() {
             )}
             <div className="text-[0.75rem] text-ink-muted">
               {r.author}
-              {r.profile_name ? ` · ${r.profile_name}` : ""} ·{" "}
-              {new Date(r.created_at).toLocaleDateString("ru-RU")}
+              {r.profile_name && (
+                <>
+                  {" · "}
+                  <ProfileName id={r.profile_id} name={r.profile_name} />
+                </>
+              )}{" "}
+              · {new Date(r.created_at).toLocaleDateString("ru-RU")}
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               {r.status !== "approved" && (

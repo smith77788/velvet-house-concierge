@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ProfileName } from "./admin-links";
 import { errorTextOr } from "@/lib/error-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, CircleAlert, RotateCcw, ShieldCheck, XCircle } from "lucide-react";
@@ -162,7 +163,11 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="serif text-lg text-ivory truncate">{item.profileName}</div>
+                <ProfileName
+                  id={item.profileId}
+                  name={item.profileName}
+                  className="block max-w-full serif text-lg text-ivory truncate"
+                />
                 <div className="mt-1 text-[11px] text-ivory/55">
                   {item.role === "agency"
                     ? "Представитель агентства"
@@ -244,7 +249,11 @@ export function TrustReviewPanel({ initData }: { initData: () => string }) {
           <article key={report.id} className="rounded-2xl border border-line bg-card p-3 space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="serif text-lg text-ivory truncate">{report.profileName}</div>
+                <ProfileName
+                  id={report.profileId}
+                  name={report.profileName}
+                  className="block max-w-full serif text-lg text-ivory truncate"
+                />
                 <div className="mt-1 text-[11px] text-ivory/55">
                   {reportReasonLabel[report.reason] ?? "Другая причина"}
                 </div>

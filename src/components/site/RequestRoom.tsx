@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   requestRoomAvailabilityConfirm,
   requestRoomAvailabilityHold,
@@ -983,7 +983,20 @@ export function RequestRoom({ requestId }: { requestId: string }) {
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="meta text-ink-muted">{T.eyebrow}</p>
-          <h1 className="mt-3 display-md text-ink">{room.snapshot.profileName}</h1>
+          <h1 className="mt-3 display-md text-ink">
+            {/* The request is about this profile: one tap back to it. */}
+            {room.snapshot.profileId ? (
+              <Link
+                to="/profiles/$id"
+                params={{ id: room.snapshot.profileId }}
+                className="underline decoration-gold-line underline-offset-[6px] hover:text-brand-2"
+              >
+                {room.snapshot.profileName}
+              </Link>
+            ) : (
+              room.snapshot.profileName
+            )}
+          </h1>
           <p className="mt-2 text-sm text-ink-muted">
             {room.snapshot.city}
             {room.snapshot.date ? ` · ${room.snapshot.date}` : ""}
