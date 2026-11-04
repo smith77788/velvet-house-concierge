@@ -1,4 +1,9 @@
-import { dbAvailable, sql } from "./db";
+import { dbAvailable, getSettings, sql } from "./db";
+import { getCity } from "@/lib/cities";
+import { priceGuideLabel, priceGuideOf } from "@/lib/price-guide";
+import { plainBrandName } from "@/lib/brand-name";
+import { BRAND } from "@/lib/site";
+import type { ReplyContext } from "@/lib/reply-templates";
 import { addEvent, ensureCrmSchema, upsertTelegramClient, type TgProfile } from "./crm";
 import { noteBotSend } from "./vanish";
 import { quietBody } from "./quiet";
@@ -267,4 +272,40 @@ export async function sendToClient(
           : "Telegram не принял сообщение — сохранено, но не доставлено",
     };
   return { ok: true };
+}
+
+/**
+ * What a reply template may name about this client: their name, and the
+ * profile, city, date and price guide of their latest request (an open one
+ * first). Unknown details stay empty; the template drops those parts.
+ */
+export async function replyContext(clientId: string): Promise<ReplyContext> {
+  await ensureCrmSchema();
+  const s = sql();
+  const [c] = await s<{ display_name: string | null }[]>`
+    SELECT display_name FROM clients WHERE id = ${clientId}`;
+  const [lead] = await s<
+    {
+      profile_name: string | null;
+      city: string | null;
+      date: string | null;
+      price_from: number | null;
+      price_currency: string | null;
+      price_unit: string | null;
+    }[]
+  >`
+    SELECT l.profile_name, l.city, l.date, p.price_from, p.price_currency, p.price_unit
+    FROM leads l LEFT JOIN profiles p ON p.id = l.profile_id
+    WHERE l.client_id = ${clientId}
+    ORDER BY (l.status <> 'closed') DESC, l.created_at DESC LIMIT 1`;
+  const settings = await getSettings().catch(() => ({}) as Record<string, string>);
+  const guide = lead ? priceGuideOf(lead.price_from, lead.price_currency, lead.price_unit) : null;
+  return {
+    name: c?.display_name?.trim().split(/\s+/)[0] || null,
+    profile: lead?.profile_name ?? null,
+    city: lead?.city ? (getCity(lead.city)?.ru ?? lead.city) : null,
+    date: lead?.date ?? null,
+    price: guide ? priceGuideLabel(guide, "ru") : null,
+    brand: plainBrandName(settings.brand_name?.trim() || BRAND.name),
+  };
 }

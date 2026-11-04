@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { plainBrandName } from "@/lib/brand-name";
+import { useI18n } from "@/lib/i18n";
+import { fillTemplate, REPLY_PLACEHOLDERS } from "@/lib/reply-templates";
 import { ProfileName } from "./admin-links";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
@@ -46,6 +49,7 @@ import {
   crmMerge,
   crmBulk,
   crmTemplates,
+  crmReplyContext,
   crmSetTemplates,
   crmRecommend,
   crmSendSelection,
@@ -1790,8 +1794,15 @@ function Duplicates({ card, onChanged }: { card: ClientCard; onChanged: () => vo
   );
 }
 
-function Templates({ onPick }: { onPick: (t: string) => void }) {
+function Templates({ clientId, onPick }: { clientId: string; onPick: (t: string) => void }) {
   const qc = useQueryClient();
+  // The client's details fill {имя}, {анкета}, {цена}…: the manager sees and
+  // sends the finished sentence, not a form to complete by hand.
+  const ctx = useQuery({
+    queryKey: ["crm-reply-context", clientId],
+    queryFn: () => crmReplyContext({ data: { initData: initData(), id: clientId } }),
+    staleTime: 60_000,
+  });
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState("");
   const list = useQuery({
@@ -1813,10 +1824,10 @@ function Templates({ onPick }: { onPick: (t: string) => void }) {
         {items.map((t, i) => (
           <span key={i} className="flex items-start gap-1">
             <button
-              onClick={() => onPick(t)}
+              onClick={() => onPick(fillTemplate(t, ctx.data ?? {}))}
               className="flex-1 min-w-0 text-left px-3.5 py-2 rounded-xl border border-gold/20 text-[0.8125rem] text-ivory/80 whitespace-pre-wrap break-words transition-colors hover:border-gold-line"
             >
-              {t}
+              {edit ? t : fillTemplate(t, ctx.data ?? {})}
             </button>
             {edit && (
               <button
@@ -1837,12 +1848,18 @@ function Templates({ onPick }: { onPick: (t: string) => void }) {
         </button>
       </div>
       {edit && (
+        <p className="text-[11px] leading-relaxed text-ivory/55">
+          Подставляются сами: {REPLY_PLACEHOLDERS.join(" ")}. Часть в [квадратных скобках]
+          пропадает, если данных нет: «Здравствуйте[, {"{имя}"}]!»
+        </p>
+      )}
+      {edit && (
         <div className="flex gap-1.5">
           <input
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             placeholder="Новый шаблон ответа"
-            className={FIELD}
+            className={`${FIELD} min-w-0 flex-1`}
           />
           <button
             className={BTN}
@@ -2011,7 +2028,10 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
         <div ref={endRef} />
       </div>
       {card.client.tg_user_id && (
-        <Templates onPick={(t) => setText((v) => (v ? `${v}\n${t}` : t))} />
+        <Templates
+          clientId={card.client.id}
+          onPick={(t) => setText((v) => (v ? `${v}\n${t}` : t))}
+        />
       )}
       {card.client.tg_user_id ? (
         <div className="flex gap-1.5 sticky bottom-0 py-2 bg-paper">
@@ -2055,9 +2075,14 @@ function LeadReachButtons({
   lead: ClientCard["leads"][number];
   onAnswered: () => void;
 }) {
+  const { brand } = useI18n();
   const links = leadContactLinks(lead);
   if (!links.length) return null;
-  const reply = firstReply(lead, BRAND.name, lead.city ? getCity(lead.city)?.ru : null);
+  const reply = firstReply(
+    lead,
+    plainBrandName(brand.name),
+    lead.city ? getCity(lead.city)?.ru : null,
+  );
   return (
     <div className="flex flex-wrap gap-1.5 pt-1">
       {links.map((link, i) => (

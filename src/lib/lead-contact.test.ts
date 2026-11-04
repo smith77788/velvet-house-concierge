@@ -59,6 +59,27 @@ describe("first reply", () => {
     );
   });
 
+  it("answers a price question with the guide and asks only for what is missing", () => {
+    const price = firstReply(
+      {
+        name: "Илья",
+        profile_name: "Аня",
+        notes: "Запрос стоимости по анкете (кнопка «Узнать стоимость»).",
+      },
+      "TC",
+      "Санкт-Петербург",
+      { price: "от 30 000 ₽ за час" },
+    );
+    expect(price).toContain("Ориентир по анкете «Аня» — от 30 000 ₽ за час.");
+    expect(price).toContain("подскажите дату, время и сколько часов планируете");
+    expect(firstReply({ profile_name: "Аня" }, "TC")).toContain(
+      "Подскажите, пожалуйста, удобную дату и время — сразу проверю, свободна ли «Аня».",
+    );
+    expect(
+      firstReply({ profile_name: "Аня", date: "завтра" }, "TC", null, { profileUnavailable: true }),
+    ).toContain("«Аня» на эту дату недоступна, но могу предложить похожих моделей");
+  });
+
   it("pre-fills WhatsApp only", () => {
     expect(withWhatsAppText("https://wa.me/79991234567", "Привет")).toBe(
       "https://wa.me/79991234567?text=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82",

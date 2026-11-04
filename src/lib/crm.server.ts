@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { ReplyContext } from "@/lib/reply-templates";
 import { z } from "zod";
 import { requireOwner, requirePerm } from "@/server/telegram-auth";
 import { answeringAll, answeringNow, clearAnswering, markAnswering } from "@/server/answering";
@@ -32,7 +33,7 @@ import {
 } from "@/server/crm";
 import { parseTable, toCsv, toXlsx } from "@/server/sheets";
 import { eraseGuest } from "@/server/guest-erase";
-import { allowDirect, markRead, sendToClient } from "@/server/dialogs";
+import { allowDirect, markRead, replyContext, sendToClient } from "@/server/dialogs";
 import { bansChanged, setBanByClient } from "@/server/client-ban";
 import {
   addDate,
@@ -538,6 +539,15 @@ export const crmTemplates = createServerFn({ method: "POST" })
     if (!dbAvailable()) return DEFAULT_TEMPLATES;
     const raw = (await getSettings())[TEMPLATES_KEY];
     return raw === undefined ? DEFAULT_TEMPLATES : parseTemplates(raw);
+  });
+
+/** The client's details for filling reply templates ({имя}, {анкета}, …). */
+export const crmReplyContext = createServerFn({ method: "POST" })
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().guid() }).parse(d))
+  .handler(async ({ data }): Promise<ReplyContext> => {
+    requirePerm(data.initData, "leads");
+    needDb();
+    return await replyContext(data.id);
   });
 
 export const crmSetTemplates = createServerFn({ method: "POST" })
