@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { crmSendMessage } from "@/lib/crm.server";
 import { useI18n } from "@/lib/i18n";
 import { plainBrandName } from "@/lib/brand-name";
 import { OverviewPanel } from "@/components/admin/OverviewPanel";
@@ -32,6 +33,7 @@ import {
   ExternalLink,
   ArrowLeft,
   ArrowRight,
+  MessageCircle,
   Check,
 } from "lucide-react";
 import { TeamPanel } from "@/components/admin/TeamPanel";
@@ -272,10 +274,23 @@ function AdminWorkspace({
   const current = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id;
   const currentDef = tabs.find((t) => t.id === current);
   const counts = useAttention(initData, access.dbReady ? allowed : new Set());
+  // From a request straight to the client's conversation or to the profile.
+  const [chatClient, setChatClient] = useState<string | null>(null);
+  const [profileJump, setProfileJump] = useState<string | null>(null);
   const go = (next: Tab) => {
     haptic.tap();
+    setChatClient(null);
+    setProfileJump(null);
     setTab(next);
     rememberTab(next);
+  };
+  const openChat = (clientId: string) => {
+    go("inbox");
+    setChatClient(clientId);
+  };
+  const openProfileEditor = (profileId: string) => {
+    go("profiles");
+    setProfileJump(profileId);
   };
   const onlyOverview = tabs.length <= 1;
   useNewLeadsAlert(counts.leads, () => go("leads"));
@@ -316,7 +331,7 @@ function AdminWorkspace({
               </p>
             )}
             {current === "inbox" ? (
-              <InboxPanel openId={openClient} />
+              <InboxPanel key={chatClient ?? "inbox"} openId={chatClient ?? openClient} />
             ) : current === "overview" ? (
               onlyOverview ? null : (
                 <OverviewPanel
@@ -335,8 +350,8 @@ function AdminWorkspace({
               <ClientsAdmin openId={openClient} />
             ) : current === "profiles" ? (
               <ProfilesAdmin
-                key={newProfile}
-                initialProfileId={openProfile}
+                key={`${newProfile}:${profileJump ?? ""}`}
+                initialProfileId={profileJump ?? openProfile}
                 startCreating={newProfile > 0}
               />
             ) : current === "base" ? (
@@ -348,7 +363,11 @@ function AdminWorkspace({
             ) : current === "imports" ? (
               <ImportQueuePanel />
             ) : current === "leads" ? (
-              <LeadsAdmin owner={owner} />
+              <LeadsAdmin
+                owner={owner}
+                onOpenChat={allowed.has("inbox") ? openChat : undefined}
+                onOpenProfile={allowed.has("profiles") ? openProfileEditor : undefined}
+              />
             ) : current === "geo" ? (
               <GeographyPanel owner={owner} />
             ) : current === "placement" ? (
@@ -2524,7 +2543,17 @@ function ReviewsAdmin() {
   );
 }
 
-function LeadsAdmin({ owner }: { owner: boolean }) {
+function LeadsAdmin({
+  owner,
+  onOpenChat,
+  onOpenProfile,
+}: {
+  owner: boolean;
+  /** Opens the client's conversation (the inbox chat). */
+  onOpenChat?: (clientId: string) => void;
+  /** Opens the profile in the editor. */
+  onOpenProfile?: (profileId: string) => void;
+}) {
   const qc = useQueryClient();
   const { data: leads, isLoading } = useQuery({
     queryKey: ["admin-leads"],
@@ -2676,6 +2705,9 @@ function LeadsAdmin({ owner }: { owner: boolean }) {
           <LeadCard
             key={l.id}
             lead={l}
+            profile={l.profile_id ? profiles?.find((p) => p.id === l.profile_id) : undefined}
+            onOpenChat={onOpenChat}
+            onOpenProfile={onOpenProfile}
             profileNote={leadProfileNote(l, profiles)}
             onReason={(reason) => setReason.mutate({ id: l.id, reason })}
             onStatus={(status) => setStatus.mutate({ id: l.id, status })}
@@ -2728,13 +2760,20 @@ function leadProfileNote(lead: AdminLead, profiles: AdminProfile[] | undefined):
 
 function LeadCard({
   lead,
+  profile,
   profileNote,
+  onOpenChat,
+  onOpenProfile,
   onReason,
   onStatus,
   onDelete,
 }: {
   lead: AdminLead;
+  /** The requested profile, when this manager may see the profiles. */
+  profile?: AdminProfile;
   profileNote?: string | null;
+  onOpenChat?: (clientId: string) => void;
+  onOpenProfile?: (profileId: string) => void;
   onReason: (reason: LossReason | null) => void;
   onStatus: (status: LeadChoice) => void;
   onDelete: () => void;
@@ -2768,6 +2807,34 @@ function LeadCard({
     );
   };
   const reply = firstReply(lead, BRAND.name, lead.city ? getCity(lead.city)?.ru : null);
+  // A Telegram guest is answered from the bot right here: the message lands
+  // in the conversation the guest already has with the bot (and in the
+  // client card), so nobody has to write from a personal account.
+  const canAnswerHere = !!lead.client_id && !!lead.tg_user_id;
+  const [draft, setDraft] = useState<string | null>(null);
+  const send = useMutation({
+    mutationFn: (text: string) =>
+      crmSendMessage({ data: { initData: initData(), id: lead.client_id!, text } }),
+    onSuccess: (r) => {
+      if (!r.ok) return void toast.error(r.reason ?? "Не удалось отправить");
+      toast.success("Отправлено клиенту от бота");
+      setDraft(null);
+      // Answering the client takes the request into work.
+      if (lead.status === "new") onStatus("in_progress");
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
+  });
+  const openProfile = () => {
+    if (!lead.profile_id) return;
+    haptic.tap();
+    if (onOpenProfile && profile) return onOpenProfile(lead.profile_id);
+    openExternal(`/profiles/${encodeURIComponent(lead.profile_id)}`);
+  };
+  const profileCity = profile
+    ? (profile.locations?.length ? profile.locations.map((l) => l.city_slug) : [profile.city_slug])
+        .map((slug) => getCity(slug)?.ru ?? slug)
+        .join(" · ")
+    : null;
   const copyReply = () => {
     haptic.tap();
     void navigator.clipboard?.writeText(reply).then(
@@ -2805,16 +2872,47 @@ function LeadCard({
         </IconBtn>
       </div>
 
-      {lead.profile_name && (
-        <div className="text-[0.875rem] text-ink-2">
-          Анкета: <span className="text-brand-2">{lead.profile_name}</span>
-          {profileNote && (
-            <span className="ml-2 align-middle">
-              <Badge tone="warn">{profileNote}</Badge>
+      {/* Which profile exactly: photo, age, city, one tap to open it. */}
+      {lead.profile_name &&
+        (lead.profile_id ? (
+          <button
+            type="button"
+            onClick={openProfile}
+            className="w-full flex items-center gap-3 rounded-xl border border-line bg-paper-2/60 p-2 text-start hover:border-gold-line"
+          >
+            <span className="w-11 h-14 shrink-0 overflow-hidden rounded-lg bg-paper-3 grid place-items-center serif text-lg text-gold/40">
+              {profile?.cover ? (
+                <img
+                  src={photoSrc(profile.cover, 480)}
+                  alt=""
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                lead.profile_name[0]
+              )}
             </span>
-          )}
-        </div>
-      )}
+            <span className="min-w-0 flex-1">
+              <span className="block text-[0.6875rem] text-ink-muted">Анкета</span>
+              <span className="block truncate font-serif text-[1.0625rem] text-ink">
+                {profile?.name ?? lead.profile_name}
+                {profile && (
+                  <span className="ms-1.5 font-sans text-sm text-ink-muted">{profile.age}</span>
+                )}
+              </span>
+              {profileCity && (
+                <span className="block truncate text-[0.75rem] text-ink-muted">{profileCity}</span>
+              )}
+            </span>
+            <span className="shrink-0 text-[0.75rem] text-brand-2">
+              {onOpenProfile && profile ? "Открыть" : "Как видит гость"}
+            </span>
+          </button>
+        ) : (
+          <div className="text-[0.875rem] text-ink-2">
+            Анкета: <span className="text-brand-2">{lead.profile_name}</span>
+          </div>
+        ))}
+      {profileNote && <Badge tone="warn">{profileNote}</Badge>}
       {details.length > 0 && (
         <div className="text-[0.8125rem] text-ink-muted">{details.join(" · ")}</div>
       )}
@@ -2853,6 +2951,73 @@ function LeadCard({
         </button>
       </div>
 
+      {canAnswerHere && lead.status !== "closed" && (
+        <div className="space-y-2">
+          {draft === null ? (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.tap();
+                  setDraft(reply);
+                }}
+                className="btn-primary btn-compact"
+              >
+                <MessageCircle className="w-4 h-4" aria-hidden="true" /> Ответить
+              </button>
+              {onOpenChat && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.tap();
+                    onOpenChat(lead.client_id!);
+                  }}
+                  className="btn-secondary btn-compact"
+                >
+                  Переписка
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-xl border border-gold-line bg-brand-tint/40 p-2.5">
+              <textarea
+                className={FIELD}
+                rows={6}
+                value={draft}
+                autoFocus
+                maxLength={4000}
+                onChange={(e) => setDraft(e.target.value)}
+                aria-label="Ответ клиенту"
+              />
+              <p className="text-[0.6875rem] leading-relaxed text-ink-muted">
+                Уйдёт клиенту в Telegram от бота и сохранится в переписке. Ответы клиента придут во
+                «Входящие».
+              </p>
+              <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDraft(null)}
+                  className="btn-secondary btn-compact"
+                >
+                  Отмена
+                </button>
+                <button
+                  type="button"
+                  disabled={send.isPending || !draft.trim()}
+                  onClick={() => {
+                    haptic.tap();
+                    send.mutate(draft.trim());
+                  }}
+                  className="btn-primary btn-compact"
+                >
+                  {send.isPending ? "Отправляю…" : "Отправить от бота"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {links.length > 0 && lead.status !== "closed" && (
         <div className="flex flex-wrap gap-2">
           {links.map((link, i) => (
@@ -2870,9 +3035,9 @@ function LeadCard({
                 // WhatsApp opens with the first reply already typed in.
                 openExternal(withWhatsAppText(link.href, reply));
               }}
-              className={`${i === 0 ? "btn-primary" : "btn-secondary"} btn-compact`}
+              className={`${i === 0 && !canAnswerHere ? "btn-primary" : "btn-secondary"} btn-compact`}
             >
-              {link.label}
+              {canAnswerHere && link.kind === "telegram" ? "Написать лично" : link.label}
             </a>
           ))}
           <button type="button" onClick={copyReply} className="btn-secondary btn-compact">

@@ -282,6 +282,8 @@ export function leadKeyboard(
   leadId: string,
   status = "new",
   chatUrl?: string | null,
+  /** The guest wrote from Telegram: they can be answered from the bot. */
+  botReply = false,
 ): InlineKeyboardMarkup {
   const btn = (text: string, to: string) => ({ text, callback_data: `lead:${to}:${leadId}` });
   // Closing asks how it ended: a request that fell through must not get a
@@ -295,8 +297,19 @@ export function leadKeyboard(
         : [[btn("🟡 В работу", "in_progress")], close];
   const label = chatUrl?.startsWith("https://wa.me/")
     ? "💬 Написать в WhatsApp"
-    : "💬 Написать клиенту";
-  return { inline_keyboard: chatUrl ? [[{ text: label, url: chatUrl }], ...rows] : rows };
+    : botReply
+      ? "👤 Написать лично"
+      : "💬 Написать клиенту";
+  // Answering from the bot comes first: the guest gets it in the chat they
+  // already have with the bot, and the reply stays in their card.
+  const open = status !== "closed" && status !== "lost";
+  const contact = [
+    ...(botReply && open
+      ? [{ text: "✍️ Ответить от бота", callback_data: `lead:reply:${leadId}` }]
+      : []),
+    ...(chatUrl ? [{ text: label, url: chatUrl }] : []),
+  ];
+  return { inline_keyboard: contact.length ? [contact, ...rows] : rows };
 }
 
 /** Send one HTML message via the Bot API; throws when Telegram refuses it. */
@@ -719,6 +732,7 @@ export async function deliverInquiry(
       id,
       "new",
       clientChatUrl({ tg_username: from?.username, method: d.method, contact: d.contact }),
+      !!from?.id,
     );
     const rows = [...kb.inline_keyboard];
     // The guest wrote from Telegram: the manager sends them the alternatives in one tap.

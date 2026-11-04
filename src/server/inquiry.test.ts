@@ -259,6 +259,17 @@ describe("leadKeyboard", () => {
     for (const d of data) expect(Buffer.byteLength(d)).toBeLessThanOrEqual(64);
     expect(leadKeyboard(id, "closed").inline_keyboard[0].map(cb)).toEqual([`lead:new:${id}`]);
   });
+
+  it("puts «answer from the bot» first for a Telegram guest, while the request is open", () => {
+    const kb = leadKeyboard(id, "new", "https://t.me/ivan_petrov", true);
+    expect(kb.inline_keyboard[0]).toEqual([
+      { text: "✍️ Ответить от бота", callback_data: `lead:reply:${id}` },
+      { text: "👤 Написать лично", url: "https://t.me/ivan_petrov" },
+    ]);
+    expect(Buffer.byteLength(`lead:reply:${id}`)).toBeLessThanOrEqual(64);
+    const closed = leadKeyboard(id, "closed", "https://t.me/ivan_petrov", true);
+    expect(closed.inline_keyboard.flat().map(cb)).not.toContain(`lead:reply:${id}`);
+  });
 });
 
 describe("clientChatUrl", () => {

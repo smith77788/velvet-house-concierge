@@ -1137,7 +1137,10 @@ export function startBot(): void {
     try {
       await ctx.editMessageText(
         `${body}\n\nСтатус: ${LEAD_STATUS_LABEL[status]} · ${who || "админ"}`,
-        { entities, reply_markup: leadKeyboard(id, status, clientChatUrl(lead)) },
+        {
+          entities,
+          reply_markup: leadKeyboard(id, status, clientChatUrl(lead), !!lead.tg_user_id),
+        },
       );
     } catch (e) {
       // "message is not modified" and similar are harmless.
