@@ -313,6 +313,21 @@ const PROFILE_HEIGHT = z
   .min(100, "Рост: от 100 до 250 см")
   .max(250, "Рост: от 100 до 250 см");
 
+// The other public parameters under the name (weight, bust, measurements)
+// and the owner's own lines ("Тату: нет"). Imports filled them; now the
+// admin edits them too.
+const PROFILE_WEIGHT = z
+  .number()
+  .int("Вес: целое число килограммов")
+  .min(35, "Вес: от 35 до 150 кг")
+  .max(150, "Вес: от 35 до 150 кг");
+const PROFILE_SHORT_TEXT = z.string().trim().max(40);
+const PROFILE_DETAILS = z
+  .array(
+    z.object({ label: z.string().trim().min(1).max(40), value: z.string().trim().min(1).max(120) }),
+  )
+  .max(12);
+
 export const adminProfilePatchSchema = adminAuthInput.extend({
   id: ENTITY_ID,
   patch: z.object({
@@ -324,6 +339,10 @@ export const adminProfilePatchSchema = adminAuthInput.extend({
     short_intro: PROFILE_SHORT_INTRO.optional(),
     bio: PROFILE_BIO.optional(),
     height_cm: PROFILE_HEIGHT.nullable().optional(),
+    weight_kg: PROFILE_WEIGHT.nullable().optional(),
+    bust: PROFILE_SHORT_TEXT.optional(),
+    measurements: PROFILE_SHORT_TEXT.optional(),
+    details: PROFILE_DETAILS.optional(),
     ...PRICE_FIELDS_OPTIONAL,
     availability: z.enum(["available", "limited", "unavailable"]).optional(),
     travel_available: z.boolean().optional(),
@@ -638,6 +657,10 @@ export const adminCreateProfileSchema = adminAuthInput.extend({
     short_intro: PROFILE_SHORT_INTRO.default(""),
     bio: PROFILE_BIO.default(""),
     height_cm: PROFILE_HEIGHT.nullable().default(null),
+    weight_kg: PROFILE_WEIGHT.nullable().default(null),
+    bust: PROFILE_SHORT_TEXT.default(""),
+    measurements: PROFILE_SHORT_TEXT.default(""),
+    details: PROFILE_DETAILS.default([]),
     ...PRICE_FIELDS_OPTIONAL,
     availability: z.enum(["available", "limited", "unavailable"]).default("available"),
     travel_available: z.boolean().default(true),

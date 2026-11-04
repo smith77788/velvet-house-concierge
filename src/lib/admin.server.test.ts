@@ -38,6 +38,26 @@ describe("admin input boundaries", () => {
     ).toBe(false);
   });
 
+  it("lets the owner edit the public parameters, within sane bounds", () => {
+    const patch = (p: Record<string, unknown>) =>
+      adminProfilePatchSchema.safeParse({ initData: "", id, patch: p }).success;
+    expect(
+      patch({
+        weight_kg: 54,
+        bust: "2",
+        measurements: "86-60-90",
+        details: [{ label: "Тату", value: "нет" }],
+      }),
+    ).toBe(true);
+    expect(patch({ weight_kg: null, bust: "", measurements: "", details: [] })).toBe(true);
+    expect(patch({ weight_kg: 540 })).toBe(false);
+    expect(patch({ measurements: "x".repeat(41) })).toBe(false);
+    expect(patch({ details: [{ label: "Тату", value: "" }] })).toBe(false);
+    expect(patch({ details: Array.from({ length: 13 }, () => ({ label: "a", value: "b" })) })).toBe(
+      false,
+    );
+  });
+
   it("keeps create, settings and reorder payloads bounded", () => {
     expect(
       adminCreateProfileSchema.safeParse({
