@@ -2,7 +2,7 @@
 import { InlineKeyboard, type Bot } from "grammy";
 import { cityName } from "@/lib/cities";
 import { adminIdsWith } from "@/server/telegram-auth";
-import { dbAvailable, getSettings, setSetting } from "@/server/db";
+import { dbAvailable, getSettings, leadClientId, setSetting } from "@/server/db";
 import { escapeHtml as esc } from "@/server/inquiry";
 import {
   ackedRecently,
@@ -975,10 +975,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
 
   // "✍️ Ответить": Telegram opens the reply field at once (force_reply), and
   // what the manager types goes to the guest through the Reply handler above.
-  bot.callbackQuery(/^dlg:reply:([0-9a-f-]{36})$/, async (ctx: any) => {
-    if (!(await opts.canAnswer(ctx.from?.id)))
-      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
-    const clientId = ctx.match[1];
+  const startReply = async (ctx: any, clientId: string) => {
     const c = await clientBrief(clientId);
     if (!c) return ctx.answerCallbackQuery({ text: "Клиент удалён." });
     if (!c.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
@@ -997,6 +994,25 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       },
     });
     await rememberRelay(ctx.chat.id, sent.message_id, clientId);
+  };
+  bot.callbackQuery(/^dlg:reply:([0-9a-f-]{36})$/, async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    await startReply(ctx, ctx.match[1]);
+  });
+  // The same reply field straight from a request card: the answer goes to the
+  // guest from the bot, lands in their conversation and takes the request
+  // into work, instead of a personal chat with the manager's own account.
+  bot.callbackQuery(/^lead:reply:([0-9a-f-]{36})$/, async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const clientId = await leadClientId(ctx.match[1]).catch(() => null);
+    if (!clientId)
+      return ctx.answerCallbackQuery({
+        text: "Клиент ещё не появился в базе. Попробуйте через минуту или напишите лично.",
+        show_alert: true,
+      });
+    await startReply(ctx, clientId);
   });
 
   // "🙋 Взять себе": the manager becomes responsible for the client; the

@@ -94,6 +94,8 @@ export type DBLead = {
   locale: string;
   tg_user_id: number | null;
   tg_username: string | null;
+  /** The client card the request belongs to (set by the CRM on arrival). */
+  client_id?: string | null;
   status: LeadStatus;
   /** How a closed request ended: "done" (or null, older rows) or "lost". */
   outcome?: LeadOutcome | null;
@@ -1280,6 +1282,15 @@ export async function findRecentDuplicateLead(l: NewLead): Promise<string | null
     ORDER BY created_at DESC
     LIMIT 1`;
   return row?.id ?? null;
+}
+
+/** The client card a request belongs to (null until the CRM linked it). */
+export async function leadClientId(leadId: string): Promise<string | null> {
+  const s = sql();
+  await ensureSchema();
+  const [row] = await s<{ client_id: string | null }[]>`
+    SELECT client_id FROM leads WHERE id = ${leadId}`;
+  return row?.client_id ?? null;
 }
 
 export async function listLeads(limit = 200): Promise<DBLead[]> {
