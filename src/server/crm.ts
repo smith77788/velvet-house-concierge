@@ -1,4 +1,5 @@
 import { dbAvailable, ensureSchema, getSettings, sql, type DBLead } from "./db";
+import { DEFAULT_REPLY_TEMPLATES } from "@/lib/reply-templates";
 import { adminIdsWith } from "./telegram-auth";
 import { withDistributedJobLock } from "./distributed-job-lock";
 import { noteJob } from "./job-health";
@@ -2206,11 +2207,8 @@ export function parseTemplates(raw: string | undefined): string[] {
   }
 }
 
-export const DEFAULT_TEMPLATES = [
-  "Здравствуйте! Благодарим за обращение, консьерж уже занимается вашим запросом.",
-  "Уточните, пожалуйста, удобную дату и город.",
-  "Подтверждаем: всё согласовано. Хорошего вечера!",
-];
+/** Until the owner edits the list: replies for each usual moment of a request. */
+export const DEFAULT_TEMPLATES: string[] = [...DEFAULT_REPLY_TEMPLATES];
 
 // ---------- responsible manager ----------
 

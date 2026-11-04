@@ -65,27 +65,68 @@ export type FirstReplyInput = {
   profile_name?: string | null;
   city?: string | null;
   date?: string | null;
+  duration?: string | null;
+  notes?: string | null;
   locale?: string | null;
 };
 
+/** What the manager knows beyond the request itself. */
+export type FirstReplyExtras = {
+  /** "от 30 000 ₽ за час": the profile's price guide, when it has one. */
+  price?: string | null;
+  /** The requested profile is busy, hidden or gone: offer similar ones. */
+  profileUnavailable?: boolean;
+};
+
+/** The guest pressed «Узнать стоимость» (the request carries that note). */
+export const isPriceRequest = (l: Pick<FirstReplyInput, "notes">): boolean =>
+  /Узнать стоимость/.test(l.notes ?? "");
+
 /**
- * A ready first message to the client: polite, discreet, no prices. The
- * manager copies it (or WhatsApp opens with it) and sends it in seconds.
+ * A ready first message to the client that moves the request on: it names
+ * the request, answers what the guest asked (the price guide for a price
+ * question) and asks for exactly what is still missing (a date, the length),
+ * or offers similar profiles when the requested one is not available.
  */
-export function firstReply(l: FirstReplyInput, brand: string, cityLabel?: string | null): string {
+export function firstReply(
+  l: FirstReplyInput,
+  brand: string,
+  cityLabel?: string | null,
+  extras: FirstReplyExtras = {},
+): string {
   const name = l.name?.trim();
   const where = [cityLabel || l.city, l.date].filter(Boolean).join(", ");
+  const profile = l.profile_name?.trim();
+  const priceAsk = isPriceRequest(l);
   if (l.locale === "en" || l.locale === "ar") {
+    const next = extras.profileUnavailable
+      ? `${profile ?? "This profile"} is not available for that date, but I can suggest similar companions who are free. Shall I send a selection?`
+      : priceAsk && extras.price
+        ? `The guide price${profile ? ` for ${profile}` : ""} is ${extras.price}. To give you the exact rate, please tell me the date, time and how many hours you have in mind.`
+        : !l.date
+          ? `Please tell me a convenient date and time, and I will check${profile ? ` whether ${profile} is free` : " availability"}.`
+          : "I will confirm the details and come back to you shortly.";
     return [
       `Hello${name ? `, ${name}` : ""}! This is ${brand}.`,
-      `We have received your request${l.profile_name ? ` for ${l.profile_name}` : ""}${where ? ` (${where})` : ""}.`,
-      "I will confirm the details and come back to you shortly. Everything stays strictly confidential.",
+      `We have received your request${profile ? ` for ${profile}` : ""}${where ? ` (${where})` : ""}.`,
+      next,
+      "Everything stays strictly confidential.",
     ].join(" ");
   }
+  const next = extras.profileUnavailable
+    ? `${profile ? `«${profile}»` : "Эта модель"} на эту дату недоступна, но могу предложить похожих моделей, свободных в этот день. Прислать подборку?`
+    : priceAsk && extras.price
+      ? `Ориентир${profile ? ` по анкете «${profile}»` : ""} — ${extras.price}. Чтобы назвать точную стоимость, подскажите дату, время и сколько часов планируете.`
+      : priceAsk
+        ? "Чтобы назвать точную стоимость, подскажите дату, время и сколько часов планируете."
+        : !l.date
+          ? `Подскажите, пожалуйста, удобную дату и время — сразу проверю${profile ? `, свободна ли «${profile}»` : " свободные варианты"}.`
+          : "Уточню детали и вернусь к вам в ближайшее время.";
   return [
     `Здравствуйте${name ? `, ${name}` : ""}! Это ${brand}.`,
-    `Получили вашу заявку${l.profile_name ? ` по анкете «${l.profile_name}»` : ""}${where ? ` (${where})` : ""}.`,
-    "Уточню детали и вернусь к вам в ближайшее время. Всё строго конфиденциально.",
+    `Получили вашу заявку${profile ? ` по анкете «${profile}»` : ""}${where ? ` (${where})` : ""}.`,
+    next,
+    "Всё строго конфиденциально.",
   ].join(" ");
 }
 

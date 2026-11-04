@@ -14,7 +14,8 @@ import {
   rememberRelay,
   storeMessage,
 } from "@/server/dialogs";
-import { markRead } from "@/server/dialogs";
+import { markRead, replyContext } from "@/server/dialogs";
+import { fillTemplate } from "@/lib/reply-templates";
 import { answeringNow, clearAnswering, markAnswering } from "@/server/answering";
 import { storedGuestLang } from "./guest-lang";
 import {
@@ -589,7 +590,9 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     await ctx.answerCallbackQuery();
     const sent = await ctx.reply(
-      "➕ Напишите новую фразу одним сообщением. Её можно будет отправить клиенту одним нажатием.",
+      "➕ Напишите новую фразу одним сообщением. Её можно будет отправить клиенту одним нажатием.\n\n" +
+        "Подставляются сами: {имя} {анкета} {город} {дата} {цена} {бренд}. Часть в [квадратных скобках] " +
+        "пропадает, если данных нет: «Здравствуйте[, {имя}]!»",
       { reply_markup: { force_reply: true, input_field_placeholder: "Новая фраза" } },
     );
     quickReplyPrompts.set(`${ctx.chat.id}:${sent.message_id}`, ctx.from.id);
@@ -1056,15 +1059,14 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         show_alert: true,
       });
     await ctx.answerCallbackQuery();
+    // The manager sees each phrase exactly as the client will get it: with
+    // their name, the profile, the date and the price guide filled in.
+    const rc = await replyContext(clientId).catch(() => ({}));
+    const filled = templates.slice(0, 20).map((t) => fillTemplate(t, rc));
     const kb = new InlineKeyboard();
-    templates
-      .slice(0, 20)
-      .forEach((t, i) => kb.text(quickReplyLabel(t, i), `qr:s:${clientId}:${i}`).row());
+    filled.forEach((t, i) => kb.text(quickReplyLabel(t, i), `qr:s:${clientId}:${i}`).row());
     kb.text("✏️ Изменить фразы", "qr:menu").text("✖ Закрыть", "qr:x");
-    const list = templates
-      .slice(0, 20)
-      .map((t, i) => `<b>${i + 1}.</b> ${esc(t.slice(0, 300))}`)
-      .join("\n\n");
+    const list = filled.map((t, i) => `<b>${i + 1}.</b> ${esc(t.slice(0, 300))}`).join("\n\n");
     await ctx.reply(
       `⚡ <b>Быстрый ответ</b>: нажмите фразу, и она сразу уйдёт клиенту.\n\n${list}`,
       {
@@ -1083,9 +1085,10 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
     if (!(await opts.canAnswer(ctx.from?.id)))
       return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
     const [, clientId, idx] = ctx.match;
-    const text = (await loadQuickReplies())[Number(idx)];
-    if (!text)
+    const template = (await loadQuickReplies())[Number(idx)];
+    if (!template)
       return ctx.answerCallbackQuery({ text: "Шаблон изменился, откройте список заново." });
+    const text = fillTemplate(template, await replyContext(clientId).catch(() => ({})));
     const c = await clientBrief(clientId);
     if (!c) return ctx.answerCallbackQuery({ text: "Клиент удалён." });
     if (!c.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });

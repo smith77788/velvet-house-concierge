@@ -1,13 +1,21 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AdminLinksProvider, ProfileName } from "@/components/admin/admin-links";
-import { crmSendMessage } from "@/lib/crm.server";
+import { crmReplyContext, crmSendMessage, crmTemplates } from "@/lib/crm.server";
+import { fillTemplate } from "@/lib/reply-templates";
 import { useI18n } from "@/lib/i18n";
 import { plainBrandName } from "@/lib/brand-name";
 import { OverviewPanel } from "@/components/admin/OverviewPanel";
 import { AdminNav, SectionHead } from "@/components/admin/AdminShell";
 import { TABS, TAB_IDS, useAttention, type Tab } from "@/components/admin/admin-shell-model";
 import { rememberAdmin } from "@/lib/admin-hint";
-import { PRICE_CURRENCIES, PRICE_MAX, PRICE_UNITS, PRICE_UNIT_ADMIN } from "@/lib/price-guide";
+import {
+  PRICE_CURRENCIES,
+  PRICE_MAX,
+  PRICE_UNITS,
+  PRICE_UNIT_ADMIN,
+  priceGuideLabel,
+  priceGuideOf,
+} from "@/lib/price-guide";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
@@ -2819,7 +2827,19 @@ function LeadCard({
       () => toast.error("Не удалось скопировать"),
     );
   };
-  const reply = firstReply(lead, BRAND.name, lead.city ? getCity(lead.city)?.ru : null);
+  const { brand } = useI18n();
+  const priceGuide = profile
+    ? priceGuideOf(profile.price_from, profile.price_currency, profile.price_unit)
+    : null;
+  const reply = firstReply(
+    lead,
+    plainBrandName(brand.name),
+    lead.city ? getCity(lead.city)?.ru : null,
+    {
+      price: priceGuide ? priceGuideLabel(priceGuide, "ru") : null,
+      profileUnavailable: !!profileNote,
+    },
+  );
   // A Telegram guest is answered from the bot right here: the message lands
   // in the conversation the guest already has with the bot (and in the
   // client card), so nobody has to write from a personal account.
@@ -3002,6 +3022,7 @@ function LeadCard({
                 onChange={(e) => setDraft(e.target.value)}
                 aria-label="Ответ клиенту"
               />
+              <ReplyTemplateChips clientId={lead.client_id!} onPick={setDraft} />
               <p className="text-[0.6875rem] leading-relaxed text-ink-muted">
                 Уйдёт клиенту в Telegram от бота и сохранится в переписке. Ответы клиента придут во
                 «Входящие».
@@ -3118,6 +3139,50 @@ function LeadCard({
         </div>
       )}
     </article>
+  );
+}
+
+/** The saved replies, already filled with this client's details: one tap swaps the draft. */
+function ReplyTemplateChips({
+  clientId,
+  onPick,
+}: {
+  clientId: string;
+  onPick: (text: string) => void;
+}) {
+  const templates = useQuery({
+    queryKey: ["crm-templates"],
+    queryFn: () => crmTemplates({ data: { initData: initData() } }),
+    staleTime: 5 * 60_000,
+  });
+  const ctx = useQuery({
+    queryKey: ["crm-reply-context", clientId],
+    queryFn: () => crmReplyContext({ data: { initData: initData(), id: clientId } }),
+    staleTime: 60_000,
+  });
+  const list = (templates.data ?? []).map((t) => fillTemplate(t, ctx.data ?? {}));
+  if (!list.length) return null;
+  return (
+    <details className="group">
+      <summary className="cursor-pointer list-none text-[0.75rem] text-brand-2 [&::-webkit-details-marker]:hidden">
+        Другие готовые ответы ({list.length})
+      </summary>
+      <div className="mt-2 flex flex-col gap-1.5">
+        {list.map((t, i) => (
+          <button
+            key={i}
+            type="button"
+            onClick={() => {
+              haptic.select();
+              onPick(t);
+            }}
+            className="text-start px-3 py-2 rounded-xl border border-line text-[0.8125rem] text-ink-2 hover:border-gold-line"
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+    </details>
   );
 }
 
