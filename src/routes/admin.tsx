@@ -19,8 +19,6 @@ import {
   X,
   Users,
   Plus,
-  ArrowUp,
-  ArrowDown,
   ImagePlus,
   Upload,
   Download,
@@ -32,6 +30,9 @@ import {
   Lock,
   LockOpen,
   ExternalLink,
+  ArrowLeft,
+  ArrowRight,
+  Check,
 } from "lucide-react";
 import { TeamPanel } from "@/components/admin/TeamPanel";
 import { FeatureFlagsPanel } from "@/components/admin/FeatureFlagsPanel";
@@ -72,7 +73,7 @@ import {
   type AdminSettingsPreview,
   type AdminSettingAudit,
 } from "@/lib/admin.server";
-import { CITIES, getCity } from "@/lib/cities";
+import { CITIES, LANGUAGES, getCity } from "@/lib/cities";
 import { DEFAULT_PROFILE_SERVICES } from "@/lib/profile-services";
 import { isTopNow } from "@/lib/profile-top";
 import { BRAND } from "@/lib/site";
@@ -610,6 +611,20 @@ function ProfilesAdmin({
   });
   const [editing, setEditing] = useState<string | null>(initialProfileId);
   const [creating, setCreating] = useState(startCreating);
+  const [justCreated, setJustCreated] = useState<string | null>(null);
+  // Back from the editor: the list scrolls to where the owner left it.
+  const listScroll = useRef(0);
+  const openEditor = (id: string) => {
+    listScroll.current = window.scrollY;
+    setJustCreated(null);
+    setEditing(id);
+  };
+  const closeEditor = () => {
+    setEditing(null);
+    setCreating(false);
+    const y = listScroll.current;
+    window.requestAnimationFrame(() => window.scrollTo({ top: y }));
+  };
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["admin-profiles"] });
@@ -652,11 +667,16 @@ function ProfilesAdmin({
   const create = useMutation({
     mutationFn: (v: Record<string, unknown>) =>
       adminCreateProfile({ data: { initData: initData(), profile: v as never } }),
-    onSuccess: (_r, v) => {
+    onSuccess: (r, v) => {
       toast.success(
-        v.status === "published" ? "Анкета создана и опубликована" : "Анкета создана (черновик)",
+        v.status === "published"
+          ? "Анкета создана и опубликована. Добавьте фото"
+          : "Анкета создана (скрыта). Добавьте фото",
       );
       setCreating(false);
+      // Straight on to the new profile's photos, not back to the list.
+      setJustCreated(r.id);
+      setEditing(r.id);
       invalidate();
     },
     onError: (e: unknown) => toast.error(errorText(e)),
@@ -673,6 +693,35 @@ function ProfilesAdmin({
 
   if (isLoading) return <div className={`${CARD} h-40 animate-pulse`} />;
 
+  // Editing or creating is its own screen: the list waits behind «←».
+  if (creating) {
+    return (
+      <ProfileForm
+        submitLabel="Создать анкету"
+        busy={create.isPending}
+        onCancel={closeEditor}
+        onSave={(v) => create.mutateAsync(v)}
+      />
+    );
+  }
+  if (editing) {
+    const edited = profiles?.find((x) => x.id === editing);
+    if (!edited) return <div className={`${CARD} h-40 animate-pulse`} />;
+    return (
+      <ProfileForm
+        key={edited.id}
+        profile={edited}
+        submitLabel="Сохранить"
+        busy={patch.isPending}
+        focusPhotos={justCreated === edited.id}
+        onCancel={closeEditor}
+        onSave={(pt) =>
+          patch.mutateAsync({ id: edited.id, patch: pt }).then(() => toast.success("Сохранено"))
+        }
+      />
+    );
+  }
+
   const needle = q.trim().toLowerCase();
   // The profile being edited stays on screen even if an edit takes it out of the filter.
   const visible = (profiles ?? []).filter(
@@ -685,28 +734,19 @@ function ProfilesAdmin({
 
   return (
     <div className="space-y-3">
-      {creating ? (
-        <ProfileForm
-          submitLabel="Создать анкету"
-          busy={create.isPending}
-          onCancel={() => setCreating(false)}
-          onSave={(v) => create.mutate(v)}
-        />
-      ) : (
-        <button
-          type="button"
-          onClick={() => {
-            haptic.tap();
-            setCreating(true);
-            setEditing(null);
-          }}
-          className="btn-primary btn-compact w-full sm:w-auto"
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" /> Новая анкета
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={() => {
+          haptic.tap();
+          listScroll.current = window.scrollY;
+          setCreating(true);
+        }}
+        className="btn-primary btn-compact w-full sm:w-auto"
+      >
+        <Plus className="w-4 h-4" aria-hidden="true" /> Новая анкета
+      </button>
 
-      {!profiles?.length && !creating && (
+      {!profiles?.length && (
         <div className="py-10 text-center text-sm text-ivory/60">
           Анкет пока нет. Создайте вручную кнопкой выше или перешлите пост-анкету из канала боту.
         </div>
@@ -785,169 +825,165 @@ function ProfilesAdmin({
         </Empty>
       )}
 
-      {visible.map((p) =>
-        editing === p.id ? (
-          <ProfileForm
-            key={p.id}
-            profile={p}
-            submitLabel="Сохранить"
-            busy={patch.isPending}
-            onCancel={() => setEditing(null)}
-            onSave={(pt) =>
-              // Close the form only once saved: on an error the edits stay.
-              patch.mutate(
-                { id: p.id, patch: pt },
-                {
-                  onSuccess: () => {
-                    toast.success("Сохранено");
-                    setEditing(null);
-                  },
-                },
-              )
-            }
-          />
-        ) : (
-          <div key={p.id} className={`${CARD} flex flex-wrap gap-3.5 p-3.5`}>
-            <div className="w-[4.5rem] h-24 shrink-0 rounded-xl bg-paper-2 overflow-hidden">
-              {p.cover ? (
-                <img src={photoSrc(p.cover, 480)} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full grid place-items-center serif text-2xl text-gold/30">
-                  {p.name[0]}
-                </div>
+      {visible.map((p) => (
+        <div key={p.id} className={`${CARD} flex flex-wrap gap-3.5 p-3.5`}>
+          {/* The photo and the name open the editor, as a tap on a profile would. */}
+          <button
+            type="button"
+            onClick={() => {
+              haptic.tap();
+              openEditor(p.id);
+            }}
+            aria-label={`Изменить анкету ${p.name}`}
+            className="w-[4.5rem] h-24 shrink-0 rounded-xl bg-paper-2 overflow-hidden"
+          >
+            {p.cover ? (
+              <img src={photoSrc(p.cover, 480)} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <span className="w-full h-full grid place-items-center serif text-2xl text-gold/30">
+                {p.name[0]}
+              </span>
+            )}
+          </button>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.tap();
+                  openEditor(p.id);
+                }}
+                className="font-serif text-lg text-ink truncate text-start"
+              >
+                {p.name}
+              </button>
+              <span className="text-ivory/50 text-sm">{p.age}</span>
+              {p.featured && <Star className="w-3.5 h-3.5 text-gold" fill="currentColor" />}
+              {p.private && (
+                <Lock className="w-3.5 h-3.5 text-gold" aria-label="Закрытый каталог" />
+              )}
+              {inTop(p) && (
+                <span className="text-[0.75rem] font-medium text-gold">
+                  топ до {topDay(p.top_until!)}
+                </span>
               )}
             </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-serif text-lg text-ink truncate">{p.name}</span>
-                <span className="text-ivory/50 text-sm">{p.age}</span>
-                {p.featured && <Star className="w-3.5 h-3.5 text-gold" fill="currentColor" />}
-                {p.private && (
-                  <Lock className="w-3.5 h-3.5 text-gold" aria-label="Закрытый каталог" />
-                )}
-                {inTop(p) && (
-                  <span className="text-[0.75rem] font-medium text-gold">
-                    топ до {topDay(p.top_until!)}
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] text-ivory/50 mt-0.5">
-                {(p.locations?.length
-                  ? p.locations.map((location) => location.city_slug)
-                  : [p.city_slug]
-                )
-                  .map((slug) => getCity(slug)?.ru ?? slug)
-                  .join(" · ")}{" "}
-                ·{" "}
-                <span className={p.photoCount < FEW_PHOTOS ? "text-amber-300" : undefined}>
-                  фото: {p.photoCount}
-                </span>{" "}
-                ·{" "}
-                <span className={p.status === "published" ? "text-emerald-300" : "text-amber-300"}>
-                  {p.status === "published" ? "на сайте" : "скрыта"}
-                </span>
-              </div>
-              <div
-                className="grid grid-cols-3 mt-2.5 p-0.5 rounded-full border border-line"
-                role="radiogroup"
-                aria-label="Статус для гостей"
-              >
-                {AVAILABILITY_OPTIONS.map((o) => {
-                  const on = p.availability === o.value;
-                  return (
-                    <button
-                      key={o.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      onClick={() => {
-                        if (on) return;
-                        haptic.select();
-                        patch.mutate({ id: p.id, patch: { availability: o.value } });
-                      }}
-                      className={`min-w-0 rounded-full px-1 py-1.5 text-[0.75rem] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-colors ${
-                        on ? "bg-gold/10 text-ivory" : "text-ivory/60"
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 shrink-0 rounded-full ${o.dot}`}
-                        aria-hidden="true"
-                      />
-                      {o.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="basis-full flex flex-wrap gap-1.5">
-              <ActBtn primary icon={Pencil} label="Изменить" onClick={() => setEditing(p.id)} />
-              <ActBtn
-                icon={p.status === "published" ? EyeOff : Eye}
-                label={p.status === "published" ? "Скрыть" : "Показать на сайте"}
-                onClick={() =>
-                  patch.mutate({
-                    id: p.id,
-                    patch: { status: p.status === "published" ? "draft" : "published" },
-                  })
-                }
-              />
-              <ActBtn
-                icon={Star}
-                on={p.featured}
-                label={p.featured ? "В избранном" : "В избранное"}
-                onClick={() => patch.mutate({ id: p.id, patch: { featured: !p.featured } })}
-              />
-              <ActBtn
-                icon={Crown}
-                on={inTop(p)}
-                label={inTop(p) ? "Убрать из топа" : "В топ на 7 дней"}
-                onClick={() => top.mutate({ id: p.id, days: inTop(p) ? 0 : 7 })}
-              />
-              {/* Rarer actions (and delete) fold away: eight pills made five
-                  rows per profile on a phone. */}
-              <MoreActions>
-                {p.status === "published" && !p.private && (
-                  <ActBtn
-                    icon={ExternalLink}
-                    label="Как видит гость"
-                    onClick={() => openExternal(`/profiles/${encodeURIComponent(p.id)}`)}
-                  />
-                )}
-                {p.status === "published" && !p.private && !(Number(p.channel_message_id) > 0) && (
-                  <ActBtn
-                    icon={Megaphone}
-                    label="Опубликовать в канале"
-                    onClick={() => announce.mutate(p.id)}
-                  />
-                )}
-                <ActBtn
-                  icon={p.private ? LockOpen : Lock}
-                  label={p.private ? "В открытый каталог" : "В закрытый каталог"}
-                  onClick={() => {
-                    // Opening a paid profile to everyone (and announcing it in
-                    // the channel) is not undoable for those who saw it.
-                    const toggle = () => patch.mutate({ id: p.id, patch: { private: !p.private } });
-                    if (!p.private) return toggle();
-                    void confirmAction(
-                      `Перенести «${p.name}» в открытый каталог? Анкету увидят все гости сайта, а опубликованная — уйдёт и в инфо-канал.`,
-                    ).then((ok) => ok && toggle());
-                  }}
-                />
-                <ActBtn
-                  icon={Trash2}
-                  danger
-                  label="Удалить"
-                  onClick={() => {
-                    void confirmAction(`Удалить анкету «${p.name}»?`).then(
-                      (ok) => ok && del.mutate(p.id),
-                    );
-                  }}
-                />
-              </MoreActions>
+            <div className="text-[11px] text-ivory/50 mt-0.5">
+              {(p.locations?.length
+                ? p.locations.map((location) => location.city_slug)
+                : [p.city_slug]
+              )
+                .map((slug) => getCity(slug)?.ru ?? slug)
+                .join(" · ")}{" "}
+              ·{" "}
+              <span className={p.photoCount < FEW_PHOTOS ? "text-amber-300" : undefined}>
+                фото: {p.photoCount}
+              </span>{" "}
+              ·{" "}
+              <span className={p.status === "published" ? "text-emerald-300" : "text-amber-300"}>
+                {p.status === "published" ? "на сайте" : "скрыта"}
+              </span>
             </div>
           </div>
-        ),
-      )}
+          <div
+            className="basis-full grid grid-cols-3 p-0.5 rounded-full border border-line"
+            role="radiogroup"
+            aria-label="Статус для гостей"
+          >
+            {AVAILABILITY_OPTIONS.map((o) => {
+              const on = p.availability === o.value;
+              return (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => {
+                    if (on) return;
+                    haptic.select();
+                    patch.mutate({ id: p.id, patch: { availability: o.value } });
+                  }}
+                  className={`min-w-0 rounded-full px-1 py-1.5 text-[0.75rem] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    on ? "bg-gold/10 text-ivory" : "text-ivory/60"
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 shrink-0 rounded-full ${o.dot}`}
+                    aria-hidden="true"
+                  />
+                  {o.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="basis-full flex flex-wrap gap-1.5">
+            <ActBtn primary icon={Pencil} label="Изменить" onClick={() => openEditor(p.id)} />
+            <ActBtn
+              icon={p.status === "published" ? EyeOff : Eye}
+              label={p.status === "published" ? "Скрыть" : "Показать на сайте"}
+              onClick={() =>
+                patch.mutate({
+                  id: p.id,
+                  patch: { status: p.status === "published" ? "draft" : "published" },
+                })
+              }
+            />
+            <ActBtn
+              icon={Star}
+              on={p.featured}
+              label={p.featured ? "В избранном" : "В избранное"}
+              onClick={() => patch.mutate({ id: p.id, patch: { featured: !p.featured } })}
+            />
+            <ActBtn
+              icon={Crown}
+              on={inTop(p)}
+              label={inTop(p) ? "Убрать из топа" : "В топ на 7 дней"}
+              onClick={() => top.mutate({ id: p.id, days: inTop(p) ? 0 : 7 })}
+            />
+            {/* Rarer actions (and delete) fold away: eight pills made five
+                  rows per profile on a phone. */}
+            <MoreActions>
+              {p.status === "published" && !p.private && (
+                <ActBtn
+                  icon={ExternalLink}
+                  label="Как видит гость"
+                  onClick={() => openExternal(`/profiles/${encodeURIComponent(p.id)}`)}
+                />
+              )}
+              {p.status === "published" && !p.private && !(Number(p.channel_message_id) > 0) && (
+                <ActBtn
+                  icon={Megaphone}
+                  label="Опубликовать в канале"
+                  onClick={() => announce.mutate(p.id)}
+                />
+              )}
+              <ActBtn
+                icon={p.private ? LockOpen : Lock}
+                label={p.private ? "В открытый каталог" : "В закрытый каталог"}
+                onClick={() => {
+                  // Opening a paid profile to everyone (and announcing it in
+                  // the channel) is not undoable for those who saw it.
+                  const toggle = () => patch.mutate({ id: p.id, patch: { private: !p.private } });
+                  if (!p.private) return toggle();
+                  void confirmAction(
+                    `Перенести «${p.name}» в открытый каталог? Анкету увидят все гости сайта, а опубликованная — уйдёт и в инфо-канал.`,
+                  ).then((ok) => ok && toggle());
+                }}
+              />
+              <ActBtn
+                icon={Trash2}
+                danger
+                label="Удалить"
+                onClick={() => {
+                  void confirmAction(`Удалить анкету «${p.name}»?`).then(
+                    (ok) => ok && del.mutate(p.id),
+                  );
+                }}
+              />
+            </MoreActions>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -1069,35 +1105,30 @@ function IconBtn({
 
 const FIELD = INPUT;
 
-function ProfileForm({
-  profile,
-  submitLabel,
-  busy,
-  onSave,
-  onCancel,
-}: {
-  profile?: AdminProfile;
-  submitLabel: string;
-  busy?: boolean;
-  onSave: (data: Record<string, unknown>) => void;
-  onCancel: () => void;
-}) {
-  const initialLocations = profile?.locations?.length
+/** The editable fields of a profile, as the form holds them. */
+function profileToForm(profile?: AdminProfile) {
+  const locations = profile?.locations?.length
     ? [...profile.locations]
         .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order)
         .map((location) => location.city_slug)
-    : [profile?.city_slug ?? CITIES[0]?.slug ?? ""];
-  const [f, setF] = useState({
+    : profile?.city_slug
+      ? [profile.city_slug]
+      : [];
+  return {
     name: profile?.name ?? "",
     age: profile?.age ?? ("" as number | ""),
-    city_slug: profile?.city_slug ?? CITIES[0]?.slug ?? "",
-    locations: initialLocations,
+    city_slug: profile?.city_slug ?? "",
+    locations,
     availability: profile?.availability ?? ("available" as AdminProfile["availability"]),
     short_intro: profile?.short_intro ?? "",
     bio: profile?.bio ?? "",
-    languages: (profile?.languages ?? []).join(", "),
+    languages: profile?.languages ?? [],
     interests: (profile?.interests ?? []).join(", "),
     height_cm: profile?.height_cm ?? ("" as number | ""),
+    weight_kg: profile?.weight_kg ?? ("" as number | ""),
+    bust: profile?.bust ?? "",
+    measurements: profile?.measurements ?? "",
+    details: (profile?.details ?? []).map((d) => ({ ...d })),
     price_from: profile?.price_from ?? ("" as number | ""),
     price_currency: profile?.price_currency || "RUB",
     price_unit: profile?.price_unit || "2h",
@@ -1105,41 +1136,210 @@ function ProfileForm({
     featured: profile?.featured ?? false,
     owner_kind: (profile?.owner_kind ?? "") as "" | OwnerKind,
     status: profile?.status ?? ("draft" as AdminProfile["status"]),
-  });
+  };
+}
+type ProfileFormState = ReturnType<typeof profileToForm>;
+
+const EDITOR_SECTIONS = [
+  ["photos", "Фото"],
+  ["main", "Основное"],
+  ["looks", "Внешность"],
+  ["about", "О себе"],
+  ["price", "Цена"],
+  ["dates", "Даты"],
+  ["contacts", "Контакты"],
+  ["checks", "Проверки"],
+] as const;
+
+/** A titled block of the profile editor. */
+function EditorSection({
+  id,
+  title,
+  hint,
+  children,
+}: {
+  id: string;
+  title: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section id={`pe-${id}`} className={`${CARD} p-4 sm:p-5 scroll-mt-28`}>
+      <h3 className="font-serif text-lg text-ink">{title}</h3>
+      {hint && <p className="mt-1 text-[0.75rem] leading-relaxed text-ink-muted">{hint}</p>}
+      <div className="mt-4 space-y-4">{children}</div>
+    </section>
+  );
+}
+
+/** Two to four mutually exclusive choices as one row of buttons. */
+function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+}: {
+  value: T;
+  options: { value: T; label: string; dot?: string }[];
+  onChange: (v: T) => void;
+  label: string;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="grid gap-0.5 p-0.5 rounded-full border border-line"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+    >
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => {
+              haptic.select();
+              onChange(o.value);
+            }}
+            className={`min-w-0 rounded-full px-1 py-2 text-[0.8125rem] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-colors ${
+              on ? "bg-gold/10 text-ivory" : "text-ivory/60"
+            }`}
+          >
+            {o.dot && (
+              <span className={`w-1.5 h-1.5 shrink-0 rounded-full ${o.dot}`} aria-hidden="true" />
+            )}
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A labelled on/off pill. */
+function TogglePill({
+  on,
+  label,
+  onChange,
+}: {
+  on: boolean;
+  label: string;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={() => {
+        haptic.select();
+        onChange(!on);
+      }}
+      className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[0.8125rem] transition-colors ${
+        on
+          ? "border-gold-line bg-brand-tint text-brand-2"
+          : "border-line text-ink-muted hover:text-ink"
+      }`}
+    >
+      {on && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+      {label}
+    </button>
+  );
+}
+
+/**
+ * The profile editor: its own screen instead of a long form in the middle of
+ * the list. Photos come first (they sell the profile), every part has a jump
+ * chip, and «Сохранить» sits in a bar at the bottom that appears as soon as
+ * something changed, so it is never a long scroll away. Saving keeps the
+ * editor open; a new profile goes straight on to its photos.
+ */
+function ProfileForm({
+  profile,
+  submitLabel,
+  busy,
+  onSave,
+  onCancel,
+  focusPhotos = false,
+}: {
+  profile?: AdminProfile;
+  submitLabel: string;
+  busy?: boolean;
+  /** Resolves once saved; a rejection (already shown as a toast) keeps the edits. */
+  onSave: (data: Record<string, unknown>) => Promise<unknown>;
+  /** Back to the list. */
+  onCancel: () => void;
+  /** Just created: scroll to the photos. */
+  focusPhotos?: boolean;
+}) {
+  const [f, setF] = useState<ProfileFormState>(() => profileToForm(profile));
+  const [saved, setSaved] = useState(() => JSON.stringify(profileToForm(profile)));
+  const dirty = !profile || JSON.stringify(f) !== saved;
   const [err, setErr] = useState<string | null>(null);
+
+  // Cities may be added right here; the query keeps CITIES current.
+  useAdminGeography();
+  const [addingCity, setAddingCity] = useState(false);
+
+  const leave = () => {
+    if (profile && dirty) {
+      void confirmAction("Выйти без сохранения? Изменения пропадут.").then(
+        (ok) => ok && onCancel(),
+      );
+      return;
+    }
+    onCancel();
+  };
+  useBackButton(leave);
+
+  useEffect(() => {
+    const target = focusPhotos ? document.getElementById("pe-photos") : null;
+    if (target) target.scrollIntoView({ block: "start" });
+    else window.scrollTo({ top: 0 });
+    // Only when the editor opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const submit = () => {
     if (f.name.trim().length < 1) return setErr("Укажите имя");
-    if (!f.city_slug) return setErr("Выберите город");
     const ageNum = Number(f.age);
-    if (!Number.isFinite(ageNum) || ageNum < 18 || ageNum > 99)
+    if (f.age === "" || !Number.isFinite(ageNum) || ageNum < 18 || ageNum > 99)
       return setErr("Возраст: число 18–99");
     if (f.locations.length === 0) return setErr("Выберите хотя бы один город");
     const price = f.price_from === "" ? null : Number(f.price_from);
     if (price !== null && (!Number.isInteger(price) || price <= 0 || price > PRICE_MAX))
       return setErr("Цена «от»: целое число больше нуля или пусто");
+    const details = f.details
+      .map((d) => ({ label: d.label.trim(), value: d.value.trim() }))
+      .filter((d) => d.label || d.value);
+    if (details.some((d) => !d.label || !d.value))
+      return setErr("Доп. строка: заполните и название, и значение (или удалите строку)");
     setErr(null);
-    onSave({
+    const primary = f.locations.includes(f.city_slug) ? f.city_slug : f.locations[0];
+    const snapshot = JSON.stringify(f);
+    void onSave({
       name: f.name.trim(),
       age: ageNum,
-      city_slug: f.city_slug,
+      city_slug: primary,
       locations: f.locations.map((citySlug, order) => ({
         city_slug: citySlug,
-        is_primary: citySlug === f.city_slug,
+        is_primary: citySlug === primary,
         sort_order: order,
       })),
       availability: f.availability,
       short_intro: f.short_intro.trim(),
       bio: f.bio.trim(),
-      languages: f.languages
-        .split(",")
-        .map((x) => x.trim())
-        .filter(Boolean),
+      languages: f.languages,
       interests: f.interests
         .split(",")
         .map((x) => x.trim())
         .filter(Boolean),
       height_cm: f.height_cm === "" ? null : Number(f.height_cm),
+      weight_kg: f.weight_kg === "" ? null : Number(f.weight_kg),
+      bust: f.bust.trim(),
+      measurements: f.measurements.trim(),
+      details,
       price_from: price,
       price_currency: f.price_currency,
       price_unit: f.price_unit,
@@ -1147,173 +1347,205 @@ function ProfileForm({
       featured: f.featured,
       owner_kind: f.owner_kind === "" ? null : f.owner_kind,
       status: f.status,
-    });
+    })
+      .then(() => setSaved(snapshot))
+      .catch(() => {});
   };
 
-  // Cities may be added right here; the query keeps CITIES current.
-  useAdminGeography();
-  const [addingCity, setAddingCity] = useState(false);
+  const num = (v: string) => (v === "" ? "" : Number(v));
+  // Languages: the usual list plus any the profile already has (imports may
+  // bring others), as tap-to-toggle chips instead of a comma list.
+  const languageChoices = [...new Set([...LANGUAGES, ...f.languages])];
+  const sections = EDITOR_SECTIONS.filter(([id]) =>
+    profile ? true : !["photos", "dates", "contacts", "checks"].includes(id),
+  );
 
   return (
-    <div className={`${CARD} p-4 sm:p-5 space-y-4`}>
-      <h3 className="font-serif text-xl text-ink">{profile ? profile.name : "Новая анкета"}</h3>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Имя" className="sm:col-span-1">
-          <input
-            className={FIELD}
-            value={f.name}
-            onChange={(e) => setF({ ...f, name: e.target.value })}
-            placeholder="Имя модели"
-          />
-        </Field>
-        <Field label="Возраст">
-          <input
-            className={FIELD}
-            type="number"
-            inputMode="numeric"
-            value={f.age}
-            onChange={(e) =>
-              setF({ ...f, age: e.target.value === "" ? "" : Number(e.target.value) })
-            }
-            placeholder="18+"
-          />
-        </Field>
-        <Field label="Рост, см">
-          <input
-            className={FIELD}
-            type="number"
-            inputMode="numeric"
-            min={100}
-            max={250}
-            value={f.height_cm}
-            onChange={(e) =>
-              setF({ ...f, height_cm: e.target.value === "" ? "" : Number(e.target.value) })
-            }
-            placeholder="170"
-          />
-        </Field>
+    <div className="space-y-3 pb-2">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={leave}
+          aria-label="Все анкеты"
+          className="w-10 h-10 shrink-0 grid place-items-center rounded-full border border-line text-ink-2 hover:text-ink"
+        >
+          <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className="text-[0.75rem] text-ink-muted">{profile ? "Анкета" : "Новая анкета"}</p>
+          <h3 className="font-serif text-xl leading-tight text-ink truncate">
+            {f.name.trim() || "Без имени"}
+            {f.age !== "" && <span className="ms-2 font-sans text-sm text-ink-muted">{f.age}</span>}
+          </h3>
+        </div>
+        {profile && (
+          <span
+            className={`shrink-0 px-2.5 py-1 rounded-full border text-[0.75rem] ${
+              profile.status === "published"
+                ? "border-emerald-400/40 text-emerald-300"
+                : "border-amber-300/40 text-amber-200"
+            }`}
+          >
+            {profile.status === "published" ? "на сайте" : "скрыта"}
+          </span>
+        )}
       </div>
 
-      <div className="rounded-xl border border-line p-3 sm:p-4 space-y-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label="Основной город" className="flex-1 min-w-[12rem]">
-            <select
+      {/* Jump to a part instead of scrolling through all of them. */}
+      <nav
+        aria-label="Разделы анкеты"
+        className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1"
+      >
+        {sections.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              haptic.tap();
+              document
+                .getElementById(`pe-${id}`)
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+            className="shrink-0 h-8 px-3 rounded-full border border-line text-[0.75rem] text-ink-2 hover:text-ink"
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {profile && (
+        <EditorSection id="photos" title="Фото" hint="Первое фото — обложка в каталоге.">
+          <PhotoManager profileId={profile.id} />
+        </EditorSection>
+      )}
+
+      <EditorSection id="main" title="Основное">
+        <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
+          <Field label="Имя">
+            <input
               className={FIELD}
-              value={f.city_slug}
-              onChange={(e) => {
-                const citySlug = e.target.value;
-                setF({
-                  ...f,
-                  city_slug: citySlug,
-                  locations: [citySlug, ...f.locations.filter((value) => value !== citySlug)],
-                });
-              }}
-            >
-              {/* Imported profiles may have no city (or one not in the list yet):
-                  show that honestly instead of pretending the first city is set. */}
-              {!CITIES.some((c) => c.slug === f.city_slug) && (
-                <option value={f.city_slug}>{f.city_slug || "— город не выбран —"}</option>
-              )}
-              {CITIES.map((c) => (
-                <option key={c.slug} value={c.slug}>
-                  {c.ru}
-                </option>
-              ))}
-            </select>
-          </Field>
-          {!addingCity && (
-            <button
-              type="button"
-              className="btn-secondary btn-compact"
-              onClick={() => setAddingCity(true)}
-            >
-              <Plus className="w-4 h-4" aria-hidden="true" /> Новый город
-            </button>
-          )}
-        </div>
-        {addingCity && (
-          <div className="rounded-xl border border-gold-line bg-brand-tint p-3">
-            <CityForm
-              compact
-              onCancel={() => setAddingCity(false)}
-              onDone={(slug) => {
-                setAddingCity(false);
-                setF((x) => ({
-                  ...x,
-                  city_slug: slug,
-                  locations: [slug, ...x.locations.filter((value) => value !== slug)],
-                }));
-              }}
+              value={f.name}
+              onChange={(e) => setF({ ...f, name: e.target.value })}
+              placeholder="Имя модели"
             />
-          </div>
-        )}
+          </Field>
+          <Field label="Возраст">
+            <input
+              className={FIELD}
+              type="number"
+              inputMode="numeric"
+              value={f.age}
+              onChange={(e) => setF({ ...f, age: num(e.target.value) })}
+              placeholder="18+"
+            />
+          </Field>
+        </div>
+
         <fieldset>
-          <legend className="mb-2 text-[0.8125rem] font-medium text-ink-2">Где ещё работает</legend>
+          <legend className="mb-2 text-[0.8125rem] font-medium text-ink-2">Где работает</legend>
           <div className="flex flex-wrap gap-1.5">
             {CITIES.map((city) => {
               const on = f.locations.includes(city.slug);
               return (
-                <label
+                <button
                   key={city.slug}
-                  className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-full border text-[0.8125rem] cursor-pointer transition-colors ${
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => {
+                    haptic.select();
+                    const locations = on
+                      ? f.locations.filter((value) => value !== city.slug)
+                      : [...f.locations, city.slug];
+                    const primary = locations.includes(f.city_slug)
+                      ? f.city_slug
+                      : (locations[0] ?? "");
+                    setF({ ...f, locations, city_slug: primary });
+                  }}
+                  className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-full border text-[0.8125rem] transition-colors ${
                     on
                       ? "border-gold-line bg-brand-tint text-brand-2"
                       : "border-line text-ink-muted hover:text-ink"
                   }`}
                 >
-                  <input
-                    type="checkbox"
-                    className="sr-only"
-                    checked={on}
-                    onChange={(e) => {
-                      const locations = e.target.checked
-                        ? [...f.locations, city.slug]
-                        : f.locations.filter((value) => value !== city.slug);
-                      const primary = locations.includes(f.city_slug)
-                        ? f.city_slug
-                        : (locations[0] ?? "");
-                      setF({ ...f, locations, city_slug: primary });
-                    }}
-                  />
+                  {on && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
                   {city.ru}
-                  {city.slug === f.city_slug && (
-                    <span className="text-[0.6875rem] text-ink-muted">· основной</span>
-                  )}
-                </label>
+                </button>
               );
             })}
+            {/* Imported profiles may name a city that is not in the list yet. */}
+            {f.locations
+              .filter((slug) => !CITIES.some((c) => c.slug === slug))
+              .map((slug) => (
+                <span
+                  key={slug}
+                  className="inline-flex items-center h-9 px-3 rounded-full border border-amber-300/40 text-[0.8125rem] text-amber-200"
+                >
+                  {slug}
+                </span>
+              ))}
+            {!addingCity && (
+              <button
+                type="button"
+                onClick={() => setAddingCity(true)}
+                className="inline-flex items-center gap-1 h-9 px-3 rounded-full border border-dashed border-line-strong text-[0.8125rem] text-ink-2"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Новый город
+              </button>
+            )}
           </div>
+          {addingCity && (
+            <div className="mt-3 rounded-xl border border-gold-line bg-brand-tint p-3">
+              <CityForm
+                compact
+                onCancel={() => setAddingCity(false)}
+                onDone={(slug) => {
+                  setAddingCity(false);
+                  setF((x) => ({
+                    ...x,
+                    city_slug: x.locations.length ? x.city_slug : slug,
+                    locations: [...x.locations.filter((value) => value !== slug), slug],
+                  }));
+                }}
+              />
+            </div>
+          )}
+          {f.locations.length > 1 && (
+            <Field label="Основной город" className="mt-3">
+              <select
+                className={FIELD}
+                value={f.city_slug}
+                onChange={(e) => setF({ ...f, city_slug: e.target.value })}
+              >
+                {f.locations.map((slug) => (
+                  <option key={slug} value={slug}>
+                    {getCity(slug)?.ru ?? slug}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
         </fieldset>
-      </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Статус для гостей">
-          <select
-            className={FIELD}
+          <Segmented
+            label="Статус для гостей"
             value={f.availability}
-            onChange={(e) =>
-              setF({ ...f, availability: e.target.value as AdminProfile["availability"] })
-            }
-          >
-            <option value="available">Свободна</option>
-            <option value="limited">По записи</option>
-            <option value="unavailable">Занята</option>
-          </select>
+            onChange={(availability) => setF({ ...f, availability })}
+            options={AVAILABILITY_OPTIONS}
+          />
         </Field>
         <Field label="Видимость">
-          <select
-            className={FIELD}
+          <Segmented
+            label="Видимость"
             value={f.status}
-            onChange={(e) => setF({ ...f, status: e.target.value as AdminProfile["status"] })}
-          >
-            <option value="draft">Черновик (скрыта)</option>
-            <option value="published">Опубликована</option>
-          </select>
+            onChange={(status) => setF({ ...f, status })}
+            options={[
+              { value: "draft", label: "Скрыта" },
+              { value: "published", label: "На сайте" },
+            ]}
+          />
         </Field>
-        <Field
-          label="С кем работает модель"
-          hint="Сохраняется кнопкой «Сохранить» и сразу видно в анкете на сайте. Ничего подтверждать не нужно."
-        >
+        <Field label="С кем работает модель" hint="Видно гостю в анкете.">
           <select
             className={FIELD}
             value={f.owner_kind}
@@ -1326,15 +1558,157 @@ function ProfileForm({
             <option value="model">Одна, сама по себе</option>
           </select>
         </Field>
-        <Field label="Языки" hint="Через запятую">
+        <div className="flex flex-wrap gap-2">
+          <TogglePill
+            on={f.featured}
+            label="В избранном"
+            onChange={(featured) => setF({ ...f, featured })}
+          />
+          <TogglePill
+            on={f.travel_available}
+            label="Готова к поездкам"
+            onChange={(travel_available) => setF({ ...f, travel_available })}
+          />
+        </div>
+      </EditorSection>
+
+      <EditorSection
+        id="looks"
+        title="Внешность"
+        hint="Гость видит это таблицей под именем. Пустое не показывается."
+      >
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Рост, см">
+            <input
+              className={FIELD}
+              type="number"
+              inputMode="numeric"
+              value={f.height_cm}
+              onChange={(e) => setF({ ...f, height_cm: num(e.target.value) })}
+              placeholder="170"
+            />
+          </Field>
+          <Field label="Вес, кг">
+            <input
+              className={FIELD}
+              type="number"
+              inputMode="numeric"
+              value={f.weight_kg}
+              onChange={(e) => setF({ ...f, weight_kg: num(e.target.value) })}
+              placeholder="52"
+            />
+          </Field>
+          <Field label="Грудь">
+            <input
+              className={FIELD}
+              value={f.bust}
+              maxLength={40}
+              onChange={(e) => setF({ ...f, bust: e.target.value })}
+              placeholder="2"
+            />
+          </Field>
+          <Field label="Параметры">
+            <input
+              className={FIELD}
+              value={f.measurements}
+              maxLength={40}
+              onChange={(e) => setF({ ...f, measurements: e.target.value })}
+              placeholder="86-60-90"
+            />
+          </Field>
+        </div>
+        <fieldset className="space-y-2">
+          <legend className="mb-2 text-[0.8125rem] font-medium text-ink-2">Свои строки</legend>
+          {f.details.map((d, i) => (
+            <div key={i} className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_auto] gap-2">
+              <input
+                className={FIELD}
+                value={d.label}
+                maxLength={40}
+                aria-label="Название"
+                placeholder="Тату"
+                onChange={(e) =>
+                  setF({
+                    ...f,
+                    details: f.details.map((x, j) =>
+                      j === i ? { ...x, label: e.target.value } : x,
+                    ),
+                  })
+                }
+              />
+              <input
+                className={FIELD}
+                value={d.value}
+                maxLength={120}
+                aria-label="Значение"
+                placeholder="нет"
+                onChange={(e) =>
+                  setF({
+                    ...f,
+                    details: f.details.map((x, j) =>
+                      j === i ? { ...x, value: e.target.value } : x,
+                    ),
+                  })
+                }
+              />
+              <IconBtn
+                title="Удалить строку"
+                danger
+                onClick={() => setF({ ...f, details: f.details.filter((_, j) => j !== i) })}
+              >
+                <X className="w-3.5 h-3.5" />
+              </IconBtn>
+            </div>
+          ))}
+          {f.details.length < 12 && (
+            <button
+              type="button"
+              onClick={() => setF({ ...f, details: [...f.details, { label: "", value: "" }] })}
+              className="inline-flex items-center gap-1 h-9 px-3 rounded-full border border-dashed border-line-strong text-[0.8125rem] text-ink-2"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Добавить строку
+            </button>
+          )}
+        </fieldset>
+      </EditorSection>
+
+      <EditorSection id="about" title="О себе">
+        <Field label="Слоган" hint="Одна фраза под именем.">
           <input
             className={FIELD}
-            value={f.languages}
-            onChange={(e) => setF({ ...f, languages: e.target.value })}
-            placeholder="Русский, Английский"
+            value={f.short_intro}
+            onChange={(e) => setF({ ...f, short_intro: e.target.value })}
+            placeholder="Светская, спокойная, люблю театр"
           />
         </Field>
-        <Field label="Интересы" hint="Через запятую">
+        <Field label="Описание">
+          <textarea
+            className={FIELD}
+            rows={5}
+            value={f.bio}
+            onChange={(e) => setF({ ...f, bio: e.target.value })}
+            placeholder="Пара абзацев о модели"
+          />
+        </Field>
+        <fieldset>
+          <legend className="mb-2 text-[0.8125rem] font-medium text-ink-2">Языки</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {languageChoices.map((lang) => (
+              <TogglePill
+                key={lang}
+                on={f.languages.includes(lang)}
+                label={lang}
+                onChange={(on) =>
+                  setF({
+                    ...f,
+                    languages: on ? [...f.languages, lang] : f.languages.filter((l) => l !== lang),
+                  })
+                }
+              />
+            ))}
+          </div>
+        </fieldset>
+        <Field label="Интересы" hint="Через запятую: театр, йога, путешествия.">
           <input
             className={FIELD}
             value={f.interests}
@@ -1342,31 +1716,13 @@ function ProfileForm({
             placeholder="Театр, путешествия"
           />
         </Field>
-        <Field label="Слоган" className="sm:col-span-2">
-          <input
-            className={FIELD}
-            value={f.short_intro}
-            onChange={(e) => setF({ ...f, short_intro: e.target.value })}
-            placeholder="Одна фраза под именем"
-          />
-        </Field>
-        <Field label="Описание" className="sm:col-span-2">
-          <textarea
-            className={FIELD}
-            rows={4}
-            value={f.bio}
-            onChange={(e) => setF({ ...f, bio: e.target.value })}
-            placeholder="Пара абзацев о модели"
-          />
-        </Field>
-      </div>
+      </EditorSection>
 
-      <fieldset className="space-y-2 rounded-xl border border-line p-3 sm:p-4">
-        <legend className="text-[0.8125rem] font-medium text-ink-2">
-          Ориентир цены (время сопровождения)
-        </legend>
-        {/* The amount gets a whole row: beside two selects on a phone it was
-            cut to «3500». */}
+      <EditorSection
+        id="price"
+        title="Цена"
+        hint="Гость увидит «от … за …» в анкете и каталоге. Пусто — «стоимость по запросу». Только время сопровождения, без цен на услуги."
+      >
         <div className="grid grid-cols-2 gap-2">
           <input
             className={`${FIELD} col-span-2`}
@@ -1374,9 +1730,8 @@ function ProfileForm({
             inputMode="numeric"
             min={1}
             value={f.price_from}
-            onChange={(e) =>
-              setF({ ...f, price_from: e.target.value === "" ? "" : Number(e.target.value) })
-            }
+            aria-label="Цена от"
+            onChange={(e) => setF({ ...f, price_from: num(e.target.value) })}
             placeholder="От, сумма"
           />
           <select
@@ -1404,63 +1759,66 @@ function ProfileForm({
             ))}
           </select>
         </div>
-        <p className="text-[0.75rem] text-ink-muted">
-          Клиент увидит «от … за …» на анкете и в каталоге. Пусто — «стоимость по запросу». Только
-          время сопровождения, без цен на услуги.
-        </p>
-      </fieldset>
+      </EditorSection>
 
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            ["featured", "В избранном"],
-            ["travel_available", "Готова к поездкам"],
-          ] as const
-        ).map(([key, label]) => (
-          <label
-            key={key}
-            className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-full border text-[0.8125rem] cursor-pointer transition-colors ${
-              f[key] ? "border-gold-line bg-brand-tint text-brand-2" : "border-line text-ink-muted"
-            }`}
+      {profile && (
+        <>
+          <EditorSection
+            id="dates"
+            title="Свободные даты"
+            hint="Нажмите на день, чтобы отметить его занятым; второе нажатие освобождает. Сохраняется сразу."
           >
-            <input
-              type="checkbox"
-              className="w-4 h-4 accent-gold"
-              checked={f[key]}
-              onChange={(e) => setF({ ...f, [key]: e.target.checked })}
-            />
-            {label}
-          </label>
-        ))}
-      </div>
-
-      {err && (
-        <p className="text-[0.8125rem] text-rose-300" role="alert">
-          {err}
-        </p>
+            <CalendarManager profileId={profile.id} />
+          </EditorSection>
+          <EditorSection id="contacts" title="Контакты" hint="Не публикуются. Сохраняются сразу.">
+            <ContactsManager profileId={profile.id} />
+          </EditorSection>
+          <EditorSection id="checks" title="Проверки">
+            <TrustPassportAdminPanel profileId={profile.id} initData={initData} />
+          </EditorSection>
+        </>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            haptic.tap();
-            submit();
-          }}
-          disabled={busy}
-          className="btn-primary btn-compact flex-1 sm:flex-none"
+      {/* Save bar: at hand from any part of the form, only when there is
+          something to save (always for a new profile). */}
+      {(dirty || err) && (
+        <div
+          className="sticky z-20 -mx-1 px-1 pt-2.5 pb-2.5 surface-blur border-t border-line space-y-2"
+          style={{ bottom: "calc(var(--safe-bottom) + 0.5rem)" }}
         >
-          <Save className="w-4 h-4" aria-hidden="true" /> {busy ? "Сохраняю…" : submitLabel}
-        </button>
-        <button type="button" onClick={onCancel} className="btn-secondary btn-compact">
-          <X className="w-4 h-4" aria-hidden="true" /> Отмена
-        </button>
-      </div>
-
-      {profile && <CalendarManager profileId={profile.id} />}
-      {profile && <PhotoManager profileId={profile.id} />}
-      {profile && <ContactsManager profileId={profile.id} />}
-      {profile && <TrustPassportAdminPanel profileId={profile.id} initData={initData} />}
+          {err && (
+            <p className="text-[0.8125rem] text-rose-300" role="alert">
+              {err}
+            </p>
+          )}
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                if (!profile) return onCancel();
+                setF(JSON.parse(saved) as ProfileFormState);
+                setErr(null);
+              }}
+              className="px-4 py-3 rounded-full border border-line text-[0.8125rem] text-ink-2"
+            >
+              {profile ? "Вернуть" : "Отмена"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                submit();
+              }}
+              disabled={busy}
+              className="py-3 rounded-full bg-brand text-paper text-[0.8125rem] font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <Save className="w-4 h-4" aria-hidden="true" />
+              {busy ? "Сохраняю…" : submitLabel}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1843,103 +2201,149 @@ function PhotoManager({ profileId }: { profileId: string }) {
     reorder.mutate(next.map((p) => p.id));
   };
 
+  // Make a photo the cover: it moves to the front, the rest keep their order.
+  const makeCover = (index: number) => {
+    if (!photos || index === 0) return;
+    const next = [photos[index], ...photos.filter((_, i) => i !== index)];
+    reorder.mutate(next.map((p) => p.id));
+  };
+
   return (
-    <div className="pt-3 mt-1 border-t border-gold/10 space-y-2.5">
-      <div className="text-[0.75rem] font-medium text-gold">Фотографии</div>
+    <div className="space-y-3">
       {isLoading ? (
-        <div className="text-ivory/50 text-xs">Загрузка фото…</div>
-      ) : !photos?.length ? (
-        <div className="text-ivory/50 text-xs">Фото нет. Первое станет обложкой.</div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {[0, 1].map((i) => (
+            <div key={i} className="aspect-[3/4] rounded-xl bg-paper-2 animate-pulse" />
+          ))}
+        </div>
       ) : (
-        <div className="space-y-2">
-          {photos.map((ph, i) => (
-            <div key={ph.id} className="flex items-center gap-2">
-              <div className="w-12 h-16 shrink-0 bg-onyx overflow-hidden rounded-xl border border-line-strong relative">
-                <img src={photoSrc(ph.url, 480)} alt="" className="w-full h-full object-cover" />
-                {i === 0 && (
-                  <span className="absolute bottom-0 inset-x-0 bg-brand/90 text-paper text-[8px] text-center uppercase tracking-wider">
-                    обложка
-                  </span>
-                )}
-              </div>
-              <div className="flex-1 min-w-0 text-[11px] text-ivory/60 truncate">{ph.url}</div>
-              <IconBtn
-                title="Выше"
-                disabled={i === 0 || reorder.isPending}
-                onClick={() => move(i, -1)}
-              >
-                <ArrowUp className="w-3.5 h-3.5" />
-              </IconBtn>
-              <IconBtn
-                title="Ниже"
-                disabled={i === photos.length - 1 || reorder.isPending}
-                onClick={() => move(i, 1)}
-              >
-                <ArrowDown className="w-3.5 h-3.5" />
-              </IconBtn>
-              <IconBtn
-                title="Удалить"
-                danger
+        // A grid of real thumbnails: the owner sees the gallery as the guest
+        // will, the cover first. Each tile carries its own few actions.
+        <ul className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {(photos ?? []).map((ph, i) => (
+            <li
+              key={ph.id}
+              className="relative aspect-[3/4] overflow-hidden rounded-xl border border-line-strong bg-onyx"
+            >
+              <img src={photoSrc(ph.url, 480)} alt="" className="w-full h-full object-cover" />
+              {i === 0 ? (
+                <span className="absolute top-1.5 start-1.5 px-2 py-0.5 rounded-full bg-brand text-paper text-[10px] font-medium">
+                  Обложка
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={reorder.isPending}
+                  onClick={() => {
+                    haptic.tap();
+                    makeCover(i);
+                  }}
+                  className="absolute top-1.5 start-1.5 px-2 py-0.5 rounded-full bg-black/60 text-ivory text-[10px] backdrop-blur disabled:opacity-50"
+                >
+                  На обложку
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Удалить фото"
                 disabled={del.isPending}
                 onClick={() => {
                   void confirmAction(
                     i === 0 ? "Удалить обложку анкеты?" : "Удалить это фото?",
                   ).then((ok) => ok && del.mutate(ph.id));
                 }}
+                className="absolute top-1.5 end-1.5 w-7 h-7 grid place-items-center rounded-full bg-black/60 text-rose-300 backdrop-blur disabled:opacity-30"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-              </IconBtn>
-            </div>
+              </button>
+              <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 p-1.5 bg-gradient-to-t from-black/75 to-transparent">
+                <div className="flex gap-1">
+                  {i > 0 && (
+                    <button
+                      type="button"
+                      aria-label="Раньше"
+                      disabled={reorder.isPending}
+                      onClick={() => move(i, -1)}
+                      className="w-7 h-7 grid place-items-center rounded-full bg-black/55 text-ivory disabled:opacity-30"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+                    </button>
+                  )}
+                  {i < (photos?.length ?? 0) - 1 && (
+                    <button
+                      type="button"
+                      aria-label="Позже"
+                      disabled={reorder.isPending}
+                      onClick={() => move(i, 1)}
+                      className="w-7 h-7 grid place-items-center rounded-full bg-black/55 text-ivory disabled:opacity-30"
+                    >
+                      <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </li>
           ))}
-        </div>
+          <li className="aspect-[3/4]">
+            <label
+              className={`w-full h-full rounded-xl border border-dashed border-gold-line flex flex-col items-center justify-center gap-1.5 text-center text-[0.75rem] font-medium cursor-pointer ${
+                upload.isPending
+                  ? "text-ink-muted pointer-events-none"
+                  : "text-gold hover:bg-brand-tint"
+              }`}
+            >
+              <Upload className="w-5 h-5" />
+              {upload.isPending
+                ? "Загрузка…"
+                : photos?.length
+                  ? "Добавить фото"
+                  : "Добавить первое фото"}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                multiple
+                className="hidden"
+                disabled={upload.isPending}
+                onChange={(e) => {
+                  void onFiles(e.target.files);
+                  e.target.value = ""; // allow re-picking the same file
+                }}
+              />
+            </label>
+          </li>
+        </ul>
       )}
-      <label
-        className={`w-full py-2.5 rounded-xl border border-line-strong inline-flex items-center justify-center gap-2 text-[0.8125rem] font-medium cursor-pointer ${
-          upload.isPending
-            ? "text-ink-muted pointer-events-none"
-            : "text-gold hover:border-gold-line"
-        }`}
-      >
-        <Upload className="w-4 h-4" />
-        {upload.isPending ? "Загрузка…" : "Загрузить с устройства"}
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/gif"
-          multiple
-          className="hidden"
-          disabled={upload.isPending}
-          onChange={(e) => {
-            void onFiles(e.target.files);
-            e.target.value = ""; // allow re-picking the same file
-          }}
-        />
-      </label>
 
-      <div className="flex gap-2">
-        <input
-          className={FIELD}
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="или ссылка https://…"
-        />
-        <button
-          onClick={() => {
-            const u = url.trim();
-            if (!u) return;
-            if (!/^https:\/\/\S+$/i.test(u))
-              return void toast.error("Нужна ссылка, начинающаяся с https://");
-            add.mutate(u);
-          }}
-          disabled={add.isPending || !url.trim()}
-          className="px-3 rounded-xl border border-line-strong text-gold inline-flex items-center gap-1.5 text-[0.8125rem] font-medium disabled:opacity-50"
-          title="Добавить по ссылке"
-        >
-          <ImagePlus className="w-4 h-4" />
-        </button>
-      </div>
-      <p className="text-[10px] text-ivory/60">
-        Файлом с телефона/компьютера (JPEG, PNG, WebP, GIF до 20 МБ) или по ссылке https://.
-        Метаданные (EXIF/GPS) удаляются автоматически, фото пережимается для сайта.
+      <details className="group">
+        <summary className="inline-flex items-center gap-1.5 cursor-pointer list-none text-[0.75rem] text-ink-muted [&::-webkit-details-marker]:hidden">
+          <ImagePlus className="w-3.5 h-3.5" /> Добавить по ссылке
+        </summary>
+        <div className="mt-2 flex gap-2">
+          <input
+            className={`${FIELD} min-w-0 flex-1`}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://…"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const u = url.trim();
+              if (!u) return;
+              if (!/^https:\/\/\S+$/i.test(u))
+                return void toast.error("Нужна ссылка, начинающаяся с https://");
+              add.mutate(u);
+            }}
+            disabled={add.isPending || !url.trim()}
+            className="shrink-0 px-4 rounded-xl border border-line-strong text-gold text-[0.8125rem] font-medium disabled:opacity-50"
+          >
+            Добавить
+          </button>
+        </div>
+      </details>
+      <p className="text-[0.6875rem] leading-relaxed text-ink-muted">
+        JPEG, PNG, WebP или GIF до 20 МБ, можно несколько сразу. Геометка и данные камеры удаляются,
+        фото пережимается для сайта.
       </p>
     </div>
   );
