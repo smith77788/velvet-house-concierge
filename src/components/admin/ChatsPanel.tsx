@@ -2,6 +2,8 @@ import { useState } from "react";
 import { errorText } from "@/lib/error-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
+import { Link } from "@tanstack/react-router";
+import { ProfileName } from "./admin-links";
 import { adminChatMessages, adminListChats, adminSetChatStatus } from "@/lib/model-chat.server";
 import type { AdminChatRow } from "@/server/model-chat";
 import { confirmAction, haptic } from "@/lib/telegram";
@@ -117,13 +119,14 @@ function ChatRow({
 
   return (
     <div className={`border p-3 ${c.openReports ? "border-amber-400/60" : "border-gold/20"}`}>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-ivory">
+          {c.clientAlias} →{" "}
+          <ProfileName id={c.profileId} name={c.profileName} className="serif text-lg" />
+        </span>
+        <span className="text-[11px] text-ivory/50 shrink-0">{when(c.lastAt)}</span>
+      </div>
       <button type="button" onClick={onToggle} className="w-full text-start">
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="text-ivory">
-            {c.clientAlias} → <span className="serif text-lg">{c.profileName}</span>
-          </span>
-          <span className="text-[11px] text-ivory/50 shrink-0">{when(c.lastAt)}</span>
-        </div>
         <div className="text-[11px] text-ivory/60 mt-1 flex flex-wrap gap-x-3 gap-y-1">
           <span>{STATUS[c.status]}</span>
           <span>сообщений: {c.messages}</span>
@@ -146,6 +149,18 @@ function ChatRow({
             initData={initData}
           />
           <div className="flex flex-wrap gap-2">
+            {/* Agency-handled chats are answered right here, in the app's own
+                chat screen (the team acts on the model's side there). */}
+            {c.status !== "closed" && (
+              <Link
+                to="/chats/$id"
+                params={{ id: c.id }}
+                onClick={() => haptic.tap()}
+                className="btn-primary btn-compact"
+              >
+                Ответить
+              </Link>
+            )}
             {c.status === "closed" ? (
               <button
                 type="button"

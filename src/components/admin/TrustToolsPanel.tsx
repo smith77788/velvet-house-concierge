@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ProfileName, useAdminLinks } from "./admin-links";
 import { errorText, errorTextOr } from "@/lib/error-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
@@ -433,6 +434,7 @@ function DuplicateCandidateCard({
 }
 
 function PhotoMatches({ initData }: { initData: () => string }) {
+  const { openProfile } = useAdminLinks();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["admin-photo-matches"],
@@ -466,6 +468,12 @@ function PhotoMatches({ initData }: { initData: () => string }) {
                   <a
                     key={p.photoId}
                     href={`/admin?tab=profiles&profile=${p.profileId}`}
+                    onClick={(e) => {
+                      // Within the admin: open the editor without reloading the app.
+                      if (!openProfile) return;
+                      e.preventDefault();
+                      openProfile(p.profileId);
+                    }}
                     className="block min-w-0"
                   >
                     <img
@@ -539,7 +547,11 @@ function PhotoSubmissions({ initData }: { initData: () => string }) {
                 loading="lazy"
                 className="aspect-[3/4] w-full rounded-lg object-cover"
               />
-              <p className="mt-1 truncate text-[13px] text-ink">{i.profileName}</p>
+              <ProfileName
+                id={i.profileId}
+                name={i.profileName}
+                className="mt-1 block max-w-full truncate text-[13px] text-ink"
+              />
               <p className="text-[11px] text-ink-muted">{dateFmt(i.createdAt)}</p>
               <div className="mt-2 grid grid-cols-2 gap-1.5">
                 <button
@@ -588,7 +600,11 @@ function VideoChecks({ initData }: { initData: () => string }) {
               key={c.id}
               className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2"
             >
-              <span className="min-w-0 truncate text-[14px] text-ink">{c.profileName}</span>
+              <ProfileName
+                id={c.profileId}
+                name={c.profileName}
+                className="min-w-0 truncate text-[14px] text-ink"
+              />
               <span className="shrink-0 text-[12px] text-ink-muted">
                 код {c.code} · {dateFmt(c.submittedAt)}
               </span>
@@ -659,7 +675,11 @@ function Compliance({ initData }: { initData: () => string }) {
           {rows.map((r) => (
             <li key={r.profileId} className="rounded-xl border border-line p-3 space-y-2">
               <div className="flex items-baseline justify-between gap-2">
-                <span className="truncate font-serif text-[1.0625rem] text-ink">{r.name}</span>
+                <ProfileName
+                  id={r.profileId}
+                  name={r.name}
+                  className="min-w-0 truncate font-serif text-[1.0625rem] text-ink"
+                />
                 <span className="shrink-0 text-[11px] text-ink-muted">
                   {r.status === "published" ? "опубликована" : r.status}
                   {r.lastVideoAt ? ` · видео ${dateFmt(r.lastVideoAt)}` : ""}
