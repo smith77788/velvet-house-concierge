@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { refreshAutoTexts } from "@/server/auto-messages";
 import { requestClientIp } from "@/server/client-ip";
 import { z } from "zod";
 import { bannedRequester, isAdminUser, sessionUser, verifyInitData } from "@/server/telegram-auth";
@@ -69,8 +70,10 @@ export const submitInquiry = createServerFn({ method: "POST" })
 
     const result = await deliverInquiry(inquiry, user ?? undefined, initData ? "Mini App" : "сайт");
     // A guest writing from the Mini App also gets a confirmation in the bot chat.
-    if (result.ok && user && !result.duplicate)
+    if (result.ok && user && !result.duplicate) {
+      await refreshAutoTexts();
       await notifyClient(user.id, clientText("received", inquiry.locale));
+    }
     if (!result.ok) return { ok: false, reason: "undeliverable" };
     if (campaign && result.leadId) {
       const { recordLeadTouch } = await import("@/server/marketing/touch");
@@ -209,6 +212,7 @@ export const requestPrice = createServerFn({ method: "POST" })
       `${data.initData ? "Mini App" : "сайт"} · Узнать стоимость`,
     );
     if (!result.ok) return { ok: false, reason: "undeliverable" };
+    if (!result.duplicate) await refreshAutoTexts();
     if (!result.duplicate)
       await notifyClient(
         user.id,

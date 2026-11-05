@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { autoTextOverride, refreshAutoTexts } from "./auto-messages";
 import { stoplistBadge, stoplistEntry } from "./client-stoplist";
 import { leadRiskCheck, riskStopRow } from "./lead-risk";
 import { kickAgent, queueAgentForLead } from "./model-agent";
@@ -433,7 +434,9 @@ export function guestLocale(locale?: string | null): "ru" | "en" | "ar" {
 }
 
 export function clientText(kind: keyof typeof CLIENT_TEXT, locale?: string | null): string {
-  return CLIENT_TEXT[kind][guestLocale(locale)];
+  const lang = guestLocale(locale);
+  // The owner may rewrite the Russian text in the admin («Автосообщения»).
+  return autoTextOverride(kind, lang) ?? CLIENT_TEXT[kind][lang];
 }
 
 /**
@@ -537,6 +540,7 @@ export async function changeLeadStatus(
             ? "lost"
             : "closed"
           : "received";
+    await refreshAutoTexts();
     const msg = leadStatusMessage(kind, before, webAppUrl());
     await notifyClient(Number(before.tg_user_id), msg.text, msg.replyMarkup);
   }

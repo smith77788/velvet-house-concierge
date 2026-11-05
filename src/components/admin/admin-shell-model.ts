@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
+  Bot,
   BadgeCheck,
   BarChart3,
   KeyRound,
@@ -43,6 +44,7 @@ export type Tab =
   | "leads"
   | "placement"
   | "chats"
+  | "auto"
   | "trust"
   | "stats"
   | "health"
@@ -118,6 +120,14 @@ export const TABS: TabDef[] = [
     icon: MessageCircle,
     group: "work",
     perm: "leads",
+  },
+  {
+    id: "auto",
+    label: "Автоответы",
+    desc: "Что бот пишет клиентам сам, и готовые фразы менеджера.",
+    icon: Bot,
+    group: "work",
+    perm: "settings",
   },
   {
     id: "profiles",

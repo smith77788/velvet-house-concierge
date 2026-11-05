@@ -2,6 +2,7 @@ import { adminIdsWith } from "./telegram-auth";
 import { escapeHtml } from "./html";
 import { dbAvailable, ensureSchema, sql, type DBLead } from "./db";
 import { quietBody } from "./quiet";
+import { autoMessageEnabled, autoTextOverride, refreshAutoTexts } from "./auto-messages";
 
 // Verified guest reviews. Only a guest whose request was closed by the agency
 // is invited (in the bot chat they sent the request from), so every review
@@ -212,6 +213,9 @@ export async function notifyModerators(r: DBReview): Promise<void> {
 export async function requestReview(lead: DBLead): Promise<boolean> {
   if (!lead.tg_user_id || !dbAvailable() || !process.env.BOT_TOKEN?.trim()) return false;
   try {
+    // The owner may switch the invitation off or reword it («Автоответы»).
+    if (!(await autoMessageEnabled("review_request"))) return false;
+    await refreshAutoTexts();
     await ensureReviewSchema();
     const s = sql();
     // Claim the invitation atomically so two admins closing at once send one.
@@ -222,7 +226,13 @@ export async function requestReview(lead: DBLead): Promise<boolean> {
     if (!claimed.length) return false;
     await botCall("sendMessage", {
       chat_id: Number(lead.tg_user_id),
-      text: reviewText("invite", lead.locale),
+      // Sent as plain text: the owner's wording goes out exactly as typed.
+      text:
+        autoTextOverride(
+          "review_invite",
+          !lead.locale || lead.locale === "ru" ? "ru" : "en",
+          false,
+        ) ?? reviewText("invite", lead.locale),
       reply_markup: inviteKeyboard(lead.id, lead.locale),
     });
     return true;

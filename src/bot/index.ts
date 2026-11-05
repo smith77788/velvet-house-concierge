@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { refreshAutoTexts } from "@/server/auto-messages";
 import { registerBaseReturn } from "./base-return";
 import { registerPass } from "./pass";
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError, API_CONSTANTS } from "grammy";
@@ -1487,11 +1488,13 @@ async function handleWebAppData(ctx: any): Promise<void> {
   }
 
   const result = await deliverInquiry(parsed.data, ctx.from, "Mini App (кнопка /start)");
+  await refreshAutoTexts();
   try {
     await ctx.reply(
       result.ok
         ? clientText("received", parsed.data.locale)
         : WEB_APP_DATA_TEXT[localeOf(ctx)].failed,
+      { parse_mode: "HTML" },
     );
   } catch {
     /* the Mini App may already be closing — safe to ignore */
