@@ -1,0 +1,24 @@
+[boot] nitro plugin — initializing Telegram bot…
+[bot] BOT_TOKEN not set — bot disabled.
+➜ Listening on: http://localhost:4173/ (all interfaces)
+[boot] server entry evaluated — initializing Telegram bot…
+[bot] BOT_TOKEN not set — bot disabled.
+[bot] BOT_TOKEN not set — bot disabled.
+[bot] BOT_TOKEN not set — bot disabled.
+[bot] BOT_TOKEN not set — bot disabled.
+[admin] access denied: reason=no_bot_token initDataLen=0 adminIds=0
+[admin] access denied: reason=no_bot_token initDataLen=0 adminIds=0
+[admin] access denied: reason=no_bot_token initDataLen=0 adminIds=0
+[admin] access denied: reason=no_bot_token initDataLen=0 adminIds=0
+[admin] access denied: reason=no_bot_token initDataLen=0 adminIds=0
+[admin] access denied: reason=no_bot_token initDataLen=0 adminIds=0
+[admin] access denied: reason=no_bot_token initDataLen=0 adminIds=0
+[admin] access denied: reason=no_bot_token initDataLen=0 adminIds=0
+[admin] access denied: reason=no_bot_token initDataLen=0 adminIds=0
+[admin] access denied: reason=no_bot_token initDataLen=0 adminIds=0
+[admin] access denied: reason=no_bot_token initDataLen=0 adminIds=0
+[admin] access denied: reason=no_bot_token initDataLen=0 adminIds=0
+[shutdown] SIGTERM received — stopping bot and closing the database…
+[relay.metrics] {"reason":"shutdown-start","capturedAt":"2026-11-05T16:31:23.868Z","work":{"name":"relay-work","active":0,"pending":0,"depth":0,"capacity":260,"closing":false,"enqueued":0,"completed":0,"failed":0,"rejected":0,"dropped":0,"waitMs":{"last":0,"average":0,"p95":0},"runMs":{"last":0,"average":0,"p95":0}},"delivery":{"name":"relay-delivery","active":0,"pending":0,"depth":0,"capacity":520,"closing":false,"enqueued":0,"completed":0,"failed":0,"rejected":0,"dropped":0,"waitMs":{"last":0,"average":0,"p95":0},"runMs":{"last":0,"average":0,"p95":0}}}
+[relay.metrics] {"reason":"shutdown-complete","capturedAt":"2026-11-05T16:31:23.868Z","work":{"name":"relay-work","active":0,"pending":0,"depth":0,"capacity":260,"closing":true,"enqueued":0,"completed":0,"failed":0,"rejected":0,"dropped":0,"waitMs":{"last":0,"average":0,"p95":0},"runMs":{"last":0,"average":0,"p95":0}},"delivery":{"name":"relay-delivery","active":0,"pending":0,"depth":0,"capacity":520,"closing":true,"enqueued":0,"completed":0,"failed":0,"rejected":0,"dropped":0,"waitMs":{"last":0,"average":0,"p95":0},"runMs":{"last":0,"average":0,"p95":0}}}
+[shutdown] bot, relay queues and database released.
