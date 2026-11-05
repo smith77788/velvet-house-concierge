@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { refreshAutoTexts } from "@/server/auto-messages";
 import { InlineKeyboard, InputFile, type Api, type Bot } from "grammy";
 import { dbAvailable } from "@/server/db";
 import { addDays, todayKey } from "@/lib/calendar";
@@ -355,6 +356,7 @@ async function perform(
             : last.outcome === "lost"
               ? "lost"
               : "closed";
+      await refreshAutoTexts();
       const m = leadStatusMessage(kind, { ...last, locale: lang });
       await ctx.reply(m.text, { parse_mode: "HTML" });
       return { ok: true };

@@ -125,6 +125,8 @@ import { DEFAULT_PERKS, LEVELS, perksKey } from "@/lib/loyalty-levels";
 import { ChatsPanel } from "@/components/admin/ChatsPanel";
 import { ClubPricesEditor } from "@/components/admin/ClubPricesEditor";
 import { ServicesAdmin } from "@/components/admin/ServicesAdmin";
+import { AutoMessagesPanel } from "@/components/admin/AutoMessagesPanel";
+import { ProfileServicesEditor } from "@/components/admin/ProfileServicesEditor";
 import { ImportQueuePanel } from "@/components/admin/ImportQueuePanel";
 import { CLUB_PRICE_EDITOR_KEYS } from "@/lib/club-price-sync";
 import { CityForm, GeographyPanel } from "@/components/admin/GeographyPanel";
@@ -419,6 +421,8 @@ function AdminWorkspace({
                 <SettingsAdmin />
               ) : current === "services" ? (
                 <ServicesAdmin />
+              ) : current === "auto" ? (
+                <AutoMessagesPanel />
               ) : null}
             </div>
           </div>
@@ -1181,6 +1185,7 @@ const EDITOR_SECTIONS = [
   ["looks", "Внешность"],
   ["about", "О себе"],
   ["price", "Цена"],
+  ["services", "Услуги"],
   ["dates", "Даты"],
   ["contacts", "Контакты"],
   ["checks", "Проверки"],
@@ -1392,7 +1397,7 @@ function ProfileForm({
   // bring others), as tap-to-toggle chips instead of a comma list.
   const languageChoices = [...new Set([...LANGUAGES, ...f.languages])];
   const sections = EDITOR_SECTIONS.filter(([id]) =>
-    profile ? true : !["photos", "dates", "contacts", "checks"].includes(id),
+    profile ? true : !["photos", "services", "dates", "contacts", "checks"].includes(id),
   );
 
   return (
@@ -1798,6 +1803,13 @@ function ProfileForm({
 
       {profile && (
         <>
+          <EditorSection
+            id="services"
+            title="Услуги"
+            hint="Что входит во встречу с этой моделью. Нажмите, чтобы включить или выключить. Сохраняется сразу."
+          >
+            <ProfileServicesEditor profileId={profile.id} />
+          </EditorSection>
           <EditorSection
             id="dates"
             title="Свободные даты"

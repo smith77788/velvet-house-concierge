@@ -1,4 +1,15 @@
 import { createServerFn } from "@tanstack/react-start";
+import {
+  dropAutoTexts,
+  EDITABLE_TEXT_KEYS,
+  textSettingKey,
+  TOGGLE_KEYS,
+  type EditableTextKey,
+  type ToggleKey,
+} from "@/server/auto-messages";
+import { CLIENT_TEXT } from "@/server/inquiry";
+import { EVE_TEXT_RU, REBOOK_TEXT_RU, WAIT_NIGHT_TEXT_RU, WAIT_TEXT_RU } from "@/server/reminders";
+import { DEFAULT_OFF_TEXT } from "@/server/crm-plus";
 import { usdRubRate } from "@/server/fx";
 import { DEFAULT_STAR_USD, parsePrice } from "./club-price-sync";
 import { z } from "zod";
@@ -49,7 +60,13 @@ import { changeLeadStatus, LEAD_STATUS_LABEL } from "@/server/inquiry";
 import { toCsv, toXlsx } from "@/server/sheets";
 import { publishBlocker } from "@/server/listings";
 import { announceProfile, retractOrAlert } from "@/server/channel";
-import { deleteReview, listReviews, setReviewStatus, type DBReview } from "@/server/reviews";
+import {
+  deleteReview,
+  listReviews,
+  REVIEW_TEXT,
+  setReviewStatus,
+  type DBReview,
+} from "@/server/reviews";
 import { uploadUrl } from "./catalog.server";
 import { BRAND_KEYS, isContentSettingKey } from "./site-content";
 import { PERKS_KEYS } from "@/lib/loyalty-levels";
@@ -229,7 +246,8 @@ const SERVICE_DEFINITION = z.object({
 export const adminListServiceCatalog = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.parse(d))
   .handler(async ({ data }): Promise<AdminServiceDefinition[]> => {
-    requirePerm(data.initData, "settings");
+    // Read-only: the profile editor shows the list to whoever edits profiles.
+    requirePerm(data.initData, "settings", "profiles");
     return listProfileServiceCatalog();
   });
 
@@ -982,3 +1000,78 @@ export const SETTING_KEYS = [
   ...BRAND_KEYS, // brand name and taglines shown across the site
   ...PERKS_KEYS, // perks of each guest status (Russian; other languages keep defaults)
 ] as const;
+
+// ---------- automatic messages to guests («Автосообщения») ----------
+
+export type AdminAutoMessages = {
+  texts: { key: EditableTextKey; value: string; defaultText: string }[];
+  toggles: { key: ToggleKey; enabled: boolean }[];
+  /** Working hours from the settings: what {часы} turns into. */
+  hours: string;
+};
+
+const AUTO_DEFAULTS: Record<EditableTextKey, string> = {
+  received: CLIENT_TEXT.received.ru,
+  price_requested: CLIENT_TEXT.price_requested.ru,
+  in_progress: CLIENT_TEXT.in_progress.ru,
+  lost: CLIENT_TEXT.lost.ru,
+  closed: CLIENT_TEXT.closed.ru,
+  eve: EVE_TEXT_RU,
+  wait: WAIT_TEXT_RU,
+  wait_night: WAIT_NIGHT_TEXT_RU,
+  rebook: REBOOK_TEXT_RU,
+  review_invite: REVIEW_TEXT.invite.ru,
+  offhours: DEFAULT_OFF_TEXT,
+};
+
+export const adminAutoMessages = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.parse(d))
+  .handler(async ({ data }): Promise<AdminAutoMessages> => {
+    requirePerm(data.initData, "settings");
+    const s = dbAvailable() ? await getSettings() : {};
+    return {
+      texts: EDITABLE_TEXT_KEYS.map((key) => ({
+        key,
+        value: s[textSettingKey(key)]?.trim() ?? "",
+        defaultText: AUTO_DEFAULTS[key],
+      })),
+      toggles: TOGGLE_KEYS.map((key) => ({ key, enabled: (s[key] ?? "").trim() !== "0" })),
+      hours: s.hours?.trim() ?? "",
+    };
+  });
+
+export const adminSaveAutoMessage = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput
+      .extend({
+        change: z.union([
+          z.object({ text: z.enum(EDITABLE_TEXT_KEYS), value: z.string().max(1500) }),
+          z.object({ toggle: z.enum(TOGGLE_KEYS), enabled: z.boolean() }),
+        ]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const user = requirePerm(data.initData, "settings");
+    if (!dbAvailable()) throw new Error("База данных не подключена");
+    const c = data.change;
+    if ("text" in c) {
+      // An empty text (or the default one) brings the standard message back.
+      const value = c.value.trim() === AUTO_DEFAULTS[c.text] ? "" : c.value.trim();
+      await setSettingWithAudit(
+        textSettingKey(c.text),
+        value,
+        actorName(user),
+        "auto message text",
+      );
+      dropAutoTexts();
+    } else {
+      await setSettingWithAudit(
+        c.toggle,
+        c.enabled ? "1" : "0",
+        actorName(user),
+        "auto message switch",
+      );
+    }
+    return { ok: true };
+  });

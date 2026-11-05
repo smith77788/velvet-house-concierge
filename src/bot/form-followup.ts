@@ -1,4 +1,5 @@
 import { InlineKeyboard, type Api } from "grammy";
+import { autoMessageEnabled } from "@/server/auto-messages";
 import { dbAvailable } from "@/server/db";
 import { escapeHtml as esc, guestLocale } from "@/server/inquiry";
 import { guestHoursNow } from "@/server/reminders";
@@ -54,6 +55,7 @@ export function startFormFollowups(api: Api, webAppUrl: string): void {
   if (timer || !dbAvailable()) return;
   const sweep = async () => {
     if (!guestHoursNow()) return;
+    if (!(await autoMessageEnabled("form_followup"))) return;
     try {
       for (const d of await takeDueFollowups()) {
         const msg = followupMessage(d, webAppUrl);

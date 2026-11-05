@@ -1,4 +1,5 @@
 import { dbAvailable, ensureSchema, getSettings, sql, type DBLead } from "./db";
+import { autoMessageEnabled, autoTextOverride, fillAuto, refreshAutoTexts } from "./auto-messages";
 import {
   clientChatUrl,
   escapeHtml,
@@ -99,10 +100,16 @@ export function eveAdminText(
     .join("\n");
 }
 
+/** The default Russian eve reminder; {дата} becomes «пт, 6 ноября». */
+export const EVE_TEXT_RU =
+  "✦ Напоминаем: ваш запрос на завтра, {дата}.\nЕсли планы изменились, перенесите или отмените его кнопкой ниже, а уточнить детали можно у консьержа.";
+
 export function eveGuestText(date: string, locale?: string | null): string {
   const lang = guestLocale(locale);
   if (lang === "ru")
-    return `✦ Напоминаем: ваш запрос на завтра, ${formatDay(date, "ru", true)}.\nЕсли планы изменились, перенесите или отмените его кнопкой ниже, а уточнить детали можно у консьержа.`;
+    return fillAuto(autoTextOverride("eve", lang) ?? EVE_TEXT_RU, {
+      дата: formatDay(date, "ru", true),
+    });
   if (lang === "ar")
     return `✦ تذكير: طلبك ليوم غد، ${formatDay(date, "ar", true)}.\nإذا تغيّرت خططك، غيّر الموعد أو ألغِ الطلب بالزر أدناه، ولأي توضيح راسل الكونسيرج.`;
   return `✦ A reminder: your request is for tomorrow, ${formatDay(date, "en", true)}.\nIf your plans changed, move or cancel it with the button below; for any details, message the concierge.`;
@@ -161,6 +168,12 @@ export const GUEST_WAIT_MINUTES = 30;
  * assumes nobody is there and writes to someone else. Honest about the hours,
  * never promises a time.
  */
+export const WAIT_TEXT_RU =
+  "✦ Ваша заявка у консьержа, мы не забыли о вас. Менеджер сейчас уточняет детали и напишет лично. Повторно отправлять ничего не нужно.";
+/** Outside working hours; "[ (мы на связи {часы})]" drops out when no hours are set. */
+export const WAIT_NIGHT_TEXT_RU =
+  "✦ Ваша заявка сохранена. Сейчас нерабочее время[ (мы на связи {часы})], менеджер напишет вам лично, как только начнёт работу. Повторно отправлять ничего не нужно.";
+
 export function waitText(
   locale: string | null | undefined,
   hours: string,
@@ -170,8 +183,8 @@ export function waitText(
   const h = hours.trim() ? escapeHtml(hours.trim()) : "";
   if (lang === "ru")
     return daytime
-      ? "✦ Ваша заявка у консьержа, мы не забыли о вас. Менеджер сейчас уточняет детали и напишет лично. Повторно отправлять ничего не нужно."
-      : `✦ Ваша заявка сохранена. Сейчас нерабочее время${h ? ` (мы на связи ${h})` : ""}, менеджер напишет вам лично, как только начнёт работу. Повторно отправлять ничего не нужно.`;
+      ? (autoTextOverride("wait", lang) ?? WAIT_TEXT_RU)
+      : fillAuto(autoTextOverride("wait_night", lang) ?? WAIT_NIGHT_TEXT_RU, { часы: h });
   if (lang === "ar")
     return daytime
       ? "✦ طلبك لدى الكونسيرج ولم ننسك. يتحقق المدير الآن من التفاصيل وسيكتب إليك شخصياً. لا حاجة لإرسال أي شيء مجدداً."
@@ -228,14 +241,20 @@ export function outcomeText(
 /** Days after the meeting (or the request) before a guest is invited to book again. */
 export const REBOOK_AFTER_DAYS = 14;
 
+export const REBOOK_TEXT_RU =
+  "✦ Надеемся, всё прошло прекрасно.\nЕсли захотите повторить, нажмите кнопку ниже: ваши контакты уже заполнены, консьерж ответит лично.";
+
 /** "Would you like to repeat?" — one discreet message, never naming what happened. */
 export function rebookText(profileName: string | null, locale?: string | null): string {
   const lang = guestLocale(locale);
   const name = profileName ? escapeHtml(profileName) : null;
-  if (lang === "ru")
+  if (lang === "ru") {
+    const custom = autoTextOverride("rebook", lang);
+    if (custom) return fillAuto(custom, { анкета: name });
     return name
       ? `✦ Надеемся, вечер с ${name} оставил приятные впечатления.\nЕсли захотите повторить, нажмите кнопку ниже: ваши контакты уже заполнены, консьерж ответит лично.`
-      : "✦ Надеемся, всё прошло прекрасно.\nЕсли захотите повторить, нажмите кнопку ниже: ваши контакты уже заполнены, консьерж ответит лично.";
+      : REBOOK_TEXT_RU;
+  }
   if (lang === "ar")
     return name
       ? `✦ نأمل أن تكون أمسيتك مع ${name} قد تركت انطباعاً جميلاً.\nإذا رغبت في التكرار فاضغط الزر أدناه: بيانات التواصل معبأة مسبقاً وسيرد الكونسيرج شخصياً.`
@@ -328,7 +347,8 @@ export async function runReminders(now = new Date()): Promise<number> {
         AND l.created_at > ${now}::timestamptz - make_interval(mins => ${GUEST_WAIT_MINUTES * 3}::int)
         AND NOT EXISTS (SELECT 1 FROM lead_reminders r WHERE r.lead_id = l.id AND r.kind = 'wait')
       ORDER BY l.created_at LIMIT 50`;
-    if (waiting.length) {
+    if (waiting.length && (await autoMessageEnabled("wait_notice"))) {
+      await refreshAutoTexts();
       const hours = (await getSettings().catch(() => ({}) as Record<string, string>)).hours ?? "";
       const daytime = guestHoursNow(now);
       for (const l of waiting) {
@@ -350,13 +370,20 @@ export async function runReminders(now = new Date()): Promise<number> {
     for (const l of due) {
       if (!(await claim(l.id, "eve"))) continue;
       await notifyAdmins(eveAdminText(l), keyboard(l));
-      // Respect the guest's "tell me how my requests are going" choice (My profile).
-      if (l.tg_user_id && (await wantsStatusUpdates(Number(l.tg_user_id))))
+      // Respect the guest's "tell me how my requests are going" choice (My
+      // profile) and the owner's switch in «Автосообщения».
+      if (
+        l.tg_user_id &&
+        (await autoMessageEnabled("eve_reminder")) &&
+        (await wantsStatusUpdates(Number(l.tg_user_id)))
+      ) {
+        await refreshAutoTexts();
         await notifyClient(
           Number(l.tg_user_id),
           eveGuestText(tomorrow, l.locale),
           eveGuestKeyboard(webAppUrl(), l.locale),
         );
+      }
       sent++;
     }
   }
@@ -424,7 +451,9 @@ export async function runReminders(now = new Date()): Promise<number> {
           WHERE r.kind = 'rebook' AND o.tg_user_id = l.tg_user_id
             AND r.sent_at > ${now}::timestamptz - interval '30 days')
       ORDER BY l.created_at LIMIT 50`;
-    for (const l of due) {
+    const rebookOn = due.length > 0 && (await autoMessageEnabled("rebook_invite"));
+    if (rebookOn) await refreshAutoTexts();
+    for (const l of rebookOn ? due : []) {
       const chat = Number(l.tg_user_id);
       if (!(await wantsStatusUpdates(chat))) continue;
       if (!(await claim(l.id, "rebook"))) continue;
