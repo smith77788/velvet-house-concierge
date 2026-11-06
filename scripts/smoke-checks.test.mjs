@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assertHealthPayload, assertResponseHeaders } from "./smoke-checks.mjs";
+import { assertHealthPayload, assertReadyPayload, assertResponseHeaders } from "./smoke-checks.mjs";
 
 describe("release smoke assertions", () => {
   it("accepts a safe liveness payload", () => {
@@ -16,12 +16,21 @@ describe("release smoke assertions", () => {
     );
   });
 
+  it("accepts a healthy readiness payload and rejects a missing database", () => {
+    assert.doesNotThrow(() => assertReadyPayload({ ok: true, checks: { database: { ok: true } } }));
+    assert.throws(
+      () => assertReadyPayload({ ok: false, checks: { database: { ok: false } } }),
+      /healthy database/,
+    );
+  });
+
   it("requires no-store and baseline security headers", () => {
     const headers = new Headers({
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
     });
     assert.doesNotThrow(() => assertResponseHeaders("/healthz", headers));
+    assert.doesNotThrow(() => assertResponseHeaders("/readyz", headers));
     assert.throws(() => assertResponseHeaders("/", new Headers()), /x-content-type-options/);
   });
 });

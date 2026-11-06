@@ -65,6 +65,9 @@ jobs:
       - name: Static accessibility gate
         run: node qa/accessibility-static.mjs
       - name: Smoke test
+        env:
+          DATABASE_URL: postgres://postgres:pg@localhost:5432/vhc_test
+          SMOKE_CHECK_READYZ: "1"
         run: |
           PORT=4173 node dist/server/index.mjs > server.log 2>&1 &
           server_pid=$!

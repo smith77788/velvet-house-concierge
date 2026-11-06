@@ -77,6 +77,17 @@ describe("preview release smoke coverage", () => {
   });
 });
 
+describe("production readiness smoke coverage", () => {
+  it("checks Railway's /readyz contract against the CI database", () => {
+    const source = readWorkflow(".github/workflows/ci.yml");
+    const smokeIndex = source.indexOf("name: Smoke test");
+    const scriptIndex = source.indexOf("node scripts/smoke.mjs http://localhost:4173");
+    assert.ok(smokeIndex >= 0 && smokeIndex < scriptIndex, "CI smoke step is missing");
+    assert.match(source, /DATABASE_URL: postgres:\/\/postgres:pg@localhost:5432\/vhc_test/);
+    assert.match(source, /SMOKE_CHECK_READYZ: "1"/);
+  });
+});
+
 describe("release browser dependency installation", () => {
   for (const path of [".github/workflows/ci.yml", ".github/workflows/preview.yml"]) {
     it(`does not run third-party install scripts in ${path}`, () => {

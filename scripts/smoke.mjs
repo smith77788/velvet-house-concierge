@@ -1,4 +1,4 @@
-import { assertHealthPayload, assertResponseHeaders } from "./smoke-checks.mjs";
+import { assertHealthPayload, assertReadyPayload, assertResponseHeaders } from "./smoke-checks.mjs";
 
 const base = (process.argv[2] ?? "http://localhost:4173").replace(/\/$/, "");
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -38,6 +38,14 @@ for (const [path, status, type] of checks) {
 
 const health = JSON.parse(await fetchChecked("/healthz", 200, "application/json"));
 assertHealthPayload(health);
+
+// Railway probes /readyz, not /healthz. CI has a scratch Postgres, so exercise
+// the exact deployment contract there without making preview smoke depend on a
+// database that preview intentionally does not provision.
+if (process.env.SMOKE_CHECK_READYZ === "1") {
+  const ready = JSON.parse(await fetchChecked("/readyz", 200, "application/json"));
+  assertReadyPayload(ready);
+}
 
 const sitemap = await fetchChecked("/sitemap.xml", 200, "application/xml");
 if (!sitemap.includes("<urlset") || !sitemap.includes("/profiles?lang=en")) {
