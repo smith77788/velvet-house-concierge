@@ -12,8 +12,13 @@ export function assertHealthPayload(payload) {
 }
 
 export function assertReadyPayload(payload) {
-  if (!payload || payload.ok !== true || payload.checks?.database?.ok !== true) {
-    throw new Error("/readyz: expected a healthy database readiness response");
+  if (
+    !payload ||
+    payload.ok !== true ||
+    payload.checks?.database?.ok !== true ||
+    payload.checks?.bot?.ok !== true
+  ) {
+    throw new Error("/readyz: expected healthy database and bot readiness responses");
   }
   const serialized = JSON.stringify(payload);
   const leaked = SECRET_MARKERS.find((marker) => serialized.includes(marker));

@@ -17,10 +17,34 @@ describe("release smoke assertions", () => {
   });
 
   it("accepts a healthy readiness payload and rejects a missing database", () => {
-    assert.doesNotThrow(() => assertReadyPayload({ ok: true, checks: { database: { ok: true } } }));
+    assert.doesNotThrow(() =>
+      assertReadyPayload({
+        ok: true,
+        checks: { database: { ok: true }, bot: { ok: true, enabled: false } },
+      }),
+    );
     assert.throws(
-      () => assertReadyPayload({ ok: false, checks: { database: { ok: false } } }),
-      /healthy database/,
+      () =>
+        assertReadyPayload({
+          ok: false,
+          checks: { database: { ok: false }, bot: { ok: true } },
+        }),
+      /healthy database and bot/,
+    );
+  });
+
+  it("rejects readiness when the bot check is absent or unhealthy", () => {
+    assert.throws(
+      () => assertReadyPayload({ ok: true, checks: { database: { ok: true } } }),
+      /healthy database and bot/,
+    );
+    assert.throws(
+      () =>
+        assertReadyPayload({
+          ok: true,
+          checks: { database: { ok: true }, bot: { ok: false, enabled: true } },
+        }),
+      /healthy database and bot/,
     );
   });
 
