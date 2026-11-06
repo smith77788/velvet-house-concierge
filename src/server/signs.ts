@@ -1,6 +1,23 @@
 import { createHmac } from "node:crypto";
-import sharp from "sharp";
 import { dbAvailable, ensureSchema, sql } from "./db";
+
+type Sharp = typeof import("sharp").default;
+let sharpPromise: Promise<Sharp | null> | undefined;
+
+/**
+ * Sticker drawing is optional. Keep the native encoder out of the server's
+ * startup path: a missing platform binary must disable /signs only, never
+ * take down SSR, the bot or the rest of the Mini App.
+ */
+function loadSharp(): Promise<Sharp | null> {
+  sharpPromise ??= import("sharp")
+    .then((module) => module.default)
+    .catch((error) => {
+      console.error("[signs] sharp unavailable, sticker drawing disabled:", error);
+      return null;
+    });
+  return sharpPromise;
+}
 
 // "Личный язык": every guest gets a sticker pack drawn for them alone, where
 // each sticker is an action (repeat my last evening, I'm free tonight, this
@@ -120,6 +137,8 @@ ${glyph(kind, p.ink, n)}
 
 /** 512×512 PNG, as Telegram wants static stickers. */
 export async function signPng(userId: number, kind: SignAction | "memory", n = 0): Promise<Buffer> {
+  const sharp = await loadSharp();
+  if (!sharp) throw new Error("sticker encoder unavailable");
   return sharp(Buffer.from(signSvg(userId, kind, n)))
     .png()
     .toBuffer();
