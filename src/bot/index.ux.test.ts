@@ -51,7 +51,7 @@ describe("bot onboarding copy", () => {
     const urls = guestAppKeyboard("ru", "https://x.app")!
       .inline_keyboard.flat()
       .map((b) => ("web_app" in b ? b.web_app?.url : ""));
-    expect(urls).toEqual(["https://x.app/profiles"]);
+    expect(urls).toEqual(["https://x.app"]);
   });
 
   it("shows the guest menu after /start unless the link has its own screen", () => {

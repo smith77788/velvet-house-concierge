@@ -280,9 +280,9 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
 }
 
 const GUEST_KB = {
-  ru: { open: "✦ Открыть каталог анкет" },
-  en: { open: "✦ Open the catalogue" },
-  ar: { open: "✦ افتح كتالوج الملفات" },
+  ru: { open: "✦ Открыть TRUMP CURVES" },
+  en: { open: "✦ Open TRUMP CURVES" },
+  ar: { open: "✦ افتح TRUMP CURVES" },
 } satisfies Record<BotLocale, Record<string, string>>;
 
 /** Start parameters answered by their own screen instead of the guest menu. */
@@ -301,7 +301,7 @@ const START_TEXT = {
   ru: {
     tagline: "<i>Частное международное агентство сопровождения.</i>",
     promise: "Приватность, вкус и безупречная организация.",
-    how: "Анкеты с фото и частный запрос — в каталоге: кнопка ниже или «Каталог» слева от поля ввода. Вопрос консьержу можно просто написать сюда.",
+    how: "Весь сервис — в Mini App: кнопка ниже или «Каталог» слева от поля ввода. Вопрос консьержу можно просто написать сюда.",
     more: "\nЧто умеет бот: /help · Вы модель или агентство? Разместить анкету: /join",
     shared: "С вами поделились анкетой.",
     fromChannel: "Анкета из нашего канала.",
@@ -310,7 +310,7 @@ const START_TEXT = {
   en: {
     tagline: "<i>Private international concierge agency.</i>",
     promise: "Privacy, taste and flawless organisation.",
-    how: "Profiles with photos and private requests are in the catalogue: the button below or “Catalogue” left of the message field. Or simply write to the concierge here.",
+    how: "The full service is in the Mini App: use the button below or “Catalogue” left of the message field. Or simply write to the concierge here.",
     more: "\nWhat the bot can do: /help · Are you a model or agency? Submit a profile: /join",
     shared: "Someone shared a profile with you.",
     fromChannel: "A profile from our channel.",
@@ -319,7 +319,7 @@ const START_TEXT = {
   ar: {
     tagline: "<i>وكالة دولية خاصة لخدمات المرافقة.</i>",
     promise: "خصوصية وذوق رفيع وتنظيم لا تشوبه شائبة.",
-    how: "الملفات بالصور والطلب الخاص في الكتالوج: الزر أدناه أو «الكتالوج» بجانب حقل الكتابة، أو اكتب إلى الكونسيرج هنا مباشرة.",
+    how: "الخدمة كاملة داخل Mini App: استخدم الزر أدناه أو «الكتالوج» بجانب حقل الكتابة، أو اكتب إلى الكونسيرج هنا مباشرة.",
     more: "\nما يستطيعه البوت: /help · هل أنتِ عارضة أو وكالة؟ لإضافة ملف: /join",
     shared: "شارك أحدهم ملفًا معك.",
     fromChannel: "ملف من قناتنا.",
@@ -335,7 +335,7 @@ const START_TEXT = {
 export function guestAppKeyboard(locale: BotLocale, webAppUrl: string): InlineKeyboard | undefined {
   if (!webAppUrl) return undefined;
   const l = GUEST_KB[locale];
-  return new InlineKeyboard().webApp(l.open, `${webAppUrl}/profiles`);
+  return new InlineKeyboard().webApp(l.open, webAppUrl);
 }
 
 /**

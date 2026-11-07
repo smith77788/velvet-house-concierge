@@ -68,7 +68,7 @@ describe("guest menu screens", () => {
     const apps = buttons(kb)
       .filter((b) => b.web_app)
       .map((b) => b.web_app.url);
-    expect(apps).toEqual([`${APP}/profiles`]);
+    expect(apps).toEqual([APP]);
     // A newcomer gets the client menu at once; models and agencies pick a path below it.
     const fresh = guestMenuKeyboard(
       "ru",
@@ -77,7 +77,7 @@ describe("guest menu screens", () => {
       "client",
       true,
     );
-    expect(buttons(fresh)[0].web_app.url).toBe(`${APP}/profiles`);
+    expect(buttons(fresh)[0].web_app.url).toBe(APP);
     expect(callbacks(fresh).at(-1)).toBe("gm:persona");
     expect(callbacks(kb)).not.toContain("gm:persona");
     const more = guestMoreKeyboard("ru", "client", false);

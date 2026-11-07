@@ -64,7 +64,7 @@ const T = {
     moreHint:
       "Проверка подлинности аккаунтов и реквизитов, помощь с оплатой, ваши данные. " +
       "Моделям и агентствам: разместить анкету и управлять своими.",
-    open: "✦ Открыть каталог анкет",
+    open: "✦ Открыть TRUMP CURVES",
     notClient: "👤 Я модель или агентство",
     openCabinet: `✦ Открыть кабинет ${BRAND.name}`,
     browse: "📸 Листать анкеты здесь, в чате",
@@ -110,7 +110,7 @@ const T = {
     moreHint:
       "Verify accounts and payment details, payment support, your data. " +
       "Models and agencies: submit a profile and manage yours.",
-    open: "✦ Open the catalogue",
+    open: "✦ Open TRUMP CURVES",
     notClient: "👤 I’m a model or an agency",
     openCabinet: `✦ Open ${BRAND.name} workspace`,
     browse: "📸 Browse profiles right here",
@@ -155,7 +155,7 @@ const T = {
     moreHint:
       "التحقق من الحسابات وبيانات الدفع، المساعدة في الدفع، بياناتك. " +
       "للعارضات والوكالات: أضف ملفًا وأدِر ملفاتك.",
-    open: "✦ افتح كتالوج الملفات",
+    open: "✦ افتح TRUMP CURVES",
     notClient: "👤 أنا عارضة أو وكالة",
     openCabinet: `✦ افتح مساحة ${BRAND.name}`,
     browse: "📸 تصفّح الملفات هنا في المحادثة",
@@ -259,7 +259,7 @@ export function guestMenuKeyboard(
   const app = webAppUrl.startsWith("https://") ? webAppUrl : "";
   const kb = new InlineKeyboard();
   if (persona === "client") {
-    if (app) kb.webApp(t.open, `${app}/profiles`).row();
+    if (app) kb.webApp(t.open, app).row();
     kb.text(eveningButtonText(lang), "ev:start").row();
     kb.text(t.club, "gm:club").row();
     kb.text(t.browse, "gm:browse").row();
