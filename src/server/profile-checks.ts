@@ -158,8 +158,19 @@ export function calculateProfileQuality(input: ProfileQualityInput): ProfileQual
   const availabilityScore =
     input.availability === "available" ? 10 : input.availability === "limited" ? 6 : 0;
 
-  const verificationExpiry =
-    qualityDate(input.verificationExpiresAt) ?? qualityDate(input.trustValidUntil);
+  // A future expiry is not enough on its own: a revoked, expired, pending or
+  // otherwise unverified passport must never keep a profile looking fresh.
+  // Trust status is the aggregate decision that can invalidate otherwise
+  // well-formed source dates.
+  const trustCanContributeToFreshness =
+    input.trustStatus === "verified" || input.trustStatus === "partial";
+  const trustNeedsReview =
+    input.trustStatus === "pending" ||
+    input.trustStatus === "expired" ||
+    input.trustStatus === "revoked";
+  const verificationExpiry = trustCanContributeToFreshness
+    ? (qualityDate(input.verificationExpiresAt) ?? qualityDate(input.trustValidUntil))
+    : null;
   const verificationDays = verificationExpiry === null ? null : (verificationExpiry - now) / DAY_MS;
   const verificationScore =
     verificationDays === null
@@ -190,7 +201,7 @@ export function calculateProfileQuality(input: ProfileQualityInput): ProfileQual
   const photoChecked = qualityDate(input.photoCheckedAt);
   const reviewDates = [
     updatedReview === null ? null : updatedReview + PROFILE_REVIEW_DAYS * DAY_MS,
-    verificationExpiry,
+    trustNeedsReview ? now : trustCanContributeToFreshness ? verificationExpiry : null,
     qualityDate(input.videoExpiresAt),
     photoChecked === null ? null : photoChecked + PROFILE_REVIEW_DAYS * DAY_MS,
   ].filter((value): value is number => value !== null);

@@ -86,6 +86,21 @@ describe("profile quality score", () => {
     });
   });
 
+  it("fails closed when trust is revoked despite a future source expiry", () => {
+    const result = calculateProfileQuality({
+      ...completeProfile(),
+      trustStatus: "revoked",
+      trustValidUntil: "2027-01-01T00:00:00.000Z",
+      verificationExpiresAt: "2027-01-01T00:00:00.000Z",
+    });
+
+    expect(result.freshnessState).toBe("stale");
+    expect(result.nextReviewAt).toBe(NOW);
+    expect(
+      result.components.find((component) => component.key === "verification_freshness"),
+    ).toMatchObject({ score: 0, state: "missing" });
+  });
+
   it("uses due-soon and stale boundaries without leaking a score into public checks", () => {
     const dueSoon = calculateProfileQuality({
       ...completeProfile(),
