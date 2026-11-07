@@ -463,17 +463,19 @@ export function useAttention(initData: () => string, allowed: Set<Tab>): Attenti
     refetchInterval: 30_000,
   });
 
+  // `enabled: false` prevents the initial request, but React Query still
+  // allows `refetch()` on a disabled query. Keep the Today panel's aggregate
+  // state and manual refresh scoped to the manager's actual permissions so a
+  // cached query cannot leak data or turn a permission boundary into an error.
   const queries = [
     stats,
-    crm,
-    chats,
-    reviews,
-    trustQueue,
-    trustReports,
-    placement,
-    imports,
-    club,
-    health,
+    ...(can("inbox") ? [crm] : []),
+    ...(can("chats") ? [chats] : []),
+    ...(can("reviews") ? [reviews] : []),
+    ...(can("trust") ? [trustQueue, trustReports] : []),
+    ...(can("placement") ? [placement, club] : []),
+    ...(can("imports") ? [imports] : []),
+    ...(can("health") ? [health] : []),
   ];
   const refresh = () => {
     void Promise.all(queries.map((query) => query.refetch()));
@@ -491,17 +493,22 @@ export function useAttention(initData: () => string, allowed: Set<Tab>): Attenti
     leadsNoOutcome: can("leads") ? stats.data?.leadsNoOutcome : undefined,
     profilesPublished: can("profiles") ? stats.data?.profilesPublished : undefined,
     profilesDrafts: can("profiles") ? stats.data?.profilesDrafts : undefined,
-    chats: chats.data?.chats.filter((c) => c.openReports > 0 || c.flagged > 0).length,
-    reviews: reviews.data?.filter((r) => r.status === "pending").length,
+    chats: can("chats")
+      ? chats.data?.chats.filter((c) => c.openReports > 0 || c.flagged > 0).length
+      : undefined,
+    reviews: can("reviews")
+      ? reviews.data?.filter((r) => r.status === "pending").length
+      : undefined,
     trust:
-      trustQueue.data || trustReports.data
+      can("trust") && (trustQueue.data || trustReports.data)
         ? (trustQueue.data?.items.length ?? 0) + (trustReports.data?.reports.length ?? 0)
         : undefined,
-    trustReports: trustReports.data?.reports.length,
-    placement: placement.data?.stats
-      ? placement.data.stats.pending + placement.data.stats.openReports
-      : undefined,
-    placementReports: placement.data?.stats?.openReports,
+    trustReports: can("trust") ? trustReports.data?.reports.length : undefined,
+    placement:
+      can("placement") && placement.data?.stats
+        ? placement.data.stats.pending + placement.data.stats.openReports
+        : undefined,
+    placementReports: can("placement") ? placement.data?.stats?.openReports : undefined,
     imports: can("imports") ? importReview : undefined,
     importReview: can("imports") ? importReview : undefined,
     pendingAccess: can("placement") ? club.data?.orders.length : undefined,
