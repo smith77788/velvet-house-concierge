@@ -85,6 +85,11 @@ describe("production readiness smoke coverage", () => {
     assert.ok(smokeIndex >= 0 && smokeIndex < scriptIndex, "CI smoke step is missing");
     assert.match(source, /DATABASE_URL: postgres:\/\/postgres:pg@localhost:5432\/vhc_test/);
     assert.match(source, /SMOKE_CHECK_READYZ: "1"/);
+    assert.match(
+      source,
+      /curl --fail --silent --show-error --max-time 5 http:\/\/localhost:4173\/healthz >\/dev\/null && \\\s*curl --fail --silent --show-error --max-time 5 http:\/\/localhost:4173\/readyz >\/dev\/null/,
+      "CI must wait for both liveness and readiness before running smoke checks",
+    );
   });
 });
 
