@@ -630,6 +630,17 @@ export function startBot(): void {
             void recordTouch({ tgUserId: from.id }, param, "bot");
           });
         }
+      } else if (isGuestContent(ctx.message)) {
+        // A user can write to the bot directly without pressing /start (for
+        // example after finding it in Telegram search). Track that first
+        // touch as a bot start too, so the manager gets the same durable new
+        // user alert and a later /start cannot create a duplicate alert.
+        void trackTelegram(from, "bot_message").then((newBotUser) => {
+          if (newBotUser) {
+            void announceNewBotUser(from, null);
+            void offerUsernameMatch(from);
+          }
+        });
       }
     }
     await next();

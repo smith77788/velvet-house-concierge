@@ -65,6 +65,19 @@ describe.skipIf(!url)("client base on Postgres", () => {
     expect(early2.consent_at).toBeTruthy();
   });
 
+  it("treats a direct bot message as the first bot start exactly once", async () => {
+    const user = { id: 9901, first_name: "Прямой пользователь" };
+    expect(await crm.trackTelegram(user, "bot_message")).toBe(true);
+    expect(await crm.trackTelegram(user, "bot_message")).toBe(false);
+    expect(await crm.trackTelegram(user, "bot_start", { startParam: "premium" })).toBe(false);
+
+    const [row] = await db.sql()<
+      { bot_started_at: Date | null; start_param: string | null }[]
+    >`SELECT bot_started_at, start_param FROM clients WHERE tg_user_id = ${user.id}`;
+    expect(row.bot_started_at).toBeTruthy();
+    expect(row.start_param).toBeNull();
+  });
+
   it("searches, filters and opens a card", async () => {
     expect((await crm.listClients({ q: "ivan" })).rows).toHaveLength(1);
     expect((await crm.listClients({ q: "1112233" })).rows).toHaveLength(1);

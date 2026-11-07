@@ -604,11 +604,13 @@ export async function trackTelegram(
     );
     const s = sql();
     let firstBotStart = false;
-    if (kind === "bot_start") {
+    if (kind === "bot_start" || kind === "bot_message") {
       const [first] = await s<{ id: string }[]>`UPDATE clients SET
           bot_started_at = now(),
           bot_blocked_at = NULL,
-          start_param = COALESCE(start_param, ${opts.startParam || null})
+          start_param = CASE WHEN ${kind} = 'bot_start'
+            THEN COALESCE(start_param, ${opts.startParam || null})
+            ELSE start_param END
         WHERE id = ${id} AND bot_started_at IS NULL
         RETURNING id`;
       firstBotStart = !!first;
