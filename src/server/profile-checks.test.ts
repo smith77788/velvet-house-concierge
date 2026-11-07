@@ -4,6 +4,7 @@ import {
   PROFILE_REVIEW_DAYS,
   PROFILE_REVIEW_SOON_DAYS,
 } from "./profile-checks";
+import { isAgeCheckCurrent } from "./profile-checks";
 
 const NOW = "2026-10-15T12:00:00.000Z";
 
@@ -99,5 +100,72 @@ describe("profile quality score", () => {
       updatedAt: new Date(Date.parse(NOW) - PROFILE_REVIEW_DAYS * 86_400_000).toISOString(),
     });
     expect(stale.freshnessState).toBe("stale");
+  });
+});
+
+describe("public age check freshness", () => {
+  const checkedAt = "2026-10-01T12:00:00.000Z";
+
+  it("accepts a current explicit expiry", () => {
+    expect(
+      isAgeCheckCurrent(
+        {
+          ageCheckedAt: checkedAt,
+          ageExpiresAt: "2027-01-01T00:00:00.000Z",
+          ageRevokedAt: null,
+        },
+        "2026-10-15T12:00:00.000Z",
+      ),
+    ).toBe(true);
+  });
+
+  it("fails closed for revoked, expired, future, and missing checks", () => {
+    const now = "2026-10-15T12:00:00.000Z";
+    expect(
+      isAgeCheckCurrent(
+        {
+          ageCheckedAt: checkedAt,
+          ageExpiresAt: "2027-01-01T00:00:00.000Z",
+          ageRevokedAt: now,
+        },
+        now,
+      ),
+    ).toBe(false);
+    expect(
+      isAgeCheckCurrent(
+        {
+          ageCheckedAt: checkedAt,
+          ageExpiresAt: "2026-10-15T12:00:00.000Z",
+          ageRevokedAt: null,
+        },
+        now,
+      ),
+    ).toBe(false);
+    expect(
+      isAgeCheckCurrent(
+        {
+          ageCheckedAt: "2026-10-16T12:00:00.000Z",
+          ageExpiresAt: "2027-01-01T00:00:00.000Z",
+          ageRevokedAt: null,
+        },
+        now,
+      ),
+    ).toBe(false);
+    expect(isAgeCheckCurrent(undefined, now)).toBe(false);
+  });
+
+  it("applies the 180-day policy to legacy rows without an expiry", () => {
+    expect(
+      isAgeCheckCurrent(
+        { ageCheckedAt: checkedAt, ageExpiresAt: null, ageRevokedAt: null },
+        "2027-03-30T11:59:59.000Z",
+      ),
+    ).toBe(true);
+    expect(
+      isAgeCheckCurrent(
+        { ageCheckedAt: checkedAt, ageExpiresAt: null, ageRevokedAt: null },
+        "2027-03-30T12:00:00.000Z",
+      ),
+    ).toBe(false);
   });
 });

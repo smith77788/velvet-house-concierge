@@ -1,7 +1,41 @@
 import { complianceFor } from "./compliance";
 import { lastVideoChecks } from "./video-check";
 import { photoTrustFor } from "./photo-trust-status";
+import { TRUST_PASSPORT_EXPIRY_DAYS } from "./trust-passport";
 import type { ProfileChecks } from "@/lib/profiles";
+
+function checkDate(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const parsed = new Date(value).getTime();
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * Public profile checks must fail closed when an age review is revoked or
+ * expired. Legacy rows without an explicit expiry use the same policy as the
+ * trust passport instead of becoming valid forever.
+ */
+export function isAgeCheckCurrent(
+  record:
+    | {
+        ageCheckedAt: string | null;
+        ageExpiresAt: string | null;
+        ageRevokedAt: string | null;
+      }
+    | null
+    | undefined,
+  now: Date | string | number = Date.now(),
+): boolean {
+  const nowValue =
+    now instanceof Date ? now.getTime() : typeof now === "number" ? now : checkDate(now);
+  if (nowValue === null || nowValue === undefined) return false;
+  if (!record || record.ageRevokedAt) return false;
+  const checkedAt = checkDate(record.ageCheckedAt);
+  if (checkedAt === null || checkedAt > nowValue) return false;
+  const expiresAt =
+    checkDate(record.ageExpiresAt) ?? checkedAt + TRUST_PASSPORT_EXPIRY_DAYS.adultStatus * DAY_MS;
+  return expiresAt > nowValue;
+}
 
 export const PROFILE_REVIEW_DAYS = 30;
 export const PROFILE_REVIEW_SOON_DAYS = 7;
@@ -310,6 +344,7 @@ export function calculateProfileQuality(input: ProfileQualityInput): ProfileQual
 export async function loadProfileChecks(ids: string[]): Promise<Map<string, ProfileChecks>> {
   const out = new Map<string, ProfileChecks>();
   if (!ids.length) return out;
+  const now = Date.now();
   const [video, compliance, unique] = await Promise.all([
     lastVideoChecks(ids).catch((e) => {
       console.error("[checks] video checks failed:", e);
@@ -326,7 +361,7 @@ export async function loadProfileChecks(ids: string[]): Promise<Map<string, Prof
   ]);
   for (const id of ids) {
     const videoAt = video.get(id) ?? null;
-    const age = !!compliance.get(id)?.ageCheckedAt;
+    const age = isAgeCheckCurrent(compliance.get(id), now);
     const photoTrust = unique.get(id);
     const photosUnique = photoTrust?.status === "clear";
     if (videoAt || age || photosUnique) {
