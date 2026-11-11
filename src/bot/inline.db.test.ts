@@ -134,6 +134,17 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     expect(join!.input_message_content?.link_preview_options?.url ?? "").toBe("");
   });
 
+  it("opens Mini App screens via startapp deep links, not a browser URL", async () => {
+    const res = await inline(GIVER);
+    const match = res.find((r) => r.id === "match");
+    expect(match).toBeTruthy();
+    const urls = match!.reply_markup!.inline_keyboard.flat().map((b) => b.url ?? "");
+    // A t.me/...?startapp=match link opens the Mini App inside Telegram.
+    expect(urls.some((u) => /t\.me\/\w+\?startapp=match/.test(u))).toBe(true);
+    // Never a raw https://app/... link, which Telegram opens in a browser.
+    expect(urls.every((u) => !u.startsWith(APP))).toBe(true);
+  });
+
   it("tells a tapper of an old guest-pass card that passes are gone", async () => {
     const r = await press(7200, `ip:${GIVER}:000000000000`, "old-card");
     expect(r.show_alert).toBe(true);

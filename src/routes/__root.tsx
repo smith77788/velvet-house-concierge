@@ -447,12 +447,13 @@ function RootComponent() {
     trackTextEntry();
     captureCampaignRef();
     trackActivity("app_open");
-    // Opened from a shared link (t.me/<bot>/<app>?startapp=p_<id>): go to that profile.
+    // Opened from an inline card (t.me/<bot>?startapp=<param>): go to that screen.
+    // p_<id> opens a profile; a known keyword opens its section. The buttons on
+    // inline cards use these so the Mini App opens inside Telegram, not a browser.
     // Once per launch: the SDK restores the same start_param after an in-app
-    // reload, which must not throw the guest back onto that profile.
+    // reload, which must not throw the guest back onto that screen.
     const start = tg()?.initDataUnsafe.start_param;
-    const m = typeof start === "string" ? /^p_([0-9a-f-]{36})$/i.exec(start) : null;
-    if (m) {
+    if (typeof start === "string" && start) {
       const key = `vh:start:${start}`;
       let seen = false;
       try {
@@ -461,8 +462,26 @@ function RootComponent() {
       } catch {
         /* storage blocked: redirect anyway */
       }
-      if (!seen)
-        navigate({ to: "/profiles/$id", params: { id: m[1].toLowerCase() }, replace: true });
+      if (!seen) {
+        const profile = /^p_([0-9a-f-]{36})$/i.exec(start);
+        const SECTIONS: Record<string, string> = {
+          match: "/match",
+          services: "/services",
+          faq: "/faq",
+          legal: "/legal",
+          verify: "/verify",
+          premium: "/premium",
+          contact: "/contact",
+          profiles: "/profiles",
+        };
+        if (profile)
+          navigate({
+            to: "/profiles/$id",
+            params: { id: profile[1].toLowerCase() },
+            replace: true,
+          });
+        else if (SECTIONS[start]) navigate({ to: SECTIONS[start], replace: true });
+      }
     }
   }, [navigate]);
   // Back from Telegram's minimised state: refresh what went stale meanwhile.
