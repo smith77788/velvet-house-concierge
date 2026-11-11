@@ -1,7 +1,7 @@
 // Access to the private catalogue is sold forever. Such access is stored with
 // a fixed far-future expiry, so the same "expires after now" checks keep
 // working; this tells it apart from a real end date (old 30-day / 12-month
-// grants, a manager's trial, a 48-hour guest pass). Safe for the browser.
+// grants, a manager's trial). Safe for the browser.
 
 /** The expiry stored for access bought "forever". */
 export const FOREVER_UNTIL_ISO = "9999-12-31T00:00:00.000Z";

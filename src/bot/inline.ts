@@ -32,7 +32,7 @@ import { recordBotError } from "./status";
 //   own request status and opens their room in the Mini App. Inline results
 //   are visible only to the person typing.
 // Only the public catalogue (published, not private) ever leaves the app.
-// Guest passes were switched off (abuse): old pass cards only explain that.
+// Guest passes were removed for good (abuse): old pass cards only explain that.
 // Requires inline mode to be switched on for the bot in @BotFather (/setinline).
 
 type Lang = "ru" | "en" | "ar";
@@ -1322,7 +1322,7 @@ export function registerInline(bot: Bot, webAppUrl = ""): void {
       .catch((e) => console.warn("[inline] answer failed:", (e as Error).message));
   });
 
-  // Guest-pass cards sent before passes were switched off: they open nothing now.
+  // Guest-pass cards sent before passes were removed: they open nothing now.
   bot.callbackQuery(OLD_PASS_RE, async (ctx) => {
     const t = IT[guestLocale(ctx.from.language_code)];
     await ctx.answerCallbackQuery({ text: t.oldPass, show_alert: true }).catch(() => undefined);

@@ -13,35 +13,19 @@ import {
   priceFor,
   type ClubPlanId,
 } from "@/server/club";
-import {
-  GIFT_LINK_DAYS,
-  PASS_DAYS,
-  PASS_LINK_DAYS,
-  createPass,
-  encodeGiftPayload,
-  giftLink,
-  giftShareUrl,
-  giftStats,
-  passQuota,
-  type GiftStats,
-} from "@/server/gifts";
-import { getBotStatus } from "@/bot/status";
+import { GIFT_LINK_DAYS, encodeGiftPayload, giftStats, type GiftStats } from "@/server/gifts";
 import { GT } from "@/bot/gifts";
 import { guestLocale } from "@/server/inquiry";
 
-// Mini App side of anonymous gifts and guest passes (see src/server/gifts.ts).
+// Mini App side of anonymous gifts (see src/server/gifts.ts).
 
 export type GiftState = {
   /** False when payments can't be taken (no DB or no bot token on the server). */
   available: boolean;
   /** Gift prices in Stars (a gift always opens every city). */
   prices: Record<ClubPlanId, number>;
-  /** The signed-in guest's pass quota; null without access or outside Telegram. */
-  passes: { left: number; total: number; scope: string } | null;
-  /** The guest has access, but only from a gift or a pass: it can't be handed on. */
-  passesBlocked: boolean;
-  passDays: number;
-  linkDays: { gift: number; pass: number };
+  /** How long a bought gift link stays valid. */
+  linkDays: number;
   /** Telegram's limit for one Stars payment: dearer gifts aren't offered. */
   starsMax: number;
 };
@@ -54,30 +38,15 @@ function configured(): boolean {
 
 export const getGiftState = createServerFn({ method: "POST" })
   .validator((d: unknown) => authInput.parse(d))
-  .handler(async ({ data }): Promise<GiftState> => {
+  .handler(async (): Promise<GiftState> => {
     const all = await clubPrices();
     const prices = Object.fromEntries(
       CLUB_PLANS.map((p) => [p.id, priceFor(all, p, ALL_CITIES)]),
     ) as Record<ClubPlanId, number>;
-    let passes: GiftState["passes"] = null;
-    let passesBlocked = false;
-    const user = data.initData ? verifyInitData(data.initData) : null;
-    if (user && dbAvailable()) {
-      try {
-        const q = await passQuota(user.id);
-        if (q.scope) passes = { left: q.left, total: q.total, scope: q.scope };
-        passesBlocked = q.blocked === "not_paid";
-      } catch (e) {
-        console.error("[gifts] passQuota failed:", e);
-      }
-    }
     return {
       available: configured(),
       prices,
-      passes,
-      passesBlocked,
-      passDays: PASS_DAYS,
-      linkDays: { gift: GIFT_LINK_DAYS, pass: PASS_LINK_DAYS },
+      linkDays: GIFT_LINK_DAYS,
       starsMax: STARS_INVOICE_MAX,
     };
   });
@@ -115,47 +84,7 @@ export const createGiftInvoice = createServerFn({ method: "POST" })
     }
   });
 
-export type GuestPassResult =
-  | { ok: true; link: string | null; share: string | null; left: number }
-  | {
-      ok: false;
-      reason: "unauthorized" | "unavailable" | "no_access" | "not_paid" | "limit" | "failed";
-    };
-
-export const createGuestPass = createServerFn({ method: "POST" })
-  .validator((d: unknown) => authInput.parse(d))
-  .handler(async ({ data }): Promise<GuestPassResult> => {
-    const user = verifyInitData(data.initData);
-    if (!user) return { ok: false, reason: "unauthorized" };
-    if (!configured()) return { ok: false, reason: "unavailable" };
-    try {
-      const res = await createPass(user.id);
-      // Guest passes are switched off: the Mini App treats it as unavailable.
-      if (!res.ok)
-        return { ok: false, reason: res.reason === "disabled" ? "unavailable" : res.reason };
-      const bot = getBotStatus().username;
-      const link = bot ? giftLink(bot, res.code) : null;
-      // The same link in the bot chat, so it isn't lost when the app is closed.
-      if (link) {
-        await new Api(process.env.BOT_TOKEN!.trim())
-          .sendMessage(user.id, GT[guestLocale(user.language_code)].passFromApp(link), {
-            link_preview_options: { is_disabled: true },
-          })
-          .catch((e) => console.warn("[gifts] pass link not sent:", (e as Error).message));
-      }
-      return {
-        ok: true,
-        link,
-        share: link ? giftShareUrl(link, "pass", guestLocale(user.language_code)) : null,
-        left: res.left,
-      };
-    } catch (e) {
-      console.error("[gifts] createPass failed:", e);
-      return { ok: false, reason: "failed" };
-    }
-  });
-
-/** Admin reports: gifts and passes for the same period as the dashboard. */
+/** Admin reports: gifts for the same period as the dashboard. */
 export const adminGiftStats = createServerFn({ method: "POST" })
   .validator((d: unknown) => authInput.extend({ days: z.number().int().min(1).max(366) }).parse(d))
   .handler(async ({ data }): Promise<GiftStats> => {

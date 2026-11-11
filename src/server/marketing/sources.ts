@@ -33,7 +33,7 @@ export const BUILTIN_SOURCES: Record<
   tg_organic: { kind: "bot_link", status: "approved", note: "Сами нашли бота" },
   site: { kind: "site_organic", status: "approved", note: "Заявка с сайта" },
   referral: { kind: "referral", status: "approved", note: "Приглашения гостей" },
-  gift: { kind: "referral", status: "approved", note: "Подарки и пропуска" },
+  gift: { kind: "referral", status: "approved", note: "Подарки" },
   shared_profile: { kind: "referral", status: "approved", note: "Пересланные анкеты" },
   own_channel: { kind: "own_channel", status: "approved", note: "Наш канал" },
   premium_link: { kind: "bot_link", status: "approved", note: "Ссылка на закрытый каталог" },

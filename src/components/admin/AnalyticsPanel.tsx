@@ -413,7 +413,7 @@ function Report({
         </p>
       </Section>
 
-      <Section title="Подарки и гостевые пропуска">
+      <Section title="Подарки">
         {!gifts?.available ? (
           <Empty />
         ) : (
@@ -424,19 +424,10 @@ function Report({
             <dd className="text-end tabular-nums text-gold">{nf.format(gifts.stars)}</dd>
             <dt className="text-ivory/60">Подарков открыто</dt>
             <dd className="text-end tabular-nums text-ivory">{gifts.giftsRedeemed}</dd>
-            <dt className="text-ivory/60">Пропусков выдано</dt>
-            <dd className="text-end tabular-nums text-ivory">{gifts.passesIssued}</dd>
-            <dt className="text-ivory/60">Пропусков активировано</dt>
-            <dd className="text-end tabular-nums text-ivory">{gifts.passesRedeemed}</dd>
-            <dt className="text-ivory/60">Из них потом оплатили</dt>
-            <dd className="text-end tabular-nums text-gold">
-              {gifts.passesConverted}
-              {gifts.passesRedeemed > 0 && ` (${pct(gifts.passesConverted, gifts.passesRedeemed)})`}
-            </dd>
           </dl>
         )}
         <p className="mt-3 text-[11px] text-ivory/60">
-          Новые гости, пришедшие по анонимным подаркам и пропускам от уже платящих гостей.
+          Новые гости, пришедшие по анонимным подаркам от уже платящих гостей.
         </p>
       </Section>
 

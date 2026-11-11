@@ -28,8 +28,6 @@ const TEXT = {
     hidden: "Контакты сейчас недоступны.",
     limit:
       "Сегодня вы уже открыли контакты многих анкет. Новые откроются завтра, а менеджер поможет связаться прямо сейчас.",
-    passLimit:
-      "По гостевому пропуску контакты открываются у 3 анкет в сутки. С полным доступом этого ограничения нет.",
     loading: "Загрузка…",
     failed: "Не удалось загрузить контакты. Проверьте связь и попробуйте ещё раз.",
     retry: "Повторить",
@@ -52,7 +50,6 @@ const TEXT = {
     hidden: "Contacts are not available right now.",
     limit:
       "You have opened many contacts today. More will open tomorrow, and a manager can connect you right now.",
-    passLimit: "A guest pass opens contacts for 3 profiles a day. Full access has no such limit.",
     loading: "Loading…",
     failed: "Could not load the contacts. Check your connection and try again.",
     retry: "Try again",
@@ -76,7 +73,6 @@ const TEXT = {
     hidden: "جهات الاتصال غير متاحة الآن.",
     limit:
       "لقد فتحت جهات اتصال كثيرة اليوم. ستُفتح المزيد غدًا، ويمكن للمدير مساعدتك في التواصل الآن.",
-    passLimit: "تفتح التذكرة الضيف جهات اتصال 3 ملفات يوميًا. لا يوجد هذا الحد مع الوصول الكامل.",
     loading: "جارٍ التحميل…",
     failed: "تعذّر تحميل جهات الاتصال. تحقّق من الاتصال وحاول مرة أخرى.",
     retry: "إعادة المحاولة",
@@ -196,7 +192,7 @@ export function ProfileContactsBlock({
     | { kind: "loading" }
     | { kind: "failed" }
     | { kind: "shown"; contacts: ProfileContacts }
-    | { kind: "denied"; reason: "signin" | "club" | "hidden" | "limit" | "pass_limit" }
+    | { kind: "denied"; reason: "signin" | "club" | "hidden" | "limit" }
   >({ kind: "idle" });
   if (profile.contactsVisibility !== "club") return null;
 
@@ -252,11 +248,9 @@ export function ProfileContactsBlock({
                 ? t.signin
                 : state.reason === "limit"
                   ? t.limit
-                  : state.reason === "pass_limit"
-                    ? t.passLimit
-                    : t.hidden}
+                  : t.hidden}
           </p>
-          {(state.reason === "club" || state.reason === "pass_limit") && (
+          {state.reason === "club" && (
             <Link
               to="/premium"
               onClick={() => haptic.tap()}

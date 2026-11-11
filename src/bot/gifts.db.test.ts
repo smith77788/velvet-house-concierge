@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { freshDatabase } from "@/test-utils/fresh-db";
 
-// Anonymous gifts and guest passes against a real Postgres, with the Telegram
+// Anonymous gifts (and the removal of guest passes) against a real Postgres, with the Telegram
 // API faked. Runs only when TEST_DATABASE_URL points at a scratch server.
 
 const BASE = process.env.TEST_DATABASE_URL;
@@ -9,7 +9,7 @@ const DAY = 86_400_000;
 
 type Call = { method: string; payload: Record<string, unknown> };
 
-describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
+describe.skipIf(!BASE)("gifts (real DB)", () => {
   const ADMIN = 1;
   const GIVER = 6000;
   const FRIEND = 6001;
@@ -207,45 +207,39 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     expect(await daysLeft(FRIEND + 1)).toBeNull();
   });
 
-  it("gives guest passes only to guests with access, for new people, within the quota", async () => {
-    const NOBODY = 6100;
-    await text(NOBODY, "/pass");
-    expect(lastText(NOBODY)).toContain("/premium");
-
-    // PAYER buys access and may invite.
+  it("issues no guest passes, and old pass links open nothing", async () => {
+    // PAYER buys access: nothing offers a pass, before or after.
     expect((await preCheckout(PAYER, `club:month:all:${PAYER}:1500`, 1500)).ok).toBe(true);
     await service(PAYER, "successful_payment", `club:month:all:${PAYER}:1500`, 1500, "c-payer");
     expect(await daysLeft(PAYER)).toBeCloseTo(30, 1);
-    const codes: string[] = [];
-    for (let i = 0; i < 3; i++) {
-      await text(PAYER, "/pass");
-      codes.push(codeIn(lastText(PAYER))!);
-    }
-    expect(codes.every(Boolean)).toBe(true);
-    await text(PAYER, "/pass");
-    expect(lastText(PAYER)).toContain("закончились");
+    expect(JSON.stringify(sent(PAYER))).not.toContain("gift:pass");
+    expect(JSON.stringify(sent(PAYER))).not.toMatch(/пропуск/i);
 
-    // A new person gets 48 hours; the "ends soon" reminder is skipped.
-    const NEW = 6200;
-    await press(NEW, `gift:open:${codes[0]}`);
-    expect(await daysLeft(NEW)).toBeCloseTo(2, 1);
-    const [row] = await sql()<{ reminder_stage: number }[]>`
-      SELECT reminder_stage FROM club_access WHERE tg_user_id = ${NEW} AND scope = 'all'`;
-    expect(row.reminder_stage).toBe(1);
-    const due = await club.takeDueReminders();
-    expect(due.some((r) => r.userId === NEW)).toBe(false);
+    await text(PAYER, "/gift");
+    const menu = sent(PAYER).at(-1)!.payload;
+    expect(String(menu.text)).not.toMatch(/пропуск/i);
+    expect(JSON.stringify(menu.reply_markup)).not.toContain("gift:pass");
 
-    // Someone who already had access, or already used a pass, can't take another.
-    await press(NEW, `gift:open:${codes[1]}`);
-    expect(lastText(NEW)).toContain("только для тех");
-    await press(GIVER, `gift:open:${codes[1]}`);
-    expect(await daysLeft(GIVER)).toBeCloseTo(2, 1);
-    // GIVER now has access too, so a third person can't be GIVER again.
-    await press(GIVER, `gift:open:${codes[2]}`);
-    expect(lastText(GIVER)).toContain("только для тех");
+    // An old "create a pass" button only explains that passes are gone.
+    await press(PAYER, "gift:pass");
+    const alert = calls.filter((c) => c.method === "answerCallbackQuery").at(-1)!.payload;
+    expect(String(alert.text)).toContain("больше не выдаются");
+    const [{ n }] = await sql()<{ n: number }[]>`
+      SELECT COUNT(*)::int AS n FROM club_gifts WHERE kind = 'pass'`;
+    expect(n).toBe(0);
 
-    const q = await gifts.passQuota(PAYER);
-    expect(q.left).toBe(0);
+    // A pass link handed out before the removal opens nothing.
+    await sql()`
+      INSERT INTO club_gifts (code, kind, giver_id, scope, days, link_expires_at)
+      VALUES ('oldpass222', 'pass', ${PAYER}, 'all', 2, now() + interval '7 days')`;
+    const LATE = 6300;
+    await text(LATE, "/start g_oldpass222");
+    expect(lastText(LATE)).toContain("больше не действует");
+    await press(LATE, "gift:open:oldpass222");
+    expect(lastText(LATE)).toContain("больше не действует");
+    expect(await daysLeft(LATE)).toBeNull();
+    // Nor is it listed among the giver's unopened links.
+    expect((await gifts.listOpenGifts(PAYER)).map((g) => g.code)).not.toContain("oldpass222");
   });
 
   it("shows the guest's access and offers the gift menu in the bot menu", async () => {
@@ -258,58 +252,8 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     expect(lastText(6100)).toContain("· меню");
     expect(lastText(6100)).not.toContain("Какой сценарий");
     await press(PAYER, "gm:gift");
-    expect(lastText(PAYER)).toContain("Гостевые пропуска");
-  });
-
-  it("doesn't let access from a gift or a pass be handed on", async () => {
-    // FRIEND opened a gift, NEW and GIVER opened passes: none of them paid.
-    for (const id of [FRIEND, 6200, GIVER]) {
-      await text(id, "/pass");
-      expect(lastText(id)).toContain("нельзя передать дальше");
-      const q = await gifts.passQuota(id);
-      expect(q).toMatchObject({ scope: null, left: 0, blocked: "not_paid" });
-    }
-    expect(await gifts.createPass(FRIEND)).toEqual({ ok: false, reason: "not_paid" });
-    const before = await sql()<{ n: number }[]>`
-      SELECT COUNT(*)::int AS n FROM club_gifts WHERE giver_id = ${FRIEND} AND kind = 'pass'`;
-    expect(before[0].n).toBe(0);
-
-    // The gift menu explains instead of offering a pass button.
-    await text(FRIEND, "/gift");
-    const menu = sent(FRIEND).at(-1)!.payload;
-    expect(String(menu.text)).toContain("нельзя передать дальше");
-    expect(JSON.stringify(menu.reply_markup)).not.toContain("gift:pass");
-
-    // Gifts are still for everyone: they are paid for.
-    expect((await preCheckout(FRIEND, `gift:month:${FRIEND}:1500`, 1500)).ok).toBe(true);
-
-    // A pass link FRIEND got before this rule doesn't open either.
-    await sql()`
-      INSERT INTO club_gifts (code, kind, giver_id, scope, days, link_expires_at)
-      VALUES ('oldchain22', 'pass', ${FRIEND}, 'all', 2, now() + interval '7 days')`;
-    const LATE = 6300;
-    await text(LATE, "/start g_oldchain22");
-    expect(lastText(LATE)).toContain("больше не действует");
-    await press(LATE, "gift:open:oldchain22");
-    expect(lastText(LATE)).toContain("больше не действует");
-    expect(await daysLeft(LATE)).toBeNull();
-
-    // Once FRIEND gets access of their own (here from a manager), passes open.
-    await club.grantAccess(FRIEND, "all", 30);
-    await press(LATE, "gift:open:oldchain22");
-    expect(await daysLeft(LATE)).toBeCloseTo(2, 1);
-    const q = await gifts.passQuota(FRIEND);
-    expect(q.scope).toBe("all");
-    expect(q.blocked).toBeUndefined();
-    // The old link LATE opened counts towards FRIEND's month.
-    expect(q.left).toBe(2);
-  });
-
-  it("returns an unopened pass to the pool once its link expires", async () => {
-    await sql()`
-      UPDATE club_gifts SET link_expires_at = now() - interval '1 minute'
-      WHERE giver_id = ${PAYER} AND kind = 'pass' AND status = 'open'`;
-    expect((await gifts.passQuota(PAYER)).left).toBe(1);
+    expect(lastText(PAYER)).toContain("Подарок без имени");
+    expect(lastText(PAYER)).not.toContain("Гостевые пропуска");
   });
 
   it("cancels an unopened gift on refund and leaves club payments to the club", async () => {
@@ -319,7 +263,7 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     await press(FRIEND + 5, `gift:open:${code}`);
     expect(lastText(FRIEND + 5)).toContain("отменён");
 
-    // A regular club purchase still reaches the club handlers, then offers passes.
+    // A regular club purchase still reaches the club handlers.
     expect((await preCheckout(FRIEND + 6, `club:month:all:${FRIEND + 6}:1500`, 1500)).ok).toBe(
       true,
     );
@@ -331,17 +275,7 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
       "c-1",
     );
     expect(await daysLeft(FRIEND + 6)).toBeCloseTo(30, 1);
-    expect(lastText(FRIEND + 6)).toContain("Гостевых пропусков");
-
-    // Refunded access takes its unopened pass links with it.
-    await text(FRIEND + 6, "/pass");
-    const pass = codeIn(lastText(FRIEND + 6))!;
-    expect(pass).toBeTruthy();
-    await service(FRIEND + 6, "refunded_payment", `club:month:all:${FRIEND + 6}:1500`, 1500, "c-1");
-    expect(await daysLeft(FRIEND + 6)).toBeLessThanOrEqual(0);
-    await press(FRIEND + 7, `gift:open:${pass}`);
-    expect(lastText(FRIEND + 7)).toContain("больше не действует");
-    expect(await daysLeft(FRIEND + 7)).toBeNull();
+    expect(lastText(FRIEND + 6)).not.toContain("Гостевых пропусков");
   });
 
   it("refunds an unopened gift by admin command, and never an opened one", async () => {
@@ -357,7 +291,6 @@ describe.skipIf(!BASE)("gifts and guest passes (real DB)", () => {
     const stats = await gifts.giftStats(30);
     expect(stats.sold).toBe(1);
     expect(stats.giftsRedeemed).toBe(1);
-    expect(stats.passesRedeemed).toBe(3);
   });
 
   it("speaks the buyer's and the friend's own language, and knows a second tap", async () => {

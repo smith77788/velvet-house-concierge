@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { freshDatabase } from "@/test-utils/fresh-db";
 
 // Inline results (@bot in any chat) against a real Postgres, Telegram faked.
-// Guest passes are switched off, so the pass card is gone; what remains is the
+// Guest passes were removed, so the pass card is gone; what remains is the
 // recommendation with a picture, profile photo cards and the topic menu.
 
 const BASE = process.env.TEST_DATABASE_URL;

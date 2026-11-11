@@ -6,8 +6,6 @@ import {
   CLUB_PLANS,
   clubPrices,
   offeredPlan,
-  parsePayload,
-  parsePartPayload,
   priceFor,
   ALL_CITIES,
   scopeLabel,
@@ -19,13 +17,9 @@ import {
 import {
   GIFT_LINK_DAYS,
   GIFT_START_RE,
-  PASS_DAYS,
-  PASS_LINK_DAYS,
-  createPass,
   encodeGiftPayload,
   getGift,
   giftBlocker,
-  passGiverActive,
   giftLink,
   giftShareUrl,
   giftStats,
@@ -35,10 +29,8 @@ import {
   reopenGift,
   markGiftRefunded,
   parseGiftPayload,
-  passQuota,
   recordGiftPurchase,
   redeemGift,
-  type GiftKind,
   type RedeemResult,
 } from "@/server/gifts";
 import { acceptReferral, ensureMember } from "@/server/loyalty";
@@ -65,24 +57,9 @@ export function scopeIn(scope: AccessScope, lang: GiftLang): string {
   return lang === "ru" ? scopeLabel(scope) : cityName(scope, lang);
 }
 
-/** "14.10.2026, 21:30" (Moscow): a 48-hour pass needs the hour, not only the day. */
-export function formatUntil(d: Date): string {
-  return d.toLocaleString("ru-RU", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Moscow",
-  });
-}
-
-const MSK = { ru: "по Москве", en: "Moscow time", ar: "بتوقيت موسكو" };
-const UNTIL = { ru: "до", en: "until", ar: "حتى" };
-
 type Blocker = Exclude<RedeemResult, { ok: true }>["reason"];
 
-/** Every guest-facing line of gifts and passes, per language. Admin texts stay Russian. */
+/** Every guest-facing line of gifts, per language. Admin texts stay Russian. */
 export const GT = {
   ru: {
     menuTitle: "<b>🎁 Подарок без имени</b>",
@@ -95,43 +72,25 @@ export const GT = {
       `• Ссылка срабатывает один раз и действует ${GIFT_LINK_DAYS} дней. Неоткрытый подарок можно вернуть: /paysupport.`,
       "• Только для совершеннолетних (18+).",
     ],
-    passesTitle: "<b>🎟 Гостевые пропуска</b>",
-    passesAbout: (where: string, left: number, total: number) =>
-      `Вы можете бесплатно пригласить друга на ${PASS_DAYS * 24} часов в закрытый каталог ` +
-      `(${where}). Осталось в этом месяце: <b>${left} из ${total}</b>.`,
-    passesInline: (bot: string) =>
-      `Быстрее всего прямо в переписке: в любом чате наберите @${bot} и выберите пропуск.`,
     buyButton: (plan: string, stars: number) => `🎁 ${plan} · все города · ${stars} ⭐`,
-    passButton: "🎟 Создать гостевой пропуск",
     mineButton: (n: number) => `🔗 Мои неоткрытые ссылки (${n})`,
     giftsOff: "Подарки временно недоступны. Попробуйте чуть позже.",
-    passesOff: "Гостевые пропуска временно недоступны. Попробуйте чуть позже.",
     passesGone: "Гостевые пропуска больше не выдаются. Подарить другу доступ можно здесь: /gift",
     giftReady: "🎁 <b>Подарок готов</b>",
-    passReady: "🎟 <b>Гостевой пропуск готов</b>",
     forward: "Перешлите эту ссылку тому, кого хотите пригласить. Она срабатывает один раз:",
     giftLinkNote: `Действует ${GIFT_LINK_DAYS} дней. Когда подарок откроют, мы напишем вам без имён.`,
-    passLinkNote:
-      `Пропуск для нового гостя, открывает закрытый каталог на ${PASS_DAYS * 24} часов. ` +
-      `Ссылка действует ${PASS_LINK_DAYS} дней; если её не откроют, пропуск вернётся к вам.`,
     shareButton: "↗ Отправить другу",
-    passesLeft: (n: number) => `Осталось пропусков в этом месяце: ${n}.`,
     blocker: {
       unknown: "Ссылка не найдена. Проверьте, что её скопировали целиком.",
       used: "Этот подарок уже открыт. Каждая ссылка срабатывает один раз.",
       expired: "Срок этой ссылки истёк. Попросите прислать новую.",
       refunded: "Этот подарок отменён.",
       own: "Это ваша собственная ссылка: перешлите её другу, открыть её может только он.",
-      not_new:
-        "Гостевой пропуск только для тех, кто ещё не пользовался закрытым каталогом. " +
-        "Продлить доступ можно здесь: /premium",
       revoked: "Это приглашение больше не действует. Открыть закрытый каталог: /premium",
     } satisfies Record<Blocker, string>,
     alreadyYours: "Эта ссылка уже открыта вами, доступ действует. Посмотреть его можно в /profile.",
     offerGift: (plan: string, where: string) =>
       `🎁 <b>Вам подарили доступ к закрытому каталогу TRUMP CURVES</b>: ${plan} (${where}).`,
-    offerPass: (hours: number, where: string) =>
-      `🎟 <b>Вас пригласили в закрытый каталог TRUMP CURVES</b>: гостевой пропуск на ${hours} часов (${where}).`,
     days: (n: number) => `${n} дн.`,
     offerAbout: "Там ТОП-модели, медийные личности и блогеры, которых нет в открытом каталоге.",
     offerPrivacy: "Кто сделал подарок, мы не раскрываем. О вас дарителю тоже ничего не сообщим.",
@@ -140,23 +99,11 @@ export const GT = {
     confirmButton: "✓ Мне есть 18, активировать",
     thankGift:
       "🎁 Ваш подарок открыт. Кому именно, мы не сообщаем: приватность одинакова для всех. Спасибо!",
-    thankPass:
-      "🎟 Ваш гостевой пропуск активирован. Если друг станет нашим гостем, ваш статус вырастет: /bonus",
     opened: (where: string) => `✦ <b>Закрытый каталог открыт</b> (${where}).`,
     until: (date: string) => `Доступ действует <b>${date}</b>. Всё строго конфиденциально.`,
-    afterPass:
-      "Когда пропуск закончится, продлить доступ можно в /premium. А в /gift можно сделать такой же подарок другу.",
     afterGift: "Захотите порадовать кого-то так же: /gift",
     openCatalogue: "Открыть закрытый каталог",
     redeemFailed: "Не удалось открыть подарок. Попробуйте ещё раз чуть позже.",
-    notPaid:
-      "Доступ, полученный в подарок или по гостевому пропуску, нельзя передать дальше. " +
-      "Пропуска для друзей появятся, когда вы оформите доступ сами: /premium",
-    noAccess:
-      "Гостевые пропуска есть у гостей с открытым закрытым каталогом. Открыть доступ: /premium",
-    limit:
-      "Пропуска на этот месяц закончились. Неоткрытые ссылки возвращаются через " +
-      `${PASS_LINK_DAYS} дней. А подарить доступ можно всегда: /gift`,
     noOpen: "Неоткрытых ссылок нет.",
     planMissing: "Тариф не найден. Откройте /gift заново.",
     payOff: "Оплата временно недоступна. Попробуйте чуть позже.",
@@ -171,16 +118,10 @@ export const GT = {
     invoiceAboutApp:
       "Подарочный доступ к закрытому каталогу TRUMP CURVES для другого человека. Ссылка-подарок " +
       "придёт в чат с ботом, имя дарителя не раскрывается. Только просмотр анкет, 18+.",
-    passFromApp: (link: string) =>
-      `🎟 Гостевой пропуск на ${PASS_DAYS * 24} часов. Перешлите ссылку другу, она срабатывает один раз:\n${link}`,
     stale: "Этот счёт устарел. Откройте /gift заново.",
     wrongSum: "Неверная сумма. Откройте /gift заново.",
     otherAccount: "Этот счёт выписан на другой аккаунт.",
     priceChanged: "Цена изменилась. Откройте /gift заново, чтобы увидеть новую.",
-    nudge: (left: number) =>
-      `🎟 Теперь вы можете пригласить друзей. Гостевых пропусков: ${left}, каждый ` +
-      `бесплатно открывает другу закрытый каталог на ${PASS_DAYS * 24} часов. Ваше имя мы не называем.`,
-    nudgeButton: "🎟 Пригласить друга",
     savedLater: "Оплата получена. Менеджер пришлёт ссылку-подарок лично в ближайшее время.",
     refunded: (stars: number) =>
       `↩︎ Неоткрытый подарок отменён, ${stars} ⭐ вернулись на ваш счёт в Telegram. Ссылка больше не сработает.`,
@@ -198,44 +139,26 @@ export const GT = {
       `• The link works once and stays valid for ${GIFT_LINK_DAYS} days. An unopened gift can be refunded: /paysupport.`,
       "• Adults only (18+).",
     ],
-    passesTitle: "<b>🎟 Guest passes</b>",
-    passesAbout: (where: string, left: number, total: number) =>
-      `You can invite a friend to the private catalogue for free for ${PASS_DAYS * 24} hours ` +
-      `(${where}). Left this month: <b>${left} of ${total}</b>.`,
-    passesInline: (bot: string) =>
-      `The quickest way is right in a conversation: type @${bot} in any chat and pick the pass.`,
     buyButton: (plan: string, stars: number) => `🎁 ${plan} · all cities · ${stars} ⭐`,
-    passButton: "🎟 Create a guest pass",
     mineButton: (n: number) => `🔗 My unopened links (${n})`,
     giftsOff: "Gifts are temporarily unavailable. Please try again a little later.",
-    passesOff: "Guest passes are temporarily unavailable. Please try again a little later.",
     passesGone: "Guest passes are no longer issued. You can give a friend access as a gift: /gift",
     giftReady: "🎁 <b>Your gift is ready</b>",
-    passReady: "🎟 <b>Your guest pass is ready</b>",
     forward: "Forward this link to the person you want to invite. It works once:",
     giftLinkNote: `Valid for ${GIFT_LINK_DAYS} days. When the gift is opened, we'll let you know without names.`,
-    passLinkNote:
-      `A pass for a new guest: it opens the private catalogue for ${PASS_DAYS * 24} hours. ` +
-      `The link is valid for ${PASS_LINK_DAYS} days; if nobody opens it, the pass comes back to you.`,
     shareButton: "↗ Send to a friend",
-    passesLeft: (n: number) => `Passes left this month: ${n}.`,
     blocker: {
       unknown: "Link not found. Check that it was copied in full.",
       used: "This gift has already been opened. Each link works only once.",
       expired: "This link has expired. Ask for a new one.",
       refunded: "This gift has been cancelled.",
       own: "This is your own link: forward it to a friend, only they can open it.",
-      not_new:
-        "A guest pass is only for people who haven't used the private catalogue before. " +
-        "You can extend your access here: /premium",
       revoked: "This invitation is no longer valid. Open the private catalogue: /premium",
     } satisfies Record<Blocker, string>,
     alreadyYours:
       "You have already opened this link and your access is active. See it in /profile.",
     offerGift: (plan: string, where: string) =>
       `🎁 <b>You've been given access to the TRUMP CURVES private catalogue</b>: ${plan} (${where}).`,
-    offerPass: (hours: number, where: string) =>
-      `🎟 <b>You're invited to the TRUMP CURVES private catalogue</b>: a ${hours}-hour guest pass (${where}).`,
     days: (n: number) => `${n} days`,
     offerAbout:
       "It has top models, public figures and bloggers you won't find in the open catalogue.",
@@ -244,22 +167,11 @@ export const GT = {
     confirmButton: "✓ I'm 18+, activate",
     thankGift:
       "🎁 Your gift has been opened. We don't say by whom: privacy is the same for everyone. Thank you!",
-    thankPass:
-      "🎟 Your guest pass has been activated. If your friend becomes our guest, your status grows: /bonus",
     opened: (where: string) => `✦ <b>The private catalogue is open</b> (${where}).`,
     until: (date: string) => `Access is valid <b>${date}</b>. Everything is strictly confidential.`,
-    afterPass:
-      "When the pass ends, you can extend access in /premium. And /gift lets you give a friend the same gift.",
     afterGift: "Want to treat someone the same way? /gift",
     openCatalogue: "Open the private catalogue",
     redeemFailed: "We couldn't open the gift. Please try again a little later.",
-    notPaid:
-      "Access received as a gift or with a guest pass can't be passed on. " +
-      "Passes for friends appear once you get access yourself: /premium",
-    noAccess: "Guest passes are for guests with private catalogue access. Get access: /premium",
-    limit:
-      "You've used all your passes this month. Unopened links come back after " +
-      `${PASS_LINK_DAYS} days. You can always give access as a gift: /gift`,
     noOpen: "You have no unopened links.",
     planMissing: "Plan not found. Open /gift again.",
     payOff: "Payment is temporarily unavailable. Please try again a little later.",
@@ -274,16 +186,10 @@ export const GT = {
     invoiceAboutApp:
       "Gift access to the TRUMP CURVES private catalogue for someone else. The gift link " +
       "arrives in the bot chat; the giver's name is never revealed. Viewing profiles only, 18+.",
-    passFromApp: (link: string) =>
-      `🎟 A ${PASS_DAYS * 24}-hour guest pass. Forward the link to a friend; it works once:\n${link}`,
     stale: "This invoice is out of date. Open /gift again.",
     wrongSum: "Wrong amount. Open /gift again.",
     otherAccount: "This invoice was issued to another account.",
     priceChanged: "The price has changed. Open /gift again to see the new one.",
-    nudge: (left: number) =>
-      `🎟 You can now invite friends. Guest passes: ${left}; each one opens the private ` +
-      `catalogue for a friend for free for ${PASS_DAYS * 24} hours. We never mention your name.`,
-    nudgeButton: "🎟 Invite a friend",
     savedLater: "Payment received. A manager will send you the gift link personally very soon.",
     refunded: (stars: number) =>
       `↩︎ Your unopened gift has been cancelled and ${stars} ⭐ returned to your Telegram balance. The link no longer works.`,
@@ -301,65 +207,36 @@ export const GT = {
       `• يعمل الرابط مرة واحدة ويبقى صالحًا ${GIFT_LINK_DAYS} يومًا. يمكن استرداد الهدية غير المفتوحة: /paysupport.`,
       "• للبالغين فقط (‎18+‎).",
     ],
-    passesTitle: "<b>🎟 تصاريح الضيوف</b>",
-    passesAbout: (where: string, left: number, total: number) =>
-      `يمكنك دعوة صديق مجانًا إلى الكتالوج الخاص لمدة ${PASS_DAYS * 24} ساعة ` +
-      `(${where}). المتبقي هذا الشهر: <b>${left} من ${total}</b>.`,
-    passesInline: (bot: string) =>
-      `الأسرع مباشرة في المحادثة: اكتب ‎@${bot}‎ في أي محادثة واختر التصريح.`,
     buyButton: (plan: string, stars: number) => `🎁 ${plan} · كل المدن · ${stars} ⭐`,
-    passButton: "🎟 إنشاء تصريح ضيف",
     mineButton: (n: number) => `🔗 روابطي غير المفتوحة (${n})`,
     giftsOff: "الهدايا غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.",
-    passesOff: "تصاريح الضيوف غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.",
     passesGone: "لم تعد تصاريح الضيوف متاحة. يمكنك إهداء صديق الوصول: /gift",
     giftReady: "🎁 <b>هديتك جاهزة</b>",
-    passReady: "🎟 <b>تصريح الضيف جاهز</b>",
     forward: "أرسل هذا الرابط إلى من تريد دعوته. يعمل مرة واحدة:",
     giftLinkNote: `صالح ${GIFT_LINK_DAYS} يومًا. عندما تُفتح الهدية سنخبرك دون ذكر أسماء.`,
-    passLinkNote:
-      `تصريح لضيف جديد يفتح الكتالوج الخاص لمدة ${PASS_DAYS * 24} ساعة. ` +
-      `الرابط صالح ${PASS_LINK_DAYS} أيام؛ وإذا لم يُفتح يعود التصريح إليك.`,
     shareButton: "↗ أرسل إلى صديق",
-    passesLeft: (n: number) => `التصاريح المتبقية هذا الشهر: ${n}.`,
     blocker: {
       unknown: "الرابط غير موجود. تأكد من نسخه كاملًا.",
       used: "هذه الهدية فُتحت بالفعل. كل رابط يعمل مرة واحدة فقط.",
       expired: "انتهت صلاحية هذا الرابط. اطلب رابطًا جديدًا.",
       refunded: "أُلغيت هذه الهدية.",
       own: "هذا رابطك أنت: أرسله إلى صديق، فهو وحده من يستطيع فتحه.",
-      not_new:
-        "تصريح الضيف مخصّص لمن لم يستخدم الكتالوج الخاص من قبل. " +
-        "يمكنك تمديد وصولك هنا: /premium",
       revoked: "هذه الدعوة لم تعد صالحة. افتح الكتالوج الخاص: /premium",
     } satisfies Record<Blocker, string>,
     alreadyYours: "لقد فتحت هذا الرابط بالفعل ووصولك ساري المفعول. يمكنك رؤيته في /profile.",
     offerGift: (plan: string, where: string) =>
       `🎁 <b>أُهدي إليك الوصول إلى الكتالوج الخاص لدى TRUMP CURVES</b>: ${plan} (${where}).`,
-    offerPass: (hours: number, where: string) =>
-      `🎟 <b>أنت مدعو إلى الكتالوج الخاص لدى TRUMP CURVES</b>: تصريح ضيف لمدة ${hours} ساعة (${where}).`,
     days: (n: number) => `${n} يومًا`,
     offerAbout: "فيه عارضات بارزات وشخصيات عامة ومدوّنات غير موجودات في الكتالوج المفتوح.",
     offerPrivacy: "لا نكشف من أرسل الهدية، ولا نخبر المُهدي بأي شيء عنك.",
     offerAdult: "للبالغين فقط. بالضغط على الزر تؤكد أن عمرك 18 عامًا أو أكثر.",
     confirmButton: "✓ عمري 18+، فعّل",
     thankGift: "🎁 فُتحت هديتك. لا نذكر من فتحها: الخصوصية واحدة للجميع. شكرًا لك!",
-    thankPass: "🎟 فُعّل تصريح الضيف الذي أرسلته. إذا أصبح صديقك ضيفًا لدينا يرتفع مستواك: /bonus",
     opened: (where: string) => `✦ <b>الكتالوج الخاص مفتوح</b> (${where}).`,
     until: (date: string) => `الوصول صالح <b>${date}</b>. كل شيء بسرية تامة.`,
-    afterPass:
-      "عندما ينتهي التصريح يمكنك تمديد الوصول عبر /premium. ومن /gift يمكنك إهداء صديق الهدية نفسها.",
     afterGift: "إن أردت إسعاد شخص آخر بالطريقة نفسها: /gift",
     openCatalogue: "افتح الكتالوج الخاص",
     redeemFailed: "تعذّر فتح الهدية. حاول مرة أخرى بعد قليل.",
-    notPaid:
-      "الوصول الذي حصلت عليه هدية أو بتصريح ضيف لا يمكن تمريره لغيرك. " +
-      "تظهر تصاريح الأصدقاء عندما تحصل على الوصول بنفسك: /premium",
-    noAccess:
-      "تصاريح الضيوف متاحة للضيوف الذين لديهم وصول إلى الكتالوج الخاص. احصل على الوصول: /premium",
-    limit:
-      "نفدت تصاريحك لهذا الشهر. تعود الروابط غير المفتوحة بعد " +
-      `${PASS_LINK_DAYS} أيام. ويمكنك دائمًا إهداء الوصول: /gift`,
     noOpen: "لا توجد روابط غير مفتوحة.",
     planMissing: "الخطة غير موجودة. افتح /gift من جديد.",
     payOff: "الدفع غير متاح مؤقتًا. حاول مرة أخرى بعد قليل.",
@@ -374,16 +251,10 @@ export const GT = {
     invoiceAboutApp:
       "وصول هدية إلى الكتالوج الخاص لدى TRUMP CURVES لشخص آخر. يصل رابط الهدية " +
       "إلى المحادثة مع البوت، ولا يُكشف اسم المُهدي. مشاهدة الملفات فقط، ‎18+‎.",
-    passFromApp: (link: string) =>
-      `🎟 تصريح ضيف لمدة ${PASS_DAYS * 24} ساعة. أرسل الرابط إلى صديق، يعمل مرة واحدة:\n${link}`,
     stale: "هذه الفاتورة قديمة. افتح /gift من جديد.",
     wrongSum: "المبلغ غير صحيح. افتح /gift من جديد.",
     otherAccount: "هذه الفاتورة صادرة لحساب آخر.",
     priceChanged: "تغيّر السعر. افتح /gift من جديد لترى السعر الجديد.",
-    nudge: (left: number) =>
-      `🎟 يمكنك الآن دعوة أصدقائك. تصاريح الضيوف: ${left}، كل واحد منها يفتح لصديق ` +
-      `الكتالوج الخاص مجانًا لمدة ${PASS_DAYS * 24} ساعة. لا نذكر اسمك أبدًا.`,
-    nudgeButton: "🎟 ادعُ صديقًا",
     savedLater: "تم استلام الدفع. سيرسل لك المدير رابط الهدية شخصيًا قريبًا جدًا.",
     refunded: (stars: number) =>
       `↩︎ أُلغيت هديتك غير المفتوحة وأُعيدت ${stars} ⭐ إلى رصيدك في Telegram. لم يعد الرابط يعمل.`,
@@ -392,25 +263,9 @@ export const GT = {
   },
 } satisfies Record<GiftLang, Record<string, unknown>>;
 
-export async function giftMenuText(
-  userId: number,
-  bot?: string,
-  lang: GiftLang = "ru",
-): Promise<string> {
+export function giftMenuText(lang: GiftLang = "ru"): string {
   const t = GT[lang];
-  const lines = [t.menuTitle, "", t.menuAbout, "", ...t.menuRules];
-  const quota = await passQuota(userId).catch(() => null);
-  if (quota?.scope) {
-    lines.push(
-      "",
-      t.passesTitle,
-      t.passesAbout(esc(scopeIn(quota.scope, lang)), quota.left, quota.total),
-    );
-    if (bot) lines.push(t.passesInline(esc(bot)));
-  } else if (quota?.blocked === "not_paid") {
-    lines.push("", t.passesTitle, t.notPaid);
-  }
-  return lines.join("\n");
+  return [t.menuTitle, "", t.menuAbout, "", ...t.menuRules].join("\n");
 }
 
 async function giftMenuKeyboard(userId: number, lang: GiftLang): Promise<InlineKeyboard> {
@@ -424,8 +279,6 @@ async function giftMenuKeyboard(userId: number, lang: GiftLang): Promise<InlineK
       `gift:buy:${p.id}`,
     ).row();
   }
-  const quota = await passQuota(userId).catch(() => null);
-  if (quota?.scope && quota.left > 0) kb.text(t.passButton, "gift:pass").row();
   const open = await listOpenGifts(userId).catch(() => []);
   if (open.length) kb.text(t.mineButton(open.length), "gift:mine").row();
   return kb;
@@ -438,13 +291,10 @@ export async function sendGiftMenu(ctx: Context): Promise<void> {
     await ctx.reply(GT[lang].giftsOff);
     return;
   }
-  let text: string;
+  const text = giftMenuText(lang);
   let kb: InlineKeyboard;
   try {
-    [text, kb] = await Promise.all([
-      giftMenuText(ctx.from.id, ctx.me.username, lang),
-      giftMenuKeyboard(ctx.from.id, lang),
-    ]);
+    kb = await giftMenuKeyboard(ctx.from.id, lang);
   } catch (e) {
     // Prices or the gift table can't be read: say so instead of going silent.
     console.error("[gifts] menu failed:", e);
@@ -455,33 +305,19 @@ export async function sendGiftMenu(ctx: Context): Promise<void> {
   await ctx.reply(text, { parse_mode: "HTML", reply_markup: kb });
 }
 
-function linkText(kind: GiftKind, link: string, lang: GiftLang, extra?: string): string {
+function linkText(link: string, lang: GiftLang): string {
   const t = GT[lang];
-  const lines = [
-    kind === "gift" ? t.giftReady : t.passReady,
-    "",
-    t.forward,
-    link,
-    "",
-    kind === "gift" ? t.giftLinkNote : t.passLinkNote,
-  ];
-  if (extra) lines.push(extra);
-  return lines.join("\n");
+  return [t.giftReady, "", t.forward, link, "", t.giftLinkNote].join("\n");
 }
 
 /** The gift link to its giver, with a neutral share button. */
-export async function sendGiftLink(
-  ctx: Context,
-  kind: GiftKind,
-  code: string,
-  extra?: string,
-): Promise<void> {
+export async function sendGiftLink(ctx: Context, code: string): Promise<void> {
   const lang = langOf(ctx);
   const link = giftLink(ctx.me.username, code);
-  await ctx.reply(linkText(kind, link, lang, extra), {
+  await ctx.reply(linkText(link, lang), {
     parse_mode: "HTML",
     link_preview_options: { is_disabled: true },
-    reply_markup: new InlineKeyboard().url(GT[lang].shareButton, giftShareUrl(link, kind, lang)),
+    reply_markup: new InlineKeyboard().url(GT[lang].shareButton, giftShareUrl(link, lang)),
   });
 }
 
@@ -518,27 +354,22 @@ async function sendGiftOffer(ctx: Context, code: string): Promise<void> {
     return;
   }
   const g = await getGift(code);
-  const blocker =
-    giftBlocker(g, ctx.from.id) ??
-    (g?.kind === "pass" && !(await passGiverActive(g.giver_id)) ? "revoked" : null);
+  const blocker = giftBlocker(g, ctx.from.id);
   if (blocker || !g) {
     await ctx.reply(await blockerText(blocker ?? "unknown", code, ctx.from.id, lang));
     return;
   }
   const where = esc(scopeIn(g.scope, lang));
-  const what =
-    g.kind === "gift"
-      ? t.offerGift(PLAN_LABEL[lang][g.plan ?? ""] ?? t.days(g.days), where)
-      : t.offerPass(g.days * 24, where);
+  const what = t.offerGift(PLAN_LABEL[lang][g.plan ?? ""] ?? t.days(g.days), where);
   await ctx.reply([what, "", t.offerAbout, t.offerPrivacy, "", t.offerAdult].join("\n"), {
     parse_mode: "HTML",
     reply_markup: new InlineKeyboard().text(t.confirmButton, `gift:open:${code}`),
   });
 }
 
-async function thankGiver(giverId: number, kind: GiftKind, ctx: Context): Promise<void> {
+async function thankGiver(giverId: number, ctx: Context): Promise<void> {
   const t = GT[await storedGuestLang(giverId)];
-  await sendToGuest(ctx.api, giverId, kind === "gift" ? t.thankGift : t.thankPass).catch((e) => {
+  await sendToGuest(ctx.api, giverId, t.thankGift).catch((e) => {
     console.warn("[gifts] giver not notified:", (e as Error).message);
   });
 }
@@ -554,16 +385,11 @@ async function redeem(ctx: Context, code: string, webAppUrl: string): Promise<vo
     return;
   }
   await dropOfferButton(ctx);
-  // A 48-hour pass needs the hour (and whose clock it is); a gift only the day.
-  const until =
-    res.kind === "pass"
-      ? `${UNTIL[lang]} ${formatUntil(res.expiresAt)} (${MSK[lang]})`
-      : untilText(res.expiresAt, lang);
   await ctx.reply(
     [
       t.opened(esc(scopeIn(res.scope, lang))),
-      t.until(until),
-      res.kind === "pass" ? t.afterPass : t.afterGift,
+      t.until(untilText(res.expiresAt, lang)),
+      t.afterGift,
     ].join("\n"),
     {
       parse_mode: "HTML",
@@ -580,49 +406,11 @@ async function redeem(ctx: Context, code: string, webAppUrl: string): Promise<vo
   } catch (e) {
     console.warn("[gifts] referral link skipped:", (e as Error).message);
   }
-  await thankGiver(res.giverId, res.kind, ctx);
+  await thankGiver(res.giverId, ctx);
   await notifyAdmins(
-    res.kind === "gift"
-      ? `🎁 Подарок открыт: <code>${ctx.from.id}</code> получил доступ (${esc(scopeLabel(res.scope))}) ${untilText(res.expiresAt)}. Даритель <code>${res.giverId}</code>.`
-      : `🎟 Гостевой пропуск: <code>${ctx.from.id}</code> на ${res.days * 24} ч (${esc(scopeLabel(res.scope))}). Пригласил <code>${res.giverId}</code>.`,
+    `🎁 Подарок открыт: <code>${ctx.from.id}</code> получил доступ (${esc(scopeLabel(res.scope))}) ${untilText(res.expiresAt)}. Даритель <code>${res.giverId}</code>.`,
   ).catch(() => 0);
 }
-
-async function issuePass(ctx: Context): Promise<void> {
-  if (!ctx.from) return;
-  const t = GT[langOf(ctx)];
-  if (!dbAvailable()) {
-    await ctx.reply(t.passesOff);
-    return;
-  }
-  let res: Awaited<ReturnType<typeof createPass>>;
-  try {
-    res = await createPass(ctx.from.id);
-  } catch (e) {
-    console.error("[gifts] createPass failed:", e);
-    recordBotError(e);
-    await ctx.reply(t.passesOff);
-    return;
-  }
-  if (!res.ok) {
-    await ctx.reply(
-      res.reason === "disabled"
-        ? t.passesGone
-        : res.reason === "no_access"
-          ? t.noAccess
-          : res.reason === "not_paid"
-            ? t.notPaid
-            : t.limit,
-    );
-    return;
-  }
-  await sendGiftLink(ctx, "pass", res.code, t.passesLeft(res.left));
-}
-
-// Club payments already confirmed with a pass nudge (a re-delivered update
-// must not repeat it). Bounded: only recent re-deliveries matter.
-const nudged = new Set<string>();
-const NUDGED_MAX = 2000;
 
 export function registerGifts(bot: Bot, opts: GiftOptions): void {
   // Deep links first, so the generic /start greeting doesn't bury the gift.
@@ -642,16 +430,15 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
     return next();
   });
   bot.command("gift", (ctx) => sendGiftMenu(ctx));
-  // Guest passes are switched off: /pass now belongs to the owner's list
-  // tools only (src/bot/pass.ts). Old "create a pass" buttons explain why.
+  // /pass belongs to the owner's list tools (src/bot/pass.ts), not to gifts.
 
   bot.callbackQuery("gift:home", async (ctx) => {
     await ctx.answerCallbackQuery();
     await sendGiftMenu(ctx);
   });
+  // "Create a guest pass" buttons left in old chats: passes are gone.
   bot.callbackQuery("gift:pass", async (ctx) => {
-    await ctx.answerCallbackQuery();
-    await issuePass(ctx);
+    await ctx.answerCallbackQuery({ text: GT[langOf(ctx)].passesGone, show_alert: true });
   });
   bot.callbackQuery("gift:mine", async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -664,7 +451,7 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
     });
     if (!open) return void (await ctx.reply(t.giftsOff));
     if (!open.length) return void (await ctx.reply(t.noOpen));
-    for (const g of open) await sendGiftLink(ctx, g.kind, g.code);
+    for (const g of open) await sendGiftLink(ctx, g.code);
   });
   bot.callbackQuery(/^gift:open:([a-z2-9]{10})$/, async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -744,24 +531,7 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
   bot.on("message:successful_payment", async (ctx, next) => {
     const sp = ctx.message.successful_payment;
     const t = GT[langOf(ctx)];
-    if (!isGiftPayload(sp.invoice_payload)) {
-      await next();
-      // A guest who just paid for access learns they can invite friends.
-      const club = parsePayload(sp.invoice_payload) ?? parsePartPayload(sp.invoice_payload);
-      if (club && !nudged.has(sp.telegram_payment_charge_id) && dbAvailable()) {
-        if (nudged.size >= NUDGED_MAX) nudged.clear();
-        nudged.add(sp.telegram_payment_charge_id);
-        const quota = await passQuota(ctx.from.id).catch(() => null);
-        if (quota?.scope && quota.left > 0) {
-          await ctx
-            .reply(t.nudge(quota.left), {
-              reply_markup: new InlineKeyboard().text(t.nudgeButton, "gift:pass"),
-            })
-            .catch(() => undefined);
-        }
-      }
-      return;
-    }
+    if (!isGiftPayload(sp.invoice_payload)) return next();
     const p = parseGiftPayload(sp.invoice_payload);
     const from = ctx.from;
     if (!p || sp.currency !== "XTR" || sp.total_amount !== p.stars || p.userId !== from.id) {
@@ -794,7 +564,7 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
     }
     if (res.duplicate) return;
     try {
-      await sendGiftLink(ctx, "gift", res.code);
+      await sendGiftLink(ctx, res.code);
     } catch (e) {
       console.error("[gifts] gift link not delivered:", e);
       recordBotError(e);
@@ -831,7 +601,7 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
     }
   });
 
-  // Managers: gifts and passes at a glance; refund an unopened gift by its code.
+  // Managers: gifts at a glance; refund an unopened gift by its code.
   bot.command("gifts", async (ctx, next) => {
     if (!opts.isAdmin(ctx.from?.id)) return next();
     if (!hasPerm(ctx.from!.id, "placement")) return ctx.reply("Нет прав на это действие.");
@@ -839,12 +609,9 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
     const s = await giftStats(30);
     await ctx.reply(
       [
-        "<b>🎁 Подарки и пропуска, 30 дней</b>",
+        "<b>🎁 Подарки, 30 дней</b>",
         `Куплено подарков: ${s.sold} · ${s.stars} ⭐ · открыто: ${s.giftsRedeemed}`,
-        `Гостевых пропусков выдано: ${s.passesIssued} · активировано: ${s.passesRedeemed}`,
-        `Гостей по пропуску, которые потом оплатили доступ: ${s.passesConverted}`,
         "",
-        "Пропусков в месяц на гостя: /set gift_passes_per_month 3 (0 отключает)",
         "Вернуть неоткрытый подарок: /giftrefund &lt;код из ссылки&gt;",
       ].join("\n"),
       { parse_mode: "HTML" },
@@ -869,9 +636,7 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
           ? "Подарок уже открыт, вернуть нельзя."
           : known?.status === "refunded"
             ? "Уже возвращён."
-            : known?.kind === "pass"
-              ? "Это гостевой пропуск: он бесплатный, возвращать нечего."
-              : "Неоткрытый подарок с таким кодом не найден.",
+            : "Неоткрытый подарок с таким кодом не найден.",
       );
     }
     try {

@@ -42,7 +42,6 @@ import { DIGEST_SETTING } from "@/server/newcomer-digest";
 import { WINBACK_SETTING } from "@/server/winback";
 import { registerProfileAlerts, startProfileAlerts } from "./profile-alerts";
 import { WELCOME_SETTING } from "@/server/welcome";
-import { PASSES_SETTING } from "@/server/gifts";
 import { launchChecklist, launchText } from "@/server/launch";
 import { CLUB_PRICE_KEYS, STARS_INVOICE_MAX, STARS_PRICE_MAX, splitStars } from "@/server/club";
 import { fmtParts } from "@/lib/club-price-sync";
@@ -706,10 +705,10 @@ export function startBot(): void {
   // Receipts for closed-catalogue RUB/crypto orders: only guests with an unpaid
   // order are intercepted, before any upload or chat handler sees the file.
   registerClubReceipts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
-  // Anonymous gifts and guest passes: their deep link (?start=g_<code>) and
+  // Anonymous gifts: their deep link (?start=g_<code>) and
   // invoices are handled here; club and listing payments pass through.
   registerGifts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
-  // @<bot> in any chat: send a friend a guest pass or a recommendation.
+  // @<bot> in any chat: send a friend a recommendation.
   registerInline(bot, WEBAPP_URL);
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   // A кружок with the guest's code word, proving the model is real. Before
@@ -1029,7 +1028,6 @@ export function startBot(): void {
       "info_channel",
       ...CLUB_PRICE_KEYS,
       ...LISTING_PRICE_KEYS,
-      PASSES_SETTING,
       WELCOME_SETTING,
       WINBACK_SETTING,
       WARM_SETTING,

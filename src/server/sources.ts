@@ -35,7 +35,7 @@ export function sourceLabel(param: string | null): string {
   if (!p) return "без метки (сами нашли бота)";
   if (p.toLowerCase().startsWith(SOURCE_PREFIX)) return p.slice(SOURCE_PREFIX.length).toLowerCase();
   if (p.startsWith("ref_")) return "приглашения гостей";
-  if (p.startsWith("g_") || p === "gift") return "подарки и пропуска";
+  if (p.startsWith("g_") || p === "gift") return "подарки";
   if (p.startsWith("p_")) return "пересланные анкеты";
   if (p.startsWith("c_")) return "наш канал";
   if (p.startsWith("premium")) return "ссылка на закрытый каталог";

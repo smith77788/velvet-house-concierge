@@ -15,7 +15,7 @@ describe("sources", () => {
     expect(sourceLabel(null)).toMatch(/без метки/);
     expect(sourceLabel("src_Lux")).toBe("lux");
     expect(sourceLabel("ref_abcdefgh")).toBe("приглашения гостей");
-    expect(sourceLabel("g_abcdefghjk")).toBe("подарки и пропуска");
+    expect(sourceLabel("g_abcdefghjk")).toBe("подарки");
     expect(sourceLabel("c_00000000-0000-0000-0000-000000000000")).toBe("наш канал");
     expect(sourceLabel("premium_moscow")).toBe("ссылка на закрытый каталог");
   });

@@ -67,7 +67,7 @@ const ID = z.string().guid();
 
 export type ContactsReveal =
   | { ok: true; contacts: ProfileContacts }
-  | { ok: false; reason: "signin" | "club" | "hidden" | "limit" | "pass_limit" };
+  | { ok: false; reason: "signin" | "club" | "hidden" | "limit" };
 
 // One heads-up per guest per day to managers when someone hits the cap.
 const revealAlertOnce = fixedWindowLimiter({ windowMs: 86_400_000, max: 1, maxKeys: 5_000 });
