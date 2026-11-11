@@ -257,7 +257,7 @@ export function cardKeyboard(
   if (app) {
     kb.webApp(t.open, `${app}/profiles/${id}`).webApp(t.ask, `${app}/book/${id}`).row();
   }
-  if (card.chat) kb.text(t.chat, `gc:${id}`).text(t.proof, `lp:ask:${id}`).row();
+  if (card.chat) kb.text(t.chat, `gc:${id}`).row();
   // Filters: toggling resets to the first card/photo of the new list.
   const tag = (on: boolean | undefined, label: string) => `${on ? "✅ " : ""}${label}`;
   kb.text(tag(f.free, `🟢 ${t.fFree}`), browseCb(city, 0, 0, { ...f, free: !f.free }))
