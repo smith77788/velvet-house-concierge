@@ -28,6 +28,12 @@ import { escapeHtml as esc } from "@/server/inquiry";
 import { announceProfile, retractAnnouncement } from "@/server/channel";
 import { downloadTelegramFile } from "@/server/telegram-file";
 import {
+  addCustomProfileService,
+  listEffectiveProfileServices,
+  listProfileServiceCatalog,
+  toggleProfileService,
+} from "@/server/profile-services";
+import {
   channelSourceKey,
   channelSourceLabel,
   channelSourceProvenance,
@@ -100,7 +106,10 @@ const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 
 const drafts = new Map<string, Draft>();
 /** Admin id → field they are about to type a new value for. */
-const awaiting = new Map<number, { draftId: string; field: EditableField; at: number }>();
+const awaiting = new Map<
+  number,
+  { draftId: string; field: EditableField | "service"; at: number }
+>();
 /** An edit prompt left unanswered this long no longer captures the admin's text. */
 const PROMPT_TTL_MS = 15 * 60 * 1000;
 const groups = new Map<
@@ -312,7 +321,33 @@ function editKeyboard(d: Draft): InlineKeyboard {
     .row()
     .text(f.featured ? "⭐ Убрать из избранного" : "☆ В избранное", `pf:${d.id}:t:featured`)
     .row()
+    .text("🧾 Услуги", `pf:${d.id}:svc`)
+    .row()
     .text("« Готово", `pf:${d.id}:back`);
+}
+
+/** The saved profile this card edits; services live on it, not on the draft. */
+function savedProfileId(d: Draft): string | null {
+  return d.existing?.id ?? d.persistedId ?? null;
+}
+
+/**
+ * The shared service list as switches for this profile. A tap saves at once;
+ * the button index points into the list as sorted when the keyboard was drawn
+ * (Telegram callback data is too short for long service ids).
+ */
+async function servicesKeyboard(d: Draft, profileId: string): Promise<InlineKeyboard> {
+  const [catalog, effective] = await Promise.all([
+    listProfileServiceCatalog(),
+    listEffectiveProfileServices([profileId]),
+  ]);
+  const on = new Set((effective.get(profileId) ?? []).map((service) => service.slug));
+  const kb = new InlineKeyboard();
+  catalog.forEach((service, i) => {
+    const label = `${on.has(service.slug) ? "✅" : "▫️"} ${service.title.ru}`;
+    kb.text(label.length > 60 ? `${label.slice(0, 59)}…` : label, `pf:${d.id}:sv:${i}`).row();
+  });
+  return kb.text("➕ Своя услуга", `pf:${d.id}:svadd`).row().text("« Назад", `pf:${d.id}:edit`);
 }
 
 function cityKeyboard(d: Draft): InlineKeyboard {
@@ -895,6 +930,43 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
         await ctx.reply("Черновик устарел — перешлите пост ещё раз.");
         return;
       }
+      if (pending.field === "service") {
+        const profileId = savedProfileId(d);
+        if (!profileId) return;
+        // First line is the name; anything below it is the guest-facing description.
+        const [first, ...rest] = msg.text.trim().split("\n");
+        try {
+          const service = await addCustomProfileService({
+            title: first,
+            description: rest.join("\n").trim(),
+            // Added for every model at once — existing profiles and new ones.
+            forAll: true,
+            profileId,
+          });
+          await ctx.reply(
+            `✅ Услуга «${esc(service.title.ru)}» добавлена и включена у всех анкет — ` +
+              "и нынешних, и новых. Для отдельной анкеты её можно выключить нажатием в списке.",
+            { parse_mode: "HTML" },
+          );
+        } catch (e) {
+          awaiting.set(from, { ...pending, at: Date.now() });
+          await ctx.reply(
+            `${e instanceof Error ? e.message : "Не удалось добавить услугу"}. Отправьте другое название.`,
+            { reply_markup: promptCancel(pending.draftId) },
+          );
+          return;
+        }
+        if (d.preview) {
+          await ctx.api
+            .editMessageReplyMarkup(d.chatId, d.preview.messageId, {
+              reply_markup: new InlineKeyboard(),
+            })
+            .catch(() => {});
+        }
+        await sendPreview(ctx, d, await servicesKeyboard(d, profileId));
+        remember(d);
+        return;
+      }
       const err = applyValue(d, pending.field, msg.text);
       if (err) {
         awaiting.set(from, { ...pending, at: Date.now() });
@@ -1023,6 +1095,50 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
         d,
         d.fromCatalog ? "Изменения не сохранены." : "❌ Импорт анкеты отменён.",
       );
+      return;
+    }
+
+    if (action === "svc" || action === "svadd" || action.startsWith("sv:")) {
+      const profileId = savedProfileId(d);
+      if (!profileId || !dbAvailable()) {
+        await ctx.answerCallbackQuery({
+          text: "Услуги настраиваются у сохранённой анкеты. Сначала сохраните её (в черновики или опубликуйте).",
+          show_alert: true,
+        });
+        return;
+      }
+      if (action === "svadd") {
+        awaiting.set(ctx.from.id, { draftId: d.id, field: "service", at: Date.now() });
+        opts.onPrompt?.(ctx.from.id);
+        await ctx.answerCallbackQuery();
+        await ctx.reply(
+          "Отправьте название новой услуги. Описание для гостя можно добавить со второй строки (необязательно).",
+          { reply_markup: promptCancel(d.id) },
+        );
+        return;
+      }
+      try {
+        if (action.startsWith("sv:")) {
+          const catalog = await listProfileServiceCatalog();
+          const service = catalog[Number(action.slice(3))];
+          if (!service) {
+            await ctx.answerCallbackQuery({ text: "Список услуг изменился — обновил." });
+          } else {
+            const on = await toggleProfileService(profileId, service.slug);
+            await ctx.answerCallbackQuery({
+              text: `${service.title.ru}: ${on ? "включена" : "выключена"}`.slice(0, 200),
+            });
+          }
+        } else await ctx.answerCallbackQuery();
+        await refreshPreview(ctx, d, await servicesKeyboard(d, profileId));
+      } catch (e) {
+        console.error("[intake] services failed:", e);
+        recordBotError(e);
+        await ctx
+          .answerCallbackQuery({ text: "Не удалось изменить услуги", show_alert: true })
+          .catch(() => {});
+      }
+      remember(d);
       return;
     }
 

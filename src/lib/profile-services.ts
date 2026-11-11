@@ -147,6 +147,70 @@ export function mergeProfileServices(
     .sort(compareProfileServices);
 }
 
+function normalizeServiceSlug(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64);
+}
+
+const TRANSLIT: Record<string, string> = {
+  а: "a",
+  б: "b",
+  в: "v",
+  г: "g",
+  д: "d",
+  е: "e",
+  ё: "e",
+  ж: "zh",
+  з: "z",
+  и: "i",
+  й: "y",
+  к: "k",
+  л: "l",
+  м: "m",
+  н: "n",
+  о: "o",
+  п: "p",
+  р: "r",
+  с: "s",
+  т: "t",
+  у: "u",
+  ф: "f",
+  х: "h",
+  ц: "ts",
+  ч: "ch",
+  ш: "sh",
+  щ: "sch",
+  ъ: "",
+  ы: "y",
+  ь: "",
+  э: "e",
+  ю: "yu",
+  я: "ya",
+};
+
+function transliterate(value: string): string {
+  return [...value.toLowerCase()].map((ch) => TRANSLIT[ch] ?? ch).join("");
+}
+
+/**
+ * "Ужин в ресторане" → "uzhin-v-restorane": the Latin id a new service needs.
+ * Always matches the slug rule (a letter first, 2–64 chars) and never repeats
+ * one of `taken`.
+ */
+export function serviceSlugFromTitle(title: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  let base = normalizeServiceSlug(transliterate(title)).slice(0, 56);
+  if (!/^[a-z]/.test(base)) base = `s-${base}`.replace(/-+$/, "");
+  if (base.length < 2) base = "service";
+  let slug = base;
+  for (let n = 2; used.has(slug); n++) slug = `${base}-${n}`;
+  return slug;
+}
+
 /** Validate a complete catalog and reject duplicate service identities. */
 export function validateServiceCatalog(services: readonly ProfileServiceDefinition[]): void {
   if (!services.length) throw new Error("Каталог услуг не может быть пустым");

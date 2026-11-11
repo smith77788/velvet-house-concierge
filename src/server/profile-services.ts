@@ -4,6 +4,7 @@ import {
   DEFAULT_PROFILE_SERVICES,
   compareProfileServices,
   mergeProfileServices,
+  serviceSlugFromTitle,
   toServiceContractItem,
   validateServiceCatalog,
   validateServiceDefinition,
@@ -310,4 +311,100 @@ export async function applyProfileServiceOverrides(command: ServiceOverrideComma
       }
     }
   });
+}
+
+export type AddProfileServiceCommand = {
+  title: string;
+  description?: string;
+  includedWithTime?: boolean;
+  /** On for every model by default; otherwise only for `profileId`. */
+  forAll: boolean;
+  profileId?: string | null;
+};
+
+/**
+ * Add one service of the agency's own to the shared list, saved at once.
+ *
+ * Used from the profile editor (app and bot): a service added "for this
+ * model" lands in the list switched off for everyone else, so it shows as a
+ * chip in every profile, and is switched on for that profile only.
+ */
+export async function addCustomProfileService(
+  command: AddProfileServiceCommand,
+): Promise<ProfileServiceDefinition> {
+  const title = command.title.replace(/\s+/g, " ").trim();
+  const description = (command.description ?? "").trim();
+  if (!title) throw new Error("Напишите название услуги");
+  if (title.length > 140) throw new Error("Название услуги длиннее 140 символов");
+  if (description.length > 500) throw new Error("Описание услуги длиннее 500 символов");
+  if (command.profileId && !PROFILE_ID.test(command.profileId))
+    throw new Error("Анкета не найдена");
+  if (!dbAvailable()) throw new Error("База данных не подключена: услугу некуда сохранить");
+  await ensureProfileServicesSchema();
+  const catalog = await listProfileServiceCatalog();
+  const same = catalog.find(
+    (service) => service.title.ru.trim().toLocaleLowerCase() === title.toLocaleLowerCase(),
+  );
+  if (same) throw new Error(`Услуга «${same.title.ru}» уже есть в списке`);
+  const service: ProfileServiceDefinition = {
+    slug: serviceSlugFromTitle(
+      title,
+      catalog.map((item) => item.slug),
+    ),
+    // Guests reading in English or Arabic see the Russian name until a
+    // translation is added in «Услуги».
+    title: { ru: title, en: title, ar: title },
+    description: { ru: description, en: "", ar: "" },
+    includedWithTime: command.includedWithTime ?? true,
+    enabled: command.forAll,
+    sortOrder: Math.min(100_000, Math.max(0, ...catalog.map((item) => item.sortOrder)) + 10),
+  };
+  validateServiceDefinition(service);
+  const database = sql();
+  await database.begin(async (tx) => {
+    await tx`
+      INSERT INTO profile_service_catalog ${sql()({
+        slug: service.slug,
+        title: sql().json(service.title as never),
+        description: sql().json(service.description as never),
+        included_with_time: service.includedWithTime,
+        enabled: service.enabled,
+        sort_order: service.sortOrder,
+      })}
+    `;
+    if (command.profileId && !command.forAll) {
+      const found = await tx<{ id: string }[]>`
+        SELECT id::text FROM profiles WHERE id = ${command.profileId}
+      `;
+      if (!found.length) throw new Error("Анкета больше не существует");
+      await tx`
+        INSERT INTO profile_service_overrides ${sql()({
+          profile_id: command.profileId,
+          service_slug: service.slug,
+          mode: "include",
+          title: null,
+          description: null,
+          updated_at: new Date(),
+        })}
+        ON CONFLICT (profile_id, service_slug) DO UPDATE SET mode = 'include', updated_at = now()
+      `;
+    }
+  });
+  return service;
+}
+
+/**
+ * Switch one service on or off for one profile. A choice equal to the shared
+ * default stores no rule, so later edits of the shared list still reach it.
+ */
+export async function toggleProfileService(profileId: string, slug: string): Promise<boolean> {
+  const catalog = await listProfileServiceCatalog();
+  const service = catalog.find((item) => item.slug === slug);
+  if (!service) throw new Error("Услуга не найдена в общем списке");
+  const effective = await listEffectiveProfileServices([profileId]);
+  const on = (effective.get(profileId) ?? []).some((item) => item.slug === slug);
+  const want = !on;
+  const mode = want === service.enabled ? "default" : want ? "include" : "exclude";
+  await applyProfileServiceOverrides({ profileIds: [profileId], changes: [{ slug, mode }] });
+  return want;
 }

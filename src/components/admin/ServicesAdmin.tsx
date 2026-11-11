@@ -22,7 +22,11 @@ import {
   type AdminServiceDefinition,
 } from "@/lib/admin.server";
 import { getInitData } from "@/lib/telegram";
-import type { EffectiveProfileService, ServiceLocale } from "@/lib/profile-services";
+import {
+  serviceSlugFromTitle,
+  type EffectiveProfileService,
+  type ServiceLocale,
+} from "@/lib/profile-services";
 import { CARD, INPUT } from "./ui";
 
 type OverrideMode = "include" | "exclude" | "default";
@@ -36,56 +40,6 @@ function emptyService(sortOrder = 10): AdminServiceDefinition {
     enabled: true,
     sortOrder,
   };
-}
-
-function normalizeServiceSlug(value: string) {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64);
-}
-
-const TRANSLIT: Record<string, string> = {
-  а: "a",
-  б: "b",
-  в: "v",
-  г: "g",
-  д: "d",
-  е: "e",
-  ё: "e",
-  ж: "zh",
-  з: "z",
-  и: "i",
-  й: "y",
-  к: "k",
-  л: "l",
-  м: "m",
-  н: "n",
-  о: "o",
-  п: "p",
-  р: "r",
-  с: "s",
-  т: "t",
-  у: "u",
-  ф: "f",
-  х: "h",
-  ц: "ts",
-  ч: "ch",
-  ш: "sh",
-  щ: "sch",
-  ъ: "",
-  ы: "y",
-  ь: "",
-  э: "e",
-  ю: "yu",
-  я: "ya",
-};
-
-/** "Ужин в ресторане" → "uzhin-v-restorane": the Latin id a new service needs. */
-function transliterate(value: string): string {
-  return [...value.toLowerCase()].map((ch) => TRANSLIT[ch] ?? ch).join("");
 }
 
 /** A labelled on/off pill. */
@@ -152,12 +106,16 @@ export function ServicesAdmin() {
     enabled: effectiveProfileIds.length > 0,
   });
   const save = useMutation({
-    mutationFn: () =>
-      adminSaveServiceCatalog({ data: { initData: getInitData(), services: current } }),
-    onSuccess: (next) => {
-      setDraft(next);
+    mutationFn: (services?: AdminServiceDefinition[]) =>
+      adminSaveServiceCatalog({
+        data: { initData: getInitData(), services: services ?? current },
+      }),
+    onSuccess: (next, services) => {
+      setDraft(null);
       qc.setQueryData(["admin-service-catalog"], next);
-      toast.success("Общие услуги сохранены. Новые анкеты получат эти правила автоматически.");
+      void qc.invalidateQueries({ queryKey: ["admin-effective-services"] });
+      if (!services)
+        toast.success("Общие услуги сохранены. Новые анкеты получат эти правила автоматически.");
     },
     onError: (error) => toast.error(errorText(error, "Не удалось сохранить услуги")),
   });
@@ -228,24 +186,32 @@ export function ServicesAdmin() {
       toast.error("Такая услуга уже есть в списке");
       return;
     }
-    const base = normalizeServiceSlug(transliterate(ru)) || "service";
-    let slug = /^[a-z]/.test(base) ? base : `s-${base}`;
-    for (let n = 2; current.some((service) => service.slug === slug); n++) slug = `${base}-${n}`;
+    const slug = serviceSlugFromTitle(
+      ru,
+      current.map((service) => service.slug),
+    );
     const description = newService.description.ru.trim();
-    setDraft([
+    const next = [
       ...current,
       {
         ...newService,
-        slug: slug.slice(0, 64),
+        slug,
         sortOrder: Math.max(0, ...current.map((service) => service.sortOrder)) + 10,
         // Guests reading in English or Arabic see the Russian name until a
         // translation is added: better than a gap in their list.
         title: { ru, en: newService.title.en.trim() || ru, ar: newService.title.ar.trim() || ru },
         description: { ru: description, en: "", ar: "" },
       },
-    ]);
-    setNewService(emptyService());
-    toast.success("Добавлено. Сохраните изменения кнопкой внизу.");
+    ];
+    setDraft(next);
+    // Saved at once: a new service used to wait for a separate «Сохранить»
+    // tap and was lost when the admin left the section first.
+    save.mutate(next, {
+      onSuccess: () => {
+        setNewService(emptyService());
+        toast.success(`«${ru}» добавлена и сохранена. Она уже есть в анкетах.`);
+      },
+    });
   };
 
   // Order by moving a row up or down; the numbers stay out of sight.
@@ -291,7 +257,7 @@ export function ServicesAdmin() {
             type="button"
             className="btn-primary"
             disabled={save.isPending || !current.length}
-            onClick={() => save.mutate()}
+            onClick={() => save.mutate(undefined)}
           >
             <Save size={16} aria-hidden="true" />
             {save.isPending ? "Сохраняем…" : "Сохранить услуги"}
@@ -420,10 +386,15 @@ export function ServicesAdmin() {
                   }))
                 }
                 onKeyDown={(event) => {
-                  if (event.key === "Enter") addCustomService();
+                  if (event.key === "Enter" && !save.isPending) addCustomService();
                 }}
               />
-              <button type="button" className="btn-secondary shrink-0" onClick={addCustomService}>
+              <button
+                type="button"
+                className="btn-secondary shrink-0"
+                disabled={save.isPending}
+                onClick={addCustomService}
+              >
                 <Plus size={16} aria-hidden="true" />
                 Добавить
               </button>
@@ -451,7 +422,7 @@ export function ServicesAdmin() {
               type="button"
               className="py-3 rounded-full bg-brand text-paper text-[0.8125rem] font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50"
               disabled={save.isPending}
-              onClick={() => save.mutate()}
+              onClick={() => save.mutate(undefined)}
             >
               <Save size={16} aria-hidden="true" />
               {save.isPending ? "Сохраняем…" : "Сохранить услуги"}

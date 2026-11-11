@@ -75,6 +75,7 @@ import { STARS_INVOICE_MAX, STARS_PRICE_MAX, signedUploadUrl } from "@/server/cl
 import { actorName, audit } from "@/server/crm";
 import { CITIES } from "@/lib/cities";
 import {
+  addCustomProfileService,
   applyProfileServiceOverrides,
   listEffectiveProfileServices,
   listProfileServiceCatalog,
@@ -269,6 +270,39 @@ export const adminSaveServiceCatalog = createServerFn({ method: "POST" })
       );
       throw error;
     }
+  });
+
+export const adminAddProfileService = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput
+      .extend({
+        title: z.string().trim().min(1).max(140),
+        description: z.string().trim().max(500).optional(),
+        includedWithTime: z.boolean().optional(),
+        forAll: z.boolean(),
+        profileId: ENTITY_ID.optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<AdminServiceDefinition> => {
+    // Adding for every model changes the shared defaults; adding for the
+    // profile being edited is part of editing that profile.
+    const actor = data.forAll
+      ? requirePerm(data.initData, "settings")
+      : requirePerm(data.initData, "settings", "profiles");
+    const service = await addCustomProfileService({
+      title: data.title,
+      description: data.description,
+      includedWithTime: data.includedWithTime,
+      forAll: data.forAll,
+      profileId: data.profileId ?? null,
+    });
+    await audit(
+      actor,
+      "profile_service_added",
+      `${service.title.ru}${data.forAll ? " (у всех)" : ""}`,
+    );
+    return service;
   });
 
 export const adminListEffectiveProfileServices = createServerFn({ method: "POST" })

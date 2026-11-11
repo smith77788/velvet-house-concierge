@@ -121,4 +121,38 @@ describe.skipIf(!BASE)("profile services database workflow", () => {
       WHERE room_id = ${room.id}::uuid AND version = 1`;
     expect((row.conditions as { serviceContract: unknown }).serviceContract).toEqual(before);
   });
+
+  it("adds an own service for one profile and lets others switch it on", async () => {
+    const [mine, other] = profileIds;
+    const added = await services.addCustomProfileService({
+      title: "  Ужин в ресторане ",
+      description: "Вечер в ресторане по выбору гостя.",
+      forAll: false,
+      profileId: mine,
+    });
+    expect(added.slug).toBe("uzhin-v-restorane");
+    expect(added.enabled).toBe(false);
+
+    const catalog = await services.listProfileServiceCatalog();
+    expect(catalog.at(-1)?.title.ru).toBe("Ужин в ресторане");
+
+    let effective = await services.listEffectiveProfileServices([mine, other]);
+    expect(effective.get(mine)?.some((s) => s.slug === added.slug)).toBe(true);
+    expect(effective.get(other)?.some((s) => s.slug === added.slug)).toBe(false);
+
+    expect(await services.toggleProfileService(other, added.slug)).toBe(true);
+    expect(await services.toggleProfileService(mine, added.slug)).toBe(false);
+    effective = await services.listEffectiveProfileServices([mine, other]);
+    expect(effective.get(mine)?.some((s) => s.slug === added.slug)).toBe(false);
+    expect(effective.get(other)?.some((s) => s.slug === added.slug)).toBe(true);
+
+    await expect(
+      services.addCustomProfileService({ title: "ужин в ресторане", forAll: true }),
+    ).rejects.toThrow(/уже есть/);
+
+    const shared = await services.addCustomProfileService({ title: "Фотосессия", forAll: true });
+    effective = await services.listEffectiveProfileServices([mine, other]);
+    for (const id of [mine, other])
+      expect(effective.get(id)?.some((s) => s.slug === shared.slug)).toBe(true);
+  });
 });

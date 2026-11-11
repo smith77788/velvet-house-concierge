@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PROFILE_SERVICES,
   mergeProfileServices,
+  serviceSlugFromTitle,
   toServiceContractItem,
   validateServiceCatalog,
   type EffectiveProfileService,
@@ -105,5 +106,19 @@ describe("service contract snapshots", () => {
 
     source.title.ru = "Будущий текст";
     expect(snapshot.title.ru).toBe("Сопровождение");
+  });
+});
+
+describe("serviceSlugFromTitle", () => {
+  it("makes a valid unique Latin id from any title", () => {
+    expect(serviceSlugFromTitle("Ужин в ресторане", [])).toBe("uzhin-v-restorane");
+    expect(serviceSlugFromTitle("Ужин в ресторане", ["uzhin-v-restorane"])).toBe(
+      "uzhin-v-restorane-2",
+    );
+    for (const title of ["123", "Я", "!!!", "SPA & массаж", "x".repeat(200)]) {
+      const slug = serviceSlugFromTitle(title, ["s-123-2"]);
+      expect(slug).toMatch(/^[a-z][a-z0-9-]{1,63}$/);
+    }
+    expect(serviceSlugFromTitle("123", ["s-123"])).toBe("s-123-2");
   });
 });
