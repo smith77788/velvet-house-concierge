@@ -77,6 +77,9 @@ export type TrustQueueItem = PublicTrust & {
 export type MyTrustClaim = TrustQueueItem & {
   reviewedAt: string | null;
   validUntil: string | null;
+  /** City and age tell apart profiles with the same name in the owner's list. */
+  profileCity: string;
+  profileAge: number | null;
 };
 
 export type TrustReport = {
@@ -579,10 +582,11 @@ export async function listMyTrustClaims(tgUserId: number): Promise<MyTrustClaim[
     SELECT pt.profile_id AS "profileId", p.name AS "profileName", pt.status, pt.state,
       pt.subject_role AS role, pr.status AS "representativeStatus",
       pr.requested_at AS "requestedAt", pr.tg_user_id AS "representativeTgUserId",
-      pt.reviewed_at AS "reviewedAt", pt.valid_until AS "validUntil"
+      pt.reviewed_at AS "reviewedAt", pt.valid_until AS "validUntil",
+      p.city_slug AS "profileCity", p.age AS "profileAge"
     FROM profile_representatives pr JOIN profile_trust pt ON pt.profile_id = pr.profile_id
       JOIN profiles p ON p.id = pr.profile_id
-    WHERE pr.tg_user_id = ${tgUserId} ORDER BY pr.requested_at DESC LIMIT 100`;
+    WHERE pr.tg_user_id = ${tgUserId} ORDER BY pr.requested_at DESC LIMIT 300`;
 }
 
 /**
@@ -601,7 +605,13 @@ export function claimableRoles(
   return partnerKind(listing.owner_kind) === "agency" ? ["agency", "manager"] : ["owner"];
 }
 
-export type MyTrustProfile = { profileId: string; profileName: string; roles: TrustRole[] };
+export type MyTrustProfile = {
+  profileId: string;
+  profileName: string;
+  profileCity: string;
+  profileAge: number | null;
+  roles: TrustRole[];
+};
 
 /** The caller's own placements that can carry a trust claim. */
 export async function listMyTrustProfiles(tgUserId: number): Promise<MyTrustProfile[]> {
@@ -611,19 +621,23 @@ export async function listMyTrustProfiles(tgUserId: number): Promise<MyTrustProf
     {
       id: string;
       name: string;
+      city_slug: string;
+      age: number | null;
       owner_tg_id: string | null;
       owner_kind: ListingRow["owner_kind"];
       model_tg_id: string | null;
     }[]
   >`
-    SELECT id, name, owner_tg_id, owner_kind, model_tg_id FROM profiles
+    SELECT id, name, city_slug, age, owner_tg_id, owner_kind, model_tg_id FROM profiles
     WHERE (owner_tg_id = ${tgUserId} OR model_tg_id = ${tgUserId})
       AND moderation IS DISTINCT FROM 'withdrawn' AND moderation IS DISTINCT FROM 'rejected'
-    ORDER BY created_at DESC LIMIT 30`;
+    ORDER BY created_at DESC LIMIT 300`;
   return rows
     .map((r) => ({
       profileId: r.id,
       profileName: r.name,
+      profileCity: r.city_slug,
+      profileAge: r.age,
       roles: claimableRoles(
         {
           owner_tg_id: r.owner_tg_id == null ? null : Number(r.owner_tg_id),
