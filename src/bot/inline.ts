@@ -649,26 +649,49 @@ function profileResult(c: BrowseCard, x: Ctx): InlineQueryResult | null {
   };
 }
 
-function recResults(x: Ctx, picture: string): InlineQueryResult[] {
-  const t = IT[x.lang];
-  return t.rec.map((r, n) => ({
-    type: "photo" as const,
-    id: `rec:${n + 1}`,
-    photo_url: picture,
-    thumbnail_url: picture,
-    title: r.title,
-    description: r.desc,
-    caption: r.card,
-    parse_mode: "HTML" as const,
-    reply_markup: new InlineKeyboard()
-      .url(t.catalogue, refLink(x.bot, x.ref))
-      .row()
-      .url(t.browse, deep(x.bot, `rb_${x.ref}_all`))
-      .url(t.premiumBtn, deep(x.bot, "premium")),
-  }));
+type Img = { photo: string; thumb: string; w?: number; h?: number } | null;
+
+/**
+ * Real profile photos for the menu cards, deduplicated, in catalogue order.
+ * Every menu card (recommendation, city picker, services…) takes the next one,
+ * so the grid shows different faces instead of the same brand logo repeated.
+ */
+function menuShots(deck: BrowseCard[], app: string): Img[] {
+  const seen = new Set<string>();
+  const out: Img[] = [];
+  for (const c of deck) {
+    const pic = sharePhoto(c, app);
+    if (pic && !seen.has(pic.photo)) {
+      seen.add(pic.photo);
+      out.push({ photo: pic.photo, thumb: pic.thumb, w: 960, h: 1200 });
+    }
+  }
+  return out;
 }
 
-type Img = { photo: string; thumb: string; w?: number; h?: number } | null;
+function recResults(x: Ctx, shot: () => Img): InlineQueryResult[] {
+  const t = IT[x.lang];
+  return t.rec.map((r, n) => {
+    const img = shot();
+    return {
+      type: "photo" as const,
+      id: `rec:${n + 1}`,
+      photo_url: img?.photo ?? "",
+      thumbnail_url: img?.thumb ?? img?.photo ?? "",
+      photo_width: img?.w ?? 960,
+      photo_height: img?.h ?? 1200,
+      title: r.title,
+      description: r.desc,
+      caption: r.card,
+      parse_mode: "HTML" as const,
+      reply_markup: new InlineKeyboard()
+        .url(t.catalogue, refLink(x.bot, x.ref))
+        .row()
+        .url(t.browse, deep(x.bot, `rb_${x.ref}_all`))
+        .url(t.premiumBtn, deep(x.bot, "premium")),
+    };
+  });
+}
 
 /**
  * A menu card. With an image it goes out as a photo message (every card the
@@ -759,17 +782,14 @@ async function topicResults(
   userId: number,
   thumb: string,
   deck: BrowseCard[],
-  picture: string,
+  shot: () => Img,
 ): Promise<InlineQueryResult[]> {
   const t = IT[x.lang];
-  // The collage of real profiles for a menu card; the branded og.jpg when
-  // there are no public photos yet. Both are landscape (1200×630).
-  const brand: Img = picture ? { photo: picture, thumb: thumb || picture } : null;
   switch (topic) {
     case "recommend":
-      return recResults(x, picture);
+      return recResults(x, shot);
     case "cities": {
-      const r = citiesResult(x, deck, brand, thumb);
+      const r = citiesResult(x, deck, shot(), thumb);
       return r ? [r] : [];
     }
     case "premium":
@@ -780,7 +800,7 @@ async function topicResults(
           t.premiumDesc,
           t.premiumCard,
           new InlineKeyboard().url(t.premiumOpen, deep(x.bot, "premium")),
-          brand,
+          shot(),
           thumb,
         ),
       ];
@@ -793,7 +813,7 @@ async function topicResults(
           t.giftDesc(new Date(g.link_expires_at).toLocaleDateString("ru-RU")),
           t.giftCard,
           new InlineKeyboard().url(t.giftOpen, giftLink(x.bot, g.code)),
-          brand,
+          shot(),
           thumb,
         ),
       );
@@ -805,7 +825,7 @@ async function topicResults(
           t.giftBuyDesc,
           t.giftBuyCard,
           new InlineKeyboard().url(t.giftBuyBtn, deep(x.bot, "gift")),
-          brand,
+          shot(),
           thumb,
         ),
       ];
@@ -820,7 +840,7 @@ async function topicResults(
           t.statusDesc,
           t.statusCard(esc(st.levelName)),
           new InlineKeyboard().url(t.statusBtn, refLink(x.bot, x.ref)),
-          brand,
+          shot(),
           thumb,
         ),
       ];
@@ -833,7 +853,7 @@ async function topicResults(
           t.eveningDesc,
           t.eveningCard,
           new InlineKeyboard().url(t.eveningBtn, deep(x.bot, "evening")),
-          brand,
+          shot(),
           thumb,
         ),
       ];
@@ -846,7 +866,7 @@ async function topicResults(
               t.checkDesc,
               t.checkCard,
               new InlineKeyboard().url(t.checkBtn, `${x.app}/verify`),
-              brand,
+              shot(),
               thumb,
             ),
           ]
@@ -859,7 +879,7 @@ async function topicResults(
           t.joinDesc,
           t.joinCard,
           new InlineKeyboard().url(t.joinBtn, deep(x.bot, "join")),
-          brand,
+          shot(),
           thumb,
         ),
       ];
@@ -872,7 +892,7 @@ async function topicResults(
               t.servicesDesc,
               t.servicesCard,
               new InlineKeyboard().url(t.servicesBtn, `${x.app}/services`),
-              brand,
+              shot(),
               thumb,
             ),
           ]
@@ -886,7 +906,7 @@ async function topicResults(
               t.matchDesc,
               t.matchCard,
               new InlineKeyboard().url(t.matchBtn, `${x.app}/match`),
-              brand,
+              shot(),
               thumb,
             ),
           ]
@@ -900,7 +920,7 @@ async function topicResults(
               t.faqDesc,
               t.faqCard,
               new InlineKeyboard().url(t.faqBtn, `${x.app}/faq`),
-              brand,
+              shot(),
               thumb,
             ),
           ]
@@ -914,7 +934,7 @@ async function topicResults(
               t.guaranteeDesc,
               t.guaranteeCard,
               new InlineKeyboard().url(t.guaranteeBtn, `${x.app}/legal`),
-              brand,
+              shot(),
               thumb,
             ),
           ]
@@ -935,13 +955,15 @@ export async function buildInlineResults(opts: {
   const member = await ensureMember(userId);
   const x: Ctx = { bot, app, ref: member.ref_code, lang };
   const deck = app ? await loadDeck().catch(() => [] as BrowseCard[]) : [];
-  const local = deck.filter((c) => !/^https?:/i.test(c.cover));
   const thumb = app ? `${app}/og.jpg` : "";
-  const picture = !app
-    ? ""
-    : local.length
-      ? `${app}/share/invite.jpg?v=${ver(local.map((c) => c.cover).join(","))}`
-      : `${app}/og.jpg`;
+  // Menu cards wear real profile photos, one each, so the grid never becomes a
+  // wall of the same logo. The brand image is only a last resort when there is
+  // no public photo to show (or no WEBAPP_URL yet).
+  const shots = menuShots(deck, app);
+  const brandImg: Img = app ? { photo: `${app}/og.jpg`, thumb: `${app}/og.jpg` } : null;
+  let shotIdx = 0;
+  const nextShot = (): Img => (shots.length ? shots[shotIdx++ % shots.length]! : brandImg);
+  const hasImg = shots.length > 0 || !!brandImg;
   const intent = parseQuery(opts.query);
   const start = Math.max(0, Number(opts.offset) || 0);
   const results: InlineQueryResult[] = [];
@@ -950,9 +972,13 @@ export async function buildInlineResults(opts: {
 
   if (isEmpty(intent)) {
     if (start > 0) return { results: [], nextOffset: "" };
-    if (picture) results.push(recResults(x, picture)[0]);
+    // Menu faces start after the top-profile tiles, so the recommendation
+    // banner and the cards below it show different girls than the tiles.
+    shotIdx = Math.min(HOME_PROFILES, shots.length);
+    const rec = hasImg ? recResults(x, nextShot) : [];
+    if (rec[0]) results.push(rec[0]);
     results.push(...profiles(pickProfiles(deck, intent)).slice(0, HOME_PROFILES));
-    if (picture) results.push(...recResults(x, picture).slice(1));
+    results.push(...rec.slice(1));
     for (const topic of [
       "cities",
       "premium",
@@ -966,29 +992,27 @@ export async function buildInlineResults(opts: {
       "check",
       "join",
     ] as Topic[]) {
-      if (topic === "premium" && !picture) continue;
-      results.push(...(await topicResults(topic, x, userId, thumb, deck, picture)));
+      if (topic === "premium" && !hasImg) continue;
+      results.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));
     }
     return { results: results.slice(0, 50), nextOffset: "" };
   }
 
   if (intent.topic && start === 0) {
-    if (intent.topic !== "premium" || picture)
-      results.push(...(await topicResults(intent.topic, x, userId, thumb, deck, picture)));
+    if (intent.topic !== "premium" || hasImg)
+      results.push(...(await topicResults(intent.topic, x, userId, thumb, deck, nextShot)));
   }
   if (wantsProfiles(intent) || !intent.topic) {
     const found = pickProfiles(deck, intent);
     const cards = profiles(found);
     if (start === 0 && intent.city && found.length > 1) {
-      // The city card wears that city's best cover, or the brand collage.
+      // The city card wears that city's best cover, or a real profile photo.
       const cover = found
         .map((c) => sharePhoto(c, app))
         .find((p): p is NonNullable<typeof p> => !!p);
       const cityImg: Img = cover
         ? { photo: cover.photo, thumb: cover.thumb, w: 960, h: 1200 }
-        : picture
-          ? { photo: picture, thumb: thumb || picture }
-          : null;
+        : nextShot();
       results.unshift(cityAllResult(x, intent.city, found.length, cityImg, thumb));
     }
     results.push(...cards.slice(start, start + PAGE));
@@ -1000,11 +1024,11 @@ export async function buildInlineResults(opts: {
           IT[lang].nothingDesc,
           IT[lang].rec[0].card,
           new InlineKeyboard().url(IT[lang].catalogue, refLink(bot, x.ref)),
-          picture ? { photo: picture, thumb: thumb || picture } : null,
+          nextShot(),
           thumb,
         ),
       );
-      if (picture) results.push(...recResults(x, picture));
+      if (hasImg) results.push(...recResults(x, nextShot));
     }
     const next = start + PAGE < cards.length ? String(start + PAGE) : "";
     return { results: results.slice(0, 50), nextOffset: next };
