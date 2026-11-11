@@ -231,3 +231,27 @@ export async function maybeSendCalendarCheck(now = new Date(), hour: number): Pr
     throw e;
   }
 }
+
+/** Wednesday, after DIGEST_HOUR: models who are drifting away (see fading-models.ts). */
+export async function maybeSendFadingModels(now = new Date(), hour: number): Promise<boolean> {
+  if (!dbAvailable()) return false;
+  const today = todayKey(now);
+  const { FADING_WEEKDAY, fadingEnabled, fadingText, getFadingModels } =
+    await import("./fading-models");
+  if (weekday(today) !== FADING_WEEKDAY || hour < DIGEST_HOUR) return false;
+  if (!(await fadingEnabled())) return false;
+  await ensureDigestSchema();
+  const key = `fading:${today}`;
+  const claimed = await sql()`
+    INSERT INTO owner_digests (week) VALUES (${key}) ON CONFLICT DO NOTHING RETURNING week`;
+  if (!claimed.length) return false;
+  try {
+    const list = await getFadingModels();
+    if (!list.length) return false;
+    await notifyAdmins(fadingText(list), undefined, "profiles");
+    return true;
+  } catch (e) {
+    await sql()`DELETE FROM owner_digests WHERE week = ${key}`.catch(() => undefined);
+    throw e;
+  }
+}

@@ -33,6 +33,7 @@ export const TOGGLE_KEYS = [
   "review_request",
   "birthday_greeting",
   "model_weekly",
+  "fading_models",
 ] as const;
 export type ToggleKey = (typeof TOGGLE_KEYS)[number];
 

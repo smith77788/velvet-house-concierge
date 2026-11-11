@@ -9,7 +9,7 @@ import {
   notifyClient,
 } from "./inquiry";
 import { wantsStatusUpdates } from "./crm";
-import { maybeSendCalendarCheck, maybeSendWeeklyDigest } from "./digest";
+import { maybeSendCalendarCheck, maybeSendFadingModels, maybeSendWeeklyDigest } from "./digest";
 import { webAppUrl } from "./webapp-url";
 import { addDays, CALENDAR_TZ, formatDay, isDayKey, todayKey } from "@/lib/calendar";
 import { withDistributedJobLock } from "./distributed-job-lock";
@@ -490,6 +490,8 @@ export function startReminders(): void {
       await maybeSendWeeklyDigest(new Date(), agencyHour()).catch(fail("weekly digest"));
       // Monday and Thursday: profiles in demand whose calendars nobody checked.
       await maybeSendCalendarCheck(new Date(), agencyHour()).catch(fail("calendar check"));
+      // Wednesday: models who stopped answering their agent or guests.
+      await maybeSendFadingModels(new Date(), agencyHour()).catch(fail("fading models"));
       noteJob("reminders", failure);
     }).catch((e) => {
       noteJob("reminders", e);
