@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
+  BarChart3,
   ArrowUp,
   Clock,
   Pencil,
@@ -120,6 +121,12 @@ const GROUPS: Group[] = [
         texts: [{ key: "rebook", placeholders: ["{анкета}"] }],
         note: "На кнопке под сообщением бот пишет имя модели: «Повторить · Аня».",
       },
+      {
+        id: "birthday",
+        title: "День рождения гостя",
+        when: "В день рождения, после 11:00, раз в год, если гость указал дату в «Моём профиле» или менеджер записал её в карточку. Ответственному менеджеру приходит задача поздравить лично.",
+        toggle: "birthday_greeting",
+      },
     ],
   },
   {
@@ -180,6 +187,20 @@ const GROUPS: Group[] = [
         title: "Вечерняя сводка по новичкам",
         when: "В 19:00: сколько новых гостей пришло за день и кто из них ждёт сообщения менеджера.",
         toggle: "newcomer_digest",
+      },
+    ],
+  },
+  {
+    id: "models",
+    title: "Моделям",
+    hint: "Сообщения тем, кто стоит за анкетой: самой модели или агентству, которое её разместило.",
+    icon: BarChart3,
+    items: [
+      {
+        id: "model_weekly",
+        title: "Итоги недели для модели",
+        when: "По понедельникам после 12:00: просмотры, избранное, заявки и чаты за неделю, место в городе и до двух советов (календарь, фото, агент). Модель может отключить отчёт сама.",
+        toggle: "model_weekly",
       },
     ],
   },

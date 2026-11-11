@@ -31,6 +31,8 @@ export const TOGGLE_KEYS = [
   "wait_notice",
   "rebook_invite",
   "review_request",
+  "birthday_greeting",
+  "model_weekly",
 ] as const;
 export type ToggleKey = (typeof TOGGLE_KEYS)[number];
 

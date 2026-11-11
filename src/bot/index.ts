@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { refreshAutoTexts } from "@/server/auto-messages";
+import { registerModelWeekly, startModelWeekly } from "./model-weekly";
+import { startBirthdays } from "./birthday";
 import { registerBaseReturn } from "./base-return";
 import { registerPass } from "./pass";
 import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError, API_CONSTANTS } from "grammy";
@@ -655,6 +657,7 @@ export function startBot(): void {
   // «Пропуск по списку»: join requests to our resources, the owner's list file.
   registerPass(bot);
   registerModelAgent(bot);
+  registerModelWeekly(bot);
   registerEvening(bot, { isAdmin });
   // "I've been your guest before": contact button and manager confirmations,
   // before model chats and the relay, so a shared contact isn't forwarded.
@@ -1125,6 +1128,8 @@ export function startBot(): void {
   startWelcomeSeries(bot.api, WEBAPP_URL);
   startVanishSweep(bot.api);
   startModelAgent(bot.api);
+  startModelWeekly(bot.api, WEBAPP_URL);
+  startBirthdays(bot.api, WEBAPP_URL);
   startForesight(bot.api);
 
   // Without a database there is no dialog archive: plain text from non-admins
