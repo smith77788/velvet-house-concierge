@@ -792,6 +792,28 @@ function profileResult(c: BrowseCard, x: Ctx): InlineQueryResult | null {
 
 type Img = { photo: string; thumb: string; w?: number; h?: number } | null;
 
+/** System cards that have a bespoke branded picture (see src/server/topic-card.ts). */
+const CARD_TOPICS = new Set<Topic>([
+  "cities",
+  "premium",
+  "gift",
+  "status",
+  "evening",
+  "check",
+  "join",
+  "services",
+  "match",
+  "faq",
+  "guarantee",
+]);
+
+/** The branded picture for a system card: on-brand, meaning-specific, no model photo. */
+function topicImg(app: string, topic: Topic): Img {
+  if (!app || !CARD_TOPICS.has(topic)) return null;
+  const url = `${app}/share/card/${topic}.jpg`;
+  return { photo: url, thumb: url };
+}
+
 /**
  * Real profile photos for the invite cards, deduplicated, in catalogue order.
  * Each recommendation card takes the next one, so they show different faces
@@ -912,11 +934,12 @@ async function topicResults(
   shot: () => Img,
 ): Promise<InlineQueryResult[]> {
   const t = IT[x.lang];
+  const img = topicImg(x.app, topic);
   switch (topic) {
     case "recommend":
       return recResults(x, shot);
     case "cities": {
-      const r = citiesResult(x, deck, null, thumb);
+      const r = citiesResult(x, deck, img, thumb);
       return r ? [r] : [];
     }
     case "premium":
@@ -927,7 +950,7 @@ async function topicResults(
           t.premiumDesc,
           t.premiumCard,
           new InlineKeyboard().url(t.premiumOpen, deep(x.bot, "premium")),
-          null,
+          img,
           thumb,
         ),
       ];
@@ -940,7 +963,7 @@ async function topicResults(
           t.giftDesc(new Date(g.link_expires_at).toLocaleDateString("ru-RU")),
           t.giftCard,
           new InlineKeyboard().url(t.giftOpen, giftLink(x.bot, g.code)),
-          null,
+          img,
           thumb,
         ),
       );
@@ -952,7 +975,7 @@ async function topicResults(
           t.giftBuyDesc,
           t.giftBuyCard,
           new InlineKeyboard().url(t.giftBuyBtn, deep(x.bot, "gift")),
-          null,
+          img,
           thumb,
         ),
       ];
@@ -967,7 +990,7 @@ async function topicResults(
           t.statusDesc,
           t.statusCard(esc(st.levelName)),
           new InlineKeyboard().url(t.statusBtn, refLink(x.bot, x.ref)),
-          null,
+          img,
           thumb,
         ),
       ];
@@ -980,7 +1003,7 @@ async function topicResults(
           t.eveningDesc,
           t.eveningCard,
           new InlineKeyboard().url(t.eveningBtn, deep(x.bot, "evening")),
-          null,
+          img,
           thumb,
         ),
       ];
@@ -993,7 +1016,7 @@ async function topicResults(
               t.checkDesc,
               t.checkCard,
               new InlineKeyboard().url(t.checkBtn, startApp(x.bot, "verify")),
-              null,
+              img,
               thumb,
             ),
           ]
@@ -1006,7 +1029,7 @@ async function topicResults(
           t.joinDesc,
           t.joinCard,
           new InlineKeyboard().url(t.joinBtn, deep(x.bot, "join")),
-          null,
+          img,
           thumb,
         ),
       ];
@@ -1019,7 +1042,7 @@ async function topicResults(
               t.servicesDesc,
               t.servicesCard,
               new InlineKeyboard().url(t.servicesBtn, startApp(x.bot, "services")),
-              null,
+              img,
               thumb,
             ),
           ]
@@ -1033,7 +1056,7 @@ async function topicResults(
               t.matchDesc,
               t.matchCard,
               new InlineKeyboard().url(t.matchBtn, startApp(x.bot, "match")),
-              null,
+              img,
               thumb,
             ),
           ]
@@ -1047,7 +1070,7 @@ async function topicResults(
               t.faqDesc,
               t.faqCard,
               new InlineKeyboard().url(t.faqBtn, startApp(x.bot, "faq")),
-              null,
+              img,
               thumb,
             ),
           ]
@@ -1061,7 +1084,7 @@ async function topicResults(
               t.guaranteeDesc,
               t.guaranteeCard,
               new InlineKeyboard().url(t.guaranteeBtn, startApp(x.bot, "legal")),
-              null,
+              img,
               thumb,
             ),
           ]
@@ -1098,14 +1121,19 @@ export async function buildInlineResults(opts: {
     list.map((c) => profileResult(c, x)).filter((r): r is InlineQueryResult => !!r);
 
   if (isEmpty(intent)) {
-    if (start > 0) return { results: [], nextOffset: "" };
-    // Menu faces start after the top-profile tiles, so the recommendation
-    // banner and the cards below it show different girls than the tiles.
+    const all = profiles(pickProfiles(deck, intent));
+    // Pages after the first are just more profiles, so the whole catalogue is
+    // reachable by scrolling — not only the first six.
+    if (start > 0) {
+      const page = all.slice(start, start + PAGE);
+      return { results: page, nextOffset: start + PAGE < all.length ? String(start + PAGE) : "" };
+    }
+    // First screen, in order: top profiles → one invite → the branded menu
+    // (each system card with its own on-brand picture) → the other invite tones.
     shotIdx = Math.min(HOME_PROFILES, shots.length);
     const rec = hasImg ? recResults(x, nextShot) : [];
+    results.push(...all.slice(0, HOME_PROFILES));
     if (rec[0]) results.push(rec[0]);
-    results.push(...profiles(pickProfiles(deck, intent)).slice(0, HOME_PROFILES));
-    results.push(...rec.slice(1));
     for (const topic of [
       "cities",
       "premium",
@@ -1121,7 +1149,11 @@ export async function buildInlineResults(opts: {
     ] as Topic[]) {
       results.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));
     }
-    return { results: results.slice(0, 50), nextOffset: "" };
+    results.push(...rec.slice(1));
+    return {
+      results: results.slice(0, 50),
+      nextOffset: all.length > HOME_PROFILES ? String(HOME_PROFILES) : "",
+    };
   }
 
   if (intent.topic && start === 0) {
