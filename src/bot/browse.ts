@@ -220,7 +220,7 @@ export function cityKeyboard(lang: Lang, counts: { slug: string; count: number }
 let cache: { at: number; deck: BrowseCard[] } | null = null;
 const CACHE_MS = 60_000;
 
-async function loadDeck(): Promise<BrowseCard[]> {
+export async function loadDeck(): Promise<BrowseCard[]> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.deck;
   const profiles = await listProfiles({ onlyPublished: true });
   const photos = profiles.length ? await listPhotosFor(profiles.map((p) => p.id)) : [];
@@ -278,6 +278,17 @@ export async function sendProfileCard(
     protect_content: true,
   });
   return true;
+}
+
+/**
+ * A city's cards from a link (?start=b_<city>, sent from an inline card).
+ * An unknown or empty city falls back to the city picker.
+ */
+export async function sendCityDeck(ctx: Context, webAppUrl: string, city: string): Promise<void> {
+  if (!dbAvailable() || !appOf(webAppUrl)) return sendBrowseCities(ctx, webAppUrl);
+  const deck = await loadDeck();
+  if (city !== ALL && !cardsIn(deck, city).length) return sendBrowseCities(ctx, webAppUrl);
+  await showCard(ctx, webAppUrl, city, 0, true);
 }
 
 /** The city picker (/browse, the guest menu). */

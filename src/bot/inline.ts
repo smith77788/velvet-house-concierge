@@ -1,97 +1,398 @@
 import { InlineKeyboard, type Bot } from "grammy";
 import type { InlineQueryResult } from "grammy/types";
+import { createHash } from "node:crypto";
 import { dbAvailable, sql } from "@/server/db";
 import { vanishTimerOf } from "@/server/vanish";
-import { ensureMember, refLink } from "@/server/loyalty";
-import { PASS_DAYS, createPass, inviteSig, isNewToClub, passQuota } from "@/server/gifts";
+import { ensureMember, loyaltyState, refLink } from "@/server/loyalty";
+import { giftLink, listOpenGifts } from "@/server/gifts";
 import { guestLocale } from "@/server/inquiry";
+import { CITIES, cityName } from "@/lib/cities";
+import { priceGuideLabel, priceGuideOf } from "@/lib/price-guide";
+import { isTopNow } from "@/lib/profile-top";
+import { citiesOf, cityCounts, loadDeck, type BrowseCard } from "./browse";
 import { recordBotError } from "./status";
 
-// Inline mode: in any Telegram chat a guest types @<bot> and sends a friend an
-// invitation without leaving the conversation (and without copying links).
-// • A guest pass card: the friend taps the button and gets their own 48-hour
-//   pass; the pass is only taken from the giver's quota at that moment, and
-//   the card closes after one use, so a group chat can't drain it.
-// • A personal recommendation card with the guest's referral link.
-// The card texts are neutral: nothing in the chat names the agency.
+// Inline mode: in any Telegram chat a guest types @<bot> and, without leaving
+// the conversation, sends a friend something that sells better than a link:
+// • a recommendation with a picture (a collage of real public profiles) in
+//   three tones, carrying the guest's referral link;
+// • profiles as photo cards: the top right now, or found by typing a city,
+//   a name, «свободна», «топ», «новые» (combinable: «москва свободна»);
+//   every button carries the sender's referral (?start=rp_<ref>_<profile>);
+// • menu cards, each with a picture and a selling or useful text: a city
+//   picker (?start=rb_<ref>_<city>), the closed catalogue, the taste match,
+//   the services, the guest's own unopened gifts, a status card, «вечер одной
+//   фразой», FAQ, privacy, the anti-fake check and the card for models.
 // • The private console: the button above the results shows the guest their
 //   own request status and opens their room in the Mini App. Inline results
-//   are visible only to the person typing, so in the middle of any chat the
-//   guest checks on their evening and nobody else sees a thing until they
-//   send something themselves.
+//   are visible only to the person typing.
+// Only the public catalogue (published, not private) ever leaves the app.
+// Guest passes were switched off (abuse): old pass cards only explain that.
 // Requires inline mode to be switched on for the bot in @BotFather (/setinline).
 
-const CLAIM_RE = /^ip:(\d{1,20}):([0-9a-f]{12})$/;
+type Lang = "ru" | "en" | "ar";
+type Availability = "available" | "limited" | "unavailable";
 
-// Inline cards already used, or being claimed right now (one pass per card,
-// even with two quick taps). Bounded: old cards matter less than memory.
-const claimed = new Set<string>();
-const CLAIMED_MAX = 5000;
+/** Old guest-pass cards still in chats: «ip:<giver>:<sig>». */
+const OLD_PASS_RE = /^ip:(\d{1,20}):([0-9a-f]{12})$/;
 
-const hours = PASS_DAYS * 24;
+/** Profiles per page of inline results (Telegram allows 50 results per answer). */
+export const PAGE = 20;
+/** Profiles on the empty query, under the recommendation. */
+const HOME_PROFILES = 6;
 
-/** Card and alert texts: the card in the sender's language, alerts in the tapper's. */
 export const IT = {
   ru: {
-    passTitle: `🎟 Гостевой пропуск на ${hours} часов`,
-    passDesc: (left: number) => `Бесплатно для нового гостя. Осталось в этом месяце: ${left}`,
-    passCard: `🎟 Для вас приглашение (18+): пропуск на ${hours} часов. Нажмите кнопку, он сработает один раз.`,
-    passButton: "🎟 Получить пропуск",
-    refTitle: "✦ Порекомендовать нас другу",
-    refDesc: "Личная ссылка: когда друг станет гостем, ваш статус вырастет",
-    refCard: "✦ Рекомендую закрытый консьерж-сервис (18+). Всё конфиденциально.",
-    open: "Открыть",
+    rec: [
+      {
+        title: "✦ Рекомендация с фото анкет",
+        desc: "Элегантно: коллаж из анкет и ваша личная ссылка, ваш статус растёт",
+        card:
+          "✦ <b>Делюсь находкой, которая стоит вашего вечера</b>\n\n" +
+          "Закрытый консьерж-сервис: анкеты с настоящими фото, подтверждение вживую, " +
+          "полная конфиденциальность. Всё прямо в Telegram, без звонков и лишних вопросов.\n\n" +
+          "🎁 По этой ссылке консьерж уделит вашему первому запросу особое внимание.\n<i>18+</i>",
+      },
+      {
+        title: "🔥 Коротко и дерзко",
+        desc: "Для друга, который не любит длинных сообщений",
+        card:
+          "🔥 <b>Посмотри, какие тут девушки</b>\n\n" +
+          "Живые фото, свободные сегодня, всё анонимно и прямо в Telegram. Жми 👇\n<i>18+</i>",
+      },
+      {
+        title: "🥂 Для особого вечера",
+        desc: "Ужин, поездка, событие: консьерж соберёт всё под ключ",
+        card:
+          "🥂 <b>Для особого вечера</b>\n\n" +
+          "Спутница, ресторан, поездка, детали: консьерж соберёт всё под ключ и не задаст лишних вопросов. " +
+          "Конфиденциальность прежде всего.\n\n🎁 По этой ссылке первый запрос получит особое внимание.\n<i>18+</i>",
+      },
+    ],
+    browse: "📸 Анкеты с фото",
+    catalogue: "✦ Смотреть анкеты",
+    premiumBtn: "💎 Закрытый каталог",
+    profileDesc: (where: string, avail: string) => `${where} · ${avail}`,
+    avail: { available: "🟢 Свободна сегодня", limited: "🕐 По записи", unavailable: "⚪ Занята" },
+    top: "✦ ТОП",
+    proofs: (n: number) => `🎥 Подтвердила себя вживую: ${n} раз(а) за месяц`,
+    profileCta: "Больше фото, детали и свободное время по кнопке ниже 👇",
+    profileBtn: "✦ Смотреть анкету",
+    moreIn: (city: string) => `📸 Ещё анкеты · ${city}`,
+    moreAll: "📸 Ещё анкеты",
+    cityAllTitle: (city: string, n: number) => `🏙 Все анкеты · ${city} (${n})`,
+    cityAllDesc: "Отправить карточку города: друг листает анкеты прямо в чате",
+    cityAllCard: (city: string, n: number) =>
+      `🏙 <b>${city}: ${n} анкет с фото</b>\n\nЛистайте прямо в Telegram, всё конфиденциально.\n<i>18+</i>`,
+    citiesTitle: "🏙 Анкеты по городам",
+    citiesDesc: "Наберите после имени бота город, имя, «свободна», «топ» или «новые»",
+    citiesCard:
+      "🏙 <b>Анкеты с фото по городам</b>\n\nВыберите город и листайте прямо в чате. Конфиденциально, 18+.",
+    allCities: (n: number) => `Все города · ${n}`,
+    premiumTitle: "💎 Закрытый каталог",
+    premiumDesc: "ТОП-модели, медийные личности и блогеры, которых нет в открытом доступе",
+    premiumCard:
+      "💎 <b>Закрытый каталог</b>\n\n" +
+      "ТОП-модели, медийные личности и блогеры, которых нет в открытом доступе. " +
+      "Только для своих, строго конфиденциально.\n<i>18+</i>",
+    premiumOpen: "💎 Как попасть",
+    giftTitle: "🎁 Отправить мой подарок",
+    giftDesc: (until: string) => `Неоткрытый подарок · ссылка действует до ${until}`,
+    giftCard:
+      "🎁 <b>Для вас подарок</b>\n\nОткройте его по кнопке ниже. Ссылка срабатывает один раз.\n<i>18+</i>",
+    giftOpen: "🎁 Открыть подарок",
+    giftBuyTitle: "🎁 Подарить доступ другу",
+    giftBuyDesc: "Анонимный подарок: закрытый каталог для друга, имя дарителя скрыто",
+    giftBuyCard:
+      "🎁 <b>Хотите сделать подарок без имени?</b>\n\n" +
+      "Доступ к закрытому каталогу для друга: он не узнает, от кого подарок.\n<i>18+</i>",
+    giftBuyBtn: "🎁 Выбрать подарок",
+    statusTitle: (level: string) => `🎖 Мой статус: ${level}`,
+    statusDesc: "Похвастаться статусом и позвать друга по личной ссылке",
+    statusCard: (level: string) =>
+      `🎖 <b>У меня статус ${level} в закрытом консьерж-клубе</b>\n\n` +
+      "Присоединяйтесь по моей ссылке: консьерж уделит вашему первому запросу особое внимание.\n<i>18+</i>",
+    statusBtn: "✦ Присоединиться",
+    eveningTitle: "🌙 Вечер одной фразой",
+    eveningDesc: "Друг описывает вечер одной фразой, консьерж подбирает всё сам",
+    eveningCard:
+      "🌙 <b>Опишите идеальный вечер одной фразой</b>\n\n" +
+      "Консьерж подберёт спутницу, место и время сам. Конфиденциально.\n<i>18+</i>",
+    eveningBtn: "🌙 Описать вечер",
+    checkTitle: "✅ Как отличить нас от подделок",
+    checkDesc: "Проверка контакта, ссылки или карты в официальном сервисе",
+    checkCard:
+      "✅ <b>Проверьте, что это действительно мы</b>\n\n" +
+      "Если вам пишут от нашего имени, проверьте контакт, ссылку или номер карты: это займёт секунду.",
+    checkBtn: "✅ Проверить",
+    joinTitle: "💼 Для моделей и агентств",
+    joinDesc: "Разместить анкету в каталоге: модерация и оплата в Telegram",
+    joinCard:
+      "💼 <b>Модели и агентства</b>\n\n" +
+      "Разместите анкету в нашем каталоге: модерация, продвижение в ТОП и оплата прямо в Telegram.",
+    joinBtn: "💼 Разместить анкету",
+    servicesTitle: "🥂 Что устроит консьерж",
+    servicesDesc: "Ужин, поездка, сопровождение на событие — всё под ключ",
+    servicesCard:
+      "🥂 <b>Консьерж устроит вечер под ключ</b>\n\n" +
+      "Спутница на ужин, поездку или событие, трансфер, стол, детали — вы называете, мы собираем. " +
+      "Без лишних вопросов, полная конфиденциальность.\n<i>18+</i>",
+    servicesBtn: "🥂 Смотреть услуги",
+    matchTitle: "🎯 Подбор под ваш вкус",
+    matchDesc: "Ответьте на пару вопросов — консьерж подберёт спутниц",
+    matchCard:
+      "🎯 <b>Подберём спутниц под ваш вкус</b>\n\n" +
+      "Пара вопросов о городе, вечере и предпочтениях — и консьерж предложит подходящие анкеты лично вам.\n<i>18+</i>",
+    matchBtn: "🎯 Пройти подбор",
+    faqTitle: "💬 Как это работает",
+    faqDesc: "Коротко и честно: доступ, оплата, приватность, встречи",
+    faqCard:
+      "💬 <b>Как это работает</b>\n\n" +
+      "Коротко и честно: как получить доступ, как устроены оплата и встречи, что с приватностью. " +
+      "Все ответы — в одном месте.\n<i>18+</i>",
+    faqBtn: "💬 Открыть ответы",
+    guaranteeTitle: "🔒 Приватность и безопасность",
+    guaranteeDesc: "Анонимность, проверка анкет вживую, никаких следов",
+    guaranteeCard:
+      "🔒 <b>Приватность прежде всего</b>\n\n" +
+      "Анонимная переписка, анкеты с подтверждением вживую, никаких данных на стороне. " +
+      "Мы бережём и ваше имя, и ваш вечер.\n<i>18+</i>",
+    guaranteeBtn: "🔒 Как мы защищаем вас",
+    nothingTitle: "Ничего не нашли",
+    nothingDesc: "Попробуйте город, имя, «свободна», «топ» или «новые»",
     openBot: "Открыть бота",
-    unavailable: "Приглашение недоступно.",
-    own: "Это ваше приглашение: его открывает тот, кому вы его отправили.",
-    taken: "Этот пропуск уже получили.",
-    notNew: "Гостевой пропуск только для тех, кто ещё не пользовался закрытым каталогом.",
-    limit: "У отправителя закончились пропуска на этот месяц.",
-    revoked: "Приглашение больше не действует.",
-    received: "🎟 Приглашение получено.",
-    failed: "Не получилось. Попробуйте чуть позже.",
+    oldPass: "Гостевые пропуска больше не действуют. Откройте бота, чтобы посмотреть анкеты.",
   },
   en: {
-    passTitle: `🎟 A ${hours}-hour guest pass`,
-    passDesc: (left: number) => `Free for a new guest. Left this month: ${left}`,
-    passCard: `🎟 An invitation for you (18+): a ${hours}-hour pass. Tap the button; it works once.`,
-    passButton: "🎟 Get the pass",
-    refTitle: "✦ Recommend us to a friend",
-    refDesc: "A personal link: when your friend becomes a guest, your status grows",
-    refCard: "✦ I recommend a private concierge service (18+). Everything is confidential.",
-    open: "Open",
+    rec: [
+      {
+        title: "✦ Recommendation with profile photos",
+        desc: "Elegant: a collage of profiles and your personal link; your status grows",
+        card:
+          "✦ <b>Sharing a find worth your evening</b>\n\n" +
+          "A private concierge service: profiles with real photos, live verification, " +
+          "complete discretion. All inside Telegram, no calls and no needless questions.\n\n" +
+          "🎁 Through this link the concierge takes special care of your first request.\n<i>18+</i>",
+      },
+      {
+        title: "🔥 Short and bold",
+        desc: "For a friend who hates long messages",
+        card:
+          "🔥 <b>Look at the girls here</b>\n\n" +
+          "Real photos, available tonight, anonymous and right inside Telegram. Tap 👇\n<i>18+</i>",
+      },
+      {
+        title: "🥂 For a special evening",
+        desc: "Dinner, a trip, an event: the concierge arranges everything",
+        card:
+          "🥂 <b>For a special evening</b>\n\n" +
+          "A companion, a restaurant, a trip, the details: the concierge arranges it all, no needless questions. " +
+          "Discretion first.\n\n🎁 Through this link your first request gets special care.\n<i>18+</i>",
+      },
+    ],
+    browse: "📸 Profiles with photos",
+    catalogue: "✦ See the profiles",
+    premiumBtn: "💎 Private catalogue",
+    profileDesc: (where: string, avail: string) => `${where} · ${avail}`,
+    avail: {
+      available: "🟢 Available today",
+      limited: "🕐 By appointment",
+      unavailable: "⚪ Busy",
+    },
+    top: "✦ TOP",
+    proofs: (n: number) =>
+      `🎥 Proved she is real on video: ${n} ${n === 1 ? "time" : "times"} this month`,
+    profileCta: "More photos, details and free time behind the button 👇",
+    profileBtn: "✦ See the profile",
+    moreIn: (city: string) => `📸 More profiles · ${city}`,
+    moreAll: "📸 More profiles",
+    cityAllTitle: (city: string, n: number) => `🏙 All profiles · ${city} (${n})`,
+    cityAllDesc: "Send the city card: your friend leafs through profiles right in the chat",
+    cityAllCard: (city: string, n: number) =>
+      `🏙 <b>${city}: ${n} profiles with photos</b>\n\nLeaf through them right in Telegram, fully discreet.\n<i>18+</i>`,
+    citiesTitle: "🏙 Profiles by city",
+    citiesDesc: "After the bot's name type a city, a name, “free”, “top” or “new”",
+    citiesCard:
+      "🏙 <b>Profiles with photos by city</b>\n\nPick a city and leaf through right in the chat. Discreet, 18+.",
+    allCities: (n: number) => `All cities · ${n}`,
+    premiumTitle: "💎 Private catalogue",
+    premiumDesc: "Top models, public figures and influencers who are not in the open catalogue",
+    premiumCard:
+      "💎 <b>Private catalogue</b>\n\n" +
+      "Top models, public figures and influencers who are not in the open catalogue. " +
+      "Insiders only, strictly confidential.\n<i>18+</i>",
+    premiumOpen: "💎 How to get in",
+    giftTitle: "🎁 Send my gift",
+    giftDesc: (until: string) => `Unopened gift · link valid until ${until}`,
+    giftCard:
+      "🎁 <b>A gift for you</b>\n\nOpen it with the button below. The link works once.\n<i>18+</i>",
+    giftOpen: "🎁 Open the gift",
+    giftBuyTitle: "🎁 Give a friend access",
+    giftBuyDesc: "An anonymous gift: the private catalogue for a friend, your name stays hidden",
+    giftBuyCard:
+      "🎁 <b>Want to give an anonymous gift?</b>\n\n" +
+      "Private catalogue access for a friend: they won't know who it's from.\n<i>18+</i>",
+    giftBuyBtn: "🎁 Choose a gift",
+    statusTitle: (level: string) => `🎖 My status: ${level}`,
+    statusDesc: "Show off your status and invite a friend with your link",
+    statusCard: (level: string) =>
+      `🎖 <b>I'm a ${level} member of a private concierge club</b>\n\n` +
+      "Join through my link: the concierge will take special care of your first request.\n<i>18+</i>",
+    statusBtn: "✦ Join",
+    eveningTitle: "🌙 An evening in one sentence",
+    eveningDesc: "Your friend describes the evening, the concierge arranges the rest",
+    eveningCard:
+      "🌙 <b>Describe your perfect evening in one sentence</b>\n\n" +
+      "The concierge picks the companion, the place and the time. Discreet.\n<i>18+</i>",
+    eveningBtn: "🌙 Describe the evening",
+    checkTitle: "✅ How to tell us from fakes",
+    checkDesc: "Check a contact, link or card with the official service",
+    checkCard:
+      "✅ <b>Make sure it's really us</b>\n\n" +
+      "If someone writes on our behalf, check their contact, link or card number: it takes a second.",
+    checkBtn: "✅ Check",
+    joinTitle: "💼 For models and agencies",
+    joinDesc: "Place a profile in the catalogue: moderation and payment in Telegram",
+    joinCard:
+      "💼 <b>Models and agencies</b>\n\n" +
+      "Place a profile in our catalogue: moderation, promotion to the top and payment right in Telegram.",
+    joinBtn: "💼 Place a profile",
+    servicesTitle: "🥂 What the concierge arranges",
+    servicesDesc: "Dinner, a trip, a companion for an event — all turnkey",
+    servicesCard:
+      "🥂 <b>The concierge arranges your evening turnkey</b>\n\n" +
+      "A companion for dinner, a trip or an event, the transfer, the table, the details — you name it, we arrange it. " +
+      "No needless questions, complete discretion.\n<i>18+</i>",
+    servicesBtn: "🥂 See the services",
+    matchTitle: "🎯 Matched to your taste",
+    matchDesc: "Answer a few questions and the concierge picks companions",
+    matchCard:
+      "🎯 <b>We'll match companions to your taste</b>\n\n" +
+      "A few questions about the city, the evening and your preferences, and the concierge offers profiles chosen for you.\n<i>18+</i>",
+    matchBtn: "🎯 Start matching",
+    faqTitle: "💬 How it works",
+    faqDesc: "Short and honest: access, payment, privacy, meetings",
+    faqCard:
+      "💬 <b>How it works</b>\n\n" +
+      "Short and honest: how to get access, how payment and meetings work, what about privacy. " +
+      "All the answers in one place.\n<i>18+</i>",
+    faqBtn: "💬 Open the answers",
+    guaranteeTitle: "🔒 Privacy and safety",
+    guaranteeDesc: "Anonymity, live-verified profiles, no traces",
+    guaranteeCard:
+      "🔒 <b>Privacy first</b>\n\n" +
+      "Anonymous chat, live-verified profiles, no data kept on the side. " +
+      "We protect your name and your evening alike.\n<i>18+</i>",
+    guaranteeBtn: "🔒 How we protect you",
+    nothingTitle: "Nothing found",
+    nothingDesc: "Try a city, a name, “free”, “top” or “new”",
     openBot: "Open the bot",
-    unavailable: "This invitation is unavailable.",
-    own: "This is your invitation: it's for the person you sent it to.",
-    taken: "This pass has already been taken.",
-    notNew: "A guest pass is only for people who haven't used the private catalogue before.",
-    limit: "The sender has no passes left this month.",
-    revoked: "This invitation is no longer valid.",
-    received: "🎟 Invitation taken.",
-    failed: "That didn't work. Please try again a little later.",
+    oldPass: "Guest passes are no longer valid. Open the bot to see the profiles.",
   },
   ar: {
-    passTitle: `🎟 تصريح ضيف لمدة ${hours} ساعة`,
-    passDesc: (left: number) => `مجاني لضيف جديد. المتبقي هذا الشهر: ${left}`,
-    passCard: `🎟 دعوة لك (‎18+‎): تصريح لمدة ${hours} ساعة. اضغط الزر، يعمل مرة واحدة.`,
-    passButton: "🎟 احصل على التصريح",
-    refTitle: "✦ أوصِ بنا صديقًا",
-    refDesc: "رابط شخصي: عندما يصبح صديقك ضيفًا يرتفع مستواك",
-    refCard: "✦ أوصي بخدمة كونسيرج خاصة (‎18+‎). كل شيء بسرية تامة.",
-    open: "افتح",
+    rec: [
+      {
+        title: "✦ توصية مع صور الملفات",
+        desc: "بأناقة: صور من الملفات ورابطك الشخصي، ومستواك يرتفع",
+        card:
+          "✦ <b>أشاركك اكتشافًا يستحق أمسيتك</b>\n\n" +
+          "خدمة كونسيرج خاصة: ملفات بصور حقيقية، تحقق مباشر، وسرية تامة. كل شيء داخل تيليجرام دون مكالمات.\n\n" +
+          "🎁 عبر هذا الرابط سيولي الكونسيرج طلبك الأول عناية خاصة.\n<i>‎18+‎</i>",
+      },
+      {
+        title: "🔥 باختصار",
+        desc: "لصديق لا يحب الرسائل الطويلة",
+        card: "🔥 <b>انظر إلى الفتيات هنا</b>\n\nصور حقيقية، متاحات الليلة، بسرية داخل تيليجرام. اضغط 👇\n<i>‎18+‎</i>",
+      },
+      {
+        title: "🥂 لأمسية خاصة",
+        desc: "عشاء، رحلة، مناسبة: الكونسيرج يرتب كل شيء",
+        card:
+          "🥂 <b>لأمسية خاصة</b>\n\nرفيقة، مطعم، رحلة، تفاصيل: الكونسيرج يرتب كل شيء بسرية تامة.\n\n" +
+          "🎁 عبر هذا الرابط يحظى طلبك الأول بعناية خاصة.\n<i>‎18+‎</i>",
+      },
+    ],
+    browse: "📸 ملفات بالصور",
+    catalogue: "✦ شاهد الملفات",
+    premiumBtn: "💎 الكتالوج الخاص",
+    profileDesc: (where: string, avail: string) => `${where} · ${avail}`,
+    avail: { available: "🟢 متاحة اليوم", limited: "🕐 بموعد مسبق", unavailable: "⚪ مشغولة" },
+    top: "✦ مميّزة",
+    proofs: (n: number) => `🎥 أثبتت أنها حقيقية بالفيديو: ${n} مرة هذا الشهر`,
+    profileCta: "مزيد من الصور والتفاصيل والأوقات المتاحة عبر الزر 👇",
+    profileBtn: "✦ شاهد الملف",
+    moreIn: (city: string) => `📸 ملفات أخرى · ${city}`,
+    moreAll: "📸 ملفات أخرى",
+    cityAllTitle: (city: string, n: number) => `🏙 كل الملفات · ${city} (${n})`,
+    cityAllDesc: "أرسل بطاقة المدينة: يتصفح صديقك الملفات داخل المحادثة",
+    cityAllCard: (city: string, n: number) =>
+      `🏙 <b>${city}: ${n} ملفًا بالصور</b>\n\nتصفّحها داخل تيليجرام بسرية تامة.\n<i>‎18+‎</i>`,
+    citiesTitle: "🏙 الملفات حسب المدينة",
+    citiesDesc: "اكتب بعد اسم البوت مدينة أو اسمًا أو «متاحة» أو «مميزة» أو «جديدة»",
+    citiesCard:
+      "🏙 <b>ملفات بالصور حسب المدينة</b>\n\nاختر مدينة وتصفّح داخل المحادثة. بسرية، ‎18+‎.",
+    allCities: (n: number) => `كل المدن · ${n}`,
+    premiumTitle: "💎 الكتالوج الخاص",
+    premiumDesc: "عارضات مميزات وشخصيات معروفة غير موجودات في الكتالوج المفتوح",
+    premiumCard:
+      "💎 <b>الكتالوج الخاص</b>\n\nعارضات مميزات وشخصيات معروفة غير موجودات في الكتالوج المفتوح. بسرية تامة.\n<i>‎18+‎</i>",
+    premiumOpen: "💎 كيف أنضم",
+    giftTitle: "🎁 أرسل هديتي",
+    giftDesc: (until: string) => `هدية لم تُفتح · الرابط صالح حتى ${until}`,
+    giftCard: "🎁 <b>هدية لك</b>\n\nافتحها بالزر أدناه. الرابط يعمل مرة واحدة.\n<i>‎18+‎</i>",
+    giftOpen: "🎁 افتح الهدية",
+    giftBuyTitle: "🎁 أهدِ صديقًا الوصول",
+    giftBuyDesc: "هدية مجهولة: الكتالوج الخاص لصديق دون ذكر اسمك",
+    giftBuyCard:
+      "🎁 <b>هل تريد إهداء هدية مجهولة؟</b>\n\nوصول إلى الكتالوج الخاص لصديق دون أن يعرف من أهداه.\n<i>‎18+‎</i>",
+    giftBuyBtn: "🎁 اختر هدية",
+    statusTitle: (level: string) => `🎖 مستواي: ${level}`,
+    statusDesc: "شارك مستواك وادعُ صديقًا برابطك",
+    statusCard: (level: string) =>
+      `🎖 <b>مستواي ${level} في نادي كونسيرج خاص</b>\n\nانضم عبر رابطي: سيولي الكونسيرج طلبك الأول عناية خاصة.\n<i>‎18+‎</i>`,
+    statusBtn: "✦ انضم",
+    eveningTitle: "🌙 أمسية بجملة واحدة",
+    eveningDesc: "يصف صديقك الأمسية والكونسيرج يرتب الباقي",
+    eveningCard:
+      "🌙 <b>صف أمسيتك المثالية بجملة واحدة</b>\n\nالكونسيرج يختار الرفيقة والمكان والوقت. بسرية.\n<i>‎18+‎</i>",
+    eveningBtn: "🌙 صف الأمسية",
+    checkTitle: "✅ كيف تميّزنا عن المزيفين",
+    checkDesc: "تحقق من جهة اتصال أو رابط أو بطاقة عبر الخدمة الرسمية",
+    checkCard:
+      "✅ <b>تأكد أنه نحن فعلًا</b>\n\nإذا راسلك أحد باسمنا، تحقق من جهة الاتصال أو الرابط أو البطاقة في ثانية.",
+    checkBtn: "✅ تحقّق",
+    joinTitle: "💼 للعارضات والوكالات",
+    joinDesc: "أضف ملفًا إلى الكتالوج: مراجعة ودفع داخل تيليجرام",
+    joinCard:
+      "💼 <b>العارضات والوكالات</b>\n\nأضف ملفك إلى الكتالوج: مراجعة وترويج ودفع داخل تيليجرام.",
+    joinBtn: "💼 أضف ملفًا",
+    servicesTitle: "🥂 ما يرتبه الكونسيرج",
+    servicesDesc: "عشاء، رحلة، مرافقة في مناسبة — كل شيء جاهز",
+    servicesCard:
+      "🥂 <b>الكونسيرج يرتب أمسيتك بالكامل</b>\n\n" +
+      "رفيقة لعشاء أو رحلة أو مناسبة، التنقل، الحجز، التفاصيل — أنت تطلب ونحن نرتب. بسرية تامة ودون أسئلة.\n<i>‎18+‎</i>",
+    servicesBtn: "🥂 شاهد الخدمات",
+    matchTitle: "🎯 اختيار يناسب ذوقك",
+    matchDesc: "أجب عن بضعة أسئلة ليختار الكونسيرج الرفيقات",
+    matchCard:
+      "🎯 <b>سنختار رفيقات تناسب ذوقك</b>\n\nبضعة أسئلة عن المدينة والأمسية وتفضيلاتك، ويقترح الكونسيرج ملفات مختارة لك.\n<i>‎18+‎</i>",
+    matchBtn: "🎯 ابدأ الاختيار",
+    faqTitle: "💬 كيف يعمل هذا",
+    faqDesc: "باختصار وصدق: الوصول، الدفع، الخصوصية، اللقاءات",
+    faqCard:
+      "💬 <b>كيف يعمل هذا</b>\n\nباختصار وصدق: كيف تحصل على الوصول، وكيف يتم الدفع واللقاءات، وماذا عن الخصوصية. كل الإجابات في مكان واحد.\n<i>‎18+‎</i>",
+    faqBtn: "💬 افتح الإجابات",
+    guaranteeTitle: "🔒 الخصوصية والأمان",
+    guaranteeDesc: "سرية، ملفات موثّقة مباشرة، دون أي أثر",
+    guaranteeCard:
+      "🔒 <b>الخصوصية أولًا</b>\n\nمحادثة مجهولة، ملفات موثّقة مباشرة، ولا بيانات محفوظة. نحمي اسمك وأمسيتك معًا.\n<i>‎18+‎</i>",
+    guaranteeBtn: "🔒 كيف نحميك",
+    nothingTitle: "لا نتائج",
+    nothingDesc: "جرّب مدينة أو اسمًا أو «متاحة» أو «مميزة» أو «جديدة»",
     openBot: "افتح البوت",
-    unavailable: "هذه الدعوة غير متاحة.",
-    own: "هذه دعوتك: يفتحها من أرسلتها إليه.",
-    taken: "حصل أحدهم على هذا التصريح بالفعل.",
-    notNew: "تصريح الضيف مخصّص لمن لم يستخدم الكتالوج الخاص من قبل.",
-    limit: "نفدت تصاريح المُرسِل لهذا الشهر.",
-    revoked: "هذه الدعوة لم تعد صالحة.",
-    received: "🎟 تم استلام الدعوة.",
-    failed: "لم ينجح ذلك. حاول مرة أخرى بعد قليل.",
+    oldPass: "لم تعد تصاريح الضيوف صالحة. افتح البوت لمشاهدة الملفات.",
   },
-};
-
-type Lang = keyof typeof IT;
+} satisfies Record<Lang, unknown>;
 
 const CONSOLE = {
   ru: {
@@ -137,39 +438,599 @@ export function consoleButtonText(
   return (vanishing ? c.vanish : "") + (status ? c.request(c.status[status]) : c.room);
 }
 
+// ---------- the query ----------
+
+export type Topic =
+  | "recommend"
+  | "premium"
+  | "gift"
+  | "status"
+  | "evening"
+  | "check"
+  | "join"
+  | "cities"
+  | "services"
+  | "match"
+  | "faq"
+  | "guarantee";
+
+export type InlineIntent = {
+  city: string | null;
+  free: boolean;
+  top: boolean;
+  fresh: boolean;
+  topic: Topic | null;
+  /** Words left after cities and keywords: searched in profile names. */
+  name: string;
+};
+
+const FLAG_WORDS: Record<"free" | "top" | "fresh", string[]> = {
+  free: ["свобод", "сейчас", "сегодня", "free", "now", "today", "availab", "متاح"],
+  top: ["топ", "top", "лучш", "best", "мисс", "مميز"],
+  fresh: ["нов", "new", "fresh", "جديد"],
+};
+
+const TOPIC_WORDS: Record<Topic, string[]> = {
+  recommend: ["реком", "пригла", "друг", "recom", "invit", "friend", "أوص", "دعو"],
+  premium: ["закрыт", "прем", "premium", "vip", "вип", "private", "клуб", "club", "خاص"],
+  gift: ["подар", "gift", "هدي"],
+  status: ["статус", "бонус", "уровен", "status", "bonus", "level", "مستو"],
+  evening: ["вечер", "ужин", "evening", "dinner", "أمسي"],
+  check: ["провер", "подлин", "фейк", "check", "verif", "fake", "تحق"],
+  join: ["размест", "агентств", "join", "agency", "place", "عارض", "وكال"],
+  cities: ["город", "cities", "city", "مدن", "مدين"],
+  services: ["услуг", "сервис", "сопровожд", "эскорт", "service", "escort", "خدم", "مرافق"],
+  match: ["подбор", "подобр", "match", "подходящ", "select", "اختي", "مطابق"],
+  faq: ["вопрос", "как это", "faq", "how", "работает", "اسئل", "كيف"],
+  guarantee: [
+    "гарант",
+    "безопас",
+    "конфиден",
+    "аноним",
+    "guarantee",
+    "safe",
+    "privacy",
+    "ضمان",
+    "أمان",
+    "سري",
+  ],
+};
+
+const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е").trim();
+
+/** A city for one word, Russian case endings included («москве», «дубае»). */
+export function cityOf(word: string): string | null {
+  const w = norm(word);
+  if (w.length < 3) return null;
+  for (const c of CITIES) {
+    for (const raw of [c.slug, c.ru, c.en, c.ar]) {
+      const n = norm(raw);
+      if (!n) continue;
+      if (n.startsWith(w)) return c.slug;
+      const stem = n.slice(0, Math.max(4, n.length - 2));
+      if (n.length >= 4 && w.startsWith(stem)) return c.slug;
+    }
+  }
+  return null;
+}
+
+export function parseQuery(query: string): InlineIntent {
+  const intent: InlineIntent = {
+    city: null,
+    free: false,
+    top: false,
+    fresh: false,
+    topic: null,
+    name: "",
+  };
+  const rest: string[] = [];
+  for (const word of norm(query)
+    .split(/[\s,.;!?]+/)
+    .filter(Boolean)) {
+    const flag = (Object.keys(FLAG_WORDS) as (keyof typeof FLAG_WORDS)[]).find((k) =>
+      FLAG_WORDS[k].some((p) => word.startsWith(p)),
+    );
+    if (flag) {
+      intent[flag] = true;
+      continue;
+    }
+    const topic = (Object.keys(TOPIC_WORDS) as Topic[]).find((k) =>
+      TOPIC_WORDS[k].some((p) => word.startsWith(p)),
+    );
+    if (topic) {
+      intent.topic ??= topic;
+      continue;
+    }
+    const city = cityOf(word);
+    if (city && !intent.city) {
+      intent.city = city;
+      continue;
+    }
+    // «анкеты», «девушки», «модели»: words that only mean "show profiles".
+    if (/^(анкет|девуш|модел|profil|girl|model|ملف|فتي)/.test(word)) continue;
+    rest.push(word);
+  }
+  intent.name = rest.join(" ");
+  return intent;
+}
+
+const isEmpty = (i: InlineIntent) =>
+  !i.city && !i.free && !i.top && !i.fresh && !i.topic && !i.name;
+const wantsProfiles = (i: InlineIntent) => !!(i.city || i.free || i.top || i.fresh || i.name);
+
+/** Profiles matching the query, the best first: available, then the top, then the newest. */
+export function pickProfiles(deck: BrowseCard[], i: InlineIntent): BrowseCard[] {
+  const now = Date.now();
+  const rank = (c: BrowseCard) =>
+    (c.profile.availability === "available" ? 4 : c.profile.availability === "limited" ? 2 : 0) +
+    (isTopNow(c.profile, now) ? 3 : 0) +
+    (c.profile.featured ? 1 : 0);
+  const name = norm(i.name);
+  const list = deck.filter(
+    (c) =>
+      (!i.city || citiesOf(c.profile).includes(i.city)) &&
+      (!i.free || c.profile.availability === "available") &&
+      (!i.top || isTopNow(c.profile, now) || c.profile.featured) &&
+      (!name || norm(c.profile.name).includes(name)),
+  );
+  const newest = (a: BrowseCard, b: BrowseCard) =>
+    Date.parse(b.profile.created_at) - Date.parse(a.profile.created_at);
+  return [...list].sort(i.fresh ? newest : (a, b) => rank(b) - rank(a) || newest(a, b));
+}
+
+// ---------- the cards ----------
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const ver = (s: string) => createHash("sha1").update(s).digest("hex").slice(0, 8);
+const deep = (bot: string, param: string) => `https://t.me/${bot}?start=${param}`;
+
+/** A JPEG Telegram can fetch for a profile's inline card, or null (no usable cover). */
+export function sharePhoto(c: BrowseCard, app: string): { photo: string; thumb: string } | null {
+  if (/^https:\/\//i.test(c.cover)) {
+    return /\.jpe?g(\?|$)/i.test(c.cover) ? { photo: c.cover, thumb: c.cover } : null;
+  }
+  if (!app || /^https?:/i.test(c.cover)) return null;
+  const v = ver(c.cover);
+  const base = `${app}/share/p/${c.profile.id}.jpg`;
+  return { photo: `${base}?v=${v}`, thumb: `${base}?s=t&v=${v}` };
+}
+
+export function profileCaption(c: BrowseCard, lang: Lang): string {
+  const t = IT[lang];
+  const p = c.profile;
+  const where = citiesOf(p)
+    .map((s) => cityName(s, lang))
+    .join(", ");
+  const price = priceGuideOf(p.price_from, p.price_currency, p.price_unit);
+  const about = lang === "ru" ? p.short_intro.trim() : "";
+  const avail = t.avail[p.availability as Availability] ?? "";
+  return [
+    `<b>${esc(p.name)}</b>, ${p.age} · ${esc(where)}${isTopNow(p) ? ` · ${t.top}` : ""}`,
+    ...(about ? [`<i>${esc(about.length > 240 ? `${about.slice(0, 237)}…` : about)}</i>`] : []),
+    "",
+    [avail, price ? priceGuideLabel(price, lang) : ""].filter(Boolean).join(" · "),
+    ...(c.proofs ? [t.proofs(c.proofs)] : []),
+    "",
+    `${t.profileCta}\n<i>18+</i>`,
+  ]
+    .filter((line, n, all) => line || (n > 0 && all[n - 1]))
+    .join("\n");
+}
+
+type Ctx = { bot: string; app: string; ref: string; lang: Lang };
+
+function profileResult(c: BrowseCard, x: Ctx): InlineQueryResult | null {
+  const pic = sharePhoto(c, x.app);
+  if (!pic) return null;
+  const t = IT[x.lang];
+  const p = c.profile;
+  const city = citiesOf(p)[0];
+  const where = citiesOf(p)
+    .map((s) => cityName(s, x.lang))
+    .join(", ");
+  return {
+    type: "photo",
+    id: `p:${p.id}`,
+    photo_url: pic.photo,
+    thumbnail_url: pic.thumb,
+    photo_width: 960,
+    photo_height: 1200,
+    title: `${p.name}, ${p.age}${isTopNow(p) ? ` · ${t.top}` : ""}`,
+    description: t.profileDesc(where, t.avail[p.availability as Availability] ?? ""),
+    caption: profileCaption(c, x.lang),
+    parse_mode: "HTML",
+    reply_markup: new InlineKeyboard()
+      .url(t.profileBtn, deep(x.bot, `rp_${x.ref}_${p.id}`))
+      .row()
+      .url(
+        city ? t.moreIn(cityName(city, x.lang)) : t.moreAll,
+        deep(x.bot, `rb_${x.ref}_${city ?? "all"}`),
+      ),
+  };
+}
+
+function recResults(x: Ctx, picture: string): InlineQueryResult[] {
+  const t = IT[x.lang];
+  return t.rec.map((r, n) => ({
+    type: "photo" as const,
+    id: `rec:${n + 1}`,
+    photo_url: picture,
+    thumbnail_url: picture,
+    title: r.title,
+    description: r.desc,
+    caption: r.card,
+    parse_mode: "HTML" as const,
+    reply_markup: new InlineKeyboard()
+      .url(t.catalogue, refLink(x.bot, x.ref))
+      .row()
+      .url(t.browse, deep(x.bot, `rb_${x.ref}_all`))
+      .url(t.premiumBtn, deep(x.bot, "premium")),
+  }));
+}
+
+type Img = { photo: string; thumb: string; w?: number; h?: number } | null;
+
+/**
+ * A menu card. With an image it goes out as a photo message (every card the
+ * guest sends then carries a picture, as asked); without one — no WEBAPP_URL,
+ * so no picture host — it falls back to a text article with a small thumb.
+ */
+function card(
+  id: string,
+  title: string,
+  description: string,
+  caption: string,
+  kb: InlineKeyboard,
+  img: Img,
+  fallbackThumb = "",
+): InlineQueryResult {
+  if (img) {
+    return {
+      type: "photo",
+      id,
+      photo_url: img.photo,
+      thumbnail_url: img.thumb,
+      photo_width: img.w ?? 1200,
+      photo_height: img.h ?? 630,
+      title,
+      description,
+      caption,
+      parse_mode: "HTML",
+      reply_markup: kb,
+    };
+  }
+  return {
+    type: "article",
+    id,
+    title,
+    description,
+    input_message_content: {
+      message_text: caption,
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+    },
+    reply_markup: kb,
+    ...(fallbackThumb ? { thumbnail_url: fallbackThumb } : {}),
+  };
+}
+
+function citiesResult(
+  x: Ctx,
+  deck: BrowseCard[],
+  brand: Img,
+  thumb: string,
+): InlineQueryResult | null {
+  const counts = cityCounts(deck).slice(0, 8);
+  if (!counts.length) return null;
+  const t = IT[x.lang];
+  const kb = new InlineKeyboard();
+  counts.forEach((c, n) => {
+    kb.url(`${cityName(c.slug, x.lang)} · ${c.count}`, deep(x.bot, `rb_${x.ref}_${c.slug}`));
+    if (n % 2 === 1) kb.row();
+  });
+  if (counts.length % 2 === 1) kb.row();
+  kb.url(t.allCities(deck.length), deep(x.bot, `rb_${x.ref}_all`));
+  return card("cities", t.citiesTitle, t.citiesDesc, t.citiesCard, kb, brand, thumb);
+}
+
+function cityAllResult(
+  x: Ctx,
+  city: string,
+  n: number,
+  img: Img,
+  thumb: string,
+): InlineQueryResult {
+  const t = IT[x.lang];
+  const name = cityName(city, x.lang);
+  return card(
+    `city:${city}`,
+    t.cityAllTitle(name, n),
+    t.cityAllDesc,
+    t.cityAllCard(esc(name), n),
+    new InlineKeyboard().url(t.moreIn(name), deep(x.bot, `rb_${x.ref}_${city}`)),
+    img,
+    thumb,
+  );
+}
+
+async function topicResults(
+  topic: Topic,
+  x: Ctx,
+  userId: number,
+  thumb: string,
+  deck: BrowseCard[],
+  picture: string,
+): Promise<InlineQueryResult[]> {
+  const t = IT[x.lang];
+  // The collage of real profiles for a menu card; the branded og.jpg when
+  // there are no public photos yet. Both are landscape (1200×630).
+  const brand: Img = picture ? { photo: picture, thumb: thumb || picture } : null;
+  switch (topic) {
+    case "recommend":
+      return recResults(x, picture);
+    case "cities": {
+      const r = citiesResult(x, deck, brand, thumb);
+      return r ? [r] : [];
+    }
+    case "premium":
+      return [
+        card(
+          "premium",
+          t.premiumTitle,
+          t.premiumDesc,
+          t.premiumCard,
+          new InlineKeyboard().url(t.premiumOpen, deep(x.bot, "premium")),
+          brand,
+          thumb,
+        ),
+      ];
+    case "gift": {
+      const open = (await listOpenGifts(userId).catch(() => [])).filter((g) => g.kind === "gift");
+      const mine = open.map((g) =>
+        card(
+          `gift:${g.code}`,
+          t.giftTitle,
+          t.giftDesc(new Date(g.link_expires_at).toLocaleDateString("ru-RU")),
+          t.giftCard,
+          new InlineKeyboard().url(t.giftOpen, giftLink(x.bot, g.code)),
+          brand,
+          thumb,
+        ),
+      );
+      return [
+        ...mine,
+        card(
+          "gift:buy",
+          t.giftBuyTitle,
+          t.giftBuyDesc,
+          t.giftBuyCard,
+          new InlineKeyboard().url(t.giftBuyBtn, deep(x.bot, "gift")),
+          brand,
+          thumb,
+        ),
+      ];
+    }
+    case "status": {
+      const st = await loyaltyState(userId, x.lang).catch(() => null);
+      if (!st || st.score <= 0) return [];
+      return [
+        card(
+          "status",
+          t.statusTitle(st.levelName),
+          t.statusDesc,
+          t.statusCard(esc(st.levelName)),
+          new InlineKeyboard().url(t.statusBtn, refLink(x.bot, x.ref)),
+          brand,
+          thumb,
+        ),
+      ];
+    }
+    case "evening":
+      return [
+        card(
+          "evening",
+          t.eveningTitle,
+          t.eveningDesc,
+          t.eveningCard,
+          new InlineKeyboard().url(t.eveningBtn, deep(x.bot, "evening")),
+          brand,
+          thumb,
+        ),
+      ];
+    case "check":
+      return x.app
+        ? [
+            card(
+              "check",
+              t.checkTitle,
+              t.checkDesc,
+              t.checkCard,
+              new InlineKeyboard().url(t.checkBtn, `${x.app}/verify`),
+              brand,
+              thumb,
+            ),
+          ]
+        : [];
+    case "join":
+      return [
+        card(
+          "join",
+          t.joinTitle,
+          t.joinDesc,
+          t.joinCard,
+          new InlineKeyboard().url(t.joinBtn, deep(x.bot, "join")),
+          brand,
+          thumb,
+        ),
+      ];
+    case "services":
+      return x.app
+        ? [
+            card(
+              "services",
+              t.servicesTitle,
+              t.servicesDesc,
+              t.servicesCard,
+              new InlineKeyboard().url(t.servicesBtn, `${x.app}/services`),
+              brand,
+              thumb,
+            ),
+          ]
+        : [];
+    case "match":
+      return x.app
+        ? [
+            card(
+              "match",
+              t.matchTitle,
+              t.matchDesc,
+              t.matchCard,
+              new InlineKeyboard().url(t.matchBtn, `${x.app}/match`),
+              brand,
+              thumb,
+            ),
+          ]
+        : [];
+    case "faq":
+      return x.app
+        ? [
+            card(
+              "faq",
+              t.faqTitle,
+              t.faqDesc,
+              t.faqCard,
+              new InlineKeyboard().url(t.faqBtn, `${x.app}/faq`),
+              brand,
+              thumb,
+            ),
+          ]
+        : [];
+    case "guarantee":
+      return x.app
+        ? [
+            card(
+              "guarantee",
+              t.guaranteeTitle,
+              t.guaranteeDesc,
+              t.guaranteeCard,
+              new InlineKeyboard().url(t.guaranteeBtn, `${x.app}/legal`),
+              brand,
+              thumb,
+            ),
+          ]
+        : [];
+  }
+}
+
+/** Every inline result for one query: the menu, a topic, or profiles (paged by offset). */
+export async function buildInlineResults(opts: {
+  query: string;
+  offset: string;
+  userId: number;
+  lang: Lang;
+  bot: string;
+  app: string;
+}): Promise<{ results: InlineQueryResult[]; nextOffset: string }> {
+  const { userId, lang, bot, app } = opts;
+  const member = await ensureMember(userId);
+  const x: Ctx = { bot, app, ref: member.ref_code, lang };
+  const deck = app ? await loadDeck().catch(() => [] as BrowseCard[]) : [];
+  const local = deck.filter((c) => !/^https?:/i.test(c.cover));
+  const thumb = app ? `${app}/og.jpg` : "";
+  const picture = !app
+    ? ""
+    : local.length
+      ? `${app}/share/invite.jpg?v=${ver(local.map((c) => c.cover).join(","))}`
+      : `${app}/og.jpg`;
+  const intent = parseQuery(opts.query);
+  const start = Math.max(0, Number(opts.offset) || 0);
+  const results: InlineQueryResult[] = [];
+  const profiles = (list: BrowseCard[]) =>
+    list.map((c) => profileResult(c, x)).filter((r): r is InlineQueryResult => !!r);
+
+  if (isEmpty(intent)) {
+    if (start > 0) return { results: [], nextOffset: "" };
+    if (picture) results.push(recResults(x, picture)[0]);
+    results.push(...profiles(pickProfiles(deck, intent)).slice(0, HOME_PROFILES));
+    if (picture) results.push(...recResults(x, picture).slice(1));
+    for (const topic of [
+      "cities",
+      "premium",
+      "match",
+      "services",
+      "gift",
+      "status",
+      "evening",
+      "faq",
+      "guarantee",
+      "check",
+      "join",
+    ] as Topic[]) {
+      if (topic === "premium" && !picture) continue;
+      results.push(...(await topicResults(topic, x, userId, thumb, deck, picture)));
+    }
+    return { results: results.slice(0, 50), nextOffset: "" };
+  }
+
+  if (intent.topic && start === 0) {
+    if (intent.topic !== "premium" || picture)
+      results.push(...(await topicResults(intent.topic, x, userId, thumb, deck, picture)));
+  }
+  if (wantsProfiles(intent) || !intent.topic) {
+    const found = pickProfiles(deck, intent);
+    const cards = profiles(found);
+    if (start === 0 && intent.city && found.length > 1) {
+      // The city card wears that city's best cover, or the brand collage.
+      const cover = found
+        .map((c) => sharePhoto(c, app))
+        .find((p): p is NonNullable<typeof p> => !!p);
+      const cityImg: Img = cover
+        ? { photo: cover.photo, thumb: cover.thumb, w: 960, h: 1200 }
+        : picture
+          ? { photo: picture, thumb: thumb || picture }
+          : null;
+      results.unshift(cityAllResult(x, intent.city, found.length, cityImg, thumb));
+    }
+    results.push(...cards.slice(start, start + PAGE));
+    if (start === 0 && !cards.length && !results.length) {
+      results.push(
+        card(
+          "nothing",
+          IT[lang].nothingTitle,
+          IT[lang].nothingDesc,
+          IT[lang].rec[0].card,
+          new InlineKeyboard().url(IT[lang].catalogue, refLink(bot, x.ref)),
+          picture ? { photo: picture, thumb: thumb || picture } : null,
+          thumb,
+        ),
+      );
+      if (picture) results.push(...recResults(x, picture));
+    }
+    const next = start + PAGE < cards.length ? String(start + PAGE) : "";
+    return { results: results.slice(0, 50), nextOffset: next };
+  }
+  return { results: results.slice(0, 50), nextOffset: "" };
+}
+
 export function registerInline(bot: Bot, webAppUrl = ""): void {
   const app = webAppUrl.startsWith("https://") ? webAppUrl : "";
   bot.on("inline_query", async (ctx) => {
     const from = ctx.inlineQuery.from;
-    const t = IT[guestLocale(from.language_code)];
-    const results: InlineQueryResult[] = [];
+    const lang = guestLocale(from.language_code);
+    let results: InlineQueryResult[] = [];
+    let nextOffset = "";
     let status: Awaited<ReturnType<typeof latestRequestStatus>> = null;
     try {
       if (dbAvailable()) {
-        const quota = await passQuota(from.id).catch(() => null);
-        if (quota?.scope && quota.left > 0) {
-          results.push({
-            type: "article",
-            id: "pass",
-            title: t.passTitle,
-            description: t.passDesc(quota.left),
-            input_message_content: { message_text: t.passCard },
-            reply_markup: new InlineKeyboard().text(
-              t.passButton,
-              `ip:${from.id}:${inviteSig(from.id)}`,
-            ),
-          });
-        }
         status = await latestRequestStatus(from.id).catch(() => null);
-        const member = await ensureMember(from.id);
-        results.push({
-          type: "article",
-          id: "ref",
-          title: t.refTitle,
-          description: t.refDesc,
-          input_message_content: { message_text: t.refCard },
-          reply_markup: new InlineKeyboard().url(t.open, refLink(ctx.me.username, member.ref_code)),
-        });
+        ({ results, nextOffset } = await buildInlineResults({
+          query: ctx.inlineQuery.query ?? "",
+          offset: ctx.inlineQuery.offset ?? "",
+          userId: from.id,
+          lang,
+          bot: ctx.me.username,
+          app,
+        }));
       }
     } catch (e) {
       console.error("[inline] query failed:", e);
@@ -179,68 +1040,28 @@ export function registerInline(bot: Bot, webAppUrl = ""): void {
       .answerInlineQuery(results, {
         cache_time: 10,
         is_personal: true,
+        next_offset: nextOffset,
         button: app
           ? {
-              text: consoleButtonText(
-                guestLocale(from.language_code),
-                status,
-                vanishTimerOf(from.id) > 0,
-              ),
+              text: consoleButtonText(lang, status, vanishTimerOf(from.id) > 0),
               web_app: { url: `${app}/me` },
             }
-          : { text: t.openBot, start_parameter: "gift" },
+          : { text: IT[lang].openBot, start_parameter: "gift" },
       })
       .catch((e) => console.warn("[inline] answer failed:", (e as Error).message));
   });
 
-  bot.callbackQuery(CLAIM_RE, async (ctx) => {
-    const [, rawGiver, sig] = ctx.match as RegExpMatchArray;
-    const giverId = Number(rawGiver);
-    const inlineId = ctx.callbackQuery.inline_message_id;
+  // Guest-pass cards sent before passes were switched off: they open nothing now.
+  bot.callbackQuery(OLD_PASS_RE, async (ctx) => {
     const t = IT[guestLocale(ctx.from.language_code)];
-    if (sig !== inviteSig(giverId) || !dbAvailable()) {
-      return ctx.answerCallbackQuery({ text: t.unavailable, show_alert: true });
-    }
-    if (ctx.from.id === giverId) {
-      return ctx.answerCallbackQuery({
-        text: t.own,
-        show_alert: true,
-      });
-    }
-    if (inlineId && claimed.has(inlineId)) {
-      return ctx.answerCallbackQuery({ text: t.taken, show_alert: true });
-    }
-    // Taken before the first await: two quick taps on one card used to both
-    // get past the check above and spend two of the giver's passes.
+    await ctx.answerCallbackQuery({ text: t.oldPass, show_alert: true }).catch(() => undefined);
+    const inlineId = ctx.callbackQuery.inline_message_id;
     if (inlineId) {
-      if (claimed.size >= CLAIMED_MAX) claimed.clear();
-      claimed.add(inlineId);
-    }
-    let spent = false;
-    try {
-      if (!(await isNewToClub(ctx.from.id))) {
-        return ctx.answerCallbackQuery({ text: t.notNew, show_alert: true });
-      }
-      const res = await createPass(giverId);
-      if (!res.ok) {
-        return ctx.answerCallbackQuery({
-          text: res.reason === "limit" ? t.limit : t.revoked,
-          show_alert: true,
-        });
-      }
-      spent = true;
-      if (inlineId) {
-        await ctx.api.editMessageTextInline(inlineId, t.received).catch(() => undefined);
-      }
-      // Opens the bot on this pass; the friend confirms 18+ there.
-      await ctx.answerCallbackQuery({ url: `https://t.me/${ctx.me.username}?start=g_${res.code}` });
-    } catch (e) {
-      console.error("[inline] claim failed:", e);
-      recordBotError(e);
-      await ctx.answerCallbackQuery({ text: t.failed, show_alert: true }).catch(() => undefined);
-    } finally {
-      // No pass left this card: someone else may still use it.
-      if (inlineId && !spent) claimed.delete(inlineId);
+      await ctx.api
+        .editMessageTextInline(inlineId, t.oldPass, {
+          reply_markup: new InlineKeyboard().url(t.catalogue, `https://t.me/${ctx.me.username}`),
+        })
+        .catch(() => undefined);
     }
   });
 }

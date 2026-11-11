@@ -106,6 +106,7 @@ export const GT = {
     mineButton: (n: number) => `🔗 Мои неоткрытые ссылки (${n})`,
     giftsOff: "Подарки временно недоступны. Попробуйте чуть позже.",
     passesOff: "Гостевые пропуска временно недоступны. Попробуйте чуть позже.",
+    passesGone: "Гостевые пропуска больше не выдаются. Подарить другу доступ можно здесь: /gift",
     giftReady: "🎁 <b>Подарок готов</b>",
     passReady: "🎟 <b>Гостевой пропуск готов</b>",
     forward: "Перешлите эту ссылку тому, кого хотите пригласить. Она срабатывает один раз:",
@@ -208,6 +209,7 @@ export const GT = {
     mineButton: (n: number) => `🔗 My unopened links (${n})`,
     giftsOff: "Gifts are temporarily unavailable. Please try again a little later.",
     passesOff: "Guest passes are temporarily unavailable. Please try again a little later.",
+    passesGone: "Guest passes are no longer issued. You can give a friend access as a gift: /gift",
     giftReady: "🎁 <b>Your gift is ready</b>",
     passReady: "🎟 <b>Your guest pass is ready</b>",
     forward: "Forward this link to the person you want to invite. It works once:",
@@ -310,6 +312,7 @@ export const GT = {
     mineButton: (n: number) => `🔗 روابطي غير المفتوحة (${n})`,
     giftsOff: "الهدايا غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.",
     passesOff: "تصاريح الضيوف غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.",
+    passesGone: "لم تعد تصاريح الضيوف متاحة. يمكنك إهداء صديق الوصول: /gift",
     giftReady: "🎁 <b>هديتك جاهزة</b>",
     passReady: "🎟 <b>تصريح الضيف جاهز</b>",
     forward: "أرسل هذا الرابط إلى من تريد دعوته. يعمل مرة واحدة:",
@@ -603,7 +606,13 @@ async function issuePass(ctx: Context): Promise<void> {
   }
   if (!res.ok) {
     await ctx.reply(
-      res.reason === "no_access" ? t.noAccess : res.reason === "not_paid" ? t.notPaid : t.limit,
+      res.reason === "disabled"
+        ? t.passesGone
+        : res.reason === "no_access"
+          ? t.noAccess
+          : res.reason === "not_paid"
+            ? t.notPaid
+            : t.limit,
     );
     return;
   }
@@ -633,7 +642,8 @@ export function registerGifts(bot: Bot, opts: GiftOptions): void {
     return next();
   });
   bot.command("gift", (ctx) => sendGiftMenu(ctx));
-  bot.command("pass", (ctx) => issuePass(ctx));
+  // Guest passes are switched off: /pass now belongs to the owner's list
+  // tools only (src/bot/pass.ts). Old "create a pass" buttons explain why.
 
   bot.callbackQuery("gift:home", async (ctx) => {
     await ctx.answerCallbackQuery();

@@ -130,7 +130,9 @@ export const createGuestPass = createServerFn({ method: "POST" })
     if (!configured()) return { ok: false, reason: "unavailable" };
     try {
       const res = await createPass(user.id);
-      if (!res.ok) return res;
+      // Guest passes are switched off: the Mini App treats it as unavailable.
+      if (!res.ok)
+        return { ok: false, reason: res.reason === "disabled" ? "unavailable" : res.reason };
       const bot = getBotStatus().username;
       const link = bot ? giftLink(bot, res.code) : null;
       // The same link in the bot chat, so it isn't lost when the app is closed.

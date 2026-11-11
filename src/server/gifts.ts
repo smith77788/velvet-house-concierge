@@ -27,6 +27,13 @@ import {
 export type GiftKind = "gift" | "pass";
 export type GiftStatus = "open" | "redeemed" | "refunded";
 
+/**
+ * Guest passes are switched off by the owner (free access was being abused).
+ * No new pass can be issued, and pass links handed out earlier no longer open
+ * anything. The code stays so old links and reports still read correctly.
+ */
+export const GUEST_PASSES_ENABLED = false;
+
 /** How long a guest pass opens the catalogue. */
 export const PASS_DAYS = 2;
 /** Guest passes per guest per 30 days, unless the owner sets gift_passes_per_month. */
@@ -243,6 +250,7 @@ export async function accessIsHandedDown(userId: number): Promise<boolean> {
  * An unopened link that expired gives its pass back.
  */
 export async function passQuota(userId: number): Promise<PassQuota> {
+  if (!GUEST_PASSES_ENABLED) return { total: 0, used: 0, left: 0, scope: null };
   await ensureGiftSchema();
   const settings = await getSettings().catch(() => ({}) as Record<string, string>);
   const total = passesPerMonth(settings);
@@ -268,19 +276,21 @@ export async function passQuota(userId: number): Promise<PassQuota> {
  * ended (or was refunded) and links from handed-down access don't open.
  */
 export async function passGiverActive(giverId: number): Promise<boolean> {
+  if (!GUEST_PASSES_ENABLED) return false;
   if (!passScope(await getAccess(giverId))) return false;
   return !(await accessIsHandedDown(giverId));
 }
 
 export type PassResult =
   | { ok: true; code: string; scope: AccessScope; left: number }
-  | { ok: false; reason: "no_access" | "not_paid" | "limit" };
+  | { ok: false; reason: "no_access" | "not_paid" | "limit" | "disabled" };
 
 /**
  * Issue a guest pass link, if the guest has access of their own (not a gift or
  * another pass) and passes left this month.
  */
 export async function createPass(userId: number): Promise<PassResult> {
+  if (!GUEST_PASSES_ENABLED) return { ok: false, reason: "disabled" };
   await ensureGiftSchema();
   const settings = await getSettings().catch(() => ({}) as Record<string, string>);
   const total = passesPerMonth(settings);

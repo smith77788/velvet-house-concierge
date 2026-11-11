@@ -64,7 +64,7 @@ import {
   registerGuestMenu,
   sendGuestMenu,
 } from "./guest-menu";
-import { registerBrowse, sendProfileCard } from "./browse";
+import { registerBrowse, sendCityDeck, sendProfileCard } from "./browse";
 import { registerScreens } from "./screen";
 import { backupStatusLine, registerBackup } from "./backup";
 import { registerUsernames } from "./usernames";
@@ -291,6 +291,8 @@ export function hasOwnStartScreen(param: string): boolean {
     param === "profile" ||
     param === "bonus" ||
     /^[pc]_[0-9a-f-]{36}$/i.test(param) ||
+    /^rp_[a-z2-9]{8}_[0-9a-f-]{36}$/i.test(param) ||
+    /^rb_[a-z2-9]{8}_(?:[a-z][a-z-]{0,40}|all)$/i.test(param) ||
     /^premium(?:_[a-z][a-z-]{0,40})?$/.test(param) ||
     /^promo_[A-Za-z0-9]{3,20}$/.test(param)
   );
@@ -821,6 +823,42 @@ export function startBot(): void {
             `${WEBAPP_URL}/profiles/${shared[1].toLowerCase()}`,
           ),
         });
+    }
+    // From an inline card someone shared (@bot in a chat): a profile or a city
+    // deck, carrying the sender's referral. rp_<ref>_<profile>, rb_<ref>_<city>.
+    const relP = /^rp_([a-z2-9]{8})_([0-9a-f-]{36})$/i.exec(String(ctx.match ?? ""));
+    const relB = /^rb_([a-z2-9]{8})_([a-z][a-z-]{0,40}|all)$/i.exec(String(ctx.match ?? ""));
+    if ((relP || relB) && ctx.from && dbAvailable()) {
+      const code = (relP ?? relB)![1].toLowerCase();
+      const outcome = await acceptReferral(ctx.from.id, code).catch((e) => {
+        console.error("[loyalty] referral failed:", e);
+        return null;
+      });
+      if (outcome === "linked") await ctx.reply(referralText("linked", ctx.from.language_code));
+    }
+    if (relP && !WEBAPP_URL) {
+      await ctx.reply(unavailableDeepLink(locale, "profile"));
+    } else if (relP && WEBAPP_URL) {
+      const shown = await sendProfileCard(
+        ctx,
+        WEBAPP_URL,
+        relP[2].toLowerCase(),
+        START_TEXT[locale].shared,
+      ).catch((e) => {
+        console.error("[bot] shared profile card failed:", e);
+        return false;
+      });
+      if (!shown)
+        await replyWithWebAppFallback(ctx, START_TEXT[locale].shared, {
+          reply_markup: new InlineKeyboard().webApp(
+            START_TEXT[locale].openProfile,
+            `${WEBAPP_URL}/profiles/${relP[2].toLowerCase()}`,
+          ),
+        });
+    } else if (relB && WEBAPP_URL) {
+      await sendCityDeck(ctx, WEBAPP_URL, relB[2].toLowerCase()).catch((e) =>
+        console.error("[bot] shared city deck failed:", e),
+      );
     }
     // Closed catalogue offer: t.me/<bot>?start=premium;
     // ?start=premium_<city slug> opens that city's prices.
