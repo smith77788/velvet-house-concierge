@@ -2629,6 +2629,7 @@ function LeadsAdmin({
 
   const [filter, setFilter] = useState<LeadFilter>("open");
   const [q, setQ] = useState("");
+  const [view, setView] = useState<"list" | "board">("list");
 
   const exportLeads = useMutation({
     mutationFn: (format: "csv" | "xlsx") =>
@@ -2668,88 +2669,227 @@ function LeadsAdmin({
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-        {(Object.keys(LEAD_FILTERS) as LeadFilter[]).map((f) => (
+      <div className="flex gap-1.5">
+        {(["list", "board"] as const).map((v) => (
           <button
-            key={f}
+            key={v}
             type="button"
+            aria-pressed={view === v}
             onClick={() => {
               haptic.select();
-              setFilter(f);
+              setView(v);
             }}
-            className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[0.8125rem] transition-colors ${
-              filter === f
+            className={`flex-1 h-9 rounded-full border text-[0.8125rem] transition-colors ${
+              view === v
                 ? "border-gold-line bg-brand-tint text-brand-2"
                 : "border-line text-ink-muted hover:text-ink"
             }`}
           >
-            {LEAD_FILTERS[f].label}
-            <span className="tabular-nums opacity-70">{count(f)}</span>
+            {v === "list" ? "Список" : "Доска"}
           </button>
         ))}
       </div>
-      {(filter === "closed" || filter === "all") && <LossSummary leads={leads} />}
-      {leads.length > 5 && (
-        <input
-          className={INPUT}
-          type="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Поиск: имя, контакт, город, анкета"
-          aria-label="Поиск по заявкам"
+      {view === "board" ? (
+        <LeadsBoard
+          leads={leads}
+          onOpenChat={onOpenChat}
+          onStatus={(id, status) => setStatus.mutate({ id, status })}
         />
-      )}
-      {/* Bulk export of contacts is the owner's call, like the client base. */}
-      {owner && (
-        <div className="flex items-center justify-end gap-2">
-          <span className="text-[11px] text-ink-muted me-auto">Выгрузка в таблицу:</span>
-          <button
-            type="button"
-            onClick={() => {
-              haptic.tap();
-              exportLeads.mutate("csv");
-            }}
-            disabled={exportLeads.isPending}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line text-[0.8125rem] text-ink-2 hover:text-ink hover:border-gold-line disabled:opacity-50"
-          >
-            <Download className="w-3.5 h-3.5" /> CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              haptic.tap();
-              exportLeads.mutate("xlsx");
-            }}
-            disabled={exportLeads.isPending}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line text-[0.8125rem] text-ink-2 hover:text-ink hover:border-gold-line disabled:opacity-50"
-          >
-            <Download className="w-3.5 h-3.5" /> Excel
-          </button>
-        </div>
-      )}
-      {shown.length === 0 ? (
-        <Empty>
-          {filter === "open" && !needle
-            ? "Все заявки отработаны. Новые появятся здесь первыми."
-            : "Ничего не найдено."}
-        </Empty>
       ) : (
-        shown.map((l) => (
-          <LeadCard
-            key={l.id}
-            lead={l}
-            profile={l.profile_id ? profiles?.find((p) => p.id === l.profile_id) : undefined}
-            onOpenChat={onOpenChat}
-            onOpenProfile={onOpenProfile}
-            profileNote={leadProfileNote(l, profiles)}
-            onReason={(reason) => setReason.mutate({ id: l.id, reason })}
-            onStatus={(status) => setStatus.mutate({ id: l.id, status })}
-            onDelete={() => {
-              void confirmAction("Удалить заявку?").then((ok) => ok && del.mutate(l.id));
-            }}
-          />
-        ))
+        <>
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+            {(Object.keys(LEAD_FILTERS) as LeadFilter[]).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => {
+                  haptic.select();
+                  setFilter(f);
+                }}
+                className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[0.8125rem] transition-colors ${
+                  filter === f
+                    ? "border-gold-line bg-brand-tint text-brand-2"
+                    : "border-line text-ink-muted hover:text-ink"
+                }`}
+              >
+                {LEAD_FILTERS[f].label}
+                <span className="tabular-nums opacity-70">{count(f)}</span>
+              </button>
+            ))}
+          </div>
+          {(filter === "closed" || filter === "all") && <LossSummary leads={leads} />}
+          {leads.length > 5 && (
+            <input
+              className={INPUT}
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Поиск: имя, контакт, город, анкета"
+              aria-label="Поиск по заявкам"
+            />
+          )}
+          {/* Bulk export of contacts is the owner's call, like the client base. */}
+          {owner && (
+            <div className="flex items-center justify-end gap-2">
+              <span className="text-[11px] text-ink-muted me-auto">Выгрузка в таблицу:</span>
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.tap();
+                  exportLeads.mutate("csv");
+                }}
+                disabled={exportLeads.isPending}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line text-[0.8125rem] text-ink-2 hover:text-ink hover:border-gold-line disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5" /> CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.tap();
+                  exportLeads.mutate("xlsx");
+                }}
+                disabled={exportLeads.isPending}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line text-[0.8125rem] text-ink-2 hover:text-ink hover:border-gold-line disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5" /> Excel
+              </button>
+            </div>
+          )}
+          {shown.length === 0 ? (
+            <Empty>
+              {filter === "open" && !needle
+                ? "Все заявки отработаны. Новые появятся здесь первыми."
+                : "Ничего не найдено."}
+            </Empty>
+          ) : (
+            shown.map((l) => (
+              <LeadCard
+                key={l.id}
+                lead={l}
+                profile={l.profile_id ? profiles?.find((p) => p.id === l.profile_id) : undefined}
+                onOpenChat={onOpenChat}
+                onOpenProfile={onOpenProfile}
+                profileNote={leadProfileNote(l, profiles)}
+                onReason={(reason) => setReason.mutate({ id: l.id, reason })}
+                onStatus={(status) => setStatus.mutate({ id: l.id, status })}
+                onDelete={() => {
+                  void confirmAction("Удалить заявку?").then((ok) => ok && del.mutate(l.id));
+                }}
+              />
+            ))
+          )}
+        </>
       )}
+    </div>
+  );
+}
+
+/** A three-column board of requests; one tap advances a request to the next stage. */
+function LeadsBoard({
+  leads,
+  onOpenChat,
+  onStatus,
+}: {
+  leads: AdminLead[];
+  onOpenChat?: (clientId: string) => void;
+  onStatus: (id: string, status: LeadChoice) => void;
+}) {
+  const columns: { key: LeadStatus; label: string; items: AdminLead[] }[] = [
+    { key: "new", label: "Новые", items: [] },
+    { key: "in_progress", label: "В работе", items: [] },
+    { key: "closed", label: "Закрытые", items: [] },
+  ];
+  for (const l of leads) columns.find((c) => c.key === l.status)?.items.push(l);
+  const label = (l: AdminLead) =>
+    [l.name || l.tg_username || "Без имени", l.city].filter(Boolean).join(" · ");
+  return (
+    <div className="flex gap-3 overflow-x-auto -mx-1 px-1 pb-2 snap-x">
+      {columns.map((col) => (
+        <div key={col.key} className="shrink-0 w-[15rem] snap-start">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[0.8125rem] font-medium text-ink">{col.label}</span>
+            <span className="text-[0.75rem] tabular-nums text-ink-muted">{col.items.length}</span>
+          </div>
+          <div className="space-y-2">
+            {col.items.length === 0 && (
+              <p className="text-[0.75rem] text-ink-muted py-4 text-center">—</p>
+            )}
+            {col.items.map((l) => (
+              <div key={l.id} className={`${CARD} p-2.5`}>
+                <button
+                  type="button"
+                  onClick={() => l.client_id && onOpenChat?.(l.client_id)}
+                  className="block w-full text-left"
+                >
+                  <div className="text-[0.8125rem] text-ink truncate">{label(l)}</div>
+                  <div className="text-[0.6875rem] text-ink-muted mt-0.5 truncate">
+                    {[l.date && `дата ${l.date}`, l.profile_name].filter(Boolean).join(" · ") ||
+                      l.contact}
+                  </div>
+                  {l.status === "closed" && (
+                    <div
+                      className={`text-[0.6875rem] mt-0.5 ${l.outcome === "lost" ? "text-rose-400" : "text-emerald-400"}`}
+                    >
+                      {l.outcome === "lost" ? "не договорились" : "состоялась"}
+                    </div>
+                  )}
+                </button>
+                <div className="flex gap-1 mt-2">
+                  {l.status === "new" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptic.tap();
+                        onStatus(l.id, "in_progress");
+                      }}
+                      className="flex-1 h-7 rounded-lg border border-line text-[0.6875rem] text-ink-2 hover:border-gold-line"
+                    >
+                      → В работу
+                    </button>
+                  )}
+                  {l.status === "in_progress" && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          haptic.tap();
+                          onStatus(l.id, "closed");
+                        }}
+                        className="flex-1 h-7 rounded-lg border border-line text-[0.6875rem] text-emerald-400 hover:border-gold-line"
+                      >
+                        ✓ Состоялась
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          haptic.tap();
+                          onStatus(l.id, "lost");
+                        }}
+                        className="flex-1 h-7 rounded-lg border border-line text-[0.6875rem] text-rose-400 hover:border-gold-line"
+                      >
+                        ✖ Нет
+                      </button>
+                    </>
+                  )}
+                  {l.status === "closed" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptic.tap();
+                        onStatus(l.id, "in_progress");
+                      }}
+                      className="flex-1 h-7 rounded-lg border border-line text-[0.6875rem] text-ink-muted hover:border-gold-line"
+                    >
+                      ↩︎ Вернуть в работу
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
