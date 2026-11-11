@@ -74,10 +74,27 @@ describe.skipIf(!BASE)("model weekly report (real DB)", () => {
     expect((await mw.takeDueModelWeeklies("2026-11-16")).map((d) => d.userId)).toEqual([200]);
   });
 
+  it("compares the price with similar profiles in the city", async () => {
+    for (const [i, price] of [30_000, 30_000, 32_000, 28_000, 30_000].entries()) {
+      const id = await profile(`Peer${i}`, {});
+      await db.sql()`UPDATE profiles SET price_from = ${price}, price_currency = 'RUB', price_unit = 'hour'
+        WHERE id = ${id}`;
+    }
+    const d = await profile("Dina", { chat: 400 });
+    await db.sql()`UPDATE profiles SET price_from = 60000, price_currency = 'RUB', price_unit = 'hour'
+      WHERE id = ${d}`;
+    await views(d, 30);
+    const got = (await mw.takeDueModelWeeklies("2026-11-09")).find((x) => x.userId === 400)!;
+    expect(got.profiles[0].price).toEqual({ from: 60_000, median: 30_000, currency: "RUB" });
+    expect(got.profiles[0].tips[0]).toBe("price");
+  });
+
   it("can be switched off by the owner", async () => {
     await db.setSetting(mw.MODEL_WEEKLY_SETTING, "0");
     expect(await mw.takeDueModelWeeklies("2026-11-23")).toEqual([]);
     await db.setSetting(mw.MODEL_WEEKLY_SETTING, "1");
-    expect((await mw.takeDueModelWeeklies("2026-11-23")).map((d) => d.userId)).toEqual([200]);
+    expect((await mw.takeDueModelWeeklies("2026-11-23")).map((d) => d.userId).sort()).toEqual([
+      200, 400,
+    ]);
   });
 });

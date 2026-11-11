@@ -7,6 +7,7 @@ import { ensureListingSchema } from "./listings";
 import { ensureModelChatSchema } from "./model-chat";
 import { ensureModelAgentSchema } from "./model-agent";
 import { cityName } from "@/lib/cities";
+import { formatAmount, type PriceCurrency } from "@/lib/price-guide";
 
 // Monday report for the people behind the profiles: the model's own account
 // (or whoever placed the profile) gets how her profile did last week — views,
@@ -60,7 +61,17 @@ export async function modelWeeklyEnabled(): Promise<boolean> {
   return (s[MODEL_WEEKLY_SETTING] ?? "").trim() !== "0";
 }
 
-export type ModelTip = "calendar" | "photos" | "agent";
+export type ModelTip = "price" | "calendar" | "photos" | "agent";
+
+/** A price this much above the city's median is "noticeably higher". */
+export const PRICE_HIGH = 1.25;
+/** The price hint needs this many comparable profiles in the city… */
+export const PRICE_PEERS = 5;
+/** …and enough views without a single request to suspect the price. */
+export const PRICE_MIN_VIEWS = 15;
+
+/** The profile's price against comparable profiles in its city. */
+export type PriceCompare = { from: number; median: number; currency: PriceCurrency };
 
 export type ModelWeekProfile = {
   id: string;
@@ -75,6 +86,7 @@ export type ModelWeekProfile = {
   cityRank: number;
   cityTotal: number;
   tips: ModelTip[];
+  price: PriceCompare | null;
 };
 
 export type DueModelWeekly = {
@@ -98,23 +110,38 @@ type Row = {
   photos: number;
   calendar_fresh: boolean;
   has_agent: boolean;
+  price_from: number | null;
+  price_currency: string | null;
+  price_median: number | null;
 };
 
 /** What would most likely bring more requests, most useful first, at most two. */
 export function pickTips(r: {
   requests: number;
+  views?: number;
   photos: number;
   calendarFresh: boolean;
   hasAgent: boolean;
+  price?: PriceCompare | null;
 }): ModelTip[] {
   const tips: ModelTip[] = [];
+  // Many views and no request at a price well above the city's usual one.
+  if (
+    r.price &&
+    r.requests === 0 &&
+    (r.views ?? 0) >= PRICE_MIN_VIEWS &&
+    r.price.from >= r.price.median * PRICE_HIGH
+  )
+    tips.push("price");
   if (!r.calendarFresh) tips.push("calendar");
   if (r.photos < MIN_PHOTOS) tips.push("photos");
   if (!r.hasAgent) tips.push("agent");
   // A calendar matters most once guests are asking; before that, photos do.
-  if (r.requests === 0 && tips[0] === "calendar" && tips.includes("photos")) {
-    tips.splice(tips.indexOf("photos"), 1);
-    tips.unshift("photos");
+  const cal = tips.indexOf("calendar");
+  const photos = tips.indexOf("photos");
+  if (r.requests === 0 && cal >= 0 && photos > cal) {
+    tips[cal] = "photos";
+    tips[photos] = "calendar";
   }
   return tips.slice(0, 2);
 }
@@ -146,6 +173,12 @@ export async function takeDueModelWeeklies(week: string, limit = BATCH): Promise
       FROM profiles p
       LEFT JOIN v ON v.profile_id = p.id::text
       WHERE p.status = 'published'
+    ), prices AS (
+      SELECT city_slug, COALESCE(price_currency, '') AS currency, COALESCE(price_unit, '') AS unit,
+        percentile_cont(0.5) WITHIN GROUP (ORDER BY price_from)::int AS median, COUNT(*)::int AS n
+      FROM profiles
+      WHERE status = 'published' AND price_from > 0
+      GROUP BY 1, 2, 3
     ), due AS (
       SELECT DISTINCT r.to_id FROM ranked r
       WHERE r.to_id IS NOT NULL
@@ -166,13 +199,26 @@ export async function takeDueModelWeeklies(week: string, limit = BATCH): Promise
       EXISTS (SELECT 1 FROM profile_calendar_checks c
         WHERE c.profile_id::text = r.id::text
           AND c.checked_at > now() - make_interval(days => ${CALENDAR_STALE_DAYS}::int)) AS calendar_fresh,
-      EXISTS (SELECT 1 FROM model_agent_rules a WHERE a.profile_id::text = r.id::text) AS has_agent
+      EXISTS (SELECT 1 FROM model_agent_rules a WHERE a.profile_id::text = r.id::text) AS has_agent,
+      p.price_from, p.price_currency, pr.median AS price_median
     FROM ranked r JOIN due d ON d.to_id = r.to_id
+    JOIN profiles p ON p.id = r.id
+    LEFT JOIN prices pr ON pr.city_slug = p.city_slug
+      AND pr.currency = COALESCE(p.price_currency, '') AND pr.unit = COALESCE(p.price_unit, '')
+      AND pr.n >= ${PRICE_PEERS} AND p.price_from > 0
     ORDER BY r.to_id, r.name`;
   const byUser = new Map<number, ModelWeekProfile[]>();
   for (const r of rows) {
     const userId = Number(r.to_id);
     const list = byUser.get(userId) ?? [];
+    const price: PriceCompare | null =
+      r.price_from && r.price_median
+        ? {
+            from: r.price_from,
+            median: r.price_median,
+            currency: (r.price_currency || "RUB") as PriceCurrency,
+          }
+        : null;
     list.push({
       id: r.id,
       name: r.name,
@@ -184,8 +230,11 @@ export async function takeDueModelWeeklies(week: string, limit = BATCH): Promise
       chats: r.chats,
       cityRank: r.city_rank,
       cityTotal: r.city_total,
+      price,
       tips: pickTips({
         requests: r.requests,
+        views: r.views,
+        price,
         photos: r.photos,
         calendarFresh: r.calendar_fresh,
         hasAgent: r.has_agent,
@@ -219,7 +268,12 @@ export function trend(cur: number, prev: number): string {
   return pct > 0 ? ` (+${pct}% к прошлой неделе)` : ` (−${Math.abs(pct)}% к прошлой неделе)`;
 }
 
-const TIP_TEXT: Record<ModelTip, string> = {
+function priceTip(p: PriceCompare): string {
+  const fmt = (from: number) => formatAmount({ from, currency: p.currency }, "ru");
+  return `💰 Анкету смотрят, но заявок нет. Ваша цена от ${fmt(p.from)}, а у похожих анкет в городе обычно от ${fmt(p.median)}. Попробуйте обсудить цену с менеджером.`;
+}
+
+const TIP_TEXT: Record<Exclude<ModelTip, "price">, string> = {
   calendar:
     "🗓 Отметьте занятые дни в календаре: гости видят «свободна» и пишут, а отказ на занятый день отталкивает их.",
   photos: `📸 Добавьте свежие фото: анкеты с ${MIN_PHOTOS} и больше фото смотрят и выбирают заметно чаще.`,
@@ -243,7 +297,9 @@ function profileBlock(p: ModelWeekProfile, many: boolean): string[] {
         : `📍 ${p.cityRank}-е место по просмотрам${city ? ` в городе ${esc(city)}` : ""} из ${p.cityTotal}`,
     );
   }
-  for (const tip of p.tips) lines.push(TIP_TEXT[tip]);
+  for (const tip of p.tips)
+    if (tip !== "price") lines.push(TIP_TEXT[tip]);
+    else if (p.price) lines.push(priceTip(p.price));
   return lines;
 }
 

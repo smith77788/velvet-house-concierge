@@ -13,6 +13,7 @@ const p = (over: Partial<ModelWeekProfile> = {}): ModelWeekProfile => ({
   cityRank: 2,
   cityTotal: 30,
   tips: [],
+  price: null,
   ...over,
 });
 
@@ -30,6 +31,22 @@ describe("model weekly report", () => {
       "agent",
     ]);
     expect(pickTips({ requests: 5, photos: 8, calendarFresh: true, hasAgent: true })).toEqual([]);
+  });
+
+  it("suspects the price only with many views, no requests and a price well above the city's", () => {
+    const price = { from: 50_000, median: 30_000, currency: "RUB" as const };
+    const base = { photos: 8, calendarFresh: false, hasAgent: true, price };
+    expect(pickTips({ ...base, requests: 0, views: 40 })).toEqual(["price", "calendar"]);
+    expect(pickTips({ ...base, requests: 1, views: 40 })).toEqual(["calendar"]);
+    expect(pickTips({ ...base, requests: 0, views: 5 })).toEqual(["calendar"]);
+    expect(
+      pickTips({ ...base, requests: 0, views: 40, price: { ...price, from: 33_000 } }),
+    ).toEqual(["calendar"]);
+    const text = modelWeeklyText({
+      profiles: [p({ requests: 0, views: 40, price, tips: ["price"] })],
+    });
+    expect(text).toContain("Ваша цена от 50 000 ₽");
+    expect(text).toContain("обычно от 30 000 ₽");
   });
 
   it("compares with the week before only when there is one", () => {
