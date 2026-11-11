@@ -832,6 +832,94 @@ function menuShots(deck: BrowseCard[], app: string): Img[] {
   return out;
 }
 
+// Visible quick-filter cards at the top of the list: the guest sees ready
+// slices (available today, new, top, travel) instead of only typing. Each is a
+// shareable collection led by a real photo, and the "show more" button lets the
+// receiver keep filtering inline in their own chat (switch_inline_query_current_chat).
+const QF = {
+  ru: {
+    free: "🟢 Свободны сегодня",
+    top: "⭐ Топ недели",
+    fresh: "🆕 Новенькие",
+    travel: "✈️ Готовы к поездке",
+    desc: "Подборка — нажмите, чтобы отправить другу",
+    browse: "🔎 Показать",
+    cap: (l: string, n: number) =>
+      `<b>${l}</b>\n\n${n} анкет с фото — листайте прямо в Telegram, конфиденциально.\n<i>18+</i>`,
+  },
+  en: {
+    free: "🟢 Available today",
+    top: "⭐ Top of the week",
+    fresh: "🆕 New faces",
+    travel: "✈️ Ready to travel",
+    desc: "A set — tap to send it to a friend",
+    browse: "🔎 Show",
+    cap: (l: string, n: number) =>
+      `<b>${l}</b>\n\n${n} profiles with photos — leaf through them inside Telegram, discreetly.\n<i>18+</i>`,
+  },
+  ar: {
+    free: "🟢 متاحات اليوم",
+    top: "⭐ الأفضل هذا الأسبوع",
+    fresh: "🆕 وجوه جديدة",
+    travel: "✈️ جاهزات للسفر",
+    desc: "مجموعة — اضغط لإرسالها إلى صديق",
+    browse: "🔎 عرض",
+    cap: (l: string, n: number) =>
+      `<b>${l}</b>\n\n${n} ملفات بصور — تصفّحها داخل تيليجرام بسرية.\n<i>18+</i>`,
+  },
+} satisfies Record<Lang, Record<string, unknown>>;
+
+/** Quick-filter collection cards for the empty query. */
+function filterCards(x: Ctx, deck: BrowseCard[], shot: () => Img): InlineQueryResult[] {
+  const q = QF[x.lang];
+  const now = Date.now();
+  const defs: { id: string; label: string; word: string; list: BrowseCard[] }[] = [
+    {
+      id: "free",
+      label: q.free,
+      word: "свободна",
+      list: deck.filter((c) => c.profile.availability === "available"),
+    },
+    {
+      id: "fresh",
+      label: q.fresh,
+      word: "новые",
+      list: deck.filter((c) => Date.parse(c.profile.created_at) >= now - 30 * 86_400_000),
+    },
+    {
+      id: "top",
+      label: q.top,
+      word: "топ",
+      list: deck.filter((c) => isTopNow(c.profile, now) || c.profile.featured),
+    },
+    {
+      id: "travel",
+      label: q.travel,
+      word: "выезд",
+      list: deck.filter((c) => c.profile.travel_available),
+    },
+  ];
+  return defs
+    .filter((d) => d.list.length >= 2)
+    .map((d) => {
+      const lead = d.list
+        .map((c) => sharePhoto(c, x.app))
+        .find((p): p is NonNullable<typeof p> => !!p);
+      const img: Img = lead ? { photo: lead.photo, thumb: lead.thumb, w: 960, h: 1200 } : shot();
+      return card(
+        `qf:${d.id}`,
+        `${d.label} · ${d.list.length}`,
+        q.desc,
+        q.cap(d.label, d.list.length),
+        new InlineKeyboard()
+          .switchInlineCurrent(q.browse, d.word)
+          .row()
+          .url(IT[x.lang].catalogue, refLink(x.bot, x.ref)),
+        img,
+      );
+    });
+}
+
 function recResults(x: Ctx, shot: () => Img): InlineQueryResult[] {
   const t = IT[x.lang];
   return t.rec.map((r, n) =>
@@ -1132,6 +1220,8 @@ export async function buildInlineResults(opts: {
     // (each system card with its own on-brand picture) → the other invite tones.
     shotIdx = Math.min(HOME_PROFILES, shots.length);
     const rec = hasImg ? recResults(x, nextShot) : [];
+    // Visible filters first, so the guest can pick a slice without typing.
+    results.push(...filterCards(x, deck, nextShot));
     results.push(...all.slice(0, HOME_PROFILES));
     if (rec[0]) results.push(rec[0]);
     for (const topic of [
