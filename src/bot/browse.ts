@@ -41,6 +41,12 @@ const T = {
     gone: "Анкет в этом городе сейчас нет. Выберите другой город.",
     unavailable: "Раздел временно недоступен. Попробуйте позже.",
     avail: { available: "Свободна", limited: "По записи", unavailable: "Занята" },
+    fFree: "Свободные",
+    fTop: "Топ",
+    fNew: "Новые",
+    noMatch: "С этими фильтрами сейчас никого.",
+    reset: "↺ Сбросить фильтры",
+    photoOf: (i: number, n: number) => `📷 ${i} / ${n}`,
   },
   en: {
     pick: "<b>Profiles right in the chat</b>\nChoose a city: we'll show profiles with photos, leaf through them with ◀ ▶.",
@@ -61,6 +67,12 @@ const T = {
     gone: "No profiles in this city right now. Choose another city.",
     unavailable: "This section is temporarily unavailable. Please try later.",
     avail: { available: "Available", limited: "By appointment", unavailable: "Busy" },
+    fFree: "Available",
+    fTop: "Top",
+    fNew: "New",
+    noMatch: "Nobody matches these filters right now.",
+    reset: "↺ Reset filters",
+    photoOf: (i: number, n: number) => `📷 ${i} / ${n}`,
   },
   ar: {
     pick: "<b>الملفات هنا في المحادثة</b>\nاختر مدينة: سنعرض الملفات مع الصور، وتصفّحها بالأزرار ◀ ▶.",
@@ -80,17 +92,36 @@ const T = {
     gone: "لا توجد ملفات في هذه المدينة الآن. اختر مدينة أخرى.",
     unavailable: "هذا القسم غير متاح مؤقتًا. حاول لاحقًا.",
     avail: { available: "متاحة", limited: "بموعد مسبق", unavailable: "مشغولة" },
+    fFree: "المتاحات",
+    fTop: "مميّزة",
+    fNew: "جديدة",
+    noMatch: "لا أحد مطابق لهذه المرشّحات الآن.",
+    reset: "↺ إعادة ضبط",
+    photoOf: (i: number, n: number) => `📷 ${i} / ${n}`,
   },
 } satisfies Record<Lang, Record<string, unknown>>;
 
 export type BrowseCard = {
   profile: DBProfile;
   cover: string;
+  /** All public photos, in album order (photos[0] === cover), capped for chat. */
+  photos: string[];
   /** The guest can write to the model in the anonymous bot chat. */
   chat?: boolean;
   /** Live proofs (кружки with a guest's code word) delivered in the last 30 days. */
   proofs?: number;
 };
+
+/** Filters a guest can toggle on a card, encoded compactly in the callback. */
+export type BrowseFilter = { free?: boolean; top?: boolean; recent?: boolean };
+
+/** Profiles added within this window count as "new". */
+const RECENT_DAYS = 30;
+const isRecent = (p: DBProfile, now = Date.now()) =>
+  Date.parse(p.created_at) >= now - RECENT_DAYS * 86_400_000;
+
+/** At most this many photos per model in the chat album (the rest live in the app). */
+const ALBUM_MAX = 12;
 
 /** Every city a profile works in (primary first). */
 export function citiesOf(p: Pick<DBProfile, "city_slug" | "locations">): string[] {
@@ -98,28 +129,50 @@ export function citiesOf(p: Pick<DBProfile, "city_slug" | "locations">): string[
   return [...new Set(listed.length ? listed : [p.city_slug].filter(Boolean))];
 }
 
-/** Published public profiles that have a cover photo, in catalogue order. */
+/** Published public profiles that have at least one photo, in catalogue order. */
 export function buildDeck(
   profiles: DBProfile[],
   photos: { profile_id: string; file_name: string; sort_order: number }[],
 ): BrowseCard[] {
-  const cover = new Map<string, { file: string; order: number }>();
+  const byProfile = new Map<string, { file: string; order: number }[]>();
   for (const ph of photos) {
-    const cur = cover.get(ph.profile_id);
-    if (!cur || ph.sort_order < cur.order)
-      cover.set(ph.profile_id, { file: ph.file_name, order: ph.sort_order });
+    const arr = byProfile.get(ph.profile_id) ?? [];
+    arr.push({ file: ph.file_name, order: ph.sort_order });
+    byProfile.set(ph.profile_id, arr);
   }
   return profiles
-    .filter((p) => p.status === "published" && !p.private && cover.has(p.id))
-    .map((profile) => ({ profile, cover: cover.get(profile.id)!.file }));
+    .filter((p) => p.status === "published" && !p.private && byProfile.has(p.id))
+    .map((profile) => {
+      const files = byProfile
+        .get(profile.id)!
+        .sort((a, b) => a.order - b.order)
+        .map((x) => x.file)
+        .slice(0, ALBUM_MAX);
+      return { profile, cover: files[0], photos: files };
+    });
 }
 
-export function cardsIn(deck: BrowseCard[], city: string, freeOnly = false): BrowseCard[] {
+export function cardsIn(deck: BrowseCard[], city: string, f: BrowseFilter = {}): BrowseCard[] {
+  const now = Date.now();
   return deck.filter(
     (c) =>
       (city === ALL || citiesOf(c.profile).includes(city)) &&
-      (!freeOnly || c.profile.availability === "available"),
+      (!f.free || c.profile.availability === "available") &&
+      (!f.top || isTopNow(c.profile, now) || c.profile.featured) &&
+      (!f.recent || isRecent(c.profile, now)),
   );
+}
+
+/** Compact callback state for one browsed card: city, card index, photo index, filters. */
+export function browseCb(
+  city: string,
+  i: number,
+  p: number,
+  f: BrowseFilter,
+  sendNew = false,
+): string {
+  const flags = `${f.free ? "f" : ""}${f.top ? "t" : ""}${f.recent ? "r" : ""}${sendNew ? "n" : ""}`;
+  return `gb:${city}:${i}:${p}${flags ? `:${flags}` : ""}`;
 }
 
 /** Cities with at least one card, busiest first, ties in the site's order. */
@@ -179,40 +232,51 @@ export function cardKeyboard(
   city: string,
   i: number,
   total: number,
-  card: Pick<BrowseCard, "chat"> & { profile: Pick<DBProfile, "id"> },
-  freeOnly = false,
+  p: number,
+  card: Pick<BrowseCard, "chat" | "photos"> & { profile: Pick<DBProfile, "id"> },
+  f: BrowseFilter = {},
 ): InlineKeyboard {
   const t = T[lang];
-  const f = freeOnly ? ":f" : "";
-  const profileId = card.profile.id;
+  const id = card.profile.id;
   const kb = new InlineKeyboard();
+  // Photo album: flip through all of the model's photos right in the card.
+  const n = card.photos.length;
+  if (n > 1) {
+    kb.text("‹", browseCb(city, i, (p - 1 + n) % n, f))
+      .text(t.photoOf(p + 1, n), browseCb(city, i, p, f))
+      .text("›", browseCb(city, i, (p + 1) % n, f))
+      .row();
+  }
+  // Card navigation: previous / next model in the filtered list.
   if (total > 1) {
-    const prev = (i - 1 + total) % total;
-    const next = (i + 1) % total;
-    kb.text("◀", `gb:${city}:${prev}${f}`)
-      .text(`${i + 1} / ${total}`, `gb:${city}:${i}${f}`)
-      .text("▶", `gb:${city}:${next}${f}`)
+    kb.text("◀", browseCb(city, (i - 1 + total) % total, 0, f))
+      .text(`${i + 1} / ${total}`, browseCb(city, i, p, f))
+      .text("▶", browseCb(city, (i + 1) % total, 0, f))
       .row();
   }
   if (app) {
-    kb.webApp(t.open, `${app}/profiles/${profileId}`)
-      .webApp(t.ask, `${app}/book/${profileId}`)
-      .row();
+    kb.webApp(t.open, `${app}/profiles/${id}`).webApp(t.ask, `${app}/book/${id}`).row();
   }
-  if (card.chat) kb.text(t.chat, `gc:${profileId}`).text(t.proof, `lp:ask:${profileId}`).row();
-  return kb
-    .text(freeOnly ? t.showAll : t.onlyFree, freeOnly ? `gb:${city}:0` : `gb:${city}:0:f`)
-    .text(t.other, "gb:home");
+  if (card.chat) kb.text(t.chat, `gc:${id}`).text(t.proof, `lp:ask:${id}`).row();
+  // Filters: toggling resets to the first card/photo of the new list.
+  const tag = (on: boolean | undefined, label: string) => `${on ? "✅ " : ""}${label}`;
+  kb.text(tag(f.free, `🟢 ${t.fFree}`), browseCb(city, 0, 0, { ...f, free: !f.free }))
+    .text(tag(f.top, `✦ ${t.fTop}`), browseCb(city, 0, 0, { ...f, top: !f.top }))
+    .row();
+  kb.text(tag(f.recent, `🆕 ${t.fNew}`), browseCb(city, 0, 0, { ...f, recent: !f.recent }))
+    .text(t.other, "gb:home")
+    .row();
+  return kb;
 }
 
 export function cityKeyboard(lang: Lang, counts: { slug: string; count: number }[], total: number) {
   const kb = new InlineKeyboard();
   counts.forEach((c, n) => {
-    kb.text(`${cityName(c.slug, lang)} · ${c.count}`, `gb:${c.slug}:0:n`);
+    kb.text(`${cityName(c.slug, lang)} · ${c.count}`, browseCb(c.slug, 0, 0, {}, true));
     if (n % 2 === 1) kb.row();
   });
   if (counts.length % 2 === 1) kb.row();
-  if (counts.length > 1) kb.text(`${T[lang].all} · ${total}`, `gb:${ALL}:0:n`);
+  if (counts.length > 1) kb.text(`${T[lang].all} · ${total}`, browseCb(ALL, 0, 0, {}, true));
   return kb;
 }
 
@@ -264,15 +328,10 @@ export async function sendProfileCard(
   const city = citiesOf(card.profile)[0] ?? ALL;
   const inCity = cardsIn(deck, city);
   const at = Math.max(0, inCity.indexOf(card));
-  const kb = new InlineKeyboard()
-    .webApp(T[lang].open, `${app}/profiles/${profileId}`)
-    .webApp(T[lang].ask, `${app}/book/${profileId}`)
-    .row();
-  if (card.chat)
-    kb.text(T[lang].chat, `gc:${profileId}`).text(T[lang].proof, `lp:ask:${profileId}`).row();
-  if (inCity.length > 1) kb.text(T[lang].more(cityName(city, lang)), `gb:${city}:${at}:n`);
+  // A shared link opens the full in-chat browser: album, neighbours, filters.
+  const kb = cardKeyboard(lang, app, city, at, inCity.length, 0, card, {});
   await ctx.replyWithPhoto(url, {
-    caption: cardCaption(card, lang, 0, 0, intro),
+    caption: cardCaption(card, lang, at, inCity.length, intro),
     parse_mode: "HTML",
     reply_markup: kb,
     protect_content: true,
@@ -288,7 +347,7 @@ export async function sendCityDeck(ctx: Context, webAppUrl: string, city: string
   if (!dbAvailable() || !appOf(webAppUrl)) return sendBrowseCities(ctx, webAppUrl);
   const deck = await loadDeck();
   if (city !== ALL && !cardsIn(deck, city).length) return sendBrowseCities(ctx, webAppUrl);
-  await showCard(ctx, webAppUrl, city, 0, true);
+  await showCard(ctx, webAppUrl, city, 0, 0, {}, true);
 }
 
 /** The city picker (/browse, the guest menu). */
@@ -309,22 +368,26 @@ export async function sendBrowseCities(ctx: Context, webAppUrl: string): Promise
   });
 }
 
+const hasFilter = (f: BrowseFilter) => !!(f.free || f.top || f.recent);
+
 async function showCard(
   ctx: Context,
   webAppUrl: string,
   city: string,
   index: number,
-  fresh: boolean,
-  freeOnly = false,
+  photo: number,
+  f: BrowseFilter,
+  sendNew: boolean,
 ): Promise<void> {
   const lang = guestLocale(ctx.from?.language_code);
   const app = appOf(webAppUrl);
   const deck = await loadDeck();
-  const cards = cardsIn(deck, city, freeOnly);
-  if (freeOnly && !cards.length && cardsIn(deck, city).length) {
-    await ctx.reply(T[lang].noneFree, {
+  const cards = cardsIn(deck, city, f);
+  // Filters emptied the list: offer to drop them instead of a dead end.
+  if (!cards.length && hasFilter(f) && cardsIn(deck, city).length) {
+    await ctx.reply(T[lang].noMatch, {
       reply_markup: new InlineKeyboard()
-        .text(T[lang].showAll, `gb:${city}:0:n`)
+        .text(T[lang].reset, browseCb(city, 0, 0, {}, true))
         .text(T[lang].other, "gb:home"),
     });
     return;
@@ -340,20 +403,19 @@ async function showCard(
   }
   const i = Math.min(Math.max(index, 0), cards.length - 1);
   const card = cards[i];
-  const url = photoUrl(card.cover, app);
+  const p = Math.min(Math.max(photo, 0), card.photos.length - 1);
+  const url = photoUrl(card.photos[p] ?? card.cover, app);
   if (!url) {
     await ctx.reply(T[lang].unavailable);
     return;
   }
   const caption = cardCaption(card, lang, i, cards.length);
-  const reply_markup = cardKeyboard(lang, app, city, i, cards.length, card, freeOnly);
-  if (!fresh) {
+  const reply_markup = cardKeyboard(lang, app, city, i, cards.length, p, card, f);
+  if (!sendNew) {
     try {
       await ctx.editMessageMedia(
         { type: "photo", media: url, caption, parse_mode: "HTML" },
-        {
-          reply_markup,
-        },
+        { reply_markup },
       );
       return;
     } catch (e) {
@@ -383,15 +445,33 @@ export function registerBrowse(bot: Bot, opts: { webAppUrl: string }): void {
     await sendBrowseCities(ctx, opts.webAppUrl);
   });
 
-  bot.callbackQuery(/^gb:([a-z][a-z-]{0,40}):(\d{1,4})(:f)?(:n)?$/, async (ctx) => {
-    await ctx.answerCallbackQuery();
-    const [, city, index, free, fresh] = ctx.match;
-    try {
-      await showCard(ctx, opts.webAppUrl, city, Number(index), !!fresh, !!free);
-    } catch (e) {
-      console.error("[browse] card failed:", e);
-      recordBotError(e);
-      await ctx.reply(T[guestLocale(ctx.from.language_code)].unavailable).catch(() => undefined);
-    }
-  });
+  // gb:<city>:<i>[:<photo>][:<flags>] — flags ⊂ { f=free, t=top, r=new, n=send-new }.
+  // Photo and flags are optional, so cards shared before this change still work.
+  bot.callbackQuery(
+    /^gb:([a-z][a-z-]{0,40}):(\d{1,4})(?::(\d{1,3}))?(?::([ftrn]*))?$/,
+    async (ctx) => {
+      await ctx.answerCallbackQuery();
+      const [, city, index, photo, flags = ""] = ctx.match;
+      const f: BrowseFilter = {
+        free: flags.includes("f"),
+        top: flags.includes("t"),
+        recent: flags.includes("r"),
+      };
+      try {
+        await showCard(
+          ctx,
+          opts.webAppUrl,
+          city,
+          Number(index),
+          Number(photo ?? 0),
+          f,
+          flags.includes("n"),
+        );
+      } catch (e) {
+        console.error("[browse] card failed:", e);
+        recordBotError(e);
+        await ctx.reply(T[guestLocale(ctx.from.language_code)].unavailable).catch(() => undefined);
+      }
+    },
+  );
 }

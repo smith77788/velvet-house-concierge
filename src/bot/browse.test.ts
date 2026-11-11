@@ -148,20 +148,31 @@ describe("browse in the bot", () => {
     const picker = last("sendMessage");
     expect(picker.text).toContain("Анкеты прямо в чате");
     expect(JSON.stringify(picker.reply_markup)).toContain("Москва · 2");
-    expect(callbacks(picker.reply_markup)).toEqual(["gb:moscow:0:n", "gb:dubai:0:n", "gb:all:0:n"]);
+    expect(callbacks(picker.reply_markup)).toEqual([
+      "gb:moscow:0:0:n",
+      "gb:dubai:0:0:n",
+      "gb:all:0:0:n",
+    ]);
 
-    await press("gb:moscow:0:n");
+    await press("gb:moscow:0:0:n");
     const card = last("sendPhoto");
     expect(card.photo).toBe(`${APP}/uploads/a1.jpg?w=960`);
     expect(card.protect_content).toBe(true);
     expect(card.caption).toContain("Name a");
+    // Model a has two photos → an album row; two Moscow cards → a nav row;
+    // then chat, then the free / top / new filter toggles.
     expect(callbacks(card.reply_markup)).toEqual([
-      "gb:moscow:1",
-      "gb:moscow:0",
-      "gb:moscow:1",
+      "gb:moscow:0:1",
+      "gb:moscow:0:0",
+      "gb:moscow:0:1",
+      "gb:moscow:1:0",
+      "gb:moscow:0:0",
+      "gb:moscow:1:0",
       "gc:a",
       "lp:ask:a",
-      "gb:moscow:0:f",
+      "gb:moscow:0:0:f",
+      "gb:moscow:0:0:t",
+      "gb:moscow:0:0:r",
       "gb:home",
     ]);
     const apps = card.reply_markup.inline_keyboard
@@ -169,6 +180,12 @@ describe("browse in the bot", () => {
       .filter((b: any) => b.web_app)
       .map((b: any) => b.web_app.url);
     expect(apps).toEqual([`${APP}/profiles/a`, `${APP}/book/a`]);
+
+    // Flip to the second photo of the same model: the album counter moves.
+    await press("gb:moscow:0:1");
+    const album = last("editMessageMedia");
+    expect(album.media.media).toBe(`${APP}/uploads/a2.jpg?w=960`);
+    expect(album.media.caption).toContain("1 / 2"); // still the first card
 
     await press("gb:moscow:1");
     const edit = last("editMessageMedia");
@@ -178,7 +195,7 @@ describe("browse in the bot", () => {
   });
 
   it("never shows closed or photo-less profiles, and handles an emptied city", async () => {
-    await press("gb:all:0:n");
+    await press("gb:all:0:0:n");
     expect(last("sendPhoto").caption).toContain("1 / 3");
     const sent = JSON.stringify(calls);
     expect(sent).not.toContain("Name closed");
@@ -191,22 +208,28 @@ describe("browse in the bot", () => {
   });
 
   it("filters to available profiles and opens the anonymous chat", async () => {
-    await press("gb:moscow:0:f");
+    await press("gb:moscow:0:0:f");
     const filtered = last("editMessageMedia");
     expect(filtered.media.caption).toContain("1 / 1");
+    // Only model a (available) remains; the free toggle now carries no "f".
     expect(callbacks(filtered.reply_markup)).toEqual([
+      "gb:moscow:0:1:f",
+      "gb:moscow:0:0:f",
+      "gb:moscow:0:1:f",
       "gc:a",
       "lp:ask:a",
-      "gb:moscow:0",
+      "gb:moscow:0:0",
+      "gb:moscow:0:0:ft",
+      "gb:moscow:0:0:fr",
       "gb:home",
     ]);
 
-    // Nobody available in the city: offer to show everyone.
+    // Nobody matches the filter in the city: offer to reset it.
     store.profiles = store.profiles.map((p) => ({ ...p, availability: "limited" }));
     resetBrowseCache();
-    await press("gb:moscow:0:f");
-    expect(last("sendMessage").text).toContain("Свободных сейчас нет");
-    expect(callbacks(last("sendMessage").reply_markup)).toEqual(["gb:moscow:0:n", "gb:home"]);
+    await press("gb:moscow:0:0:f");
+    expect(last("sendMessage").text).toContain("С этими фильтрами сейчас никого");
+    expect(callbacks(last("sendMessage").reply_markup)).toEqual(["gb:moscow:0:0:n", "gb:home"]);
 
     await press("gc:11111111-2222-3333-4444-555555555555");
     expect(chats.opened).toEqual(["11111111-2222-3333-4444-555555555555"]);
@@ -235,11 +258,19 @@ describe("browse in the bot", () => {
     const card = last("sendPhoto");
     expect(card.caption.startsWith("<i>С вами поделились анкетой.</i>")).toBe(true);
     expect(card.caption).toContain("Name b");
-    expect(card.caption).not.toContain("/ 2");
+    // A shared link now opens the full browser: b is the 2nd of 2 Moscow cards.
+    expect(card.caption).toContain("2 / 2");
     expect(card.protect_content).toBe(true);
-    // Leaf on through Moscow starting from this profile.
-    expect(callbacks(card.reply_markup)).toEqual(["gb:moscow:1:n"]);
-    expect(JSON.stringify(card.reply_markup)).toContain("Другие анкеты · Москва");
+    // Full card controls: card nav (b has one photo → no album) + filters.
+    expect(callbacks(card.reply_markup)).toEqual([
+      "gb:moscow:0:0",
+      "gb:moscow:1:0",
+      "gb:moscow:0:0",
+      "gb:moscow:0:0:f",
+      "gb:moscow:0:0:t",
+      "gb:moscow:0:0:r",
+      "gb:home",
+    ]);
 
     await cmd("closed");
     await cmd("nophoto");
