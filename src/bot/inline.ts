@@ -707,6 +707,10 @@ export function pickProfiles(deck: BrowseCard[], i: InlineIntent): BrowseCard[] 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const ver = (s: string) => createHash("sha1").update(s).digest("hex").slice(0, 8);
 const deep = (bot: string, param: string) => `https://t.me/${bot}?start=${param}`;
+// Opens the Mini App inside Telegram (?startapp=…), not a browser. An inline
+// message may not carry a web_app button, so a Mini App screen is reached this
+// way; the app reads start_param and routes to the screen (see __root.tsx).
+const startApp = (bot: string, param: string) => `https://t.me/${bot}?startapp=${param}`;
 
 /** A JPEG Telegram can fetch for a profile's inline card, or null (no usable cover). */
 export function sharePhoto(c: BrowseCard, app: string): { photo: string; thumb: string } | null {
@@ -985,7 +989,7 @@ async function topicResults(
               t.checkTitle,
               t.checkDesc,
               t.checkCard,
-              new InlineKeyboard().url(t.checkBtn, `${x.app}/verify`),
+              new InlineKeyboard().url(t.checkBtn, startApp(x.bot, "verify")),
               null,
               thumb,
             ),
@@ -1011,7 +1015,7 @@ async function topicResults(
               t.servicesTitle,
               t.servicesDesc,
               t.servicesCard,
-              new InlineKeyboard().url(t.servicesBtn, `${x.app}/services`),
+              new InlineKeyboard().url(t.servicesBtn, startApp(x.bot, "services")),
               null,
               thumb,
             ),
@@ -1025,7 +1029,7 @@ async function topicResults(
               t.matchTitle,
               t.matchDesc,
               t.matchCard,
-              new InlineKeyboard().url(t.matchBtn, `${x.app}/match`),
+              new InlineKeyboard().url(t.matchBtn, startApp(x.bot, "match")),
               null,
               thumb,
             ),
@@ -1039,7 +1043,7 @@ async function topicResults(
               t.faqTitle,
               t.faqDesc,
               t.faqCard,
-              new InlineKeyboard().url(t.faqBtn, `${x.app}/faq`),
+              new InlineKeyboard().url(t.faqBtn, startApp(x.bot, "faq")),
               null,
               thumb,
             ),
@@ -1053,7 +1057,7 @@ async function topicResults(
               t.guaranteeTitle,
               t.guaranteeDesc,
               t.guaranteeCard,
-              new InlineKeyboard().url(t.guaranteeBtn, `${x.app}/legal`),
+              new InlineKeyboard().url(t.guaranteeBtn, startApp(x.bot, "legal")),
               null,
               thumb,
             ),
