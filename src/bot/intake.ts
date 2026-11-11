@@ -29,9 +29,12 @@ import { announceProfile, retractAnnouncement } from "@/server/channel";
 import { downloadTelegramFile } from "@/server/telegram-file";
 import {
   addCustomProfileService,
+  deleteProfileServiceCatalogEntry,
   listEffectiveProfileServices,
   listProfileServiceCatalog,
+  reorderProfileServiceCatalog,
   toggleProfileService,
+  updateProfileServiceCatalogEntry,
 } from "@/server/profile-services";
 import {
   channelSourceKey,
@@ -108,7 +111,13 @@ const drafts = new Map<string, Draft>();
 /** Admin id → field they are about to type a new value for. */
 const awaiting = new Map<
   number,
-  { draftId: string; field: EditableField | "service"; at: number }
+  {
+    draftId: string;
+    field: EditableField | "service" | "service-rename";
+    at: number;
+    /** The service being renamed (for field "service-rename"). */
+    slug?: string;
+  }
 >();
 /** An edit prompt left unanswered this long no longer captures the admin's text. */
 const PROMPT_TTL_MS = 15 * 60 * 1000;
@@ -336,18 +345,66 @@ function savedProfileId(d: Draft): string | null {
  * the button index points into the list as sorted when the keyboard was drawn
  * (Telegram callback data is too short for long service ids).
  */
+function clip(label: string, max = 60): string {
+  return label.length > max ? `${label.slice(0, max - 1)}…` : label;
+}
+
 async function servicesKeyboard(d: Draft, profileId: string): Promise<InlineKeyboard> {
   const [catalog, effective] = await Promise.all([
     listProfileServiceCatalog(),
     listEffectiveProfileServices([profileId]),
   ]);
+  const titles = new Map((effective.get(profileId) ?? []).map((s) => [s.slug, s.title.ru]));
   const on = new Set((effective.get(profileId) ?? []).map((service) => service.slug));
   const kb = new InlineKeyboard();
   catalog.forEach((service, i) => {
-    const label = `${on.has(service.slug) ? "✅" : "▫️"} ${service.title.ru}`;
-    kb.text(label.length > 60 ? `${label.slice(0, 59)}…` : label, `pf:${d.id}:sv:${i}`).row();
+    const name = titles.get(service.slug) ?? service.title.ru;
+    kb.text(clip(`${on.has(service.slug) ? "✅" : "▫️"} ${name}`), `pf:${d.id}:sv:${i}`).row();
   });
-  return kb.text("➕ Своя услуга", `pf:${d.id}:svadd`).row().text("« Назад", `pf:${d.id}:edit`);
+  return kb
+    .text("➕ Своя услуга", `pf:${d.id}:svadd`)
+    .text("⚙️ Изменить список", `pf:${d.id}:svmg`)
+    .row()
+    .text("« Назад", `pf:${d.id}:edit`);
+}
+
+/** The shared list in management mode: tap a service to rename/delete/move it. */
+async function servicesManageKeyboard(d: Draft): Promise<InlineKeyboard> {
+  const catalog = await listProfileServiceCatalog();
+  const kb = new InlineKeyboard();
+  catalog.forEach((service, i) => {
+    const mark = service.includedWithTime ? "🕒" : "➕";
+    const shown = service.enabled ? "" : " (выкл)";
+    kb.text(clip(`${mark} ${service.title.ru}${shown}`), `pf:${d.id}:svm:${i}`).row();
+  });
+  return kb.text("« К услугам", `pf:${d.id}:svc`);
+}
+
+/** The actions for one shared service. `i` is its index in the sorted list. */
+async function serviceActionKeyboard(d: Draft, i: number): Promise<InlineKeyboard | null> {
+  const catalog = await listProfileServiceCatalog();
+  const service = catalog[i];
+  if (!service) return null;
+  const kb = new InlineKeyboard()
+    .text("✏️ Переименовать", `pf:${d.id}:svren:${i}`)
+    .row()
+    .text(
+      service.includedWithTime ? "🕒 Входит → сделать отдельной" : "➕ Отдельно → во встречу",
+      `pf:${d.id}:svfmt:${i}`,
+    )
+    .row()
+    .text(
+      service.enabled ? "Выключить у всех по умолчанию" : "Включить у всех по умолчанию",
+      `pf:${d.id}:sven:${i}`,
+    )
+    .row();
+  if (i > 0) kb.text("⬆️ Выше", `pf:${d.id}:svup:${i}`);
+  if (i < catalog.length - 1) kb.text("⬇️ Ниже", `pf:${d.id}:svdn:${i}`);
+  return kb
+    .row()
+    .text("🗑 Удалить у всех", `pf:${d.id}:svdel:${i}`)
+    .row()
+    .text("« Назад", `pf:${d.id}:svmg`);
 }
 
 function cityKeyboard(d: Draft): InlineKeyboard {
@@ -967,6 +1024,38 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
         remember(d);
         return;
       }
+      if (pending.field === "service-rename") {
+        const profileId = savedProfileId(d);
+        if (!profileId || !pending.slug) return;
+        // First line is the new name; the rest is the shared description.
+        const [first, ...rest] = msg.text.trim().split("\n");
+        try {
+          const service = await updateProfileServiceCatalogEntry(pending.slug, {
+            title: first,
+            description: rest.length ? rest.join("\n").trim() : undefined,
+          });
+          await ctx.reply(`✅ Услуга переименована в «${esc(service.title.ru)}» у всех анкет.`, {
+            parse_mode: "HTML",
+          });
+        } catch (e) {
+          awaiting.set(from, { ...pending, at: Date.now() });
+          await ctx.reply(
+            `${e instanceof Error ? e.message : "Не удалось переименовать"}. Отправьте другое название.`,
+            { reply_markup: promptCancel(pending.draftId) },
+          );
+          return;
+        }
+        if (d.preview) {
+          await ctx.api
+            .editMessageReplyMarkup(d.chatId, d.preview.messageId, {
+              reply_markup: new InlineKeyboard(),
+            })
+            .catch(() => {});
+        }
+        await sendPreview(ctx, d, await servicesManageKeyboard(d));
+        remember(d);
+        return;
+      }
       const err = applyValue(d, pending.field, msg.text);
       if (err) {
         awaiting.set(from, { ...pending, at: Date.now() });
@@ -1098,7 +1187,7 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
       return;
     }
 
-    if (action === "svc" || action === "svadd" || action.startsWith("sv:")) {
+    if (action.startsWith("sv")) {
       const profileId = savedProfileId(d);
       if (!profileId || !dbAvailable()) {
         await ctx.answerCallbackQuery({
@@ -1117,8 +1206,17 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
         );
         return;
       }
+      // The index in "svXXX:N" points into the shared list sorted as it was
+      // when the keyboard was drawn; re-read it to resolve the slug now.
+      const indexed = /^sv[a-z]*:(\d+)$/.exec(action);
       try {
-        if (action.startsWith("sv:")) {
+        if (action === "svc") {
+          await ctx.answerCallbackQuery();
+          await refreshPreview(ctx, d, await servicesKeyboard(d, profileId));
+        } else if (action === "svmg") {
+          await ctx.answerCallbackQuery();
+          await refreshPreview(ctx, d, await servicesManageKeyboard(d));
+        } else if (action.startsWith("sv:")) {
           const catalog = await listProfileServiceCatalog();
           const service = catalog[Number(action.slice(3))];
           if (!service) {
@@ -1129,13 +1227,80 @@ export function registerProfileIntake(bot: Bot, opts: IntakeOptions): void {
               text: `${service.title.ru}: ${on ? "включена" : "выключена"}`.slice(0, 200),
             });
           }
-        } else await ctx.answerCallbackQuery();
-        await refreshPreview(ctx, d, await servicesKeyboard(d, profileId));
+          await refreshPreview(ctx, d, await servicesKeyboard(d, profileId));
+        } else if (indexed) {
+          const verb = action.slice(0, action.indexOf(":"));
+          const index = Number(indexed[1]);
+          const catalog = await listProfileServiceCatalog();
+          const service = catalog[index];
+          if (!service) {
+            await ctx.answerCallbackQuery({ text: "Список услуг изменился — обновил." });
+            await refreshPreview(ctx, d, await servicesManageKeyboard(d));
+          } else if (verb === "svm") {
+            const kbService = await serviceActionKeyboard(d, index);
+            await ctx.answerCallbackQuery();
+            await refreshPreview(ctx, d, kbService ?? (await servicesManageKeyboard(d)));
+          } else if (verb === "svren") {
+            awaiting.set(ctx.from.id, {
+              draftId: d.id,
+              field: "service-rename",
+              slug: service.slug,
+              at: Date.now(),
+            });
+            opts.onPrompt?.(ctx.from.id);
+            await ctx.answerCallbackQuery();
+            await ctx.reply(
+              `Отправьте новое название для «${service.title.ru}». Описание для гостя — со второй строки (необязательно).`,
+              { reply_markup: promptCancel(d.id) },
+            );
+            return;
+          } else if (verb === "svfmt") {
+            await updateProfileServiceCatalogEntry(service.slug, {
+              includedWithTime: !service.includedWithTime,
+            });
+            await ctx.answerCallbackQuery({ text: "Формат изменён" });
+            await refreshPreview(
+              ctx,
+              d,
+              (await serviceActionKeyboard(d, index)) ?? mainKeyboard(d),
+            );
+          } else if (verb === "sven") {
+            await updateProfileServiceCatalogEntry(service.slug, { enabled: !service.enabled });
+            await ctx.answerCallbackQuery({
+              text: service.enabled ? "Выключена у всех по умолчанию" : "Включена у всех",
+            });
+            await refreshPreview(
+              ctx,
+              d,
+              (await serviceActionKeyboard(d, index)) ?? mainKeyboard(d),
+            );
+          } else if (verb === "svup" || verb === "svdn") {
+            const slugs = catalog.map((s) => s.slug);
+            const j = verb === "svup" ? index - 1 : index + 1;
+            if (j >= 0 && j < slugs.length) {
+              [slugs[index], slugs[j]] = [slugs[j], slugs[index]];
+              await reorderProfileServiceCatalog(slugs);
+            }
+            await ctx.answerCallbackQuery({ text: "Порядок изменён" });
+            await refreshPreview(ctx, d, (await serviceActionKeyboard(d, j)) ?? mainKeyboard(d));
+          } else if (verb === "svdel") {
+            await deleteProfileServiceCatalogEntry(service.slug);
+            await ctx.answerCallbackQuery({ text: `«${service.title.ru}» удалена` });
+            await refreshPreview(ctx, d, await servicesManageKeyboard(d));
+          } else {
+            await ctx.answerCallbackQuery();
+          }
+        } else {
+          await ctx.answerCallbackQuery();
+        }
       } catch (e) {
         console.error("[intake] services failed:", e);
         recordBotError(e);
         await ctx
-          .answerCallbackQuery({ text: "Не удалось изменить услуги", show_alert: true })
+          .answerCallbackQuery({
+            text: e instanceof Error ? e.message : "Не удалось изменить услуги",
+            show_alert: true,
+          })
           .catch(() => {});
       }
       remember(d);
