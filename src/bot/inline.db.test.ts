@@ -28,6 +28,9 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     return last("answerInlineQuery").results as Array<{
       id: string;
       type: string;
+      title?: string;
+      description?: string;
+      input_message_content?: { link_preview_options?: { url?: string; is_disabled?: boolean } };
       reply_markup?: { inline_keyboard: { callback_data?: string; url?: string }[][] };
     }>;
   }
@@ -111,29 +114,24 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     expect(res.some((r) => r.id === `p:${p.id}`)).toBe(true);
   });
 
-  it("dresses the menu cards in real profile photos, not the brand logo", async () => {
-    // Several published profiles with distinct external-URL covers. The
-    // recommendation and topic cards must wear a real photo, not the og.jpg
-    // logo — the bug that filled the grid with repeated logos.
-    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
-      const [p] = await sql()<{ id: string }[]>`
-        INSERT INTO profiles (name, age, city_slug, status, private, short_intro, availability)
-        VALUES (${`Меню ${n}`}, 24, 'moscow', 'published', false, '', 'available') RETURNING id`;
-      await sql()`INSERT INTO photos (profile_id, file_name, sort_order)
-        VALUES (${p.id}, ${`https://cdn.example/menu${n}.jpg`}, 0)`;
-    }
-    const { resetBrowseCache } = await import("./browse");
-    resetBrowseCache();
-    const res = (await inline(GIVER)) as Array<{ id: string; photo_url?: string }>;
-    const menu = res.filter((r) => ["rec:1", "cities", "services", "faq"].includes(r.id));
-    expect(menu.length).toBeGreaterThan(0);
-    for (const c of menu) {
-      expect(c.photo_url, `${c.id} image`).toBeTruthy();
-      expect(c.photo_url, `${c.id} image`).not.toMatch(/og\.jpg/);
-    }
-    // And different cards do not all repeat the very same photo.
-    const distinct = new Set(menu.map((c) => c.photo_url));
-    expect(distinct.size).toBeGreaterThan(1);
+  it("renders a readable list: profiles show who/where + a photo, service cards carry no model photo", async () => {
+    const res = await inline(GIVER);
+    // Every result is an article, so the dropdown is a legible list (not a
+    // wall of captionless faces).
+    expect(res.every((r) => r.type === "article")).toBe(true);
+    // A profile row names the model and shows a photo preview when sent.
+    const prof = res.find((r) => r.id.startsWith("p:"));
+    expect(prof).toBeTruthy();
+    expect(prof!.title, "name/age").toMatch(/\d/);
+    expect(prof!.description, "city/availability line").toBeTruthy();
+    expect(
+      prof!.input_message_content?.link_preview_options?.url,
+      "profile photo preview",
+    ).toBeTruthy();
+    // A service card ("for models & agencies") must NOT carry a model photo.
+    const join = res.find((r) => r.id === "join");
+    expect(join).toBeTruthy();
+    expect(join!.input_message_content?.link_preview_options?.url ?? "").toBe("");
   });
 
   it("tells a tapper of an old guest-pass card that passes are gone", async () => {
