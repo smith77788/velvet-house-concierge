@@ -3,6 +3,7 @@ import type { ReplyContext } from "@/lib/reply-templates";
 import { z } from "zod";
 import { requireOwner, requirePerm } from "@/server/telegram-auth";
 import { answeringAll, answeringNow, clearAnswering, markAnswering } from "@/server/answering";
+import { suggestReplies, translateText } from "@/server/concierge-ai";
 import { dbAvailable, getSettings, setSetting } from "@/server/db";
 import {
   actorName,
@@ -397,6 +398,27 @@ export const crmAnsweringAll = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const admin = requirePerm(data.initData, "leads");
     return { me: admin.id, answering: answeringAll() };
+  });
+
+/** AI reply suggestions for the open conversation (empty when no AI is set). */
+export const crmSuggestReplies = createServerFn({ method: "POST" })
+  .validator((d: unknown) => crmAuthInput.extend({ id: z.string().guid() }).parse(d))
+  .handler(async ({ data }): Promise<{ replies: string[] }> => {
+    requirePerm(data.initData, "leads");
+    if (!dbAvailable()) return { replies: [] };
+    return { replies: await suggestReplies(data.id) };
+  });
+
+/** Translate text to ru/en/ar (null when no AI is set). */
+export const crmTranslate = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    crmAuthInput
+      .extend({ text: z.string().trim().min(1).max(2000), to: z.enum(["ru", "en", "ar"]) })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<{ text: string | null }> => {
+    requirePerm(data.initData, "leads");
+    return { text: await translateText(data.text, data.to) };
   });
 
 export const crmMarkRead = createServerFn({ method: "POST" })

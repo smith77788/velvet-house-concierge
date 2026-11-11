@@ -115,6 +115,43 @@ export async function llmJson(
   return null;
 }
 
+/**
+ * Ask for a plain-text answer (a translation, a suggested reply). Each model is
+ * tried in turn; null when no model is configured or none answered, so callers
+ * keep their own fallback. `maxWords` keeps a chatty free model in check.
+ */
+export async function llmText(system: string, user: string): Promise<string | null> {
+  const c = config();
+  if (!c.key || !c.models.length) return null;
+  for (const model of c.models) {
+    try {
+      const res = await fetch(`${c.base}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${c.key}` },
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: user },
+          ],
+        }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        console.warn(`[llm] ${model}: HTTP ${res.status}`);
+        continue;
+      }
+      const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+      const text = body.choices?.[0]?.message?.content?.trim();
+      if (text) return text;
+    } catch (e) {
+      console.warn(`[llm] ${model}:`, e instanceof Error ? e.message : e);
+    }
+  }
+  return null;
+}
+
 function sttConfig() {
   const base = (env("AI_STT_BASE_URL") || "https://api.groq.com/openai/v1").replace(/\/+$/, "");
   const sameHost = base === config().base;

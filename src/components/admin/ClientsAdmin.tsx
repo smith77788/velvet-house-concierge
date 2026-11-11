@@ -40,6 +40,8 @@ import {
   crmAudit,
   crmSetRetention,
   crmSendMessage,
+  crmSuggestReplies,
+  crmTranslate,
   crmMarkRead,
   crmAllowDirect,
   crmBan,
@@ -1884,6 +1886,14 @@ function senderLabel(author: string | null | undefined): string {
   return `менеджер ${author}`;
 }
 
+/** The guest's language for the translate toggle, from the stored locale. */
+function guestLang(locale: string | null, languageCode: string | null): "ru" | "en" | "ar" {
+  const v = (locale || languageCode || "ru").toLowerCase();
+  if (v.startsWith("ar")) return "ar";
+  if (v.startsWith("en")) return "en";
+  return "ru";
+}
+
 function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) {
   const [text, setText] = useState("");
   const answering = useAnswering();
@@ -1929,12 +1939,45 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
     onError: onErr,
   });
   const endRef = useRef<HTMLDivElement>(null);
+  // AI help (empty/off when no AI provider is set — the server just returns nothing).
+  const lang = guestLang(card.client.locale, card.client.language_code);
+  const [translateOut, setTranslateOut] = useState(false);
+  const [suggests, setSuggests] = useState<string[]>([]);
+  const [translations, setTranslations] = useState<Record<string, string>>({});
+  const suggest = useMutation({
+    mutationFn: () => crmSuggestReplies({ data: { initData: initData(), id: card.client.id } }),
+    onSuccess: (r) => {
+      setSuggests(r.replies);
+      if (r.replies.length === 0) toast.error("ИИ не настроен или не дал ответа");
+    },
+    onError: onErr,
+  });
+  const translateIn = useMutation({
+    mutationFn: (m: { id: string; text: string }) =>
+      crmTranslate({ data: { initData: initData(), text: m.text, to: "ru" } }).then((r) => ({
+        id: m.id,
+        text: r.text,
+      })),
+    onSuccess: (r) => {
+      if (r.text) setTranslations((prev) => ({ ...prev, [r.id]: r.text! }));
+      else toast.error("ИИ не настроен или не дал перевод");
+    },
+    onError: onErr,
+  });
   const send = useMutation({
-    mutationFn: () => crmSendMessage({ data: { initData: initData(), id: card.client.id, text } }),
+    mutationFn: async () => {
+      let out = text;
+      if (translateOut && lang !== "ru") {
+        const r = await crmTranslate({ data: { initData: initData(), text, to: lang } });
+        if (r.text) out = r.text;
+      }
+      return crmSendMessage({ data: { initData: initData(), id: card.client.id, text: out } });
+    },
     onSuccess: (r) => {
       if (r.ok) {
         haptic.success();
         setText("");
+        setSuggests([]);
       } else toast.error(r.reason ?? "Не доставлено");
       onChanged();
     },
@@ -2017,6 +2060,21 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
             >
               {m.media && <div className="text-[11px] text-ivory/50 mb-0.5">[{m.media}]</div>}
               {m.text && <div className="text-ivory">{plainText(m.text)}</div>}
+              {translations[m.id] && (
+                <div className="text-[12px] text-ivory/70 mt-1 pt-1 border-t border-line italic">
+                  🌐 {translations[m.id]}
+                </div>
+              )}
+              {m.direction === "in" && m.text && !translations[m.id] && (
+                <button
+                  type="button"
+                  disabled={translateIn.isPending}
+                  onClick={() => translateIn.mutate({ id: m.id, text: m.text })}
+                  className="text-[11px] text-gold/80 mt-1 underline underline-offset-2"
+                >
+                  Перевести
+                </button>
+              )}
               <div className="text-[10px] text-ivory/60 mt-1 text-right">
                 {m.direction === "out" ? `${senderLabel(m.author)} · ` : ""}
                 {when(m.created_at)}
@@ -2032,6 +2090,42 @@ function Chat({ card, onChanged }: { card: ClientCard; onChanged: () => void }) 
           clientId={card.client.id}
           onPick={(t) => setText((v) => (v ? `${v}\n${t}` : t))}
         />
+      )}
+      {card.client.tg_user_id && (
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={suggest.isPending}
+              onClick={() => suggest.mutate()}
+              className={`${BTN} text-[0.75rem]`}
+            >
+              💡 {suggest.isPending ? "Думаю…" : "Подсказать ответ"}
+            </button>
+            {lang !== "ru" && (
+              <button
+                type="button"
+                onClick={() => setTranslateOut((v) => !v)}
+                className={`${BTN} text-[0.75rem] ${translateOut ? "text-gold border-gold" : ""}`}
+              >
+                🌐 Отвечать на языке клиента ({lang})
+              </button>
+            )}
+          </div>
+          {suggests.map((sg, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                setText(sg);
+              }}
+              className="block w-full text-left px-3 py-2 rounded-xl border border-gold/20 text-[0.8125rem] text-ivory/80 whitespace-pre-wrap hover:border-gold-line"
+            >
+              {sg}
+            </button>
+          ))}
+        </div>
       )}
       {card.client.tg_user_id ? (
         <div className="flex gap-1.5 sticky bottom-0 py-2 bg-paper">

@@ -17,6 +17,8 @@ import {
 import { markRead, replyContext } from "@/server/dialogs";
 import { fillTemplate } from "@/lib/reply-templates";
 import { answeringNow, clearAnswering, markAnswering } from "@/server/answering";
+import { llmAvailable } from "@/server/llm";
+import { suggestReplies, translateText } from "@/server/concierge-ai";
 import { storedGuestLang } from "./guest-lang";
 import {
   DEFAULT_TEMPLATES,
@@ -478,6 +480,9 @@ function adminKeyboard(clientId: string, webAppUrl: string, directAllowed: boole
     .text("⚡ Быстрый ответ", `qr:l:${clientId}`)
     .row();
   kb.text("🙋 Взять себе", `dlg:take:${clientId}`);
+  // AI help only when a provider is configured (src/server/llm.ts).
+  if (llmAvailable())
+    kb.row().text("💡 Подсказать", `ai:sg:${clientId}`).text("🌐 Перевести", `ai:tr:${clientId}`);
   if (webAppUrl) kb.webApp("Карточка клиента", `${webAppUrl}/admin?client=${clientId}`);
   if (!directAllowed) kb.row().text("Разрешить личный диалог", `dlg:allow:${clientId}`);
   return kb;
@@ -499,6 +504,9 @@ const QUICK_REPLY_MAX = 20;
 
 /** Prompt message id → admin who is typing a new quick reply. */
 const quickReplyPrompts = new Map<string, number>();
+
+/** Client id → the AI reply suggestions last shown, so a tap can send one. */
+const aiSuggestions = new Map<string, { at: number; replies: string[] }>();
 
 async function saveQuickReplies(list: string[]): Promise<void> {
   await setSetting(TEMPLATES_KEY, JSON.stringify(list.slice(0, 50)));
@@ -1016,6 +1024,88 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         show_alert: true,
       });
     await startReply(ctx, clientId);
+  });
+
+  // "💡 Подсказать": AI offers a few replies as buttons; one tap sends one.
+  bot.callbackQuery(/^ai:sg:([0-9a-f-]{36})$/, async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const clientId = ctx.match[1];
+    await ctx.answerCallbackQuery({ text: "Думаю…" });
+    const replies = await suggestReplies(clientId).catch(() => []);
+    if (!replies.length)
+      return void ctx.reply("ИИ не настроен или не дал ответа. Напишите ответ сами.");
+    aiSuggestions.set(clientId, { at: Date.now(), replies });
+    const kb = new InlineKeyboard();
+    replies.forEach((t, i) => kb.text(quickReplyLabel(t, i), `ai:ss:${clientId}:${i}`).row());
+    kb.text("✖ Закрыть", "qr:x");
+    const list = replies.map((t, i) => `<b>${i + 1}.</b> ${esc(t)}`).join("\n\n");
+    await ctx.reply(`💡 <b>Варианты ответа</b>: нажмите, чтобы отправить.\n\n${list}`, {
+      parse_mode: "HTML",
+      reply_markup: kb,
+    });
+  });
+
+  bot.callbackQuery(/^ai:ss:([0-9a-f-]{36}):(\d)$/, async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const [, clientId, idx] = ctx.match;
+    const text = aiSuggestions.get(clientId)?.replies[Number(idx)];
+    if (!text) return ctx.answerCallbackQuery({ text: "Вариант устарел, запросите заново." });
+    const c = await clientBrief(clientId);
+    if (!c?.tg_user_id) return ctx.answerCallbackQuery({ text: "У клиента нет Telegram." });
+    const who = managerLabel(ctx.from);
+    let sentId: number | null = null;
+    try {
+      const sent = await withTimeout<any>(
+        ctx.api.sendMessage(Number(c.tg_user_id), text, {
+          reply_markup: managerLinkKeyboard({ text }, opts.webAppUrl),
+        }),
+        TELEGRAM_CALL_TIMEOUT_MS,
+        "ai suggestion send",
+      );
+      sentId = sent.message_id;
+    } catch (e) {
+      console.warn("[relay] ai suggestion send failed:", (e as Error).message);
+    }
+    await storeMessage({
+      clientId,
+      direction: "out",
+      text,
+      tgMessageId: sentId,
+      author: who,
+      delivered: sentId !== null,
+    });
+    clearAnswering(clientId, ctx.from.id);
+    if (sentId === null)
+      return ctx.answerCallbackQuery({
+        text: "Не доставлено: клиент остановил бота.",
+        show_alert: true,
+      });
+    await ctx.answerCallbackQuery({ text: "✅ Отправлено клиенту" });
+    await ctx
+      .editMessageText(
+        `✅ Отправлено клиенту <b>${esc(c.display_name || "без имени")}</b>:\n${esc(text)}`,
+        {
+          parse_mode: "HTML",
+        },
+      )
+      .catch(() => {});
+    notifyOtherManagers(ctx.api, ctx.from.id, who, c.display_name || "без имени", text);
+  });
+
+  // "🌐 Перевести": the client's last message in Russian for the manager.
+  bot.callbackQuery(/^ai:tr:([0-9a-f-]{36})$/, async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const clientId = ctx.match[1];
+    await ctx.answerCallbackQuery({ text: "Перевожу…" });
+    const msgs = await recentMessages(clientId, 8).catch(() => []);
+    const last = [...msgs].reverse().find((m) => m.direction === "in" && m.text);
+    if (!last?.text) return void ctx.reply("Нет текста клиента для перевода.");
+    const ru = await translateText(last.text, "ru").catch(() => null);
+    if (!ru) return void ctx.reply("ИИ не настроен или не дал перевод.");
+    await ctx.reply(`🌐 <b>Перевод</b>:\n${esc(ru)}`, { parse_mode: "HTML" });
   });
 
   // "🙋 Взять себе": the manager becomes responsible for the client; the
