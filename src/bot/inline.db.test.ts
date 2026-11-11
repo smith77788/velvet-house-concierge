@@ -165,6 +165,21 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     expect(page2.results.every((r) => r.id.startsWith("p:"))).toBe(true);
   });
 
+  it("shows visible quick-filter cards the guest can tap, and they refine inline", async () => {
+    const res = (await inline(GIVER)) as Array<{
+      id: string;
+      reply_markup?: { inline_keyboard: { switch_inline_query_current_chat?: string }[][] };
+    }>;
+    const free = res.find((r) => r.id === "qf:free");
+    expect(free, "a 'free today' quick filter").toBeTruthy();
+    // Its button re-runs the inline query filtered, so the receiver keeps browsing.
+    const switches = free!
+      .reply_markup!.inline_keyboard.flat()
+      .map((b) => b.switch_inline_query_current_chat)
+      .filter(Boolean);
+    expect(switches).toContain("свободна");
+  });
+
   it("opens Mini App screens via startapp deep links, not a browser URL", async () => {
     const res = await inline(GIVER);
     const match = res.find((r) => r.id === "match");
