@@ -192,8 +192,11 @@ describe("sharePhoto", () => {
     const pic = sharePhoto(card({}, "https://cdn/x.jpg"), "https://app.example");
     expect(pic?.photo).toBe("https://cdn/x.jpg");
   });
-  it("skips a non-JPEG external cover and a missing app", () => {
-    expect(sharePhoto(card({}, "https://cdn/x.png"), "https://app.example")).toBeNull();
+  it("routes an external non-JPEG cover through the server re-encoder", () => {
+    const pic = sharePhoto(card({ id: "def" }, "https://cdn/x.png"), "https://app.example");
+    expect(pic?.photo).toMatch(/^https:\/\/app\.example\/share\/p\/def\.jpg\?v=/);
+  });
+  it("returns null without an app to host the render", () => {
     expect(sharePhoto(card({}, "1.webp"), "")).toBeNull();
   });
 });

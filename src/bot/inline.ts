@@ -714,10 +714,13 @@ const startApp = (bot: string, param: string) => `https://t.me/${bot}?startapp=$
 
 /** A JPEG Telegram can fetch for a profile's inline card, or null (no usable cover). */
 export function sharePhoto(c: BrowseCard, app: string): { photo: string; thumb: string } | null {
-  if (/^https:\/\//i.test(c.cover)) {
-    return /\.jpe?g(\?|$)/i.test(c.cover) ? { photo: c.cover, thumb: c.cover } : null;
+  // An https JPEG cover Telegram can take as-is: fastest, no server render.
+  if (/^https:\/\//i.test(c.cover) && /\.jpe?g(\?|$)/i.test(c.cover)) {
+    return { photo: c.cover, thumb: c.cover };
   }
-  if (!app || /^https?:/i.test(c.cover)) return null;
+  // Everything else — a stored WebP, or an https PNG/WebP — is re-encoded to a
+  // JPEG by the /share/p route (the server fetches external URLs too).
+  if (!app) return null;
   const v = ver(c.cover);
   const base = `${app}/share/p/${c.profile.id}.jpg`;
   return { photo: `${base}?v=${v}`, thumb: `${base}?s=t&v=${v}` };
