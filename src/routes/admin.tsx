@@ -44,6 +44,9 @@ import {
   ArrowRight,
   MessageCircle,
   Check,
+  CheckSquare,
+  Square,
+  ListChecks,
 } from "lucide-react";
 import { TeamPanel } from "@/components/admin/TeamPanel";
 import { FeatureFlagsPanel } from "@/components/admin/FeatureFlagsPanel";
@@ -55,6 +58,9 @@ import {
   adminListProfiles,
   adminCreateProfile,
   adminUpdateProfile,
+  adminBulkUpdateProfiles,
+  adminListServiceCatalog,
+  adminApplyProfileServiceOverrides,
   adminDeleteProfile,
   adminSetTop,
   adminAnnounceProfile,
@@ -643,6 +649,10 @@ function ProfilesAdmin({
   const [filter, setFilter] = useState<ProfileFilter>("all");
   const [city, setCity] = useState("");
   const [q, setQ] = useState("");
+  // Bulk mode: pick several profiles, then change a field for all of them.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
   const qc = useQueryClient();
   const { data: profiles, isLoading } = useQuery({
     queryKey: ["admin-profiles"],
@@ -679,6 +689,47 @@ function ProfilesAdmin({
     },
     onError: (e: unknown) => toast.error(errorText(e)),
   });
+
+  const bulk = useMutation({
+    mutationFn: (v: { ids: string[]; patch: Record<string, unknown> }) =>
+      adminBulkUpdateProfiles({
+        data: { initData: initData(), ids: v.ids, patch: v.patch as never },
+      }),
+    onSuccess: (r) => {
+      invalidate();
+      if (r.failed.length) toast.error(`Изменено: ${r.updated}, с ошибкой: ${r.failed.length}`);
+      else toast.success(`Изменено анкет: ${r.updated}`);
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
+  });
+
+  const bulkServices = useMutation({
+    mutationFn: (v: {
+      ids: string[];
+      changes: { slug: string; mode: "include" | "exclude" | "default" }[];
+    }) =>
+      adminApplyProfileServiceOverrides({
+        data: { initData: initData(), profileIds: v.ids, changes: v.changes },
+      }),
+    onSuccess: (_r, v) => {
+      void qc.invalidateQueries({ queryKey: ["admin-effective-services"] });
+      toast.success(`Услуги обновлены у ${v.ids.length} анкет`);
+    },
+    onError: (e: unknown) => toast.error(errorText(e)),
+  });
+
+  const clearSelection = () => {
+    setSelected(new Set());
+    setSelecting(false);
+    setBulkOpen(false);
+  };
+  const toggleSelected = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const top = useMutation({
     mutationFn: (v: { id: string; days: number }) =>
@@ -771,19 +822,54 @@ function ProfilesAdmin({
         (!needle || p.name.toLowerCase().includes(needle))),
   );
 
+  const selectAllVisible = () => setSelected(new Set(visible.map((p) => p.id)));
+
   return (
     <div className="space-y-3">
-      <button
-        type="button"
-        onClick={() => {
-          haptic.tap();
-          listScroll.current = window.scrollY;
-          setCreating(true);
-        }}
-        className="btn-primary btn-compact w-full sm:w-auto"
-      >
-        <Plus className="w-4 h-4" aria-hidden="true" /> Новая анкета
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            haptic.tap();
+            listScroll.current = window.scrollY;
+            setCreating(true);
+          }}
+          className="btn-primary btn-compact"
+        >
+          <Plus className="w-4 h-4" aria-hidden="true" /> Новая анкета
+        </button>
+        {!!profiles?.length && (
+          <button
+            type="button"
+            onClick={() => {
+              haptic.tap();
+              if (selecting) clearSelection();
+              else setSelecting(true);
+            }}
+            className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[0.8125rem] font-medium transition-colors ${
+              selecting
+                ? "border-gold-line bg-brand-tint text-brand-2"
+                : "border-line text-ink-2 hover:text-ink"
+            }`}
+          >
+            <ListChecks className="w-4 h-4" aria-hidden="true" />
+            {selecting ? "Выйти из выбора" : "Выбрать несколько"}
+          </button>
+        )}
+        {selecting && (
+          <button
+            type="button"
+            onClick={() => {
+              haptic.select();
+              if (selected.size === visible.length) setSelected(new Set());
+              else selectAllVisible();
+            }}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-line text-[0.8125rem] text-ink-2"
+          >
+            {selected.size === visible.length ? "Снять все" : "Выбрать все"}
+          </button>
+        )}
+      </div>
 
       {!profiles?.length && (
         <div className="py-10 text-center text-sm text-ivory/60">
@@ -865,13 +951,37 @@ function ProfilesAdmin({
       )}
 
       {visible.map((p) => (
-        <div key={p.id} className={`${CARD} flex flex-wrap gap-3.5 p-3.5`}>
+        <div
+          key={p.id}
+          className={`${CARD} flex flex-wrap gap-3.5 p-3.5 ${
+            selecting && selected.has(p.id) ? "ring-2 ring-brand" : ""
+          }`}
+        >
+          {selecting && (
+            <button
+              type="button"
+              aria-pressed={selected.has(p.id)}
+              aria-label={selected.has(p.id) ? `Снять выбор ${p.name}` : `Выбрать ${p.name}`}
+              onClick={() => {
+                haptic.select();
+                toggleSelected(p.id);
+              }}
+              className="self-center shrink-0 text-brand-2"
+            >
+              {selected.has(p.id) ? (
+                <CheckSquare className="w-6 h-6" aria-hidden="true" />
+              ) : (
+                <Square className="w-6 h-6 text-ink-muted" aria-hidden="true" />
+              )}
+            </button>
+          )}
           {/* The photo and the name open the editor, as a tap on a profile would. */}
           <button
             type="button"
             onClick={() => {
               haptic.tap();
-              openEditor(p.id);
+              if (selecting) toggleSelected(p.id);
+              else openEditor(p.id);
             }}
             aria-label={`Изменить анкету ${p.name}`}
             className="w-[4.5rem] h-24 shrink-0 rounded-xl bg-paper-2 overflow-hidden"
@@ -890,7 +1000,8 @@ function ProfilesAdmin({
                 type="button"
                 onClick={() => {
                   haptic.tap();
-                  openEditor(p.id);
+                  if (selecting) toggleSelected(p.id);
+                  else openEditor(p.id);
                 }}
                 className="font-serif text-lg text-ink truncate text-start"
               >
@@ -1023,6 +1134,277 @@ function ProfilesAdmin({
           </div>
         </div>
       ))}
+
+      {selecting && selected.size > 0 && (
+        <div
+          className="sticky z-30 -mx-1 flex flex-wrap items-center gap-2 px-1 py-2.5 surface-blur border-t border-line"
+          style={{ bottom: "calc(var(--safe-bottom) + 0.5rem)" }}
+        >
+          <span className="text-[0.8125rem] font-medium text-ink">Выбрано: {selected.size}</span>
+          <button
+            type="button"
+            className="ml-auto btn-primary btn-compact"
+            onClick={() => {
+              haptic.tap();
+              setBulkOpen(true);
+            }}
+          >
+            <Pencil className="w-4 h-4" aria-hidden="true" /> Изменить выбранные
+          </button>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-line text-[0.8125rem] text-ink-2"
+            onClick={clearSelection}
+          >
+            Отмена
+          </button>
+        </div>
+      )}
+
+      {bulkOpen && (
+        <BulkEditPanel
+          count={selected.size}
+          busy={bulk.isPending || bulkServices.isPending}
+          onClose={() => setBulkOpen(false)}
+          onApply={(patch) => bulk.mutate({ ids: [...selected], patch })}
+          onApplyServices={(changes) => bulkServices.mutate({ ids: [...selected], changes })}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Bulk editor: one change applied to every selected profile. "—" leaves a
+ *  field untouched, so only the fields the admin sets are sent. */
+function BulkEditPanel({
+  count,
+  busy,
+  onClose,
+  onApply,
+  onApplyServices,
+}: {
+  count: number;
+  busy: boolean;
+  onClose: () => void;
+  onApply: (patch: Record<string, unknown>) => void;
+  onApplyServices: (changes: { slug: string; mode: "include" | "exclude" | "default" }[]) => void;
+}) {
+  const [city, setCity] = useState("");
+  const [availability, setAvailability] = useState("");
+  const [travel, setTravel] = useState("");
+  const [featured, setFeatured] = useState("");
+  const [priv, setPriv] = useState("");
+  const [status, setStatus] = useState("");
+  const [owner, setOwner] = useState("");
+  const [priceFrom, setPriceFrom] = useState("");
+  const [priceCurrency, setPriceCurrency] = useState<string>(PRICE_CURRENCIES[0]);
+  const [priceUnit, setPriceUnit] = useState<string>(PRICE_UNITS[0]);
+  const [svc, setSvc] = useState<Record<string, "include" | "exclude" | "default">>({});
+
+  const catalog = useQuery({
+    queryKey: ["admin-service-catalog"],
+    queryFn: () => adminListServiceCatalog({ data: { initData: initData() } }),
+    staleTime: 60_000,
+  });
+
+  const buildPatch = (): Record<string, unknown> => {
+    const patch: Record<string, unknown> = {};
+    if (city) patch.city_slug = city;
+    if (availability) patch.availability = availability;
+    if (travel) patch.travel_available = travel === "yes";
+    if (featured) patch.featured = featured === "yes";
+    if (priv) patch.private = priv === "yes";
+    if (status) patch.status = status;
+    if (owner) patch.owner_kind = owner === "none" ? null : owner;
+    if (priceFrom.trim()) {
+      const n = Number(priceFrom);
+      if (Number.isFinite(n) && n > 0) {
+        patch.price_from = Math.round(n);
+        patch.price_currency = priceCurrency;
+        patch.price_unit = priceUnit;
+      }
+    }
+    return patch;
+  };
+
+  const svcChanges = Object.entries(svc).map(([slug, mode]) => ({ slug, mode }));
+
+  const applyFields = () => {
+    const patch = buildPatch();
+    if (!Object.keys(patch).length) {
+      toast.error("Выберите хотя бы одно поле для изменения");
+      return;
+    }
+    onApply(patch);
+  };
+
+  const sel = "h-9 rounded-xl border border-line bg-paper px-2 text-[0.8125rem] text-ink";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
+      <div
+        className={`${CARD} w-full sm:max-w-lg max-h-[88vh] overflow-y-auto p-4 space-y-4 rounded-b-none sm:rounded-2xl`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-serif text-xl text-ink">Изменить {count} анкет</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Закрыть"
+            className="grid h-9 w-9 place-items-center rounded-full border border-line text-ink-2"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+        <p className="text-[0.75rem] leading-relaxed text-ink-muted">
+          «—» оставляет поле без изменений. Имя, описание и фото правятся только в отдельной анкете.
+        </p>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1 text-[0.75rem] text-ink-2">
+            Город
+            <select className={sel} value={city} onChange={(e) => setCity(e.target.value)}>
+              <option value="">— не менять</option>
+              {CITIES.map((c) => (
+                <option key={c.slug} value={c.slug}>
+                  {c.ru}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-[0.75rem] text-ink-2">
+            Статус для гостей
+            <select
+              className={sel}
+              value={availability}
+              onChange={(e) => setAvailability(e.target.value)}
+            >
+              <option value="">— не менять</option>
+              <option value="available">Свободна</option>
+              <option value="limited">По записи</option>
+              <option value="unavailable">Занята</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-[0.75rem] text-ink-2">
+            Поездки
+            <select className={sel} value={travel} onChange={(e) => setTravel(e.target.value)}>
+              <option value="">— не менять</option>
+              <option value="yes">Да</option>
+              <option value="no">Нет</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-[0.75rem] text-ink-2">
+            В избранном
+            <select className={sel} value={featured} onChange={(e) => setFeatured(e.target.value)}>
+              <option value="">— не менять</option>
+              <option value="yes">Да</option>
+              <option value="no">Нет</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-[0.75rem] text-ink-2">
+            Публикация
+            <select className={sel} value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">— не менять</option>
+              <option value="published">На сайте</option>
+              <option value="draft">Скрыта</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-[0.75rem] text-ink-2">
+            Каталог
+            <select className={sel} value={priv} onChange={(e) => setPriv(e.target.value)}>
+              <option value="">— не менять</option>
+              <option value="no">Открытый</option>
+              <option value="yes">Закрытый</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="grid gap-1 text-[0.75rem] text-ink-2">
+          Бюджет (от)
+          <div className="flex gap-2">
+            <input
+              className={`${INPUT} flex-1`}
+              inputMode="numeric"
+              value={priceFrom}
+              placeholder="— не менять"
+              aria-label="Бюджет от"
+              onChange={(e) => setPriceFrom(e.target.value.replace(/[^\d]/g, ""))}
+            />
+            <select
+              className={sel}
+              value={priceCurrency}
+              onChange={(e) => setPriceCurrency(e.target.value)}
+              aria-label="Валюта"
+            >
+              {PRICE_CURRENCIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <select
+              className={sel}
+              value={priceUnit}
+              onChange={(e) => setPriceUnit(e.target.value)}
+              aria-label="Единица"
+            >
+              {PRICE_UNITS.map((u) => (
+                <option key={u} value={u}>
+                  {PRICE_UNIT_ADMIN[u]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <button type="button" className="btn-primary w-full" disabled={busy} onClick={applyFields}>
+          <Save className="w-4 h-4" aria-hidden="true" /> Применить к {count} анкетам
+        </button>
+
+        <div className="space-y-2 border-t border-line pt-3">
+          <p className="text-[0.8125rem] font-medium text-ink">Услуги</p>
+          <p className="text-[0.75rem] leading-relaxed text-ink-muted">
+            «Как у всех» убирает своё правило анкеты и возвращает общий список.
+          </p>
+          {catalog.isLoading ? (
+            <p className="text-sm text-ink-muted">Загрузка…</p>
+          ) : (
+            <div className="space-y-1.5">
+              {(catalog.data ?? []).map((s) => (
+                <div key={s.slug} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate text-[0.8125rem] text-ink-2">{s.title.ru}</span>
+                  <select
+                    className={sel}
+                    value={svc[s.slug] ?? ""}
+                    aria-label={`Услуга ${s.title.ru}`}
+                    onChange={(e) =>
+                      setSvc((prev) => {
+                        const next = { ...prev };
+                        if (!e.target.value) delete next[s.slug];
+                        else next[s.slug] = e.target.value as "include" | "exclude" | "default";
+                        return next;
+                      })
+                    }
+                  >
+                    <option value="">— не менять</option>
+                    <option value="include">Включить</option>
+                    <option value="exclude">Выключить</option>
+                    <option value="default">Как у всех</option>
+                  </select>
+                </div>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            className="btn-secondary w-full"
+            disabled={busy || svcChanges.length === 0}
+            onClick={() => onApplyServices(svcChanges)}
+          >
+            Применить услуги к {count} анкетам
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

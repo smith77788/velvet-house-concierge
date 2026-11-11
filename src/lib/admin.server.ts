@@ -505,6 +505,71 @@ export const adminUpdateProfile = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/**
+ * One change applied to many profiles at once. Only the fields that make
+ * sense in bulk are here: free-text identity (name, bio, intro, body) is
+ * deliberately left out so it can never be flattened across profiles.
+ */
+const adminBulkPatchSchema = adminAuthInput.extend({
+  ids: z.array(ENTITY_ID).min(1).max(500),
+  patch: z
+    .object({
+      city_slug: PROFILE_CITY.optional(),
+      availability: z.enum(["available", "limited", "unavailable"]).optional(),
+      travel_available: z.boolean().optional(),
+      featured: z.boolean().optional(),
+      private: z.boolean().optional(),
+      status: z.enum(["draft", "published"]).optional(),
+      owner_kind: z.enum(["model", "agency", "manager", "house"]).nullable().optional(),
+      ...PRICE_FIELDS_OPTIONAL,
+    })
+    .refine((patch) => Object.keys(patch).length > 0, "Не выбрано ни одного изменения"),
+});
+
+export type AdminBulkUpdateResult = {
+  updated: number;
+  failed: { id: string; error: string }[];
+};
+
+export const adminBulkUpdateProfiles = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminBulkPatchSchema.parse(d))
+  .handler(async ({ data }): Promise<AdminBulkUpdateResult> => {
+    const actor = requirePerm(data.initData, "profiles");
+    const ids = [...new Set(data.ids)];
+    const { city_slug, ...rest } = data.patch;
+    // Setting the city replaces the whole location list with that one city,
+    // so a bulk move never leaves a stale secondary city behind.
+    const locations = city_slug ? [{ citySlug: city_slug, primary: true, order: 0 }] : undefined;
+    const failed: { id: string; error: string }[] = [];
+    let updated = 0;
+    for (const id of ids) {
+      try {
+        if (rest.status === "published") {
+          const blocked = await publishBlocker(id);
+          if (blocked) throw new Error(blocked);
+        }
+        await updateProfile(id, {
+          ...rest,
+          ...(city_slug ? { city_slug } : {}),
+          ...(locations ? { locations } : {}),
+        });
+        if (rest.status === "published" || rest.private === false) void announceProfile(id);
+        if (rest.private === true) void retractOrAlert(id, "closed");
+        updated++;
+      } catch (error) {
+        failed.push({ id, error: error instanceof Error ? error.message : "неизвестная ошибка" });
+      }
+    }
+    await audit(
+      actor,
+      "profiles_bulk_updated",
+      `анкет: ${updated}/${ids.length}; поля: ${Object.keys(data.patch).join(", ")}${
+        failed.length ? `; ошибок: ${failed.length}` : ""
+      }`,
+    );
+    return { updated, failed };
+  });
+
 export const adminDeleteProfile = createServerFn({ method: "POST" })
   .validator((d: unknown) => adminAuthInput.extend({ id: ENTITY_ID }).parse(d))
   .handler(async ({ data }) => {
