@@ -588,3 +588,80 @@ export async function getPublicResponseTime(minSample = 5): Promise<number | nul
   if (!r || r.n < minSample || r.median == null) return null;
   return Math.max(1, Math.round(r.median));
 }
+
+export type ManagerScore = {
+  /** The manager's name as it was logged (@username or first name). */
+  name: string;
+  /** Guest requests this manager took (first moved off "new"). */
+  taken: number;
+  /** Median minutes from a request to this manager's first move on it. */
+  medianMinutes: number | null;
+  /** Requests this manager closed as "состоялась". */
+  won: number;
+  /** Requests this manager closed as "не договорились". */
+  lost: number;
+  /** Replies this manager sent to clients in the window. */
+  replies: number;
+};
+
+/**
+ * Per-manager scoreboard for the owner, over the last `days` days. Response
+ * time and won/lost come from the lead status log (who moved each request);
+ * replies from the message archive. Managers with no activity are left out.
+ */
+export async function managerScoreboard(days = 30): Promise<ManagerScore[]> {
+  if (!dbAvailable()) return [];
+  await ensureAnalyticsSchema();
+  const s = sql();
+  const since = `${Math.max(1, Math.min(365, Math.round(days)))} days`;
+  // First move off "new" per request: who took it and how fast.
+  const taken = await s<{ name: string; taken: number; median: number | null }[]>`
+    WITH first_change AS (
+      SELECT DISTINCT ON (g.lead_id) g.lead_id, g.actor,
+        EXTRACT(EPOCH FROM (g.created_at - l.created_at)) / 60 AS minutes
+      FROM lead_status_log g JOIN leads l ON l.id = g.lead_id
+      WHERE g.status <> 'new' AND g.actor IS NOT NULL
+        AND l.created_at >= now() - ${since}::interval
+      ORDER BY g.lead_id, g.created_at ASC
+    )
+    SELECT actor AS name, COUNT(*)::int AS taken,
+      percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes)::float AS median
+    FROM first_change GROUP BY actor`;
+  // Final close per request: who closed it and with which outcome.
+  const closed = await s<{ name: string; outcome: string | null; n: number }[]>`
+    WITH last_close AS (
+      SELECT DISTINCT ON (g.lead_id) g.lead_id, g.actor, l.outcome
+      FROM lead_status_log g JOIN leads l ON l.id = g.lead_id
+      WHERE g.status = 'closed' AND g.actor IS NOT NULL
+        AND l.created_at >= now() - ${since}::interval
+      ORDER BY g.lead_id, g.created_at DESC
+    )
+    SELECT actor AS name, outcome, COUNT(*)::int AS n FROM last_close GROUP BY actor, outcome`;
+  // Replies sent to clients in the window.
+  const replies = await s<{ name: string; n: number }[]>`
+    SELECT author AS name, COUNT(*)::int AS n FROM client_messages
+    WHERE direction = 'out' AND delivered AND author IS NOT NULL
+      AND author NOT IN ('бот', 'CRM', 'система')
+      AND created_at >= now() - ${since}::interval
+    GROUP BY author`;
+
+  const by = new Map<string, ManagerScore>();
+  const row = (name: string) => {
+    let r = by.get(name);
+    if (!r)
+      by.set(name, (r = { name, taken: 0, medianMinutes: null, won: 0, lost: 0, replies: 0 }));
+    return r;
+  };
+  for (const t of taken) {
+    const r = row(t.name);
+    r.taken = t.taken;
+    r.medianMinutes = t.median == null ? null : Math.max(1, Math.round(t.median));
+  }
+  for (const c of closed) {
+    const r = row(c.name);
+    if (c.outcome === "lost") r.lost += c.n;
+    else r.won += c.n;
+  }
+  for (const rep of replies) row(rep.name).replies = rep.n;
+  return [...by.values()].sort((a, b) => b.won - a.won || b.taken - a.taken);
+}

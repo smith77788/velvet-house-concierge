@@ -4,6 +4,8 @@ import { fixedWindowLimiter } from "./rate-limit";
 import {
   getAnalytics,
   getPublicResponseTime,
+  managerScoreboard,
+  type ManagerScore,
   noteAnalyticsEventRejected,
   recordEvent,
   type Analytics,
@@ -58,6 +60,14 @@ export const adminAnalytics = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<Analytics> => {
     requirePerm(data.initData, "stats");
     return getAnalytics(data.days);
+  });
+
+/** Per-manager scoreboard for the owner (stats permission). */
+export const adminManagerScores = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAnalyticsInput.parse(d))
+  .handler(async ({ data }): Promise<ManagerScore[]> => {
+    requirePerm(data.initData, "stats");
+    return managerScoreboard(data.days);
   });
 
 // ---- public: typical reply time shown next to the request buttons ----

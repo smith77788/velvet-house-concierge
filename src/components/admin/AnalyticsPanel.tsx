@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { adminAnalytics } from "@/lib/analytics.server";
+import { adminAnalytics, adminManagerScores } from "@/lib/analytics.server";
 import { adminInsights } from "@/lib/trust-tools.server";
 import type { Insights } from "@/server/insights";
 import { adminGiftStats } from "@/lib/gifts.server";
@@ -101,6 +101,7 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
       </div>
 
       <InsightsBlock initData={initData} days={days} />
+      <ManagerScores initData={initData} days={days} />
       <ControlTowerRecommendations initData={initData} days={days} />
 
       {error ? (
@@ -111,6 +112,67 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
         <Report a={data} gifts={gifts} placement={placement} sources={sources} demand={demand} />
       )}
     </div>
+  );
+}
+
+/** The owner's per-manager scoreboard: who answers, how fast, who closes. */
+function ManagerScores({ initData, days }: { initData: () => string; days: Days }) {
+  const { data } = useQuery({
+    queryKey: ["admin-manager-scores", days],
+    queryFn: () => adminManagerScores({ data: { initData: initData(), days } }),
+    staleTime: 60_000,
+  });
+  if (!data || data.length === 0) return null;
+  const speed = (m: number | null) =>
+    m == null ? "—" : m < 60 ? `${m} мин` : `${Math.round(m / 60)} ч`;
+  return (
+    <section>
+      <h3 className="text-[0.9375rem] font-medium text-ivory mb-1">Менеджеры</h3>
+      <p className="text-[0.75rem] text-ivory/50 mb-2">
+        Кто берёт заявки, как быстро отвечает и сколько доводит до встречи за период.
+      </p>
+      <div className="overflow-x-auto -mx-1 px-1">
+        <table className="w-full text-[0.8125rem] border-collapse">
+          <thead>
+            <tr className="text-ivory/50 text-left">
+              <th className="py-1.5 pe-2 font-medium">Менеджер</th>
+              <th className="py-1.5 px-2 font-medium text-center" title="Ответов клиентам">
+                Ответы
+              </th>
+              <th className="py-1.5 px-2 font-medium text-center" title="Взято заявок в работу">
+                Взял
+              </th>
+              <th className="py-1.5 px-2 font-medium text-center" title="Медианное время ответа">
+                Скорость
+              </th>
+              <th
+                className="py-1.5 ps-2 font-medium text-center"
+                title="Состоялось / не договорились"
+              >
+                ✓ / ✖
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((m) => (
+              <tr key={m.name} className="border-t border-line">
+                <td className="py-2 pe-2 text-ivory truncate max-w-[9rem]">{m.name}</td>
+                <td className="py-2 px-2 text-center tabular-nums text-ivory/80">{m.replies}</td>
+                <td className="py-2 px-2 text-center tabular-nums text-ivory/80">{m.taken}</td>
+                <td className="py-2 px-2 text-center tabular-nums text-ivory/80">
+                  {speed(m.medianMinutes)}
+                </td>
+                <td className="py-2 ps-2 text-center tabular-nums">
+                  <span className="text-emerald-400">{m.won}</span>
+                  <span className="text-ivory/40"> / </span>
+                  <span className="text-rose-400">{m.lost}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
