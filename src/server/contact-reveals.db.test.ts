@@ -39,6 +39,9 @@ describe.skipIf(!BASE)("contact reveal allowance (real DB)", () => {
   it("caps members and frees the allowance after a day", async () => {
     for (let i = 1; i <= reveals.MEMBER_REVEALS_PER_DAY; i++) {
       expect((await reveals.claimContactReveal(11, profile(i))).ok).toBe(true);
+      // Spread out, so the burst guard below stays out of the way.
+      await sql()`UPDATE contact_reveals SET revealed_at = revealed_at - interval '1 hour'
+        WHERE tg_user_id = 11 AND profile_id = ${profile(i)}`;
     }
     expect(await reveals.claimContactReveal(11, profile(500))).toEqual({
       ok: false,
@@ -46,5 +49,39 @@ describe.skipIf(!BASE)("contact reveal allowance (real DB)", () => {
     });
     await sql()`UPDATE contact_reveals SET revealed_at = now() - interval '25 hours' WHERE tg_user_id = 11`;
     expect(await reveals.claimContactReveal(11, profile(500))).toEqual({ ok: true });
+  });
+
+  it("pauses a burst of new profiles, alerts managers once, and lets re-opens through", async () => {
+    for (let i = 1; i <= reveals.BURST_COUNT; i++) {
+      expect((await reveals.claimContactReveal(12, profile(i))).ok).toBe(true);
+    }
+    const slow = await reveals.claimContactReveal(12, profile(900));
+    expect(slow).toEqual({ ok: false, reason: "slow" });
+    expect(await reveals.claimContactReveal(12, profile(1))).toEqual({ ok: true });
+
+    const alert = await reveals.claimRevealAlert(12, slow);
+    expect(alert?.kind).toBe("slow");
+    expect(alert?.picture).toMatchObject({ hour: 10, day: 10, week: 10, requests: 0 });
+    expect(await reveals.claimRevealAlert(12, slow)).toBeNull();
+    const text = reveals.revealAlertText({ id: 12, username: "x<y" }, "slow", alert!.picture, (s) =>
+      s.replace(/</g, "&lt;"),
+    );
+    expect(text).toContain("@x&lt;y");
+    expect(text).toContain("Заявок от него не было");
+    expect(text).toContain("/ban 12");
+
+    await sql()`UPDATE contact_reveals SET revealed_at = now() - interval '11 minutes' WHERE tg_user_id = 12`;
+    expect(await reveals.claimContactReveal(12, profile(900))).toEqual({ ok: true });
+    expect(await reveals.claimRevealAlert(12, { ok: true })).toBeNull();
+  });
+
+  it("flags a week of heavy opening that stays under the daily cap", async () => {
+    await sql()`INSERT INTO contact_reveals (tg_user_id, profile_id, revealed_at)
+      SELECT 13, ('00000000-0000-4000-9000-' || lpad(g::text, 12, '0'))::uuid,
+        now() - make_interval(hours => g)
+      FROM generate_series(1, ${reveals.WEEK_ALERT}) g`;
+    const a = await reveals.claimRevealAlert(13, { ok: true });
+    expect(a?.kind).toBe("week");
+    expect(await reveals.claimRevealAlert(13, { ok: true })).toBeNull();
   });
 });

@@ -51,7 +51,12 @@ import {
 import { getListing } from "@/server/listings";
 import { botSend } from "@/server/listing-actions";
 import { escapeHtml, notifyAdmins } from "@/server/inquiry";
-import { claimContactReveal, MEMBER_REVEALS_PER_DAY } from "@/server/contact-reveals";
+import {
+  claimContactReveal,
+  claimRevealAlert,
+  revealAlertText,
+  type RevealDecision,
+} from "@/server/contact-reveals";
 import { onStoplist } from "@/server/client-stoplist";
 import { getBotStatus } from "@/bot/status";
 import { GUEST_CHAT_NOTICE, guestChatLocale } from "@/server/chat-client-notice";
@@ -67,10 +72,7 @@ const ID = z.string().guid();
 
 export type ContactsReveal =
   | { ok: true; contacts: ProfileContacts }
-  | { ok: false; reason: "signin" | "club" | "hidden" | "limit" };
-
-// One heads-up per guest per day to managers when someone hits the cap.
-const revealAlertOnce = fixedWindowLimiter({ windowMs: 86_400_000, max: 1, maxKeys: 5_000 });
+  | { ok: false; reason: "signin" | "club" | "hidden" | "limit" | "slow" };
 
 /**
  * Contacts of a profile for the person looking at it. Shown only when the
@@ -98,24 +100,26 @@ export const revealProfileContacts = createServerFn({ method: "POST" })
       : [prof.city_slug];
     const grants = await getAccess(user.id);
     if (!canView(grants, cities)) return { ok: false, reason: "club" };
-    const claim = await claimContactReveal(user.id, prof.id).catch((e) => {
+    const claim: RevealDecision = await claimContactReveal(user.id, prof.id).catch((e) => {
       // The allowance is a guard, not the paywall: a broken table must not
       // hide contacts a member paid for.
       console.error("[contacts] reveal allowance failed:", e);
       return { ok: true } as const;
     });
-    if (!claim.ok) {
-      if (claim.reason === "limit" && revealAlertOnce(String(user.id))) {
-        void notifyAdmins(
-          `👁 Гость <code>${user.id}</code>${user.username ? ` (@${escapeHtml(user.username)})` : ""} ` +
-            `за сутки открыл контакты ${MEMBER_REVEALS_PER_DAY} анкет и упёрся в лимит. ` +
-            "Возможно, собирает контакты моделей.",
-          undefined,
-          "profiles",
-        ).catch(() => {});
-      }
-      return { ok: false, reason: claim.reason };
-    }
+    // Managers hear once per guest and period about bursts, the daily cap and
+    // a week of heavy opening; never blocks the answer.
+    void claimRevealAlert(user.id, claim)
+      .then((a) =>
+        a
+          ? notifyAdmins(
+              revealAlertText(user, a.kind, a.picture, escapeHtml),
+              undefined,
+              "profiles",
+            )
+          : 0,
+      )
+      .catch((e) => console.error("[contacts] reveal alert failed:", e));
+    if (!claim.ok) return { ok: false, reason: claim.reason };
     return { ok: true, contacts };
   });
 

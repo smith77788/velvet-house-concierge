@@ -28,6 +28,7 @@ const TEXT = {
     hidden: "Контакты сейчас недоступны.",
     limit:
       "Сегодня вы уже открыли контакты многих анкет. Новые откроются завтра, а менеджер поможет связаться прямо сейчас.",
+    slow: "Вы открываете контакты очень быстро. Сделайте паузу на несколько минут, а менеджер поможет связаться прямо сейчас.",
     loading: "Загрузка…",
     failed: "Не удалось загрузить контакты. Проверьте связь и попробуйте ещё раз.",
     retry: "Повторить",
@@ -50,6 +51,7 @@ const TEXT = {
     hidden: "Contacts are not available right now.",
     limit:
       "You have opened many contacts today. More will open tomorrow, and a manager can connect you right now.",
+    slow: "You are opening contacts very quickly. Take a few minutes' pause, and a manager can connect you right now.",
     loading: "Loading…",
     failed: "Could not load the contacts. Check your connection and try again.",
     retry: "Try again",
@@ -73,6 +75,7 @@ const TEXT = {
     hidden: "جهات الاتصال غير متاحة الآن.",
     limit:
       "لقد فتحت جهات اتصال كثيرة اليوم. ستُفتح المزيد غدًا، ويمكن للمدير مساعدتك في التواصل الآن.",
+    slow: "أنت تفتح جهات الاتصال بسرعة كبيرة. توقف لبضع دقائق، ويمكن للمدير مساعدتك في التواصل الآن.",
     loading: "جارٍ التحميل…",
     failed: "تعذّر تحميل جهات الاتصال. تحقّق من الاتصال وحاول مرة أخرى.",
     retry: "إعادة المحاولة",
@@ -192,7 +195,7 @@ export function ProfileContactsBlock({
     | { kind: "loading" }
     | { kind: "failed" }
     | { kind: "shown"; contacts: ProfileContacts }
-    | { kind: "denied"; reason: "signin" | "club" | "hidden" | "limit" }
+    | { kind: "denied"; reason: "signin" | "club" | "hidden" | "limit" | "slow" }
   >({ kind: "idle" });
   if (profile.contactsVisibility !== "club") return null;
 
@@ -248,7 +251,9 @@ export function ProfileContactsBlock({
                 ? t.signin
                 : state.reason === "limit"
                   ? t.limit
-                  : t.hidden}
+                  : state.reason === "slow"
+                    ? t.slow
+                    : t.hidden}
           </p>
           {state.reason === "club" && (
             <Link
@@ -273,7 +278,7 @@ export function ProfileContactsBlock({
               </button>
             </div>
           )}
-          {state.reason === "limit" && (
+          {(state.reason === "limit" || state.reason === "slow") && (
             <Link
               to="/chats/$id"
               params={{ id: "manager" }}
