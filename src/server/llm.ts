@@ -21,14 +21,28 @@ const TIMEOUT_MS = 20_000;
 
 const env = (k: string) => process.env[k]?.trim() || "";
 
+// Free OpenRouter models, tried in order (busy ones are skipped). Used when
+// AI_MODELS is not set, so the owner only has to paste a free AI_API_KEY. The
+// list rotates over time; override it in AI_MODELS with ids from
+// https://openrouter.ai/collections/free-models if one is retired.
+export const DEFAULT_FREE_MODELS = [
+  "google/gemma-4-26b-a4b-it:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "deepseek/deepseek-chat-v3-0324:free",
+  "meta-llama/llama-3.3-70b-instruct:free",
+];
+
 function config() {
+  const models = env("AI_MODELS")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
   return {
     base: (env("AI_BASE_URL") || "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
     key: env("AI_API_KEY"),
-    models: env("AI_MODELS")
-      .split(",")
-      .map((m) => m.trim())
-      .filter(Boolean),
+    // With only a key set, fall back to the free defaults.
+    models: models.length ? models : DEFAULT_FREE_MODELS,
   };
 }
 
