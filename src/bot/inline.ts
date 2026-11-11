@@ -13,13 +13,18 @@ import { citiesOf, cityCounts, loadDeck, type BrowseCard } from "./browse";
 import { recordBotError } from "./status";
 
 // Inline mode: in any Telegram chat a guest types @<bot> and, without leaving
-// the conversation, sends a friend something that sells better than a link:
-// • a recommendation with a picture (a collage of real public profiles) in
-//   three tones, carrying the guest's referral link;
-// • profiles as photo cards: the top right now, or found by typing a city,
-//   a name, «свободна», «топ», «новые» (combinable: «москва свободна»);
-//   every button carries the sender's referral (?start=rp_<ref>_<profile>);
-// • menu cards, each with a picture and a selling or useful text: a city
+// the conversation, sends a friend something that sells better than a link.
+// Results are a readable LIST (article type): every row shows a thumbnail, a
+// title and a line of detail, so the sender knows what they are picking — not
+// a wall of captionless faces. A profile or invite still goes out looking like
+// a photo message: its image rides a large link preview above the text.
+// • a recommendation in three tones, carrying the guest's referral link;
+// • profiles: the top right now, or found by a rich query — city, name,
+//   language, age («до 30», «25-30», «28 лет»), «свободна», «топ», «новые»,
+//   «выезд», «высокая», or free words matched across interests and details
+//   (combinable: «москва английский до 30 свободна»). Every button carries
+//   the sender's referral (?start=rp_<ref>_<profile>);
+// • menu cards, each a clean text line with a selling or useful message: a city
 //   picker (?start=rb_<ref>_<city>), the closed catalogue, the taste match,
 //   the services, the guest's own unopened gifts, a status card, «вечер одной
 //   фразой», FAQ, privacy, the anti-fake check and the card for models.
@@ -85,7 +90,8 @@ export const IT = {
     cityAllCard: (city: string, n: number) =>
       `🏙 <b>${city}: ${n} анкет с фото</b>\n\nЛистайте прямо в Telegram, всё конфиденциально.\n<i>18+</i>`,
     citiesTitle: "🏙 Анкеты по городам",
-    citiesDesc: "Наберите после имени бота город, имя, «свободна», «топ» или «новые»",
+    citiesDesc:
+      "Наберите город, имя, язык, возраст (до 30, 25-30), «свободна», «топ», «новые» или «выезд»",
     citiesCard:
       "🏙 <b>Анкеты с фото по городам</b>\n\nВыберите город и листайте прямо в чате. Конфиденциально, 18+.",
     allCities: (n: number) => `Все города · ${n}`,
@@ -159,7 +165,7 @@ export const IT = {
       "Мы бережём и ваше имя, и ваш вечер.\n<i>18+</i>",
     guaranteeBtn: "🔒 Как мы защищаем вас",
     nothingTitle: "Ничего не нашли",
-    nothingDesc: "Попробуйте город, имя, «свободна», «топ» или «новые»",
+    nothingDesc: "Попробуйте город, имя, язык, возраст, «свободна», «топ», «новые» или «выезд»",
     openBot: "Открыть бота",
     oldPass: "Гостевые пропуска больше не действуют. Откройте бота, чтобы посмотреть анкеты.",
   },
@@ -211,7 +217,8 @@ export const IT = {
     cityAllCard: (city: string, n: number) =>
       `🏙 <b>${city}: ${n} profiles with photos</b>\n\nLeaf through them right in Telegram, fully discreet.\n<i>18+</i>`,
     citiesTitle: "🏙 Profiles by city",
-    citiesDesc: "After the bot's name type a city, a name, “free”, “top” or “new”",
+    citiesDesc:
+      "Type a city, a name, a language, an age (under 30, 25-30), “free”, “top”, “new” or “travel”",
     citiesCard:
       "🏙 <b>Profiles with photos by city</b>\n\nPick a city and leaf through right in the chat. Discreet, 18+.",
     allCities: (n: number) => `All cities · ${n}`,
@@ -285,7 +292,7 @@ export const IT = {
       "We protect your name and your evening alike.\n<i>18+</i>",
     guaranteeBtn: "🔒 How we protect you",
     nothingTitle: "Nothing found",
-    nothingDesc: "Try a city, a name, “free”, “top” or “new”",
+    nothingDesc: "Try a city, a name, a language, an age, “free”, “top”, “new” or “travel”",
     openBot: "Open the bot",
     oldPass: "Guest passes are no longer valid. Open the bot to see the profiles.",
   },
@@ -328,7 +335,7 @@ export const IT = {
     cityAllCard: (city: string, n: number) =>
       `🏙 <b>${city}: ${n} ملفًا بالصور</b>\n\nتصفّحها داخل تيليجرام بسرية تامة.\n<i>‎18+‎</i>`,
     citiesTitle: "🏙 الملفات حسب المدينة",
-    citiesDesc: "اكتب بعد اسم البوت مدينة أو اسمًا أو «متاحة» أو «مميزة» أو «جديدة»",
+    citiesDesc: "اكتب مدينة أو اسمًا أو لغة أو العمر أو «متاحة» أو «مميزة» أو «جديدة» أو «سفر»",
     citiesCard:
       "🏙 <b>ملفات بالصور حسب المدينة</b>\n\nاختر مدينة وتصفّح داخل المحادثة. بسرية، ‎18+‎.",
     allCities: (n: number) => `كل المدن · ${n}`,
@@ -388,7 +395,7 @@ export const IT = {
       "🔒 <b>الخصوصية أولًا</b>\n\nمحادثة مجهولة، ملفات موثّقة مباشرة، ولا بيانات محفوظة. نحمي اسمك وأمسيتك معًا.\n<i>‎18+‎</i>",
     guaranteeBtn: "🔒 كيف نحميك",
     nothingTitle: "لا نتائج",
-    nothingDesc: "جرّب مدينة أو اسمًا أو «متاحة» أو «مميزة» أو «جديدة»",
+    nothingDesc: "جرّب مدينة أو اسمًا أو لغة أو العمر أو «متاحة» أو «مميزة» أو «جديدة» أو «سفر»",
     openBot: "افتح البوت",
     oldPass: "لم تعد تصاريح الضيوف صالحة. افتح البوت لمشاهدة الملفات.",
   },
@@ -460,7 +467,16 @@ export type InlineIntent = {
   top: boolean;
   fresh: boolean;
   topic: Topic | null;
-  /** Words left after cities and keywords: searched in profile names. */
+  /** Languages the companion must speak (stored in Russian on the profile). */
+  langs: string[];
+  /** Ready to travel to another city / abroad. */
+  travel: boolean;
+  /** Age bounds the guest typed ("до 30", "от 25", "25-30", "28 лет"). */
+  ageMin: number | null;
+  ageMax: number | null;
+  /** Model height (≥ TALL_CM). */
+  tall: boolean;
+  /** Free words left over: matched across the whole profile, not just the name. */
   name: string;
 };
 
@@ -469,6 +485,24 @@ const FLAG_WORDS: Record<"free" | "top" | "fresh", string[]> = {
   top: ["топ", "top", "лучш", "best", "мисс", "مميز"],
   fresh: ["нов", "new", "fresh", "جديد"],
 };
+
+/** Query stems → a language stored on profiles (profiles keep it in Russian). */
+const LANG_WORDS: { canon: string; stems: string[] }[] = [
+  { canon: "Английский", stems: ["англ", "english", "إنجل", "انجل"] },
+  { canon: "Арабский", stems: ["араб", "arab", "عرب"] },
+  { canon: "Французский", stems: ["франц", "french", "فرنس"] },
+  { canon: "Итальянский", stems: ["итал", "italian", "إيطال", "ايطال"] },
+  { canon: "Испанский", stems: ["испан", "spanish", "إسبان", "اسبان"] },
+  { canon: "Немецкий", stems: ["немец", "german", "deutsch", "ألمان"] },
+  { canon: "Русский", stems: ["русск", "russian", "روس"] },
+];
+const TRAVEL_WORDS = ["выезд", "поезд", "travel", "trip", "سفر"];
+const TALL_WORDS = ["высок", "tall", "طويل"];
+/** A companion counts as "tall" from this height. */
+export const TALL_CM = 175;
+const AGE_UNDER = /^(до|under|max|ماكس)$/;
+const AGE_OVER = /^(от|за|from|over|старше|min)$/;
+const AGE_SUFFIX = /^(лет|год|года|years?|سنة)$/;
 
 const TOPIC_WORDS: Record<Topic, string[]> = {
   recommend: ["реком", "пригла", "друг", "recom", "invit", "friend", "أوص", "دعو"],
@@ -521,24 +555,69 @@ export function parseQuery(query: string): InlineIntent {
     top: false,
     fresh: false,
     topic: null,
+    langs: [],
+    travel: false,
+    ageMin: null,
+    ageMax: null,
+    tall: false,
     name: "",
   };
-  const rest: string[] = [];
-  for (const word of norm(query)
+  const words = norm(query)
     .split(/[\s,.;!?]+/)
-    .filter(Boolean)) {
-    const flag = (Object.keys(FLAG_WORDS) as (keyof typeof FLAG_WORDS)[]).find((k) =>
-      FLAG_WORDS[k].some((p) => word.startsWith(p)),
+    .filter(Boolean);
+  const inAge = (n: number) => n >= 18 && n <= 70;
+  const rest: string[] = [];
+  for (let k = 0; k < words.length; k++) {
+    const word = words[k];
+    const prev = words[k - 1] ?? "";
+    const next = words[k + 1] ?? "";
+    // Age: "25-30", "до 30", "от 25", "за 30", "28 лет".
+    const range = /^(\d{2})[-–—](\d{2})$/.exec(word);
+    if (range && inAge(+range[1]) && inAge(+range[2])) {
+      intent.ageMin = Math.min(+range[1], +range[2]);
+      intent.ageMax = Math.max(+range[1], +range[2]);
+      continue;
+    }
+    const num = /^(\d{2,3})(лет|год|года|yo|years?|سنة)?$/.exec(word);
+    if (num) {
+      const n = +num[1];
+      if (inAge(n)) {
+        if (AGE_UNDER.test(prev)) intent.ageMax = n;
+        else if (AGE_OVER.test(prev)) intent.ageMin = n;
+        else if (num[2] || AGE_SUFFIX.test(next)) {
+          intent.ageMin = Math.max(18, n - 2);
+          intent.ageMax = n + 2;
+          if (!num[2]) k++;
+        }
+      }
+      continue;
+    }
+    if (AGE_UNDER.test(word) || AGE_OVER.test(word)) continue; // the preposition itself
+    const flag = (Object.keys(FLAG_WORDS) as (keyof typeof FLAG_WORDS)[]).find((k2) =>
+      FLAG_WORDS[k2].some((p) => word.startsWith(p)),
     );
     if (flag) {
       intent[flag] = true;
       continue;
     }
-    const topic = (Object.keys(TOPIC_WORDS) as Topic[]).find((k) =>
-      TOPIC_WORDS[k].some((p) => word.startsWith(p)),
+    const topic = (Object.keys(TOPIC_WORDS) as Topic[]).find((k2) =>
+      TOPIC_WORDS[k2].some((p) => word.startsWith(p)),
     );
     if (topic) {
       intent.topic ??= topic;
+      continue;
+    }
+    const lang = LANG_WORDS.find((l) => l.stems.some((s) => word.startsWith(s)));
+    if (lang) {
+      if (!intent.langs.includes(lang.canon)) intent.langs.push(lang.canon);
+      continue;
+    }
+    if (TRAVEL_WORDS.some((s) => word.startsWith(s))) {
+      intent.travel = true;
+      continue;
+    }
+    if (TALL_WORDS.some((s) => word.startsWith(s))) {
+      intent.tall = true;
       continue;
     }
     const city = cityOf(word);
@@ -555,8 +634,44 @@ export function parseQuery(query: string): InlineIntent {
 }
 
 const isEmpty = (i: InlineIntent) =>
-  !i.city && !i.free && !i.top && !i.fresh && !i.topic && !i.name;
-const wantsProfiles = (i: InlineIntent) => !!(i.city || i.free || i.top || i.fresh || i.name);
+  !i.city &&
+  !i.free &&
+  !i.top &&
+  !i.fresh &&
+  !i.topic &&
+  !i.name &&
+  !i.langs.length &&
+  !i.travel &&
+  !i.ageMin &&
+  !i.ageMax &&
+  !i.tall;
+const wantsProfiles = (i: InlineIntent) =>
+  !!(
+    i.city ||
+    i.free ||
+    i.top ||
+    i.fresh ||
+    i.name ||
+    i.langs.length ||
+    i.travel ||
+    i.ageMin ||
+    i.ageMax ||
+    i.tall
+  );
+
+/** Everything a free-text word can match: name, interests, details, intro, languages. */
+function haystack(p: BrowseCard["profile"]): string {
+  return norm(
+    [
+      p.name,
+      p.short_intro,
+      p.bio,
+      (p.interests ?? []).join(" "),
+      (p.languages ?? []).join(" "),
+      (p.details ?? []).map((d) => `${d.label} ${d.value}`).join(" "),
+    ].join(" "),
+  );
+}
 
 /** Profiles matching the query, the best first: available, then the top, then the newest. */
 export function pickProfiles(deck: BrowseCard[], i: InlineIntent): BrowseCard[] {
@@ -565,14 +680,23 @@ export function pickProfiles(deck: BrowseCard[], i: InlineIntent): BrowseCard[] 
     (c.profile.availability === "available" ? 4 : c.profile.availability === "limited" ? 2 : 0) +
     (isTopNow(c.profile, now) ? 3 : 0) +
     (c.profile.featured ? 1 : 0);
-  const name = norm(i.name);
-  const list = deck.filter(
-    (c) =>
-      (!i.city || citiesOf(c.profile).includes(i.city)) &&
-      (!i.free || c.profile.availability === "available") &&
-      (!i.top || isTopNow(c.profile, now) || c.profile.featured) &&
-      (!name || norm(c.profile.name).includes(name)),
-  );
+  const terms = norm(i.name).split(/\s+/).filter(Boolean);
+  const list = deck.filter((c) => {
+    const p = c.profile;
+    if (i.city && !citiesOf(p).includes(i.city)) return false;
+    if (i.free && p.availability !== "available") return false;
+    if (i.top && !(isTopNow(p, now) || p.featured)) return false;
+    if (i.travel && !p.travel_available) return false;
+    if (i.tall && !(p.height_cm && p.height_cm >= TALL_CM)) return false;
+    if (i.ageMin && p.age < i.ageMin) return false;
+    if (i.ageMax && p.age > i.ageMax) return false;
+    if (i.langs.length && !i.langs.every((l) => (p.languages ?? []).includes(l))) return false;
+    if (terms.length) {
+      const hay = haystack(p);
+      if (!terms.every((term) => hay.includes(term))) return false;
+    }
+    return true;
+  });
   const newest = (a: BrowseCard, b: BrowseCard) =>
     Date.parse(b.profile.created_at) - Date.parse(a.profile.created_at);
   return [...list].sort(i.fresh ? newest : (a, b) => rank(b) - rank(a) || newest(a, b));
@@ -628,17 +752,27 @@ function profileResult(c: BrowseCard, x: Ctx): InlineQueryResult | null {
   const where = citiesOf(p)
     .map((s) => cityName(s, x.lang))
     .join(", ");
+  const price = priceGuideOf(p.price_from, p.price_currency, p.price_unit);
+  // The dropdown row: who, where, free-or-not, price — enough to choose without
+  // sending. On send, the photo rides a large preview above the full card.
+  const line = [
+    where,
+    t.avail[p.availability as Availability] ?? "",
+    price ? priceGuideLabel(price, x.lang) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return {
-    type: "photo",
+    type: "article",
     id: `p:${p.id}`,
-    photo_url: pic.photo,
-    thumbnail_url: pic.thumb,
-    photo_width: 960,
-    photo_height: 1200,
     title: `${p.name}, ${p.age}${isTopNow(p) ? ` · ${t.top}` : ""}`,
-    description: t.profileDesc(where, t.avail[p.availability as Availability] ?? ""),
-    caption: profileCaption(c, x.lang),
-    parse_mode: "HTML",
+    description: line,
+    thumbnail_url: pic.thumb,
+    input_message_content: {
+      message_text: profileCaption(c, x.lang),
+      parse_mode: "HTML",
+      link_preview_options: { url: pic.photo, prefer_large_media: true, show_above_text: true },
+    },
     reply_markup: new InlineKeyboard()
       .url(t.profileBtn, deep(x.bot, `rp_${x.ref}_${p.id}`))
       .row()
@@ -652,9 +786,9 @@ function profileResult(c: BrowseCard, x: Ctx): InlineQueryResult | null {
 type Img = { photo: string; thumb: string; w?: number; h?: number } | null;
 
 /**
- * Real profile photos for the menu cards, deduplicated, in catalogue order.
- * Every menu card (recommendation, city picker, services…) takes the next one,
- * so the grid shows different faces instead of the same brand logo repeated.
+ * Real profile photos for the invite cards, deduplicated, in catalogue order.
+ * Each recommendation card takes the next one, so they show different faces
+ * instead of the same brand logo repeated.
  */
 function menuShots(deck: BrowseCard[], app: string): Img[] {
   const seen = new Set<string>();
@@ -671,26 +805,20 @@ function menuShots(deck: BrowseCard[], app: string): Img[] {
 
 function recResults(x: Ctx, shot: () => Img): InlineQueryResult[] {
   const t = IT[x.lang];
-  return t.rec.map((r, n) => {
-    const img = shot();
-    return {
-      type: "photo" as const,
-      id: `rec:${n + 1}`,
-      photo_url: img?.photo ?? "",
-      thumbnail_url: img?.thumb ?? img?.photo ?? "",
-      photo_width: img?.w ?? 960,
-      photo_height: img?.h ?? 1200,
-      title: r.title,
-      description: r.desc,
-      caption: r.card,
-      parse_mode: "HTML" as const,
-      reply_markup: new InlineKeyboard()
+  return t.rec.map((r, n) =>
+    card(
+      `rec:${n + 1}`,
+      r.title,
+      r.desc,
+      r.card,
+      new InlineKeyboard()
         .url(t.catalogue, refLink(x.bot, x.ref))
         .row()
         .url(t.browse, deep(x.bot, `rb_${x.ref}_all`))
         .url(t.premiumBtn, deep(x.bot, "premium")),
-    };
-  });
+      shot(),
+    ),
+  );
 }
 
 /**
@@ -707,21 +835,11 @@ function card(
   img: Img,
   fallbackThumb = "",
 ): InlineQueryResult {
-  if (img) {
-    return {
-      type: "photo",
-      id,
-      photo_url: img.photo,
-      thumbnail_url: img.thumb,
-      photo_width: img.w ?? 1200,
-      photo_height: img.h ?? 630,
-      title,
-      description,
-      caption,
-      parse_mode: "HTML",
-      reply_markup: kb,
-    };
-  }
+  // Always an article, so the inline dropdown is a readable list (thumbnail +
+  // title + description) instead of a wall of faces with no captions. A card
+  // with a photo still goes out looking like a photo: the image rides a large
+  // link preview above the text.
+  const thumbnail = img?.thumb || img?.photo || fallbackThumb;
   return {
     type: "article",
     id,
@@ -730,10 +848,12 @@ function card(
     input_message_content: {
       message_text: caption,
       parse_mode: "HTML",
-      link_preview_options: { is_disabled: true },
+      link_preview_options: img
+        ? { url: img.photo, prefer_large_media: true, show_above_text: true }
+        : { is_disabled: true },
     },
     reply_markup: kb,
-    ...(fallbackThumb ? { thumbnail_url: fallbackThumb } : {}),
+    ...(thumbnail ? { thumbnail_url: thumbnail } : {}),
   };
 }
 
@@ -789,7 +909,7 @@ async function topicResults(
     case "recommend":
       return recResults(x, shot);
     case "cities": {
-      const r = citiesResult(x, deck, shot(), thumb);
+      const r = citiesResult(x, deck, null, thumb);
       return r ? [r] : [];
     }
     case "premium":
@@ -800,7 +920,7 @@ async function topicResults(
           t.premiumDesc,
           t.premiumCard,
           new InlineKeyboard().url(t.premiumOpen, deep(x.bot, "premium")),
-          shot(),
+          null,
           thumb,
         ),
       ];
@@ -813,7 +933,7 @@ async function topicResults(
           t.giftDesc(new Date(g.link_expires_at).toLocaleDateString("ru-RU")),
           t.giftCard,
           new InlineKeyboard().url(t.giftOpen, giftLink(x.bot, g.code)),
-          shot(),
+          null,
           thumb,
         ),
       );
@@ -825,7 +945,7 @@ async function topicResults(
           t.giftBuyDesc,
           t.giftBuyCard,
           new InlineKeyboard().url(t.giftBuyBtn, deep(x.bot, "gift")),
-          shot(),
+          null,
           thumb,
         ),
       ];
@@ -840,7 +960,7 @@ async function topicResults(
           t.statusDesc,
           t.statusCard(esc(st.levelName)),
           new InlineKeyboard().url(t.statusBtn, refLink(x.bot, x.ref)),
-          shot(),
+          null,
           thumb,
         ),
       ];
@@ -853,7 +973,7 @@ async function topicResults(
           t.eveningDesc,
           t.eveningCard,
           new InlineKeyboard().url(t.eveningBtn, deep(x.bot, "evening")),
-          shot(),
+          null,
           thumb,
         ),
       ];
@@ -866,7 +986,7 @@ async function topicResults(
               t.checkDesc,
               t.checkCard,
               new InlineKeyboard().url(t.checkBtn, `${x.app}/verify`),
-              shot(),
+              null,
               thumb,
             ),
           ]
@@ -879,7 +999,7 @@ async function topicResults(
           t.joinDesc,
           t.joinCard,
           new InlineKeyboard().url(t.joinBtn, deep(x.bot, "join")),
-          shot(),
+          null,
           thumb,
         ),
       ];
@@ -892,7 +1012,7 @@ async function topicResults(
               t.servicesDesc,
               t.servicesCard,
               new InlineKeyboard().url(t.servicesBtn, `${x.app}/services`),
-              shot(),
+              null,
               thumb,
             ),
           ]
@@ -906,7 +1026,7 @@ async function topicResults(
               t.matchDesc,
               t.matchCard,
               new InlineKeyboard().url(t.matchBtn, `${x.app}/match`),
-              shot(),
+              null,
               thumb,
             ),
           ]
@@ -920,7 +1040,7 @@ async function topicResults(
               t.faqDesc,
               t.faqCard,
               new InlineKeyboard().url(t.faqBtn, `${x.app}/faq`),
-              shot(),
+              null,
               thumb,
             ),
           ]
@@ -934,7 +1054,7 @@ async function topicResults(
               t.guaranteeDesc,
               t.guaranteeCard,
               new InlineKeyboard().url(t.guaranteeBtn, `${x.app}/legal`),
-              shot(),
+              null,
               thumb,
             ),
           ]
@@ -956,9 +1076,9 @@ export async function buildInlineResults(opts: {
   const x: Ctx = { bot, app, ref: member.ref_code, lang };
   const deck = app ? await loadDeck().catch(() => [] as BrowseCard[]) : [];
   const thumb = app ? `${app}/og.jpg` : "";
-  // Menu cards wear real profile photos, one each, so the grid never becomes a
-  // wall of the same logo. The brand image is only a last resort when there is
-  // no public photo to show (or no WEBAPP_URL yet).
+  // Only profiles and the invite carry a big photo (a real girl, matching the
+  // text). Service cards — the city picker, premium, FAQ, "for models", … — go
+  // out as clean text, never a model's photo over an unrelated caption.
   const shots = menuShots(deck, app);
   const brandImg: Img = app ? { photo: `${app}/og.jpg`, thumb: `${app}/og.jpg` } : null;
   let shotIdx = 0;
@@ -992,15 +1112,13 @@ export async function buildInlineResults(opts: {
       "check",
       "join",
     ] as Topic[]) {
-      if (topic === "premium" && !hasImg) continue;
       results.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));
     }
     return { results: results.slice(0, 50), nextOffset: "" };
   }
 
   if (intent.topic && start === 0) {
-    if (intent.topic !== "premium" || hasImg)
-      results.push(...(await topicResults(intent.topic, x, userId, thumb, deck, nextShot)));
+    results.push(...(await topicResults(intent.topic, x, userId, thumb, deck, nextShot)));
   }
   if (wantsProfiles(intent) || !intent.topic) {
     const found = pickProfiles(deck, intent);

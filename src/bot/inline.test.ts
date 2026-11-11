@@ -38,6 +38,11 @@ const base: InlineIntent = {
   top: false,
   fresh: false,
   topic: null,
+  langs: [],
+  travel: false,
+  ageMin: null,
+  ageMax: null,
+  tall: false,
   name: "",
 };
 
@@ -68,6 +73,34 @@ describe("parseQuery", () => {
     expect(i.name).toBe("кристина");
     expect(i.city).toBeNull();
     expect(i.topic).toBeNull();
+  });
+
+  it("reads a spoken language, in several tongues", () => {
+    expect(parseQuery("английский").langs).toEqual(["Английский"]);
+    expect(parseQuery("english").langs).toEqual(["Английский"]);
+    expect(parseQuery("арабский французский").langs).toEqual(["Арабский", "Французский"]);
+  });
+
+  it("reads a travel and a height wish", () => {
+    expect(parseQuery("готова на выезд").travel).toBe(true);
+    expect(parseQuery("ready to travel").travel).toBe(true);
+    expect(parseQuery("высокая").tall).toBe(true);
+  });
+
+  it("reads an age bound: до / от / за / range / «лет»", () => {
+    expect(parseQuery("до 30")).toMatchObject({ ageMax: 30, ageMin: null });
+    expect(parseQuery("от 25")).toMatchObject({ ageMin: 25, ageMax: null });
+    expect(parseQuery("за 35")).toMatchObject({ ageMin: 35 });
+    expect(parseQuery("25-30")).toMatchObject({ ageMin: 25, ageMax: 30 });
+    expect(parseQuery("28 лет")).toMatchObject({ ageMin: 26, ageMax: 30 });
+  });
+
+  it("combines a city with language, age and availability", () => {
+    const i = parseQuery("москва английский до 30 свободна");
+    expect(i.city).toBe("moscow");
+    expect(i.langs).toEqual(["Английский"]);
+    expect(i.ageMax).toBe(30);
+    expect(i.free).toBe(true);
   });
 
   it("is empty for a blank query", () => {
@@ -117,6 +150,34 @@ describe("pickProfiles", () => {
   it("searches names", () => {
     const got = pickProfiles(deck, { ...base, name: "вер" }).map((c) => c.profile.name);
     expect(got).toEqual(["Вера"]);
+  });
+
+  it("filters by language, age, height and travel", () => {
+    const rich = [
+      card({ id: "en", name: "Аня", languages: ["Английский"], age: 24, height_cm: 178 }),
+      card({ id: "ru", name: "Оля", languages: ["Русский"], age: 40, height_cm: 160 }),
+      card({ id: "tr", name: "Ира", languages: ["Английский"], age: 29, travel_available: true }),
+    ];
+    expect(pickProfiles(rich, { ...base, langs: ["Английский"] }).map((c) => c.profile.id)).toEqual(
+      ["en", "tr"],
+    );
+    expect(
+      pickProfiles(rich, { ...base, ageMax: 30 })
+        .map((c) => c.profile.id)
+        .sort(),
+    ).toEqual(["en", "tr"]);
+    expect(pickProfiles(rich, { ...base, tall: true }).map((c) => c.profile.id)).toEqual(["en"]);
+    expect(pickProfiles(rich, { ...base, travel: true }).map((c) => c.profile.id)).toEqual(["tr"]);
+  });
+
+  it("free text also matches interests and details, not just the name", () => {
+    const deck2 = [
+      card({ id: "yoga", name: "Лена", interests: ["Йога", "театр"] }),
+      card({ id: "other", name: "Маша", interests: ["кино"] }),
+    ];
+    expect(pickProfiles(deck2, { ...base, name: "йога" }).map((c) => c.profile.id)).toEqual([
+      "yoga",
+    ]);
   });
 });
 
