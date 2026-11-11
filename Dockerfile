@@ -48,6 +48,13 @@ RUN set -eu; \
 FROM node:20-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+# Fonts for server-side SVG rendering (sharp/libvips): the branded system-card
+# pictures draw their titles as text, and node:20-slim ships no fonts, so the
+# text would render as tofu boxes. DejaVu Serif covers Latin + Cyrillic.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends fonts-dejavu-core fontconfig \
+  && fc-cache -f \
+  && rm -rf /var/lib/apt/lists/*
 # Two server processes by default: pages keep being served while the other
 # process is busy (a heavy render, a background job in the leader) or is
 # being restarted after a crash. Raise it with a Railway variable

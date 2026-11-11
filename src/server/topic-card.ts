@@ -88,15 +88,19 @@ function svgFor(topic: string): string {
     `<stop offset="1" stop-color="${INK}" stop-opacity="0"/></radialGradient></defs>` +
     `<rect width="${W}" height="${H}" fill="${INK}"/>` +
     `<rect width="${W}" height="${H}" fill="url(#glow)"/>` +
-    `<rect x="18" y="18" width="${W - 36}" height="${H - 36}" rx="20" fill="none" ` +
-    `stroke="${GOLD}" stroke-opacity="0.65" stroke-width="2"/>` +
-    spade(W / 2, 96, 0.72) +
-    `<g transform="translate(${W / 2},276)" fill="none" stroke="${GOLD}" stroke-width="5" ` +
+    `<rect x="16" y="16" width="${W - 32}" height="${H - 32}" rx="22" fill="none" ` +
+    `stroke="${GOLD}" stroke-opacity="0.7" stroke-width="2.5"/>` +
+    `<rect x="28" y="28" width="${W - 56}" height="${H - 56}" rx="16" fill="none" ` +
+    `stroke="${GOLD}" stroke-opacity="0.22" stroke-width="1"/>` +
+    spade(W / 2, 108, 0.82) +
+    `<g transform="translate(${W / 2},282) scale(1.18)" fill="none" stroke="${GOLD}" stroke-width="4.4" ` +
     `stroke-linecap="round" stroke-linejoin="round">${emblem}</g>` +
-    `<text x="${W / 2}" y="462" text-anchor="middle" font-family="'DejaVu Serif','Georgia','Times New Roman',serif" ` +
-    `font-size="54" font-weight="600" fill="#efe2bf">${title}</text>` +
-    `<text x="${W / 2}" y="556" text-anchor="middle" font-family="'DejaVu Serif','Georgia',serif" ` +
-    `font-size="24" letter-spacing="7" fill="${GOLD}" fill-opacity="0.82">TRUMP CURVES</text>` +
+    // A short gold rule between the emblem and the title, like the site's cards.
+    `<rect x="${W / 2 - 46}" y="408" width="92" height="2" rx="1" fill="${GOLD}" fill-opacity="0.75"/>` +
+    `<text x="${W / 2}" y="470" text-anchor="middle" font-family="'DejaVu Serif','Georgia','Times New Roman',serif" ` +
+    `font-size="56" font-weight="600" fill="#efe2bf">${title}</text>` +
+    `<text x="${W / 2}" y="558" text-anchor="middle" font-family="'DejaVu Serif','Georgia',serif" ` +
+    `font-size="23" letter-spacing="8" fill="${GOLD}" fill-opacity="0.8">TRUMP CURVES</text>` +
     `</svg>`
   );
 }
