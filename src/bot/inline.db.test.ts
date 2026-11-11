@@ -34,6 +34,16 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
       reply_markup?: { inline_keyboard: { callback_data?: string; url?: string }[][] };
     }>;
   }
+  async function inlineAt(from: number, query: string, offset: string) {
+    await bot.handleUpdate({
+      update_id: upd++,
+      inline_query: { id: `iq${upd}`, from: user(from), query, offset },
+    } as never);
+    return last("answerInlineQuery") as {
+      results: Array<{ id: string }>;
+      next_offset?: string;
+    };
+  }
   async function press(from: number, data: string, inlineId = "im1") {
     await bot.handleUpdate({
       update_id: upd++,
@@ -128,10 +138,31 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
       prof!.input_message_content?.link_preview_options?.url,
       "profile photo preview",
     ).toBeTruthy();
-    // A service card ("for models & agencies") must NOT carry a model photo.
+    // A service card ("for models & agencies") carries its own bespoke branded
+    // picture, not a model's photo and not the generic logo.
     const join = res.find((r) => r.id === "join");
     expect(join).toBeTruthy();
-    expect(join!.input_message_content?.link_preview_options?.url ?? "").toBe("");
+    const joinImg = join!.input_message_content?.link_preview_options?.url ?? "";
+    expect(joinImg).toContain("/share/card/join.jpg");
+  });
+
+  it("pages through the whole catalogue on scroll, not just the first screen", async () => {
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      const [p] = await sql()<{ id: string }[]>`
+        INSERT INTO profiles (name, age, city_slug, status, private, short_intro, availability)
+        VALUES (${`Стр ${n}`}, 23, 'moscow', 'published', false, '', 'available') RETURNING id`;
+      await sql()`INSERT INTO photos (profile_id, file_name, sort_order)
+        VALUES (${p.id}, ${`https://cdn.example/page${n}.jpg`}, 0)`;
+    }
+    const { resetBrowseCache } = await import("./browse");
+    resetBrowseCache();
+    const first = await inlineAt(GIVER, "", "");
+    expect(first.results.filter((r) => r.id.startsWith("p:")).length).toBeGreaterThanOrEqual(6);
+    // The first page promises more, and the next page is purely more profiles.
+    expect(first.next_offset).toBeTruthy();
+    const page2 = await inlineAt(GIVER, "", first.next_offset!);
+    expect(page2.results.length).toBeGreaterThan(0);
+    expect(page2.results.every((r) => r.id.startsWith("p:"))).toBe(true);
   });
 
   it("opens Mini App screens via startapp deep links, not a browser URL", async () => {

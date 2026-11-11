@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { dbAvailable, sql } from "./db";
 import { UPLOAD_DIR, loadSharp, safeStoredName } from "./uploads";
+import { TOPIC_CARD_PATH, serveTopicCard } from "./topic-card";
 
 // Pictures for inline cards (@bot in any chat, see src/bot/inline.ts).
 // Telegram takes only JPEG for an inline photo result, and the stored photos
@@ -226,6 +227,8 @@ export async function serveShareCard(pathname: string, search = ""): Promise<Res
       const jpg = await inviteJpeg();
       return jpg ? jpegResponse(jpg) : notFound();
     }
+    // Bespoke branded picture for a system card (gift, privacy, premium…).
+    if (TOPIC_CARD_PATH.test(pathname)) return await serveTopicCard(pathname);
   } catch (e) {
     console.warn("[share] card failed:", (e as Error).message);
   }
