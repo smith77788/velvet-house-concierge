@@ -22,6 +22,7 @@ import { quietBody } from "./quiet";
 export const PRODUCT_LABEL: Record<string, string> = {
   place30: "Размещение на 30 дней",
   vip30: "🔒 Закрытый каталог на 30 дней",
+  top1: "Топ на 24 часа",
   top7: "Топ на 7 дней",
   top30: "Топ на 30 дней",
 };

@@ -14,6 +14,7 @@ const p = (over: Partial<ModelWeekProfile> = {}): ModelWeekProfile => ({
   cityTotal: 30,
   tips: [],
   price: null,
+  canBoost: false,
   ...over,
 });
 

@@ -87,6 +87,8 @@ export type ModelWeekProfile = {
   cityTotal: number;
   tips: ModelTip[];
   price: PriceCompare | null;
+  /** The person placed it themselves and may buy a spot at the top now. */
+  canBoost: boolean;
 };
 
 export type DueModelWeekly = {
@@ -113,6 +115,7 @@ type Row = {
   price_from: number | null;
   price_currency: string | null;
   price_median: number | null;
+  can_boost: boolean;
 };
 
 /** What would most likely bring more requests, most useful first, at most two. */
@@ -200,7 +203,9 @@ export async function takeDueModelWeeklies(week: string, limit = BATCH): Promise
         WHERE c.profile_id::text = r.id::text
           AND c.checked_at > now() - make_interval(days => ${CALENDAR_STALE_DAYS}::int)) AS calendar_fresh,
       EXISTS (SELECT 1 FROM model_agent_rules a WHERE a.profile_id::text = r.id::text) AS has_agent,
-      p.price_from, p.price_currency, pr.median AS price_median
+      p.price_from, p.price_currency, pr.median AS price_median,
+      (p.owner_tg_id = r.to_id AND p.moderation = 'approved'
+        AND (p.top_until IS NULL OR p.top_until < now())) AS can_boost
     FROM ranked r JOIN due d ON d.to_id = r.to_id
     JOIN profiles p ON p.id = r.id
     LEFT JOIN prices pr ON pr.city_slug = p.city_slug
@@ -231,6 +236,7 @@ export async function takeDueModelWeeklies(week: string, limit = BATCH): Promise
       cityRank: r.city_rank,
       cityTotal: r.city_total,
       price,
+      canBoost: r.can_boost === true,
       tips: pickTips({
         requests: r.requests,
         views: r.views,

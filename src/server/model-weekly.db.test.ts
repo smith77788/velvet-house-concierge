@@ -59,6 +59,8 @@ describe.skipIf(!BASE)("model weekly report (real DB)", () => {
     await views(a, 5, 9);
     await views(b, 3);
     await db.sql()`INSERT INTO profile_calendar_checks (profile_id) VALUES (${c})`;
+    // Bella was placed by the agency itself and approved: a spot at the top is on offer.
+    await db.sql()`UPDATE profiles SET moderation = 'approved' WHERE id = ${b}`;
 
     const got = await mw.takeDueModelWeeklies("2026-11-09");
     expect(got.map((d) => d.userId).sort()).toEqual([100, 200]);
@@ -68,6 +70,8 @@ describe.skipIf(!BASE)("model weekly report (real DB)", () => {
     const agency = got.find((d) => d.userId === 200)!.profiles;
     expect(agency.map((p) => p.name)).toEqual(["Bella", "Cleo"]);
     expect(agency[1].tips).toEqual(["photos", "agent"]);
+    expect(agency.map((p) => p.canBoost)).toEqual([true, false]);
+    expect(anya.canBoost).toBe(false);
 
     expect(await mw.takeDueModelWeeklies("2026-11-09")).toEqual([]);
     await mw.stopModelWeekly(100);

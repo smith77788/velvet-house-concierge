@@ -1,5 +1,8 @@
 import { InlineKeyboard, type Api, type Bot } from "grammy";
 import { dbAvailable } from "@/server/db";
+import { getListing } from "@/server/listings";
+import { buyKeyboard } from "@/server/listing-actions";
+import { escapeHtml as esc } from "@/server/html";
 import { todayKey } from "@/lib/calendar";
 import { weekday } from "@/server/digest";
 import { agencyHour } from "@/server/reminders";
@@ -20,6 +23,9 @@ export function modelWeeklyKeyboard(d: DueModelWeekly, webAppUrl: string): Inlin
   const kb = new InlineKeyboard();
   const app = webAppUrl.startsWith("https://") ? webAppUrl : "";
   if (app) kb.webApp("📈 Открыть кабинет", `${app}/studio`).row();
+  // Upsell where it helps: a profile of hers outside the city's top three.
+  for (const p of d.profiles.filter((x) => x.canBoost && x.cityRank > 3).slice(0, 2))
+    kb.text(`⭐ Поднять в топ · ${p.name}`.slice(0, 60), `mweekly:top:${p.id}`).row();
   if (d.profiles.some((p) => p.tips.includes("agent")))
     kb.text("🤖 Настроить агента", "mweekly:agent").row();
   kb.text("Не присылать отчёт", STOP);
@@ -39,6 +45,18 @@ export function registerModelWeekly(bot: Bot): void {
       text: "Больше не пришлём. Статистика всегда есть в кабинете.",
     });
     await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => undefined);
+  });
+  bot.callbackQuery(/^mweekly:top:([0-9a-f-]{36})$/, async (ctx) => {
+    const id = (ctx.match as RegExpMatchArray)[1];
+    const l = await getListing(id).catch(() => null);
+    if (!l || l.owner_tg_id !== ctx.from.id || l.status !== "published")
+      return ctx.answerCallbackQuery({ text: "Анкета не найдена или не опубликована." });
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      `⭐ <b>${esc(l.name)}</b> в топе города: анкету видят первой в каталоге и подборках. ` +
+        "Начните с 24 часов и посмотрите на просмотры в кабинете.",
+      { parse_mode: "HTML", reply_markup: (await buyKeyboard(id, "top")) as never },
+    );
   });
   bot.callbackQuery("mweekly:agent", async (ctx) => {
     await ctx.answerCallbackQuery();

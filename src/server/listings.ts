@@ -34,7 +34,7 @@ export type Moderation =
   | "rejected"
   | "withdrawn"; // the model or the owner took it down
 
-export type ListingProductId = "place30" | "vip30" | "top7" | "top30";
+export type ListingProductId = "place30" | "vip30" | "top1" | "top7" | "top30";
 
 export type ListingProduct = {
   id: ListingProductId;
@@ -62,6 +62,8 @@ export const LISTING_PRODUCTS: readonly ListingProduct[] = [
     title: "Закрытый каталог · 30 дней",
     private: true,
   },
+  // A cheap first try: one day at the top, to see what it brings.
+  { id: "top1", kind: "top", days: 1, defaultStars: 150, title: "Место в топе · 24 часа" },
   { id: "top7", kind: "top", days: 7, defaultStars: 500, title: "Место в топе · 7 дней" },
   { id: "top30", kind: "top", days: 30, defaultStars: 1500, title: "Место в топе · 30 дней" },
 ];
