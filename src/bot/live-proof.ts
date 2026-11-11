@@ -72,6 +72,8 @@ const T = {
     ask: "Узнать стоимость",
     chat: "💬 Написать модели",
     button: "🎥 Живое доказательство",
+    removed:
+      "Запрос видео у модели больше недоступен. Если хотите убедиться, что анкета настоящая, напишите консьержу — он подтвердит её другим способом.",
   },
   en: {
     sent: (name: string, code: string) =>
@@ -110,6 +112,8 @@ const T = {
     ask: "Ask for rates",
     chat: "💬 Message the model",
     button: "🎥 Live proof",
+    removed:
+      "Requesting a video from the model is no longer available. To be sure a profile is genuine, message the concierge — they will verify it another way.",
   },
   ar: {
     sent: (name: string, code: string) =>
@@ -146,6 +150,8 @@ const T = {
     ask: "الاستفسار عن الأسعار",
     chat: "💬 راسل العارضة",
     button: "🎥 دليل حيّ",
+    removed:
+      "لم يعد طلب فيديو من العارضة متاحًا. للتأكد من أن الملف حقيقي، راسل الكونسيرج وسيتحقق منه بطريقة أخرى.",
   },
 } satisfies Record<Lang, Record<string, unknown>>;
 
@@ -205,47 +211,15 @@ function guestKeyboard(lang: Lang, app: string, profileId: string): InlineKeyboa
   return kb;
 }
 
-/** A guest asks a profile for a live proof. */
-export async function askProof(ctx: any, profileId: string): Promise<void> {
-  const lang = guestLocale(ctx.from?.language_code);
-  const t = T[lang];
-  const uid = ctx.from?.id as number | undefined;
-  if (!uid) return;
-  if (!dbAvailable()) return void (await ctx.reply(t.unavailable));
-  const profile = await getProfileById(profileId);
-  if (!profile || profile.status !== "published") return void (await ctx.reply(t.missing));
-  if (profile.private) {
-    // The closed catalogue stays closed: no name leaks through a crafted link.
-    const cities = profile.locations?.map((l) => l.city_slug).filter(Boolean) ?? [];
-    if (!canView(await getAccess(uid), cities.length ? cities : [profile.city_slug]))
-      return void (await ctx.reply(t.missing));
-  }
-  const target = await chatTarget(profileId);
-  if (!target.ok) return void (await ctx.reply(t[target.reason]));
-  if (target.target.recipient === uid) return void (await ctx.reply(t.own));
-  const chat = (await chatsOf(uid, 100)).find((c) => c.profile_id === profileId);
-  if (chat?.status === "blocked") return void (await ctx.reply(t.blocked));
-
-  const result = await createProof({
-    profileId,
-    clientId: uid,
-    responder: target.target.recipient,
-    locale: lang,
-  });
-  if (!result.ok) return void (await ctx.reply(t.limit));
-  const p = result.proof;
-  const name = esc(p.profile_name);
-  if (!result.created) {
-    await ctx.reply(t.again(name, esc(p.code)), { parse_mode: "HTML" });
-    return;
-  }
-  const delivered = await sendToRecorders(ctx.api, p);
-  if (!delivered) {
-    await closeProof(p.id, "declined").catch(() => undefined);
-    await ctx.reply(t.failed);
-    return;
-  }
-  await ctx.reply(t.sent(name, esc(p.code)), { parse_mode: "HTML" });
+/**
+ * Requesting a live video from a model was removed. The entry points (the
+ * profile-card button, the Mini App row, the ?start=lp_ link) are gone; this
+ * remains only to answer gracefully should an old button or link still be
+ * tapped, pointing the guest to the concierge instead of creating a request.
+ */
+export async function askProof(ctx: any, _profileId: string): Promise<void> {
+  const t = T[guestLocale(ctx.from?.language_code)];
+  await ctx.reply(t.removed).catch(() => undefined);
 }
 
 /**

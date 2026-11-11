@@ -66,12 +66,7 @@ import { cameFromCatalog, lastCatalogSearch } from "@/lib/catalog-return";
 import { TrustPassport } from "@/components/site/TrustPassport";
 import { ProfileChecks } from "@/components/site/ProfileChecks";
 import { hasLivePassport } from "@/lib/profile-checks";
-import {
-  ChatNote,
-  ChatWithModelButton,
-  LiveProofLink,
-  ProfileContactsBlock,
-} from "@/components/site/ModelChat";
+import { ChatNote, ChatWithModelButton, ProfileContactsBlock } from "@/components/site/ModelChat";
 import { IncludedServices } from "@/components/site/IncludedServices";
 import { PremiumAccessPromo } from "@/components/site/PremiumAccessPromo";
 
@@ -852,7 +847,6 @@ function ProfileDetail() {
                 </div>
                 {/* The fine print as one quiet list instead of loose paragraphs. */}
                 <div className="profile-notes">
-                  <LiveProofLink profile={profile} />
                   <ChatNote profile={profile} />
                   <TrustNotes className="profile-note-group" privacy={false} />
                 </div>
