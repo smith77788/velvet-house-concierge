@@ -408,3 +408,172 @@ export async function toggleProfileService(profileId: string, slug: string): Pro
   await applyProfileServiceOverrides({ profileIds: [profileId], changes: [{ slug, mode }] });
   return want;
 }
+
+export type ProfileServicePatch = {
+  title?: string;
+  description?: string;
+  includedWithTime?: boolean;
+  enabled?: boolean;
+};
+
+/**
+ * Edit one service of the shared list in place: its Russian name, its guest
+ * description, whether it is included with the meeting time, and whether it is
+ * on for every model by default. Every profile that follows the default sees
+ * the change at once. EN/AR copy is still refined in «Услуги».
+ */
+export async function updateProfileServiceCatalogEntry(
+  slug: string,
+  patch: ProfileServicePatch,
+): Promise<ProfileServiceDefinition> {
+  if (!dbAvailable()) throw new Error("База данных не подключена");
+  await ensureProfileServicesSchema();
+  const catalog = await listProfileServiceCatalog();
+  const current = catalog.find((item) => item.slug === slug);
+  if (!current) throw new Error("Услуга не найдена в общем списке");
+  const title =
+    patch.title === undefined ? current.title.ru : patch.title.replace(/\s+/g, " ").trim();
+  const description =
+    patch.description === undefined ? current.description.ru : patch.description.trim();
+  if (!title) throw new Error("Название услуги не может быть пустым");
+  if (title.length > 140) throw new Error("Название услуги длиннее 140 символов");
+  if (description.length > 500) throw new Error("Описание услуги длиннее 500 символов");
+  if (patch.title !== undefined) {
+    const clash = catalog.find(
+      (item) =>
+        item.slug !== slug &&
+        item.title.ru.trim().toLocaleLowerCase() === title.toLocaleLowerCase(),
+    );
+    if (clash) throw new Error(`Услуга «${clash.title.ru}» уже есть в списке`);
+  }
+  // When the Russian name or description is edited, EN/AR fall back to the new
+  // Russian wording only where they were still a copy of the old one, so a real
+  // translation already entered in «Услуги» is kept.
+  const nextTitle = {
+    ru: title,
+    en: current.title.en === current.title.ru ? title : current.title.en,
+    ar: current.title.ar === current.title.ru ? title : current.title.ar,
+  };
+  const nextDescription = {
+    ru: description,
+    en:
+      current.description.en && current.description.en !== current.description.ru
+        ? current.description.en
+        : "",
+    ar:
+      current.description.ar && current.description.ar !== current.description.ru
+        ? current.description.ar
+        : "",
+  };
+  const next: ProfileServiceDefinition = {
+    ...current,
+    title: nextTitle,
+    description: nextDescription,
+    includedWithTime: patch.includedWithTime ?? current.includedWithTime,
+    enabled: patch.enabled ?? current.enabled,
+  };
+  validateServiceDefinition(next);
+  const database = sql();
+  await database`
+    UPDATE profile_service_catalog SET
+      title = ${sql().json(next.title as never)},
+      description = ${sql().json(next.description as never)},
+      included_with_time = ${next.includedWithTime},
+      enabled = ${next.enabled},
+      updated_at = now()
+    WHERE slug = ${slug}
+  `;
+  return next;
+}
+
+/** Remove a service from the shared list; every profile's rule for it goes too. */
+export async function deleteProfileServiceCatalogEntry(slug: string): Promise<void> {
+  if (!dbAvailable()) throw new Error("База данных не подключена");
+  await ensureProfileServicesSchema();
+  const catalog = await listProfileServiceCatalog();
+  if (!catalog.some((item) => item.slug === slug))
+    throw new Error("Услуга не найдена в общем списке");
+  if (catalog.length <= 1) throw new Error("Нельзя удалить последнюю услугу из списка");
+  // The override rows are removed by ON DELETE CASCADE on the foreign key.
+  await sql()`DELETE FROM profile_service_catalog WHERE slug = ${slug}`;
+}
+
+/**
+ * Reorder the shared list. `slugs` is the new order of the services the caller
+ * knows about; any service it omits keeps its place after them.
+ */
+export async function reorderProfileServiceCatalog(
+  slugs: readonly string[],
+): Promise<ProfileServiceDefinition[]> {
+  if (!dbAvailable()) throw new Error("База данных не подключена");
+  await ensureProfileServicesSchema();
+  const catalog = await listProfileServiceCatalog();
+  const known = new Set(catalog.map((item) => item.slug));
+  const seen = new Set<string>();
+  const order: string[] = [];
+  for (const slug of slugs) {
+    if (known.has(slug) && !seen.has(slug)) {
+      seen.add(slug);
+      order.push(slug);
+    }
+  }
+  for (const item of catalog) if (!seen.has(item.slug)) order.push(item.slug);
+  const database = sql();
+  await database.begin(async (tx) => {
+    for (let i = 0; i < order.length; i++) {
+      await tx`
+        UPDATE profile_service_catalog SET sort_order = ${(i + 1) * 10}, updated_at = now()
+        WHERE slug = ${order[i]}
+      `;
+    }
+  });
+  return listProfileServiceCatalog();
+}
+
+/**
+ * Give one profile its own wording for a service (name and/or description),
+ * different from the shared copy, without changing whether it is shown. Empty
+ * fields clear the custom wording and fall back to the shared text.
+ */
+export async function setProfileServiceCopyOverride(
+  profileId: string,
+  slug: string,
+  copy: { title?: string; description?: string },
+): Promise<void> {
+  if (!PROFILE_ID.test(profileId)) throw new Error("Анкета не найдена");
+  const catalog = await listProfileServiceCatalog();
+  const service = catalog.find((item) => item.slug === slug);
+  if (!service) throw new Error("Услуга не найдена в общем списке");
+  const title = copy.title?.replace(/\s+/g, " ").trim() ?? "";
+  const description = copy.description?.trim() ?? "";
+  if (title.length > 140) throw new Error("Название услуги длиннее 140 символов");
+  if (description.length > 500) throw new Error("Описание услуги длиннее 500 символов");
+  if (!dbAvailable()) return;
+  await ensureProfileServicesSchema();
+  const effective = await listEffectiveProfileServices([profileId]);
+  const on = (effective.get(profileId) ?? []).some((item) => item.slug === slug);
+  // Keep the service shown as it is now; a copy override must carry a mode.
+  const mode: "include" | "exclude" = on ? "include" : "exclude";
+  const titleCopy = title ? { ru: title, en: title, ar: title } : undefined;
+  const descriptionCopy = description ? { ru: description, en: "", ar: "" } : undefined;
+  const database = sql();
+  const found = await database<{ id: string }[]>`
+    SELECT id::text FROM profiles WHERE id = ${profileId}
+  `;
+  if (!found.length) throw new Error("Анкета больше не существует");
+  await database`
+    INSERT INTO profile_service_overrides ${sql()({
+      profile_id: profileId,
+      service_slug: slug,
+      mode,
+      title: titleCopy ? sql().json(titleCopy as never) : null,
+      description: descriptionCopy ? sql().json(descriptionCopy as never) : null,
+      updated_at: new Date(),
+    })}
+    ON CONFLICT (profile_id, service_slug) DO UPDATE SET
+      mode = EXCLUDED.mode,
+      title = EXCLUDED.title,
+      description = EXCLUDED.description,
+      updated_at = now()
+  `;
+}

@@ -77,9 +77,13 @@ import { CITIES } from "@/lib/cities";
 import {
   addCustomProfileService,
   applyProfileServiceOverrides,
+  deleteProfileServiceCatalogEntry,
   listEffectiveProfileServices,
   listProfileServiceCatalog,
+  reorderProfileServiceCatalog,
   saveProfileServiceCatalog,
+  setProfileServiceCopyOverride,
+  updateProfileServiceCatalogEntry,
 } from "@/server/profile-services";
 import type { ProfileServiceDefinition } from "@/lib/profile-services";
 import { ADMIN_INIT_DATA_MAX_LENGTH, adminAuthInput } from "./admin-auth.schemas";
@@ -303,6 +307,73 @@ export const adminAddProfileService = createServerFn({ method: "POST" })
       `${service.title.ru}${data.forAll ? " (у всех)" : ""}`,
     );
     return service;
+  });
+
+const SERVICE_SLUG = z.string().regex(/^[a-z][a-z0-9-]{1,63}$/);
+
+export const adminUpdateProfileService = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput
+      .extend({
+        slug: SERVICE_SLUG,
+        title: z.string().trim().max(140).optional(),
+        description: z.string().trim().max(500).optional(),
+        includedWithTime: z.boolean().optional(),
+        enabled: z.boolean().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<AdminServiceDefinition> => {
+    const actor = requirePerm(data.initData, "settings");
+    const service = await updateProfileServiceCatalogEntry(data.slug, {
+      title: data.title,
+      description: data.description,
+      includedWithTime: data.includedWithTime,
+      enabled: data.enabled,
+    });
+    await audit(actor, "profile_service_updated", service.title.ru);
+    return service;
+  });
+
+export const adminDeleteProfileService = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.extend({ slug: SERVICE_SLUG }).parse(d))
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    const actor = requirePerm(data.initData, "settings");
+    await deleteProfileServiceCatalogEntry(data.slug);
+    await audit(actor, "profile_service_deleted", data.slug);
+    return { ok: true };
+  });
+
+export const adminReorderProfileServices = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput.extend({ slugs: z.array(SERVICE_SLUG).min(1).max(100) }).parse(d),
+  )
+  .handler(async ({ data }): Promise<AdminServiceDefinition[]> => {
+    const actor = requirePerm(data.initData, "settings");
+    const catalog = await reorderProfileServiceCatalog(data.slugs);
+    await audit(actor, "profile_services_reordered", `услуг: ${catalog.length}`);
+    return catalog;
+  });
+
+export const adminSetProfileServiceCopy = createServerFn({ method: "POST" })
+  .validator((d: unknown) =>
+    adminAuthInput
+      .extend({
+        profileId: ENTITY_ID,
+        slug: SERVICE_SLUG,
+        title: z.string().trim().max(140).optional(),
+        description: z.string().trim().max(500).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<{ ok: true }> => {
+    const actor = requirePerm(data.initData, "profiles");
+    await setProfileServiceCopyOverride(data.profileId, data.slug, {
+      title: data.title,
+      description: data.description,
+    });
+    await audit(actor, "profile_service_copy_set", `${data.slug} @ ${data.profileId}`);
+    return { ok: true };
   });
 
 export const adminListEffectiveProfileServices = createServerFn({ method: "POST" })

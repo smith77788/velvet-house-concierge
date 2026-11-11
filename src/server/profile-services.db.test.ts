@@ -155,4 +155,85 @@ describe.skipIf(!BASE)("profile services database workflow", () => {
     for (const id of [mine, other])
       expect(effective.get(id)?.some((s) => s.slug === shared.slug)).toBe(true);
   });
+
+  it("renames, reformats, reorders and deletes a shared service", async () => {
+    const created = await services.addCustomProfileService({ title: "Караоке", forAll: true });
+    const renamed = await services.updateProfileServiceCatalogEntry(created.slug, {
+      title: "Караоке-вечер",
+      description: "Приватная караоке-комната.",
+      includedWithTime: false,
+    });
+    expect(renamed.title.ru).toBe("Караоке-вечер");
+    // EN/AR were a copy of the old Russian name, so they follow the new one.
+    expect(renamed.title.en).toBe("Караоке-вечер");
+    expect(renamed.includedWithTime).toBe(false);
+
+    const before = await services.listProfileServiceCatalog();
+    const reordered = await services.reorderProfileServiceCatalog([created.slug]);
+    expect(reordered[0]?.slug).toBe(created.slug);
+    expect(reordered).toHaveLength(before.length);
+
+    await services.deleteProfileServiceCatalogEntry(created.slug);
+    const after = await services.listProfileServiceCatalog();
+    expect(after.some((s) => s.slug === created.slug)).toBe(false);
+  });
+
+  it("keeps an EN translation when the RU name is edited", async () => {
+    const created = await services.addCustomProfileService({ title: "Экскурсия", forAll: true });
+    await services.updateProfileServiceCatalogEntry(created.slug, {
+      enabled: true,
+    });
+    // Enter a real EN translation through the full-catalog save path.
+    const catalog = await services.listProfileServiceCatalog();
+    await services.saveProfileServiceCatalog(
+      catalog.map((s) =>
+        s.slug === created.slug ? { ...s, title: { ...s.title, en: "City tour" } } : s,
+      ),
+    );
+    const updated = await services.updateProfileServiceCatalogEntry(created.slug, {
+      title: "Обзорная экскурсия",
+    });
+    expect(updated.title.ru).toBe("Обзорная экскурсия");
+    expect(updated.title.en).toBe("City tour");
+    await services.deleteProfileServiceCatalogEntry(created.slug);
+  });
+
+  it("gives one profile its own wording for a service", async () => {
+    const [mine, other] = profileIds;
+    // business-events is a default-on service untouched for both profiles.
+    await services.setProfileServiceCopyOverride(mine, "business-events", {
+      title: "VIP-мероприятия",
+      description: "Особые условия для этой модели.",
+    });
+    const effective = await services.listEffectiveProfileServices([mine, other]);
+    const mineCopy = effective.get(mine)?.find((s) => s.slug === "business-events");
+    const otherCopy = effective.get(other)?.find((s) => s.slug === "business-events");
+    expect(mineCopy?.title.ru).toBe("VIP-мероприятия");
+    expect(mineCopy?.description.ru).toBe("Особые условия для этой модели.");
+    // The shared wording is untouched for everyone else.
+    expect(otherCopy?.title.ru).not.toBe("VIP-мероприятия");
+
+    // Clearing the custom title falls back to the shared one but keeps it shown.
+    await services.setProfileServiceCopyOverride(mine, "business-events", {
+      title: "",
+      description: "",
+    });
+    const reset = await services.listEffectiveProfileServices([mine]);
+    const resetCopy = reset.get(mine)?.find((s) => s.slug === "business-events");
+    expect(resetCopy?.title.ru).not.toBe("VIP-мероприятия");
+    expect(resetCopy).toBeTruthy();
+  });
+
+  it("refuses to delete the last remaining service", async () => {
+    const catalog = await services.listProfileServiceCatalog();
+    // Delete down to one, then expect the guard.
+    for (const service of catalog.slice(1)) {
+      await services.deleteProfileServiceCatalogEntry(service.slug);
+    }
+    const left = await services.listProfileServiceCatalog();
+    expect(left).toHaveLength(1);
+    await expect(services.deleteProfileServiceCatalogEntry(left[0].slug)).rejects.toThrow(
+      /последнюю/,
+    );
+  });
 });
