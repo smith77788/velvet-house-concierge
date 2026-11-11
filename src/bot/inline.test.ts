@@ -30,6 +30,7 @@ const profile = (over: Partial<BrowseCard["profile"]> = {}): BrowseCard["profile
 const card = (over: Partial<BrowseCard["profile"]> = {}, cover = "a.webp"): BrowseCard => ({
   profile: profile(over),
   cover,
+  photos: [cover],
 });
 
 const base: InlineIntent = {
