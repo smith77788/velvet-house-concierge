@@ -72,6 +72,7 @@ const T = {
     chats: "💬 Мои чаты",
     bonus: "✦ Статус и бонусы",
     gift: "🎁 Подарить доступ",
+    share: "📤 Показать другу в чате",
     newsOn: "🔔 Новые анкеты: вкл",
     newsOff: "🔕 Новые анкеты: выкл",
     more: "⋯ Ещё",
@@ -118,6 +119,7 @@ const T = {
     chats: "💬 My chats",
     bonus: "✦ Status & perks",
     gift: "🎁 Gift access",
+    share: "📤 Show a friend in chat",
     newsOn: "🔔 New profiles: on",
     newsOff: "🔕 New profiles: off",
     more: "⋯ More",
@@ -163,6 +165,7 @@ const T = {
     chats: "💬 محادثاتي",
     bonus: "✦ المستوى والمزايا",
     gift: "🎁 أهدِ الوصول",
+    share: "📤 اعرضه لصديق في الدردشة",
     newsOn: "🔔 الملفات الجديدة: مفعّل",
     newsOff: "🔕 الملفات الجديدة: متوقف",
     more: "⋯ المزيد",
@@ -263,6 +266,9 @@ export function guestMenuKeyboard(
     kb.text(eveningButtonText(lang), "ev:start").row();
     kb.text(t.club, "gm:club").row();
     kb.text(t.browse, "gm:browse").row();
+    // Opens a chat picker with @bot prefilled: the guest shares the catalogue
+    // (carrying their own referral) into any chat without leaving Telegram.
+    kb.switchInline(t.share, "").row();
     kb.text(t.vanish, "gm:vanish").row();
   } else {
     if (app) kb.webApp(t.openCabinet, `${app}/studio`).row();

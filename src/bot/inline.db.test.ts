@@ -65,6 +65,17 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     });
     registerInline(bot, APP);
     await club.grantAccess(GIVER, "all", 30);
+    // A small published catalogue so the menu has a city card and the cards
+    // can wear real profile photos.
+    for (const n of [1, 2]) {
+      const [p] = await sql()<{ id: string }[]>`
+        INSERT INTO profiles (name, age, city_slug, status, private, short_intro, availability)
+        VALUES (${`Сид ${n}`}, 24, 'moscow', 'published', false, '', 'available') RETURNING id`;
+      await sql()`INSERT INTO photos (profile_id, file_name, sort_order)
+        VALUES (${p.id}, ${`https://cdn.example/seed${n}.jpg`}, 0)`;
+    }
+    const { resetBrowseCache } = await import("./browse");
+    resetBrowseCache();
   });
 
   afterAll(async () => {
@@ -98,6 +109,31 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     resetBrowseCache();
     const res = await inline(GIVER, "инлайн");
     expect(res.some((r) => r.id === `p:${p.id}`)).toBe(true);
+  });
+
+  it("dresses the menu cards in real profile photos, not the brand logo", async () => {
+    // Several published profiles with distinct external-URL covers. The
+    // recommendation and topic cards must wear a real photo, not the og.jpg
+    // logo — the bug that filled the grid with repeated logos.
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const [p] = await sql()<{ id: string }[]>`
+        INSERT INTO profiles (name, age, city_slug, status, private, short_intro, availability)
+        VALUES (${`Меню ${n}`}, 24, 'moscow', 'published', false, '', 'available') RETURNING id`;
+      await sql()`INSERT INTO photos (profile_id, file_name, sort_order)
+        VALUES (${p.id}, ${`https://cdn.example/menu${n}.jpg`}, 0)`;
+    }
+    const { resetBrowseCache } = await import("./browse");
+    resetBrowseCache();
+    const res = (await inline(GIVER)) as Array<{ id: string; photo_url?: string }>;
+    const menu = res.filter((r) => ["rec:1", "cities", "services", "faq"].includes(r.id));
+    expect(menu.length).toBeGreaterThan(0);
+    for (const c of menu) {
+      expect(c.photo_url, `${c.id} image`).toBeTruthy();
+      expect(c.photo_url, `${c.id} image`).not.toMatch(/og\.jpg/);
+    }
+    // And different cards do not all repeat the very same photo.
+    const distinct = new Set(menu.map((c) => c.photo_url));
+    expect(distinct.size).toBeGreaterThan(1);
   });
 
   it("tells a tapper of an old guest-pass card that passes are gone", async () => {
