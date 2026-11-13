@@ -23,6 +23,7 @@ import { MoreLinks } from "@/components/site/MoreLinks";
 import { haptic } from "@/lib/telegram";
 import { NearMeButton } from "@/components/site/NearMeButton";
 import { useFavorites } from "@/lib/favorites";
+import { useRecentlyViewed } from "@/lib/recently-viewed";
 import { useViewPref } from "@/lib/useViewPref";
 import {
   hasRecommendationSignals,
@@ -213,6 +214,7 @@ function ProfilesPage() {
   const setPriceSort = (v: boolean | ((cur: boolean) => boolean)) =>
     patchSearch({ sort: (typeof v === "function" ? v(priceSort) : v) ? "price" : undefined });
   const favorites = useFavorites();
+  const viewedIds = useRecentlyViewed();
   const [filtersOpen, setFiltersOpen] = useState(false);
   // The sheet has no Radix trigger, so focus returns to this button on close.
   const filtersBtn = useRef<HTMLButtonElement>(null);
@@ -288,18 +290,26 @@ function ProfilesPage() {
       ),
     [all, favorites.ids, signedMember?.client.favorites],
   );
+  const viewedProfiles = useMemo(
+    () =>
+      viewedIds
+        .map((id) => all.find((p) => p.id === id))
+        .filter((p): p is (typeof all)[number] => !!p),
+    [all, viewedIds],
+  );
   const recommendationContext = useMemo<RecommendationContext>(
     () => ({
       city: signedMember?.client.city,
       locale: signedMember?.client.locale ?? locale,
       about: signedMember?.client.about,
       favoriteProfiles,
+      viewedProfiles,
       history: signedMember?.leads.map((lead) => ({
         profileName: lead.profile_name,
         city: lead.city,
       })),
     }),
-    [favoriteProfiles, locale, signedMember?.client, signedMember?.leads],
+    [favoriteProfiles, viewedProfiles, locale, signedMember?.client, signedMember?.leads],
   );
   const canRecommend = hasRecommendationSignals(recommendationContext);
   // Price guide sort, offered only when the agency has set guides.
