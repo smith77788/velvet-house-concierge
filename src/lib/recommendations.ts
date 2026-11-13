@@ -2,6 +2,7 @@ import { CITIES, type Availability } from "./cities";
 import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calendar";
 import { profileCitySlugs } from "./profile-locations";
 import type { ProfileRow } from "./profiles";
+import { profileAffinity } from "./recommend";
 import type { ProfileQualitySignal } from "./product-signals";
 
 /** The small, explainable set of signals used by the personal catalogue. */
@@ -11,6 +12,7 @@ export type RecommendationReason =
   | "history"
   | "language"
   | "saved"
+  | "taste"
   | "preference"
   | "availability"
   | "travel"
@@ -29,6 +31,8 @@ export type RecommendationContext = {
   locale?: string | null;
   about?: string | null;
   favoriteProfiles?: ProfileRow[];
+  /** Profiles the guest recently opened (private, device-only), newest first. */
+  viewedProfiles?: ProfileRow[];
   history?: RecommendationRequest[];
   requestedDay?: string | null;
   busyDaysByProfile?: BusyDaysByProfile;
@@ -107,6 +111,11 @@ const REASON_COPY: Record<RecommendationReason, Record<string, string>> = {
     en: "Similar to saved profiles",
     ar: "تشبه الملفات المحفوظة",
   },
+  taste: {
+    ru: "В вашем вкусе — по анкетам, что вы смотрели",
+    en: "In your taste — from profiles you viewed",
+    ar: "يناسب ذوقك — بحسب الملفات التي شاهدتها",
+  },
   preference: {
     ru: "Совпадают указанные интересы",
     en: "Matches your stated interests",
@@ -174,6 +183,7 @@ export function rankProfiles(
   if (localeLanguage)
     languageCounts.set(localeLanguage, (languageCounts.get(localeLanguage) ?? 0) + 1);
 
+  const viewed = (context.viewedProfiles ?? []).filter((profile) => profile.status !== "draft");
   const saved = context.favoriteProfiles ?? [];
   const savedCities = new Set(saved.flatMap((profile) => profileCitySlugs(profile)));
   const savedLanguages = new Set(saved.flatMap((profile) => profile.languages.map(normalize)));
@@ -247,6 +257,21 @@ export function rankProfiles(
         addReason(reasons, "preference");
       }
 
+      // Holistic taste: how close this profile is to the ones the guest just
+      // opened (city, price, age, languages, interests, height, vibe together).
+      if (viewed.length) {
+        let taste = 0;
+        for (const seed of viewed) {
+          if (seed.id === profile.id) continue;
+          const a = profileAffinity(seed, profile);
+          if (a > taste) taste = a;
+        }
+        if (taste >= 0.58) {
+          score += Math.round(14 * taste);
+          addReason(reasons, "taste");
+        }
+      }
+
       if (profile.availability !== "unavailable") addReason(reasons, "availability");
 
       const requestedDay = context.requestedDay;
@@ -309,6 +334,7 @@ export function hasRecommendationSignals(context: RecommendationContext): boolea
     context.cities?.some((city) => city.trim()) ||
     context.about?.trim() ||
     context.favoriteProfiles?.length ||
+    context.viewedProfiles?.length ||
     context.history?.some((request) => request.city || request.language || request.profileName),
   );
 }

@@ -12,6 +12,7 @@ import { ArrowRight, ArrowUpRight, ChevronDown, Lock, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getProfile, isPlaceholderProfile, similarProfiles } from "@/lib/profiles";
+import { markViewed } from "@/lib/recently-viewed";
 import { catalogQuery, serviceCatalogQuery, useSettings } from "@/lib/useCatalog";
 import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { useMemberProfile } from "@/lib/useMemberProfile";
@@ -164,6 +165,11 @@ function ProfileDetail() {
   const { t, locale } = useI18n();
   const { profiles, isLoading, isError, refetch } = useCatalogWithClosed();
   const profile = getProfile(profiles, id);
+
+  // Remember this profile for the guest's private "Для вас" recommendations.
+  useEffect(() => {
+    if (profile?.id) markViewed(profile.id);
+  }, [profile?.id]);
 
   // Inside Telegram the native MainButton is the CTA; elsewhere we render our
   // own sticky bar. Resolved after mount to keep SSR deterministic.

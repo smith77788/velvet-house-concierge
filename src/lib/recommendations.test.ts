@@ -17,6 +17,39 @@ const profile = (id: string, patch: Partial<ProfileRow>): ProfileRow => {
   return result;
 };
 
+describe("rankProfiles taste from recently viewed", () => {
+  it("lifts a profile close to what the guest just viewed, with a taste reason", () => {
+    const viewed = profile("viewed", {
+      citySlug: "moscow",
+      age: 24,
+      languages: ["Английский"],
+      interests: ["йога"],
+    });
+    const twin = profile("twin", {
+      citySlug: "moscow",
+      age: 25,
+      languages: ["Английский"],
+      interests: ["йога"],
+      availability: "available",
+    });
+    const stranger = profile("stranger", {
+      citySlug: "dubai",
+      age: 43,
+      languages: ["Арабский"],
+      interests: ["гонки"],
+      availability: "available",
+    });
+    const ranked = rankProfiles([stranger, twin], { viewedProfiles: [viewed] });
+    expect(ranked[0].profile.id).toBe("twin");
+    expect(ranked.find((r) => r.profile.id === "twin")!.reasons).toContain("taste");
+    expect(ranked.find((r) => r.profile.id === "stranger")!.reasons).not.toContain("taste");
+  });
+
+  it("recently viewed alone is a personal signal", () => {
+    expect(hasRecommendationSignals({ viewedProfiles: [profile("v", {})] })).toBe(true);
+  });
+});
+
 describe("rankProfiles", () => {
   it("uses city and request history before the stable catalogue order", () => {
     const list = [

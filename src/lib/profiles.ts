@@ -5,6 +5,7 @@ import { isDayKey, profileAvailableOnDay, type BusyDaysByProfile } from "./calen
 import { profileCitySlugs, profileMatchesCity, type ProfileLocation } from "./profile-locations";
 import type { TrustRole, TrustStatus } from "./trust-policy";
 import type { EffectiveProfileService } from "./profile-services";
+import { similarTo } from "./recommend";
 
 // Client-facing profile shape. Data comes from the DB at runtime (mapped in
 // catalog.server.ts); when no DB is configured the placeholders below are used
@@ -334,19 +335,10 @@ export const travelReadyFrom = (list: ProfileRow[], excludeCitySlug: string): Pr
   list.filter((p) => p.travelAvailable && !profileMatchesCity(p, excludeCitySlug));
 
 /**
- * "Similar" profiles for a detail page: same city first, then shared languages,
- * then featured. Deterministic (stable sort) so SSR and client agree.
+ * "Similar" profiles for a detail page: a weighted match across city, price
+ * band, age, languages, interests, height and vibe (see ./recommend). Kept as a
+ * thin wrapper so existing callers and the stable SSR/client order are unchanged.
  */
 export function similarProfiles(list: ProfileRow[], profile: ProfileRow, limit = 4): ProfileRow[] {
-  const score = (p: ProfileRow) =>
-    (profileCitySlugs(p).some((city) => profileCitySlugs(profile).includes(city)) ? 10 : 0) +
-    (p.travelAvailable ? 1 : 0) +
-    (p.featured ? 1 : 0) +
-    p.languages.filter((l) => profile.languages.includes(l)).length;
-  return list
-    .filter((p) => p.id !== profile.id)
-    .map((p, i) => ({ p, s: score(p), i }))
-    .sort((a, b) => b.s - a.s || a.i - b.i)
-    .slice(0, limit)
-    .map((x) => x.p);
+  return similarTo(list, profile, limit);
 }
