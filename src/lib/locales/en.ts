@@ -146,6 +146,10 @@ export const en: Partial<Record<DictKey, string>> = {
   "catalog.sort.catalog": "Catalogue order",
   "catalog.sort.note":
     "Ordered using your city, language, saved profiles, past requests and current availability. Your data only — no external services.",
+  "catalog.forYou.title": "Picked for you",
+  "catalog.forYou.lede":
+    "From the profiles you recently opened — kindred in spirit, each with a facet of its own.",
+  "catalog.forYou.aria": "Your personal selection of profiles",
   "catalog.empty.title": "Nothing found",
   "catalog.empty.lede":
     "Adjust the filters or contact the concierge — we'll help you individually.",

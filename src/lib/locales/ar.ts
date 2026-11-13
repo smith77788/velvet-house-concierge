@@ -137,6 +137,10 @@ export const ar: Partial<Record<DictKey, string>> = {
   "catalog.sort.catalog": "ترتيب الكتالوج",
   "catalog.sort.note":
     "يُرتب حسب مدينتك ولغتك والملفات المحفوظة والطلبات السابقة والتوفر الحالي. بياناتك فقط — بلا خدمات خارجية.",
+  "catalog.forYou.title": "مختارة لك",
+  "catalog.forYou.lede":
+    "بحسب الملفات التي فتحتها مؤخراً — قريبة في الروح، ولكل منها طابعها الخاص.",
+  "catalog.forYou.aria": "مجموعتك الشخصية من الملفات",
   "catalog.empty.title": "لا توجد نتائج",
   "catalog.empty.lede": "عدّل الفلاتر أو تواصل مع الكونسيرج وسنساعدك بشكل فردي.",
   "catalog.placeholder.note": "يضيف المالك الملفات والصور. البطاقات المعروضة هنا للتوضيح فقط.",
