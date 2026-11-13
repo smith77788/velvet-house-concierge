@@ -48,6 +48,7 @@ import {
 import { getInitData } from "@/lib/telegram";
 import { rememberCatalogExit } from "@/lib/catalog-return";
 import { ConciergeControlTower } from "@/components/site/ConciergeControlTower";
+import { ForYouStrip } from "@/components/site/ForYouStrip";
 import { PremiumAccessPromo } from "@/components/site/PremiumAccessPromo";
 import type { ConciergeControlTowerResult } from "@/server/concierge-control-tower";
 import type { SmartSearchFilters } from "@/server/smart-search";
@@ -608,6 +609,10 @@ function ProfilesPage() {
         onApply={applyControlTower}
         onResult={setTowerResult}
       />
+
+      {/* Personal discovery band (MMR): only on the open, unfiltered catalogue,
+          so it guides browsing instead of fighting an active search. */}
+      {!loading && !hasAnyCriteria && <ForYouStrip all={all} viewedIds={viewedIds} />}
 
       <section className="container-page pt-5 md:pt-6">
         {/* Result count + active chips */}
