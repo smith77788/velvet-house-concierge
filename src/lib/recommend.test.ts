@@ -125,4 +125,33 @@ describe("recommendFor", () => {
     const out = recommendFor([moscowA, dubaiA, dubaiB], ["da", "ma"]).map((p) => p.id);
     expect(out[0]).toBe("db");
   });
+
+  it("diversifies: a near-identical clone yields to an equally relevant but different pick", () => {
+    const seed = P({ id: "s", citySlug: "moscow", age: 24, languages: ["Английский"] });
+    const c1 = P({
+      id: "c1",
+      citySlug: "moscow",
+      age: 24,
+      languages: ["Английский"],
+      interests: ["йога"],
+    });
+    const c2 = P({
+      id: "c2",
+      citySlug: "moscow",
+      age: 24,
+      languages: ["Английский"],
+      interests: ["йога"],
+    }); // clone of c1
+    const c3 = P({
+      id: "c3",
+      citySlug: "moscow",
+      age: 24,
+      languages: ["Английский"],
+      interests: ["кино"],
+    });
+    // All three are equally relevant to the seed (it has no interests), but c2
+    // is a clone of c1; MMR should pick c1 then the different c3, not c1 then c2.
+    const out = recommendFor([seed, c1, c2, c3], ["s"], 2).map((p) => p.id);
+    expect(out).toEqual(["c1", "c3"]);
+  });
 });
