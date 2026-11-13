@@ -142,13 +142,45 @@ export function recommendFor(
   }
   if (!seeds.length) return [];
   const wsum = seeds.reduce((t, s) => t + s.w, 0);
-  return list
+  const scored = list
     .filter((p) => p.status !== "draft" && !seen.has(p.id))
     .map((p, i) => {
-      const score = seeds.reduce((t, s) => t + s.w * profileAffinity(s.p, p), 0) / wsum;
-      return { p, s: score + standing(p), i };
+      const relevance = seeds.reduce((t, s) => t + s.w * profileAffinity(s.p, p), 0) / wsum;
+      return { p, s: relevance + standing(p), i };
     })
-    .sort((a, b) => b.s - a.s || a.i - b.i)
-    .slice(0, Math.max(0, limit))
-    .map((x) => x.p);
+    .sort((a, b) => b.s - a.s || a.i - b.i);
+  // Diversify (Maximal Marginal Relevance): a row of four near-identical
+  // profiles is a worse find than four relevant but different ones. Greedily
+  // pick the most relevant item that is also least like what is already picked.
+  return mmr(scored, Math.max(0, limit), 0.72);
+}
+
+/** Greedy MMR selection: balances relevance (`s`) against similarity to picks. */
+function mmr(
+  scored: { p: ProfileRow; s: number; i: number }[],
+  limit: number,
+  lambda: number,
+): ProfileRow[] {
+  const pool = [...scored];
+  const picked: { p: ProfileRow; s: number; i: number }[] = [];
+  while (picked.length < limit && pool.length) {
+    let bestIdx = 0;
+    let bestVal = -Infinity;
+    for (let i = 0; i < pool.length; i++) {
+      const c = pool[i];
+      let maxSim = 0;
+      for (const q of picked) {
+        const a = profileAffinity(q.p, c.p);
+        if (a > maxSim) maxSim = a;
+      }
+      const val = lambda * c.s - (1 - lambda) * maxSim;
+      // Deterministic: ties go to the higher base score, then catalogue order.
+      if (val > bestVal + 1e-9 || (Math.abs(val - bestVal) <= 1e-9 && c.i < pool[bestIdx].i)) {
+        bestVal = val;
+        bestIdx = i;
+      }
+    }
+    picked.push(pool.splice(bestIdx, 1)[0]);
+  }
+  return picked.map((x) => x.p);
 }
