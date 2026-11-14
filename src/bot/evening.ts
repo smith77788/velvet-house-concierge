@@ -401,7 +401,14 @@ export function startForesight(api: Api): void {
   foresightTimer.unref?.();
 }
 
-export function registerEvening(bot: Bot, opts: { isAdmin: (id?: number) => boolean }): void {
+export function registerEvening(
+  bot: Bot,
+  opts: {
+    isAdmin: (id?: number) => boolean;
+    /** Reply-keyboard control buttons (menu) that must never be read as a sentence. */
+    controlTexts?: readonly string[];
+  },
+): void {
   bot.command("evening", async (ctx) => {
     if (!ctx.from || ctx.chat?.type !== "private") return;
     if (!dbAvailable()) return void (await ctx.reply(unavailableText(ctx)));
@@ -428,6 +435,16 @@ export function registerEvening(bot: Bot, opts: { isAdmin: (id?: number) => bool
     const m = ctx.message;
     if (!pending || ctx.chat.type !== "private" || m.text?.startsWith("/")) return next();
     if (pending.until < Date.now()) {
+      awaiting.delete(uid!);
+      return next();
+    }
+    // A tap on a persistent control button (the «☰ Меню» key) arrives as plain
+    // text. It is navigation, not the sentence: let the menu open and drop the
+    // wait, so the next thing the guest types isn't read as a city either.
+    if (
+      typeof m.text === "string" &&
+      opts.controlTexts?.some((label) => label.trim() === m.text.trim())
+    ) {
       awaiting.delete(uid!);
       return next();
     }

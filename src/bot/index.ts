@@ -603,7 +603,10 @@ export function startBot(): void {
 
   // One live screen per private chat: navigation redraws a single message
   // instead of piling up menus (see screen.ts). Before every handler.
-  const menuButtons = new Set<string>([...Object.values(GUEST_MENU_BUTTON), MENU_BUTTON]);
+  // Telegram sends reply-keyboard taps as message:text, so any flow that reads
+  // a guest's free text must let these pass instead of eating the menu key.
+  const controlTexts = [...Object.values(GUEST_MENU_BUTTON), MENU_BUTTON];
+  const menuButtons = new Set<string>(controlTexts);
   registerScreens(bot, {
     isOpener: (text) => text.startsWith("/") || menuButtons.has(text),
     home: (ctx) =>
@@ -656,9 +659,9 @@ export function startBot(): void {
   registerQuiet(bot, { isAdmin });
   // «Пропуск по списку»: join requests to our resources, the owner's list file.
   registerPass(bot);
-  registerModelAgent(bot);
+  registerModelAgent(bot, { controlTexts });
   registerModelWeekly(bot);
-  registerEvening(bot, { isAdmin });
+  registerEvening(bot, { isAdmin, controlTexts });
   // "I've been your guest before": contact button and manager confirmations,
   // before model chats and the relay, so a shared contact isn't forwarded.
   registerRecognition(bot, { isAdmin });
@@ -1096,7 +1099,7 @@ export function startBot(): void {
     webAppUrl: WEBAPP_URL,
     // Telegram sends reply-keyboard taps as message:text. Keep the relay
     // boundary defensive even if a menu handler is reordered or unavailable.
-    controlTexts: [...Object.values(GUEST_MENU_BUTTON), MENU_BUTTON],
+    controlTexts,
   });
   startTaskReminders(bot, WEBAPP_URL);
   // Button menu first: its pending-input handler must see admin text before intake.
