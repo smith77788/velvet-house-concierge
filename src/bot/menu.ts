@@ -262,6 +262,8 @@ export function ownerSettingsScreen(): Screen {
     .text("📝 Тексты сайта", "m:tx")
     .text("📢 Канал анкет", "m:st:o")
     .row()
+    .text("📣 Посты для канала", "cp:list")
+    .row()
     .text("🎖 Привилегии гостей", "m:st:l")
     .text("💲 Цены размещения", "m:st:p")
     .row()
