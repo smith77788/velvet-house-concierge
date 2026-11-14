@@ -279,7 +279,13 @@ export function startModelAgent(api: Api): void {
   timer.unref?.();
 }
 
-export function registerModelAgent(bot: Bot): void {
+export function registerModelAgent(
+  bot: Bot,
+  opts: {
+    /** Reply-keyboard control buttons (menu) that must never be read as rules. */
+    controlTexts?: readonly string[];
+  } = {},
+): void {
   bot.command("agent", async (ctx) => {
     if (!ctx.from || ctx.chat?.type !== "private") return;
     if (!dbAvailable()) return void (await ctx.reply(unavailableText(ctx)));
@@ -315,6 +321,11 @@ export function registerModelAgent(bot: Bot): void {
   bot.on("message:text", async (ctx, next) => {
     const w = awaitingWords.get(ctx.from.id);
     if (!w || ctx.chat.type !== "private" || ctx.message.text.startsWith("/")) return next();
+    // The «☰ Меню» key arrives as plain text; it is navigation, not the rules.
+    if (opts.controlTexts?.some((label) => label.trim() === ctx.message.text.trim())) {
+      awaitingWords.delete(ctx.from.id);
+      return next();
+    }
     awaitingWords.delete(ctx.from.id);
     if (w.until < Date.now() || !(await canSetAgent(ctx.from.id, w.pid))) return next();
     const current = await getAgentRules(w.pid);
