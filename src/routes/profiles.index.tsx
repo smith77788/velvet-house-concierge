@@ -498,7 +498,13 @@ function ProfilesPage() {
       <section className="container-page pt-4 md:pt-16 pb-4 md:pb-12">
         <SectionTitle as="h1" size="xl" title={t("catalog.title")} rule={false} />
         <p className="max-md:hidden mt-6 lede max-w-[38rem]">{t("catalog.lede")}</p>
-        <PremiumAccessPromo />
+        {/* Phones: a one-line club strip, so the first profiles fit the first screen. */}
+        <div className="max-md:hidden">
+          <PremiumAccessPromo />
+        </div>
+        <div className="md:hidden mt-3">
+          <PremiumAccessPromo compact />
+        </div>
       </section>
 
       {/* Toolbar — sticky under the top bar */}
@@ -603,6 +609,39 @@ function ProfilesPage() {
         </div>
       </div>
 
+      {/* Phones: city and status one tap away, without opening the filter sheet. */}
+      {cityOptions.length > 2 && (
+        <div className="md:hidden catalog-quick-row" role="group" aria-label={t("common.city")}>
+          <button
+            type="button"
+            aria-pressed={availability === "available"}
+            onClick={() => {
+              haptic.select();
+              setAvailability(availability === "available" ? "all" : "available");
+            }}
+            className="chip [--chip-h:2.25rem] shrink-0 gap-1.5"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[#7fb38a]" aria-hidden="true" />
+            {t("avail.available")}
+          </button>
+          <span className="catalog-quick-sep" aria-hidden="true" />
+          {cityOptions.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              aria-pressed={city === o.value}
+              onClick={() => {
+                haptic.select();
+                setCity(o.value);
+              }}
+              className="chip [--chip-h:2.25rem] shrink-0"
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       <ConciergeControlTower
         query={search}
         locale={locale}
@@ -650,7 +689,15 @@ function ProfilesPage() {
           {chips.length > 0 && (
             <ul className="contents" aria-label={t("catalog.activeFilters")}>
               {chips.map((c) => (
-                <li key={c.key}>
+                // Phones show city and status in the quick row above already.
+                <li
+                  key={c.key}
+                  className={
+                    cityOptions.length > 2 && (c.key === "city" || c.key === "avail")
+                      ? "max-md:hidden"
+                      : undefined
+                  }
+                >
                   <button
                     type="button"
                     onClick={() => {

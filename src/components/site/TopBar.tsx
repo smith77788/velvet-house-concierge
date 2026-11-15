@@ -13,6 +13,7 @@ import type { DictKey } from "@/lib/locales/ru";
 import { applyBrandChrome, getTelegramUser, haptic, tg } from "@/lib/telegram";
 import { useConciergeStatus } from "@/lib/useConciergeStatus";
 import { plainBrandName } from "@/lib/brand-name";
+import { shouldRenderTabBar } from "./TabBar";
 
 const PAPER_HEX = "#111318";
 
@@ -84,7 +85,9 @@ export function TopBar() {
   const wordmarkRef = useFitWordmark(barName);
 
   return (
-    <header className="app-topbar">
+    // Where the bottom tab bar is shown, it already carries Profile and Chats:
+    // on phones the top bar drops those duplicates and names the club button.
+    <header className="app-topbar" data-with-tabbar={shouldRenderTabBar(path) ? "" : undefined}>
       <div className="container-page app-topbar-inner">
         <Link
           to="/me"

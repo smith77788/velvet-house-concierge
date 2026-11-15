@@ -671,6 +671,65 @@
 .app-notification-button {
   position: relative;
 }
+/* Catalogue quick filters (phones): one swipeable row of cities + status. */
+.catalog-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 0.75rem 1.25rem 0.25rem;
+  scroll-padding-inline: 1.25rem;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 1.5rem), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 1.5rem), transparent);
+}
+[dir="rtl"] .catalog-quick-row {
+  -webkit-mask-image: linear-gradient(270deg, #000 calc(100% - 1.5rem), transparent);
+  mask-image: linear-gradient(270deg, #000 calc(100% - 1.5rem), transparent);
+}
+.catalog-quick-row::-webkit-scrollbar {
+  display: none;
+}
+.catalog-quick-row::after {
+  content: "";
+  flex: 0 0 0.75rem;
+}
+.catalog-quick-sep {
+  flex: 0 0 1px;
+  align-self: stretch;
+  margin-block: 0.4rem;
+  background: var(--line, rgb(255 255 255 / 0.12));
+}
+
+/* Phones, top-level screens: the tab bar already holds Profile and Chats, so
+   the top bar shows no unlabelled duplicates; the club key gets its word. */
+@media (max-width: 1023.98px) {
+  .app-topbar[data-with-tabbar] .app-avatar,
+  .app-topbar[data-with-tabbar] .app-search-button,
+  .app-topbar[data-with-tabbar] .app-notification-button {
+    display: none;
+  }
+  .app-topbar[data-with-tabbar] .app-topbar-inner {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .app-topbar[data-with-tabbar] .app-premium-button {
+    display: inline-flex;
+    align-items: center;
+    width: auto;
+    gap: 0.35rem;
+    padding-inline: 0.75rem;
+    border-radius: 999px;
+  }
+  .app-topbar[data-with-tabbar] .app-premium-label {
+    display: inline;
+    font-size: 0.75rem;
+    letter-spacing: 0.02em;
+  }
+  .app-topbar[data-with-tabbar] .app-premium-dot {
+    display: none;
+  }
+}
 .app-chat-badge {
   position: absolute;
   top: -0.2rem;

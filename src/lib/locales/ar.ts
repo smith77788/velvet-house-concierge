@@ -382,7 +382,7 @@ export const ar: Partial<Record<DictKey, string>> = {
   "premium.cta.title": "خيارات أكثر داخل الكتالوج الخاص",
   "premium.cta.note": "ملفات خاصة · كل المدن · كونسيرج شخصي",
   "premium.cta.action": "فتح الوصول",
-  "premium.cta.label": "Private Access",
+  "premium.cta.label": "النادي الخاص",
   "premium.cta.short": "خاص",
   "premium.badge": "الكتالوج الخاص",
   "premium.value.eyebrow": "Private Access",
