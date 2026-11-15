@@ -395,9 +395,13 @@ export async function listProfiles(opts: { onlyPublished?: boolean } = {}): Prom
   await ensureSchema();
   // "Published" means the public catalogue: closed (private) profiles never
   // reach the website, its API or the sitemap.
+  // The published list feeds every catalogue page and bot screen: the raw
+  // import post (source_payload, up to 20 KB a profile) is never shown there,
+  // so it is not read. The later NULL column wins over the one in *.
   const rows = opts.onlyPublished
     ? await s<DBProfile[]>`
-        SELECT * FROM profiles WHERE status = 'published' AND NOT private
+        SELECT *, NULL::jsonb AS source_payload
+        FROM profiles WHERE status = 'published' AND NOT private
         ORDER BY (top_until IS NOT NULL AND top_until > now()) DESC,
                  CASE WHEN top_until > now() THEN top_at END DESC NULLS LAST,
                  featured DESC, created_at DESC`
