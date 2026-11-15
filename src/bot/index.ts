@@ -4,7 +4,17 @@ import { registerModelWeekly, startModelWeekly } from "./model-weekly";
 import { startBirthdays } from "./birthday";
 import { registerBaseReturn } from "./base-return";
 import { registerPass } from "./pass";
-import { Bot, Keyboard, InlineKeyboard, GrammyError, HttpError, API_CONSTANTS } from "grammy";
+import {
+  Bot,
+  BotError,
+  Keyboard,
+  InlineKeyboard,
+  GrammyError,
+  HttpError,
+  API_CONSTANTS,
+} from "grammy";
+import { runChatsConcurrently, type UpdateScheduler } from "./concurrency";
+import { floodRetry } from "./flood-retry";
 import { registerProfileIntake } from "./intake";
 import { registerVerify } from "./verify";
 import {
@@ -117,7 +127,10 @@ let bot: Bot | null = null;
 
 // Kept on globalThis like the status: the Nitro plugin and the SSR entry may
 // load this module separately, and shutdown must reach whichever one started.
-const liveBot = globalThis as typeof globalThis & { __velvetHouseBot?: Bot };
+const liveBot = globalThis as typeof globalThis & {
+  __velvetHouseBot?: Bot;
+  __velvetHouseScheduler?: UpdateScheduler;
+};
 
 const WEBAPP_URL = normalizeWebAppUrl(process.env.WEBAPP_URL);
 
@@ -568,6 +581,8 @@ export function startBot(): void {
   started = true;
   seenUpdateIds.clear();
   bot = new Bot(token);
+  // Innermost transformer: a 429 is waited out before any other layer sees it.
+  bot.api.config.use(floodRetry());
   liveBot.__velvetHouseBot = bot;
   markStatus({ started: true, startedAt: new Date().toISOString() });
   console.log(
@@ -1251,7 +1266,7 @@ export function startBot(): void {
     await ctx.answerCallbackQuery({ text }).catch(() => {});
   });
 
-  bot.catch((err) => {
+  const onBotError = (err: BotError) => {
     const e = err.error;
     recordBotError(e);
     // A handler that failed: stop a button's spinner, answer a pending payment
@@ -1274,7 +1289,10 @@ export function startBot(): void {
     } else {
       reportError("bot", e);
     }
-  });
+  };
+  bot.catch(onBotError);
+  // Chats are handled side by side, each one in order (see concurrency.ts).
+  liveBot.__velvetHouseScheduler = runChatsConcurrently(bot, onBotError);
 
   // bot.start() resolves only once polling STOPS, so it must not be awaited
   // here. Run the pre-flight + launch in the background and surface any
@@ -1489,6 +1507,13 @@ export async function stopBot(): Promise<void> {
   try {
     await running.stop();
     console.log("[bot] polling stopped for shutdown.");
+    // Let replies already in progress finish (shutdown gives the bot 2 s).
+    const scheduler = liveBot.__velvetHouseScheduler;
+    if (scheduler && scheduler.pending() > 0) {
+      const drained = await scheduler.drain(1_500);
+      if (!drained)
+        console.warn(`[bot] ${scheduler.pending()} update(s) still running at shutdown`);
+    }
   } catch (e) {
     console.error("[bot] stop failed:", e);
   }
