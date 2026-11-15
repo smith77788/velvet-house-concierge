@@ -1,8 +1,11 @@
 import crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  isSessionRevoked,
   MAX_SESSION_COOKIE_LENGTH,
+  noteSessionsRevoked,
   readSession,
+  setRevokedSessions,
   signSession,
   verifyLoginWidget,
 } from "./client-session";
@@ -55,5 +58,39 @@ describe("client session", () => {
     expect(
       verifyLoginWidget({ id: 42, auth_date: now, hash: "0".repeat(64) } as never, TOKEN, -1, now),
     ).toBeNull();
+  });
+});
+
+describe("ending all website sessions", () => {
+  const nowMs = 1_800_000_000_000;
+  const legacy = (id: number, exp: number) => {
+    // A cookie signed before sessions carried their issue time.
+    const body = Buffer.from(JSON.stringify({ id, exp })).toString("base64url");
+    const key = crypto.createHmac("sha256", "vh-client-session").update(TOKEN).digest();
+    return `${body}.${crypto.createHmac("sha256", key).update(body).digest("base64url")}`;
+  };
+
+  it("rejects cookies signed up to the cut-off and keeps a fresh one", () => {
+    setRevokedSessions([]);
+    const old = signSession({ id: 77 }, TOKEN, nowMs - 60_000)!;
+    const other = signSession({ id: 78 }, TOKEN, nowMs - 60_000)!;
+    expect(readSession(old, TOKEN, nowMs)?.id).toBe(77);
+    noteSessionsRevoked(77, nowMs);
+    expect(readSession(old, TOKEN, nowMs)).toBeNull();
+    expect(readSession(other, TOKEN, nowMs)?.id).toBe(78);
+    const fresh = signSession({ id: 77 }, TOKEN, nowMs + 1)!;
+    expect(readSession(fresh, TOKEN, nowMs + 5)?.id).toBe(77);
+    expect(isSessionRevoked(77, nowMs + 1)).toBe(false);
+  });
+
+  it("dates a legacy cookie from its expiry and never moves a cut-off back", () => {
+    setRevokedSessions([]);
+    const exp = Math.floor(nowMs / 1000) + 29 * 86400; // issued a day ago
+    const cookie = legacy(90, exp);
+    expect(readSession(cookie, TOKEN, nowMs)?.id).toBe(90);
+    noteSessionsRevoked(90, nowMs);
+    noteSessionsRevoked(90, nowMs - 10 * 86400_000);
+    expect(readSession(cookie, TOKEN, nowMs)).toBeNull();
+    setRevokedSessions([]);
   });
 });

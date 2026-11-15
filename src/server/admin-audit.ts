@@ -2,7 +2,8 @@ import { dbAvailable, ensureSchema, sql } from "./db";
 import { ensureCrmSchema } from "./crm";
 import { ensureFeatureFlagSchema } from "./feature-flags";
 
-export type AdminAuditSource = "profile" | "crm" | "feature_flag" | "trust" | "marketing";
+export type AdminAuditSource =
+  "profile" | "crm" | "feature_flag" | "trust" | "marketing" | "settings";
 
 export type AdminAuditEvent = {
   id: string;
@@ -53,14 +54,14 @@ export async function listUnifiedAudit(limit = 200): Promise<AdminAuditEvent[]> 
   const safeLimit = Math.max(1, Math.min(500, Math.trunc(limit)));
   await Promise.all([ensureSchema(), ensureCrmSchema(), ensureFeatureFlagSchema()]);
   const database = sql();
-  const [profiles, crm, flags, trustTables] = await Promise.all([
+  const [profiles, crm, flags, trustTables, settings] = await Promise.all([
     database<AuditRow[]>`
       SELECT id::text, event AS action, actor, profile_id::text AS entity_id,
              event AS detail, created_at AS at
       FROM profile_audit_events
       ORDER BY created_at DESC LIMIT ${safeLimit}`,
     database<AuditRow[]>`
-      SELECT id::text, action, actor, client_id::text AS entity_id,
+      SELECT id::text, action, actor, NULL::text AS entity_id,
              details AS detail, created_at AS at
       FROM crm_audit
       ORDER BY created_at DESC LIMIT ${safeLimit}`,
@@ -71,6 +72,15 @@ export async function listUnifiedAudit(limit = 200): Promise<AdminAuditEvent[]> 
       ORDER BY at DESC LIMIT ${safeLimit}`,
     database<{ trust: string | null; marketing: string | null }[]>`
       SELECT to_regclass('public.trust_audit') AS trust, to_regclass('public.mkt_audit') AS marketing`,
+    // Settings: prices, texts, switches. Only the key and the stated reason, never
+    // the values: a text or a payment detail may carry contacts.
+    database<AuditRow[]>`
+      SELECT id::text,
+             CASE WHEN before_value IS NULL THEN 'Настройка задана' ELSE 'Настройка изменена' END
+               AS action,
+             actor, setting_key AS entity_id, reason AS detail, created_at AS at
+      FROM settings_audit
+      ORDER BY created_at DESC, id DESC LIMIT ${safeLimit}`,
   ]);
   const trust = trustTables[0]?.trust
     ? await database<AuditRow[]>`
@@ -91,6 +101,7 @@ export async function listUnifiedAudit(limit = 200): Promise<AdminAuditEvent[]> 
     ...mapRows("feature_flag", flags),
     ...mapRows("trust", trust),
     ...mapRows("marketing", marketing),
+    ...mapRows("settings", settings),
   ]
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .slice(0, safeLimit);

@@ -76,6 +76,8 @@ describe.skipIf(!url)("client base on Postgres", () => {
     >`SELECT bot_started_at, start_param FROM clients WHERE tg_user_id = ${user.id}`;
     expect(row.bot_started_at).toBeTruthy();
     expect(row.start_param).toBeNull();
+    // Leave the base as the next tests expect it: two clients.
+    await db.sql()`DELETE FROM clients WHERE tg_user_id = ${user.id}`;
   });
 
   it("searches, filters and opens a card", async () => {

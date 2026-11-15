@@ -1,6 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
+import { setCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { ownerIds, requireOwner } from "@/server/telegram-auth";
+import { isOwnerId, ownerIds, requireOwner } from "@/server/telegram-auth";
+import { SESSION_COOKIE, SESSION_DAYS, signSession } from "@/server/client-session";
+import { revokeSessions } from "@/server/session-revoke";
 import { dbAvailable } from "@/server/db";
 import { audit } from "@/server/crm";
 import {
@@ -132,4 +135,48 @@ export const adminRevokeAllStaff = createServerFn({ method: "POST" })
       `менеджеров отключено: ${res.removed}, приглашений отозвано: ${res.invites}`,
     );
     return { ok: true as const, ...res };
+  });
+
+/**
+ * The owner ends a manager's website sign-ins (e.g. a lost laptop). The manager
+ * keeps their rights and signs in again with Telegram; to take the rights away,
+ * remove the manager instead.
+ */
+export const adminEndStaffSessions = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.extend({ id: TG_ID }).parse(d))
+  .handler(async ({ data }) => {
+    const owner = requireOwner(data.initData);
+    requireDb();
+    // Another owner's sessions are theirs to end: owners are equals.
+    if (isOwnerId(data.id) && data.id !== owner.id) throw new Error("FORBIDDEN");
+    await revokeSessions(data.id, owner.id);
+    await audit(owner, "Сеансы на сайте завершены", String(data.id));
+    return { ok: true as const };
+  });
+
+/**
+ * «Выйти на всех устройствах»: every website session of the caller ends, except
+ * the one this request came from (it gets a fresh cookie). Use it when a
+ * browser with the admin open may have been left signed in somewhere.
+ */
+export const adminEndMySessions = createServerFn({ method: "POST" })
+  .validator((d: unknown) => adminAuthInput.parse(d))
+  .handler(async ({ data }) => {
+    const me = requireOwner(data.initData);
+    requireDb();
+    const cutoff = await revokeSessions(me.id, me.id);
+    // Signed in on the website (not the Mini App): keep this device signed in.
+    if (!data.initData) {
+      const token = signSession(me, undefined, cutoff + 1);
+      if (token)
+        setCookie(SESSION_COOKIE, token, {
+          httpOnly: true,
+          secure: true,
+          sameSite: "lax",
+          path: "/",
+          maxAge: SESSION_DAYS * 86400,
+        });
+    }
+    await audit(me, "Выход на всех устройствах");
+    return { ok: true as const };
   });

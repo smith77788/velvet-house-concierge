@@ -22,10 +22,8 @@ describe.skipIf(!url)("Telegram CRM identity on Postgres", () => {
     expect(firstAgain).toBe(first);
     expect(second).not.toBe(first);
 
-    const rows = await db.sql()<
-      { id: string; tg_user_id: number; tg_username: string | null }[]
-    >`
-      SELECT id, tg_user_id, tg_username
+    const rows = await db.sql()<{ id: string; tg_user_id: number; tg_username: string | null }[]>`
+      SELECT id, tg_user_id::int AS tg_user_id, tg_username
       FROM clients
       WHERE tg_user_id IN (701, 702)
       ORDER BY tg_user_id`;

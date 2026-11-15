@@ -1,9 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { dbAvailable } from "@/server/db";
-import { readSession, SESSION_COOKIE } from "@/server/client-session";
-import { verifyInitData, type TgUser } from "@/server/telegram-auth";
+import { resolveUser, type TgUser } from "@/server/telegram-auth";
 import { allowSubmissionDistributed, notifyAdminsQueued } from "@/server/inquiry";
 import { escapeHtml } from "@/server/html";
 import {
@@ -19,8 +17,10 @@ const initData = z.string().max(16_384).default("");
 const idempotencyKey = z.string().min(8).max(128);
 const sessionId = z.string().guid();
 const actionInput = z.object({ initData, sessionId, idempotencyKey });
+// resolveUser, not a raw cookie read: a fully blocked guest's website session
+// must not identify them here either.
 function currentUser(raw: string): TgUser | null {
-  return raw ? verifyInitData(raw) : readSession(getCookie(SESSION_COOKIE));
+  return resolveUser(raw);
 }
 function unavailable() {
   return { ok: false as const, reason: "unavailable" as const };

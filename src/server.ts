@@ -24,6 +24,7 @@ import { startMarketingJobs } from "./server/marketing/module";
 import { startPassJobs } from "./server/pass";
 import { bodyOverflowed, limitRequestBody, tooLarge } from "./server/request-limit";
 import { startStaffSync } from "./server/staff";
+import { startSessionRevokeSync } from "./server/session-revoke";
 import { runsBackgroundWork } from "./server/cluster-ipc";
 
 // Start the Telegram bot alongside the web server (single Railway service).
@@ -54,6 +55,12 @@ try {
   void startBanSync();
 } catch (e) {
   console.error("[ban] sync start failed:", e);
+}
+// Website sign-ins ended with «Завершить все сеансы»: every process honours them.
+try {
+  void startSessionRevokeSync();
+} catch (e) {
+  console.error("[sessions] sync start failed:", e);
 }
 // Countries and cities the owner added in the admin panel (bot, sitemap, pages).
 startGeographySync();

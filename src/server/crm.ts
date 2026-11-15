@@ -614,12 +614,10 @@ export async function trackTelegram(
         WHERE id = ${id} AND bot_started_at IS NULL
         RETURNING id`;
       firstBotStart = !!first;
-      if (!firstBotStart) {
-        await s`UPDATE clients SET
-            bot_blocked_at = NULL,
-            start_param = COALESCE(start_param, ${opts.startParam || null})
-          WHERE id = ${id}`;
-      }
+      // Not the first contact: the campaign that brought the person stays the
+      // one of their first start (none for a direct message), so a later deep
+      // link does not take credit for a guest who was already here.
+      if (!firstBotStart) await s`UPDATE clients SET bot_blocked_at = NULL WHERE id = ${id}`;
     } else if (kind === "app_open") {
       await s`UPDATE clients SET app_opens = app_opens + 1 WHERE id = ${id}`;
     } else if (kind === "bot_blocked") {

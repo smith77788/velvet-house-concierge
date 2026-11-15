@@ -5,8 +5,26 @@ import { adminAudit } from "@/lib/admin-audit.server";
 import { getInitData } from "@/lib/telegram";
 import { Badge, CARD, Empty, INPUT, Section } from "./ui";
 
-const SOURCES = ["all", "profile", "crm", "feature_flag", "trust", "marketing"] as const;
+const SOURCES = [
+  "all",
+  "profile",
+  "crm",
+  "settings",
+  "feature_flag",
+  "trust",
+  "marketing",
+] as const;
 type Source = (typeof SOURCES)[number];
+
+const SOURCE_LABEL: Record<Source, string> = {
+  all: "Все источники",
+  profile: "Анкеты",
+  crm: "CRM и команда",
+  settings: "Настройки",
+  feature_flag: "Функции",
+  trust: "Проверки",
+  marketing: "Маркетинг",
+};
 
 export function AuditPanel() {
   const [source, setSource] = useState<Source>("all");
@@ -43,7 +61,7 @@ export function AuditPanel() {
     <div className="space-y-4">
       <Section
         title="Единый журнал изменений"
-        hint="Профили, CRM, trust и rollout в одном read-only журнале. Контакты и секреты автоматически скрываются."
+        hint="Анкеты, CRM и команда, настройки, функции, проверки и маркетинг в одном журнале только для чтения. Контакты и секреты скрываются автоматически."
       >
         <div className="grid gap-3 sm:grid-cols-[12rem_minmax(0,1fr)]">
           <select
@@ -53,7 +71,7 @@ export function AuditPanel() {
           >
             {SOURCES.map((item) => (
               <option key={item} value={item}>
-                {item === "all" ? "Все источники" : item}
+                {SOURCE_LABEL[item]}
               </option>
             ))}
           </select>
@@ -78,7 +96,7 @@ export function AuditPanel() {
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="muted">{event.source}</Badge>
+                    <Badge tone="muted">{SOURCE_LABEL[event.source] ?? event.source}</Badge>
                     <span className="font-medium text-ink">{event.action}</span>
                     {event.entityId && (
                       <code className="break-all text-ink-muted">{event.entityId}</code>
@@ -88,7 +106,7 @@ export function AuditPanel() {
                 </div>
                 <div className="text-end text-ink-muted">
                   <div>{event.actor}</div>
-                  <time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time>
+                  <time dateTime={event.at}>{new Date(event.at).toLocaleString("ru-RU")}</time>
                 </div>
               </li>
             ))}

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
-import { Copy, Link2, Lock, Trash2, UserPlus } from "lucide-react";
+import { Copy, Link2, Lock, LogOut, Trash2, UserPlus } from "lucide-react";
 import {
   adminAccessSummary,
   adminAddStaff,
+  adminEndMySessions,
+  adminEndStaffSessions,
   adminInviteStaff,
   adminRevokeAllStaff,
   adminListStaff,
@@ -76,6 +78,11 @@ function AccessSummary({ initData, onDone }: { initData: () => string; onDone: (
     },
     onError: (e) => toast.error(errorText(e)),
   });
+  const endMine = useMutation({
+    mutationFn: () => adminEndMySessions({ data: { initData: initData() } }),
+    onSuccess: () => toast.success("Готово: на сайте вы остались только на этом устройстве"),
+    onError: (e) => toast.error(errorText(e)),
+  });
   if (!data) return null;
   const otherOwners = data.owners.filter((id) => id !== data.me);
   const onlyMe = !otherOwners.length && !data.managers && !data.pendingInvites;
@@ -127,6 +134,23 @@ function AccessSummary({ initData, onDone }: { initData: () => string; onDone: (
           </button>
         )
       )}
+      <div className="mt-4 border-t border-line pt-3">
+        <p className="text-[0.8125rem] text-ink-muted">
+          Вход на сайте держится 30 дней. Если админка могла остаться открытой на чужом или
+          потерянном устройстве, завершите там вход: здесь он сохранится.
+        </p>
+        <button
+          type="button"
+          className="btn-secondary btn-compact mt-2"
+          disabled={endMine.isPending}
+          onClick={async () => {
+            if (await confirmAction("Выйти из админки на сайте на всех других устройствах?"))
+              endMine.mutate();
+          }}
+        >
+          <LogOut className="w-4 h-4" aria-hidden="true" /> Выйти на всех других устройствах
+        </button>
+      </div>
     </Section>
   );
 }
@@ -296,6 +320,12 @@ function ManagerRow({
     onError: (e) => toast.error(errorText(e)),
   });
 
+  const endSessions = useMutation({
+    mutationFn: () => adminEndStaffSessions({ data: { initData: initData(), id: m.tg_user_id } }),
+    onSuccess: () => toast.success("Вход на сайте завершён: менеджер войдёт заново через Telegram"),
+    onError: (e) => toast.error(errorText(e)),
+  });
+
   return (
     <li className="rounded-2xl border border-line p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -351,6 +381,23 @@ function ManagerRow({
           >
             Сохранить права
           </button>
+          <div className="border-t border-line pt-3">
+            <p className="text-[0.75rem] text-ink-muted">
+              Потерян телефон или ноутбук? Завершите вход менеджера на сайте: права останутся, он
+              войдёт заново через Telegram.
+            </p>
+            <button
+              type="button"
+              className="btn-secondary btn-compact mt-2"
+              disabled={endSessions.isPending}
+              onClick={async () => {
+                if (await confirmAction(`Завершить вход ${m.name || m.tg_user_id} на сайте?`))
+                  endSessions.mutate();
+              }}
+            >
+              <LogOut className="w-4 h-4" aria-hidden="true" /> Завершить вход на сайте
+            </button>
+          </div>
         </div>
       )}
     </li>

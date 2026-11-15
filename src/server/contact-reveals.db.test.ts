@@ -19,7 +19,7 @@ describe.skipIf(!BASE)("contact reveal allowance (real DB)", () => {
     url.pathname = `/${name}`;
     process.env.DATABASE_URL = url.toString();
     ({ sql } = await import("./db"));
-    await sql()`DROP TABLE IF EXISTS contact_reveals, club_gifts, club_payments CASCADE`;
+    await sql()`DROP TABLE IF EXISTS contact_reveals, contact_reveal_alerts, club_gifts, club_payments CASCADE`;
     reveals = await import("./contact-reveals");
   });
 

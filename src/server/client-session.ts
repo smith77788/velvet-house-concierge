@@ -57,6 +57,32 @@ export function verifyLoginWidget(
   };
 }
 
+// Sessions signed out on every device ("Завершить все сеансы"): per person, the
+// moment before which every website cookie stops counting. Loaded into each
+// server process by src/server/session-revoke.ts (globalThis: the server is
+// built as several bundles, each with its own copy of this module). Without a
+// database the map stays empty and nothing is revoked.
+const revokeHolder = globalThis as typeof globalThis & {
+  __vhcSessionsRevoked?: Map<number, number>;
+};
+
+/** Replace the cached revocations: Telegram id → cut-off time in ms. */
+export function setRevokedSessions(entries: Iterable<[number, number]>): void {
+  revokeHolder.__vhcSessionsRevoked = new Map(entries);
+}
+
+/** Record one revocation in this process at once (the database is the source of truth). */
+export function noteSessionsRevoked(id: number, beforeMs: number): void {
+  const map = (revokeHolder.__vhcSessionsRevoked ??= new Map());
+  map.set(id, Math.max(map.get(id) ?? 0, beforeMs));
+}
+
+/** The session cookie was signed before its owner ended all sessions. */
+export function isSessionRevoked(id: number, issuedAtMs: number): boolean {
+  const cutoff = revokeHolder.__vhcSessionsRevoked?.get(id);
+  return cutoff !== undefined && issuedAtMs <= cutoff;
+}
+
 function sessionKey(token: string): Buffer {
   return crypto.createHmac("sha256", "vh-client-session").update(token).digest();
 }
@@ -75,6 +101,9 @@ export function signSession(
       first_name: u.first_name,
       last_name: u.last_name,
       exp: Math.floor(now / 1000) + SESSION_DAYS * 86400,
+      // Issue time in ms, so a revocation can end every older cookie while the
+      // fresh one handed to the device that asked for it keeps working.
+      iat: Math.floor(now),
     }),
   ).toString("base64url");
   const mac = crypto.createHmac("sha256", sessionKey(token)).update(body).digest("base64url");
@@ -106,9 +135,13 @@ export function readSession(
       p.exp <= now / 1000 ||
       (p.username !== undefined && typeof p.username !== "string") ||
       (p.first_name !== undefined && typeof p.first_name !== "string") ||
-      (p.last_name !== undefined && typeof p.last_name !== "string")
+      (p.last_name !== undefined && typeof p.last_name !== "string") ||
+      (p.iat !== undefined && !Number.isFinite(p.iat))
     )
       return null;
+    // Cookies signed before `iat` existed: issued SESSION_DAYS before expiry.
+    const issuedAt = p.iat ?? (p.exp - SESSION_DAYS * 86400) * 1000;
+    if (isSessionRevoked(p.id, issuedAt)) return null;
     return { id: p.id, username: p.username, first_name: p.first_name, last_name: p.last_name };
   } catch {
     return null;
