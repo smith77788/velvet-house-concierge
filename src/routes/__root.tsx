@@ -97,6 +97,20 @@ const siteJsonLd = (locale: LocaleCode) => [
 type RootSearch = { lang?: LocaleCode };
 
 import appCss from "../styles.css?url";
+import serifCyr from "../assets/fonts/noto-serif-display-cyrillic-400-normal.woff2?url";
+import sansCyr from "../assets/fonts/inter-tight-cyrillic-400-normal.woff2?url";
+import serifLat from "../assets/fonts/noto-serif-display-latin-400-normal.woff2?url";
+import sansLat from "../assets/fonts/inter-tight-latin-400-normal.woff2?url";
+import kufiAr from "../assets/fonts/noto-kufi-arabic-arabic-400-normal.woff2?url";
+import naskhAr from "../assets/fonts/noto-naskh-arabic-arabic-400-normal.woff2?url";
+
+// The faces the first screen of each language is set in (display serif 400 +
+// body sans 400, in that language's script).
+const CRITICAL_FONTS: Record<LocaleCode, string[]> = {
+  ru: [serifCyr, sansCyr],
+  en: [serifLat, sansLat],
+  ar: [naskhAr, kufiAr],
+};
 
 function StatusPage({
   eyebrow,
@@ -270,21 +284,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { rel: "stylesheet", href: appCss },
         { rel: "icon", href: "/brand/favicon-64.png", type: "image/png" },
         { rel: "apple-touch-icon", href: "/brand/apple-touch-icon.png" },
-        { rel: "preconnect", href: "https://fonts.googleapis.com" },
-        { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-        {
-          rel: "stylesheet",
-          href: "https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Noto+Serif+Display:ital,wght@0,300;0,400;0,500;1,300;1,400&display=swap",
-        },
-        // Arabic glyphs (the Latin/Cyrillic faces above have none). Loaded only for Arabic pages.
-        ...(locale === "ar"
-          ? [
-              {
-                rel: "stylesheet",
-                href: "https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@300;400;500;600&family=Noto+Naskh+Arabic:wght@400;500&display=swap",
-              },
-            ]
-          : []),
+        // Self-hosted fonts (src/fonts.css). Preload the two faces the first
+        // screen is set in, for the page's script, so headings and body text
+        // paint in the brand fonts without waiting for the stylesheet.
+        ...CRITICAL_FONTS[locale].map((href) => ({
+          rel: "preload",
+          href,
+          as: "font",
+          type: "font/woff2",
+          crossOrigin: "anonymous" as const,
+        })),
       ],
       scripts: siteJsonLd(locale).map(jsonLdScript),
     };

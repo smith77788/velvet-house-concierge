@@ -18,8 +18,9 @@ const BASE_DIRECTIVES = [
   // the popup is closed before it posts the result back.
   "connect-src 'self' https://api.telegram.org https://oauth.telegram.org",
   "img-src 'self' data: blob: https:",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com data:",
+  "style-src 'self' 'unsafe-inline'",
+  // Fonts are self-hosted (src/fonts.css): no third-party font host.
+  "font-src 'self' data:",
 ];
 
 /** Policy for a response; without a nonce no inline script may run at all. */

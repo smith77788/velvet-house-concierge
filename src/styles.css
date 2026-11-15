@@ -1,6 +1,7 @@
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
+@import "./fonts.css";
 
 /*
  * Trump Curves — design system
@@ -10,7 +11,8 @@
  * interaction, smoked velvet for feature surfaces.
  *
  * Type: Noto Serif Display (high-contrast display serif, full Cyrillic) +
- * Inter Tight (compact modern grotesk, full Cyrillic). Loaded in __root.tsx.
+ * Inter Tight (compact modern grotesk, full Cyrillic). Self-hosted: fonts.css
+ * (the critical faces are preloaded in __root.tsx).
  *
  * Token names (paper / ink) are kept from the light version: "paper" is the
  * ground, "ink" the text, so components need no per-theme classes.
@@ -21,7 +23,7 @@
 
 @theme inline {
   /* Arabic faces come second: they only cover Arabic letters (unicode-range),
-     so Latin/Cyrillic keep the brand fonts. Loaded on Arabic pages only. */
+     so Latin/Cyrillic keep the brand fonts. Downloaded on Arabic pages only. */
   --font-serif:
     "Noto Serif Display", "Noto Naskh Arabic", "Iowan Old Style", "Times New Roman", Georgia, serif;
   --font-sans:
@@ -5959,4 +5961,70 @@ textarea.inq-input {
    too. Hairlines (border-t/-b/-y) are other classes and stay straight. */
 .admin-root :is(.border, .gold-border):not([class*="rounded"]) {
   border-radius: 0.75rem;
+}
+
+/* Readability floor (public pages, every viewport).
+   Earlier compaction passes shrank the phone home screen until the hero copy
+   was 10px and its buttons 9px: on a real phone that is unreadable, and
+   search engines flag it ("legible font sizes"). These rules come last on
+   purpose and use the same selectors as the rules they correct, so they win
+   over the base and the ≤640px compaction alike. Floors: running text and
+   button labels 12–13px, metadata 12px, uppercase micro labels 10px. */
+.app-concierge-card .app-hero-copy > span:not(.app-concierge-eyebrow),
+.app-hero-copy > span {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.app-concierge-card .app-concierge-eyebrow,
+.app-concierge-eyebrow,
+.app-hero-top,
+.app-membership-pill,
+.app-home-page > .app-welcome-row .app-membership-pill,
+.premium-access-promo-eyebrow,
+.premium-vault-badge {
+  font-size: 0.625rem;
+}
+.app-brand-status {
+  font-size: 0.5625rem;
+}
+.app-concierge-card .app-brief-signals > span,
+.app-brief-signals > span {
+  font-size: 0.6875rem;
+}
+.app-concierge-card .app-brief-primary,
+.app-concierge-card .app-brief-secondary,
+.app-brief-primary,
+.app-brief-secondary,
+.app-concierge-reply,
+.mini-profile-meta,
+.mini-profile-status,
+.app-quick-card small,
+.app-location-list small,
+.app-trust-row > div,
+.premium-vault-info {
+  font-size: 0.75rem;
+}
+.app-tab,
+[data-app-shell-runtime="telegram"] .app-tab {
+  font-size: 0.625rem;
+}
+@media (max-width: 640px) {
+  .app-concierge-card .app-hero-copy > span:not(.app-concierge-eyebrow) {
+    font-size: 0.8125rem;
+    line-height: 1.38;
+  }
+  .app-concierge-card .app-concierge-eyebrow,
+  .app-membership-pill {
+    font-size: 0.625rem;
+  }
+  .app-concierge-card .app-brief-signals > span,
+  .app-brief-signals > span {
+    font-size: 0.6875rem;
+  }
+  .app-concierge-card .app-brief-primary,
+  .app-concierge-card .app-brief-secondary,
+  .app-brief-primary,
+  .app-brief-secondary {
+    font-size: 0.75rem;
+  }
 }
