@@ -231,6 +231,20 @@ export async function refreshEvening(api: Api, leadId: string): Promise<void> {
   }
 }
 
+/**
+ * Telegram shows "typing…" for about 5 seconds per request: repeat it while a
+ * slow step (speech-to-text, the AI reading) runs. Returns the stop function.
+ */
+export function keepTyping(ctx: {
+  replyWithChatAction?: (action: "typing") => Promise<unknown>;
+}): () => void {
+  const ping = () => void ctx.replyWithChatAction?.("typing").catch(() => {});
+  ping();
+  const timer = setInterval(ping, 4_500);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}
+
 async function handleSentence(ctx: any, raw: string): Promise<void> {
   const uid = ctx.from.id as number;
   const pending = awaiting.get(uid)!;
@@ -242,8 +256,8 @@ async function handleSentence(ctx: any, raw: string): Promise<void> {
   const draftId = (Date.now() % 1_000_000_000) + 1;
   const drafted = await showDraft(ctx.api, uid, draftId, t.reading);
   const status = drafted ? null : await ctx.reply(t.reading);
-  await ctx.replyWithChatAction?.("typing").catch(() => {});
-  const read = await readEvening(text, todayKey());
+  const stopTyping = keepTyping(ctx);
+  const read = await readEvening(text, todayKey()).finally(stopTyping);
   const ask: EveningAsk = { ...read, citySlug: read.citySlug ?? (await lastCityOf(uid)) };
   if (!ask.citySlug || !ask.day) {
     awaiting.set(uid, { ...pending, until: Date.now() + WAIT_MS, ask, text });
@@ -452,17 +466,25 @@ export function registerEvening(
     try {
       if (m.voice || m.audio) {
         if (!sttAvailable()) return void (await ctx.reply(t.noVoice));
-        const file = await ctx.api.getFile((m.voice ?? m.audio).file_id);
-        const token = process.env.BOT_TOKEN;
-        const buf =
-          file.file_path && token
-            ? await downloadTelegramFile(
-                `https://api.telegram.org/file/bot${token}/${file.file_path}`,
-              )
+        // Download plus speech-to-text can take a while: show "typing…" the
+        // whole time, not a silent chat that looks like the voice note was lost.
+        const stopTyping = keepTyping(ctx);
+        let said: string | null;
+        try {
+          const file = await ctx.api.getFile((m.voice ?? m.audio).file_id);
+          const token = process.env.BOT_TOKEN;
+          const buf =
+            file.file_path && token
+              ? await downloadTelegramFile(
+                  `https://api.telegram.org/file/bot${token}/${file.file_path}`,
+                )
+              : null;
+          said = buf
+            ? await transcribe(new Blob([new Uint8Array(buf)]), "voice.ogg", pending.lang)
             : null;
-        const said = buf
-          ? await transcribe(new Blob([new Uint8Array(buf)]), "voice.ogg", pending.lang)
-          : null;
+        } finally {
+          stopTyping();
+        }
         if (!said) return void (await ctx.reply(t.voiceFailed));
         return await handleSentence(ctx, said);
       }

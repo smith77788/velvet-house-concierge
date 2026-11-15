@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { renderEvening } from "./evening";
+import { describe, expect, it, vi } from "vitest";
+import { keepTyping, renderEvening } from "./evening";
 import type { EveningView } from "@/server/evening";
 import { EMPTY_ASK } from "@/lib/evening-parse";
 
@@ -62,5 +62,23 @@ describe("the guest's live evening message", () => {
     ).text;
     expect(text).toContain("✅ Диана: свободна и согласна · от 30 000 ₽");
     expect(text).toContain("❌ Ника: не сможет\n");
+  });
+});
+
+describe("keepTyping", () => {
+  it("keeps «typing…» on while a slow step runs and stops after", () => {
+    vi.useFakeTimers();
+    try {
+      let pings = 0;
+      const stop = keepTyping({ replyWithChatAction: async () => void pings++ });
+      expect(pings).toBe(1);
+      vi.advanceTimersByTime(10_000);
+      expect(pings).toBe(3);
+      stop();
+      vi.advanceTimersByTime(10_000);
+      expect(pings).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

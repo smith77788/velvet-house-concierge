@@ -41,6 +41,10 @@ describe("bot onboarding copy", () => {
         "/check",
         "/join",
         "/my",
+        "/evening",
+        "/vanish",
+        "/quiet",
+        "/signs",
       ])
         expect(help).toContain(cmd);
     }
