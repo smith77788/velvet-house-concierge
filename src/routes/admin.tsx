@@ -1,3 +1,4 @@
+import { BatchFailure, inBatches } from "@/lib/batches";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AdminLinksProvider, ProfileName } from "@/components/admin/admin-links";
 import { crmReplyContext, crmSendMessage, crmTemplates } from "@/lib/crm.server";
@@ -708,14 +709,24 @@ function ProfilesAdmin({
       ids: string[];
       changes: { slug: string; mode: "include" | "exclude" | "default" }[];
     }) =>
-      adminApplyProfileServiceOverrides({
-        data: { initData: initData(), profileIds: v.ids, changes: v.changes },
-      }),
+      // The server takes at most 100 profiles per call; send larger selections in turns.
+      inBatches(v.ids, (profileIds) =>
+        adminApplyProfileServiceOverrides({
+          data: { initData: initData(), profileIds, changes: v.changes },
+        }),
+      ),
     onSuccess: (_r, v) => {
       void qc.invalidateQueries({ queryKey: ["admin-effective-services"] });
       toast.success(`Услуги обновлены у ${v.ids.length} анкет`);
     },
-    onError: (e: unknown) => toast.error(errorText(e)),
+    onError: (e: unknown) => {
+      void qc.invalidateQueries({ queryKey: ["admin-effective-services"] });
+      const done =
+        e instanceof BatchFailure && e.done > 0
+          ? `. Уже изменено анкет: ${e.done} из ${e.total}, остальные не тронуты`
+          : "";
+      toast.error(errorText(e) + done);
+    },
   });
 
   const clearSelection = () => {

@@ -22,6 +22,7 @@ import {
   type AdminServiceDefinition,
 } from "@/lib/admin.server";
 import { getInitData } from "@/lib/telegram";
+import { BatchFailure, inBatches } from "@/lib/batches";
 import {
   serviceSlugFromTitle,
   type EffectiveProfileService,
@@ -67,6 +68,14 @@ function Toggle({
   );
 }
 
+/** Error text that also says how many profiles were already changed before the failure. */
+function batchErrorText(error: unknown, fallback: string): string {
+  const text = errorText(error, fallback);
+  if (error instanceof BatchFailure && error.done > 0)
+    return `${text}. Уже изменено анкет: ${error.done} из ${error.total}, остальные не тронуты`;
+  return text;
+}
+
 export function ServicesAdmin() {
   const qc = useQueryClient();
   const catalog = useQuery({
@@ -99,10 +108,16 @@ export function ServicesAdmin() {
   const selectedProfile = selectedIds.length === 1 ? selectedIds[0] : null;
   const effective = useQuery({
     queryKey: ["admin-effective-services", effectiveProfileIds],
-    queryFn: () =>
-      adminListEffectiveProfileServices({
-        data: { initData: getInitData(), profileIds: effectiveProfileIds },
-      }),
+    // The server takes at most 100 ids per call; the owner may select more.
+    queryFn: async () =>
+      Object.assign(
+        {},
+        ...(await inBatches(effectiveProfileIds, (profileIds) =>
+          adminListEffectiveProfileServices({
+            data: { initData: getInitData(), profileIds },
+          }),
+        )),
+      ) as Awaited<ReturnType<typeof adminListEffectiveProfileServices>>,
     enabled: effectiveProfileIds.length > 0,
   });
   const save = useMutation({
@@ -121,34 +136,39 @@ export function ServicesAdmin() {
   });
   const apply = useMutation({
     mutationFn: () =>
-      adminApplyProfileServiceOverrides({
-        data: {
-          initData: getInitData(),
-          profileIds: selectedIds,
-          changes: [{ slug: selectedSlug, mode: overrideMode }],
-        },
-      }),
+      inBatches(selectedIds, (profileIds) =>
+        adminApplyProfileServiceOverrides({
+          data: {
+            initData: getInitData(),
+            profileIds,
+            changes: [{ slug: selectedSlug, mode: overrideMode }],
+          },
+        }),
+      ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin-effective-services"] });
       toast.success(`Правило применено к анкетам: ${selectedIds.length}`);
     },
-    onError: (error) => toast.error(errorText(error, "Не удалось применить правило")),
+    onError: (error) => {
+      void qc.invalidateQueries({ queryKey: ["admin-effective-services"] });
+      toast.error(batchErrorText(error, "Не удалось применить правило"));
+    },
   });
   const syncSelected = useMutation({
-    mutationFn: (mode: "copy" | "default") =>
-      adminApplyProfileServiceOverrides({
-        data: {
-          initData: getInitData(),
-          profileIds: selectedIds,
-          changes:
-            mode === "default"
-              ? current.map((service) => ({ slug: service.slug, mode: "default" as const }))
-              : current.map((service) => ({
-                  slug: service.slug,
-                  mode: service.enabled ? ("include" as const) : ("exclude" as const),
-                })),
-        },
-      }),
+    mutationFn: (mode: "copy" | "default") => {
+      const changes =
+        mode === "default"
+          ? current.map((service) => ({ slug: service.slug, mode: "default" as const }))
+          : current.map((service) => ({
+              slug: service.slug,
+              mode: service.enabled ? ("include" as const) : ("exclude" as const),
+            }));
+      return inBatches(selectedIds, (profileIds) =>
+        adminApplyProfileServiceOverrides({
+          data: { initData: getInitData(), profileIds, changes },
+        }),
+      );
+    },
     onSuccess: (_result, mode) => {
       void qc.invalidateQueries({ queryKey: ["admin-effective-services"] });
       toast.success(
@@ -157,7 +177,10 @@ export function ServicesAdmin() {
           : "Текущие общие правила применены к выбранным анкетам",
       );
     },
-    onError: (error) => toast.error(errorText(error, "Не удалось синхронизировать услуги")),
+    onError: (error) => {
+      void qc.invalidateQueries({ queryKey: ["admin-effective-services"] });
+      toast.error(batchErrorText(error, "Не удалось синхронизировать услуги"));
+    },
   });
   const orderedCurrent = useMemo(
     () => [...current].sort((a, b) => a.sortOrder - b.sortOrder || a.slug.localeCompare(b.slug)),
