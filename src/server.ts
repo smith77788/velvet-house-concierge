@@ -25,6 +25,7 @@ import { startPassJobs } from "./server/pass";
 import { bodyOverflowed, limitRequestBody, tooLarge } from "./server/request-limit";
 import { startStaffSync } from "./server/staff";
 import { startSessionRevokeSync } from "./server/session-revoke";
+import { isServerFnPath, serverFnFlood, withPrivateNoStore } from "./server/server-fn-guard";
 import { runsBackgroundWork } from "./server/cluster-ipc";
 
 // Start the Telegram bot alongside the web server (single Railway service).
@@ -296,6 +297,12 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
     if (url.pathname === "/readyz" && (request.method === "GET" || request.method === "HEAD")) {
       return await readyzResponse();
     }
+    const serverFn = isServerFnPath(url.pathname);
+    // One address flooding the server functions gets a 429 before any work.
+    if (serverFn) {
+      const flood = serverFnFlood(request);
+      if (flood) return flood;
+    }
     // Server functions read the whole body before any validator runs.
     const limited = limitRequestBody(request);
     if (limited instanceof Response) return limited;
@@ -303,7 +310,8 @@ async function handle(request: Request, env: unknown, ctx: unknown): Promise<Res
     const response = await handler.fetch(limited, env, ctx);
     // A chunked body cut off mid-stream is the client's fault, not an outage.
     if (bodyOverflowed(limited)) return tooLarge();
-    return await normalizeCatastrophicSsrResponse(response, request.signal);
+    const normalized = await normalizeCatastrophicSsrResponse(response, request.signal);
+    return serverFn ? withPrivateNoStore(request, normalized) : normalized;
   } catch (error) {
     if (isClientDisconnect(error, request.signal)) {
       console.warn("[web] client disconnected mid-request");

@@ -148,7 +148,10 @@ export async function probeDatabase(
   }
 }
 
-function poolOptions(max: number): postgres.Options<Record<string, never>> {
+function poolOptions(
+  max: number,
+  idleInTransactionMs = 0,
+): postgres.Options<Record<string, never>> {
   return {
     max,
     idle_timeout: 20,
@@ -156,7 +159,14 @@ function poolOptions(max: number): postgres.Options<Record<string, never>> {
     // restart would leave every page and request spinning. Fail fast
     // instead, so callers fall back and the next request gets a connection.
     connect_timeout: 10,
-    connection: { statement_timeout: 30_000 },
+    // idle_in_transaction_session_timeout: a transaction left open by a crashed
+    // await (or a hung Telegram call inside one) keeps its row locks until the
+    // connection dies; Postgres ends it instead. Not for the job-lock pool:
+    // its transactions sit idle on purpose while the job works elsewhere.
+    connection: {
+      statement_timeout: 30_000,
+      ...(idleInTransactionMs ? { idle_in_transaction_session_timeout: idleInTransactionMs } : {}),
+    },
     // Railway internal Postgres requires no SSL; external needs it. Auto: on
     // when the host looks external.
     ssl: /proxy\.rlwy\.net|\.railway\.app|sslmode=require/.test(DATABASE_URL ?? "")
@@ -174,7 +184,8 @@ function poolOptions(max: number): postgres.Options<Record<string, never>> {
 
 export function sql() {
   if (!DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  if (!pool.__velvetHouseSql) pool.__velvetHouseSql = postgres(DATABASE_URL, poolOptions(5));
+  if (!pool.__velvetHouseSql)
+    pool.__velvetHouseSql = postgres(DATABASE_URL, poolOptions(5, 60_000));
   return pool.__velvetHouseSql;
 }
 
