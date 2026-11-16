@@ -60,6 +60,7 @@ import { fmtParts } from "@/lib/club-price-sync";
 import { registerVideoCheck } from "./video-check";
 import { alignPricesToStars } from "@/server/club-prices";
 import { registerListings } from "./listings";
+import { registerChannelPosts } from "./channel-posts";
 import { registerModelChat } from "./model-chat";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import {
@@ -741,6 +742,7 @@ export function startBot(): void {
   // @<bot> in any chat: send a friend a recommendation.
   registerInline(bot, WEBAPP_URL);
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
+  registerChannelPosts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   // A кружок with the guest's code word, proving the model is real. Before
   // the model chat, which would otherwise relay the кружок as a message.
   // «Язык без слов»: a sticker from the guest's own pack is a whole request.
