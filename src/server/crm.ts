@@ -1084,6 +1084,13 @@ async function paymentsOf(tgUserId: number | null): Promise<ClientPayment[]> {
     WHERE tg_user_id = ${tgUserId} ORDER BY created_at DESC LIMIT 200`;
 }
 
+/** The compact CRM row for one client by card id (for quick admin lookups). */
+export async function clientRowById(id: string): Promise<ClientRow | null> {
+  if (!dbAvailable()) return null;
+  const [c] = await selectClients({ limit: 1 }, { id });
+  return c ?? null;
+}
+
 export async function getClientCard(id: string): Promise<ClientCard | null> {
   const [client] = await selectClients({ limit: 1 }, { id });
   if (!client) return null;
