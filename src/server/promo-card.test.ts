@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { PROMO_CARD_KEYS, promoCardJpeg, servePromoCard } from "./promo-card";
+import { loadSharp } from "./uploads";
+import {
+  PROMO_CARD_KEYS,
+  photoPoster,
+  posterText,
+  promoCardJpeg,
+  servePromoCard,
+} from "./promo-card";
 
 // Set PROMO_OUT=/some/dir to also drop the posters there for a human to eyeball.
 const OUT = process.env.PROMO_OUT;
@@ -23,6 +30,29 @@ describe("promo posters", () => {
       expect(jpg!.length, key).toBeGreaterThan(20_000);
       if (OUT) await fs.writeFile(path.join(OUT, `${key}.jpg`), jpg!);
     }
+  });
+
+  it("brands a real photo into a poster with the logo and headline", async () => {
+    const sharp = await loadSharp();
+    if (!sharp) return; // sharp unavailable in this environment
+    // A stand-in "photo": a plain JPEG. The overlay must still produce a poster.
+    const photo = await sharp({
+      create: { width: 900, height: 1200, channels: 3, background: { r: 60, g: 40, b: 20 } },
+    })
+      .jpeg()
+      .toBuffer();
+    const t = posterText("premium")!;
+    const jpg = await photoPoster(photo, t);
+    expect(jpg).toBeInstanceOf(Buffer);
+    expect(jpg![0]).toBe(0xff);
+    expect(jpg![1]).toBe(0xd8);
+    expect(jpg!.length).toBeGreaterThan(20_000);
+  });
+
+  it("exposes headline/sub/accent per poster, null for unknown", () => {
+    expect(posterText("premium")?.headline).toBe("ЗАКРЫТЫЙ КАТАЛОГ");
+    expect(posterText("premium")?.sub.length).toBeGreaterThan(0);
+    expect(posterText("nope")).toBeNull();
   });
 
   it("serves a known poster and 404s an unknown one", async () => {

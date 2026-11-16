@@ -190,6 +190,91 @@ export async function promoCardJpeg(key: string): Promise<Buffer | null> {
   return jpg;
 }
 
+/** The gold accent for a poster key, so a photo poster matches its template. */
+export const posterGold = (key: string): string => POSTERS[key]?.gold ?? "#d8c38a";
+
+/** Headline, subline and accent for a poster key (for branding a photo). */
+export function posterText(key: string): { headline: string; sub: string[]; gold: string } | null {
+  const p = POSTERS[key];
+  return p ? { headline: p.headline, sub: p.sub, gold: p.gold } : null;
+}
+
+/** Overlay drawn over a photo: luxe scrims, gold frame, headline band, 18+. */
+function photoOverlaySvg(headline: string, sub: string[], gold: string): string {
+  const hSize = headlineSize(headline);
+  const subs = sub
+    .slice(0, 2)
+    .map(
+      (line, i) =>
+        `<text x="${W / 2}" y="${1196 + i * 46}" text-anchor="middle" font-family="${serif}" ` +
+        `font-size="33" fill="${CREAM}" fill-opacity="0.9">${esc(line)}</text>`,
+    )
+    .join("");
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+    `<defs>` +
+    `<linearGradient id="top" x1="0" y1="0" x2="0" y2="1">` +
+    `<stop offset="0" stop-color="#000" stop-opacity="0.78"/>` +
+    `<stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>` +
+    `<linearGradient id="bot" x1="0" y1="0" x2="0" y2="1">` +
+    `<stop offset="0" stop-color="#000" stop-opacity="0"/>` +
+    `<stop offset="0.5" stop-color="#000" stop-opacity="0.6"/>` +
+    `<stop offset="1" stop-color="#000" stop-opacity="0.92"/></linearGradient></defs>` +
+    // A faint overall darken for mood and legibility, then the two scrims.
+    `<rect width="${W}" height="${H}" fill="#000" fill-opacity="0.14"/>` +
+    `<rect width="${W}" height="460" fill="url(#top)"/>` +
+    `<rect y="${H - 620}" width="${W}" height="620" fill="url(#bot)"/>` +
+    // Gold double frame.
+    `<rect x="26" y="26" width="${W - 52}" height="${H - 52}" rx="26" fill="none" ` +
+    `stroke="${gold}" stroke-opacity="0.85" stroke-width="2.6"/>` +
+    `<rect x="40" y="40" width="${W - 80}" height="${H - 80}" rx="18" fill="none" ` +
+    `stroke="${gold}" stroke-opacity="0.3" stroke-width="1"/>` +
+    // Gold rule, headline, subline, 18+.
+    `<rect x="${W / 2 - 60}" y="1070" width="120" height="2.5" rx="1.25" fill="${gold}"/>` +
+    `<text x="${W / 2}" y="1150" text-anchor="middle" font-family="${serif}" ` +
+    `font-size="${hSize}" font-weight="700" letter-spacing="2" fill="#fff">${esc(headline)}</text>` +
+    subs +
+    `<text x="${W / 2}" y="${H - 66}" text-anchor="middle" font-family="${serif}" ` +
+    `font-size="26" letter-spacing="3" fill="${gold}" fill-opacity="0.85">18+</text>` +
+    `</svg>`
+  );
+}
+
+/**
+ * Brand a real (or AI-generated) photo into a channel poster: the photo fills
+ * the frame under a luxe scrim, the real logo on top, a headline over a dark
+ * base. Null when sharp is missing or the photo can't be read.
+ */
+export async function photoPoster(
+  photo: Buffer,
+  opts: { headline: string; sub?: string[]; gold?: string },
+): Promise<Buffer | null> {
+  const sharp = await loadSharp();
+  if (!sharp) return null;
+  let bg: Buffer;
+  try {
+    bg = await sharp(photo)
+      .rotate() // honour EXIF orientation
+      .resize({ width: W, height: H, fit: "cover", position: "attention" })
+      .toBuffer();
+  } catch (e) {
+    console.warn("[promo-card] photo read failed:", (e as Error).message);
+    return null;
+  }
+  const overlay = photoOverlaySvg(opts.headline, opts.sub ?? [], opts.gold ?? "#d8c38a");
+  const logo = await brandLogo(sharp);
+  const layers: { input: Buffer; top?: number; left?: number }[] = [
+    { input: Buffer.from(overlay) },
+  ];
+  if (logo) layers.push({ input: logo, top: LOGO_TOP, left: Math.round((W - LOGO_W) / 2) });
+  try {
+    return await sharp(bg).composite(layers).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
+  } catch (e) {
+    console.warn("[promo-card] photo poster failed:", (e as Error).message);
+    return null;
+  }
+}
+
 export async function servePromoCard(pathname: string): Promise<Response> {
   const m = PROMO_CARD_PATH.exec(pathname);
   const notFound = () =>
