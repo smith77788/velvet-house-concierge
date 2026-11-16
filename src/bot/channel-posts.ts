@@ -1,19 +1,25 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
 import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import type { InlineKeyboardButton } from "grammy/types";
-import { getSettings } from "@/server/db";
+import { getSettings, listPhotos, listProfiles } from "@/server/db";
 import { channelChatId, channelPostUrl, channelUrl } from "@/server/channel";
 import { hasPerm } from "@/server/telegram-auth";
-import { PROMO_CARD_KEYS, promoCardJpeg } from "@/server/promo-card";
+import { UPLOAD_DIR } from "@/server/uploads";
+import { photoPoster, posterText, promoCardJpeg } from "@/server/promo-card";
+import { generateBackground, imageGenAvailable } from "@/server/image-gen";
 import { keepMessage } from "./screen";
 import { recordBotError } from "./status";
 
 // Ready-made promo posts for the agency's channel. The owner opens
-// «📣 Посты для канала» in the admin settings, previews a post exactly as guests
-// will see it (a branded poster + caption + buttons), and publishes it to the
-// info channel with one tap. The posters live in src/server/promo-card.ts; here
-// we hold the caption and the call-to-action buttons for each, and the flow.
+// «📣 Посты для канала» in the admin settings, picks a post, chooses how the
+// background looks — a real photo they send, a cover from the catalogue, an
+// AI-generated luxury scene, or the minimal branded card — previews it exactly
+// as guests will see it, and publishes to the info channel. The posters and the
+// photo branding live in src/server/promo-card.ts.
 //
-// Callback data: "cp:list" · "cp:p:<key>" · "cp:go:<key>".
+// Callback data: "cp:list" · "cp:p:<key>" · "cp:plain|gen|photo|prof:<key>" ·
+// "cp:prof:<key>:<exclude>" · "cp:go:<key>".
 
 type Btn = { text: string } & ({ app: string } | { start: string });
 
@@ -26,10 +32,13 @@ type Post = {
   caption: string;
   /** The guest-facing call-to-action buttons. */
   buttons: Btn[][];
+  /** Prompt for the AI background (tasteful luxury/city ambiance, SFW). */
+  gen: string;
 };
 
 const SEE: Btn = { text: "✦ Смотреть анкеты", app: "profiles" };
 const CLUB: Btn = { text: "💎 Закрытый каталог", app: "premium" };
+const NOTEXT = ", cinematic, ultra premium, portrait orientation, no text, no watermark, no logo";
 
 export const CHANNEL_POSTS: Post[] = [
   {
@@ -39,6 +48,10 @@ export const CHANNEL_POSTS: Post[] = [
       "🔥 <b>Посмотри, какие тут девушки</b>\n\n" +
       "Настоящие фото, свободные сегодня, всё анонимно и прямо в Telegram. Жми 👇\n<i>18+</i>",
     buttons: [[SEE], [CLUB]],
+    gen:
+      "Elegant glamorous woman in a luxurious evening gown at an upscale rooftop lounge at night, " +
+      "editorial high-fashion photography, golden and black palette, soft bokeh city lights, tasteful" +
+      NOTEXT,
   },
   {
     key: "premium",
@@ -48,6 +61,10 @@ export const CHANNEL_POSTS: Post[] = [
       "ТОП-модели, медийные личности и блогеры, которых нет в открытом доступе. " +
       "Только для своих, строго конфиденциально.\n<i>18+</i>",
     buttons: [[{ text: "💎 Как попасть", app: "premium" }], [SEE]],
+    gen:
+      "Opulent private members club interior, black marble and gold accents, champagne on a table, " +
+      "dramatic moody lighting, ultra luxury" +
+      NOTEXT,
   },
   {
     key: "evening",
@@ -57,6 +74,10 @@ export const CHANNEL_POSTS: Post[] = [
       "Спутница, ресторан, поездка, событие: консьерж соберёт всё сам и не задаст лишних вопросов. " +
       "Опишите вечер одной фразой.\n<i>18+</i>",
     buttons: [[{ text: "🌙 Описать вечер", start: "evening" }], [SEE]],
+    gen:
+      "Romantic fine-dining table for two at a Michelin-style restaurant, candlelight, panoramic night " +
+      "city skyline through the window, warm luxury mood" +
+      NOTEXT,
   },
   {
     key: "privacy",
@@ -65,6 +86,10 @@ export const CHANNEL_POSTS: Post[] = [
       "🛡 <b>Полная анонимность</b>\n\n" +
       "Без звонков и лишних вопросов, всё в Telegram. Конфиденциальность прежде всего.\n<i>18+</i>",
     buttons: [[{ text: "🛡 Как отличить нас от подделок", app: "verify" }], [SEE]],
+    gen:
+      "Interior of a luxury black limousine at night, soft ambient lighting, blurred city lights through " +
+      "the tinted window, sleek and discreet" +
+      NOTEXT,
   },
   {
     key: "today",
@@ -73,16 +98,13 @@ export const CHANNEL_POSTS: Post[] = [
       "✨ <b>Свободны сегодня</b>\n\n" +
       "Выберите спутницу на вечер за минуту, прямо в Telegram. Живые фото и актуальная доступность.\n<i>18+</i>",
     buttons: [[SEE], [CLUB]],
+    gen:
+      "Dubai skyline with Burj Khalifa at golden hour next to a Moscow luxury cityscape, premium lifestyle" +
+      NOTEXT,
   },
 ];
 
 const byKey = new Map(CHANNEL_POSTS.map((p) => [p.key, p]));
-
-// Every post must map to a real poster, or the preview would 404.
-if (process.env.NODE_ENV !== "production") {
-  for (const p of CHANNEL_POSTS)
-    if (!PROMO_CARD_KEYS.includes(p.key)) throw new Error(`channel post «${p.key}» has no poster`);
-}
 
 /** A guest-facing button → a URL into the bot (Mini App section or a start param). */
 function postMarkup(
@@ -98,11 +120,46 @@ function postMarkup(
   };
 }
 
-/** The poster for a post: the public URL when we have one, else freshly rendered bytes. */
-async function poster(key: string, webAppUrl: string): Promise<string | InputFile | null> {
-  if (webAppUrl.startsWith("https://")) return `${webAppUrl}/share/promo/${key}.jpg`;
-  const jpg = await promoCardJpeg(key);
-  return jpg ? new InputFile(jpg, `${key}.jpg`) : null;
+/** Read a photo's bytes, whether it is a remote URL or an uploaded file. */
+async function loadPhotoBytes(fileName: string): Promise<Buffer | null> {
+  try {
+    if (/^https:\/\//i.test(fileName)) {
+      const res = await fetch(fileName, { signal: AbortSignal.timeout(20_000) });
+      return res.ok ? Buffer.from(await res.arrayBuffer()) : null;
+    }
+    return await fs.readFile(path.join(UPLOAD_DIR, path.basename(fileName)));
+  } catch {
+    return null;
+  }
+}
+
+/** The cover bytes of a published profile, skipping one id (for «другая анкета»). */
+async function catalogueCover(
+  excludeId?: string,
+): Promise<{ bytes: Buffer; name: string; id: string } | null> {
+  const published = (await listProfiles({ onlyPublished: true }).catch(() => [])).filter(
+    (p) => !p.private && p.id !== excludeId,
+  );
+  // Deterministic rotation so «другая анкета» keeps moving through the catalogue.
+  for (const p of published) {
+    const [cover] = await listPhotos(p.id).catch(() => []);
+    if (!cover) continue;
+    const bytes = await loadPhotoBytes(cover.file_name);
+    if (bytes) return { bytes, name: p.name, id: p.id };
+  }
+  return null;
+}
+
+// What the admin last built, reused verbatim on publish (so an AI image or a
+// sent photo is not regenerated). Per admin; short-lived.
+const lastBuilt = new Map<number, { key: string; jpg: Buffer; at: number }>();
+// Admins who tapped «Своё фото» and whose next photo becomes the poster.
+const awaitingPhoto = new Map<number, { key: string; until: number }>();
+const PHOTO_WAIT_MS = 5 * 60_000;
+
+async function brandedFromPhoto(key: string, photo: Buffer): Promise<Buffer | null> {
+  const t = posterText(key);
+  return t ? photoPoster(photo, t) : null;
 }
 
 const listScreen = () => {
@@ -112,17 +169,65 @@ const listScreen = () => {
   return {
     text:
       "<b>📣 Посты для канала</b>\n\n" +
-      "Готовые брендовые посты с нашим фирменным изображением. Откройте пост, " +
-      "посмотрите, как он будет выглядеть, и опубликуйте в канал одной кнопкой.",
+      "Готовые брендовые посты. Выберите пост, затем — какой под ним фон: " +
+      "ваше фото, обложка из каталога, ИИ-фон или минимал. Посмотрите превью и опубликуйте.",
     kb,
   };
 };
+
+function sourceScreen(key: string) {
+  const kb = new InlineKeyboard();
+  if (imageGenAvailable()) kb.text("✨ Сгенерировать фон (ИИ)", `cp:gen:${key}`).row();
+  kb.text("📷 Своё фото", `cp:photo:${key}`).row();
+  kb.text("🖼 Обложка из анкеты", `cp:prof:${key}`).row();
+  kb.text("◻️ Минимал (без фото)", `cp:plain:${key}`).row();
+  kb.text("« К постам", "cp:list");
+  const note = imageGenAvailable()
+    ? ""
+    : "\n\n<i>ИИ-генерация выключена. Чтобы включить, добавьте ключ IMAGE_GEN_API_KEY в переменные Railway.</i>";
+  return {
+    text: `<b>${byKey.get(key)?.label ?? "Пост"}</b>\n\nВыберите фон для постера:` + note,
+    kb,
+  };
+}
 
 export function registerChannelPosts(
   bot: Bot,
   opts: { isAdmin: (id?: number) => boolean; webAppUrl: string },
 ): void {
   const mayPost = (ctx: Context) => opts.isAdmin(ctx.from?.id) && hasPerm(ctx.from?.id, "settings");
+
+  /** Send the poster as a preview (exact guest view) + a publish/close bar. */
+  async function preview(
+    ctx: Context,
+    post: Post,
+    jpg: Buffer,
+    extra?: InlineKeyboard,
+  ): Promise<void> {
+    if (!ctx.from || !ctx.chat || !ctx.me) return;
+    lastBuilt.set(ctx.from.id, { key: post.key, jpg, at: Date.now() });
+    await ctx.api
+      .sendPhoto(ctx.chat.id, new InputFile(jpg, `${post.key}.jpg`), {
+        caption: post.caption,
+        parse_mode: "HTML",
+        reply_markup: postMarkup(ctx.me.username, post),
+        ...keepMessage(),
+      })
+      .catch((e) => recordBotError(e));
+    const settings = await getSettings().catch(() => ({}) as Record<string, string>);
+    const where = channelUrl(settings.info_channel) ?? channelChatId(settings.info_channel) ?? "";
+    const bar = new InlineKeyboard();
+    if (extra) for (const row of extra.inline_keyboard) bar.row(...row);
+    if (channelChatId(settings.info_channel))
+      bar.row().text("📣 Опубликовать в канал", `cp:go:${post.key}`);
+    bar.row().text("« К постам", "cp:list");
+    await ctx.reply(
+      channelChatId(settings.info_channel)
+        ? `Опубликовать в канал${where ? ` ${where}` : ""}?`
+        : "⚠️ Канал не настроен: «Настройки → 📢 Канал анкет».",
+      { ...keepMessage(), reply_markup: bar },
+    );
+  }
 
   bot.callbackQuery("cp:list", async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -133,62 +238,126 @@ export function registerChannelPosts(
       .catch(() => ctx.reply(s.text, { parse_mode: "HTML", reply_markup: s.kb }));
   });
 
-  // Preview: the poster, the real caption and buttons, then a publish/close bar.
   bot.callbackQuery(/^cp:p:([a-z]{3,20})$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    if (!mayPost(ctx) || !byKey.has(ctx.match[1])) return;
+    const s = sourceScreen(ctx.match[1]);
+    await ctx
+      .editMessageText(s.text, { parse_mode: "HTML", reply_markup: s.kb })
+      .catch(() => ctx.reply(s.text, { parse_mode: "HTML", reply_markup: s.kb }));
+  });
+
+  // Minimal branded card (no photo).
+  bot.callbackQuery(/^cp:plain:([a-z]{3,20})$/, async (ctx) => {
     await ctx.answerCallbackQuery();
     if (!mayPost(ctx)) return;
     const post = byKey.get(ctx.match[1]);
-    if (!post || !ctx.me) return;
-    const img = await poster(post.key, opts.webAppUrl);
-    if (!img) {
-      await ctx.reply("Не удалось подготовить изображение. Попробуйте ещё раз.").catch(() => {});
-      return;
-    }
-    // keepMessage: the preview is a real message, not the live menu screen.
-    await ctx.api
-      .sendPhoto(ctx.chat!.id, img, {
-        caption: post.caption,
-        parse_mode: "HTML",
-        reply_markup: postMarkup(ctx.me.username, post),
-        ...keepMessage(),
-      })
-      .catch((e) => {
-        recordBotError(e);
-        return ctx.reply("Не удалось показать превью. Попробуйте ещё раз.").catch(() => {});
-      });
-    const settings = await getSettings().catch(() => ({}) as Record<string, string>);
-    const channel = channelChatId(settings.info_channel);
-    const where = channelUrl(settings.info_channel) ?? channel ?? "";
-    const bar = new InlineKeyboard()
-      .text("📣 Опубликовать в канал", `cp:go:${post.key}`)
-      .row()
-      .text("« К постам", "cp:list");
-    await ctx.reply(
-      channel
-        ? `Опубликовать этот пост в канал${where ? ` ${where}` : ""}?`
-        : "⚠️ Канал не настроен. Укажите его в «Настройки → 📢 Канал анкет», затем вернитесь сюда.",
-      { ...keepMessage(), reply_markup: channel ? bar : undefined },
+    if (!post) return;
+    const jpg = await promoCardJpeg(post.key);
+    if (!jpg) return void (await ctx.reply("Не удалось подготовить изображение."));
+    await preview(ctx, post, jpg);
+  });
+
+  // AI-generated luxury background.
+  bot.callbackQuery(/^cp:gen:([a-z]{3,20})$/, async (ctx) => {
+    if (!mayPost(ctx)) return void (await ctx.answerCallbackQuery());
+    const post = byKey.get(ctx.match[1]);
+    if (!post) return void (await ctx.answerCallbackQuery());
+    if (!imageGenAvailable())
+      return void (await ctx.answerCallbackQuery({
+        text: "ИИ-генерация выключена.",
+        show_alert: true,
+      }));
+    await ctx.answerCallbackQuery({ text: "Генерирую фон…" });
+    await ctx.replyWithChatAction?.("upload_photo").catch(() => {});
+    const bg = await generateBackground(post.gen);
+    const jpg = bg && (await brandedFromPhoto(post.key, bg));
+    if (!jpg)
+      return void (await ctx.reply(
+        "Не удалось сгенерировать фон. Попробуйте ещё раз или выберите другой источник.",
+      ));
+    await preview(ctx, post, jpg, new InlineKeyboard().text("↻ Другой фон", `cp:gen:${post.key}`));
+  });
+
+  // Cover from the catalogue (a real profile photo).
+  bot.callbackQuery(/^cp:prof:([a-z]{3,20})(?::([0-9a-f-]{36}))?$/, async (ctx) => {
+    if (!mayPost(ctx)) return void (await ctx.answerCallbackQuery());
+    const post = byKey.get(ctx.match[1]);
+    if (!post) return void (await ctx.answerCallbackQuery());
+    await ctx.answerCallbackQuery({ text: "Готовлю…" });
+    const cover = await catalogueCover(ctx.match[2]);
+    if (!cover)
+      return void (await ctx.reply("Нет опубликованных анкет с фото. Выберите другой источник."));
+    const jpg = await brandedFromPhoto(post.key, cover.bytes);
+    if (!jpg) return void (await ctx.reply("Не удалось подготовить изображение."));
+    await preview(
+      ctx,
+      post,
+      jpg,
+      new InlineKeyboard().text("↻ Другая анкета", `cp:prof:${post.key}:${cover.id}`),
     );
   });
 
+  // The admin's own photo: wait for the next photo they send.
+  bot.callbackQuery(/^cp:photo:([a-z]{3,20})$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    if (!mayPost(ctx)) return;
+    awaitingPhoto.set(ctx.from.id, { key: ctx.match[1], until: Date.now() + PHOTO_WAIT_MS });
+    await ctx.reply(
+      "Пришлите фото для постера (девушка, вид города, роскошь) — я наложу бренд и покажу превью.",
+      keepMessage(),
+    );
+  });
+
+  bot.on("message:photo", async (ctx, next) => {
+    const uid = ctx.from?.id;
+    const wait = uid ? awaitingPhoto.get(uid) : undefined;
+    if (!wait || ctx.chat.type !== "private") return next();
+    if (wait.until < Date.now() || !mayPost(ctx)) {
+      awaitingPhoto.delete(uid!);
+      return next();
+    }
+    awaitingPhoto.delete(uid!);
+    const post = byKey.get(wait.key);
+    if (!post) return;
+    const photo = ctx.message.photo.at(-1);
+    if (!photo) return;
+    try {
+      const file = await ctx.api.getFile(photo.file_id);
+      const token = process.env.BOT_TOKEN?.trim();
+      const bytes =
+        file.file_path && token
+          ? await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`, {
+              signal: AbortSignal.timeout(20_000),
+            }).then((r) => (r.ok ? r.arrayBuffer() : null))
+          : null;
+      const jpg = bytes && (await brandedFromPhoto(post.key, Buffer.from(bytes)));
+      if (!jpg) return void (await ctx.reply("Не удалось обработать фото. Пришлите другое."));
+      await preview(ctx, post, jpg);
+    } catch (e) {
+      recordBotError(e);
+      await ctx.reply("Не удалось обработать фото. Попробуйте ещё раз.").catch(() => {});
+    }
+  });
+
+  // Publish the previewed poster, exactly as built, to the channel.
   bot.callbackQuery(/^cp:go:([a-z]{3,20})$/, async (ctx) => {
     if (!mayPost(ctx)) return void (await ctx.answerCallbackQuery({ text: "Недостаточно прав." }));
     const post = byKey.get(ctx.match[1]);
+    const built = ctx.from ? lastBuilt.get(ctx.from.id) : undefined;
     if (!post || !ctx.me) return void (await ctx.answerCallbackQuery());
+    if (!built || built.key !== post.key)
+      return void (await ctx.answerCallbackQuery({
+        text: "Превью устарело — откройте пост заново.",
+        show_alert: true,
+      }));
     const settings = await getSettings().catch(() => ({}) as Record<string, string>);
     const chatId = channelChatId(settings.info_channel);
-    if (!chatId) {
-      await ctx.answerCallbackQuery({ text: "Канал не настроен.", show_alert: true });
-      return;
-    }
+    if (!chatId)
+      return void (await ctx.answerCallbackQuery({ text: "Канал не настроен.", show_alert: true }));
     await ctx.answerCallbackQuery({ text: "Публикую…" });
-    const img = await poster(post.key, opts.webAppUrl);
-    if (!img) {
-      await ctx.reply("Не удалось подготовить изображение. Попробуйте ещё раз.").catch(() => {});
-      return;
-    }
     try {
-      const sent = await ctx.api.sendPhoto(chatId, img, {
+      const sent = await ctx.api.sendPhoto(chatId, new InputFile(built.jpg, `${post.key}.jpg`), {
         caption: post.caption,
         parse_mode: "HTML",
         reply_markup: postMarkup(ctx.me.username, post),
