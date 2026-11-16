@@ -4,6 +4,7 @@ import {
   consoleButtonText,
   parseQuery,
   pickProfiles,
+  posterResults,
   sharePhoto,
   type InlineIntent,
 } from "./inline";
@@ -11,6 +12,35 @@ import type { BrowseCard } from "./browse";
 
 // Pure inline-query logic: parsing what a guest types after @bot, choosing
 // which profiles to show, and the share-photo URLs. No DB, no Telegram.
+
+describe("branded promo posters in inline", () => {
+  const x = { bot: "trump_curves_bot", app: "https://app.example", ref: "r1", lang: "ru" as const };
+
+  it("offers a poster per channel post, each with its /share/promo image and buttons", () => {
+    const out = posterResults(x);
+    expect(out.length).toBeGreaterThanOrEqual(5);
+    for (const r of out) {
+      const a = r as unknown as {
+        id: string;
+        input_message_content: { link_preview_options?: { url?: string } };
+        reply_markup?: { inline_keyboard: { url?: string }[][] };
+      };
+      expect(a.id).toMatch(/^poster:/);
+      expect(a.input_message_content.link_preview_options?.url).toMatch(
+        /\/share\/promo\/[a-z]+\.jpg$/,
+      );
+      // Every call-to-action is a URL into the bot (inline can't carry web_app).
+      const urls = (a.reply_markup?.inline_keyboard ?? []).flat().map((b) => b.url);
+      expect(urls.length).toBeGreaterThan(0);
+      for (const u of urls) expect(u).toMatch(/^https:\/\/t\.me\/trump_curves_bot/);
+    }
+  });
+
+  it("stays empty without a host or outside Russian", () => {
+    expect(posterResults({ ...x, app: "" })).toEqual([]);
+    expect(posterResults({ ...x, lang: "en" })).toEqual([]);
+  });
+});
 
 const profile = (over: Partial<BrowseCard["profile"]> = {}): BrowseCard["profile"] =>
   ({

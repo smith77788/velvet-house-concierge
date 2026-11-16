@@ -11,6 +11,7 @@ import { priceGuideLabel, priceGuideOf } from "@/lib/price-guide";
 import { isTopNow } from "@/lib/profile-top";
 import { citiesOf, cityCounts, loadDeck, type BrowseCard } from "./browse";
 import { recordBotError } from "./status";
+import { CHANNEL_POSTS } from "./channel-posts";
 
 // Inline mode: in any Telegram chat a guest types @<bot> and, without leaving
 // the conversation, sends a friend something that sells better than a link.
@@ -920,6 +921,40 @@ function filterCards(x: Ctx, deck: BrowseCard[], shot: () => Img): InlineQueryRe
     });
 }
 
+/**
+ * Ready-made branded promo posters, sendable into any chat. Each rides its own
+ * poster image (the real logo, our frame — /share/promo/<key>.jpg) with the
+ * post's caption and call-to-action buttons. Russian only (the captions are in
+ * Russian) and only when there is a host to serve the image from.
+ */
+export function posterResults(x: Ctx): InlineQueryResult[] {
+  if (!x.app || x.lang !== "ru") return [];
+  return CHANNEL_POSTS.map((post) => {
+    const url = `${x.app}/share/promo/${post.key}.jpg`;
+    const kb = new InlineKeyboard();
+    post.buttons.forEach((row, ri) => {
+      if (ri > 0) kb.row();
+      for (const b of row) {
+        const href =
+          "app" in b
+            ? b.app === "profiles"
+              ? refLink(x.bot, x.ref)
+              : startApp(x.bot, b.app)
+            : deep(x.bot, b.start);
+        kb.url(b.text, href);
+      }
+    });
+    return card(
+      `poster:${post.key}`,
+      `📣 ${post.label}`,
+      "Готовый пост с нашим лого — отправьте в любой чат",
+      post.caption,
+      kb,
+      { photo: url, thumb: url, w: 1080, h: 1350 },
+    );
+  });
+}
+
 function recResults(x: Ctx, shot: () => Img): InlineQueryResult[] {
   const t = IT[x.lang];
   return t.rec.map((r, n) =>
@@ -1224,6 +1259,8 @@ export async function buildInlineResults(opts: {
     results.push(...filterCards(x, deck, nextShot));
     results.push(...all.slice(0, HOME_PROFILES));
     if (rec[0]) results.push(rec[0]);
+    // Ready-made branded posters, sendable into any chat.
+    results.push(...posterResults(x));
     for (const topic of [
       "cities",
       "premium",
