@@ -832,7 +832,9 @@ const CARD_TOPICS = new Set<Topic>([
 /** The branded picture for a system card: on-brand, meaning-specific, no model photo. */
 function topicImg(app: string, topic: Topic): Img {
   if (!app || !CARD_TOPICS.has(topic)) return null;
-  const url = `${app}/share/card/${topic}.jpg`;
+  // The version forces Telegram to refetch after a render change, so a once-
+  // cached broken image (e.g. tofu from before fonts were installed) is replaced.
+  const url = `${app}/share/card/${topic}.jpg?v=2`;
   return { photo: url, thumb: url };
 }
 
@@ -1267,7 +1269,6 @@ export async function buildInlineResults(opts: {
   const brandImg: Img = app ? { photo: `${app}/og.jpg`, thumb: `${app}/og.jpg` } : null;
   let shotIdx = 0;
   const nextShot = (): Img => (shots.length ? shots[shotIdx++ % shots.length]! : brandImg);
-  const hasImg = shots.length > 0 || !!brandImg;
   const intent = parseQuery(opts.query);
   const start = Math.max(0, Number(opts.offset) || 0);
   const results: InlineQueryResult[] = [];
@@ -1285,11 +1286,9 @@ export async function buildInlineResults(opts: {
     // First screen, in order: top profiles → one invite → the branded menu
     // (each system card with its own on-brand picture) → the other invite tones.
     shotIdx = Math.min(HOME_PROFILES, shots.length);
-    const rec = hasImg ? recResults(x, nextShot) : [];
     // Visible filters first, so the guest can pick a slice without typing.
     results.push(...filterCards(x, deck, nextShot));
     results.push(...all.slice(0, HOME_PROFILES));
-    if (rec[0]) results.push(rec[0]);
     // Ready-made selling posts on real model photos, sendable into any chat.
     results.push(...posterResults(x, deck));
     for (const topic of [
@@ -1307,7 +1306,6 @@ export async function buildInlineResults(opts: {
     ] as Topic[]) {
       results.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));
     }
-    results.push(...rec.slice(1));
     return {
       results: results.slice(0, 50),
       nextOffset: all.length > HOME_PROFILES ? String(HOME_PROFILES) : "",
@@ -1343,7 +1341,7 @@ export async function buildInlineResults(opts: {
           thumb,
         ),
       );
-      if (hasImg) results.push(...recResults(x, nextShot));
+      results.push(...posterResults(x, deck));
     }
     const next = start + PAGE < cards.length ? String(start + PAGE) : "";
     return { results: results.slice(0, 50), nextOffset: next };
