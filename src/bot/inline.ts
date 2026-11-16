@@ -74,6 +74,27 @@ export const IT = {
           "Спутница, ресторан, поездка, детали: консьерж соберёт всё под ключ и не задаст лишних вопросов. " +
           "Конфиденциальность прежде всего.\n\n🎁 По этой ссылке первый запрос получит особое внимание.\n<i>18+</i>",
       },
+      {
+        title: "💎 Закрытый круг",
+        desc: "Намёк на VIP-доступ: статусно и интригующе",
+        card:
+          "💎 <b>Есть доступ, которого нет в открытом каталоге</b>\n\n" +
+          "ТОП-модели и медийные лица — только для своих. Тихо, статусно, без лишних глаз.\n<i>18+</i>",
+      },
+      {
+        title: "✈️ Спутница в поездку",
+        desc: "Для тех, кто часто в разъездах",
+        card:
+          "✈️ <b>Летите в Дубай или Москву?</b>\n\n" +
+          "Обаятельная спутница рядом, а все детали берёт на себя консьерж. Конфиденциально.\n<i>18+</i>",
+      },
+      {
+        title: "✅ Только настоящие",
+        desc: "Про доверие: реальные фото и проверка",
+        card:
+          "✅ <b>Здесь только проверенные анкеты</b>\n\n" +
+          "Реальные фото и подтверждение вживую — никаких подделок. Прямо в Telegram.\n<i>18+</i>",
+      },
     ],
     browse: "📸 Анкеты с фото",
     catalogue: "✦ Смотреть анкеты",
@@ -811,7 +832,9 @@ const CARD_TOPICS = new Set<Topic>([
 /** The branded picture for a system card: on-brand, meaning-specific, no model photo. */
 function topicImg(app: string, topic: Topic): Img {
   if (!app || !CARD_TOPICS.has(topic)) return null;
-  const url = `${app}/share/card/${topic}.jpg`;
+  // The version forces Telegram to refetch after a render change, so a once-
+  // cached broken image (e.g. tofu from before fonts were installed) is replaced.
+  const url = `${app}/share/card/${topic}.jpg?v=2`;
   return { photo: url, thumb: url };
 }
 
@@ -922,15 +945,25 @@ function filterCards(x: Ctx, deck: BrowseCard[], shot: () => Img): InlineQueryRe
 }
 
 /**
- * Ready-made branded promo posters, sendable into any chat. Each rides its own
- * poster image (the real logo, our frame — /share/promo/<key>.jpg) with the
- * post's caption and call-to-action buttons. Russian only (the captions are in
- * Russian) and only when there is a host to serve the image from.
+ * Ready-made selling posts, sendable into any chat. Each rides a real model
+ * photo from the catalogue — a different one per post — with only our small
+ * corner logo on it (competitor-style: the photo leads, the selling copy is the
+ * caption, see /share/promo/<key>.jpg?p=<profile>). Falls back to the plain
+ * branded card when no photo is available. Russian only (captions are Russian)
+ * and only when there is a host to serve the image from.
  */
-export function posterResults(x: Ctx): InlineQueryResult[] {
+export function posterResults(x: Ctx, deck: BrowseCard[] = []): InlineQueryResult[] {
   if (!x.app || x.lang !== "ru") return [];
-  return CHANNEL_POSTS.map((post) => {
-    const url = `${x.app}/share/promo/${post.key}.jpg`;
+  // Distinct profiles with a usable cover, so each post wears a different face.
+  const faces = deck
+    .filter((c) => !!sharePhoto(c, x.app))
+    .map((c) => c.profile.id)
+    .filter((id, i, all) => all.indexOf(id) === i);
+  return CHANNEL_POSTS.map((post, i) => {
+    const pid = faces.length ? faces[i % faces.length] : "";
+    const base = `${x.app}/share/promo/${post.key}.jpg`;
+    const photo = pid ? `${base}?p=${pid}` : base;
+    const thumb = pid ? `${base}?p=${pid}&s=t` : base;
     const kb = new InlineKeyboard();
     post.buttons.forEach((row, ri) => {
       if (ri > 0) kb.row();
@@ -947,10 +980,10 @@ export function posterResults(x: Ctx): InlineQueryResult[] {
     return card(
       `poster:${post.key}`,
       `📣 ${post.label}`,
-      "Готовый пост с нашим лого — отправьте в любой чат",
+      "Готовый продающий пост — отправьте в любой чат",
       post.caption,
       kb,
-      { photo: url, thumb: url, w: 1080, h: 1350 },
+      { photo, thumb, w: 1080, h: 1350 },
     );
   });
 }
@@ -1236,7 +1269,6 @@ export async function buildInlineResults(opts: {
   const brandImg: Img = app ? { photo: `${app}/og.jpg`, thumb: `${app}/og.jpg` } : null;
   let shotIdx = 0;
   const nextShot = (): Img => (shots.length ? shots[shotIdx++ % shots.length]! : brandImg);
-  const hasImg = shots.length > 0 || !!brandImg;
   const intent = parseQuery(opts.query);
   const start = Math.max(0, Number(opts.offset) || 0);
   const results: InlineQueryResult[] = [];
@@ -1254,13 +1286,11 @@ export async function buildInlineResults(opts: {
     // First screen, in order: top profiles → one invite → the branded menu
     // (each system card with its own on-brand picture) → the other invite tones.
     shotIdx = Math.min(HOME_PROFILES, shots.length);
-    const rec = hasImg ? recResults(x, nextShot) : [];
     // Visible filters first, so the guest can pick a slice without typing.
     results.push(...filterCards(x, deck, nextShot));
     results.push(...all.slice(0, HOME_PROFILES));
-    if (rec[0]) results.push(rec[0]);
-    // Ready-made branded posters, sendable into any chat.
-    results.push(...posterResults(x));
+    // Ready-made selling posts on real model photos, sendable into any chat.
+    results.push(...posterResults(x, deck));
     for (const topic of [
       "cities",
       "premium",
@@ -1276,7 +1306,6 @@ export async function buildInlineResults(opts: {
     ] as Topic[]) {
       results.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));
     }
-    results.push(...rec.slice(1));
     return {
       results: results.slice(0, 50),
       nextOffset: all.length > HOME_PROFILES ? String(HOME_PROFILES) : "",
@@ -1312,7 +1341,7 @@ export async function buildInlineResults(opts: {
           thumb,
         ),
       );
-      if (hasImg) results.push(...recResults(x, nextShot));
+      results.push(...posterResults(x, deck));
     }
     const next = start + PAGE < cards.length ? String(start + PAGE) : "";
     return { results: results.slice(0, 50), nextOffset: next };

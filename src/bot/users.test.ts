@@ -28,8 +28,12 @@ const row = {
 };
 const banned = { ...row, id: "22222222-2222-2222-2222-222222222222", status: "blocked" };
 
-const setBanByClient = vi.fn(async () => ({ ok: true, clientId: row.id, changed: true }));
-vi.mock("@/server/client-ban", () => ({ setBanByClient: (...a: any[]) => setBanByClient(...a) }));
+const setBanByClient = vi.fn(async (..._a: any[]) => ({
+  ok: true,
+  clientId: row.id,
+  changed: true,
+}));
+vi.mock("@/server/client-ban", () => ({ setBanByClient }));
 vi.mock("@/server/crm", async (orig) => ({
   ...(await orig<any>()),
   listClients: async ({ q }: { q: string }) => ({

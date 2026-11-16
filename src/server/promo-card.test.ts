@@ -14,8 +14,23 @@ import {
 const OUT = process.env.PROMO_OUT;
 
 describe("promo posters", () => {
-  it("offers the expected set of posters", () => {
-    expect(PROMO_CARD_KEYS).toEqual(["girls", "premium", "evening", "privacy", "today"]);
+  it("offers a rich set of posters", () => {
+    expect(PROMO_CARD_KEYS).toEqual(
+      expect.arrayContaining([
+        "girls",
+        "premium",
+        "evening",
+        "privacy",
+        "today",
+        "elite",
+        "travel",
+        "verified",
+        "concierge",
+        "gift",
+        "vip",
+      ]),
+    );
+    expect(PROMO_CARD_KEYS.length).toBeGreaterThanOrEqual(11);
   });
 
   it("renders every poster as a real JPEG with the logo composited in", async () => {
@@ -32,7 +47,7 @@ describe("promo posters", () => {
     }
   });
 
-  it("brands a real photo into a poster with the logo and headline", async () => {
+  it("brands a real photo into a poster with the corner logo", async () => {
     const sharp = await loadSharp();
     if (!sharp) return; // sharp unavailable in this environment
     // A stand-in "photo": a plain JPEG. The overlay must still produce a poster.
@@ -41,12 +56,11 @@ describe("promo posters", () => {
     })
       .jpeg()
       .toBuffer();
-    const t = posterText("premium")!;
-    const jpg = await photoPoster(photo, t);
+    const jpg = await photoPoster(photo);
     expect(jpg).toBeInstanceOf(Buffer);
     expect(jpg![0]).toBe(0xff);
     expect(jpg![1]).toBe(0xd8);
-    expect(jpg!.length).toBeGreaterThan(20_000);
+    expect(jpg!.length).toBeGreaterThan(2_000);
   });
 
   it("exposes headline/sub/accent per poster, null for unknown", () => {

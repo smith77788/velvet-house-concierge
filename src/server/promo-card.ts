@@ -20,20 +20,25 @@ const CREAM = "#efe2bf";
 /** Logo lock-up: width on the poster and where its top sits. */
 const LOGO_W = 660;
 const LOGO_TOP = 76;
+/** On a photo poster the logo is a compact corner mark: the picture leads and
+ *  a face, usually centred, is never covered. */
+const PHOTO_LOGO_W = 250;
+const PHOTO_LOGO_TOP = 52;
+const PHOTO_LOGO_LEFT = 56;
 
 const logoPng = Buffer.from(BRAND_LOGO_PNG_BASE64, "base64");
 
 // The logo PNG is gold on near-black. Keying its own luminance as the alpha
 // channel drops the background to transparent while keeping the 3-D gold, so it
-// composites onto any poster with no visible box. Cached per sharp instance.
-let keyedLogo: Promise<Buffer | null> | null = null;
-function brandLogo(
-  sharp: NonNullable<Awaited<ReturnType<typeof loadSharp>>>,
-): Promise<Buffer | null> {
-  if (!keyedLogo) {
-    keyedLogo = (async () => {
+// composites onto any poster with no visible box. Cached per width.
+type Sharp = NonNullable<Awaited<ReturnType<typeof loadSharp>>>;
+const keyedLogos = new Map<number, Promise<Buffer | null>>();
+function brandLogo(sharp: Sharp, width = LOGO_W): Promise<Buffer | null> {
+  let hit = keyedLogos.get(width);
+  if (!hit) {
+    hit = (async () => {
       try {
-        const base = sharp(logoPng).resize({ width: LOGO_W });
+        const base = sharp(logoPng).resize({ width });
         const [rgb, alpha] = await Promise.all([
           base.clone().removeAlpha().toBuffer(),
           base.clone().greyscale().linear(1.6, -10).toBuffer(),
@@ -44,8 +49,9 @@ function brandLogo(
         return null;
       }
     })();
+    keyedLogos.set(width, hit);
   }
-  return keyedLogo;
+  return hit;
 }
 
 type Poster = {
@@ -72,8 +78,8 @@ const POSTERS: Record<string, Poster> = {
       `<path d="M0 -62 C42 -34 42 34 0 62 C-42 34 -42 -34 0 -62 Z"/>` +
       `<path d="M0 -34 C22 -18 22 18 0 34 C-22 18 -22 -18 0 -34 Z"/>` +
       `<circle r="6" fill="currentColor" stroke="none"/>`,
-    headline: "ЖИВЫЕ АНКЕТЫ",
-    sub: ["Настоящие фото. Свободны сегодня.", "Всё анонимно и прямо в Telegram."],
+    headline: "ВЫБЕРИ СВОЮ",
+    sub: ["Анкеты с настоящими фото.", "Листай прямо в Telegram."],
   },
   premium: {
     gold: "#d8c38a",
@@ -83,7 +89,7 @@ const POSTERS: Record<string, Poster> = {
       `<path d="M-60 -22 H60"/><path d="M-30 -58 L0 -22 L30 -58"/><path d="M0 -22 V64"/>` +
       `<path d="M-30 -22 L0 64 L30 -22"/>`,
     headline: "ЗАКРЫТЫЙ КАТАЛОГ",
-    sub: ["ТОП-модели и медийные лица,", "которых нет в открытом доступе."],
+    sub: ["Те, кого нет в открытом доступе.", "Вход только для своих."],
   },
   evening: {
     gold: "#d9a441",
@@ -92,7 +98,7 @@ const POSTERS: Record<string, Poster> = {
       `<path d="M34 -60 A66 66 0 1 0 34 70 A52 52 0 1 1 34 -60 Z"/>` +
       `<path d="M58 -30 l6 15 15 6 -15 6 -6 15 -6 -15 -15 -6 15 -6 z" fill="currentColor" stroke="none"/>`,
     headline: "ВЕЧЕР ПОД КЛЮЧ",
-    sub: ["Спутница, ресторан, поездка —", "консьерж соберёт всё сам."],
+    sub: ["Одна фраза — и консьерж", "соберёт всё за вас."],
   },
   privacy: {
     gold: "#cdbf9a",
@@ -102,8 +108,8 @@ const POSTERS: Record<string, Poster> = {
       `<path d="M-16 6 a16 16 0 1 1 32 0 v4 h-32 Z"/>` +
       `<rect x="-22" y="10" width="44" height="34" rx="6"/>` +
       `<circle cx="0" cy="24" r="5" fill="currentColor" stroke="none"/><path d="M0 24 V34"/>`,
-    headline: "ПОЛНАЯ АНОНИМНОСТЬ",
-    sub: ["Без звонков и лишних вопросов.", "Конфиденциальность прежде всего."],
+    headline: "НИКТО НЕ УЗНАЕТ",
+    sub: ["Без звонков, без имён, без следов.", "Только вы и Telegram."],
   },
   today: {
     gold: "#d7a98a",
@@ -113,7 +119,74 @@ const POSTERS: Record<string, Poster> = {
       `<path d="M-64 30 l5 12 12 5 -12 5 -5 12 -5 -12 -12 -5 12 -5 z" fill="currentColor" stroke="none"/>` +
       `<path d="M64 30 l5 12 12 5 -12 5 -5 12 -5 -12 -12 -5 12 -5 z" fill="currentColor" stroke="none"/>`,
     headline: "СВОБОДНЫ СЕГОДНЯ",
-    sub: ["Выберите спутницу на вечер", "за минуту, прямо в Telegram."],
+    sub: ["Не ждите выходных.", "Встреча возможна уже этим вечером."],
+  },
+  elite: {
+    gold: "#e0c878",
+    glow: "#2e2614",
+    // A crown.
+    motif:
+      `<path d="M-64 42 L-74 -40 L-34 -6 L0 -54 L34 -6 L74 -40 L64 42 Z"/>` +
+      `<path d="M-64 42 H64"/>` +
+      `<circle cx="-74" cy="-40" r="6" fill="currentColor" stroke="none"/>` +
+      `<circle cx="0" cy="-54" r="6" fill="currentColor" stroke="none"/>` +
+      `<circle cx="74" cy="-40" r="6" fill="currentColor" stroke="none"/>`,
+    headline: "УРОВЕНЬ — ЭЛИТА",
+    sub: ["Спутницы, с которыми не стыдно", "появиться где угодно."],
+  },
+  travel: {
+    gold: "#d6b06a",
+    glow: "#281f12",
+    // A globe with meridians.
+    motif:
+      `<circle r="56"/>` +
+      `<ellipse rx="56" ry="21"/>` +
+      `<ellipse rx="22" ry="56"/>` +
+      `<path d="M0 -56 V56 M-56 0 H56"/>`,
+    headline: "ЛЕТИМ ВМЕСТЕ?",
+    sub: ["Дубай, Москва и не только:", "спутница для любой поездки."],
+  },
+  verified: {
+    gold: "#cdbf9a",
+    glow: "#24231c",
+    // A seal with a checkmark.
+    motif: `<circle r="54"/>` + `<circle r="40"/>` + `<path d="M-20 2 L-6 18 L24 -16"/>`,
+    headline: "ФОТО = РЕАЛЬНОСТЬ",
+    sub: ["Настоящие фото и подтверждение", "вживую. Без подделок."],
+  },
+  concierge: {
+    gold: "#d9a441",
+    glow: "#2c2113",
+    // A service bell.
+    motif:
+      `<path d="M-46 36 C-46 -8 -24 -32 0 -32 C24 -32 46 -8 46 36 Z"/>` +
+      `<path d="M-56 36 H56"/>` +
+      `<circle cx="0" cy="-38" r="7" fill="currentColor" stroke="none"/>` +
+      `<path d="M-10 46 a10 10 0 0 0 20 0"/>`,
+    headline: "ПРОСТО СКАЖИТЕ",
+    sub: ["Ресторан, трансфер, спутница —", "консьерж решит всё сам."],
+  },
+  gift: {
+    gold: "#d7a98a",
+    glow: "#2a2016",
+    // A gift box with a bow.
+    motif:
+      `<rect x="-58" y="-14" width="116" height="68" rx="6"/>` +
+      `<path d="M-58 10 H58"/><path d="M0 -14 V54"/>` +
+      `<path d="M0 -14 C-14 -44 -52 -42 -32 -14 M0 -14 C14 -44 52 -42 32 -14"/>`,
+    headline: "ПОДАРОК БЕЗ ИМЕНИ",
+    sub: ["Доступ в закрытый каталог для друга.", "Он не узнает, от кого."],
+  },
+  vip: {
+    gold: "#e0c878",
+    glow: "#2e2614",
+    // A medal: star in a ring with ribbons.
+    motif:
+      `<path d="M-18 -8 L-32 -50 M18 -8 L32 -50"/>` +
+      `<circle cx="0" cy="18" r="36"/>` +
+      `<path d="M0 -4 l9 19 21 3 -15 15 4 21 -19 -10 -19 10 4 -21 -15 -15 21 -3 z" fill="currentColor" stroke="none"/>`,
+    headline: "ТОЛЬКО ДЛЯ VIP",
+    sub: ["Особый вечер по высшему разряду.", "Первому запросу — особое внимание."],
   },
 };
 
@@ -199,56 +272,26 @@ export function posterText(key: string): { headline: string; sub: string[]; gold
   return p ? { headline: p.headline, sub: p.sub, gold: p.gold } : null;
 }
 
-/** Overlay drawn over a photo: luxe scrims, gold frame, headline band, 18+. */
-function photoOverlaySvg(headline: string, sub: string[], gold: string): string {
-  const hSize = headlineSize(headline);
-  const subs = sub
-    .slice(0, 2)
-    .map(
-      (line, i) =>
-        `<text x="${W / 2}" y="${1196 + i * 46}" text-anchor="middle" font-family="${serif}" ` +
-        `font-size="33" fill="${CREAM}" fill-opacity="0.9">${esc(line)}</text>`,
-    )
-    .join("");
+/** A soft dark wash in the top-left corner so the gold logo stays legible on
+ *  any photo — the only mark on the picture; the selling text is the caption. */
+function photoLogoScrim(): string {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
-    `<defs>` +
-    `<linearGradient id="top" x1="0" y1="0" x2="0" y2="1">` +
-    `<stop offset="0" stop-color="#000" stop-opacity="0.78"/>` +
-    `<stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>` +
-    `<linearGradient id="bot" x1="0" y1="0" x2="0" y2="1">` +
-    `<stop offset="0" stop-color="#000" stop-opacity="0"/>` +
-    `<stop offset="0.5" stop-color="#000" stop-opacity="0.6"/>` +
-    `<stop offset="1" stop-color="#000" stop-opacity="0.92"/></linearGradient></defs>` +
-    // A faint overall darken for mood and legibility, then the two scrims.
-    `<rect width="${W}" height="${H}" fill="#000" fill-opacity="0.14"/>` +
-    `<rect width="${W}" height="460" fill="url(#top)"/>` +
-    `<rect y="${H - 620}" width="${W}" height="620" fill="url(#bot)"/>` +
-    // Gold double frame.
-    `<rect x="26" y="26" width="${W - 52}" height="${H - 52}" rx="26" fill="none" ` +
-    `stroke="${gold}" stroke-opacity="0.85" stroke-width="2.6"/>` +
-    `<rect x="40" y="40" width="${W - 80}" height="${H - 80}" rx="18" fill="none" ` +
-    `stroke="${gold}" stroke-opacity="0.3" stroke-width="1"/>` +
-    // Gold rule, headline, subline, 18+.
-    `<rect x="${W / 2 - 60}" y="1070" width="120" height="2.5" rx="1.25" fill="${gold}"/>` +
-    `<text x="${W / 2}" y="1150" text-anchor="middle" font-family="${serif}" ` +
-    `font-size="${hSize}" font-weight="700" letter-spacing="2" fill="#fff">${esc(headline)}</text>` +
-    subs +
-    `<text x="${W / 2}" y="${H - 66}" text-anchor="middle" font-family="${serif}" ` +
-    `font-size="26" letter-spacing="3" fill="${gold}" fill-opacity="0.85">18+</text>` +
-    `</svg>`
+    `<defs><radialGradient id="lw" cx="0.16" cy="0.1" r="0.42">` +
+    `<stop offset="0" stop-color="#000" stop-opacity="0.5"/>` +
+    `<stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>` +
+    `<rect width="${W}" height="${H}" fill="url(#lw)"/></svg>`
   );
 }
 
 /**
- * Brand a real (or AI-generated) photo into a channel poster: the photo fills
- * the frame under a luxe scrim, the real logo on top, a headline over a dark
- * base. Null when sharp is missing or the photo can't be read.
+ * Brand a real (or AI-generated) photo like the best competitors do: the photo
+ * is the hero, filling the frame, with only a small, tasteful logo mark in the
+ * corner — no frame, no headline baked in. The selling copy is the message
+ * caption (see src/bot/channel-posts.ts), not text on the image. Null when
+ * sharp is missing or the photo can't be read.
  */
-export async function photoPoster(
-  photo: Buffer,
-  opts: { headline: string; sub?: string[]; gold?: string },
-): Promise<Buffer | null> {
+export async function photoPoster(photo: Buffer): Promise<Buffer | null> {
   const sharp = await loadSharp();
   if (!sharp) return null;
   let bg: Buffer;
@@ -261,12 +304,11 @@ export async function photoPoster(
     console.warn("[promo-card] photo read failed:", (e as Error).message);
     return null;
   }
-  const overlay = photoOverlaySvg(opts.headline, opts.sub ?? [], opts.gold ?? "#d8c38a");
-  const logo = await brandLogo(sharp);
+  const logo = await brandLogo(sharp, PHOTO_LOGO_W);
   const layers: { input: Buffer; top?: number; left?: number }[] = [
-    { input: Buffer.from(overlay) },
+    { input: Buffer.from(photoLogoScrim()) },
   ];
-  if (logo) layers.push({ input: logo, top: LOGO_TOP, left: Math.round((W - LOGO_W) / 2) });
+  if (logo) layers.push({ input: logo, top: PHOTO_LOGO_TOP, left: PHOTO_LOGO_LEFT });
   try {
     return await sharp(bg).composite(layers).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
   } catch (e) {
