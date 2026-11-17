@@ -54,6 +54,7 @@ import { LISTING_PRODUCTS, publishBlocker } from "@/server/listings";
 import { PRODUCT_LABEL } from "@/server/listing-actions";
 import { AVAILABILITY_RU } from "@/lib/profile-format";
 import { LEVELS, perksKey } from "@/lib/loyalty-levels";
+import { adminIllustrationUrl, showAdminIllustration } from "./admin-illustration";
 
 // Button-driven admin menu: everything an admin does in the bot (profiles,
 // leads, contacts, status) is reachable by tapping, without typing commands.
@@ -180,7 +181,7 @@ const back = (to = "m:home", label = "« Меню") => new InlineKeyboard().text
 
 // ---------- screens ----------
 
-type Screen = { text: string; kb: InlineKeyboard };
+type Screen = { text: string; kb: InlineKeyboard; image?: string };
 
 async function homeScreen(
   opts: MenuOptions,
@@ -188,6 +189,7 @@ async function homeScreen(
   perms: readonly StaffPerm[] = STAFF_PERMS,
 ): Promise<Screen> {
   const lines = ["<b>Админ-меню</b>"];
+  const image = adminIllustrationUrl(opts.webAppUrl);
   const can = (p: StaffPerm) => owner || perms.includes(p);
   let profilesLabel = "📋 Анкеты";
   let leadsLabel = "📩 Заявки";
@@ -235,7 +237,7 @@ async function homeScreen(
     if (can("profiles")) kb.text("❓ Как добавить анкету", "m:howto");
     if (can("placement")) kb.row().text("💫 Размещение анкет", "ls:menu");
     if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
-    return { text: lines.join("\n"), kb };
+    return { text: lines.join("\n"), kb, image };
   }
   const kb = new InlineKeyboard()
     .text(inboxLabel, "inbox:list")
@@ -250,11 +252,11 @@ async function homeScreen(
   kb.text("💫 Размещение анкет", "ls:menu").text("🔒 Оплаты клуба", "club:stats").row();
   kb.text("⚙️ Настройки", "m:more");
   if (opts.webAppUrl) kb.row().webApp("🖥 Полная админка", `${opts.webAppUrl}/admin`);
-  return { text: lines.join("\n"), kb };
+  return { text: lines.join("\n"), kb, image };
 }
 
 /** The owner's rarely used settings, moved off the home screen. */
-export function ownerSettingsScreen(): Screen {
+export function ownerSettingsScreen(webAppUrl = ""): Screen {
   const kb = new InlineKeyboard()
     .text("☎️ Контакты", "m:st:c")
     .text("🏷 Бренд", "m:st:b")
@@ -277,7 +279,11 @@ export function ownerSettingsScreen(): Screen {
     .text("❓ Как добавить анкету", "m:howto")
     .row()
     .text("« Меню", "m:home");
-  return { text: "<b>⚙️ Настройки</b>\nТо, что настраивается один раз и меняется редко.", kb };
+  return {
+    text: "<b>⚙️ Настройки</b>\nТо, что настраивается один раз и меняется редко.",
+    kb,
+    image: adminIllustrationUrl(webAppUrl),
+  };
 }
 
 const cityRu = (slug: string) => CITIES.find((c) => c.slug === slug)?.ru ?? slug;
@@ -570,6 +576,7 @@ async function prompt(ctx: Context, p: Omit<Pending, "promptId"> & { text: strin
 // ---------- rendering helpers ----------
 
 async function show(ctx: Context, screen: Screen, edit: boolean): Promise<void> {
+  if (await showAdminIllustration(ctx, screen, edit)) return;
   const opts = { parse_mode: "HTML" as const, reply_markup: screen.kb };
   if (edit) {
     try {
@@ -722,7 +729,7 @@ export function registerAdminMenu(bot: Bot, opts: MenuOptions): void {
         await ctx.answerCallbackQuery();
         if (!isOwnerView(opts, ctx))
           return show(ctx, await homeScreen(opts, false, menuPerms(opts, ctx)), true);
-        return show(ctx, ownerSettingsScreen(), true);
+        return show(ctx, ownerSettingsScreen(opts.webAppUrl), true);
       }
       if ((m = action.match(/^pl:(\d+)$/))) {
         await ctx.answerCallbackQuery();

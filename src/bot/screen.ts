@@ -11,10 +11,10 @@ import { guestLocale } from "@/server/inquiry";
 // middleware that remembers which update is being answered:
 //
 // * a tap on a screen button: the first message the handler sends replaces
-//   the tapped message in place (editMessageText). Text cannot turn into a
-//   photo through an edit, so a change of kind sends the new message and
-//   deletes the old one. A plain text answer without buttons gets a
-//   "← Back" button that restores the screen it replaced.
+//   the tapped message in place. A change of kind normally sends the new
+//   message and deletes the old one. A plain text answer without buttons
+//   gets a "← Back" button that restores the screen it replaced; short
+//   answers on a photo update its caption, longer ones use a text screen.
 // * a command or the menu button: the screen is sent anew at the bottom of
 //   the chat, the previous screen and the command itself are deleted.
 // * everything else (answers to typed text, notifications, relayed chats,
@@ -36,7 +36,7 @@ export function keepMessage<T extends object>(other?: T): T {
 
 /** Navigation buttons whose message is a screen even when not remembered. */
 const NAV_RE =
-  /^(gm|gp|gb|m|gift|alerts|qt|vn|scr):|^(club:(home|cities|city|buy|mo|ask|stars|cry|crypay|man|stats)|ls:menu)(:|$)/;
+  /^(gm|gp|gb|m|gift|alerts|qt|vn|scr):|^(club:(home|cities|city|buy|mo|ask|stars|cry|crypay|man|stats)|ls:menu|inbox:list|qr:menu)(:|$)/;
 
 const BACK = { ru: "← Назад", en: "← Back", ar: "→ رجوع" } as const;
 const BACK_DATA = "scr:back";
@@ -80,7 +80,13 @@ type Turn = {
   done: boolean;
 };
 
-type Saved = { text: string; entities?: MessageEntity[]; reply_markup?: unknown };
+type Saved = {
+  text: string;
+  entities?: MessageEntity[];
+  reply_markup?: unknown;
+  /** A photo screen's caption and reusable Telegram photo id. */
+  photo?: string;
+};
 
 const turns = new AsyncLocalStorage<Turn>();
 /** chat id → ids of the messages that make up its current screen. */
@@ -134,7 +140,20 @@ export function registerScreens(bot: Bot, opts: ScreenOptions): void {
     if (TOUCH.has(method) && turn.target) {
       const ids = (p.message_ids as number[] | undefined) ?? [p.message_id as number];
       if (ids.includes(turn.target.message_id)) turn.touched = true;
-      return prev(method, payload, signal);
+      const res = await prev(method, payload, signal);
+      // Handlers can edit their own screens, including after a restart when
+      // only the callback identifies the screen. Remember successful edits
+      // too, so the next /menu can replace them instead of leaving a duplicate.
+      if (
+        ids.includes(turn.target.message_id) &&
+        method.startsWith("editMessage") &&
+        inlineKb(p.reply_markup) &&
+        (res.ok || notModified(res.description))
+      ) {
+        turn.shown = true;
+        settle(turn.chatId, [turn.target.message_id], screens.get(turn.chatId) ?? [], call);
+      }
+      return res;
     }
     if (!SEND.has(method) || p[KEEP] || p.reply_parameters || otherKb(p.reply_markup)) {
       return prev(method, payload, signal);
@@ -147,6 +166,41 @@ export function registerScreens(bot: Bot, opts: ScreenOptions): void {
     if (turn.target && !turn.shown) {
       const target = turn.target;
       const id = target.message_id;
+      if (method === "sendMessage" && target.photo && !hasKb && !turn.touched) {
+        const saved: Saved = {
+          text: target.caption ?? "",
+          entities: target.caption_entities,
+          reply_markup: target.reply_markup,
+          photo: target.photo.at(-1)!.file_id,
+        };
+        const markup = { inline_keyboard: [[{ text: BACK[turn.lang], callback_data: BACK_DATA }]] };
+        if (typeof p.text === "string" && p.text.length <= 1024) {
+          const res = await call("editMessageCaption", {
+            chat_id: chat,
+            message_id: id,
+            caption: p.text,
+            parse_mode: p.parse_mode,
+            caption_entities: p.entities,
+            reply_markup: markup,
+          }).catch((e: unknown) => ({ ok: false, description: String(e) }));
+          if (res.ok || notModified(res.description)) {
+            remember(backs, `${chat}:${id}`, [...(backs.get(`${chat}:${id}`) ?? []), saved]);
+            turn.shown = true;
+            settle(chat, [id], tracked, call);
+            return (res.ok ? res : { ok: true, result: target }) as never;
+          }
+        }
+        // A long answer must stay whole, not be truncated to a photo caption.
+        const res = await call("sendMessage", { ...p, reply_markup: markup });
+        if (res.ok) {
+          const ids = idsOf(res.result);
+          if (ids.length)
+            remember(backs, `${chat}:${ids[0]}`, [...(backs.get(`${chat}:${id}`) ?? []), saved]);
+          turn.shown = true;
+          settle(chat, ids, [...tracked, id], call);
+        }
+        return res as never;
+      }
       if (method === "sendMessage" && target.text !== undefined && (hasKb || !turn.touched)) {
         let markup = p.reply_markup;
         if (!hasKb) {
@@ -189,10 +243,10 @@ export function registerScreens(bot: Bot, opts: ScreenOptions): void {
           },
           reply_markup: p.reply_markup,
         }).catch(() => ({ ok: false }));
-        if (res.ok) {
+        if (res.ok || ("description" in res && notModified(res.description))) {
           turn.shown = true;
           settle(chat, [id], tracked, call);
-          return res as never;
+          return (res.ok ? res : { ok: true, result: target }) as never;
         }
       }
       const res = await prev(method, payload, signal);
@@ -267,6 +321,18 @@ export function registerScreens(bot: Bot, opts: ScreenOptions): void {
     if (stack && !stack.length) backs.delete(key);
     if (saved) {
       try {
+        if (saved.photo) {
+          await ctx.editMessageMedia(
+            {
+              type: "photo",
+              media: saved.photo,
+              caption: saved.text,
+              caption_entities: saved.entities,
+            },
+            { reply_markup: saved.reply_markup as never },
+          );
+          return;
+        }
         await ctx.editMessageText(saved.text, {
           entities: saved.entities,
           reply_markup: saved.reply_markup as never,
@@ -275,6 +341,14 @@ export function registerScreens(bot: Bot, opts: ScreenOptions): void {
         return;
       } catch (e) {
         if (notModified(e)) return;
+      }
+      if (saved.photo) {
+        await ctx.replyWithPhoto(saved.photo, {
+          caption: saved.text,
+          caption_entities: saved.entities,
+          reply_markup: saved.reply_markup as never,
+        });
+        return;
       }
     }
     await opts.home(ctx);

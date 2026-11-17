@@ -151,9 +151,10 @@ beforeEach(() => {
 describe("admin menu", () => {
   test("menu button opens the dashboard with counts", async () => {
     await say(MENU_BUTTON);
-    const m = last("sendMessage").payload;
-    expect(m.text).toContain("Анкет: 1, на сайте: 1");
-    expect(m.text).toContain("Новых заявок: 1");
+    const m = last("sendPhoto").payload;
+    expect(m.photo).toBe("https://app.example/bot-ui/admin-menu-v1.png");
+    expect(m.caption).toContain("Анкет: 1, на сайте: 1");
+    expect(m.caption).toContain("Новых заявок: 1");
     expect(buttons(m)).toContain("📋 Анкеты (1)");
   });
 
@@ -164,6 +165,15 @@ describe("admin menu", () => {
     expect(sent[0].payload.text).toBe(ADMIN_BUTTON_GONE.ru);
     expect(sent[0].payload.reply_markup.keyboard.flat()[0].text).toBe("☰ Меню");
     expect(sent[0].payload.text).not.toContain("Анкет");
+    expect(calls.filter((c) => c.method === "sendPhoto")).toHaveLength(0);
+  });
+
+  test("owner settings use the same administrative artwork with their own caption", async () => {
+    await press("m:more");
+    const m = last("sendPhoto").payload;
+    expect(m.photo).toBe("https://app.example/bot-ui/admin-menu-v1.png");
+    expect(m.caption).toContain("Настройки");
+    expect(buttons(m)).toContain("« Меню");
   });
 
   test("profile list → card → hide → delete with confirmation", async () => {

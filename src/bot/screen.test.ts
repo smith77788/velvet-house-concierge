@@ -11,8 +11,16 @@ describe("one live screen", () => {
   const calls: { method: string; payload: any }[] = [];
   let nextId = 100;
   let failEdit = false;
+  let mediaError = "";
+  let failPhoto = false;
   bot.api.config.use(async (_prev, method, payload: any) => {
     calls.push({ method, payload });
+    if (method === "editMessageMedia" && mediaError) {
+      return { ok: false, error_code: 400, description: mediaError };
+    }
+    if (method === "sendPhoto" && failPhoto) {
+      return { ok: false, error_code: 400, description: "photo unavailable" };
+    }
     if (method === "editMessageText" && failEdit) {
       return { ok: false, error_code: 400, description: "Bad Request: message can't be edited" };
     }
@@ -35,6 +43,13 @@ describe("one live screen", () => {
     ctx.reply("Каталог", { reply_markup: new InlineKeyboard().text("Назад", "x:menu") }),
   );
   bot.callbackQuery("x:info", (ctx) => ctx.reply("Просто текст"));
+  bot.callbackQuery("x:long", (ctx) => ctx.reply("Д".repeat(1100)));
+  bot.callbackQuery("m:direct", (ctx) =>
+    ctx.editMessageMedia(
+      { type: "photo", media: "new-photo", caption: "Настройки" },
+      { reply_markup: menu() },
+    ),
+  );
   bot.callbackQuery("x:photo", (ctx) =>
     ctx.replyWithPhoto("file-id", { caption: "Карточка", reply_markup: menu() }),
   );
@@ -74,7 +89,105 @@ describe("one live screen", () => {
   beforeEach(() => {
     calls.length = 0;
     failEdit = false;
+    mediaError = "";
+    failPhoto = false;
+    homes = 0;
     resetScreens();
+  });
+
+  const photoMsg = (id: number) => ({
+    message_id: id,
+    date: 0,
+    chat,
+    photo: [{ file_id: "old-photo", file_unique_id: "old", width: 1200, height: 400 }],
+    caption: "Админ-меню",
+    caption_entities: [{ type: "bold", offset: 0, length: 10 }],
+    reply_markup: menu(),
+  });
+
+  it("a short plain answer replaces a photo caption and Back restores the photo screen", async () => {
+    await command("/menu");
+    const id = nextId - 1;
+    calls.length = 0;
+    await press("x:info", photoMsg(id));
+    expect(of("sendMessage")).toHaveLength(0);
+    expect(of("editMessageCaption")[0].payload).toMatchObject({
+      message_id: id,
+      caption: "Просто текст",
+      reply_markup: { inline_keyboard: [[{ text: "← Назад", callback_data: "scr:back" }]] },
+    });
+    await press("scr:back", photoMsg(id));
+    expect(of("editMessageMedia")[0].payload.media).toMatchObject({
+      type: "photo",
+      media: "old-photo",
+      caption: "Админ-меню",
+      caption_entities: photoMsg(id).caption_entities,
+    });
+    expect(homes).toBe(0);
+  });
+
+  it("long photo answers stay whole and Back can restore the original image", async () => {
+    await command("/menu");
+    const oldId = nextId - 1;
+    calls.length = 0;
+    await press("x:long", photoMsg(oldId));
+    expect(of("editMessageCaption")).toHaveLength(0);
+    expect(of("sendMessage")[0].payload.text).toHaveLength(1100);
+    expect(of("deleteMessages")[0].payload.message_ids).toContain(oldId);
+    const newId = nextId - 1;
+    mediaError = "message cannot be edited";
+    await press("scr:back", textMsg(newId));
+    expect(of("sendPhoto")[0].payload.photo).toBe("old-photo");
+    expect(of("deleteMessages").at(-1)!.payload.message_ids).toContain(newId);
+  });
+
+  it("photo-to-photo edits which are not modified do not send duplicates", async () => {
+    await command("/menu");
+    const id = nextId - 1;
+    calls.length = 0;
+    mediaError = "Bad Request: message is not modified";
+    await press("x:photo", photoMsg(id));
+    expect(of("editMessageMedia")).toHaveLength(1);
+    expect(of("sendPhoto")).toHaveLength(0);
+    expect(of("deleteMessages")).toHaveLength(0);
+  });
+
+  it("a directly edited navigation screen is tracked again after restart", async () => {
+    await press("m:direct", photoMsg(80));
+    await command("/menu");
+    expect(of("deleteMessages").at(-1)!.payload.message_ids).toContain(80);
+  });
+
+  it("does not remove the old screen if sending a new photo fails", async () => {
+    await command("/menu");
+    const id = nextId - 1;
+    calls.length = 0;
+    failPhoto = true;
+    await expect(press("x:photo", textMsg(id))).rejects.toThrow("photo unavailable");
+    expect(of("deleteMessages")).toHaveLength(0);
+  });
+
+  it("a photo becoming a text menu replaces only the previous screen", async () => {
+    await command("/menu");
+    const id = nextId - 1;
+    calls.length = 0;
+    await press("x:catalog", photoMsg(id));
+    expect(of("sendMessage")[0].payload.text).toBe("Каталог");
+    expect(of("deleteMessages")[0].payload.message_ids).toEqual([id]);
+    expect(of("editMessageCaption")).toHaveLength(0);
+  });
+
+  it("kept replies from a photo stay outside the screen lifecycle", async () => {
+    await command("/menu");
+    const id = nextId - 1;
+    calls.length = 0;
+    await press("x:keep", photoMsg(id));
+    const keptId = nextId - 1;
+    expect(of("editMessageCaption")).toHaveLength(0);
+    expect(of("deleteMessages")).toHaveLength(0);
+    await command("/menu", 2);
+    expect(of("deleteMessages").at(-1)!.payload.message_ids).toContain(id);
+    expect(of("deleteMessages").at(-1)!.payload.message_ids).not.toContain(keptId);
   });
 
   it("a command sends a new screen and removes the old one with the command", async () => {
