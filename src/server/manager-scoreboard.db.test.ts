@@ -42,7 +42,9 @@ describe.skipIf(!BASE)("manager scoreboard (real DB)", () => {
     await s`UPDATE leads SET outcome = 'lost' WHERE id = ${b}`;
     await s`INSERT INTO lead_status_log ${s({ lead_id: b, status: "closed", actor: "@anna" })}`;
     // A reply in the archive counts, the bot's does not.
-    const [c] = await s<{ id: string }[]>`INSERT INTO clients ${s({ display_name: "Гость" })} RETURNING id`;
+    const [c] = await s<
+      { id: string }[]
+    >`INSERT INTO clients ${s({ display_name: "Гость" })} RETURNING id`;
     await s`INSERT INTO client_messages ${s({ client_id: c.id, direction: "out", text: "hi", author: "@anna", delivered: true })}`;
     await s`INSERT INTO client_messages ${s({ client_id: c.id, direction: "out", text: "auto", author: "бот", delivered: true })}`;
 

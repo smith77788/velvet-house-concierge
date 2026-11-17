@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // empty and translation is null, so the manager just writes the reply.
 
 vi.mock("./crm-plus", () => ({
-  recentMessages: async () => [{ direction: "in", text: "hello", media: null, author: null, created_at: "" }],
+  recentMessages: async () => [
+    { direction: "in", text: "hello", media: null, author: null, created_at: "" },
+  ],
 }));
 
 afterEach(() => vi.restoreAllMocks());
@@ -32,7 +34,9 @@ describe("with an AI provider", () => {
   it("parses up to three suggestions from JSON and translates text", async () => {
     vi.resetModules();
     vi.doMock("./crm-plus", () => ({
-      recentMessages: async () => [{ direction: "in", text: "hi", media: null, author: null, created_at: "" }],
+      recentMessages: async () => [
+        { direction: "in", text: "hi", media: null, author: null, created_at: "" },
+      ],
     }));
     vi.doMock("./llm", () => ({
       llmText: async (system: string) =>
