@@ -6,7 +6,7 @@ import { getSettings, listPhotos, listProfiles } from "@/server/db";
 import { channelChatId, channelPostUrl, channelUrl } from "@/server/channel";
 import { hasPerm } from "@/server/telegram-auth";
 import { UPLOAD_DIR } from "@/server/uploads";
-import { PROMO_CARD_KEYS, photoPoster, promoCardJpeg } from "@/server/promo-card";
+import { PROMO_CARD_KEYS, PROMO_GEN_PROMPT, photoPoster, promoCardJpeg } from "@/server/promo-card";
 import { generateBackground, imageGenAvailable } from "@/server/image-gen";
 import { keepMessage } from "./screen";
 import { recordBotError } from "./status";
@@ -32,13 +32,10 @@ type Post = {
   caption: string;
   /** The guest-facing call-to-action buttons. */
   buttons: Btn[][];
-  /** Prompt for the AI background (tasteful luxury/city ambiance, SFW). */
-  gen: string;
 };
 
 const SEE: Btn = { text: "✦ Смотреть анкеты", app: "profiles" };
 const CLUB: Btn = { text: "💎 Закрытый каталог", app: "premium" };
-const NOTEXT = ", cinematic, ultra premium, portrait orientation, no text, no watermark, no logo";
 
 export const CHANNEL_POSTS: Post[] = [
   {
@@ -48,10 +45,6 @@ export const CHANNEL_POSTS: Post[] = [
       "🔥 <b>Листай. Выбирай. Пиши.</b>\n\n" +
       "Анкеты с настоящими фото — без фильтров и сюрпризов.\n\n▫️ видно, кто свободен сегодня\n▫️ всё анонимно, прямо в Telegram\n▫️ консьерж всегда на связи\n\nЖми кнопку и смотри 👇\n<i>18+</i>",
     buttons: [[SEE], [CLUB]],
-    gen:
-      "Elegant glamorous woman in a luxurious evening gown at an upscale rooftop lounge at night, " +
-      "editorial high-fashion photography, golden and black palette, soft bokeh city lights, tasteful" +
-      NOTEXT,
   },
   {
     key: "premium",
@@ -60,10 +53,6 @@ export const CHANNEL_POSTS: Post[] = [
       "💎 <b>Сюда попадают не все</b>\n\n" +
       "Закрытый каталог: ТОП-модели, медийные лица и блогеры, которых нет в открытом доступе.\n\n▫️ только для своих\n▫️ строгая конфиденциальность\n\nУзнай, как попасть 👇\n<i>18+</i>",
     buttons: [[{ text: "💎 Как попасть", app: "premium" }], [SEE]],
-    gen:
-      "Opulent private members club interior, black marble and gold accents, champagne on a table, " +
-      "dramatic moody lighting, ultra luxury" +
-      NOTEXT,
   },
   {
     key: "evening",
@@ -72,10 +61,6 @@ export const CHANNEL_POSTS: Post[] = [
       "🥂 <b>Опишите вечер одной фразой</b>\n\n" +
       "«Завтра в девять, ужин и продолжение» — этого достаточно. Спутницу, ресторан и детали консьерж соберёт сам.\n\n▫️ без долгих переписок\n▫️ без лишних вопросов\n\nПопробуйте 👇\n<i>18+</i>",
     buttons: [[{ text: "🌙 Описать вечер", start: "evening" }], [SEE]],
-    gen:
-      "Romantic fine-dining table for two at a Michelin-style restaurant, candlelight, panoramic night " +
-      "city skyline through the window, warm luxury mood" +
-      NOTEXT,
   },
   {
     key: "privacy",
@@ -84,10 +69,6 @@ export const CHANNEL_POSTS: Post[] = [
       "🛡 <b>Никто не узнает</b>\n\n" +
       "Ни звонков, ни имён, ни следов в телефоне: всё общение — внутри Telegram.\n\n▫️ исчезающий чат\n▫️ тихие уведомления\n▫️ проверка, что вы пишете именно нам\n\nСмотрите спокойно 👇\n<i>18+</i>",
     buttons: [[{ text: "🛡 Как отличить нас от подделок", app: "verify" }], [SEE]],
-    gen:
-      "Interior of a luxury black limousine at night, soft ambient lighting, blurred city lights through " +
-      "the tinted window, sleek and discreet" +
-      NOTEXT,
   },
   {
     key: "today",
@@ -96,9 +77,6 @@ export const CHANNEL_POSTS: Post[] = [
       "✨ <b>Планы на вечер?</b>\n\n" +
       "В каталоге видно, кто свободен уже сегодня. Не нужно ждать выходных.\n\n▫️ актуальная доступность\n▫️ настоящие фото\n▫️ всё решается в пару сообщений\n\nПосмотреть, кто свободен 👇\n<i>18+</i>",
     buttons: [[SEE], [CLUB]],
-    gen:
-      "Dubai skyline with Burj Khalifa at golden hour next to a Moscow luxury cityscape, premium lifestyle" +
-      NOTEXT,
   },
   {
     key: "elite",
@@ -107,10 +85,6 @@ export const CHANNEL_POSTS: Post[] = [
       "👑 <b>Спутница вашего уровня</b>\n\n" +
       "Для ужина, закрытого события или деловой поездки — с ней не стыдно появиться где угодно.\n\n▫️ стиль и манеры\n▫️ полная конфиденциальность\n\nВыберите свою 👇\n<i>18+</i>",
     buttons: [[SEE], [CLUB]],
-    gen:
-      "Elegant woman in a couture gown on a red carpet at a luxury gala, paparazzi bokeh, glamorous, " +
-      "golden hour, high-end editorial" +
-      NOTEXT,
   },
   {
     key: "travel",
@@ -119,10 +93,6 @@ export const CHANNEL_POSTS: Post[] = [
       "✈️ <b>Летите не один</b>\n\n" +
       "Дубай, Москва и другие города: спутница составит компанию в поездке, а детали возьмёт на себя консьерж.\n\n▫️ анкеты с отметкой «выезд»\n▫️ всё решается в Telegram\n\nОбсудить поездку 👇\n<i>18+</i>",
     buttons: [[{ text: "✈️ Обсудить поездку", start: "evening" }], [SEE]],
-    gen:
-      "Stylish woman with a designer suitcase beside a private jet on a sunny tarmac, luxury travel, " +
-      "cinematic, premium lifestyle" +
-      NOTEXT,
   },
   {
     key: "verified",
@@ -131,10 +101,6 @@ export const CHANNEL_POSTS: Post[] = [
       "✅ <b>На фото — она. И на встрече — она</b>\n\n" +
       "Анкеты с настоящими фото и подтверждением вживую. Без подделок и чужих снимков.\n\n▫️ проверка анкет\n▫️ защита от фейковых аккаунтов\n\nКак мы проверяем 👇\n<i>18+</i>",
     buttons: [[{ text: "🛡 Как мы проверяем", app: "verify" }], [SEE]],
-    gen:
-      "Close-up of an elegant woman holding a glass of champagne in a chic apartment, natural soft light, " +
-      "authentic candid luxury portrait" +
-      NOTEXT,
   },
   {
     key: "concierge",
@@ -143,10 +109,6 @@ export const CHANNEL_POSTS: Post[] = [
       "🛎 <b>Просто скажите, чего хочется</b>\n\n" +
       "Ресторан, трансфер, спутница, сюрприз — консьерж соберёт вечер под ключ и не задаст лишних вопросов.\n\nНапишите одной фразой 👇\n<i>18+</i>",
     buttons: [[{ text: "🌙 Собрать вечер", start: "evening" }], [SEE]],
-    gen:
-      "Luxury hotel suite with a city view, champagne and roses on the table, warm ambient evening light, " +
-      "refined and inviting" +
-      NOTEXT,
   },
   {
     key: "gift",
@@ -155,9 +117,6 @@ export const CHANNEL_POSTS: Post[] = [
       "🎁 <b>Подарок, который точно запомнят</b>\n\n" +
       "Доступ в закрытый каталог для друга. Анонимно: он не узнает, от кого.\n\nВыбрать подарок 👇\n<i>18+</i>",
     buttons: [[{ text: "🎁 Выбрать подарок", start: "gift" }], [SEE]],
-    gen:
-      "An elegant black gift box with a gold ribbon on dark marble, soft spotlight, luxurious and mysterious" +
-      NOTEXT,
   },
   {
     key: "vip",
@@ -166,9 +125,6 @@ export const CHANNEL_POSTS: Post[] = [
       "🥂 <b>Вечер по высшему разряду</b>\n\n" +
       "Когда нужен не просто вечер, а впечатление. Первому запросу консьерж уделит особое внимание.\n\nЗаказать вечер 👇\n<i>18+</i>",
     buttons: [[{ text: "🥂 Заказать вечер", start: "evening" }], [CLUB]],
-    gen:
-      "Opulent VIP lounge with champagne tower, gold and black decor, glamorous nightlife, cinematic luxury" +
-      NOTEXT,
   },
 ];
 
@@ -337,7 +293,7 @@ export function registerChannelPosts(
       }));
     await ctx.answerCallbackQuery({ text: "Генерирую фон…" });
     await ctx.replyWithChatAction?.("upload_photo").catch(() => {});
-    const bg = await generateBackground(post.gen);
+    const bg = await generateBackground(PROMO_GEN_PROMPT[post.key] ?? "");
     const jpg = bg && (await brandedFromPhoto(post.key, bg));
     if (!jpg)
       return void (await ctx.reply(

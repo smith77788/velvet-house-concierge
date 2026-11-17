@@ -192,6 +192,53 @@ const POSTERS: Record<string, Poster> = {
 
 export const PROMO_CARD_KEYS = Object.keys(POSTERS);
 
+const NOTEXT = ", cinematic, ultra premium, portrait orientation, no text, no watermark, no logo";
+
+/** Prompts for the AI-generated promo background per poster (tasteful, SFW). */
+export const PROMO_GEN_PROMPT: Record<string, string> = {
+  girls:
+    "Elegant glamorous woman in a luxurious evening gown at an upscale rooftop lounge at night, " +
+    "editorial high-fashion photography, golden and black palette, soft bokeh city lights, tasteful" +
+    NOTEXT,
+  premium:
+    "Opulent private members club interior, black marble and gold accents, champagne on a table, " +
+    "dramatic moody lighting, ultra luxury" +
+    NOTEXT,
+  evening:
+    "Romantic fine-dining table for two at a Michelin-style restaurant, candlelight, panoramic night " +
+    "city skyline through the window, warm luxury mood" +
+    NOTEXT,
+  privacy:
+    "Interior of a luxury black limousine at night, soft ambient lighting, blurred city lights through " +
+    "the tinted window, sleek and discreet" +
+    NOTEXT,
+  today:
+    "Dubai skyline with Burj Khalifa at golden hour next to a Moscow luxury cityscape, premium lifestyle" +
+    NOTEXT,
+  elite:
+    "Elegant woman in a couture gown on a red carpet at a luxury gala, paparazzi bokeh, glamorous, " +
+    "golden hour, high-end editorial" +
+    NOTEXT,
+  travel:
+    "Stylish woman with a designer suitcase beside a private jet on a sunny tarmac, luxury travel, " +
+    "cinematic, premium lifestyle" +
+    NOTEXT,
+  verified:
+    "Close-up of an elegant woman holding a glass of champagne in a chic apartment, natural soft light, " +
+    "authentic candid luxury portrait" +
+    NOTEXT,
+  concierge:
+    "Luxury hotel suite with a city view, champagne and roses on the table, warm ambient evening light, " +
+    "refined and inviting" +
+    NOTEXT,
+  gift:
+    "An elegant black gift box with a gold ribbon on dark marble, soft spotlight, luxurious and mysterious" +
+    NOTEXT,
+  vip:
+    "Opulent VIP lounge with champagne tower, gold and black decor, glamorous nightlife, cinematic luxury" +
+    NOTEXT,
+};
+
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 const serif = "'DejaVu Serif','Georgia','Times New Roman',serif";

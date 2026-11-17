@@ -27,8 +27,10 @@ describe("branded promo posters in inline", () => {
       };
       expect(a.id).toMatch(/^poster:/);
       expect(a.input_message_content.link_preview_options?.url).toMatch(
-        /\/share\/promo\/[a-z]+\.jpg$/,
+        /\/share\/promo\/[a-z]+\.jpg(\?|$)/,
       );
+      // Never a model's catalogue photo (no ?p=<profile id>).
+      expect(a.input_message_content.link_preview_options?.url).not.toContain("?p=");
       // Every call-to-action is a URL into the bot (inline can't carry web_app).
       const urls = (a.reply_markup?.inline_keyboard ?? []).flat().map((b) => b.url);
       expect(urls.length).toBeGreaterThan(0);

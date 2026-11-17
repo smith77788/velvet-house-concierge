@@ -952,18 +952,14 @@ function filterCards(x: Ctx, deck: BrowseCard[], shot: () => Img): InlineQueryRe
  * branded card when no photo is available. Russian only (captions are Russian)
  * and only when there is a host to serve the image from.
  */
-export function posterResults(x: Ctx, deck: BrowseCard[] = []): InlineQueryResult[] {
+export function posterResults(x: Ctx): InlineQueryResult[] {
   if (!x.app || x.lang !== "ru") return [];
-  // Distinct profiles with a usable cover, so each post wears a different face.
-  const faces = deck
-    .filter((c) => !!sharePhoto(c, x.app))
-    .map((c) => c.profile.id)
-    .filter((id, i, all) => all.indexOf(id) === i);
-  return CHANNEL_POSTS.map((post, i) => {
-    const pid = faces.length ? faces[i % faces.length] : "";
-    const base = `${x.app}/share/promo/${post.key}.jpg`;
-    const photo = pid ? `${base}?p=${pid}` : base;
-    const thumb = pid ? `${base}?p=${pid}&s=t` : base;
+  return CHANNEL_POSTS.map((post) => {
+    // The image is our own promo picture (AI-generated when configured, else the
+    // branded card) — never a model's catalogue photo. v busts the old cache.
+    const base = `${x.app}/share/promo/${post.key}.jpg?v=3`;
+    const photo = base;
+    const thumb = `${base}&s=t`;
     const kb = new InlineKeyboard();
     post.buttons.forEach((row, ri) => {
       if (ri > 0) kb.row();
@@ -1290,7 +1286,7 @@ export async function buildInlineResults(opts: {
     results.push(...filterCards(x, deck, nextShot));
     results.push(...all.slice(0, HOME_PROFILES));
     // Ready-made selling posts on real model photos, sendable into any chat.
-    results.push(...posterResults(x, deck));
+    results.push(...posterResults(x));
     for (const topic of [
       "cities",
       "premium",
@@ -1341,7 +1337,7 @@ export async function buildInlineResults(opts: {
           thumb,
         ),
       );
-      results.push(...posterResults(x, deck));
+      results.push(...posterResults(x));
     }
     const next = start + PAGE < cards.length ? String(start + PAGE) : "";
     return { results: results.slice(0, 50), nextOffset: next };
