@@ -1,4 +1,5 @@
 import { stopBot } from "@/bot";
+import { stopMirrors } from "@/bot/mirror-run";
 import { closeRelayQueues } from "@/bot/relay";
 import { stopCrmAutomation } from "@/server/crm-automation";
 import { closeDb } from "./db";
@@ -42,7 +43,7 @@ export function registerShutdown(): void {
       // Each step has its own limit, all well inside the 10 s safety net, so
       // a long CRM pass can no longer stop the relay queues from draining or
       // the pool from closing cleanly.
-      await within(stopBot(), 2_000, "bot");
+      await within(Promise.all([stopBot(), stopMirrors()]), 2_000, "bot");
       await Promise.all([
         within(stopCrmAutomation(), 3_000, "CRM automation"),
         within(closeRelayQueues(6_000), 6_500, "relay queues"),

@@ -191,6 +191,7 @@ describe("guest menu in the bot", () => {
       "gm:gift",
       "gm:news",
       "gm:recall",
+      "mir:new",
       "sg:open",
       "gm:check",
       "gm:pay",
