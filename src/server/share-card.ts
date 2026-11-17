@@ -3,7 +3,14 @@ import path from "node:path";
 import { dbAvailable, sql } from "./db";
 import { UPLOAD_DIR, loadSharp, safeStoredName } from "./uploads";
 import { TOPIC_CARD_PATH, serveTopicCard } from "./topic-card";
-import { PROMO_CARD_KEYS, PROMO_CARD_PATH, photoPoster, servePromoCard } from "./promo-card";
+import {
+  PROMO_CARD_KEYS,
+  PROMO_CARD_PATH,
+  PROMO_GEN_PROMPT,
+  photoPoster,
+  servePromoCard,
+} from "./promo-card";
+import { generateBackground, imageGenAvailable } from "./image-gen";
 
 // Pictures for inline cards (@bot in any chat, see src/bot/inline.ts).
 // Telegram takes only JPEG for an inline photo result, and the stored photos
@@ -102,29 +109,49 @@ export async function profileShareJpeg(profileId: string, thumb = false): Promis
   });
 }
 
+const promoGenPath = (key: string) => path.join(UPLOAD_DIR, `promo-gen-${key}.jpg`);
+const promoGenerating = new Set<string>();
+
 /**
- * A promo poster built on a real public profile's cover: the photo fills the
- * frame, our logo and the poster's headline sit over it. Null when the profile
- * is not public or its cover can't be read (the caller falls back to the plain
- * branded card, so Telegram never gets a broken picture).
+ * The AI-generated promo image for a poster key, branded with our corner logo.
+ * Served from a persisted file. When it is missing and generation is configured
+ * (IMAGE_GEN_API_KEY), a background job creates it — so this request is never
+ * slow — and null is returned meanwhile, so the caller shows the plain branded
+ * card until the generated image is ready. No model's catalogue photo is used.
  */
-export async function promoPhotoJpeg(
-  key: string,
-  profileId: string,
-  thumb = false,
-): Promise<Buffer | null> {
-  if (!dbAvailable() || !PROMO_CARD_KEYS.includes(key)) return null;
-  const cover = await coverOf(profileId.toLowerCase());
-  if (!cover) return null;
-  return cached(`promo:${key}:${cover}:${thumb ? "t" : "f"}`, async () => {
-    const src = await loadCover(cover);
-    if (!src) return null;
-    const jpg = await photoPoster(src);
-    if (!jpg || !thumb) return jpg;
-    const sharp = await loadSharp();
-    if (!sharp) return jpg;
-    return sharp(jpg).resize(T_W, T_H, { fit: "cover" }).jpeg({ quality: 80 }).toBuffer();
-  });
+export async function generatedPromoJpeg(key: string, thumb: boolean): Promise<Buffer | null> {
+  if (!PROMO_CARD_KEYS.includes(key)) return null;
+  let full: Buffer | null = null;
+  try {
+    full = await fs.readFile(promoGenPath(key));
+  } catch {
+    full = null;
+  }
+  if (!full) {
+    if (imageGenAvailable() && !promoGenerating.has(key)) {
+      promoGenerating.add(key);
+      void (async () => {
+        try {
+          const bg = await generateBackground(PROMO_GEN_PROMPT[key] ?? "");
+          const jpg = bg ? await photoPoster(bg) : null;
+          if (jpg) await fs.writeFile(promoGenPath(key), jpg);
+        } catch (e) {
+          console.warn("[share] promo generation failed:", (e as Error).message);
+        } finally {
+          promoGenerating.delete(key);
+        }
+      })();
+    }
+    return null;
+  }
+  if (!thumb) return full;
+  const sharp = await loadSharp();
+  if (!sharp) return full;
+  try {
+    return await sharp(full).resize(T_W, T_H, { fit: "cover" }).jpeg({ quality: 80 }).toBuffer();
+  } catch {
+    return full;
+  }
 }
 
 export async function serveShareCard(pathname: string, search = ""): Promise<Response> {
@@ -137,16 +164,12 @@ export async function serveShareCard(pathname: string, search = ""): Promise<Res
     }
     // Bespoke branded picture for a system card (gift, privacy, premium…).
     if (TOPIC_CARD_PATH.test(pathname)) return await serveTopicCard(pathname);
-    // Ready-made promo poster: on a real profile photo when ?p=<profile id> is
-    // given (inline posts), otherwise the plain branded card.
+    // Ready-made promo poster: the AI-generated image when it is ready,
+    // otherwise the plain branded card (never a model's catalogue photo).
     const promo = PROMO_CARD_PATH.exec(pathname);
     if (promo) {
-      const q = new URLSearchParams(search);
-      const pid = q.get("p") ?? "";
-      if (/^[0-9a-f-]{36}$/i.test(pid)) {
-        const jpg = await promoPhotoJpeg(promo[1], pid, q.get("s") === "t");
-        if (jpg) return jpegResponse(jpg);
-      }
+      const gen = await generatedPromoJpeg(promo[1], new URLSearchParams(search).get("s") === "t");
+      if (gen) return jpegResponse(gen);
       return await servePromoCard(pathname);
     }
   } catch (e) {
