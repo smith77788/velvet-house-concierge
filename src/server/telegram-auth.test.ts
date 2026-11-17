@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createInitDataReplayGuard, isAdminUser, verifyInitDataDetailed } from "./telegram-auth";
+import { setMirrorTokens } from "./mirror-tokens";
 
 const TOKEN = "123456:TEST-token";
 
@@ -24,6 +25,7 @@ describe("verifyInitDataDetailed", () => {
   afterEach(() => {
     delete process.env.BOT_TOKEN;
     delete process.env.ADMIN_IDS;
+    setMirrorTokens([]);
   });
 
   it("accepts correctly signed data", () => {
@@ -34,6 +36,26 @@ describe("verifyInitDataDetailed", () => {
   it("rejects data signed with another token", () => {
     const r = verifyInitDataDetailed(sign({ auth_date: now(), user }, "999:other"));
     expect(r).toMatchObject({ ok: false, reason: "bad_signature" });
+  });
+
+  it("accepts data signed by an active mirror bot's token", () => {
+    const MIRROR = "987654:MIRROR-token";
+    // Not a mirror yet → rejected, as the main bot is the only signer.
+    expect(verifyInitDataDetailed(sign({ auth_date: now(), user }, MIRROR))).toMatchObject({
+      ok: false,
+      reason: "bad_signature",
+    });
+    // Once the mirror is active and cached, its launches authorize too.
+    setMirrorTokens([MIRROR]);
+    expect(verifyInitDataDetailed(sign({ auth_date: now(), user }, MIRROR))).toMatchObject({
+      ok: true,
+      user: { id: 42 },
+    });
+    // The main bot's own data still authorizes with a mirror in the cache.
+    expect(verifyInitDataDetailed(sign({ auth_date: now(), user }))).toMatchObject({
+      ok: true,
+      user: { id: 42 },
+    });
   });
 
   it("rejects tampered data", () => {

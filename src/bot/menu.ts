@@ -267,6 +267,8 @@ export function ownerSettingsScreen(): Screen {
     .text("📢 Рассылка всем", "bc:new")
     .text("👤 Пользователи", "usr:new")
     .row()
+    .text("🪞 Зеркала", "mir:list")
+    .row()
     .text("🎖 Привилегии гостей", "m:st:l")
     .text("💲 Цены размещения", "m:st:p")
     .row()

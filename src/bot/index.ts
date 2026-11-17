@@ -63,6 +63,7 @@ import { registerListings } from "./listings";
 import { registerChannelPosts } from "./channel-posts";
 import { registerBroadcast } from "./broadcast";
 import { registerUsers } from "./users";
+import { registerMirror } from "./mirror";
 import { registerModelChat } from "./model-chat";
 import { LISTING_PRICE_KEYS, publishBlocker } from "@/server/listings";
 import {
@@ -601,6 +602,32 @@ export function startBot(): void {
     `[bot] config: webapp=${WEBAPP_URL || "—"} admins=${adminIds().length} db=${dbAvailable() ? "on" : "off"}`,
   );
 
+  // All update handlers live in configureHandlers so a mirror bot (a guest's own
+  // bot running this same service, see mirror-run.ts) gets the identical set.
+  // The main bot passes primary:true, which also starts the once-per-deployment
+  // background jobs (sweeps, reminders); mirrors get handlers only.
+  liveBot.__velvetHouseScheduler = configureHandlers(bot, { primary: true });
+
+  // bot.start() resolves only once polling STOPS, so it must not be awaited
+  // here. Run the pre-flight + launch in the background and surface any
+  // startup rejection loudly — otherwise a failed start is silently swallowed.
+  void setCommandMenu(bot);
+  void ensureBotProfileTexts(bot.api);
+  void launchPolling(bot, staffReady);
+}
+
+/**
+ * Register every update handler on a bot instance and return its per-chat
+ * scheduler. The main bot and every mirror bot share this exact configuration,
+ * so a guest talking to a mirror sees the same catalogue, flows and commands.
+ *
+ * `primary` is true only for the main bot: it additionally starts the
+ * once-per-deployment background jobs (profile alerts, follow-ups, win-back,
+ * sweeps, task reminders). Mirrors never run those — their proactive outreach
+ * would double-send to shared users and cannot reach the main bot's users at
+ * all — so a mirror is a live alternate entrance, not a second broadcaster.
+ */
+export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): UpdateScheduler {
   // Telegram retries are claimed before any handler can create a side effect.
   // Durable DB uniqueness remains the boundary across process restarts.
   bot.use(async (ctx, next) => {
@@ -747,13 +774,14 @@ export function startBot(): void {
   registerChannelPosts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   registerBroadcast(bot);
   registerUsers(bot, { webAppUrl: WEBAPP_URL });
+  registerMirror(bot);
   // A кружок with the guest's code word, proving the model is real. Before
   // the model chat, which would otherwise relay the кружок as a message.
   // «Язык без слов»: a sticker from the guest's own pack is a whole request.
   // Before the model chat and the relay, which would pass the sticker on.
   registerSigns(bot);
   registerLiveProof(bot, { isAdmin, webAppUrl: WEBAPP_URL });
-  startLiveProofSweep(bot.api);
+  if (primary) startLiveProofSweep(bot.api);
   // Anonymous client ⇄ model chat: its deep link (?start=m_<profile>), /chats,
   // /stop, and messages of anyone with an open chat — before the concierge relay.
   registerModelChat(bot, { isAdmin, webAppUrl: WEBAPP_URL });
@@ -990,7 +1018,7 @@ export function startBot(): void {
     allowed: (id?: number) => boolean,
     fn: (p: Awaited<ReturnType<typeof listProfiles>>[number], ctx: any) => Promise<string>,
   ) =>
-    bot!.command(name, async (ctx, next) => {
+    bot.command(name, async (ctx, next) => {
       if (!isAdmin(ctx.from?.id)) return next();
       if (!allowed(ctx.from?.id)) return ctx.reply("Нет прав на это действие.");
       if (!dbAvailable()) return ctx.reply("БД не подключена (DATABASE_URL).");
@@ -1131,7 +1159,7 @@ export function startBot(): void {
     // boundary defensive even if a menu handler is reordered or unavailable.
     controlTexts,
   });
-  startTaskReminders(bot, WEBAPP_URL);
+  if (primary) startTaskReminders(bot, WEBAPP_URL);
   // Button menu first: its pending-input handler must see admin text before intake.
   registerAdminMenu(bot, menuOptions);
   // Owners: /backup and the admin-menu button make the database copy now.
@@ -1154,16 +1182,18 @@ export function startBot(): void {
   registerSources(bot, { isAdmin: (id) => isAdmin(id) && hasPerm(id!, "stats") });
   registerAlternatives(bot, { isAdmin: (id) => isAdmin(id) && hasPerm(id!, "leads") });
   registerProfileAlerts(bot);
-  startProfileAlerts(bot.api, WEBAPP_URL);
-  startFormFollowups(bot.api, WEBAPP_URL);
-  startWinback(bot.api, WEBAPP_URL);
-  startWarmSignals(bot.api, WEBAPP_URL);
-  startWelcomeSeries(bot.api, WEBAPP_URL);
-  startVanishSweep(bot.api);
-  startModelAgent(bot.api);
-  startModelWeekly(bot.api, WEBAPP_URL);
-  startBirthdays(bot.api, WEBAPP_URL);
-  startForesight(bot.api);
+  if (primary) {
+    startProfileAlerts(bot.api, WEBAPP_URL);
+    startFormFollowups(bot.api, WEBAPP_URL);
+    startWinback(bot.api, WEBAPP_URL);
+    startWarmSignals(bot.api, WEBAPP_URL);
+    startWelcomeSeries(bot.api, WEBAPP_URL);
+    startVanishSweep(bot.api);
+    startModelAgent(bot.api);
+    startModelWeekly(bot.api, WEBAPP_URL);
+    startBirthdays(bot.api, WEBAPP_URL);
+    startForesight(bot.api);
+  }
 
   // Without a database there is no dialog archive: plain text from non-admins
   // gets a polite pointer to the Mini App instead of being relayed.
@@ -1307,14 +1337,7 @@ export function startBot(): void {
   };
   bot.catch(onBotError);
   // Chats are handled side by side, each one in order (see concurrency.ts).
-  liveBot.__velvetHouseScheduler = runChatsConcurrently(bot, onBotError);
-
-  // bot.start() resolves only once polling STOPS, so it must not be awaited
-  // here. Run the pre-flight + launch in the background and surface any
-  // startup rejection loudly — otherwise a failed start is silently swallowed.
-  void setCommandMenu(bot);
-  void ensureBotProfileTexts(bot.api);
-  void launchPolling(bot, staffReady);
+  return runChatsConcurrently(bot, onBotError);
 }
 
 // The "/" menu in Telegram: guests see only /start; admins also get /menu.

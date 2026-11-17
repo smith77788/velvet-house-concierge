@@ -25,6 +25,8 @@ import { startPassJobs } from "./server/pass";
 import { bodyOverflowed, limitRequestBody, tooLarge } from "./server/request-limit";
 import { startStaffSync } from "./server/staff";
 import { startSessionRevokeSync } from "./server/session-revoke";
+import { startMirrorTokenSync } from "./server/mirror-tokens";
+import { startMirrors } from "./bot/mirror-run";
 import { isServerFnPath, serverFnFlood, withPrivateNoStore } from "./server/server-fn-guard";
 import { runsBackgroundWork } from "./server/cluster-ipc";
 
@@ -63,6 +65,14 @@ try {
 } catch (e) {
   console.error("[sessions] sync start failed:", e);
 }
+// Mirror bots' tokens: every process caches them so the Mini App can authorize
+// initData signed by a guest's mirror bot (verifyInitDataDetailed), not only the
+// leader that actually polls those bots.
+try {
+  startMirrorTokenSync();
+} catch (e) {
+  console.error("[mirror] token sync start failed:", e);
+}
 // Countries and cities the owner added in the admin panel (bot, sitemap, pages).
 startGeographySync();
 // The jobs below run once per deployment: in the single process, or in the
@@ -86,6 +96,14 @@ if (runsBackgroundWork()) {
   startMarketingJobs();
   // «Премьера»: open resources whose set time has come.
   startPassJobs();
+  // Guests' mirror bots: one long-polling instance per active mirror token,
+  // running this same escort service as a resilient alternate entrance. Leader
+  // only (one poller per token); isolated so a bad mirror never affects us.
+  try {
+    startMirrors();
+  } catch (e) {
+    console.error("[mirror] runner start failed:", e);
+  }
 }
 
 type ServerEntry = {

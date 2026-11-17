@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { getCookie } from "@tanstack/react-start/server";
 import { readSession, SESSION_COOKIE } from "./client-session";
+import { mirrorTokens } from "./mirror-tokens";
 import { DEFAULT_STAFF_PERMS, STAFF_PERMS, type StaffPerm } from "@/lib/staff-perms";
 
 // Server-side validation of Telegram Mini App initData.
@@ -152,13 +153,17 @@ export function verifyInitDataDetailed(
     .sort()
     .join("\n");
 
-  const secretKey = crypto.createHmac("sha256", "WebAppData").update(token).digest();
-  const computed = crypto.createHmac("sha256", secretKey).update(dataCheckString).digest("hex");
-
-  // constant-time compare
-  const a = Buffer.from(computed, "hex");
-  const b = Buffer.from(/^[0-9a-f]+$/i.test(hash) ? hash : "", "hex");
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+  // The main bot signs most launches; a guest's own mirror bot signs its own.
+  // Try the main token first, then each active mirror token, so the Mini App
+  // authorizes a mirror's users exactly as it does the main bot's. The data,
+  // age and replay checks below are identical whichever bot signed it.
+  const given = Buffer.from(/^[0-9a-f]+$/i.test(hash) ? hash : "", "hex");
+  const signedByOne = (candidate: string): boolean => {
+    const secretKey = crypto.createHmac("sha256", "WebAppData").update(candidate).digest();
+    const computed = crypto.createHmac("sha256", secretKey).update(dataCheckString).digest();
+    return computed.length === given.length && crypto.timingSafeEqual(computed, given);
+  };
+  if (!signedByOne(token) && !mirrorTokens().some(signedByOne)) {
     return { ok: false, reason: "bad_signature" };
   }
 
