@@ -43,7 +43,7 @@ export const CHANNEL_POSTS: Post[] = [
     label: "🔥 Живые анкеты",
     caption:
       "🔥 <b>Листай. Выбирай. Пиши.</b>\n\n" +
-      "Анкеты с настоящими фото — без фильтров и сюрпризов.\n\n▫️ видно, кто свободен сегодня\n▫️ всё анонимно, прямо в Telegram\n▫️ консьерж всегда на связи\n\nЖми кнопку и смотри 👇\n<i>18+</i>",
+      "Анкеты с настоящими фото — без фильтров и сюрпризов.\n\n✓ видно, кто свободен сегодня\n✓ всё анонимно, прямо в Telegram\n✓ консьерж всегда на связи\n\nЖми кнопку и смотри 👇\n<i>Trump Curves · 18+</i>",
     buttons: [[SEE], [CLUB]],
   },
   {
@@ -51,7 +51,7 @@ export const CHANNEL_POSTS: Post[] = [
     label: "💎 Закрытый каталог",
     caption:
       "💎 <b>Сюда попадают не все</b>\n\n" +
-      "Закрытый каталог: ТОП-модели, медийные лица и блогеры, которых нет в открытом доступе.\n\n▫️ только для своих\n▫️ строгая конфиденциальность\n\nУзнай, как попасть 👇\n<i>18+</i>",
+      "Закрытый каталог: ТОП-модели, медийные лица и блогеры, которых нет в открытом доступе.\n\n✓ только для своих\n✓ строгая конфиденциальность\n\nУзнай, как попасть 👇\n<i>Trump Curves · 18+</i>",
     buttons: [[{ text: "💎 Как попасть", app: "premium" }], [SEE]],
   },
   {
@@ -59,7 +59,7 @@ export const CHANNEL_POSTS: Post[] = [
     label: "🥂 Вечер под ключ",
     caption:
       "🥂 <b>Опишите вечер одной фразой</b>\n\n" +
-      "«Завтра в девять, ужин и продолжение» — этого достаточно. Спутницу, ресторан и детали консьерж соберёт сам.\n\n▫️ без долгих переписок\n▫️ без лишних вопросов\n\nПопробуйте 👇\n<i>18+</i>",
+      "«Завтра в девять, ужин и продолжение» — этого достаточно. Спутницу, ресторан и детали консьерж соберёт сам.\n\n✓ без долгих переписок\n✓ без лишних вопросов\n\nПопробуйте 👇\n<i>Trump Curves · 18+</i>",
     buttons: [[{ text: "🌙 Описать вечер", start: "evening" }], [SEE]],
   },
   {
@@ -67,7 +67,7 @@ export const CHANNEL_POSTS: Post[] = [
     label: "🛡 Полная анонимность",
     caption:
       "🛡 <b>Никто не узнает</b>\n\n" +
-      "Ни звонков, ни имён, ни следов в телефоне: всё общение — внутри Telegram.\n\n▫️ исчезающий чат\n▫️ тихие уведомления\n▫️ проверка, что вы пишете именно нам\n\nСмотрите спокойно 👇\n<i>18+</i>",
+      "Ни звонков, ни имён, ни следов в телефоне: всё общение — внутри Telegram.\n\n✓ исчезающий чат\n✓ тихие уведомления\n✓ проверка, что вы пишете именно нам\n\nСмотрите спокойно 👇\n<i>Trump Curves · 18+</i>",
     buttons: [[{ text: "🛡 Как отличить нас от подделок", app: "verify" }], [SEE]],
   },
   {
@@ -75,7 +75,7 @@ export const CHANNEL_POSTS: Post[] = [
     label: "✨ Свободны сегодня",
     caption:
       "✨ <b>Планы на вечер?</b>\n\n" +
-      "В каталоге видно, кто свободен уже сегодня. Не нужно ждать выходных.\n\n▫️ актуальная доступность\n▫️ настоящие фото\n▫️ всё решается в пару сообщений\n\nПосмотреть, кто свободен 👇\n<i>18+</i>",
+      "В каталоге видно, кто свободен уже сегодня. Не нужно ждать выходных.\n\n✓ актуальная доступность\n✓ настоящие фото\n✓ всё решается в пару сообщений\n\nПосмотреть, кто свободен 👇\n<i>Trump Curves · 18+</i>",
     buttons: [[SEE], [CLUB]],
   },
   {
@@ -83,7 +83,7 @@ export const CHANNEL_POSTS: Post[] = [
     label: "✨ Элитный эскорт",
     caption:
       "👑 <b>Спутница вашего уровня</b>\n\n" +
-      "Для ужина, закрытого события или деловой поездки — с ней не стыдно появиться где угодно.\n\n▫️ стиль и манеры\n▫️ полная конфиденциальность\n\nВыберите свою 👇\n<i>18+</i>",
+      "Для ужина, закрытого события или деловой поездки — с ней не стыдно появиться где угодно.\n\n✓ стиль и манеры\n✓ полная конфиденциальность\n\nВыберите свою 👇\n<i>Trump Curves · 18+</i>",
     buttons: [[SEE], [CLUB]],
   },
   {
@@ -91,7 +91,7 @@ export const CHANNEL_POSTS: Post[] = [
     label: "✈️ Сопровождение в поездке",
     caption:
       "✈️ <b>Летите не один</b>\n\n" +
-      "Дубай, Москва и другие города: спутница составит компанию в поездке, а детали возьмёт на себя консьерж.\n\n▫️ анкеты с отметкой «выезд»\n▫️ всё решается в Telegram\n\nОбсудить поездку 👇\n<i>18+</i>",
+      "Дубай, Москва и другие города: спутница составит компанию в поездке, а детали возьмёт на себя консьерж.\n\n✓ анкеты с отметкой «выезд»\n✓ всё решается в Telegram\n\nОбсудить поездку 👇\n<i>Trump Curves · 18+</i>",
     buttons: [[{ text: "✈️ Обсудить поездку", start: "evening" }], [SEE]],
   },
   {
@@ -99,7 +99,7 @@ export const CHANNEL_POSTS: Post[] = [
     label: "✅ Проверенные анкеты",
     caption:
       "✅ <b>На фото — она. И на встрече — она</b>\n\n" +
-      "Анкеты с настоящими фото и подтверждением вживую. Без подделок и чужих снимков.\n\n▫️ проверка анкет\n▫️ защита от фейковых аккаунтов\n\nКак мы проверяем 👇\n<i>18+</i>",
+      "Анкеты с настоящими фото и подтверждением вживую. Без подделок и чужих снимков.\n\n✓ проверка анкет\n✓ защита от фейковых аккаунтов\n\nКак мы проверяем 👇\n<i>Trump Curves · 18+</i>",
     buttons: [[{ text: "🛡 Как мы проверяем", app: "verify" }], [SEE]],
   },
   {
@@ -107,7 +107,7 @@ export const CHANNEL_POSTS: Post[] = [
     label: "🛎 Личный консьерж",
     caption:
       "🛎 <b>Просто скажите, чего хочется</b>\n\n" +
-      "Ресторан, трансфер, спутница, сюрприз — консьерж соберёт вечер под ключ и не задаст лишних вопросов.\n\nНапишите одной фразой 👇\n<i>18+</i>",
+      "Ресторан, трансфер, спутница, сюрприз — консьерж соберёт вечер под ключ и не задаст лишних вопросов.\n\nНапишите одной фразой 👇\n<i>Trump Curves · 18+</i>",
     buttons: [[{ text: "🌙 Собрать вечер", start: "evening" }], [SEE]],
   },
   {
@@ -115,7 +115,7 @@ export const CHANNEL_POSTS: Post[] = [
     label: "🎁 Подарить доступ",
     caption:
       "🎁 <b>Подарок, который точно запомнят</b>\n\n" +
-      "Доступ в закрытый каталог для друга. Анонимно: он не узнает, от кого.\n\nВыбрать подарок 👇\n<i>18+</i>",
+      "Доступ в закрытый каталог для друга. Анонимно: он не узнает, от кого.\n\nВыбрать подарок 👇\n<i>Trump Curves · 18+</i>",
     buttons: [[{ text: "🎁 Выбрать подарок", start: "gift" }], [SEE]],
   },
   {
@@ -123,7 +123,7 @@ export const CHANNEL_POSTS: Post[] = [
     label: "🥂 VIP-вечер",
     caption:
       "🥂 <b>Вечер по высшему разряду</b>\n\n" +
-      "Когда нужен не просто вечер, а впечатление. Первому запросу консьерж уделит особое внимание.\n\nЗаказать вечер 👇\n<i>18+</i>",
+      "Когда нужен не просто вечер, а впечатление. Первому запросу консьерж уделит особое внимание.\n\nЗаказать вечер 👇\n<i>Trump Curves · 18+</i>",
     buttons: [[{ text: "🥂 Заказать вечер", start: "evening" }], [CLUB]],
   },
 ];
@@ -185,6 +185,20 @@ async function brandedFromPhoto(key: string, photo: Buffer): Promise<Buffer | nu
   return PROMO_CARD_KEYS.includes(key) ? photoPoster(photo) : null;
 }
 
+/** The static inline poster for a key, fetched from the site; null on any failure. */
+async function readyPicture(webAppUrl: string, key: string): Promise<Buffer | null> {
+  if (!/^https:\/\//.test(webAppUrl)) return null;
+  try {
+    const res = await fetch(`${webAppUrl.replace(/\/+$/, "")}/promo/${key}.jpg`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/")) return null;
+    return Buffer.from(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
 const listScreen = () => {
   const kb = new InlineKeyboard();
   for (const p of CHANNEL_POSTS) kb.text(p.label, `cp:p:${p.key}`).row();
@@ -193,7 +207,7 @@ const listScreen = () => {
     text:
       "<b>📣 Посты для канала</b>\n\n" +
       "Готовые брендовые посты. Выберите пост, затем — какой под ним фон: " +
-      "ваше фото, обложка из каталога, ИИ-фон или минимал. Посмотрите превью и опубликуйте.",
+      "ваше фото, обложка из каталога, ИИ-фон или готовая картинка. Посмотрите превью и опубликуйте.",
     kb,
   };
 };
@@ -203,7 +217,7 @@ function sourceScreen(key: string) {
   if (imageGenAvailable()) kb.text("✨ Сгенерировать фон (ИИ)", `cp:gen:${key}`).row();
   kb.text("📷 Своё фото", `cp:photo:${key}`).row();
   kb.text("🖼 Обложка из анкеты", `cp:prof:${key}`).row();
-  kb.text("◻️ Минимал (без фото)", `cp:plain:${key}`).row();
+  kb.text("🖼 Готовая картинка (как в inline)", `cp:plain:${key}`).row();
   kb.text("« К постам", "cp:list");
   const note = imageGenAvailable()
     ? ""
@@ -270,13 +284,15 @@ export function registerChannelPosts(
       .catch(() => ctx.reply(s.text, { parse_mode: "HTML", reply_markup: s.kb }));
   });
 
-  // Minimal branded card (no photo).
+  // The ready-made picture guests see in inline (public/promo/<key>.jpg: a
+  // photograph with the headline, no logo); the old drawn card only if the
+  // site can't be reached.
   bot.callbackQuery(/^cp:plain:([a-z]{3,20})$/, async (ctx) => {
     await ctx.answerCallbackQuery();
     if (!mayPost(ctx)) return;
     const post = byKey.get(ctx.match[1]);
     if (!post) return;
-    const jpg = await promoCardJpeg(post.key);
+    const jpg = (await readyPicture(opts.webAppUrl, post.key)) ?? (await promoCardJpeg(post.key));
     if (!jpg) return void (await ctx.reply("Не удалось подготовить изображение."));
     await preview(ctx, post, jpg);
   });

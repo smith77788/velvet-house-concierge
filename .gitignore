@@ -36,3 +36,4 @@ bot/.env
 
 # Local environment (never commit secrets)
 .env
+.cache/

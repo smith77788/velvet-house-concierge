@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   cityOf,
@@ -9,6 +10,7 @@ import {
   type InlineIntent,
 } from "./inline";
 import type { BrowseCard } from "./browse";
+import { TOPIC_CARD_KEYS } from "@/server/topic-card";
 
 // Pure inline-query logic: parsing what a guest types after @bot, choosing
 // which profiles to show, and the share-photo URLs. No DB, no Telegram.
@@ -16,26 +18,50 @@ import type { BrowseCard } from "./browse";
 describe("branded promo posters in inline", () => {
   const x = { bot: "trump_curves_bot", app: "https://app.example", ref: "r1", lang: "ru" as const };
 
-  it("offers a poster per channel post, each with its /share/promo image and buttons", () => {
+  it("offers a poster per channel post as a photo message with its static picture and buttons", () => {
     const out = posterResults(x);
     expect(out.length).toBeGreaterThanOrEqual(5);
     for (const r of out) {
       const a = r as unknown as {
+        type: string;
         id: string;
-        input_message_content: { link_preview_options?: { url?: string } };
+        photo_url: string;
+        thumbnail_url: string;
+        title?: string;
+        caption?: string;
         reply_markup?: { inline_keyboard: { url?: string }[][] };
       };
+      expect(a.type).toBe("photo");
       expect(a.id).toMatch(/^poster:/);
-      expect(a.input_message_content.link_preview_options?.url).toMatch(
-        /\/share\/promo\/[a-z]+\.jpg(\?|$)/,
-      );
+      expect(a.photo_url).toMatch(/^https:\/\/app\.example\/promo\/[a-z]+\.jpg(\?|$)/);
+      expect(a.thumbnail_url).toMatch(/\/promo\/[a-z]+-t\.jpg(\?|$)/);
+      // A readable row in the inline list, and the selling copy as the caption.
+      expect(a.title).toBeTruthy();
+      expect(a.caption).toContain("18+");
+      expect(a.caption!.length).toBeLessThanOrEqual(1024);
       // Never a model's catalogue photo (no ?p=<profile id>).
-      expect(a.input_message_content.link_preview_options?.url).not.toContain("?p=");
+      expect(a.photo_url).not.toContain("?p=");
       // Every call-to-action is a URL into the bot (inline can't carry web_app).
       const urls = (a.reply_markup?.inline_keyboard ?? []).flat().map((b) => b.url);
       expect(urls.length).toBeGreaterThan(0);
       for (const u of urls) expect(u).toMatch(/^https:\/\/t\.me\/trump_curves_bot/);
     }
+  });
+
+  it("has a rendered picture and thumbnail on disk for every poster", () => {
+    for (const r of posterResults(x)) {
+      const key = r.id.replace("poster:", "");
+      for (const f of [`${key}.jpg`, `${key}-t.jpg`])
+        expect(existsSync(new URL(`../../public/promo/${f}`, import.meta.url)), f).toBe(true);
+    }
+  });
+
+  it("has a rendered picture for every system card", () => {
+    for (const topic of TOPIC_CARD_KEYS)
+      expect(
+        existsSync(new URL(`../../public/promo/card/${topic}.jpg`, import.meta.url)),
+        topic,
+      ).toBe(true);
   });
 
   it("stays empty without a host or outside Russian", () => {

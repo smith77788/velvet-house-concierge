@@ -143,7 +143,7 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     const join = res.find((r) => r.id === "join");
     expect(join).toBeTruthy();
     const joinImg = join!.input_message_content?.link_preview_options?.url ?? "";
-    expect(joinImg).toContain("/share/card/join.jpg");
+    expect(joinImg).toContain("/promo/card/join.jpg");
   });
 
   it("pages through the whole catalogue on scroll, not just the first screen", async () => {

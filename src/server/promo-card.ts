@@ -20,11 +20,6 @@ const CREAM = "#efe2bf";
 /** Logo lock-up: width on the poster and where its top sits. */
 const LOGO_W = 660;
 const LOGO_TOP = 76;
-/** On a photo poster the logo is a compact corner mark: the picture leads and
- *  a face, usually centred, is never covered. */
-const PHOTO_LOGO_W = 250;
-const PHOTO_LOGO_TOP = 52;
-const PHOTO_LOGO_LEFT = 56;
 
 const logoPng = Buffer.from(BRAND_LOGO_PNG_BASE64, "base64");
 
@@ -319,24 +314,31 @@ export function posterText(key: string): { headline: string; sub: string[]; gold
   return p ? { headline: p.headline, sub: p.sub, gold: p.gold } : null;
 }
 
-/** A soft dark wash in the top-left corner so the gold logo stays legible on
- *  any photo — the only mark on the picture; the selling text is the caption. */
-function photoLogoScrim(): string {
+/** A dark editorial wash at the bottom with a small gold «TRUMP CURVES · 18+»
+ *  line — the only mark on the picture: no logo, no symbol. The selling text
+ *  is the caption. Same look as the inline posters (public/promo). */
+function photoFooter(): string {
+  const x = 76;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
-    `<defs><radialGradient id="lw" cx="0.16" cy="0.1" r="0.42">` +
-    `<stop offset="0" stop-color="#000" stop-opacity="0.5"/>` +
-    `<stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>` +
-    `<rect width="${W}" height="${H}" fill="url(#lw)"/></svg>`
+    `<defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1">` +
+    `<stop offset="0.6" stop-color="#07060a" stop-opacity="0"/>` +
+    `<stop offset="1" stop-color="#07060a" stop-opacity="0.85"/></linearGradient></defs>` +
+    `<rect width="${W}" height="${H}" fill="url(#b)"/>` +
+    `<rect x="${x}" y="${H - 112}" width="${W - 2 * x}" height="1" fill="#d4b46a" fill-opacity="0.35"/>` +
+    `<text x="${x}" y="${H - 66}" font-family="${serif}" font-size="26" letter-spacing="9" ` +
+    `fill="#d4b46a">TRUMP CURVES</text>` +
+    `<text x="${W - x}" y="${H - 66}" text-anchor="end" font-family="${serif}" font-size="24" ` +
+    `letter-spacing="2" fill="#d4b46a" fill-opacity="0.85">18+</text></svg>`
   );
 }
 
 /**
  * Brand a real (or AI-generated) photo like the best competitors do: the photo
- * is the hero, filling the frame, with only a small, tasteful logo mark in the
- * corner — no frame, no headline baked in. The selling copy is the message
- * caption (see src/bot/channel-posts.ts), not text on the image. Null when
- * sharp is missing or the photo can't be read.
+ * is the hero, filling the frame, with only a quiet «TRUMP CURVES · 18+» line
+ * at the bottom — no logo, no frame, no headline baked in. The selling copy is
+ * the message caption (see src/bot/channel-posts.ts), not text on the image.
+ * Null when sharp is missing or the photo can't be read.
  */
 export async function photoPoster(photo: Buffer): Promise<Buffer | null> {
   const sharp = await loadSharp();
@@ -351,13 +353,11 @@ export async function photoPoster(photo: Buffer): Promise<Buffer | null> {
     console.warn("[promo-card] photo read failed:", (e as Error).message);
     return null;
   }
-  const logo = await brandLogo(sharp, PHOTO_LOGO_W);
-  const layers: { input: Buffer; top?: number; left?: number }[] = [
-    { input: Buffer.from(photoLogoScrim()) },
-  ];
-  if (logo) layers.push({ input: logo, top: PHOTO_LOGO_TOP, left: PHOTO_LOGO_LEFT });
   try {
-    return await sharp(bg).composite(layers).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
+    return await sharp(bg)
+      .composite([{ input: Buffer.from(photoFooter()) }])
+      .jpeg({ quality: 86, mozjpeg: true })
+      .toBuffer();
   } catch (e) {
     console.warn("[promo-card] photo poster failed:", (e as Error).message);
     return null;
