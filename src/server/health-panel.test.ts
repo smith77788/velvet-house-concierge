@@ -159,7 +159,7 @@ describe("health panel contract", () => {
           eventsRejected: 0,
           recordFailures: 0,
           latency: { count: 4, totalMs: 40, maxMs: 20, buckets: [] },
-          lastEventAt: "2026-10-15T10:00:00.000Z",
+          lastEventAt: "2026-10-15T08:00:00.000Z",
         },
         imports: {
           available: true,
@@ -180,6 +180,65 @@ describe("health panel contract", () => {
     expect(imports?.remediation).toMatch(/failed|импорт/i);
     expect(notifications?.remediation).toMatch(/недоставлен/i);
     expect(result.summary.status).toBe("degraded");
+  });
+
+  it("judges analytics by the events table, not this process's counters", () => {
+    // Another server process took the guests' events: this one last saw one
+    // four hours ago, but the table got one a minute ago.
+    const busy = buildHealthPanelSnapshot(
+      input({
+        analytics: {
+          available: true,
+          eventsAccepted: 4,
+          eventsRejected: 3,
+          recordFailures: 0,
+          latency: { count: 4, totalMs: 40, maxMs: 20, buckets: [] },
+          lastEventAt: "2026-10-15T08:00:00.000Z",
+        },
+        analyticsStore: { lastEventAt: "2026-10-15T11:59:00.000Z", eventsLastDay: 300 },
+      }),
+    ).checks.find((check) => check.key === "analytics");
+    expect(busy).toMatchObject({ severity: "ok", stale: false });
+    expect(busy?.summary).toMatch(/за сутки 300/);
+
+    // A quiet site (20 events a day) is not stale after four quiet hours…
+    const quiet = buildHealthPanelSnapshot(
+      input({
+        analyticsStore: { lastEventAt: "2026-10-15T08:00:00.000Z", eventsLastDay: 20 },
+      }),
+    ).checks.find((check) => check.key === "analytics");
+    expect(quiet).toMatchObject({ severity: "ok", stale: false });
+
+    // …but a busy one is.
+    const broken = buildHealthPanelSnapshot(
+      input({
+        analyticsStore: { lastEventAt: "2026-10-15T08:00:00.000Z", eventsLastDay: 300 },
+      }),
+    ).checks.find((check) => check.key === "analytics");
+    expect(broken).toMatchObject({ severity: "warning", stale: true });
+    expect(broken?.summary).toMatch(/Нет новых событий 4 ч/);
+  });
+
+  it("keeps the bot yellow only for a recent error", () => {
+    const bot = (at: string) =>
+      buildHealthPanelSnapshot(
+        input({
+          bot: {
+            enabled: true,
+            started: true,
+            polling: true,
+            pollingSince: "2026-10-11T12:00:00.000Z",
+            lastError: { message: "GrammyError: Forbidden: bot was blocked by the user", at },
+          },
+        }),
+      ).checks.find((check) => check.key === "bot");
+    const old = bot("2026-10-12T12:00:00.000Z");
+    expect(old).toMatchObject({ severity: "ok", ok: true });
+    expect(old?.summary).toMatch(/Последняя ошибка была 3 дн назад/);
+    expect(old?.summary).not.toMatch(/blocked/);
+    const fresh = bot("2026-10-15T11:50:00.000Z");
+    expect(fresh).toMatchObject({ severity: "warning", ok: false });
+    expect(fresh?.summary).toMatch(/10 мин назад была ошибка/);
   });
 
   it("makes database timeout and queue loss critical", () => {
