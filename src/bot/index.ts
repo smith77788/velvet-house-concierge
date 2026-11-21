@@ -101,7 +101,6 @@ import {
 } from "@/server/db";
 import {
   changeLeadStatus,
-  clientText,
   deliverInquiry,
   escapeHtml as esc,
   formatNewBotUser,
@@ -118,6 +117,8 @@ import { newUserContext, registerNewUserActions } from "./new-user";
 import { recordTouch } from "@/server/marketing/touch";
 import { notifyAdmins, notifyAdminsQueued, newBotUserKeyboard } from "@/server/inquiry";
 import { registerRelay, startTaskReminders } from "./relay";
+import { addPrimaryWebApp, APP_BUTTON, ensurePinnedAppCard } from "./app-entry";
+import { buildRequestReceipt } from "@/server/request-receipt";
 import { sendRequestRoomStatus } from "./request-room-status";
 import { registerIntentCapsule } from "./intent-capsule";
 import { isConflict, pollingOutage, pollingRetryDelay } from "./polling";
@@ -306,12 +307,6 @@ export function publicHelp(locale: BotLocale, appAvailable: boolean): string {
   ].join("\n");
 }
 
-const GUEST_KB = {
-  ru: { open: "✦ Открыть TRUMP CURVES" },
-  en: { open: "✦ Open TRUMP CURVES" },
-  ar: { open: "✦ افتح TRUMP CURVES" },
-} satisfies Record<BotLocale, Record<string, string>>;
-
 /** Start parameters answered by their own screen instead of the guest menu. */
 export function hasOwnStartScreen(param: string): boolean {
   return (
@@ -330,7 +325,7 @@ const START_TEXT = {
   ru: {
     tagline: "<i>Частное международное агентство сопровождения.</i>",
     promise: "Приватность, вкус и безупречная организация.",
-    how: "Весь сервис — в Mini App: кнопка ниже или «Каталог» слева от поля ввода. Вопрос консьержу можно просто написать сюда.",
+    how: "Анкеты, свободные даты и стоимость — в приложении: синяя кнопка «Смотреть анкеты» ниже, кнопка вверху чата или «Каталог» слева от поля ввода. Вопрос консьержу можно просто написать сюда.",
     more: "\nЧто умеет бот: /help · Вы модель или агентство? Разместить анкету: /join",
     shared: "С вами поделились анкетой.",
     fromChannel: "Анкета из нашего канала.",
@@ -339,7 +334,7 @@ const START_TEXT = {
   en: {
     tagline: "<i>Private international concierge agency.</i>",
     promise: "Privacy, taste and flawless organisation.",
-    how: "The full service is in the Mini App: use the button below or “Catalogue” left of the message field. Or simply write to the concierge here.",
+    how: "Profiles, free dates and rates are in the app: the blue “View profiles” button below, the pinned button at the top, or “Catalogue” left of the message field. Or simply write to the concierge here.",
     more: "\nWhat the bot can do: /help · Are you a model or agency? Submit a profile: /join",
     shared: "Someone shared a profile with you.",
     fromChannel: "A profile from our channel.",
@@ -363,8 +358,7 @@ const START_TEXT = {
  */
 export function guestAppKeyboard(locale: BotLocale, webAppUrl: string): InlineKeyboard | undefined {
   if (!webAppUrl) return undefined;
-  const l = GUEST_KB[locale];
-  return new InlineKeyboard().webApp(l.open, webAppUrl);
+  return addPrimaryWebApp(new InlineKeyboard(), APP_BUTTON[locale], webAppUrl);
 }
 
 /**
@@ -820,6 +814,8 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
       return;
     }
     if (!admin) void localizeMenuButton(ctx, locale);
+    // Once per chat: a pinned card whose button opens the app from anywhere.
+    if (!admin) await ensurePinnedAppCard(ctx, locale, WEBAPP_URL);
     const text = [
       `<b>${BRAND.name}</b>`,
       START_TEXT[locale].tagline,
@@ -1608,12 +1604,12 @@ async function handleWebAppData(ctx: any): Promise<void> {
   const result = await deliverInquiry(parsed.data, ctx.from, "Mini App (кнопка /start)");
   await refreshAutoTexts();
   try {
-    await ctx.reply(
-      result.ok
-        ? clientText("received", parsed.data.locale)
-        : WEB_APP_DATA_TEXT[localeOf(ctx)].failed,
-      { parse_mode: "HTML" },
-    );
+    if (result.ok) {
+      const receipt = await buildRequestReceipt("received", parsed.data);
+      await ctx.reply(receipt.text, { parse_mode: "HTML", reply_markup: receipt.replyMarkup });
+    } else {
+      await ctx.reply(WEB_APP_DATA_TEXT[localeOf(ctx)].failed, { parse_mode: "HTML" });
+    }
   } catch {
     /* the Mini App may already be closing — safe to ignore */
   }
