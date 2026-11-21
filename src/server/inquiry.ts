@@ -306,11 +306,16 @@ export function leadKeyboard(
   const open = status !== "closed" && status !== "lost";
   const contact = [
     ...(botReply && open
-      ? [{ text: "✍️ Ответить от бота", callback_data: `lead:reply:${leadId}` }]
+      ? [
+          { text: "✍️ Ответить от бота", callback_data: `lead:reply:${leadId}` },
+          { text: "⚡ Быстрый ответ", callback_data: `lead:qr:${leadId}` },
+        ]
       : []),
-    ...(chatUrl ? [{ text: label, url: chatUrl }] : []),
   ];
-  return { inline_keyboard: contact.length ? [contact, ...rows] : rows };
+  // The personal chat goes on its own row: three buttons in one row get their
+  // labels cut on a phone.
+  const personal = chatUrl ? [[{ text: label, url: chatUrl }]] : [];
+  return { inline_keyboard: [...(contact.length ? [contact] : []), ...personal, ...rows] };
 }
 
 /** Send one HTML message via the Bot API; throws when Telegram refuses it. */
@@ -393,14 +398,14 @@ export async function notifyAdminsQueued(
 /** What the guest is told in the bot chat, in the language of their request. */
 export const CLIENT_TEXT = {
   received: {
-    ru: "✦ Заявка принята.\nКонсьерж свяжется с вами лично по выбранному каналу. Всё строго конфиденциально. Перенести дату или отменить заявку можно в «Мои заявки».",
-    en: "✦ Your request has been received.\nThe concierge will contact you personally via the channel you chose. Everything stays strictly confidential. You can change the date or cancel in My requests.",
-    ar: "✦ تم استلام طلبك.\nسيتواصل معك الكونسيرج شخصيًا عبر القناة التي اخترتها. كل شيء يبقى في سرية تامة. يمكنك تغيير الموعد أو إلغاء الطلب من «طلباتي».",
+    ru: "✦ Заявка принята. Всё строго конфиденциально.\nПеренести дату или отменить заявку можно в «Мои заявки».",
+    en: "✦ Your request has been received. Everything stays strictly confidential.\nYou can change the date or cancel in My requests.",
+    ar: "✦ تم استلام طلبك. كل شيء يبقى في سرية تامة.\nيمكنك تغيير الموعد أو إلغاء الطلب من «طلباتي».",
   },
   price_requested: {
-    ru: "✦ Менеджер уже получил ваш запрос о стоимости и скоро напишет вам лично.",
-    en: "✦ The manager has your request about rates and will message you personally shortly.",
-    ar: "✦ استلم المدير استفسارك عن الأسعار وسيراسلك شخصيًا قريبًا.",
+    ru: "✦ Запрос стоимости у менеджера. Это бесплатно и ни к чему не обязывает: менеджер уточнит свободное время и назовёт точную стоимость.",
+    en: "✦ Your rate request is with the manager. It is free and commits you to nothing: the manager will check availability and quote the exact rate.",
+    ar: "✦ وصل استفسارك عن السعر إلى المدير. الاستفسار مجاني ولا يُلزمك بشيء: سيتحقق المدير من التوفر ويخبرك بالسعر الدقيق.",
   },
   in_progress: {
     ru: "✦ Консьерж уже занимается вашим запросом и скоро свяжется с вами.",

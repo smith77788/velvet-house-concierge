@@ -1138,10 +1138,7 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
   });
 
   // "⚡ Быстрый ответ": the saved phrases as buttons, one tap sends one.
-  bot.callbackQuery(/^qr:l:([0-9a-f-]{36})$/, async (ctx: any) => {
-    if (!(await opts.canAnswer(ctx.from?.id)))
-      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
-    const clientId = ctx.match[1];
+  const showQuickReplies = async (ctx: any, clientId: string) => {
     const templates = await loadQuickReplies();
     if (!templates.length)
       return ctx.answerCallbackQuery({
@@ -1164,6 +1161,25 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
         reply_markup: kb,
       },
     );
+  };
+  bot.callbackQuery(/^qr:l:([0-9a-f-]{36})$/, async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    await showQuickReplies(ctx, ctx.match[1]);
+  });
+  // The same phrases straight from a new request card: a «how much?» request
+  // is answered in one tap while the guest is still waiting; the reply lands
+  // in their conversation and takes the request into work.
+  bot.callbackQuery(/^lead:qr:([0-9a-f-]{36})$/, async (ctx: any) => {
+    if (!(await opts.canAnswer(ctx.from?.id)))
+      return ctx.answerCallbackQuery({ text: "Недостаточно прав." });
+    const clientId = await leadClientId(ctx.match[1]).catch(() => null);
+    if (!clientId)
+      return ctx.answerCallbackQuery({
+        text: "Клиент ещё не появился в базе. Попробуйте через минуту или напишите лично.",
+        show_alert: true,
+      });
+    await showQuickReplies(ctx, clientId);
   });
 
   bot.callbackQuery("qr:x", async (ctx: any) => {

@@ -150,7 +150,7 @@ export function evaluateLaunch(f: LaunchFacts): LaunchItem[] {
       f.inlineMode !== false,
       "should",
       "Приглашения из любого чата включены",
-      "В @BotFather отправьте /setinline, выберите бота и введите подсказку «Пригласить друга».",
+      "В @BotFather отправьте /setinline, выберите бота и введите подсказку «Пригласить друга». Запрос геопозиции (/setinlinegeo) не включайте: он пугает клиентов.",
     ),
     item(
       "leads",

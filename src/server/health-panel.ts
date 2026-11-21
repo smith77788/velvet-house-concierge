@@ -70,7 +70,20 @@ export type HealthPanelInput = {
   /** Outcomes of the background jobs this process ran. */
   jobs: readonly JobHealth[];
   analytics: AnalyticsHealth;
+  /**
+   * What the events table itself says. The counters in `analytics` belong to
+   * the process that answered this request; with several server processes
+   * (WEB_CONCURRENCY) guests' events land in the others too, so only the
+   * table tells whether events still arrive.
+   */
+  analyticsStore?: AnalyticsStoreHealth | null;
   release: ReleaseMetadata;
+};
+
+export type AnalyticsStoreHealth = {
+  lastEventAt: string | null;
+  /** Events stored in the 24 hours before the check. */
+  eventsLastDay: number;
 };
 
 export type ImportQueueHealth = {
@@ -105,11 +118,16 @@ const TIMEOUTS = {
 } as const;
 
 const STALE = {
-  analyticsMs: 30 * 60 * 1000,
+  /** No events for at least this long before the check can call it stale. */
+  analyticsMs: 3 * 60 * 60 * 1000,
+  /** …and at least this many usual gaps between events (quiet nights are normal). */
+  analyticsGaps: 10,
   notificationsMs: 15 * 60 * 1000,
   importsMs: 15 * 60 * 1000,
   releaseMs: 14 * 24 * 60 * 60 * 1000,
 } as const;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const severityRank: Record<HealthSeverity, number> = {
   ok: 0,
@@ -184,11 +202,18 @@ function databaseCheck(input: HealthPanelInput, now: Date): HealthCheck {
   });
 }
 
+/** A bot error older than this is history, not a current problem. */
+const BOT_ERROR_WINDOW_MS = 60 * 60 * 1000;
+
 function botCheck(input: HealthPanelInput, now: Date): HealthCheck {
   const bot = input.bot;
   const configured = bot.enabled;
   const live = configured && bot.started && bot.polling;
-  const hasRecentError = bot.lastError != null;
+  // lastError is never cleared: one failed send (a guest who blocked the bot,
+  // a deleted message) would otherwise keep the card yellow for days.
+  const errorAge = bot.lastError ? ageMs(now, bot.lastError.at) : null;
+  const hasRecentError = errorAge != null && errorAge <= BOT_ERROR_WINDOW_MS;
+  const errorAgo = errorAge == null ? null : formatAgo(errorAge);
   return check({
     key: "bot",
     label: "Бот",
@@ -196,7 +221,7 @@ function botCheck(input: HealthPanelInput, now: Date): HealthCheck {
     ok: live && !hasRecentError,
     severity:
       !configured || !bot.started || !bot.polling ? "critical" : hasRecentError ? "warning" : "ok",
-    observedAt: bot.pollingSince ?? undefined,
+    observedAt: bot.lastError?.at ?? bot.pollingSince ?? undefined,
     timeoutMs: TIMEOUTS.bot,
     summary: !configured
       ? "BOT_TOKEN не настроен."
@@ -205,8 +230,10 @@ function botCheck(input: HealthPanelInput, now: Date): HealthCheck {
         : !bot.polling
           ? "Бот не получает сообщения (long polling не активен)."
           : hasRecentError
-            ? "Бот получает сообщения, но недавно была ошибка."
-            : "Бот получает сообщения.",
+            ? `Бот получает сообщения, но ${errorAgo} была ошибка.`
+            : errorAgo
+              ? `Бот получает сообщения. Последняя ошибка была ${errorAgo}, новых нет.`
+              : "Бот получает сообщения.",
     remediation:
       "Проверьте токен бота, что запущена ровно одна реплика, и последние логи Railway. Текст ошибки никому не пересылайте.",
     evidence: {
@@ -214,8 +241,18 @@ function botCheck(input: HealthPanelInput, now: Date): HealthCheck {
       started: bot.started,
       polling: bot.polling,
       hasError: hasRecentError,
+      lastErrorAgeMs: errorAge,
     },
   });
+}
+
+function formatAgo(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 1) return "только что";
+  if (minutes < 60) return `${minutes} мин назад`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} ч назад`;
+  return `${Math.round(hours / 24)} дн назад`;
 }
 
 function queueCheck(input: HealthPanelInput, now: Date): HealthCheck {
@@ -339,10 +376,17 @@ function releaseCheck(input: HealthPanelInput, now: Date): HealthCheck {
 
 function analyticsCheck(input: HealthPanelInput, now: Date): HealthCheck {
   const analytics = input.analytics;
-  const lastEventAge = ageMs(now, analytics.lastEventAt ?? undefined);
-  const stale = analytics.eventsAccepted > 0 && lastEventAge > STALE.analyticsMs;
+  const store = input.analyticsStore ?? null;
+  // The table sees every process's events; this process's counters do not.
+  const lastEventAt = store ? store.lastEventAt : analytics.lastEventAt;
+  const lastEventAge = ageMs(now, lastEventAt ?? undefined);
+  const usualGapMs = store && store.eventsLastDay > 0 ? DAY_MS / store.eventsLastDay : 0;
+  const staleAfterMs = Math.max(STALE.analyticsMs, usualGapMs * STALE.analyticsGaps);
+  const stale = lastEventAt != null && lastEventAge > staleAfterMs;
   const critical = !analytics.available || analytics.recordFailures >= 10;
-  const warning = analytics.recordFailures > 0 || analytics.eventsRejected > 0 || stale;
+  // Rejected events are the rate limit doing its job against scripts: shown,
+  // but not a fault.
+  const warning = analytics.recordFailures > 0 || stale;
   return check({
     key: "analytics",
     label: "Аналитика",
@@ -351,19 +395,27 @@ function analyticsCheck(input: HealthPanelInput, now: Date): HealthCheck {
     severity: critical ? "critical" : warning ? "warning" : "ok",
     stale,
     timeoutMs: TIMEOUTS.analytics,
-    observedAt: analytics.lastEventAt ?? undefined,
+    observedAt: lastEventAt ?? undefined,
     summary: !analytics.available
       ? "Хранилище аналитики недоступно."
       : stale
-        ? `Нет принятых событий ${Math.round(lastEventAge / 60_000)} мин.`
-        : `Принято событий ${analytics.eventsAccepted}, отклонено ${analytics.eventsRejected}, ошибок записи ${analytics.recordFailures}.`,
-    remediation: "Проверьте базу данных. Сбой аналитики гостям не мешает.",
+        ? `Нет новых событий ${formatAgo(lastEventAge).replace(" назад", "")}${
+            store ? ` (за сутки ${store.eventsLastDay})` : ""
+          }.`
+        : store
+          ? `События приходят: за сутки ${store.eventsLastDay}, последнее ${
+              lastEventAt ? formatAgo(lastEventAge) : "ещё не было"
+            }. Ошибок записи ${analytics.recordFailures}, отсечено защитой ${analytics.eventsRejected}.`
+          : `Принято событий ${analytics.eventsAccepted}, отклонено ${analytics.eventsRejected}, ошибок записи ${analytics.recordFailures}.`,
+    remediation:
+      "Откройте сайт и каталог сами: если события не появляются, проверьте базу данных и логи Railway по «[analytics]». Сбой аналитики гостям не мешает, но вкладка «Отчёты» перестаёт считать воронку.",
     evidence: {
       available: analytics.available,
       accepted: analytics.eventsAccepted,
       rejected: analytics.eventsRejected,
       failures: analytics.recordFailures,
-      lastEventAgeMs: analytics.lastEventAt ? lastEventAge : null,
+      eventsLastDay: store ? store.eventsLastDay : null,
+      lastEventAgeMs: lastEventAt ? lastEventAge : null,
     },
   });
 }
@@ -640,12 +692,38 @@ async function importQueueHealth(now: Date): Promise<ImportQueueHealth> {
   }
 }
 
+/** Last stored event and the last day's volume, straight from the events table. */
+async function analyticsStoreHealth(): Promise<AnalyticsStoreHealth | null> {
+  if (!dbAvailable()) return null;
+  try {
+    const database = sql();
+    const [table] = await database<{ events: boolean }[]>`
+      SELECT to_regclass('public.events') IS NOT NULL AS events`;
+    if (!table?.events) return { lastEventAt: null, eventsLastDay: 0 };
+    const [row] = await database<{ last_at: string | null; day: number }[]>`
+      SELECT
+        (SELECT MAX(created_at) FROM events) AS last_at,
+        (SELECT COUNT(*)::int FROM events WHERE created_at > now() - interval '24 hours') AS day`;
+    return {
+      lastEventAt: row?.last_at ? new Date(row.last_at).toISOString() : null,
+      eventsLastDay: row?.day ?? 0,
+    };
+  } catch (error) {
+    console.error(
+      "[health-panel] analytics probe failed:",
+      error instanceof Error ? error.name : "unknown",
+    );
+    return null;
+  }
+}
+
 export async function collectHealthPanel(now = new Date()): Promise<HealthPanelSnapshot> {
   const observedAt = now.toISOString();
   const databaseProbe = await withTimeout(probeDatabase(TIMEOUTS.database), TIMEOUTS.database);
-  const [notificationsProbe, importsProbe] = await Promise.all([
+  const [notificationsProbe, importsProbe, analyticsProbe] = await Promise.all([
     withTimeout(notificationLag(now), TIMEOUTS.notifications),
     withTimeout(importQueueHealth(now), TIMEOUTS.notifications),
+    withTimeout(analyticsStoreHealth(), TIMEOUTS.notifications),
   ]);
   const database = databaseProbe.value ?? { ok: false, latencyMs: TIMEOUTS.database };
   const notifications = notificationsProbe.value ?? {
@@ -678,6 +756,7 @@ export async function collectHealthPanel(now = new Date()): Promise<HealthPanelS
     imports,
     jobs: (leader?.jobs as JobHealth[] | undefined) ?? getJobHealth(),
     analytics: getAnalyticsHealth(dbAvailable()),
+    analyticsStore: analyticsProbe.value ?? null,
     release: releaseMetadataFromEnv(),
   });
 }

@@ -812,6 +812,9 @@ function profileResult(c: BrowseCard, x: Ctx): InlineQueryResult | null {
   };
 }
 
+/** Bump when the pictures in public/promo are re-rendered, so Telegram refetches. */
+const PROMO_IMG_V = 4;
+
 type Img = { photo: string; thumb: string; w?: number; h?: number } | null;
 
 /** System cards that have a bespoke branded picture (see src/server/topic-card.ts). */
@@ -829,12 +832,12 @@ const CARD_TOPICS = new Set<Topic>([
   "guarantee",
 ]);
 
-/** The branded picture for a system card: on-brand, meaning-specific, no model photo. */
+/** The picture for a system card: on-brand, meaning-specific, no model photo. */
 function topicImg(app: string, topic: Topic): Img {
   if (!app || !CARD_TOPICS.has(topic)) return null;
-  // The version forces Telegram to refetch after a render change, so a once-
-  // cached broken image (e.g. tofu from before fonts were installed) is replaced.
-  const url = `${app}/share/card/${topic}.jpg?v=2`;
+  // A photograph with the card's title (public/promo/card, rendered by
+  // scripts/render-promo-images.mjs); the version makes Telegram refetch.
+  const url = `${app}/promo/card/${topic}.jpg?v=${PROMO_IMG_V}`;
   return { photo: url, thumb: url };
 }
 
@@ -945,21 +948,19 @@ function filterCards(x: Ctx, deck: BrowseCard[], shot: () => Img): InlineQueryRe
 }
 
 /**
- * Ready-made selling posts, sendable into any chat. Each rides a real model
- * photo from the catalogue — a different one per post — with only our small
- * corner logo on it (competitor-style: the photo leads, the selling copy is the
- * caption, see /share/promo/<key>.jpg?p=<profile>). Falls back to the plain
- * branded card when no photo is available. Russian only (captions are Russian)
- * and only when there is a host to serve the image from.
+ * Ready-made selling posts, sendable into any chat. Each goes out as a real
+ * photo message (not a link preview in a quoted box): a magazine-style picture
+ * — a public-domain photograph (city at night, champagne, a lounge) with a
+ * short serif headline and a small «TRUMP CURVES · 18+» line, no big logo or
+ * symbol — and the selling copy as its caption. The pictures are static files
+ * rendered by scripts/render-promo-images.mjs (public/promo/<key>.jpg), so they
+ * load instantly and never depend on an image-generation key. No model's
+ * catalogue photo is used. Russian only (captions are Russian) and only when
+ * there is a host to serve the image from.
  */
 export function posterResults(x: Ctx): InlineQueryResult[] {
   if (!x.app || x.lang !== "ru") return [];
   return CHANNEL_POSTS.map((post) => {
-    // The image is our own promo picture (AI-generated when configured, else the
-    // branded card) — never a model's catalogue photo. v busts the old cache.
-    const base = `${x.app}/share/promo/${post.key}.jpg?v=3`;
-    const photo = base;
-    const thumb = `${base}&s=t`;
     const kb = new InlineKeyboard();
     post.buttons.forEach((row, ri) => {
       if (ri > 0) kb.row();
@@ -973,14 +974,19 @@ export function posterResults(x: Ctx): InlineQueryResult[] {
         kb.url(b.text, href);
       }
     });
-    return card(
-      `poster:${post.key}`,
-      `📣 ${post.label}`,
-      "Готовый продающий пост — отправьте в любой чат",
-      post.caption,
-      kb,
-      { photo, thumb, w: 1080, h: 1350 },
-    );
+    return {
+      type: "photo",
+      id: `poster:${post.key}`,
+      photo_url: `${x.app}/promo/${post.key}.jpg?v=${PROMO_IMG_V}`,
+      thumbnail_url: `${x.app}/promo/${post.key}-t.jpg?v=${PROMO_IMG_V}`,
+      photo_width: 1080,
+      photo_height: 1350,
+      title: `📣 ${post.label}`,
+      description: "Готовый пост с картинкой — отправьте в любой чат",
+      caption: post.caption,
+      parse_mode: "HTML",
+      reply_markup: kb,
+    };
   });
 }
 

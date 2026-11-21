@@ -21,6 +21,7 @@ import { startJoin, sendMyListings } from "./listings";
 import { toggleNews } from "./profile-alerts";
 import { checkUsage } from "./verify";
 import { recordBotError } from "./status";
+import { addPrimaryWebApp, APP_BUTTON } from "./app-entry";
 
 // The guest's menu in the bot: everything the commands do, reachable by
 // tapping. A persistent "☰ Menu" button under the message field opens it from
@@ -265,7 +266,9 @@ export function guestMenuKeyboard(
   const app = webAppUrl.startsWith("https://") ? webAppUrl : "";
   const kb = new InlineKeyboard();
   if (persona === "client") {
-    if (app) kb.webApp(t.open, app).row();
+    // The way into the app is coloured and says what opens: it used to be one
+    // grey button among eight, and many guests never found the app.
+    if (app) addPrimaryWebApp(kb, APP_BUTTON[lang], app);
     kb.text(eveningButtonText(lang), "ev:start").row();
     kb.text(t.club, "gm:club").row();
     kb.text(t.browse, "gm:browse").row();

@@ -47,7 +47,7 @@ describe("promo posters", () => {
     }
   });
 
-  it("brands a real photo into a poster with the corner logo", async () => {
+  it("brands a real photo into a poster with a quiet wordmark (no logo)", async () => {
     const sharp = await loadSharp();
     if (!sharp) return; // sharp unavailable in this environment
     // A stand-in "photo": a plain JPEG. The overlay must still produce a poster.
