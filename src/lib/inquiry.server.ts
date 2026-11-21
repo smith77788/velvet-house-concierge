@@ -7,7 +7,6 @@ import { isDayKey, todayKey } from "./calendar";
 import { inquiryDateProblem } from "./inquiry-date";
 import {
   allowSubmissionDistributed,
-  clientText,
   deliverInquiry,
   getInquiryTimelineForUser,
   notifyClient,
@@ -17,6 +16,7 @@ import { dbAvailable, getProfileById, type DBProfile } from "@/server/db";
 import { canView, getAccess } from "@/server/club";
 import { inquirySchema } from "./inquiry.schemas";
 import { priceGuideLabel, priceGuideOf } from "./price-guide";
+import { buildRequestReceipt } from "@/server/request-receipt";
 
 export type SubmitInquiryResult =
   /**
@@ -72,7 +72,8 @@ export const submitInquiry = createServerFn({ method: "POST" })
     // A guest writing from the Mini App also gets a confirmation in the bot chat.
     if (result.ok && user && !result.duplicate) {
       await refreshAutoTexts();
-      await notifyClient(user.id, clientText("received", inquiry.locale));
+      const receipt = await buildRequestReceipt("received", inquiry);
+      await notifyClient(user.id, receipt.text, receipt.replyMarkup);
     }
     if (!result.ok) return { ok: false, reason: "undeliverable" };
     if (campaign && result.leadId) {
@@ -213,11 +214,13 @@ export const requestPrice = createServerFn({ method: "POST" })
     );
     if (!result.ok) return { ok: false, reason: "undeliverable" };
     if (!result.duplicate) await refreshAutoTexts();
-    if (!result.duplicate)
-      await notifyClient(
-        user.id,
-        clientText("price_requested", data.locale) +
-          (await priceGuideLine(data.profileId, data.locale, profile)),
+    if (!result.duplicate) {
+      const receipt = await buildRequestReceipt(
+        "price_requested",
+        { profileName, city, date: data.date, method: "telegram", locale: data.locale },
+        await priceGuideLine(data.profileId, data.locale, profile),
       );
+      await notifyClient(user.id, receipt.text, receipt.replyMarkup);
+    }
     return { ok: true, reachable: Boolean(user.username) };
   });
