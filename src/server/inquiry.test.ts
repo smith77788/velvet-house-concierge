@@ -264,11 +264,16 @@ describe("leadKeyboard", () => {
     const kb = leadKeyboard(id, "new", "https://t.me/ivan_petrov", true);
     expect(kb.inline_keyboard[0]).toEqual([
       { text: "✍️ Ответить от бота", callback_data: `lead:reply:${id}` },
+      { text: "⚡ Быстрый ответ", callback_data: `lead:qr:${id}` },
+    ]);
+    expect(kb.inline_keyboard[1]).toEqual([
       { text: "👤 Написать лично", url: "https://t.me/ivan_petrov" },
     ]);
     expect(Buffer.byteLength(`lead:reply:${id}`)).toBeLessThanOrEqual(64);
+    expect(Buffer.byteLength(`lead:qr:${id}`)).toBeLessThanOrEqual(64);
     const closed = leadKeyboard(id, "closed", "https://t.me/ivan_petrov", true);
     expect(closed.inline_keyboard.flat().map(cb)).not.toContain(`lead:reply:${id}`);
+    expect(closed.inline_keyboard.flat().map(cb)).not.toContain(`lead:qr:${id}`);
   });
 });
 

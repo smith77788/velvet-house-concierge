@@ -306,11 +306,16 @@ export function leadKeyboard(
   const open = status !== "closed" && status !== "lost";
   const contact = [
     ...(botReply && open
-      ? [{ text: "✍️ Ответить от бота", callback_data: `lead:reply:${leadId}` }]
+      ? [
+          { text: "✍️ Ответить от бота", callback_data: `lead:reply:${leadId}` },
+          { text: "⚡ Быстрый ответ", callback_data: `lead:qr:${leadId}` },
+        ]
       : []),
-    ...(chatUrl ? [{ text: label, url: chatUrl }] : []),
   ];
-  return { inline_keyboard: contact.length ? [contact, ...rows] : rows };
+  // The personal chat goes on its own row: three buttons in one row get their
+  // labels cut on a phone.
+  const personal = chatUrl ? [[{ text: label, url: chatUrl }]] : [];
+  return { inline_keyboard: [...(contact.length ? [contact] : []), ...personal, ...rows] };
 }
 
 /** Send one HTML message via the Bot API; throws when Telegram refuses it. */
