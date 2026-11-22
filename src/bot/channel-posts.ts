@@ -8,7 +8,7 @@ import { hasPerm } from "@/server/telegram-auth";
 import { UPLOAD_DIR } from "@/server/uploads";
 import { PROMO_CARD_KEYS, PROMO_GEN_PROMPT, photoPoster, promoCardJpeg } from "@/server/promo-card";
 import { generateBackground, imageGenAvailable } from "@/server/image-gen";
-import { deleteSavedPost, listSavedPosts, savePost } from "@/server/saved-posts";
+import { deleteSavedPost, getSavedPost, listSavedPosts, savePost } from "@/server/saved-posts";
 import { keepMessage } from "./screen";
 import { recordBotError } from "./status";
 
@@ -489,5 +489,31 @@ export function registerChannelPosts(
     if (!mayPost(ctx) || !ctx.from) return;
     const ok = await deleteSavedPost(ctx.from.id, ctx.match[1]).catch(() => false);
     await ctx.reply(ok ? "Пост удалён." : "Код не найден среди ваших постов.", keepMessage());
+  });
+
+  // An admin sending just a code to the bot gets that post back (picture +
+  // caption + buttons), ready to forward anywhere — like @PostBot. Non-admins
+  // and unknown codes fall through to the normal handlers.
+  bot.hears(/^([a-hjkmnp-z2-9]{7})$/, async (ctx, next) => {
+    if (!ctx.from || !mayPost(ctx)) return next();
+    const saved = await getSavedPost(ctx.match[1]).catch(() => null);
+    if (!saved || saved.adminId !== ctx.from.id) return next();
+    const kb = new InlineKeyboard();
+    saved.buttons.forEach((row, ri) => {
+      if (ri > 0) kb.row();
+      for (const b of row) kb.url(b.text, b.url);
+    });
+    await ctx.api
+      .sendPhoto(ctx.chat.id, saved.photoFileId, {
+        caption: saved.caption,
+        parse_mode: "HTML",
+        ...(saved.buttons.length ? { reply_markup: kb } : {}),
+      })
+      .catch((e) => recordBotError(e));
+    await ctx.reply(
+      "☝️ Готовый пост. Перешлите его в любой чат, или в поле ввода наберите " +
+        `<code>@${ctx.me?.username} ${saved.code}</code>, чтобы отправить сразу.`,
+      keepMessage({ parse_mode: "HTML" as const }),
+    );
   });
 }
