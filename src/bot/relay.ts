@@ -20,6 +20,7 @@ import { answeringNow, clearAnswering, markAnswering } from "@/server/answering"
 import { llmAvailable } from "@/server/llm";
 import { suggestReplies, translateText } from "@/server/concierge-ai";
 import { storedGuestLang } from "./guest-lang";
+import { answerTimingLine } from "@/server/request-receipt";
 import {
   CHOICE_FOR_MANAGER,
   CHOICE_RE,
@@ -825,9 +826,15 @@ export function registerRelay(bot: Bot, opts: RelayOptions): void {
 
       const shouldAck = !(await ackedRecently(clientId));
       const settings = await loadCrmSettings();
+      // «Передано консьержу» left the guest guessing how long to wait, which
+      // is exactly when a cautious guest writes to a competitor instead.
+      const soon = answerTimingLine(botLocale(from.language_code), {
+        offHours: false,
+        slaMinutes: settings.slaMinutes,
+      });
       const text = isOffHours(settings.hours, settings.tzOffset)
         ? offHoursText(settings, from.language_code)
-        : ackText(from.language_code);
+        : [ackText(from.language_code), soon].filter(Boolean).join("\n");
       enqueueDelivery("guest acknowledgement", async () => {
         let edited = false;
         if (progress?.message_id) {

@@ -8,6 +8,7 @@ import {
   replyKeyboardFor,
   resetChoices,
 } from "./client-choices";
+import { guestMenuKeyboard, guestMenuText } from "./guest-menu";
 
 const ID = "0b5c2c1e-1b2a-4c3d-9e8f-0123456789ab";
 
@@ -49,5 +50,33 @@ describe("guest one-tap answers", () => {
     api.editMessageReplyMarkup.mockClear();
     await moveChoices(api, 5, 13, true);
     expect(api.editMessageReplyMarkup).not.toHaveBeenCalled();
+  });
+});
+
+describe("open request in the guest menu", () => {
+  it("names the request and adds «Мои заявки» for a client who has one", () => {
+    const s = {
+      access: null,
+      level: null,
+      news: null,
+      openRequest: { about: "Анна · moscow", inProgress: true },
+    };
+    expect(guestMenuText("ru", s)).toContain("Ваша заявка (Анна · moscow): <b>в работе</b>");
+    const kb = guestMenuKeyboard("ru", "https://a.example", s);
+    expect(kb.inline_keyboard.flat().map((b: any) => b.text)).toContain("✦ Мои заявки");
+    expect(guestMenuText("ru", { access: null, level: null, news: null })).not.toContain(
+      "Ваша заявка",
+    );
+  });
+
+  it("says «принята» before a manager took it", () => {
+    expect(
+      guestMenuText("en", {
+        access: null,
+        level: null,
+        news: null,
+        openRequest: { about: "", inProgress: false },
+      }),
+    ).toContain("Your request: <b>received</b>");
   });
 });

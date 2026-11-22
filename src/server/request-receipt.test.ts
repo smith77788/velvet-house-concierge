@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { receiptAbout, requestReceipt } from "./request-receipt";
+import { answerTimingLine, receiptAbout, requestReceipt } from "./request-receipt";
 
 const APP = "https://app.example.com";
 
@@ -58,5 +58,20 @@ describe("request receipt", () => {
   it("escapes the profile name", () => {
     const r = requestReceipt("received", { profileName: "<b>x</b>" }, { offHours: false });
     expect(r.text).toContain("&lt;b&gt;x&lt;/b&gt;");
+  });
+});
+
+describe("answer timing line", () => {
+  it("promises nothing when the target is unknown or unrealistic", () => {
+    expect(answerTimingLine("ru", { offHours: false })).toBeNull();
+    expect(answerTimingLine("ru", { offHours: false, slaMinutes: 0 })).toBeNull();
+    expect(answerTimingLine("ru", { offHours: false, slaMinutes: 240 })).toBeNull();
+  });
+
+  it("says the usual answer time, and the opening hour at night", () => {
+    expect(answerTimingLine("ru", { offHours: false, slaMinutes: 15 })).toContain("15 минут");
+    expect(
+      answerTimingLine("en", { offHours: true, opensAt: "10", slaMinutes: 15, moscow: true }),
+    ).toContain("10:00");
   });
 });

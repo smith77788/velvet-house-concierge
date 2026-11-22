@@ -76,6 +76,18 @@ const T = {
   },
 } satisfies Record<Lang, unknown>;
 
+/**
+ * When the answer comes, in one line: the usual answer time, or the hour the
+ * working day starts when the agency is closed. Null when nothing is known,
+ * because a promise nobody can keep costs more trust than silence.
+ */
+export function answerTimingLine(lang: Lang, timing: ReceiptTiming): string | null {
+  const t = T[lang];
+  if (timing.offHours) return t.night(timing.opensAt ?? null, timing.moscow ?? false);
+  const m = timing.slaMinutes;
+  return m && m > 0 && m <= 60 ? t.soon(m) : null;
+}
+
 /** "Anna · Moscow · 24 November" — only the parts the request has. */
 export function receiptAbout(lead: ReceiptLead, lang: Lang): string {
   const city = lead.city?.trim();
@@ -102,11 +114,7 @@ export function requestReceipt(
   const t = T[lang];
   const about = receiptAbout(lead, lang);
   const viaBot = !lead.method || lead.method === "telegram";
-  const when = timing.offHours
-    ? t.night(timing.opensAt ?? null, timing.moscow ?? false)
-    : timing.slaMinutes && timing.slaMinutes > 0 && timing.slaMinutes <= 60
-      ? t.soon(timing.slaMinutes)
-      : null;
+  const when = answerTimingLine(lang, timing);
   const text = [
     clientText(kind, lang) + extra,
     about ? `\n<i>${t.about}: ${escapeHtml(about)}</i>` : null,
