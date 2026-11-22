@@ -6,6 +6,7 @@ import { vanishTimerOf } from "@/server/vanish";
 import { ensureMember, loyaltyState } from "@/server/loyalty";
 import { giftLink, listOpenGifts } from "@/server/gifts";
 import { guestLocale } from "@/server/inquiry";
+import { getSavedPost, SAVED_CODE_RE } from "@/server/saved-posts";
 import { CITIES, cityName } from "@/lib/cities";
 import { priceGuideLabel, priceGuideOf } from "@/lib/price-guide";
 import { isTopNow } from "@/lib/profile-top";
@@ -1361,11 +1362,46 @@ export async function buildInlineResults(opts: {
   return { results: results.slice(0, 50), nextOffset: "" };
 }
 
-export function registerInline(bot: Bot, webAppUrl = ""): void {
+export function registerInline(
+  bot: Bot,
+  webAppUrl = "",
+  isAdmin: (id?: number) => boolean = () => false,
+): void {
   const app = webAppUrl.startsWith("https://") ? webAppUrl : "";
   bot.on("inline_query", async (ctx) => {
     const from = ctx.inlineQuery.from;
     const lang = guestLocale(from.language_code);
+    const raw = (ctx.inlineQuery.query ?? "").trim();
+    // A saved-post code (like @PostBot): an admin typing their code gets that
+    // exact post to send on. Personal — only the admin who saved it sees it.
+    if (SAVED_CODE_RE.test(raw) && isAdmin(from.id)) {
+      const saved = await getSavedPost(raw).catch(() => null);
+      if (saved && saved.adminId === from.id) {
+        const kb = new InlineKeyboard();
+        saved.buttons.forEach((row, ri) => {
+          if (ri > 0) kb.row();
+          for (const b of row) kb.url(b.text, b.url);
+        });
+        await ctx
+          .answerInlineQuery(
+            [
+              {
+                type: "photo",
+                id: `saved:${saved.code}`,
+                photo_file_id: saved.photoFileId,
+                title: saved.label || "Сохранённый пост",
+                description: `Код ${saved.code} — нажмите, чтобы отправить`,
+                caption: saved.caption,
+                parse_mode: "HTML",
+                ...(saved.buttons.length ? { reply_markup: kb } : {}),
+              },
+            ],
+            { cache_time: 0, is_personal: true },
+          )
+          .catch((e) => console.warn("[inline] saved answer failed:", (e as Error).message));
+        return;
+      }
+    }
     let results: InlineQueryResult[] = [];
     let nextOffset = "";
     let status: Awaited<ReturnType<typeof latestRequestStatus>> = null;

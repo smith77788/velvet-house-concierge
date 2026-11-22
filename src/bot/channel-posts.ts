@@ -8,6 +8,7 @@ import { hasPerm } from "@/server/telegram-auth";
 import { UPLOAD_DIR } from "@/server/uploads";
 import { PROMO_CARD_KEYS, PROMO_GEN_PROMPT, photoPoster, promoCardJpeg } from "@/server/promo-card";
 import { generateBackground, imageGenAvailable } from "@/server/image-gen";
+import { deleteSavedPost, listSavedPosts, savePost } from "@/server/saved-posts";
 import { keepMessage } from "./screen";
 import { recordBotError } from "./status";
 
@@ -177,6 +178,9 @@ async function catalogueCover(
 // What the admin last built, reused verbatim on publish (so an AI image or a
 // sent photo is not regenerated). Per admin; short-lived.
 const lastBuilt = new Map<number, { key: string; jpg: Buffer; at: number }>();
+// The Telegram file_id of the last previewed picture, per admin — so «Сохранить
+// как код» can store a post that any chat can re-send without a public URL.
+const lastFileId = new Map<number, { key: string; fileId: string; at: number }>();
 // Admins who tapped «Своё фото» and whose next photo becomes the poster.
 const awaitingPhoto = new Map<number, { key: string; until: number }>();
 const PHOTO_WAIT_MS = 5 * 60_000;
@@ -243,18 +247,26 @@ export function registerChannelPosts(
   ): Promise<void> {
     if (!ctx.from || !ctx.chat || !ctx.me) return;
     lastBuilt.set(ctx.from.id, { key: post.key, jpg, at: Date.now() });
-    await ctx.api
+    const sent = await ctx.api
       .sendPhoto(ctx.chat.id, new InputFile(jpg, `${post.key}.jpg`), {
         caption: post.caption,
         parse_mode: "HTML",
         reply_markup: postMarkup(ctx.me.username, post),
         ...keepMessage(),
       })
-      .catch((e) => recordBotError(e));
+      .catch((e) => {
+        recordBotError(e);
+        return null;
+      });
+    // The file_id of the sent picture lets the post be re-sent from any chat by
+    // its saved code (see cp:save), with no public URL.
+    const fileId = sent?.photo?.at(-1)?.file_id;
+    if (fileId) lastFileId.set(ctx.from.id, { key: post.key, fileId, at: Date.now() });
     const settings = await getSettings().catch(() => ({}) as Record<string, string>);
     const where = channelUrl(settings.info_channel) ?? channelChatId(settings.info_channel) ?? "";
     const bar = new InlineKeyboard();
     if (extra) for (const row of extra.inline_keyboard) bar.row(...row);
+    if (fileId) bar.row().text("💾 Сохранить как код", `cp:save:${post.key}`);
     if (channelChatId(settings.info_channel))
       bar.row().text("📣 Опубликовать в канал", `cp:go:${post.key}`);
     bar.row().text("« К постам", "cp:list");
@@ -415,5 +427,67 @@ export function registerChannelPosts(
         keepMessage(),
       );
     }
+  });
+
+  // Save the previewed post as a code: sending «@<bot> <code>» in any chat then
+  // offers this exact post to send on (like @PostBot). Admins only; the code is
+  // kept under the admin who made it.
+  bot.callbackQuery(/^cp:save:([a-z]{3,20})$/, async (ctx) => {
+    if (!mayPost(ctx) || !ctx.from || !ctx.me)
+      return void (await ctx.answerCallbackQuery({ text: "Недостаточно прав." }));
+    const post = byKey.get(ctx.match[1]);
+    const shot = lastFileId.get(ctx.from.id);
+    if (!post || !shot || shot.key !== post.key)
+      return void (await ctx.answerCallbackQuery({
+        text: "Превью устарело — откройте пост заново.",
+        show_alert: true,
+      }));
+    await ctx.answerCallbackQuery({ text: "Сохраняю…" });
+    try {
+      const buttons = postMarkup(ctx.me.username, post).inline_keyboard.map((row) =>
+        row.flatMap((b) => ("url" in b && b.url ? [{ text: b.text, url: b.url }] : [])),
+      );
+      const code = await savePost(ctx.from.id, {
+        photoFileId: shot.fileId,
+        caption: post.caption,
+        buttons,
+        label: post.label,
+      });
+      await ctx.reply(
+        `💾 Пост сохранён.\n\nКод: <code>${code}</code>\n\n` +
+          `Чтобы отправить его в любом чате, наберите в поле ввода:\n` +
+          `<code>@${ctx.me.username} ${code}</code>\nи выберите пост из списка.\n\n` +
+          `Свои сохранённые посты: /posts`,
+        keepMessage({ parse_mode: "HTML" as const }),
+      );
+    } catch (e) {
+      recordBotError(e);
+      await ctx.reply("❌ Не удалось сохранить пост. Попробуйте ещё раз.", keepMessage());
+    }
+  });
+
+  // An admin's saved posts: codes, labels and how to delete.
+  bot.command("posts", async (ctx) => {
+    if (!mayPost(ctx) || !ctx.from) return;
+    const posts = await listSavedPosts(ctx.from.id).catch(() => []);
+    if (!posts.length)
+      return void (await ctx.reply(
+        "Сохранённых постов нет. Откройте «📣 Посты для канала», соберите пост и нажмите «💾 Сохранить как код».",
+        keepMessage(),
+      ));
+    const lines = posts.map(
+      (p) => `• <code>${p.code}</code> — ${p.label || "пост"}  ·  удалить: /delpost_${p.code}`,
+    );
+    await ctx.reply(
+      `<b>Ваши сохранённые посты</b>\n\n${lines.join("\n")}\n\n` +
+        `Отправить пост в любом чате: <code>@${ctx.me?.username} КОД</code>`,
+      keepMessage({ parse_mode: "HTML" as const }),
+    );
+  });
+
+  bot.hears(/^\/delpost_([a-hjkmnp-z2-9]{7})$/, async (ctx) => {
+    if (!mayPost(ctx) || !ctx.from) return;
+    const ok = await deleteSavedPost(ctx.from.id, ctx.match[1]).catch(() => false);
+    await ctx.reply(ok ? "Пост удалён." : "Код не найден среди ваших постов.", keepMessage());
   });
 }
