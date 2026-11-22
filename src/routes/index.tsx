@@ -334,10 +334,6 @@ function HomePage() {
       .filter((city) => city.count > 0)
       .sort((a, b) => b.count - a.count);
   }, [visibleProfiles, liveCityList]);
-  // «Россия · ОАЭ» only while both have profiles: the countries actually on offer.
-  const liveCountries = [...new Set(liveCityList.map((city) => city.country))]
-    .map((code) => countryName(code, locale))
-    .join(" · ");
   const loading = isLoading && profiles.length === 0;
   // Recommended profiles: a two-column grid by default, or the swipe rail.
   const [homeView, setHomeView] = useViewPref("vh_home_view", "grid", HOME_VIEWS);
@@ -402,28 +398,6 @@ function HomePage() {
                 </span>
               </p>
               <span>{t("app.brief.desc")}</span>
-            </div>
-            <div className="app-brief-signals" aria-label={t("app.brief.signals")}>
-              <span>
-                <MapPin aria-hidden="true" />
-                <span className="min-w-0 truncate">
-                  {signedMember?.client.city
-                    ? cityName(signedMember.client.city, locale)
-                    : t("app.brief.anyCity")}
-                </span>
-              </span>
-              <span>
-                <Gem aria-hidden="true" />
-                <span className="min-w-0 truncate">
-                  {favoriteProfiles.length > 0
-                    ? `${favoriteProfiles.length} ${t("app.brief.saved")}`
-                    : t("app.brief.openShortlist")}
-                </span>
-              </span>
-              <span>
-                <ShieldCheck aria-hidden="true" />
-                <span className="min-w-0 truncate">{t("app.brief.private")}</span>
-              </span>
             </div>
             {/* The first thing a new guest wants is to see who is there: the
                 catalogue is the main action, the shortlist and the concierge
@@ -607,24 +581,6 @@ function HomePage() {
           </Link>
         </div>
         <div className="app-quick-grid">
-          <Link
-            to="/profiles"
-            onClick={() => haptic.tap()}
-            className="app-quick-card app-quick-gold"
-          >
-            <span className="app-quick-icon" aria-hidden="true">
-              <Gem />
-            </span>
-            <strong>{t("app.quick.catalog")}</strong>
-            <small>{t("app.quick.catalogNote")}</small>
-          </Link>
-          <Link to="/cities" onClick={() => haptic.tap()} className="app-quick-card app-quick-rose">
-            <span className="app-quick-icon" aria-hidden="true">
-              <MapPin />
-            </span>
-            <strong>{t("app.quick.cities")}</strong>
-            <small>{liveCountries || t("app.quick.citiesNote")}</small>
-          </Link>
           <Link
             to="/services"
             onClick={() => haptic.tap()}

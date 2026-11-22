@@ -129,8 +129,8 @@ function safeDate(value: string | null | undefined, locale: Locale): string | nu
 
 const STATUS_TONE: Record<TrustPassportStatus, string> = {
   verified: "text-emerald-700",
-  partial: "text-amber-700",
-  pending: "text-amber-700",
+  partial: "text-brand",
+  pending: "text-ink-2",
   expired: "text-amber-700",
   revoked: "text-rose-700",
   unverified: "text-ink-muted",

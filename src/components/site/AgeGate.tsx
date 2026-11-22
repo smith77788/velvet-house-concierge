@@ -172,8 +172,8 @@ export function AgeGate() {
           >
             {/* A slim strip, not a card: right after the 18+ gate it must not
                 cover the first profiles or the "Ask the price" button. */}
-            <div className="bg-card border border-line rounded-2xl shadow-[0_24px_60px_-28px_rgb(26_25_21/0.35)] px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-              <p className="flex-1 min-w-[12rem] text-[12px] leading-snug text-ink-2">
+            <div className="bg-card/95 backdrop-blur border border-line rounded-2xl shadow-[0_24px_60px_-28px_rgb(26_25_21/0.35)] ps-3.5 pe-2 py-2 flex items-center gap-3">
+              <p className="flex-1 min-w-0 text-[11px] leading-snug text-ink-2">
                 {t("cookie.lede")}{" "}
                 <Link
                   to="/legal"
@@ -183,7 +183,7 @@ export function AgeGate() {
                   {t("legal.privacy")}
                 </Link>
               </p>
-              <div className="flex items-center gap-2">
+              <div className="shrink-0 flex flex-col items-stretch">
                 <button
                   type="button"
                   onClick={() => consent("all")}
@@ -194,7 +194,7 @@ export function AgeGate() {
                 <button
                   type="button"
                   onClick={() => consent("essential")}
-                  className="btn-secondary btn-compact"
+                  className="min-h-8 px-1 text-[11px] text-ink-muted hover:text-ink transition-colors"
                 >
                   {t("cookie.essential")}
                 </button>

@@ -21,6 +21,8 @@ const COPY = {
     photosDays: (d: number) => `Фото проверены ${d} ${plural(d, "день", "дня", "дней")} назад`,
     photosOld: "Проверка фото была более месяца назад",
     card: "видео",
+    photosCard: "фото",
+    cm: "см",
   },
   en: {
     title: "Profile checks",
@@ -33,6 +35,8 @@ const COPY = {
     photosDays: (d: number) => `Photos checked ${d} day${d === 1 ? "" : "s"} ago`,
     photosOld: "Photo check was over a month ago",
     card: "video",
+    photosCard: "photos",
+    cm: "cm",
   },
   ar: {
     title: "فحص الملف",
@@ -45,6 +49,8 @@ const COPY = {
     photosDays: (d: number) => `تم فحص الصور قبل ${d} يومًا`,
     photosOld: "تم فحص الصور قبل أكثر من شهر",
     card: "فيديو",
+    photosCard: "صور",
+    cm: "سم",
   },
 };
 
