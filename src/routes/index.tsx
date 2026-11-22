@@ -167,6 +167,82 @@ function RecentChip({ profile }: { profile: ProfileRow }) {
   );
 }
 
+const PROFILE_COUNT_KEYS = {
+  one: "catalog.results.one",
+  few: "catalog.results.few",
+  many: "catalog.results.many",
+  other: "catalog.results.other",
+} as const;
+
+/** «1 анкета / 3 анкеты / 12 анкет» in the visitor's language. */
+function profileCountKey(n: number, locale: string) {
+  let cat = "other";
+  try {
+    cat = new Intl.PluralRules(locale).select(n);
+  } catch {
+    /* very old engines */
+  }
+  return PROFILE_COUNT_KEYS[cat as keyof typeof PROFILE_COUNT_KEYS] ?? PROFILE_COUNT_KEYS.other;
+}
+
+type CityCardModel = {
+  slug: string;
+  country: string;
+  count: number;
+  free: number;
+  cover?: ProfileRow;
+};
+
+/**
+ * A city as a photo card: one tap opens the catalogue already filtered to it,
+ * so a first-time guest reaches real profiles without hunting for filters.
+ */
+function CityCard({ city, index }: { city: CityCardModel; index: number }) {
+  const { t, locale } = useI18n();
+  const name = cityName(city.slug, locale);
+  return (
+    <li>
+      <Link
+        to="/profiles"
+        search={{ city: city.slug }}
+        onClick={() => haptic.tap()}
+        className="home-city-card"
+      >
+        {city.cover?.heroImageUrl ? (
+          <img
+            src={photoSrc(city.cover.heroImageUrl, 480)}
+            alt=""
+            loading={index < 2 ? "eager" : "lazy"}
+            decoding="async"
+            width={360}
+            height={480}
+            {...fadeIn}
+          />
+        ) : (
+          <span className="home-city-monogram" aria-hidden="true">
+            {name.slice(0, 1)}
+          </span>
+        )}
+        <span className="home-city-shade" aria-hidden="true" />
+        <span className="home-city-copy">
+          <small>{countryName(city.country, locale)}</small>
+          <strong>{name}</strong>
+          <span className="home-city-count">
+            {city.count} {t(profileCountKey(city.count, locale))}
+            {city.free > 0 && (
+              <span className="home-city-free">
+                <i aria-hidden="true" />
+                {city.free} {t(city.free === 1 ? "app.cities.freeOne" : "app.cities.free")}
+              </span>
+            )}
+          </span>
+        </span>
+        <ArrowUpRight className="home-city-arrow" aria-hidden="true" />
+      </Link>
+    </li>
+  );
+}
+
 function HomePage() {
   const { t, locale, brand } = useI18n();
   const concierge = useConciergeStatus();
@@ -226,10 +302,38 @@ function HomePage() {
       ...filterProfiles(profiles, { limit: 12 }).filter((profile) => !ids.has(profile.id)),
     ].slice(0, 6);
   }, [profiles, personalized, recommendationContext]);
-  const liveCityList = CITIES.filter((city) =>
-    profiles.some((profile) => profileMatchesCity(profile, city.slug)),
+  const liveCityList = useMemo(
+    () =>
+      CITIES.filter((city) => profiles.some((profile) => profileMatchesCity(profile, city.slug))),
+    [profiles],
   );
-  const cities = liveCityList.slice(0, 4);
+  const visibleProfiles = useMemo(
+    () => profiles.filter((profile) => profile.status !== "draft"),
+    [profiles],
+  );
+  // Each city gets its own cover: a profile who works in two cities is the
+  // face of only one, so the row never shows the same portrait twice.
+  const cityCards = useMemo<CityCardModel[]>(() => {
+    const used = new Set<string>();
+    return liveCityList
+      .map((city) => {
+        const inCity = visibleProfiles.filter((profile) => profileMatchesCity(profile, city.slug));
+        const withPhoto = inCity
+          .filter((profile) => profile.heroImageUrl)
+          .sort((a, b) => Number(!!b.top) - Number(!!a.top));
+        const cover = withPhoto.find((profile) => !used.has(profile.id)) ?? withPhoto[0];
+        if (cover) used.add(cover.id);
+        return {
+          slug: city.slug,
+          country: city.country,
+          count: inCity.length,
+          free: inCity.filter((profile) => profile.availability === "available").length,
+          cover,
+        };
+      })
+      .filter((city) => city.count > 0)
+      .sort((a, b) => b.count - a.count);
+  }, [visibleProfiles, liveCityList]);
   // «Россия · ОАЭ» only while both have profiles: the countries actually on offer.
   const liveCountries = [...new Set(liveCityList.map((city) => city.country))]
     .map((code) => countryName(code, locale))
@@ -321,9 +425,20 @@ function HomePage() {
                 <span className="min-w-0 truncate">{t("app.brief.private")}</span>
               </span>
             </div>
+            {/* The first thing a new guest wants is to see who is there: the
+                catalogue is the main action, the shortlist and the concierge
+                stay one tap away beside it. */}
+            <Link to="/profiles" onClick={() => haptic.tap()} className="app-browse-primary">
+              <LayoutGrid aria-hidden="true" />
+              <span>{t("app.browse.cta")}</span>
+              {visibleProfiles.length > 0 && (
+                <span className="app-browse-count">{visibleProfiles.length}</span>
+              )}
+              <ArrowRight aria-hidden="true" />
+            </Link>
             <div className="app-brief-actions">
-              <Link to="/match" onClick={() => haptic.tap()} className="app-brief-primary">
-                {t("app.brief.cta")} <ArrowRight aria-hidden="true" />
+              <Link to="/match" onClick={() => haptic.tap()} className="app-brief-secondary">
+                {t("app.brief.cta")} <Sparkles aria-hidden="true" />
               </Link>
               <Link to="/contact" onClick={() => haptic.tap()} className="app-brief-secondary">
                 {t("app.brief.concierge")} <MessageCircle aria-hidden="true" />
@@ -357,6 +472,28 @@ function HomePage() {
         <span className="app-hero-glow" aria-hidden="true" />
         <BrandMark className="app-hero-crest" size={208} />
       </section>
+
+      {/* Cities right under the greeting: a guest picks where they are and
+          lands in that city's catalogue in one tap. Only cities with someone
+          in them, so no card leads to an empty page. */}
+      {cityCards.length > 0 && (
+        <section className="app-section-block home-cities-block" aria-labelledby="cities-title">
+          <div className="app-section-heading">
+            <div>
+              <h2 id="cities-title">{t("app.cities.title")}</h2>
+            </div>
+            <Link to="/cities" onClick={() => haptic.tap()}>
+              <span className="app-link-text">{t("app.allCities")}</span>{" "}
+              <ArrowRight aria-hidden="true" />
+            </Link>
+          </div>
+          <ul className="home-city-rail">
+            {cityCards.map((city, index) => (
+              <CityCard key={city.slug} city={city} index={index} />
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="app-section-block app-featured-block">
         <div className="app-section-heading">
@@ -508,39 +645,6 @@ function HomePage() {
           </Link>
         </div>
       </section>
-
-      {/* Only cities with someone in them: with none, a bare heading would remain. */}
-      {cities.length > 0 && (
-        <section className="app-section-block app-locations-block">
-          <div className="app-section-heading">
-            <div>
-              <h2>{t("app.locations")}</h2>
-            </div>
-            <Link to="/cities" onClick={() => haptic.tap()}>
-              {t("app.allCities")} <ArrowRight aria-hidden="true" />
-            </Link>
-          </div>
-          <div className="app-location-list">
-            {cities.map((city, index) => (
-              <Link
-                key={city.slug}
-                to="/cities/$slug"
-                params={{ slug: city.slug }}
-                onClick={() => haptic.tap()}
-              >
-                <span className="app-location-index">0{index + 1}</span>
-                <span>
-                  <strong>{cityName(city.slug, locale)}</strong>
-                  <small>
-                    {countryName(city.country, locale)} · {city.timezone}
-                  </small>
-                </span>
-                <ArrowUpRight aria-hidden="true" />
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
 
       <section className="app-trust-row">
         <div>
