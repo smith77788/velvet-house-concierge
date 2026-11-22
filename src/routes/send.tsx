@@ -21,7 +21,7 @@ import {
 // pictures; a tap returns to the same chat with exactly that post ready, and
 // only the guest's last tap there sends it. Nothing is posted from here.
 
-const PROMO_V = 4;
+const PROMO_V = 5;
 
 const TABS: { id: ShareCategory; label: string; icon: LucideIcon }[] = [
   { id: "profiles", label: "Анкеты", icon: UsersRound },

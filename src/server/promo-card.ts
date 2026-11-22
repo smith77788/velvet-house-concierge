@@ -1,6 +1,6 @@
 import { loadSharp } from "./uploads";
 import { BRAND_LOGO_PNG_BASE64 } from "./brand-logo.data";
-import { BRAND_MARK_PNG_BASE64 } from "./brand-mark.data";
+import { BRAND_MARK_HQ_PNG_BASE64 } from "./brand-mark-hq.data";
 
 // Ready-made, on-brand promo posters for the agency's Telegram channels. Each
 // is a tall portrait image: a dark luxe ground, the real Trump Curves gold logo
@@ -336,7 +336,9 @@ function photoFooter(): string {
 
 // The gold brand mark as a semi-transparent watermark, cached per width. Its
 // own alpha is scaled down so the picture and any face stay visible beneath it.
-const markPng = Buffer.from(BRAND_MARK_PNG_BASE64, "base64");
+const markPng = Buffer.from(BRAND_MARK_HQ_PNG_BASE64, "base64");
+/** Height over width of the watermark source. */
+const MARK_RATIO = 560 / 620;
 const watermarks = new Map<string, Promise<Buffer | null>>();
 function brandWatermark(sharp: Sharp, width: number, opacity: number): Promise<Buffer | null> {
   const key = `${width}:${opacity}`;
@@ -344,12 +346,17 @@ function brandWatermark(sharp: Sharp, width: number, opacity: number): Promise<B
   if (!hit) {
     hit = (async () => {
       try {
-        const base = sharp(markPng).resize({ width });
-        const [rgb, alpha] = await Promise.all([
-          base.clone().removeAlpha().toBuffer(),
-          base.clone().extractChannel(3).linear(opacity, 0).toBuffer(),
-        ]);
-        return await sharp(rgb).joinChannel(alpha).png().toBuffer();
+        // Alpha is scaled pixel by pixel: linear() on a lone alpha channel
+        // left the mark fully opaque. The soft glow is dropped so it doesn't
+        // read as a grey haze over the photo.
+        const { data, info } = await sharp(markPng)
+          .resize({ width, kernel: "lanczos3" })
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        for (let i = 3; i < data.length; i += 4)
+          data[i] = data[i] < 110 ? 0 : Math.round(data[i] * opacity);
+        return await sharp(data, { raw: info }).png().toBuffer();
       } catch (e) {
         console.warn("[promo-card] watermark failed:", (e as Error).message);
         return null;
@@ -382,13 +389,15 @@ export async function photoPoster(photo: Buffer): Promise<Buffer | null> {
     return null;
   }
   try {
-    const markW = Math.round(W * 0.42);
-    const mark = await brandWatermark(sharp, markW, 0.16);
+    // A large see-through spade across the photo, centred: brand presence that
+    // is hard to crop out, with the photo showing through it.
+    const markW = Math.round(W * 0.9);
+    const mark = await brandWatermark(sharp, markW, 0.4);
     const layers: { input: Buffer; top?: number; left?: number }[] = [];
     if (mark)
       layers.push({
         input: mark,
-        top: Math.round(H * 0.3 - markW / 2),
+        top: Math.round((H - markW * MARK_RATIO) / 2),
         left: Math.round((W - markW) / 2),
       });
     layers.push({ input: Buffer.from(photoFooter()) });
