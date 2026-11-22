@@ -1,5 +1,6 @@
 import { loadSharp } from "./uploads";
 import { BRAND_LOGO_PNG_BASE64 } from "./brand-logo.data";
+import { BRAND_MARK_PNG_BASE64 } from "./brand-mark.data";
 
 // Ready-made, on-brand promo posters for the agency's Telegram channels. Each
 // is a tall portrait image: a dark luxe ground, the real Trump Curves gold logo
@@ -333,12 +334,39 @@ function photoFooter(): string {
   );
 }
 
+// The gold brand mark as a semi-transparent watermark, cached per width. Its
+// own alpha is scaled down so the picture and any face stay visible beneath it.
+const markPng = Buffer.from(BRAND_MARK_PNG_BASE64, "base64");
+const watermarks = new Map<string, Promise<Buffer | null>>();
+function brandWatermark(sharp: Sharp, width: number, opacity: number): Promise<Buffer | null> {
+  const key = `${width}:${opacity}`;
+  let hit = watermarks.get(key);
+  if (!hit) {
+    hit = (async () => {
+      try {
+        const base = sharp(markPng).resize({ width });
+        const [rgb, alpha] = await Promise.all([
+          base.clone().removeAlpha().toBuffer(),
+          base.clone().extractChannel(3).linear(opacity, 0).toBuffer(),
+        ]);
+        return await sharp(rgb).joinChannel(alpha).png().toBuffer();
+      } catch (e) {
+        console.warn("[promo-card] watermark failed:", (e as Error).message);
+        return null;
+      }
+    })();
+    watermarks.set(key, hit);
+  }
+  return hit;
+}
+
 /**
  * Brand a real (or AI-generated) photo like the best competitors do: the photo
- * is the hero, filling the frame, with only a quiet «TRUMP CURVES · 18+» line
- * at the bottom — no logo, no frame, no headline baked in. The selling copy is
- * the message caption (see src/bot/channel-posts.ts), not text on the image.
- * Null when sharp is missing or the photo can't be read.
+ * is the hero, filling the frame, with the gold brand mark as a semi-transparent
+ * watermark (centred, hard to crop out) and a quiet «TRUMP CURVES · 18+» line at
+ * the bottom — no frame, no headline baked in. The selling copy is the message
+ * caption (see src/bot/channel-posts.ts). Null when sharp is missing or the
+ * photo can't be read.
  */
 export async function photoPoster(photo: Buffer): Promise<Buffer | null> {
   const sharp = await loadSharp();
@@ -354,10 +382,17 @@ export async function photoPoster(photo: Buffer): Promise<Buffer | null> {
     return null;
   }
   try {
-    return await sharp(bg)
-      .composite([{ input: Buffer.from(photoFooter()) }])
-      .jpeg({ quality: 86, mozjpeg: true })
-      .toBuffer();
+    const markW = Math.round(W * 0.42);
+    const mark = await brandWatermark(sharp, markW, 0.16);
+    const layers: { input: Buffer; top?: number; left?: number }[] = [];
+    if (mark)
+      layers.push({
+        input: mark,
+        top: Math.round(H * 0.3 - markW / 2),
+        left: Math.round((W - markW) / 2),
+      });
+    layers.push({ input: Buffer.from(photoFooter()) });
+    return await sharp(bg).composite(layers).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
   } catch (e) {
     console.warn("[promo-card] photo poster failed:", (e as Error).message);
     return null;
