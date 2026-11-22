@@ -12,7 +12,7 @@ import {
   saveReviewText,
   setPromptMessage,
   setReviewStatus,
-  signature,
+  ANONYMOUS_AUTHOR,
   stars,
   type ReviewStatus,
 } from "@/server/reviews";
@@ -36,11 +36,8 @@ export function registerReviews(bot: Bot, opts: { isAdmin: (id?: number) => bool
       await ctx.editMessageText(reviewText("skipped", lead.locale)).catch(() => {});
       return;
     }
-    const review = await saveRating(
-      lead,
-      rating,
-      signature(ctx.from.first_name, ctx.from.last_name, lead.locale),
-    );
+    // Anonymous on purpose: the guest's Telegram name is never stored.
+    const review = await saveRating(lead, rating, ANONYMOUS_AUTHOR);
     await ctx.answerCallbackQuery({ text: stars(rating) });
     await ctx
       .editMessageText(`${reviewText("invite", lead.locale)}\n\n${stars(rating)}`)

@@ -4,6 +4,7 @@ import { useCatalogWithClosed } from "@/lib/useClosedCatalog";
 import { cityName } from "@/lib/cities";
 import { InquiryForm } from "@/components/site/InquiryForm";
 import { TrustNotes } from "@/components/site/TrustNotes";
+import { ReviewsTrustStrip } from "@/components/site/ReviewsTrustStrip";
 import { PortraitPlaceholder } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
 import { localeFromSearch, seo } from "@/lib/site";
@@ -121,6 +122,7 @@ function BookPage() {
               </div>
             )}
             <TrustNotes className="mt-6 animate-fade-up delay-3" />
+            <ReviewsTrustStrip className="mt-6 animate-fade-up delay-3" />
           </div>
         </header>
 

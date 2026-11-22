@@ -1,20 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  cleanReviewText,
-  inviteKeyboard,
-  moderationCard,
-  moderationKeyboard,
-  signature,
-} from "./reviews";
-
-describe("signature", () => {
-  it("shows a first name and an initial only", () => {
-    expect(signature("Иван", "петров")).toBe("Иван П.");
-    expect(signature("Anna Maria", undefined, "en")).toBe("Anna");
-    expect(signature("", "", "ru")).toBe("Гость");
-    expect(signature(null, null, "en")).toBe("Guest");
-  });
-});
+import { cleanReviewText, inviteKeyboard, moderationCard, moderationKeyboard } from "./reviews";
 
 describe("cleanReviewText", () => {
   it("removes links, handles, phones and e-mails", () => {
@@ -49,10 +34,11 @@ describe("keyboards", () => {
 });
 
 describe("moderationCard", () => {
-  it("escapes the guest's text", () => {
-    const card = moderationCard({ author: "<i>", rating: 4, text: "a < b", profile_name: null });
-    expect(card).toContain("&lt;i&gt;");
+  it("escapes the guest's text and asks to check it for identifying details", () => {
+    const card = moderationCard({ rating: 4, text: "a < b", profile_name: null });
     expect(card).toContain("a &lt; b");
+    expect(card).toContain("анонимно");
+    expect(card).toContain("узнаваемых деталей");
     expect(card).toContain("★★★★☆");
   });
 });
