@@ -146,6 +146,7 @@ function PremiumPage() {
   const scope = mode === "all" ? ALL : city;
   const profiles = closed.data?.profiles ?? [];
   const teasers = closed.data?.teasers ?? [];
+  const stats = closed.data?.lockedStats;
   const locked = useMemo(
     () => Object.entries(closed.data?.locked ?? {}).sort((a, b) => b[1] - a[1]),
     [closed.data],
@@ -542,6 +543,31 @@ function PremiumPage() {
           <div className={`premium-vault ${teasers.length > 0 ? "max-w-3xl" : "max-w-2xl"}`}>
             {teasers.length > 0 ? (
               <>
+                {/* What the payment opens, in numbers: a buyer sees the size
+                    of the catalogue before the price. */}
+                {stats && stats.profiles > 0 && (
+                  <dl className="mb-6 grid grid-cols-3 gap-3 max-w-xl">
+                    {(
+                      [
+                        ["premium.stats.profiles", stats.profiles],
+                        ["premium.stats.photos", stats.photos],
+                        ["premium.stats.video", stats.videoChecked],
+                      ] as const
+                    )
+                      .filter(([, n]) => n > 0)
+                      .map(([k, n]) => (
+                        <div
+                          key={k}
+                          className="flex flex-col-reverse border border-line rounded-2xl px-3 py-3"
+                        >
+                          <dt className="mt-1.5 text-[12px] leading-snug text-ink-muted">{t(k)}</dt>
+                          <dd className="numeral text-[1.75rem] leading-none tabular-nums text-ink">
+                            {num(n)}
+                          </dd>
+                        </div>
+                      ))}
+                  </dl>
+                )}
                 <p className="meta text-ink-muted">{t("premium.teaser.title")}</p>
                 {/* The real locked profiles, sealed: age, city, height,
                     languages, never a name or a photo. */}
@@ -567,6 +593,19 @@ function PremiumPage() {
                         {p.languages.length > 0 && (
                           <span className="mt-0.5 block truncate uppercase tracking-wide max-sm:hidden">
                             {p.languages.join(" · ")}
+                          </span>
+                        )}
+                        {(!!p.photos || p.videoChecked || p.travel) && (
+                          <span className="mt-1 block truncate text-brand-2">
+                            {[
+                              p.photos
+                                ? t("premium.teaser.photos").replace("{n}", String(p.photos))
+                                : null,
+                              p.videoChecked ? t("premium.teaser.video") : null,
+                              p.travel ? t("premium.teaser.travel") : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </span>
                         )}
                       </span>
