@@ -24,6 +24,7 @@ import { Route as PremiumRouteImport } from './routes/premium'
 import { Route as PrivilegesRouteImport } from './routes/privileges'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as ServicesRouteImport } from './routes/services'
+import { Route as ShareRouteImport } from './routes/share'
 import { Route as ShortlistRouteImport } from './routes/shortlist'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StudioRouteImport } from './routes/studio'
@@ -113,6 +114,11 @@ const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
 const ServicesRoute = ServicesRouteImport.update({
   id: '/services',
   path: '/services',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShareRoute = ShareRouteImport.update({
+  id: '/share',
+  path: '/share',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShortlistRoute = ShortlistRouteImport.update({
@@ -207,6 +213,7 @@ export interface FileRoutesByFullPath {
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/share': typeof ShareRoute
   '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/studio': typeof StudioRoute
@@ -239,6 +246,7 @@ export interface FileRoutesByTo {
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/share': typeof ShareRoute
   '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/studio': typeof StudioRoute
@@ -272,6 +280,7 @@ export interface FileRoutesById {
   '/privileges': typeof PrivilegesRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/share': typeof ShareRoute
   '/shortlist': typeof ShortlistRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/studio': typeof StudioRoute
@@ -306,6 +315,7 @@ export interface FileRouteTypes {
     | '/privileges'
     | '/robots.txt'
     | '/services'
+    | '/share'
     | '/shortlist'
     | '/sitemap.xml'
     | '/studio'
@@ -338,6 +348,7 @@ export interface FileRouteTypes {
     | '/privileges'
     | '/robots.txt'
     | '/services'
+    | '/share'
     | '/shortlist'
     | '/sitemap.xml'
     | '/studio'
@@ -370,6 +381,7 @@ export interface FileRouteTypes {
     | '/privileges'
     | '/robots.txt'
     | '/services'
+    | '/share'
     | '/shortlist'
     | '/sitemap.xml'
     | '/studio'
@@ -403,6 +415,7 @@ export interface RootRouteChildren {
   PrivilegesRoute: typeof PrivilegesRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   ServicesRoute: typeof ServicesRoute
+  ShareRoute: typeof ShareRoute
   ShortlistRoute: typeof ShortlistRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   StudioRoute: typeof StudioRoute
@@ -525,6 +538,13 @@ declare module '@tanstack/react-router' {
       path: '/services'
       fullPath: '/services'
       preLoaderRoute: typeof ServicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/share': {
+      id: '/share'
+      path: '/share'
+      fullPath: '/share'
+      preLoaderRoute: typeof ShareRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/shortlist': {
@@ -651,6 +671,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivilegesRoute: PrivilegesRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   ServicesRoute: ServicesRoute,
+  ShareRoute: ShareRoute,
   ShortlistRoute: ShortlistRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   StudioRoute: StudioRoute,

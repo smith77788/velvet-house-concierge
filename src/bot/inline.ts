@@ -1234,6 +1234,100 @@ export function categoryPicker(): { text: string; reply_markup: InlineKeyboard }
   };
 }
 
+/** The query the share catalogue puts into the field for one chosen post. */
+export const SEND_RE = /^send\s+(\S{1,64})$/;
+export const sendQuery = (id: string) => `send ${id}`;
+
+/** The share catalogue: a Mini App opened over the chat by the button above inline results. */
+export const SHARE_PATH = "/share";
+export const CATALOG_OPEN = "📂 Открыть каталог постов";
+export const CATALOG_OTHER = "📂 Выбрать другой пост";
+
+export type ShareItem = {
+  id: string;
+  title: string;
+  description: string;
+  /** Picture shown on the card and in the preview ("" when the post has none). */
+  photo: string;
+  thumb: string;
+  /** The message as it will look in the chat, as plain text. */
+  text: string;
+  /** Labels of the buttons under the message. */
+  buttons: string[];
+};
+export type ShareSection = {
+  key: "profiles" | "posts" | "menu";
+  title: string;
+  items: ShareItem[];
+};
+
+/** HTML caption → plain text for the preview (the server owns the markup). */
+export function plainText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .trim();
+}
+
+/** One inline result as a card of the share catalogue. */
+export function shareItem(r: InlineQueryResult): ShareItem {
+  const o = r as unknown as {
+    id: string;
+    title?: string;
+    description?: string;
+    photo_url?: string;
+    thumbnail_url?: string;
+    caption?: string;
+    input_message_content?: { message_text?: string; link_preview_options?: { url?: string } };
+    reply_markup?: { inline_keyboard: { text: string }[][] };
+  };
+  const preview = o.input_message_content?.link_preview_options?.url ?? "";
+  const photo = o.photo_url ?? preview;
+  return {
+    id: o.id,
+    title: o.title ?? "",
+    description: o.description ?? "",
+    photo,
+    thumb: o.thumbnail_url ?? photo,
+    text: plainText(o.caption ?? o.input_message_content?.message_text ?? ""),
+    buttons: (o.reply_markup?.inline_keyboard ?? []).flat().map((b) => b.text),
+  };
+}
+
+/**
+ * Everything the share catalogue offers, by section — the same posts inline
+ * mode sends, so the one the guest picks there is found again by its id.
+ */
+export async function shareSections(opts: {
+  userId: number;
+  lang: Lang;
+  bot: string;
+  app: string;
+}): Promise<ShareSection[]> {
+  const one = async (query: string) => {
+    const out: InlineQueryResult[] = [];
+    let offset = "";
+    // Profiles page on scroll; the catalogue shows them all (bounded).
+    for (let n = 0; n < 15; n++) {
+      const r = await buildInlineResults({ ...opts, lang: "ru", query, offset });
+      out.push(...r.results);
+      if (!r.nextOffset) break;
+      offset = r.nextOffset;
+    }
+    return out.map(shareItem);
+  };
+  return [
+    { key: "profiles", title: "💃 Анкеты", items: await one("анкеты") },
+    { key: "posts", title: "📣 Посты для чатов", items: await one("посты") },
+    { key: "menu", title: "✨ Разделы", items: await one("разделы") },
+  ];
+}
+
 export async function buildInlineResults(opts: {
   query: string;
   offset: string;
@@ -1278,6 +1372,21 @@ export async function buildInlineResults(opts: {
     "check",
     "join",
   ];
+
+  // «send <id>»: the share catalogue (a Mini App over the chat) has put one
+  // chosen post into the field. Answer with exactly that post, so the single
+  // tap left is the guest sending what they picked — no list to scroll.
+  const sendId = SEND_RE.exec(opts.query.trim())?.[1];
+  if (sendId) {
+    const hit = [
+      ...profiles(pickProfiles(deck, parseQuery(""))),
+      ...posterResults(x),
+      ...(
+        await Promise.all(menuTopics.map((t) => topicResults(t, x, userId, thumb, deck, nextShot)))
+      ).flat(),
+    ].find((r) => r.id === sendId);
+    return { results: hit ? [hit] : [], nextOffset: "", pick: "other" };
+  }
 
   // Categories (Russian): the guest picks one from the top of the menu, or types
   // its word. «Посты» are the ready-made pictures to send into any chat; «Разделы»
@@ -1440,11 +1549,18 @@ export function registerInline(
         cache_time: 10,
         is_personal: true,
         next_offset: nextOffset,
+        // The catalogue opens as a Mini App over this same chat (no trip to the
+        // bot); without a Mini App host, the bot's category picker is the fallback.
         button: pick
-          ? {
-              text: pick === "first" ? CATEGORY_PICK : CATEGORY_OTHER,
-              start_parameter: CATEGORY_START,
-            }
+          ? app
+            ? {
+                text: pick === "first" ? CATALOG_OPEN : CATALOG_OTHER,
+                web_app: { url: `${app}${SHARE_PATH}?from=inline` },
+              }
+            : {
+                text: pick === "first" ? CATEGORY_PICK : CATEGORY_OTHER,
+                start_parameter: CATEGORY_START,
+              }
           : app
             ? {
                 text: consoleButtonText(lang, status, vanishTimerOf(from.id) > 0),

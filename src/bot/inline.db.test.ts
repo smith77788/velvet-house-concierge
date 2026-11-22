@@ -96,23 +96,46 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("asks for a category before showing anything sendable (Russian menu)", async () => {
+  it("with nothing typed, shows no sendable result, only the catalogue opening over the same chat", async () => {
     const res = await inline(7100);
     expect(res).toEqual([]);
     const ans = last("answerInlineQuery") as {
-      button?: { text: string; start_parameter?: string };
+      button?: { text: string; web_app?: { url: string }; start_parameter?: string };
     };
-    expect(ans.button?.start_parameter).toBe("cats");
-    expect(ans.button?.text).toMatch(/категори/i);
-    // Inside a category the same button lets the guest switch category; no
-    // category card is ever a sendable result.
+    // A Mini App over this chat, not a trip to the bot's private chat.
+    expect(ans.button?.web_app?.url).toBe(`${APP}/share?from=inline`);
+    expect(ans.button?.start_parameter).toBeUndefined();
+    expect(ans.button?.text).toMatch(/каталог/i);
+    // Inside a category no category card is ever a sendable result either.
     const posts = await inline(7100, "посты");
     expect(posts.some((r) => r.id.startsWith("cat:"))).toBe(false);
     expect(posts.every((r) => r.id.startsWith("poster:"))).toBe(true);
-    const ans2 = last("answerInlineQuery") as {
-      button?: { text: string; start_parameter?: string };
-    };
-    expect(ans2.button?.start_parameter).toBe("cats");
+  });
+
+  it("«send <id>» from the catalogue answers with exactly that one post", async () => {
+    const { sendQuery } = await import("./inline");
+    const posts = await inline(GIVER, "посты");
+    const pick = posts[1]!;
+    const res = await inline(GIVER, sendQuery(pick.id));
+    expect(res.map((r) => r.id)).toEqual([pick.id]);
+    const profile = (await inline(GIVER, "анкеты"))[0]!;
+    expect((await inline(GIVER, sendQuery(profile.id))).map((r) => r.id)).toEqual([profile.id]);
+    const card = (await inline(GIVER, "разделы")).find((r) => r.id === "faq")!;
+    expect((await inline(GIVER, sendQuery(card.id))).map((r) => r.id)).toEqual(["faq"]);
+    // An unknown id sends nothing.
+    expect(await inline(GIVER, sendQuery("poster:nope"))).toEqual([]);
+  });
+
+  it("the catalogue lists the same posts by section, each findable by its id", async () => {
+    const { shareSections } = await import("./inline");
+    const sections = await shareSections({ userId: GIVER, lang: "ru", bot: "test_bot", app: APP });
+    expect(sections.map((s) => s.key)).toEqual(["profiles", "posts", "menu"]);
+    for (const s of sections) expect(s.items.length).toBeGreaterThan(0);
+    const posts = await inline(GIVER, "посты");
+    expect(sections[1]!.items.map((i) => i.id)).toEqual(posts.map((r) => r.id));
+    const poster = sections[1]!.items[0]!;
+    expect(poster.photo).toContain("/promo/");
+    expect(poster.text).not.toMatch(/<[a-z]/i);
   });
 
   it("?start=cats shows the categories as buttons that return to the chat filtered", async () => {
