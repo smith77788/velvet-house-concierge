@@ -1402,14 +1402,12 @@ export async function buildInlineResults(opts: {
         pick: "other",
       };
     }
-    // Quick slices first («свободны сегодня», «новенькие»…), then the profiles.
-    shotIdx = Math.min(HOME_PROFILES, shots.length);
-    const byCity = await topicResults("cities", x, userId, thumb, deck, nextShot);
+    // Only real profiles. Collection cards («🟢 Свободны сегодня · N», «Анкеты
+    // по городам») looked like filters here but were sendable: a tap posted
+    // the collection before any profile was chosen. They stay in the visual
+    // catalogue (/send), where each one is shown as the post it is.
     return {
-      results: [...byCity, ...filterCards(x, deck, nextShot), ...all.slice(0, HOME_PROFILES)].slice(
-        0,
-        50,
-      ),
+      results: all.slice(0, HOME_PROFILES),
       nextOffset: all.length > HOME_PROFILES ? String(HOME_PROFILES) : "",
       pick: "other",
     };

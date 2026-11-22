@@ -120,8 +120,8 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     const { SHARE_SECTIONS } = await import("@/lib/share-menu");
     // Every section of the visual catalogue is a real inline result.
     for (const s of SHARE_SECTIONS) expect(menu).toContain(s.id);
-    const girls = (await inline(7100, "анкеты")).map((r) => r.id);
-    expect(girls[0]).toBe("cities");
+    // The by-city card is still one exact post of the catalogue.
+    expect((await inline(7100, "#cities")).map((r) => r.id)).toEqual(["cities"]);
   });
 
   it("«#<id>» from the visual catalogue brings back exactly that one post", async () => {
@@ -157,8 +157,9 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
   });
 
   it("offers no guest-pass card, and a catalogue button that opens the Mini App with the sharer's referral", async () => {
-    const res = await inline(7100, "анкеты");
-    expect(res.some((r) => r.id === "pass")).toBe(false);
+    expect((await inline(7100, "анкеты")).some((r) => r.id === "pass")).toBe(false);
+    // The ready-made posts carry the catalogue button.
+    const res = await inline(7100, "посты");
     const urls = res.flatMap((r) =>
       (r.reply_markup?.inline_keyboard ?? []).flat().map((b) => ("url" in b ? (b.url ?? "") : "")),
     );
@@ -243,14 +244,19 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     expect(page2.results.every((r) => r.id.startsWith("p:"))).toBe(true);
   });
 
-  it("shows visible quick-filter cards the guest can tap, and they refine inline", async () => {
-    const res = (await inline(GIVER, "анкеты")) as Array<{
+  it("the «анкеты» list holds only profiles: no collection card that would send on tap", async () => {
+    // Regression: «🟢 Свободны сегодня · N» and «Анкеты по городам» sat at the
+    // top of this list looking like filters, and a tap posted them into the chat.
+    const res = await inline(GIVER, "анкеты");
+    expect(res.length).toBeGreaterThan(0);
+    expect(res.every((r) => r.id.startsWith("p:"))).toBe(true);
+    // The quick slice is still a post of the catalogue, chosen there on purpose,
+    // and its button still lets the receiver keep browsing inline.
+    const [free] = (await inline(GIVER, "#qf:free")) as Array<{
       id: string;
       reply_markup?: { inline_keyboard: { switch_inline_query_current_chat?: string }[][] };
     }>;
-    const free = res.find((r) => r.id === "qf:free");
-    expect(free, "a 'free today' quick filter").toBeTruthy();
-    // Its button re-runs the inline query filtered, so the receiver keeps browsing.
+    expect(free?.id).toBe("qf:free");
     const switches = free!
       .reply_markup!.inline_keyboard.flat()
       .map((b) => b.switch_inline_query_current_chat)
