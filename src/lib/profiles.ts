@@ -184,6 +184,8 @@ export type ProfileFilter = {
   language?: string;
   languages?: readonly string[];
   age?: { min: number; max: number } | null;
+  /** Height band in cm; profiles without a height are left out while it is set. */
+  height?: { min: number; max: number } | null;
   availability?: string;
   travel?: boolean;
   search?: string;
@@ -305,6 +307,10 @@ export function filterProfiles(list: ProfileRow[], opts: ProfileFilter = {}): Pr
   if (opts.citySlugs?.length)
     out = out.filter((p) => opts.citySlugs!.some((slug) => profileMatchesCity(p, slug)));
   if (opts.age) out = out.filter((p) => p.age >= opts.age!.min && p.age <= opts.age!.max);
+  if (opts.height)
+    out = out.filter(
+      (p) => !!p.heightCm && p.heightCm >= opts.height!.min && p.heightCm <= opts.height!.max,
+    );
   if (opts.availability && opts.availability !== "all")
     out = out.filter((p) => p.availability === opts.availability);
   if (opts.travel) out = out.filter((p) => p.travelAvailable);
