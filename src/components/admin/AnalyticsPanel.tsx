@@ -6,6 +6,8 @@ import type { Insights } from "@/server/insights";
 import { adminGiftStats } from "@/lib/gifts.server";
 import type { GiftStats } from "@/server/gifts";
 import { adminSourceReport } from "@/lib/sources.server";
+import { adminBotEntryReport } from "@/lib/bot-entry.server";
+import type { BotEntryReport } from "@/server/bot-entry-report";
 import type { SourceRow } from "@/server/sources";
 import { adminPlacementReport } from "@/lib/listings-admin.server";
 import type { PlacementReport } from "@/server/listings";
@@ -68,6 +70,11 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
     queryFn: () => adminSourceReport({ data: { initData: initData(), days } }),
     staleTime: 60_000,
   });
+  const { data: botEntry } = useQuery({
+    queryKey: ["admin-bot-entry", days],
+    queryFn: () => adminBotEntryReport({ data: { initData: initData(), days } }),
+    staleTime: 60_000,
+  });
   const { data: demand } = useQuery({
     queryKey: ["admin-date-demand"],
     queryFn: () => adminDateDemand({ data: { initData: initData() } }),
@@ -109,7 +116,14 @@ export function AnalyticsPanel({ initData }: { initData: () => string }) {
       ) : isLoading || !data ? (
         <p className="text-[13px] text-ivory/50">Загрузка…</p>
       ) : (
-        <Report a={data} gifts={gifts} placement={placement} sources={sources} demand={demand} />
+        <Report
+          a={data}
+          gifts={gifts}
+          placement={placement}
+          sources={sources}
+          demand={demand}
+          botEntry={botEntry}
+        />
       )}
     </div>
   );
@@ -182,12 +196,14 @@ function Report({
   placement: pl,
   sources,
   demand,
+  botEntry,
 }: {
   a: Analytics;
   gifts?: GiftStats;
   placement?: PlacementReport;
   sources?: SourceRow[];
   demand?: DateDemandData;
+  botEntry?: BotEntryReport;
 }) {
   const t = a.totals;
   const tiles = [
@@ -442,6 +458,31 @@ function Report({
             {a.sources.web} ({pct(a.sources.web, a.sources.tg + a.sources.web)})
           </dd>
         </dl>
+      </Section>
+
+      <Section title="Из бота в приложение">
+        {!botEntry?.started ? (
+          <Empty />
+        ) : (
+          <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 text-[12.5px]">
+            <dt className="text-ivory/60">Запустили бота</dt>
+            <dd className="text-end tabular-nums text-ivory">{botEntry.started}</dd>
+            <dt className="text-ivory/60">Из них открыли приложение</dt>
+            <dd className="text-end tabular-nums text-ivory">
+              {botEntry.openedApp} ({pct(botEntry.openedApp, botEntry.started)})
+            </dd>
+            <dt className="text-ivory/60">Из них оставили заявку</dt>
+            <dd className="text-end tabular-nums text-ivory">
+              {botEntry.requested} ({pct(botEntry.requested, botEntry.started)})
+            </dd>
+            <dt className="text-ivory/60">Нажали «✅ Подходит» под ответом менеджера</dt>
+            <dd className="text-end tabular-nums text-ivory">{botEntry.agreed}</dd>
+          </dl>
+        )}
+        <p className="mt-3 text-[11px] text-ivory/60">
+          Если приложение открывает меньше половины запустивших бота, проверьте приветствие и
+          закреплённую кнопку каталога.
+        </p>
       </Section>
 
       <Section title="Откуда пришли люди в бот">
