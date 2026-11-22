@@ -199,6 +199,30 @@ async function photo(name, w, h, pos) {
     .toBuffer();
 }
 
+const MARK = path.join(ROOT, "public/brand/trump-curves-mark.png");
+const markCache = new Map();
+/**
+ * The gold brand mark (spade with the curves) as a semi-transparent watermark —
+ * brand presence on every picture that is hard to crop out, but light enough
+ * not to fight the photo or the headline. Its own alpha is scaled by `opacity`.
+ */
+async function watermark(width, opacity) {
+  const cacheKey = `${width}:${opacity}`;
+  let hit = markCache.get(cacheKey);
+  if (!hit) {
+    hit = (async () => {
+      const base = sharp(MARK).resize({ width });
+      const [rgb, alpha] = await Promise.all([
+        base.clone().removeAlpha().toBuffer(),
+        base.clone().extractChannel("alpha").linear(opacity, 0).toBuffer(),
+      ]);
+      return sharp(rgb).joinChannel(alpha).png().toBuffer();
+    })();
+    markCache.set(cacheKey, hit);
+  }
+  return hit;
+}
+
 function posterOverlay(p, W, H) {
   const x = 76;
   const size = 104;
@@ -268,7 +292,12 @@ async function main() {
   for (const [key, p] of Object.entries(POSTERS)) {
     if (only && only !== key) continue;
     const [W, H] = [1080, 1350];
+    const markW = Math.round(W * 0.42);
+    const mark = await watermark(markW, 0.16);
     const img = sharp(await photo(p.src, W, H, p.pos)).composite([
+      // Semi-transparent brand mark, centred in the upper two-thirds, above the
+      // headline band.
+      { input: mark, top: Math.round(H * 0.3 - markW / 2), left: Math.round((W - markW) / 2) },
       { input: posterOverlay(p, W, H) },
     ]);
     const full = await img
@@ -285,7 +314,13 @@ async function main() {
   for (const [topic, c] of Object.entries(CARDS)) {
     if (only && only !== `card:${topic}`) continue;
     const [W, H] = [1200, 630];
-    const img = sharp(await photo(c.src, W, H, c.pos)).composite([{ input: cardOverlay(c, W, H) }]);
+    const markW = Math.round(H * 0.5);
+    const mark = await watermark(markW, 0.14);
+    const img = sharp(await photo(c.src, W, H, c.pos)).composite([
+      // Brand mark watermark on the right, away from the left-aligned title.
+      { input: mark, top: Math.round((H - markW) / 2), left: Math.round(W - markW - 70) },
+      { input: cardOverlay(c, W, H) },
+    ]);
     const jpg = await img.jpeg({ quality: 82, mozjpeg: true }).toBuffer();
     await writeFile(path.join(OUT, "card", `${topic}.jpg`), jpg);
     console.log("card", topic, jpg.length);
