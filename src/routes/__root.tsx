@@ -473,6 +473,10 @@ function RootComponent() {
       }
       if (!seen) {
         const profile = /^p_([0-9a-f-]{36})$/i.exec(start);
+        // The catalogue button on shared cards carries the sharer's referral:
+        // profiles_<ref>. Strip it for routing; the server credits the referral
+        // on app_open (see meTrack).
+        const section = /^profiles_[a-z2-9]{8}$/i.test(start) ? "profiles" : start;
         const SECTIONS: Record<string, string> = {
           match: "/match",
           services: "/services",
@@ -489,7 +493,7 @@ function RootComponent() {
             params: { id: profile[1].toLowerCase() },
             replace: true,
           });
-        else if (SECTIONS[start]) navigate({ to: SECTIONS[start], replace: true });
+        else if (SECTIONS[section]) navigate({ to: SECTIONS[section], replace: true });
       }
     }
   }, [navigate]);

@@ -286,7 +286,19 @@ export const meTrack = createServerFn({ method: "POST" })
     });
     if (data.kind === "app_open") {
       const { recordTouch, startParamOf } = await import("@/server/marketing/touch");
-      void recordTouch({ tgUserId: u.id }, startParamOf(data.initData), "mini_app");
+      const startParam = startParamOf(data.initData);
+      void recordTouch({ tgUserId: u.id }, startParam, "mini_app");
+      // A catalogue button on a shared card opened the app with the sharer's
+      // referral (profiles_<ref>, or a bare ref_<ref>). Credit it here, exactly
+      // as the bot's /start did — so opening the catalogue directly, instead of
+      // the bot's home screen, no longer loses the referral.
+      const ref = /^(?:ref_|profiles_)([a-z2-9]{8})$/.exec(startParam ?? "");
+      if (ref) {
+        const { acceptReferral } = await import("@/server/loyalty");
+        void acceptReferral(u.id, ref[1]).catch((e) =>
+          console.error("[loyalty] app referral failed:", e),
+        );
+      }
     }
     if (data.kind === "profile_view" && data.profileId)
       await recordInterest(u, data.profileId, "view", data.via ?? null);
