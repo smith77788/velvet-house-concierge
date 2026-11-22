@@ -763,7 +763,7 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
   // invoices are handled here; club and listing payments pass through.
   registerGifts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   // @<bot> in any chat: send a friend a recommendation.
-  registerInline(bot, WEBAPP_URL);
+  registerInline(bot, WEBAPP_URL, isAdmin);
   registerListings(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   registerChannelPosts(bot, { isAdmin, webAppUrl: WEBAPP_URL });
   registerBroadcast(bot);
