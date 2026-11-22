@@ -1262,6 +1262,63 @@ async function topicResults(
 }
 
 /** Every inline result for one query: the menu, a topic, or profiles (paged by offset). */
+/** Which category the guest asked for by the word they typed (Russian menu). */
+export function categoryOf(query: string): "profiles" | "posts" | "menu" | null {
+  const q = query.toLowerCase().replace(/ё/g, "е").trim();
+  if (!q) return null;
+  if (/^(пост|post|канал|реклам)/.test(q)) return "posts";
+  if (/^(раздел|меню|menu|section|сервис|услуг)/.test(q)) return "menu";
+  if (/^(анкет|девуш|модел|profil|girl|model)/.test(q)) return "profiles";
+  return null;
+}
+
+/** A card that returns the guest to the full menu (clears the typed category). */
+function categoryBack(x: Ctx): InlineQueryResult {
+  return {
+    type: "article",
+    id: "cat:back",
+    title: "← Все категории",
+    description: "Анкеты · Посты для чатов · Разделы",
+    input_message_content: {
+      message_text: "Открываю меню…",
+      link_preview_options: { is_disabled: true },
+    },
+    reply_markup: new InlineKeyboard().switchInlineCurrent("← Все категории", ""),
+    ...(x.app ? { thumbnail_url: `${x.app}/og.jpg` } : {}),
+  };
+}
+
+/**
+ * The category chooser shown at the top of the empty menu. Each card carries a
+ * button that re-opens the inline field filtered to that category, so a long
+ * mixed list becomes «Анкеты / Посты для чатов / Разделы».
+ */
+function categoryCards(x: Ctx): InlineQueryResult[] {
+  const thumb = x.app ? `${x.app}/og.jpg` : "";
+  const make = (
+    id: string,
+    title: string,
+    description: string,
+    word: string,
+  ): InlineQueryResult => ({
+    type: "article",
+    id,
+    title,
+    description,
+    input_message_content: {
+      message_text: `${title}\n${description}`,
+      link_preview_options: { is_disabled: true },
+    },
+    reply_markup: new InlineKeyboard().switchInlineCurrent(title, word),
+    ...(thumb ? { thumbnail_url: thumb } : {}),
+  });
+  return [
+    make("cat:profiles", "💃 Анкеты", "Листать девушек с настоящими фото", "анкеты"),
+    make("cat:posts", "📣 Посты для чатов", "Готовые посты — отправить в любой чат", "посты"),
+    make("cat:menu", "✨ Разделы", "Закрытый каталог, вечер, подарок, проверка…", "разделы"),
+  ];
+}
+
 export async function buildInlineResults(opts: {
   query: string;
   offset: string;
@@ -1288,6 +1345,48 @@ export async function buildInlineResults(opts: {
   const profiles = (list: BrowseCard[]) =>
     list.map((c) => profileResult(c, x)).filter((r): r is InlineQueryResult => !!r);
 
+  const menuTopics: Topic[] = [
+    "cities",
+    "premium",
+    "match",
+    "services",
+    "gift",
+    "status",
+    "evening",
+    "faq",
+    "guarantee",
+    "check",
+    "join",
+  ];
+
+  // Categories (Russian): the guest picks one from the top of the menu, or types
+  // its word. «Посты» are the ready-made pictures to send into any chat; «Разделы»
+  // are the service/menu cards; «Анкеты» are the profiles (handled by parseQuery).
+  const cat = x.lang === "ru" ? categoryOf(opts.query) : null;
+  if (cat === "posts") {
+    const list = [categoryBack(x), ...posterResults(x)];
+    return { results: list.slice(start, start + 50), nextOffset: "" };
+  }
+  if (cat === "menu") {
+    results.push(categoryBack(x));
+    for (const topic of menuTopics)
+      results.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));
+    return { results: results.slice(0, 50), nextOffset: "" };
+  }
+  if (cat === "profiles") {
+    // Just the profiles (with a way back to the categories), paged on scroll.
+    const all = profiles(pickProfiles(deck, intent));
+    if (start > 0) {
+      const page = all.slice(start, start + PAGE);
+      return { results: page, nextOffset: start + PAGE < all.length ? String(start + PAGE) : "" };
+    }
+    const head = [categoryBack(x), ...all.slice(0, HOME_PROFILES)];
+    return {
+      results: head.slice(0, 50),
+      nextOffset: all.length > HOME_PROFILES ? String(HOME_PROFILES) : "",
+    };
+  }
+
   if (isEmpty(intent)) {
     const all = profiles(pickProfiles(deck, intent));
     // Pages after the first are just more profiles, so the whole catalogue is
@@ -1296,27 +1395,16 @@ export async function buildInlineResults(opts: {
       const page = all.slice(start, start + PAGE);
       return { results: page, nextOffset: start + PAGE < all.length ? String(start + PAGE) : "" };
     }
-    // First screen, in order: top profiles → one invite → the branded menu
-    // (each system card with its own on-brand picture) → the other invite tones.
+    // First screen: category chooser → top profiles → ready-made posts → the
+    // menu sections, so the list reads by category instead of a long jumble.
     shotIdx = Math.min(HOME_PROFILES, shots.length);
+    if (x.lang === "ru") results.push(...categoryCards(x));
     // Visible filters first, so the guest can pick a slice without typing.
     results.push(...filterCards(x, deck, nextShot));
     results.push(...all.slice(0, HOME_PROFILES));
     // Ready-made selling posts on real model photos, sendable into any chat.
     results.push(...posterResults(x));
-    for (const topic of [
-      "cities",
-      "premium",
-      "match",
-      "services",
-      "gift",
-      "status",
-      "evening",
-      "faq",
-      "guarantee",
-      "check",
-      "join",
-    ] as Topic[]) {
+    for (const topic of menuTopics) {
       results.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));
     }
     return {

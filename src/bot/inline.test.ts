@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  categoryOf,
   cityOf,
   consoleButtonText,
   parseQuery,
@@ -14,6 +15,20 @@ import { TOPIC_CARD_KEYS } from "@/server/topic-card";
 
 // Pure inline-query logic: parsing what a guest types after @bot, choosing
 // which profiles to show, and the share-photo URLs. No DB, no Telegram.
+
+describe("inline menu categories", () => {
+  it("maps the category word to its section, and leaves filters/cities alone", () => {
+    expect(categoryOf("посты")).toBe("posts");
+    expect(categoryOf("Реклама")).toBe("posts");
+    expect(categoryOf("разделы")).toBe("menu");
+    expect(categoryOf("услуги")).toBe("menu");
+    expect(categoryOf("анкеты")).toBe("profiles");
+    expect(categoryOf("девушки")).toBe("profiles");
+    expect(categoryOf("")).toBeNull();
+    expect(categoryOf("москва")).toBeNull();
+    expect(categoryOf("свободна")).toBeNull();
+  });
+});
 
 describe("branded promo posters in inline", () => {
   const x = { bot: "trump_curves_bot", app: "https://app.example", ref: "r1", lang: "ru" as const };
