@@ -130,13 +130,26 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     const msg = last("sendMessage") as {
       reply_markup: { inline_keyboard: { switch_inline_query?: string }[][] };
     };
-    const q = msg.reply_markup.inline_keyboard.flat().map((b) => b.switch_inline_query);
-    expect(q).toEqual(["анкеты", "посты", "разделы"]);
+    const buttons = msg.reply_markup.inline_keyboard.flat() as Record<string, unknown>[];
+    const q = buttons.map((b) => b.switch_inline_query);
+    expect(q).toEqual([
+      "анкеты",
+      "анкеты свободна",
+      "анкеты новые",
+      "анкеты топ",
+      "анкеты выезд",
+      "посты",
+      "разделы",
+    ]);
+    // Pure navigation: every button only re-opens the inline field, none sends.
+    for (const b of buttons) expect(Object.keys(b).sort()).toEqual(["switch_inline_query", "text"]);
+    expect(msg.reply_markup.inline_keyboard.every((row) => row.length > 0)).toBe(true);
   });
 
   it("offers no guest-pass card, and a catalogue button that opens the Mini App with the sharer's referral", async () => {
-    const res = await inline(7100, "анкеты");
-    expect(res.some((r) => r.id === "pass")).toBe(false);
+    expect((await inline(7100, "анкеты")).some((r) => r.id === "pass")).toBe(false);
+    // The ready-made posts carry the catalogue button.
+    const res = await inline(7100, "посты");
     const urls = res.flatMap((r) =>
       (r.reply_markup?.inline_keyboard ?? []).flat().map((b) => ("url" in b ? (b.url ?? "") : "")),
     );
@@ -221,19 +234,20 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     expect(page2.results.every((r) => r.id.startsWith("p:"))).toBe(true);
   });
 
-  it("shows visible quick-filter cards the guest can tap, and they refine inline", async () => {
-    const res = (await inline(GIVER, "анкеты")) as Array<{
-      id: string;
-      reply_markup?: { inline_keyboard: { switch_inline_query_current_chat?: string }[][] };
-    }>;
-    const free = res.find((r) => r.id === "qf:free");
-    expect(free, "a 'free today' quick filter").toBeTruthy();
-    // Its button re-runs the inline query filtered, so the receiver keeps browsing.
-    const switches = free!
-      .reply_markup!.inline_keyboard.flat()
-      .map((b) => b.switch_inline_query_current_chat)
-      .filter(Boolean);
-    expect(switches).toContain("свободна");
+  it("a category lists only concrete posts: no filter/category card that would send on tap", async () => {
+    // Regression: «🟢 Свободны сегодня · N» sat at the top of «анкеты» as a
+    // sendable card, so tapping what looked like a filter posted it into the chat.
+    const profiles = await inline(GIVER, "анкеты");
+    expect(profiles.length).toBeGreaterThan(0);
+    expect(profiles.every((r) => r.id.startsWith("p:"))).toBe(true);
+    const sliced = await inline(GIVER, "анкеты свободна");
+    expect(sliced.length).toBeGreaterThan(0);
+    expect(sliced.every((r) => r.id.startsWith("p:"))).toBe(true);
+    const posts = await inline(GIVER, "посты");
+    expect(posts.every((r) => r.id.startsWith("poster:"))).toBe(true);
+    for (const res of [profiles, sliced, posts]) {
+      expect(res.some((r) => /^(qf|cat):/.test(r.id))).toBe(false);
+    }
   });
 
   it("opens Mini App screens via startapp deep links, not a browser URL", async () => {

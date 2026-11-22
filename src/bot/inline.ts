@@ -865,94 +865,6 @@ function menuShots(deck: BrowseCard[], app: string): Img[] {
   return out;
 }
 
-// Visible quick-filter cards at the top of the list: the guest sees ready
-// slices (available today, new, top, travel) instead of only typing. Each is a
-// shareable collection led by a real photo, and the "show more" button lets the
-// receiver keep filtering inline in their own chat (switch_inline_query_current_chat).
-const QF = {
-  ru: {
-    free: "🟢 Свободны сегодня",
-    top: "⭐ Топ недели",
-    fresh: "🆕 Новенькие",
-    travel: "✈️ Готовы к поездке",
-    desc: "Подборка — нажмите, чтобы отправить другу",
-    browse: "🔎 Показать",
-    cap: (l: string, n: number) =>
-      `<b>${l}</b>\n\n${n} анкет с фото — листайте прямо в Telegram, конфиденциально.\n<i>18+</i>`,
-  },
-  en: {
-    free: "🟢 Available today",
-    top: "⭐ Top of the week",
-    fresh: "🆕 New faces",
-    travel: "✈️ Ready to travel",
-    desc: "A set — tap to send it to a friend",
-    browse: "🔎 Show",
-    cap: (l: string, n: number) =>
-      `<b>${l}</b>\n\n${n} profiles with photos — leaf through them inside Telegram, discreetly.\n<i>18+</i>`,
-  },
-  ar: {
-    free: "🟢 متاحات اليوم",
-    top: "⭐ الأفضل هذا الأسبوع",
-    fresh: "🆕 وجوه جديدة",
-    travel: "✈️ جاهزات للسفر",
-    desc: "مجموعة — اضغط لإرسالها إلى صديق",
-    browse: "🔎 عرض",
-    cap: (l: string, n: number) =>
-      `<b>${l}</b>\n\n${n} ملفات بصور — تصفّحها داخل تيليجرام بسرية.\n<i>18+</i>`,
-  },
-} satisfies Record<Lang, Record<string, unknown>>;
-
-/** Quick-filter collection cards for the empty query. */
-function filterCards(x: Ctx, deck: BrowseCard[], shot: () => Img): InlineQueryResult[] {
-  const q = QF[x.lang];
-  const now = Date.now();
-  const defs: { id: string; label: string; word: string; list: BrowseCard[] }[] = [
-    {
-      id: "free",
-      label: q.free,
-      word: "свободна",
-      list: deck.filter((c) => c.profile.availability === "available"),
-    },
-    {
-      id: "fresh",
-      label: q.fresh,
-      word: "новые",
-      list: deck.filter((c) => Date.parse(c.profile.created_at) >= now - 30 * 86_400_000),
-    },
-    {
-      id: "top",
-      label: q.top,
-      word: "топ",
-      list: deck.filter((c) => isTopNow(c.profile, now) || c.profile.featured),
-    },
-    {
-      id: "travel",
-      label: q.travel,
-      word: "выезд",
-      list: deck.filter((c) => c.profile.travel_available),
-    },
-  ];
-  return defs
-    .filter((d) => d.list.length >= 2)
-    .map((d) => {
-      const lead = d.list
-        .map((c) => sharePhoto(c, x.app))
-        .find((p): p is NonNullable<typeof p> => !!p);
-      const img: Img = lead ? { photo: lead.photo, thumb: lead.thumb, w: 960, h: 1200 } : shot();
-      return card(
-        `qf:${d.id}`,
-        `${d.label} · ${d.list.length}`,
-        q.desc,
-        q.cap(d.label, d.list.length),
-        new InlineKeyboard()
-          .switchInlineCurrent(q.browse, d.word)
-          .row()
-          .url(IT[x.lang].catalogue, appCat(x.bot, x.ref)),
-        img,
-      );
-    });
-}
-
 /**
  * Ready-made selling posts, sendable into any chat. Each goes out as a real
  * photo message (not a link preview in a quoted box): a magazine-style picture
@@ -1288,19 +1200,36 @@ export const CATEGORIES = [
   { title: "📣 Посты для чатов", word: "посты" },
   { title: "✨ Разделы", word: "разделы" },
 ] as const;
+/**
+ * Slices of «Анкеты». They used to be sendable cards at the top of the list
+ * («🟢 Свободны сегодня · 5»), so a tap on what looked like a filter posted a
+ * collection into the chat. Now they are buttons here and only narrow the list.
+ */
+export const PROFILE_SLICES = [
+  { title: "🟢 Свободны сегодня", word: "анкеты свободна" },
+  { title: "🆕 Новенькие", word: "анкеты новые" },
+  { title: "⭐ Топ недели", word: "анкеты топ" },
+  { title: "✈️ Готовы к поездке", word: "анкеты выезд" },
+] as const;
 
-/** The bot's reply to ?start=cats: the categories, each re-opening the inline field. */
+/**
+ * The bot's reply to ?start=cats: every button only re-opens the inline field
+ * filtered (switch_inline_query), none of them sends anything into a chat.
+ */
 export function categoryPicker(): { text: string; reply_markup: InlineKeyboard } {
-  const kb = new InlineKeyboard();
-  CATEGORIES.forEach((c, i) => {
-    if (i > 0) kb.row();
+  const [profiles, ...rest] = CATEGORIES;
+  const kb = new InlineKeyboard().switchInline(`${profiles.title} — все`, profiles.word);
+  PROFILE_SLICES.forEach((c, i) => {
+    if (i % 2 === 0) kb.row();
     kb.switchInline(c.title, c.word);
   });
+  for (const c of rest) kb.row().switchInline(c.title, c.word);
   return {
     text:
       "<b>Что отправить в чат?</b>\n\n" +
-      "Выберите категорию — вы вернётесь в тот же чат, и там откроется список готовых постов. " +
-      "Ничего не уйдёт, пока вы сами не нажмёте на нужный пост.",
+      "1. Выберите категорию кнопкой ниже — вы вернётесь в тот же чат, над полем ввода откроется список.\n" +
+      "2. Нажмите на конкретный пост или анкету — только тогда сообщение уйдёт в чат.\n\n" +
+      "Сами кнопки категорий ничего не отправляют.",
     reply_markup: kb,
   };
 }
@@ -1373,10 +1302,10 @@ export async function buildInlineResults(opts: {
         pick: "other",
       };
     }
-    // Quick slices first («свободны сегодня», «новенькие»…), then the profiles.
-    shotIdx = Math.min(HOME_PROFILES, shots.length);
+    // Only real profiles: the quick slices («свободны сегодня», «новенькие»…)
+    // are picked in the category picker, never as a sendable card here.
     return {
-      results: [...filterCards(x, deck, nextShot), ...all.slice(0, HOME_PROFILES)].slice(0, 50),
+      results: all.slice(0, HOME_PROFILES),
       nextOffset: all.length > HOME_PROFILES ? String(HOME_PROFILES) : "",
       pick: "other",
     };
@@ -1397,8 +1326,6 @@ export async function buildInlineResults(opts: {
     // First screen: category chooser → top profiles → ready-made posts → the
     // menu sections, so the list reads by category instead of a long jumble.
     shotIdx = Math.min(HOME_PROFILES, shots.length);
-    // Visible filters first, so the guest can pick a slice without typing.
-    results.push(...filterCards(x, deck, nextShot));
     results.push(...all.slice(0, HOME_PROFILES));
     // Ready-made selling posts on real model photos, sendable into any chat.
     results.push(...posterResults(x));

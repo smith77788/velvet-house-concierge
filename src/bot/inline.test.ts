@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   categoryOf,
+  categoryPicker,
   cityOf,
   consoleButtonText,
   parseQuery,
@@ -17,6 +18,18 @@ import { TOPIC_CARD_KEYS } from "@/server/topic-card";
 // which profiles to show, and the share-photo URLs. No DB, no Telegram.
 
 describe("inline menu categories", () => {
+  it("the category picker only navigates: every button re-opens the inline field, none sends", () => {
+    const kb = categoryPicker().reply_markup.inline_keyboard;
+    expect(kb.every((row) => row.length > 0)).toBe(true);
+    for (const b of kb.flat()) {
+      expect(Object.keys(b).sort()).toEqual(["switch_inline_query", "text"]);
+      // Each query lands in a category, so the list shows only that category's posts.
+      expect(categoryOf((b as { switch_inline_query: string }).switch_inline_query)).not.toBeNull();
+    }
+    expect(parseQuery("анкеты свободна").free).toBe(true);
+    expect(parseQuery("анкеты выезд").travel).toBe(true);
+  });
+
   it("maps the category word to its section, and leaves filters/cities alone", () => {
     expect(categoryOf("посты")).toBe("posts");
     expect(categoryOf("Реклама")).toBe("posts");
