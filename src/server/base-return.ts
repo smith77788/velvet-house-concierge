@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Api } from "grammy";
 import { InlineKeyboard } from "grammy";
-import { dbAvailable, sql } from "./db";
+import { dbAvailable, getSettings, sql } from "./db";
 import { addEvent, ensureCrmSchema } from "./crm";
 import { ensureAnalyticsSchema } from "./analytics";
 import { escapeHtml, notifyAdmins } from "./inquiry";
@@ -85,6 +85,9 @@ export function ensureBaseReturnSchema(): Promise<void> {
         last_sent_at TIMESTAMPTZ,
         stopped_at TIMESTAMPTZ
       )`;
+    // The two-week «Повторить встречу» note lives there; a repeat reminder
+    // never follows it too closely.
+    await (await import("./reminders")).ensureReminderSchema();
   })().catch((e) => {
     _ready = null;
     throw e;
@@ -289,6 +292,11 @@ async function repeatCandidates(
       AND NOT EXISTS (SELECT 1 FROM leads l
         WHERE (l.client_id = c.id OR l.tg_user_id = c.tg_user_id)
           AND l.status IN ('new', 'in_progress'))
+      -- The automatic «Повторить встречу» went out lately: give it room.
+      AND NOT EXISTS (SELECT 1 FROM lead_reminders r JOIN leads o ON o.id = r.lead_id
+        WHERE r.kind = 'rebook' AND (o.client_id = c.id OR o.tg_user_id = c.tg_user_id)
+          AND r.sent_at > now() - make_interval(days => ${REPEAT_GAP_DAYS}))
+      ${channel === "bot" ? s`AND c.notify_status IS NOT FALSE` : s``}
     ORDER BY extract(epoch FROM now() - a.last_at) / 86400 / a.rhythm DESC
     LIMIT ${limit * 3}`;
   if (!checkStopList) return rows.slice(0, limit);
@@ -491,7 +499,7 @@ export type BotSendResult = { sent: number; failed: number; left: number };
 
 /**
  * The bot writes to people who opened it before, up to today's cap. Started
- * only by the owner's button. Blocked chats are marked, not retried.
+ * by the owner's button. Blocked chats are marked, not retried.
  */
 export async function sendBotInvites(
   api: Api,
@@ -502,6 +510,20 @@ export async function sendBotInvites(
   await ensureBaseReturnSchema();
   const room = Math.max(0, BOT_DAILY - (await sentToday("bot")));
   const list = await nextPeople("bot", room);
+  const res = await deliverBotInvites(api, botUsername, actor, list, opts.pauseMs);
+  const left =
+    (await candidates("bot", 10_000, false)).length +
+    (await repeatCandidates("bot", 10_000, false)).length;
+  return { ...res, left };
+}
+
+async function deliverBotInvites(
+  api: Api,
+  botUsername: string,
+  actor: string,
+  list: { c: Candidate; kind: InviteKind }[],
+  pauseMs?: number,
+): Promise<{ sent: number; failed: number }> {
   let sent = 0;
   let failed = 0;
   const { sendToGuest } = await import("./guest-message");
@@ -518,7 +540,11 @@ export async function sendBotInvites(
       await addEvent(
         c.id,
         "base_invite",
-        kind === "repeat" ? "Бот напомнил о повторном вечере" : "Бот отправил личную ссылку",
+        kind === "repeat"
+          ? actor === AUTO_ACTOR
+            ? "Бот сам напомнил о повторном вечере (по ритму гостя)"
+            : "Бот напомнил о повторном вечере"
+          : "Бот отправил личную ссылку",
         actor,
       );
       sent++;
@@ -529,12 +555,45 @@ export async function sendBotInvites(
         WHERE id = ${inv.id}::bigint`;
       if (blocked) await sql()`UPDATE clients SET bot_blocked_at = now() WHERE id = ${c.id}`;
     }
-    if (opts.pauseMs !== 0) await new Promise((r) => setTimeout(r, opts.pauseMs ?? 120));
+    if (pauseMs !== 0) await new Promise((r) => setTimeout(r, pauseMs ?? 120));
   }
-  const left =
-    (await candidates("bot", 10_000, false)).length +
-    (await repeatCandidates("bot", 10_000, false)).length;
-  return { sent, failed, left };
+  return { sent, failed };
+}
+
+// ---------- automatic repeat reminders ----------
+
+/**
+ * Guests who already had an evening with us are reminded by the bot on its
+ * own, at their own rhythm (see repeatCandidates), without waiting for the
+ * owner's button: a small batch a day, in the guests' daytime. Same «never»
+ * rules: «Не писать мне», status messages off, a blocked bot, the stop list,
+ * a request in progress, two unopened reminders. The owner can switch it off
+ * in «Автоответы» (setting `repeat_auto` = "0").
+ */
+export const REPEAT_AUTO_SETTING = "repeat_auto";
+/** Automatic reminders a day; the owner's button keeps the rest of BOT_DAILY. */
+export const REPEAT_AUTO_DAILY = 30;
+export const AUTO_ACTOR = "авто";
+
+export async function repeatAutoEnabled(): Promise<boolean> {
+  const s = await getSettings().catch(() => ({}) as Record<string, string>);
+  return (s[REPEAT_AUTO_SETTING] ?? "").trim() !== "0";
+}
+
+export async function sendRepeatReminders(
+  api: Api,
+  botUsername: string,
+  opts: { pauseMs?: number } = {},
+): Promise<{ sent: number; failed: number }> {
+  if (!dbAvailable() || !(await repeatAutoEnabled())) return { sent: 0, failed: 0 };
+  await ensureBaseReturnSchema();
+  const room = Math.min(
+    REPEAT_AUTO_DAILY - (await sentToday("bot", AUTO_ACTOR)),
+    BOT_DAILY - (await sentToday("bot")),
+  );
+  if (room <= 0) return { sent: 0, failed: 0 };
+  const list = (await repeatCandidates("bot", room)).map((c) => ({ c, kind: "repeat" as const }));
+  return deliverBotInvites(api, botUsername, AUTO_ACTOR, list, opts.pauseMs);
 }
 
 /** «Не писать мне» under the bot's message. */
@@ -655,9 +714,12 @@ const OPEN_TEXT = {
     last: (name: string, city: string) =>
       `В прошлый раз: <b>${escapeHtml(name || "ваш выбор")}</b>${city ? `, ${escapeHtml(city)}` : ""}.`,
     repeatBody:
-      "Напишите «как в прошлый раз» и день, менеджер проверит, свободна ли она, и всё подготовит. " +
-      "Или выберите кого-то нового в каталоге. Всё строго конфиденциально.",
-    openLast: "✦ Её анкета",
+      "Нажмите «Повторить»: ваши контакты уже заполнены, менеджер проверит, свободна ли она, и всё подготовит. " +
+      "Можно и просто написать сюда день, или выбрать кого-то нового в каталоге. Всё строго конфиденциально.",
+    openLast: "✦ Повторить",
+    repeatHidden:
+      "Её анкета сейчас скрыта. Напишите сюда день, и менеджер предложит похожих, или выберите в каталоге. " +
+      "Всё строго конфиденциально.",
     unknown: "Эта ссылка больше не действует. Просто напишите сюда, и менеджер ответит.",
   },
   en: {
@@ -670,9 +732,12 @@ const OPEN_TEXT = {
     last: (name: string, city: string) =>
       `Last time: <b>${escapeHtml(name || "your choice")}</b>${city ? `, ${escapeHtml(city)}` : ""}.`,
     repeatBody:
-      "Write “same as last time” and the day: a manager checks she is free and arranges everything. " +
-      "Or pick someone new in the catalogue. Everything stays confidential.",
-    openLast: "✦ Her profile",
+      "Tap “Book again”: your contact details are already filled in, a manager checks she is free and arranges everything. " +
+      "You can also just write the day here, or pick someone new in the catalogue. Everything stays confidential.",
+    openLast: "✦ Book again",
+    repeatHidden:
+      "Her profile is hidden right now. Write the day here and a manager will suggest similar ones, or pick in the catalogue. " +
+      "Everything stays confidential.",
     unknown: "This link no longer works. Just write here and a manager will answer.",
   },
 } as const;
@@ -686,10 +751,15 @@ export function openReply(
   const base = webAppUrl();
   if (r.last) {
     const kb = base ? new InlineKeyboard() : undefined;
-    if (kb && r.last.profileId) kb.webApp(t.openLast, `${base}/profiles/${r.last.profileId}`).row();
+    // Straight to the request form for her, contacts prefilled: one tap, not a chat.
+    if (kb && r.last.profileId)
+      kb.webApp(
+        `${t.openLast}${r.last.profileName ? ` · ${r.last.profileName}` : ""}`.slice(0, 64),
+        `${base}/book/${r.last.profileId}`,
+      ).row();
     kb?.webApp(t.open, `${base}/profiles`);
     return {
-      text: `${t.hello(r.firstName)}\n${t.last(r.last.profileName, r.last.city)}\n\n${t.repeatBody}`,
+      text: `${t.hello(r.firstName)}\n${t.last(r.last.profileName, r.last.city)}\n\n${r.last.profileId ? t.repeatBody : t.repeatHidden}`,
       reply_markup: kb,
     };
   }

@@ -63,7 +63,7 @@ describe("open request in the guest menu", () => {
     };
     expect(guestMenuText("ru", s)).toContain("Ваша заявка (Анна · moscow): <b>в работе</b>");
     const kb = guestMenuKeyboard("ru", "https://a.example", s);
-    expect(kb.inline_keyboard.flat().map((b: any) => b.text)).toContain("✦ Мои заявки");
+    expect(kb.inline_keyboard.flat().map((b) => b.text)).toContain("✦ Мои заявки");
     expect(guestMenuText("ru", { access: null, level: null, news: null })).not.toContain(
       "Ваша заявка",
     );

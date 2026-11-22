@@ -124,6 +124,102 @@ export const REVIEW_TEXT = {
   },
 } as const;
 
+/** Right after a rating: the way back for a happy guest, an apology for an unhappy one. */
+export const AFTER_RATING_TEXT = {
+  again: { ru: "✦ Повторить", en: "✦ Book again", ar: "✦ احجز مجدداً" },
+  watch: {
+    ru: "🔔 Сообщить, когда она свободна",
+    en: "🔔 Tell me when she is free",
+    ar: "🔔 أبلغني عندما تكون متاحة",
+  },
+  watchOk: {
+    ru: "Готово. Напишем, как только у неё появится свободная дата.",
+    en: "Done. We will write as soon as she has a free date.",
+    ar: "تم. سنكتب لك فور توفر موعد لديها.",
+  },
+  watchFail: {
+    ru: "Не получилось сохранить. Просто напишите сюда, менеджер ответит.",
+    en: "Could not save it. Just write here and a manager will answer.",
+    ar: "تعذر الحفظ. اكتب هنا وسيرد المدير.",
+  },
+  sorry: {
+    ru: "Нам жаль, что не всё прошло идеально. Мы уже передали это старшему менеджеру, он напишет вам лично и всё исправит.",
+    en: "We are sorry not everything was perfect. A senior manager already knows and will write to you personally to make it right.",
+    ar: "نأسف لأن الأمور لم تكن مثالية. أبلغنا المدير المسؤول وسيكتب لك شخصيًا لتصحيح ذلك.",
+  },
+} as const;
+
+export const afterRatingText = (k: keyof typeof AFTER_RATING_TEXT, locale?: string | null) =>
+  locale === "ru" || !locale
+    ? AFTER_RATING_TEXT[k].ru
+    : locale.startsWith("ar")
+      ? AFTER_RATING_TEXT[k].ar
+      : AFTER_RATING_TEXT[k].en;
+
+/** A rating of 4 or 5 opens the way back; lower ones go to the managers. */
+export const HAPPY_RATING = 4;
+
+/**
+ * Under a happy rating: book her again (the request form, contacts already
+ * filled in) and, as a quieter option, be told when she is free. Only for a
+ * profile guests can see now.
+ */
+export function afterRatingKeyboard(
+  base: string,
+  leadId: string,
+  profile: { id: string; name: string } | null,
+  locale?: string | null,
+  opts: { watch?: boolean } = {},
+) {
+  if (!profile || !base.startsWith("https://")) return undefined;
+  type Button =
+    { text: string; web_app: { url: string } } | { text: string; callback_data: string };
+  const rows: Button[][] = [
+    [
+      {
+        text: `${afterRatingText("again", locale)} · ${profile.name}`.slice(0, 64),
+        web_app: { url: `${base}/book/${profile.id}` },
+      },
+    ],
+  ];
+  if (opts.watch !== false)
+    rows.push([{ text: afterRatingText("watch", locale), callback_data: `rw:${leadId}` }]);
+  return { inline_keyboard: rows };
+}
+
+/** The request's profile, if guests can still see it. */
+export async function liveProfileOf(
+  lead: Pick<DBLead, "profile_id" | "profile_name">,
+): Promise<{ id: string; name: string } | null> {
+  if (!lead.profile_id || !dbAvailable()) return null;
+  const [p] = await sql()<{ id: string; name: string }[]>`
+    SELECT id::text, name FROM profiles
+    WHERE id = ${lead.profile_id} AND status = 'published' AND NOT private LIMIT 1`;
+  return p ? { id: p.id, name: p.name || lead.profile_name || "" } : null;
+}
+
+/**
+ * An unhappy guest is the one most likely never to come back: the managers
+ * hear about it at once, with the request, so someone writes personally.
+ */
+export async function alertLowRating(lead: DBLead, rating: number): Promise<void> {
+  const { notifyAdmins, clientChatUrl } = await import("./inquiry");
+  const who = lead.tg_username
+    ? `@${escapeHtml(lead.tg_username)}`
+    : `${escapeHtml(lead.name || "гость")}${lead.tg_user_id ? ` (ID <code>${lead.tg_user_id}</code>)` : ""}`;
+  const chat = clientChatUrl(lead);
+  await notifyAdmins(
+    [
+      `⚠️ <b>Гость недоволен: ${stars(rating)}</b>`,
+      `${who}${lead.profile_name ? ` · ${escapeHtml(lead.profile_name)}` : ""}`,
+      "",
+      "Напишите ему лично сегодня: извинитесь, узнайте, что пошло не так, предложите, как исправить. " +
+        "Так недовольный гость чаще возвращается, чем уходит к другим.",
+    ].join("\n"),
+    chat ? { inline_keyboard: [[{ text: "💬 Написать гостю", url: chat }]] } : undefined,
+  );
+}
+
 export const reviewText = (k: keyof typeof REVIEW_TEXT, locale?: string | null) =>
   locale === "ru" || !locale
     ? REVIEW_TEXT[k].ru

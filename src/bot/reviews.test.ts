@@ -10,7 +10,18 @@ const store = vi.hoisted(() => ({
   lead: null as any,
   review: null as any,
   moderated: [] as any[],
+  live: null as any,
+  lowAlerts: [] as any[],
+  watches: [] as any[],
 }));
+
+vi.mock("@/server/watchlists", () => ({
+  saveAvailabilityWatch: async (w: any) => {
+    store.watches.push(w);
+    return { kind: "created", watch: {} };
+  },
+}));
+vi.mock("@/server/webapp-url", () => ({ webAppUrl: () => "https://app.example.com" }));
 
 vi.mock("@/server/intake-drafts", () => ({
   saveIntakeDraft: async () => {},
@@ -42,6 +53,10 @@ vi.mock("@/server/reviews", async (importOriginal) => {
     },
     notifyModerators: async (r: any) => {
       store.moderated.push({ ...r });
+    },
+    liveProfileOf: async () => store.live,
+    alertLowRating: async (lead: any, rating: number) => {
+      store.lowAlerts.push({ lead: lead.id, rating });
     },
   };
 });
@@ -96,6 +111,9 @@ beforeEach(() => {
   store.lead = { id: LEAD, tg_user_id: 77, locale: "ru", profile_id: null, profile_name: "Алина" };
   store.review = null;
   store.moderated = [];
+  store.live = null;
+  store.lowAlerts = [];
+  store.watches = [];
   fallthrough.mockClear();
 });
 
@@ -124,6 +142,48 @@ describe("guest review", () => {
     await press(`rv:0:${LEAD}`);
     expect(store.review).toBeNull();
     expect(last("editMessageText").payload.text).toContain("не будем беспокоить");
+  });
+
+  test("a happy rating shows the way back: book her again or be told when she is free", async () => {
+    store.lead.profile_id = "55555555-5555-4555-8555-555555555555";
+    store.live = { id: store.lead.profile_id, name: "Алина" };
+    await press(`rv:5:${LEAD}`);
+    const edit = calls.find((c) => c.method === "editMessageText")!;
+    const rows = edit.payload.reply_markup.inline_keyboard;
+    expect(rows[0][0].text).toBe("✦ Повторить · Алина");
+    expect(rows[0][0].web_app.url).toBe(`https://app.example.com/book/${store.live.id}`);
+    expect(rows[1][0].callback_data).toBe(`rw:${LEAD}`);
+    expect(store.lowAlerts).toHaveLength(0);
+
+    calls.length = 0;
+    await press(`rw:${LEAD}`);
+    expect(store.watches).toEqual([
+      expect.objectContaining({ userId: 77, profileId: store.live.id }),
+    ]);
+    expect(last("answerCallbackQuery").payload.text).toContain("свободная дата");
+    const markup = last("editMessageReplyMarkup").payload.reply_markup.inline_keyboard;
+    expect(markup).toHaveLength(1);
+  });
+
+  test("a hidden profile gets no repeat buttons", async () => {
+    store.lead.profile_id = "55555555-5555-4555-8555-555555555555";
+    await press(`rv:5:${LEAD}`);
+    expect(calls.find((c) => c.method === "editMessageText")!.payload.reply_markup).toBeUndefined();
+  });
+
+  test("an unhappy rating apologises and alerts the managers", async () => {
+    store.live = { id: "x", name: "Алина" };
+    await press(`rv:2:${LEAD}`);
+    const edit = calls.find((c) => c.method === "editMessageText")!;
+    expect(edit.payload.text).toContain("Нам жаль");
+    expect(edit.payload.reply_markup).toBeUndefined();
+    expect(store.lowAlerts).toEqual([{ lead: LEAD, rating: 2 }]);
+  });
+
+  test("someone else cannot ask to be told when she is free", async () => {
+    store.lead.profile_id = "55555555-5555-4555-8555-555555555555";
+    await press(`rw:${LEAD}`, { id: 99, is_bot: false, first_name: "X" });
+    expect(store.watches).toHaveLength(0);
   });
 
   test("ordinary text passes through to the next handler", async () => {
