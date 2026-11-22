@@ -119,12 +119,12 @@ export type TelegramWebApp = {
     params?: { text?: string; widget_link?: { url: string; name?: string } },
   ) => void;
   /**
-   * Bot API 6.7+: puts "@bot <query>" into the input field. Without chat types
-   * (a Mini App opened from inline mode) it is the chat the guest came from.
+   * Bot API 6.7+: puts «@bot <query>» into the input field — of the chat the
+   * app was opened from (inline mode button), or of a chat the user picks.
    */
   switchInlineQuery?: (
     query: string,
-    chatTypes?: ("users" | "bots" | "groups" | "channels")[],
+    chooseChatTypes?: Array<"users" | "bots" | "groups" | "channels">,
   ) => void;
   isVersionAtLeast?: (v: string) => boolean;
   onEvent: (e: string, cb: () => void) => void;

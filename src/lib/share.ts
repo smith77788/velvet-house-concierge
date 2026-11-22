@@ -37,17 +37,3 @@ export async function shareLink({
     window.prompt(title, url);
   }
 }
-
-/** The inline query that brings back one post (matches SEND_RE in the bot). */
-export const sendQuery = (id: string) => `send ${id}`;
-
-/** Put the chosen post into the chat's inline field. False: this client can't. */
-export function sendToChat(id: string, fromInline: boolean): boolean {
-  const w = tg();
-  if (!w?.switchInlineQuery || !w.isVersionAtLeast?.("6.7")) return false;
-  // Opened from inline mode: back to the chat it came from. Opened elsewhere
-  // (the bot's chat, a link): Telegram asks which chat to send it to.
-  if (fromInline) w.switchInlineQuery(sendQuery(id));
-  else w.switchInlineQuery(sendQuery(id), ["users", "groups", "channels"]);
-  return true;
-}

@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   categoryOf,
-  categoryPicker,
   cityOf,
   consoleButtonText,
   parseQuery,
@@ -18,18 +17,6 @@ import { TOPIC_CARD_KEYS } from "@/server/topic-card";
 // which profiles to show, and the share-photo URLs. No DB, no Telegram.
 
 describe("inline menu categories", () => {
-  it("the category picker only navigates: every button re-opens the inline field, none sends", () => {
-    const kb = categoryPicker().reply_markup.inline_keyboard;
-    expect(kb.every((row) => row.length > 0)).toBe(true);
-    for (const b of kb.flat()) {
-      expect(Object.keys(b).sort()).toEqual(["switch_inline_query", "text"]);
-      // Each query lands in a category, so the list shows only that category's posts.
-      expect(categoryOf((b as { switch_inline_query: string }).switch_inline_query)).not.toBeNull();
-    }
-    expect(parseQuery("анкеты свободна").free).toBe(true);
-    expect(parseQuery("анкеты выезд").travel).toBe(true);
-  });
-
   it("maps the category word to its section, and leaves filters/cities alone", () => {
     expect(categoryOf("посты")).toBe("posts");
     expect(categoryOf("Реклама")).toBe("posts");
@@ -292,5 +279,20 @@ describe("consoleButtonText", () => {
     expect(consoleButtonText("ru", "done", false)).toContain("состоялся");
     expect(consoleButtonText("ru", null, false)).toContain("кабинет");
     expect(consoleButtonText("ru", null, true).startsWith("🫥")).toBe(true);
+  });
+});
+
+describe("visual catalogue (Mini App /send)", () => {
+  it("lists only posts that exist and parses «#<id>» picks", async () => {
+    const { SHARE_POSTS, pickedId, pickQuery } = await import("@/lib/share-menu");
+    const { CHANNEL_POSTS } = await import("./channel-posts");
+    const keys = new Set(CHANNEL_POSTS.map((p) => p.key));
+    for (const p of SHARE_POSTS) expect(keys.has(p.key)).toBe(true);
+    expect(pickedId(pickQuery("poster:today"))).toBe("poster:today");
+    expect(pickedId("#p:0f8f3c1e-1111-4222-8333-444455556666")).toBe(
+      "p:0f8f3c1e-1111-4222-8333-444455556666",
+    );
+    expect(pickedId("посты")).toBeNull();
+    expect(pickedId("# drop table")).toBeNull();
   });
 });

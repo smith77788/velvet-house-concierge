@@ -13,6 +13,7 @@ import { isTopNow } from "@/lib/profile-top";
 import { citiesOf, cityCounts, loadDeck, type BrowseCard } from "./browse";
 import { recordBotError } from "./status";
 import { CHANNEL_POSTS } from "./channel-posts";
+import { pickedId } from "@/lib/share-menu";
 
 // Inline mode: in any Telegram chat a guest types @<bot> and, without leaving
 // the conversation, sends a friend something that sells better than a link.
@@ -865,6 +866,94 @@ function menuShots(deck: BrowseCard[], app: string): Img[] {
   return out;
 }
 
+// Visible quick-filter cards at the top of the list: the guest sees ready
+// slices (available today, new, top, travel) instead of only typing. Each is a
+// shareable collection led by a real photo, and the "show more" button lets the
+// receiver keep filtering inline in their own chat (switch_inline_query_current_chat).
+const QF = {
+  ru: {
+    free: "🟢 Свободны сегодня",
+    top: "⭐ Топ недели",
+    fresh: "🆕 Новенькие",
+    travel: "✈️ Готовы к поездке",
+    desc: "Подборка — нажмите, чтобы отправить другу",
+    browse: "🔎 Показать",
+    cap: (l: string, n: number) =>
+      `<b>${l}</b>\n\n${n} анкет с фото — листайте прямо в Telegram, конфиденциально.\n<i>18+</i>`,
+  },
+  en: {
+    free: "🟢 Available today",
+    top: "⭐ Top of the week",
+    fresh: "🆕 New faces",
+    travel: "✈️ Ready to travel",
+    desc: "A set — tap to send it to a friend",
+    browse: "🔎 Show",
+    cap: (l: string, n: number) =>
+      `<b>${l}</b>\n\n${n} profiles with photos — leaf through them inside Telegram, discreetly.\n<i>18+</i>`,
+  },
+  ar: {
+    free: "🟢 متاحات اليوم",
+    top: "⭐ الأفضل هذا الأسبوع",
+    fresh: "🆕 وجوه جديدة",
+    travel: "✈️ جاهزات للسفر",
+    desc: "مجموعة — اضغط لإرسالها إلى صديق",
+    browse: "🔎 عرض",
+    cap: (l: string, n: number) =>
+      `<b>${l}</b>\n\n${n} ملفات بصور — تصفّحها داخل تيليجرام بسرية.\n<i>18+</i>`,
+  },
+} satisfies Record<Lang, Record<string, unknown>>;
+
+/** Quick-filter collection cards for the empty query. */
+function filterCards(x: Ctx, deck: BrowseCard[], shot: () => Img): InlineQueryResult[] {
+  const q = QF[x.lang];
+  const now = Date.now();
+  const defs: { id: string; label: string; word: string; list: BrowseCard[] }[] = [
+    {
+      id: "free",
+      label: q.free,
+      word: "свободна",
+      list: deck.filter((c) => c.profile.availability === "available"),
+    },
+    {
+      id: "fresh",
+      label: q.fresh,
+      word: "новые",
+      list: deck.filter((c) => Date.parse(c.profile.created_at) >= now - 30 * 86_400_000),
+    },
+    {
+      id: "top",
+      label: q.top,
+      word: "топ",
+      list: deck.filter((c) => isTopNow(c.profile, now) || c.profile.featured),
+    },
+    {
+      id: "travel",
+      label: q.travel,
+      word: "выезд",
+      list: deck.filter((c) => c.profile.travel_available),
+    },
+  ];
+  return defs
+    .filter((d) => d.list.length >= 2)
+    .map((d) => {
+      const lead = d.list
+        .map((c) => sharePhoto(c, x.app))
+        .find((p): p is NonNullable<typeof p> => !!p);
+      const img: Img = lead ? { photo: lead.photo, thumb: lead.thumb, w: 960, h: 1200 } : shot();
+      return card(
+        `qf:${d.id}`,
+        `${d.label} · ${d.list.length}`,
+        q.desc,
+        q.cap(d.label, d.list.length),
+        new InlineKeyboard()
+          .switchInlineCurrent(q.browse, d.word)
+          .row()
+          .url(IT[x.lang].catalogue, appCat(x.bot, x.ref)),
+        img,
+      );
+    });
+}
+
 /**
  * Ready-made selling posts, sendable into any chat. Each goes out as a real
  * photo message (not a link preview in a quoted box): a magazine-style picture
@@ -1195,137 +1284,31 @@ export function categoryOf(query: string): "profiles" | "posts" | "menu" | null 
 export const CATEGORY_START = "cats";
 export const CATEGORY_PICK = "📂 Выбрать категорию: анкеты · посты · разделы";
 export const CATEGORY_OTHER = "📂 Другая категория";
+/** The inline button that opens the visual catalogue of posts (Mini App /send). */
+export const CATALOGUE_OPEN = "🗂 Открыть каталог: анкеты · посты · разделы";
+export const CATALOGUE_OTHER = "🗂 Каталог — выбрать другое";
 export const CATEGORIES = [
   { title: "💃 Анкеты", word: "анкеты" },
   { title: "📣 Посты для чатов", word: "посты" },
   { title: "✨ Разделы", word: "разделы" },
 ] as const;
-/**
- * Slices of «Анкеты». They used to be sendable cards at the top of the list
- * («🟢 Свободны сегодня · 5»), so a tap on what looked like a filter posted a
- * collection into the chat. Now they are buttons here and only narrow the list.
- */
-export const PROFILE_SLICES = [
-  { title: "🟢 Свободны сегодня", word: "анкеты свободна" },
-  { title: "🆕 Новенькие", word: "анкеты новые" },
-  { title: "⭐ Топ недели", word: "анкеты топ" },
-  { title: "✈️ Готовы к поездке", word: "анкеты выезд" },
-] as const;
 
-/**
- * The bot's reply to ?start=cats: every button only re-opens the inline field
- * filtered (switch_inline_query), none of them sends anything into a chat.
- */
-export function categoryPicker(): { text: string; reply_markup: InlineKeyboard } {
-  const [profiles, ...rest] = CATEGORIES;
-  const kb = new InlineKeyboard().switchInline(`${profiles.title} — все`, profiles.word);
-  PROFILE_SLICES.forEach((c, i) => {
-    if (i % 2 === 0) kb.row();
+/** The bot's reply to ?start=cats: the categories, each re-opening the inline field. */
+export function categoryPicker(app = ""): { text: string; reply_markup: InlineKeyboard } {
+  const kb = new InlineKeyboard();
+  // The visual catalogue first: categories and posts as pictures, like an app.
+  if (app) kb.webApp(CATALOGUE_OPEN, `${app}/send`).row();
+  CATEGORIES.forEach((c, i) => {
+    if (i > 0) kb.row();
     kb.switchInline(c.title, c.word);
   });
-  for (const c of rest) kb.row().switchInline(c.title, c.word);
   return {
     text:
       "<b>Что отправить в чат?</b>\n\n" +
-      "1. Выберите категорию кнопкой ниже — вы вернётесь в тот же чат, над полем ввода откроется список.\n" +
-      "2. Нажмите на конкретный пост или анкету — только тогда сообщение уйдёт в чат.\n\n" +
-      "Сами кнопки категорий ничего не отправляют.",
+      "Выберите категорию — вы вернётесь в тот же чат, и там откроется список готовых постов. " +
+      "Ничего не уйдёт, пока вы сами не нажмёте на нужный пост.",
     reply_markup: kb,
   };
-}
-
-/** The query the share catalogue puts into the field for one chosen post. */
-export const SEND_RE = /^send\s+(\S{1,64})$/;
-export const sendQuery = (id: string) => `send ${id}`;
-
-/** The share catalogue: a Mini App opened over the chat by the button above inline results. */
-export const SHARE_PATH = "/share";
-export const CATALOG_OPEN = "📂 Открыть каталог постов";
-export const CATALOG_OTHER = "📂 Выбрать другой пост";
-
-export type ShareItem = {
-  id: string;
-  title: string;
-  description: string;
-  /** Picture shown on the card and in the preview ("" when the post has none). */
-  photo: string;
-  thumb: string;
-  /** The message as it will look in the chat, as plain text. */
-  text: string;
-  /** Labels of the buttons under the message. */
-  buttons: string[];
-};
-export type ShareSection = {
-  key: "profiles" | "posts" | "menu";
-  title: string;
-  items: ShareItem[];
-};
-
-/** HTML caption → plain text for the preview (the server owns the markup). */
-export function plainText(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .trim();
-}
-
-/** One inline result as a card of the share catalogue. */
-export function shareItem(r: InlineQueryResult): ShareItem {
-  const o = r as unknown as {
-    id: string;
-    title?: string;
-    description?: string;
-    photo_url?: string;
-    thumbnail_url?: string;
-    caption?: string;
-    input_message_content?: { message_text?: string; link_preview_options?: { url?: string } };
-    reply_markup?: { inline_keyboard: { text: string }[][] };
-  };
-  const preview = o.input_message_content?.link_preview_options?.url ?? "";
-  const photo = o.photo_url ?? preview;
-  return {
-    id: o.id,
-    title: o.title ?? "",
-    description: o.description ?? "",
-    photo,
-    thumb: o.thumbnail_url ?? photo,
-    text: plainText(o.caption ?? o.input_message_content?.message_text ?? ""),
-    buttons: (o.reply_markup?.inline_keyboard ?? []).flat().map((b) => b.text),
-  };
-}
-
-/**
- * Everything the share catalogue offers, by section — the same posts inline
- * mode sends, so the one the guest picks there is found again by its id.
- */
-export async function shareSections(opts: {
-  userId: number;
-  lang: Lang;
-  bot: string;
-  app: string;
-}): Promise<ShareSection[]> {
-  const one = async (query: string) => {
-    const out: InlineQueryResult[] = [];
-    let offset = "";
-    // Profiles page on scroll; the catalogue shows them all (bounded).
-    for (let n = 0; n < 15; n++) {
-      const r = await buildInlineResults({ ...opts, lang: "ru", query, offset });
-      out.push(...r.results);
-      if (!r.nextOffset) break;
-      offset = r.nextOffset;
-    }
-    return out.map(shareItem);
-  };
-  return [
-    { key: "profiles", title: "💃 Анкеты", items: await one("анкеты") },
-    { key: "posts", title: "📣 Посты для чатов", items: await one("посты") },
-    { key: "menu", title: "✨ Разделы", items: await one("разделы") },
-  ];
 }
 
 export async function buildInlineResults(opts: {
@@ -1373,19 +1356,25 @@ export async function buildInlineResults(opts: {
     "join",
   ];
 
-  // «send <id>»: the share catalogue (a Mini App over the chat) has put one
-  // chosen post into the field. Answer with exactly that post, so the single
-  // tap left is the guest sending what they picked — no list to scroll.
-  const sendId = SEND_RE.exec(opts.query.trim())?.[1];
-  if (sendId) {
-    const hit = [
-      ...profiles(pickProfiles(deck, parseQuery(""))),
-      ...posterResults(x),
-      ...(
-        await Promise.all(menuTopics.map((t) => topicResults(t, x, userId, thumb, deck, nextShot)))
-      ).flat(),
-    ].find((r) => r.id === sendId);
-    return { results: hit ? [hit] : [], nextOffset: "", pick: "other" };
+  // «#<id>» — one exact post chosen in the visual catalogue (Mini App /send):
+  // the list shows just it, so the last tap sends what was picked.
+  const picked = pickedId(opts.query);
+  if (picked) {
+    let pool: InlineQueryResult[];
+    if (picked.startsWith("poster:")) pool = posterResults(x);
+    else if (picked.startsWith("p:"))
+      pool = profiles(deck.filter((c) => `p:${c.profile.id}` === picked));
+    else if (picked.startsWith("qf:")) pool = filterCards(x, deck, nextShot);
+    else {
+      pool = [];
+      for (const topic of menuTopics)
+        pool.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));
+    }
+    return {
+      results: pool.filter((r) => r.id === picked).slice(0, 1),
+      nextOffset: "",
+      pick: "other",
+    };
   }
 
   // Categories (Russian): the guest picks one from the top of the menu, or types
@@ -1396,7 +1385,9 @@ export async function buildInlineResults(opts: {
     return { results: posterResults(x).slice(start, start + 50), nextOffset: "", pick: "other" };
   }
   if (cat === "menu") {
-    for (const topic of menuTopics)
+    // «Анкеты по городам» belongs with the profiles, so «Разделы» never opens
+    // on a profiles card.
+    for (const topic of menuTopics.filter((t) => t !== "cities"))
       results.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));
     return { results: results.slice(0, 50), nextOffset: "", pick: "other" };
   }
@@ -1411,8 +1402,10 @@ export async function buildInlineResults(opts: {
         pick: "other",
       };
     }
-    // Only real profiles: the quick slices («свободны сегодня», «новенькие»…)
-    // are picked in the category picker, never as a sendable card here.
+    // Only real profiles. Collection cards («🟢 Свободны сегодня · N», «Анкеты
+    // по городам») looked like filters here but were sendable: a tap posted
+    // the collection before any profile was chosen. They stay in the visual
+    // catalogue (/send), where each one is shown as the post it is.
     return {
       results: all.slice(0, HOME_PROFILES),
       nextOffset: all.length > HOME_PROFILES ? String(HOME_PROFILES) : "",
@@ -1435,6 +1428,8 @@ export async function buildInlineResults(opts: {
     // First screen: category chooser → top profiles → ready-made posts → the
     // menu sections, so the list reads by category instead of a long jumble.
     shotIdx = Math.min(HOME_PROFILES, shots.length);
+    // Visible filters first, so the guest can pick a slice without typing.
+    results.push(...filterCards(x, deck, nextShot));
     results.push(...all.slice(0, HOME_PROFILES));
     // Ready-made selling posts on real model photos, sendable into any chat.
     results.push(...posterResults(x));
@@ -1549,13 +1544,11 @@ export function registerInline(
         cache_time: 10,
         is_personal: true,
         next_offset: nextOffset,
-        // The catalogue opens as a Mini App over this same chat (no trip to the
-        // bot); without a Mini App host, the bot's category picker is the fallback.
         button: pick
           ? app
             ? {
-                text: pick === "first" ? CATALOG_OPEN : CATALOG_OTHER,
-                web_app: { url: `${app}${SHARE_PATH}?from=inline` },
+                text: pick === "first" ? CATALOGUE_OPEN : CATALOGUE_OTHER,
+                web_app: { url: `${app}/send?from=inline` },
               }
             : {
                 text: pick === "first" ? CATEGORY_PICK : CATEGORY_OTHER,
@@ -1574,7 +1567,7 @@ export function registerInline(
   // ?start=cats — the category picker behind the button above inline results.
   bot.command("start", async (ctx, next) => {
     if (String(ctx.match ?? "").trim() !== CATEGORY_START) return next();
-    const p = categoryPicker();
+    const p = categoryPicker(app);
     await ctx
       .reply(p.text, { parse_mode: "HTML", reply_markup: p.reply_markup })
       .catch((e) => console.warn("[inline] category picker failed:", (e as Error).message));

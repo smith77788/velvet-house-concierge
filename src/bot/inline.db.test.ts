@@ -96,49 +96,45 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("with nothing typed, shows no sendable result, only the catalogue opening over the same chat", async () => {
+  it("asks for a category before showing anything sendable (Russian menu)", async () => {
     const res = await inline(7100);
     expect(res).toEqual([]);
-    const ans = last("answerInlineQuery") as {
-      button?: { text: string; web_app?: { url: string }; start_parameter?: string };
-    };
-    // A Mini App over this chat, not a trip to the bot's private chat.
-    expect(ans.button?.web_app?.url).toBe(`${APP}/share?from=inline`);
-    expect(ans.button?.start_parameter).toBeUndefined();
+    type Btn = { text: string; start_parameter?: string; web_app?: { url: string } };
+    const ans = last("answerInlineQuery") as { button?: Btn };
+    // The button opens the visual catalogue (Mini App) over the same chat.
+    expect(ans.button?.web_app?.url).toBe(`${APP}/send?from=inline`);
     expect(ans.button?.text).toMatch(/каталог/i);
-    // Inside a category no category card is ever a sendable result either.
+    // Inside a category the same catalogue stays one tap away; no category
+    // card is ever a sendable result.
     const posts = await inline(7100, "посты");
     expect(posts.some((r) => r.id.startsWith("cat:"))).toBe(false);
     expect(posts.every((r) => r.id.startsWith("poster:"))).toBe(true);
+    const ans2 = last("answerInlineQuery") as { button?: Btn };
+    expect(ans2.button?.web_app?.url).toBe(`${APP}/send?from=inline`);
   });
 
-  it("«send <id>» from the catalogue answers with exactly that one post", async () => {
-    const { sendQuery } = await import("./inline");
-    const posts = await inline(GIVER, "посты");
-    const pick = posts[1]!;
-    const res = await inline(GIVER, sendQuery(pick.id));
-    expect(res.map((r) => r.id)).toEqual([pick.id]);
-    const profile = (await inline(GIVER, "анкеты"))[0]!;
-    expect((await inline(GIVER, sendQuery(profile.id))).map((r) => r.id)).toEqual([profile.id]);
-    const card = (await inline(GIVER, "разделы")).find((r) => r.id === "faq")!;
-    expect((await inline(GIVER, sendQuery(card.id))).map((r) => r.id)).toEqual(["faq"]);
-    // An unknown id sends nothing.
-    expect(await inline(GIVER, sendQuery("poster:nope"))).toEqual([]);
+  it("«Разделы» are service sections only; the by-city card lives with the profiles", async () => {
+    const menu = (await inline(7100, "разделы")).map((r) => r.id);
+    expect(menu).not.toContain("cities");
+    expect(menu.some((id) => id.startsWith("p:"))).toBe(false);
+    const { SHARE_SECTIONS } = await import("@/lib/share-menu");
+    // Every section of the visual catalogue is a real inline result.
+    for (const s of SHARE_SECTIONS) expect(menu).toContain(s.id);
+    // The by-city card is still one exact post of the catalogue.
+    expect((await inline(7100, "#cities")).map((r) => r.id)).toEqual(["cities"]);
   });
 
-  it("the catalogue lists the same posts by section, each findable by its id", async () => {
-    const { shareSections } = await import("./inline");
-    const sections = await shareSections({ userId: GIVER, lang: "ru", bot: "test_bot", app: APP });
-    expect(sections.map((s) => s.key)).toEqual(["profiles", "posts", "menu"]);
-    for (const s of sections) expect(s.items.length).toBeGreaterThan(0);
-    const posts = await inline(GIVER, "посты");
-    expect(sections[1]!.items.map((i) => i.id)).toEqual(posts.map((r) => r.id));
-    const poster = sections[1]!.items[0]!;
-    expect(poster.photo).toContain("/promo/");
-    expect(poster.text).not.toMatch(/<[a-z]/i);
+  it("«#<id>» from the visual catalogue brings back exactly that one post", async () => {
+    expect((await inline(7100, "#poster:today")).map((r) => r.id)).toEqual(["poster:today"]);
+    expect((await inline(7100, "#premium")).map((r) => r.id)).toEqual(["premium"]);
+    expect((await inline(7100, "#gift:buy")).map((r) => r.id)).toEqual(["gift:buy"]);
+    expect((await inline(7100, "#qf:free")).map((r) => r.id)).toEqual(["qf:free"]);
+    const [p] = await sql()<{ id: string }[]>`SELECT id FROM profiles LIMIT 1`;
+    expect((await inline(7100, `#p:${p.id}`)).map((r) => r.id)).toEqual([`p:${p.id}`]);
+    expect(await inline(7100, "#poster:nope")).toEqual([]);
   });
 
-  it("?start=cats shows the categories as buttons that return to the chat filtered", async () => {
+  it("?start=cats shows the visual catalogue and the categories as buttons", async () => {
     await bot.handleUpdate({
       update_id: upd++,
       message: {
@@ -151,22 +147,13 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
       },
     } as never);
     const msg = last("sendMessage") as {
-      reply_markup: { inline_keyboard: { switch_inline_query?: string }[][] };
+      reply_markup: {
+        inline_keyboard: { switch_inline_query?: string; web_app?: { url: string } }[][];
+      };
     };
-    const buttons = msg.reply_markup.inline_keyboard.flat() as Record<string, unknown>[];
-    const q = buttons.map((b) => b.switch_inline_query);
-    expect(q).toEqual([
-      "анкеты",
-      "анкеты свободна",
-      "анкеты новые",
-      "анкеты топ",
-      "анкеты выезд",
-      "посты",
-      "разделы",
-    ]);
-    // Pure navigation: every button only re-opens the inline field, none sends.
-    for (const b of buttons) expect(Object.keys(b).sort()).toEqual(["switch_inline_query", "text"]);
-    expect(msg.reply_markup.inline_keyboard.every((row) => row.length > 0)).toBe(true);
+    const flat = msg.reply_markup.inline_keyboard.flat();
+    expect(flat[0].web_app?.url).toBe(`${APP}/send`);
+    expect(flat.slice(1).map((b) => b.switch_inline_query)).toEqual(["анкеты", "посты", "разделы"]);
   });
 
   it("offers no guest-pass card, and a catalogue button that opens the Mini App with the sharer's referral", async () => {
@@ -185,7 +172,7 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
 
   it("includes the topic menu cards", async () => {
     const ids = (await inline(GIVER, "разделы")).map((r) => r.id);
-    for (const id of ["cities", "premium", "evening", "check", "join", "services", "faq"]) {
+    for (const id of ["premium", "evening", "check", "join", "services", "faq"]) {
       expect(ids).toContain(id);
     }
   });
@@ -257,20 +244,24 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     expect(page2.results.every((r) => r.id.startsWith("p:"))).toBe(true);
   });
 
-  it("a category lists only concrete posts: no filter/category card that would send on tap", async () => {
-    // Regression: «🟢 Свободны сегодня · N» sat at the top of «анкеты» as a
-    // sendable card, so tapping what looked like a filter posted it into the chat.
-    const profiles = await inline(GIVER, "анкеты");
-    expect(profiles.length).toBeGreaterThan(0);
-    expect(profiles.every((r) => r.id.startsWith("p:"))).toBe(true);
-    const sliced = await inline(GIVER, "анкеты свободна");
-    expect(sliced.length).toBeGreaterThan(0);
-    expect(sliced.every((r) => r.id.startsWith("p:"))).toBe(true);
-    const posts = await inline(GIVER, "посты");
-    expect(posts.every((r) => r.id.startsWith("poster:"))).toBe(true);
-    for (const res of [profiles, sliced, posts]) {
-      expect(res.some((r) => /^(qf|cat):/.test(r.id))).toBe(false);
-    }
+  it("the «анкеты» list holds only profiles: no collection card that would send on tap", async () => {
+    // Regression: «🟢 Свободны сегодня · N» and «Анкеты по городам» sat at the
+    // top of this list looking like filters, and a tap posted them into the chat.
+    const res = await inline(GIVER, "анкеты");
+    expect(res.length).toBeGreaterThan(0);
+    expect(res.every((r) => r.id.startsWith("p:"))).toBe(true);
+    // The quick slice is still a post of the catalogue, chosen there on purpose,
+    // and its button still lets the receiver keep browsing inline.
+    const [free] = (await inline(GIVER, "#qf:free")) as Array<{
+      id: string;
+      reply_markup?: { inline_keyboard: { switch_inline_query_current_chat?: string }[][] };
+    }>;
+    expect(free?.id).toBe("qf:free");
+    const switches = free!
+      .reply_markup!.inline_keyboard.flat()
+      .map((b) => b.switch_inline_query_current_chat)
+      .filter(Boolean);
+    expect(switches).toContain("свободна");
   });
 
   it("opens Mini App screens via startapp deep links, not a browser URL", async () => {
