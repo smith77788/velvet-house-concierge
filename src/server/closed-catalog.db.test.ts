@@ -174,13 +174,33 @@ describe.skipIf(!DB)("closed catalogue isolation (real DB)", () => {
       expect(res.profiles).toEqual([]);
       expect(res.locked).toEqual({ moscow: 1, dubai: 1 });
       expect(JSON.stringify(res)).not.toMatch(SECRET);
-      // The glimpse carries nothing that identifies a person.
+      // The glimpse carries nothing that identifies a person: plain facts,
+      // a photo count and two yes/no marks, never a name, photo, link or text.
       expect(res.teasers).toHaveLength(2);
       for (const t of res.teasers) {
         expect(Object.keys(t).sort()).toEqual(
-          ["age", "city", "heightCm", "isNew", "languages", "top"].sort(),
+          [
+            "age",
+            "city",
+            "heightCm",
+            "isNew",
+            "languages",
+            "top",
+            "photos",
+            "videoChecked",
+            "travel",
+          ].sort(),
         );
+        expect(typeof t.photos).toBe("number");
+        expect(typeof t.videoChecked).toBe("boolean");
+        expect(typeof t.travel).toBe("boolean");
       }
+      // The totals are numbers only.
+      expect(Object.keys(res.lockedStats ?? {}).sort()).toEqual(
+        ["photos", "profiles", "videoChecked"].sort(),
+      );
+      expect(res.lockedStats?.profiles).toBe(2);
+      for (const v of Object.values(res.lockedStats ?? {})) expect(typeof v).toBe("number");
     }
   });
 
