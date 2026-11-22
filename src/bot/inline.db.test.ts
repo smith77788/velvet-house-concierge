@@ -96,8 +96,46 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("offers no guest-pass card, and a catalogue button that opens the Mini App with the sharer's referral", async () => {
+  it("asks for a category before showing anything sendable (Russian menu)", async () => {
     const res = await inline(7100);
+    expect(res).toEqual([]);
+    const ans = last("answerInlineQuery") as {
+      button?: { text: string; start_parameter?: string };
+    };
+    expect(ans.button?.start_parameter).toBe("cats");
+    expect(ans.button?.text).toMatch(/категори/i);
+    // Inside a category the same button lets the guest switch category; no
+    // category card is ever a sendable result.
+    const posts = await inline(7100, "посты");
+    expect(posts.some((r) => r.id.startsWith("cat:"))).toBe(false);
+    expect(posts.every((r) => r.id.startsWith("poster:"))).toBe(true);
+    const ans2 = last("answerInlineQuery") as {
+      button?: { text: string; start_parameter?: string };
+    };
+    expect(ans2.button?.start_parameter).toBe("cats");
+  });
+
+  it("?start=cats shows the categories as buttons that return to the chat filtered", async () => {
+    await bot.handleUpdate({
+      update_id: upd++,
+      message: {
+        message_id: 1,
+        date: 0,
+        chat: { id: 7100, type: "private", first_name: "u" },
+        from: user(7100),
+        text: "/start cats",
+        entities: [{ type: "bot_command", offset: 0, length: 6 }],
+      },
+    } as never);
+    const msg = last("sendMessage") as {
+      reply_markup: { inline_keyboard: { switch_inline_query?: string }[][] };
+    };
+    const q = msg.reply_markup.inline_keyboard.flat().map((b) => b.switch_inline_query);
+    expect(q).toEqual(["анкеты", "посты", "разделы"]);
+  });
+
+  it("offers no guest-pass card, and a catalogue button that opens the Mini App with the sharer's referral", async () => {
+    const res = await inline(7100, "анкеты");
     expect(res.some((r) => r.id === "pass")).toBe(false);
     const urls = res.flatMap((r) =>
       (r.reply_markup?.inline_keyboard ?? []).flat().map((b) => ("url" in b ? (b.url ?? "") : "")),
@@ -110,7 +148,7 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
   });
 
   it("includes the topic menu cards", async () => {
-    const ids = (await inline(GIVER)).map((r) => r.id);
+    const ids = (await inline(GIVER, "разделы")).map((r) => r.id);
     for (const id of ["cities", "premium", "evening", "check", "join", "services", "faq"]) {
       expect(ids).toContain(id);
     }
@@ -129,7 +167,11 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
   });
 
   it("renders a readable list: profiles show who/where + a photo, service cards carry no model photo", async () => {
-    const res = await inline(GIVER);
+    const res = [
+      ...(await inline(GIVER, "посты")),
+      ...(await inline(GIVER, "анкеты")),
+      ...(await inline(GIVER, "разделы")),
+    ];
     // Profiles and system cards are articles, so the dropdown is a legible list
     // (not a wall of captionless faces). The ready-made posters go out as real
     // photo messages (type "photo") but still carry a title + description, so
@@ -170,17 +212,17 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     }
     const { resetBrowseCache } = await import("./browse");
     resetBrowseCache();
-    const first = await inlineAt(GIVER, "", "");
+    const first = await inlineAt(GIVER, "анкеты", "");
     expect(first.results.filter((r) => r.id.startsWith("p:")).length).toBeGreaterThanOrEqual(6);
     // The first page promises more, and the next page is purely more profiles.
     expect(first.next_offset).toBeTruthy();
-    const page2 = await inlineAt(GIVER, "", first.next_offset!);
+    const page2 = await inlineAt(GIVER, "анкеты", first.next_offset!);
     expect(page2.results.length).toBeGreaterThan(0);
     expect(page2.results.every((r) => r.id.startsWith("p:"))).toBe(true);
   });
 
   it("shows visible quick-filter cards the guest can tap, and they refine inline", async () => {
-    const res = (await inline(GIVER)) as Array<{
+    const res = (await inline(GIVER, "анкеты")) as Array<{
       id: string;
       reply_markup?: { inline_keyboard: { switch_inline_query_current_chat?: string }[][] };
     }>;
@@ -195,7 +237,7 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
   });
 
   it("opens Mini App screens via startapp deep links, not a browser URL", async () => {
-    const res = await inline(GIVER);
+    const res = await inline(GIVER, "разделы");
     const match = res.find((r) => r.id === "match");
     expect(match).toBeTruthy();
     const urls = match!.reply_markup!.inline_keyboard.flat().map((b) => b.url ?? "");

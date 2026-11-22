@@ -1272,51 +1272,37 @@ export function categoryOf(query: string): "profiles" | "posts" | "menu" | null 
   return null;
 }
 
-/** A card that returns the guest to the full menu (clears the typed category). */
-function categoryBack(x: Ctx): InlineQueryResult {
-  return {
-    type: "article",
-    id: "cat:back",
-    title: "← Все категории",
-    description: "Анкеты · Посты для чатов · Разделы",
-    input_message_content: {
-      message_text: "Открываю меню…",
-      link_preview_options: { is_disabled: true },
-    },
-    reply_markup: new InlineKeyboard().switchInlineCurrent("← Все категории", ""),
-    ...(x.app ? { thumbnail_url: `${x.app}/og.jpg` } : {}),
-  };
-}
-
 /**
- * The category chooser shown at the top of the empty menu. Each card carries a
- * button that re-opens the inline field filtered to that category, so a long
- * mixed list becomes «Анкеты / Посты для чатов / Разделы».
+ * Inline mode sends whatever result is tapped, so a category can't be a result:
+ * tapping it would post «✨ Разделы» into the chat before anything was chosen.
+ * The category is picked first through the button above the results instead:
+ * it opens the bot (?start=cats), where three buttons bring the guest back to
+ * the same chat with the inline field already filtered — nothing is sent until
+ * they tap a ready post there.
  */
-function categoryCards(x: Ctx): InlineQueryResult[] {
-  const thumb = x.app ? `${x.app}/og.jpg` : "";
-  const make = (
-    id: string,
-    title: string,
-    description: string,
-    word: string,
-  ): InlineQueryResult => ({
-    type: "article",
-    id,
-    title,
-    description,
-    input_message_content: {
-      message_text: `${title}\n${description}`,
-      link_preview_options: { is_disabled: true },
-    },
-    reply_markup: new InlineKeyboard().switchInlineCurrent(title, word),
-    ...(thumb ? { thumbnail_url: thumb } : {}),
+export const CATEGORY_START = "cats";
+export const CATEGORY_PICK = "📂 Выбрать категорию: анкеты · посты · разделы";
+export const CATEGORY_OTHER = "📂 Другая категория";
+export const CATEGORIES = [
+  { title: "💃 Анкеты", word: "анкеты" },
+  { title: "📣 Посты для чатов", word: "посты" },
+  { title: "✨ Разделы", word: "разделы" },
+] as const;
+
+/** The bot's reply to ?start=cats: the categories, each re-opening the inline field. */
+export function categoryPicker(): { text: string; reply_markup: InlineKeyboard } {
+  const kb = new InlineKeyboard();
+  CATEGORIES.forEach((c, i) => {
+    if (i > 0) kb.row();
+    kb.switchInline(c.title, c.word);
   });
-  return [
-    make("cat:profiles", "💃 Анкеты", "Листать девушек с настоящими фото", "анкеты"),
-    make("cat:posts", "📣 Посты для чатов", "Готовые посты — отправить в любой чат", "посты"),
-    make("cat:menu", "✨ Разделы", "Закрытый каталог, вечер, подарок, проверка…", "разделы"),
-  ];
+  return {
+    text:
+      "<b>Что отправить в чат?</b>\n\n" +
+      "Выберите категорию — вы вернётесь в тот же чат, и там откроется список готовых постов. " +
+      "Ничего не уйдёт, пока вы сами не нажмёте на нужный пост.",
+    reply_markup: kb,
+  };
 }
 
 export async function buildInlineResults(opts: {
@@ -1326,7 +1312,12 @@ export async function buildInlineResults(opts: {
   lang: Lang;
   bot: string;
   app: string;
-}): Promise<{ results: InlineQueryResult[]; nextOffset: string }> {
+}): Promise<{
+  results: InlineQueryResult[];
+  nextOffset: string;
+  /** Show the category button above the results instead of the private console. */
+  pick?: "first" | "other";
+}> {
   const { userId, lang, bot, app } = opts;
   const member = await ensureMember(userId);
   const x: Ctx = { bot, app, ref: member.ref_code, lang };
@@ -1364,28 +1355,36 @@ export async function buildInlineResults(opts: {
   // are the service/menu cards; «Анкеты» are the profiles (handled by parseQuery).
   const cat = x.lang === "ru" ? categoryOf(opts.query) : null;
   if (cat === "posts") {
-    const list = [categoryBack(x), ...posterResults(x)];
-    return { results: list.slice(start, start + 50), nextOffset: "" };
+    return { results: posterResults(x).slice(start, start + 50), nextOffset: "", pick: "other" };
   }
   if (cat === "menu") {
-    results.push(categoryBack(x));
     for (const topic of menuTopics)
       results.push(...(await topicResults(topic, x, userId, thumb, deck, nextShot)));
-    return { results: results.slice(0, 50), nextOffset: "" };
+    return { results: results.slice(0, 50), nextOffset: "", pick: "other" };
   }
   if (cat === "profiles") {
     // Just the profiles (with a way back to the categories), paged on scroll.
     const all = profiles(pickProfiles(deck, intent));
     if (start > 0) {
       const page = all.slice(start, start + PAGE);
-      return { results: page, nextOffset: start + PAGE < all.length ? String(start + PAGE) : "" };
+      return {
+        results: page,
+        nextOffset: start + PAGE < all.length ? String(start + PAGE) : "",
+        pick: "other",
+      };
     }
-    const head = [categoryBack(x), ...all.slice(0, HOME_PROFILES)];
+    // Quick slices first («свободны сегодня», «новенькие»…), then the profiles.
+    shotIdx = Math.min(HOME_PROFILES, shots.length);
     return {
-      results: head.slice(0, 50),
+      results: [...filterCards(x, deck, nextShot), ...all.slice(0, HOME_PROFILES)].slice(0, 50),
       nextOffset: all.length > HOME_PROFILES ? String(HOME_PROFILES) : "",
+      pick: "other",
     };
   }
+
+  // Russian menu with nothing typed: the category comes first (button above),
+  // so no list of sendable cards shows until a category is chosen.
+  if (isEmpty(intent) && x.lang === "ru") return { results: [], nextOffset: "", pick: "first" };
 
   if (isEmpty(intent)) {
     const all = profiles(pickProfiles(deck, intent));
@@ -1398,7 +1397,6 @@ export async function buildInlineResults(opts: {
     // First screen: category chooser → top profiles → ready-made posts → the
     // menu sections, so the list reads by category instead of a long jumble.
     shotIdx = Math.min(HOME_PROFILES, shots.length);
-    if (x.lang === "ru") results.push(...categoryCards(x));
     // Visible filters first, so the guest can pick a slice without typing.
     results.push(...filterCards(x, deck, nextShot));
     results.push(...all.slice(0, HOME_PROFILES));
@@ -1492,11 +1490,12 @@ export function registerInline(
     }
     let results: InlineQueryResult[] = [];
     let nextOffset = "";
+    let pick: "first" | "other" | undefined;
     let status: Awaited<ReturnType<typeof latestRequestStatus>> = null;
     try {
       if (dbAvailable()) {
         status = await latestRequestStatus(from.id).catch(() => null);
-        ({ results, nextOffset } = await buildInlineResults({
+        ({ results, nextOffset, pick } = await buildInlineResults({
           query: ctx.inlineQuery.query ?? "",
           offset: ctx.inlineQuery.offset ?? "",
           userId: from.id,
@@ -1514,14 +1513,28 @@ export function registerInline(
         cache_time: 10,
         is_personal: true,
         next_offset: nextOffset,
-        button: app
+        button: pick
           ? {
-              text: consoleButtonText(lang, status, vanishTimerOf(from.id) > 0),
-              web_app: { url: `${app}/me` },
+              text: pick === "first" ? CATEGORY_PICK : CATEGORY_OTHER,
+              start_parameter: CATEGORY_START,
             }
-          : { text: IT[lang].openBot, start_parameter: "gift" },
+          : app
+            ? {
+                text: consoleButtonText(lang, status, vanishTimerOf(from.id) > 0),
+                web_app: { url: `${app}/me` },
+              }
+            : { text: IT[lang].openBot, start_parameter: "gift" },
       })
       .catch((e) => console.warn("[inline] answer failed:", (e as Error).message));
+  });
+
+  // ?start=cats — the category picker behind the button above inline results.
+  bot.command("start", async (ctx, next) => {
+    if (String(ctx.match ?? "").trim() !== CATEGORY_START) return next();
+    const p = categoryPicker();
+    await ctx
+      .reply(p.text, { parse_mode: "HTML", reply_markup: p.reply_markup })
+      .catch((e) => console.warn("[inline] category picker failed:", (e as Error).message));
   });
 
   // Guest-pass cards sent before passes were removed: they open nothing now.
