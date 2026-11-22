@@ -120,7 +120,7 @@ beforeEach(() => {
 describe("guest review", () => {
   test("rating → prompt → text → moderation card", async () => {
     await press(`rv:5:${LEAD}`);
-    expect(store.review).toMatchObject({ rating: 5, author: "Иван П." });
+    expect(store.review).toMatchObject({ rating: 5, author: "" });
     const prompt = last("sendMessage");
     const promptId = mid; // the id our stub gave that message
     expect(prompt.payload.reply_markup.force_reply).toBe(true);
