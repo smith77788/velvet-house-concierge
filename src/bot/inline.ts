@@ -820,7 +820,7 @@ function profileResult(c: BrowseCard, x: Ctx): InlineQueryResult | null {
 }
 
 /** Bump when the pictures in public/promo are re-rendered, so Telegram refetches. */
-const PROMO_IMG_V = 4;
+const PROMO_IMG_V = 5;
 
 type Img = { photo: string; thumb: string; w?: number; h?: number } | null;
 
