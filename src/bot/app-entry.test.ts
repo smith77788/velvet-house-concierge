@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { InlineKeyboard } from "grammy";
+import { InlineKeyboard, type Context } from "grammy";
 import {
   addPrimaryWebApp,
   appCardCaption,
@@ -19,7 +19,7 @@ function fakeCtx(pinned: unknown = undefined, chatId = 42) {
     sendMessage: vi.fn(async () => ({ message_id: 8 })),
     pinChatMessage: vi.fn(async () => true),
   };
-  return { ctx: { chat: { id: chatId, type: "private" }, api } as any, api };
+  return { ctx: { chat: { id: chatId, type: "private" }, api } as unknown as Context, api };
 }
 
 describe("app entry", () => {
@@ -39,7 +39,7 @@ describe("app entry", () => {
       web_app: { url: APP },
       style: "primary",
     });
-    expect(kb.inline_keyboard.flat().filter((b: any) => b.style === "primary")).toHaveLength(1);
+    expect(kb.inline_keyboard.flat().filter((b) => b.style === "primary")).toHaveLength(1);
   });
 
   it("builds a pinned card with one button, brand photo and 18+", () => {

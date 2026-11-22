@@ -205,7 +205,9 @@ describe.skipIf(!BASE)("return from the base (real DB)", () => {
     });
     const reply = m.openReply(opened, "ru");
     expect(reply.text).toContain("В прошлый раз: <b>Анна</b>, Москва");
-    expect(JSON.stringify(reply.reply_markup)).toContain(`/profiles/${p.id}`);
+    // One tap to the request form for her, contacts prefilled.
+    expect(JSON.stringify(reply.reply_markup)).toContain(`/book/${p.id}`);
+    expect(reply.text).toContain("Нажмите «Повторить»");
     // Forwarded: no name, no last choice.
     const other = await m.openInvite(inv.token, { id: 902, username: "stranger" });
     expect(other).toMatchObject({ recognized: false, last: null });
@@ -224,5 +226,61 @@ describe.skipIf(!BASE)("return from the base (real DB)", () => {
       VALUES (${c.id}, 'tok_zhora_1_aaaa', 'manual', 'repeat', now() - interval '60 days'),
              (${c.id}, 'tok_zhora_2_aaaa', 'manual', 'repeat', now() - interval '30 days')`;
     expect((await m.eligibleCounts()).repeatManual).toBe(before - 1);
+  });
+
+  it("repeat, automatic: the bot reminds due bot guests itself, gently and once", async () => {
+    const s = sql();
+    const { ensureReminderSchema } = await import("./reminders");
+    await ensureReminderSchema();
+    // Due (one evening 40 days ago), just got «Повторить встречу», status messages off.
+    const ids: Record<number, string> = {};
+    for (const [tg, notify] of [
+      [401, true],
+      [402, true],
+      [403, false],
+    ] as const) {
+      const [c] = await s<{ id: string }[]>`
+        INSERT INTO clients (tg_user_id, display_name, first_name, bot_started_at, last_seen_at, notify_status)
+        VALUES (${tg}, ${"Гость " + tg}, ${"Гость"}, now() - interval '90 days', now() - interval '40 days', ${notify})
+        RETURNING id`;
+      ids[tg] = c.id;
+      const [l] = await s<{ id: string }[]>`
+        INSERT INTO leads (name, city, method, contact, status, outcome, client_id, tg_user_id, created_at)
+        VALUES ('x', 'Москва', 'telegram', '@x', 'closed', 'done', ${c.id}, ${tg}, now() - interval '40 days')
+        RETURNING id`;
+      if (tg === 402)
+        await s`INSERT INTO lead_reminders (lead_id, kind, sent_at)
+          VALUES (${l.id}, 'rebook', now() - interval '5 days')`;
+    }
+    const got: { chat_id: number; text: string }[] = [];
+    const api = {
+      sendMessage: async (chat_id: number, text: string) => {
+        got.push({ chat_id, text });
+        return {};
+      },
+    } as unknown as Api;
+
+    // The owner's switch is respected.
+    const { setSetting } = await import("./db");
+    await setSetting(m.REPEAT_AUTO_SETTING, "0");
+    expect(await m.sendRepeatReminders(api, "TrumpBot", { pauseMs: 0 })).toEqual({
+      sent: 0,
+      failed: 0,
+    });
+    await setSetting(m.REPEAT_AUTO_SETTING, "1");
+
+    const r = await m.sendRepeatReminders(api, "TrumpBot", { pauseMs: 0 });
+    expect(r).toEqual({ sent: 1, failed: 0 });
+    expect(got.map((g) => g.chat_id)).toEqual([401]);
+    expect(got[0].text).toContain("Давно не виделись");
+    const [inv] = await s<{ sent_by: string; kind: string }[]>`
+      SELECT sent_by, kind FROM base_invites WHERE client_id = ${ids[401]}`;
+    expect(inv).toEqual({ sent_by: m.AUTO_ACTOR, kind: "repeat" });
+    // Next hour: nobody new, and 401 is not written to again.
+    expect(await m.sendRepeatReminders(api, "TrumpBot", { pauseMs: 0 })).toEqual({
+      sent: 0,
+      failed: 0,
+    });
+    expect(got).toHaveLength(1);
   });
 });
