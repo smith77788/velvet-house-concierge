@@ -5,7 +5,7 @@
 //
 // Each one is a real photograph (city at night, champagne, a lounge, an
 // airplane window…) with a dark editorial gradient, a short serif headline and
-// a small «TRUMP CURVES · 18+» line. No big logo, no line-art symbol: a guest
+// a small «TRUMP CURVES · 18+» line, under a large semi-transparent spade. A guest
 // who receives the post in a chat sees a magazine-style picture, not a template.
 //
 // The photos are public domain (CC0 via rawpixel, found through Openverse), so
@@ -199,29 +199,41 @@ async function photo(name, w, h, pos) {
     .toBuffer();
 }
 
-const MARK = path.join(ROOT, "public/brand/trump-curves-mark.png");
+// The spade cut from the high-resolution lockup (1200 px wide): the small
+// 256 px mark went soft when stretched across a whole poster.
+const LOCKUP = path.join(ROOT, "public/brand/trump-curves-lockup-hq.webp");
+const MARK_CROP = { left: 290, top: 25, width: 620, height: 560 };
 const markCache = new Map();
 /**
- * The gold brand mark (spade with the curves) as a semi-transparent watermark —
- * brand presence on every picture that is hard to crop out, but light enough
- * not to fight the photo or the headline. Its own alpha is scaled by `opacity`.
+ * The gold brand mark (spade with the curves) as a large semi-transparent
+ * watermark across the picture — the photo shows through it, and it is hard to
+ * crop out. Alpha is scaled pixel by pixel (sharp's linear() on a lone alpha
+ * channel left it opaque, which is why the old mark looked solid).
  */
 async function watermark(width, opacity) {
   const cacheKey = `${width}:${opacity}`;
   let hit = markCache.get(cacheKey);
   if (!hit) {
     hit = (async () => {
-      const base = sharp(MARK).resize({ width });
-      const [rgb, alpha] = await Promise.all([
-        base.clone().removeAlpha().toBuffer(),
-        base.clone().extractChannel("alpha").linear(opacity, 0).toBuffer(),
-      ]);
-      return sharp(rgb).joinChannel(alpha).png().toBuffer();
+      const { data, info } = await sharp(LOCKUP)
+        .extract(MARK_CROP)
+        .resize({ width, kernel: "lanczos3" })
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      // The lockup's soft glow would read as a grey haze over the photo: keep
+      // only the gold strokes, then make them see-through.
+      for (let i = 3; i < data.length; i += 4)
+        data[i] = data[i] < 110 ? 0 : Math.round(data[i] * opacity);
+      return sharp(data, { raw: info }).png().toBuffer();
     })();
     markCache.set(cacheKey, hit);
   }
   return hit;
 }
+
+/** Height of the mark at a given width (keeps the crop's proportions). */
+const markH = (w) => Math.round((w * MARK_CROP.height) / MARK_CROP.width);
 
 function posterOverlay(p, W, H) {
   const x = 76;
@@ -292,12 +304,16 @@ async function main() {
   for (const [key, p] of Object.entries(POSTERS)) {
     if (only && only !== key) continue;
     const [W, H] = [1080, 1350];
-    const markW = Math.round(W * 0.42);
-    const mark = await watermark(markW, 0.16);
+    const markW = Math.round(W * 0.9);
+    const mark = await watermark(markW, 0.4);
     const img = sharp(await photo(p.src, W, H, p.pos)).composite([
-      // Semi-transparent brand mark, centred in the upper two-thirds, above the
-      // headline band.
-      { input: mark, top: Math.round(H * 0.3 - markW / 2), left: Math.round((W - markW) / 2) },
+      // Large semi-transparent brand mark across the picture, centred; the
+      // headline band is drawn over it.
+      {
+        input: mark,
+        top: Math.round((H - markH(markW)) / 2 - 40),
+        left: Math.round((W - markW) / 2),
+      },
       { input: posterOverlay(p, W, H) },
     ]);
     const full = await img
@@ -314,11 +330,11 @@ async function main() {
   for (const [topic, c] of Object.entries(CARDS)) {
     if (only && only !== `card:${topic}`) continue;
     const [W, H] = [1200, 630];
-    const markW = Math.round(H * 0.5);
-    const mark = await watermark(markW, 0.14);
+    const markW = Math.round((H * 0.94 * MARK_CROP.width) / MARK_CROP.height);
+    const mark = await watermark(markW, 0.36);
     const img = sharp(await photo(c.src, W, H, c.pos)).composite([
-      // Brand mark watermark on the right, away from the left-aligned title.
-      { input: mark, top: Math.round((H - markW) / 2), left: Math.round(W - markW - 70) },
+      // Large semi-transparent brand mark across the card, centred.
+      { input: mark, top: Math.round((H - markH(markW)) / 2), left: Math.round((W - markW) / 2) },
       { input: cardOverlay(c, W, H) },
     ]);
     const jpg = await img.jpeg({ quality: 82, mozjpeg: true }).toBuffer();
