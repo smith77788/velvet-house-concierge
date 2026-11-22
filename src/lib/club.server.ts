@@ -34,6 +34,7 @@ import {
   priceFor,
   manualClubOptions,
   manualOrderClientText,
+  orderCode,
   signedUploadUrl,
   accessRequestKeyboard,
   accessRequestText,
@@ -230,7 +231,15 @@ export const createCryptoClubInvoice = createServerFn({ method: "POST" })
   });
 
 export type ManualClubOrderResult =
-  | { ok: true; orderId: string; amount: string; method: ManualPaymentMethod; details: string }
+  | {
+      ok: true;
+      orderId: string;
+      /** Short code the guest puts in the transfer comment (the same one the bot names). */
+      code: string;
+      amount: string;
+      method: ManualPaymentMethod;
+      details: string;
+    }
   | {
       ok: false;
       reason: "unauthorized" | "unavailable" | "bad_plan" | "not_configured" | "failed";
@@ -275,6 +284,7 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
         ? {
             ok: true,
             orderId: order.id,
+            code: orderCode(order.id),
             amount: order.amount,
             method: order.method,
             details: order.details,

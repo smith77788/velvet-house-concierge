@@ -389,7 +389,7 @@ export const en: Partial<Record<DictKey, string>> = {
     "Send a request without paying here: a manager will message you in the bot and open access personally.",
   "premium.ask.title": "No suitable way to pay?",
   "premium.ask.error": "Couldn't send the request. Please try later.",
-  "premium.paid": "Payment received. The private catalogue is open.",
+  "premium.paid": "Payment received. Opening your access, this takes a few seconds.",
   "premium.pending": "Payment is processing. The catalogue will open in a minute.",
   "premium.failed": "Payment didn't go through. Please try again.",
   "premium.error": "Couldn't create the invoice. Please try later.",
@@ -436,9 +436,9 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.profilesShort": "prof.",
   "premium.badge": "Private catalogue",
   "premium.value.eyebrow": "Private Access",
-  "premium.value.title": "Choose your route to private access",
+  "premium.value.title": "What opens after payment",
   "premium.value.note":
-    "You do not need to compare every option first: choose your goal and the app will prepare the right next step.",
+    "One payment opens the private profiles forever. Choose all cities, one city, or ask the concierge first.",
   "premium.value.routeLabel": "Choose an access route",
   "premium.value.route.all.title": "I want room to plan",
   "premium.value.route.all.note": "Open private profiles across every city",
@@ -446,12 +446,28 @@ export const en: Partial<Record<DictKey, string>> = {
   "premium.value.route.city.note": "Start with one city's private catalogue",
   "premium.value.route.concierge.title": "Let the concierge guide me",
   "premium.value.route.concierge.note": "Send a request to a manager before paying",
-  "premium.value.private": "Private browsing",
-  "premium.value.instant": "Opens after payment confirmation",
+  "premium.value.private": "Anonymous: models and guests don't see who is viewing",
+  "premium.value.instant": "Forever: no subscription, no auto-charges",
   "premium.value.action": "Choose access",
+  "premium.manual.comment":
+    "Put only the code {code} in the transfer comment. This helps the manager find your payment faster.",
+  "premium.quiet.data":
+    "We don't ask for your name, phone or card details: access is tied to your Telegram.",
+  "premium.quiet.rub":
+    "Rouble transfer: the comment holds only a short order code, nothing about the service.",
+  "premium.quiet.crypto": "Crypto: no bank is involved, the payment goes through a crypto gateway.",
+  "premium.quiet.stars":
+    "Telegram Stars: your bank only shows a Stars purchase in Telegram, the App Store or Google Play. Our name is not there.",
+  "premium.quiet.title": "How the payment looks from the outside",
+  "premium.opened.action": "View private profiles",
+  "premium.opened.note":
+    "The private profiles are already on this page and in the catalogue. The bot has also sent a confirmation.",
+  "premium.opened.title": "Access is open",
+  "premium.value.notService": "You pay for viewing only, not meetings",
+  "premium.value.full": "Names, photos and full profiles",
   "premium.value.routeAction.concierge": "Talk to the concierge",
   "premium.terms":
-    "18+ only. Payment in crypto, by rouble transfer or in Stars unlocks viewing of private catalogue profiles for the chosen period and is not payment for meetings or any model services. A manager manually verifies transfers. Meeting terms are agreed with the concierge separately. The term extends from the end of the current one. Payment support and refunds: /paysupport in the bot.",
+    "18+ only. Payment in crypto, by rouble transfer or in Stars unlocks viewing of private catalogue profiles forever, in one payment, with no subscription or auto-renewal. It is not payment for meetings or any model services: meeting terms are agreed with the concierge separately. A manager verifies transfers manually. Payment support and refunds: /paysupport in the bot.",
   "premium.crypto.pay": "Crypto",
   "premium.crypto.note":
     "USDT, USDC, BTC, ETH and other coins. Access opens by itself once the network confirms the payment.",
