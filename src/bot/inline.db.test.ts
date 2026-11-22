@@ -96,15 +96,15 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("offers no guest-pass card any more, but always a recommendation whose catalogue button opens the Mini App with the sharer's referral", async () => {
+  it("offers no guest-pass card, and a catalogue button that opens the Mini App with the sharer's referral", async () => {
     const res = await inline(7100);
     expect(res.some((r) => r.id === "pass")).toBe(false);
-    const rec = res.find((r) => r.id === "rec:1");
-    expect(rec).toBeTruthy();
-    const urls = rec!.reply_markup!.inline_keyboard.flat().map((b) => b.url ?? "");
+    const urls = res.flatMap((r) =>
+      (r.reply_markup?.inline_keyboard ?? []).flat().map((b) => ("url" in b ? (b.url ?? "") : "")),
+    );
     // The catalogue button opens the catalogue Mini App directly (?startapp=
     // profiles_<ref>), not the bot's home screen (?start=ref_<ref>), and still
-    // carries the referral so the sharer is credited on open.
+    // carries the referral so the sharer is credited on open (see meTrack).
     expect(urls.some((u) => /\?startapp=profiles_[a-z2-9]{8}$/.test(u))).toBe(true);
     expect(urls.every((u) => !/\?start=ref_/.test(u))).toBe(true);
   });
@@ -130,9 +130,19 @@ describe.skipIf(!BASE)("inline results (real DB)", () => {
 
   it("renders a readable list: profiles show who/where + a photo, service cards carry no model photo", async () => {
     const res = await inline(GIVER);
-    // Every result is an article, so the dropdown is a legible list (not a
-    // wall of captionless faces).
-    expect(res.every((r) => r.type === "article")).toBe(true);
+    // Profiles and system cards are articles, so the dropdown is a legible list
+    // (not a wall of captionless faces). The ready-made posters go out as real
+    // photo messages (type "photo") but still carry a title + description, so
+    // their dropdown row stays just as legible.
+    const posters = res.filter((r) => r.id.startsWith("poster:"));
+    expect(res.filter((r) => !r.id.startsWith("poster:")).every((r) => r.type === "article")).toBe(
+      true,
+    );
+    expect(posters.length).toBeGreaterThan(0);
+    for (const p of posters) {
+      expect(p.type).toBe("photo");
+      expect(p.title && p.description).toBeTruthy();
+    }
     // A profile row names the model and shows a photo preview when sent.
     const prof = res.find((r) => r.id.startsWith("p:"));
     expect(prof).toBeTruthy();

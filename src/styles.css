@@ -1439,38 +1439,6 @@
   height: 0.9rem;
 }
 
-.app-location-list {
-  border-top: 1px solid var(--line);
-}
-.app-location-list > a {
-  min-height: 3.5rem;
-  display: grid;
-  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.62rem 0.1rem;
-  border-bottom: 1px solid var(--line);
-  color: var(--ink);
-}
-.app-location-index {
-  color: var(--brand);
-  font: 0.625rem var(--font-sans);
-}
-.app-location-list strong {
-  display: block;
-  font: 1.18rem/1 var(--font-serif);
-}
-.app-location-list small {
-  display: block;
-  margin-top: 0.22rem;
-  color: var(--ink-muted);
-  font-size: 0.6875rem;
-}
-.app-location-list > a > svg {
-  width: 0.82rem;
-  height: 0.82rem;
-  color: var(--ink-muted);
-}
 .app-trust-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2110,11 +2078,6 @@
   .app-home-page .app-quick-grid,
   .app-home-page .mini-profile-rail.is-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .app-home-page .app-location-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 3rem;
   }
 }
 
@@ -3968,51 +3931,6 @@ html:lang(ar) .app-hero-copy em {
   transform: scale(0.92);
 }
 
-/* City list: the row warms and the arrow nudges on hover. */
-.app-location-list > a {
-  position: relative;
-  transition: color 0.3s var(--ease-editorial);
-}
-.app-location-list > a::before {
-  content: "";
-  position: absolute;
-  inset: 0 -0.6rem;
-  z-index: -1;
-  border-radius: 0.6rem;
-  background: linear-gradient(90deg, rgb(196 165 107 / 0.07), transparent 80%);
-  opacity: 0;
-  transition: opacity 0.35s var(--ease-editorial);
-}
-.app-location-list > a > svg {
-  transition:
-    transform 0.4s var(--ease-editorial),
-    color 0.3s var(--ease-editorial);
-}
-.app-location-list strong {
-  transition: color 0.3s var(--ease-editorial);
-}
-@media (hover: hover) {
-  .app-location-list > a:hover::before {
-    opacity: 1;
-  }
-  .app-location-list > a:hover strong {
-    color: var(--brand-2);
-  }
-  .app-location-list > a:hover > svg {
-    color: var(--brand);
-    transform: translate(2px, -2px);
-  }
-  [dir="rtl"] .app-location-list > a:hover > svg {
-    transform: scaleX(-1) translate(2px, -2px);
-  }
-}
-.app-location-list > a:active::before {
-  opacity: 1;
-}
-.app-location-list {
-  isolation: isolate;
-}
-
 /* Tab bar: a lit top edge, a gold glow on the active icon, a jewel centre key. */
 .app-tabbar {
   border-top-color: rgb(238 233 225 / 0.08);
@@ -5809,19 +5727,25 @@ textarea.inq-input {
   line-height: 1.3;
 }
 .premium-conversion-benefits {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
   gap: 0.5rem 1rem;
   grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   color: var(--ink-2);
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
 }
-.premium-conversion-benefits span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
+.premium-conversion-benefits li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
 }
 .premium-conversion-benefits svg {
+  flex-shrink: 0;
+  margin-top: 0.15rem;
   width: 0.85rem;
   height: 0.85rem;
   color: var(--brand-2, #d8bd82);
@@ -5999,7 +5923,6 @@ textarea.inq-input {
 .mini-profile-meta,
 .mini-profile-status,
 .app-quick-card small,
-.app-location-list small,
 .app-trust-row > div,
 .premium-vault-info {
   font-size: 0.75rem;
@@ -6026,5 +5949,221 @@ textarea.inq-input {
   .app-brief-primary,
   .app-brief-secondary {
     font-size: 0.75rem;
+  }
+}
+
+/* ── Home: the catalogue as the main action ───────────────────────────── */
+.app-browse-primary {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 3rem;
+  margin-top: 0.85rem;
+  padding: 0.7rem 0.95rem;
+  border-radius: 0.85rem;
+  background: var(--gold-metal);
+  color: var(--paper);
+  font-weight: 600;
+  font-size: 0.875rem;
+  letter-spacing: 0.01em;
+  box-shadow:
+    var(--shadow-glow-gold),
+    inset 0 1px 0 rgb(248 242 232 / 0.45);
+  transition:
+    transform 0.25s var(--ease-editorial),
+    box-shadow 0.25s var(--ease-editorial);
+}
+.app-browse-primary > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+.app-browse-primary svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+.app-browse-count {
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: rgb(17 19 24 / 0.16);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+.app-browse-primary:active {
+  transform: scale(0.98);
+}
+@media (hover: hover) {
+  .app-browse-primary:hover {
+    box-shadow:
+      0 14px 32px -14px rgb(196 165 107 / 0.7),
+      inset 0 1px 0 rgb(248 242 232 / 0.45);
+  }
+}
+.app-concierge-card .app-browse-primary + .app-brief-actions {
+  margin-top: 0.5rem;
+}
+
+/* ── Home: cities as photo cards, each opens its own catalogue ─────────── */
+.home-cities-block {
+  margin-top: 1.6rem;
+}
+.home-city-rail {
+  display: flex;
+  gap: 0.65rem;
+  overflow-x: auto;
+  margin-inline: -1.25rem;
+  padding: 0.1rem 1.25rem 0.4rem;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 1.25rem;
+  scrollbar-width: none;
+  list-style: none;
+}
+.home-city-rail::-webkit-scrollbar {
+  display: none;
+}
+.home-city-rail > li {
+  flex: 0 0 min(44%, 11rem);
+  scroll-snap-align: start;
+}
+.home-city-rail > li:only-child {
+  flex-basis: 100%;
+}
+.home-city-card {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  border: 1px solid var(--gold-line, rgb(196 165 107 / 0.28));
+  border-radius: 1rem;
+  background:
+    radial-gradient(120% 80% at 80% 0%, rgb(196 165 107 / 0.22), transparent 60%),
+    linear-gradient(160deg, #23201b, #0f0e0c);
+  color: var(--ink);
+  isolation: isolate;
+  transition:
+    transform 0.3s var(--ease-editorial),
+    border-color 0.3s var(--ease-editorial);
+}
+.home-city-rail > li:only-child .home-city-card {
+  aspect-ratio: 16 / 9;
+}
+.home-city-card > img {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  transition: transform 0.6s var(--ease-editorial);
+}
+.home-city-monogram {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  display: grid;
+  place-items: center;
+  padding-bottom: 45%;
+  color: rgb(196 165 107 / 0.3);
+  font: italic 400 3.4rem/1 var(--font-serif);
+}
+.home-city-shade {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    180deg,
+    rgb(10 10 12 / 0.05) 30%,
+    rgb(10 10 12 / 0.55) 62%,
+    rgb(10 10 12 / 0.92) 100%
+  );
+}
+.home-city-copy {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  display: grid;
+  gap: 0.18rem;
+  padding: 0.75rem 0.8rem 0.8rem;
+}
+.home-city-copy small {
+  color: var(--brand-2);
+  font-size: 0.6rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.home-city-copy strong {
+  font: 400 1.22rem/1.05 var(--font-serif);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.home-city-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  color: rgb(238 233 225 / 0.78);
+  font-size: 0.6875rem;
+}
+.home-city-free {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: rgb(238 233 225 / 0.9);
+}
+.home-city-free i {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: #6fcf97;
+  box-shadow: 0 0 0 3px rgb(111 207 151 / 0.18);
+}
+.home-city-arrow {
+  position: absolute;
+  top: 0.6rem;
+  inset-inline-end: 0.6rem;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0.5rem;
+  border: 1px solid rgb(238 233 225 / 0.22);
+  border-radius: 50%;
+  background: rgb(10 10 12 / 0.35);
+  color: var(--ink);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.home-city-card:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) {
+  .home-city-card:hover {
+    border-color: var(--brand);
+  }
+  .home-city-card:hover > img {
+    transform: scale(1.04);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-city-card,
+  .home-city-card > img {
+    transition: none;
+  }
+}
+@media (max-width: 22rem) {
+  .home-city-rail {
+    margin-inline: -1rem;
+    padding-inline: 1rem;
+    scroll-padding-inline: 1rem;
+  }
+}
+@media (min-width: 1024px) {
+  .home-city-rail {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    overflow: visible;
+    margin-inline: 0;
+    padding-inline: 0;
   }
 }

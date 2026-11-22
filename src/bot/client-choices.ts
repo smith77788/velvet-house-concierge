@@ -91,6 +91,26 @@ export async function openRequestOf(
   }
 }
 
+/** The guest's latest open request, by their Telegram id, for the bot menu. */
+export async function openRequestForTg(
+  tgUserId: number,
+): Promise<{ about: string; inProgress: boolean } | null> {
+  if (!dbAvailable()) return null;
+  try {
+    const [r] = await sql()<{ profile_name: string | null; city: string | null; status: string }[]>`
+      SELECT profile_name, city, status FROM leads
+      WHERE tg_user_id = ${tgUserId} AND status IN ('new', 'in_progress')
+      ORDER BY created_at DESC LIMIT 1`;
+    if (!r) return null;
+    return {
+      about: [r.profile_name, r.city].filter((x) => x && String(x).trim()).join(" · "),
+      inProgress: r.status === "in_progress",
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The keyboard for a manager's message to the guest: a link button when the
  * message carries a link to the app (it wins), else the choices while a

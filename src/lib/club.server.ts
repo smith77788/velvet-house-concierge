@@ -34,6 +34,7 @@ import {
   priceFor,
   manualClubOptions,
   manualOrderClientText,
+  orderCode,
   signedUploadUrl,
   accessRequestKeyboard,
   accessRequestText,
@@ -230,7 +231,15 @@ export const createCryptoClubInvoice = createServerFn({ method: "POST" })
   });
 
 export type ManualClubOrderResult =
-  | { ok: true; orderId: string; amount: string; method: ManualPaymentMethod; details: string }
+  | {
+      ok: true;
+      orderId: string;
+      /** Short code the guest puts in the transfer comment (the same one the bot names). */
+      code: string;
+      amount: string;
+      method: ManualPaymentMethod;
+      details: string;
+    }
   | {
       ok: false;
       reason: "unauthorized" | "unavailable" | "bad_plan" | "not_configured" | "failed";
@@ -275,6 +284,7 @@ export const requestManualClubPayment = createServerFn({ method: "POST" })
         ? {
             ok: true,
             orderId: order.id,
+            code: orderCode(order.id),
             amount: order.amount,
             method: order.method,
             details: order.details,
@@ -296,6 +306,8 @@ export type ClosedCatalog = {
    * no name, photo, link or description; only age, city, height and languages.
    */
   teasers: LockedTeaser[];
+  /** Totals over every locked profile: what the payment opens, in numbers. */
+  lockedStats?: { profiles: number; photos: number; videoChecked: number };
 };
 
 export type LockedTeaser = {
@@ -305,6 +317,12 @@ export type LockedTeaser = {
   languages: string[];
   isNew: boolean;
   top: boolean;
+  /** How many photos open with the profile (a count, never the photos). */
+  photos?: number;
+  /** The agency has an approved video check of this person. */
+  videoChecked?: boolean;
+  /** Ready to travel to another city or country. */
+  travel?: boolean;
 };
 
 const TEASER_LIMIT = 12;
@@ -336,17 +354,36 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
         }
       }
       const now = Date.now();
-      const teasers: LockedTeaser[] = all
-        .filter((p) => !canView(grants, dbProfileCitySlugs(p)))
-        .slice(0, TEASER_LIMIT)
-        .map((p) => ({
-          age: p.age,
-          city: dbProfileCitySlugs(p).find((c) => !canView(grants, c)) ?? p.city_slug,
-          heightCm: p.height_cm,
-          languages: (p.languages ?? []).slice(0, 3),
-          isNew: now - new Date(p.created_at).getTime() < 7 * 86_400_000,
-          top: !!p.top_until && new Date(p.top_until).getTime() > now,
-        }));
+      const lockedProfiles = all.filter((p) => !canView(grants, dbProfileCitySlugs(p)));
+      // Counts only: nothing here can lead back to a person.
+      const lockedIds = lockedProfiles.map((p) => p.id);
+      const photoCount = new Map<string, number>();
+      const lockedChecks = new Map<string, { videoAt: string | null }>();
+      if (lockedIds.length) {
+        const [lockedPhotos, checksOfLocked] = await Promise.all([
+          listPhotosFor(lockedIds).catch(() => []),
+          loadProfileChecks(lockedIds).catch(() => new Map()),
+        ]);
+        for (const ph of lockedPhotos)
+          photoCount.set(ph.profile_id, (photoCount.get(ph.profile_id) ?? 0) + 1);
+        for (const [id, c] of checksOfLocked) lockedChecks.set(id, c);
+      }
+      const lockedStats = {
+        profiles: lockedProfiles.length,
+        photos: [...photoCount.values()].reduce((a, b) => a + b, 0),
+        videoChecked: lockedIds.filter((id) => !!lockedChecks.get(id)?.videoAt).length,
+      };
+      const teasers: LockedTeaser[] = lockedProfiles.slice(0, TEASER_LIMIT).map((p) => ({
+        photos: photoCount.get(p.id) ?? 0,
+        videoChecked: !!lockedChecks.get(p.id)?.videoAt,
+        travel: !!p.travel_available,
+        age: p.age,
+        city: dbProfileCitySlugs(p).find((c) => !canView(grants, c)) ?? p.city_slug,
+        heightCm: p.height_cm,
+        languages: (p.languages ?? []).slice(0, 3),
+        isNew: now - new Date(p.created_at).getTime() < 7 * 86_400_000,
+        top: !!p.top_until && new Date(p.top_until).getTime() > now,
+      }));
       const photos = open.length ? await listPhotosFor(open.map((p) => p.id)) : [];
       // A failing trust table shows badges as unverified, never an empty
       // closed catalogue to a guest who has paid for it.
@@ -377,6 +414,7 @@ export const fetchClosedCatalog = createServerFn({ method: "POST" })
         ),
         locked,
         teasers,
+        lockedStats,
       };
     } catch (e) {
       console.error("[club] fetchClosedCatalog failed:", e);

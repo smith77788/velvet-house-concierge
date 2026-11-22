@@ -1,12 +1,16 @@
-import type { Bot } from "grammy";
+import type { Api, Bot } from "grammy";
 import {
   INVITE_RE,
   announceReturn,
   declineByToken,
   openInvite,
   openReply,
+  sendRepeatReminders,
 } from "@/server/base-return";
-import { recordBotError } from "./status";
+import { dbAvailable } from "@/server/db";
+import { withDistributedJobLock } from "@/server/distributed-job-lock";
+import { guestHoursNow } from "@/server/reminders";
+import { getBotStatus, recordBotError } from "./status";
 
 // «Именной ключ»: a person from the agency's base opens their personal link
 // (?start=hi_<token>) or taps «Не писать мне» under the bot's message.
@@ -42,4 +46,33 @@ export function registerBaseReturn(bot: Bot): void {
     await ctx.editMessageReplyMarkup().catch(() => {});
     await ctx.reply(STOPPED[lang]);
   });
+}
+
+let repeatTimer: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * Guests whose own rhythm says it is time for another evening get the bot's
+ * gentle reminder without anyone pressing a button: hourly, in the guests'
+ * daytime, a small daily batch (see sendRepeatReminders).
+ */
+export function startRepeatReminders(api: Api): void {
+  if (repeatTimer || !dbAvailable()) return;
+  const sweep = async () => {
+    if (!guestHoursNow()) return;
+    const username = getBotStatus().username;
+    if (!username) return;
+    try {
+      await withDistributedJobLock("job:repeat-reminders", async () => {
+        const r = await sendRepeatReminders(api, username, { pauseMs: 1_000 });
+        if (r.sent || r.failed)
+          console.log(`[base-return] repeat reminders: sent ${r.sent}, failed ${r.failed}`);
+      });
+    } catch (e) {
+      console.error("[base-return] repeat sweep failed:", e);
+      recordBotError(e);
+    }
+  };
+  setTimeout(sweep, 240_000).unref?.();
+  repeatTimer = setInterval(sweep, 60 * 60_000);
+  repeatTimer.unref?.();
 }

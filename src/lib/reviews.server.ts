@@ -1,6 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { listApproved, type PublicReview } from "@/server/reviews";
+import {
+  EMPTY_SUMMARY,
+  listApproved,
+  reviewSummary,
+  type PublicReview,
+  type ReviewSummary,
+} from "@/server/reviews";
 
 /** Approved guest reviews: of one profile, or the agency's latest. */
 export const fetchReviews = createServerFn({ method: "GET" })
@@ -13,3 +19,15 @@ export const fetchReviews = createServerFn({ method: "GET" })
       return [];
     }
   });
+
+/** Rating, count and a few latest words of the agency's verified guests. */
+export const fetchReviewSummary = createServerFn({ method: "GET" }).handler(
+  async (): Promise<ReviewSummary> => {
+    try {
+      return await reviewSummary();
+    } catch (e) {
+      console.error("fetchReviewSummary failed:", e);
+      return EMPTY_SUMMARY;
+    }
+  },
+);

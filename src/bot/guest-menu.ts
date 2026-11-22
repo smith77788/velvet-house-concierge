@@ -22,6 +22,7 @@ import { toggleNews } from "./profile-alerts";
 import { checkUsage } from "./verify";
 import { recordBotError } from "./status";
 import { addPrimaryWebApp, APP_BUTTON } from "./app-entry";
+import { openRequestForTg } from "./client-choices";
 
 // The guest's menu in the bot: everything the commands do, reachable by
 // tapping. A persistent "☰ Menu" button under the message field opens it from
@@ -43,6 +44,9 @@ export const GUEST_MENU_BUTTON: Record<Lang, string> = {
 const T = {
   ru: {
     title: "меню",
+    openRequest: (about: string, work: boolean) =>
+      `✦ Ваша заявка${about ? ` (${about})` : ""}: <b>${work ? "в работе" : "принята"}</b>`,
+    myRequests: "✦ Мои заявки",
     accessOn: (until: string, where: string) =>
       `🔒 Закрытый каталог: открыт <b>${until}</b> · ${where}`,
     accessOff: "🔒 Закрытый каталог: не подключён",
@@ -92,6 +96,9 @@ const T = {
   },
   en: {
     title: "menu",
+    openRequest: (about: string, work: boolean) =>
+      `✦ Your request${about ? ` (${about})` : ""}: <b>${work ? "in progress" : "received"}</b>`,
+    myRequests: "✦ My requests",
     accessOn: (until: string, where: string) =>
       `🔒 Private catalogue: open <b>${until}</b> · ${where}`,
     accessOff: "🔒 Private catalogue: not active",
@@ -140,6 +147,9 @@ const T = {
   },
   ar: {
     title: "القائمة",
+    openRequest: (about: string, work: boolean) =>
+      `✦ طلبك${about ? ` (${about})` : ""}: <b>${work ? "قيد التنفيذ" : "مستلم"}</b>`,
+    myRequests: "✦ طلباتي",
     accessOn: (until: string, where: string) =>
       `🔒 الكتالوج الخاص: مفتوح <b>${until}</b> · ${where}`,
     accessOff: "🔒 الكتالوج الخاص: غير مفعّل",
@@ -193,9 +203,11 @@ export type GuestMenuState = {
   level: string | null;
   /** New-profile alerts on; null when unknown. */
   news: boolean | null;
+  /** The guest's latest open request, for the status line. */
+  openRequest?: { about: string; inProgress: boolean } | null;
 };
 
-const EMPTY: GuestMenuState = { access: null, level: null, news: null };
+const EMPTY: GuestMenuState = { access: null, level: null, news: null, openRequest: null };
 
 /** Persistent button under the message field that opens the menu. */
 export function guestMenuReplyKeyboard(lang: Lang): Keyboard {
@@ -245,8 +257,11 @@ export function guestMenuText(
     }
   }
   if (persona === "client") {
+    // An open request named right in the menu: the guest can see it is not
+    // lost without writing «ну что там?» to the concierge.
+    if (s.openRequest) lines.push(t.openRequest(s.openRequest.about, s.openRequest.inProgress));
     if (s.level) lines.push(t.level(s.level));
-    if (s.access || s.level) lines.push("");
+    if (s.access || s.level || s.openRequest) lines.push("");
     lines.push(t.hint);
   } else {
     lines.push(persona === "model" ? t.modelHint : t.agencyHint);
@@ -269,6 +284,7 @@ export function guestMenuKeyboard(
     // The way into the app is coloured and says what opens: it used to be one
     // grey button among eight, and many guests never found the app.
     if (app) addPrimaryWebApp(kb, APP_BUTTON[lang], app);
+    if (app && s.openRequest) kb.webApp(t.myRequests, `${app}/me`).row();
     kb.text(eveningButtonText(lang), "ev:start").row();
     kb.text(t.club, "gm:club").row();
     kb.text(t.browse, "gm:browse").row();
@@ -312,14 +328,15 @@ export function guestMoreKeyboard(
 
 async function stateOf(userId: number, lang: Lang): Promise<GuestMenuState> {
   if (!dbAvailable()) return EMPTY;
-  const [access, level, news] = await Promise.all([
+  const [access, level, news, openRequest] = await Promise.all([
     getAccess(userId).catch(() => null),
     loyaltyState(userId, lang)
       .then((s) => s.levelName)
       .catch(() => null),
     alertsOn(userId).catch(() => null),
+    openRequestForTg(userId).catch(() => null),
   ]);
-  return { access, level, news };
+  return { access, level, news, openRequest };
 }
 
 /** Send the menu as a new message, or redraw it in place after a tap. */

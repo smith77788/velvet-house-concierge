@@ -6,6 +6,7 @@ import { Check, Lock, Star } from "lucide-react";
 import { SectionTitle } from "@/components/site/SectionTitle";
 import { VerifyShield } from "@/components/site/VerifyShield";
 import { MoreLinks } from "@/components/site/MoreLinks";
+import { ReviewsTrustStrip } from "@/components/site/ReviewsTrustStrip";
 import { GiftPanel } from "@/components/site/GiftPanel";
 import { ProfileCard } from "@/components/site/ProfileCard";
 import { useI18n } from "@/lib/i18n";
@@ -85,6 +86,7 @@ function PremiumPage() {
   const [manualBusy, setManualBusy] = useState<string | null>(null);
   const [manualOrder, setManualOrder] = useState<{
     orderId: string;
+    code: string;
     amount: string;
     method: ManualPaymentMethod;
     details: string;
@@ -128,6 +130,13 @@ function PremiumPage() {
   const scopeName = (s: string) => (s === ALL ? t("premium.allCities") : cityName(s, locale));
 
   const grants = data?.access ?? [];
+  // What access looked like when a payment started: once it changes, the
+  // payment has landed and the guest is shown "access is open" with a way
+  // straight to the profiles (they appear at the top, far above the plans).
+  const grantsKey = grants.map((g) => `${g.scope}:${g.expiresAt}`).join("|");
+  const [paidFrom, setPaidFrom] = useState<string | null>(null);
+  const opened = paidFrom !== null && grantsKey !== paidFrom && grants.length > 0;
+  const watchPayment = () => setPaidFrom((prev) => prev ?? grantsKey);
   const hasAll = grants.some((g) => g.scope === ALL);
   // Access bought forever needs nothing more: no renewal is offered for it.
   const foreverAll = grants.some((g) => g.scope === ALL && isForever(g.expiresAt));
@@ -137,6 +146,7 @@ function PremiumPage() {
   const scope = mode === "all" ? ALL : city;
   const profiles = closed.data?.profiles ?? [];
   const teasers = closed.data?.teasers ?? [];
+  const stats = closed.data?.lockedStats;
   const locked = useMemo(
     () => Object.entries(closed.data?.locked ?? {}).sort((a, b) => b[1] - a[1]),
     [closed.data],
@@ -160,6 +170,12 @@ function PremiumPage() {
     if (firstOption && !cityOptions.some((c) => c.slug === city)) setCity(firstOption);
   }, [firstOption, cityOptions, city]);
   const canBuy = data?.available !== false;
+  const hasCrypto = Object.values(data?.crypto ?? {}).some((tier) =>
+    Object.values(tier ?? {}).some((usd) => usd > 0),
+  );
+  const hasRub = Object.values(data?.manual?.rub ?? {}).some((tier) =>
+    Object.values(tier ?? {}).some(Boolean),
+  );
   const siteSignedIn = !inTelegram && !!data?.siteSignedIn;
   const S = SITE_COPY[locale as LocaleCode] ?? SITE_COPY.en;
   const currentGrant = grants.find((g) => g.scope === scope);
@@ -290,12 +306,14 @@ function PremiumPage() {
       openInvoice(res.link, (status) => {
         if (status === "paid") {
           haptic.success();
+          if (!more) watchPayment();
           // One of several payments: the button now continues with the next.
           setNotice({ tone: "ok", key: more ? "premium.partPaid" : "premium.paid" });
           // The bot records the payment a moment after Telegram confirms it
           // (successful_payment reaches it asynchronously): look again a few times.
           for (const ms of [1500, 4000, 9000, 20000]) window.setTimeout(refresh, ms);
         } else if (status === "pending") {
+          watchPayment();
           setNotice({ tone: "ok", key: "premium.pending" });
           for (const ms of [5000, 15000, 30000]) window.setTimeout(refresh, ms);
         } else if (status === "failed") {
@@ -333,6 +351,7 @@ function PremiumPage() {
       }
       if (initData) openExternal(res.url);
       else setPayUrl(res.url);
+      watchPayment();
       setNotice({ tone: "ok", key: "premium.crypto.opened" });
       // The provider confirms on-chain payments in minutes: look again a few times.
       for (const ms of [60_000, 180_000, 420_000, 900_000]) window.setTimeout(refresh, ms);
@@ -371,10 +390,12 @@ function PremiumPage() {
       haptic.success();
       setManualOrder({
         orderId: res.orderId,
+        code: res.code,
         amount: res.amount,
         method: res.method,
         details: res.details,
       });
+      watchPayment();
       setNotice({ tone: "ok", key: "premium.manual.pending" });
     } catch {
       haptic.error();
@@ -455,16 +476,22 @@ function PremiumPage() {
             ))}
           </div>
 
-          <div className="premium-conversion-benefits">
-            <span>
-              <Check aria-hidden="true" />
-              {t("premium.value.private")}
-            </span>
-            <span>
-              <Check aria-hidden="true" />
-              {t("premium.value.instant")}
-            </span>
-          </div>
+          {/* What the guest gets, said plainly before any price or button. */}
+          <ul className="premium-conversion-benefits">
+            {(
+              [
+                "premium.value.full",
+                "premium.value.instant",
+                "premium.value.private",
+                "premium.value.notService",
+              ] as const
+            ).map((k) => (
+              <li key={k}>
+                <Check aria-hidden="true" />
+                {t(k)}
+              </li>
+            ))}
+          </ul>
 
           <button
             type="button"
@@ -496,7 +523,11 @@ function PremiumPage() {
       </section>
 
       {profiles.length > 0 && (
-        <section className="container-page" aria-label={t("premium.title")}>
+        <section
+          id="premium-profiles"
+          className="container-page scroll-mt-20"
+          aria-label={t("premium.title")}
+        >
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-4 md:gap-x-8 gap-y-10 md:gap-y-14">
             {profiles.map((p, i) => (
               <ProfileCard key={p.id} profile={p} index={i} headingLevel="h2" />
@@ -512,6 +543,31 @@ function PremiumPage() {
           <div className={`premium-vault ${teasers.length > 0 ? "max-w-3xl" : "max-w-2xl"}`}>
             {teasers.length > 0 ? (
               <>
+                {/* What the payment opens, in numbers: a buyer sees the size
+                    of the catalogue before the price. */}
+                {stats && stats.profiles > 0 && (
+                  <dl className="mb-6 grid grid-cols-3 gap-3 max-w-xl">
+                    {(
+                      [
+                        ["premium.stats.profiles", stats.profiles],
+                        ["premium.stats.photos", stats.photos],
+                        ["premium.stats.video", stats.videoChecked],
+                      ] as const
+                    )
+                      .filter(([, n]) => n > 0)
+                      .map(([k, n]) => (
+                        <div
+                          key={k}
+                          className="flex flex-col-reverse border border-line rounded-2xl px-3 py-3"
+                        >
+                          <dt className="mt-1.5 text-[12px] leading-snug text-ink-muted">{t(k)}</dt>
+                          <dd className="numeral text-[1.75rem] leading-none tabular-nums text-ink">
+                            {num(n)}
+                          </dd>
+                        </div>
+                      ))}
+                  </dl>
+                )}
                 <p className="meta text-ink-muted">{t("premium.teaser.title")}</p>
                 {/* The real locked profiles, sealed: age, city, height,
                     languages, never a name or a photo. */}
@@ -537,6 +593,19 @@ function PremiumPage() {
                         {p.languages.length > 0 && (
                           <span className="mt-0.5 block truncate uppercase tracking-wide max-sm:hidden">
                             {p.languages.join(" · ")}
+                          </span>
+                        )}
+                        {(!!p.photos || p.videoChecked || p.travel) && (
+                          <span className="mt-1 block truncate text-brand-2">
+                            {[
+                              p.photos
+                                ? t("premium.teaser.photos").replace("{n}", String(p.photos))
+                                : null,
+                              p.videoChecked ? t("premium.teaser.video") : null,
+                              p.travel ? t("premium.teaser.travel") : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </span>
                         )}
                       </span>
@@ -842,10 +911,14 @@ function PremiumPage() {
             <div className="mt-6 max-w-3xl border border-line rounded-2xl p-5 text-[13px] text-ink-2">
               <p className="meta text-ink-muted">{t("premium.manual.details")}</p>
               <p className="mt-2 text-ink">
-                {t("premium.manual.order")}: <code>{manualOrder.orderId.slice(0, 8)}</code> ·{" "}
-                {manualOrder.amount}
+                {t("premium.manual.order")}: <code>{manualOrder.code}</code> · {manualOrder.amount}
               </p>
               <p className="mt-3 whitespace-pre-wrap leading-relaxed">{manualOrder.details}</p>
+              {manualOrder.method === "rub" && (
+                <p className="mt-3 text-ink">
+                  {t("premium.manual.comment").replace("{code}", manualOrder.code)}
+                </p>
+              )}
               <p className="mt-3 text-ink-muted">{t("premium.manual.sendProof")}</p>
               <VerifyShield className="mt-3" />
               <button
@@ -882,6 +955,35 @@ function PremiumPage() {
             ))}
           </ul>
 
+          {/* The cautious guest's real question: what will my bank, or anyone
+              looking at my phone, see? Only the methods actually on offer. */}
+          {!foreverAll && (
+            <div className="mt-8 max-w-3xl border border-line rounded-2xl p-5">
+              <h3 className="text-[0.9375rem] text-ink">{t("premium.quiet.title")}</h3>
+              <ul className="mt-3 grid gap-2 text-[13px] leading-relaxed text-ink-2">
+                {(
+                  [
+                    canBuy && "premium.quiet.stars",
+                    hasCrypto && "premium.quiet.crypto",
+                    hasRub && "premium.quiet.rub",
+                    "premium.quiet.data",
+                  ] as (DictKey | false)[]
+                )
+                  .filter((k): k is DictKey => !!k)
+                  .map((k) => (
+                    <li key={k} className="flex gap-2.5">
+                      <Lock
+                        className="w-3.5 h-3.5 mt-1 shrink-0 text-brand"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>{t(k)}</span>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
+
           {!hasAll && (
             <div className="mt-8 max-w-3xl border-t border-line pt-6">
               <h3 className="text-[0.9375rem] text-ink">{t("premium.ask.title")}</h3>
@@ -904,10 +1006,31 @@ function PremiumPage() {
             {canBuy && !inTelegram && !notice && (
               <p className="text-ink-muted">{siteSignedIn ? S.hint : t("premium.onlyTelegram")}</p>
             )}
-            {notice && (
-              <p className={notice.tone === "ok" ? "text-ink" : "text-ink-2"}>{t(notice.key)}</p>
+            {opened ? (
+              <div className="border border-gold-line rounded-2xl bg-brand-tint p-5">
+                <p className="serif text-[1.375rem] leading-tight text-ink">
+                  {t("premium.opened.title")}
+                </p>
+                <p className="mt-1 text-[13px] text-ink-2">{t("premium.opened.note")}</p>
+                <button
+                  type="button"
+                  className="btn-primary mt-4 w-full sm:w-auto"
+                  onClick={() => {
+                    haptic.tap();
+                    document
+                      .getElementById("premium-profiles")
+                      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                >
+                  {t("premium.opened.action")}
+                </button>
+              </div>
+            ) : (
+              notice && (
+                <p className={notice.tone === "ok" ? "text-ink" : "text-ink-2"}>{t(notice.key)}</p>
+              )
             )}
-            {payUrl && (
+            {payUrl && !opened && (
               <a
                 href={payUrl}
                 target="_blank"
@@ -921,6 +1044,8 @@ function PremiumPage() {
             {askState === "sent" && <p className="text-ink">{t("premium.ask.sent")}</p>}
             {askState === "error" && <p className="text-ink-2">{t("premium.ask.error")}</p>}
           </div>
+
+          <ReviewsTrustStrip className="mt-10 max-w-3xl" />
 
           <p className="mt-10 max-w-2xl text-[12px] leading-relaxed text-ink-muted">
             {t("premium.terms")}

@@ -106,3 +106,16 @@ describe("search help", () => {
     expect(swapKeyboardLayout("25")).toBeNull();
   });
 });
+
+describe("filterProfiles height band", () => {
+  it("keeps only profiles with a height inside the band", () => {
+    const rows = [
+      { ...PLACEHOLDER_PROFILES[0], id: "h1", heightCm: 160 },
+      { ...PLACEHOLDER_PROFILES[0], id: "h2", heightCm: 175 },
+      { ...PLACEHOLDER_PROFILES[0], id: "h3", heightCm: null },
+    ];
+    expect(filterProfiles(rows, { height: { min: 172, max: 250 } }).map((p) => p.id)).toEqual([
+      "h2",
+    ]);
+  });
+});

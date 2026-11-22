@@ -2913,7 +2913,7 @@ function ReviewsAdmin() {
               <p className="text-sm text-ink-muted italic">без текста</p>
             )}
             <div className="text-[0.75rem] text-ink-muted">
-              {r.author}
+              {r.author || "Анонимно"}
               {r.profile_name && (
                 <>
                   {" · "}

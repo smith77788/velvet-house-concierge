@@ -1,3 +1,4 @@
+import { isExplicit } from "@/lib/explicit-terms";
 export type ServiceLocale = "ru" | "en" | "ar";
 
 export type LocalizedServiceCopy = Record<ServiceLocale, string>;
@@ -131,20 +132,23 @@ export function mergeProfileServices(
   const bySlug = new Map<string, ProfileServiceDefinition>();
   for (const service of defaults) if (!bySlug.has(service.slug)) bySlug.set(service.slug, service);
   const overridesBySlug = new Map(overrides.map((override) => [override.slug, override]));
-  return [...bySlug.values()]
-    .map((service) => {
-      const override = overridesBySlug.get(service.slug);
-      if (!override) return { ...service, source: "default" as const };
-      return {
-        ...service,
-        enabled: override.mode === "include",
-        title: { ...service.title, ...override.title },
-        description: { ...service.description, ...override.description },
-        source: "profile" as const,
-      };
-    })
-    .filter((service) => service.enabled)
-    .sort(compareProfileServices);
+  return (
+    [...bySlug.values()]
+      .map((service) => {
+        const override = overridesBySlug.get(service.slug);
+        if (!override) return { ...service, source: "default" as const };
+        return {
+          ...service,
+          enabled: override.mode === "include",
+          title: { ...service.title, ...override.title },
+          description: { ...service.description, ...override.description },
+          source: "profile" as const,
+        };
+      })
+      // A stored explicit name or per-profile wording never reaches a guest.
+      .filter((service) => service.enabled && !serviceIsExplicit(service))
+      .sort(compareProfileServices)
+  );
 }
 
 function normalizeServiceSlug(value: string) {
@@ -239,4 +243,16 @@ export function validateServiceDefinition(service: ProfileServiceDefinition): vo
     if (service.description[locale].length > 500)
       throw new Error(`invalid ${locale} service description`);
   }
+  if (serviceIsExplicit(service))
+    throw new Error("Откровенные формулировки в услугах недопустимы: только нейтральные форматы");
+}
+
+/** True when any language of a service's name or description is explicit. */
+export function serviceIsExplicit(service: {
+  title: Partial<Record<string, string>>;
+  description: Partial<Record<string, string>>;
+}): boolean {
+  return [...Object.values(service.title), ...Object.values(service.description)].some((text) =>
+    isExplicit(text),
+  );
 }

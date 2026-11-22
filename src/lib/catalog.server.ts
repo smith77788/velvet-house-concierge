@@ -1,3 +1,4 @@
+import { isExplicit, stripExplicit } from "@/lib/explicit-terms";
 import { priceGuideOf } from "./price-guide";
 import { createServerFn } from "@tanstack/react-start";
 import { PLACEHOLDER_PROFILES, type ProfileChecks, type ProfileRow } from "./profiles";
@@ -18,7 +19,7 @@ import { listPublicTrust, type PublicTrust } from "@/server/trust";
 import { listChatFlags, type PublicChatFlags } from "@/server/model-chat";
 import { normalizeProfileLocations } from "./profile-locations";
 import { listEffectiveProfileServices, listProfileServiceCatalog } from "@/server/profile-services";
-import type { EffectiveProfileService } from "./profile-services";
+import { serviceIsExplicit, type EffectiveProfileService } from "./profile-services";
 
 /** Explicit opt-in is required for demo inventory in production. */
 export function demoCatalogEnabled(
@@ -54,14 +55,18 @@ export function mapProfile(
     status: p.status,
     citySlug: p.city_slug,
     languages: p.languages ?? [],
-    interests: p.interests ?? [],
-    shortIntro: p.short_intro ?? "",
-    bio: p.bio ?? "",
+    interests: (p.interests ?? []).filter((item) => !isExplicit(item)),
+    // Stored text written before the stricter wording rules: explicit
+    // sentences and items are cut on the way out, the rest stays.
+    shortIntro: stripExplicit(p.short_intro),
+    bio: stripExplicit(p.bio),
     heightCm: p.height_cm ?? null,
     weightKg: p.weight_kg ?? null,
     bust: p.bust ?? "",
     measurements: p.measurements ?? "",
-    details: Array.isArray(p.details) ? p.details : [],
+    details: Array.isArray(p.details)
+      ? p.details.filter((item) => !isExplicit(item?.label) && !isExplicit(item?.value))
+      : [],
     priceGuide: priceGuideOf(p.price_from, p.price_currency, p.price_unit),
     updatedAt: p.updated_at ? new Date(p.updated_at).toISOString() : null,
     availability: p.availability,
@@ -87,7 +92,7 @@ export function mapProfile(
     ...(checks ? { checks } : {}),
     ...(flags?.chat ? { chat: true } : {}),
     ...(flags?.contacts ? { contactsVisibility: flags.contacts } : {}),
-    includedServices,
+    includedServices: includedServices.filter((service) => !serviceIsExplicit(service)),
   };
 }
 
@@ -117,7 +122,9 @@ export const fetchCatalog = createServerFn({ method: "GET" }).handler(
 
 /** Public, owner-edited service catalogue used by the quick-match flow. */
 export const fetchServiceCatalog = createServerFn({ method: "GET" }).handler(async () => {
-  return (await listProfileServiceCatalog()).filter((service) => service.enabled);
+  return (await listProfileServiceCatalog()).filter(
+    (service) => service.enabled && !serviceIsExplicit(service),
+  );
 });
 
 let catalogInFlight: Promise<ProfileRow[]> | null = null;

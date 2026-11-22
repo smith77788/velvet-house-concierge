@@ -1,8 +1,15 @@
 import type { Bot, Context } from "grammy";
 import { hasPerm } from "@/server/telegram-auth";
 import { dbAvailable, getLeadById } from "@/server/db";
+import { saveAvailabilityWatch } from "@/server/watchlists";
+import { webAppUrl } from "@/server/webapp-url";
 import {
+  HAPPY_RATING,
+  afterRatingKeyboard,
+  afterRatingText,
+  alertLowRating,
   findByPrompt,
+  liveProfileOf,
   getReviewById,
   moderationCard,
   moderationKeyboard,
@@ -12,7 +19,7 @@ import {
   saveReviewText,
   setPromptMessage,
   setReviewStatus,
-  signature,
+  ANONYMOUS_AUTHOR,
   stars,
   type ReviewStatus,
 } from "@/server/reviews";
@@ -36,20 +43,64 @@ export function registerReviews(bot: Bot, opts: { isAdmin: (id?: number) => bool
       await ctx.editMessageText(reviewText("skipped", lead.locale)).catch(() => {});
       return;
     }
-    const review = await saveRating(
-      lead,
-      rating,
-      signature(ctx.from.first_name, ctx.from.last_name, lead.locale),
-    );
+    // Anonymous on purpose: the guest's Telegram name is never stored.
+    const review = await saveRating(lead, rating, ANONYMOUS_AUTHOR);
     await ctx.answerCallbackQuery({ text: stars(rating) });
+    // The moment a guest is happiest is the moment to show the way back:
+    // book her again in one tap, or be told when she is free. An unhappy
+    // guest gets an apology and a manager who writes personally.
+    const happy = rating >= HAPPY_RATING;
+    const profile = happy ? await liveProfileOf(lead).catch(() => null) : null;
+    const kb = happy ? afterRatingKeyboard(webAppUrl(), lead.id, profile, lead.locale) : undefined;
     await ctx
-      .editMessageText(`${reviewText("invite", lead.locale)}\n\n${stars(rating)}`)
+      .editMessageText(
+        `${reviewText("invite", lead.locale)}\n\n${stars(rating)}` +
+          (happy ? "" : `\n\n${afterRatingText("sorry", lead.locale)}`),
+        kb ? { reply_markup: kb } : undefined,
+      )
       .catch(() => {});
+    if (!happy)
+      await alertLowRating(lead, rating).catch((e) =>
+        console.warn("[reviews] low rating alert failed:", (e as Error).message),
+      );
     const prompt = await ctx.reply(reviewText("askText", lead.locale), {
       reply_markup: { force_reply: true, input_field_placeholder: "…" },
     });
     await setPromptMessage(review.id, prompt.message_id);
     await notifyModerators(review);
+  });
+
+  // «Сообщить, когда она свободна» under a happy rating.
+  bot.callbackQuery(new RegExp(`^rw:(${UUID})$`), async (ctx) => {
+    const lead = dbAvailable() ? await getLeadById(ctx.match![1]) : null;
+    if (!lead || !ctx.from || Number(lead.tg_user_id) !== ctx.from.id || !lead.profile_id)
+      return ctx.answerCallbackQuery();
+    try {
+      await saveAvailabilityWatch({
+        userId: ctx.from.id,
+        username: ctx.from.username,
+        firstName: ctx.from.first_name,
+        profileId: lead.profile_id,
+      });
+      await ctx.answerCallbackQuery({
+        text: afterRatingText("watchOk", lead.locale),
+        show_alert: true,
+      });
+      const profile = await liveProfileOf(lead).catch(() => null);
+      await ctx
+        .editMessageReplyMarkup({
+          reply_markup: afterRatingKeyboard(webAppUrl(), lead.id, profile, lead.locale, {
+            watch: false,
+          }),
+        })
+        .catch(() => {});
+    } catch (e) {
+      console.warn("[reviews] watch not saved:", (e as Error).message);
+      await ctx.answerCallbackQuery({
+        text: afterRatingText("watchFail", lead.locale),
+        show_alert: true,
+      });
+    }
   });
 
   // The guest's words, sent as a reply to the prompt above.

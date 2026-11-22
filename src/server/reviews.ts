@@ -8,6 +8,8 @@ import { autoMessageEnabled, autoTextOverride, refreshAutoTexts } from "./auto-m
 // is invited (in the bot chat they sent the request from), so every review
 // belongs to a real request. Nothing is shown publicly before a manager
 // approves it, and the text is stripped of links and contact details.
+// Reviews are anonymous: the guest's name is never stored or shown, a review
+// is signed only as «проверенный гость» (152-ФЗ / GDPR data minimisation).
 
 export type ReviewStatus = "pending" | "approved" | "rejected";
 
@@ -26,10 +28,9 @@ export type DBReview = {
   created_at: string;
 };
 
-/** A review as shown on the site: no ids of the guest, only a short signature. */
+/** A review as shown on the site: anonymous, no ids or name of the guest. */
 export type PublicReview = {
   id: string;
-  author: string;
   rating: number;
   text: string;
   profileId: string | null;
@@ -64,6 +65,8 @@ export function ensureReviewSchema(): Promise<void> {
       `;
       await s`ALTER TABLE leads ADD COLUMN IF NOT EXISTS review_requested_at TIMESTAMPTZ`;
       await s`CREATE INDEX IF NOT EXISTS idx_reviews_status ON reviews(status, created_at DESC)`;
+      // Older reviews kept «Иван П.» from Telegram: reviews are anonymous now.
+      await s`UPDATE reviews SET author = '' WHERE author <> ''`;
     })().catch((e) => {
       _ready = null;
       throw e;
@@ -74,13 +77,8 @@ export function ensureReviewSchema(): Promise<void> {
 
 // ---------- pure helpers ----------
 
-/** "Иван Петров" → "Иван П."; empty → "Гость" / "Guest". */
-export function signature(first?: string | null, last?: string | null, locale = "ru"): string {
-  const f = (first ?? "").trim().split(/\s+/)[0]?.slice(0, 30) ?? "";
-  const l = (last ?? "").trim();
-  if (!f) return locale === "ru" ? "Гость" : "Guest";
-  return l ? `${f} ${l[0].toUpperCase()}.` : f;
-}
+/** How a review is signed everywhere: never the guest's name. */
+export const ANONYMOUS_AUTHOR = "";
 
 /**
  * Clean review text: no links, @handles, phone numbers or e-mails (a review
@@ -104,9 +102,9 @@ const esc = escapeHtml;
 
 export const REVIEW_TEXT = {
   invite: {
-    ru: "✦ Спасибо, что выбрали нас.\nКак всё прошло? Оцените, пожалуйста: отзыв появится на сайте только после проверки, без ваших контактов.",
-    en: "✦ Thank you for choosing us.\nHow was everything? Please rate it: the review appears on the site only after moderation, without your contact details.",
-    ar: "✦ شكرًا لاختيارك لنا.\nكيف كانت التجربة؟ قيّمها من فضلك: يظهر التقييم على الموقع بعد المراجعة فقط ومن دون بيانات التواصل الخاصة بك.",
+    ru: "✦ Спасибо, что выбрали нас.\nКак всё прошло? Оцените, пожалуйста. Отзыв анонимный: без имени, контактов и деталей встречи, на сайт он попадёт только после проверки.",
+    en: "✦ Thank you for choosing us.\nHow was everything? Please rate it. The review is anonymous: no name, contacts or details of the meeting, and it appears on the site only after moderation.",
+    ar: "✦ شكرًا لاختيارك لنا.\nكيف كانت التجربة؟ قيّمها من فضلك. التقييم مجهول الهوية: بلا اسم أو بيانات تواصل أو تفاصيل اللقاء، ولا يظهر على الموقع إلا بعد المراجعة.",
   },
   later: { ru: "Не сейчас", en: "Not now", ar: "ليس الآن" },
   skipped: {
@@ -115,9 +113,9 @@ export const REVIEW_TEXT = {
     ar: "حسنًا، لن نزعجك. شكرًا لك!",
   },
   askText: {
-    ru: "Спасибо за оценку! Если хотите, напишите пару слов ответом на это сообщение.",
-    en: "Thank you for the rating! If you like, reply to this message with a few words.",
-    ar: "شكرًا على التقييم! إن أردت، اكتب بضع كلمات ردًا على هذه الرسالة.",
+    ru: "Спасибо за оценку! Если хотите, напишите пару слов ответом на это сообщение. Имён, дат и мест лучше не упоминать: отзыв публикуется анонимно.",
+    en: "Thank you for the rating! If you like, reply to this message with a few words. Better leave out names, dates and places: the review is published anonymously.",
+    ar: "شكرًا على التقييم! إن أردت، اكتب بضع كلمات ردًا على هذه الرسالة. يُفضّل عدم ذكر الأسماء أو التواريخ أو الأماكن: يُنشر التقييم دون اسم.",
   },
   thanks: {
     ru: "Спасибо! Отзыв появится на сайте после проверки.",
@@ -125,6 +123,102 @@ export const REVIEW_TEXT = {
     ar: "شكرًا لك! سيظهر تقييمك على الموقع بعد المراجعة.",
   },
 } as const;
+
+/** Right after a rating: the way back for a happy guest, an apology for an unhappy one. */
+export const AFTER_RATING_TEXT = {
+  again: { ru: "✦ Повторить", en: "✦ Book again", ar: "✦ احجز مجدداً" },
+  watch: {
+    ru: "🔔 Сообщить, когда она свободна",
+    en: "🔔 Tell me when she is free",
+    ar: "🔔 أبلغني عندما تكون متاحة",
+  },
+  watchOk: {
+    ru: "Готово. Напишем, как только у неё появится свободная дата.",
+    en: "Done. We will write as soon as she has a free date.",
+    ar: "تم. سنكتب لك فور توفر موعد لديها.",
+  },
+  watchFail: {
+    ru: "Не получилось сохранить. Просто напишите сюда, менеджер ответит.",
+    en: "Could not save it. Just write here and a manager will answer.",
+    ar: "تعذر الحفظ. اكتب هنا وسيرد المدير.",
+  },
+  sorry: {
+    ru: "Нам жаль, что не всё прошло идеально. Мы уже передали это старшему менеджеру, он напишет вам лично и всё исправит.",
+    en: "We are sorry not everything was perfect. A senior manager already knows and will write to you personally to make it right.",
+    ar: "نأسف لأن الأمور لم تكن مثالية. أبلغنا المدير المسؤول وسيكتب لك شخصيًا لتصحيح ذلك.",
+  },
+} as const;
+
+export const afterRatingText = (k: keyof typeof AFTER_RATING_TEXT, locale?: string | null) =>
+  locale === "ru" || !locale
+    ? AFTER_RATING_TEXT[k].ru
+    : locale.startsWith("ar")
+      ? AFTER_RATING_TEXT[k].ar
+      : AFTER_RATING_TEXT[k].en;
+
+/** A rating of 4 or 5 opens the way back; lower ones go to the managers. */
+export const HAPPY_RATING = 4;
+
+/**
+ * Under a happy rating: book her again (the request form, contacts already
+ * filled in) and, as a quieter option, be told when she is free. Only for a
+ * profile guests can see now.
+ */
+export function afterRatingKeyboard(
+  base: string,
+  leadId: string,
+  profile: { id: string; name: string } | null,
+  locale?: string | null,
+  opts: { watch?: boolean } = {},
+) {
+  if (!profile || !base.startsWith("https://")) return undefined;
+  type Button =
+    { text: string; web_app: { url: string } } | { text: string; callback_data: string };
+  const rows: Button[][] = [
+    [
+      {
+        text: `${afterRatingText("again", locale)} · ${profile.name}`.slice(0, 64),
+        web_app: { url: `${base}/book/${profile.id}` },
+      },
+    ],
+  ];
+  if (opts.watch !== false)
+    rows.push([{ text: afterRatingText("watch", locale), callback_data: `rw:${leadId}` }]);
+  return { inline_keyboard: rows };
+}
+
+/** The request's profile, if guests can still see it. */
+export async function liveProfileOf(
+  lead: Pick<DBLead, "profile_id" | "profile_name">,
+): Promise<{ id: string; name: string } | null> {
+  if (!lead.profile_id || !dbAvailable()) return null;
+  const [p] = await sql()<{ id: string; name: string }[]>`
+    SELECT id::text, name FROM profiles
+    WHERE id = ${lead.profile_id} AND status = 'published' AND NOT private LIMIT 1`;
+  return p ? { id: p.id, name: p.name || lead.profile_name || "" } : null;
+}
+
+/**
+ * An unhappy guest is the one most likely never to come back: the managers
+ * hear about it at once, with the request, so someone writes personally.
+ */
+export async function alertLowRating(lead: DBLead, rating: number): Promise<void> {
+  const { notifyAdmins, clientChatUrl } = await import("./inquiry");
+  const who = lead.tg_username
+    ? `@${escapeHtml(lead.tg_username)}`
+    : `${escapeHtml(lead.name || "гость")}${lead.tg_user_id ? ` (ID <code>${lead.tg_user_id}</code>)` : ""}`;
+  const chat = clientChatUrl(lead);
+  await notifyAdmins(
+    [
+      `⚠️ <b>Гость недоволен: ${stars(rating)}</b>`,
+      `${who}${lead.profile_name ? ` · ${escapeHtml(lead.profile_name)}` : ""}`,
+      "",
+      "Напишите ему лично сегодня: извинитесь, узнайте, что пошло не так, предложите, как исправить. " +
+        "Так недовольный гость чаще возвращается, чем уходит к другим.",
+    ].join("\n"),
+    chat ? { inline_keyboard: [[{ text: "💬 Написать гостю", url: chat }]] } : undefined,
+  );
+}
 
 export const reviewText = (k: keyof typeof REVIEW_TEXT, locale?: string | null) =>
   locale === "ru" || !locale
@@ -155,14 +249,17 @@ export function moderationKeyboard(reviewId: string, status: ReviewStatus = "pen
   };
 }
 
-export function moderationCard(r: Pick<DBReview, "author" | "rating" | "text" | "profile_name">) {
+export function moderationCard(r: Pick<DBReview, "rating" | "text" | "profile_name">) {
   return [
     "⭐ <b>Новый отзыв</b> (ждёт проверки)",
     "",
     r.profile_name ? `Анкета: <b>${esc(r.profile_name)}</b>` : null,
     `Оценка: ${stars(r.rating)}`,
-    `Автор: ${esc(r.author)}`,
+    "Автор: анонимно, на сайте «проверенный гость»",
     r.text ? `\n${esc(r.text)}` : "\n<i>без текста</i>",
+    r.text
+      ? "\n<i>Перед публикацией: в тексте нет имён, дат, адресов и узнаваемых деталей о госте или модели.</i>"
+      : null,
   ]
     .filter((x) => x !== null)
     .join("\n");
@@ -315,7 +412,6 @@ export async function listReviews(status?: ReviewStatus, limit = 100): Promise<D
 export function toPublic(r: DBReview): PublicReview {
   return {
     id: r.id,
-    author: r.author,
     rating: r.rating,
     text: r.text,
     profileId: r.profile_id,
@@ -337,4 +433,28 @@ export async function listApproved(profileId?: string, limit = 30): Promise<Publ
         SELECT * FROM reviews WHERE status = 'approved'
         ORDER BY created_at DESC LIMIT ${limit}`;
   return rows.map(toPublic);
+}
+
+/** Agency-wide proof for a doubting guest: real numbers only, no padding. */
+export type ReviewSummary = {
+  count: number;
+  average: number;
+  /** Latest approved reviews that have words, newest first. */
+  quotes: PublicReview[];
+};
+
+export const EMPTY_SUMMARY: ReviewSummary = { count: 0, average: 0, quotes: [] };
+
+export async function reviewSummary(quotes = 3): Promise<ReviewSummary> {
+  if (!dbAvailable()) return EMPTY_SUMMARY;
+  await ensureReviewSchema();
+  const s = sql();
+  const [agg] = await s<{ count: number; average: number | null }[]>`
+    SELECT count(*)::int AS count, avg(rating)::float AS average
+    FROM reviews WHERE status = 'approved'`;
+  if (!agg?.count) return EMPTY_SUMMARY;
+  const rows = await s<DBReview[]>`
+    SELECT * FROM reviews WHERE status = 'approved' AND length(text) >= 20
+    ORDER BY created_at DESC LIMIT ${quotes}`;
+  return { count: agg.count, average: Number(agg.average ?? 0), quotes: rows.map(toPublic) };
 }

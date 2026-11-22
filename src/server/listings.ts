@@ -1,3 +1,4 @@
+import { EXPLICIT_RE } from "@/lib/explicit-terms";
 import crypto from "node:crypto";
 import { dbAvailable, ensureSchema, getSettings, sql, type OwnerKind } from "./db";
 
@@ -147,9 +148,8 @@ const PRICE_RE =
   /\d[\d\s.,]*\s*(?:₽|руб|р\.|\$|usd|€|eur|aed|дирх|т\.?\s?р|тыс|k(?!\p{L})|к(?!\p{L}))|(?:₽|\$|€)\s*\d|(?:цена|стоимость|прайс|тариф)\s*[:–—-]?\s*\d/iu;
 const CONTACT_RE =
   /@[a-z0-9_]{4,}|t\.me\/|https?:\/\/|www\.|wa\.me|whats\s?app|ватсап|вотсап|телеграм\s*@|\+?\d[\d\s()-]{8,}\d/iu;
-// Explicit vocabulary is refused outright; the moderator reviews everything else.
-const EXPLICIT_RE =
-  /секс|интим|минет|оральн|анал|эроти|порн|голая|обнаж|без\s*презерват|\bбдсм\b|\bbdsm\b|fetish|фетиш|массаж\s*(?:с|эро)|\bsex\b|\bnude\b|\bescort\s*service/iu;
+// Explicit vocabulary (shared list, incl. trade shorthand) is refused outright;
+// the moderator reviews everything else.
 
 /** Why a free text cannot be published, or null when it is fine. */
 export function contentProblem(text: string): string | null {

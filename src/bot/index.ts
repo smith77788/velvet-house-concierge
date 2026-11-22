@@ -2,7 +2,7 @@
 import { refreshAutoTexts } from "@/server/auto-messages";
 import { registerModelWeekly, startModelWeekly } from "./model-weekly";
 import { startBirthdays } from "./birthday";
-import { registerBaseReturn } from "./base-return";
+import { registerBaseReturn, startRepeatReminders } from "./base-return";
 import { registerPass } from "./pass";
 import {
   Bot,
@@ -1189,6 +1189,7 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
     startModelWeekly(bot.api, WEBAPP_URL);
     startBirthdays(bot.api, WEBAPP_URL);
     startForesight(bot.api);
+    startRepeatReminders(bot.api);
   }
 
   // Without a database there is no dialog archive: plain text from non-admins
