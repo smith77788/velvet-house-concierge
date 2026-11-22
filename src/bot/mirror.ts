@@ -3,6 +3,7 @@ import { dbAvailable } from "@/server/db";
 import { hasPerm, isOwnerId } from "@/server/telegram-auth";
 import { addMirror, listMirrors, setMirrorActive } from "@/server/mirror";
 import { keepMessage } from "./screen";
+import { allowSectionArt } from "./section-art";
 import { recordBotError } from "./status";
 
 // «Создать своего бота»: any guest can turn their own @BotFather bot into a
@@ -44,7 +45,7 @@ export function registerMirror(bot: Bot): void {
     awaiting.set(ctx.from.id, Date.now() + WAIT_MS);
     await ctx.reply(T.intro, {
       parse_mode: "HTML",
-      ...keepMessage(),
+      ...allowSectionArt(keepMessage()),
       reply_markup: new InlineKeyboard().text("✖ Отмена", "mir:x"),
     });
   };

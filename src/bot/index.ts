@@ -81,6 +81,7 @@ import {
 } from "./guest-menu";
 import { registerBrowse, sendCityDeck, sendProfileCard } from "./browse";
 import { registerScreens } from "./screen";
+import { registerSectionArt } from "./section-art";
 import { backupStatusLine, registerBackup } from "./backup";
 import { registerUsernames } from "./usernames";
 import { enhanceStatusLine } from "@/server/photo-enhance";
@@ -662,6 +663,8 @@ export function configureHandlers(bot: Bot, { primary }: { primary: boolean }): 
         ? sendAdminMenu(ctx, menuOptions)
         : sendGuestMenu(ctx, WEBAPP_URL, true),
   });
+
+  registerSectionArt(bot, { webAppUrl: WEBAPP_URL, isAdmin });
 
   // Client base: remember who writes to the bot (their public Telegram
   // profile and when). Admins are not clients. Never blocks the reply.

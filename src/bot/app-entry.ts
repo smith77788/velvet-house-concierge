@@ -1,6 +1,7 @@
 import { InlineKeyboard, type Context } from "grammy";
 import type { InlineKeyboardButton } from "grammy/types";
 import { BRAND } from "@/lib/site";
+import { keepMessage } from "./screen";
 
 // One obvious way into the Mini App. Many guests started the bot and never
 // opened the app: the way in was one grey button among eight, and the big
@@ -99,10 +100,10 @@ export async function ensurePinnedAppCard(
   try {
     const chat = (await ctx.api.getChat(chatId)) as { pinned_message?: unknown };
     if (chat.pinned_message) return false;
-    const other = {
+    const other = keepMessage({
       parse_mode: "HTML" as const,
       reply_markup: appCardKeyboard(lang, webAppUrl),
-    };
+    });
     const photo = appCardPhoto(webAppUrl);
     const sent = photo
       ? await ctx.api

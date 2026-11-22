@@ -28,6 +28,14 @@ import { guestLocale } from "@/server/inquiry";
 
 /** Marks a send as a message to keep: never edited or deleted as a screen. */
 const KEEP = Symbol("screen.keep");
+const PART = Symbol("screen.part");
+
+export const isKeptMessage = (other: object): boolean => !!(other as Record<symbol, unknown>)[KEEP];
+
+/** A header or reply-keyboard greeting belonging to the next navigation screen. */
+export function screenPart<T extends object>(other: T): T {
+  return { ...other, [PART]: true };
+}
 
 /** Options for a message that must stay in the chat (links, codes, receipts). */
 export function keepMessage<T extends object>(other?: T): T {
@@ -71,6 +79,7 @@ type Turn = {
   lang: keyof typeof BACK;
   /** The tapped message when it is a screen. */
   target?: Message;
+  photoTarget?: Message;
   /** The handler edited or deleted the tapped message itself. */
   touched: boolean;
   /** This answer has already put up its screen. */
@@ -78,6 +87,7 @@ type Turn = {
   /** The user's command / menu button message, deleted once a screen is up. */
   userMsgId?: number;
   done: boolean;
+  parts: number[];
 };
 
 type Saved = {
@@ -136,6 +146,52 @@ export function registerScreens(bot: Bot, opts: ScreenOptions): void {
     }
     const call = (m: string, body: Record<string, unknown>) =>
       (prev as unknown as Raw)(m, body, signal);
+
+    if (SEND.has(method) && p[PART] && !p[KEEP]) {
+      const res = await prev(method, payload, signal);
+      if (res.ok) turn.parts.push(...idsOf(res.result));
+      return res;
+    }
+
+    // Existing handlers edit text. Once a section has a photo, the same
+    // operation edits its caption instead, including after a process restart.
+    if (
+      method === "editMessageText" &&
+      turn.photoTarget?.message_id === p.message_id &&
+      typeof p.text === "string"
+    ) {
+      if (p.text.length > 1024) {
+        // A detail screen may outgrow the illustrated root's caption limit.
+        // Send all of it before removing a tracked navigation screen.
+        const { message_id: _messageId, ...body } = p;
+        const res = await call("sendMessage", body);
+        if (res.ok && turn.target) {
+          turn.touched = true;
+          turn.shown = true;
+          settle(
+            turn.chatId,
+            idsOf(res.result),
+            [...(screens.get(turn.chatId) ?? []), turn.target.message_id],
+            call,
+          );
+        }
+        return res as never;
+      }
+      const res = await call("editMessageCaption", {
+        chat_id: p.chat_id,
+        message_id: p.message_id,
+        caption: p.text,
+        parse_mode: p.parse_mode,
+        caption_entities: p.entities,
+        reply_markup: p.reply_markup,
+      });
+      if (turn.target && (res.ok || notModified(res.description))) {
+        turn.touched = true;
+        turn.shown = true;
+        settle(turn.chatId, [turn.target.message_id], screens.get(turn.chatId) ?? [], call);
+      }
+      return (notModified(res.description) ? { ok: true, result: turn.photoTarget } : res) as never;
+    }
 
     if (TOUCH.has(method) && turn.target) {
       const ids = (p.message_ids as number[] | undefined) ?? [p.message_id as number];
@@ -300,15 +356,34 @@ export function registerScreens(bot: Bot, opts: ScreenOptions): void {
       chatId: chat.id,
       lang: guestLocale(ctx.from.language_code),
       target: isScreen ? cbMsg : undefined,
+      photoTarget: cbMsg?.photo ? cbMsg : undefined,
       touched: false,
       shown: false,
       userMsgId: text && isOpener(text) ? ctx.message!.message_id : undefined,
       done: false,
+      parts: [],
     };
+    let completed = false;
     try {
       await turns.run(turn, next);
+      completed = true;
     } finally {
       turn.done = true;
+      if (turn.parts.length) {
+        const parts = turn.parts.splice(0);
+        if (completed) {
+          const stale = [
+            ...(screens.get(chat.id) ?? []),
+            ...(turn.userMsgId ? [turn.userMsgId] : []),
+          ];
+          settle(chat.id, parts, stale, async (_method, body) =>
+            ctx.api.deleteMessages(chat.id, body.message_ids as number[]),
+          );
+        } else {
+          // Failed content must not replace the old usable screen with an orphan header.
+          await ctx.api.deleteMessages(chat.id, parts).catch(() => {});
+        }
+      }
     }
   });
 
@@ -369,6 +444,10 @@ function settle(
   stale: number[],
   call: (m: string, body: Record<string, unknown>) => Promise<unknown>,
 ): void {
+  const turn = turns.getStore();
+  if (turn?.chatId === chat && turn.parts.length) {
+    current = [...turn.parts.splice(0), ...current];
+  }
   remember(screens, chat, current);
   const gone = [...new Set(stale)].filter((id) => !current.includes(id));
   if (!gone.length) return;

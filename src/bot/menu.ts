@@ -284,7 +284,7 @@ export function ownerSettingsScreen(webAppUrl = ""): Screen {
   return {
     text: "<b>⚙️ Настройки</b>\nТо, что настраивается один раз и меняется редко.",
     kb,
-    image: adminIllustrationUrl(webAppUrl),
+    image: adminIllustrationUrl(webAppUrl, "settings"),
   };
 }
 

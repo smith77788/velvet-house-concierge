@@ -5,6 +5,7 @@ import { setBanByClient } from "@/server/client-ban";
 import { CLIENT_STATUSES, clientRowById, listClients, type ClientRow } from "@/server/crm";
 import { escapeHtml as esc } from "@/server/inquiry";
 import { keepMessage } from "./screen";
+import { allowSectionArt } from "./section-art";
 import { recordBotError } from "./status";
 
 // Owner-only user management from the bot: find a client by @username, name, id,
@@ -94,7 +95,7 @@ export function registerUsers(bot: Bot, opts: { webAppUrl: string }): void {
     await ctx.reply(
       "<b>👤 Пользователи</b>\n\nПришлите <b>@username</b>, имя, телефон или ID — или " +
         "перешлите сюда любое сообщение этого пользователя. Покажу карточку и действия.",
-      { parse_mode: "HTML", ...keepMessage() },
+      { parse_mode: "HTML", ...allowSectionArt(keepMessage()) },
     );
   };
 

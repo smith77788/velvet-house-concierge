@@ -168,10 +168,10 @@ describe("admin menu", () => {
     expect(calls.filter((c) => c.method === "sendPhoto")).toHaveLength(0);
   });
 
-  test("owner settings use the same administrative artwork with their own caption", async () => {
+  test("owner settings use their own artwork and caption", async () => {
     await press("m:more");
     const m = last("sendPhoto").payload;
-    expect(m.photo).toBe("https://app.example/bot-ui/admin-menu-v1.png");
+    expect(m.photo).toBe("https://app.example/bot-ui/sections/admin-settings-v1.png");
     expect(m.caption).toContain("Настройки");
     expect(buttons(m)).toContain("« Меню");
   });

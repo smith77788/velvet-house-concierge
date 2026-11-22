@@ -3,6 +3,7 @@ import { dbAvailable } from "@/server/db";
 import { isBannedId, isOwnerId } from "@/server/telegram-auth";
 import { broadcastAudience, markBotBlocked } from "@/server/broadcast";
 import { keepMessage } from "./screen";
+import { allowSectionArt } from "./section-art";
 import { recordBotError } from "./status";
 
 // Owner-only broadcast to every opted-in bot user. The owner runs /broadcast
@@ -100,7 +101,7 @@ export function registerBroadcast(bot: Bot): void {
     pending.delete(ctx.from.id);
     await ctx.reply(START_TEXT, {
       parse_mode: "HTML",
-      ...keepMessage(),
+      ...allowSectionArt(keepMessage()),
       reply_markup: new InlineKeyboard().text("✖ Отмена", "bc:x"),
     });
   };

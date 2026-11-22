@@ -3,11 +3,17 @@ import type { Message } from "grammy/types";
 
 // Static, generated administrative artwork: no generation API, secret or
 // per-message cost. Telegram keeps a reusable file_id after the first upload.
-export function adminIllustrationUrl(webAppUrl: string): string | undefined {
+export function adminIllustrationUrl(
+  webAppUrl: string,
+  section: "menu" | "settings" = "menu",
+): string | undefined {
   try {
     const url = new URL(webAppUrl);
     if (url.protocol !== "https:") return undefined;
-    return new URL("/bot-ui/admin-menu-v1.png", url.origin).href;
+    return new URL(
+      section === "menu" ? "/bot-ui/admin-menu-v1.png" : "/bot-ui/sections/admin-settings-v1.png",
+      url.origin,
+    ).href;
   } catch {
     return undefined;
   }
